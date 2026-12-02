@@ -21,7 +21,13 @@ import type {
 import { parse } from './parser'
 import * as walk from 'acorn-walk'
 import { FORBIDDEN_KEYS_SET } from '../forbidden-keys'
-import { unsafeRuleSpans } from '../strip-comments'
+import { alignSources } from './source-align'
+import { letExampleAt } from './parser-transforms'
+import {
+  maskLiterals,
+  scanLiterals,
+  splitTopLevelTrimmed,
+} from '../strip-comments'
 
 export interface LintDiagnostic {
   severity: 'error' | 'warning' | 'info'
@@ -34,7 +40,21 @@ export interface LintDiagnostic {
 export interface LintResult {
   diagnostics: LintDiagnostic[]
   valid: boolean
+  /** Diagnostics silenced by a `// tjs-ignore <rule>: <reason>` comment, with the reason. */
+  suppressed?: Array<LintDiagnostic & { reason: string }>
 }
+
+/**
+ * The rules a `// tjs-ignore` comment may name. `tjs-ignore` itself is deliberately absent:
+ * a bad or stale suppression cannot be suppressed.
+ */
+export const LINT_RULES = [
+  'no-unused-vars',
+  'no-unreachable',
+  'safe-assign-let-needs-type',
+  'safe-assign-no-nullish',
+  'dict-default-excess-key',
+] as const
 
 export interface LintOptions {
   /** Check for unused variables */
@@ -43,7 +63,13 @@ export interface LintOptions {
   undefinedVariables?: boolean
   /** Check for unreachable code */
   unreachableCode?: boolean
-  /** Warn about explicit `new` keyword usage (TJS makes classes callable without new) */
+  /**
+   * @deprecated Accepted and ignored. The `no-explicit-new` rule is retired (#4233): `new X`
+   * on a class declared in the file is a COMPILE ERROR (`validateNoNew`), which is the only
+   * place dropping `new` is correct. Everywhere the rule could still fire, it was wrong:
+   * `Map()`, `Set()`, `Promise()` and every typed array THROW without `new`, an imported
+   * class may not be callable, and the rest was the compiler's own generated code.
+   */
   noExplicitNew?: boolean
   /**
    * Check `let` declarations for missing type information and forbid literal
@@ -67,18 +93,28 @@ const DEFAULT_OPTIONS: LintOptions = {
   unusedVariables: true,
   undefinedVariables: true,
   unreachableCode: true,
-  noExplicitNew: true,
 }
 
 /**
  * Lint TJS source code
+ *
+ * **Diagnostics are about the source the user wrote** (#4233). The AST walked here is the
+ * PREPROCESSED source, because that is the only TJS parse there is, and preprocessing
+ * generates code: a `Type` block's predicate wrapper (`let __sc`, `new RangeError(…)`), a
+ * class's `new Proxy` wrapper, the `break`s a lowered `given` adds. Every rule used to report
+ * on all of it, at processed-source positions. Now every diagnostic is anchored on a node,
+ * and the anchor is located in the user's source by aligning the two texts
+ * (`source-align.ts`). An anchor with no counterpart in the user's source is compiler output,
+ * so its diagnostic is dropped; the rest are reported at the user's line and column, which
+ * also corrects positions after transforms that add or remove lines.
  */
 export function lint(source: string, options: LintOptions = {}): LintResult {
   const opts = { ...DEFAULT_OPTIONS, ...options }
-  const diagnostics: LintDiagnostic[] = []
 
   // Parse the source
   let program: Program
+  let processedSource: string
+  let originalSource: string
   let letAnnotations: Map<string, string> = new Map()
   let safeAssignMode: boolean
   let dictDefaultsMode: boolean
@@ -88,6 +124,8 @@ export function lint(source: string, options: LintOptions = {}): LintResult {
       colonShorthand: true,
     })
     program = result.ast
+    processedSource = result.processedSource
+    originalSource = result.originalSource
     letAnnotations = result.letAnnotations
     safeAssignMode = result.tjsModes.tjsSafeAssign
     dictDefaultsMode = result.tjsModes.tjsDictDefaults
@@ -111,100 +149,88 @@ export function lint(source: string, options: LintOptions = {}): LintResult {
     ? 'error'
     : 'warning'
 
-  // Track variable declarations and usages per scope
-  const scopes: Scope[] = [createScope()] // Global scope
+  // Every rule reports through here, naming the node the diagnostic is ABOUT. `holds`, when
+  // given, re-checks the diagnostic's claim against the user's source at the located offset.
+  const pending: Array<{
+    anchor: any
+    diagnostic: LintDiagnostic
+    holds?: (userAt: number) => boolean
+  }> = []
+  const report = (
+    anchor: Node,
+    severity: LintDiagnostic['severity'],
+    rule: string,
+    message: string,
+    holds?: (userAt: number) => boolean
+  ) => pending.push({ anchor, diagnostic: { severity, message, rule }, holds })
 
-  // First pass: collect all declarations
-  walk.ancestor(program, {
-    FunctionDeclaration(node: any, _state: any, _ancestors: any) {
-      // Function creates new scope
-      const scope = createScope()
-      scopes.push(scope)
-
-      // Add parameters to scope
-      for (const param of node.params) {
-        addDeclaration(scope, param, 'parameter')
-      }
-
-      // Function name is in parent scope
-      if (node.id) {
-        const parentScope = scopes[scopes.length - 2] || scopes[0]
-        parentScope.declarations.set(node.id.name, {
-          node: node.id,
-          kind: 'function',
-          used: false,
-        })
-      }
-    },
-
-    VariableDeclaration(node: VariableDeclaration) {
-      const scope = scopes[scopes.length - 1]
-      for (const decl of node.declarations) {
-        if (decl.id.type === 'Identifier') {
-          scope.declarations.set(decl.id.name, {
-            node: decl.id,
-            kind: node.kind as 'let' | 'const' | 'var',
-            used: false,
-          })
-        }
-        // TODO: handle destructuring patterns
-      }
-    },
-  })
-
-  // Second pass: check usages
-  walk.simple(program, {
-    Identifier(node: Identifier) {
-      // Skip declaration sites (handled above)
-      // This is a simplified check - just mark as used
-      for (let i = scopes.length - 1; i >= 0; i--) {
-        const decl = scopes[i].declarations.get(node.name)
-        if (decl) {
-          decl.used = true
-          break
-        }
-      }
-    },
-  })
+  const scopes = analyzeScopes(program)
+  // `originalSource` is the user's text with only offset-preserving blanking applied (the
+  // hashbang, doc comments), so its offsets ARE the user's offsets.
+  const alignment = alignSources(originalSource, processedSource)
 
   // Report unused variables
   if (opts.unusedVariables) {
-    for (const scope of scopes) {
-      for (const [name, decl] of scope.declarations) {
-        // Skip parameters starting with _ (intentionally unused)
-        if (name.startsWith('_')) continue
-
-        if (!decl.used && decl.kind !== 'function') {
-          diagnostics.push({
-            severity: 'warning',
-            message: `'${name}' is declared but never used`,
-            line: (decl.node as any).loc?.start?.line,
-            column: (decl.node as any).loc?.start?.column,
-            rule: 'no-unused-vars',
-          })
-        }
-      }
+    for (const b of scopes.bindings) {
+      // Exported names are used by importers by definition (#4233).
+      if (!b.reportable || b.read || b.exported) continue
+      // Code the AST does not contain can still read a module-level name: a parameter's type
+      // annotation (`p: Point`) and a `test` block are consumed by preprocessing, not
+      // translated. A name the user wrote where the processed source has no counterpart is
+      // assumed read.
+      if (b.topLevel && alignment.unmatchedUserNames.has(b.name)) continue
+      // Skip names starting with _ (intentionally unused)
+      if (b.name.startsWith('_')) continue
+      report(
+        b.id,
+        'warning',
+        'no-unused-vars',
+        b.written
+          ? `'${b.name}' is assigned but its value is never read`
+          : `'${b.name}' is declared but never used`
+      )
     }
   }
 
   // Check for unreachable code
   if (opts.unreachableCode) {
+    // The claim is "this follows a `return` in the same block", and it must hold in the
+    // USER's source, not just the processed one. A lowered `given` puts a `break` after the
+    // arm's `return`, and the alignment can pair that `break` with one the user wrote in the
+    // next arm (`… { return 1 } } else { break }`): both tokens are real, the relation is not.
+    const userMask = maskLiterals(originalSource)
+    const sameBlockAfter = (from: number, to: number) => {
+      if (from >= to) return false
+      let depth = 0
+      for (let i = from; i < to; i++) {
+        const c = userMask[i]
+        if (c === '{' || c === '(' || c === '[') depth++
+        else if (c === '}' || c === ')' || c === ']') {
+          if (--depth < 0) return false
+        }
+      }
+      return depth === 0
+    }
     walk.simple(program, {
       BlockStatement(node: any) {
-        let foundReturn = false
+        let ret: any = null
         for (const stmt of node.body) {
-          if (foundReturn) {
-            diagnostics.push({
-              severity: 'warning',
-              message: 'Unreachable code after return statement',
-              line: stmt.loc?.start?.line,
-              column: stmt.loc?.start?.column,
-              rule: 'no-unreachable',
-            })
+          if (ret) {
+            const r = ret
+            report(
+              stmt,
+              'warning',
+              'no-unreachable',
+              'Unreachable code after return statement',
+              (at) => {
+                const from = alignment.userOffset(r.start, r.end)
+                return from !== undefined && sameBlockAfter(from, at)
+              }
+            )
             break // Only report once per block
           }
           if (stmt.type === 'ReturnStatement') {
-            foundReturn = true
+            ret = stmt
           }
         }
       },
@@ -212,26 +238,20 @@ export function lint(source: string, options: LintOptions = {}): LintResult {
   }
 
   // TjsSafeAssign: lets need an initializer or `: <example>` annotation, and
-  // typed lets must not be (re)assigned literal undefined/null/void 0.
+  // typed lets must not be (re)assigned literal undefined/null/void 0 — unless the
+  // annotation says they may be (`let timer: 0 | null = null`).
+  //
+  // The annotation is read PER DECLARATION from the user's source (`letExampleAt`). The
+  // parser's `letAnnotations` is keyed by name, so a `let t: 0` in one function made a
+  // different `let t` count as annotated; it remains only as the fallback for a declaration
+  // that could not be located.
   if (safeAssignEnabled) {
-    // First pass: track which lets are "typed" (annotated OR have a non-nullish initializer)
-    const typedLets = new Set<string>()
-    walk.simple(program, {
-      VariableDeclaration(node: VariableDeclaration) {
-        if (node.kind !== 'let') return
-        for (const d of node.declarations) {
-          if (d.id.type !== 'Identifier') continue
-          const name = d.id.name
-          const annotated = letAnnotations.has(name)
-          const init = d.init
-          if (annotated) {
-            typedLets.add(name)
-          } else if (init && !isLiteralNullish(init)) {
-            typedLets.add(name)
-          }
-        }
-      },
-    })
+    const annotationOf = (id: Identifier): string | undefined => {
+      const at = alignment.userOffset(id.start, id.end)
+      return at === undefined
+        ? letAnnotations.get(id.name)
+        : letExampleAt(originalSource, at + id.name.length)
+    }
 
     // Declaration-site rule: missing type information
     walk.simple(program, {
@@ -240,77 +260,63 @@ export function lint(source: string, options: LintOptions = {}): LintResult {
         for (const d of node.declarations) {
           if (d.id.type !== 'Identifier') continue
           const name = d.id.name
-          if (letAnnotations.has(name)) continue
+          if (annotationOf(d.id) !== undefined) continue
           if (!d.init) {
-            diagnostics.push({
-              severity: safeAssignSeverity,
-              message: `'let ${name}' has no initializer or type annotation. Add an initializer (let ${name} = ...) or annotate (let ${name}: <example>).`,
-              line: (d as any).loc?.start?.line,
-              column: (d as any).loc?.start?.column,
-              rule: 'safe-assign-let-needs-type',
-            })
+            report(
+              d.id,
+              safeAssignSeverity,
+              'safe-assign-let-needs-type',
+              `'let ${name}' has no initializer or type annotation. Add an initializer (let ${name} = ...) or annotate (let ${name}: <example>).`
+            )
           } else if (isLiteralNullish(d.init)) {
-            diagnostics.push({
-              severity: safeAssignSeverity,
-              message: `'let ${name}' is initialized to ${describeNullish(
+            // INFO, not a warning, in every mode (#4233, #4565). It is advice: nothing rejects
+            // a later `x = {…}` (an unannotated let is simply unchecked, and annotations are
+            // not checked at runtime either). A let that starts null is usually nullable state
+            // (a timer, a held lock); the annotation that records that is `<example> | null`.
+            const n = nullishName(d.init)
+            report(
+              d.id,
+              'info',
+              'safe-assign-let-needs-type',
+              `'let ${name}' starts as ${describeNullish(
                 d.init
-              )} with no type annotation. Annotate (let ${name}: <example>) to record the intended type.`,
-              line: (d as any).loc?.start?.line,
-              column: (d as any).loc?.start?.column,
-              rule: 'safe-assign-let-needs-type',
-            })
+              )} with no type annotation, so assignments to it are not checked. To record what it holds, annotate it: let ${name}: <example> | ${n} = ${n}.`
+            )
           }
         }
       },
     })
 
-    // Use-site rule: literal undefined/null assigned to a typed let
-    walk.simple(program, {
-      AssignmentExpression(node: AssignmentExpression) {
-        if (node.operator !== '=') return
-        if (node.left.type !== 'Identifier') return
-        const name = (node.left as Identifier).name
-        if (!typedLets.has(name)) return
-        if (!isLiteralNullish(node.right)) return
-        diagnostics.push({
-          severity: safeAssignSeverity,
-          message: `Cannot assign ${describeNullish(
-            node.right
-          )} to typed let '${name}'.`,
-          line: (node as any).loc?.start?.line,
-          column: (node as any).loc?.start?.column,
-          rule: 'safe-assign-no-nullish',
-        })
-      },
-    })
+    // Use-site rule: literal undefined/null assigned to a typed let. "Typed" is a property
+    // of the BINDING the assignment resolves to — this used to be a file-wide set of names,
+    // so a typed `let x` in one function made `x = null` an error in every other.
+    const typeOf = (b: Binding): { annotation?: string } | null => {
+      if (b.kind !== 'let' || b.declarator?.id !== b.id) return null
+      const annotation = annotationOf(b.id)
+      if (annotation !== undefined) return { annotation }
+      const init = b.declarator.init
+      return init && !isLiteralNullish(init) ? {} : null
+    }
+    for (const { node, binding } of scopes.writes) {
+      if (!isLiteralNullish(node.right)) continue
+      const type = typeOf(binding)
+      if (!type || admitsNullish(type.annotation, node.right)) continue
+      report(
+        node,
+        safeAssignSeverity,
+        'safe-assign-no-nullish',
+        `Cannot assign ${describeNullish(node.right)} to typed let '${
+          binding.name
+        }'. If it may hold ${nullishName(
+          node.right
+        )}, say so in its annotation: let ${
+          binding.name
+        }: <example> | ${nullishName(node.right)}.`
+      )
+    }
   }
 
-  // Check for explicit `new` keyword usage
-  // In TJS, classes are callable without `new`, so using `new` is unnecessary
-  if (opts.noExplicitNew) {
-    walk.simple(program, {
-      NewExpression(node: any) {
-        // Get the callee name
-        let calleeName = 'class'
-        if (node.callee.type === 'Identifier') {
-          calleeName = node.callee.name
-        } else if (node.callee.type === 'MemberExpression') {
-          // e.g., new foo.Bar()
-          if (node.callee.property.type === 'Identifier') {
-            calleeName = node.callee.property.name
-          }
-        }
-
-        diagnostics.push({
-          severity: 'warning',
-          message: `Unnecessary 'new' keyword. In TJS, classes are callable without 'new': ${calleeName}(...) instead of new ${calleeName}(...)`,
-          line: node.loc?.start?.line,
-          column: node.loc?.start?.column,
-          rule: 'no-explicit-new',
-        })
-      },
-    })
-  }
+  // `no-explicit-new` is RETIRED (#4233); see the deprecation note on `noExplicitNew`.
 
   // Dictionary-default excess keys: an object-literal argument passed to a `=`
   // object param carries a key the param doesn't declare. The runtime strips it
@@ -364,7 +370,7 @@ export function lint(source: string, options: LintOptions = {}): LintResult {
                 arg,
                 shape,
                 node.callee.name,
-                diagnostics,
+                report,
                 opts.strict ? 'error' : 'warning'
               )
             }
@@ -374,65 +380,157 @@ export function lint(source: string, options: LintOptions = {}): LintResult {
     }
   }
 
-  // Computed ONCE. This ran the whole-list filter twice per `lint()` call — and
-  // `dropUnsafeGuarded` masks the source and walks every diagnostic, so the second pass
-  // was doing real work to reach a conclusion already in hand. It also meant `valid` and
-  // `diagnostics` were derived from two separate computations that merely happened to
-  // agree.
-  const kept = dropUnsafeGuarded(diagnostics, source)
+  // Locate every anchor in the user's source; drop what the user did not write.
+  const diagnostics: LintDiagnostic[] = []
+  if (pending.length) {
+    const lineStarts = [0]
+    for (let i = 0; i < source.length; i++)
+      if (source[i] === '\n') lineStarts.push(i + 1)
+    for (const { anchor, diagnostic, holds } of pending) {
+      const at = alignment.userOffset(anchor.start, anchor.end)
+      if (at === undefined || (holds && !holds(at))) continue
+      let lo = 0
+      let hi = lineStarts.length - 1
+      while (lo < hi) {
+        const mid = (lo + hi + 1) >> 1
+        if (lineStarts[mid] <= at) lo = mid
+        else hi = mid - 1
+      }
+      diagnostics.push({
+        ...diagnostic,
+        line: lo + 1,
+        column: at - lineStarts[lo],
+      })
+    }
+  }
+  const { kept, suppressed } = applySuppressions(diagnostics, originalSource)
   return {
     diagnostics: kept,
-    valid: kept.filter((d) => d.severity === 'error').length === 0,
+    valid: kept.every((d) => d.severity !== 'error'),
+    suppressed,
   }
 }
 
 /**
- * Rules the `unsafe` marker exempts — the ones that say "TJS prefers you didn't".
+ * `// tjs-ignore <rule>[, <rule>…]: <reason>` (#4566): silence the named rules on ONE line —
+ * the comment's own line when it trails code, else the line directly below it. A block
+ * comment works the same way.
  *
- * Deliberately NOT every rule. `unsafe new Date(x)` is a statement about the Date, not a
- * promise that the variable holding it gets used; `no-unused-vars` and `no-unreachable`
- * describe the code's shape, which the marker says nothing about. Suppressing those too
- * would make `unsafe` a general "stop looking at this line", which is the whole-file
- * behavior it exists to replace.
- */
-const UNSAFE_EXEMPT_RULES = new Set(['no-explicit-new'])
-
-/**
- * Drop prescriptive diagnostics that fall inside an `unsafe <expr>` span.
+ * Each way a suppression can go wrong is a counted warning rather than a silent no-op: no
+ * reason (it then suppresses nothing), an unknown rule, and a STALE suppression that matches
+ * no diagnostic. The last is what keeps them from accumulating: code changes, the warning
+ * goes away, and an orphaned ignore would otherwise wait to hide the next real one.
  *
- * The linter parses through `preprocess`, which already blanks these spans for the
- * compiler's own rule checks — but the AST walks run afterwards and knew nothing about it.
- * The result was the compiler and the linter disagreeing about identical source, with the
- * linter (which drives editor and playground diagnostics) underlining the remedy the
- * compiler's own error message had just recommended.
+ * Comments are found with `scanLiterals`, so `tjs-ignore` inside a string or a template is
+ * text. Lines are the user's: diagnostics have already been located in the user's source.
  */
-function dropUnsafeGuarded(
+function applySuppressions(
   diagnostics: LintDiagnostic[],
   source: string
-): LintDiagnostic[] {
-  if (!diagnostics.some((d) => UNSAFE_EXEMPT_RULES.has(d.rule))) {
-    return diagnostics
-  }
-  const spans = unsafeRuleSpans(source)
-  if (!spans.length) return diagnostics
+): {
+  kept: LintDiagnostic[]
+  suppressed: Array<LintDiagnostic & { reason: string }>
+} {
+  const suppressed: Array<LintDiagnostic & { reason: string }> = []
+  const problems: LintDiagnostic[] = []
+  const comments = scanLiterals(source).filter(
+    (r) =>
+      (r.kind === 'line-comment' || r.kind === 'block-comment') &&
+      /^\s*tjs-ignore(\s|$)/.test(source.slice(r.innerStart, r.innerEnd))
+  )
+  if (!comments.length) return { kept: diagnostics, suppressed }
 
-  // Offsets survive preprocessing: every `unsafe`-related rewrite blanks in place rather
-  // than deleting, precisely so reported positions still index the author's source.
-  const lineStart: number[] = [0]
-  for (let i = 0; i < source.length; i++) {
-    if (source[i] === '\n') lineStart.push(i + 1)
+  const lineStarts = [0]
+  for (let i = 0; i < source.length; i++)
+    if (source[i] === '\n') lineStarts.push(i + 1)
+  const lineOf = (at: number) => {
+    let lo = 0
+    let hi = lineStarts.length - 1
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1
+      if (lineStarts[mid] <= at) lo = mid
+      else hi = mid - 1
+    }
+    return lo + 1
   }
-  const offsetOf = (d: LintDiagnostic): number | null =>
-    d.line == null || d.column == null || lineStart[d.line - 1] == null
-      ? null
-      : lineStart[d.line - 1]! + d.column
+  // Comments and string contents are blank here, so a line with anything left has code on it.
+  const masked = maskLiterals(source)
+  const hasCode = (line: number) =>
+    masked
+      .slice(lineStarts[line - 1], lineStarts[line] ?? masked.length)
+      .trim() !== ''
 
-  return diagnostics.filter((d) => {
-    if (!UNSAFE_EXEMPT_RULES.has(d.rule)) return true
-    const at = offsetOf(d)
-    if (at == null) return true
-    return !spans.some(([a, b]) => at >= a && at < b)
-  })
+  const valid: readonly string[] = LINT_RULES
+  const listed = LINT_RULES.join(', ')
+  let kept = diagnostics
+  for (const c of comments) {
+    const body = source
+      .slice(c.innerStart, c.innerEnd)
+      .trim()
+      .slice('tjs-ignore'.length)
+      .trim()
+    const colon = body.indexOf(':')
+    const rules = (colon < 0 ? body : body.slice(0, colon))
+      .split(',')
+      .map((r) => r.trim())
+      .filter(Boolean)
+    const reason = colon < 0 ? '' : body.slice(colon + 1).trim()
+    const startLine = lineOf(c.start)
+    const endLine = lineOf(Math.max(c.start, c.end - 1))
+    const target = hasCode(startLine)
+      ? startLine
+      : hasCode(endLine)
+      ? endLine
+      : endLine + 1
+    const problem = (message: string) =>
+      problems.push({
+        severity: 'warning',
+        rule: 'tjs-ignore',
+        message,
+        line: startLine,
+        column: c.start - lineStarts[startLine - 1],
+      })
+
+    if (!rules.length) {
+      problem(
+        `\`tjs-ignore\` names no rule. Write \`// tjs-ignore <rule>: <why this is fine>\`; the rules are ${listed}.`
+      )
+      continue
+    }
+    const unknown = rules.filter((r) => !valid.includes(r))
+    if (unknown.length)
+      problem(
+        `\`tjs-ignore\` names ${unknown
+          .map((r) => `'${r}'`)
+          .join(', ')}, which ${
+          unknown.length === 1 ? 'is not a lint rule' : 'are not lint rules'
+        }. The rules are ${listed}. (\`unsafe\` is the spelling for a construct TJS refuses; it is not a lint suppression.)`
+      )
+    const known = rules.filter((r) => valid.includes(r))
+    if (!known.length) continue
+    if (!reason) {
+      problem(
+        `\`tjs-ignore ${known.join(
+          ', '
+        )}\` needs a reason, and suppresses nothing without one: \`// tjs-ignore ${known.join(
+          ', '
+        )}: <why this is fine>\`.`
+      )
+      continue
+    }
+    for (const rule of known) {
+      const hits = kept.filter((d) => d.rule === rule && d.line === target)
+      if (!hits.length) {
+        problem(
+          `\`tjs-ignore ${rule}\` matches no ${rule} diagnostic on line ${target}. Remove it: a suppression that silences nothing is waiting to hide the next real one.`
+        )
+        continue
+      }
+      for (const d of hits) suppressed.push({ ...d, reason })
+      kept = kept.filter((d) => !hits.includes(d))
+    }
+  }
+  return { kept: [...kept, ...problems], suppressed }
 }
 
 // --- Internal types and helpers ---
@@ -469,7 +567,12 @@ function checkExcessKeys(
   argObj: any,
   shape: DictShape,
   path: string,
-  diagnostics: LintDiagnostic[],
+  report: (
+    anchor: Node,
+    severity: LintDiagnostic['severity'],
+    rule: string,
+    message: string
+  ) => void,
   severity: LintDiagnostic['severity'] = 'warning'
 ): void {
   for (const p of argObj.properties) {
@@ -483,43 +586,28 @@ function checkExcessKeys(
     if (key == null) continue
     if (FORBIDDEN_KEYS_SET.has(key)) continue // rejected at runtime; a different concern
     if (!shape.keys.has(key)) {
-      diagnostics.push({
+      report(
+        p.key,
         // An error under TjsStrict (2026-11-14), as safe-assign is: a misspelled option is a bug.
         severity,
+        'dict-default-excess-key',
         // The CONSEQUENCE changed in 0.13.0 — excess keys pass through now rather than
         // being stripped (see docs/dictionary-defaults.md → "Where we diverge from
         // WebIDL"). The WARNING survives the change because its real value was never the
         // stripping: an undeclared key at a call site is usually a TYPO, and a
         // misspelled option that silently does nothing is the bug either way.
-        message: `'${key}' is not a member of ${path}'s dictionary parameter — check the spelling (it is passed through, so it will have no effect)`,
-        line: (p as any).loc?.start?.line,
-        column: (p as any).loc?.start?.column,
-        rule: 'dict-default-excess-key',
-      })
+        `'${key}' is not a member of ${path}'s dictionary parameter — check the spelling (it is passed through, so it will have no effect)`
+      )
     } else if (p.value.type === 'ObjectExpression' && shape.nested.has(key)) {
       checkExcessKeys(
         p.value,
         shape.nested.get(key)!,
         `${path}.${key}`,
-        diagnostics,
+        report,
         severity
       )
     }
   }
-}
-
-interface Scope {
-  declarations: Map<string, Declaration>
-}
-
-interface Declaration {
-  node: Node
-  kind: 'let' | 'const' | 'var' | 'parameter' | 'function'
-  used: boolean
-}
-
-function createScope(): Scope {
-  return { declarations: new Map() }
 }
 
 /**
@@ -547,24 +635,446 @@ function describeNullish(node: Expression): string {
   return 'a nullish value'
 }
 
-function addDeclaration(scope: Scope, node: Node, kind: Declaration['kind']) {
-  if (node.type === 'Identifier') {
-    scope.declarations.set((node as Identifier).name, {
-      node,
-      kind,
-      used: false,
-    })
-  } else if (
-    node.type === 'AssignmentPattern' &&
-    (node as any).left.type === 'Identifier'
-  ) {
-    scope.declarations.set((node as any).left.name, {
-      node: (node as any).left,
-      kind,
-      used: false,
-    })
+/** `null` for a null literal, otherwise `undefined` (`undefined`, `void 0`). */
+function nullishName(node: Expression): 'null' | 'undefined' {
+  return node.type === 'Literal' ? 'null' : 'undefined'
+}
+
+/**
+ * Does a let's colon example admit this nullish literal? `0 | null` admits `null`;
+ * `0 | undefined` admits `undefined` and `void 0` — the same distinction the runtime draws
+ * for a `0 | null` parameter, which refuses `undefined` (#4565).
+ */
+function admitsNullish(
+  annotation: string | undefined,
+  node: Expression
+): boolean {
+  if (annotation === undefined) return false
+  return splitTopLevelTrimmed(annotation, '|').includes(nullishName(node))
+}
+
+// --- Scope analysis ---
+
+type BindingKind =
+  | 'let'
+  | 'const'
+  | 'var'
+  | 'parameter'
+  | 'function'
+  | 'class'
+  | 'import'
+  | 'catch'
+  | 'self'
+
+interface Binding {
+  name: string
+  /** The identifier that declares it. */
+  id: Identifier
+  kind: BindingKind
+  /**
+   * Whether `no-unused-vars` reports it: a plain `let`/`const`/`var` name, or a plain
+   * parameter with or without a default — the shapes the rule has always covered.
+   * Destructured names, imports, catch parameters, classes and functions are bound (so
+   * references resolve to the right declaration) but not reported: reporting them would be
+   * a new rule rather than a fix.
+   */
+  reportable: boolean
+  /** Some expression reads it (a plain `x = …` is a write, not a read). */
+  read: boolean
+  /** Assigned to after its declaration. */
+  written: boolean
+  /** Declared at module scope. */
+  topLevel: boolean
+  exported: boolean
+  declarator?: any
+}
+
+interface Scope {
+  parent: Scope | null
+  /** A function (or the module) — where `var` lands. */
+  fn: boolean
+  names: Map<string, Binding>
+}
+
+/**
+ * Lexical scopes, done properly: every reference resolves to the declaration it names.
+ *
+ * The previous analysis kept a flat list of scopes in the order a POST-order walk met
+ * function declarations, and resolved a name to the most recently listed scope declaring it.
+ * So two functions with a parameter `x` (or `config`, or a local `problems`) shared one
+ * entry: the first function's uses marked the SECOND function's `x` as used, and the first
+ * `x` was reported unused while plainly used (#4233). Block scopes, `for` heads, `catch`
+ * parameters and destructuring were not modelled at all.
+ */
+function analyzeScopes(program: Program): {
+  bindings: Binding[]
+  /** Plain `x = …` assignments, with the binding `x` resolves to. */
+  writes: Array<{ node: AssignmentExpression; binding: Binding }>
+} {
+  const bindings: Binding[] = []
+  const writes: Array<{ node: AssignmentExpression; binding: Binding }> = []
+  /** Per function: the bindings of each parameter position. */
+  const paramLists: Binding[][][] = []
+
+  const open = (parent: Scope | null, fn: boolean): Scope => ({
+    parent,
+    fn,
+    names: new Map(),
+  })
+  const resolve = (s: Scope | null, name: string): Binding | undefined => {
+    for (; s; s = s.parent) {
+      const b = s.names.get(name)
+      if (b) return b
+    }
+    return undefined
   }
-  // TODO: handle destructuring
+  const declare = (
+    s: Scope,
+    id: any,
+    kind: BindingKind,
+    reportable: boolean,
+    declarator?: any
+  ): Binding => {
+    // A redeclaration (`var`, or a function and a `var`) is the SAME binding, so reads of
+    // either count for both.
+    const existing = s.names.get(id.name)
+    if (existing) return existing
+    const b: Binding = {
+      name: id.name,
+      id,
+      kind,
+      reportable,
+      read: false,
+      written: false,
+      topLevel: s.parent === null,
+      exported: false,
+      declarator,
+    }
+    s.names.set(id.name, b)
+    bindings.push(b)
+    return b
+  }
+
+  /** Every identifier a binding pattern binds. */
+  const patternIds = (p: any, out: any[] = []): any[] => {
+    switch (p?.type) {
+      case 'Identifier':
+        out.push(p)
+        break
+      case 'AssignmentPattern':
+        patternIds(p.left, out)
+        break
+      case 'RestElement':
+        patternIds(p.argument, out)
+        break
+      case 'ArrayPattern':
+        for (const e of p.elements) if (e) patternIds(e, out)
+        break
+      case 'ObjectPattern':
+        for (const q of p.properties)
+          patternIds(q.type === 'RestElement' ? q.argument : q.value, out)
+        break
+    }
+    return out
+  }
+  /** The name a pattern binds when it is a plain name (with or without a default). */
+  const plainName = (p: any) =>
+    p.type === 'Identifier'
+      ? p
+      : p.type === 'AssignmentPattern' && p.left.type === 'Identifier'
+      ? p.left
+      : null
+
+  /** The expressions inside a binding pattern: defaults and computed keys. */
+  const patternExprs = (p: any, s: Scope): void => {
+    switch (p?.type) {
+      case 'AssignmentPattern':
+        patternExprs(p.left, s)
+        visit(p.right, s)
+        break
+      case 'RestElement':
+        patternExprs(p.argument, s)
+        break
+      case 'ArrayPattern':
+        for (const e of p.elements) if (e) patternExprs(e, s)
+        break
+      case 'ObjectPattern':
+        for (const q of p.properties) {
+          if (q.type === 'RestElement') {
+            patternExprs(q.argument, s)
+          } else {
+            if (q.computed) visit(q.key, s)
+            patternExprs(q.value, s)
+          }
+        }
+        break
+    }
+  }
+
+  const fnScope = (s: Scope): Scope => {
+    while (!s.fn && s.parent) s = s.parent
+    return s
+  }
+  const declareVariables = (decl: any, s: Scope, exported: boolean) => {
+    const target = decl.kind === 'var' ? fnScope(s) : s
+    for (const d of decl.declarations) {
+      const plain = d.id.type === 'Identifier' ? d.id : null
+      for (const id of patternIds(d.id)) {
+        const b = declare(target, id, decl.kind, id === plain, d)
+        if (exported) b.exported = true
+      }
+    }
+  }
+
+  /** Hoist what a statement list declares, so a use before the declaration resolves. */
+  const hoist = (stmts: any[], s: Scope) => {
+    for (let st of stmts) {
+      let exported = false
+      if (
+        (st.type === 'ExportNamedDeclaration' ||
+          st.type === 'ExportDefaultDeclaration') &&
+        st.declaration
+      ) {
+        // `export default <expression>` declares nothing.
+        if (!/Declaration$/.test(st.declaration.type)) continue
+        st = st.declaration
+        exported = true
+      }
+      if (
+        (st.type === 'FunctionDeclaration' || st.type === 'ClassDeclaration') &&
+        st.id
+      ) {
+        const kind = st.type === 'FunctionDeclaration' ? 'function' : 'class'
+        const b = declare(s, st.id, kind, false)
+        if (exported) b.exported = true
+      } else if (st.type === 'VariableDeclaration') {
+        declareVariables(st, s, exported)
+      } else if (st.type === 'ImportDeclaration') {
+        for (const sp of st.specifiers) declare(s, sp.local, 'import', false)
+      }
+    }
+  }
+
+  /** `var` is function-scoped: hoist every one in a function body, nested blocks included. */
+  const hoistVars = (node: any, s: Scope): void => {
+    if (!node || typeof node.type !== 'string') return
+    if (
+      node.type === 'FunctionDeclaration' ||
+      node.type === 'FunctionExpression' ||
+      node.type === 'ArrowFunctionExpression' ||
+      node.type === 'ClassDeclaration' ||
+      node.type === 'ClassExpression'
+    )
+      return
+    if (node.type === 'VariableDeclaration' && node.kind === 'var')
+      declareVariables(node, s, false)
+    forEachChild(node, (c) => hoistVars(c, s))
+  }
+
+  const visitFunction = (node: any, outer: Scope) => {
+    const s = open(outer, true)
+    if (node.type === 'FunctionExpression' && node.id)
+      declare(s, node.id, 'self', false)
+    const groups: Binding[][] = []
+    for (const p of node.params) {
+      const plain = plainName(p)
+      groups.push(
+        patternIds(p).map((id) => declare(s, id, 'parameter', id === plain))
+      )
+    }
+    paramLists.push(groups)
+    const block = node.body.type === 'BlockStatement'
+    if (block) hoistVars(node.body, s)
+    for (const p of node.params) patternExprs(p, s)
+    if (block) {
+      hoist(node.body.body, s)
+      for (const st of node.body.body) visit(st, s)
+    } else {
+      visit(node.body, s)
+    }
+  }
+
+  /** A plain `=` target is written, not read; a compound one (`+=`) is both. */
+  const assignTarget = (t: any, s: Scope, plain: boolean, whole?: any) => {
+    switch (t.type) {
+      case 'Identifier': {
+        const b = resolve(s, t.name)
+        if (!b) return
+        b.written = true
+        if (!plain) b.read = true
+        else if (whole) writes.push({ node: whole, binding: b })
+        return
+      }
+      case 'AssignmentPattern':
+        assignTarget(t.left, s, true)
+        visit(t.right, s)
+        return
+      case 'RestElement':
+        assignTarget(t.argument, s, true)
+        return
+      case 'ArrayPattern':
+        for (const e of t.elements) if (e) assignTarget(e, s, true)
+        return
+      case 'ObjectPattern':
+        for (const q of t.properties) {
+          if (q.type === 'RestElement') {
+            assignTarget(q.argument, s, true)
+          } else {
+            if (q.computed) visit(q.key, s)
+            assignTarget(q.value, s, true)
+          }
+        }
+        return
+      default:
+        visit(t, s) // a member expression reads its object
+    }
+  }
+
+  const visit = (node: any, s: Scope): void => {
+    if (!node || typeof node.type !== 'string') return
+    switch (node.type) {
+      case 'Program':
+        hoistVars(node, s)
+        hoist(node.body, s)
+        for (const st of node.body) visit(st, s)
+        return
+      case 'FunctionDeclaration':
+      case 'FunctionExpression':
+      case 'ArrowFunctionExpression':
+        visitFunction(node, s)
+        return
+      case 'ClassDeclaration':
+      case 'ClassExpression': {
+        visit(node.superClass, s)
+        const inner = open(s, false)
+        if (node.type === 'ClassExpression' && node.id)
+          declare(inner, node.id, 'self', false)
+        visit(node.body, inner)
+        return
+      }
+      case 'BlockStatement':
+      case 'StaticBlock': {
+        const inner = open(s, false)
+        hoist(node.body, inner)
+        for (const st of node.body) visit(st, inner)
+        return
+      }
+      case 'SwitchStatement': {
+        visit(node.discriminant, s)
+        const inner = open(s, false)
+        hoist(
+          node.cases.flatMap((c: any) => c.consequent),
+          inner
+        )
+        for (const c of node.cases) {
+          visit(c.test, inner)
+          for (const st of c.consequent) visit(st, inner)
+        }
+        return
+      }
+      case 'ForStatement': {
+        const inner = open(s, false)
+        if (node.init?.type === 'VariableDeclaration') hoist([node.init], inner)
+        visit(node.init, inner)
+        visit(node.test, inner)
+        visit(node.update, inner)
+        visit(node.body, inner)
+        return
+      }
+      case 'ForInStatement':
+      case 'ForOfStatement': {
+        const inner = open(s, false)
+        if (node.left.type === 'VariableDeclaration') {
+          hoist([node.left], inner)
+          visit(node.left, inner)
+        } else {
+          assignTarget(node.left, inner, true)
+        }
+        visit(node.right, inner)
+        visit(node.body, inner)
+        return
+      }
+      case 'CatchClause': {
+        const inner = open(s, false)
+        for (const id of patternIds(node.param))
+          declare(inner, id, 'catch', false)
+        patternExprs(node.param, inner)
+        visit(node.body, inner)
+        return
+      }
+      case 'VariableDeclaration':
+        for (const d of node.declarations) {
+          patternExprs(d.id, s)
+          visit(d.init, s)
+        }
+        return
+      case 'ExportNamedDeclaration':
+        if (node.declaration) visit(node.declaration, s)
+        else if (!node.source)
+          for (const sp of node.specifiers) visit(sp.local, s) // `export { a }` reads `a`
+        return
+      case 'Identifier': {
+        const b = resolve(s, node.name)
+        if (b) b.read = true
+        return
+      }
+      case 'MemberExpression':
+        visit(node.object, s)
+        if (node.computed) visit(node.property, s)
+        return
+      case 'Property':
+      case 'MethodDefinition':
+      case 'PropertyDefinition':
+        if (node.computed) visit(node.key, s)
+        visit(node.value, s)
+        return
+      case 'AssignmentExpression':
+        assignTarget(node.left, s, node.operator === '=', node)
+        visit(node.right, s)
+        return
+      case 'LabeledStatement':
+        visit(node.body, s)
+        return
+      // Names that are not references.
+      case 'ImportDeclaration':
+      case 'ExportAllDeclaration':
+      case 'BreakStatement':
+      case 'ContinueStatement':
+      case 'MetaProperty':
+      case 'PrivateIdentifier':
+        return
+      default:
+        forEachChild(node, (c) => visit(c, s))
+    }
+  }
+
+  visit(program, open(null, true))
+
+  // A parameter BEFORE the last one used is not reported (ESLint's default, `after-used`):
+  // it holds its place in the signature, so it cannot be deleted, and the only "fix" would
+  // be a `_` rename. `every: (ms, tick) => { beat = tick }` must take `ms` to receive `tick`.
+  for (const groups of paramLists) {
+    let last = -1
+    groups.forEach((g, i) => {
+      if (g.some((b) => b.read)) last = i
+    })
+    for (let i = 0; i < last; i++)
+      for (const b of groups[i]) b.reportable = false
+  }
+  return { bindings, writes }
+}
+
+/** Call `fn` on every child node of an ESTree node. */
+function forEachChild(node: any, fn: (child: any) => void): void {
+  for (const key in node) {
+    if (key === 'loc') continue
+    const v = node[key]
+    if (Array.isArray(v)) {
+      for (const c of v) if (c && typeof c.type === 'string') fn(c)
+    } else if (v && typeof v === 'object' && typeof v.type === 'string') {
+      fn(v)
+    }
+  }
 }
 
 /**

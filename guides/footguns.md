@@ -138,10 +138,9 @@ The linter's `safe-assign-let-needs-type` rule warns:
 
 ```tjs
 let x                     // ⚠ let needs initializer or type annotation
-let y = undefined         // ⚠ same
-let z = null              // ⚠ same
 let result: ''            // ✓ type annotation, no init
 let count = 0             // ✓ inferable from init
+let y = null              // ℹ a note, not a warning: nothing checks what it later holds
 ```
 
 Once a `let` is "typed" (annotated or inferable), assigning literal
@@ -152,8 +151,21 @@ let name = 'world'
 name = undefined          // ⚠ Cannot assign undefined to typed let 'name'
 ```
 
+A let that is "a value or nothing" (a timer, a lock, a pending request) says so in its
+annotation, and may then be cleared. `| null` admits `null`; `| undefined` admits `undefined`
+and `void 0`, the same distinction a `0 | null` parameter makes at runtime:
+
+```tjs
+let timer: 0 | null = null
+timer = 1
+timer = null              // ✓ the annotation allows it
+```
+
 These are lint warnings: `tjs check` reports them, and under `TjsStrict` they are errors that
-fail the check. From code, call `lint()` from `tjs-lang/lang`.
+fail the check. The note about `let y = null` is not counted by `--max-warnings` and `tjs check`
+does not print it. From code, call `lint()` from `tjs-lang/lang`. The annotation is read by
+the linter only; it is not checked at runtime, so `let count: 0 = 0` followed by
+`count = 'x'` runs.
 
 ## 5. Classes that require `new`
 
@@ -174,7 +186,8 @@ new Point(1, 2)          // ✗ ERROR — the two forms are identical, so `new` 
 ```
 
 Scoped to classes declared in the file. For a built-in, `new` is **mandatory**:
-`new Float32Array(4)` throws without it, so those are untouched.
+`new Float32Array(4)` throws without it, so those are untouched, and nothing warns about
+them.
 
 ## 6. `var` hoisting and the temporal dead zone
 

@@ -35,6 +35,12 @@ describe('Language subset invariants (PRINCIPLES.md)', () => {
       `function fetchIt(u: ''): '' {\n  const r = httpFetch({ url: u })\n  return r\n}\nfunction main(url: '') {\n  const x = fetchIt(url)\n  return { x }\n}`,
     ],
     [
+      // `Date(x)` is AJS's date factory. TJS flags it (JavaScript's Date called as a function
+      // ignores its argument, #4584) but must not REFUSE it.
+      'the AJS Date factory',
+      `function main(iso: '') {\n  const when = Date(iso)\n  return { when }\n}`,
+    ],
+    [
       'consistent signature example still validates',
       `function add(a: 2, b: 3): 5 {\n  return a + b\n}\nfunction main(x: 0, y: 0) {\n  const s = add(x, y)\n  return { s }\n}`,
     ],

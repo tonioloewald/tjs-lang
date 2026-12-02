@@ -117,10 +117,8 @@ const now = new Date()
 // timezone-dependent.
 ```
 
-The full message goes on to suggest `Timestamp.now()`, `performance.now()` and `LegacyDate(x)`.
-One line of it is wrong: it suggests `Timestamp.from(iso)` to parse a string, but
-`Timestamp.from` takes numbers (year, month, day, …) and returns `NaN` for a string. To parse
-text, use `Timestamp.parse(text)`.
+The full message goes on to suggest `Timestamp.now()`, `Timestamp.parse(text)`,
+`performance.now()` and `LegacyDate(x)`.
 
 A `Date` is a mutable object (`d.setMonth(…)` changes it for everyone holding it), its months
 count from 0, and most of its methods answer in the timezone of whatever machine runs the code.
@@ -190,9 +188,9 @@ Some details worth knowing:
   `Timestamp.tryParse(text)` returns `null` instead. `LegalDate.today()` is today's date in UTC,
   and `LegalDate.todayIn('America/New_York')` is today's date in that timezone.
 - Only `new Date(…)` is refused. `Date.now()`, `Date.parse()` and `Date.UTC()` already return
-  numbers, so they compile, but the compiler warns and points you to `Timestamp.now()`,
-  `Timestamp.parse()` and `Timestamp.from()`. For measuring how long something took, use
-  `performance.now()`, which never jumps when the system clock is changed.
+  numbers, so they compile without comment. `performance.now()` never jumps when the system
+  clock is changed, which suits timing a piece of work; it may not advance while the device
+  sleeps, so it cannot tell you how long an app was suspended.
 - **When you need a real `Date`** (to hand one to a library that requires it, say), write
   `LegacyDate(x)`. It does exactly what `new Date(x)` does, and it is built in, so it needs no
   import. The name is deliberately long and easy to search for, so the choice shows up in

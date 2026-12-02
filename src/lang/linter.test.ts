@@ -6,78 +6,76 @@ import { describe, it, expect } from 'bun:test'
 import { lint, type LintDiagnostic } from './linter'
 
 describe('TJS Linter', () => {
-  describe('no-explicit-new rule', () => {
-    it('warns about explicit new keyword', () => {
-      const result = lint(`
-        function createPoint() {
-          return new Point(1, 2)
-        }
-      `)
+  /**
+   * `no-explicit-new` is RETIRED (#4233, #4562). `new X` on a class declared in the file is a
+   * compile error, the one place dropping `new` is right. Everywhere else the rule fired it was
+   * wrong: on a built-in the remedy throws (`Map()`, `Set()`, `Promise()`, typed arrays,
+   * `TextEncoder()`) or changes meaning (`Date()` returns a string), on an imported class it
+   * is a guess, and on a `Type` block it was the compiler's own `new RangeError`. tosijs-native
+   * got 119 of these on upgrading, every one on a built-in.
+   */
+  describe('no-explicit-new is retired', () => {
+    const newWarnings = (src: string, opts = {}) =>
+      lint(src, opts).diagnostics.filter((d) => d.rule === 'no-explicit-new')
 
-      const newWarnings = result.diagnostics.filter(
-        (d) => d.rule === 'no-explicit-new'
-      )
-      expect(newWarnings.length).toBe(1)
-      expect(newWarnings[0].severity).toBe('warning')
-      expect(newWarnings[0].message).toContain('Point')
-      expect(newWarnings[0].message).toContain('Unnecessary')
-    })
-
-    it('warns about multiple new expressions', () => {
-      const result = lint(`
-        function createThings() {
-          const a = new Foo()
-          const b = new Bar()
-          return [a, b]
-        }
-      `)
-
-      const newWarnings = result.diagnostics.filter(
-        (d) => d.rule === 'no-explicit-new'
-      )
-      expect(newWarnings.length).toBe(2)
-    })
-
-    it('handles member expression callees', () => {
-      const result = lint(`
-        function create() {
-          return new some.namespace.MyClass()
-        }
-      `)
-
-      const newWarnings = result.diagnostics.filter(
-        (d) => d.rule === 'no-explicit-new'
-      )
-      expect(newWarnings.length).toBe(1)
-      expect(newWarnings[0].message).toContain('MyClass')
-    })
-
-    it('can be disabled', () => {
-      const result = lint(
-        `
-        function create() {
-          return new Point()
-        }
-      `,
-        { noExplicitNew: false }
-      )
-
-      const newWarnings = result.diagnostics.filter(
-        (d) => d.rule === 'no-explicit-new'
-      )
-      expect(newWarnings.length).toBe(0)
-    })
-
-    it('includes location info', () => {
-      const result = lint(`function f() {
-  return new Point()
+    it('never flags a built-in constructor', () => {
+      expect(
+        newWarnings(`export function make() {
+  const m = new Map()
+  const s = new Set([1])
+  const p = new Promise((resolve) => resolve(1))
+  const b = new Uint8Array(4)
+  const t = new TextEncoder()
+  const e = new Error('x')
+  const r = new RangeError('y')
+  const x = new RegExp('a')
+  return [m, s, p, b, t, e, r, x]
 }`)
+      ).toEqual([])
+    })
 
-      const newWarnings = result.diagnostics.filter(
-        (d) => d.rule === 'no-explicit-new'
-      )
-      expect(newWarnings.length).toBe(1)
-      expect(newWarnings[0].line).toBe(2)
+    it('the remedy it gave throws for the built-ins that need `new`', () => {
+      // Why the rule could not stay: following it broke the code.
+      for (const call of [
+        'Map()',
+        'Set([1])',
+        'Promise((r) => r(1))',
+        'Uint8Array(4)',
+        'TextEncoder()',
+      ])
+        expect(() => new Function(`return ${call}`)()).toThrow(TypeError)
+    })
+
+    it('does not flag an unresolved or imported class, or a member constructor', () => {
+      expect(
+        newWarnings(`import { Point } from './point.tjs'
+export const p = new Point(1, 2)
+export const q = new Elsewhere()
+export const r = new some.namespace.MyClass()`)
+      ).toEqual([])
+    })
+
+    it('does not flag code generated from a Type block', () => {
+      // `Type` desugars to a predicate wrapper that throws `new RangeError(…)`.
+      expect(
+        newWarnings(`export const NAMES = ['a', 'b']
+export Type Name {
+  description: 'n'
+  predicate(x) { return NAMES.includes(x) }
+}`)
+      ).toEqual([])
+    })
+
+    it('`new` on a class declared in the file is the COMPILER’s error', () => {
+      const diags = lint('class Foo {}\nexport const d = new Foo()').diagnostics
+      expect(diags[0].rule).toBe('parse-error')
+      expect(diags[0].message).toContain('a class is CALLED')
+    })
+
+    it('the `noExplicitNew` option is still accepted', () => {
+      expect(
+        newWarnings('export const m = new Map()', { noExplicitNew: true })
+      ).toEqual([])
     })
   })
 
@@ -326,5 +324,306 @@ place(payload)`
       )
       expect(excess(result).length).toBe(0)
     })
+  })
+})
+
+/**
+ * #4233 / #4563: `tjs check --max-warnings 0` went from 0 to 38 warnings on tosijs-native
+ * (205 on the whole project) with no source change, because 0.14.0 wired the linter into
+ * `check` and the linter was not fit to count. Every row below is a reduced shape from that
+ * project's warnings.
+ */
+describe('no-unused-vars resolves names against the scope chain (#4563)', () => {
+  // The name is pulled out BEFORE the template: a regex literal holding a quote inside a
+  // `${ … }` desyncs `scanLiterals` (a known limit, see `templateEnd`), and this file is
+  // converted by the dogfood lane.
+  const nameIn = (message: string) => message.match(/'([^']+)'/)![1]
+  const unused = (src: string) =>
+    lint(src)
+      .diagnostics.filter((d) => d.rule === 'no-unused-vars')
+      .map((d) => `${d.line}:${nameIn(d.message)}`)
+
+  it('a name declared in two sibling functions is used in both', () => {
+    // The old resolver searched every scope in the file, latest first, so the use in `a`
+    // marked `b`'s `i` and `list`, and `a`'s were reported unused.
+    expect(
+      unused(`export function a(list) {
+  for (let i = 0; i < list.length; i++) list[i] = i
+  return list
+}
+export function b(list) {
+  for (let i = 0; i < list.length; i++) list[i] = 0
+  return list
+}`)
+    ).toEqual([])
+  })
+
+  it('the `defineConfig` shape: a parameter and a local shared by two functions', () => {
+    expect(
+      unused(`export function configProblems(config: { appId: '' }):! [''] {
+  const problems = []
+  if (!config.appId) problems.push('appId')
+  return problems
+}
+export function defineConfig(config: { appId: '' }):! { appId: '' } {
+  const problems = configProblems(config)
+  if (problems.length > 0) throw Error(problems.join('; '))
+  return config
+}`)
+    ).toEqual([])
+  })
+
+  it('sibling blocks, and a nested shadow', () => {
+    expect(
+      unused(`export function f(flag) {
+  if (flag) { const n = 1; console.log(n) } else { const n = 2; console.log(n) }
+  const v = 1
+  {
+    const v = 2
+    console.log(v)
+  }
+  return 0
+}`)
+    ).toEqual(['3:v']) // the OUTER v is the unused one
+  })
+
+  it('a switch in one function and a lowered `given` in the next (coordinator repro)', () => {
+    expect(
+      unused(`function k(x: '') {
+  switch (x) { case 'a': return 1
+  default: return 2 }
+}
+function g(x: '') {
+  given x { 'a', 'b' { return 1 } } else { return 2 }
+}
+console.log(g('b'), g('z'), k('a'))`)
+    ).toEqual([])
+  })
+
+  it('still reports what is really unused, at the line the user wrote', () => {
+    expect(
+      unused(`export function a(n) { return n }
+export function b(n) {
+  const leftover = 1
+  return 2
+}`)
+    ).toEqual(['2:n', '3:leftover'])
+  })
+
+  it('a parameter before the last one used is not reported (after-used)', () => {
+    // `every: (ms, tick) => …` must take `ms` to receive `tick`.
+    expect(
+      unused(`export const clock = { every: (ms, tick) => tick() }
+export const f = (a, b) => a`)
+    ).toEqual(['2:b'])
+  })
+
+  it('a write is not a read', () => {
+    const d = lint(`export function f() {
+  let seen = 0
+  seen = 1
+  return 2
+}`).diagnostics.filter((x) => x.rule === 'no-unused-vars')
+    expect(d.map((x) => x.message)).toEqual([
+      "'seen' is assigned but its value is never read",
+    ])
+  })
+})
+
+describe('no-unused-vars: exported names are used (#4233)', () => {
+  const unused = (src: string) =>
+    lint(src)
+      .diagnostics.filter((d) => d.rule === 'no-unused-vars')
+      .map((d) => d.message)
+
+  it('export const / function / class / Type, and export lists', () => {
+    expect(
+      unused(`export const NAMES = ['a', 'b']
+export function first(names: ['']):! '' { const head = names[0]; return \`\${head}!\` }
+export class Box { constructor(v: 0) { this.v = v } }
+export Type Name {
+  description: 'n'
+  predicate(x) { return NAMES.includes(x) }
+}
+const listed = 1
+const also = 2
+export { listed, also as renamed }
+const fallback = 3
+export default fallback`)
+    ).toEqual([])
+  })
+
+  it('an unexported, unused declaration is still reported', () => {
+    expect(unused(`const NAMES = ['a']\nType Name { example: 'x' }`)).toEqual([
+      "'NAMES' is declared but never used",
+      "'Name' is declared but never used",
+    ])
+  })
+})
+
+describe('no-unused-vars: reads that preprocessing consumes still count', () => {
+  const unused = (src: string) =>
+    lint(src)
+      .diagnostics.filter((d) => d.rule === 'no-unused-vars')
+      .map((d) => d.message)
+
+  it('a module-level name read only by a `test` block', () => {
+    expect(
+      unused(`const greeting = 'Hello'
+test 'greets' {
+  expect(greeting).toContain('Hell')
+}`)
+    ).toEqual([])
+  })
+
+  it('a Type read only by a parameter or return annotation', () => {
+    expect(
+      unused(`Type Point { example: { x: 0, y: 0 } }
+Type Failure { example: { error: '' } }
+export function at(p: Point = { x: 1, y: 2 }):! Point | Failure { return p }`)
+    ).toEqual([])
+  })
+
+  it('a property name a rewrite consumed does not make a same-named variable used', () => {
+    // `cache.miss!.name` becomes a bang call, so the user's `.name` has no counterpart.
+    expect(
+      unused(`const cache = { miss: null }
+const name = cache.miss!.name`)
+    ).toEqual(["'name' is declared but never used"])
+  })
+})
+
+describe('diagnostics are about the source the user wrote (#4233)', () => {
+  it('nothing is reported on code generated from a Type block', () => {
+    // A Type with an example generates `let __sc` (no initializer) and `new RangeError(…)`.
+    expect(
+      lint(`export const NAMES = ['a', 'b']
+export Type Name {
+  description: 'n'
+  predicate(x) { return NAMES.includes(x) }
+}
+export Type Port {
+  description: 'a port'
+  example: 8080
+  predicate(x) { return x > 0 && x < 65536 }
+}`).diagnostics
+    ).toEqual([])
+  })
+
+  it('nothing is reported on the `break`s a lowered `given` adds', () => {
+    expect(
+      lint(`export function g(x: '') {
+  given x { 'a', 'b' { return 1 } } else { return 2 }
+}`).diagnostics
+    ).toEqual([])
+  })
+
+  it('a generated `break` is not blamed on a `break` the user wrote in the next arm', () => {
+    // The alignment pairs the two `break`s (the same text, in order, after a `return`), so
+    // the diagnostic's own claim is re-checked in the user's source: not the same block.
+    expect(
+      lint(`export function first(xs) {
+  for (const x of xs) {
+    given x { 'a' { return 1 } } else { break }
+  }
+  return 0
+}`).diagnostics
+    ).toEqual([])
+  })
+
+  it('a real unreachable statement is still reported where it was written', () => {
+    const d = lint(`export function f(x: 0) {
+  given x { 1 { return 'one' } } else { return 'other' }
+  return 'never'
+  const after = 1
+}`).diagnostics.filter((x) => x.rule === 'no-unreachable')
+    expect(d.map((x) => [x.line, x.column])).toEqual([[4, 2]])
+  })
+
+  it('positions are the user’s, after a transform that adds lines', () => {
+    // `given` lowers to more lines than it was written in, which shifted every later line.
+    const d = lint(`export function g(x: '') {
+  given x {
+    'a', 'b' { return 1 }
+  } else { return 2 }
+}
+export function h() {
+  const leftover = 1
+  return 2
+}`).diagnostics
+    expect(d.map((x) => [x.rule, x.line, x.column])).toEqual([
+      ['no-unused-vars', 7, 8],
+    ])
+  })
+
+  it('a column after a removed return annotation is the user’s column', () => {
+    const d = lint(
+      `export function f(a: 0):! 0 { const unusedHere = 1; return a }`
+    ).diagnostics
+    expect(d.map((x) => [x.line, x.column])).toEqual([[1, 36]])
+  })
+})
+
+describe('safe-assign: nullable lets have a spelling (#4565)', () => {
+  const rules = (src: string) =>
+    lint(src)
+      .diagnostics.filter((d) => d.rule.startsWith('safe-assign'))
+      .map((d) => `${d.line}:${d.severity}:${d.rule}`)
+
+  it('`| null` admits null', () => {
+    expect(
+      rules(`let timer: 0 | null = null
+export function start() { timer = 1 }
+export function stop() { timer = null; return timer }`)
+    ).toEqual([])
+  })
+
+  it('`| undefined` admits undefined and void 0', () => {
+    expect(
+      rules(`let pending: {} | undefined = undefined
+export function clear() { pending = undefined; pending = void 0; return pending }`)
+    ).toEqual([])
+  })
+
+  it('the union admits only the nullish it names (as the runtime does)', () => {
+    // A `0 | null` parameter refuses undefined at runtime; the lint rule agrees.
+    expect(
+      rules(`let timer: 0 | null = null
+export function stop() { timer = undefined; return timer }
+let pending: 0 | undefined = undefined
+export function clear() { pending = null; return pending }`)
+    ).toEqual([
+      '2:warning:safe-assign-no-nullish',
+      '4:warning:safe-assign-no-nullish',
+    ])
+  })
+
+  it('an unannotated `let x = null` is an INFO note, in every mode', () => {
+    // Nothing rejects a later assignment to it, so it is advice; it must not fail a gate.
+    const src = `export function f() { let lock = null; lock = 1; lock = null; return lock }`
+    for (const strict of [false, true]) {
+      const r = lint(src, { strict })
+      expect(r.diagnostics.map((d) => `${d.severity}:${d.rule}`)).toEqual([
+        'info:safe-assign-let-needs-type',
+      ])
+      expect(r.valid).toBe(true)
+    }
+  })
+
+  it('"typed" belongs to the declaration, not the name', () => {
+    // `let t: 0` in `a` used to make `b`'s unannotated `let t = null` count as typed.
+    expect(
+      rules(`function a() { let t: 0 = 0; return t }
+function b() { let t = null; t = 5; t = null; return t }
+export const both = [a(), b()]`)
+    ).toEqual(['2:info:safe-assign-let-needs-type'])
+  })
+
+  it('a parameter is not a typed let because some function has a typed let of that name', () => {
+    expect(
+      rules(`function a() { let x = 'hi'; return x }
+function b(x) { x = null; return x }
+export const both = [a(), b(1)]`)
+    ).toEqual([])
   })
 })

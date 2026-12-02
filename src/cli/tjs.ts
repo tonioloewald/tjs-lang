@@ -59,6 +59,12 @@ Options:
                   Fail if more than n warnings (check command only). Lets CI gate
                   on type degradation without making every warning fatal — same
                   shape as eslint's flag, so a project can adopt gradually.
+                  A lint warning can be silenced on one line, with a reason:
+                    // tjs-ignore no-unused-vars: kept for the next commit
+                  (trailing, or alone on the line above). Suppressed warnings are
+                  not counted; check prints how many. Rules: no-unused-vars,
+                  no-unreachable, safe-assign-let-needs-type,
+                  safe-assign-no-nullish, dict-default-excess-key.
   --verbose, -V   Verbose output. For 'check' over a DIRECTORY this turns the
                   per-function signature narration back on; it is off by default
                   there because the answer you want from a directory is "did

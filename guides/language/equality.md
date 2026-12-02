@@ -405,19 +405,18 @@ const now = new Date()
 //
 //   import { Timestamp } from 'tjs-lang'
 //   const t = Timestamp.now()          // wall-clock, epoch ms
-//   const t = Timestamp.from(iso)      // parse
+//   const t = Timestamp.parse(iso)     // parse
 //
-// Or `performance.now()` for a monotonic counter — no import needed. To keep Date
-// deliberately: `LegacyDate(x)` — named and greppable, like every other escape in this
-// language.
+// Or `performance.now()` for a monotonic counter, which may not advance while the device
+// sleeps — no import needed. To keep Date deliberately: `LegacyDate(x)` — named and
+// greppable, like every other escape in this language.
 ```
 
 For moments in time, use `Timestamp` (a number of milliseconds) or, for calendar dates,
 `LegalDate` (a `'YYYY-MM-DD'` string), both imported from `tjs-lang`;
 [Built-in Types](/built-in-types/) covers them. When a library needs a real `Date`,
-`LegacyDate(x)` does exactly what `new Date(x)` does and needs no import. `Date.now()`
-returns a number, so it is allowed, with a warning that suggests `Timestamp.now()` or, for
-elapsed time, `performance.now()`.
+`LegacyDate(x)` does exactly what `new Date(x)` does and needs no import. `Date.now()`,
+`Date.parse()` and `Date.UTC()` return numbers, so they are allowed without comment.
 
 ```tjs:inline
 const d = LegacyDate('2024-01-15T00:00:00Z')
@@ -537,9 +536,9 @@ catch typos in capitalised names, declare your constants with `const`.
 
 ### `let` with no value is flagged by the linter
 
-This rule is lint-only: it comes from the `lint()` function exported by `tjs-lang/lang`.
-`tjs check` and `tjs run` do not run the linter, so a bare `let x` compiles and runs without comment
-there.
+This rule comes from the linter: `tjs check` runs it on `.tjs` files, and so does the `lint()`
+function exported by `tjs-lang/lang`. The compiler does not, so a bare `let x` compiles and
+runs without comment under `tjs run`.
 
 `let x` on its own gives no hint whether you forgot the value, mean to assign it later, or
 want it to be `undefined`. The linter's `safe-assign-let-needs-type` rule asks for either an
@@ -557,11 +556,14 @@ Without those, the linter warns:
 
 ```text
 let x          // warning: 'let x' has no initializer or type annotation
-let y = null   // warning: initialized to null with no type annotation
+let y = null   // note (not counted by --max-warnings): starts as null with no type annotation
 ```
 
 A companion rule, `safe-assign-no-nullish`, warns when a `let` that has a type (from its
-initializer or example) is later assigned a literal `undefined` or `null`.
+initializer or example) is later assigned a literal `undefined` or `null`. A let that may
+hold nothing says so in its example: `let timer: 0 | null = null` may be set back to `null`
+(and `| undefined` admits `undefined`). The example is read by the linter only; it is not
+checked when the program runs.
 
 ## Gotchas
 
@@ -653,11 +655,12 @@ port.
 | boxed `false` is truthy       | falsy in every truthiness test                      | none                                                |
 | `new String(x)` etc.          | refused                                             | `Object(x)` for a deliberate wrapper                |
 | `new Date(x)`                 | refused                                             | `LegacyDate(x)`, or `Timestamp` / `LegalDate`       |
-| `Date.now()`                  | allowed, with a warning                             | `Timestamp.now()` or `performance.now()`            |
+| `Date(x)` without `new`       | a warning: it ignores `x` and returns now, as text  | `LegacyDate(x)`                                     |
+| `Date.now()`                  | unchanged                                           | not needed                                          |
 | `var`                         | refused                                             | none: `let` and `const`                             |
 | `eval(code)`                  | refused                                             | none: `Eval()` is the sandboxed tool                |
 | `new Function(code)`          | allowed, with a warning                             | `SafeFunction` for untrusted code (not a drop-in)   |
 | line starting `(` `[` `` ` `` | starts a new statement, with a warning              | to continue, put it on one line; to separate, start it with `;` |
 | `switch`                      | unchanged (`===`, fallthrough), with a warning      | `given` compares with `==`, no fallthrough          |
 | `Capital = 1` undeclared      | `const Capital = 1`                                 | declare it with `let`                               |
-| `let x` with no value         | lint warning (`lint()` only)                        | give it a value or a colon example                  |
+| `let x` with no value         | lint warning (`tjs check`, `lint()`)                | give it a value or a colon example                  |
