@@ -281,6 +281,7 @@ bun run functions:serve     # Local functions emulator
 - `src/lang/emitters/from-ts.ts` - TypeScript to TJS/JS transpiler with class metadata extraction
 - `src/lang/emitters/dts.ts` - .d.ts declaration file generator from TJS transpilation results
 - `src/lang/inference.ts` - Type inference from example values
+- `src/lang/example-reader.ts` - THE reader for an example expression (#4578): `readExample` (value to emit, acorn node, `key = value` defaults) and `readExampleAt` (the extent rule). Type, Generic and Union examples, return examples, signature tests and the linter all go through it, so a return example accepts what a Type example accepts. AJS's `extractReturnTypeValue` stays separate on purpose (linear and charged; this reader runs acorn per candidate end), held to the same extent by a differential test
 - `src/lang/json-schema.ts` - JSON Schema generation from TypeDescriptors and example values
 - `src/lang/linter.ts` - Static analysis over the USER's source (0.14.1): scope-correct unused vars, unreachable code, safe-assign (annotated `let`s are checked statically, never at run time), dict-default-excess-key, and `// tjs-ignore <rule>: <reason>` suppression (`LINT_RULES`). `no-explicit-new` is retired: its advice broke code
 - `src/lang/source-align.ts` - Aligns the user's source with the preprocessed source token by token, so a lint diagnostic found in generated code is dropped and the rest report the line the user wrote
