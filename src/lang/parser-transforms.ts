@@ -7,6 +7,10 @@
 
 import { SyntaxError } from './types'
 import {
+  blankKeepingNewlines,
+  countNewlines,
+  keepLineCount,
+  replaceKeepingLines,
   findUnsafeSpans,
   maskLiterals,
   maskLiteralsKeepComments,
@@ -461,6 +465,8 @@ export function extractWasmBlocks(source: string): {
       assertNoDiscardedValue(source, body, bodyStart)
       let fallbackBody: string | undefined
       let matchEnd = j
+      /** Where the code the dispatch runs as JavaScript begins (see `dispatch` below). */
+      let jsStart = bodyStart
 
       // Check for optional 'fallback {' block
       const fallbackMatch = source.slice(j).match(/^\s*fallback\s*\{/)
@@ -479,6 +485,7 @@ export function extractWasmBlocks(source: string): {
         if (braceDepth === 0) {
           fallbackBody = source.slice(fallbackStart, k - 1)
           matchEnd = k
+          jsStart = fallbackStart
         }
       }
 
@@ -527,9 +534,16 @@ export function extractWasmBlocks(source: string): {
       // author's own JavaScript and keeps TJS semantics.
       const fallbackFn =
         fallbackBody === undefined ? `(${WASM_JS_MARKER}) =>` : '() =>'
-      const dispatch = `((globalThis.__tjs_wasm_enabled !== false && globalThis.${block.id}) ? ${wasmCall} : (${fallbackFn} {${fallbackCode}})())`
+      // The JavaScript it runs starts on the line it was written on (#4564): the lines before
+      // it (`wasm {`, and with an explicit fallback the whole wasm body) are carried as
+      // newlines ahead of the fallback function. Dropping them moved every later line up.
+      const dispatch = `((globalThis.__tjs_wasm_enabled !== false && globalThis.${
+        block.id
+      }) ? ${wasmCall} : ${'\n'.repeat(
+        countNewlines(source.slice(matchStart, jsStart))
+      )}(${fallbackFn} {${fallbackCode}})())`
 
-      result += dispatch
+      result += keepLineCount(source.slice(matchStart, matchEnd), dispatch)
       i = matchEnd
       blockId++
     } else {
@@ -734,7 +748,9 @@ export function extractWasmFunctions(source: string): {
       ', '
     )}) { return globalThis.${id}(${argNames.join(', ')}) }`
 
-    result += wrapper
+    // One line in place of the declaration's several, padded with the lines it covered so
+    // everything after it keeps its line number (#4564).
+    result += keepLineCount(source.slice(matchStart, k), wrapper)
     i = k
   }
 
@@ -885,19 +901,25 @@ export function composeImportedWasmFunctions(
         )
       }
 
-      const wrapperBlock = wrappers.join('\n')
+      // Wrappers share a line, and the statement keeps the lines it covered (the pattern's
+      // `\s*` edges can take blank lines with it): a line added or dropped here moved every
+      // diagnostic below the import (#4564). Joined by `; `, not a space: the emitter appends
+      // each function's metadata right after its closing brace, and that expression statement
+      // needs a terminator before the next declaration on the same line.
+      const wrapperBlock = wrappers.join('; ')
 
       if (remainingBindings.length === 0) {
         // All names were composed — drop the import statement entirely
-        return wrapperBlock ? `${indent}${wrapperBlock}` : `${indent}`
+        return keepLineCount(match, `${indent}${wrapperBlock}`)
       }
       // Some names remain — keep them as a smaller import
       const trimmedImport = `${indent}import { ${remainingBindings.join(
         ', '
       )} } from '${spec}'`
-      return wrapperBlock
-        ? `${trimmedImport}\n${indent}${wrapperBlock}`
-        : trimmedImport
+      return keepLineCount(
+        match,
+        wrapperBlock ? `${trimmedImport}; ${wrapperBlock}` : trimmedImport
+      )
     }
   )
 
@@ -1903,8 +1925,12 @@ export function transformTypeofKeyword(source: string): string {
     const replacement = /^[A-Za-z_$][\w$]*$/.test(op)
       ? `(typeof ${op} === 'undefined' ? 'undefined' : ${rt('TypeOf')}(${op}))`
       : `${rt('TypeOf')}(${m.operand})`
+    // Padded with any line break between `typeof` and its operand, which the rebuilt call
+    // would otherwise drop (#4564).
     result =
-      result.slice(0, m.keywordStart) + replacement + result.slice(m.operandEnd)
+      result.slice(0, m.keywordStart) +
+      keepLineCount(source.slice(m.keywordStart, m.operandEnd), replacement) +
+      result.slice(m.operandEnd)
   }
   return result
 }
@@ -2453,11 +2479,6 @@ export function lineKeeper(source: string) {
   let srcPos = 0
   let srcLines = 0
   let outLines = 0
-  const countNewlines = (text: string) => {
-    let n = 0
-    for (let k = 0; k < text.length; k++) if (text.charCodeAt(k) === 10) n++
-    return n
-  }
   return {
     emit(text: string): string {
       outLines += countNewlines(text)
@@ -3712,7 +3733,6 @@ export function transformExtendDeclarations(source: string): {
       continue
     }
 
-    const indent = extendMatch[1]
     const typeName = extendMatch[2]
     const blockStart = i + extendMatch[0].length - 1 // position of {
 
@@ -3721,7 +3741,15 @@ export function transformExtendDeclarations(source: string): {
 
     // Parse methods from the block body
     // Match: methodName(params) { body } or async methodName(params) { body }
-    const methods: { name: string; isAsync: boolean; fullText: string }[] = []
+    // `start`/`end` locate each method in `bodySource`, so the replacement can be laid out
+    // line for line (#4564).
+    const methods: {
+      name: string
+      isAsync: boolean
+      fullText: string
+      start: number
+      end: number
+    }[] = []
     let j = 0
     const bodySource = source.slice(blockStart + 1, blockEnd - 1)
     const bodyMasked = maskedSource.slice(blockStart + 1, blockEnd - 1)
@@ -3807,10 +3835,19 @@ export function transformExtendDeclarations(source: string): {
         .join(', ')
       const asyncPrefix = isAsync ? 'async ' : ''
       const methodBody = bodySource.slice(afterParams + 1, methodBodyEnd - 1)
+      const start = j + methodMatch[1].length
       methods.push({
         name: methodName,
         isAsync,
-        fullText: `${methodName}: ${asyncPrefix}function(${transformedParams}) {${methodBody}}`,
+        // The head is rebuilt (params on one line), padded with the lines it covered, and the
+        // body is copied as written — so the body keeps its line numbers (#4564).
+        fullText:
+          keepLineCount(
+            bodySource.slice(start, afterParams + 1),
+            `${methodName}: ${asyncPrefix}function(${transformedParams}) {`
+          ) + `${methodBody}}`,
+        start,
+        end: methodBodyEnd,
       })
 
       j = methodBodyEnd
@@ -3826,19 +3863,32 @@ export function transformExtendDeclarations(source: string): {
       extSet.add(m.name)
     }
 
-    // Generate the __ext object (or merge into existing)
-    const methodEntries = methods.map((m) => `  ${m.fullText}`).join(',\n')
-    let replacement: string
-    if (isFirstForType) {
-      replacement = `${indent}const __ext_${typeName} = {\n${methodEntries}\n${indent}}\n`
-    } else {
-      // Merge into existing: Object.assign(__ext_TypeName, { ... })
-      replacement = `${indent}Object.assign(__ext_${typeName}, {\n${methodEntries}\n${indent}})\n`
+    // Generate the __ext object (or merge into existing: Object.assign(__ext_TypeName, {…})),
+    // LINE FOR LINE (#4564). The block used to be re-emitted with a line per method, a line
+    // for its close, and a line per registration call, so every diagnostic below an `extend`
+    // named the wrong line. Now each method sits where it was written (with a trailing comma,
+    // which an object literal allows), the text between methods keeps its newlines, and the
+    // registration calls follow the closing brace on its own line.
+    // The leading whitespace (`extendMatch[1]`, newlines included) is kept verbatim.
+    let replacement = replaceKeepingLines(
+      source.slice(i, blockStart + 1),
+      isFirstForType
+        ? `const __ext_${typeName} = {`
+        : `Object.assign(__ext_${typeName}, {`
+    )
+    let at = 0
+    for (const m of methods) {
+      replacement +=
+        blankKeepingNewlines(bodySource.slice(at, m.start)) + m.fullText + ','
+      at = m.end
     }
+    replacement +=
+      blankKeepingNewlines(bodySource.slice(at)) +
+      (isFirstForType ? '};' : '});')
 
     // Generate registration calls
     for (const m of methods) {
-      replacement += `${indent}if (__tjs?.registerExtension) { __tjs.registerExtension('${typeName}', '${m.name}', __ext_${typeName}.${m.name}) }\n`
+      replacement += ` if (__tjs?.registerExtension) { __tjs.registerExtension('${typeName}', '${m.name}', __ext_${typeName}.${m.name}) }`
       // `asCompared` ALSO lands in the file-local projection table, unconditionally.
       //
       // The line above is gated on a shared runtime being installed; a standalone emitted
@@ -3847,7 +3897,7 @@ export function transformExtendDeclarations(source: string): {
       // and what stops this being a feature that silently only works when someone happens
       // to have called `installRuntime()`.
       if (m.name === 'asCompared') {
-        replacement += `${indent}if (typeof ${RT_NS} !== 'undefined' && ${RT_NS}.__ac) { ${RT_NS}.__ac['${typeName}'] = __ext_${typeName}.asCompared }\n`
+        replacement += ` if (typeof ${RT_NS} !== 'undefined' && ${RT_NS}.__ac) { ${RT_NS}.__ac['${typeName}'] = __ext_${typeName}.asCompared }`
       }
     }
 
@@ -4904,14 +4954,16 @@ export function transformPolymorphicFunctions(
     const asyncPrefix = variant.isAsync ? 'async ' : ''
     // Rename: function greet(...) -> function greet$1(...)
     // Strip "export" from variants — only the dispatcher is exported
-    // Use $$ in replacement to produce literal $ (avoid backreference interpretation)
+    // A replacer function, so `$` in the name is literal; it keeps any line break the
+    // matched head spanned (#4564).
     const renamed = variant.text.replace(
       new RegExp(
         `(?:export\\s+)?${
           asyncPrefix ? asyncPrefix.replace(/\s+$/, '\\s+') : ''
         }function\\s+${name}\\s*\\(`
       ),
-      `${asyncPrefix}function ${name}$$${variant.index}(`
+      (head) =>
+        keepLineCount(head, `${asyncPrefix}function ${name}$${variant.index}(`)
     )
     result =
       result.slice(0, variant.start) + renamed + result.slice(variant.end)
@@ -5209,7 +5261,6 @@ export function transformPolymorphicConstructors(
   // Collect all class info first
   const classInfos: {
     className: string
-    extendsClause: string
     bodyStart: number
     bodyEnd: number
     body: string
@@ -5217,20 +5268,18 @@ export function transformPolymorphicConstructors(
 
   while ((classMatch = classRegex.exec(maskedSource)) !== null) {
     const className = classMatch[1]
-    const extendsClause = classMatch[2]?.trim() || ''
     const bodyStart = classMatch.index + classMatch[0].length - 1
 
     const bodyEnd = findFunctionBodyEnd(source, bodyStart)
     const body = source.slice(bodyStart, bodyEnd)
 
-    classInfos.push({ className, extendsClause, bodyStart, bodyEnd, body })
+    classInfos.push({ className, bodyStart, bodyEnd, body })
   }
 
   // Process in reverse order to preserve positions
   let result = source
   for (let ci = classInfos.length - 1; ci >= 0; ci--) {
-    const { className, extendsClause, bodyStart, bodyEnd, body } =
-      classInfos[ci]
+    const { className, bodyStart, bodyEnd, body } = classInfos[ci]
 
     // Find all constructor declarations in the class body
     const ctorPattern = /\bconstructor\s*\(/g
@@ -5251,6 +5300,7 @@ export function transformPolymorphicConstructors(
       paramStr: string
       bodyText: string
       fullStart: number // relative to class body
+      braceStart: number // the body's `{`, relative to class body
       fullEnd: number // relative to class body
     }
     const ctors: CtorInfo[] = []
@@ -5282,55 +5332,42 @@ export function transformPolymorphicConstructors(
         paramStr,
         bodyText,
         fullStart: pos,
+        braceStart,
         fullEnd: ctorBodyEnd,
       })
     }
 
-    // Remove the extra constructors, keeping the first constructor and other methods
-    let cleanBody = body
-    for (let i = ctors.length - 1; i >= 1; i--) {
-      const ctor = ctors[i]
-      // Find start of this constructor (including leading whitespace)
-      let start = ctor.fullStart
-      while (start > 0 && cleanBody[start - 1] === ' ') start--
-      if (start > 0 && cleanBody[start - 1] === '\n') start--
-
-      cleanBody = cleanBody.slice(0, start) + cleanBody.slice(ctor.fullEnd)
-    }
-
-    // Generate factory functions for constructors 2..N
-    let factories = ''
     for (let i = 1; i < ctors.length; i++) {
-      const ctor = ctors[i]
       // Parse params for type checking in dispatcher
-      const hasRest = ctor.paramStr.includes('...')
-      if (hasRest) {
-        const loc = locAt(source, bodyStart + ctor.fullStart)
+      if (ctors[i].paramStr.includes('...')) {
+        const loc = locAt(source, bodyStart + ctors[i].fullStart)
         throw new SyntaxError(
           `Rest parameters are not supported in polymorphic constructors for '${className}'.`,
           loc
         )
       }
+    }
 
-      // The factory function creates the object manually
-      // For base classes: use Object.create + call constructor body
-      // Simpler: just use new ClassName() with the first ctor's params mapped
-      // Actually simplest: the factory body IS the constructor body but with
-      // `this.x = ...` replaced by building an object... No, that doesn't work
-      // for inheritance.
-      //
-      // Best approach: factory creates via new, then applies the extra ctor body
-      factories += `\nfunction ${className}$ctor$${ctor.index}(${ctor.paramStr}) {`
-      factories += `\n  const __obj = Object.create(${className}.prototype)`
-      if (extendsClause) {
-        // For derived classes, we can't easily call super() outside constructor
-        // Just call the constructor body and hope it sets fields
-        // Actually — the factory can just do: new ClassName(defaultArgs) then overwrite
-        // Let's use a simpler approach: the factory just does new + field assignment
-      }
-      factories += `\n  ;(function() {${ctor.bodyText}}).call(__obj)`
-      factories += `\n  return __obj`
-      factories += `\n}\n`
+    // Constructors 2..N become factories, rewritten IN PLACE (#4564). Each is a function a
+    // `static {}` block stores on the dispatcher (a hoisted function declaration, so it exists
+    // when the block runs). The factory creates the object with `Object.create` and runs the
+    // constructor's own body on it, as before.
+    //
+    // They used to be cut out of the class and re-emitted as functions after it, with the
+    // dispatcher, which added lines below the class and took them from inside it, so every
+    // diagnostic below a class with two constructors named a line up to a dozen too late, and
+    // one inside a factory pointed below the class. In place, the body keeps its lines; the
+    // generated head and tail sit on the constructor's first and last lines.
+    let cleanBody = body
+    for (let i = ctors.length - 1; i >= 1; i--) {
+      const ctor = ctors[i]
+      const head = `static { ${className}$dispatch.c${ctor.index} = function (${ctor.paramStr}) { const __obj = Object.create(${className}.prototype); ;(function() {`
+      cleanBody =
+        cleanBody.slice(0, ctor.fullStart) +
+        keepLineCount(body.slice(ctor.fullStart, ctor.braceStart + 1), head) +
+        ctor.bodyText +
+        '}).call(__obj); return __obj } }' +
+        cleanBody.slice(ctor.fullEnd)
     }
 
     // Generate the polymorphic dispatcher for the Proxy's apply trap
@@ -5353,31 +5390,32 @@ export function transformPolymorphicConstructors(
       if (i === 0) {
         // First constructor — use Reflect.construct
         dispatchBranches.push(
-          `    if (${checks.join(' && ')}) return Reflect.construct(t, a)`
+          `if (${checks.join(' && ')}) return Reflect.construct(t, a);`
         )
       } else {
         // Factory function
         const args = params.map((_, k) => `a[${k}]`).join(', ')
         dispatchBranches.push(
-          `    if (${checks.join(' && ')}) return ${className}$ctor$${
+          `if (${checks.join(' && ')}) return ${className}$dispatch.c${
             ctor.index
-          }(${args})`
+          }(${args});`
         )
       }
     }
 
-    // Generate the dispatcher function
-    factories += `\nfunction ${className}$dispatch(t, a) {\n`
-    factories += dispatchBranches.join('\n') + '\n'
-    factories += `    return __tjs.typeError('${className}', 'no matching constructor', a)\n`
-    factories += `}\n`
+    // The dispatcher, on ONE line after the class's closing brace, so it adds no line (#4564).
+    // The trailing `;` ends the metadata statement the emitter appends after the function, in
+    // case more code follows the class on its line.
+    const dispatcher = ` function ${className}$dispatch(t, a) { ${dispatchBranches.join(
+      ' '
+    )} return __tjs.typeError('${className}', 'no matching constructor', a) };`
 
-    // Replace the class body and append factories
-    result = result.slice(0, bodyStart) + cleanBody + result.slice(bodyEnd)
-
-    // Insert factories after the class
-    const insertPos = bodyStart + cleanBody.length
-    result = result.slice(0, insertPos) + factories + result.slice(insertPos)
+    // Replace the class body and put the dispatcher after it
+    result =
+      result.slice(0, bodyStart) +
+      cleanBody +
+      dispatcher +
+      result.slice(bodyEnd)
   }
 
   return { source: result, polyCtorClasses }
@@ -6405,10 +6443,15 @@ export function transformLetTypeAnnotations(source: string): {
               if (exEnd > exStart) {
                 const example = source.slice(exStart, exEnd).trim()
                 annotations.set(varName, example)
+                // Blanked, not deleted: an example over several lines
+                // (`let x: {\n  a: 0\n} = …`) took its lines with it, and every line
+                // below moved up (#4564). `let x\n = …` is still one declaration.
                 replacements.push({
                   start: nameEnd,
                   end: exEnd,
-                  replacement: '',
+                  replacement: blankKeepingNewlines(
+                    source.slice(nameEnd, exEnd)
+                  ),
                 })
                 i = exEnd
                 continue

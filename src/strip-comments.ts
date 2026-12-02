@@ -1095,8 +1095,11 @@ export function stripUnsafeMarkers(source: string): string {
   for (const [a] of spans) {
     // Blank just the keyword and its trailing whitespace; offsets are preserved so every
     // position reported by later stages still lines up with the author's source.
+    // A line break after the keyword stays one (#4564).
     const kw = /^unsafe\s+/.exec(source.slice(a))
-    if (kw) for (let k = a; k < a + kw[0].length; k++) out[k] = ' '
+    if (kw)
+      for (let k = a; k < a + kw[0].length; k++)
+        if (out[k] !== '\n') out[k] = ' '
   }
   return out.join('')
 }
@@ -1148,4 +1151,53 @@ export function hashbangOf(source: string): string {
  */
 export function commentSafe(text: string): string {
   return text.replace(/\*\//g, '* /')
+}
+
+/**
+ * The line-preserving primitives: what a source-rewriting pass emits in place of text it
+ * removes or reshapes, so that everything AFTER the rewrite stays on its own line (#4564).
+ *
+ * Every line number a user reads (a lint warning, the `file:LINE:fn.param` in a runtime type
+ * error, a compile error) is acorn's `loc` in the PREPROCESSED source, so a pass that drops a
+ * newline moves every later line up by one. The parameter rewrite joined a typed parameter list
+ * onto one line, so a signature over N lines (Prettier wraps long ones that way) made every
+ * diagnostic below it name a line N-1 too early. Guarded construct by construct in
+ * `src/lang/source-lines.test.ts`.
+ */
+
+/** `text` with every character except `\n` replaced by a space: same length, same lines. */
+export function blankKeepingNewlines(text: string): string {
+  return text.replace(/[^\n]/g, ' ')
+}
+
+/** How many `\n` are in `text`. */
+export function countNewlines(text: string): number {
+  let n = 0
+  for (let k = 0; k < text.length; k++) if (text.charCodeAt(k) === 10) n++
+  return n
+}
+
+/**
+ * `rewritten`, followed by the newlines `original` had and the rewrite lost, so whatever
+ * follows lands on the line it had in `original`. A rewrite that kept (or added) newlines is
+ * returned unchanged: this pads, it never removes.
+ */
+export function keepLineCount(original: string, rewritten: string): string {
+  const lost = countNewlines(original) - countNewlines(rewritten)
+  return lost > 0 ? rewritten + '\n'.repeat(lost) : rewritten
+}
+
+/**
+ * `rewritten` in place of `original`, starting on the line `original`'s text started on: the
+ * leading whitespace is kept verbatim, then the rest is replaced as by `keepLineCount`.
+ */
+export function replaceKeepingLines(
+  original: string,
+  rewritten: string
+): string {
+  const text = original.trimStart()
+  return (
+    original.slice(0, original.length - text.length) +
+    keepLineCount(text, rewritten)
+  )
 }

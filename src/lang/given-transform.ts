@@ -45,7 +45,12 @@
  * Detection runs over the MASKED view, so a `given` inside a string or comment is invisible
  * to it — the repo's dominant defect class, headed off rather than discovered later.
  */
-import { maskLiterals, matchingBrace } from '../strip-comments'
+import {
+  blankKeepingNewlines,
+  maskLiterals,
+  replaceKeepingLines,
+  matchingBrace,
+} from '../strip-comments'
 import { GIVEN } from './keywords'
 
 export interface GivenWarning {
@@ -122,7 +127,15 @@ function lowerOnce(source: string, warnings: GivenWarning[]): string {
 
     const body = source.slice(j + 1, bodyEnd)
     const bodyMasked = masked.slice(j + 1, bodyEnd)
-    const arms: string[] = []
+    // Lowered IN PLACE, line for line (#4564): every piece of the `given` is replaced by its
+    // `switch` counterpart padded with the newlines it covered, and the arm bodies are copied
+    // as they are. The lowering used to join the arms with one `\n` each, drop the lines
+    // between them and add a line per arm (`\nbreak }`), so every diagnostic below a `given`
+    // named the wrong line.
+    let lowered = replaceKeepingLines(
+      source.slice(kw, j + 1),
+      `switch (__tjs.swKey(${disc})) {`
+    )
     let k = 0
     let armCount = 0
 
@@ -154,11 +167,19 @@ function lowerOnce(source: string, warnings: GivenWarning[]): string {
             return selfKeying(t) ? `case ${t}:` : `case __tjs.swKey(${t}):`
           })
           .join(' ')
-        arms.push(`${cases} { ${armBody}\nbreak }`)
+        // `;break`, not a new line: the `;` ends the arm's last statement just as the line
+        // break did, without adding a line.
+        lowered +=
+          replaceKeepingLines(body.slice(k, b + 1), `${cases} {`) +
+          armBody +
+          ';break }'
         armCount++
+      } else {
+        lowered += blankKeepingNewlines(body.slice(k, armEnd + 1))
       }
       k = armEnd + 1
     }
+    lowered += blankKeepingNewlines(body.slice(k))
 
     if (armCount === 0) {
       warnings.push({
@@ -170,23 +191,21 @@ function lowerOnce(source: string, warnings: GivenWarning[]): string {
 
     // `else { … }` immediately after the body is the remaining case.
     let end = bodyEnd + 1
-    let dflt = ''
     const after = masked.slice(end)
     const om = /^\s*else\s*\{/.exec(after)
-    if (om) {
-      const ob = end + om[0].length - 1
-      const oe = matchingBrace(masked, ob)
-      if (oe !== -1) {
-        dflt = `default: { ${source.slice(ob + 1, oe)} }`
-        end = oe + 1
-      }
+    const ob = om ? end + om[0].length - 1 : -1
+    const oe = om ? matchingBrace(masked, ob) : -1
+    if (oe !== -1) {
+      lowered +=
+        replaceKeepingLines(source.slice(bodyEnd, ob + 1), ' default: {') +
+        source.slice(ob + 1, oe) +
+        ' } }'
+      end = oe + 1
+    } else {
+      lowered += '}'
     }
 
-    out +=
-      source.slice(cursor, kw) +
-      `switch (__tjs.swKey(${disc})) {\n${arms.join('\n')}${
-        dflt ? '\n' + dflt : ''
-      }\n}`
+    out += source.slice(cursor, kw) + lowered
     cursor = end
   }
 
