@@ -161,6 +161,15 @@ export {
   type TJSError,
 } from './runtime'
 export {
+  wasmReady,
+  isWasmEnabled,
+  setWasmEnabled,
+  wasmStatus,
+  type WasmStatus,
+  type WasmModuleStatus,
+  type WasmModuleState,
+} from './wasm-runtime'
+export {
   compileToWasm,
   instantiateWasm,
   registerWasmBlock,

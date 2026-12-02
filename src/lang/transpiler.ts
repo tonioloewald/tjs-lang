@@ -147,6 +147,19 @@ export {
 } from './runtime'
 export type { TJSError } from './runtime'
 
+// WASM readiness, the enable switch and per-module status (#11). Here as well as in
+// `tjs-lang/runtime` because this is also the self-contained browser bundle, where a host page
+// that transpiles live examples drives WASM from.
+export {
+  wasmReady,
+  isWasmEnabled,
+  setWasmEnabled,
+  wasmStatus,
+  type WasmStatus,
+  type WasmModuleStatus,
+  type WasmModuleState,
+} from './wasm-runtime'
+
 // Types
 export type {
   TypeDescriptor,

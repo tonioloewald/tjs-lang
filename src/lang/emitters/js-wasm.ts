@@ -100,6 +100,11 @@ export function generateWasmBootstrap(blocks: WasmBlock[]): {
 
   const imports = anyNeedsMemory ? '{env:{memory:__wasmMem}}' : '{}'
 
+  // The declared names of the module's `wasm function`s, for its status record.
+  const functionNames = compiled.exports
+    .filter((e) => !e.failed && e.name)
+    .map((e) => e.name)
+
   // Instantiate SYNCHRONOUSLY where the platform allows it.
   //
   // This bootstrap used to be a fire-and-forget `async` IIFE, so `globalThis[id]`
@@ -116,19 +121,33 @@ export function generateWasmBootstrap(blocks: WasmBlock[]): {
   // thread with a module over 4KB, which throws by spec. So: try sync, and keep
   // the async path as the fallback for exactly that case. `__tjs_wasm_ready()`
   // still resolves in both, so it remains the correct thing to await in a browser.
+  //
+  // Each module also pushes a STATUS record (`__st`) onto `__tjs_wasm_modules`, which
+  // `wasmStatus()` in `tjs-lang/runtime` reads (#11): `pending` until it binds (`ready`) or
+  // fails (`failed`, with the reason). It is a slot of its own rather than something derived
+  // from the flight recorder, because the recorder cannot carry state: it records only when a
+  // runtime is installed (`globalThis.__tjs`), it is a ring that wraps at 64 entries, and
+  // `clearErrors()`, the documented test idiom, empties it, so a failed module would read as
+  // healthy. The recorder still gets the event, and its data names the module's blocks.
+  // Emitted code stays standalone: the runtime reads these globals, nothing here imports it.
   const code = `${watComments}
 ;(globalThis.__tjs_wasm_pending??=[]);
 globalThis.__tjs_wasm_ready??=(()=>Promise.all(globalThis.__tjs_wasm_pending));
 ;(()=>{
 const __rec=e=>{try{globalThis.__tjs?.record?.(e)}catch{}};
 const __wasmExports=[${exportData}];
+const __st={ids:__wasmExports.map(e=>e.id),functions:${JSON.stringify(
+    functionNames
+  )},state:'pending'};
+(globalThis.__tjs_wasm_modules??=[]).push(__st);
+const __down=(k,e)=>{const m=(e&&e.message)||e;__st.state='failed';__st.reason=k+': '+m;__rec({source:'wasm',severity:'warning',message:k+' — every wasm{} block in this file is running its JS fallback: '+m,data:{error:String(e),ids:__st.ids}})};
 const __wasmModuleB64=${JSON.stringify(moduleBase64)};
 const __b64ToBytes=s=>{const b=atob(s),a=new Uint8Array(b.length);for(let i=0;i<b.length;i++)a[i]=b.charCodeAt(i);return a};
 const __parseType=c=>{const m=c.match(/^(\\w+)\\s*:\\s*(\\w+)$/);if(!m)return{n:c,t:'f64',a:false};const[,n,ts]=m;const at={Float32Array:'f32',Float64Array:'f64',Int32Array:'i32',Uint8Array:'i32'};if(at[ts])return{n,t:'i32',a:true,at:ts};return{n,t:'f64',a:false}};
 ${
   anyNeedsMemory
     ? `let __wasmMem=null,__woff=0;
-try{__wasmMem=new WebAssembly.Memory({initial:1024})}catch(__memErr){__rec({source:'wasm',severity:'warning',message:'WebAssembly memory is unavailable — every wasm{} block in this file is running its JS fallback: '+((__memErr&&__memErr.message)||__memErr),data:{error:String(__memErr)}})}
+try{__wasmMem=new WebAssembly.Memory({initial:1024})}catch(__memErr){__down('WebAssembly memory is unavailable',__memErr)}
 globalThis.wasmBuffer=function(Ctor,len){if(!__wasmMem)return new Ctor(len);const bytes=len*Ctor.BYTES_PER_ELEMENT;const align=Math.max(Ctor.BYTES_PER_ELEMENT,16);__woff=(__woff+align-1)&~(align-1);const arr=new Ctor(__wasmMem.buffer,__woff,len);__woff+=bytes;return arr};`
     : ''
 }
@@ -157,8 +176,9 @@ for(const{id,n,f,c,m}of __wasmExports){
     const r=compute(...ptrs);
     for(const[a,t,ab,o]of back){ab.set(mv.slice(o,o+ab.length));if(a!==t)for(let k=0;k<t.length;k++)a[k]=t[k]}
     return r};
-}};
-const __fail=e=>{try{globalThis.__tjs?.record?.({source:'wasm',severity:'warning',message:'wasm module failed to instantiate — every wasm{} block in this file is running its JS fallback: '+((e&&e.message)||e),data:{error:String(e)}})}catch{}};
+}
+__st.state='ready'};
+const __fail=e=>__down('wasm module failed to instantiate',e);
 ${
   anyNeedsMemory
     ? // No memory (no WebAssembly at all, e.g. iOS Lockdown Mode): every block runs its
