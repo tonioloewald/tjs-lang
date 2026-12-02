@@ -738,8 +738,8 @@ move the loop into WASM, which is what composition is for.
 
 To run the pair with Bun, preload the TJS plugin, which transpiles each `.tjs` file as it is
 imported: `bun --preload tjs-lang/bun-plugin app.tjs`, or put
-`preload = ["tjs-lang/bun-plugin"]` in `bunfig.toml`. (`tjs run app.tjs` cannot run it: it does
-not load relative `.tjs` imports.)
+`preload = ["tjs-lang/bun-plugin"]` in `bunfig.toml`. `tjs run app.tjs` runs it too, with no
+preload: it loads the `.tjs` files a program imports through the same plugin.
 
 ### The composed form
 

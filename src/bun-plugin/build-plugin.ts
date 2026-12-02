@@ -60,15 +60,12 @@ export function tjsPlugin(options: TjsPluginOptions = {}): BunPlugin {
       build.onLoad({ filter: /\.tjs$/ }, async (args) => {
         // Imported lazily, INSIDE onLoad: a run that never loads a .tjs file never pays for
         // the transpiler (it cost ~22ms per `bun` launch when it was a top-level import).
-        const { tjs } = await import('../lang')
+        // `transpileTjsFile` is also what `tjs run` compiles its entry with (#4567): the
+        // dialect from the file, and a module loader, so `runTests` can call what the file
+        // imports (#40, #4583) and cross-file `wasm function` composition works (#4125).
+        const { transpileTjsFile } = await import('./transpile-file')
         const source = await Bun.file(args.path).text()
-        // A loader, so cross-file `wasm function` composition works here as it does in the API
-        // (#4125, only for a file that mentions `wasm`), and so `runTests` can call what the
-        // file imports (#40, #4583): `.tjs` through the transpiler, the rest as Bun loads it.
-        const { moduleLoaderFor } = await import('../lang/module-loader')
-        const result = tjs(source, {
-          filename: basename(args.path),
-          moduleLoader: moduleLoaderFor(args.path, source, basename(args.path)),
+        const result = transpileTjsFile(args.path, source, {
           runTests,
           ...(prelude ? { prelude } : {}),
         })

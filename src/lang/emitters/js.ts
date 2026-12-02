@@ -326,6 +326,13 @@ export interface TJSTypeInfo {
   params: Record<string, ParameterDescriptor>
   /** Return type */
   returns?: TypeDescriptor
+  /**
+   * An `async` function: a caller gets a Promise of `returns`, which the `.d.ts` has to say
+   * (#4590). Not part of the emitted `__tjs` metadata.
+   */
+  async?: boolean
+  /** A generator (`function*`): a caller gets an iterator, not `returns`. */
+  generator?: boolean
   /** TDoc description */
   description?: string
   /** True if function uses destructured object param (the fast path) */
@@ -980,6 +987,8 @@ function extractFunctionTypeInfo(
     name: func.id?.name || 'anonymous',
     params,
     returns,
+    ...(func.async ? { async: true } : {}),
+    ...(func.generator ? { generator: true } : {}),
     description: tdoc.description,
     isDestructuredParam,
     destructuredShape,

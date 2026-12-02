@@ -119,11 +119,11 @@ bun main.tjs
 bunx tjs run main.tjs
 ```
 
-`bunx tjs` runs the `tjs` command from your local `tjs-lang`. That command runs on Bun, so it
-reads the same `bunfig.toml`: the first `preload` covers `bun` and `tjs run`, and the `[test]`
-one covers `bun test`.
+`bunx tjs` runs the `tjs` command from your local `tjs-lang`. The first `preload` covers
+`bun`, and the `[test]` one covers `bun test`. `tjs run` needs neither: it loads the `.tjs`
+files `main.tjs` imports through the same plugin itself.
 
-Without the preload, Bun does not read `.tjs` files as TJS, and both commands stop with a
+Without the preload, Bun does not read `.tjs` files as TJS, and `bun main.tjs` stops with a
 misleading message: `Export named 'add' not found in module '…/mymath.tjs'`. The exports are
 there; Bun cannot see them without the plugin.
 

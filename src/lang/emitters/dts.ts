@@ -31,6 +31,7 @@ import {
   maskLiterals,
   splitTopLevelTrimmed,
   matchingBrace,
+  scanLiterals,
 } from '../../strip-comments'
 
 /**
@@ -39,6 +40,225 @@ import {
  * context of its own) can name them instead of erasing them to `any`.
  */
 let KNOWN_TYPE_NAMES: Set<string> = new Set()
+
+/**
+ * Applied generics of the module being declared, `Box_int` -> `Box<any>` (#4568). Set for one
+ * `generateDTS` call, like `KNOWN_TYPE_NAMES`.
+ */
+let APPLIED_GENERICS: Map<string, string> = new Map()
+
+/**
+ * Local Types whose example admits `undefined` (`Type Opt = '' | undefined`): a member typed by
+ * one may be MISSING at run time, so it is declared optional (#4591). Set per call.
+ */
+let OPTIONAL_TYPE_NAMES: Set<string> = new Set()
+
+/**
+ * Local Types that already ARE a Promise (`Type Pending { // TS: Promise<string> }`), so an
+ * async function returning one is not declared `Promise<Promise<…>>` (#4590). Set per call.
+ */
+let PROMISE_TYPE_NAMES: Set<string> = new Set()
+
+/**
+ * Does a value of this type admit `undefined`? Then an object member of it may be absent:
+ * the runtime accepts `{}` for `{ b: 0 | undefined }` (example-kinds.test.ts, "T | undefined
+ * optional"). `null` does NOT: a missing `{ a: 0 | null }` member is refused.
+ */
+function admitsUndefined(td: TypeDescriptor | undefined): boolean {
+  if (!td) return false
+  if (td.kind === 'undefined') return true
+  if (td.kind === 'union') return (td.members ?? []).some(admitsUndefined)
+  const named =
+    (td as any).unresolved ??
+    (td.kind === 'declared' ? td.typeName?.split('(')[0].trim() : undefined)
+  return named !== undefined && OPTIONAL_TYPE_NAMES.has(String(named))
+}
+
+/**
+ * The declared return type of a function a caller CALLS: an async function's is a Promise of
+ * what it returns (#4590), unless that already is a Promise; a generator's is left alone.
+ */
+function callerReturn(
+  rendered: string,
+  isAsync: boolean | undefined,
+  isGenerator: boolean | undefined
+): string {
+  if (!isAsync || isGenerator) return rendered
+  return isPromiseType(rendered) ? rendered : `Promise<${rendered}>`
+}
+
+/** `Promise<…>` at the top level, or the name of a local Type that is one. */
+function isPromiseType(rendered: string): boolean {
+  const t = rendered.trim()
+  if (PROMISE_TYPE_NAMES.has(t)) return true
+  if (!t.startsWith('Promise<') || !t.endsWith('>')) return false
+  // The `<` after `Promise` must close at the very end: `Promise<A> | Promise<B>` is a union.
+  // (The `>` of an arrow's `=>` is not a bracket.)
+  let depth = 0
+  for (let i = 'Promise'.length; i < t.length; i++) {
+    if (t[i] === '<') depth++
+    else if (t[i] === '>' && t[i - 1] !== '=' && --depth === 0)
+      return i === t.length - 1
+  }
+  return false
+}
+
+/**
+ * `text` as a `/** … *\/` doc comment, on one line or several (#4592). Markdown is kept as
+ * written. A `*\/` in the text (a description can say `src/*\/x`) is escaped as `*\\/`, so
+ * it cannot end the comment early and leave the rest of the text as declarations.
+ */
+function docComment(text: string | undefined): string[] {
+  const t = text?.trim()
+  if (!t) return []
+  const lines = t.replace(/\*\//g, '*\\/').split('\n')
+  if (lines.length === 1) return [`/** ${lines[0]} */`]
+  return [
+    '/**',
+    ...lines.map((l) => (l.trim() ? ` * ${l.trimEnd()}` : ' *')),
+    ' */',
+  ]
+}
+
+/** `text` without the indentation its non-blank lines share. */
+function dedentText(text: string): string {
+  const lines = text.split('\n')
+  const indent = Math.min(
+    ...lines.filter((l) => l.trim()).map((l) => /^[ \t]*/.exec(l)![0].length)
+  )
+  return Number.isFinite(indent) && indent > 0
+    ? lines.map((l) => l.slice(indent)).join('\n')
+    : text
+}
+
+/**
+ * The doc block written directly above the line at `at`, with only whitespace between: a
+ * TJS `/*# … *\/` block (markdown, verbatim) or a JSDoc `/** … *\/` block (each line's
+ * leading ` * ` removed; tags such as `@param` kept, since TypeScript reads them). The same
+ * two forms `docs.ts` documents a function with.
+ */
+function docBlockBefore(source: string, at: number): string | undefined {
+  const before = source.slice(0, at).trimEnd()
+  if (!before.endsWith('*/')) return undefined
+  const region = scanLiterals(source).find(
+    (r) => r.kind === 'block-comment' && r.end === before.length
+  )
+  if (!region) return undefined
+  const inner = source.slice(region.innerStart, region.innerEnd)
+  if (inner.startsWith('#')) return dedentText(inner.slice(1)).trim()
+  if (!inner.startsWith('*') || inner.startsWith('**')) return undefined
+  const body = inner
+    .slice(1)
+    .split('\n')
+    .map((l, i) => (i === 0 ? l : l.replace(/^[ \t]*\*[ \t]?/, '')))
+    .join('\n')
+  return dedentText(body).trim()
+}
+
+/**
+ * The text of the block between `{` at `open` and `}` at `close`, at its OWN top level:
+ * everything nested (a predicate's body, an example's object) blanked, offsets kept.
+ */
+function blockTopLevel(masked: string, open: number, close: number): string {
+  let depth = 0
+  let top = ''
+  for (let i = open + 1; i < close; i++) {
+    const c = masked[i]
+    if (c === '{' || c === '[' || c === '(') depth++
+    top += depth === 0 ? c : ' '
+    if (c === '}' || c === ']' || c === ')') depth--
+  }
+  return top
+}
+
+/** An identifier for a RegExp: `$` is the one identifier character that is special there. */
+const escapeRe = (s: string) => s.replace(/[$]/g, '\\$')
+
+/**
+ * The doc block above the top-level function (or exported `const`/`let`/`var`, for an arrow)
+ * named `name`; `default` is an anonymous default export. Found on the masked view, so a
+ * declaration written inside a string or comment is not it.
+ */
+function functionDoc(
+  source: string,
+  masked: string,
+  name: string
+): string | undefined {
+  const id = escapeRe(name)
+  const re =
+    name === 'default'
+      ? /^[ \t]*export\s+default\s+(?:async\s+)?function\s*\*?\s*\(/m
+      : new RegExp(
+          String.raw`^[ \t]*(?:export\s+(?:default\s+)?)?(?:async\s+)?(?:function\s*\*?\s*${id}\s*\(|(?:const|let|var)\s+${id}\s*=)`,
+          'm'
+        )
+  const m = re.exec(masked)
+  return m ? docBlockBefore(source, m.index) : undefined
+}
+
+/**
+ * The value of the string literal that starts at `at`, or undefined if there is none. The
+ * literal alone is parsed, by the scanner's extent: parsing from `at` read `'desc' = 0` as an
+ * assignment and `'desc', example: …` as a sequence.
+ */
+function stringAt(source: string, at: number): string | undefined {
+  const r = scanLiterals(source).find(
+    (r) => r.start === at && (r.kind === 'string' || r.kind === 'template')
+  )
+  if (!r) return undefined
+  try {
+    const node: any = parseExpressionAt(source.slice(r.start, r.end), 0, {
+      ecmaVersion: 'latest',
+    })
+    if (node.type === 'Literal' && typeof node.value === 'string')
+      return node.value
+    if (node.type === 'TemplateLiteral' && node.expressions.length === 0)
+      return node.quasis[0].value.cooked ?? undefined
+  } catch {
+    // Not a literal: no description.
+  }
+  return undefined
+}
+
+/**
+ * The description of a `Type`/`Enum`/`Union`/`Generic`/`FunctionPredicate` (#4592): the
+ * string after its name (`Enum Status 'request status' {`), or the `description:` member at
+ * its block's own top level. A string after a Type's name is a description only when the
+ * block or `=` follows it; `Type Name 'Alice'` (the older form) makes it the example.
+ */
+function declDescription(
+  source: string,
+  masked: string,
+  keyword: string,
+  name: string
+): string | undefined {
+  const re = new RegExp(
+    String.raw`^[ \t]*(?:export\s+)?${keyword}\s+${escapeRe(
+      name
+    )}(?![\w$])(?:\s*<[^>\n]*>)?\s*`,
+    'm'
+  )
+  const m = re.exec(masked)
+  if (!m) return undefined
+  let at = m.index + m[0].length
+  if (`'"\``.includes(masked[at] ?? '')) {
+    const close = scanLiterals(source).find((r) => r.start === at)?.end
+    if (close === undefined) return undefined
+    const next = /^\s*(.)/.exec(masked.slice(close))?.[1]
+    if (keyword === 'Union' || next === '{' || next === '=')
+      return stringAt(source, at)
+    return undefined
+  }
+  if (masked[at] !== '{') return undefined
+  const end = matchingBrace(masked, at)
+  if (end === -1) return undefined
+  const d = /(?:^|[\s,;])description\s*:\s*/.exec(
+    blockTopLevel(masked, at, end)
+  )
+  if (!d) return undefined
+  at = at + 1 + d.index + d[0].length
+  return stringAt(source, at)
+}
 
 /** Imports and re-exports of a module, read from its EMITTED JavaScript. */
 function moduleLinks(code: string): {
@@ -134,6 +354,10 @@ export function typeDescriptorToTS(td: TypeDescriptor): string {
       // TS type arguments needs the declaration block (see `declarations` below) and is
       // not attempted from the call text.
       base = (td.typeName ?? 'unknown').split('(')[0].trim()
+      // `b: Box<int>` is lowered to a hoisted `const Box_int = Box(…)` (parser-params'
+      // `rewriteTypeArguments`), so it arrives as `Box_int`, a name the `.d.ts` never
+      // declares (TS2304, #4568). It is an APPLICATION of `Box`: `Box<any, …>`.
+      base = APPLIED_GENERICS.get(base) ?? base
       break
     case 'string':
       base = 'string'
@@ -172,8 +396,14 @@ export function typeDescriptorToTS(td: TypeDescriptor): string {
       break
     case 'object':
       if (td.shape && Object.keys(td.shape).length > 0) {
+        // A member that admits `undefined` may be absent at run time, so it is optional
+        // (#4591). It KEEPS `| undefined`: the runtime also accepts an explicit undefined,
+        // which `b?: number` alone refuses under `exactOptionalPropertyTypes`.
         const fields = Object.entries(td.shape)
-          .map(([k, v]) => `${k}: ${typeDescriptorToTS(v)}`)
+          .map(
+            ([k, v]) =>
+              `${k}${admitsUndefined(v) ? '?' : ''}: ${typeDescriptorToTS(v)}`
+          )
           .join('; ')
         base = `{ ${fields} }`
       } else {
@@ -273,13 +503,18 @@ function isValidParam(text: string): boolean {
   }
 }
 
-/** `{ w: number; h?: number }` from member descriptors; a defaulted member is optional. */
+/**
+ * `{ w: number; h?: number }` from member descriptors. A defaulted member is optional, and so
+ * is one whose type admits `undefined` (#4591): the runtime accepts it missing.
+ */
 function membersToTS(members: Array<[string, any]>): string {
   return `{ ${members
     .map(
       ([k, p]) =>
         `${k}${
-          !p.required && p.default !== undefined ? '?' : ''
+          (!p.required && p.default !== undefined) || admitsUndefined(p.type)
+            ? '?'
+            : ''
         }: ${typeDescriptorToTS(p.type)}`
     )
     .join('; ')} }`
@@ -309,7 +544,11 @@ function functionDeclToTS(
   // `(w: number, h: number)`: that told TypeScript consumers to call `area(2, 3)`, which the
   // runtime refuses, and refused the correct `area({ w: 2, h: 3 })`.
   if ((info as any).isDestructuredParam) {
-    const returnType = info.returns ? typeDescriptorToTS(info.returns) : 'any'
+    const returnType = callerReturn(
+      info.returns ? typeDescriptorToTS(info.returns) : 'any',
+      info.async,
+      info.generator
+    )
     const prefix = exported
       ? isDefault
         ? 'export default function'
@@ -365,7 +604,12 @@ function functionDeclToTS(
     })
     .join(', ')
 
-  const returnType = info.returns ? typeDescriptorToTS(info.returns) : 'any'
+  // An async function's caller gets a Promise (#4590).
+  const returnType = callerReturn(
+    info.returns ? typeDescriptorToTS(info.returns) : 'any',
+    info.async,
+    info.generator
+  )
   const prefix = exported
     ? isDefault
       ? 'export default function'
@@ -548,6 +792,10 @@ interface ClassInfo {
     kind: 'get' | 'set' | 'method'
     /** Declared `static`: on the class, not its instances. */
     isStatic: boolean
+    /** `async`: a caller gets a Promise (#4590). */
+    isAsync?: boolean
+    /** A generator (`*name()`): a caller gets an iterator, not the return type. */
+    isGenerator?: boolean
   }[]
 }
 
@@ -645,18 +893,23 @@ function detectClasses(source: string): Map<string, ClassInfo> {
           // so codegen walks straight around the hole.
           // Modifiers before a member's name (#3620): the scan matched `name(`, so
           // `static of(…)` skipped `static` and declared `of` an INSTANCE method, and a
-          // consumer's `Box.of(2)` failed with TS2339. `async` and a generator's `*` change
-          // nothing in the declaration's shape and are skipped. (`static {` is a static
-          // initialization block, not a modifier: the brace scan handles it.)
+          // consumer's `Box.of(2)` failed with TS2339. `async` makes the return a Promise
+          // (#4590: it was skipped as changing nothing, so `async load(): 0` was declared
+          // `load(): number`), and a generator's `*` keeps it from being one. (`static {` is a
+          // static initialization block, not a modifier: the brace scan handles it.)
           // A loop over single modifiers, not one repeated group: a nested quantifier is the
           // shape src/self-redos.test.ts keeps out of our own regexes.
           let isStatic = false
+          let isAsync = false
+          let isGenerator = false
           for (;;) {
             const mod = classBody
               .slice(pos)
               .match(/^(static|async)\s+(?=[A-Za-z_$*])|^\*\s*/)
             if (!mod) break
             if (mod[1] === 'static') isStatic = true
+            else if (mod[1] === 'async') isAsync = true
+            else isGenerator = true
             pos += mod[0].length
           }
           const accessorMatch = classBody
@@ -696,7 +949,15 @@ function detectClasses(source: string): Map<string, ClassInfo> {
               const afterParen = classBody.slice(j).match(/^\s*:\s*(.+?)\s*\{/)
               const returnType = afterParen ? afterParen[1].trim() : null
 
-              methods.push({ name, params, returnType, kind, isStatic })
+              methods.push({
+                name,
+                params,
+                returnType,
+                kind,
+                isStatic,
+                isAsync,
+                isGenerator,
+              })
               pos = j
               continue
             }
@@ -775,14 +1036,28 @@ function detectTypeDeclarations(source: string): Map<string, string> {
     }
   }
 
-  // Type Name = <value>  (assignment form)
-  const assignRe = /^[ \t]*(?:export\s+)?Type\s+(\w+)\s*=\s*(.+)$/dgm
+  // The optional DESCRIPTION (`Type Even 'an even number' { … }`) is the canonical block
+  // form, and none of the patterns here allowed for it — so the block pattern failed to
+  // match and the simple-form pattern captured `'an even number' {` as the example. The
+  // generated `.d.ts` then said `type Even = string` for a type whose example is `0`.
+  const DESC = String.raw`(?:\s*(?:'[^']*'|"[^"]*"))?`
+
+  // Type Name = <value>  (assignment form), with or without a description
+  // (`Type Count 'a count' = 0` was read by the simple form below as `'a count' = 0`: a
+  // string, for a type whose example is a number).
+  const assignRe = new RegExp(
+    String.raw`^[ \t]*(?:export\s+)?Type\s+(\w+)${DESC}\s*=\s*(.+)$`,
+    'dgm'
+  )
   while ((m = assignRe.exec(source)) !== null) {
     result.set(m[1], exampleAt(m, 2))
   }
 
-  // Type Name <value>  (simple form, not block)
-  const simpleRe = /^[ \t]*(?:export\s+)?Type\s+(\w+)\s+([^{=].*)$/gm
+  // Type Name <value>  (simple form, not block). A description followed by `{` or `=` is
+  // the block or assignment form, never an example (#4568: a described Type with only a
+  // predicate was declared `type Handle = string`, from its description).
+  const simpleRe =
+    /^[ \t]*(?:export\s+)?Type\s+(\w+)\s+(?!(?:'[^']*'|"[^"]*")\s*[{=])([^{=].*)$/gm
   while ((m = simpleRe.exec(source)) !== null) {
     if (!result.has(m[1])) {
       result.set(m[1], m[2].trim())
@@ -790,12 +1065,6 @@ function detectTypeDeclarations(source: string): Map<string, string> {
   }
 
   // Block: Type Name { ... example: <value> ... }
-  //
-  // The optional DESCRIPTION (`Type Even 'an even number' { … }`) is the canonical block
-  // form, and none of the patterns here allowed for it — so this one failed to match and
-  // the simple-form pattern above captured `'an even number' {` as the example. The
-  // generated `.d.ts` then said `type Even = string` for a type whose example is `0`.
-  const DESC = String.raw`(?:\s*(?:'[^']*'|"[^"]*"))?`
   const blockRe = new RegExp(
     String.raw`^[ \t]*(?:export\s+)?Type\s+(\w+)${DESC}\s*\{[^}]*example\s*:\s*(.+?)(?:\n|\s*[,}])`,
     'dgm'
@@ -832,8 +1101,46 @@ function detectTypeDeclarations(source: string): Map<string, string> {
     }
   }
 
+  // Every other block (#4568). A Type defined by its PREDICATE alone matched none of the
+  // patterns above, so it was not declared at all, while another file's `.d.ts` imported it
+  // (`import type { Handle } from './shapes.js'`) and failed to compile. And `blockRe` cannot
+  // see past a `}`, so an `example:` written after the predicate was missed the same way.
+  // So: brace-match the block on the masked view and look for `example:` at ITS top level;
+  // with none, the Type has no shape TypeScript can describe (`PREDICATE_ONLY`).
+  const masked = maskLiterals(source)
+  const headerRe = new RegExp(
+    String.raw`^[ \t]*(?:export\s+)?Type\s+(\w+)${DESC}\s*\{`,
+    'gm'
+  )
+  while ((m = headerRe.exec(masked)) !== null) {
+    if (result.has(m[1])) continue
+    const open = m.index + m[0].length - 1
+    const close = matchingBrace(masked, open)
+    if (close === -1) continue
+    const ex = /(?:^|[\s,;])example\s*:\s*/.exec(
+      blockTopLevel(masked, open, close)
+    )
+    let example = PREDICATE_ONLY
+    if (ex) {
+      const start = open + 1 + ex.index + ex[0].length
+      try {
+        const node = parseExpressionAt(source, start, { ecmaVersion: 'latest' })
+        example = source.slice(start, node.end).trim()
+      } catch {
+        // An example acorn cannot read is still not a shape we can describe.
+      }
+    }
+    result.set(m[1], example)
+  }
+
   return result
 }
+
+/**
+ * The example a `Type` declared by its predicate alone has. Not a string any source can
+ * produce, so it cannot collide with a real example.
+ */
+const PREDICATE_ONLY = '\u0000predicate-only'
 
 /** Info about a Generic declaration */
 interface GenericInfo {
@@ -1027,6 +1334,26 @@ function detectUnions(source: string): Map<string, string> {
         : inferTSTypeFromExample(body)
     )
   }
+  // The INLINE form, `Union Direction 'a direction' 'north' | 'south'` (#4568): only the
+  // block form was detected, so an inline union was not declared while signatures here and
+  // other files' imports named it. The description is required, as in the transform; the
+  // members are ONE expression (a `|` chain), so acorn says where they end, newlines and all.
+  const inlineRe =
+    /^[ \t]*(?:export\s+)?Union\s+(\w+)\s+(?:'[^']*'|"[^"]*"|`[^`]*`)\s*(?=[^\s{])/gm
+  while ((m = inlineRe.exec(view)) !== null) {
+    if (out.has(m[1])) continue
+    let start = m.index + m[0].length
+    // A leading `|` (the multi-line style) belongs to no member.
+    const lead = /^\|(?!\|)\s*/.exec(view.slice(start))
+    if (lead) start += lead[0].length
+    try {
+      const node = parseExpressionAt(source, start, { ecmaVersion: 'latest' })
+      const members = source.slice(start, node.end).trim()
+      if (members) out.set(m[1], inferTSTypeFromExample(members))
+    } catch {
+      // Members the transform could not read either; there is no type to declare.
+    }
+  }
   return out
 }
 
@@ -1041,10 +1368,47 @@ export function generateDTS(
   // Imports and re-exports (#3587, #3588), and the Type names this module knows (#3589).
   const links = moduleLinks(result.code ?? '')
   const savedKnown = KNOWN_TYPE_NAMES
+  const savedApplied = APPLIED_GENERICS
+  const savedOptional = OPTIONAL_TYPE_NAMES
+  const savedPromise = PROMISE_TYPE_NAMES
   KNOWN_TYPE_NAMES = new Set([...typeDecls.keys(), ...links.imports.keys()])
+  // Local Types that admit `undefined` (#4591) or already are a Promise (#4590).
+  OPTIONAL_TYPE_NAMES = new Set()
+  PROMISE_TYPE_NAMES = new Set()
+  for (const [name, ex] of typeDecls) {
+    if (ex.startsWith('__ts__:')) {
+      if (isPromiseType(ex.slice(7))) PROMISE_TYPE_NAMES.add(name)
+    } else if (
+      ex.trim() === 'undefined' ||
+      (hasTopLevelPipe(ex) &&
+        splitOnPipe(ex).some((m) => m.trim() === 'undefined'))
+    )
+      OPTIONAL_TYPE_NAMES.add(name)
+  }
   try {
     const classes = detectClasses(source)
     const generics = detectGenerics(source)
+    // For finding declarations and their documentation (#4592) without being fooled by text
+    // inside strings and comments.
+    const masked = maskLiterals(source)
+    /** The doc comment for a declaration form's description, or nothing. */
+    const declDoc = (keyword: string, name: string) =>
+      docComment(declDescription(source, masked, keyword, name))
+    // `const Box_int = Box(…)` in the EMITTED code: the hoisted application of a generic
+    // declared here (or one an author wrote by hand), named in a signature as `Box_int`.
+    // The hoist is appended to the END of the generic's declaration, after a `; ` on the
+    // same line (#4564 keeps every line where the user wrote it), so it may start mid-line.
+    APPLIED_GENERICS = new Map()
+    for (const a of (result.code ?? '').matchAll(
+      /(?:^|;[ \t]*)(?:export\s+)?const\s+(\w+)\s*=\s*(\w+)\(/gm
+    )) {
+      const g = generics.get(a[2])
+      if (g)
+        APPLIED_GENERICS.set(
+          a[1],
+          `${a[2]}<${g.typeParams.map(() => 'any').join(', ')}>`
+        )
+    }
 
     // If no exports detected, treat all top-level declarations as exported
     // (CommonJS / script-mode files)
@@ -1064,9 +1428,12 @@ export function generateDTS(
 
       if (!isExported) continue
 
-      if (info.description) {
-        lines.push(`/** ${info.description} */`)
-      }
+      // The doc block above it, read from the source (#4592): the transpiler's TDoc
+      // description is attached only where nothing but whitespace precedes `function`, so
+      // every EXPORTED function lost its documentation. That description is the fallback.
+      lines.push(
+        ...docComment(functionDoc(source, masked, name) ?? info.description)
+      )
 
       // A polymorphic function's own metadata describes its dispatcher, `(...__args)`, which
       // no caller writes: declare one overload per variant instead (`name$1`, `name$2`, …), so
@@ -1137,7 +1504,12 @@ export function generateDTS(
             // exactly right for the `input.value = 42` shape: reads narrow, writes wide.
             lines.push(`  ${st}set ${method.name}(${mParams || 'value: any'});`)
           } else {
-            lines.push(`  ${st}${method.name}(${mParams}): ${mReturn};`)
+            const ret = callerReturn(
+              mReturn,
+              method.isAsync,
+              method.isGenerator
+            )
+            lines.push(`  ${st}${method.name}(${mParams}): ${ret};`)
           }
         }
         lines.push(`}`)
@@ -1154,16 +1526,36 @@ export function generateDTS(
 
       const exportInfo = exports.get(name)
       const isExported = hasAnyExport ? !!exportInfo?.exported : true
+      // Its description, on the type and on the runtime guard (#4592).
+      const doc = declDoc('Type', name)
 
       if (exampleStr.startsWith('__ts__:')) {
         // Preserved TS type body — emit verbatim as type alias
         const tsBody = exampleStr.slice(7)
         if (!isExported) continue
-        lines.push(`export type ${name} = ${tsBody};`)
+        lines.push(...doc, `export type ${name} = ${tsBody};`)
       } else if (exampleStr === '') {
         // Empty Type {} — degraded from TS type alias, emit as type = any
         if (!isExported) continue
-        lines.push(`export type ${name} = any;`)
+        lines.push(...doc, `export type ${name} = any;`)
+      } else if (exampleStr === PREDICATE_ONLY) {
+        // Only a predicate (#4568): no shape TypeScript can check, so `unknown`, which
+        // accepts every argument (the runtime check decides) and makes a caller narrow what
+        // it gets back. The runtime guard beside it, as for every Type, and an unexported
+        // alias when unexported, for the same reason as below.
+        lines.push(
+          ...doc,
+          `${isExported ? 'export ' : ''}type ${name} = unknown;`
+        )
+        if (isExported) {
+          lines.push(
+            ...doc,
+            `export declare const ${name}: {` +
+              ` check(value: any): boolean;` +
+              ` (value: any): boolean;` +
+              ` };`
+          )
+        }
       } else {
         const tsType = inferTSTypeFromExample(exampleStr)
         // BOTH a type and a value, because function signatures reference the name in TYPE
@@ -1182,9 +1574,13 @@ export function generateDTS(
         //
         // A NON-EXPORTED type still gets its alias, unexported, because an exported
         // signature in the same file names it. Skipping it was what produced TS2552.
-        lines.push(`${isExported ? 'export ' : ''}type ${name} = ${tsType};`)
+        lines.push(
+          ...doc,
+          `${isExported ? 'export ' : ''}type ${name} = ${tsType};`
+        )
         if (isExported) {
           lines.push(
+            ...doc,
             `export declare const ${name}: {` +
               ` check(value: any): boolean;` +
               ` default: ${tsType};` +
@@ -1213,9 +1609,14 @@ export function generateDTS(
       const valueUnion = members.length
         ? members.map((v) => JSON.stringify(v)).join(' | ')
         : 'never'
-      lines.push(`${isExported ? 'export ' : ''}type ${name} = ${valueUnion};`)
+      const doc = declDoc('Enum', name)
+      lines.push(
+        ...doc,
+        `${isExported ? 'export ' : ''}type ${name} = ${valueUnion};`
+      )
       if (isExported) {
         lines.push(
+          ...doc,
           `export declare const ${name}: {` +
             ` check(value: any): boolean;` +
             ` values: ${name}[];` +
@@ -1232,9 +1633,14 @@ export function generateDTS(
       if (emitted.has(name)) continue
       const exportInfo = exports.get(name)
       const isExported = hasAnyExport ? !!exportInfo?.exported : true
-      lines.push(`${isExported ? 'export ' : ''}type ${name} = ${tsType};`)
+      const doc = declDoc('Union', name)
+      lines.push(
+        ...doc,
+        `${isExported ? 'export ' : ''}type ${name} = ${tsType};`
+      )
       if (isExported) {
         lines.push(
+          ...doc,
           `export declare const ${name}: { check(value: any): boolean; };`
         )
       }
@@ -1249,10 +1655,14 @@ export function generateDTS(
 
       const exportInfo = exports.get(name)
       const isExported = hasAnyExport ? !!exportInfo?.exported : true
-      if (!isExported) continue
+      // A NON-exported generic still gets its type, unexported: an exported signature here
+      // can apply it (`b: Box<int>`, #4568), as for a non-exported Type below.
+      const ex = isExported ? 'export ' : ''
 
       const typeParamStr =
         info.typeParams.length > 0 ? `<${info.typeParams.join(', ')}>` : ''
+      // `Type Box<T> { … }` is a generic too; its description is the same either way.
+      const doc = declDoc('(?:Generic|Type)', name)
 
       if (info.declaration) {
         const declContent = info.declaration.trim()
@@ -1262,7 +1672,8 @@ export function generateDTS(
         const tsMatch = declContent.match(/^\/\/\s*TS:\s*(.+)$/s)
         if (tsMatch) {
           lines.push(
-            `export type ${name}${typeParamStr} = ${tsMatch[1].trim()};`
+            ...doc,
+            `${ex}type ${name}${typeParamStr} = ${tsMatch[1].trim()};`
           )
         } else {
           // Structured declaration — emit as interface
@@ -1273,16 +1684,22 @@ export function generateDTS(
             .map((l) => `  ${l}`)
             .join('\n')
           lines.push(
-            `export interface ${name}${typeParamStr} {\n${declLines}\n}`
+            ...doc,
+            `${ex}interface ${name}${typeParamStr} {\n${declLines}\n}`
           )
         }
       } else {
-        // No declaration block — emit any-based factory stub
-        lines.push(
-          `export declare function ${name}(` +
-            `...args: any[]` +
-            `): { check(value: any): boolean; (value: any): boolean; };`
-        )
+        // No declaration block — an `any` alias for type position (#4568: an applied use,
+        // `b: Box<int>`, is declared `b: Box<any>`, and was TS2749 against the factory
+        // alone), plus the any-based factory stub for the runtime value.
+        lines.push(...doc, `${ex}type ${name}${typeParamStr} = any;`)
+        if (isExported)
+          lines.push(
+            ...doc,
+            `export declare function ${name}(` +
+              `...args: any[]` +
+              `): { check(value: any): boolean; (value: any): boolean; };`
+          )
       }
       emitted.add(name)
     }
@@ -1351,6 +1768,7 @@ export function generateDTS(
             : inferTSTypeFromExample(fpInfo.returns)
           : 'void'
       lines.push(
+        ...declDoc('FunctionPredicate', name),
         `export type ${name}${typeParamStr} = (${tsParams}) => ${tsReturn};`
       )
       emitted.add(name)
@@ -1399,6 +1817,9 @@ export function generateDTS(
     return lines.join('\n') + '\n'
   } finally {
     KNOWN_TYPE_NAMES = savedKnown
+    APPLIED_GENERICS = savedApplied
+    OPTIONAL_TYPE_NAMES = savedOptional
+    PROMISE_TYPE_NAMES = savedPromise
   }
 }
 
