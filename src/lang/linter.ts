@@ -891,11 +891,12 @@ const KIND_NAMES: Record<string, string> = {
 function describeKnown(V: Known): string {
   const kind = KIND_NAMES[V.type.kind] ?? typeToString(V.type)
   if (!V.literal) return kind
-  // Escaped OUTSIDE the template: a regex holding a quote inside `${ … }` desyncs
-  // `scanLiterals` (see `templateEnd`), and this file is converted by the self-hosting canary.
-  const escaped =
-    typeof V.value === 'string' ? V.value.replace(/'/g, "\\'") : ''
-  const shown = typeof V.value === 'string' ? `'${escaped}'` : String(V.value)
+  // A regex holding a quote inside `${ … }` used to desync `scanLiterals`, and this file is
+  // converted by the self-hosting canary — so this line is also that fix's regression guard.
+  const shown =
+    typeof V.value === 'string'
+      ? `'${V.value.replace(/'/g, "\\'")}'`
+      : String(V.value)
   return `${shown} (${kind})`
 }
 

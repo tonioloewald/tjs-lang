@@ -9,6 +9,7 @@ import {
   maskWasmBodies,
   unmaskWasmBodies,
   transformBangAccess,
+  letExampleAt,
 } from './parser-transforms'
 import { preprocess } from './parser'
 import { commentSafe, trimTrailingWhitespace } from '../strip-comments'
@@ -1462,5 +1463,160 @@ describe('the truthiness rewrite leaves literals alone (#4238)', () => {
     const t = new Function(r.code.replace(/export /g, '') + '\nreturn t')()
     expect(t(Object(false))).toBe('<&& false || true>')
     expect(t({ v: 'V' })).toBe('<&& V || false>')
+  })
+})
+
+describe('a regex the scanner mis-reads does not desync the rest of the file (0.14.1)', () => {
+  /**
+   * Inside a template's `${ … }`, `scanLiterals` did not recognise regex literals at all: a
+   * second, private scanner ended templates, and it had no regex-versus-division rule. So in
+   * `` `${s.replace(/'/g, '')}` `` the regex's quote opened a string, and EVERYTHING after it
+   * in the file came out masked. Every pass built on the scanner then read the rest of the file
+   * as data: test blocks were not found, `unsafe` markers were not seen, doc blocks vanished.
+   * It broke the self-hosting canary on `linter.ts` and the dogfood conversion of
+   * `linter.test.ts` (2026-12-02), and their authors had to move a regex out of a template.
+   *
+   * The top level had a sibling hole in the same rule: the tail it decides from dropped
+   * whitespace, so `else return /'/` read as the word `elsereturn`, not the keyword.
+   *
+   * Each trigger sits ABOVE ordinary code, which the passes must still see as code, with the
+   * literals in it byte-identical.
+   */
+  const T = '`'
+  // [label, trigger, the part of it fromTS must carry through verbatim (it reprints the rest)]
+  const TRIGGERS: Array<[string, string, string]> = [
+    [
+      'a quote in a regex in `${…}`',
+      "function m(s) { return `got ${s.replace(/'/g, '')}` }",
+      "`got ${s.replace(/'/g, '')}`",
+    ],
+    [
+      'a double quote in a regex in `${…}`',
+      'function m(s) { return `got ${s.replace(/"/g, "")}` }',
+      '`got ${s.replace(/"/g, "")}`',
+    ],
+    [
+      'a backtick in a regex in `${…}`',
+      `function m(s) { return \`got \${s.replace(/${T}/g, '')}\` }`,
+      `\`got \${s.replace(/${T}/g, '')}\``,
+    ],
+    [
+      'a regex in a nested template',
+      "function m(s) { return `a${ `b${ s.replace(/'/g, '') }c` }d` }",
+      "s.replace(/'/g, '')",
+    ],
+    [
+      'a comment-looking `//` in a regex in `${…}`',
+      'function m(s) { return `got ${/[//]/.test(s)}` }',
+      '`got ${/[//]/.test(s)}`',
+    ],
+    [
+      '`else return /…/` at the top level',
+      "function m(s) {\n  if (s === '') return false\n  else return /'/.test(s)\n}",
+      "/'/.test(s)",
+    ],
+    [
+      '`return /…/` on the line after an identifier',
+      "function m(s) {\n  const t = s\n  return /'/.test(t)\n}",
+      "/'/.test(t)",
+    ],
+  ]
+  const BANG = ['o', '!', '.a'].join('')
+
+  for (const [label, trigger, verbatim] of TRIGGERS) {
+    describe(label, () => {
+      it('tjs(): a test block after it is found and runs; literals are byte-identical', () => {
+        const quoted = "const quoted = 'function g(x: 0) { return x }'"
+        const src = [
+          trigger,
+          quoted,
+          'function f(x: 0) { return x }',
+          "test 'runs' { expect(f(1)).toBe(1) }",
+        ].join('\n')
+        const out = tjs(src, { filename: 'a.tjs' })
+        expect(out.testResults?.length ?? 0).toBe(1)
+        expect(out.testResults?.[0]?.passed).toBe(true)
+        expect(out.code).toContain(trigger)
+        expect(out.code).toContain(quoted)
+      })
+
+      it('bang access: a quoted bang after it is byte-identical, a real one is rewritten', () => {
+        const quoted = `${trigger}\nconst s2 = 'return ${BANG}'`
+        expect(transformBangAccess(quoted)).toBe(quoted)
+        expect(transformBangAccess(`${trigger}\nconst z = x!.foo`)).toContain(
+          `__tjs.bang(x,'foo')`
+        )
+      })
+
+      it('the linter sees the code after it', () => {
+        // Read as data, the `unsafe` marker is not stripped (a parse error) and an unused
+        // variable goes unreported.
+        const rules = (src: string) => lint(src).diagnostics.map((d) => d.rule)
+        expect(
+          rules(`${trigger}\nconst d = unsafe new Date(0)\nconsole.log(d, m)`)
+        ).toEqual([])
+        expect(
+          rules(
+            `${trigger}\nfunction f() { const unused = 1; return 2 }\nconsole.log(m, f)`
+          )
+        ).toEqual(['no-unused-vars'])
+      })
+
+      it('docs: a doc block after it is emitted', () => {
+        const src = `${trigger}\n/*#\n## Title\nBody text.\n*/\nfunction f(x: 0) { return x }`
+        expect(generateDocs(src).markdown).toContain('## Title')
+      })
+
+      it('fromTS → tjs: the literal survives verbatim and a test after it runs', () => {
+        const ts = fromTS(
+          `${trigger}\nexport function f(x: number): number { return x * 2 }`,
+          { emitTJS: true }
+        ).code
+        expect(ts).toContain(verbatim)
+        // A test block AFTER the converted code: the scan must get past the literal to find it.
+        const out = tjs(`${ts}\ntest 'runs' { expect(f(2)).toBe(4) }`, {
+          filename: 'a.tjs',
+        })
+        expect(out.testResults?.length ?? 0).toBe(1)
+        expect(out.testResults?.[0]?.passed).toBe(true)
+        expect(out.code).toContain(verbatim)
+      })
+    })
+  }
+})
+
+describe('a `let` example ends where the masked view says (0.14.1)', () => {
+  // `scanExampleEnd` knew quotes and templates but not regex literals, so on raw text the
+  // quote in `let r: /'/` opened a string, the "example" ran to the end of the file, and the
+  // transform blanked it: every line below the declaration was deleted, with no error.
+  const T = '`'
+  const AFTER = 'const y = 2\nexport { r, y }'
+  const cases: Array<[string, string, string]> = [
+    ['a regex holding a quote', "let r: /'/ = /a/", '= /a/'],
+    ['a regex holding a quote, no initializer', "let r: /'/", 'let r'],
+    ['a regex holding a comma', 'let r: /,/ = /a/', '= /a/'],
+    ['a regex holding `;`', 'let r: /;/ = /a/', '= /a/'],
+    [
+      'a template with a regex in `${…}`',
+      `let r: ${T}\${/'/.source}${T} = 'x'`,
+      "= 'x'",
+    ],
+    ['an apostrophe in a trailing comment', "let r: 0 = 1 // it's one", '= 1'],
+  ]
+  for (const [label, decl, kept] of cases) {
+    it(`${label}: the lines after it survive`, () => {
+      const out = tjs(`${decl}\n${AFTER}`, {
+        filename: 'a.tjs',
+        runTests: false,
+      }).code
+      expect(out).toContain(kept)
+      expect(out).toContain(AFTER)
+    })
+  }
+
+  it('the linter reads the same example', () => {
+    // `letExampleAt` is the linter's reader for the same declaration.
+    expect(letExampleAt("let r: /'/ = /a/", 'let r'.length)).toBe("/'/")
+    expect(letExampleAt('let r: /,/ = /a/', 'let r'.length)).toBe('/,/')
   })
 })

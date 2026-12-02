@@ -43,20 +43,40 @@ export function isEscapedAt(source: string, index: number): boolean {
  */
 export function isRegexStart(emitted: string): boolean {
   let j = emitted.length - 1
-  while (j >= 0 && /\s/.test(emitted[j])) j--
+  while (j >= 0 && isSpace(emitted[j])) j--
+  literalScanWork.steps += emitted.length - 1 - j
   if (j < 0) return true // start of input
   const c = emitted[j]
   // A closing quote means a string literal just ended — strings are consumed whole, so a
   // trailing quote is always a VALUE, and `'a' // b` is a comment, not a regex.
   if (/[)\]'"`]/.test(c)) return false // (expr) / x, arr[0] / x, 'str' // comment
-  if (/[A-Za-z0-9_$]/.test(c)) {
+  if (isWordChar(c)) {
     // An identifier or number ends a value — UNLESS it is a keyword that expects an operand.
-    const word = (emitted
-      .slice(0, j + 1)
-      .match(/[A-Za-z_$][A-Za-z0-9_$]*$/) || [''])[0]
-    return REGEX_PRECEDING_KEYWORDS.has(word)
+    //
+    // The word is read BACKWARD from `j`. It was `emitted.slice(0, j + 1).match(/…$/)`, which
+    // the regex engine answers by trying every start position from the front: linear in the
+    // whole prefix per call (`transformBangAccess` passes everything emitted so far, so 64KB of
+    // `a/` took a second), and quadratic in ONE call when the prefix holds a long identifier
+    // that does not end it (`'x'.repeat(80000) + ' return'`: 2.7s). Same answer: the longest
+    // run of word characters ending at `j`, minus any leading digits.
+    let k = j
+    while (k > 0 && isWordChar(emitted[k - 1])) k--
+    literalScanWork.steps += j - k + 1
+    while (k <= j && emitted[k] >= '0' && emitted[k] <= '9') k++
+    return REGEX_PRECEDING_KEYWORDS.has(emitted.slice(k, j + 1))
   }
   return true // after ( , = : [ ! & | ? { } ; and friends
+}
+
+/** `[A-Za-z0-9_$]`: a character an identifier or a number can end in. */
+function isWordChar(ch: string): boolean {
+  return (
+    (ch >= 'a' && ch <= 'z') ||
+    (ch >= 'A' && ch <= 'Z') ||
+    (ch >= '0' && ch <= '9') ||
+    ch === '_' ||
+    ch === '$'
+  )
 }
 
 /** Keywords after which a `/` opens a regex rather than dividing. */
@@ -76,6 +96,14 @@ const REGEX_PRECEDING_KEYWORDS = new Set([
   'yield',
   'await',
 ])
+
+/**
+ * Work the literal scan has done, for the linearity tests (`strip-comments.test.ts`): one step
+ * per character `scanLiterals` visits, plus one per character `isRegexStart` or a regex-literal
+ * probe reads (from any caller). Counted, not timed. Cheap enough to leave on, like
+ * `docScanWork`.
+ */
+export const literalScanWork = { steps: 0 }
 
 /**
  * Index of the closing `/` of the regex literal starting at `start`, or -1.
@@ -108,6 +136,7 @@ export function findRegexEnd(
     return -1
   }
   while (k < source.length) {
+    literalScanWork.steps++
     if (failed) {
       const state = inClass ? 2 : 1
       if (failed[k] & state) return fail()
@@ -236,121 +265,144 @@ export function scanLiterals(source: string): LiteralRegion[] {
 }
 
 /**
- * Index of the backtick that closes the template opening at `start`, or -1 if unterminated.
- *
- * The interior of a `${ … }` is CODE, and code can contain backticks — in a string, in a
- * comment, or as a nested template of its own. Finding the end therefore means tracking
- * substitution nesting, which is the one thing a "scan to the next delimiter" loop cannot do.
- *
- * This only changes where a template region ENDS. The region still spans the whole literal,
- * substitutions included, so what callers see masked is unchanged — a substitution's interior
- * stays blanked. Making it visible would be a different decision with a much wider blast
- * radius (every transform would start acting inside `${ … }`), and is not this.
- *
- * Regex literals inside a substitution are not tracked: deciding regex-vs-division needs the
- * preceding significant character, which this scan does not carry, and a regex containing a
- * backtick inside a template substitution is a long way down the tail. Named rather than
- * silently omitted, because an unstated limit is how the last one of these survived.
+ * A template literal the scan is inside. Templates nest — a substitution can hold another
+ * template — so these form a stack, innermost last.
  */
-function templateEnd(source: string, start: number): number {
-  let k = start + 1
-  let inSubstitution = false
-  let braces = 0
-  while (k < source.length) {
-    const c = source[k]
-    if (c === '\\') {
-      k += 2
-      continue
-    }
-    if (!inSubstitution) {
-      if (c === '`') return k
-      if (c === '$' && source[k + 1] === '{') {
-        inSubstitution = true
-        braces = 0
-        k += 2
-        continue
-      }
-      k++
-      continue
-    }
-    // Inside `${ … }`: ordinary code, so skip anything that can hide a brace or a backtick.
-    if (c === "'" || c === '"') {
-      let j = k + 1
-      while (j < source.length) {
-        if (source[j] === '\\') {
-          j += 2
-          continue
-        }
-        if (source[j] === c) break
-        j++
-      }
-      k = j + 1
-      continue
-    }
-    if (c === '`') {
-      const nested = templateEnd(source, k)
-      k = nested === -1 ? source.length : nested + 1
-      continue
-    }
-    if (c === '/' && source[k + 1] === '/') {
-      const nl = source.indexOf('\n', k)
-      k = nl === -1 ? source.length : nl
-      continue
-    }
-    if (c === '/' && source[k + 1] === '*') {
-      const close = source.indexOf('*/', k + 2)
-      k = close === -1 ? source.length : close + 2
-      continue
-    }
-    if (c === '{') braces++
-    else if (c === '}') {
-      if (braces === 0) inSubstitution = false
-      else braces--
-    }
-    k++
-  }
-  return -1
+interface OpenTemplate {
+  /** Offset of the opening backtick. */
+  start: number
+  /** Inside one of this template's `${ … }` (code), rather than its text? */
+  inSubstitution: boolean
+  /** The code context this template interrupted, restored when it closes. */
+  outerTail: string
+  outerBraces: number
 }
 
+/** `tail` plus `text`, kept to the last 24 characters: enough for any keyword. */
+function extendTail(tail: string, text: string): string {
+  return (tail + text).slice(-24)
+}
+
+/** `/\s/.test(ch)`, without the regex for ASCII (the scan asks once per character). */
+function isSpace(ch: string): boolean {
+  const c = ch.charCodeAt(0)
+  if (c < 128) return c === 32 || (c >= 9 && c <= 13)
+  return /\s/.test(ch)
+}
+
+/**
+ * ONE code path, for the top level AND for the interior of every `${ … }`.
+ *
+ * A substitution is ordinary code: it can hold strings, comments, regex literals and further
+ * templates, and each of those can hide a quote, a brace or a backtick. Templates used to be
+ * found by a second, private scanner (`templateEnd`) that knew strings, comments and nested
+ * templates but not regex literals, because deciding regex-versus-division needs the trailing
+ * context it did not carry. So `` `${/'/}` `` read the `'` as opening a string, and everything
+ * after it in the file came out masked: every pass built on this module then mis-read the rest
+ * of the file, silently. It broke the self-hosting canary on `linter.ts` and the dogfood
+ * conversion of `linter.test.ts`, whose authors had to move a regex out of a template.
+ *
+ * A second scanner for "the same thing, inside a template" is how one drifts from the other,
+ * so there is no second scanner. The template stack replaces the recursion, and each code
+ * context (the top level, or one substitution) carries its own `sigTail`, so `isRegexStart`
+ * gets the same input inside `${ … }` as outside it.
+ *
+ * Only top-level regions are reported. A template region still spans the whole literal,
+ * substitutions included, so a substitution's interior stays masked: making it visible would
+ * be a different decision with a much wider blast radius (every transform would start acting
+ * inside `${ … }`), and is not this.
+ */
 function scanLiteralsUncached(source: string): LiteralRegion[] {
   const regions: LiteralRegion[] = []
   /** (position, state) pairs proven to fail (see findRegexEnd). */
   const regexMemo: RegexScanMemo = {}
-  let i = 0
+  const templates: OpenTemplate[] = []
+  // The current CODE context: the trailing significant text `isRegexStart` reads, and inside a
+  // substitution, how many of its own `{` are open (the `}` that closes it is at depth 0).
+  //
+  // Whitespace and comments leave ONE space in the tail rather than nothing. Dropping them
+  // fused adjacent words, so `else return /'/` and `x\nreturn /'/` (no semicolons) reached
+  // `isRegexStart` as `elsereturn` and `xreturn`, which are not keywords: the regex was read as
+  // a division and its quote opened a string that ran on through the file.
   let sigTail = ''
+  let braces = 0
+  let i = 0
   while (i < source.length) {
+    literalScanWork.steps++
     const ch = source[i]!
-    if (ch === "'" || ch === '"' || ch === '`') {
-      let j: number
-      if (ch === '`') {
-        // A template does NOT end at the next backtick — it ends at the next backtick that
-        // is not inside one of its own `${ … }` substitutions. Scanning for a bare backtick
-        // ended `` `${ x === "`" ? a : b }` `` at the quoted one, and the desync then
-        // propagated: the code after it was masked and the literals after THAT were exposed
-        // as code. Same defect as the bang-access transform's `${` arm, but in the shared
-        // scanner, so every consumer inherited it.
-        const close = templateEnd(source, i)
-        j = close === -1 ? source.length : close
-      } else {
-        j = i + 1
-        while (j < source.length) {
-          if (source[j] === '\\') {
-            j += 2
-            continue
-          }
-          if (source[j] === ch) break
-          j++
-        }
+    const template = templates[templates.length - 1]
+
+    if (template !== undefined && !template.inSubstitution) {
+      // Template TEXT: only an escape, the closing backtick or a `${` means anything here.
+      if (ch === '\\') {
+        i += 2
+        continue
       }
-      regions.push({
-        kind: ch === '`' ? 'template' : 'string',
+      if (ch === '`') {
+        templates.pop()
+        if (templates.length === 0)
+          regions.push({
+            kind: 'template',
+            start: template.start,
+            end: i + 1,
+            innerStart: template.start + 1,
+            innerEnd: i,
+          })
+        // A template is a value, so a `/` after it divides.
+        sigTail = extendTail(template.outerTail, '`')
+        braces = template.outerBraces
+        i++
+        continue
+      }
+      if (ch === '$' && source[i + 1] === '{') {
+        template.inSubstitution = true
+        // The start of an expression: a `/` here opens a regex, as at the start of input.
+        sigTail = ''
+        braces = 0
+        i += 2
+        continue
+      }
+      i++
+      continue
+    }
+
+    // CODE: the top level, or a substitution's interior.
+    const report = templates.length === 0
+    if (ch === '`') {
+      // A template does NOT end at the next backtick — it ends at the next backtick that is
+      // not inside one of its own `${ … }` substitutions. Scanning for a bare backtick ended
+      // `` `${ x === "`" ? a : b }` `` at the quoted one, and the desync then propagated: the
+      // code after it was masked and the literals after THAT were exposed as code.
+      templates.push({
         start: i,
-        end: Math.min(j + 1, source.length),
-        innerStart: i + 1,
-        innerEnd: j,
+        inSubstitution: false,
+        outerTail: sigTail,
+        outerBraces: braces,
       })
+      i++
+      continue
+    }
+    if (ch === "'" || ch === '"') {
+      let j = i + 1
+      while (j < source.length) {
+        literalScanWork.steps++
+        if (source[j] === '\\') {
+          j += 2
+          continue
+        }
+        if (source[j] === ch) break
+        j++
+      }
+      if (report)
+        regions.push({
+          kind: 'string',
+          start: i,
+          end: Math.min(j + 1, source.length),
+          innerStart: i + 1,
+          innerEnd: j,
+        })
       i = j + 1
-      sigTail = (sigTail + ch).slice(-24)
+      sigTail = extendTail(sigTail, ch)
       continue
     }
     // ORDER MATTERS: `//` and `/*` are ALWAYS comments in JavaScript — an empty regex has
@@ -358,46 +410,77 @@ function scanLiteralsUncached(source: string): LiteralRegion[] {
     if (ch === '/' && source[i + 1] === '/') {
       const nl = source.indexOf('\n', i)
       const end = nl === -1 ? source.length : nl
-      regions.push({
-        kind: 'line-comment',
-        start: i,
-        end,
-        innerStart: i + 2,
-        innerEnd: end,
-      })
+      if (report)
+        regions.push({
+          kind: 'line-comment',
+          start: i,
+          end,
+          innerStart: i + 2,
+          innerEnd: end,
+        })
+      literalScanWork.steps += end - i
       i = end
+      if (!sigTail.endsWith(' ')) sigTail = extendTail(sigTail, ' ')
       continue
     }
     if (ch === '/' && source[i + 1] === '*') {
       const close = source.indexOf('*/', i + 2)
       const end = close === -1 ? source.length : close + 2
-      regions.push({
-        kind: 'block-comment',
-        start: i,
-        end,
-        innerStart: i + 2,
-        innerEnd: close === -1 ? source.length : close,
-      })
+      if (report)
+        regions.push({
+          kind: 'block-comment',
+          start: i,
+          end,
+          innerStart: i + 2,
+          innerEnd: close === -1 ? source.length : close,
+        })
+      literalScanWork.steps += end - i
       i = end
+      if (!sigTail.endsWith(' ')) sigTail = extendTail(sigTail, ' ')
       continue
     }
     if (ch === '/' && isRegexStart(sigTail)) {
       const close = findRegexEnd(source, i, regexMemo)
       if (close !== -1) {
-        regions.push({
-          kind: 'regex',
-          start: i,
-          end: close + 1,
-          innerStart: i + 1,
-          innerEnd: close,
-        })
+        if (report)
+          regions.push({
+            kind: 'regex',
+            start: i,
+            end: close + 1,
+            innerStart: i + 1,
+            innerEnd: close,
+          })
         i = close + 1
         sigTail = '/'
         continue
       }
     }
-    if (!/\s/.test(ch)) sigTail = (sigTail + ch).slice(-24)
+    if (template !== undefined) {
+      if (ch === '{') braces++
+      else if (ch === '}') {
+        if (braces === 0) {
+          // Back to the template's text; the next `${` starts a fresh code context.
+          template.inSubstitution = false
+          i++
+          continue
+        }
+        braces--
+      }
+    }
+    if (!isSpace(ch)) sigTail = extendTail(sigTail, ch)
+    else if (!sigTail.endsWith(' ')) sigTail = extendTail(sigTail, ' ')
     i++
+  }
+  if (templates.length > 0) {
+    // Unterminated: the outermost template runs to the end of the source.
+    const outer = templates[0]!
+    regions.push({
+      kind: 'template',
+      start: outer.start,
+      end: source.length,
+      innerStart: outer.start + 1,
+      innerEnd: source.length,
+    })
   }
   return regions
 }

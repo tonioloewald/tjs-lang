@@ -6533,8 +6533,15 @@ export function letExampleAt(source: string, at: number): string | undefined {
  * Scan forward from `start` and return the position where the example
  * expression ends. Stops at `=`, `,`, `;`, or a newline when paren/brace/
  * bracket depth is 0. Skips through nested brackets, strings, and templates.
+ *
+ * Scans the MASKED view (offsets are preserved, so the caller slices the original). The scan
+ * below knows quotes and templates but not regex literals or comments, so on raw text
+ * `let r: /'/ = /a/` opened a string at the regex's quote, and the "example" ran to the end
+ * of the file — which the transform then blanked, silently deleting every line below it.
+ * `/,/` ended the example at the comma inside the regex instead.
  */
-function scanExampleEnd(source: string, start: number): number {
+function scanExampleEnd(raw: string, start: number): number {
+  const source = maskLiterals(raw)
   let i = start
   let parens = 0
   let braces = 0
