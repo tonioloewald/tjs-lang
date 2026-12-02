@@ -47,6 +47,18 @@ export interface TjsPluginOptions {
 export function tjsPlugin(options: TjsPluginOptions = {}): BunPlugin {
   const runTests = options.runTests ?? false
   const prelude = options.sharedPrelude ? ('import' as const) : undefined
+  // TypeScript → TJS for the test run's imported `.ts` modules (#40): only when `convertTs` is
+  // on, which is what loads the compiler, and only if tests run at all.
+  const tsConverter = async (): Promise<{
+    convertTs?: (source: string, filename: string) => string
+  }> => {
+    if (!options.convertTs || !runTests) return {}
+    const { fromTS } = await import('../lang/emitters/from-ts')
+    return {
+      convertTs: (ts, path) =>
+        fromTS(ts, { emitTJS: true, filename: basename(path) }).code,
+    }
+  }
   return {
     name: 'tjs-loader',
     setup(build) {
@@ -62,12 +74,18 @@ export function tjsPlugin(options: TjsPluginOptions = {}): BunPlugin {
         // the transpiler (it cost ~22ms per `bun` launch when it was a top-level import).
         const { tjs } = await import('../lang')
         const source = await Bun.file(args.path).text()
-        // A loader only for a file that mentions `wasm`, so cross-file `wasm function`
-        // composition works here as it does in the API (#4125).
+        // A loader, so cross-file `wasm function` composition works here as it does in the API
+        // (#4125, only for a file that mentions `wasm`), and so `runTests` can call what the
+        // file imports (#40). An imported `.ts` module loads only when `convertTs` is on.
         const { moduleLoaderFor } = await import('../lang/module-loader')
         const result = tjs(source, {
           filename: basename(args.path),
-          moduleLoader: moduleLoaderFor(args.path, source, basename(args.path)),
+          moduleLoader: moduleLoaderFor(
+            args.path,
+            source,
+            basename(args.path),
+            await tsConverter()
+          ),
           runTests,
           ...(prelude ? { prelude } : {}),
         })
@@ -90,6 +108,7 @@ export function tjsPlugin(options: TjsPluginOptions = {}): BunPlugin {
           // compiler (src/index-tsfree.test.ts keeps it out of every other path).
           const { fromTS } = await import('../lang/emitters/from-ts')
           const { tjs } = await import('../lang')
+          const { moduleLoaderFor } = await import('../lang/module-loader')
           const source = await Bun.file(args.path).text()
           const converted = fromTS(source, {
             emitTJS: true,
@@ -97,6 +116,12 @@ export function tjsPlugin(options: TjsPluginOptions = {}): BunPlugin {
           })
           const result = tjs(converted.code, {
             filename: basename(args.path),
+            moduleLoader: moduleLoaderFor(
+              args.path,
+              source,
+              basename(args.path),
+              await tsConverter()
+            ),
             runTests,
             ...(prelude ? { prelude } : {}),
           })

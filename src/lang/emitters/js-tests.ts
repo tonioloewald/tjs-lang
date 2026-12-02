@@ -17,6 +17,7 @@ import { installRuntime } from '../runtime'
 import { expectFunction } from '../tests'
 import type { ExtractedTest, ExtractedMock } from '../tests'
 import { parseLiteralValue } from '../literal-value'
+import type { TestImportBinding, TestImportGraph } from '../test-imports'
 
 /**
  * A TJS example value, PARSED rather than executed.
@@ -385,9 +386,16 @@ export function stripModuleSyntax(code: string): string {
 
   // Strip top-level await (not inside functions) — incompatible with new Function()
   // Match lines that start with await or "const/let/var x = await ..."
+  //
+  // At column 0 only. This matched INDENTED lines too, so an `await` inside a function was
+  // removed, and when it spanned lines the rest of the expression was left behind: a
+  // `try { await new Promise((resolve) => {` lost its first line, and the module died with
+  // "Unexpected token ')'. Try statements must have at least a catch or finally block" (#40,
+  // tosijs's component.ts). Before 0.14.0-rc.4 this was the only path; it is now the
+  // fallback for code that does not parse as a module (legacy sloppy-mode JavaScript).
   result = result.replace(
-    /^(\s*)((?:const|let|var)\s+\w+\s*=\s*)?await\s+.+$/gm,
-    '$1/* top-level await removed for test execution */'
+    /^((?:const|let|var)\s+\w+\s*=\s*)?await\s+.+$/gm,
+    '/* top-level await removed for test execution */'
   )
 
   return result
@@ -786,8 +794,144 @@ export function extractSignatureTestInfos(
 }
 
 /**
+ * THE dynamic-execution site of the transpile-time test path: the harness below, and each module
+ * the file under test imports (#40). Both run the author's own code (a TJS module and the files
+ * it imports, never AJS), and `src/lang/eval-no-transpile-execution.test.ts` pins that this is
+ * the only such site here.
+ */
+function runInHarness(body: string, imports?: unknown): any {
+  const fn = new Function(
+    '__deepEqual',
+    '__format',
+    '__typeMatches',
+    '__tjs_ti',
+    body
+  )
+  return fn(deepEqual, formatValue, typeMatches, imports)
+}
+
+const hasOwn = (o: object, k: string) =>
+  Object.prototype.hasOwnProperty.call(o, k)
+const quoted = (s: string) => JSON.stringify(s)
+
+/**
+ * Evaluated modules of an import graph (#40), and the importer's bindings to them.
+ *
+ * Each module runs in its own scope, as an ES module does: its imports bound first, a getter
+ * defined on its exports object for each export (so a hoisted function is reachable from an
+ * import cycle before the module finishes), then its code. Dependencies run first, in source
+ * order. A name is bound only when the module that exports it EVALUATED and the export exists
+ * and can be read; otherwise it stays unbound, and a test using it is inconclusive exactly as
+ * before. Bindings are snapshots taken when the module runs (re-taken once the graph is done,
+ * for an import cycle), not live ES bindings: an exported `let` reassigned later reads stale.
+ */
+function evaluateImportGraph(graph: TestImportGraph): {
+  m: Record<string, object>
+  bind: (imports: TestImportBinding[]) => { code: string; bound: Set<string> }
+} {
+  const m: Record<string, object> = Object.create(null)
+  const done = new Set<string>()
+  const failed = new Set<string>()
+  const refresh: Array<() => void> = []
+
+  // A binding to a finished module is a `const`, emitted only if reading it works now; one to a
+  // module still running (an import cycle) is a `let`, re-read when the graph is done.
+  const bind = (imports: TestImportBinding[], cycles = false) => {
+    const lines: string[] = []
+    const bound = new Set<string>()
+    for (const b of imports) {
+      if (b.id === null || !(b.id in m) || failed.has(b.id)) continue
+      const ns = `__tjs_ti.m[${quoted(b.id)}]`
+      if (b.imported === '*') {
+        lines.push(`const ${b.local} = ${ns};`)
+      } else if (done.has(b.id)) {
+        const exports = m[b.id] as Record<string, unknown>
+        try {
+          if (!hasOwn(exports, b.imported)) continue
+          void exports[b.imported]
+        } catch {
+          continue
+        }
+        lines.push(`const ${b.local} = ${ns}[${quoted(b.imported)}];`)
+      } else if (cycles) {
+        const read = `try { ${b.local} = ${ns}[${quoted(
+          b.imported
+        )}] } catch {}`
+        lines.push(
+          `let ${b.local}; ${read}; __tjs_ti.refresh.push(() => { ${read} });`
+        )
+      } else continue
+      bound.add(b.local)
+    }
+    return { code: lines.join('\n'), bound }
+  }
+
+  const visit = (id: string) => {
+    if (id in m) return // finished, failed, or running (a cycle)
+    const self: Record<string, unknown> = Object.create(null)
+    m[id] = self
+    const mod = graph.modules.get(id)
+    if (!mod) {
+      failed.add(id)
+      return
+    }
+    for (const r of mod.requests) visit(r)
+    const define = (name: string, getter: string) =>
+      `Object.defineProperty(__tjs_ti.self, ${quoted(
+        name
+      )}, { get: () => ${getter}, enumerable: true, configurable: true });`
+    const lines: string[] = [bind(mod.imports, true).code]
+    const defined = new Set<string>()
+    for (const e of mod.exports) {
+      if (e.kind === 'local') {
+        lines.push(define(e.name, e.local))
+        defined.add(e.name)
+      } else if (e.kind === 'from' && e.id !== null && !failed.has(e.id)) {
+        const ns = `__tjs_ti.m[${quoted(e.id)}]`
+        if (
+          done.has(e.id) &&
+          e.imported !== '*' &&
+          !hasOwn(m[e.id], e.imported)
+        )
+          continue
+        lines.push(
+          define(
+            e.name,
+            e.imported === '*' ? ns : `${ns}[${quoted(e.imported)}]`
+          )
+        )
+        defined.add(e.name)
+      }
+    }
+    // `export *` last: a module's own exports win, and `default` is never re-exported.
+    for (const e of mod.exports) {
+      if (e.kind !== 'star' || e.id === null || !done.has(e.id)) continue
+      for (const k of Object.keys(m[e.id])) {
+        if (k === 'default' || defined.has(k)) continue
+        lines.push(define(k, `__tjs_ti.m[${quoted(e.id)}][${quoted(k)}]`))
+        defined.add(k)
+      }
+    }
+    try {
+      runInHarness(`${lines.join('\n')}\n${mod.body}`, { m, self, refresh })
+      done.add(id)
+    } catch {
+      failed.add(id)
+    }
+  }
+
+  for (const r of graph.requests) visit(r)
+  for (const f of refresh) f()
+  return { m, bind: (imports) => bind(imports) }
+}
+
+/**
  * Run all tests (explicit blocks + signature tests) in a single execution context
  * This executes the module only once, then runs all tests against that context
+ *
+ * `importGraph` (#40): the modules this one imports, collected by `collectTestImports` when the
+ * host passed a loader. They are evaluated first and the module's imported names bound to their
+ * exports, so tests that call an imported function run instead of being inconclusive.
  */
 export function runAllTests(
   tests: ExtractedTest[],
@@ -795,7 +939,8 @@ export function runAllTests(
   sigTestInfos: SignatureTestInfo[],
   transpiledCode: string,
   resolvedImports: Record<string, string> = {},
-  extensions: Map<string, Set<string>> = new Map()
+  extensions: Map<string, Set<string>> = new Map(),
+  importGraph?: TestImportGraph
 ): TestResult[] {
   const results: TestResult[] = []
 
@@ -804,15 +949,51 @@ export function runAllTests(
     return results
   }
 
-  // Detect unresolved imports — imports in source that aren't in resolvedImports
+  // Install real TJS runtime for test execution (the imported modules below run under it too)
+  installRuntime()
+
+  // Evaluate the imported modules and bind this module's names to them. The harness declares
+  // `assert` and `expect` beside the module code, so an import of either name is left to the
+  // harness, as it always was (binding it too would be a redeclaration).
+  let graphBindings = ''
+  let graphBound: Set<string> | null = null
+  let graphModules: Record<string, object> = Object.create(null)
+  if (importGraph) {
+    const saved = (globalThis as any).__tjs
+    try {
+      const { m, bind } = evaluateImportGraph(importGraph)
+      graphModules = m
+      const { code, bound } = bind(
+        importGraph.imports.filter(
+          (b) =>
+            b.local !== 'assert' &&
+            b.local !== 'expect' &&
+            !(b.specifier in resolvedImports)
+        )
+      )
+      graphBindings = code
+      graphBound = bound
+    } catch {
+      // Providing imports must never cost a test run that would otherwise have happened.
+    } finally {
+      ;(globalThis as any).__tjs = saved
+    }
+  }
+
+  // Detect unresolved imports — imports in source that aren't in resolvedImports (or, with an
+  // import graph, whose names were not all bound)
   const importSpecifiers =
     transpiledCode.match(/^import\s+.*?from\s+['"]([^'"]+)['"];?\s*$/gm) || []
   const hasUnresolvedImports =
-    importSpecifiers.length > 0 &&
-    importSpecifiers.some((imp) => {
-      const match = imp.match(/from\s+['"]([^'"]+)['"]/)
-      return match && !(match[1] in resolvedImports)
-    })
+    importGraph && graphBound
+      ? importGraph.imports.some(
+          (b) => !(b.specifier in resolvedImports) && !graphBound!.has(b.local)
+        )
+      : importSpecifiers.length > 0 &&
+        importSpecifiers.some((imp) => {
+          const match = imp.match(/from\s+['"]([^'"]+)['"]/)
+          return match && !(match[1] in resolvedImports)
+        })
 
   // Strip import/export for test execution (can't use modules in new Function)
   const executableCode = stripModuleSyntax(transpiledCode)
@@ -912,9 +1093,6 @@ export function runAllTests(
     })
     .join('\n')
 
-  // Install real TJS runtime for test execution
-  installRuntime()
-
   const tjsStub = `
     const __saved_tjs = globalThis.__tjs;
   `
@@ -950,6 +1128,9 @@ export function runAllTests(
       // Inject resolved imports first (they may be dependencies)
       ${importedCode}
 
+      // Bind the names this module imports to the modules evaluated above (#40)
+      ${graphBindings}
+
       // Execute the module code ONCE. Each test runs its own copy of the mock blocks, so no
       // test sees state another left behind, as on the page (tests.ts) (2026-11-14: the two
       // runners disagreed, and per test was the decision).
@@ -969,16 +1150,9 @@ export function runAllTests(
 
   try {
     // Execute all tests
-    const fn = new Function(
-      '__deepEqual',
-      '__format',
-      '__typeMatches',
-      testCode
-    )
-    const { testResults: blockResults, sigTestResults } = fn(
-      deepEqual,
-      formatValue,
-      typeMatches
+    const { testResults: blockResults, sigTestResults } = runInHarness(
+      testCode,
+      { m: graphModules }
     )
 
     // Map block test results. A block test that threw a ReferenceError

@@ -206,12 +206,13 @@ The tests and worked examples need lodash, so where they run decides what they r
   import)](/date-formatting-with-import/) and [CDN Hints](/cdn-hints/)). The tests and
   worked examples run in the page after the import has loaded, against the real library,
   and pass.
-- **With the `tjs` CLI**, the tests run at transpile time. TJS executes the module's own
-  code with its `import` statements left out, so lodash is never loaded there, even when
+- **With the `tjs` CLI**, the tests run at transpile time. TJS loads the modules a file
+  imports by a relative path, but never a package, so lodash is not loaded there, even when
   `lodash-es` is installed. `tjs test` lists every test and worked example that reaches
   lodash as `?` (inconclusive: neither passed nor failed) and exits 0. `tjs check` runs the
-  same tests but does not report inconclusive ones: it prints a tick and the signatures and
-  exits 0. A green `check` on this file means the tests did not run, not that they passed.
+  same tests and reports each inconclusive one as a warning ("could not run"), then a tick,
+  and exits 0. A green `check` on this file means the tests did not run, not that they
+  passed.
 - **`tjs run`** loads `lodash-es` the way Bun resolves any import (from your
   `node_modules`, or by Bun's auto-install when there is none), so its console output is
   real.

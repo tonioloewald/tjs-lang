@@ -37,6 +37,12 @@ export interface ParseOptions {
    * callers should pass a `ModuleLoader` instance.
    */
   moduleLoader?: any
+  /**
+   * Extract `test` blocks without running them (see `PreprocessOptions`). For callers that
+   * parse a module only to read it: `ModuleLoader.load()` parses each imported module for
+   * `wasm function` composition, and ran the imported module's test blocks every time (#40).
+   */
+  dangerouslySkipTests?: boolean
 }
 
 /**

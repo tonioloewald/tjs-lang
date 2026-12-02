@@ -77,18 +77,21 @@ but not an integer. Use `0.0` as the example to accept any number (see
 [Hello TJS](/hello-tjs/)). [Error Handling](/error-handling/) shows how to test for an
 error with `isMonadicError`.
 
-`calculate`'s signature example, `(x: 3, y: 4): 14`, does not run when `main.tjs` is
-checked. TJS runs a file's signature examples and `test` blocks by executing that file on its
-own, without loading its imports, so anything that calls an import comes out
-_inconclusive_: not a pass, not a failure. `tjs check main.tjs` accepts the file, and
-`tjs test main.tjs` reports:
+`calculate`'s signature example, `(x: 3, y: 4): 14`, is checked too. Before the `tjs`
+command runs a file's signature examples and `test` blocks, it loads the files it imports by
+a relative path, so `tjs test main.tjs` reports (after the three lines `main.tjs` prints as
+it runs):
 
 ```text
-? Signature: calculate signature example — inconclusive: Module could not be executed for testing: multiply is not defined
+  ✓ Signature: calculate signature example:4
+
+main.tjs: 1 passed, 0 failed
 ```
 
-That is why the real tests belong in `mymath.tjs`, where the functions are defined. To test
-`calculate` itself, see the last gotcha.
+On this page there is no `mymath.tjs` to load, and a package import is never loaded, so
+there a test that calls the import comes out _inconclusive_: not a pass, not a failure. The
+real tests for `add` and `multiply` still belong in `mymath.tjs`, where the functions are
+defined.
 
 ## Running it on your machine
 
@@ -135,8 +138,8 @@ For the full project setup (`package.json`, `tjs emit`, bundlers), see
   `Cannot find module './mymath'`. The import is resolved by Bun, which does not guess `.tjs`.
 - **Bare names worked only in the old playground.** It could import a saved module by name
   (`from 'mymath'`). In a project, import by relative path as above.
-- **To test code that calls an import, use `bun test`.** Put `calculate` in a module that only
-  exports it, so importing it prints nothing:
+- **To test code across modules from TypeScript, use `bun test`.** Put `calculate` in a
+  module that only exports it, so importing it prints nothing:
 
   ```tjs:static
   // calc.tjs

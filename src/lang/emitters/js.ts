@@ -141,6 +141,7 @@ import {
   extractReturnExampleFromSource,
 } from './js-tests'
 export { stripModuleSyntax, stripTjsPreamble } from './js-tests'
+import { collectTestImports } from '../test-imports'
 import { generateWasmBootstrap } from './js-wasm'
 import {
   rewriteBoolCoercion,
@@ -219,6 +220,11 @@ export interface TJSTranspileOptions {
    * matching `wasm function` declarations are composed into this file's
    * consolidated WebAssembly.Module. When omitted, imports are preserved
    * verbatim (default behavior — runtime resolves them).
+   *
+   * The transpile-time test run uses it too (#40): the modules this file imports by a
+   * relative or absolute path are read through `loadSource()` and evaluated first, so a
+   * signature example or `test` block calling an imported function RUNS instead of being
+   * inconclusive. Packages, and anything the loader cannot provide, stay inconclusive.
    */
   moduleLoader?: any
 }
@@ -3597,16 +3603,36 @@ export function transpileToJS(
       ? extractSignatureTestInfos(source)
       : []
 
+    const testedCode = testPreludeSwap
+      ? code.replace(testPreludeSwap[0], () => testPreludeSwap![1])
+      : code
+
+    // The modules this one imports, so its tests can call them (#40). Only with a loader from
+    // the host (the CLI and the Bun plugins pass one), and only when there are tests to run.
+    // Each imported module is transpiled with its tests OFF, so nothing recurses.
+    const importGraph =
+      options.moduleLoader && (tests.length > 0 || sigTestInfos.length > 0)
+        ? collectTestImports(testedCode, {
+            importer: filename,
+            loader: options.moduleLoader,
+            compile: (importedSource, compileOptions) =>
+              transpileToJS(importedSource, {
+                ...compileOptions,
+                runTests: false,
+              }).code,
+            skip: new Set(Object.keys(resolvedImports)),
+          })
+        : undefined
+
     // Run all tests in a single execution context
     testResults = runAllTests(
       tests,
       mocks,
       sigTestInfos,
-      testPreludeSwap
-        ? code.replace(testPreludeSwap[0], () => testPreludeSwap![1])
-        : code,
+      testedCode,
       resolvedImports,
-      preprocessed.extensions
+      preprocessed.extensions,
+      importGraph
     )
 
     // Check for failures and throw only if runTests === true (strict mode)

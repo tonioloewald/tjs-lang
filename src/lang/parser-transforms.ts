@@ -771,6 +771,8 @@ export function composeImportedWasmFunctions(
   source: string,
   options: {
     loader?: {
+      /** False: compose nothing, as with no loader (`ModuleLoaderOptions.composeWasm`). */
+      composeWasm?: boolean
       load(
         specifier: string,
         importerPath?: string
@@ -782,7 +784,7 @@ export function composeImportedWasmFunctions(
   }
 ): { source: string; blocks: WasmBlock[] } {
   const { loader, importerPath } = options
-  if (!loader) return { source, blocks: [] }
+  if (!loader || loader.composeWasm === false) return { source, blocks: [] }
 
   const composedBlocks: WasmBlock[] = []
   // Track imported names that have been composed, so we don't pull the same

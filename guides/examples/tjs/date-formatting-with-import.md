@@ -122,14 +122,15 @@ When only the type is known, `:!` in place of `:` declares it type-only, and not
 
 Each return example above is correct: `addWorkdays('2024-01-15', 5)` really is
 `'2024-01-22'`. But none of them is **checked** when this file is transpiled. Signature
-examples run in a test harness that does not load the file's imports, so a function whose
-body calls date-fns cannot be evaluated. TJS records such an example as _inconclusive_,
+examples run in a test harness that does not load packages (the `tjs` command loads only
+imports of your own files, by relative path), so a function whose body calls date-fns cannot
+be evaluated. TJS records such an example as _inconclusive_,
 which is neither a pass nor a failure, and the build goes on.
 
 You can see this with the `tjs` command-line tool that comes with the package:
 `tjs check <file>` transpiles a file and runs its examples, and `tjs test <file>` also
-reports each example and test block. `check` prints nothing about inconclusive examples;
-`test` lists each one:
+reports each example and test block. `check` reports an inconclusive example as a warning
+that it could not run; `test` lists each one:
 
 ```text
 ? Signature: addWorkdays signature example — inconclusive: Module could not be executed for testing: format is not defined

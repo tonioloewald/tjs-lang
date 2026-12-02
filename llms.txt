@@ -108,7 +108,8 @@ This file is a navigation index for AI agents. It does not contain the docs them
 - `src/lang/dialect.ts` — dialect resolution + `dialectForFilename`/`sourceKindForFilename`; where the modes-on/off decision lives.
 - `src/lang/wasm.ts` — WASM bytecode emission. Multi-function module composition; wasm-to-wasm `call <index>` resolution; per-function index map for cross-call resolution (v0.8.0).
 - `src/lang/emitters/js-wasm.ts` — JS bootstrap emitter for compiled wasm modules (one `WebAssembly.compile` per file).
-- `src/lang/module-loader.ts` — transpile-time `.tjs`/`.ts`/`.js` module loader; used by cross-file `wasm function` composition (v0.8.0).
+- `src/lang/module-loader.ts` — transpile-time `.tjs`/`.ts`/`.js` module loader; used by cross-file `wasm function` composition (v0.8.0) and, through `loadSource()`, by the transpile-time test run (#40).
+- `src/lang/test-imports.ts` — collects the modules a file imports by relative path so its signature examples and `test` blocks can call them (#40); pure, the host supplies the loader. Evaluated in `emitters/js-tests.ts`.
 - `src/linalg/index.tjs` — `tjs-lang/linalg` stdlib source (v0.8.0).
 - `src/lang/linter.ts` — static analysis (unused vars, unreachable code, no-explicit-new, `dict-default-excess-key`).
 - `src/redos.ts` — dependency-free ReDoS star-height detector (`reDoSRisk`). Since 0.14.0 it guards only OUR regexes (`src/self-redos.test.ts`): guest and predicate regexes run on the VM's linear engine instead, because recognising dangerous shapes is never complete (`/a*a*c/` passed it).

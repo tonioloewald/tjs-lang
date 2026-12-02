@@ -19,6 +19,7 @@ import { fromTS } from '../../lang/emitters/from-ts'
 import { reportWarnings } from '../warnings'
 import { tjs } from '../../lang'
 import { tallyTestResults, testLabel } from '../test-report'
+import { moduleLoaderFor } from '../../lang/module-loader'
 
 export interface ConvertOptions {
   output?: string
@@ -136,10 +137,18 @@ async function convertFile(
       }
       code = tjsResult.code
     } else {
-      // Chain through tjs() for full JS with runtime checks
+      // Chain through tjs() for full JS with runtime checks.
+      //
+      // With a loader, so the inline tests can call what this module imports (#40): a sibling
+      // `.ts` module is converted the same way this one was, and a `.tjs` or `.js` one is read
+      // as is. Packages are not loaded, so tests that use them stay inconclusive.
       const jsResult = tjs(tjsResult.code, {
         filename,
         runTests: 'report',
+        moduleLoader: moduleLoaderFor(inputPath, source, filename, {
+          convertTs: (ts, path) =>
+            fromTS(ts, { emitTJS: true, filename: basename(path) }).code,
+        }),
       })
 
       // Report test results.

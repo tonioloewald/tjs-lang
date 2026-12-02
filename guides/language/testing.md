@@ -455,9 +455,9 @@ test 'loads a user' {
 }
 ```
 
-One limit: a file with `import` statements cannot be run that way from the command line (there is
-no module loader), so its tests are reported inconclusive there. Test that code in a `*.test.tjs`
-file (see [Running tests](#running-tests)).
+One limit: that asynchronous run does not load imports, so in a file with `import` statements
+those tests are reported inconclusive there. Test that code in a `*.test.tjs` file (see
+[Running tests](#running-tests)).
 
 ### In a TypeScript file
 
@@ -525,10 +525,17 @@ larger module the same way.
 
 ### Behaviour across modules
 
-The limit is the other side of the same fact: a `test` block sees exactly one module. That
-module's imports are **not loaded** when its tests run, so any test, signature or `test`
-block, that touches an imported name cannot run and is reported inconclusive. A test of how
-two modules work together belongs where imports work:
+A `test` block sees one module, plus what that module imports from your own files. The
+`tjs` CLI (`check`, `test`, `emit`, `convert`) and the Bun plugins load each module imported
+by a relative path before the tests run: a `.tjs` module is compiled with its own tests off,
+a `.js` one is used as it is, and a `.ts` one only where TypeScript conversion is already on
+(`tjs convert`, the plugin's `convertTs`). So a signature example that calls an imported
+helper runs, and a wrong one fails.
+
+What is not loaded: packages (`from 'lodash-es'`), and every import when `tjs()` is called
+without a `moduleLoader`, which is the case in the playground and in a browser. A test that
+touches a name from one of those cannot run and is reported inconclusive. A test of how a
+module works with a package belongs where imports work:
 
 - a `*.test.tjs` file run by `tjs test`, or
 - an ordinary `bun test` suite with the `tjs-lang/bun-plugin` preload, which can import
@@ -552,7 +559,7 @@ flags in full.
 | `tjs check file.tjs`          | yes                                    | yes                    | no                            |
 | `tjs test file.tjs`           | yes, and lists each result             | yes                    | no                            |
 | `tjs test dir/`               | no; runs `*.test.tjs` under `bun test` | (Bun's own tests)      | (none)                        |
-| `tjs emit`                    | yes                                    | yes                    | yes                           |
+| `tjs emit`                    | yes                                    | yes                    | no                            |
 | `tjs run`                     | no                                     | no                     | no                            |
 | `tjs(source)`                 | yes                                    | throws                 | no                            |
 | `tjs(source, { runTests: 'report' })` | yes                            | no; reports            | no; reports                   |
@@ -699,14 +706,15 @@ the build. [Running TJS](/running-tjs/) shows both setups.
 The command-line tools run your tests inside their own process, which is Bun, not a browser
 and not your server. Ordinary JavaScript globals are there (`Math`, `JSON`, `setTimeout`,
 even `fetch`); browser globals such as `document`, `window` and `localStorage` are not; and,
-as above, the module's imports are not loaded. Some tests cannot run there, and TJS does not
-count those as failures.
+as above, only the module's relative imports are loaded, never a package. Some tests cannot
+run there, and TJS does not count those as failures.
 
 A test is **inconclusive** when:
 
 - a signature test's call throws, for any reason;
-- a `test` block uses a name that is not defined when it runs: a binding from an `import`, a
-  browser global such as `document`, or a plain misspelling of a helper's name;
+- a `test` block uses a name that is not defined when it runs: a binding from an `import`
+  that was not loaded (a package), a browser global such as `document`, or a plain
+  misspelling of a helper's name;
 - the module itself cannot run under the test harness, which is what an `await` in a test
   body causes (see [Async code in a test](#async-code-in-a-test)). Then every test in the file
   is inconclusive.
@@ -736,13 +744,13 @@ What each tool does with an inconclusive test:
 | Tool           | An inconclusive test                                             |
 | -------------- | ---------------------------------------------------------------- |
 | `tjs test`     | listed with `?` and the reason; does not fail                    |
-| `tjs check`    | not shown; does not fail. The file gets a plain ✓                |
-| `tjs emit`     | counted as a failure: the file is not written                    |
+| `tjs check`    | a warning that it could not run (counted by `--max-warnings`)    |
+| `tjs emit`     | reported; does not stop the file being written                   |
 | `tjs()`        | in `testResults` with `inconclusive: true`; never throws         |
 
-**A quiet `tjs check` does not mean every test ran.** It means nothing failed. If a file's
-tests matter, look at it once with `tjs test` and count the `?` lines. Expect a `?` for
-anything that needs a browser or an import; treat any other `?` as a bug to look at.
+**A `tjs check` with no failures does not mean every test ran.** Read its warnings, or look
+at the file once with `tjs test` and count the `?` lines. Expect a `?` for anything that
+needs a browser or a package; treat any other `?` as a bug to look at.
 
 ## Current limitations
 
@@ -757,14 +765,8 @@ this is the list in one place.
   and neither do methods of a class with no constructor.
 - **A `Type`-named parameter** supplies no example, so the function gets no signature test,
   with no warning.
-- **`tjs emit` treats an inconclusive test as a failure** where `tjs check` does not, so it
-  refuses files that `check` accepts; any file whose example needs an import or a browser
-  hits this. Until the two agree, let `check` decide and `emit` write:
-
-  ```bash
-  tjs check src/ && tjs emit src/ -o dist/ --jfdi
-  ```
-
-  `--jfdi` is safe there only because of the `&&`.
+- **Packages are not loaded for tests.** A file's relative imports are, on the command line
+  and in the Bun plugins; a test that calls a package (or any import, in the playground or a
+  browser) is inconclusive.
 - **A mock runs once on the command line** and before each test in the web version of this
   book. Write tests that pass either way.

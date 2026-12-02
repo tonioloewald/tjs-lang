@@ -1,0 +1,484 @@
+/**
+ * A module's transpile-time tests can call what it imports (#40).
+ *
+ * The harness runs the module as a function body, where `import` cannot resolve, so every
+ * imported name was unbound: a signature example calling an imported `clamp` was
+ * INCONCLUSIVE ("clamp is not defined"), and a WRONG example in any module with an import
+ * passed the build. Most real modules import something.
+ *
+ * With a loader from the host (`ModuleLoader.loadSource`), relative imports are now read,
+ * transpiled with their own tests off, evaluated each in its own scope, and bound. Everything
+ * the loader cannot provide stays exactly as it was: unbound, so the tests that use it are
+ * inconclusive and never an error (PRINCIPLES.md, "more, never illegal").
+ *
+ * Every row builds a real `ModuleLoader` over an in-memory filesystem and goes through the
+ * public `tjs()` entry, which is the path the CLI and the Bun plugins take. The loader is
+ * configured as `moduleLoaderFor` configures it for a source that does not mention `wasm`
+ * (`composeWasm: false`): composition parses every imported module, which is its own subject.
+ */
+import { describe, it, expect, afterEach } from 'bun:test'
+import { tjs } from './index'
+import {
+  ModuleLoader,
+  inMemoryFileSystem,
+  moduleLoaderFor,
+} from './module-loader'
+import {
+  collectTestImports,
+  MAX_TEST_IMPORT_BYTES,
+  MAX_TEST_IMPORT_MODULES,
+} from './test-imports'
+import { stripModuleSyntax } from './emitters/js-tests'
+
+const CLAMP = `export function clamp(x: 5, lo: 0, hi: 10): 5 {
+  return Math.min(Math.max(x, lo), hi)
+}
+`
+
+type Outcome = 'pass' | 'fail' | 'inconclusive'
+
+function run(
+  files: Record<string, string>,
+  root: string,
+  loaderOptions: ConstructorParameters<typeof ModuleLoader>[0] = {},
+  withLoader = true
+) {
+  const result = tjs(files[root], {
+    filename: root,
+    runTests: 'report',
+    moduleLoader: withLoader
+      ? new ModuleLoader({
+          fs: inMemoryFileSystem(files),
+          composeWasm: false,
+          ...loaderOptions,
+        })
+      : undefined,
+  })
+  const outcomes: Record<string, Outcome> = {}
+  const errors: Record<string, string | undefined> = {}
+  for (const t of result.testResults ?? []) {
+    outcomes[t.description] = t.passed
+      ? 'pass'
+      : t.inconclusive
+      ? 'inconclusive'
+      : 'fail'
+    errors[t.description] = t.error
+  }
+  return { outcomes, errors, result }
+}
+
+const SENTINEL = '__TJS_TEST_IMPORTS_SENTINEL__'
+afterEach(() => {
+  delete (globalThis as any)[SENTINEL]
+})
+
+describe('relative imports are provided to the tests (#40)', () => {
+  const files = {
+    '/p/more-math.tjs': CLAMP,
+    '/p/color.tjs': `import { clamp } from './more-math'
+
+export function channel(v: 300): 255 {
+  return clamp(v, 0, 255)
+}
+
+test 'channel clamps low values' {
+  expect(channel(-4)).toBe(0)
+}
+`,
+  }
+
+  it('a signature example and a test block that call an import RUN and pass', () => {
+    const { outcomes } = run(files, '/p/color.tjs')
+    expect(outcomes).toEqual({
+      'channel signature example': 'pass',
+      'channel clamps low values': 'pass',
+    })
+  })
+
+  it('a WRONG signature example now fails, where it used to pass as inconclusive', () => {
+    const wrong = {
+      ...files,
+      '/p/color.tjs': files['/p/color.tjs'].replace('): 255', '): 300'),
+    }
+    const { outcomes, errors } = run(wrong, '/p/color.tjs')
+    expect(outcomes['channel signature example']).toBe('fail')
+    expect(errors['channel signature example']).toContain('got 255')
+    // and the default runTests (true) refuses the transpile, as for any wrong example
+    expect(() =>
+      tjs(wrong['/p/color.tjs'], {
+        filename: '/p/color.tjs',
+        moduleLoader: new ModuleLoader({ fs: inMemoryFileSystem(wrong) }),
+      })
+    ).toThrow(/Expected 300 at 'channel', got 255/)
+  })
+
+  it('without a loader, nothing changes: the tests are inconclusive', () => {
+    const { outcomes, errors } = run(files, '/p/color.tjs', {}, false)
+    expect(outcomes).toEqual({
+      'channel signature example': 'inconclusive',
+      'channel clamps low values': 'inconclusive',
+    })
+    expect(errors['channel signature example']).toContain(
+      'clamp is not defined'
+    )
+  })
+
+  it('an explicit extension, `.js` sources and transitive imports all resolve', () => {
+    const { outcomes } = run(
+      {
+        '/p/lib/base.js': 'export const OFFSET = 1\n',
+        '/p/lib/mid.tjs': `import { OFFSET } from './base.js'
+export function bump(n: 1): 2 { return n + OFFSET }
+`,
+        '/p/app.tjs': `import { bump } from './lib/mid.tjs'
+export function twice(n: 1): 3 { return bump(bump(n)) }
+`,
+      },
+      '/p/app.tjs'
+    )
+    expect(outcomes).toEqual({ 'twice signature example': 'pass' })
+  })
+
+  it('default, namespace and renamed imports bind', () => {
+    const { outcomes } = run(
+      {
+        '/p/m.tjs': `export default function base(n: 1): 1 { return n }
+export function plus(a: 1, b: 1): 2 { return a + b }
+export const TEN = 10
+`,
+        '/p/app.tjs': `import base, { plus as add } from './m'
+import * as m from './m'
+export function f(n: 1): 13 { return base(n) + add(n, n) + m.TEN }
+`,
+      },
+      '/p/app.tjs'
+    )
+    expect(outcomes).toEqual({ 'f signature example': 'pass' })
+  })
+
+  it('re-exports reach the importer: named, `export *` and `export * as`', () => {
+    const { outcomes } = run(
+      {
+        '/p/m.tjs': CLAMP + 'export const ONE = 1\n',
+        '/p/barrel.tjs': `export { clamp as limit } from './m'
+export * from './m'
+export * as all from './m'
+export const ONE = 'barrel wins over export *'
+`,
+        '/p/app.tjs': `import { limit, clamp, all, ONE } from './barrel'
+export function g(x: 50): 'barrel wins over export *' {
+  return limit(x, 0, 10) + clamp(x, 0, 10) + all.ONE === 21 ? ONE : 'no'
+}
+`,
+      },
+      '/p/app.tjs'
+    )
+    expect(outcomes).toEqual({ 'g signature example': 'pass' })
+  })
+
+  it("an imported function's error names the file as the running program does", () => {
+    const { outcomes } = run(
+      {
+        '/p/lib/mymath.tjs': `export function add(a: 2, b: 3): 5 { return a + b }\n`,
+        '/p/main.tjs': `import { add } from './lib/mymath.tjs'
+test 'the check lives in add' {
+  expect(add(1.5, 2).message).toBe("Expected integer for 'mymath.tjs:1:add.a', got number")
+}
+`,
+      },
+      '/p/main.tjs'
+    )
+    expect(outcomes).toEqual({ 'the check lives in add': 'pass' })
+  })
+
+  it('an import cycle terminates, and a hoisted function crosses it', () => {
+    const { outcomes } = run(
+      {
+        '/p/a.tjs': `import { isOdd } from './b'
+export function isEven(n: 4): true { return n === 0 ? true : isOdd(n - 1) }
+`,
+        '/p/b.tjs': `import { isEven } from './a'
+export function isOdd(n: 3): true { return n === 0 ? false : isEven(n - 1) }
+`,
+      },
+      '/p/a.tjs'
+    )
+    expect(outcomes).toEqual({ 'isEven signature example': 'pass' })
+  })
+
+  for (const composeWasm of [false, true])
+    it(`an imported module's own tests do not run, and its signature examples are not checked (composeWasm: ${composeWasm})`, () => {
+      // With composition on, `ModuleLoader.load()` parses the imported module too, and that
+      // parse used to RUN its test blocks, once per importer.
+      const { outcomes } = run(
+        {
+          '/p/dep.tjs': `export function half(n: 4): 99 { return n / 2 }
+test 'dep side effect' { globalThis.${SENTINEL} = true }
+`,
+          '/p/app.tjs': `import { half } from './dep'
+export function quarter(n: 8): 2 { return half(half(n)) }
+`,
+        },
+        '/p/app.tjs',
+        { composeWasm }
+      )
+      expect(outcomes).toEqual({ 'quarter signature example': 'pass' })
+      expect((globalThis as any)[SENTINEL]).toBeUndefined()
+    })
+
+  it('an import named `expect` or `assert` is left to the harness, as before', () => {
+    const { outcomes } = run(
+      {
+        '/p/helpers.tjs': `export function expect(v) { return v }
+export function double(n: 2): 4 { return n * 2 }
+`,
+        '/p/app.tjs': `import { expect, double } from './helpers'
+export function quad(n: 2): 8 { return double(double(n)) }
+test 'still the harness expect' { expect(quad(1)).toBe(4) }
+`,
+      },
+      '/p/app.tjs'
+    )
+    expect(outcomes).toEqual({
+      'quad signature example': 'pass',
+      'still the harness expect': 'pass',
+    })
+  })
+
+  it('`resolvedImports` still wins for its specifiers', () => {
+    const files = {
+      '/p/m.tjs': `export function add(a: 1, b: 1): 2 { return a + b + 1000 }\n`,
+      '/p/app.tjs': `import { add } from './m'
+export function three(n: 1): 3 { return add(n, 2) }
+`,
+    }
+    const result = tjs(files['/p/app.tjs'], {
+      filename: '/p/app.tjs',
+      runTests: 'report',
+      moduleLoader: new ModuleLoader({ fs: inMemoryFileSystem(files) }),
+      resolvedImports: { './m': 'function add(a, b) { return a + b }' },
+    })
+    expect(result.testResults?.map((t) => t.passed)).toEqual([true])
+  })
+})
+
+describe('what cannot be provided stays inconclusive, and costs nothing else', () => {
+  it('a package import is not loaded; tests that do not use it still run', () => {
+    const { outcomes, errors } = run(
+      {
+        '/p/node_modules/pkg/index.js': `export const v = globalThis.${SENTINEL} = 1\n`,
+        '/p/m.tjs': CLAMP,
+        '/p/app.tjs': `import { v } from 'pkg'
+import { clamp } from './m'
+export function usesPkg(n: 1): 2 { return n + v }
+export function usesLocal(n: 50): 10 { return clamp(n, 0, 10) }
+`,
+      },
+      '/p/app.tjs'
+    )
+    expect(outcomes).toEqual({
+      'usesPkg signature example': 'inconclusive',
+      'usesLocal signature example': 'pass',
+    })
+    expect(errors['usesPkg signature example']).toContain('v is not defined')
+    // never evaluated: bare specifiers are not loaded at all
+    expect((globalThis as any)[SENTINEL]).toBeUndefined()
+  })
+
+  it('a module that throws as it loads leaves only its own names unbound', () => {
+    const { outcomes } = run(
+      {
+        '/p/dom.tjs': `export const root = document.body\nexport function id(x: 1): 1 { return x }\n`,
+        '/p/m.tjs': CLAMP,
+        '/p/app.tjs': `import { id } from './dom'
+import { clamp } from './m'
+export function viaDom(n: 1): 1 { return id(n) }
+export function viaMath(n: 50): 10 { return clamp(n, 0, 10) }
+`,
+      },
+      '/p/app.tjs'
+    )
+    expect(outcomes).toEqual({
+      'viaDom signature example': 'inconclusive',
+      'viaMath signature example': 'pass',
+    })
+  })
+
+  it('a module that awaits at top level, or is missing, or fails to transpile, is not provided', () => {
+    const { outcomes } = run(
+      {
+        '/p/tla.js': `export const n = await Promise.resolve(1)\n`,
+        '/p/broken.tjs': `export function oops( {\n`,
+        '/p/m.tjs': CLAMP,
+        '/p/app.tjs': `import { n } from './tla.js'
+import { nothing } from './missing'
+import { oops } from './broken'
+import { clamp } from './m'
+export function a(x: 1): 2 { return x + n }
+export function b(x: 1): 2 { return x + nothing }
+export function c(x: 1): 2 { return oops(x) }
+export function d(x: 50): 10 { return clamp(x, 0, 10) }
+`,
+      },
+      '/p/app.tjs'
+    )
+    expect(outcomes).toEqual({
+      'a signature example': 'inconclusive',
+      'b signature example': 'inconclusive',
+      'c signature example': 'inconclusive',
+      'd signature example': 'pass',
+    })
+  })
+
+  it('an import of a name the module does not export stays unbound', () => {
+    const { outcomes, errors } = run(
+      {
+        '/p/m.tjs': CLAMP,
+        '/p/app.tjs': `import { clamp, lerp } from './m'
+export function f(x: 1): 1 { return lerp(x, 0, 1) }
+export function g(x: 50): 10 { return clamp(x, 0, 10) }
+`,
+      },
+      '/p/app.tjs'
+    )
+    expect(outcomes).toEqual({
+      'f signature example': 'inconclusive',
+      'g signature example': 'pass',
+    })
+    expect(errors['f signature example']).toContain('lerp is not defined')
+  })
+
+  it('TypeScript is loaded only through an opted-in converter', () => {
+    const files = {
+      '/p/m.ts': `export function clamp(x: number, lo: number, hi: number): number {
+  return Math.min(Math.max(x, lo), hi)
+}
+`,
+      '/p/app.tjs': `import { clamp } from './m'
+export function f(x: 50): 10 { return clamp(x, 0, 10) }
+`,
+    }
+    expect(run(files, '/p/app.tjs').outcomes).toEqual({
+      'f signature example': 'inconclusive',
+    })
+    // A stand-in converter: what matters is that the loader calls it, and only when given.
+    const convertTs = (src: string) => src.replace(/: number/g, '')
+    expect(run(files, '/p/app.tjs', { convertTs }).outcomes).toEqual({
+      'f signature example': 'pass',
+    })
+  })
+
+  it('a file over the size cap is not provided', () => {
+    const big = CLAMP + `// ${'x'.repeat(MAX_TEST_IMPORT_BYTES)}\n`
+    const { outcomes } = run(
+      {
+        '/p/big.tjs': big,
+        '/p/app.tjs': `import { clamp } from './big'
+export function f(x: 50): 10 { return clamp(x, 0, 10) }
+`,
+      },
+      '/p/app.tjs'
+    )
+    expect(outcomes).toEqual({ 'f signature example': 'inconclusive' })
+  })
+
+  it('the graph stops growing at the module cap', () => {
+    const files: Record<string, string> = {}
+    const n = MAX_TEST_IMPORT_MODULES + 5
+    for (let i = 0; i < n; i++)
+      files[`/p/m${i}.js`] =
+        i + 1 < n
+          ? `import { v } from './m${i + 1}.js'\nexport { v }\n`
+          : 'export const v = 1\n'
+    const graph = collectTestImports(`import { v } from './m0.js'\n`, {
+      importer: '/p/app.tjs',
+      loader: new ModuleLoader({
+        fs: inMemoryFileSystem(files),
+        composeWasm: false,
+      }),
+      compile: (s) => s,
+    })
+    expect(graph?.modules.size).toBe(MAX_TEST_IMPORT_MODULES)
+  })
+
+  it('a module with no tests never consults the loader', () => {
+    let calls = 0
+    const loader = {
+      composeWasm: false,
+      loadSource() {
+        calls++
+        return null
+      },
+    }
+    tjs(
+      `import { clamp } from './m'\nexport function f(x) { return clamp(x) }\n`,
+      {
+        moduleLoader: loader,
+      }
+    )
+    expect(calls).toBe(0)
+  })
+})
+
+describe('the loader seam', () => {
+  it('loadSource reads relative and absolute specifiers, never bare ones', () => {
+    const loader = new ModuleLoader({
+      fs: inMemoryFileSystem({
+        '/p/m.tjs': CLAMP,
+        '/p/node_modules/pkg/index.js': 'export const v = 1\n',
+      }),
+    })
+    expect(loader.loadSource('./m', '/p/app.tjs')).toEqual({
+      path: '/p/m.tjs',
+      source: CLAMP,
+      kind: 'tjs',
+    })
+    expect(loader.loadSource('/p/m', '/elsewhere/x.tjs')?.path).toBe('/p/m.tjs')
+    expect(loader.loadSource('pkg', '/p/app.tjs')).toBeNull()
+    // the same loader still resolves the package for wasm composition
+    expect(loader.resolve('pkg', '/p/app.tjs')).toBe(
+      '/p/node_modules/pkg/index.js'
+    )
+  })
+
+  it('load() parses an imported module without running its test blocks', () => {
+    new ModuleLoader({
+      fs: inMemoryFileSystem({
+        '/p/dep.tjs': `export function f(x) { return x }\ntest 'x' { globalThis.${SENTINEL} = true }\n`,
+      }),
+    }).load('./dep', '/p/app.tjs')
+    expect((globalThis as any)[SENTINEL]).toBeUndefined()
+  })
+
+  it('moduleLoaderFor composes wasm only for a source that mentions it', () => {
+    expect(
+      moduleLoaderFor('/p/a.tjs', 'const x = 1', 'a.tjs').composeWasm
+    ).toBe(false)
+    expect(
+      moduleLoaderFor('/p/a.tjs', 'wasm function f() {}', 'a.tjs').composeWasm
+    ).toBe(true)
+  })
+})
+
+describe('stripModuleSyntax leaves an await inside a function alone (#40)', () => {
+  it('the line-regex fallback no longer cuts a multi-line await out of a try block', () => {
+    // `with` is legal sloppy JavaScript and illegal in a module, so this takes the fallback,
+    // the only path before 0.14.0-rc.4 and the one tosijs's component.ts hit: the `await`
+    // line was removed and the rest of its expression left behind, and the harness died with
+    // "Try statements must have at least a catch or finally block".
+    const code = `with (Math) { void PI }
+async function load() {
+  try {
+    await new Promise((resolve) => {
+      setTimeout(resolve, 1)
+    })
+    return 1
+  } catch (e) {
+    return 0
+  }
+}
+`
+    expect(() => new Function(stripModuleSyntax(code))).not.toThrow()
+    expect(stripModuleSyntax(code)).toContain('await new Promise')
+  })
+})

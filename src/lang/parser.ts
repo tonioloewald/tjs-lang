@@ -785,6 +785,7 @@ export function parse(
         dialect,
         moduleLoader: options.moduleLoader,
         filename: options.filename,
+        dangerouslySkipTests: options.dangerouslySkipTests,
       })
     : {
         source,

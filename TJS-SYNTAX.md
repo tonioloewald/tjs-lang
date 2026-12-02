@@ -599,9 +599,15 @@ no `.not`; write `expect(x == y).toBe(false)`. `assert(condition, message?)` is 
 available; the message is what a failure reports.
 
 **Inconclusive is not failure.** A signature test whose call throws, or a test that needs
-something the transpiler cannot load (an import, a host object), is inconclusive and does
-not stop the build. A test that runs and is wrong does. With `runTests: 'report'`, the
+something the transpiler cannot load (a package import, a host object), is inconclusive and
+does not stop the build. A test that runs and is wrong does. With `runTests: 'report'`, the
 inconclusive ones are in `testResults`, marked `inconclusive: true`.
+
+**A file's tests can call what it imports from your own files.** The `tjs` CLI and the Bun
+plugins load the modules a file imports by a relative path (`./math.tjs`, `../lib/util.js`)
+before its tests run, so a signature example or `test` block that calls an imported function
+runs and is checked. Packages are not loaded, nor is anything when `tjs()` is called without
+a `moduleLoader` (the playground, a browser); tests that need those stay inconclusive.
 
 A `mock { … }` block holds setup code for the tests. What it declares is visible inside
 every test:
@@ -912,8 +918,9 @@ emitted code carries no runtime that would provide it.
 
 In Bun, preload `tjs-lang/bun-plugin` (in `bunfig.toml`) to import `.tjs` files directly;
 for `Bun.build`, use `tjsPlugin` from `tjs-lang/bun-build-plugin`. Otherwise import the
-emitted `.js`. A test that depends on an import the transpiler cannot load is inconclusive,
-not failed. The playground resolves saved modules by name; see
+emitted `.js`. The CLI and the Bun plugins load relative imports for a file's tests; a test
+that depends on an import the transpiler cannot load (a package) is inconclusive, not
+failed. The playground resolves saved modules by name; see
 [Local Module Imports](/local-module-imports/).
 
 ## Async functions

@@ -135,6 +135,7 @@ export {
   type ModuleLoaderOptions,
   type FileSystem,
   type LoadedModule,
+  type LoadedSource,
   type ImportEntry,
   type ExportEntry,
 } from './module-loader'

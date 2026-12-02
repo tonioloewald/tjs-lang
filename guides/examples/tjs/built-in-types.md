@@ -33,8 +33,8 @@ Three things hold for every example on this page.
   parameter, because the location differs between this page and your machine.
 - **The checks are in `test` blocks, not signature examples.** When TJS transpiles a file,
   it calls each function with the example values in its signature and compares the result
-  with the return example. It does this before the file's imports are loaded, so it cannot
-  run a function that uses an imported type or module; such a check is reported as
+  with the return example. It does this without loading packages (`tjs-lang` is one), so it
+  cannot run a function that uses a type or module imported from one; such a check is reported as
   _inconclusive_ (the [Date Formatting](/date-formatting-with-import/) chapter explains
   this). On this page the `test` blocks run with the imports loaded. From the command line,
   `tjs check` and `tjs test` cannot load them either: most of these tests come out
@@ -684,8 +684,8 @@ false
   `LegalDate.diffMonths('2024-03-01', '2024-02-29')` is `1`, though only a day has passed.
   For elapsed time, use `LegalDate.diff` (days). The `Timestamp.diff…` functions round down,
   so a gap of minus an hour and a half is `-2` hours.
-- **Signature examples cannot see imports.** A function whose signature or body uses an
-  imported type or module has an _inconclusive_ signature example, and from the command
+- **Signature examples cannot see packages.** A function whose signature or body uses a
+  type or module imported from a package has an _inconclusive_ signature example, and from the command
   line its tests are inconclusive too (see [Reading the examples](#reading-the-examples)).
   A test of a `Type` built from imported types is worse: it can pass while checking
   nothing.
