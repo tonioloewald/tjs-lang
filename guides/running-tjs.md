@@ -227,26 +227,29 @@ $ tjs test src/mymath.tjs
 
 ### Inconclusive tests
 
-Before running a file's tests, the commands load the files it imports by a relative path. So
-`main.tjs`'s `calculate` example runs: `calculate` calls `add` and `multiply`, and those come
-from `mymath.tjs`, which is loaded first. Packages are not loaded, so a test that calls one
-cannot run at all. Such a test is **inconclusive**, and the three commands report it:
+Before running a file's tests, the commands load what it imports (`.tjs` through the
+transpiler, `.ts`, `.js` and packages as Bun loads them). So `main.tjs`'s `calculate` example
+runs: `calculate` calls `add` and `multiply`, and those come from `mymath.tjs`, which is loaded
+first. A test that needs an import that could not be loaded, or a browser global, cannot run
+at all. Such a test is **inconclusive**, its message says why, and the three commands report
+it:
 
-| Command    | An inconclusive test                                        |
+| Command    | A test that could not run                                   |
 | ---------- | ----------------------------------------------------------- |
-| `tjs test` | shown with `?`; does not fail                               |
+| `tjs test` | a `test` block fails; a signature example is shown with `?` |
 | `tjs check`| a warning that it could not run; does not fail              |
 | `tjs emit` | reported; does not stop the file being written              |
 
 So a `✓` from `check` means "nothing failed", not "every test ran": read its warnings.
 [Local Module Imports](/local-module-imports/) walks through the two-file case.
 
-### `tjs test`: `*.test.tjs` files under `bun test`
+### `tjs test`: `*.test.tjs` files
 
-Given a directory, or no argument at all, `tjs test` does something else: it finds every
-`*.test.tjs` file and runs them with `bun test`. These are ordinary Bun test files written in
-TJS, using `test(name, fn)` and `expect` from `bun:test`. Use them for tests that need a
-package, which a `test` block cannot load, or that exercise several modules together:
+Given a directory, or no argument at all, `tjs test` finds every `*.test.tjs` file and runs
+each one's `test` blocks with its imports, as for a single file; it fails if any test fails,
+if a `test` block could not run, or if there was nothing to run. A `*.test.tjs` file may
+instead be an ordinary Bun test file written in TJS, using `test(name, fn)` and `expect` from
+`bun:test`; those files run under `bun test`:
 
 ```tjs:static
 // math.test.tjs

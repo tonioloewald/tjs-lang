@@ -78,9 +78,8 @@ but not an integer. Use `0.0` as the example to accept any number (see
 error with `isMonadicError`.
 
 `calculate`'s signature example, `(x: 3, y: 4): 14`, is checked too. Before the `tjs`
-command runs a file's signature examples and `test` blocks, it loads the files it imports by
-a relative path, so `tjs test main.tjs` reports (after the three lines `main.tjs` prints as
-it runs):
+command runs a file's signature examples and `test` blocks, it loads the files it imports, so
+`tjs test main.tjs` reports (after the three lines `main.tjs` prints as it runs):
 
 ```text
   ✓ Signature: calculate signature example:4
@@ -88,10 +87,9 @@ it runs):
 main.tjs: 1 passed, 0 failed
 ```
 
-On this page there is no `mymath.tjs` to load, and a package import is never loaded, so
-there a test that calls the import comes out _inconclusive_: not a pass, not a failure. The
-real tests for `add` and `multiply` still belong in `mymath.tjs`, where the functions are
-defined.
+On this page there is no `mymath.tjs` to load, so here a test that calls the import comes
+out _inconclusive_: not a pass, not a failure. The real tests for `add` and `multiply` still
+belong in `mymath.tjs`, where the functions are defined.
 
 ## Running it on your machine
 

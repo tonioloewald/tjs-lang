@@ -139,16 +139,12 @@ async function convertFile(
     } else {
       // Chain through tjs() for full JS with runtime checks.
       //
-      // With a loader, so the inline tests can call what this module imports (#40): a sibling
-      // `.ts` module is converted the same way this one was, and a `.tjs` or `.js` one is read
-      // as is. Packages are not loaded, so tests that use them stay inconclusive.
+      // With a loader, so the inline tests can call what this module imports (#40, #4583): a
+      // `.tjs` module through the transpiler, and `.ts`, `.js` and packages as Bun loads them.
       const jsResult = tjs(tjsResult.code, {
         filename,
         runTests: 'report',
-        moduleLoader: moduleLoaderFor(inputPath, source, filename, {
-          convertTs: (ts, path) =>
-            fromTS(ts, { emitTJS: true, filename: basename(path) }).code,
-        }),
+        moduleLoader: moduleLoaderFor(inputPath, source, filename),
       })
 
       // Report test results.

@@ -203,6 +203,16 @@ describe("a module's imports are evaluated for TJS tests only (#40)", () => {
     )
     expect(calls).toContain('loadSource')
   })
+
+  it('the host loader (`require` of .ts, .js and packages, #4583) is not in the transpile path', () => {
+    // The CLI's loader loads a test's `.ts`, `.js` and package imports with the host's own
+    // `require`: code the transpiler never sees. It lives in `module-loader.ts`, which only a
+    // HOST hands in. If the transpile entry points ever import it, every transpile carries a
+    // way to run host modules; this keeps it a thing the host passes, not one core reaches.
+    const files = transpileClosure()
+    expect(files).toContain('lang/test-imports.ts') // apparatus: the closure sees core
+    expect(files).not.toContain('lang/module-loader.ts')
+  })
 })
 
 describe('the AJS path runs AJS and nothing else', () => {

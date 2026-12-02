@@ -136,6 +136,7 @@ import { orInType, orInTypeMessage } from '../type-or'
 import { extractTests, generateTestRunner } from '../tests'
 import {
   runAllTests,
+  bindTestImports,
   extractSignatureTestInfos,
   signatureRunnerCases,
   extractReturnExampleFromSource,
@@ -1531,6 +1532,42 @@ function undeclaredExampleRefs(program: any): string[] {
     )
   }
   return out
+}
+
+/** The import graph of emitted `code`, for its tests: imported `.tjs` compiles with tests off. */
+function testImportGraph(
+  code: string,
+  filename: string,
+  moduleLoader: unknown,
+  resolvedImports: Record<string, string> = {}
+) {
+  return collectTestImports(code, {
+    importer: filename,
+    loader: moduleLoader,
+    compile: (importedSource, compileOptions) =>
+      transpileToJS(importedSource, { ...compileOptions, runTests: false })
+        .code,
+    skip: new Set(Object.keys(resolvedImports)),
+  })
+}
+
+/**
+ * The imports a module's tests need, evaluated and bound, for a runner other than the build-time
+ * one: the CLI's asynchronous run (a `test` block that awaits) uses it (#4583). `code` is
+ * `tjs()`'s output; pass the same `filename` and `moduleLoader`. Run `prelude` before the module
+ * code, with `context` as the `__tjs_ti` parameter; `explain` adds, to an "X is not defined"
+ * error, which import X came from and why it was not loaded. Null when the module imports nothing.
+ */
+export function prepareTestImports(
+  code: string,
+  options: { filename?: string; moduleLoader?: unknown }
+) {
+  const graph = testImportGraph(
+    code,
+    options.filename ?? '<source>',
+    options.moduleLoader
+  )
+  return graph ? bindTestImports(graph) : null
 }
 
 export function transpileToJS(
@@ -3607,21 +3644,18 @@ export function transpileToJS(
       ? code.replace(testPreludeSwap[0], () => testPreludeSwap![1])
       : code
 
-    // The modules this one imports, so its tests can call them (#40). Only with a loader from
-    // the host (the CLI and the Bun plugins pass one), and only when there are tests to run.
+    // The modules this one imports, so its tests can call them (#40, #4583). Loaded only with a
+    // loader from the host (the CLI and the Bun plugins pass one), and only when there are tests
+    // to run; without one the graph only records why each import is missing, for the messages.
     // Each imported module is transpiled with its tests OFF, so nothing recurses.
     const importGraph =
-      options.moduleLoader && (tests.length > 0 || sigTestInfos.length > 0)
-        ? collectTestImports(testedCode, {
-            importer: filename,
-            loader: options.moduleLoader,
-            compile: (importedSource, compileOptions) =>
-              transpileToJS(importedSource, {
-                ...compileOptions,
-                runTests: false,
-              }).code,
-            skip: new Set(Object.keys(resolvedImports)),
-          })
+      tests.length > 0 || sigTestInfos.length > 0
+        ? testImportGraph(
+            testedCode,
+            filename,
+            options.moduleLoader,
+            resolvedImports
+          )
         : undefined
 
     // Run all tests in a single execution context

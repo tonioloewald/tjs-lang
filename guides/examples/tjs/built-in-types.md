@@ -33,13 +33,13 @@ Three things hold for every example on this page.
   parameter, because the location differs between this page and your machine.
 - **The checks are in `test` blocks, not signature examples.** When TJS transpiles a file,
   it calls each function with the example values in its signature and compares the result
-  with the return example. It does this without loading packages (`tjs-lang` is one), so it
-  cannot run a function that uses a type or module imported from one; such a check is reported as
-  _inconclusive_ (the [Date Formatting](/date-formatting-with-import/) chapter explains
-  this). On this page the `test` blocks run with the imports loaded. From the command line,
-  `tjs check` and `tjs test` cannot load them either: most of these tests come out
-  inconclusive, and a test of a `Type` built from imported types can pass without checking
-  anything, because the unloaded types accept every value.
+  with the return example. On this page that happens before the imports have loaded, so a
+  function that uses an imported type or module gets an _inconclusive_ check (the
+  [Date Formatting](/date-formatting-with-import/) chapter explains this); the `test` blocks
+  run later, with the imports loaded. From the command line, `tjs check` and `tjs test` load
+  the imports first (`tjs-lang` is installed in any project that uses TJS), so both run there.
+  Where an import cannot be loaded, a test of a `Type` built from imported types can pass
+  without checking anything, because the unloaded types accept every value.
 
 ## A built-in type as a parameter type
 
@@ -518,9 +518,8 @@ with the email to notify, the plan, the date the subscription started and the mo
 last payment. For each one we want the next renewal date, how many days away it is, and
 whether the last payment is overdue.
 
-To copy it into your own project, keep the `test` blocks in mind: from the command line they
-come out inconclusive, because they need the imports (see
-[Reading the examples](#reading-the-examples)). They run here, on the page.
+The `test` blocks run here, on the page, and from the command line in your own project,
+where `tjs check` loads the imports first (see [Reading the examples](#reading-the-examples)).
 
 ```tjs:inline
 import { Timestamp, LegalDate, TEmail, LegalDateType, TimestampISO, TimestampType } from 'tjs-lang'
@@ -684,8 +683,8 @@ false
   `LegalDate.diffMonths('2024-03-01', '2024-02-29')` is `1`, though only a day has passed.
   For elapsed time, use `LegalDate.diff` (days). The `Timestamp.diff…` functions round down,
   so a gap of minus an hour and a half is `-2` hours.
-- **Signature examples cannot see packages.** A function whose signature or body uses a
-  type or module imported from a package has an _inconclusive_ signature example, and from the command
-  line its tests are inconclusive too (see [Reading the examples](#reading-the-examples)).
-  A test of a `Type` built from imported types is worse: it can pass while checking
-  nothing.
+- **On this page, signature examples cannot see imports.** A function whose signature or
+  body uses an imported type or module has an _inconclusive_ signature example here; the
+  command line loads the imports first, so there it is checked (see
+  [Reading the examples](#reading-the-examples)). Where an import cannot be loaded, a test of
+  a `Type` built from imported types is worse: it can pass while checking nothing.

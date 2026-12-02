@@ -7,14 +7,17 @@
  * passed the build. Most real modules import something.
  *
  * With a loader from the host (`ModuleLoader.loadSource`), relative imports are now read,
- * transpiled with their own tests off, evaluated each in its own scope, and bound. Everything
- * the loader cannot provide stays exactly as it was: unbound, so the tests that use it are
- * inconclusive and never an error (PRINCIPLES.md, "more, never illegal").
+ * transpiled with their own tests off, evaluated each in its own scope, and bound; with the
+ * loader's `host` option (what the CLI and the Bun plugins use), `.ts`, `.js` and packages are
+ * loaded the way Bun or Node loads them (#4583). Everything the loader cannot provide stays
+ * unbound, so the tests that use it cannot run (inconclusive, never a transpile error:
+ * PRINCIPLES.md, "more, never illegal"), and the message says which import and why.
  *
- * Every row builds a real `ModuleLoader` over an in-memory filesystem and goes through the
- * public `tjs()` entry, which is the path the CLI and the Bun plugins take. The loader is
- * configured as `moduleLoaderFor` configures it for a source that does not mention `wasm`
+ * Most rows build a real `ModuleLoader` over an in-memory filesystem and go through the public
+ * `tjs()` entry, which is the path the CLI and the Bun plugins take. The loader is configured as
+ * `moduleLoaderFor` configures it for a source that does not mention `wasm`
  * (`composeWasm: false`): composition parses every imported module, which is its own subject.
+ * The `host` rows need real files, since the host reads them itself.
  */
 import { describe, it, expect, afterEach } from 'bun:test'
 import { tjs } from './index'
@@ -29,6 +32,15 @@ import {
   MAX_TEST_IMPORT_MODULES,
 } from './test-imports'
 import { stripModuleSyntax } from './emitters/js-tests'
+import {
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+  rmSync,
+} from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 
 const CLAMP = `export function clamp(x: 5, lo: 0, hi: 10): 5 {
   return Math.min(Math.max(x, lo), hi)
@@ -280,13 +292,15 @@ export function usesLocal(n: 50): 10 { return clamp(n, 0, 10) }
       'usesPkg signature example': 'inconclusive',
       'usesLocal signature example': 'pass',
     })
-    expect(errors['usesPkg signature example']).toContain('v is not defined')
-    // never evaluated: bare specifiers are not loaded at all
+    expect(errors['usesPkg signature example']).toContain(
+      "v is not defined — imported from 'pkg', which could not be loaded: a package"
+    )
+    // never evaluated: without a host loader, bare specifiers are not loaded at all
     expect((globalThis as any)[SENTINEL]).toBeUndefined()
   })
 
   it('a module that throws as it loads leaves only its own names unbound', () => {
-    const { outcomes } = run(
+    const { outcomes, errors } = run(
       {
         '/p/dom.tjs': `export const root = document.body\nexport function id(x: 1): 1 { return x }\n`,
         '/p/m.tjs': CLAMP,
@@ -302,6 +316,9 @@ export function viaMath(n: 50): 10 { return clamp(n, 0, 10) }
       'viaDom signature example': 'inconclusive',
       'viaMath signature example': 'pass',
     })
+    expect(errors['viaDom signature example']).toContain(
+      "id is not defined — imported from './dom', which threw while loading: "
+    )
   })
 
   it('a module that awaits at top level, or is missing, or fails to transpile, is not provided', () => {
@@ -345,27 +362,45 @@ export function g(x: 50): 10 { return clamp(x, 0, 10) }
       'f signature example': 'inconclusive',
       'g signature example': 'pass',
     })
-    expect(errors['f signature example']).toContain('lerp is not defined')
+    expect(errors['f signature example']).toContain(
+      "lerp is not defined — imported from './m', which has no export named 'lerp'"
+    )
   })
 
-  it('TypeScript is loaded only through an opted-in converter', () => {
-    const files = {
-      '/p/m.ts': `export function clamp(x: number, lo: number, hi: number): number {
+  it('without a loader, the message says imports need one', () => {
+    const { errors } = run(
+      {
+        '/p/m.tjs': CLAMP,
+        '/p/app.tjs': `import { clamp } from './m'
+export function g(x: 50): 10 { return clamp(x, 0, 10) }
+`,
+      },
+      '/p/app.tjs',
+      {},
+      false
+    )
+    expect(errors['g signature example']).toContain(
+      'imports are loaded only when the transpiler is given a moduleLoader'
+    )
+  })
+
+  it('TypeScript is not loaded without a host loader, and says so', () => {
+    const { outcomes, errors } = run(
+      {
+        '/p/m.ts': `export function clamp(x: number, lo: number, hi: number): number {
   return Math.min(Math.max(x, lo), hi)
 }
 `,
-      '/p/app.tjs': `import { clamp } from './m'
+        '/p/app.tjs': `import { clamp } from './m'
 export function f(x: 50): 10 { return clamp(x, 0, 10) }
 `,
-    }
-    expect(run(files, '/p/app.tjs').outcomes).toEqual({
-      'f signature example': 'inconclusive',
-    })
-    // A stand-in converter: what matters is that the loader calls it, and only when given.
-    const convertTs = (src: string) => src.replace(/: number/g, '')
-    expect(run(files, '/p/app.tjs', { convertTs }).outcomes).toEqual({
-      'f signature example': 'pass',
-    })
+      },
+      '/p/app.tjs'
+    )
+    expect(outcomes).toEqual({ 'f signature example': 'inconclusive' })
+    expect(errors['f signature example']).toContain(
+      "imported from './m', which could not be loaded: TypeScript"
+    )
   })
 
   it('a file over the size cap is not provided', () => {
@@ -421,7 +456,7 @@ export function f(x: 50): 10 { return clamp(x, 0, 10) }
 })
 
 describe('the loader seam', () => {
-  it('loadSource reads relative and absolute specifiers, never bare ones', () => {
+  it('loadSource reads relative and absolute specifiers, and without host never bare ones', () => {
     const loader = new ModuleLoader({
       fs: inMemoryFileSystem({
         '/p/m.tjs': CLAMP,
@@ -434,7 +469,13 @@ describe('the loader seam', () => {
       kind: 'tjs',
     })
     expect(loader.loadSource('/p/m', '/elsewhere/x.tjs')?.path).toBe('/p/m.tjs')
-    expect(loader.loadSource('pkg', '/p/app.tjs')).toBeNull()
+    expect(loader.loadSource('pkg', '/p/app.tjs')).toEqual({
+      error:
+        'a package, and packages are loaded only by a host loader (the tjs CLI, the Bun plugins)',
+    })
+    expect(loader.loadSource('./nope', '/p/app.tjs')).toEqual({
+      error: 'no such file',
+    })
     // the same loader still resolves the package for wasm composition
     expect(loader.resolve('pkg', '/p/app.tjs')).toBe(
       '/p/node_modules/pkg/index.js'
@@ -480,5 +521,86 @@ async function load() {
 `
     expect(() => new Function(stripModuleSyntax(code))).not.toThrow()
     expect(stripModuleSyntax(code)).toContain('await new Promise')
+  })
+})
+
+describe('with `host`, .ts, .js and packages load as the host loads them (#4583)', () => {
+  let dir: string
+  const write = (files: Record<string, string>) => {
+    dir = mkdtempSync(join(tmpdir(), 'tjs-host-imports-'))
+    for (const [name, body] of Object.entries(files)) {
+      mkdirSync(join(dir, name, '..'), { recursive: true })
+      writeFileSync(join(dir, name), body)
+    }
+  }
+  afterEach(() => {
+    if (dir) rmSync(dir, { recursive: true, force: true })
+  })
+  const runHost = (root: string) => {
+    const source = readFileSync(join(dir, root), 'utf8')
+    const result = tjs(source, {
+      filename: root,
+      runTests: 'report',
+      moduleLoader: moduleLoaderFor(join(dir, root), source, root),
+    })
+    const outcomes: Record<string, Outcome> = {}
+    const errors: Record<string, string | undefined> = {}
+    for (const t of result.testResults ?? []) {
+      outcomes[t.description] = t.passed
+        ? 'pass'
+        : t.inconclusive
+        ? 'inconclusive'
+        : 'fail'
+      errors[t.description] = t.error
+    }
+    return { outcomes, errors }
+  }
+
+  it('a TypeScript helper, a package and a CommonJS default import all bind', () => {
+    write({
+      'host.ts': `export const fakeHost = (): { online: boolean } => ({ online: true })\n`,
+      'node_modules/fakepkg/package.json':
+        '{ "name": "fakepkg", "main": "index.js" }',
+      'node_modules/fakepkg/index.js':
+        'module.exports = { triple: (n) => n * 3 }\n',
+      'lib.tjs': `export function double(n: 2): 4 { return n * 2 }\n`,
+      'app.test.tjs': `import { double } from './lib.tjs'
+import { fakeHost } from './host.ts'
+import pkg, { triple } from 'fakepkg'
+test 'host helpers' {
+  expect(fakeHost().online).toBe(true)
+  expect(triple(2)).toBe(6)
+  expect(pkg.triple(3)).toBe(9)
+  expect(double(5)).toBe(10)
+}
+test 'a failing case fails' { expect(double(1)).toBe(3) }
+`,
+    })
+    expect(runHost('app.test.tjs').outcomes).toEqual({
+      'host helpers': 'pass',
+      'a failing case fails': 'fail',
+    })
+  })
+
+  it('a host module that cannot load says which import and why', () => {
+    write({
+      'boom.ts': `throw new Error('no window here')\nexport const x = 1\n`,
+      'app.test.tjs': `import { x } from './boom.ts'
+import { y } from 'no-such-package-for-tjs-tests'
+test 'uses x' { expect(x).toBe(1) }
+test 'uses y' { expect(y).toBe(1) }
+`,
+    })
+    const { outcomes, errors } = runHost('app.test.tjs')
+    expect(outcomes).toEqual({
+      'uses x': 'inconclusive',
+      'uses y': 'inconclusive',
+    })
+    expect(errors['uses x']).toContain(
+      "x is not defined — imported from './boom.ts', which could not be loaded: threw while loading: no window here"
+    )
+    expect(errors['uses y']).toContain(
+      "imported from 'no-such-package-for-tjs-tests', which could not be loaded:"
+    )
   })
 })

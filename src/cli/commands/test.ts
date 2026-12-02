@@ -7,16 +7,30 @@
  *   tjs test <dir>               Run all .test.tjs files in directory
  *   tjs test -t <pattern>        Run tests matching pattern
  *
- * This command wraps `bun test` with the TJS plugin preloaded,
- * and generates temporary wrapper files for .test.tjs files since
- * Bun's test runner only recognizes standard extensions.
+ * A `.test.tjs` file's TJS `test '…' { }` blocks run here, with the file's imports resolved, as
+ * `tjs test file.tjs` runs any file's. A file that uses `bun:test` (`test(name, fn)`) also runs
+ * under `bun test` with the TJS plugin preloaded, through temporary wrapper files, since Bun's
+ * test runner only recognizes standard extensions. A run that ran nothing fails.
  */
 
 import { findFiles, writeEmitted } from '../walk'
-import { readdirSync, statSync, unlinkSync, existsSync, mkdirSync } from 'fs'
+import {
+  readdirSync,
+  statSync,
+  unlinkSync,
+  rmdirSync,
+  existsSync,
+  mkdirSync,
+} from 'fs'
 import { join, dirname, resolve, relative } from 'path'
 import { spawn } from 'bun'
-import { tallyTestResults, testLabel } from '../test-report'
+import { parse as parseModule } from 'acorn'
+import {
+  tallyTestResults,
+  testLabel,
+  isCouldNotRun,
+  type TestResultLike,
+} from '../test-report'
 import { needsAsyncRun, runTestsAsync } from '../async-tests'
 import { moduleLoaderFor } from '../../lang/module-loader'
 
@@ -87,15 +101,108 @@ function cleanupWrappers(wrappers: string[], tempDir: string): void {
     }
   }
 
-  // Try to remove temp directory if empty
+  // Remove the temp directory if empty. This was `unlinkSync`, which cannot remove a
+  // directory, so every run left `.tjs-test-temp/` behind in the user's project.
   try {
     const remaining = readdirSync(tempDir)
     if (remaining.length === 0) {
-      unlinkSync(tempDir)
+      rmdirSync(tempDir)
     }
   } catch {
     // Ignore
   }
+}
+
+/** A file's inline test results, or the error that stopped its transpile. */
+async function inlineResults(
+  file: string
+): Promise<{ results: TestResultLike[]; code: string } | { error: string }> {
+  const { readFileSync } = await import('fs')
+  const { tjs, dialectForSource } = await import('../../lang')
+  try {
+    const source = readFileSync(file, 'utf-8')
+    const moduleLoader = moduleLoaderFor(file, source, file)
+    const result = tjs(source, {
+      filename: file,
+      dialect: dialectForSource(file, source),
+      moduleLoader,
+      runTests: 'report',
+    })
+    let results: TestResultLike[] = result.testResults ?? []
+    // The build-time run is synchronous; a module it could not execute (an `await`) runs the
+    // way the page runs it (#3828).
+    if (needsAsyncRun(results))
+      results =
+        (await runTestsAsync(result, { filename: file, moduleLoader })) ??
+        results
+    return { results, code: result.code }
+  } catch (e: any) {
+    return { error: e.message }
+  }
+}
+
+/**
+ * Print one file's results. Under `tjs test` a `test` block that could not run is a failure,
+ * with the reason (`isCouldNotRun`); a signature example that could not run stays `?`.
+ * Returns the number of failures.
+ */
+function reportInline(file: string, results: TestResultLike[]): number {
+  const { passed, inconclusive, failed } = tallyTestResults(results, {
+    blocksMustRun: true,
+  })
+  for (const r of results) if (r.passed) console.log(`  ✓ ${testLabel(r)}`)
+  for (const r of inconclusive)
+    console.log(`  ? ${testLabel(r)} — inconclusive: ${r.error ?? ''}`)
+  for (const r of failed)
+    console.error(
+      `  ✗ ${testLabel(r)} — ${
+        isCouldNotRun(r)
+          ? `could not run: ${r.error ?? ''}`
+          : r.error ?? 'failed'
+      }`
+    )
+  const couldNotRun = failed.filter(isCouldNotRun).length
+  console.log(
+    `\n${file}: ${passed} passed, ${failed.length} failed` +
+      (couldNotRun ? ` (${couldNotRun} could not run)` : '') +
+      (inconclusive.length ? `, ${inconclusive.length} inconclusive` : '')
+  )
+  return failed.length
+}
+
+/**
+ * Does the emitted module use `bun:test` (an import from it, or `test(name, fn)`,
+ * `it(…)`, `describe(…)` calls)? Those tests run under `bun test`. TJS's own `test 'name' { }`
+ * blocks never reach the emitted code, so they cannot be mistaken for one.
+ */
+function usesBunTest(code: string): boolean {
+  let program: any
+  try {
+    program = parseModule(code, {
+      ecmaVersion: 'latest',
+      sourceType: 'module',
+      allowAwaitOutsideFunction: true,
+    })
+  } catch {
+    return false
+  }
+  const RUNNER = new Set(['test', 'it', 'describe'])
+  const visit = (node: any): boolean => {
+    if (!node || typeof node !== 'object') return false
+    if (Array.isArray(node)) return node.some(visit)
+    if (node.type === 'ImportDeclaration' && node.source?.value === 'bun:test')
+      return true
+    if (node.type === 'CallExpression') {
+      let callee = node.callee
+      while (callee?.type === 'MemberExpression') callee = callee.object
+      if (callee?.type === 'Identifier' && RUNNER.has(callee.name)) return true
+    }
+    for (const key of Object.keys(node))
+      if (key !== 'loc' && typeof node[key] === 'object' && visit(node[key]))
+        return true
+    return false
+  }
+  return visit(program.body)
 }
 
 /**
@@ -103,61 +210,25 @@ function cleanupWrappers(wrappers: string[], tempDir: string): void {
  *
  * These run at TRANSPILE time — `tjs()` executes them and returns `testResults` — so this
  * needs no test runner and no wrapper file. Reports every result and exits non-zero if any
- * genuine failure occurred.
+ * test failed, if a `test` block could not run (#4583), or if the file has no tests at all:
+ * a run that tested nothing is not a pass.
  *
- * `inconclusive` results are reported and do NOT fail the run: a test that could not be
- * *executed* (it names something unresolvable at build time) is not a test that failed, and
- * treating it as one would make legal code un-testable (PRINCIPLES.md).
+ * A SIGNATURE example that could not run is reported `?` and does not fail the run
+ * (PRINCIPLES.md: an example that cannot be evaluated is inconclusive).
  */
 async function runInlineTests(file: string): Promise<void> {
-  const { readFileSync } = await import('fs')
-  const { tjs } = await import('../../lang')
-  const { dialectForSource } = await import('../../lang')
-
-  let results
-  try {
-    const source = readFileSync(file, 'utf-8')
-    const result = tjs(source, {
-      filename: file,
-      dialect: dialectForSource(file, source),
-      moduleLoader: moduleLoaderFor(file, source, file),
-      runTests: 'report',
-    })
-    results = result.testResults ?? []
-    // The build-time run is synchronous; a module it could not execute (an `await`) runs the
-    // way the page runs it (#3828).
-    if (needsAsyncRun(results))
-      results = (await runTestsAsync(result)) ?? results
-  } catch (e: any) {
-    console.error(`✗ ${file}: ${e.message}`)
+  const got = await inlineResults(file)
+  if ('error' in got) {
+    console.error(`✗ ${file}: ${got.error}`)
     process.exit(1)
   }
-
-  if (results.length === 0) {
-    console.log(`${file}: no inline tests`)
-    return
+  if (got.results.length === 0) {
+    console.error(
+      `✗ ${file}: no tests to run (no \`test\` blocks or signature examples)`
+    )
+    process.exit(1)
   }
-
-  // Classified by the SHARED tally, which `convert` also uses. These two commands had
-  // drifted — `convert` folded inconclusive into failed — and the divergence is what #40
-  // reported. One rule, one place, one test.
-  const { passed, inconclusive, failed } = tallyTestResults(results)
-
-  for (const r of results) {
-    if (r.passed) console.log(`  ✓ ${testLabel(r)}`)
-  }
-  for (const r of inconclusive) {
-    console.log(`  ? ${testLabel(r)} — inconclusive: ${r.error ?? ''}`)
-  }
-  for (const r of failed) {
-    console.error(`  ✗ ${testLabel(r)} — ${r.error ?? 'failed'}`)
-  }
-
-  console.log(
-    `\n${file}: ${passed} passed, ${failed.length} failed` +
-      (inconclusive.length ? `, ${inconclusive.length} inconclusive` : '')
-  )
-  if (failed.length > 0) process.exit(1)
+  if (reportInline(file, got.results) > 0) process.exit(1)
 }
 
 export async function test(
@@ -209,6 +280,39 @@ export async function test(
 
   console.log(`Found ${testFiles.length} TJS test file(s)`)
 
+  // Each file's TJS `test` blocks run here, with its imports (#4583); only a file that uses
+  // `bun:test` (`test(name, fn)`, `describe`) goes to `bun test`. Every file went there before,
+  // where the plugin strips `test` blocks, so a file of them ran nothing and passed:
+  // "0 pass, 0 fail", exit 0.
+  const pattern = options.pattern ? new RegExp(options.pattern) : null
+  let failures = 0
+  const bunFiles: string[] = []
+  for (const file of testFiles) {
+    const got = await inlineResults(file)
+    if ('error' in got) {
+      console.error(`✗ ${file}: ${got.error}`)
+      failures++
+      continue
+    }
+    const results = pattern
+      ? got.results.filter((r) => pattern.test(String(r.description ?? '')))
+      : got.results
+    const bun = usesBunTest(got.code)
+    if (bun) bunFiles.push(file)
+    if (results.length > 0) failures += reportInline(file, results)
+    else if (!bun && !pattern) {
+      console.error(
+        `✗ ${file}: no tests (no \`test\` blocks, signature examples or bun:test tests)`
+      )
+      failures++
+    }
+  }
+  if (bunFiles.length === 0) {
+    if (failures > 0) process.exit(1)
+    return
+  }
+  testFiles = bunFiles
+
   // Generate wrapper files
   const tempDir = getTempDir()
   const wrappers = generateWrappers(testFiles, tempDir)
@@ -249,6 +353,7 @@ export async function test(
     if (exitCode !== 0) {
       process.exit(exitCode)
     }
+    if (failures > 0) process.exit(1)
   } catch (error) {
     // Cleanup on error
     cleanupWrappers(wrappers, tempDir)

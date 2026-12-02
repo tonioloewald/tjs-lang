@@ -90,11 +90,11 @@ The rule of thumb:
 - in a file with no typed function, import `isMonadicError` from `tjs-lang/runtime`;
 - in a file that declares one, use the ambient name and do not import it.
 
-Importing it into a file that has typed functions works when the file runs, but it breaks
-the file's tests. Tests run without the file's package imports (see
-[What a file's tests can import](#what-a-files-tests-can-import)), and an imported name
-hides the ambient one, so in the test run `isMonadicError` is undefined. `tjs check` and
-`tjs emit` report those tests as inconclusive and accept the file.
+Importing it into a file that has typed functions works when the file runs, and on the
+command line its tests get the imported one (see
+[What a file's tests can import](#what-a-files-tests-can-import)). Where tests run without
+imports (the playground, a browser), the imported name hides the ambient one, so there
+`isMonadicError` is undefined and those tests cannot run.
 
 ## The extension is the dialect
 
@@ -244,15 +244,17 @@ covers the directive and its other values.
 ### What a file's tests can import
 
 When the `tjs` CLI or a Bun plugin runs a file's signature examples and `test` blocks, it
-first loads the modules the file imports by a relative path, and the ones they import in
-turn: `.tjs` compiled with their own tests off, `.js` as they are, `.ts` only where
-TypeScript conversion is on. So a signature example that calls an imported helper runs, and
-a wrong one fails the check.
+first loads what the file imports: a `.tjs` module through the transpiler, compiled with its
+own tests off (and its imports loaded in turn), and `.ts`, `.js` and packages the way Bun
+loads them. So a signature example that calls an imported helper runs, and a wrong one fails
+the check; a `*.test.tjs` file can test several modules, a TypeScript fake host and a library
+together.
 
-Packages are not loaded, and neither is anything when `tjs()` is called without a
-`moduleLoader` (the playground, a browser). A test or signature example that calls such an
-import cannot run. It is reported as **inconclusive**, which is neither a pass nor a
-failure; `tjs check` and `tjs emit` accept the file.
+An import that cannot be loaded (a missing file, a package that is not installed, a module
+that throws as it loads) leaves its names undefined, and nothing is loaded when `tjs()` is
+called without a `moduleLoader` (the playground, a browser). A test that calls such an import
+cannot run, and its message names the import and why. `tjs check` and `tjs emit` report it as
+a warning and accept the file; `tjs test` fails a `test` block that could not run.
 
 Put the tests for a function in the file that defines it. [Testing](/testing/) explains
 inconclusive results and how to test code that depends on imports, and
@@ -494,9 +496,9 @@ has the details.
   TypeScript, erased and unchecked unless you convert it. One graph can mix them, which is
   how a project moves over a file at a time.
 - Write `.tjs` in relative imports. Compiled with `tjs emit`, they become `.js`.
-- `extend` blocks and `safety` stay in the file that writes them. A file's tests can call
-  its relative imports on the CLI and in the Bun plugins; a test that needs a package is
-  inconclusive.
+- `extend` blocks and `safety` stay in the file that writes them. A file's tests run with its
+  imports on the CLI and in the Bun plugins, `.tjs` through the transpiler and the rest as
+  Bun loads it.
 - Bun runs a graph with the `tjs-lang/bun-plugin` preload; `Bun.build` uses `tjsPlugin`;
   other bundlers take `tjs emit` output.
 - In a page with no bundler, `tjs-lang/import-resolver` resolves bare npm imports through a

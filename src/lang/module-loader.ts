@@ -34,6 +34,7 @@
  */
 
 import { existsSync, readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { dirname, isAbsolute, resolve as pathResolve, sep } from 'node:path'
 import { parse as parseTjs } from './parser'
 
@@ -85,21 +86,26 @@ export interface ModuleLoaderOptions {
    */
   composeWasm?: boolean
   /**
-   * TypeScript → TJS, for `loadSource()` of a `.ts` module (typically
-   * `(source, filename) => fromTS(source, { emitTJS: true, filename }).code`). Absent, a `.ts`
-   * module is not loaded, so the transpiler never reaches the TypeScript compiler through this
-   * loader. Pass it only where converting TypeScript is already opted in.
+   * Load the test run's JavaScript, TypeScript and package imports the way the running host
+   * (Bun or Node) loads them: resolved as an `import` would be and loaded with the host's own
+   * `require`, which in Bun covers ES modules and TypeScript (#4583). `.tjs` modules still go
+   * through the transpiler. Off by default, so an API caller's loader never executes host
+   * modules unasked; `moduleLoaderFor`, which the CLI and the Bun plugins use, turns it on.
    */
-  convertTs?: (source: string, filename: string) => string
+  host?: boolean
 }
 
-/** A module's source in a form the transpiler can run, from `ModuleLoader.loadSource()`. */
-export interface LoadedSource {
-  /** Resolved absolute path */
-  path: string
-  /** TJS to transpile (`kind: 'tjs'`; converted TypeScript is TJS), or JavaScript as is */
-  source: string
-  kind: 'tjs' | 'js'
+/**
+ * A module for the transpile-time test run, from `ModuleLoader.loadSource()`: TJS to transpile,
+ * JavaScript to run as is, or a module the host has already loaded (`exports` is its namespace).
+ */
+export type LoadedSource =
+  | { path: string; kind: 'tjs' | 'js'; source: string }
+  | { path: string; kind: 'module'; exports: object }
+
+/** Why `loadSource()` could not provide a module: the reason a test that needs it gives. */
+export interface LoadFailure {
+  error: string
 }
 
 /** A single import / re-export specifier extracted from the AST */
@@ -145,7 +151,7 @@ export class ModuleLoader {
   private cacheLimit: number
   /** Read by the transpiler: false composes no imported `wasm function` (see the option). */
   readonly composeWasm: boolean
-  private convertTs?: (source: string, filename: string) => string
+  private host: boolean
 
   constructor(options: ModuleLoaderOptions = {}) {
     this.fs = options.fs ?? defaultFileSystem
@@ -153,7 +159,15 @@ export class ModuleLoader {
     this.bareSpecifierRoots = options.bareSpecifierRoots ?? []
     this.cacheLimit = options.cacheLimit ?? 256
     this.composeWasm = options.composeWasm ?? true
-    this.convertTs = options.convertTs
+    this.host = options.host ?? false
+  }
+
+  /**
+   * The path to resolve from, given the importer the transpiler passed (its `filename`).
+   * Identity here; `moduleLoaderFor` maps a tool's diagnostic label to the file's path.
+   */
+  protected importerPathOf(importerPath?: string): string | undefined {
+    return importerPath
   }
 
   /**
@@ -163,6 +177,7 @@ export class ModuleLoader {
    * import preservation).
    */
   resolve(specifier: string, importerPath?: string): string | null {
+    importerPath = this.importerPathOf(importerPath)
     // Reject URL-style and data: specifiers — runtime resolvers handle these
     if (
       specifier.startsWith('http://') ||
@@ -244,40 +259,88 @@ export class ModuleLoader {
   }
 
   /**
-   * A module's source, for running an importing module's tests at transpile time (#40).
+   * A module for running an importing module's tests at transpile time (#40, #4583).
    *
-   * The test harness executes the module under test, so a signature example calling an
-   * imported function needs that function. This resolves exactly as `resolve()` does and READS
-   * the file; unlike `load()`, it does not parse, and it is called only when a module with
-   * tests imports something.
-   *
-   * Only relative and absolute specifiers. A bare one names a package, whose entry point is
-   * declared in a `package.json` this loader does not read, and evaluating an installed package
-   * while transpiling is a larger decision than resolving the author's own files, so its tests
-   * stay inconclusive. A `.ts` module needs the `convertTs` option. Null whenever the module is
-   * not loaded; the importer's tests that use it are then inconclusive, as before.
+   * The test harness executes the module under test, so a test calling an imported function
+   * needs that function. A relative or absolute specifier resolves exactly as `resolve()` does.
+   * A `.tjs` module is returned as source, for the transpiler to compile with its own tests off.
+   * With `host`, everything else (`.ts`, `.js`, packages) is loaded by the host and returned as
+   * its namespace; without it, a `.js` file is returned as source to run as is, and TypeScript
+   * and packages are not loaded. Never throws: a module it cannot provide comes back as a
+   * `LoadFailure` naming why, which is what a test that needed it reports.
    */
-  loadSource(specifier: string, importerPath?: string): LoadedSource | null {
-    if (
-      !specifier.startsWith('./') &&
-      !specifier.startsWith('../') &&
-      !isAbsolute(specifier)
-    )
-      return null
+  loadSource(
+    specifier: string,
+    importerPath?: string
+  ): LoadedSource | LoadFailure {
+    const isPath =
+      specifier.startsWith('./') ||
+      specifier.startsWith('../') ||
+      isAbsolute(specifier)
+    if (!isPath)
+      return this.host
+        ? this.hostLoad(specifier, importerPath)
+        : {
+            error:
+              'a package, and packages are loaded only by a host loader (the tjs CLI, the Bun plugins)',
+          }
     const path = this.resolve(specifier, importerPath)
-    if (!path) return null
-    const source = this.fs.readFile(path)
-    if (source === null) return null
-    if (path.endsWith('.tjs')) return { path, source, kind: 'tjs' }
-    if (path.endsWith('.js')) return { path, source, kind: 'js' }
-    if (path.endsWith('.ts') && this.convertTs) {
-      try {
-        return { path, source: this.convertTs(source, path), kind: 'tjs' }
-      } catch {
-        return null
+    if (!path)
+      return this.host
+        ? this.hostLoad(specifier, importerPath)
+        : { error: 'no such file' }
+    if (path.endsWith('.tjs')) {
+      const source = this.fs.readFile(path)
+      return source === null
+        ? { error: 'could not be read' }
+        : { path, kind: 'tjs', source }
+    }
+    if (this.host) return this.hostLoad(path, importerPath)
+    if (path.endsWith('.js')) {
+      const source = this.fs.readFile(path)
+      return source === null
+        ? { error: 'could not be read' }
+        : { path, kind: 'js', source }
+    }
+    return {
+      error:
+        'TypeScript, which is loaded only by a host loader (the tjs CLI, the Bun plugins)',
+    }
+  }
+
+  /** Resolve as the host resolves an `import`, and load with the host's `require`. */
+  private hostLoad(
+    specifier: string,
+    importerPath?: string
+  ): LoadedSource | LoadFailure {
+    const importer = this.importerPathOf(importerPath)
+    const from =
+      importer && isAbsolute(importer)
+        ? importer
+        : pathResolve(this.baseDir, '<importer>')
+    const req = createRequire(from)
+    let path: string
+    try {
+      const bun = (globalThis as any).Bun
+      path =
+        typeof bun?.resolveSync === 'function'
+          ? bun.resolveSync(specifier, dirname(from))
+          : req.resolve(specifier)
+    } catch (e: any) {
+      return { error: firstLine(e) }
+    }
+    try {
+      return { path, kind: 'module', exports: namespaceOf(req(path)) }
+    } catch (e: any) {
+      const message = firstLine(e)
+      return {
+        error:
+          `threw while loading: ${message}` +
+          (/\.tjs\b/.test(message)
+            ? " (it imports a .tjs file: preload 'tjs-lang/bun-plugin' in bunfig.toml)"
+            : ''),
       }
     }
-    return null
   }
 
   /** Drop all cached modules. */
@@ -470,6 +533,32 @@ function collectExports(ast: any): ExportEntry[] {
   return exports
 }
 
+function firstLine(e: any): string {
+  return String(e?.message ?? e).split('\n')[0]
+}
+
+/**
+ * What a host `require` returned, as an ES module namespace. A module namespace is itself; a
+ * CommonJS `exports` object gives its own keys as named exports and itself as the default, as
+ * an `import` of CommonJS does (or its `default`, for a transpiled ES module).
+ */
+function namespaceOf(exports: unknown): object {
+  if (Object.prototype.toString.call(exports) === '[object Module]')
+    return exports as object
+  const ns: Record<string, unknown> = Object.create(null)
+  if (exports !== null && typeof exports === 'object')
+    for (const key of Object.keys(exports))
+      Object.defineProperty(ns, key, {
+        get: () => (exports as any)[key],
+        enumerable: true,
+      })
+  ns.default =
+    (exports as any)?.__esModule && 'default' in (exports as any)
+      ? (exports as any).default
+      : exports
+  return ns
+}
+
 /**
  * Helper for tests / advanced use: build a FileSystem from a plain
  * `Map<string, string>`. Keys must be absolute paths.
@@ -502,28 +591,19 @@ export function inMemoryFileSystem(
  * diagnostics (`app.tjs:3:f`), not a path to resolve from. So the loader maps that label to the
  * file's absolute path; every other importer (a module the loader itself read) is absolute.
  *
- * `convertTs` lets the test run load imported `.ts` modules; pass it only where TypeScript
- * conversion is already opted in (`tjs convert`, the Bun plugin's `convertTs`).
+ * It loads the test run's `.ts`, `.js` and package imports the way the host does (`host`, #4583).
  */
 export function moduleLoaderFor(
   file: string,
   source: string,
-  label: string,
-  options: Pick<ModuleLoaderOptions, 'convertTs'> = {}
+  label: string
 ): ModuleLoader {
   const absolute = pathResolve(file)
-  const loaderOptions: ModuleLoaderOptions = {
-    composeWasm: /\bwasm\b/.test(source),
-    convertTs: options.convertTs,
-  }
   return new (class extends ModuleLoader {
-    resolve(specifier: string, importerPath?: string): string | null {
-      return super.resolve(
-        specifier,
-        importerPath === undefined || importerPath === label
-          ? absolute
-          : importerPath
-      )
+    protected importerPathOf(importerPath?: string): string | undefined {
+      return importerPath === undefined || importerPath === label
+        ? absolute
+        : importerPath
     }
-  })(loaderOptions)
+  })({ composeWasm: /\bwasm\b/.test(source), host: true })
 }

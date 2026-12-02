@@ -89,10 +89,11 @@ async function checkOne(file: string, verbose = true): Promise<number | null> {
 
   try {
     // `.js`/`.mjs` ⇒ plain-JS semantics preserved; `.tjs` ⇒ native modes.
+    const moduleLoader = moduleLoaderFor(file, source, basename(file))
     const result = tjs(source, {
       filename: basename(file),
       dialect: dialectForSource(file, source),
-      moduleLoader: moduleLoaderFor(file, source, basename(file)),
+      moduleLoader,
     })
 
     // Warnings FIRST, and to stderr. This is the primary type-checking command — the one
@@ -106,7 +107,11 @@ async function checkOne(file: string, verbose = true): Promise<number | null> {
     // page runs it (#3828); a test that FAILS there fails the check.
     let testResults: any[] = result.testResults ?? []
     if (needsAsyncRun(testResults))
-      testResults = (await runTestsAsync(result)) ?? testResults
+      testResults =
+        (await runTestsAsync(result, {
+          filename: basename(file),
+          moduleLoader,
+        })) ?? testResults
     const tally = tallyTestResults(testResults)
     if (tally.failed.length) {
       console.error(`✗ ${file}`)

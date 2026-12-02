@@ -8,26 +8,32 @@
  *
  * When the host hands the transpiler a loader (`moduleLoaderFor` in the CLI and the Bun plugins,
  * or any `ModuleLoader` an API caller passes), this collects the imported modules: each resolved
- * and read by the loader, `.tjs` transpiled with its own tests OFF (so nothing recurses), plain
- * JavaScript taken as is. `runAllTests` evaluates each in a scope of its own, as ES modules have,
- * and binds the importer's names to what they export.
+ * by the loader, `.tjs` transpiled with its own tests OFF (so nothing recurses), and the rest
+ * either loaded by the host already (the CLI and the plugins: `.ts`, `.js`, packages, #4583) or
+ * plain JavaScript to run as is. `runAllTests` evaluates each in a scope of its own, as ES
+ * modules have, and binds the importer's names to what they export.
  *
- * Nothing here may make a test worse off than before. A module that cannot be loaded (a package,
- * a missing file, TypeScript without an opted-in converter, a file over the size cap, a parse or
+ * Nothing here may make a test worse off than before. A module that cannot be loaded (a missing
+ * file, a package or TypeScript without a host loader, a file over the size cap, a parse or
  * transpile failure, a top-level `await`) is simply not provided, so the names it would bind stay
- * unbound and the tests that use them are inconclusive, as they always were. Pure: no filesystem
- * and no Node import here, because the browser bundle includes this file and the host supplies
- * the loader.
+ * unbound and the tests that use them cannot run, as before. Each such binding carries the
+ * REASON, so a test that needed it can say which import failed and why. Pure: no filesystem and
+ * no Node import here, because the browser bundle includes this file and the host supplies the
+ * loader.
  */
 import { parse } from 'acorn'
 import { stripModuleSyntaxParsed } from './strip-exports'
 
-/** The part of a `ModuleLoader` the test run uses. */
+/** The part of a `ModuleLoader` the test run uses (see `ModuleLoader.loadSource`). */
 export interface TestImportLoader {
   loadSource(
     specifier: string,
     importerPath?: string
-  ): { path: string; source: string; kind: 'tjs' | 'js' } | null
+  ):
+    | { path: string; kind: 'tjs' | 'js'; source: string }
+    | { path: string; kind: 'module'; exports: object }
+    | { error: string }
+    | null
 }
 
 /** `local` in the importer is export `imported` of module `id` (`'*'`: the namespace). */
@@ -38,6 +44,8 @@ export interface TestImportBinding {
   specifier: string
   /** Null when the module was not provided: the name then stays unbound. */
   id: string | null
+  /** Why the module was not provided (`id` null) */
+  reason?: string
 }
 
 export type TestExport =
@@ -50,8 +58,10 @@ export type TestExport =
 export interface TestModule {
   /** The module's resolved path */
   id: string
-  /** Its code as a script body: imports removed, `export` dropped */
+  /** Its code as a script body: imports removed, `export` dropped (`''` for a host module) */
   body: string
+  /** A module the host loaded: its namespace, used as is (no body, imports or exports) */
+  namespace?: object
   /** Modules to evaluate first, in source order */
   requests: string[]
   imports: TestImportBinding[]
@@ -61,6 +71,8 @@ export interface TestModule {
 export interface TestImportGraph {
   /** The importing module's own bindings */
   imports: TestImportBinding[]
+  /** The modules' file names, for messages (`id` → `mymath.tjs`) */
+  labels?: Map<string, string>
   /** Modules the importing module evaluates first, in source order */
   requests: string[]
   /** Every module provided, by id */
@@ -162,53 +174,83 @@ export function collectTestImports(
     skip?: ReadonlySet<string>
   }
 ): TestImportGraph | undefined {
-  const loader = options.loader as TestImportLoader | undefined
-  if (!loader || typeof loader.loadSource !== 'function') return undefined
-  // Which specifiers are loadable is the loader's decision (`loadSource` refuses packages).
   const program = tryParse(code)
   if (!program?.body.some((n: any) => n.type === 'ImportDeclaration'))
     return undefined
-
+  const loader = options.loader as TestImportLoader | undefined
   const modules = new Map<string, TestModule>()
-  // pending: being built (an import cycle reaches it); failed: not provided.
+  // Without a loader nothing is provided, but the importer's bindings still say why.
+  if (!loader || typeof loader.loadSource !== 'function') {
+    const root = moduleShape(program, () => ({
+      reason:
+        'imports are loaded only when the transpiler is given a moduleLoader (the tjs CLI and the Bun plugins pass one)',
+    }))
+    return { imports: root.imports, requests: [], modules }
+  }
+  // pending: being built (an import cycle reaches it); failed: not provided, and why.
   const pending = new Set<string>()
-  const failed = new Set<string>()
+  const failed = new Map<string, string>()
   let budget = MAX_TEST_IMPORT_MODULES
 
-  const provide = (specifier: string, importer: string): string | null => {
+  const provide = (specifier: string, importer: string): Provided => {
     let loaded: ReturnType<TestImportLoader['loadSource']>
     try {
       loaded = loader.loadSource(specifier, importer)
-    } catch {
-      return null
+    } catch (e: any) {
+      return { reason: String(e?.message ?? e) }
     }
-    if (!loaded) return null
+    if (!loaded) return { reason: 'not found' }
+    if ('error' in loaded) return { reason: loaded.error }
     const id = loaded.path
-    if (modules.has(id) || pending.has(id)) return id
-    if (failed.has(id)) return null
-    if (loaded.source.length > MAX_TEST_IMPORT_BYTES || budget <= 0) {
-      failed.add(id)
-      return null
+    if (modules.has(id) || pending.has(id)) return { id }
+    const known = failed.get(id)
+    if (known !== undefined) return { reason: known }
+    const fail = (reason: string): Provided => {
+      failed.set(id, reason)
+      return { reason }
     }
+    if (loaded.kind === 'module') {
+      modules.set(id, {
+        id,
+        body: '',
+        namespace: loaded.exports,
+        requests: [],
+        imports: [],
+        exports: [],
+      })
+      return { id }
+    }
+    if (loaded.source.length > MAX_TEST_IMPORT_BYTES)
+      return fail(
+        `over the ${MAX_TEST_IMPORT_BYTES}-byte limit for test imports`
+      )
+    if (budget <= 0)
+      return fail(
+        `the test's imports reach over ${MAX_TEST_IMPORT_MODULES} modules`
+      )
     budget--
     pending.add(id)
     try {
-      const js =
-        loaded.kind === 'tjs'
-          ? options.compile(loaded.source, compileOptions(loader, id))
-          : loaded.source
-      const ast = tryParse(js)
-      const body = ast && !awaitsAtTopLevel(ast) && stripModuleSyntaxParsed(js)
-      if (!ast || !body) {
-        failed.add(id)
-        return null
+      let js: string
+      try {
+        js =
+          loaded.kind === 'tjs'
+            ? options.compile(loaded.source, compileOptions(loader, id))
+            : loaded.source
+      } catch (e: any) {
+        return fail(`did not transpile: ${firstLine(e)}`)
       }
+      const ast = tryParse(js)
+      if (!ast) return fail('does not parse as a module')
+      if (awaitsAtTopLevel(ast))
+        return fail('awaits at top level, so it cannot run synchronously')
+      const body = stripModuleSyntaxParsed(js)
+      if (!body) return fail('does not parse as a module')
       const shape = moduleShape(ast, (s) => provide(s, id))
       modules.set(id, { id, body, ...shape })
-      return id
-    } catch {
-      failed.add(id)
-      return null
+      return { id }
+    } catch (e: any) {
+      return fail(firstLine(e))
     } finally {
       pending.delete(id)
     }
@@ -216,14 +258,24 @@ export function collectTestImports(
 
   try {
     const root = moduleShape(program, (s) =>
-      options.skip?.has(s) ? null : provide(s, options.importer)
+      options.skip?.has(s)
+        ? { reason: 'resolvedImports' }
+        : provide(s, options.importer)
     )
-    if (modules.size === 0) return undefined
-    return { imports: root.imports, requests: root.requests, modules }
+    const labels = new Map<string, string>()
+    for (const id of modules.keys())
+      labels.set(id, id.split(/[\\/]/).pop() || id)
+    return { imports: root.imports, requests: root.requests, modules, labels }
   } catch {
     // Never let providing imports break a test run that would otherwise have happened.
     return undefined
   }
+}
+
+type Provided = { id: string } | { reason: string }
+
+function firstLine(e: any): string {
+  return String(e?.message ?? e).split('\n')[0]
 }
 
 /**
@@ -257,20 +309,26 @@ function compileOptions(
 /** A module's imports, exports and requests, each specifier resolved through `provide`. */
 function moduleShape(
   program: any,
-  provide: (specifier: string) => string | null
+  provide: (specifier: string) => Provided
 ): Pick<TestModule, 'requests' | 'imports' | 'exports'> {
   const requests: string[] = []
   const imports: TestImportBinding[] = []
   const exports: TestExport[] = []
+  const reasons = new Map<string, string>()
   const request = (specifier: string): string | null => {
-    const id = provide(specifier)
-    if (id !== null && !requests.includes(id)) requests.push(id)
-    return id
+    const got = provide(specifier)
+    if ('reason' in got) {
+      reasons.set(specifier, got.reason)
+      return null
+    }
+    if (!requests.includes(got.id)) requests.push(got.id)
+    return got.id
   }
   for (const node of program.body) {
     switch (node.type) {
       case 'ImportDeclaration': {
         const id = request(node.source.value)
+        const reason = reasons.get(node.source.value)
         for (const s of node.specifiers)
           imports.push({
             specifier: node.source.value,
@@ -282,6 +340,7 @@ function moduleShape(
                 ? '*'
                 : nameOf(s.imported),
             id,
+            ...(id === null && reason !== undefined ? { reason } : {}),
           })
         break
       }

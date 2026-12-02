@@ -45,15 +45,31 @@ export interface TestTally<T extends TestResultLike = TestResultLike> {
  * inconclusive, because the flag records *why* it did not pass.
  */
 export function tallyTestResults<T extends TestResultLike>(
-  results: readonly T[]
+  results: readonly T[],
+  options: { blocksMustRun?: boolean } = {}
 ): TestTally<T> {
   const tally: TestTally<T> = { passed: 0, inconclusive: [], failed: [] }
   for (const r of results) {
     if (r.passed) tally.passed++
-    else if (r.inconclusive) tally.inconclusive.push(r)
+    else if (r.inconclusive && !(options.blocksMustRun && !r.isSignatureTest))
+      tally.inconclusive.push(r)
     else tally.failed.push(r)
   }
   return tally
+}
+
+/**
+ * `tjs test`'s rule (#4583): a `test` block that could not run is a FAILURE there.
+ *
+ * `tjs test`'s job is to run the tests, and a `test` block is TJS-only syntax written to be run,
+ * so "could not run" is not a pass; reporting it as one is how a file whose every test failed to
+ * run came back "0 passed, 0 failed", exit 0. A SIGNATURE example keeps PRINCIPLES.md's rule (an
+ * example that cannot be evaluated is inconclusive), because it is part of a function's
+ * signature, which plain JavaScript and AJS share. `tjs check` and `tjs emit` keep the general
+ * rule for both: a block that could not run is a counted warning there.
+ */
+export function isCouldNotRun(r: TestResultLike): boolean {
+  return !r.passed && !!r.inconclusive && !r.isSignatureTest
 }
 
 /** How a result is named in CLI output. Signature tests say so; inline tests are quoted. */

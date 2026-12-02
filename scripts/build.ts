@@ -49,8 +49,10 @@ const targets: BuildTarget[] = [
       'node:readline',
       // module-loader.ts uses these for transpile-time .tjs/.ts/.js resolution
       // (node-only); externalize so the neutral bundle resolves rather than fails.
+      // `node:module` is its host loader for the test run's imports (#4583).
       'node:fs',
       'node:path',
+      'node:module',
     ],
     description: 'Main entry (VM + lang + fromTS)',
   },

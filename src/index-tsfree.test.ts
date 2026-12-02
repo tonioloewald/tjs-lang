@@ -50,6 +50,7 @@ describe("import 'tjs-lang' must not pull in the TypeScript compiler", () => {
         'node:readline',
         'node:fs',
         'node:path',
+        'node:module',
       ],
     }).outputFiles[0].text
 

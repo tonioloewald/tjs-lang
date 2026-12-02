@@ -37,8 +37,9 @@ Commands:
   run <file>      Transpile and execute a TJS file
   types <file>    Output type metadata as JSON
   emit <file>     Output transpiled JavaScript (+ docs)
-  test [file]     Run tests — .test.tjs files, or the inline 'test { }' blocks
-                  of any .tjs file passed directly
+  test [file]     Run tests — the inline 'test { }' blocks of .test.tjs files (or
+                  of any .tjs file passed directly), with their imports; fails
+                  when a test fails, cannot run, or nothing ran
   convert <src>   Convert TypeScript to JS (with runtime checks)
 
 Options:
