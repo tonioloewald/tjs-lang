@@ -200,15 +200,15 @@ a standalone entry point, not an increment (import only what you need):
 | Entry point                   | Bundle           | Size   | Gzipped   |
 | ----------------------------- | ---------------- | ------ | --------- |
 | `tjs-lang/vm-ast` (VM, no parser — recommended) | tjs-vm-ast.js | 139 KB | **44 KB** |
-| `tjs-lang/vm` (VM + transpiler) | tjs-vm.js      | 332 KB | 102 KB |
-| `tjs-lang/eval` (safe eval)   | tjs-eval.js      | 212 KB | 68 KB |
+| `tjs-lang/vm` (VM + transpiler) | tjs-vm.js      | 332 KB | 101 KB |
+| `tjs-lang/eval` (safe eval)   | tjs-eval.js      | 212 KB | 67 KB |
 | `tjs-lang/batteries`          | tjs-batteries.js | 11 KB  | 4 KB      |
-| `tjs-lang/lang` (transpiler)  | tjs-lang.js      | 479 KB | 156 KB    |
-| `tjs-lang` (full, TS support) | index.js         | 630 KB | 206 KB    |
+| `tjs-lang/lang` (transpiler)  | tjs-lang.js      | 479 KB | 154 KB    |
+| `tjs-lang` (full, TS support) | index.js         | 630 KB | 204 KB    |
 | `tjs-lang/runtime` (runtime for emitted code) | tjs-runtime.js | 48 KB | 17 KB |
 | `tjs-lang/schema` (tosijs-schema + `$predicate`) | tjs-schema.js | 43 KB | 13 KB |
 | `tjs-lang/lang/from-ts` (TS converter; needs `typescript`) | tjs-from-ts.js | 50 KB | 16 KB |
-| `tjs-lang/browser` (self-contained, any CDN) | tjs-browser.js | 731 KB | 229 KB |
+| `tjs-lang/browser` (self-contained, any CDN) | tjs-browser.js | 732 KB | 226 KB |
 | `tjs-lang/browser/from-ts` (lazy-loads `typescript`) | tjs-browser-from-ts.js | 51 KB | 17 KB |
 | `tjs-lang/css` (CSS validators) | tjs-css.js | 72 KB | 22 KB |
 | `tjs-lang/linalg` (SIMD kernels) | tjs-linalg.js | 15 KB | 4 KB |
