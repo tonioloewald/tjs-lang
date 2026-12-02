@@ -9,6 +9,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- **Dependency advisories that appeared after 0.14.0, fixed by overrides** (#4230, GitHub #57).
+  **Affected: the deployed Cloud Functions (`functions/`) and this repo's dev tooling only; no
+  published version of the npm package ships any of these packages.** In `functions/`, which
+  answers requests: `websocket-driver` (critical and high: denial of service and message
+  corruption from crafted WebSocket frames, via firebase-admin), `fast-xml-parser` (quadratic
+  parsing, via @google-cloud/storage), and, through google-gax's `rimraf@5`, `cross-spawn`
+  (critical, Windows only), `glob` and `minimatch`. `rimraf` is moved to 6, which uses
+  `glob@14` and none of the vulnerable packages, and the other two are pinned past their affected
+  ranges; `npm audit` in `functions/` reports 0 vulnerabilities. In the root tree (lint, tests,
+  the demo): `cross-spawn` 8 under eslint, `websocket-driver` under firebase, and `ws` under
+  happy-dom. The dated picomatch exemption is removed, because the gate no longer reports the
+  advisory, which leaves `audit-exemptions.ts` empty.
+
 ## [0.14.0] — 2026-11-18
 
 > **0.14.0 is the release the candidates since 0.13.13 led up to.** This section lists what

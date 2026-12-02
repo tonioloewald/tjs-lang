@@ -436,7 +436,18 @@
     "   re2js ^2.8.7        GHSA-gg6h-894w-4m9c (>=2.2.0 <2.8.7, high: quadratic-time",
     "                       lookbehind). firebase > @firebase/firestore > re2js (the client SDK);",
     "                       NOT the VM's guest-regex engine, which is our own src/vm/regex.ts.",
-    "                       Inside firestore's ^2.8.3, so this only holds the floor."
+    "                       Inside firestore's ^2.8.3, so this only holds the floor.",
+    "",
+    "   cross-spawn ^8.0.0  GHSA-ghv9-86vm-4v8m (critical, 7.0.0-7.0.6: command injection on",
+    "                       Windows when spawning batch files; the only fix is 8.0.0). eslint",
+    "                       > cross-spawn. A pin PAST eslint's ^7.0.6: the API (spawn, sync) is",
+    "                       unchanged, engines need Node 22.13+, and it only runs our lint.",
+    "   websocket-driver ^0.8.3  GHSA-c4gv-fww2-jp3r, -v36f-rjg3-3v46, -9g4r-f5gq-qjrr,",
+    "                       -7487-9gcw-9w8w, -v674-7268-hvqh (critical/high, <=0.8.0). firebase",
+    "                       and firebase-admin > @firebase/database > faye-websocket, which",
+    "                       wants >=0.5.1. Dev-only here; functions/ carries the same pin.",
+    "   ws ^8.23.0          GHSA-37g9-w4hg-h9qr (high, >=8.0.0 <8.23.0: unbounded automatic",
+    "                       pong responses). happy-dom > ws; inside happy-dom's ^8.21.0."
   ],
   "overrides": {
     "@codemirror/state": "$@codemirror/state",
@@ -450,6 +461,9 @@
     "protobufjs": "^7.6.5",
     "@grpc/grpc-js": "^1.14.5",
     "@fastify/busboy": "^3.2.1",
-    "proxy-addr": "^2.0.8"
+    "proxy-addr": "^2.0.8",
+    "cross-spawn": "^8.0.0",
+    "websocket-driver": "^0.8.3",
+    "ws": "^8.23.0"
   }
 }
