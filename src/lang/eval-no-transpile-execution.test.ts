@@ -156,6 +156,65 @@ describe('TJS keeps its inline tests', () => {
   })
 })
 
+describe("a module's imports are evaluated for TJS tests only (#40)", () => {
+  // The transpile-time test run now reads and EVALUATES the modules a file imports, through a
+  // loader the host passes as `moduleLoader`, so that its tests can call them. That is a new
+  // thing the runner executes: the author's own files, for a TJS module the author is
+  // building. The AJS path must never consult the loader at all, whatever it is handed.
+  const spyLoader = () => {
+    const calls: string[] = []
+    const record = (name: string) => () => {
+      calls.push(name)
+      return null
+    }
+    return {
+      calls,
+      loader: {
+        composeWasm: false,
+        loadSource: record('loadSource'),
+        load: record('load'),
+        resolve: record('resolve'),
+      },
+    }
+  }
+  const SOURCES = [
+    `function agent({ x }) { return x }`,
+    `import { clamp } from './more-math'\nfunction agent({ x }) { return clamp(x) }`,
+  ]
+
+  it('transpile (AJS) never calls the loader', () => {
+    for (const src of SOURCES) {
+      const { calls, loader } = spyLoader()
+      try {
+        transpile(src, { moduleLoader: loader } as any)
+      } catch {
+        // refused is fine; the property is that the loader was not consulted
+      }
+      expect(calls).toEqual([])
+    }
+  })
+
+  it('apparatus: a TJS transpile with tests DOES consult it', () => {
+    // Without this, a spy that could never be called would pass the row above.
+    const { calls, loader } = spyLoader()
+    tjs(
+      `import { clamp } from './more-math'\nfunction f(x: 1): 1 { return clamp(x) }`,
+      { moduleLoader: loader, runTests: 'report' }
+    )
+    expect(calls).toContain('loadSource')
+  })
+
+  it('the host loader (`require` of .ts, .js and packages, #4583) is not in the transpile path', () => {
+    // The CLI's loader loads a test's `.ts`, `.js` and package imports with the host's own
+    // `require`: code the transpiler never sees. It lives in `module-loader.ts`, which only a
+    // HOST hands in. If the transpile entry points ever import it, every transpile carries a
+    // way to run host modules; this keeps it a thing the host passes, not one core reaches.
+    const files = transpileClosure()
+    expect(files).toContain('lang/test-imports.ts') // apparatus: the closure sees core
+    expect(files).not.toContain('lang/module-loader.ts')
+  })
+})
+
 describe('the AJS path runs AJS and nothing else', () => {
   // "Does the VM only run AJS?" asked structurally rather than one construct at a time.
   //
@@ -253,7 +312,9 @@ describe('the AJS path runs AJS and nothing else', () => {
     )
     // Three sites, each deliberate and each named. The two in the test path — extraction and
     // the runner — are TJS inline tests, a headline feature, and both sit downstream of the
-    // `vmTarget` gate, so a VM-target transpile reaches neither. `predicate.ts` compiles only
+    // `vmTarget` gate, so a VM-target transpile reaches neither. The runner's one site also
+    // evaluates the modules a TJS file imports, for its tests (#40): the same author's code,
+    // the same path, pinned by the "evaluated for TJS tests only" rows above. `predicate.ts` compiles only
     // VERIFIED-SAFE predicates with effectful globals shadowed and fuel injected — a
     // hardened path, not an oversight. A third entry needs the same justification in
     // writing before this list grows.

@@ -206,12 +206,13 @@ The tests and worked examples need lodash, so where they run decides what they r
   import)](/date-formatting-with-import/) and [CDN Hints](/cdn-hints/)). The tests and
   worked examples run in the page after the import has loaded, against the real library,
   and pass.
-- **With the `tjs` CLI**, the tests run at transpile time. TJS executes the module's own
-  code with its `import` statements left out, so lodash is never loaded there, even when
-  `lodash-es` is installed. `tjs test` lists every test and worked example that reaches
-  lodash as `?` (inconclusive: neither passed nor failed) and exits 0. `tjs check` runs the
-  same tests but does not report inconclusive ones: it prints a tick and the signatures and
-  exits 0. A green `check` on this file means the tests did not run, not that they passed.
+- **With the `tjs` CLI**, the tests run at transpile time, with the file's imports loaded the
+  way Bun loads them. With `lodash-es` installed in your project, they run against the real
+  library, as here. Without it, no test or worked example that reaches lodash can run:
+  `tjs check` reports each as a warning ("could not run", naming `'lodash-es'` and why) and
+  exits 0, and `tjs test` fails each `test` block that could not run and lists each worked
+  example that could not as `?`. So read `check`'s warnings: a tick alone means nothing
+  failed, not that everything ran.
 - **`tjs run`** loads `lodash-es` the way Bun resolves any import (from your
   `node_modules`, or by Bun's auto-install when there is none), so its console output is
   real.
@@ -220,16 +221,15 @@ The tests and worked examples need lodash, so where they run decides what they r
   never a wrong answer. (A copy the service worker cached on an earlier visit may still
   load.)
 
-Two separate things make a CLI test inconclusive:
+When lodash is not installed, two separate things stop a CLI test from running:
 
-1. A test or worked example that calls lodash is always inconclusive on the CLI.
+1. A test or worked example that calls lodash.
 2. The module's top level runs before any test, so top-level code that calls lodash stops
    the whole module. Here `processUserData({ users })` at the bottom does that, so even
-   `the wrapper refuses what lodash would accept`, which never reaches lodash, comes out
-   inconclusive.
+   `the wrapper refuses what lodash would accept`, which never reaches lodash, cannot run.
 
 Keeping demo calls out of the module you test fixes the second, not the first: the tests
-that do not touch lodash then run and pass, and the ones that do stay inconclusive.
+that do not touch lodash then run and pass. Installing `lodash-es` fixes both.
 
 ## Gotchas
 

@@ -87,12 +87,18 @@ function hasTopLevelAwait(node: any): boolean {
  * imports removed, `export` dropped (as `stripExports`), and a top-level statement that
  * `await`s replaced by a comment, as the line-regex version did. Line count is preserved.
  *
+ * `keepTopLevelAwait` leaves those statements in, for a body run as an ASYNC function (the CLI's
+ * asynchronous test run).
+ *
  * Returns `null` when the code does not parse as a module; the caller then falls back to the
  * old line regexes. Those matched only at column 0, so an indented `export` survived and every
  * inline test of an indented source went silently inconclusive (pre-tag review M1); they also
  * rewrote a template-literal line beginning with `export ` (m4).
  */
-export function stripModuleSyntaxParsed(code: string): string | null {
+export function stripModuleSyntaxParsed(
+  code: string,
+  options: { keepTopLevelAwait?: boolean } = {}
+): string | null {
   let program: any
   try {
     program = parse(code, PARSE)
@@ -116,6 +122,7 @@ export function stripModuleSyntaxParsed(code: string): string | null {
           ? node.declaration
           : node
       if (
+        !options.keepTopLevelAwait &&
         (stmt.type === 'ExpressionStatement' ||
           stmt.type === 'VariableDeclaration') &&
         hasTopLevelAwait(stmt)

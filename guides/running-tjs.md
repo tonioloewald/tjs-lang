@@ -227,26 +227,29 @@ $ tjs test src/mymath.tjs
 
 ### Inconclusive tests
 
-Tests run each file on its own, without its imports. So `main.tjs`'s `calculate` example
-cannot run: `calculate` calls `add` and `multiply`, which come from `mymath.tjs`. A test that
-cannot run at all is **inconclusive**, and the three commands treat it differently:
+Before running a file's tests, the commands load what it imports (`.tjs` through the
+transpiler, `.ts`, `.js` and packages as Bun loads them). So `main.tjs`'s `calculate` example
+runs: `calculate` calls `add` and `multiply`, and those come from `mymath.tjs`, which is loaded
+first. A test that needs an import that could not be loaded, or a browser global, cannot run
+at all. Such a test is **inconclusive**, its message says why, and the three commands report
+it:
 
-| Command    | An inconclusive test                                      |
-| ---------- | --------------------------------------------------------- |
-| `tjs test` | shown with `?`; does not fail                             |
-| `tjs check`| does not fail, and is not shown; the file gets a plain `✓` |
-| `tjs emit` | counted as a failure: the file is not written (see below) |
+| Command    | A test that could not run                                   |
+| ---------- | ----------------------------------------------------------- |
+| `tjs test` | a `test` block fails; a signature example is shown with `?` |
+| `tjs check`| a warning that it could not run; does not fail              |
+| `tjs emit` | reported; does not stop the file being written              |
 
-So a `✓` from `check` means "nothing failed", not "every test ran". This is why the tests
-belong in the module being imported; [Local Module Imports](/local-module-imports/) explains
-the pattern.
+So a `✓` from `check` means "nothing failed", not "every test ran": read its warnings.
+[Local Module Imports](/local-module-imports/) walks through the two-file case.
 
-### `tjs test`: `*.test.tjs` files under `bun test`
+### `tjs test`: `*.test.tjs` files
 
-Given a directory, or no argument at all, `tjs test` does something else: it finds every
-`*.test.tjs` file and runs them with `bun test`. These are ordinary Bun test files written in
-TJS, using `test(name, fn)` and `expect` from `bun:test`. Use them for tests that need imports,
-which a `test` block cannot have:
+Given a directory, or no argument at all, `tjs test` finds every `*.test.tjs` file and runs
+each one's `test` blocks with its imports, as for a single file; it fails if any test fails,
+if a `test` block could not run, or if there was nothing to run. A `*.test.tjs` file may
+instead be an ordinary Bun test file written in TJS, using `test(name, fn)` and `expect` from
+`bun:test`; those files run under `bun test`:
 
 ```tjs:static
 // math.test.tjs
@@ -282,15 +285,10 @@ source locations to the metadata. A relative `import './foo.tjs'` is rewritten t
 `emit` runs each file's tests first and **refuses to write a file whose tests fail**, exiting
 with status 1. `--jfdi` ("just do it") writes the file even when its tests fail.
 
-One current wrinkle: `emit` also refuses a file whose tests were only inconclusive, which
-`check` and `test` accept. Any file that imports another module and has a signature example
-hits this, `main.tjs` included. So for now let `check` decide and `emit` write:
-
-```bash
-tjs check src/ && tjs emit src/ -o dist/ --jfdi
-```
-
-`--jfdi` is safe here only because of the `&&`: `emit` runs only after `check` has passed.
+A test that could not run (inconclusive: it needs a package or a browser global) is reported
+and does not stop the file being written, as in `check` and `test`. Before running a file's
+tests, `emit` loads the files it imports by a relative path, so `main.tjs`'s example, which
+calls `add` and `multiply` from `mymath.tjs`, runs and is checked.
 
 ### `tjs types`: the signatures as data
 
@@ -353,11 +351,10 @@ tjs run src/main.tjs
 ```
 
 **3. As plain JavaScript, anywhere.** Compile, then run the output with Node (or serve it to
-a browser, or hand it to any bundler). `--jfdi` is there because `main.tjs`'s example is
-inconclusive (see [`tjs emit`](#tjs-emit-compile-to-files)):
+a browser, or hand it to any bundler):
 
 ```bash
-tjs check src/ && tjs emit src/ -o dist/ --jfdi
+tjs check src/ && tjs emit src/ -o dist/
 node dist/main.js
 ```
 

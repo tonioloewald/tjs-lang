@@ -6,10 +6,16 @@
  * top-level `await` or a test body that awaits: every test came back inconclusive, and a genuinely
  * failing test in the same file was hidden with them. The page runs tests with the async runner
  * `tjs()` also returns (`testRunner`); the CLI now does the same when the build-time run reports
- * that the module could not execute. A module with `import` statements cannot run here (there is
- * no module loader), so its tests stay inconclusive, honestly.
+ * that the module could not execute.
+ *
+ * A module with `import` statements gets its imports the way the build-time run gets them
+ * (#4583): pass the `filename` and `moduleLoader` it was transpiled with, and `prepareTestImports`
+ * evaluates and binds them. Without them, such a module cannot run here, and its tests stay as the
+ * build-time run left them.
  */
 import { testUtils } from '../lang/tests'
+import { prepareTestImports } from '../lang/emitters/js'
+import { stripModuleSyntaxParsed } from '../lang/strip-exports'
 import type { TestResultLike } from './test-report'
 
 const MODULE_FAILED = /^Module could not be executed for testing/
@@ -23,43 +29,65 @@ export function needsAsyncRun(results: TestResultLike[]): boolean {
 
 /**
  * Results from the async runner, or null when it cannot run here (no runner, or the module
- * imports something).
+ * imports something and no loader was given).
  */
-export async function runTestsAsync(result: {
-  code: string
-  testRunner?: string
-}): Promise<TestResultLike[] | null> {
-  if (!result.testRunner || /^\s*import\s/m.test(result.code)) return null
+export async function runTestsAsync(
+  result: {
+    code: string
+    testRunner?: string
+  },
+  imports?: { filename: string; moduleLoader: unknown }
+): Promise<TestResultLike[] | null> {
+  if (!result.testRunner) return null
+  const hasImports = /^\s*import\s/m.test(result.code)
+  if (hasImports && !imports) return null
+  // Imports removed and `export` dropped, by parsing; a top-level `await` stays, since this body
+  // runs as an async function.
+  const body = hasImports
+    ? stripModuleSyntaxParsed(result.code, { keepTopLevelAwait: true })
+    : result.code.replace(/^export /gm, '')
+  if (body === null) return null
+  const prepared = hasImports ? prepareTestImports(result.code, imports!) : null
+  const explain = prepared?.explain ?? ((e?: string) => e)
   const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor
-  const body = result.code.replace(/^export /gm, '')
   let out: any
   try {
     out = await new AsyncFunction(
-      `${testUtils}\n${body}\nreturn await ${result.testRunner}`
-    )()
+      '__tjs_ti',
+      `${testUtils}\n${prepared?.prelude ?? ''}\n${body}\nreturn await ${
+        result.testRunner
+      }`
+    )(prepared?.context)
   } catch (e: any) {
     return [
       {
         description: 'module',
         passed: false,
         inconclusive: true,
-        error: `Module could not be executed for testing: ${e?.message ?? e}`,
+        error: `Module could not be executed for testing: ${explain(
+          String(e?.message ?? e)
+        )}`,
       },
     ]
   }
   const sig = (d: string) => /signature example$/.test(d)
+  // A block that died on a name that is not defined could not RUN: inconclusive, the build-time
+  // rule (an import that was not loaded, a browser global, a typo all look alike here).
+  const unbound = (e: unknown) =>
+    /^[A-Za-z_$][\w$]* is not defined$/.test(String(e ?? ''))
   return [
     ...(out.results ?? []).map((r: any) => ({
       description: r.description,
       passed: !!r.passed,
-      error: r.error,
+      ...(!r.passed && unbound(r.error) ? { inconclusive: true } : {}),
+      error: explain(r.error),
       isSignatureTest: sig(String(r.description)),
     })),
     ...(out.inconclusive ?? []).map((r: any) => ({
       description: r.description,
       passed: false,
       inconclusive: true,
-      error: r.error,
+      error: explain(r.error),
       isSignatureTest: sig(String(r.description)),
     })),
   ]

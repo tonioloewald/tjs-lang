@@ -121,18 +121,18 @@ not mean "returns some string"; it means "returns the empty string", and fails o
 When only the type is known, `:!` in place of `:` declares it type-only, and nothing is run.
 
 Each return example above is correct: `addWorkdays('2024-01-15', 5)` really is
-`'2024-01-22'`. But none of them is **checked** when this file is transpiled. Signature
-examples run in a test harness that does not load the file's imports, so a function whose
-body calls date-fns cannot be evaluated. TJS records such an example as _inconclusive_,
-which is neither a pass nor a failure, and the build goes on.
+`'2024-01-22'`. But on this page none of them is **checked** when the file is transpiled:
+the page transpiles it before date-fns has loaded, so a function whose body calls date-fns
+cannot be evaluated. TJS records such an example as _inconclusive_, which is neither a pass
+nor a failure, and the build goes on.
 
-You can see this with the `tjs` command-line tool that comes with the package:
-`tjs check <file>` transpiles a file and runs its examples, and `tjs test <file>` also
-reports each example and test block. `check` prints nothing about inconclusive examples;
-`test` lists each one:
+The `tjs` command-line tool that comes with the package loads a file's imports first, the way
+Bun does, so with `date-fns` installed in your project `tjs check <file>` checks every
+example. Without it, `check` warns that each example could not run, and `tjs test <file>`
+lists each one with the reason:
 
 ```text
-? Signature: addWorkdays signature example — inconclusive: Module could not be executed for testing: format is not defined
+? Signature: addWorkdays signature example — inconclusive: Module could not be executed for testing: format is not defined — imported from 'date-fns', which could not be loaded: Cannot find package 'date-fns' …
 ```
 
 So write the example you mean (it documents the function, and a reader can trust it as far

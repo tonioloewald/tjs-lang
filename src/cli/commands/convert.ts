@@ -19,6 +19,7 @@ import { fromTS } from '../../lang/emitters/from-ts'
 import { reportWarnings } from '../warnings'
 import { tjs } from '../../lang'
 import { tallyTestResults, testLabel } from '../test-report'
+import { moduleLoaderFor } from '../../lang/module-loader'
 
 export interface ConvertOptions {
   output?: string
@@ -136,10 +137,14 @@ async function convertFile(
       }
       code = tjsResult.code
     } else {
-      // Chain through tjs() for full JS with runtime checks
+      // Chain through tjs() for full JS with runtime checks.
+      //
+      // With a loader, so the inline tests can call what this module imports (#40, #4583): a
+      // `.tjs` module through the transpiler, and `.ts`, `.js` and packages as Bun loads them.
       const jsResult = tjs(tjsResult.code, {
         filename,
         runTests: 'report',
+        moduleLoader: moduleLoaderFor(inputPath, source, filename),
       })
 
       // Report test results.
