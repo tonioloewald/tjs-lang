@@ -1621,10 +1621,11 @@ describe('a `let` example ends where the masked view says (0.14.1)', () => {
   })
 })
 
-describe("a return example's `key = value` members are found by structure (#4578)", () => {
-  // `src/lang/example-reader.ts` turns a return example's `key = value` members into members,
-  // replacing the hand-rolled rewrites that also rewrote the `=` of `=>`. Every `=` it acts on
-  // is found on the masked view; a literal that spells one must come out byte-identical.
+describe('the example reader rewrites arrows by structure, never inside a literal (#4578, #4586)', () => {
+  // `src/lang/example-reader.ts` removes an arrow's parameter examples and return example from
+  // the VALUE a Type emits, and turns a return example's `key = value` members into members.
+  // Every `=>`, `:` and `=` it acts on is found on the masked view; a literal that spells one
+  // must come out byte-identical, wherever it sits.
   const LITERALS = [
     ['single quotes', `'a => (b: 0) => c: d'`],
     ['double quotes', `"x = y, (k: '') => v"`],
@@ -1632,8 +1633,18 @@ describe("a return example's `key = value` members are found by structure (#4578
     ['regex literal', '/(a: 0) => b=c/'],
   ] as const
   for (const [label, lit] of LITERALS) {
+    it(`a Type example keeps it — ${label}`, () => {
+      const src = `Type T {\n  example: { s: ${lit}, f: (x: 'k: v') => ${lit} }\n}\nconst probe = T`
+      const { code } = tjs(src, { runTests: false })
+      expect(code).toContain(`{ s: ${lit}, f: (x) => ${lit} }`)
+      const T = new Function(`${code}\nreturn probe`)()
+      // A regex example denotes a RegExp, so the value is the literal itself.
+      const s = new Function(`return ${lit}`)()
+      expect(T.check({ s, f: () => 1 })).toBe(true)
+    })
+
     it(`a return example keeps it — ${label}`, () => {
-      const src = `export function f():! { s: ${lit}, g: (k) => ${lit}, n = 0 } {\n  return null\n}`
+      const src = `export function f():! { s: ${lit}, g: (k: ${lit}) => null, n = 0 } {\n  return null\n}`
       const r = tjs(src, { runTests: false })
       expect(r.warnings ?? []).toEqual([])
       expect(Object.keys((r.types.f.returns as any).shape)).toEqual([
@@ -1643,4 +1654,11 @@ describe("a return example's `key = value` members are found by structure (#4578
       ])
     })
   }
+
+  it('a comment in an example is copied, and its text is not structure', () => {
+    const src = `Type T {\n  example: { /* (a: 0) => b = 1 */ f: (x: 0) => 1 }\n}`
+    expect(tjs(src, { runTests: false }).code).toContain(
+      '{ /* (a: 0) => b = 1 */ f: (x) => 1 }'
+    )
+  })
 })

@@ -302,7 +302,9 @@ export interface TJSTranspileResult {
   /**
    * Each `Type` declared in this module, by name: its example (or, without one, its default)
    * read as a type, by the one example reader (src/lang/example-reader.ts) that reads a
-   * return example too (#4578).
+   * return example too (#4578). An arrow in the example records its parameters and return
+   * here (#4586): the runtime checks only that the member is a function, and a declaration
+   * file can state the rest.
    */
   typeExamples?: Record<string, TypeDescriptor>
   /** Function metadata (alias for types, used by runtime) */
@@ -2870,6 +2872,20 @@ export function transpileToJS(
         !fn.params?.length
       )
         return
+      // A function in a REQUIRED parameter's example (`b: { call: (m: '') => null }`) is part
+      // of a type, not code that runs: the example leaves the output, so a preamble put in it
+      // overlapped that deletion and the emitter refused the file (#4586).
+      if (
+        ancestors.some(
+          (a: any) =>
+            a.type === 'AssignmentPattern' &&
+            a.right &&
+            a.right.start <= node.start &&
+            node.end <= a.right.end &&
+            preprocessed.requiredValueOffsets.has(a.right.end)
+        )
+      )
+        return
       if (preprocessed.moduleSafety === 'none') return
       const paramsSrc = maskLiteralsKeepComments(preprocessed.source).slice(
         fn.start,
@@ -4286,6 +4302,7 @@ const SERIALIZED_FIELDS: Record<
   unexamined: 'copy',
   params: 'params',
   returns: 'type',
+  promise: 'type',
   // A destructured parameter's members are emitted as the parameter's own `destructured`
   // metadata (see generateTypeMetadata), not inside its type.
   destructuredParams: 'omit',

@@ -2524,7 +2524,8 @@ export function transformTypeDeclarations(
   /**
    * Out-param: each `Type`'s example (or, without one, its default) read as a TYPE, by name,
    * by the reader a return example goes through too (#4578). The transpile result carries it
-   * as `typeExamples`, so a tool need not re-read the source with a reader of its own.
+   * as `typeExamples`, so a tool need not re-read the source with a reader of its own, and
+   * sees what an arrow in the example says about its parameters and return (#4586).
    */
   typeExamples?: Map<string, TypeDescriptor>
 ): string {

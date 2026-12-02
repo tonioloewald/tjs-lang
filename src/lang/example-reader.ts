@@ -16,15 +16,29 @@
  *     the object into `:`, including the `=` of `=>`. So `{ getItem: (key) => null }`, which a
  *     Type accepted, became `(key) :> null` and "Could not parse return type", with no line.
  *
- * Both positions now read through here. The grammar is one JavaScript expression, plus
- * `key = value` members of a top-level object where the position allows a default
- * (`defaults: true`, the return position: `:? { value: 0, error = '' }`).
+ * Both positions now read through here. The grammar is one JavaScript expression, plus two
+ * TJS forms:
+ *
+ *   - **an arrow whose parameters carry examples** (#4586): `(method: '', args: {}) => …`.
+ *     The return is the body read as an example, or a return example, `(n: 0):! '' => …`
+ *     (`:`, `:!` and `:?` alike: inside an example nothing is run or checked). An `async`
+ *     arrow returns a promise of it. Nested anywhere, parameter examples included;
+ *   - **`key = value` members** of a top-level object, where the position allows a default
+ *     (`defaults: true`, the return position: `:? { value: 0, error = '' }`).
  *
  * One text, two readings:
  *
- *   - `js`, the VALUE: `key = value` members become `key : value`. Byte-identical to the
- *     input when there is nothing to rewrite.
- *   - `node`, the TYPE: the acorn expression `inferTypeFromValue` reads.
+ *   - `js`, the VALUE: arrows lose their annotations (`(method, args) => …`) and `key = value`
+ *     members become `key : value`. What a `Type` emits. Byte-identical to the input when
+ *     there is nothing to rewrite, and it keeps the input's line breaks (an annotation's line
+ *     breaks move after the `=>`, where JavaScript allows them).
+ *   - `node`, the TYPE: an acorn expression in which a parameter's example is its default
+ *     (the way `inferTypeFromValue` reads a parameter, and the way the parameter position
+ *     already reads `cb: (x: 0) => 0`) and a return example is the arrow's body.
+ *
+ * At run time an arrow in a `Type` example still means only "a function here" (#3595): the
+ * value is checked with `typeof`, calls through it are not wrapped, and the example's own
+ * function has no checks, because its annotations are gone from `js`.
  *
  * Literal-blind by construction: every structural question is asked of the masked view
  * (`maskLiterals`), every byte copied from the source, and splices are by offset.
@@ -37,7 +51,7 @@
 // Aliased: the self-hosting canary (`bootstrap.test.ts`) concatenates the parser modules into
 // one scope, where a bare `parse` is the TJS parser's own, and injects acorn's as `parseJS`.
 import { parse as parseJS } from 'acorn'
-import { maskLiterals } from '../strip-comments'
+import { maskLiterals, matchingBrace, countNewlines } from '../strip-comments'
 
 export interface ExampleOptions {
   /**
@@ -67,17 +81,24 @@ export function readExample(
   options: ExampleOptions = {}
 ): Example | null {
   if (!text.trim()) return null
-  let js = text
-  const masked = maskLiterals(text)
+  let src = text
+  let masked = maskLiterals(text)
   if (!balanced(masked)) return null
   const defaults: string[] = []
   if (options.defaults) {
     const members = defaultMembers(masked)
-    // `=` becomes `:`, one character for one, so every offset holds.
-    for (const { at } of members) js = `${js.slice(0, at)}:${js.slice(at + 1)}`
+    for (const { at } of members) {
+      // `=` becomes `:`, one character for one, so every offset (and the masked view) holds.
+      src = `${src.slice(0, at)}:${src.slice(at + 1)}`
+      masked = `${masked.slice(0, at)}:${masked.slice(at + 1)}`
+    }
     defaults.push(...members.map((m) => m.key))
   }
-  const node = oneExpression(js)
+  const js = rewrite(src, masked, 0, src.length, false)
+  const jsNode = oneExpression(js)
+  if (!jsNode) return null
+  const typed = rewrite(src, masked, 0, src.length, true)
+  const node = typed === js ? jsNode : oneExpression(typed)
   if (!node) return null
   return { js, node, defaults }
 }
@@ -212,4 +233,237 @@ function defaultMembers(masked: string): Array<{ at: number; key: string }> {
     }
   }
   return out
+}
+
+/** The first index at or after `i` (and before `to`) that is not whitespace. */
+function skipSpace(masked: string, i: number, to: number): number {
+  while (i < to && /\s/.test(masked[i])) i++
+  return i
+}
+
+/**
+ * Index of the first top-level `=>` in [from, to), or -1 when a top-level `,` `;` or an
+ * unmatched closing bracket comes first.
+ */
+function topLevelArrow(masked: string, from: number, to: number): number {
+  let depth = 0
+  for (let i = from; i < to; i++) {
+    const c = masked[i]
+    if (c === '(' || c === '[' || c === '{') depth++
+    else if (c === ')' || c === ']' || c === '}') {
+      if (depth === 0) return -1
+      depth--
+    } else if (depth === 0) {
+      if (c === '=' && masked[i + 1] === '>') return i
+      if (c === ',' || c === ';') return -1
+    }
+  }
+  return -1
+}
+
+/** Where the expression starting at `from` ends: a top-level `,` `;` or unmatched closer. */
+function expressionEnd(masked: string, from: number, to: number): number {
+  let depth = 0
+  for (let i = from; i < to; i++) {
+    const c = masked[i]
+    if (c === '(' || c === '[' || c === '{') depth++
+    else if (c === ')' || c === ']' || c === '}') {
+      if (depth === 0) return i
+      depth--
+    } else if (depth === 0 && (c === ',' || c === ';')) return i
+  }
+  return to
+}
+
+/** The first top-level `=` in [from, to) that is a default: not `==`, `=>`, `<=`, `>=`, `!=`. */
+function defaultEquals(masked: string, from: number, to: number): number {
+  let depth = 0
+  for (let i = from; i < to; i++) {
+    const c = masked[i]
+    if (c === '(' || c === '[' || c === '{') depth++
+    else if (c === ')' || c === ']' || c === '}') depth--
+    else if (c === '=' && depth === 0) {
+      if (masked[i + 1] === '=' || masked[i + 1] === '>') {
+        i++
+        continue
+      }
+      if ('<>!='.includes(masked[i - 1] ?? '')) continue
+      return i
+    }
+  }
+  return -1
+}
+
+/** A `(` that opens a call's arguments rather than an arrow's parameters. */
+function isCallParen(masked: string, open: number): boolean {
+  let p = open - 1
+  while (p >= 0 && /\s/.test(masked[p])) p--
+  if (p < 0) return false
+  const c = masked[p]
+  if (c === ')' || c === ']') return true
+  if (!IDENT_CHAR.test(c)) return false
+  let w = p
+  while (w >= 0 && IDENT_CHAR.test(masked[w])) w--
+  return masked.slice(w + 1, p + 1) !== 'async'
+}
+
+interface Arrow {
+  open: number
+  close: number
+  /** The return example's span, when one is written. */
+  ret: { start: number; end: number } | null
+  arrow: number
+  bodyEnd: number
+}
+
+/** The arrow whose parameter list opens at `open`, or null. */
+function arrowAt(masked: string, open: number, to: number): Arrow | null {
+  const close = matchingBrace(masked, open)
+  if (close < 0 || close >= to) return null
+  const k = skipSpace(masked, close + 1, to)
+  let ret: Arrow['ret'] = null
+  let arrow: number
+  if (masked[k] === '=' && masked[k + 1] === '>') arrow = k
+  else if (masked[k] === ':') {
+    // A return example runs to the first top-level `=>`, as for any arrow: an arrow-shaped
+    // return example is parenthesized, `(x: 0):! (() => 0) => …`.
+    const start = masked[k + 1] === '!' || masked[k + 1] === '?' ? k + 2 : k + 1
+    arrow = topLevelArrow(masked, start, to)
+    if (arrow < 0) return null
+    ret = { start, end: arrow }
+  } else return null
+  return {
+    open,
+    close,
+    ret,
+    arrow,
+    bodyEnd: expressionEnd(masked, arrow + 2, to),
+  }
+}
+
+/**
+ * [from, to) of `src` with every arrow in it rewritten: for its value (`typed` false) or for
+ * its type (`typed` true). Text that is not part of an arrow's annotations is copied.
+ */
+function rewrite(
+  src: string,
+  masked: string,
+  from: number,
+  to: number,
+  typed: boolean
+): string {
+  let out = ''
+  let copied = from
+  for (let i = from; i < to; i++) {
+    if (masked[i] !== '(' || isCallParen(masked, i)) continue
+    const a = arrowAt(masked, i, to)
+    if (!a) continue
+    out += src.slice(copied, i) + rewriteArrow(src, masked, a, typed)
+    copied = a.bodyEnd
+    i = a.bodyEnd - 1
+  }
+  return out + src.slice(copied, to)
+}
+
+function rewriteArrow(
+  src: string,
+  masked: string,
+  a: Arrow,
+  typed: boolean
+): string {
+  const params = rewriteParams(src, masked, a.open + 1, a.close, typed)
+  if (!a.ret)
+    return `(${params})${src.slice(a.close + 1, a.arrow + 2)}${rewrite(
+      src,
+      masked,
+      a.arrow + 2,
+      a.bodyEnd,
+      typed
+    )}`
+  // For the type, the return example IS the body; for the value it leaves, and its line
+  // breaks go after the `=>` (JavaScript allows none between the parameters and the `=>`).
+  if (typed)
+    return `(${params}) => (${rewrite(
+      src,
+      masked,
+      a.ret.start,
+      a.ret.end,
+      true
+    ).trim()})`
+  const gap = src.slice(a.close + 1, a.arrow)
+  return `(${params}) =>${'\n'.repeat(countNewlines(gap))}${rewrite(
+    src,
+    masked,
+    a.arrow + 2,
+    a.bodyEnd,
+    false
+  )}`
+}
+
+/** An arrow's parameter list, [from, to): see `rewriteParam`. */
+function rewriteParams(
+  src: string,
+  masked: string,
+  from: number,
+  to: number,
+  typed: boolean
+): string {
+  let out = ''
+  let depth = 0
+  let start = from
+  for (let i = from; i <= to; i++) {
+    const c = masked[i]
+    if (i === to || (c === ',' && depth === 0)) {
+      out += rewriteParam(src, masked, start, i, typed)
+      if (i < to) out += ','
+      start = i + 1
+    } else if (c === '(' || c === '[' || c === '{') depth++
+    else if (c === ')' || c === ']' || c === '}') depth--
+  }
+  return out
+}
+
+/**
+ * One parameter, [from, to). `name: example` (also `name?: example`, `...name: example` and
+ * `name: example = default`) loses its example in the value and keeps it, as the default, in
+ * the type. Anything else (`name`, `name = default`, a destructuring pattern) is JavaScript
+ * already; only an arrow nested in it is rewritten.
+ */
+function rewriteParam(
+  src: string,
+  masked: string,
+  from: number,
+  to: number,
+  typed: boolean
+): string {
+  let p = skipSpace(masked, from, to)
+  const rest = masked.startsWith('...', p)
+  if (rest) p += 3
+  const name = IDENT.exec(masked.slice(p, to))?.[0]
+  if (!name) return rewrite(src, masked, from, to, typed)
+  const nameEnd = p + name.length
+  let q = skipSpace(masked, nameEnd, to)
+  if (masked[q] === '?' && masked[q + 1] === ':') q++
+  if (masked[q] !== ':') return rewrite(src, masked, from, to, typed)
+  const exampleStart = q + 1
+  const eq = defaultEquals(masked, exampleStart, to)
+  const exampleEnd = eq < 0 ? to : eq
+  // Trailing whitespace (the line break before a `)`) is the list's, not the example's.
+  const valueEnd =
+    exampleStart + src.slice(exampleStart, exampleEnd).trimEnd().length
+  const head = src.slice(from, nameEnd)
+  if (typed) {
+    // A rest element cannot have a default, so a rest parameter's item type is not recorded.
+    if (rest) return head
+    const example = rewrite(src, masked, exampleStart, valueEnd, true).trim()
+    return `${head} = (${example})`
+  }
+  // The value: the annotation leaves and its line breaks stay; a default stays as written.
+  const tail =
+    eq < 0
+      ? src.slice(valueEnd, to)
+      : src.slice(valueEnd, eq + 1) + rewrite(src, masked, eq + 1, to, false)
+  return `${head}${'\n'.repeat(
+    countNewlines(src.slice(nameEnd, valueEnd))
+  )}${tail}`
 }

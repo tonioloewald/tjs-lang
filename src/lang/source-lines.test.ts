@@ -122,7 +122,15 @@ const CONSTRUCTS: Array<[label: string, source: string]> = [
     'unsafe return example, multi-line',
     `function wide(\n  a: 0\n):! {\n  x: 0\n} {\n  return { x: a }\n}`,
   ],
-  // Return examples the one example reader takes (#4578).
+  // Return examples the one example reader takes (#4578, #4586).
+  [
+    'return example with typed arrows, one line',
+    `function wide():! { call: (m: '', n: 0) => null } {\n  return { call: (m) => null }\n}`,
+  ],
+  [
+    'return example with typed arrows, multi-line',
+    `function wide():! {\n  call: (\n    m: '',\n    n: 0\n  ) => null\n} {\n  return { call: (m) => null }\n}`,
+  ],
   [
     'object-union return example, multi-line',
     `function wide(a: 0):! {\n  id: ''\n} | {\n  error: ''\n} {\n  return { id: '' }\n}`,
@@ -159,6 +167,18 @@ const CONSTRUCTS: Array<[label: string, source: string]> = [
   ],
   // Declarations (#3404, kept here so the whole class is in one place).
   ['Type, one line', `Type Point { example: { x: 0, y: 0 } }`],
+  [
+    'Type with typed arrows, one line',
+    `Type Bridge { example: { call: (method: '', args: {}) => Promise.resolve(null) } }`,
+  ],
+  [
+    'Type with typed arrows, multi-line',
+    `Type Bridge {\n  description: 'a shell'\n  example: {\n    call: (\n      method: '',\n      args: {}\n    ):! Promise.resolve(null) => null,\n    on: (event: '', listener: () => null) => () => null\n  }\n}`,
+  ],
+  [
+    'Type with typed arrows, as a default',
+    `Type Fn = {\n  f: (\n    a: 0\n  ) => ''\n}`,
+  ],
   [
     'Type, multi-line',
     `Type Point {\n  description: 'a point'\n  example: { x: 0, y: 0 }\n}`,
