@@ -40,6 +40,12 @@ import {
  */
 let KNOWN_TYPE_NAMES: Set<string> = new Set()
 
+/**
+ * Applied generics of the module being declared, `Box_int` -> `Box<any>` (#4568). Set for one
+ * `generateDTS` call, like `KNOWN_TYPE_NAMES`.
+ */
+let APPLIED_GENERICS: Map<string, string> = new Map()
+
 /** Imports and re-exports of a module, read from its EMITTED JavaScript. */
 function moduleLinks(code: string): {
   imports: Map<string, { source: string; imported: string }>
@@ -129,6 +135,10 @@ export function typeDescriptorToTS(td: TypeDescriptor): string {
       // TS type arguments needs the declaration block (see `declarations` below) and is
       // not attempted from the call text.
       base = (td.typeName ?? 'unknown').split('(')[0].trim()
+      // `b: Box<int>` is lowered to a hoisted `const Box_int = Box(…)` (parser-params'
+      // `rewriteTypeArguments`), so it arrives as `Box_int`, a name the `.d.ts` never
+      // declares (TS2304, #4568). It is an APPLICATION of `Box`: `Box<any, …>`.
+      base = APPLIED_GENERICS.get(base) ?? base
       break
     case 'string':
       base = 'string'
@@ -770,14 +780,28 @@ function detectTypeDeclarations(source: string): Map<string, string> {
     }
   }
 
-  // Type Name = <value>  (assignment form)
-  const assignRe = /^[ \t]*(?:export\s+)?Type\s+(\w+)\s*=\s*(.+)$/dgm
+  // The optional DESCRIPTION (`Type Even 'an even number' { … }`) is the canonical block
+  // form, and none of the patterns here allowed for it — so the block pattern failed to
+  // match and the simple-form pattern captured `'an even number' {` as the example. The
+  // generated `.d.ts` then said `type Even = string` for a type whose example is `0`.
+  const DESC = String.raw`(?:\s*(?:'[^']*'|"[^"]*"))?`
+
+  // Type Name = <value>  (assignment form), with or without a description
+  // (`Type Count 'a count' = 0` was read by the simple form below as `'a count' = 0`: a
+  // string, for a type whose example is a number).
+  const assignRe = new RegExp(
+    String.raw`^[ \t]*(?:export\s+)?Type\s+(\w+)${DESC}\s*=\s*(.+)$`,
+    'dgm'
+  )
   while ((m = assignRe.exec(source)) !== null) {
     result.set(m[1], exampleAt(m, 2))
   }
 
-  // Type Name <value>  (simple form, not block)
-  const simpleRe = /^[ \t]*(?:export\s+)?Type\s+(\w+)\s+([^{=].*)$/gm
+  // Type Name <value>  (simple form, not block). A description followed by `{` or `=` is
+  // the block or assignment form, never an example (#4568: a described Type with only a
+  // predicate was declared `type Handle = string`, from its description).
+  const simpleRe =
+    /^[ \t]*(?:export\s+)?Type\s+(\w+)\s+(?!(?:'[^']*'|"[^"]*")\s*[{=])([^{=].*)$/gm
   while ((m = simpleRe.exec(source)) !== null) {
     if (!result.has(m[1])) {
       result.set(m[1], m[2].trim())
@@ -785,12 +809,6 @@ function detectTypeDeclarations(source: string): Map<string, string> {
   }
 
   // Block: Type Name { ... example: <value> ... }
-  //
-  // The optional DESCRIPTION (`Type Even 'an even number' { … }`) is the canonical block
-  // form, and none of the patterns here allowed for it — so this one failed to match and
-  // the simple-form pattern above captured `'an even number' {` as the example. The
-  // generated `.d.ts` then said `type Even = string` for a type whose example is `0`.
-  const DESC = String.raw`(?:\s*(?:'[^']*'|"[^"]*"))?`
   const blockRe = new RegExp(
     String.raw`^[ \t]*(?:export\s+)?Type\s+(\w+)${DESC}\s*\{[^}]*example\s*:\s*(.+?)(?:\n|\s*[,}])`,
     'dgm'
@@ -827,8 +845,53 @@ function detectTypeDeclarations(source: string): Map<string, string> {
     }
   }
 
+  // Every other block (#4568). A Type defined by its PREDICATE alone matched none of the
+  // patterns above, so it was not declared at all, while another file's `.d.ts` imported it
+  // (`import type { Handle } from './shapes.js'`) and failed to compile. And `blockRe` cannot
+  // see past a `}`, so an `example:` written after the predicate was missed the same way.
+  // So: brace-match the block on the masked view and look for `example:` at ITS top level;
+  // with none, the Type has no shape TypeScript can describe (`PREDICATE_ONLY`).
+  const masked = maskLiterals(source)
+  const headerRe = new RegExp(
+    String.raw`^[ \t]*(?:export\s+)?Type\s+(\w+)${DESC}\s*\{`,
+    'gm'
+  )
+  while ((m = headerRe.exec(masked)) !== null) {
+    if (result.has(m[1])) continue
+    const open = m.index + m[0].length - 1
+    const close = matchingBrace(masked, open)
+    if (close === -1) continue
+    // The block's own top level: everything nested (the predicate's body) blanked.
+    let depth = 0
+    let top = ''
+    for (let i = open + 1; i < close; i++) {
+      const c = masked[i]
+      if (c === '{' || c === '[' || c === '(') depth++
+      top += depth === 0 ? c : ' '
+      if (c === '}' || c === ']' || c === ')') depth--
+    }
+    const ex = /(?:^|[\s,;])example\s*:\s*/.exec(top)
+    let example = PREDICATE_ONLY
+    if (ex) {
+      const start = open + 1 + ex.index + ex[0].length
+      try {
+        const node = parseExpressionAt(source, start, { ecmaVersion: 'latest' })
+        example = source.slice(start, node.end).trim()
+      } catch {
+        // An example acorn cannot read is still not a shape we can describe.
+      }
+    }
+    result.set(m[1], example)
+  }
+
   return result
 }
+
+/**
+ * The example a `Type` declared by its predicate alone has. Not a string any source can
+ * produce, so it cannot collide with a real example.
+ */
+const PREDICATE_ONLY = '\u0000predicate-only'
 
 /** Info about a Generic declaration */
 interface GenericInfo {
@@ -1008,6 +1071,26 @@ function detectUnions(source: string): Map<string, string> {
     const body = source.slice(open + 1, i - 1).trim()
     if (body) out.set(m[1], inferTSTypeFromExample(body))
   }
+  // The INLINE form, `Union Direction 'a direction' 'north' | 'south'` (#4568): only the
+  // block form was detected, so an inline union was not declared while signatures here and
+  // other files' imports named it. The description is required, as in the transform; the
+  // members are ONE expression (a `|` chain), so acorn says where they end, newlines and all.
+  const inlineRe =
+    /^[ \t]*(?:export\s+)?Union\s+(\w+)\s+(?:'[^']*'|"[^"]*"|`[^`]*`)\s*(?=[^\s{])/gm
+  while ((m = inlineRe.exec(view)) !== null) {
+    if (out.has(m[1])) continue
+    let start = m.index + m[0].length
+    // A leading `|` (the multi-line style) belongs to no member.
+    const lead = /^\|(?!\|)\s*/.exec(view.slice(start))
+    if (lead) start += lead[0].length
+    try {
+      const node = parseExpressionAt(source, start, { ecmaVersion: 'latest' })
+      const members = source.slice(start, node.end).trim()
+      if (members) out.set(m[1], inferTSTypeFromExample(members))
+    } catch {
+      // Members the transform could not read either; there is no type to declare.
+    }
+  }
   return out
 }
 
@@ -1022,10 +1105,24 @@ export function generateDTS(
   // Imports and re-exports (#3587, #3588), and the Type names this module knows (#3589).
   const links = moduleLinks(result.code ?? '')
   const savedKnown = KNOWN_TYPE_NAMES
+  const savedApplied = APPLIED_GENERICS
   KNOWN_TYPE_NAMES = new Set([...typeDecls.keys(), ...links.imports.keys()])
   try {
     const classes = detectClasses(source)
     const generics = detectGenerics(source)
+    // `const Box_int = Box(…)` in the EMITTED code: the hoisted application of a generic
+    // declared here (or one an author wrote by hand), named in a signature as `Box_int`.
+    APPLIED_GENERICS = new Map()
+    for (const a of (result.code ?? '').matchAll(
+      /^(?:export\s+)?const\s+(\w+)\s*=\s*(\w+)\(/gm
+    )) {
+      const g = generics.get(a[2])
+      if (g)
+        APPLIED_GENERICS.set(
+          a[1],
+          `${a[2]}<${g.typeParams.map(() => 'any').join(', ')}>`
+        )
+    }
 
     // If no exports detected, treat all top-level declarations as exported
     // (CommonJS / script-mode files)
@@ -1145,6 +1242,20 @@ export function generateDTS(
         // Empty Type {} — degraded from TS type alias, emit as type = any
         if (!isExported) continue
         lines.push(`export type ${name} = any;`)
+      } else if (exampleStr === PREDICATE_ONLY) {
+        // Only a predicate (#4568): no shape TypeScript can check, so `unknown`, which
+        // accepts every argument (the runtime check decides) and makes a caller narrow what
+        // it gets back. The runtime guard beside it, as for every Type, and an unexported
+        // alias when unexported, for the same reason as below.
+        lines.push(`${isExported ? 'export ' : ''}type ${name} = unknown;`)
+        if (isExported) {
+          lines.push(
+            `export declare const ${name}: {` +
+              ` check(value: any): boolean;` +
+              ` (value: any): boolean;` +
+              ` };`
+          )
+        }
       } else {
         const tsType = inferTSTypeFromExample(exampleStr)
         // BOTH a type and a value, because function signatures reference the name in TYPE
@@ -1230,7 +1341,9 @@ export function generateDTS(
 
       const exportInfo = exports.get(name)
       const isExported = hasAnyExport ? !!exportInfo?.exported : true
-      if (!isExported) continue
+      // A NON-exported generic still gets its type, unexported: an exported signature here
+      // can apply it (`b: Box<int>`, #4568), as for a non-exported Type below.
+      const ex = isExported ? 'export ' : ''
 
       const typeParamStr =
         info.typeParams.length > 0 ? `<${info.typeParams.join(', ')}>` : ''
@@ -1242,9 +1355,7 @@ export function generateDTS(
         // These start with "// TS:" and should be emitted as `export type`
         const tsMatch = declContent.match(/^\/\/\s*TS:\s*(.+)$/s)
         if (tsMatch) {
-          lines.push(
-            `export type ${name}${typeParamStr} = ${tsMatch[1].trim()};`
-          )
+          lines.push(`${ex}type ${name}${typeParamStr} = ${tsMatch[1].trim()};`)
         } else {
           // Structured declaration — emit as interface
           const declLines = declContent
@@ -1253,17 +1364,19 @@ export function generateDTS(
             .filter((l) => l.length > 0)
             .map((l) => `  ${l}`)
             .join('\n')
-          lines.push(
-            `export interface ${name}${typeParamStr} {\n${declLines}\n}`
-          )
+          lines.push(`${ex}interface ${name}${typeParamStr} {\n${declLines}\n}`)
         }
       } else {
-        // No declaration block — emit any-based factory stub
-        lines.push(
-          `export declare function ${name}(` +
-            `...args: any[]` +
-            `): { check(value: any): boolean; (value: any): boolean; };`
-        )
+        // No declaration block — an `any` alias for type position (#4568: an applied use,
+        // `b: Box<int>`, is declared `b: Box<any>`, and was TS2749 against the factory
+        // alone), plus the any-based factory stub for the runtime value.
+        lines.push(`${ex}type ${name}${typeParamStr} = any;`)
+        if (isExported)
+          lines.push(
+            `export declare function ${name}(` +
+              `...args: any[]` +
+              `): { check(value: any): boolean; (value: any): boolean; };`
+          )
       }
       emitted.add(name)
     }
@@ -1380,6 +1493,7 @@ export function generateDTS(
     return lines.join('\n') + '\n'
   } finally {
     KNOWN_TYPE_NAMES = savedKnown
+    APPLIED_GENERICS = savedApplied
   }
 }
 

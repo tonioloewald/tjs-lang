@@ -23,8 +23,14 @@
  */
 import { describe, it, expect } from 'bun:test'
 import * as ts from 'typescript'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
+import { tmpdir } from 'os'
+import { join } from 'path'
+import { spawnSync } from 'child_process'
 import { tjs } from './index'
 import { generateDTS } from './emitters/dts'
+
+const CLI = join(import.meta.dir, '..', 'cli', 'tjs.ts')
 
 /**
  * State shared across cases so TypeScript can reuse its parsed libs.
@@ -105,6 +111,68 @@ function diagnose(dts: string): string[] {
 
 const dtsFor = (src: string) =>
   generateDTS(tjs(src, { filename: 'd.tjs', runTests: false }) as any, src)
+
+/**
+ * Compile several declaration files that IMPORT one another (#4568), each as the `.ts` of the
+ * same name for the reason `diagnose` gives, in a directory of their own so `./shapes.js`
+ * resolves to the virtual `shapes.ts` (TypeScript maps `.js` specifiers to `.ts` sources).
+ * Keys are `.d.ts` names, as `tjs emit --dts` writes them; diagnostics carry the file name.
+ */
+function diagnoseModules(files: Record<string, string>): string[] {
+  const dir = `/virtual/modules-${++caseCounter}`
+  const virtual = new Map(
+    Object.entries(files).map(([name, text]) => [
+      `${dir}/${name.replace(/\.d\.ts$/, '.ts')}`,
+      text,
+    ])
+  )
+  const options: ts.CompilerOptions = {
+    strict: true,
+    skipLibCheck: true,
+    noEmit: true,
+    target: ts.ScriptTarget.ES2022,
+    moduleResolution: ts.ModuleResolutionKind.Bundler,
+    module: ts.ModuleKind.ESNext,
+    lib: ['lib.es5.d.ts'],
+  }
+  const host = ts.createCompilerHost(options)
+  const original = host.getSourceFile.bind(host)
+  host.getSourceFile = (name, languageVersion, ...rest) =>
+    virtual.has(name)
+      ? ts.createSourceFile(
+          name,
+          virtual.get(name)!,
+          languageVersion,
+          true,
+          ts.ScriptKind.TS
+        )
+      : original(name, languageVersion, ...rest)
+  host.fileExists = (name) => virtual.has(name) || ts.sys.fileExists(name)
+  host.readFile = (name) => virtual.get(name) ?? ts.sys.readFile(name)
+  host.directoryExists = (name) =>
+    name === dir || name.startsWith('/virtual')
+      ? true
+      : ts.sys.directoryExists?.(name) ?? false
+  const program = ts.createProgram([...virtual.keys()], options, host)
+  return ts
+    .getPreEmitDiagnostics(program)
+    .filter((d) => d.file && virtual.has(d.file.fileName))
+    .map(
+      (d) =>
+        `${d.file!.fileName.slice(dir.length + 1)}: TS${
+          d.code
+        }: ${ts.flattenDiagnosticMessageText(d.messageText, ' ')}`
+    )
+}
+
+/** `generateDTS` for several `.tjs` sources, keyed by the `.d.ts` name `tjs emit` writes. */
+const dtsForModules = (sources: Record<string, string>) =>
+  Object.fromEntries(
+    Object.entries(sources).map(([name, src]) => [
+      name.replace(/\.tjs$/, '.d.ts'),
+      generateDTS(tjs(src, { filename: name, runTests: false }) as any, src),
+    ])
+  )
 
 describe('generated declarations compile', () => {
   it('the harness reports real diagnostics — apparatus check', () => {
@@ -526,5 +594,203 @@ const d: number = label(2)
     ).toEqual([])
     // ...and a call no variant accepts is still an error
     expect(diagnose(`${dts}\narea('x')\n`).join()).toMatch(/TS2769|TS2345/)
+  })
+})
+
+/**
+ * A declaration another file imports is declared (#4568).
+ *
+ * `use.d.ts` imports every name its signatures use (#3588), so a form the emitter does not
+ * declare breaks the CONSUMER's build: `Module './shapes.js' has no exported member 'Handle'`.
+ * tosijs-native hit it with a Type that has only a predicate, which no detector matched. A
+ * described one was worse: the description was read as its example, so `type Handle = string`
+ * rejected every object a caller passed. The inline `Union` form, a `Generic` named in type
+ * position, and an applied generic (`Box<int>`, lowered to a hoisted `Box_int`) failed the same
+ * way. Every row compiles the declarations TOGETHER, with a consumer that calls them.
+ */
+describe('declarations imported across files compile (#4568)', () => {
+  it("the card's repro: a predicate-only Type imported by another file", () => {
+    const dts = dtsForModules({
+      'shapes.tjs': `export Type Handle {
+  description: 'anything with a close method'
+  predicate(x) { return x != null && typeof x.close == 'function' }
+}`,
+      'use.tjs': `import { Handle } from './shapes.tjs'
+export function closeIt(handle: Handle) { handle.close() }`,
+    })
+    expect(dts['use.d.ts']).toContain(
+      "import type { Handle } from './shapes.js'"
+    )
+    expect(dts['shapes.d.ts']).toContain('export type Handle = unknown;')
+    expect(
+      diagnoseModules({
+        ...dts,
+        'consumer.d.ts': `import { closeIt } from './use.js'
+import { Handle } from './shapes.js'
+closeIt({ close() {} })
+const ok: boolean = Handle({ close() {} }) && Handle.check(null)`,
+      })
+    ).toEqual([])
+  })
+
+  it('a DESCRIBED predicate-only Type is unknown, not its description', () => {
+    // `Type Handle 'closeable' { predicate … }` was declared `type Handle = string`, read from
+    // the description, so passing an object failed a consumer's build.
+    const dts = dtsFor(`export Type Handle 'anything closeable' {
+  predicate(x) { return x != null && typeof x.close == 'function' }
+}
+export function closeIt(handle: Handle) { return 1 }`)
+    expect(dts).toContain('export type Handle = unknown;')
+    expect(diagnose(`${dts}\ncloseIt({ close() {} })\n`)).toEqual([])
+  })
+
+  it("a described Type's alias comes from its value, not its description", () => {
+    const dts = dtsFor(`export Type Count 'a count' = 0
+export function twice(n: Count) { return n * 2 }`)
+    expect(dts).toContain('export type Count = number;')
+    expect(diagnose(`${dts}\ntwice(2)\n`)).toEqual([])
+  })
+
+  it('a predicate written before the example still yields the example', () => {
+    const dts = dtsFor(`export Type Late {
+  predicate(x) { return typeof x === 'number' }
+  example: 3
+}
+export function f(n: Late) { return n }`)
+    expect(dts).toContain('export type Late = number;')
+    expect(diagnose(`${dts}\nf(2)\n`)).toEqual([])
+  })
+
+  // Every exported declaration form, named in another file's signatures and used as a value
+  // by a consumer: each is a runtime check AND a type.
+  const SHAPES = `export Type Point {
+  description: 'a point'
+  example: { x: 0, y: 0 }
+}
+export Type Handle {
+  predicate(x) { return x != null && typeof x.close == 'function' }
+}
+export Type Box<T> {
+  example: { value: T }
+}
+export Generic Boxed<T> {
+  predicate(x, T) { return typeof x === 'object' && T(x.value) }
+}
+export Generic Tagged<T> {
+  predicate(x, T) { return typeof x === 'object' && T(x.value) }
+  declaration {
+    value: T
+    label: string
+  }
+}
+export Enum Status 'request status' {
+  Pending = 'pending'
+  Done = 'done'
+}
+export Union Direction 'a direction' 'north' | 'south'
+export Union Turn 'a turn' {
+  'left' | 'right'
+}
+export FunctionPredicate Formatter {
+  params: { input: '' }
+  returns: ''
+}
+export FunctionPredicate Mapper<T> {
+  params: { x: T }
+  returns: T
+}
+Type Inner {
+  predicate(x) { return x === 1 }
+}
+export { Inner }
+export function unbox(b: Box<int>) { return b.value }
+export function unboxed(b: Boxed<int>) { return b.value }
+export function untag(b: Tagged<int>) { return b.label }
+`
+  // A generic is named APPLIED (`Box<int>`): a bare `b: Box` is not a check at run time
+  // (the factory has no `.check`), so it is not a declaration this has to describe.
+  const USE = `import { Point, Handle, Status, Direction, Turn, Formatter, Inner } from './shapes.tjs'
+export function a(p: Point, h: Handle, s: Status) { return 1 }
+export function b(d: Direction, t: Turn, f: Formatter, i: Inner) { return 1 }
+`
+  // The values a consumer calls are the runtime checks the `.d.ts` declares as values: a
+  // Type, an Enum, a Union and a declaration-less Generic. A FunctionPredicate and a Generic
+  // with a `declaration` block are declared as types only (#4569 territory).
+  const CONSUMER = `import { a, b } from './use.js'
+import { Point, Handle, Box, Boxed, Status, Direction, Turn, Inner, unbox, unboxed, untag } from './shapes.js'
+a({ x: 1, y: 2 }, { close() {} }, 'done')
+b('north', 'left', (s: string) => s, 1)
+unbox({ value: 1 })
+unboxed({ value: 1 })
+untag({ value: 1, label: 'l' })
+const checks: boolean[] = [
+  Point({ x: 1, y: 2 }), Handle(null), Status.check('done'), Direction.check('east'),
+  Turn.check('left'), Inner(1), Box(0)({ value: 1 }), Boxed(0)({ value: 1 }),
+]`
+
+  it('every declaration form, imported across files, in-process', () => {
+    const dts = dtsForModules({ 'shapes.tjs': SHAPES, 'use.tjs': USE })
+    expect(diagnoseModules({ ...dts, 'consumer.d.ts': CONSUMER })).toEqual([])
+  })
+
+  it('every declaration form, imported across files, through `tjs emit --dts`', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'tjs-dts-imports-'))
+    try {
+      writeFileSync(join(dir, 'shapes.tjs'), SHAPES)
+      writeFileSync(join(dir, 'use.tjs'), USE)
+      const r = spawnSync(
+        'bun',
+        [CLI, 'emit', dir, '--dts', '-o', join(dir, 'out')],
+        { encoding: 'utf8', cwd: tmpdir() }
+      )
+      expect(r.status).toBe(0)
+      const read = (f: string) => readFileSync(join(dir, 'out', f), 'utf8')
+      expect(
+        diagnoseModules({
+          'shapes.d.ts': read('shapes.d.ts'),
+          'use.d.ts': read('use.d.ts'),
+          'consumer.d.ts': CONSUMER,
+        })
+      ).toEqual([])
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }, 30_000)
+
+  it('an applied generic resolves, exported or not', () => {
+    // `b: Box<int>` arrives as the hoisted alias `Box_int`; it is declared `Box<any>`, and a
+    // non-exported generic gets its (unexported) type so the signature can name it.
+    const dts = dtsFor(`Type Box<T> {
+  example: { value: T }
+}
+Generic Tag<T> {
+  predicate(x, T) { return typeof x === 'object' && T(x.value) }
+  declaration {
+    value: T
+  }
+}
+export function unbox(b: Box<int>, t: Tag<int>) { return 1 }`)
+    expect(dts).toContain(
+      'export declare function unbox(b: Box<any>, t: Tag<any>)'
+    )
+    expect(dts).not.toContain('Box_int')
+    expect(diagnose(`${dts}\nunbox({ value: 1 }, { value: 2 })\n`)).toEqual([])
+  })
+
+  it('the harness resolves imports and reports a missing export — apparatus check', () => {
+    // If `./shapes.js` did not resolve, every row above would pass on an `any` import.
+    expect(
+      diagnoseModules({
+        'shapes.d.ts': 'export type A = number;',
+        'use.d.ts': `import type { A, B } from './shapes.js'
+export declare function f(a: A, b: B): void;
+const n: string = 1 as A`,
+      })
+    ).toEqual([
+      expect.stringContaining(
+        "TS2305: Module '\"./shapes.js\"' has no exported member 'B'"
+      ),
+      expect.stringContaining('TS2322'),
+    ])
   })
 })

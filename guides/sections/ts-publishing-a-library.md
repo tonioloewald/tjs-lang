@@ -189,12 +189,13 @@ JSDoc, nor the generated `.md`. That is a gap, listed at the end.
 | Dictionary default `opts = { digits: 1 }` | The parameter and every member are optional (`opts?: { digits?: number }`), at every depth, because a caller may pass any subset.  |
 | Literal union in a parameter         | The same union: `m: 'on' \| 'off'` stays `"on" \| "off"`.                                                                              |
 | `Type Point`                         | A type alias **and** a value of the same name, so `Point` works as a type and `Point.check(x)` compiles.                               |
+| `Type Handle` with only a `predicate` | `type Handle = unknown`, and the value. A predicate is code, so there is no shape to declare: any argument type-checks and the runtime check decides. |
 | `Enum Direction`                     | The union of its member values (`"N" \| "S"`), plus a value with `check`, `values`, `members`, `names` and `keys`.                     |
 | `Generic X<T>` with `declaration {}` | `interface X<T> { … }` with the block's contents, or `type X<T> = …` for the `// TS:` form (next section).                             |
-| `Generic X<T>` without one           | `declare function X(...args: any[]): { check(value: any): boolean; (value: any): boolean; }`: a checker factory, with nothing about `T`. |
+| `Generic X<T>` without one           | `type X<T> = any`, and `declare function X(...args: any[]): { check(value: any): boolean; (value: any): boolean; }`: a checker factory, with nothing about `T`. A parameter `b: X<int>` is declared `b: X<any>`. |
 | `FunctionPredicate F`                | A function type, `type F = (value: number, digits: number) => string`. Used as a parameter type, it becomes `any` (a gap).             |
-| `Union U 'u' 'a' \| 'b'`             | Nothing: `U` is missing, so a function that takes a `U` fails to compile (a gap).                                                      |
-| `Union U 'u' { 'a' \| 'b' }`         | `type U = string`, not the literal union (a gap).                                                                                      |
+| `Union U 'u' 'a' \| 'b'`             | `type U = string`, not the literal union (a gap), and a value with `check`.                                                            |
+| `Union U 'u' { 'a' \| 'b' }`         | The same as the inline form.                                                                                                           |
 | `class C`                            | Two declarations: a callable `C(...)` that returns `any`, and a `declare class C` with the constructor and methods.                   |
 | `./other.tjs` import or re-export    | The same statement naming `./other.js`.                                                                                                |
 
@@ -530,11 +531,11 @@ more.
 The emitter is newer than the rest of the toolchain, and these are known not to work yet.
 Each is a defect, not a design decision.
 
-- **An inline `Union` is not declared.** `export Union Unit 'unit' 'px' | 'em'` produces no
-  `Unit` in the `.d.ts`, so a function that takes a `Unit` makes the declaration file fail
-  to compile. The block form, `Union Size 'size' { 'sm' | 'lg' }`, is declared, but as
-  `string` rather than `"sm" | "lg"`. Until this is fixed, use an `Enum`, or write the
-  literal union in the parameter (`unit: 'px' | 'em'`), which is declared exactly.
+- **A `Union` is declared as its members' type, not their literal union.**
+  `export Union Unit 'unit' 'px' | 'em'` is declared `type Unit = string` rather than
+  `"px" | "em"`, so TypeScript accepts any string where a `Unit` goes. Until this is fixed,
+  use an `Enum`, or write the literal union in the parameter (`unit: 'px' | 'em'`), which
+  is declared exactly.
 - **Enum members are not declared as properties.** `Direction.North` works at runtime, but
   the `.d.ts` declares only `members`, `values` and friends, so TypeScript rejects it.
   Write `'N'`, or `Direction.members.North`.

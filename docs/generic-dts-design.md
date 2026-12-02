@@ -45,9 +45,10 @@ export Generic Box<T> {
 At run time `Box` is a function: it takes an example and returns a checker.
 Before declaration blocks, TJS's `.d.ts` emitter typed every Generic as exactly
 that, a factory stub, and it still does for a Generic with no `declaration`
-block:
+block, beside an `any` alias so that a signature naming `Box<int>` compiles:
 
 ```typescript
+export type Box<T> = any;
 export declare function Box(...args: any[]): { check(value: any): boolean; (value: any): boolean; };
 ```
 
