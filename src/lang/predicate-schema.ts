@@ -2,8 +2,10 @@
  * Predicate-aware JSON-Schema — "the missing computational half."
  *
  * A normal JSON-Schema node may carry a `$predicate` keyword whose value is the
- * *source* of a predicate cluster (a few pure functions; the last is the entry,
- * takes the value being validated, returns boolean). The source is trivially
+ * *source* of a predicate: a cluster of pure functions whose last is the entry, or
+ * a single arrow function, which is the entry. The entry takes the value being
+ * validated and returns a boolean. The format is specified in
+ * `docs/predicate-source-format.md` (#26). The source is trivially
  * serializable (it's a string), and the predicate verifier (`./predicate`) is
  * what makes it *safe to embed and run*: no IO, no async, fuel-bounded.
  *
@@ -37,9 +39,10 @@ export interface PredicateSchema {
   required?: string[]
   items?: PredicateSchema
   /**
-   * Predicate cluster source. The LAST top-level function is the entry; it
-   * receives the value at this node and returns a boolean. Ignored by naive
-   * validators (it's a custom keyword); run by predicate-aware ones.
+   * Predicate source: a cluster whose LAST top-level function is the entry, or a
+   * single arrow function (`'(cart) => cart.length >= 3'`). The entry receives the
+   * value at this node and returns a boolean. Ignored by naive validators (it's a
+   * custom keyword); run by predicate-aware ones. See docs/predicate-source-format.md.
    */
   $predicate?: string
   // description, title, examples, etc. are allowed and ignored.

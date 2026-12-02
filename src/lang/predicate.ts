@@ -42,6 +42,12 @@ export interface PredicateVerifyResult {
   safe: boolean
   /** Names of the top-level functions found (the predicate cluster). */
   predicates: string[]
+  /**
+   * The entry predicate: the LAST top-level function declaration, or, for a source that is a
+   * single arrow function, the name the arrow is bound to when compiled (never a name the source
+   * uses). Undefined when the source declares no function. See docs/predicate-source-format.md.
+   */
+  entry?: string
   diagnostics: PredicateDiagnostic[]
 }
 
@@ -262,10 +268,87 @@ function collectPattern(node: any, into: Set<string>): void {
   }
 }
 
+// --- the shape of a source (docs/predicate-source-format.md) ----------------
+
+/** Where a diagnostic about the top level is attributed: it belongs to no function. */
+const TOP_LEVEL = '<top level>'
+
+/** The name an arrow-form source's entry is bound to (unless the source already uses it). */
+const ARROW_ENTRY = '$predicate'
+
+/** The spec, named by every refusal that is about the SHAPE of a source. */
+const FORMAT_DOC = 'docs/predicate-source-format.md'
+
+const NO_FUNCTION =
+  'a predicate source must declare at least one function: a cluster of ' +
+  '`function name(value) { … }` declarations (the last is the entry), or a single arrow ' +
+  `\`(value) => …\` — see ${FORMAT_DOC}`
+
+/**
+ * The arrow form: a source that is ONE arrow function expression (stray `;` aside) has that arrow
+ * as its entry. Returns the arrow node, or null for a cluster. Shared with the canonicalizer.
+ */
+export function predicateArrowEntry(ast: any): any | null {
+  const stmts = ast.body.filter((n: any) => n.type !== 'EmptyStatement')
+  if (stmts.length !== 1) return null
+  const s = stmts[0]
+  return s.type === 'ExpressionStatement' &&
+    s.expression.type === 'ArrowFunctionExpression'
+    ? s.expression
+    : null
+}
+
+/**
+ * A name for the arrow's entry that nothing in the source uses, and that the compiled form does
+ * not inject — so the source's own references stay its own (`($predicate) => $predicate > 0`
+ * gets `$predicate1`, and a call to the entry's name is an unknown reference, not recursion).
+ */
+function freshEntryName(ast: any, taken: Set<string>): string {
+  const used = new Set<string>([
+    ...taken,
+    ...RESERVED_INJECTED,
+    ...EFFECTFUL_GLOBALS,
+  ])
+  walk.full(ast, (n: any) => {
+    if (n.type === 'Identifier') used.add(n.name)
+  })
+  let name = ARROW_ENTRY
+  for (let i = 1; used.has(name); i++) name = `${ARROW_ENTRY}${i}`
+  return name
+}
+
+/** A top-level statement, named for a diagnostic: `if statement`, `class declaration`, … */
+function statementKind(node: any): string {
+  if (node.type === 'ClassDeclaration') return 'class declaration'
+  return `${node.type
+    .replace(/Statement$/, '')
+    .replace(/([a-z])([A-Z])/g, '$1 $2')
+    .toLowerCase()} statement`
+}
+
+/** A verification, plus how the source is compiled (internal: never returned publicly). */
+interface Verified extends PredicateVerifyResult {
+  /** The arrow form: the compiled text binds the arrow to `entry` (see `compiledText`). */
+  arrow: boolean
+}
+
+/**
+ * The text compiled for a VERIFIED source. A cluster compiles as written. An arrow-form source is
+ * bound to its entry name (`const $predicate = <source>`) so the compiled module can return it like
+ * a declared function: only the binding is added, so the arrow that runs is the arrow verified.
+ * A source ending in a `// comment` swallows the `;`, which is harmless: both callers end that
+ * case with a newline before appending code, and the declaration then ends by ASI.
+ */
+function compiledText(source: string, verified: Verified): string {
+  return verified.arrow ? `const ${verified.entry} = ${source};` : source
+}
+
 // --- the verifier -----------------------------------------------------------
 
 /**
- * Verify every top-level function declaration in `source` is predicate-safe.
+ * Verify `source` is predicate-safe: every top-level function declaration (or the single arrow of
+ * an arrow-form source) and every top-level variable initializer, by one walk. Any other top-level
+ * statement is refused (it would run at compile time). The format is docs/predicate-source-format.md.
  * Returns all diagnostics; `safe` is true iff there are none (closure property).
  *
  * **For source the caller trusts.** Verification is a promise to an author about their own
@@ -278,7 +361,12 @@ export function verifyPredicate(
   source: string,
   opts: VerifyPredicateOptions = {}
 ): PredicateVerifyResult {
-  return verifyWith(source, opts, new RegexCompiler(source.length))
+  const { arrow: _arrow, ...result } = verifyWith(
+    source,
+    opts,
+    new RegexCompiler(source.length)
+  )
+  return result
 }
 
 /** `verifyPredicate`, compiling regex literals through `regexes` — one per-source budget, and
@@ -287,7 +375,7 @@ function verifyWith(
   source: string,
   opts: VerifyPredicateOptions,
   regexes: RegexCompiler
-): PredicateVerifyResult {
+): Verified {
   const effectful = opts.effectful ?? new Set(EFFECTFUL_GLOBALS)
   let ast: any
   try {
@@ -296,6 +384,7 @@ function verifyWith(
     return {
       safe: false,
       predicates: [],
+      arrow: false,
       diagnostics: [
         {
           predicate: '<source>',
@@ -332,6 +421,34 @@ function verifyWith(
     if (node.type === 'VariableDeclaration')
       for (const d of node.declarations) collectPattern(d.id, moduleBindings)
   }
+
+  /**
+   * What gets verified: the UNITS of the source, each by the same walk below. A source is a
+   * CLUSTER — function declarations, the last is the entry, beside variable declarations holding
+   * constant data (`src/css/`'s keyword tables) — or a SINGLE ARROW, which is the entry
+   * (docs/predicate-source-format.md). Any other top-level statement is refused, because it would
+   * RUN when the cluster compiles. Until 0.14.1 only function declarations were walked: a
+   * `const t = Math.random()` beside them was certified pure, and an arrow after helper functions
+   * was dead code that left the last HELPER as the entry (#26).
+   */
+  const units: Array<{ node: any; name: string }> = []
+  const refusedTopLevel: any[] = []
+  let entry: string | undefined
+  const arrow = predicateArrowEntry(ast)
+  if (arrow) {
+    entry = freshEntryName(ast, predicateNames)
+    predicateNames.add(entry)
+    units.push({ node: arrow, name: entry })
+  } else {
+    for (const node of ast.body) {
+      if (node.type === 'FunctionDeclaration' && node.id) {
+        units.push({ node, name: node.id.name })
+        entry = node.id.name
+      } else if (node.type === 'VariableDeclaration')
+        units.push({ node, name: TOP_LEVEL })
+      else if (node.type !== 'EmptyStatement') refusedTopLevel.push(node)
+    }
+  }
   const moduleMutable = new Set<string>()
   {
     const rootOf = (t: any): any => {
@@ -350,6 +467,24 @@ function verifyWith(
   }
 
   const diagnostics: PredicateDiagnostic[] = []
+
+  for (const node of refusedTopLevel)
+    diagnostics.push({
+      predicate: TOP_LEVEL,
+      message:
+        node.type === 'ExpressionStatement' &&
+        node.expression.type === 'ArrowFunctionExpression'
+          ? 'an arrow function is a predicate source only on its own; beside other declarations, ' +
+            'write the entry as `function name(value) { … }` (the last top-level function is the ' +
+            `entry) — see ${FORMAT_DOC}`
+          : `a top-level ${statementKind(
+              node
+            )} would run when the predicate is compiled, ` +
+            'unverified: a predicate source is function declarations (the last is the entry) and ' +
+            `constant declarations, or a single arrow function — see ${FORMAT_DOC}`,
+      line: node.loc?.start?.line ?? 0,
+      column: node.loc?.start?.column ?? 0,
+    })
 
   // A pattern argument is provably a regex when it is a regex literal, or a name declared exactly
   // once in the source, as `const NAME = /…/` (a const cannot be reassigned, and a name declared
@@ -404,9 +539,9 @@ function verifyWith(
       })
   })
 
-  for (const fn of ast.body) {
-    if (fn.type !== 'FunctionDeclaration' || !fn.id) continue
-    const pname = fn.id.name
+  // `fn` is a unit's root: a function declaration, the arrow of an arrow-form source, or a
+  // top-level variable declaration (whose initializers get the same checks as a function body).
+  for (const { node: fn, name: pname } of units) {
     const flag = (message: string, n: any) =>
       diagnostics.push({
         predicate: pname,
@@ -420,7 +555,24 @@ function verifyWith(
         'loops are not allowed — iterate with recursion or array methods (every/some/map/filter/reduce) so work stays fuel-bounded',
         n
       )
+    // Only `await` used to be refused, so an async function with none verified, and answered
+    // `false` for every value (a Promise is not `true`). Same for a generator.
+    const synchronous = (n: any) => {
+      if (n.async)
+        flag(
+          '`async` functions are not allowed — a predicate must be synchronous (an async function returns a Promise, never a boolean)',
+          n
+        )
+      if (n.generator)
+        flag(
+          'generator functions are not allowed — a predicate returns a boolean',
+          n
+        )
+    }
     walk.simple(fn, {
+      FunctionDeclaration: synchronous,
+      FunctionExpression: synchronous,
+      ArrowFunctionExpression: synchronous,
       AwaitExpression(n: any) {
         flag('`await` not allowed — predicates must be synchronous', n)
       },
@@ -629,6 +781,8 @@ function verifyWith(
   return {
     safe: diagnostics.length === 0,
     predicates: [...predicateNames],
+    entry,
+    arrow: !!arrow,
     diagnostics,
   }
 }
@@ -909,9 +1063,8 @@ export function compilePredicateEntry(
 ): (...args: any[]) => any {
   let name = ''
   const mod = compileVerified(source, opts, (verified) => {
-    name = entry ?? verified.predicates[verified.predicates.length - 1] ?? ''
-    if (!name)
-      throw new Error('a predicate source must declare at least one function')
+    name = entry ?? verified.entry ?? ''
+    if (!name) throw new Error(NO_FUNCTION)
     return [name]
   })
   return mod[name]
@@ -940,7 +1093,7 @@ function compileVerified(
         `compilePredicate: '${name}' is not a predicate in the verified cluster`
       )
 
-  const lowered = lowerRegexLiterals(source, regexes)
+  const lowered = lowerRegexLiterals(compiledText(source, result), regexes)
   const instrumented = injectFuel(lowered.source)
 
   // Shadow the effectful globals to undefined (defense-in-depth under the
@@ -1072,7 +1225,7 @@ export function emitVerifiedPredicate(
     throw new Error(
       `Invalid fuel: ${budget} — an emitted predicate's budget must be finite`
     )
-  const result = verifyPredicate(source, opts)
+  const result = verifyWith(source, opts, new RegexCompiler(source.length))
   if (!result.safe) {
     return { safe: false, diagnostics: result.diagnostics }
   }
@@ -1114,7 +1267,18 @@ export function emitVerifiedPredicate(
       })),
     }
 
-  const instrumented = injectFuel(source)
+  const instrumented = injectFuel(compiledText(source, result))
+  // A source ending in a `// comment` swallowed the `return` appended after it, leaving the IIFE
+  // unparseable. Only that case gets a newline: the transpiler splices this guard into a line of
+  // its output, and a later pass that hoists by LINE (`const Box_int = Box(…)`) would land inside
+  // a guard that a newline had split.
+  let endsInLineComment = false
+  acorn.parse(instrumented, {
+    ecmaVersion: 'latest',
+    onComment: (block, _text, _start, end) => {
+      if (!block && end === instrumented.length) endsInLineComment = true
+    },
+  })
 
   // A self-contained IIFE: fuel counter in a closure, guard entry re-armed per
   // top-level call, runaway (fuel or stack) → `false`.
@@ -1122,7 +1286,7 @@ export function emitVerifiedPredicate(
     `(() => {` +
     `let __f = 0;` +
     `const __fuel = () => { if (--__f < 0) throw new RangeError('tjs:predicate-fuel'); };` +
-    `${instrumented}` +
+    `${instrumented}${endsInLineComment ? '\n' : ''}` +
     `return (...__a) => {` +
     `__f = ${budget};` +
     `try { return !!${entryName}(...__a); }` +
@@ -1207,10 +1371,12 @@ export interface PredicateEvaluatorOptions extends CompilePredicateOptions {
  * hook; a consumer that has this engine injects an evaluator built here.
  *
  * Each distinct source is verified + compiled **once** and cached, so repeated
- * validation is just a native call. Semantics match `compilePredicateSchema`:
- * the LAST top-level function is the entry; a source that isn't predicate-safe
- * (or throws / exhausts fuel at runtime) yields `false` — never a thrown error
- * mid-validation, never a silent pass.
+ * validation is just a native call. The entry is found as `compilePredicateSchema`
+ * finds it (the LAST top-level function, or a lone arrow; docs/predicate-source-format.md),
+ * but the failure semantics are stricter: an untrusted or unverifiable source, a throw,
+ * fuel exhaustion, or any result other than `true` yields `false` — never a thrown error
+ * mid-validation, never a silent pass. (`compilePredicateSchema` throws on the first four
+ * and accepts a truthy result.)
  */
 export function createPredicateEvaluator(
   opts: PredicateEvaluatorOptions = {}

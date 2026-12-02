@@ -20,7 +20,9 @@
  * **Only trusted source runs** (0.14.0): a `$predicate` compiles to native JavaScript, so the
  * evaluator runs a source only if it was registered with `trustPredicate(source)` — the
  * `tjs-lang/css` schema builders register theirs — or installed with `trustAllPredicates: true`.
- * Never trust a source that arrived as data; it fails closed.
+ * Never trust a source that arrived as data; it fails closed. The `$predicate` source format
+ * (a single arrow function, or a function cluster whose last function is the entry) is
+ * specified in `docs/predicate-source-format.md`.
  *
  * Registration is a global (tosijs-schema keeps one evaluator), so importing
  * this module makes `$predicate` work for tosijs-schema usage app-wide, even in

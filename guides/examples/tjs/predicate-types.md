@@ -252,8 +252,10 @@ compile time on a pattern that uses them, with a message such as
 ## Predicates in JSON Schema: `$predicate`
 
 A `$predicate` is a JSON Schema keyword whose value is the source of a predicate cluster, as a
-string. The last function in the source is the one the validator calls. (`compilePredicate`
-does not use that rule, because you name the functions you want.)
+string. The last function in the source is the one the validator calls; a source that is a
+single arrow function, such as `'(cart) => cart.length >= 3'`, is called directly.
+(`compilePredicate` does not use that rule, because you name the functions you want.) The
+[`$predicate` source format](/predicate-source-format/) page specifies the string in full.
 
 A predicate-aware validator runs a `$predicate` source only if the host has said it trusts
 that source. `tjs-lang/css` registers its own predicates as trusted when it is imported, so
