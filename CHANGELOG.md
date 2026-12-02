@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.14.1] — 2026-12-03
+
+> **Most of 0.14.1 comes from tosijs-native**, the first project written natively in `.tjs`.
+> Upgrading it to 0.14.0 took `tjs check src --max-warnings 0` from 0 warnings to 205 with no
+> source change, and it filed root-caused findings for those and for a dozen other friction
+> points. On a clone of that project, 0.14.1's `tjs check src --max-warnings 0` reports 0
+> warnings. The rest are the open GitHub issues and the defects the fixes uncovered. Read
+> **Changed** before upgrading: some fixes make code that used to pass fail, because it was
+> wrong and nothing checked it.
+
 ### Security
 
 - **Dependency advisories that appeared after 0.14.0, fixed by overrides** (#4230, GitHub #57).
@@ -23,6 +33,307 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the demo): `cross-spawn` 8 under eslint, `websocket-driver` under firebase, and `ws` under
   happy-dom. The dated picomatch exemption is removed, because the gate no longer reports the
   advisory, which leaves `audit-exemptions.ts` empty.
+
+### Changed
+
+- **Tests now run with their imports, so wrong examples that used to be reported inconclusive now
+  fail** (#40, #4583). `tjs test` on a file with no tests, or with a `test` block that could not
+  run, now fails.
+- **Annotations that checked nothing now check.** A `Union` of Types and the function form
+  `Union('kind', {…})` validate (#45), and a parameter annotated with a top-level `const` that holds
+  a runtime type is checked when the program runs. Calls that passed because nothing checked them
+  may now return a `MonadicError`.
+- **`isCssProperty` and `isStyleObject` refuse unknown property names** and mixed spellings such as
+  `align-Content` (#5).
+- **The predicate verifier refuses top-level statements other than `var`/`let`/`const`**, and checks
+  their initializers; `async` and generator predicates are refused (#26).
+- **Lint:** `no-explicit-new` is retired and its `noExplicitNew` option is ignored (#4562); an
+  unannotated `let x = null` is an info note, not a counted warning (#4565); `unsafe`, `Date(…)` and
+  `new Function` warn once per use rather than once per file (#4585). `result.warnings` strings now
+  begin `Line N:`, and every human diagnostic line ends with its code in parentheses.
+- **Emitted classes with polymorphic constructors use `static {}` blocks** (ES2022), so every line
+  stays where it was written (#4564); the internal `P$ctor$N` helpers no longer exist.
+- **Bundle sizes** (README table, re-measured at 0.14.1): `tjs-lang/lang` 132 KB to 154 KB gzipped
+  (the linter rewrite and source alignment, loading imports for tests, structured diagnostics, the
+  example reader and the Union checks), `tjs-lang/runtime` 15 KB to 17 KB (the WASM API and the
+  discriminated-union check), `tjs-lang/css` 17 KB to 22 KB (the property-name set).
+- Native TJS no longer wraps a truthiness test in `toBool` where the operand is provably a
+  primitive. This covers comparisons, `!`, `typeof`, `instanceof`, `in`, arithmetic, literals, `==`
+  and `!=`, and `&&`, `||` and `?:` built from them. A `&&` or `||` whose left operand is such an
+  expression keeps JavaScript's own operator. A loop with four comparison guards per iteration went
+  from about 25 times the plain-JS time to parity, and those conditionals add no bytes (GitHub #3).
+  Identifiers are still wrapped, including validated parameters, because a tosijs boxed value passes
+  a primitive parameter check and is still an object.
+
+### Added
+
+- `// tjs-ignore <rule>: <reason>` silences one lint rule on one line, as a trailing comment or
+  alone on the line above; several rules may share one reason (#4566). The reason is required, and a
+  suppression with no reason, an unknown rule, or no matching warning is itself a counted warning.
+  Suppressed warnings do not count against `--max-warnings`; `tjs check` prints how many it
+  suppressed, by rule, and `lint()` returns them with their reasons. It covers lint rules only, and
+  `unsafe` is not a lint suppression.
+- The linter checks assignments to an annotated `let` against its example wherever the assigned
+  value's type is known (#4588, #4565): `let count: 0 | null = null` followed by `count = 'x'` is
+  reported as `safe-assign-type-mismatch`, with the widened annotation as the fix. The type is known
+  for literals, parameters with examples, other annotated lets, consts with literal values, and
+  calls to functions in the same file with return examples. The annotation is never checked at run
+  time, and unannotated lets are not checked this way.
+- `tjs check --json` (also `--format json`) writes machine-readable diagnostics (#4585): JSON Lines
+  on stdout, one `{"type":"diagnostic"}` record per diagnostic (file, 1-based line and column,
+  severity, code, message, remedy) and a final `{"type":"summary"}` record (files, counts by
+  severity and by code, suppressions, tjs version). Narration moves to stderr, and the exit code is
+  the same as without the flag, `--max-warnings` included.
+- Every diagnostic has a stable code from one table, `DIAGNOSTIC_CODES` (listed in DOCS-TJS.md):
+  compiler warnings such as `return-example-unparsed`, `type-unresolved`, `switch-advisory` and
+  `asi-hazard`; test outcomes (`test-failed`, `test-could-not-run`, `signature-example-failed`,
+  `signature-example-inconclusive`); errors (`syntax-error`, `compile-error`, `var`, `date-object`
+  and others); and the lint rules (#4585). The human output names the code in parentheses on every
+  line, and `tjs emit` and `tjs run` print warnings the same way.
+- `tjs()` returns its warnings structured as `result.diagnostics` (code, severity, line, column,
+  message, remedy). `result.warnings` is the same list as text, now beginning `Line N:`.
+- `// tjs-ignore <code>: <reason>` accepts any warning code: compiler warnings and test outcomes as
+  well as lint rules (#4585). Errors cannot be suppressed: naming one, or a lint rule that
+  `TjsStrict` makes an error, leaves the error and reports the attempt. `tjs emit` and `tjs run` no
+  longer print a warning that a `tjs-ignore` silences.
+- An arrow inside an example can give its parameters TJS examples, with its return given by the body
+  or by a return example: `Type Bridge { example: { call: (method: '', args: {}) =>
+  Promise.resolve(null) } }` (#4586). This works in a `Type` example, a return example, a
+  parameter's example and nested objects. `Promise.resolve(x)` and an `async` arrow mean a promise
+  of `x`. At run time the member is still checked only as a function: calls through it are not
+  wrapped or validated.
+- The transpile result has `typeExamples`: each `Type`'s example read as a type, including the
+  parameters and return of its arrows (#4578, #4586).
+- `tjs emit --dts` declares a `Type`'s function members with their parameters and return, for
+  example `call: (method: string, args: Record<string, any>) => Promise<null>`. A `Type`'s alias now
+  comes from `typeExamples`, so an all-literal union example is declared as that literal union
+  rather than `string` (#4586).
+- `tjs emit --dts` carries documentation into the declarations (#4592). A Type's, Enum's, Union's,
+  Generic's or FunctionPredicate's description, and a function's `/*# … */` or `/** … */` block,
+  become `/** … */` comments, so an editor shows them on hover. Markdown and `@param` tags are kept,
+  and a `*/` in the text is escaped so it cannot end the comment early.
+- `docs/predicate-source-format.md` specifies the `$predicate` source format: a single arrow
+  function, or a cluster of function declarations whose last function is the entry. It also covers
+  what the verifier allows, regexes, fuel, the trust requirement, and what each API does when it
+  cannot run a source. Its examples run as tests (GitHub #26).
+- A `$predicate` may be a single arrow function, such as `'(cart) => cart.length >= 3'`, the form
+  tosijs-schema's documentation uses (GitHub #26).
+- `TYPESCRIPT_VERSION` is exported from `tjs-lang/browser/from-ts` alongside
+  `DEFAULT_TYPESCRIPT_URL`. The guide documents `typescriptUrl` and preloading
+  `globalThis.__TJS_TS__` as the ways to choose or self-host the compiler (GitHub #55).
+- `verifyPredicate` results include `entry`, the name of the entry predicate.
+- A public WASM runtime API (GitHub #11). `tjs-lang/runtime` exports `wasmReady()`,
+  `setWasmEnabled(on)`, `isWasmEnabled()` and `wasmStatus()`, and so do `tjs-lang/lang`, the browser
+  bundle `tjs-lang/browser` and the main entry. `wasmReady()` resolves once no loaded module is
+  still instantiating, including modules loaded while it waits, and never rejects.
+  `setWasmEnabled(false)` sends every inline `wasm {}` block to its fallback (a `wasm function` has
+  no fallback and is not affected) and refuses anything but a boolean. `wasmStatus()` returns `{
+  enabled, modules }`, one `{ ids, functions, state, reason }` per loaded module, where `state` is
+  `pending`, `ready` or `failed` and `reason` says why a module could not instantiate. State is per
+  realm, and each function takes another realm's global object as an optional last argument. Emitted
+  code still imports nothing: the functions read and write the bootstrap's own globals, which now
+  also keep a status record per module, and the flight-recorder event for a failed module now names
+  its block ids. `__tjs_wasm_ready()`, `__tjs_wasm_enabled` and `__tjs_wasm_pending` keep working
+  and are now documented as internal.
+
+### Fixed
+
+- `tjs check` no longer reports lint warnings on code the compiler generated (#4233). The linter
+  walks the preprocessed source, so a `Type` block produced "Unnecessary 'new' keyword …
+  RangeError(...)" and "'let __sc' has no initializer", every class drew a warning on its own `new
+  Proxy` wrapper, and a lowered `given` produced "Unreachable code" on its own `break`s. Each
+  diagnostic is now located in the user's source by aligning the two texts; one with no counterpart
+  there is dropped, and the rest report the line and column the user wrote.
+- `no-unused-vars` resolves each name in the scope chain where it is used (#4563). It used to search
+  every scope in the file, so a name declared in two sibling functions (a loop counter, a `config`
+  parameter, a `problems` local) was reported unused in the first. Exported declarations count as
+  used (#4233), and so does a module-level name read only by a `test` block or a type annotation. A
+  parameter before the last one used is not reported, since it cannot be removed. A variable that is
+  only written is reported as assigned but never read.
+- The `no-explicit-new` lint rule is retired (#4562). `new` on a class declared in the file is
+  already a compile error, the only case where dropping it is correct. Everywhere else the advice
+  was wrong: `Map()`, `Set()`, `Promise()`, typed arrays and `TextEncoder()` throw without `new`,
+  `Date()` returns a string, and an imported class may not be callable. The `noExplicitNew` option
+  is accepted and ignored. TJS-FOR-JS.md no longer says `new Point(…)` "also works (linter warns)".
+- A `let` that may hold nothing says so in its example and may then be cleared (#4565): `let timer:
+  0 | null = null` accepts `timer = null`, and `| undefined` accepts `undefined` and `void 0`.
+  Whether a `let` is typed is decided per declaration, not by name. An unannotated `let x = null` is
+  now an info note rather than a counted warning.
+- `Date.now()`, `Date.parse()` and `Date.UTC()` no longer produce a warning (#4237). The message
+  called the code safe while counting against `--max-warnings`, and its advice did not hold. The
+  `new Date()` error now suggests `Timestamp.parse(iso)` to parse text (it said
+  `Timestamp.from(iso)`, which returns `NaN`) and notes that `performance.now()` may not advance
+  while a device sleeps.
+- `Date(x)` called without `new`, which ignores its argument and returns the current time as a
+  string, now draws a warning in `.tjs` files, and `new globalThis.Date(x)` is refused like `new
+  Date(x)` (#4584). It is a warning rather than an error because `Date(x)` is the date factory in
+  AJS, whose source must stay legal TJS. An alias (`const D = Date`) is not caught.
+- Every compiler warning carries the line and column it is about. `Could not parse return type` and
+  the other parameter warnings had no line, and the `Date(…)`, `new Function` and `unsafe` warnings
+  were reported several columns late when a parameter list was rewritten earlier on the same line
+  (#4585).
+- A failing signature example reports its line, in `tjs check` and in the "Function signature
+  example is inconsistent (line N)" error (#4605).
+- `Date(…)` calls, `new Function` and `unsafe` are warned once per use, each at its own line,
+  instead of once per file, so each can be suppressed where it is. A file with three uses now counts
+  three warnings against `--max-warnings`.
+- A return example now accepts whatever a `Type` example accepts, because both are read by one
+  example reader (#4578, from tosijs-native). `:! { getItem: (key) => null, setItem: (key, value) =>
+  null }` warned "Could not parse return type" and degraded to `any`, because the return reader
+  turned the `=` of `=>` into `:`, and a union of objects such as `:! { id: '' } | { error: '' }`
+  lost its second member. Both are read now.
+- A return example that cannot be read is reported at the example's line and column, naming the
+  function and giving a remedy (`return-example-unparsed`). An unreadable `Type` or `Generic`
+  example names the line of the example rather than the line of the declaration (#4578).
+- A typed arrow inside a parameter's object example, such as `b: { call: (method: '') => null }`, no
+  longer stops the compiler with "Overlapping source edits" (#4586).
+- `a && b` and `a || b` in native `.tjs` no longer move the right operand into an arrow function, so
+  `await` and `yield` inside it work. `return (await a()) && (await b())` used to emit a module that
+  failed to load with `Expected ":" but found ")"` while `tjs check` reported ✓ (#4238). The same
+  rewrite fixes three related defects. `o && o.go()` on the line after a statement with no semicolon
+  was called as that line's argument list. An `if` or `while` inside a function nested in an operand
+  kept JavaScript's truthiness. A parenthesised comma expression as an operand, such as `Boolean((a,
+  b))`, `(a, b) || c` or `(a, b) == c`, was split into several call arguments.
+- `tjs()` now parses its own output as an ES module. When the output does not parse, it throws a
+  `tjs internal error` that quotes the emitted line, so a compiler defect fails the transpile (and
+  `tjs check`) instead of shipping a module that fails wherever it is loaded (#4238). The check
+  costs one parse, 1–4% of transpile time.
+- A validated function with an empty body (`function greet(name: 'Alice') {}`) emitted `} finally {`
+  before the `try {` it closes. Found by the new output check.
+- Line numbers below a parameter list, return example or other TJS construct written over several
+  lines are correct again (#4564). The preprocessor joined a typed parameter list onto one line, so
+  in a file whose signatures Prettier had wrapped, every lint warning, compile error and runtime
+  type error path (`file:LINE:fn.param`) below the signature named a line too early. Multi-line
+  return examples, destructured parameters, `given`, `extend`, `wasm function` and inline `wasm`
+  blocks, polymorphic constructors, `let x: <example>` annotations, `typeof` before a line break,
+  type arguments such as `b: Box<int>`, and composed wasm imports caused the same drift. AJS had it
+  too, after a multi-line agent signature.
+- A parameter typed with a generic `Type` (`b: Box<int>`) is checked again when the type's
+  `predicate` spans several lines. The applied type was declared inside the predicate, so the
+  parameter accepted anything: `unbox({ value: 1.5 })` returned 1.5.
+- A module's transpile-time tests now run with its imports (#40, #4583). The signature examples and
+  `test` blocks ran the module without them, so a test that called an imported function was reported
+  "could not run" and a wrong example in such a function passed `tjs check`; under `tjs convert`, a
+  call into an unbound import inside the module's own `try`/`catch` even reported a false failure.
+  The `tjs` CLI (`check`, `test`, `emit`, `convert`) and both Bun plugins now load a file's imports
+  before its tests: `.tjs` through the transpiler with its own tests off, and `.ts`, `.js` and
+  packages the way Bun or Node loads them. An import that cannot be loaded is named in each test
+  that needed it, with the reason. Nothing is loaded when `tjs()` is called without a `moduleLoader`
+  (the doc site, a browser). New API: `ModuleLoader.loadSource()`, the `ModuleLoaderOptions` `host`
+  and `composeWasm`, and `prepareTestImports()`; `moduleLoaderFor` now always returns a loader. A
+  wrong example that used to pass as inconclusive now fails.
+- `tjs test` runs the `test` blocks of `*.test.tjs` files itself, with their imports (#4583). It
+  used to hand every such file to `bun test`, which skips `test` blocks, and report "0 pass, 0 fail"
+  with exit 0. Files that use `bun:test` still run under `bun test`. Under `tjs test`, a `test`
+  block that could not run is now a failure, and so is a file with nothing to run; a signature
+  example that could not run is still reported as inconclusive. `tjs check` and `tjs emit` keep
+  reporting a block that could not run as a warning, now naming the import and why.
+- A `test` block that awaits now runs with the module's imports as well.
+- `tjs test` no longer leaves a `.tjs-test-temp/` directory behind in the project.
+- `ModuleLoader.load()`, used for cross-file `wasm function` composition, ran each imported module's
+  `test` blocks every time it parsed it. It no longer does.
+- The test harness's fallback for code that does not parse as a module deleted lines starting with
+  `await` inside functions, leaving a multi-line expression half-removed ("Try statements must have
+  at least a catch or finally block", #40). It now rewrites only top-level statements.
+- `examples/json-schema.tjs` had a wrong return example, which the import fix exposed.
+- A `Union` declaration can name a closed set of Types (GitHub #45). `Union Shape 'a 2D shape' {
+  Circle, Rect }` compared `Circle` and `Rect` as values, so it refused every circle and rectangle.
+  A member that names a Type is now checked by that Type, a literal member is still compared with
+  `==`, and a union can mix the two (`{ Circle | 'none' }`). A member Type may be declared after the
+  union, and a member name the file neither declares nor imports is a compile error. Members may be
+  separated by `|`, commas or newlines, and a string member containing `|`, `,` or `}` is no longer
+  cut apart.
+- `Union('kind', { circle: …, rectangle: … })`, documented as a discriminated union, now checks what
+  it says (GitHub #45). It accepted `{ kind: 'tri' }`, and a parameter typed with it was not checked
+  at all, so a function reading `shape.kind` threw a `TypeError` on `null`. A value now passes only
+  if it is an object whose `kind` names one of the variants and which matches that variant (an
+  example shape or a Type); `null` and other non-objects return a `MonadicError`. `.toJSONSchema()`
+  gives `oneOf` with the tag as a `const`, and a Union of Types gives `anyOf`. The library's `Union`
+  (`tjs-lang/runtime`) follows the same rules.
+- A parameter annotated with a top-level `const` that holds a runtime type is checked when the
+  program runs (GitHub #45). This is what makes `function area(s: Shape)` work for `const Shape =
+  Union('kind', …)`, and it also applies to `const MaybeEmail = Nullable(TEmail)` and to a
+  `FunctionPredicate` name, both documented as unchecked until now. If the value turns out not to be
+  a runtime type, the parameter is not checked, as for an imported name.
+- A recursive Union of Types (`Union Tree 'a tree' { Leaf, Branch }`, with `kids: [Tree]` in
+  `Branch`) checks deep and cyclic data the way `Type Tree = Leaf | Branch` does.
+- The generated `.d.ts` declares a Union of Types as the TypeScript union (`type Shape = Circle |
+  Rect`).
+- `tjs run` loads the `.tjs` files a program imports (#4567). Outside a directory whose
+  `bunfig.toml` preloads `tjs-lang/bun-plugin`, every import from another `.tjs` file failed with
+  "Export named … not found", reported as a syntax error in the importing file. `tjs run` now loads
+  imports through the same plugin as `bun`, and a missing export is reported as an import error that
+  names the module.
+- `tjs emit --dts` declares every form another file's declarations import (#4568). A Type with only
+  a predicate (now `unknown`), an inline `Union`, and an applied generic such as `Box<int>` were
+  missing, so a consumer's `tsc` failed. A described Type such as `Type Handle 'closeable' {
+  predicate … }` or `Type Count 'a count' = 0` is no longer typed from its description.
+- `tjs emit --dts` declares an async function's, arrow's or method's return type as a `Promise`
+  (#4590). A return type that is already a Promise is not wrapped twice, and an async generator is
+  not a Promise.
+- `tjs emit --dts` declares a member whose example admits `undefined` (`background: false |
+  undefined`) as optional, `background?: boolean | undefined`, matching the runtime check (#4591).
+  This applies in Types, inline object parameters, destructured parameters and list items.
+- A regex inside a template substitution no longer desyncs the rest of the file. The shared literal
+  scanner behind every masking pass did not recognise a regex literal inside `${…}`, so a quote in
+  one, as in `` `${s.replace(/'/g, '')}` ``, opened a phantom string and everything after it was
+  read as data: test blocks were not found, `unsafe` markers were ignored, doc blocks were dropped,
+  and conversions failed, with no error at the cause. Substitutions are now scanned by the same code
+  path as top-level code. The same scanner also misread `else return /'/`, and a `return /'/` on the
+  line after an identifier when there are no semicolons, as a division, because the context it
+  decides from dropped whitespace and fused the words.
+- `let x: <example>` with a regex example no longer deletes code. `let r: /'/ = /a/` silently
+  removed every line below the declaration, and a comma or semicolon inside a regex example ended
+  the example early.
+- Telling a regex from a division is now linear. The check took time proportional to everything
+  before it: the bang-access transform took about a second on 64KB of divisions, and a long
+  identifier earlier in the input made a single check quadratic.
+- `tjsEditorExtension` and `ajsEditorExtension` now register the TJS completion source as the
+  language's `autocomplete` data, so `state.languageDataAt('autocomplete', pos)` returns the source
+  the editor is actually using. It used to return CodeMirror's plain JavaScript sources, which
+  answer nothing for `app.`, so a working editor looked broken to anyone who checked it (GitHub
+  #13). The extensions no longer use `autocompletion({ override })`: each completion is still shown
+  once, sources you register as language data are now used alongside ours, and your own `override`
+  no longer fails with "Config merge conflict for field override". If you added `javascript()` next
+  to either extension, remove it. These extensions already include the JavaScript language, and a
+  second copy would show every keyword and local twice.
+- The `AutocompleteConfig` docs now start with `getLiveBindings` and say that it resolves nested
+  paths (`app.items.` completes the array's methods), and describe `getMembers` as the hook for
+  values that live in another realm: a worker, a sandboxed iframe, a VM or a remote sandbox. They
+  used to point adopters at `getMembers` first (GitHub #14). They also say that `getImports` is not
+  read.
+- `isCssProperty` in `tjs-lang/css` now checks a name against a closed set of real CSS property
+  names, so typos such as `align-kontent` and made-up names such as `not-a-property` are rejected,
+  and `isStyleObject` now catches a typo in a property key at any depth (GitHub #5). Before, it only
+  checked that a name looked like a property and accepted everything shaped like one.
+- The set has 799 names: the W3C CSS property index at every maturity level, plus the properties
+  browsers ship from outside CSS Working Group specs (`touch-action`, the SVG 2 properties such as
+  `cx` and `stop-color`, `math-depth`, and legacy aliases such as `word-wrap` and `grid-gap`). It is
+  exported as `CSS_PROPERTY_NAMES`, with its sources and retrieval date in
+  `CSS_PROPERTY_NAMES_PROVENANCE`, and is regenerated with `bun run build:css-properties`.
+- Both spellings a style object uses are accepted: dashed (`align-content`) and the DOM's camelCase
+  (`alignContent`, `cssFloat`). Custom properties (`--anything`) and vendor-prefixed names
+  (`-webkit-`, `-moz-`, `-ms-`, `-o-`, and `WebkitX`, `webkitX`, `MozX`, `msX`, `MsX`, `OX`) stay
+  open. A mixed spelling such as `align-Content` or `Color` is now rejected, since `element.style`
+  or a camelCase-to-dash serializer would drop it silently.
+- Custom property names may now contain `_` and non-ASCII characters, as CSS allows; `--my_var` used
+  to be rejected.
+- The `tjs-lang/css` bundle grows by about 17 KB raw (about 5 KB gzipped) to carry the name set.
+- `tjs-lang/browser/from-ts` now loads an exact TypeScript version by default
+  (`https://esm.sh/typescript@5.8.2`, the compiler tjs-lang is tested with) instead of the range
+  `typescript@5`, which loaded whatever 5.x esm.sh served that day and appeared in no lockfile or
+  audit. A test fails when the installed compiler and the pin disagree (GitHub #55).
+- The predicate verifier now checks top-level variable initializers and refuses any other top-level
+  statement. Before, only function declarations were checked, so code beside them ran unchecked when
+  the predicate compiled. An arrow written after helper functions is refused instead of silently
+  leaving the last helper as the entry (GitHub #26).
+- `async` functions and generators are refused in predicates even without `await`; they used to pass
+  verification and then answer `false` for every value.
+- `emitVerifiedPredicate` no longer produces unparseable code for a source that ends in a `//`
+  comment.
+- `fromTS` no longer truncates the module specifier of a default, namespace or side-effect import at
+  a colon or the word `type`: `import vm from 'node:vm'` converted to `import vm from 'node'`. Found
+  by the dogfood ratchet.
 
 ## [0.14.0] — 2026-11-18
 
