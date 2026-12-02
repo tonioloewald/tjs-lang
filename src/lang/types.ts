@@ -209,6 +209,13 @@ export class TranspileError extends Error {
   column: number
   source?: string
   filename?: string
+  /** The message without the ` at file:line:column` suffix `message` carries. */
+  bareMessage: string
+  /**
+   * The diagnostic code (`src/lang/diagnostics.ts`) when the site names one, such as `var`
+   * or `date-object`; a reporter falls back to `syntax-error` / `compile-error`.
+   */
+  code?: string
 
   constructor(
     message: string,
@@ -219,6 +226,7 @@ export class TranspileError extends Error {
     const loc = `${filename || '<source>'}:${location.line}:${location.column}`
     super(`${message} at ${loc}`)
     this.name = 'TranspileError'
+    this.bareMessage = message
     this.line = location.line
     this.column = location.column
     this.source = source

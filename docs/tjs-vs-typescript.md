@@ -196,7 +196,7 @@ function add(a: 2, b: 3): 6 { return a + b }
 **TJS**: compile error
 
 ```text
-Function signature example is inconsistent:
+Function signature example is inconsistent (line 1):
     Expected 6 at 'add', got 5
 ```
 

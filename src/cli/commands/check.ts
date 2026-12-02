@@ -2,16 +2,20 @@
  * tjs check - Parse and type check a TJS file
  */
 
-import { readFileSync, statSync } from 'node:fs'
+import { statSync } from 'node:fs'
 import { findFiles } from '../walk'
-import { tjs, dialectForSource } from '../../lang'
-import { enforceMaxWarnings, reportWarnings } from '../warnings'
-import { tallyTestResults, testLabel } from '../test-report'
-import { needsAsyncRun, runTestsAsync } from '../async-tests'
-import { lint } from '../../lang/linter'
-import { preprocess } from '../../lang/parser'
-import { moduleLoaderFor } from '../../lang/module-loader'
-import { basename } from 'node:path'
+import {
+  checkFile,
+  hasErrors,
+  warningCount,
+  type CheckDiagnostic,
+  type FileReport,
+} from '../check-report'
+import {
+  DIAGNOSTIC_CODES,
+  type DiagnosticSeverity,
+} from '../../lang/diagnostics'
+import { TJS_VERSION } from '../../lang/runtime'
 
 /**
  * Source files under `dir`.
@@ -32,12 +36,30 @@ function findSourceFiles(dir: string): string[] {
   return findFiles(dir, (name) => /\.(tjs|js|mjs|cjs)$/.test(name))
 }
 
+export interface CheckOptions {
+  maxWarnings?: number
+  verbose?: boolean
+  /**
+   * `--json` / `--format json` (#4585): JSON Lines on stdout, one record per diagnostic and
+   * a summary record last; narration moves to stderr. The exit code is unchanged.
+   */
+  json?: boolean
+}
+
 export async function check(
   file: string,
-  options: { maxWarnings?: number; verbose?: boolean } = {}
+  options: CheckOptions = {}
 ): Promise<void> {
+  let files = [file]
+  // Signature narration is OFF over a directory unless asked for. `check tjs-src` (two files)
+  // printed 59 lines, 56 of them signatures — and this is the command CI and agents run, where
+  // the answer is "did anything fail?" and every extra line is something to scroll past.
+  // `--verbose` restores it; a single file ALWAYS narrates, because there the signatures ARE
+  // the output you came for. (`--max-warnings` used to turn the single-file narration off,
+  // silently: a flag about warning budgets controlling verbosity. It does not.)
+  let narrate = true
   if (statSync(file).isDirectory()) {
-    const files = findSourceFiles(file)
+    files = findSourceFiles(file)
     if (files.length === 0) {
       // Name the extensions, and point at `convert` when the directory is TypeScript.
       // "No source files found" on a directory full of `.ts` is technically true and
@@ -51,157 +73,169 @@ export async function check(
       )
       process.exit(1)
     }
-    // The warning BUDGET is for the whole run, not per file — otherwise
-    // `--max-warnings 0` over a directory means something different from what it says.
-    let total = 0
-    let failed = false
-    const suppressed = new Map<string, number>()
-    for (const f of files) {
-      // Signature narration is OFF over a directory unless asked for. `check tjs-src`
-      // (two files) printed 59 lines, 56 of them signatures — and this is the command CI
-      // and agents run, where the answer is "did anything fail?" and every extra line is
-      // something to scroll past. `--verbose` restores it; a single file still narrates,
-      // because there the signatures ARE the output you came for.
-      const n = await checkOne(f, options.verbose === true, suppressed)
-      if (n === null) failed = true
-      else total += n
+    narrate = options.verbose === true
+  }
+
+  // The warning BUDGET is for the whole run, not per file — otherwise `--max-warnings 0`
+  // over a directory means something different from what it says.
+  const reports: FileReport[] = []
+  for (const f of files) {
+    const r = await checkFile(f)
+    reports.push(r)
+    if (options.json) writeJson(r, narrate)
+    else writeHuman(r, narrate)
+  }
+  if (options.json) writeJsonSummary(reports)
+  reportSuppressed(reports)
+
+  if (reports.some(hasErrors)) process.exit(1)
+  enforceMaxWarnings(
+    reports.reduce((n, r) => n + warningCount(r), 0),
+    options.maxWarnings
+  )
+}
+
+/** `⚠`/`✗` lines carry the code in parentheses, so a reader can write the `tjs-ignore`. */
+function humanLine(d: CheckDiagnostic): string[] {
+  const [first, ...rest] = d.message.split('\n')
+  return [
+    `line ${d.line}: ${first} (${d.code})`,
+    ...rest,
+    ...(d.remedy ? d.remedy.split('\n') : []),
+  ]
+}
+
+/**
+ * The human rendering, to stderr except the `✓` narration (which is stdout, as it always was):
+ * warnings first, each `⚠ file: line N: message (code)`, then for a failing file `✗ file` and
+ * its errors. Notes are advice and are not printed here; `--json` carries them.
+ */
+function writeHuman(r: FileReport, narrate: boolean): void {
+  for (const d of r.diagnostics.filter((d) => d.severity === 'warning')) {
+    // Multi-line remedies are already formatted; continuation lines are indented so a
+    // warning reads as one block rather than as several unrelated messages.
+    const [first, ...rest] = humanLine(d)
+    console.error(`⚠ ${r.file}: ${first}`)
+    for (const line of rest) console.error(`  ${line}`)
+  }
+  const errors = r.diagnostics.filter((d) => d.severity === 'error')
+  if (errors.length) {
+    console.error(`✗ ${r.file}`)
+    for (const d of errors) {
+      const [first, ...rest] = humanLine(d)
+      console.error(`  ${first}`)
+      for (const line of rest) console.error(`    ${line}`)
     }
-    reportSuppressed(suppressed)
-    if (failed) process.exit(1)
-    enforceMaxWarnings(total, options.maxWarnings)
+    if (r.context) {
+      console.error()
+      console.error(r.context)
+      console.error()
+    }
     return
   }
-  // A single file ALWAYS narrates, which is what `--help` says.
-  //
-  // This used to be `options.maxWarnings === undefined`, so passing `--max-warnings N`
-  // silently turned the signature line off — a flag about WARNING BUDGETS quietly
-  // controlling OUTPUT VERBOSITY, while the help text asserted it could not happen.
-  // `--verbose` is the narration control; `--max-warnings` is not.
-  const suppressed = new Map<string, number>()
-  const count = await checkOne(file, true, suppressed)
-  reportSuppressed(suppressed)
-  if (count === null) process.exit(1)
-  enforceMaxWarnings(count, options.maxWarnings)
+  console.log(`✓ ${r.file}`)
+  if (narrate) for (const s of r.signatures) console.log(`  ${s}`)
+}
+
+/**
+ * One JSON object per line (JSON Lines), so a consumer can act on each file's diagnostics as
+ * they arrive and a truncated run still yields every complete record. Narration goes to
+ * stderr: stdout holds nothing but records.
+ */
+function writeJson(r: FileReport, narrate: boolean): void {
+  for (const d of r.diagnostics) {
+    const { file, line, column, endLine, endColumn, severity, code } = d
+    console.log(
+      JSON.stringify({
+        type: 'diagnostic',
+        file,
+        line,
+        column,
+        ...(endLine ? { endLine } : {}),
+        ...(endColumn ? { endColumn } : {}),
+        severity,
+        code,
+        message: d.message,
+        ...(d.remedy ? { remedy: d.remedy } : {}),
+      })
+    )
+  }
+  console.error(`${hasErrors(r) ? '✗' : '✓'} ${r.file}`)
+  if (narrate && !hasErrors(r))
+    for (const s of r.signatures) console.error(`  ${s}`)
+}
+
+function writeJsonSummary(reports: FileReport[]): void {
+  const bySeverity: Record<DiagnosticSeverity, number> = {
+    error: 0,
+    warning: 0,
+    note: 0,
+  }
+  const byCode: Record<string, number> = {}
+  for (const r of reports)
+    for (const d of r.diagnostics) {
+      bySeverity[d.severity]++
+      byCode[d.code] = (byCode[d.code] ?? 0) + 1
+    }
+  console.log(
+    JSON.stringify({
+      type: 'summary',
+      files: reports.length,
+      counts: {
+        bySeverity,
+        // Table order, so the summary reads the same way every run.
+        byCode: Object.fromEntries(
+          Object.keys(DIAGNOSTIC_CODES)
+            .filter((c) => byCode[c])
+            .map((c) => [c, byCode[c]])
+        ),
+      },
+      suppressed: reports.flatMap((r) =>
+        r.suppressed.map(({ file, line, code, reason }) => ({
+          file,
+          line,
+          code,
+          reason,
+        }))
+      ),
+      tjsVersion: TJS_VERSION,
+    })
+  )
 }
 
 /**
  * Suppressed warnings leave the `--max-warnings` count but not the output (#4566): one line
- * per run says how many, by rule, so a growing pile of `tjs-ignore` stays visible.
+ * per run says how many, by code, so a growing pile of `tjs-ignore` stays visible. An
+ * `info`/`note` is neither printed nor counted, so silencing one is not worth a mention here.
  */
-function reportSuppressed(byRule: Map<string, number>): void {
-  const total = [...byRule.values()].reduce((a, b) => a + b, 0)
+function reportSuppressed(reports: FileReport[]): void {
+  const byCode = new Map<string, number>()
+  for (const r of reports)
+    for (const s of r.suppressed)
+      if (s.severity === 'warning')
+        byCode.set(s.code, (byCode.get(s.code) ?? 0) + 1)
+  const total = [...byCode.values()].reduce((a, b) => a + b, 0)
   if (!total) return
-  const rules = [...byRule].map(([rule, n]) => `${rule} ×${n}`).join(', ')
+  const codes = [...byCode].map(([code, n]) => `${code} ×${n}`).join(', ')
   console.error(
     `${total} warning${
       total === 1 ? '' : 's'
-    } suppressed by tjs-ignore (${rules})`
+    } suppressed by tjs-ignore (${codes})`
   )
 }
 
-/** Check one file. Returns its warning count, or `null` if it failed to parse. */
-async function checkOne(
-  file: string,
-  verbose = true,
-  suppressed: Map<string, number> = new Map()
-): Promise<number | null> {
-  // The `#!` line is handled in `preprocess`, where every command reaches it. It used to be
-  // blanked HERE, which is why `check` accepted bin scripts that `emit`/`run`/`types`/`test`
-  // rejected outright.
-  const source = readFileSync(file, 'utf-8')
-
-  try {
-    // `.js`/`.mjs` ⇒ plain-JS semantics preserved; `.tjs` ⇒ native modes.
-    const moduleLoader = moduleLoaderFor(file, source, basename(file))
-    const result = tjs(source, {
-      filename: basename(file),
-      dialect: dialectForSource(file, source),
-      moduleLoader,
-    })
-
-    // Warnings FIRST, and to stderr. This is the primary type-checking command — the one
-    // CI and agents run — and it used to hide the degradation diagnostic entirely,
-    // reporting `✓` for a file whose types had silently been dropped to `any`.
-    // An INCONCLUSIVE test could not run here (an async signature example, or a test that names
-    // something only the page or the host provides, such as `document`, or a typo: at build time
-    // they look alike). It is not a failure, but `check` reporting ✓ said nothing at all (#4120),
-    // so each is a warning, counted by `--max-warnings`.
-    // A module the synchronous build-time run could not execute (an `await`) runs the way the
-    // page runs it (#3828); a test that FAILS there fails the check.
-    let testResults: any[] = result.testResults ?? []
-    if (needsAsyncRun(testResults))
-      testResults =
-        (await runTestsAsync(result, {
-          filename: basename(file),
-          moduleLoader,
-        })) ?? testResults
-    const tally = tallyTestResults(testResults)
-    if (tally.failed.length) {
-      console.error(`✗ ${file}`)
-      for (const r of tally.failed)
-        console.error(`  ✗ ${testLabel(r)}: ${r.error ?? ''}`)
-      return null
-    }
-    const inconclusive = tally.inconclusive
-    // The linter (unused variables, unreachable code, safe-assign, misspelled dictionary keys)
-    // runs on native .tjs files: it existed and nothing in the CLI called it (2026-11-14).
-    // Plain .js keeps JavaScript's rules. Under `TjsStrict` safe-assign and excess dictionary
-    // keys are ERRORS, which fail the check.
-    const linted =
-      dialectForSource(file, source) === 'tjs'
-        ? lint(source, {
-            filename: file,
-            strict: !!preprocess(source).tjsModes?.tjsStrict,
-          })
-        : { diagnostics: [], suppressed: [] }
-    const lintDiagnostics = linted.diagnostics
-    // An `info` note is neither printed nor counted, so silencing one is not worth a mention.
-    for (const d of linted.suppressed ?? [])
-      if (d.severity !== 'info')
-        suppressed.set(d.rule, (suppressed.get(d.rule) ?? 0) + 1)
-    const lintErrors = lintDiagnostics.filter((d) => d.severity === 'error')
-    const lintText = (d: (typeof lintDiagnostics)[number]) =>
-      `${d.line ? `line ${d.line}: ` : ''}${d.message} (${d.rule})`
-    const warningCount = reportWarnings(file, [
-      ...(result.warnings ?? []),
-      ...inconclusive.map(
-        (r) => `${testLabel(r)} could not run: ${r.error ?? 'inconclusive'}`
-      ),
-      ...lintDiagnostics.filter((d) => d.severity === 'warning').map(lintText),
-    ])
-    if (lintErrors.length) {
-      console.error(`✗ ${file}`)
-      for (const d of lintErrors) console.error(`  ${lintText(d)}`)
-      return null
-    }
-
-    // Report function info from types
-    if (verbose && result.types && Object.keys(result.types).length > 0) {
-      console.log(`✓ ${file}`)
-      for (const [fnName, fn] of Object.entries(result.types)) {
-        const params = Object.entries(fn.params || {})
-          .map(([name, info]: [string, any]) => {
-            const opt = info.required ? '' : '?'
-            const type = info.type?.kind || 'any'
-            return `${name}${opt}: ${type}`
-          })
-          .join(', ')
-        const ret = fn.returns?.kind || 'void'
-        console.log(`  ${fnName}(${params}) -> ${ret}`)
-      }
-    } else {
-      console.log(`✓ ${file}`)
-    }
-    return warningCount
-  } catch (error: any) {
-    console.error(`✗ ${file}`)
-    if (error.name === 'SyntaxError' && error.formatWithContext) {
-      console.error()
-      console.error(error.formatWithContext(2))
-      console.error()
-    } else {
-      console.error(`  ${error.message}`)
-    }
-    return null
-  }
+/**
+ * Apply `--max-warnings N`: exit non-zero when the count exceeds the budget.
+ *
+ * Lets CI fail on degradation without making every warning fatal — the same shape as
+ * eslint's flag, and the reason a project can adopt the checks incrementally.
+ */
+function enforceMaxWarnings(count: number, max: number | undefined): void {
+  if (max === undefined || count <= max) return
+  console.error(
+    `\n✗ ${count} warning${
+      count === 1 ? '' : 's'
+    } exceeds --max-warnings ${max}`
+  )
+  process.exit(1)
 }

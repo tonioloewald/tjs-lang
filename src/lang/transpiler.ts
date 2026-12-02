@@ -118,6 +118,21 @@ export {
 // Linter
 export { lint } from './linter'
 export type { LintResult, LintDiagnostic, LintOptions } from './linter'
+// The diagnostic codes (#4585): one table, the structured `Diagnostic` `tjs()` returns as
+// `result.diagnostics`, and the codes `// tjs-ignore` accepts.
+export {
+  DIAGNOSTIC_CODES,
+  SUPPRESSIBLE_CODES,
+  diagnosticText,
+  isDiagnosticCode,
+} from './diagnostics'
+export type {
+  Diagnostic,
+  DiagnosticCode,
+  DiagnosticCodeInfo,
+  DiagnosticKind,
+  DiagnosticSeverity,
+} from './diagnostics'
 
 // Tests
 export {

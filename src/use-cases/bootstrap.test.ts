@@ -49,6 +49,7 @@ import * as path from 'path'
  * below checks it is complete (2026-11-14, when parser.ts began importing dialect.ts).
  */
 const PARSER_MODULES = [
+  'diagnostics.ts', // the diagnostic codes and `lineColumnAt`, read by the warning sites
   'parser-types.ts',
   'inference.ts', // the Type-example reader (markExampleKinds) resolves type names through it
   'rt-namespace.ts',

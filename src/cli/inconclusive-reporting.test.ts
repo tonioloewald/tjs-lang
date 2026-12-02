@@ -47,7 +47,9 @@ describe('tjs check', () => {
   it('reports an inconclusive test as a warning', () => {
     const r = cli('check', file(TYPO))
     expect(r.code).toBe(0)
-    expect(r.err).toMatch(/'typo':2 could not run: okk is not defined/)
+    expect(r.err).toMatch(
+      /line 2: Test 'typo' could not run: okk is not defined \(test-could-not-run\)/
+    )
   })
   it('--max-warnings 0 fails on it', () => {
     expect(cli('check', file(TYPO), '--max-warnings', '0').code).toBe(1)

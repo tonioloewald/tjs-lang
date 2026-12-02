@@ -21,6 +21,7 @@ import * as acorn from 'acorn'
 import { transformGiven } from './given-transform'
 import type { Program, FunctionDeclaration } from 'acorn'
 import { SyntaxError } from './types'
+import { diagnosticText, type Diagnostic } from './diagnostics'
 import type { PredicateVerification } from './types'
 
 // Re-export types so external callers don't need to change imports
@@ -77,6 +78,7 @@ import {
   transformExtensionCalls,
   transformLetTypeAnnotations,
   warnOnUnsafeMarker,
+  relocateScanColumns,
 } from './parser-transforms'
 
 // Re-exported for the test emitter (`emitters/js-tests.ts`), which transforms
@@ -93,6 +95,8 @@ export function preprocess(
   source: string
   /** Mode violations that are flagged rather than rejected — see validateNoDate/NoEval. */
   modeWarnings: string[]
+  /** The same warnings as structured diagnostics, each with its code and line (#4585). */
+  modeDiagnostics: Diagnostic[]
   returnType?: string
   returnSafety?: 'safe' | 'unsafe'
   moduleSafety?: 'none' | 'inputs' | 'all'
@@ -390,13 +394,13 @@ export function preprocess(
 
   // Rules that are FLAGGED rather than rejected collect here and reach the caller as
   // warnings, so tooling can surface them at the site — "turn all doubt into guidance".
-  const modeWarnings: string[] = []
+  const modeDiagnostics: Diagnostic[] = []
 
   // Statements terminate at newlines. See insertAsiProtection for the single case where
   // that disagrees with JavaScript, which it warns about.
   // Must happen early before other transformations modify line structure
   if (tjsModes.tjsStandard) {
-    source = insertAsiProtection(source, modeWarnings)
+    source = insertAsiProtection(source, modeDiagnostics)
   }
 
   // Transform const! declarations — validate immutability and emit as const
@@ -483,7 +487,14 @@ export function preprocess(
   if (tjsModes.tjsStandard) {
     const lowered = transformGiven(source)
     source = lowered.source
-    for (const w of lowered.warnings) modeWarnings.push(w.message)
+    for (const w of lowered.warnings)
+      modeDiagnostics.push({
+        code: 'given-no-arms',
+        severity: 'warning',
+        line: w.line,
+        column: w.column,
+        message: w.message,
+      })
   }
 
   // Transform bare assignments to const declarations (native-TJS convenience):
@@ -660,10 +671,10 @@ export function preprocess(
   // The flag itself survives because it still tracks DIALECT: plain JS and TS-originated
   // source must keep raw Date, or TJS would stop being a superset of JS.
   if (tjsModes.tjsDate) {
-    validateNoDate(ruleSource, modeWarnings)
+    validateNoDate(ruleSource, modeDiagnostics)
     // RAW source, not `ruleSource` — `maskUnsafe` blanks exactly the spans this is looking
     // for, which is its whole job for every other rule here.
-    warnOnUnsafeMarker(source, modeWarnings)
+    warnOnUnsafeMarker(source, modeDiagnostics)
     // Same gate as raw Date: this is the "is this native TJS?" dialect flag, so plain JS
     // and TS-originated source keep `new` and TJS stays a superset.
     // Against the ORIGINAL source, not `ruleSource`. By this point the class transform
@@ -681,7 +692,7 @@ export function preprocess(
   // `maskUnsafe` must not hide `unsafe eval(…)` / `unsafe var` from them. It did, and the
   // diagnostics said "no escape" while both compiled (0.14.0-rc.4 pre-tag review m2).
   if (tjsModes.tjsNoeval) {
-    validateNoEval(source, modeWarnings)
+    validateNoEval(source, modeDiagnostics)
   }
 
   // Validate TjsNoVar mode - check for var declarations
@@ -704,11 +715,14 @@ export function preprocess(
   const marked = extractParamMarkers(source)
   source = marked.source
 
+  relocateScanColumns(modeDiagnostics, originalSource)
+
   return {
     source,
     requiredValueOffsets: marked.required,
     typeNameValueOffsets: marked.typeName,
-    modeWarnings,
+    modeWarnings: modeDiagnostics.map(diagnosticText),
+    modeDiagnostics,
     typeNameOptionals,
     returnType,
     returnSafety,
@@ -871,12 +885,14 @@ export function parse(
   } catch (e: any) {
     // Convert Acorn error to our error type
     const loc = e.loc || { line: 1, column: 0 }
-    throw new SyntaxError(
+    const error = new SyntaxError(
       e.message.replace(/\s*\(\d+:\d+\)$/, ''), // Remove acorn's location suffix
       loc,
       originalSource,
       filename
     )
+    error.code = 'syntax-error'
+    throw error
   }
 }
 

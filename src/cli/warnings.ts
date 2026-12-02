@@ -15,37 +15,42 @@
  * Warnings go to STDERR so `tjs emit file.tjs > out.js` still produces clean output.
  */
 
-/** Print transpile warnings to stderr. Returns how many were printed. */
+import type { Diagnostic } from '../lang/diagnostics'
+import { applySuppressions } from '../lang/tjs-ignore'
+
+/**
+ * Print transpile warnings to stderr. Returns how many were printed.
+ *
+ * Pass the result's `diagnostics` where there are any: each prints as `tjs check` prints it,
+ * `line N: message (code)` (#4585). Plain strings (the converter's) print as they are. With
+ * the `source`, a warning its `// tjs-ignore` silences is not printed; judging a BAD
+ * suppression (no reason, stale) is `tjs check`'s job, since only it sees every diagnostic.
+ */
 export function reportWarnings(
   file: string,
-  warnings: string[] | undefined
+  warnings: ReadonlyArray<string | Diagnostic> | undefined,
+  source?: string
 ): number {
   if (!warnings?.length) return 0
+  if (source !== undefined) {
+    const structured = warnings.filter(
+      (w): w is Diagnostic => typeof w !== 'string'
+    )
+    const { kept } = applySuppressions(structured, source)
+    warnings = warnings.filter((w) => typeof w === 'string' || kept.includes(w))
+  }
   for (const w of warnings) {
+    const text =
+      typeof w === 'string'
+        ? w
+        : `${w.line ? `line ${w.line}: ` : ''}${w.message} (${w.code})${
+            w.remedy ? `\n${w.remedy}` : ''
+          }`
     // Multi-line remedies are already formatted; indent continuation lines so a
     // warning reads as one block rather than as several unrelated messages.
-    const [first, ...rest] = w.split('\n')
+    const [first, ...rest] = text.split('\n')
     console.error(`⚠ ${file}: ${first}`)
     for (const line of rest) console.error(`  ${line}`)
   }
   return warnings.length
-}
-
-/**
- * Apply `--max-warnings N`: exit non-zero when the count exceeds the budget.
- *
- * Lets CI fail on degradation without making every warning fatal — the same shape as
- * eslint's flag, and the reason a project can adopt the checks incrementally.
- */
-export function enforceMaxWarnings(
-  count: number,
-  max: number | undefined
-): void {
-  if (max === undefined || count <= max) return
-  console.error(
-    `\n✗ ${count} warning${
-      count === 1 ? '' : 's'
-    } exceeds --max-warnings ${max}`
-  )
-  process.exit(1)
 }

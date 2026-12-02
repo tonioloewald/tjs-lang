@@ -50,6 +50,8 @@ export interface CachedTJSResult {
   testRunner?: string
   testCount?: number
   warnings?: string[]
+  /** Absent on entries written before 0.14.1. */
+  diagnostics?: import('./diagnostics').Diagnostic[]
 }
 
 /** Full cache entry stored in IndexedDB */

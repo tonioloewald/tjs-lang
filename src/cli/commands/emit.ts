@@ -138,7 +138,7 @@ async function emitFile(
     // `emit` was silent about degraded annotations, which is the worst place for it: the
     // author is generating the artifact they will ship, and the moment to learn a type
     // was dropped is before that, not after.
-    reportWarnings(inputPath, result.warnings)
+    reportWarnings(inputPath, result.diagnostics ?? result.warnings, source)
 
     // Test results: passed / INCONCLUSIVE / failed, the classification `tjs test` and `convert`
     // use (test-report.ts). An inconclusive test could not RUN (it names something only the

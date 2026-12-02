@@ -19,6 +19,7 @@ import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { lint, LINT_RULES } from './linter'
+import { SUPPRESSIBLE_CODES } from './diagnostics'
 
 const UNUSED = `export function f() {
   const leftover = 1
@@ -224,18 +225,20 @@ describe('tjs check counts suppressions out and says so', () => {
     expect(r.code).toBe(0)
   })
 
-  it('--help lists exactly the rules tjs-ignore accepts', () => {
+  it('--help lists exactly the codes tjs-ignore accepts', () => {
     const help = Bun.spawnSync([
       'bun',
       join(import.meta.dir, '../cli/tjs.ts'),
       '--help',
     ]).stdout.toString()
     const listed = help
-      .slice(help.indexOf('Rules:'))
-      .split(/Rules:|\n\s*--verbose/)[1]
+      .slice(help.indexOf('Codes:'))
+      .split(/Codes:|\n\s*--json/)[1]
       .split(/[,.\s]+/)
       .filter(Boolean)
-    expect(listed.sort()).toEqual([...LINT_RULES].sort())
+    expect(listed.sort()).toEqual([...SUPPRESSIBLE_CODES].sort())
+    // every lint rule is among them (#4585 widened the list; it did not replace it)
+    for (const rule of LINT_RULES) expect(listed).toContain(rule)
   })
 
   it('a stale suppression fails the gate', () => {

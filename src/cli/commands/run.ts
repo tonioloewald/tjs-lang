@@ -12,6 +12,7 @@ import { plugin } from 'bun'
 import * as runtime from '../../lang/runtime'
 import { tjsPlugin } from '../../bun-plugin/build-plugin'
 import { transpileTjsFile } from '../../bun-plugin/transpile-file'
+import { reportWarnings } from '../warnings'
 
 export async function run(file: string): Promise<void> {
   const absolutePath = resolve(file)
@@ -40,11 +41,8 @@ export async function run(file: string): Promise<void> {
     // the bun plugin already takes this same position for the same reason.
     const result = transpileTjsFile(absolutePath, source, { runTests: false })
 
-    if (result.warnings && result.warnings.length > 0) {
-      for (const warning of result.warnings) {
-        console.warn(`Warning: ${warning}`)
-      }
-    }
+    // As `check` prints them, with line and code (#4585), to stderr.
+    reportWarnings(absolutePath, result.diagnostics ?? result.warnings, source)
 
     // Install TJS runtime globally (emitted code expects globalThis.__tjs)
     runtime.installRuntime()

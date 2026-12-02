@@ -6,6 +6,7 @@
  */
 
 import { SyntaxError } from './types'
+import { lineColumnAt, type Diagnostic } from './diagnostics'
 import {
   blankKeepingNewlines,
   countNewlines,
@@ -1538,7 +1539,7 @@ function parenTable(masked: string): Map<number, number> {
  */
 export function insertAsiProtection(
   source: string,
-  warnings?: string[]
+  warnings?: Diagnostic[]
 ): string {
   // Characters that can continue a previous expression (ASI footguns)
   // Only (, [, and ` — these are the real hazards where ASI causes bugs.
@@ -1685,15 +1686,20 @@ export function insertAsiProtection(
         // writes that deliberately (the idiom is a leading `;(…)`, precisely because the
         // bare form is a trap), but "nobody" is not "no one", so say it at the site rather
         // than changing meaning in silence.
-        warnings?.push(
-          `Line ${i + 1} starts with \`${
-            line.trim()[0]
-          }\`, which JavaScript would join to ` +
-            `the previous line. TJS treats them as separate statements, as a leading \`;\` ` +
-            `would make them in JavaScript. If you meant the continuation, join the two lines.`
-        )
         const match = line.match(/^(\s*)/)
         const indent = match ? match[1] : ''
+        warnings?.push({
+          code: 'asi-hazard',
+          severity: 'warning',
+          line: i + 1,
+          column: indent.length + 1,
+          message:
+            `This line starts with \`${
+              line.trim()[0]
+            }\`, which JavaScript would join to ` +
+            `the previous line. TJS treats them as separate statements, as a leading \`;\` ` +
+            `would make them in JavaScript. If you meant the continuation, join the two lines.`,
+        })
         const rest = line.slice(indent.length)
         result.push(indent + ';' + rest)
         continue
@@ -5513,7 +5519,12 @@ export function wrapClassDeclarations(
 /** How many extra locations to name before falling back to a count. */
 const MAX_REPORTED_LOCATIONS = 20
 
-function rejectAt(source: string, offsets: number[], message: string): void {
+function rejectAt(
+  source: string,
+  offsets: number[],
+  message: string,
+  code?: string
+): void {
   if (!offsets.length) return
 
   // ONE forward pass over the source, not `locAt` per hit.
@@ -5550,7 +5561,9 @@ function rejectAt(source: string, offsets: number[], message: string): void {
         : '') +
       ` (${locs.length} occurrences in total)`
     : ''
-  throw new SyntaxError(message + extra, locs[0])
+  const error = new SyntaxError(message + extra, locs[0])
+  if (code) error.code = code
+  throw error
 }
 
 /**
@@ -5567,7 +5580,8 @@ function rejectAll(
   source: string,
   masked: string,
   pattern: RegExp,
-  message: string
+  message: string,
+  code?: string
 ): void {
   const re = new RegExp(
     pattern.source,
@@ -5581,7 +5595,7 @@ function rejectAll(
   }
   if (!hits.length) return
   // ONE reporter. This block was a verbatim copy of `rejectAt`'s.
-  rejectAt(source, hits, message)
+  rejectAt(source, hits, message, code)
 }
 
 /**
@@ -5603,20 +5617,23 @@ function rejectAll(
  */
 export function warnOnUnsafeMarker(
   source: string,
-  warnings?: string[]
+  warnings?: Diagnostic[]
 ): string {
   if (!warnings) return source
-  const spans = findUnsafeSpans(source)
-  if (spans.length) {
-    warnings.push(
-      `\`unsafe\` is deprecated (${spans.length} use${
-        spans.length === 1 ? '' : 's'
-      }) and will be removed. ` +
+  // One per use, each at its own line: a suppression or an editor names a line, and a count
+  // with no location gave neither anything to point at.
+  for (const span of findUnsafeSpans(source)) {
+    warnings.push({
+      code: 'unsafe-deprecated',
+      severity: 'warning',
+      ...lineColumnAt(source, span[0]),
+      message:
+        '`unsafe` is deprecated and will be removed. ' +
         'For `new Date(x)` use `LegacyDate(x)`; for `new X(…)` on a class declared in this ' +
         'file, drop `new` (calling the class constructs it). `var` and `eval` are refused, ' +
         '`unsafe` or not: ' +
-        'use `let`/`const`, and `Eval()` for sandboxed evaluation.'
-    )
+        'use `let`/`const`, and `Eval()` for sandboxed evaluation.',
+    })
   }
   return source
 }
@@ -5637,12 +5654,16 @@ export function validateNoBoxedConstructors(source: string): string {
       new RegExp(`\\bnew\\s+${ctor}\\b`),
       `\`new ${ctor}(x)\` is not allowed in TJS: it builds an object wrapper, which is ` +
         `truthy even when it holds false or 0. Use \`${ctor}(x)\` for the value, or ` +
-        `\`Object(x)\` when you deliberately want the object.`
+        `\`Object(x)\` when you deliberately want the object.`,
+      'boxed-constructor'
     )
   return source
 }
 
-export function validateNoDate(source: string, warnings?: string[]): string {
+export function validateNoDate(
+  source: string,
+  warnings?: Diagnostic[]
+): string {
   // The footgun is the Date OBJECT — mutable, timezone-dependent, and the source of most
   // date bugs. The numeric statics are not: `Date.now()`, `Date.parse()` and `Date.UTC()`
   // return a plain number, so they compile WITHOUT A DIAGNOSTIC (#4237).
@@ -5684,7 +5705,7 @@ export function validateNoDate(source: string, warnings?: string[]): string {
 
   const scan = maskLiterals(source)
   for (const { pattern, message } of errors) {
-    rejectAll(source, scan, pattern, message)
+    rejectAll(source, scan, pattern, message, 'date-object')
   }
 
   // `Date(…)` CALLED (#4584). It was the one raw spelling that got through, and the worst one:
@@ -5700,35 +5721,89 @@ export function validateNoDate(source: string, warnings?: string[]): string {
   // The `new`/`function` exclusion is checked here rather than in a lookbehind: `\s+` inside a
   // lookbehind rescans a whitespace run from every position in it.
   if (warnings) {
-    const lines = new Set<number>()
-    for (const m of scan.matchAll(
-      new RegExp(`(?<![\\w$.])${global}Date\\s*\\(`, 'g')
-    )) {
-      let k = m.index! - 1
-      while (k >= 0 && /\s/.test(scan[k])) k--
-      if (
-        /(?:^|[^\w$])(?:new|function)$/.test(
-          scan.slice(Math.max(0, k - 8), k + 1)
-        )
-      )
-        continue
-      lines.add(locAt(source, m.index!).line)
-    }
-    if (lines.size)
-      warnings.push(
-        `Line ${[...lines].join(
-          ', '
-        )}: \`Date(…)\` called without \`new\` ignores its ` +
+    // One per call, each at its own line and column (it was one message naming every line,
+    // which a suppression or an editor could not point at).
+    for (const at of dateCallStarts(scan)) {
+      warnings.push({
+        code: 'date-call',
+        severity: 'warning',
+        ...lineColumnAt(source, at),
+        message:
+          '`Date(…)` called without `new` ignores its ' +
           'arguments and returns the current time as a string, so `Date(0)` is not the ' +
           'epoch. (In AJS, `Date(x)` is the date factory; in a .tjs file it is ' +
-          'JavaScript’s Date.)\n\n' +
+          'JavaScript’s Date.)',
+        remedy:
           remedy +
           ' For a real Date object: `LegacyDate(x)`. For the string `Date()` returns: ' +
-          '`LegacyDate().toString()`.'
-      )
+          '`LegacyDate().toString()`.',
+      })
+    }
   }
 
   return source
+}
+
+/**
+ * Put the scan-based warnings' columns back on the user's text (#4585).
+ *
+ * `validateNoDate`, `validateNoEval` and `warnOnUnsafeMarker` scan source that earlier passes
+ * have rewritten. Those passes keep LINES (#4564) but not columns: `f(a: 0, b: '')` is longer
+ * once its parameters are rewritten, so a `Date(…)` after it was reported several columns
+ * late. Each warning is matched, in order, to the same construct on the same line of the
+ * user's source, found by the same pattern on the literal-masked text.
+ */
+export function relocateScanColumns(
+  diagnostics: Diagnostic[],
+  userSource: string
+): void {
+  if (!diagnostics.length) return
+  const masked = maskLiterals(userSource)
+  const starts: Record<string, number[]> = {
+    'date-call': dateCallStarts(masked),
+    'new-function': [...masked.matchAll(/\bnew\s+Function\s*\(/g)].map(
+      (m) => m.index!
+    ),
+    'unsafe-deprecated': findUnsafeSpans(userSource).map(([a]) => a),
+  }
+  const located = new Map<string, Array<{ line: number; column: number }>>()
+  for (const [code, list] of Object.entries(starts))
+    located.set(
+      code,
+      list.map((at) => lineColumnAt(userSource, at))
+    )
+  const used = new Set<string>()
+  for (const d of diagnostics) {
+    const candidates = located.get(d.code)
+    if (!candidates || d.line === undefined) continue
+    const i = candidates.findIndex(
+      (c, k) => c.line === d.line && !used.has(`${d.code}:${k}`)
+    )
+    if (i < 0) continue
+    used.add(`${d.code}:${i}`)
+    d.column = candidates[i].column
+  }
+}
+
+/** Offsets of `Date(…)` CALLS (not `new Date`, not `function Date`) in literal-masked source. */
+function dateCallStarts(scan: string): number[] {
+  // `globalThis.Date` (or `window.`/`self.`) is the same constructor by its full name.
+  const global = '(?:(?:globalThis|window|self)\\s*\\.\\s*)?'
+  const out: number[] = []
+  for (const m of scan.matchAll(
+    new RegExp(`(?<![\\w$.])${global}Date\\s*\\(`, 'g')
+  )) {
+    let k = m.index! - 1
+    while (k >= 0 && /\s/.test(scan[k])) k--
+    if (
+      /(?:^|[^\w$])(?:new|function)$/.test(
+        scan.slice(Math.max(0, k - 8), k + 1)
+      )
+    )
+      continue
+    out.push(m.index!)
+  }
+  return out
 }
 
 /**
@@ -5896,7 +5971,8 @@ export function validateNoVar(source: string): string {
       'footgun `var` is banned for. Strict mode and ESM set the precedent: where they\n' +
       'removed a legacy behaviour they removed it outright — there is no `unstrict` block\n' +
       'and no way back to `with`. A language that takes something away and then hands you\n' +
-      'a trapdoor has not taken it away.'
+      'a trapdoor has not taken it away.',
+    'var'
   )
   return source
 }
@@ -5972,12 +6048,16 @@ export function validateNoNew(source: string): string {
     // Quote the CALL form as the fix, not as the source: the diagnostic used to say
     // "`new Point()` is not allowed" for source that reads `new Point`, which sends the
     // reader looking for a call site that is not there.
-    `\`new ${name}\` is not allowed in TJS — a class is CALLED, so \`${name}(…)\` does exactly what \`new ${name}(…)\` does and returns the same object. Drop the keyword.`
+    `\`new ${name}\` is not allowed in TJS — a class is CALLED, so \`${name}(…)\` does exactly what \`new ${name}(…)\` does and returns the same object. Drop the keyword.`,
+    'new-local-class'
   )
   return source
 }
 
-export function validateNoEval(source: string, warnings?: string[]): string {
+export function validateNoEval(
+  source: string,
+  warnings?: Diagnostic[]
+): string {
   // Match eval() calls - but not Eval() (capital E)
   // Use negative lookbehind to avoid matching inside words
   const evalPattern = /(?<![A-Za-z_$])\beval\s*\(/
@@ -5991,21 +6071,26 @@ export function validateNoEval(source: string, warnings?: string[]): string {
       'There is no escape for this one, deliberately, and it could not be given one:\n' +
       "direct `eval` is a syntactic form that sees the CALLER's scope, so any named\n" +
       "wrapper would silently be a different operation. Reaching the caller's scope is\n" +
-      'precisely the part that is dangerous.'
+      'precisely the part that is dangerous.',
+    'eval'
   )
   // Match new Function() - but not SafeFunction or other *Function names
   // `new Function` is NOT abolished — it is simply unsafe, and there is no meaning-
   // preserving rewrite (SafeFunction is sandboxed; swapping it changes what the code can
   // do). So it is flagged, not replaced: comment the risk and let the author decide.
   // `eval()` above stays an error — see the TODO note on whether the two should agree.
-  const functionPattern = /\bnew\s+Function\s*\(/
-  if (functionPattern.test(scan)) {
-    warnings?.push(
-      'new Function() is unsafe: it evaluates arbitrary source with full ambient authority. ' +
-        'SafeFunction() from the TJS runtime is sandboxed, but it is NOT a drop-in — it ' +
-        'cannot reach globals — so this is flagged rather than rewritten.'
-    )
-  }
+  const functionPattern = /\bnew\s+Function\s*\(/g
+  if (warnings)
+    for (const m of scan.matchAll(functionPattern))
+      warnings.push({
+        code: 'new-function',
+        severity: 'warning',
+        ...lineColumnAt(source, m.index!),
+        message:
+          'new Function() is unsafe: it evaluates arbitrary source with full ambient authority. ' +
+          'SafeFunction() from the TJS runtime is sandboxed, but it is NOT a drop-in — it ' +
+          'cannot reach globals — so this is flagged rather than rewritten.',
+      })
 
   return source
 }

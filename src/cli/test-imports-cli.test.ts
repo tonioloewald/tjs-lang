@@ -186,7 +186,7 @@ test('a bun:test test', () => { expect(1).toBe(1) })
   it('tjs check: the helper test passes and the failing one FAILS', () => {
     const r = cli('check', join(proj, 'lib.test.tjs'))
     expect(r.status).toBe(1)
-    expect(r.text).toContain("'a failing case fails' (line 7) failed")
+    expect(r.text).toContain("line 7: Test 'a failing case fails' failed")
     expect(r.text).not.toContain('could not run')
     expect(cli('check', join(proj, 'ok/lib.test.tjs')).status).toBe(0)
   })
@@ -221,7 +221,9 @@ test('a bun:test test', () => { expect(1).toBe(1) })
       "gone is not defined — imported from './gone.ts', which could not be loaded"
     const c = cli('check', file)
     expect(c.status).toBe(0)
-    expect(c.text).toContain(`'needs a missing file':2 could not run: ${why}`)
+    expect(c.text).toContain(
+      `line 2: Test 'needs a missing file' could not run: ${why}`
+    )
     expect(cli('check', file, '--max-warnings', '0').status).toBe(1)
     const t = cli('test', file)
     expect(t.status).toBe(1)
