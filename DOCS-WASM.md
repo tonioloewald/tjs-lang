@@ -57,13 +57,83 @@ retries asynchronously and the `fallback{}` runs until it is ready.
   transpile host without `WebAssembly` (iOS Lockdown Mode) skips that check. A module that is
   invalid anyway fails to instantiate at load, runs its `fallback{}` and is recorded (below).
 - **`fallback{}` is for a runtime that cannot run WASM**: no `WebAssembly` at all (iOS Lockdown
-  Mode), no compiler available (an engine under memory pressure), or a refused instantiation.
-  Each is recorded once in `__tjs.records({ source: 'wasm' })`.
-- **`await globalThis.__tjs_wasm_ready()`** resolves once every emitted module has
-  instantiated. Await it before the first call where the async path is possible.
-- **`globalThis.__tjs_wasm_enabled = false`** forces every block to run its `fallback{}` even
-  when the WASM is instantiated: an A/B toggle for "WASM vs JS" benchmarking. Set it back to
-  `true` (or delete it) to re-enable.
+  Mode), no compiler available (an engine under memory pressure), or a refused instantiation
+  (a Content Security Policy that allows neither `'wasm-unsafe-eval'` nor `'unsafe-eval'`).
+  `wasmStatus()` reports each, and
+  each is recorded once in `__tjs.records({ source: 'wasm' })`.
+- **`await wasmReady()`** resolves once no module is still instantiating. Await it before the
+  first call where the async path is possible.
+- **`setWasmEnabled(false)`** forces every block to run its `fallback{}` even when the WASM is
+  instantiated: an A/B switch for checking that the two paths agree, or for "WASM vs JS"
+  benchmarking. `setWasmEnabled(true)` switches WASM back on.
+
+#### The runtime API
+
+`tjs-lang/runtime` exports four functions for the program or page that loads emitted code.
+The same functions are exported from `tjs-lang/lang`, the self-contained browser bundle
+`tjs-lang/browser`, and the main `tjs-lang` entry.
+
+| Function                             | What it does |
+| ------------------------------------ | ------------ |
+| `wasmReady(): Promise<void>`         | Resolves once no loaded module is still instantiating, including modules loaded while it waits. Resolves at once when none is, and never rejects: a failure is reported by `wasmStatus()`. |
+| `setWasmEnabled(on: boolean): void`  | `false` sends every inline `wasm {}` block to its `fallback {}` from the next call on, in modules loaded before or after. `true` switches WASM back on. Anything but a boolean throws a `TypeError`. A `wasm function` has no fallback and is not affected. |
+| `isWasmEnabled(): boolean`           | The switch: `false` after `setWasmEnabled(false)`, otherwise `true`. |
+| `wasmStatus(): WasmStatus`           | A copy of `{ enabled, modules }`: the switch, and one `{ ids, functions, state, reason? }` per loaded module, in load order. |
+
+A module's `ids` are the block ids `result.wasmCompiled` reported when it was transpiled, and
+`functions` are the names of the `wasm function`s compiled into it. Ids carry a hash of their
+module's source, so two different modules on one page never share one. `state` is one of:
+
+- **`ready`**: instantiated. Its inline blocks run as WebAssembly unless WASM is switched off;
+  its `wasm function`s always do.
+- **`pending`**: still compiling asynchronously (a browser main thread with a module over
+  4KB). Its blocks run their fallback until it is ready; a `wasm function` called now throws.
+- **`failed`**: it could not instantiate, and `reason` says why. Its blocks run their fallback
+  for good, and a `wasm function` throws when called.
+
+An inline block runs as WebAssembly exactly when `enabled` is true and its module is `ready`.
+
+```typescript
+import { wasmReady, wasmStatus, setWasmEnabled } from 'tjs-lang/runtime'
+import { mean } from './kernels.js' // emitted by tjs
+
+await wasmReady()
+const { enabled, modules } = wasmStatus()
+for (const m of modules) {
+  if (m.state === 'failed') console.warn('running the JS fallback:', m.reason)
+}
+const allWasm = enabled && modules.every((m) => m.state === 'ready')
+
+const xs = new Float32Array([1, 2, 3, 4, 5])
+const inWasm = mean(xs, 5)
+setWasmEnabled(false) // every inline block runs its fallback
+const inFallback = mean(xs, 5)
+setWasmEnabled(true)
+console.log(allWasm, inWasm === inFallback)
+```
+
+**State is per realm.** It lives on the global object, so a page, each iframe, each worker and
+each `node:vm` context has its own modules and its own switch, and calling these functions in a
+host page says nothing about code running in an iframe. Each function takes another realm's
+global object as an optional last argument: `setWasmEnabled(false, iframe.contentWindow)`,
+`await wasmReady(iframe.contentWindow)`, `wasmStatus(vmContext)`. That reaches a same-origin
+iframe or a `vm` context; a cross-origin iframe throws on access, and a worker can only be asked
+from inside it. Within one realm, every emitted module and every copy of the runtime agree.
+
+**The globals are internal.** Emitted code keeps this state in `globalThis.__tjs_wasm_pending`,
+`__tjs_wasm_ready`, `__tjs_wasm_enabled` and `__tjs_wasm_modules`, and the functions read and
+write exactly those, so emitted output imports nothing and stays standalone. Before 0.14.1 the
+first three were the only interface, and they still work: `globalThis.__tjs_wasm_enabled =
+false` in a browser console or a live example still switches WASM off.
+Write new code against the functions, because the globals may be renamed. Modules emitted
+before 0.14.1 are still awaited by `wasmReady()` and still obey the switch, but `wasmStatus()`
+does not list them.
+
+**The flight recorder keeps the history; `wasmStatus()` is the current state.** Each failure is
+also recorded once in `__tjs.records({ source: 'wasm' })`, with the module's `ids` in its `data`,
+alongside notices such as a typed array copied on every call. The status is kept separately
+because the recorder records only when a runtime is installed, holds the last 64 entries, and
+is emptied by `clearErrors()`.
 
 ### Top-level declarations
 

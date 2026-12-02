@@ -607,18 +607,22 @@ the first call already runs in WASM. There is one exception. On a browser's main
 engine refuses to compile a module over 4KB synchronously, so TJS compiles it asynchronously,
 and every `wasm { }` block runs its `fallback` until the module is ready.
 
-`globalThis.__tjs_wasm_ready()` returns a promise that resolves once every module on the page
-has instantiated, at once if they already have. You do not need to work out whether your
-modules are over 4KB: in browser code, await it once, at the top level of your entry module,
-after its imports and before anything calls a kernel:
+`wasmReady()`, from `tjs-lang/runtime`, returns a promise that resolves once every module on
+the page has instantiated, at once if they already have. You do not need to work out whether
+your modules are over 4KB: in browser code, await it once, at the top level of your entry
+module, after its imports and before anything calls a kernel:
 
 ```javascript
 // main.js (or main.tjs), loaded with <script type="module">
+import { wasmReady } from 'tjs-lang/runtime'
 import { startApp } from './app.js'
 
-await globalThis.__tjs_wasm_ready()
+await wasmReady()
 startApp()
 ```
+
+`wasmStatus()`, from the same module, says whether each module instantiated, and why not when it
+did not. DOCS-WASM, "The runtime API", has the details.
 
 ### No WebAssembly at all
 
@@ -638,7 +642,7 @@ TypeError: globalThis.__tjs_wasm_1q2w3e_sq is not a function
 ```
 
 That happens in a runtime with no `WebAssembly`, after a refused instantiation, and on a
-browser main thread when a large module is called before `__tjs_wasm_ready()` resolves.
+browser main thread when a large module is called before `wasmReady()` resolves.
 
 If your code must run everywhere, give the kernel a fallback by calling it from a `wasm { }`
 block. The block calls the `wasm function` inside WASM, and when WASM is not available the
@@ -665,7 +669,10 @@ delete globalThis.__tjs_wasm_enabled
 `globalThis.__tjs_wasm_enabled = false` forces every block to run its `fallback`, even when the
 WASM is loaded. Use it to check that the two paths agree, or to benchmark one against the
 other. Delete it, or set it back to `true`, to switch WASM on again. It affects only blocks; a
-`wasm function` has no other path to switch to.
+`wasm function` has no other path to switch to. In your own modules, call
+`setWasmEnabled(false)` and `setWasmEnabled(true)` from `tjs-lang/runtime` instead: they set
+the same switch, whose name is internal and may change. The examples on this page set the
+global directly, which still works.
 
 ```tjs:inline
 function mean(! xs: Float32Array, len: 0):! 0.0 {

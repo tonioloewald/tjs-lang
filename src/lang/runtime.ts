@@ -88,6 +88,18 @@ export const TJS_VERSION: string = pkg.version
 
 export { RUNTIME_ABI }
 
+// WASM readiness, the enable switch and per-module status (#11). Dependency-free, over the
+// globals the emitted bootstrap writes, so emitted code keeps not importing anything.
+export {
+  wasmReady,
+  isWasmEnabled,
+  setWasmEnabled,
+  wasmStatus,
+  type WasmStatus,
+  type WasmModuleStatus,
+  type WasmModuleState,
+} from './wasm-runtime'
+
 /**
  * Well-known symbol for custom equality.
  *
