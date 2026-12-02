@@ -414,12 +414,46 @@ Enum Color 'CSS color' {
   Blue = 'blue'
 }
 
-// Discriminated union -- like tagged unions or sum types
-const Shape = Union('kind', {
-  circle: { radius: 0 },
-  rectangle: { width: 0, height: 0 }
+// A union of Types -- "is this one of these?"
+Type Circle { example: { kind: Exactly('circle'), radius: 1.0 } }
+Type Rect { example: { kind: Exactly('rect'), width: 1.0, height: 1.0 } }
+Union Shape 'a 2D shape' { Circle, Rect }
+
+function area(s: Shape) {
+  return s.kind == 'circle' ? Math.PI * s.radius ** 2 : s.width * s.height
+}
+
+area({ kind: 'rect', width: 2, height: 3 }) // 6
+area({ kind: 'tri', a: 1 })                 // MonadicError
+area(null)                                  // MonadicError, not a TypeError
+
+// Discriminated union -- the tag picks the variant, like tagged unions or sum types
+const Tagged = Union('kind', {
+  circle: { radius: 1.5 },
+  rectangle: { width: 1.5, height: 1.5 },
 })
+
+Tagged.check({ kind: 'circle', radius: 2 }) // true
+Tagged.check({ kind: 'circle' })            // false: no radius
+Tagged.check({ kind: 'tri' })               // false: not a variant
 ```
+
+A `Union` member is a literal value or the name of a Type. A literal is compared with `==`;
+a Type checks with its own `.check`, so `Shape` accepts any circle or rectangle and nothing
+else. Members can be mixed: `{ Circle | 'none' }` accepts a circle or the string `'none'`.
+A member Type may be declared after the union, and a name the file neither declares nor
+imports is a compile error.
+
+`Union('kind', { … })` is the discriminated form: a value passes only if it is an object
+whose `kind` names one of the variants and which matches that variant. Each variant is an
+example shape or a Type. The shapes are ordinary values, so `0.0` there is the integer 0;
+write `1.5` for "any number", or make each variant a Type (`Union('kind', { circle: Circle,
+rect: Rect })`), where `0.0` means a float. `Exactly('circle')` is what makes `kind` a tag in
+`Circle` above: an example of `'circle'` alone would mean "any string".
+
+Both are runtime types: call `.check(v)`, name them as a parameter type, and get JSON Schema
+from `.toJSONSchema()` (`anyOf` for the first, `oneOf` with the tag as a `const` for the
+second).
 
 ### Generics
 

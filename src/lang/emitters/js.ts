@@ -429,7 +429,12 @@ function extractFunctionTypeInfo(
   /** Bindings imported into this module — checkable at runtime, not statically. See #46. */
   importedNames?: Set<string>,
   /** The source `func`'s offsets index (to read a destructured parameter's shape marker). */
-  preprocessedSource?: string
+  preprocessedSource?: string,
+  /**
+   * Module-level `const`s that may hold a runtime type (`const Shape = Union(…)`), and the
+   * ones an annotation actually named — those get a TDZ sentinel. See `declared-binding`.
+   */
+  typeBindings?: { names: Set<string>; used: Set<string> }
 ): { types: TJSTypeInfo; warnings: string[] } {
   const warnings: string[] = []
 
@@ -886,6 +891,18 @@ function extractFunctionTypeInfo(
       }
       continue
     }
+    // A module-level `const` that may hold a runtime type (`const Shape = Union(…)`, #45): the
+    // same runtime check as an import, plus a TDZ sentinel. It used to degrade with this
+    // warning, so the documented discriminated union checked nothing.
+    if (annotated && typeBindings?.names.has(String(annotated))) {
+      typeBindings.used.add(String(annotated))
+      descriptor.type = {
+        kind: 'declared-binding',
+        typeName: String(annotated),
+        ...(descriptor.type?.nullable ? { nullable: true } : {}),
+      }
+      continue
+    }
     if (annotated) {
       warnings.push(
         `'${name}: ${annotated}' could not be resolved to a runtime type, so it is ` +
@@ -905,7 +922,8 @@ function extractFunctionTypeInfo(
   const resolvable = (t: any): boolean =>
     !t?.unresolved ||
     !!declaredTypes?.has(String(t.unresolved)) ||
-    !!importedNames?.has(String(t.unresolved))
+    !!importedNames?.has(String(t.unresolved)) ||
+    !!typeBindings?.names.has(String(t.unresolved))
   const promoteReturn = (t: any): any => {
     if (!t || typeof t !== 'object') return t
     if (t.unresolved && declaredTypes?.has(String(t.unresolved)))
@@ -916,6 +934,14 @@ function extractFunctionTypeInfo(
         typeName: String(t.unresolved),
         ...(t.nullable ? { nullable: true } : {}),
       }
+    if (t.unresolved && typeBindings?.names.has(String(t.unresolved))) {
+      typeBindings.used.add(String(t.unresolved))
+      return {
+        kind: 'declared-binding',
+        typeName: String(t.unresolved),
+        ...(t.nullable ? { nullable: true } : {}),
+      }
+    }
     if (t.kind === 'union' && Array.isArray(t.members)) {
       const leaves = (u: any): any[] =>
         u?.kind === 'union' ? u.members.flatMap(leaves) : [u]
@@ -1114,7 +1140,8 @@ function generateInlineValidationCode(
       // A declared Type says WHERE it failed (#3597): `__why` explains on this path only.
       const T =
         (param.type.kind === 'declared' ||
-          param.type.kind === 'declared-import') &&
+          param.type.kind === 'declared-import' ||
+          param.type.kind === 'declared-binding') &&
         param.type.typeName &&
         /^[A-Za-z_$][\w$]*$/.test(param.type.typeName)
           ? param.type.typeName
@@ -1458,8 +1485,44 @@ const preludeHash = () => fullPrelude().hash
  * reported, so a browser-only global may be: the message says so.
  */
 function undeclaredExampleRefs(program: any): string[] {
-  const bound = new Set<string>()
   const refs = new Map<string, string>()
+  const root = (n: any): any =>
+    n?.type === 'MemberExpression' ? root(n.object) : n
+  walk.full(program, (n: any) => {
+    if (n.type !== 'CallExpression') return
+    // `__tjs_rt.__k('ref', "label", () => path)`, as markExampleKinds writes it.
+    const c = n.callee
+    const [kind, label, thunk] = n.arguments
+    if (
+      c?.type === 'MemberExpression' &&
+      c.object?.type === 'Identifier' &&
+      c.object.name === RT_NS &&
+      c.property?.name === '__k' &&
+      kind?.value === 'ref' &&
+      thunk?.type === 'ArrowFunctionExpression'
+    ) {
+      const r = root(thunk.body)
+      if (r?.type === 'Identifier' && !refs.has(r.name))
+        refs.set(r.name, String(label?.value ?? r.name))
+    }
+  })
+  if (!refs.size) return []
+  const bound = boundNames(program)
+  const out: string[] = []
+  for (const [name, label] of refs) {
+    if (bound.has(name) || name in globalThis) continue
+    out.push(
+      `A Type example names '${label}', which this file does not declare or import, so ` +
+        `unless it is a global where the code runs, that member is unchecked. Declare it ` +
+        `(Type ${name} = …) or import it.`
+    )
+  }
+  return out
+}
+
+/** Every name bound anywhere in the file: declarations in any scope, parameters, imports. */
+function boundNames(program: any): Set<string> {
+  const bound = new Set<string>()
   const bind = (p: any): void => {
     if (!p) return
     if (p.type === 'Identifier') bound.add(p.name)
@@ -1470,8 +1533,6 @@ function undeclaredExampleRefs(program: any): string[] {
     else if (p.type === 'AssignmentPattern') bind(p.left)
     else if (p.type === 'RestElement') bind(p.argument)
   }
-  const root = (n: any): any =>
-    n?.type === 'MemberExpression' ? root(n.object) : n
   walk.full(program, (n: any) => {
     switch (n.type) {
       case 'VariableDeclarator':
@@ -1495,36 +1556,67 @@ function undeclaredExampleRefs(program: any): string[] {
       case 'CatchClause':
         bind(n.param)
         break
-      case 'CallExpression': {
-        // `__tjs_rt.__k('ref', "label", () => path)`, as markExampleKinds writes it.
-        const c = n.callee
-        const [kind, label, thunk] = n.arguments
-        if (
-          c?.type === 'MemberExpression' &&
-          c.object?.type === 'Identifier' &&
-          c.object.name === RT_NS &&
-          c.property?.name === '__k' &&
-          kind?.value === 'ref' &&
-          thunk?.type === 'ArrowFunctionExpression'
-        ) {
-          const r = root(thunk.body)
-          if (r?.type === 'Identifier' && !refs.has(r.name))
-            refs.set(r.name, String(label?.value ?? r.name))
-        }
-        break
-      }
     }
   })
-  const out: string[] = []
-  for (const [name, label] of refs) {
-    if (bound.has(name) || name in globalThis) continue
-    out.push(
-      `A Type example names '${label}', which this file does not declare or import, so ` +
-        `unless it is a global where the code runs, that member is unchecked. Declare it ` +
-        `(Type ${name} = …) or import it.`
+  return bound
+}
+
+/**
+ * A `Union` declaration member that names nothing (#45). The declaration form reads a bare
+ * name when the union is first CHECKED, as a type member (or a value, if it turns out not to
+ * be a runtime type). A name the file never declares or imports would throw a ReferenceError
+ * there, which the union cannot tell from a binding still in TDZ, so it would leave itself
+ * UNCHECKED. A typo must not do that silently: it is a transpile error. Unlike a Type example's
+ * reference (a warning, above), a host global is not accepted by bare name; `globalThis.Name`
+ * says where it comes from.
+ *
+ * Matches only the thunk form (`__tjs_rt.Union('…', () => [ … ])`), which only the declaration
+ * transform writes; an all-literal union has no names in it.
+ *
+ * Returns whether the file needs the FULL inline `Union` (type members, the thunk form, the
+ * discriminated form, and `__match`): it does if it has a thunk-form declaration or mentions
+ * `Union` itself anywhere — a call, an alias, an argument. A file whose only unions are
+ * all-literal declarations (`__tjs_rt.Union('…', [ … ])`, which names no `Union` identifier)
+ * gets the small value-only stub, which is all those calls can reach.
+ */
+function checkUnions(program: any, source: string, filename: string): boolean {
+  let bound: Set<string> | null = null
+  let full = false
+  walk.full(program, (n: any) => {
+    if (n.type === 'Identifier' && n.name === 'Union') full = true
+    if (n.type !== 'CallExpression') return
+    const c = n.callee
+    const thunk = n.arguments[1]
+    if (
+      c?.type !== 'MemberExpression' ||
+      c.object?.type !== 'Identifier' ||
+      c.object.name !== RT_NS ||
+      c.property?.name !== 'Union' ||
+      thunk?.type !== 'ArrowFunctionExpression' ||
+      thunk.body?.type !== 'ArrayExpression'
     )
-  }
-  return out
+      return
+    full = true
+    for (const m of thunk.body.elements) {
+      if (m?.type !== 'Identifier') continue
+      if (m.name === 'undefined' || m.name === 'NaN' || m.name === 'Infinity')
+        continue
+      bound ??= boundNames(program)
+      if (bound.has(m.name)) continue
+      throw new TJSSyntaxError(
+        `Union member '${m.name}' is not declared or imported in this file. A Union ` +
+          `member is a literal value ('a', 1, true, null) or the name of a Type: declare ` +
+          `it (Type ${m.name} { example: … }) or import it. For a global, write ` +
+          `globalThis.${m.name}.`,
+        // The declaration's LINE: the transform writes it as one line, so a column in the
+        // emitted text would point at nothing the author wrote.
+        { line: m.loc?.start?.line ?? 1, column: 0 },
+        source,
+        filename
+      )
+    }
+  })
+  return full
 }
 
 export function transpileToJS(
@@ -1595,6 +1687,7 @@ export function transpileToJS(
   // can surface them at the site — "turn all doubt into guidance".
   warnings.push(...preprocessed.modeWarnings)
   warnings.push(...undeclaredExampleRefs(program))
+  const unionFull = checkUnions(program, originalSource ?? source, filename)
 
   // Mirror unverifiable Type/Generic predicates into `warnings` (they still
   // compile — as plain functions — but aren't fuel-bounded / safe on untrusted
@@ -1693,6 +1786,38 @@ export function transpileToJS(
     if (n.type !== 'ImportDeclaration') continue
     for (const spec of n.specifiers ?? []) {
       if (spec.local?.name) importedNames.add(spec.local.name)
+    }
+  }
+
+  /**
+   * Module-level `const X = …` whose initialiser can produce a runtime type: a call
+   * (`Union('kind', {…})`, `Nullable(TEmail)`, `Box(0)`), a name or a member path. An
+   * annotation naming one is checked at runtime with the binding's own `.check`, and left
+   * unchecked if it turns out not to be a runtime type (`declared-binding`, #45). A literal,
+   * object, array or function initialiser cannot be a runtime type, so it still warns.
+   */
+  const typeBindings = { names: new Set<string>(), used: new Set<string>() }
+  for (const node of (program as any).body) {
+    const decl =
+      node.type === 'VariableDeclaration'
+        ? node
+        : node.type === 'ExportNamedDeclaration' &&
+          node.declaration?.type === 'VariableDeclaration'
+        ? node.declaration
+        : null
+    if (decl?.kind !== 'const') continue
+    for (const d of decl.declarations) {
+      const init = d.init?.type
+      const name = d.id?.type === 'Identifier' ? d.id.name : null
+      if (
+        name &&
+        (init === 'CallExpression' ||
+          init === 'Identifier' ||
+          init === 'MemberExpression') &&
+        !preprocessed.declaredTypes?.has(name) &&
+        !importedNames.has(name)
+      )
+        typeBindings.names.add(name)
     }
   }
 
@@ -1801,7 +1926,8 @@ export function transpileToJS(
       preprocessed.declaredTypes,
       preprocessed.requiredValueOffsets,
       importedNames,
-      preprocessed.source
+      preprocessed.source,
+      typeBindings
     )
     // The shape marker is not code: it leaves the output whether or not checks are emitted.
     // (Inside a defaulted parameter it falls within the span a relocation replaces, and
@@ -2168,25 +2294,28 @@ export function transpileToJS(
   // `var` hoists and initialises to `undefined`, so the sentinel is readable from scope
   // entry and the guard short-circuits. Emitted immediately AFTER the declaration, so it
   // only becomes true once the type really exists.
-  for (const typeName of preprocessed.declaredTypes ?? []) {
-    for (const node of program.body as any[]) {
-      const decl =
-        node.type === 'VariableDeclaration'
-          ? node
-          : node.type === 'ExportNamedDeclaration' &&
-            node.declaration?.type === 'VariableDeclaration'
-          ? node.declaration
-          : null
-      if (!decl) continue
-      if (!decl.declarations?.some((d: any) => d.id?.name === typeName))
-        continue
-      insertions.push({
-        position: node.end,
-        text: `\nvar ${sentinelName(typeName)} = true;`,
-      })
-      break
+  const insertSentinels = (names: Iterable<string>): void => {
+    for (const typeName of names) {
+      for (const node of program.body as any[]) {
+        const decl =
+          node.type === 'VariableDeclaration'
+            ? node
+            : node.type === 'ExportNamedDeclaration' &&
+              node.declaration?.type === 'VariableDeclaration'
+            ? node.declaration
+            : null
+        if (!decl) continue
+        if (!decl.declarations?.some((d: any) => d.id?.name === typeName))
+          continue
+        insertions.push({
+          position: node.end,
+          text: `\nvar ${sentinelName(typeName)} = true;`,
+        })
+        break
+      }
     }
   }
+  insertSentinels(preprocessed.declaredTypes ?? [])
 
   // Class METHOD parameters get the same treatment, and used not to.
   //
@@ -2413,7 +2542,8 @@ export function transpileToJS(
       preprocessed.declaredTypes,
       preprocessed.requiredValueOffsets,
       importedNames,
-      preprocessed.source
+      preprocessed.source,
+      typeBindings
     )
     const relocation =
       types.isDestructuredParam && types.destructuredShape
@@ -2535,6 +2665,11 @@ export function transpileToJS(
       validateMethodParams(fn, `${ownerName}.${key}`)
     },
   })
+
+  // The same sentinels for a `const` an annotation named (`declared-binding`, #45). Only
+  // those: every `const x = f()` in a file could be one, and none of the rest needs it.
+  // Here, after every function and method has been read, so `used` is complete.
+  insertSentinels(typeBindings.used)
 
   walk.simple(program as any, {
     MethodDefinition(node: any) {
@@ -2714,6 +2849,8 @@ export function transpileToJS(
     FULL_PRELUDE || /\bFunctionPredicate\(/.test(code)
   const needsEnum = FULL_PRELUDE || /\bEnum\(/.test(code)
   const needsUnion = FULL_PRELUDE || /\bUnion\(/.test(code)
+  /** The whole `Union` (types, thunks, discriminated) and the `__match` it uses — see checkUnions. */
+  const needsUnionFull = needsUnion && (FULL_PRELUDE || unionFull)
   // Example-kind markers (`markExampleKinds`): what a Type example means where its runtime
   // value cannot say it — `0.0`, `+0`, `a | b`, `string`, a forward reference. Only files
   // that contain one pay for the helpers, and only they get the unwrapping `Type` and the
@@ -3065,7 +3202,9 @@ export function transpileToJS(
       )
     }
 
-    if (needsType || needsGeneric) {
+    // The full `Union` needs the matcher too: a discriminated union's variant is an example
+    // shape (#45). `Type` itself is still emitted only for files that declare one.
+    if (needsType || needsGeneric || needsUnionFull) {
       // `check` matches the value against the EXAMPLE, structurally.
       //
       // It used to be `typeof v === typeof ex`, which for an object example means
@@ -3178,19 +3317,20 @@ export function transpileToJS(
         needsRefDefaults
           ? `Object.defineProperty(f,'default',{get(){const y=__kDefault(f,${x});return y===__kCycle&&!__kDB.size?undefined:y},enumerable:true,configurable:true});`
           : ''
-      inlineParts.push(
-        `function Type(d,p,e){const t={description:d,__runtimeType:true};let dx;if(typeof p==='function'){t.check=p;dx=e??null;${defaultOf(
-          'dx'
-        )}${
-          needsSolver
-            ? 'if(p.__g&&p.__ex!==undefined){t.__pred=p.__g;t.__ex=p.__ex}'
-            : ''
-        }}else{const ex=e??p;dx=ex;${defaultOf(
-          'ex'
-        )}t.__ex=ex;t.check=v=>__match(v,ex)}${typeExtras}const f=__pred(t,d);${lazyDefault(
-          'dx'
-        )}return f}`
-      )
+      if (needsType || needsGeneric)
+        inlineParts.push(
+          `function Type(d,p,e){const t={description:d,__runtimeType:true};let dx;if(typeof p==='function'){t.check=p;dx=e??null;${defaultOf(
+            'dx'
+          )}${
+            needsSolver
+              ? 'if(p.__g&&p.__ex!==undefined){t.__pred=p.__g;t.__ex=p.__ex}'
+              : ''
+          }}else{const ex=e??p;dx=ex;${defaultOf(
+            'ex'
+          )}t.__ex=ex;t.check=v=>__match(v,ex)}${typeExtras}const f=__pred(t,d);${lazyDefault(
+            'dx'
+          )}return f}`
+        )
     }
     if (needsGeneric) {
       // A generic's predicate receives (value, ...typeChecks) — its type params
@@ -3237,9 +3377,66 @@ export function transpileToJS(
       )
     }
     if (needsUnion) {
-      inlineParts.push(
-        `function Union(d,...v){const vals=v.flat();return __pred({description:d,check:x=>__oneOf(x,vals),values:vals,__runtimeType:true${setSchema}},d)}`
-      )
+      // "Is this one of these?" (#45) — the same rules as the library's `Union`
+      // (src/types/Type.ts), held to one corpus by discriminated-union.test.ts:
+      //
+      //   Union(d, [members])        a member that is a runtime type is checked with its own
+      //                              `.check`; any other member is a value, compared with
+      //                              `__oneOf` (the language's `==`). Mixed lists accept either.
+      //   Union(d, () => [members])  what `Union Shape 'd' { Circle, Rect }` compiles to: read
+      //                              when first checked, so a member Type may be declared
+      //                              after the union. Still in TDZ there: unchecked, recorded.
+      //   Union(key, { tag: shape }) a discriminated union. Only an object whose `[key]` is a
+      //                              string naming an OWN variant, and which satisfies that
+      //                              variant (`__match`: an example shape or a runtime type).
+      //                              `null` and non-objects are refused, never thrown on.
+      //
+      // The block form used to read `{ Circle, Rect }` as two VALUES, so no shape was ever a
+      // member; the function form was a one-member value union whose member was the variants
+      // object, so it accepted nothing.
+      // The top-level `$defs` frame `Type.toJSONSchema` keeps (#4119), as statements.
+      const J = (body: string) =>
+        `const top=!__jsDefs;if(top)__jsDefs={defs:{},rec:new Set()};try{const s=${body};return top&&Object.keys(__jsDefs.defs).length?{...s,$defs:__jsDefs.defs}:s}finally{if(top)__jsDefs=null}`
+      const discSchema = needsExampleSchema
+        ? `,toJSONSchema:()=>{${J(
+            `{oneOf:ks.map(k=>{const m=o[k],s=T(m)?(typeof m.toJSONSchema==='function'?m.toJSONSchema():{}):__ex2js(m),c={const:k};return s&&s.type==='object'&&s.properties?{...s,properties:{[d]:c,...s.properties,[d]:c},required:[d,...(s.required||[]).filter(q=>q!==d)]}:{allOf:[s,{type:'object',properties:{[d]:c},required:[d]}]}})}`
+          )}}`
+        : ''
+      const memberSchema = needsExampleSchema
+        ? `,toJSONSchema:()=>{if(!r())return{};if(!ts.length)return{enum:vs};${J(
+            `(()=>{const a=vs.length?[{enum:vs}]:[];for(const m of ts)a.push(typeof m.toJSONSchema==='function'?m.toJSONSchema():{});return a.length===1?a[0]:{anyOf:a}})()`
+          )}}`
+        : ''
+      // A file whose only unions are all-literal declarations gets the value-only stub: those
+      // calls carry literals and nothing else (see checkUnions). Same value rule as the full
+      // one — `__oneOf`, `undefined` read as `null` — which discriminated-union.test.ts pins.
+      if (!needsUnionFull)
+        inlineParts.push(
+          `function Union(d,...v){const vals=v.flat(),vs=vals.map(m=>m===undefined?null:m);return __pred({description:d,check:x=>__oneOf(x,vs),values:vals,__runtimeType:true${
+            needsExampleSchema ? ',toJSONSchema:()=>({enum:vs})' : ''
+          }},d)}`
+        )
+      else
+        inlineParts.push(
+          `function Union(d,...v){const o=v.length===1?v[0]:void 0,T=m=>!!m&&(typeof m==='object'||typeof m==='function')&&!!m.__runtimeType&&typeof m.check==='function';` +
+            `if(o&&typeof o==='object'&&!Array.isArray(o)&&!o.__runtimeType&&(Object.getPrototypeOf(o)===Object.prototype||Object.getPrototypeOf(o)===null)){const ks=Object.keys(o),ds=d+': '+ks.join(' | ');return __pred({description:ds,discriminant:d,variants:o,__runtimeType:true,check:x=>{if(!x||typeof x!=='object'||Array.isArray(x))return false;const g=__ub(__proj(x[d]));return typeof g==='string'&&ks.indexOf(g)!==-1&&__match(x,o[g])}${discSchema}},ds)}` +
+            `const lz=typeof o==='function'&&!o.__runtimeType?o:null;let ms=null,vs=[],ts=[],w=0,ux;const r=()=>{if(ms)return true;let a;if(lz){try{a=[].concat(lz())}catch(e){if(e instanceof ReferenceError)return false;throw e}}else a=v.flat();ms=a;vs=a.filter(m=>!T(m)).map(m=>m===undefined?null:m);ts=a.filter(T);${
+              needsKind
+                ? "ux=__k('union',void 0,vs.length?ts.concat(__k('set',vs[0],vs)):ts);"
+                : ''
+            }return true};r();` +
+            `const f=__pred({description:d,check:x=>{if(!r()){if(!w){w=1;try{const R=typeof __tjs!=='undefined'&&__tjs&&__tjs.record?__tjs:globalThis.__tjs;R?.record?.({source:'type',severity:'warning',message:'Union \\''+d+'\\' names a member that is not initialised yet where it is checked, so the union is UNCHECKED there.'})}catch(e){}}return true}return __oneOf(x,vs)||ts.some(m=>m.check(x)===true)},__runtimeType:true${memberSchema}},d);` +
+            `Object.defineProperty(f,'values',{get:()=>r()?ms:[],enumerable:true,configurable:true});${
+              // Seen through by the recursive-Type solver (`__kNorm` reads a runtime type's
+              // `__ex`), so `Union Tree 'a tree' { Leaf, Branch }` with `kids: [Tree]` in
+              // `Branch` checks deep and cyclic data as `Type Tree = Leaf | Branch` does,
+              // instead of recursing on the JS stack. Only where markers exist: a union can
+              // recur only through a `ref` marker in a member's example.
+              needsKind
+                ? "Object.defineProperty(f,'__ex',{get:()=>r()?ux:void 0,configurable:true});"
+                : ''
+            }return f}`
+        )
     }
     // Exactly — a closed set of VALUES, for literals and discriminants. Emitted as a value
     // (not just a type annotation) because it appears INSIDE a Type's example object, which
@@ -3356,12 +3553,12 @@ export function transpileToJS(
     if (needsIsNot) rtExports.push('IsNot')
     if (needsExampleSchema) rtExports.push('__ex2js')
     if (needsOneOf) rtExports.push('__oneOf')
-    if (needsType || needsGeneric) rtExports.push('__match')
+    if (needsType || needsGeneric || needsUnionFull) rtExports.push('__match')
     if (needsType) rtExports.push('Type')
-    // Mirrors the DEFINITION condition exactly (the helpers live in the Type/Generic block).
+    // Mirrors the DEFINITION condition exactly (the helpers live in the matcher's block).
     // `needsKind` is a substring test, so a file that merely MENTIONS `__tjs_rt.__k(` in a
     // string had these names exported undefined — a ReferenceError at load.
-    if (needsKind && (needsType || needsGeneric)) {
+    if (needsKind && (needsType || needsGeneric || needsUnionFull)) {
       rtExports.push('__k', '__unk')
       if (needsExampleSchema) rtExports.push('__kjs')
     }
@@ -4837,6 +5034,18 @@ function generateTypeCheckExpr(
       const n = (type as { typeName?: string }).typeName
       check = n
         ? `(${n} && typeof ${n}.check === 'function' && ${n}.check(${fieldPath}) !== true)`
+        : null
+      break
+    }
+    case 'declared-binding': {
+      // A module-level `const` that may hold a runtime type (#45): the import's runtime shape
+      // guard, behind the `declared` sentinel, because unlike an import binding a `const` is
+      // in TDZ until its line runs (see the `declared` case for why `typeof` cannot guard it).
+      const n = (type as { typeName?: string }).typeName
+      check = n
+        ? `(typeof ${sentinelName(n)} !== 'undefined' && ${sentinelName(
+            n
+          )} && ${n} && typeof ${n}.check === 'function' && ${n}.check(${fieldPath}) !== true)`
         : null
       break
     }

@@ -185,12 +185,12 @@ outside a signature.
 ## Building types from other types
 
 `Nullable`, `Optional`, `TPair` and `TRecord` take types and return a new type. To use the
-result as a parameter type, give it a name with a `Type` declaration (introduced in
-[Declarations](/declarations/)), whose `example` can be the call. The declaration is not
-optional: the compiler resolves a parameter type only when it is imported or declared with
-`Type`, `Generic`, `Union` or `Enum` in the file, so `const MaybeEmail = Nullable(TEmail)`
-makes a working type, but `p: MaybeEmail` is not checked. The compiler warns that the
-annotation "could not be resolved to a runtime type".
+result as a parameter type, give it a name: a `Type` declaration (introduced in
+[Declarations](/declarations/)) whose `example` is the call, as below, or a top-level
+`const`, as in `const MaybeEmail = Nullable(TEmail)`. The compiler cannot know what a call
+returns, so a parameter named after a `const` (`p: MaybeEmail`) is checked when the program
+runs, by the value's own check. If the value turns out not to be a type, the parameter is
+not checked.
 
 ```tjs:inline
 import { TEmail, TString, TNumber, TInteger, TPair, TRecord, Nullable, Optional } from 'tjs-lang'
@@ -248,11 +248,11 @@ though TJS's `==` treats them as equal, which is why `assign` can still test
 
 `TArray(T)` (an array whose every item is a `T`) and `Union(A, B, …)` (any one of several
 types) work the same way. (`Union` is also a declaration form,
-`Union Direction 'a direction' 'north' | 'south'`, for a named set of values; see
-[Declarations](/declarations/). The imported function combines types; the declaration lists
-values.) The arguments may be built-in types, types you declared, or example values, and an
-example value means what it always means: `TPair('', 0.0)` is the same type as
-`TPair(TString, TNumber)`, while `TPair('', 0)` accepts only an integer in its second slot.
+`Union Direction 'a direction' 'north' | 'south'`, for a named set of values or types; see
+[Declarations](/declarations/).) The arguments may be built-in types, types you declared, or
+example values, and an example value means what it always means: `TPair('', 0.0)` is the
+same type as `TPair(TString, TNumber)`, while `TPair('', 0)` accepts only an integer in its
+second slot.
 
 Built-in types also work inside a `Type` example's object. That is how you describe data
 that arrives from outside your program, as JSON from an API or a file, before any of your
@@ -668,9 +668,11 @@ false
 - **`p: TEmail | null` on a parameter currently checks only `TEmail`**, so `null` is
   refused. Declare `Type MaybeEmail { example: Nullable(TEmail) }` and use that. Inside a
   `Type` example, `TEmail | null` works as written.
-- **A combinator needs a `Type` declaration to be a parameter type.**
-  `p: MaybeEmail` where `const MaybeEmail = Nullable(TEmail)` is not checked; the compiler
-  warns (see [Building types from other types](#building-types-from-other-types)).
+- **A combinator named by a `const` is checked when the program runs.** For
+  `p: MaybeEmail` where `const MaybeEmail = Nullable(TEmail)`, the compiler cannot know what
+  the call returns, so the value's own check runs at each call (see
+  [Building types from other types](#building-types-from-other-types)). A `Type`
+  declaration also documents the type and puts it in the generated `.d.ts`.
 - **`Optional(T)` in an object example does not make the member optional.** It allows the
   value `undefined`, but the key must still be there. To let a caller leave a member out,
   write `T | undefined`, as `Profile` does with `homepage`.

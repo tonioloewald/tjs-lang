@@ -185,6 +185,19 @@ export function paint(c: Color): '' { return c }
 `)
     expect(diagnose(dts)).toEqual([])
   })
+
+  it('a Union of Types declares the TypeScript union, and compiles (#45)', () => {
+    const dts = dtsFor(`
+export Type Circle { example: { kind: Exactly('circle'), r: 0.0 } }
+export Type Rect { example: { kind: Exactly('rect'), w: 0.0, h: 0.0 } }
+export Union Shape 'a 2D shape' { Circle, Rect }
+export function area(s: Shape):! 0.0 { return 1 }
+export const Tagged = Union('kind', { circle: { r: 1.5 } })
+export function radius(t: Tagged):! 0.0 { return 1 }
+`)
+    expect(dts).toContain('type Shape = Circle | Rect')
+    expect(diagnose(dts)).toEqual([])
+  })
 })
 
 describe('the type alias carries the example, not the description', () => {

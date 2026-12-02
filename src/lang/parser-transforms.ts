@@ -14,6 +14,7 @@ import {
   scanLiterals,
   matchingBrace,
   splitTopLevelTrimmed,
+  stripComments,
   isRegexStart,
   findRegexEnd,
 } from '../strip-comments'
@@ -3355,12 +3356,22 @@ export function transformGenericDeclarations(
  *   Union Direction 'cardinal direction' {
  *     'up' | 'down' | 'left' | 'right'
  *   }
+ *   Union Shape 'a 2D shape' { Circle, Rect }
  *
  * Transforms to:
  *   const Direction = Union('cardinal direction', ['up', 'down', 'left', 'right'])
+ *   const Shape = Union('a 2D shape', () => [Circle, Rect])
  *
  * Also supports inline form:
  *   Union Direction 'cardinal direction' 'up' | 'down' | 'left' | 'right'
+ *
+ * Members are separated by `|`, `,` or newlines. A LITERAL member (`'up'`, `1`, `true`,
+ * `null`, `undefined`) is a value; any other member — the name of a Type, an imported binding,
+ * `shapes.Circle` — is read when the union is first CHECKED (the thunk form), so a member Type
+ * may be declared after the union, and at runtime it is a type member if it is a runtime type
+ * and a value otherwise (#45). The emitter refuses a bare member name the file never declares
+ * or imports (`checkUnions` in emitters/js.ts). An all-literal union compiles to
+ * the eager form it always had.
  */
 export function transformUnionDeclarations(
   source: string,
@@ -3391,37 +3402,23 @@ export function transformUnionDeclarations(
 
       // Check what follows: block or inline values
       if (source[j] === '{') {
-        // Block form: Union Foo 'desc' { ... }
-        const bodyStart = j + 1
-        let depth = 1
-        let k = bodyStart
-
-        // Find matching closing brace
-        while (k < source.length && depth > 0) {
-          const char = source[k]
-          if (char === '{') depth++
-          else if (char === '}') depth--
-          k++
-        }
-
-        if (depth !== 0) {
+        // Block form: Union Foo 'desc' { ... }. The brace is matched on the MASKED view, so a
+        // `}` inside a string member does not end the block.
+        const close = matchingBrace(masked, j)
+        if (close === -1) {
           result += keep.emit(source[i])
           i++
           continue
         }
 
-        const blockBody = source.slice(bodyStart, k - 1).trim()
-        const blockEnd = k
-
-        // Parse values: 'a' | 'b' | 'c' or "a" | "b" or mixed
-        const values = parseUnionValues(blockBody)
+        const blockBody = source.slice(j + 1, close).trim()
         declaredTypes?.add(unionName)
         result += keep.emit(
-          `const ${unionName} = ${rt('Union')}('${description}', [${values.join(
-            ', '
-          )}])`
+          `const ${unionName} = ${rt('Union')}('${description}', ${unionMembers(
+            blockBody
+          )})`
         )
-        i = blockEnd
+        i = close + 1
         continue
       } else {
         // Inline form: Union Foo 'desc' 'a' | 'b' | 'c'
@@ -3437,12 +3434,11 @@ export function transformUnionDeclarations(
           .replace(/^\|\s*/, '')
 
         if (inlineValues) {
-          const values = parseUnionValues(inlineValues)
           declaredTypes?.add(unionName)
           result += keep.emit(
             `const ${unionName} = ${rt(
               'Union'
-            )}('${description}', [${values.join(', ')}])`
+            )}('${description}', ${unionMembers(inlineValues)})`
           )
           i = lineEnd
           continue
@@ -3457,22 +3453,66 @@ export function transformUnionDeclarations(
   return result
 }
 
-/**
- * Parse union values from a string like: 'a' | 'b' | 123 | true
- * Returns array of value literals as strings
- */
-function parseUnionValues(input: string): string[] {
-  const values: string[] = []
-  // Split on | and trim, preserving quoted strings and literals
-  const parts = input.split('|').map((p) => p.trim())
-
-  for (const part of parts) {
-    if (!part) continue
-    // Keep the value as-is (already a valid JS literal)
-    values.push(part)
+/** Parses as exactly one expression. A trailing newline keeps a line comment from eating `)`. */
+function parseMember(text: string): any | null {
+  try {
+    return (parseJS(`(${text}\n)`, { ecmaVersion: 2022 }) as any).body[0]
+      .expression
+  } catch {
+    return null
   }
+}
 
-  return values
+/**
+ * A member that is a VALUE written as a literal: a string, number, boolean, `null`, bigint or
+ * regex literal, a signed number, a template with no substitutions, or `undefined`/`NaN`/
+ * `Infinity`. Anything else names or computes something, and is read when checked.
+ */
+function isLiteralMember(n: any): boolean {
+  if (!n) return true // unparseable: emitted as written, so acorn reports it where it is
+  if (n.type === 'Literal') return true
+  if (
+    n.type === 'UnaryExpression' &&
+    (n.operator === '-' || n.operator === '+') &&
+    n.argument.type === 'Literal' &&
+    (typeof n.argument.value === 'number' ||
+      typeof n.argument.value === 'bigint')
+  )
+    return true
+  if (n.type === 'TemplateLiteral') return n.expressions.length === 0
+  return (
+    n.type === 'Identifier' &&
+    (n.name === 'undefined' || n.name === 'NaN' || n.name === 'Infinity')
+  )
+}
+
+/**
+ * The member list of a `Union` declaration, as the JavaScript for `Union`'s second argument:
+ * `[…]` when every member is a literal, `() => […]` otherwise (see the transform above).
+ *
+ * Split on `|` and `,` at the top level of the MASKED view, so a member like `'a|b'` stays one
+ * member (it used to be `input.split('|')`), then on newlines where a piece does not parse as
+ * one expression: `{\n  Circle\n  Rect\n}` is two members, `shapes\n  .Circle` is one.
+ */
+function unionMembers(input: string): string {
+  const members: string[] = []
+  for (const bar of splitTopLevelTrimmed(input, '|'))
+    for (const piece of splitTopLevelTrimmed(bar, ',')) {
+      const text = stripComments(piece).trim()
+      if (!text) continue
+      const lines = splitTopLevelTrimmed(text, '\n')
+      if (
+        lines.length > 1 &&
+        !parseMember(text) &&
+        lines.every((l) => parseMember(l))
+      )
+        members.push(...lines)
+      else members.push(text)
+    }
+  const list = `[${members.join(', ')}]`
+  return members.every((m) => isLiteralMember(parseMember(m)))
+    ? list
+    : `() => ${list}`
 }
 
 /**

@@ -471,9 +471,9 @@ that provides basic IDE hints without false type errors.
 
 ### Union and Enum
 
-A `Union` is a closed set of literals; an `Enum` names its members, so the set can be
-enumerated and reverse-looked-up. Both are declarations, and both can be used as parameter
-types:
+A `Union` is a closed set of literals or Types; an `Enum` names its members, so the set can
+be enumerated and reverse-looked-up. Both are declarations, and both can be used as
+parameter types:
 
 ```tjs:inline
 Union Direction 'cardinal direction' 'up' | 'down' | 'left' | 'right'
@@ -516,6 +516,62 @@ console.log(area({ kind: 'square' })?.message)            // Expected Circle | R
 
 The example's `kind: 'circle'` is an example like any other, so it means "a string": the
 shape check tells a circle from a rectangle by its members, and the code branches on `kind`.
+To make `kind` a tag, write `kind: Exactly('circle')`.
+
+To give the set a **name**, list the Types in a `Union`. A member that names a Type is
+checked with that Type's own check; a literal member is compared with `==`, so a union can
+mix the two:
+
+```tjs:inline
+Type Circle { example: { kind: Exactly('circle'), radius: 1.0 } }
+Type Rect { example: { kind: Exactly('rect'), width: 1.0, height: 1.0 } }
+
+Union Shape 'a 2D shape' { Circle, Rect }
+Union MaybeShape 'a shape, or none' { Circle | Rect | 'none' }
+
+function area(shape: Shape):! 0.0 {
+  return shape.kind == 'circle' ? Math.PI * shape.radius ** 2 : shape.width * shape.height
+}
+
+console.log(area({ kind: 'rect', width: 2, height: 3 }))  // 6
+console.log(area({ kind: 'tri', a: 1 })?.message)        // Expected Shape for '…area.shape', got object
+console.log(isMonadicError(area(null)))                   // true
+console.log(MaybeShape('none'), Shape.values.length)      // true 2
+```
+
+Members are separated by `|`, commas or newlines. A member may name a Type declared later in
+the file, or one imported from another module (checked with its own `.check`, or compared as
+a value if it turns out not to be a runtime type). A bare name the file neither declares nor
+imports is a compile error. `Shape.toJSONSchema()` is the `anyOf` of the members' schemas.
+
+The function form `Union('kind', { … })` builds a union **discriminated** by one key: the
+value must be an object whose `kind` names one of the variants, and must match that
+variant, which is an example shape or a Type:
+
+```tjs:inline
+const Tagged = Union('kind', {
+  circle: { radius: 1.5 },
+  rectangle: { width: 1.5, height: 1.5 },
+})
+
+function size(t: Tagged):! 0.0 {
+  return t.kind == 'circle' ? t.radius : t.width * t.height
+}
+
+console.log(size({ kind: 'rectangle', width: 2, height: 3 }))  // 6
+console.log(isMonadicError(size({ kind: 'circle' })))          // true: no radius
+console.log(isMonadicError(size({ kind: 'tri' })))             // true: not a variant
+console.log(Tagged.toJSONSchema().oneOf[0].properties.kind)    // { const: 'circle' }
+```
+
+Inline variant shapes are ordinary values, so `0.0` in one is the integer 0. Write `1.5` for
+"any number", or make each variant a Type (`Union('kind', { circle: Circle })`), where an
+example means what it says. `Tagged.discriminant` and `Tagged.variants` describe it.
+
+Polymorphic functions dispatch on named Types too (`function area(s: Circle)` and
+`function area(s: Rect)` merge into one function), and a value that matches neither returns a
+`MonadicError`. There is no compile-time check yet that a set of variants covers every
+member of a union.
 
 ---
 

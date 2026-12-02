@@ -252,6 +252,29 @@ The general lesson is this page's thesis (the stub is what TJS actually does) ap
 level up: **a field the stub omits is a field the language does not have.** Adding one to
 `src/types/Type.ts` alone adds it to the library only.
 
+## Unions: "is this one of these?"
+
+`Union` answers the question for a closed set (#45), and has three implementations: the
+library's `Union` (`src/types/Type.ts`) and two sizes of inline stub. The rules are the same
+in all three. A member that is a runtime type is checked with its own `.check`; any other
+member is a value, compared with the language's `==` (boxed primitives unwrapped,
+`undefined` read as `null`). `Union(key, { tag: shape })` is the discriminated form: an
+object whose `[key]` is a string naming an own variant, which also satisfies that variant.
+A file whose only unions are all-literal declarations gets the small value-only stub; any
+other file gets the full one, which needs `__match` for the variant shapes. All three are
+held to one corpus by `src/lang/discriminated-union.test.ts`, with an apparatus row that fails
+if both sides start refusing everything (which is how the function form behaved, unnoticed,
+before #45).
+
+Two surface differences: on a refusal the library's discriminated check returns a reason
+(`kind: expected "circle" | "rectangle"`) where the stub returns `false`, and only the
+library's discriminated union has a `.strip()` (the variant's own strip, plus the tag).
+
+One verdict difference predates #45 and is not fixed here: a `NaN` member. The library's
+value set is a `Set`, which matches `NaN`; the stub's `__oneOf` uses `indexOf`, which does
+not (its comment says SameValueZero, which is `includes`). Under the language's `==`, `NaN`
+is not equal to itself, so the stub is the one following the documented rule.
+
 ## Generic type arguments: `Box<int>`
 
 This once blocked a feature; nothing now. `Box<int>` — type arguments in an annotation — was

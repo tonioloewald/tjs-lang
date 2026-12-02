@@ -226,10 +226,11 @@ FunctionPredicate Formatter {        →   export type Formatter = (input: strin
 
 ## What did not ship
 
-- **A `FunctionPredicate` name as a parameter annotation.** `function run(fn: Formatter)`
-  transpiles, but `tjs check` warns that `Formatter` "could not be resolved to a runtime
-  type", and the parameter is not checked at all, not even for callability. Use a function
-  example for the parameter, and call `Formatter(fn)` yourself where you want the named check.
+- **A `FunctionPredicate` name as a parameter annotation checks callability only.**
+  `function run(fn: Formatter)` refuses a non-function (since 0.14.1, when an annotation
+  naming a top-level `const` became a runtime check; before that the parameter was not
+  checked at all). To check the argument's declared signature, use a function example for
+  the parameter.
 - **Shape matching inside `FunctionPredicate`.** The proposal had it compare arity, parameter
   types, return type and return contract against the candidate's `__tjs` metadata. TJS
   programs check callability only. (A separate runtime implementation compares arity and
