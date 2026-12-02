@@ -112,3 +112,87 @@ describe('tjsCompletionSource — member completion via the bridge (1b-ii)', () 
     expect(opts.find((o) => o.label === 'addItem')?.type).toBe('method')
   })
 })
+
+// GitHub #14: the AutocompleteConfig docstrings tell adopters to start with
+// getLiveBindings because it resolves nested paths, and to reach for getMembers
+// only for scopes in another realm. These rows pin each claim the docs make, so
+// the docs and the behaviour move together.
+describe('#14: getLiveBindings first, getMembers only for other realms', () => {
+  it('resolves a path of any depth (a.b.c.)', async () => {
+    const labels = await labelsFor('const x = 1\napp.store.user.', undefined, {
+      getLiveBindings: () => ({
+        app: { store: { user: { name: 'Ada', logout() {} } } },
+      }),
+    })
+    expect(labels).toContain('name')
+    expect(labels).toContain('logout')
+  })
+
+  it('does not ask getMembers when getLiveBindings answered', async () => {
+    const asked: string[] = []
+    const labels = await labelsFor('const x = 1\napp.items.', undefined, {
+      getLiveBindings: () => ({ app: { items: [] } }),
+      getMembers: async (path) => {
+        asked.push(path)
+        return [{ label: 'fromTheBridge', type: 'property', detail: 'x' }]
+      },
+    })
+    expect(labels).toContain('push')
+    expect(labels).not.toContain('fromTheBridge')
+    expect(asked).toEqual([])
+  })
+
+  it('asks getMembers, with the dotted path, when getLiveBindings did not', async () => {
+    const asked: string[] = []
+    const labels = await labelsFor('const x = 1\nremote.items.', undefined, {
+      getLiveBindings: () => ({ app: {} }),
+      getMembers: async (path) => {
+        asked.push(path)
+        return [{ label: 'fromTheBridge', type: 'property', detail: 'x' }]
+      },
+    })
+    expect(asked).toEqual(['remote.items'])
+    expect(labels).toEqual(['fromTheBridge'])
+  })
+
+  it('runs getters and proxies on the way, and skips _-prefixed names', async () => {
+    const proxied = new Proxy(
+      {},
+      {
+        ownKeys: () => ['div', 'span'],
+        getOwnPropertyDescriptor: () => ({
+          enumerable: true,
+          configurable: true,
+        }),
+        get: (_t, key) =>
+          key === 'div' || key === 'span' ? () => {} : undefined,
+      }
+    )
+    const app = {
+      get elements() {
+        return proxied
+      },
+      _private: 1,
+      visible: 2,
+    }
+    const getLiveBindings = () => ({ app })
+    expect(
+      await labelsFor('const x = 1\napp.elements.', undefined, {
+        getLiveBindings,
+      })
+    ).toEqual(expect.arrayContaining(['div', 'span']))
+    const top = await labelsFor('const x = 1\napp.', undefined, {
+      getLiveBindings,
+    })
+    expect(top).toContain('visible')
+    expect(top).not.toContain('_private')
+  })
+
+  it('a built-in global name completes from the built-in list, not the map', async () => {
+    const labels = await labelsFor('const x = 1\nMath.', undefined, {
+      getLiveBindings: () => ({ Math: { notTheRealMath: 1 } }),
+    })
+    expect(labels).toContain('floor')
+    expect(labels).not.toContain('notTheRealMath')
+  })
+})

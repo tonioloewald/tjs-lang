@@ -9,7 +9,7 @@
  * ```typescript
  * import { EditorState } from '@codemirror/state'
  * import { EditorView, basicSetup } from 'codemirror'
- * import { ajs } from 'tjs-lang/editors/codemirror/ajs-language'
+ * import { ajs } from 'tjs-lang/editors/codemirror'
  *
  * new EditorView({
  *   state: EditorState.create({
@@ -21,7 +21,14 @@
  * ```
  */
 
-import { javascript } from '@codemirror/lang-javascript'
+import {
+  autoCloseTags,
+  javascript,
+  javascriptLanguage,
+  jsxLanguage,
+  tsxLanguage,
+  typescriptLanguage,
+} from '@codemirror/lang-javascript'
 import {
   HighlightStyle,
   syntaxHighlighting,
@@ -330,24 +337,63 @@ const ajsHighlightStyle = HighlightStyle.define([
 ])
 
 /**
- * Autocomplete configuration
+ * Hooks that feed runtime values into autocomplete. All are optional.
+ *
+ * For member completion (`app.`, `app.items.`) start with `getLiveBindings`: if
+ * the values live in this JavaScript realm, it is all you need, nested paths
+ * included. `getMembers` is only for values you cannot hand over synchronously
+ * because they live somewhere else (a worker, a sandboxed iframe, a VM, a remote
+ * process).
+ *
+ * ```ts
+ * tjsEditorExtension({
+ *   autocomplete: { getLiveBindings: () => ({ app, elements }) },
+ * })
+ * // app.        → app's members
+ * // app.items.  → the array's members (push, map, …)
+ * ```
  */
 export interface AutocompleteConfig {
-  /** Function to get __tjs metadata from current source */
+  /**
+   * `__tjs` metadata for the current source (`tjs(source).metadata`). Each entry
+   * becomes a function completion with its parameter list and example values.
+   */
   getMetadata?: () => Record<string, any> | undefined
-  /** Function to get imported module metadata */
+  /**
+   * Not read by the completion source today. Accepted so existing configs keep
+   * type-checking; it has no effect.
+   */
   getImports?: () => Record<string, Record<string, any>> | undefined
   /**
-   * Function to get live module exports for runtime introspection.
-   * Returns a map of import names to their actual runtime values.
-   * e.g., { elements: Proxy, div: HTMLDivElement }
+   * Live values in this realm, by name: `{ app, elements }`. **Start here.**
+   *
+   * Member completion resolves the WHOLE dotted path before the cursor against
+   * this map, so `app.items.` walks `bindings.app.items` and offers that value's
+   * members: its own keys first, then its prototype chain (names starting with
+   * `_` are skipped). The walk uses ordinary property reads, so getters and
+   * proxies run, which is how proxy-generated members (tosijs `elements.div`, …)
+   * appear. The path must be plain identifiers joined by dots (`a.b.c`, not
+   * `a().b` or `a[0].b`) and must reach an object or function.
+   *
+   * Called on every member completion, synchronously, so return a map you
+   * already have rather than building one. `console.`, `Math.`, `JSON.` and the
+   * other built-in globals complete from the built-in list, even if this map
+   * has an entry of the same name.
    */
   getLiveBindings?: () => Record<string, any> | undefined
   /**
-   * Async member completion from the introspection bridge: given a dotted path
-   * (`todoApp.items`), returns the value's REAL runtime members from the user's
-   * executed scope in a sandbox — including proxy-generated ones nothing static
-   * can see. Used as a fallback when the path doesn't resolve in sync bindings.
+   * Members of a value that lives OUTSIDE this realm, for scopes you cannot hand
+   * over synchronously: a worker, a sandboxed iframe, a VM, a remote sandbox.
+   * Receives the dotted path (`app.items`) and resolves to plain member
+   * descriptors, which survive `postMessage`; `introspectValue` from
+   * `tjs-lang/editors` produces them on the far side. (The playground uses this:
+   * user code runs in a hidden iframe.)
+   *
+   * Asked only when nothing else answered: after the built-in globals and
+   * `getLiveBindings`. If you can reach the value in this realm, use
+   * `getLiveBindings` instead. It is synchronous and already resolves nested
+   * paths. The editor waits for this promise, so resolve `undefined` when the
+   * scope isn't ready and time out a slow channel yourself.
    */
   getMembers?: (path: string) => Promise<IntrospectMember[] | undefined>
 }
@@ -1750,7 +1796,63 @@ export function tjsCompletionSource(config: AutocompleteConfig = {}) {
 }
 
 /**
- * Create AsyncJS language support for CodeMirror 6
+ * The language support `javascript(config)` builds, WITHOUT its completion
+ * sources (GitHub #13).
+ *
+ * `javascript()` registers a keyword/snippet list and `localCompletionSource`
+ * as language data. We used to keep them and hide them behind
+ * `autocompletion({ override: [ours] })`. That kept the popup clean, but
+ * `state.languageDataAt('autocomplete', pos)`, which is how an integration asks
+ * what completes here and how sources compose, kept answering with the JS
+ * sources, so a working editor looked broken to anyone who probed it. Leaving
+ * them out is what lets our source be the only language-data source without an
+ * override, so nothing is shown twice.
+ *
+ * This mirrors `javascript()` (same language per dialect, `autoCloseTags` for
+ * JSX). `language-data.test.ts` compares the two for every dialect, so a
+ * `@codemirror/lang-javascript` release that adds language data or an input
+ * handler to `javascript()` fails a test rather than going missing from our
+ * editor unnoticed.
+ */
+function javascriptWithoutCompletion(config: {
+  jsx?: boolean
+  typescript?: boolean
+}): LanguageSupport {
+  const language = config.jsx
+    ? config.typescript
+      ? tsxLanguage
+      : jsxLanguage
+    : config.typescript
+    ? typescriptLanguage
+    : javascriptLanguage
+  return new LanguageSupport(language, config.jsx ? autoCloseTags : [])
+}
+
+/**
+ * Our completion source as the language's `autocomplete` data, plus the
+ * autocomplete plugin to run it.
+ *
+ * No `override`: it replaces language-data sources inside the plugin, which
+ * hid the configured source from `languageDataAt`, ignored any source an
+ * integrator registered as language data, and made an integrator's own
+ * `autocompletion({ override })` throw "Config merge conflict for field
+ * override". All four JavaScript dialects share `javascriptLanguage.data`,
+ * which is also where `javascript()` registers its sources.
+ */
+function tjsCompletion(config: AutocompleteConfig = {}): Extension {
+  return [
+    javascriptLanguage.data.of({ autocomplete: tjsCompletionSource(config) }),
+    autocompletion(),
+  ]
+}
+
+/**
+ * Create AsyncJS language support for CodeMirror 6.
+ *
+ * Completion comes from `tjsCompletionSource(config.autocomplete)`, registered
+ * as language data: `state.languageDataAt('autocomplete', pos)` returns it.
+ * Don't add `javascript()` next to this extension; it brings back the plain-JS
+ * completion sources, and every keyword and local would be offered twice.
  *
  * @param config Optional configuration
  * @returns Extension array for CodeMirror
@@ -1763,16 +1865,13 @@ export function ajsEditorExtension(
   } = {}
 ): Extension {
   return [
-    javascript({ jsx: config.jsx, typescript: config.typescript }),
+    javascriptWithoutCompletion(config),
     // Syntax highlighting comes from customSetup (defaultHighlightStyle with fallback)
     // or from the active theme (e.g. oneDark)
     forbiddenHighlighter,
     tryWithoutCatchHighlighter,
     ajsTheme,
-    autocompletion({
-      override: [tjsCompletionSource(config.autocomplete || {})],
-      activateOnTyping: true,
-    }),
+    tjsCompletion(config.autocomplete || {}),
   ]
 }
 
@@ -1782,6 +1881,9 @@ export { ajsEditorExtension as ajs }
 /**
  * TJS editor extension - like AJS but with fewer restrictions
  * Allows: import/export, async/await, throw
+ *
+ * Completion is wired as in `ajsEditorExtension`: one language-data source,
+ * reachable through `state.languageDataAt('autocomplete', pos)`.
  */
 export function tjsEditorExtension(
   config: {
@@ -1791,16 +1893,13 @@ export function tjsEditorExtension(
   } = {}
 ): Extension {
   return [
-    javascript({ jsx: config.jsx, typescript: config.typescript }),
+    javascriptWithoutCompletion(config),
     // Syntax highlighting comes from customSetup (defaultHighlightStyle with fallback)
     // or from the active theme (e.g. oneDark)
     tjsForbiddenHighlighter, // Use TJS forbidden list (more permissive)
     tryWithoutCatchHighlighter,
     ajsTheme,
-    autocompletion({
-      override: [tjsCompletionSource(config.autocomplete || {})],
-      activateOnTyping: true,
-    }),
+    tjsCompletion(config.autocomplete || {}),
   ]
 }
 

@@ -165,7 +165,7 @@ The `codemirror/` directory extends CodeMirror's JavaScript language with AsyncJ
 ```typescript
 import { EditorState } from '@codemirror/state'
 import { EditorView, basicSetup } from 'codemirror'
-import { ajs } from 'tjs-lang/editors/codemirror/ajs-language'
+import { ajs } from 'tjs-lang/editors/codemirror'
 
 new EditorView({
   state: EditorState.create({
@@ -178,6 +178,37 @@ new EditorView({
   parent: document.getElementById('editor'),
 })
 ```
+
+For TJS, use `tjsEditorExtension()` from the same path. Don't also add `javascript()`:
+these extensions already include the JavaScript language, and a second copy brings back
+the plain-JS completion sources, so every keyword and local would be offered twice.
+
+### Autocomplete from live values
+
+Both extensions take an `autocomplete` config. To complete members of real values
+(`app.`, `app.items.`), start with `getLiveBindings`. It returns the values by name, and
+the editor resolves the whole dotted path against them, so nested paths need nothing
+more:
+
+```typescript
+tjsEditorExtension({
+  autocomplete: { getLiveBindings: () => ({ app, elements }) },
+})
+// app.        → app's members
+// app.items.  → the array's members (push, map, …)
+```
+
+`getMembers(path)` is for values you cannot hand over synchronously because they live
+somewhere else: a worker, a sandboxed iframe, a VM, a remote sandbox. It receives the
+dotted path and resolves to plain member descriptors (`introspectValue` from
+`tjs-lang/editors` builds them on the far side). It is asked only when nothing else
+answered. `getMetadata` feeds the `__tjs` metadata of the current source
+(`tjs(source).metadata`) in as function completions. The docstrings on
+`AutocompleteConfig` have the details.
+
+The completion source is registered as the language's `autocomplete` data, so
+`state.languageDataAt('autocomplete', pos)` returns the one the editor is using. You can
+call it headlessly with a `CompletionContext`, or compose it with your own sources.
 
 ### How It Works
 

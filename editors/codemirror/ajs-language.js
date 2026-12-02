@@ -1,5 +1,12 @@
 // editors/codemirror/ajs-language.ts
-import { javascript } from "@codemirror/lang-javascript";
+import {
+  autoCloseTags,
+  javascript,
+  javascriptLanguage,
+  jsxLanguage,
+  tsxLanguage,
+  typescriptLanguage
+} from "@codemirror/lang-javascript";
 import {
   HighlightStyle,
   LanguageSupport
@@ -1719,33 +1726,37 @@ function tjsCompletionSource(config = {}) {
     }
   };
 }
+function javascriptWithoutCompletion(config) {
+  const language = config.jsx ? config.typescript ? tsxLanguage : jsxLanguage : config.typescript ? typescriptLanguage : javascriptLanguage;
+  return new LanguageSupport(language, config.jsx ? autoCloseTags : []);
+}
+function tjsCompletion(config = {}) {
+  return [
+    javascriptLanguage.data.of({ autocomplete: tjsCompletionSource(config) }),
+    autocompletion()
+  ];
+}
 function ajsEditorExtension(config = {}) {
   return [
-    javascript({ jsx: config.jsx, typescript: config.typescript }),
+    javascriptWithoutCompletion(config),
     // Syntax highlighting comes from customSetup (defaultHighlightStyle with fallback)
     // or from the active theme (e.g. oneDark)
     forbiddenHighlighter,
     tryWithoutCatchHighlighter,
     ajsTheme,
-    autocompletion({
-      override: [tjsCompletionSource(config.autocomplete || {})],
-      activateOnTyping: true
-    })
+    tjsCompletion(config.autocomplete || {})
   ];
 }
 function tjsEditorExtension(config = {}) {
   return [
-    javascript({ jsx: config.jsx, typescript: config.typescript }),
+    javascriptWithoutCompletion(config),
     // Syntax highlighting comes from customSetup (defaultHighlightStyle with fallback)
     // or from the active theme (e.g. oneDark)
     tjsForbiddenHighlighter,
     // Use TJS forbidden list (more permissive)
     tryWithoutCatchHighlighter,
     ajsTheme,
-    autocompletion({
-      override: [tjsCompletionSource(config.autocomplete || {})],
-      activateOnTyping: true
-    })
+    tjsCompletion(config.autocomplete || {})
   ];
 }
 function ajsLanguage(config = {}) {
