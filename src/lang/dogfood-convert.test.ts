@@ -263,8 +263,12 @@ const report = (label: string, st: Stage, total: number) => {
  *
  * Raised to 135 on 2026-11-14: two more files graduate (the corpus grew with that day's new
  * modules, async-tests.ts and run-options.ts among them). Promoted because the ratchet asked.
+ *
+ * Raised to 140 on 2026-12-03 (0.14.1): five more files graduate, measured after that patch's
+ * merges, which added new modules to the corpus and fixed converter and lint defects.
+ * Promoted because the ratchet asked.
  */
-const GRADUATION_FLOOR = 135
+const GRADUATION_FLOOR = 140
 
 /** Improve by this much and the test asks for the floor to be raised. */
 const RATCHET_SLACK = 2
