@@ -194,7 +194,8 @@ the multi-file examples that need it.
 
 ## Bundle Size
 
-The cost of "safe eval"—compare to a 200MB Docker image. **Measured at v0.14.0-rc.10 (main, 2026-11-11)**; each row is
+The cost of "safe eval"—compare to a 200MB Docker image. **Measured at v0.14.0-rc.10 (main, 2026-11-11)**, the
+`tjs-lang/css` row at v0.14.1 (2026-12-02, after it gained the CSS property-name set); each row is
 a standalone entry point, not an increment (import only what you need):
 
 | Entry point                   | Bundle           | Size   | Gzipped   |
@@ -210,7 +211,7 @@ a standalone entry point, not an increment (import only what you need):
 | `tjs-lang/lang/from-ts` (TS converter; needs `typescript`) | tjs-from-ts.js | 49 KB | 16 KB |
 | `tjs-lang/browser` (self-contained, any CDN) | tjs-browser.js | 664 KB | 205 KB |
 | `tjs-lang/browser/from-ts` (lazy-loads `typescript`) | tjs-browser-from-ts.js | 51 KB | 16 KB |
-| `tjs-lang/css` (CSS validators) | tjs-css.js | 54 KB | 17 KB |
+| `tjs-lang/css` (CSS validators) | tjs-css.js | 70 KB | 21 KB |
 | `tjs-lang/linalg` (SIMD kernels) | tjs-linalg.js | 14 KB | 4 KB |
 | `tjs-lang/import-resolver` (bare imports, no bundler) | tjs-import-resolver.js | 7 KB | 3 KB |
 | `tjs-lang/rbac` (rule primitives) | tjs-rbac.js | 5 KB | 2 KB |
