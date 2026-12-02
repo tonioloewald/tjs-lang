@@ -132,10 +132,10 @@ export async function claimQuota(db, uid, now, limits = {}) {
     const used = __tjs_lt(__tjs_lt(userSnap.exists)?(userSnap.data().count):__tjs_lv)?__tjs_lv:(0)
     const globalUsed = __tjs_lt(__tjs_lt(globalSnap.exists)?(globalSnap.data().count):__tjs_lv)?__tjs_lv:(0)
 
-    if (__tjs.toBool(used >= perUser)) {
+    if (used >= perUser) {
       return { ok: false, reason: 'per-user', used, remaining: 0 }
     }
-    if (__tjs.toBool(globalUsed >= global)) {
+    if (globalUsed >= global) {
 
 
       return { ok: false, reason: 'global', used, remaining: perUser - used }
@@ -204,10 +204,10 @@ export const demoPredict = onCall(
     const uid = request.auth.uid
     const prompt = __tjs_lt(request.data)?(request.data.prompt):__tjs_lv
 
-    if (!__tjs.toBool(prompt) || __tjs.toBool((__tjs.toBool(typeof prompt === 'undefined') ? 'undefined' : __tjs_rt.TypeOf(prompt)) !== 'string')) {
+    if (!__tjs.toBool(prompt) || (typeof prompt === 'undefined' ? 'undefined' : __tjs_rt.TypeOf(prompt)) !== 'string') {
       throw new HttpsError('invalid-argument', 'prompt must be a non-empty string')
     }
-    if (__tjs.toBool(prompt.length > MAX_PROMPT_CHARS)) {
+    if (prompt.length > MAX_PROMPT_CHARS) {
       throw new HttpsError(
         'invalid-argument',
         `prompt is ${prompt.length} characters; the demo model accepts up to ${MAX_PROMPT_CHARS}`
@@ -223,7 +223,7 @@ export const demoPredict = onCall(
     if (!__tjs.toBool(quota.ok)) {
       throw new HttpsError(
         'resource-exhausted',
-        __tjs.toBool(quota.reason === 'per-user')
+        quota.reason === 'per-user'
           ? `Daily limit reached (${DAILY_PER_USER} calls). It resets at 00:00 UTC. Add your own API key in settings to keep going.`
           : 'The demo model has hit its daily limit across all users. Try again tomorrow, or add your own API key in settings.'
       )

@@ -39,7 +39,7 @@ export function createStoreCapability(uid) {
   let cachedRoles = null
 
   async function getRoles() {
-    if (__tjs.toBool(cachedRoles === null)) {
+    if (cachedRoles === null) {
       cachedRoles = await loadUserRoles(uid)
     }
     return cachedRoles

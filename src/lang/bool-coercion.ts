@@ -50,6 +50,21 @@
  * the nested `if`. None of the forms above introduce a function, and none begin with `(` at
  * a position where a statement could begin.
  *
+ * ## Eliding the wrap (GitHub #3)
+ *
+ * `toBool(v)` is `Boolean(v)` for every PRIMITIVE `v` — the projection, the tosijs
+ * see-through and the boxed-primitive unwrap all apply to objects only. So where an operand
+ * is certainly a primitive, the wrap is a no-op and is not emitted, and a `&&`/`||` whose left
+ * operand is certainly a primitive keeps JavaScript's own operator: comparisons, `in`,
+ * `instanceof`, every unary operator, arithmetic, literals (not regex literals), template
+ * literals, `++`/`--`, `==`/`!=` (they lower to `Eq`/`NotEq`, which return booleans), and
+ * `&&`/`||`/`??`/`?:`/`,`/`=` built only from those.
+ *
+ * Identifiers are NEVER elided, not even a parameter validated as an integer: a parameter
+ * check reads through `__tv`, so a tosijs proxy over `0` passes `n: 0` and stays a proxy —
+ * an object — in the body, where `if (n)` must still be false. (And a tosijs proxy is live:
+ * the value it wraps can change after the check.)
+ *
  * `??` (nullish coalescing) is not a truthiness test and is never rewritten, only descended.
  * `===` / `!==` (identity) are not touched; `==` / `!=` are rewritten here too when the
  * `equality` option is set, because a text pass got their precedence wrong.
@@ -102,6 +117,11 @@ export interface RewriteOptions {
    * new text, so an outer rewrite never has to be dropped to make room for them.
    */
   deletions?: ReadonlyArray<{ start: number; end: number }>
+  /**
+   * Skip `toBool` where the operand is provably a primitive (default true). `false` exists
+   * for the differential test, which runs a corpus both ways and demands identical results.
+   */
+  elide?: boolean
 }
 
 type Ctx = 'value' | 'test'
@@ -142,6 +162,13 @@ function ownTextDeleted(node: any, opts: RewriteOptions): boolean {
   )
 }
 
+/** Does any deletion touch this node at all? Then its emitted text is not its source. */
+function touchesDeletion(node: any, opts: RewriteOptions): boolean {
+  return (opts.deletions ?? []).some(
+    (d) => d.start < node.end && node.start < d.end
+  )
+}
+
 const isEquality = (n: any, opts: RewriteOptions) =>
   !!opts.equality &&
   n.type === 'BinaryExpression' &&
@@ -156,6 +183,70 @@ const isBooleanCall = (n: any) =>
 
 const isAndOr = (n: any) =>
   n.type === 'LogicalExpression' && (n.operator === '&&' || n.operator === '||')
+
+/** Compound assignments whose result is the result of an arithmetic/bitwise operator. */
+const ARITH_ASSIGN = new Set([
+  '+=',
+  '-=',
+  '*=',
+  '/=',
+  '%=',
+  '**=',
+  '<<=',
+  '>>=',
+  '>>>=',
+  '&=',
+  '|=',
+  '^=',
+])
+
+/**
+ * Is this expression's value — AS EMITTED — certainly a primitive? Then `toBool(v)` is
+ * `Boolean(v)` and JavaScript's own truthiness is TJS's. Conservative: anything not listed
+ * (identifiers, member reads, calls, `await`, objects, regex literals) answers no.
+ */
+export function isPrimitiveExpr(node: any, opts: RewriteOptions = {}): boolean {
+  if (!node || opts.elide === false) return false
+  // An annotation deletion inside means the emitted text is not this node's source
+  // (`x = foo() | null` emits `foo()`), so nothing about the source shape can be trusted.
+  if (touchesDeletion(node, opts)) return false
+  switch (node.type) {
+    case 'Literal':
+      return !node.regex
+    // An untagged template is a string. `- + ! ~ typeof void delete` and `++`/`--` each
+    // produce a number, bigint, boolean, string or undefined (ToNumeric/ToPrimitive on an
+    // object operand still yields a primitive).
+    case 'TemplateLiteral':
+    case 'UnaryExpression':
+    case 'UpdateExpression':
+      return true
+    case 'BinaryExpression':
+      // Arithmetic, bitwise, relational, `in`, `instanceof`: always primitive. `==`/`!=`:
+      // JavaScript's return booleans, and so do `Eq`/`NotEq`, which they lower to.
+      return true
+    case 'LogicalExpression':
+      return (
+        isPrimitiveExpr(node.left, opts) && isPrimitiveExpr(node.right, opts)
+      )
+    case 'ConditionalExpression':
+      return (
+        isPrimitiveExpr(node.consequent, opts) &&
+        isPrimitiveExpr(node.alternate, opts)
+      )
+    case 'SequenceExpression':
+      return isPrimitiveExpr(
+        node.expressions[node.expressions.length - 1],
+        opts
+      )
+    case 'AssignmentExpression':
+      if (node.operator === '=') return isPrimitiveExpr(node.right, opts)
+      return ARITH_ASSIGN.has(node.operator)
+    case 'CallExpression':
+      // `Boolean(x)` is rewritten to `__tjs.toBool(x)`, which returns a boolean.
+      return opts.bool !== false && isBooleanCall(node)
+  }
+  return false
+}
 
 /**
  * Where a bare `c ? a : b` may replace a node without parentheses: the slots whose grammar
@@ -217,7 +308,9 @@ function childCtx(node: any, child: any, ctx: Ctx, opts: RewriteOptions): Ctx {
     case 'UnaryExpression':
       return node.operator === '!' ? 'test' : 'value'
     case 'LogicalExpression':
-      // In test context `&&`/`||` are transparent: both operands are tests too.
+      // In test context `&&`/`||` are transparent. In value context a `&&`/`||` reaches here
+      // only when it keeps JavaScript's operator (its left operand is a primitive): both
+      // operands are then values.
       return isAndOr(node) ? ctx : 'value'
     case 'SequenceExpression':
       return node.expressions[node.expressions.length - 1] === child
@@ -275,9 +368,9 @@ function ownRewrite(node: any, ctx: Ctx, opts: RewriteOptions): boolean {
       case 'UnaryExpression':
         if (node.operator === '!') return false
     }
-    return true
+    return !isPrimitiveExpr(node, opts)
   }
-  return isAndOr(node)
+  return isAndOr(node) && !isPrimitiveExpr(node.left, opts)
 }
 
 /**
@@ -313,7 +406,7 @@ function gen(
     const callee =
       node.operator === '==' ? opts.equality!.eq : opts.equality!.notEq
     const call = `${callee}(${arg(node.left)}, ${arg(node.right)})`
-    return ctx === 'test' && opts.bool !== false
+    return ctx === 'test' && opts.bool !== false && opts.elide === false
       ? `__tjs.toBool(${call})`
       : call
   }
@@ -321,7 +414,7 @@ function gen(
 
   if (isBooleanCall(node)) return `__tjs.toBool(${arg(node.arguments[0])})`
 
-  if (ctx === 'value' && isAndOr(node)) {
+  if (ctx === 'value' && isAndOr(node) && !isPrimitiveExpr(node.left, opts)) {
     // Operands go inside `__tjs_lt(…)` and `(…)`, so each may be a bare ternary.
     const left = arg(node.left)
     const right = `(${gen(node.right, 'value', null, source, opts)})`

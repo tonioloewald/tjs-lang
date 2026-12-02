@@ -58,7 +58,7 @@ db.__tjs = {
 function matchesFilter(doc, filter) {
   if (!__tjs.toBool(filter)) return true
   for (const [key, value] of Object.entries(filter)) {
-    if (__tjs.toBool(doc[key] !== value)) return false
+    if (doc[key] !== value) return false
   }
   return true
 }
@@ -84,11 +84,11 @@ matchesFilter.__tjs = {
 
 function extractFields(doc, fields, docId) {
   const entry = { _id: docId, _updated: Date.now() }
-  if (!__tjs.toBool(fields) || __tjs.toBool(fields.length === 0)) {
+  if (!__tjs.toBool(fields) || fields.length === 0) {
     return { ...doc, ...entry }
   }
   for (const field of fields) {
-    if (__tjs.toBool(field in doc)) {
+    if (field in doc) {
       entry[field] = doc[field]
     }
   }
@@ -191,7 +191,7 @@ export async function updateIndexes(collection, docId, oldDoc, newDoc, indexes) 
       const newPartition = __tjs.toBool(newMatches) ? newDoc[partitionBy] : null
 
 
-      if (__tjs.toBool(oldPartition) && __tjs.toBool(oldPartition !== newPartition)) {
+      if (__tjs.toBool(oldPartition) && oldPartition !== newPartition) {
         const indexPath = getIndexPath(collection, name, oldPartition)
         await db().collection(indexPath).doc(docId).delete()
         updated++
@@ -222,7 +222,7 @@ export async function updateIndexes(collection, docId, oldDoc, newDoc, indexes) 
   }
 
   const elapsed = performance.now() - startTime
-  if (__tjs.toBool(updated > 0)) {
+  if (updated > 0) {
     console.log(`INDEX [${collection}] Updated ${updated} index entries in ${elapsed.toFixed(2)}ms`)
   }
 }
@@ -295,7 +295,7 @@ export async function removeFromIndexes(collection, docId, doc, indexes) {
   }
 
   const elapsed = performance.now() - startTime
-  if (__tjs.toBool(removed > 0)) {
+  if (removed > 0) {
     console.log(`INDEX [${collection}] Removed ${removed} index entries in ${elapsed.toFixed(2)}ms`)
   }
 }

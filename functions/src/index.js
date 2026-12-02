@@ -131,7 +131,7 @@ Executes the code in a sandboxed VM with user's API keys as capabilities.
 function hashPayload(payload) {
   const str = JSON.stringify(payload)
   let hash = 0
-  for (let i = 0; __tjs.toBool(i < str.length); i++) {
+  for (let i = 0; i < str.length; i++) {
     const char = str.charCodeAt(i)
     hash = ((hash << 5) - hash) + char
     hash = hash & hash
@@ -160,14 +160,14 @@ export const agentRun = onCall(async (request) => {
   const uid = request.auth.uid
   const { code, args = {}, fuel = 1000 } = request.data
 
-  if (!__tjs.toBool(code) || __tjs.toBool((__tjs.toBool(typeof code === 'undefined') ? 'undefined' : __tjs_rt.TypeOf(code)) !== 'string')) {
+  if (!__tjs.toBool(code) || (typeof code === 'undefined' ? 'undefined' : __tjs_rt.TypeOf(code)) !== 'string') {
     throw new HttpsError('invalid-argument', 'code must be a non-empty string')
   }
 
 
 
 
-  if (__tjs.toBool((__tjs.toBool(typeof fuel === 'undefined') ? 'undefined' : __tjs_rt.TypeOf(fuel)) !== 'number') || !__tjs.toBool(Number.isFinite(fuel)) || __tjs.toBool(fuel <= 0) || __tjs.toBool(fuel > 10000)) {
+  if ((typeof fuel === 'undefined' ? 'undefined' : __tjs_rt.TypeOf(fuel)) !== 'number' || !__tjs.toBool(Number.isFinite(fuel)) || fuel <= 0 || fuel > 10000) {
     throw new HttpsError('invalid-argument', 'fuel must be a number from 1 to 10000')
   }
 
@@ -243,14 +243,14 @@ Auth via Bearer token (Firebase ID token).
 export const run = onRequest(async (req, res) => {
 
   res.set('Access-Control-Allow-Origin', '*')
-  if (__tjs.toBool(req.method === 'OPTIONS')) {
+  if (req.method === 'OPTIONS') {
     res.set('Access-Control-Allow-Methods', 'POST')
     res.set('Access-Control-Allow-Headers', 'Authorization, Content-Type')
     res.set('Access-Control-Max-Age', '3600')
     return res.status(204).send('')
   }
 
-  if (__tjs.toBool(req.method !== 'POST')) {
+  if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' })
   }
 
@@ -272,12 +272,12 @@ export const run = onRequest(async (req, res) => {
 
   const { code, args = {}, fuel = 1000 } = req.body
 
-  if (!__tjs.toBool(code) || __tjs.toBool((__tjs.toBool(typeof code === 'undefined') ? 'undefined' : __tjs_rt.TypeOf(code)) !== 'string')) {
+  if (!__tjs.toBool(code) || (typeof code === 'undefined' ? 'undefined' : __tjs_rt.TypeOf(code)) !== 'string') {
     return res.status(400).json({ error: 'code must be a non-empty string' })
   }
 
 
-  if (__tjs.toBool((__tjs.toBool(typeof fuel === 'undefined') ? 'undefined' : __tjs_rt.TypeOf(fuel)) !== 'number') || !__tjs.toBool(Number.isFinite(fuel)) || __tjs.toBool(fuel <= 0) || __tjs.toBool(fuel > 10000)) {
+  if ((typeof fuel === 'undefined' ? 'undefined' : __tjs_rt.TypeOf(fuel)) !== 'number' || !__tjs.toBool(Number.isFinite(fuel)) || fuel <= 0 || fuel > 10000) {
     return res.status(400).json({ error: 'fuel must be a number from 1 to 10000' })
   }
 
@@ -354,7 +354,7 @@ Executes matched function's AJS code and returns with appropriate content-type.
 export const page = onRequest(async (req, res) => {
 
   res.set('Access-Control-Allow-Origin', '*')
-  if (__tjs.toBool(req.method === 'OPTIONS')) {
+  if (req.method === 'OPTIONS') {
     res.set('Access-Control-Allow-Methods', 'GET, POST')
     res.set('Access-Control-Allow-Headers', 'Authorization, Content-Type')
     res.set('Access-Control-Max-Age', '3600')
@@ -374,7 +374,7 @@ export const page = onRequest(async (req, res) => {
       if (!__tjs.toBool(fn.urlPattern) || !__tjs.toBool(fn.code)) continue
 
       const match = matchUrlPattern(fn.urlPattern, path)
-      if (__tjs.toBool(match !== null)) {
+      if (match !== null) {
         matchedFunction = fn
         params = match
         break

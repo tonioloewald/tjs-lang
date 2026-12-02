@@ -44,13 +44,13 @@ export function matchUrlPattern(pattern, path) {
   const patternParts = normalizedPattern.split('/')
   const pathParts = normalizedPath.split('/')
 
-  if (__tjs.toBool(patternParts.length !== pathParts.length)) {
+  if (patternParts.length !== pathParts.length) {
     return null
   }
 
   const params = {}
 
-  for (let i = 0; __tjs.toBool(i < patternParts.length); i++) {
+  for (let i = 0; i < patternParts.length; i++) {
     const patternPart = patternParts[i]
     const pathPart = pathParts[i]
 
@@ -58,7 +58,7 @@ export function matchUrlPattern(pattern, path) {
 
       const paramName = patternPart.slice(1)
       params[paramName] = decodeURIComponent(pathPart)
-    } else if (__tjs.toBool(patternPart !== pathPart)) {
+    } else if (patternPart !== pathPart) {
 
       return null
     }
@@ -100,7 +100,7 @@ const storedFunctionsCache = {
 export async function getStoredFunctions() {
   const now = Date.now()
 
-  if (__tjs.toBool(storedFunctionsCache.data) && __tjs.toBool((now - storedFunctionsCache.timestamp) < storedFunctionsCache.ttl)) {
+  if (__tjs.toBool(storedFunctionsCache.data) && (now - storedFunctionsCache.timestamp) < storedFunctionsCache.ttl) {
     return storedFunctionsCache.data
   }
 

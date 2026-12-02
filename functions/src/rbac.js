@@ -52,20 +52,20 @@ Anything else that is not plain data is left as it is, so the boundary refuses i
 rule DENIES. Unknown shapes fail closed.
 */
 export function plainData(v, depth = 0) {
-  if (__tjs.toBool(v === null) || __tjs.toBool((__tjs.toBool(typeof v === 'undefined') ? 'undefined' : __tjs_rt.TypeOf(v)) !== 'object') || __tjs.toBool(depth > 64)) return v
+  if (v === null || (typeof v === 'undefined' ? 'undefined' : __tjs_rt.TypeOf(v)) !== 'object' || depth > 64) return v
   if (__tjs.toBool(Array.isArray(v))) return v.map((x) => plainData(x, depth + 1))
-  if (__tjs.toBool(v instanceof Date)) return v
+  if (v instanceof Date) return v
   const proto = Object.getPrototypeOf(v)
-  if (__tjs.toBool(proto === Object.prototype) || __tjs.toBool(proto === null)) {
+  if (proto === Object.prototype || proto === null) {
     const out = {}
     for (const k of Object.keys(v)) out[k] = plainData(v[k], depth + 1)
     return out
   }
-  if (__tjs.toBool(__tjs_rt.TypeOf(v.toMillis) === 'function') && __tjs.toBool(__tjs_rt.TypeOf(v.seconds) === 'number'))
+  if (__tjs_rt.TypeOf(v.toMillis) === 'function' && __tjs_rt.TypeOf(v.seconds) === 'number')
     return { seconds: v.seconds, nanoseconds: v.nanoseconds }
-  if (__tjs.toBool(__tjs_rt.TypeOf(v.latitude) === 'number') && __tjs.toBool(__tjs_rt.TypeOf(v.longitude) === 'number'))
+  if (__tjs_rt.TypeOf(v.latitude) === 'number' && __tjs_rt.TypeOf(v.longitude) === 'number')
     return { latitude: v.latitude, longitude: v.longitude }
-  if (__tjs.toBool(__tjs_rt.TypeOf(v.path) === 'string') && __tjs.toBool(__tjs_rt.TypeOf(v.id) === 'string'))
+  if (__tjs_rt.TypeOf(v.path) === 'string' && __tjs_rt.TypeOf(v.id) === 'string')
     return { id: v.id, path: v.path }
   return v
 }
@@ -112,7 +112,7 @@ export async function getSecurityRule(collection) {
   const now = Date.now()
 
 
-  if (__tjs.toBool((now - securityRulesCache.timestamp) >= securityRulesCache.ttl)) {
+  if ((now - securityRulesCache.timestamp) >= securityRulesCache.ttl) {
     securityRulesCache.data.clear()
     securityRulesCache.timestamp = now
   }
@@ -158,7 +158,7 @@ Shortcuts:
 - 'role:roleName' - _roles.includes(roleName)
 */
 export function evaluateAccessShortcut(accessRule, context) {
-  if (__tjs.toBool((__tjs.toBool(typeof accessRule === 'undefined') ? 'undefined' : __tjs_rt.TypeOf(accessRule)) !== 'string')) return null
+  if ((typeof accessRule === 'undefined' ? 'undefined' : __tjs_rt.TypeOf(accessRule)) !== 'string') return null
 
   const { _uid, _roles, doc, newData } = context
 
@@ -192,10 +192,10 @@ export function evaluateAccessShortcut(accessRule, context) {
         if (!__tjs.toBool(_uid)) {
           return { allowed: false, reason: 'Authentication required' }
         }
-        if (__tjs.toBool(checkDoc) && __tjs.toBool(checkDoc[field] === _uid)) {
+        if (__tjs.toBool(checkDoc) && checkDoc[field] === _uid) {
           return { allowed: true }
         }
-        if (!__tjs.toBool(doc) && __tjs.toBool(newData) && __tjs.toBool(newData[field] === _uid)) {
+        if (!__tjs.toBool(doc) && __tjs.toBool(newData) && newData[field] === _uid) {
           return { allowed: true }
         }
         return { allowed: false, reason: `Must be owner (${field})` }
@@ -250,23 +250,23 @@ export async function evaluateSecurityRule(rule, context) {
 
     let accessRule = rule.code
 
-    if (__tjs.toBool(_method === 'read') && __tjs.toBool(rule.read !== undefined)) {
+    if (_method === 'read' && rule.read !== undefined) {
       accessRule = rule.read
-    } else if (__tjs.toBool(_method === 'write')) {
+    } else if (_method === 'write') {
 
-      if (!__tjs.toBool(context.doc) && __tjs.toBool(rule.create !== undefined)) {
+      if (!__tjs.toBool(context.doc) && rule.create !== undefined) {
         accessRule = rule.create
-      } else if (__tjs.toBool(context.doc) && __tjs.toBool(rule.update !== undefined)) {
+      } else if (__tjs.toBool(context.doc) && rule.update !== undefined) {
         accessRule = rule.update
-      } else if (__tjs.toBool(rule.write !== undefined)) {
+      } else if (rule.write !== undefined) {
         accessRule = rule.write
       }
-    } else if (__tjs.toBool(_method === 'delete') && __tjs.toBool(rule.delete !== undefined)) {
+    } else if (_method === 'delete' && rule.delete !== undefined) {
       accessRule = rule.delete
     }
 
 
-    if (__tjs.toBool((__tjs.toBool(typeof accessRule === 'undefined') ? 'undefined' : __tjs_rt.TypeOf(accessRule)) === 'string')) {
+    if ((typeof accessRule === 'undefined' ? 'undefined' : __tjs_rt.TypeOf(accessRule)) === 'string') {
       const shortcutResult = evaluateAccessShortcut(accessRule, context)
       if (__tjs.toBool(shortcutResult)) {
         const evalTimeMs = performance.now() - startTime
@@ -275,7 +275,7 @@ export async function evaluateSecurityRule(rule, context) {
     }
 
 
-    if (__tjs.toBool(_method === 'write') && __tjs.toBool(rule.schema) && __tjs.toBool(newData)) {
+    if (_method === 'write' && __tjs.toBool(rule.schema) && __tjs.toBool(newData)) {
       const schemaResult = validateSchema(rule.schema, newData)
       if (!__tjs.toBool(schemaResult.valid)) {
         const evalTimeMs = performance.now() - startTime
@@ -290,13 +290,13 @@ export async function evaluateSecurityRule(rule, context) {
     }
 
 
-    const codeToRun = __tjs.toBool((__tjs.toBool(typeof accessRule === 'undefined') ? 'undefined' : __tjs_rt.TypeOf(accessRule)) === 'object') && __tjs.toBool(accessRule?.code)
+    const codeToRun = (typeof accessRule === 'undefined' ? 'undefined' : __tjs_rt.TypeOf(accessRule)) === 'object' && __tjs.toBool(accessRule?.code)
       ? accessRule.code
       : rule.code
 
     if (__tjs.toBool(codeToRun)) {
-      const fuel = __tjs_lt(__tjs_lt(__tjs_lt((__tjs.toBool(typeof accessRule === 'undefined') ? 'undefined' : __tjs_rt.TypeOf(accessRule)) === 'object')?(accessRule?.fuel):__tjs_lv)?__tjs_lv:(rule.fuel))?__tjs_lv:(100)
-      const timeoutMs = __tjs_lt(__tjs_lt(__tjs_lt((__tjs.toBool(typeof accessRule === 'undefined') ? 'undefined' : __tjs_rt.TypeOf(accessRule)) === 'object')?(accessRule?.timeoutMs):__tjs_lv)?__tjs_lv:(rule.timeoutMs))?__tjs_lv:(1000)
+      const fuel = __tjs_lt(__tjs_lt((typeof accessRule === 'undefined' ? 'undefined' : __tjs_rt.TypeOf(accessRule)) === 'object' && accessRule?.fuel)?__tjs_lv:(rule.fuel))?__tjs_lv:(100)
+      const timeoutMs = __tjs_lt(__tjs_lt((typeof accessRule === 'undefined' ? 'undefined' : __tjs_rt.TypeOf(accessRule)) === 'object' && accessRule?.timeoutMs)?__tjs_lv:(rule.timeoutMs))?__tjs_lv:(1000)
 
       const result = await Eval({
         code: codeToRun,
@@ -314,9 +314,9 @@ export async function evaluateSecurityRule(rule, context) {
       let allowed = false
       let reason = null
 
-      if (__tjs.toBool(__tjs_rt.TypeOf(result.result) === 'boolean')) {
+      if (__tjs_rt.TypeOf(result.result) === 'boolean') {
         allowed = result.result
-      } else if (__tjs.toBool(__tjs_rt.TypeOf(result.result) === 'object') && __tjs.toBool(result.result !== null)) {
+      } else if (__tjs_rt.TypeOf(result.result) === 'object' && result.result !== null) {
         allowed = !!__tjs.toBool(result.result.allow)
         reason = result.result.reason
       }
