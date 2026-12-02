@@ -56,10 +56,11 @@ const CORPUS: Partial<Record<DiagnosticCode, [source: string, at: string]>> = {
     `export function f(a: 0) {\n  const r = unsafe a\n  return r\n}\n`,
     'unsafe a',
   ],
-  // tosijs-native's case (#4578): no line before #4585.
+  // tosijs-native's case (#4578) had no line before #4585, and is read since (an object of
+  // functions is an example). `string[]` is TypeScript, not an example, in either position.
   'return-example-unparsed': [
-    `// storage\n\nexport function memoryStorage():! { getItem: (key) => null } {\n  return {}\n}\n`,
-    'memoryStorage',
+    `// tags\n\nexport function tagsOf():! { tags: string[] } {\n  return { tags: [] }\n}\n`,
+    'tagsOf',
   ],
   'type-unresolved': [
     `export function f(\n  a: 0,\n  b: NotAType\n) {\n  return [a, b]\n}\n`,

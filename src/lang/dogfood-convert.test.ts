@@ -268,8 +268,11 @@ const report = (label: string, st: Stage, total: number) => {
  * after that patch's merges, which added new modules to the corpus (diagnostics.ts,
  * tjs-ignore.ts and check-report.ts are three of the last three) and fixed converter and lint
  * defects. Promoted because the ratchet asked.
+ *
+ * Raised to 144 on 2026-12-03: two more files, `example-reader.ts` and its test (#4578), and
+ * the whole corpus still graduates. Promoted because the ratchet asked.
  */
-const GRADUATION_FLOOR = 143
+const GRADUATION_FLOOR = 144
 
 /** Improve by this much and the test asks for the floor to be raised. */
 const RATCHET_SLACK = 2

@@ -57,6 +57,7 @@ const PARSER_MODULES = [
   'expression-context.ts',
   'parser-params.ts',
   'type-or.ts',
+  'example-reader.ts', // the one example reader, for Type and return examples (#4578)
   'parser-transforms.ts',
   'type-signature.ts',
   'keywords.ts',

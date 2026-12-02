@@ -1620,3 +1620,27 @@ describe('a `let` example ends where the masked view says (0.14.1)', () => {
     expect(letExampleAt('let r: /,/ = /a/', 'let r'.length)).toBe('/,/')
   })
 })
+
+describe("a return example's `key = value` members are found by structure (#4578)", () => {
+  // `src/lang/example-reader.ts` turns a return example's `key = value` members into members,
+  // replacing the hand-rolled rewrites that also rewrote the `=` of `=>`. Every `=` it acts on
+  // is found on the masked view; a literal that spells one must come out byte-identical.
+  const LITERALS = [
+    ['single quotes', `'a => (b: 0) => c: d'`],
+    ['double quotes', `"x = y, (k: '') => v"`],
+    ['template literal', '`(a: 0) => ${1} = 2`'],
+    ['regex literal', '/(a: 0) => b=c/'],
+  ] as const
+  for (const [label, lit] of LITERALS) {
+    it(`a return example keeps it — ${label}`, () => {
+      const src = `export function f():! { s: ${lit}, g: (k) => ${lit}, n = 0 } {\n  return null\n}`
+      const r = tjs(src, { runTests: false })
+      expect(r.warnings ?? []).toEqual([])
+      expect(Object.keys((r.types.f.returns as any).shape)).toEqual([
+        's',
+        'g',
+        'n',
+      ])
+    })
+  }
+})

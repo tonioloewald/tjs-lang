@@ -139,8 +139,8 @@ import {
   bindTestImports,
   extractSignatureTestInfos,
   signatureRunnerCases,
-  extractReturnExampleFromSource,
 } from './js-tests'
+import { readExample, readExampleAt } from '../example-reader'
 export { stripModuleSyntax, stripTjsPreamble } from './js-tests'
 import { collectTestImports } from '../test-imports'
 import { generateWasmBootstrap } from './js-wasm'
@@ -299,6 +299,12 @@ export interface TJSTranspileResult {
   body: string
   /** Type information for the function(s) - Record of function name to type info */
   types: Record<string, TJSTypeInfo>
+  /**
+   * Each `Type` declared in this module, by name: its example (or, without one, its default)
+   * read as a type, by the one example reader (src/lang/example-reader.ts) that reads a
+   * return example too (#4578).
+   */
+  typeExamples?: Record<string, TypeDescriptor>
   /** Function metadata (alias for types, used by runtime) */
   metadata: Record<string, TJSTypeInfo>
   /** Any warnings during transpilation, as text (`Line N: message`, then any remedy). */
@@ -464,7 +470,9 @@ function extractFunctionTypeInfo(
    */
   typeBindings?: { names: Set<string>; used: Set<string> },
   /** The user's line and column of a node (1-based); defaults to the node's own `loc`. */
-  locate: (node: any) => { line?: number; column?: number } = nodeLoc
+  locate: (node: any) => { line?: number; column?: number } = nodeLoc,
+  /** Where the return example is, in the user's source, for a diagnostic about it. */
+  returnSite?: { line: number; column: number }
 ): { types: TJSTypeInfo; warnings: Diagnostic[] } {
   const warnings: Diagnostic[] = []
   // Each warning names the user's line (#4585): the parameter it is about when it has a node,
@@ -816,25 +824,21 @@ function extractFunctionTypeInfo(
     }
   }
 
-  // Parse return type if present
+  // The return example, read by the one example reader (src/lang/example-reader.ts) that
+  // reads a Type's example, so the two positions accept the same thing (#4578). Its own
+  // copy turned every `=` in the object into `:`, the `=` of `=>` included.
   let returns: TypeDescriptor | undefined
   if (returnTypeStr) {
-    try {
-      // Transform `key = value` (default keys) to `key: value` for acorn parsing
-      const parsableReturnStr = returnTypeStr.includes('=')
-        ? transformReturnDefaults(returnTypeStr)
-        : returnTypeStr
-      const returnExpr = parseExpressionAt(parsableReturnStr, 0, {
-        ecmaVersion: 2022,
-      })
-      returns = inferTypeFromValue(returnExpr as any)
-    } catch {
-      // If we can't parse the return type, just store it as-is
+    const example = readExample(returnTypeStr, { defaults: true })
+    if (example) returns = inferTypeFromValue(example.node)
+    else {
       returns = { kind: 'any' }
-      warn(
-        'return-example-unparsed',
-        func,
-        `Could not parse return type: ${returnTypeStr}`
+      warnings.push(
+        unreadReturnDiagnostic(
+          func.id?.name,
+          returnTypeStr,
+          returnSite ?? locate(func)
+        )
       )
     }
   }
@@ -1313,46 +1317,6 @@ function generateInlineValidationCode(
 }
 
 /**
- * Transform `key = value` to `key: value` in a return type string
- * so acorn can parse it as a valid JS object expression.
- */
-function transformReturnDefaults(str: string): string {
-  let result = ''
-  let depth = 0
-
-  for (let i = 0; i < str.length; i++) {
-    const ch = str[i]
-    if (ch === '{' || ch === '[' || ch === '(') {
-      depth++
-      result += ch
-    } else if (ch === '}' || ch === ']' || ch === ')') {
-      depth--
-      result += ch
-    } else if (ch === "'" || ch === '"' || ch === '`') {
-      result += ch
-      i++
-      while (i < str.length && str[i] !== ch) {
-        if (str[i] === '\\') result += str[i++]
-        result += str[i++]
-      }
-      if (i < str.length) result += str[i]
-    } else if (
-      depth === 1 &&
-      ch === '=' &&
-      str[i - 1] !== '!' &&
-      str[i + 1] !== '='
-    ) {
-      // Top-level = that isn't != or == — replace with :
-      result += ':'
-    } else {
-      result += ch
-    }
-  }
-
-  return result
-}
-
-/**
  * Locate a named function's signature — declaration, arrow, or function expression — and
  * return the `:` return annotation that follows its parameter list.
  *
@@ -1371,10 +1335,24 @@ function transformReturnDefaults(str: string): string {
 /** The local binding an anonymous `export default function (…)` is given. */
 const ANONYMOUS_DEFAULT = '__tjs_default'
 
+/**
+ * A function's return annotation: the example's text (`type`), its marker (`safety`), and
+ * where the example begins (`at`). `unread` holds the text after the colon when there is an
+ * annotation the example reader could not read, so the caller can say so at its line.
+ */
+interface SignatureReturn {
+  type: string | null
+  safety: 'safe' | 'unsafe' | undefined
+  at?: number
+  unread?: string
+}
+
+const NO_RETURN: SignatureReturn = { type: null, safety: undefined }
+
 function findSignatureReturn(
   source: string,
   funcName: string
-): { type: string | null; safety: 'safe' | 'unsafe' | undefined } {
+): SignatureReturn {
   const masked = maskLiterals(source)
   // The anonymous default export has no name in the source to anchor on — its binding is
   // the emitter's own — so it anchors on the declaration itself (0.14.0 final review, m-3:
@@ -1384,9 +1362,9 @@ function findSignatureReturn(
       /export\s+default\s+(?:async\s+)?function\s*\*?\s*\(/g
     )) {
       const found = readSignatureAt(source, masked, m.index! + m[0].length)
-      if (found.type !== null || found.safety !== undefined) return found
+      if (found.at !== undefined) return found
     }
-    return { type: null, safety: undefined }
+    return NO_RETURN
   }
   // A polymorphic VARIANT, `name$N`, exists only after preprocessing renamed the N-th
   // `function name(` declaration (variants are numbered from 1 in source order). Looked up by
@@ -1426,9 +1404,9 @@ function findSignatureReturn(
   // length-preserving.)
   for (const m of masked.matchAll(anchor)) {
     const found = readSignatureAt(source, masked, m.index! + m[0].length)
-    if (found.type !== null || found.safety !== undefined) return found
+    if (found.at !== undefined) return found
   }
-  return { type: null, safety: undefined }
+  return NO_RETURN
 }
 
 /** Read `): <example>` starting just past an opening paren, or report nothing. */
@@ -1436,7 +1414,7 @@ function readSignatureAt(
   source: string,
   masked: string,
   from: number
-): { type: string | null; safety: 'safe' | 'unsafe' | undefined } {
+): SignatureReturn {
   // Balanced scan from the opening paren.
   let depth = 1
   let i = from
@@ -1446,10 +1424,10 @@ function readSignatureAt(
     else if (c === ')') depth--
     i++
   }
-  if (depth !== 0) return { type: null, safety: undefined }
+  if (depth !== 0) return NO_RETURN
 
   while (i < masked.length && /\s/.test(masked[i])) i++
-  if (masked[i] !== ':') return { type: null, safety: undefined }
+  if (masked[i] !== ':') return NO_RETURN
   i++
   let safety: 'safe' | 'unsafe' | undefined
   if (masked[i] === '?') {
@@ -1460,9 +1438,21 @@ function readSignatureAt(
     i++
   }
   while (i < masked.length && /\s/.test(masked[i])) i++
-  // Read the example from the ORIGINAL source — masking blanks literal contents, and a
-  // return example is very often a literal.
-  return { type: extractReturnExampleFromSource(source.slice(i)), safety }
+  // The one example reader, which reads a Type's example (#4578). Its own bracket counter
+  // ended at the first `{` after any content, so `{ id: '' } | { error: '' }` lost its second
+  // member. A top-level `=>` ends it: this reads arrows' annotations too (`(x: 0): 0 => x`).
+  const example = readExampleAt(source, i, { defaults: true, endAtArrow: true })
+  if (example) return { type: example.value, safety, at: i }
+  // Unreadable: the rest of its line stands for it in the warning.
+  const eol = source.indexOf('\n', i)
+  return {
+    type: null,
+    safety,
+    at: i,
+    unread: source
+      .slice(i, eol < 0 ? source.length : eol)
+      .replace(/\s*\{?\s*$/, ''),
+  }
 }
 
 /** The return example written in `funcName`'s signature, or `null`. Shared with the linter. */
@@ -1471,6 +1461,28 @@ export function extractFunctionReturnType(
   funcName: string
 ): string | null {
   return findSignatureReturn(source, funcName).type
+}
+
+/** The diagnostic for a return example the reader could not read: where, and what it costs. */
+function unreadReturnDiagnostic(
+  name: string | undefined,
+  text: string,
+  at: { line?: number; column?: number }
+): Diagnostic {
+  const shown = text.length > 60 ? `${text.slice(0, 57)}…` : text
+  return {
+    code: 'return-example-unparsed',
+    severity: 'warning',
+    ...at,
+    message:
+      `${
+        name ? `'${name}'` : 'A function'
+      }: its return example \`${shown}\` could not ` +
+      `be read as an example, so the return is unchecked.`,
+    remedy:
+      `A return example is a value, a type name, or a union of them, as in a Type: ` +
+      `\`:! { id: '' } | null\`.`,
+  }
 }
 
 /**
@@ -1898,6 +1910,9 @@ export function transpileToJS(
   const predicateReport = preprocessed.predicates.length
     ? preprocessed.predicates
     : undefined
+  const typeExamples = preprocessed.typeExamples.size
+    ? Object.fromEntries(preprocessed.typeExamples)
+    : undefined
 
   // Apply the same source-level equality transforms to extracted test/mock
   // bodies so they observe the module's TJS semantics (e.g. structural ==).
@@ -2044,25 +2059,38 @@ export function transpileToJS(
     // `f(s: 'a'):? 'A'` beside `f(n: 2):? 4` checked `f(2)` against a string and refused it.
     // Each variant carries and checks its own (#4123).
     const isDispatcher = preprocessed.polymorphicNames.has(funcName)
-    const returnTypeStr = isDispatcher
-      ? null
-      : extractFunctionReturnType(cleanSource, funcName)
+    const signatureReturn = isDispatcher
+      ? NO_RETURN
+      : findSignatureReturn(cleanSource, funcName)
+    const returnTypeStr = signatureReturn.type
+    // Where the return example is, in the user's source: `cleanSource` keeps its lines and
+    // columns (#4564), and converted TypeScript names its own line (`/* line N */`).
+    const returnSite =
+      signatureReturn.at === undefined
+        ? undefined
+        : ((at) => {
+            const annotated = extractLineAnnotation(source, funcName)
+            return annotated ? { line: annotated, column: 1 } : at
+          })(lineColumnAt(cleanSource, signatureReturn.at))
+    if (signatureReturn.unread !== undefined)
+      diagnostics.push(
+        unreadReturnDiagnostic(funcName, signatureReturn.unread, returnSite!)
+      )
 
     // Extract default values from return type (e.g. { value: 0, error = '' })
     let returnDefaults: Record<string, unknown> | undefined
-    if (returnTypeStr && returnTypeStr.includes('=')) {
+    const returnExample = returnTypeStr
+      ? readExample(returnTypeStr, { defaults: true })
+      : null
+    if (returnExample?.defaults.length) {
       try {
-        const defaultsMatch = returnTypeStr.matchAll(/(\w+)\s*=\s*/g)
-        const transformed = transformReturnDefaults(returnTypeStr)
-        const parsed = __lit(transformed)
+        const parsed = __lit(returnExample.js)
         const defaults: Record<string, unknown> = {}
-        for (const m of defaultsMatch) {
-          const key = m[1]
+        for (const key of returnExample.defaults)
           if (key in parsed) defaults[key] = parsed[key]
-        }
         if (Object.keys(defaults).length > 0) returnDefaults = defaults
       } catch {
-        // If parsing fails, skip defaults
+        // A default that is not a literal is not a default the runtime can merge.
       }
     }
 
@@ -2112,7 +2140,8 @@ export function transpileToJS(
       importedNames,
       preprocessed.source,
       typeBindings,
-      locate
+      locate,
+      returnSite
     )
     // The shape marker is not code: it leaves the output whether or not checks are emitted.
     // (Inside a defaulted parameter it falls within the span a relocation replaces, and
@@ -4078,6 +4107,7 @@ export function transpileToJS(
       testResults,
       testCount: testResults?.length,
       predicates: predicateReport,
+      typeExamples,
     }
   }
 
@@ -4119,6 +4149,7 @@ export function transpileToJS(
       diagnostics.length > 0 ? diagnostics.map(diagnosticText) : undefined,
     diagnostics: diagnostics.length > 0 ? diagnostics : undefined,
     predicates: predicateReport,
+    typeExamples,
     testRunner:
       tests.length > 0 || runnerSigInfos.length > 0 ? testRunner : undefined,
     testCount: tests.length > 0 ? tests.length : undefined,

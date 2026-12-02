@@ -18,6 +18,7 @@ import { expectFunction } from '../tests'
 import type { ExtractedTest, ExtractedMock } from '../tests'
 import { parseLiteralValue } from '../literal-value'
 import type { TestImportBinding, TestImportGraph } from '../test-imports'
+import { readExample, readExampleAt } from '../example-reader'
 
 /**
  * A TJS example value, PARSED rather than executed.
@@ -458,104 +459,28 @@ function buildResolvedImportsCode(
 }
 
 /**
- * Parse a return type example that may contain `key = defaultValue` syntax.
- * Transforms `{ value: 0, error = '' }` into valid JS `{ value: 0, error: '' }`
- * and extracts the default values for optional keys.
+ * A return example as the value a signature test expects, and the members written
+ * `key = default` with their values (`{ value: 0, error = '' }`).
+ *
+ * Read by the one example reader (src/lang/example-reader.ts), which reads a Type's example
+ * too (#4578). This was the third hand-rolled copy of the `=`-to-`:` rewrite.
  */
 function parseReturnExample(
   str: string
 ): { pattern: unknown; defaults: Record<string, unknown> } | null {
-  const defaults: Record<string, unknown> = {}
-
-  // Only process objects that might contain = syntax
-  const trimmed = str.trim()
-  if (!trimmed.startsWith('{') || !trimmed.includes('=')) {
-    try {
-      return { pattern: __lit(str), defaults }
-    } catch {
-      return null
-    }
-  }
-
-  // Transform top-level `key = value` to `key: value` and track defaults
-  // Walk the string respecting nesting depth
-  let transformed = ''
-  let depth = 0
-  let i = 0
-
-  while (i < trimmed.length) {
-    const ch = trimmed[i]
-
-    if (ch === '{' || ch === '[' || ch === '(') {
-      depth++
-      transformed += ch
-      i++
-    } else if (ch === '}' || ch === ']' || ch === ')') {
-      depth--
-      transformed += ch
-      i++
-    } else if (ch === "'" || ch === '"' || ch === '`') {
-      // Skip string literals
-      const quote = ch
-      transformed += ch
-      i++
-      while (i < trimmed.length && trimmed[i] !== quote) {
-        if (trimmed[i] === '\\') {
-          transformed += trimmed[i++]
-        }
-        transformed += trimmed[i++]
-      }
-      if (i < trimmed.length) {
-        transformed += trimmed[i++]
-      }
-    } else if (depth === 1 && ch === '=') {
-      // Top-level `key = value` — look back for the key name
-      const beforeEq = transformed.slice(transformed.lastIndexOf('{') + 1)
-      const lastSegment = beforeEq.split(',').pop() || ''
-      const keyMatch = lastSegment.match(/\s*(\w+)\s*$/)
-      if (keyMatch) {
-        // Find the value after =
-        let j = i + 1
-        while (j < trimmed.length && /\s/.test(trimmed[j])) j++
-
-        // Extract value (up to , or } at depth 1)
-        let valStr = ''
-        let valDepth = 0
-        while (j < trimmed.length) {
-          const vc = trimmed[j]
-          if (vc === '{' || vc === '[' || vc === '(') valDepth++
-          else if (vc === '}' || vc === ']' || vc === ')') {
-            if (valDepth === 0) break
-            valDepth--
-          } else if (vc === ',' && valDepth === 0) break
-          valStr += vc
-          j++
-        }
-
-        try {
-          defaults[keyMatch[1]] = __lit(valStr.trim())
-        } catch {
-          // Can't parse default, skip
-        }
-
-        // Replace = with : in output
-        transformed += ':'
-        i++
-        continue
-      }
-      transformed += ch
-      i++
-    } else {
-      transformed += ch
-      i++
-    }
-  }
-
+  const example = readExample(str, { defaults: true })
+  if (!example) return null
+  let pattern: any
   try {
-    return { pattern: __lit(transformed), defaults }
+    pattern = __lit(example.js)
   } catch {
     return null
   }
+  const defaults: Record<string, unknown> = {}
+  if (pattern && typeof pattern === 'object')
+    for (const key of example.defaults)
+      if (key in pattern) defaults[key] = pattern[key]
+  return { pattern, defaults }
 }
 
 /**
@@ -669,11 +594,12 @@ export function extractSignatureTestInfos(
     // :! means skip test
     if (returnMarker === ':!') continue
 
-    // Extract return example - handle nested braces/brackets
-    const afterMarker = sourceWithoutComments.slice(
-      match.index + match[0].length
-    )
-    const returnExample = extractReturnExampleFromSource(afterMarker)
+    // The return example, read as a Type's example is (#4578).
+    const returnExample = readExampleAt(
+      sourceWithoutComments,
+      match.index + match[0].length,
+      { defaults: true }
+    )?.value
     if (!returnExample) continue
 
     // Extract parameter examples
@@ -761,10 +687,11 @@ export function extractSignatureTestInfos(
         .slice(0, methodPosInSource)
         .split('\n').length
 
-      const afterMarker = classBody.slice(
-        methodMatch.index + methodMatch[0].length
-      )
-      const returnExample = extractReturnExampleFromSource(afterMarker)
+      const returnExample = readExampleAt(
+        classBody,
+        methodMatch.index + methodMatch[0].length,
+        { defaults: true }
+      )?.value
       if (!returnExample) continue
 
       const paramExamples = extractParamExamples(paramsStr)
@@ -1384,40 +1311,6 @@ function evalArrayExpression(node: any): unknown[] {
     }
   }
   return result
-}
-
-/**
- * Extract return type example from source, handling nested braces
- */
-export function extractReturnExampleFromSource(source: string): string | null {
-  let result = ''
-  let depth = 0
-  let hasContent = false
-
-  for (let i = 0; i < source.length; i++) {
-    const char = source[i]
-
-    if (char === '{' || char === '[' || char === '(') {
-      if (char === '{' && depth === 0 && hasContent) {
-        // Found the function body opening brace
-        break
-      }
-      depth++
-      result += char
-      hasContent = true
-    } else if (char === '}' || char === ']' || char === ')') {
-      depth--
-      result += char
-    } else if (!/\s/.test(char)) {
-      result += char
-      hasContent = true
-    } else {
-      result += char
-    }
-  }
-
-  const trimmed = result.trim()
-  return trimmed || null
 }
 
 /**

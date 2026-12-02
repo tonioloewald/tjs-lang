@@ -122,6 +122,11 @@ const CONSTRUCTS: Array<[label: string, source: string]> = [
     'unsafe return example, multi-line',
     `function wide(\n  a: 0\n):! {\n  x: 0\n} {\n  return { x: a }\n}`,
   ],
+  // Return examples the one example reader takes (#4578).
+  [
+    'object-union return example, multi-line',
+    `function wide(a: 0):! {\n  id: ''\n} | {\n  error: ''\n} {\n  return { id: '' }\n}`,
+  ],
   ['arrow return example, one line', `const wide = (a: 0): 0 => a`],
   [
     'arrow return example, multi-line',
@@ -340,6 +345,31 @@ describe('the line reported after a rewriting construct is exact (#4564)', () =>
         const src = `${construct}\n\ntest 'probe' {\n  expect(1).toBe(2)\n}\n`
         expect(testFailureLine(src)).toBe(lineOf(src, "test 'probe'"))
       })
+    })
+  }
+})
+
+describe('a diagnostic about an unreadable example names its line (#4578)', () => {
+  // The return position warned "Could not parse return type: …" with no line at all; the
+  // Type position named the line of the `Type` keyword, not of the example.
+  for (const [label, construct] of CONSTRUCTS.filter(([l]) =>
+    /multi-line/.test(l)
+  ).slice(0, 8)) {
+    it(`a return example, after ${label}`, () => {
+      const src = `${construct}\n\nfunction probe(\n  n: 0\n):! {\n  a: 1 +* 2\n} {\n  return n\n}\n`
+      const d = ((tjs(src, { runTests: false }) as any).diagnostics ?? []).find(
+        (x: any) =>
+          x.code === 'return-example-unparsed' && x.message.includes("'probe'")
+      )
+      expect(d?.line).toBe(lineOf(src, 'a: 1 +* 2') - 1)
+    })
+  }
+  for (const [label, construct] of CONSTRUCTS.filter(([l]) =>
+    /multi-line/.test(l)
+  ).slice(0, 8)) {
+    it(`a Type example, after ${label}`, () => {
+      const src = `${construct}\n\nType Probe {\n  description: 'p'\n  example: { a: 1 +* 2 }\n}\n`
+      expect(compileErrorLine(src)).toBe(lineOf(src, 'example: { a: 1 +* 2 }'))
     })
   }
 })

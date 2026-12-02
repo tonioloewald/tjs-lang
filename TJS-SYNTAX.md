@@ -217,6 +217,11 @@ Converted TypeScript uses `:!` for every `: string`-style return type.
 With a literal-union parameter, the signature test calls the function with the union's
 first member, so `function pick(x: 'yes' | 'no'): 'yes'` passes and `: ''` would fail.
 
+A return example is read the way a `Type`'s example is, so whatever one accepts the other
+does: a union of objects (`:! { id: '' } | { error: '' }`), and an object of functions
+(`:! { get: (key) => null }`). The one form only a return example has is a defaulted member,
+`:? { value: 0, error = '' }`.
+
 An `async` function's return example is never run as a test; with `:?` its resolved value
 is checked (see [Async functions](#async-functions)).
 

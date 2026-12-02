@@ -22,7 +22,7 @@ import { transformGiven } from './given-transform'
 import type { Program, FunctionDeclaration } from 'acorn'
 import { SyntaxError } from './types'
 import { diagnosticText, type Diagnostic } from './diagnostics'
-import type { PredicateVerification } from './types'
+import type { PredicateVerification, TypeDescriptor } from './types'
 
 // Re-export types so external callers don't need to change imports
 export type {
@@ -122,6 +122,8 @@ export function preprocess(
   predicates: PredicateVerification[]
   /** Names declared via `Type X {…}` / `Generic X<T> {…}` in this module. */
   declaredTypes: Set<string>
+  /** Each `Type`'s example read as a type, by name (#4578). */
+  typeExamples: Map<string, TypeDescriptor>
 } {
   // A `#!` line is standard ECMAScript (the ES2023 hashbang grammar), and acorn already
   // parses it. Rejecting it made `tjs(src, { dialect: 'js' })` refuse legal JavaScript —
@@ -475,7 +477,14 @@ export function preprocess(
   // PARAMETERIZED first: it claims `Type X<T> { … }` before the scalar transform sees
   // `Type X` and mis-reads the `<T>` that follows.
   source = transformGenericDeclarations(source, predicates, declaredTypes)
-  source = transformTypeDeclarations(source, predicates, declaredTypes)
+  // Each Type's example read as a type (#4578): see `typeExamples` on the result.
+  const typeExamples = new Map<string, TypeDescriptor>()
+  source = transformTypeDeclarations(
+    source,
+    predicates,
+    declaredTypes,
+    typeExamples
+  )
   source = transformFunctionPredicateDeclarations(source)
   source = transformUnionDeclarations(source, declaredTypes)
   source = transformEnumDeclarations(source, declaredTypes)
@@ -740,6 +749,7 @@ export function preprocess(
     letAnnotations,
     predicates,
     declaredTypes,
+    typeExamples,
   }
 }
 
