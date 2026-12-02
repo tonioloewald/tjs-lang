@@ -951,3 +951,106 @@ export Type N { example: { a: 0 | null } }`)
     expect(diagnose(`${dts}\ng({})\ng({ y: {} })\ng()\n`)).toEqual([])
   })
 })
+
+/**
+ * Documentation reaches the `.d.ts` (#4592). A Type's, Enum's, Union's, Generic's or
+ * FunctionPredicate's description, and a function's `/*# … *\/` or `/** … *\/` block, became
+ * nothing, so a TypeScript consumer's editor showed every declaration unexplained. Each is a
+ * `/** … *\/` comment now, markdown and `@param` tags kept, and a `*\/` in the text is escaped:
+ * unescaped, it would end the comment and leave the rest of the text as declarations.
+ */
+describe('documentation reaches the .d.ts as doc comments (#4592)', () => {
+  const SRC = `export Type Point {
+  description: 'a point on the plane'
+  example: { x: 0, y: 0 }
+}
+export Type Even 'an even number' {
+  example: 2
+  predicate(x) { return x % 2 === 0 }
+}
+export Type Glob {
+  description: 'a pattern like src/*/index.ts, whose */ must not end the comment'
+  example: ''
+}
+export Enum Status 'request status' {
+  Pending = 'pending'
+  Done = 'done'
+}
+export Union Dir 'a compass direction' 'n' | 's'
+export Type Count 'a count' = 0
+export Type Greeting 'Hello'
+export Generic Box<T> {
+  description: 'a boxed value'
+  predicate(x, T) { return T(x.value) }
+}
+export FunctionPredicate Fmt {
+  description: 'formats a number'
+  params: { n: 0 }
+  returns: ''
+}
+
+/**
+ * Adds two numbers.
+ *
+ * @param a - the first
+ */
+export function add(a: 0, b: 0): 0 { return a + b }
+
+/*#
+## Greets
+Says hello to **name**.
+*/
+export function greet(name: 'x'): 'hi x' { return 'hi ' + name }
+
+/** Doubles. */
+export const double = (n: 0): 0 => n * 2
+
+// a line comment is not documentation
+export function plain(x: 0) { return x }
+`
+
+  it('every description and doc block becomes a doc comment', () => {
+    const dts = dtsFor(SRC)
+    for (const expected of [
+      '/** a point on the plane */\nexport type Point =',
+      '/** a point on the plane */\nexport declare const Point:',
+      '/** an even number */\nexport type Even =',
+      '/** request status */\nexport type Status =',
+      '/** a compass direction */\nexport type Dir =',
+      '/** a count */\nexport type Count = number;',
+      '/** a boxed value */\nexport type Box<T> =',
+      '/** formats a number */\nexport type Fmt =',
+      '/**\n * Adds two numbers.\n *\n * @param a - the first\n */\nexport declare function add(',
+      '/**\n * ## Greets\n * Says hello to **name**.\n */\nexport declare function greet(',
+      '/** Doubles. */\nexport declare function double(',
+    ])
+      expect(dts).toContain(expected)
+    expect(dts).toContain('whose *\\/ must not end the comment */')
+    expect(dts).not.toMatch(/\*\/\nexport declare function plain/)
+    // `Type Greeting 'Hello'` is the older example form: the string is its EXAMPLE.
+    expect(dts).not.toContain('/** Hello */')
+    expect(dts).toContain('export type Greeting = string;')
+  })
+
+  it('the file compiles, and TypeScript reads each comment as ONE doc comment', () => {
+    const dts = dtsFor(SRC)
+    expect(
+      diagnose(
+        `${dts}\nadd(1, 2)\ngreet('y')\ndouble(2)\nconst g: Glob = 'a'\n`
+      )
+    ).toEqual([])
+    const file = ts.createSourceFile('d.ts', dts, ts.ScriptTarget.ES2022, true)
+    const docOf = (name: string) => {
+      const node = file.statements.find(
+        (s: any) => s.name?.text === name
+      ) as ts.Node
+      return ts
+        .getJSDocCommentsAndTags(node)
+        .map((d) => ts.getTextOfJSDocComment((d as any).comment) ?? '')
+        .join('\n')
+    }
+    expect(docOf('Glob')).toContain('must not end the comment')
+    expect(docOf('add')).toContain('Adds two numbers.')
+    expect(docOf('greet')).toContain('Says hello to **name**.')
+  })
+})

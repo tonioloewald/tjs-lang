@@ -151,10 +151,15 @@ export declare class Counter {
   constructor(start: number);
   increment(): number;
 }
+/** a point on the plane */
 export type Point = { x: number; y: number };
+/** a point on the plane */
 export declare const Point: { check(value: any): boolean; default: { x: number; y: number }; (value: any): boolean; };
+/** compass direction */
 export type Direction = "N" | "S";
+/** compass direction */
 export declare const Direction: { check(value: any): boolean; values: Direction[]; members: Record<string, Direction>; names: Record<string, string>; keys: string[]; };
+/** a value with a label */
 export interface Tagged<T> {
   value: T
   label: string
@@ -175,8 +180,10 @@ build fails. Both become `number` in the declaration either way: the `.d.ts` kee
 type of an example, never its value.
 
 The descriptions (`'a point on the plane'`, `'compass direction'`) are kept at runtime, as
-`Point.description` and `Direction.description`, but they do not reach the `.d.ts` as
-JSDoc, nor the generated `.md`. That is a gap, listed at the end.
+`Point.description` and `Direction.description`, and they reach the `.d.ts` as doc comments,
+so an editor shows them on hover. A function's `/*# … */` or `/** … */` block does too,
+markdown and `@param` tags included. A description does not reach the generated `.md`; that
+is a gap, listed at the end.
 
 <!-- TODO review -->
 
@@ -548,7 +555,9 @@ Each is a defect, not a design decision.
   TypeScript.
 - **A `FunctionPredicate` used as a parameter type is declared `any`.** It is also not
   checked at runtime; `tjs check` warns about this.
-- **Descriptions do not reach the `.d.ts`.** A `Type`'s or `Enum`'s description is
-  available at runtime but is not emitted as JSDoc, so editor hovers do not show it.
+- **Descriptions do not reach the generated `.md`.** A `Type`'s or `Enum`'s description
+  is available at runtime and in the `.d.ts`, but the `.md` shows only doc blocks,
+  functions and classes. The doc blocks of a class and its members do not reach the `.d.ts`
+  either.
 - **A return example that calls an import fails `tjs emit`**, though `tjs check` passes it.
   Use `:!` on such a function.
