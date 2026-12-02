@@ -345,14 +345,12 @@ place(payload)`
  * project's warnings.
  */
 describe('no-unused-vars resolves names against the scope chain (#4563)', () => {
-  // The name is pulled out BEFORE the template: a regex literal holding a quote inside a
-  // `${ … }` desyncs `scanLiterals` (a known limit, see `templateEnd`), and this file is
-  // converted by the dogfood lane.
-  const nameIn = (message: string) => message.match(/'([^']+)'/)![1]
+  // A regex holding a quote inside `${ … }` used to desync `scanLiterals`, and this file is
+  // converted by the dogfood lane — so this line is also that fix's regression guard.
   const unused = (src: string) =>
     lint(src)
       .diagnostics.filter((d) => d.rule === 'no-unused-vars')
-      .map((d) => `${d.line}:${nameIn(d.message)}`)
+      .map((d) => `${d.line}:${d.message.match(/'([^']+)'/)![1]}`)
 
   it('a name declared in two sibling functions is used in both', () => {
     // The old resolver searched every scope in the file, latest first, so the use in `a`

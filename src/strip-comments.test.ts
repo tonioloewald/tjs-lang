@@ -9,6 +9,7 @@ import {
   type LiteralRegion,
   stripLineComments,
   matchingBrace,
+  literalScanWork,
 } from './strip-comments'
 
 /**
@@ -312,6 +313,130 @@ describe('a template ends past its own substitutions', () => {
     // to consumers — that would be a much larger behaviour change.
     expect(maskLiterals('const s = `a${ ident }b`')).not.toContain('ident')
   })
+})
+
+describe('inside `${ … }` a `/` is decided by the same rule as at the top level', () => {
+  /**
+   * Templates were ended by a second, private scanner that knew strings, comments and nested
+   * templates but not regex literals. So in `` `${/'/}` `` the `'` opened a string, and the
+   * rest of the FILE came out masked: every consumer then read code as data from there on,
+   * silently. It broke the self-hosting canary on `linter.ts` and the dogfood conversion of
+   * `linter.test.ts` (2026-12-02), whose authors had to move a regex out of a template.
+   *
+   * Each row is one line; the line after it must still be code with its string still a
+   * string. Assertions are on the mask, as above, because that is what consumers read.
+   */
+  const T = '`'
+  const regexes: Array<[string, string]> = [
+    ['the minimal repro', "const s = `${/'/}`"],
+    ['a regex holding a double quote', 'const s = `${/"/}`'],
+    ['a regex holding a backtick', `const s = \`\${/${T}/}\``],
+    [
+      'a regex holding all three',
+      `const s = \`\${/['"${T}]/.test(c) ? 1 : 0}\``,
+    ],
+    ['a regex in a nested template', "const s = `a${ `b${ /'/ }c` }d`"],
+    ['a regex after `(`', "const s = `${ f(/'/) }`"],
+    ['a regex after `,`', "const s = `${ f(a, /'/) }`"],
+    ['a regex after `=`', "const s = `${ (q = /'/) }`"],
+    ['a regex after `return`', "const s = `${ (() => { return /'/ })() }`"],
+    ['a regex after `typeof`', "const s = `${ typeof /'/ }`"],
+    [
+      'a regex after `return` on a line after an identifier',
+      "const s = `${ (() => {\n  const q = a\n  return /'/\n})() }`",
+    ],
+    ['a regex holding `{`', 'const s = `${ /{/.test(c) }`'],
+    ['a regex holding `}`', 'const s = `${ /}/.test(c) ? 1 : 2 }`'],
+    [
+      'a regex holding a comment-looking `//`',
+      'const s = `${ /[//]/.test(c) }`',
+    ],
+    [
+      'a regex holding a comment-looking `/*`',
+      'const s = `${ /[/*]/.test(c) }`',
+    ],
+    [
+      'escaped slashes then a string',
+      "const s = `${ u.replace(/\\/\\//g, '/') }`",
+    ],
+    // DIVISION must stay division: read as a regex, `/ b}${'/` would be one, and its
+    // trailing `'` would open a string that ran to the end of the file.
+    ['a division', "const s = `${a / b}${'/'}`"],
+    ['two divisions', "const s = `${a / b / c}${'/'}`"],
+    [
+      'a division by a word ending in a keyword',
+      "const s = `${returned / 2}${'/'}`",
+    ],
+    ['a division, then a regex', "const s = `${a / b} ${/'/}`"],
+  ]
+
+  for (const [label, line] of regexes) {
+    it(`${label}: the line after it is still code`, () => {
+      const src = `${line}\nconst t = "after"`
+      const masked = maskLiterals(src)
+      expect(masked.endsWith('\nconst t = "     "')).toBe(true)
+      // And the template is ONE region ending where the first line does.
+      const regions = scanLiterals(src)
+      expect(regions.map((r) => r.kind)).toEqual(['template', 'string'])
+      expect(regions[0].end).toBe(line.length)
+    })
+  }
+
+  // The same rule at the top level, which had its own hole: the tail `isRegexStart` reads
+  // dropped whitespace, so adjacent words fused and a keyword stopped being one.
+  const topLevel: Array<[string, string]> = [
+    ['`else return`', "if (c) x()\nelse return /'/.test(s)"],
+    [
+      '`return` on the line after an identifier',
+      "const q = a\nreturn /'/.test(q)",
+    ],
+    ['`return` after a line comment', "q = a // done\nreturn /'/.test(q)"],
+    ['`return` after a block comment', "x /* c */return /'/.test(q)"],
+    ['`typeof` after an identifier', "a\ntypeof /'/"],
+  ]
+  for (const [label, code] of topLevel) {
+    it(`at the top level, a regex after ${label}`, () => {
+      const src = `${code}\nconst t = "after"`
+      expect(maskLiterals(src).endsWith('\nconst t = "     "')).toBe(true)
+      expect(scanLiterals(src).filter((r) => r.kind === 'regex').length).toBe(1)
+    })
+  }
+
+  it('a division after an identifier is still division (control)', () => {
+    // Over-eager, `a / b … /` would be one regex and hide the string between.
+    const src = `x = a / b; y = '/'; z = c / d\nconst t = "after"`
+    expect(scanLiterals(src).map((r) => r.kind)).toEqual(['string', 'string'])
+  })
+})
+
+describe('the literal scan does linear work', () => {
+  // Counted, not timed. The template stack replaced recursion (a nesting depth the source
+  // chooses), and a regex probe inside a substitution shares the per-source failure memo,
+  // so an unclosed `/[` there cannot make every later `/` rescan to the end of the line.
+  const shapes: Array<[string, (n: number) => string]> = [
+    ['deeply nested templates', (n) => '`${'.repeat(n)],
+    ['nested templates, closed', (n) => '`${'.repeat(n) + '}`'.repeat(n)],
+    ['unclosed regex classes in substitutions', (n) => '`${/['.repeat(n)],
+    ['divisions in substitutions', (n) => '`${a/'.repeat(n)],
+    ['regexes in substitutions', (n) => "`${/'/}`".repeat(n)],
+    ['keywords before unclosed classes', (n) => 'a return /['.repeat(n)],
+    ['top-level unclosed classes', (n) => '/['.repeat(n)],
+  ]
+  for (const [what, make] of shapes)
+    it(what, () => {
+      const work = (n: number) => {
+        const src = make(n)
+        clearLiteralCache()
+        literalScanWork.steps = 0
+        scanLiterals(src)
+        return literalScanWork.steps / src.length
+      }
+      const small = work(1_000)
+      const large = work(16_000)
+      // Apparatus: the counter is wired up (a scan that counts nothing passes vacuously).
+      expect(small).toBeGreaterThan(0.5)
+      expect(large).toBeLessThan(small * 1.5 + 1)
+    })
 })
 
 describe('findRegexEnd with its failure memo agrees with the plain scan at every `/`', () => {
