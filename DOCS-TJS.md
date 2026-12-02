@@ -100,7 +100,8 @@ outcome of the file's tests (inline `test` blocks and signature examples), and l
 stable **code** and the line it is about, and the human output names the code in parentheses:
 
 ```text
-⚠ src/web.tjs: line 62: Could not parse return type: { getItem: (key) => null } (return-example-unparsed)
+⚠ src/web.tjs: line 62: 'tagsOf': its return example `{ tags: string[] }` could not be read as an example, so the return is unchecked. (return-example-unparsed)
+  A return example is a value, a type name, or a union of them, as in a Type: `:! { id: '' } | null`.
 ⚠ src/web.tjs: line 118: 'leftover' is declared but never used (no-unused-vars)
 ✗ src/add.tjs
   line 3: The signature example of add failed: Expected 0 at 'add', got 5 (signature-example-failed)
@@ -149,7 +150,7 @@ tjs check src --json > diagnostics.jsonl
 ```
 
 ```json
-{"type":"diagnostic","file":"src/web.tjs","line":62,"column":8,"severity":"warning","code":"return-example-unparsed","message":"Could not parse return type: { getItem: (key) => null }"}
+{"type":"diagnostic","file":"src/web.tjs","line":62,"column":28,"severity":"warning","code":"return-example-unparsed","message":"'tagsOf': its return example `{ tags: string[] }` could not be read as an example, so the return is unchecked.","remedy":"A return example is a value, a type name, or a union of them, as in a Type: `:! { id: '' } | null`."}
 {"type":"summary","files":11,"counts":{"bySeverity":{"error":0,"warning":1,"note":0},"byCode":{"return-example-unparsed":1}},"suppressed":[],"tjsVersion":"0.14.1"}
 ```
 

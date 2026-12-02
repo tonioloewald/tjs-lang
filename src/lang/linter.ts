@@ -21,11 +21,11 @@ import type {
 import { parse } from './parser'
 import * as walk from 'acorn-walk'
 import { FORBIDDEN_KEYS_SET } from '../forbidden-keys'
-import { parseExpressionAt } from 'acorn'
 import { alignSources } from './source-align'
 import { letExampleAt } from './parser-transforms'
 import { inferTypeFromValue, typeToString } from './inference'
 import { extractFunctionReturnType } from './emitters/js'
+import { readExample } from './example-reader'
 import type { TypeDescriptor } from './types'
 import { maskLiterals, splitTopLevelTrimmed } from '../strip-comments'
 import { applySuppressions } from './tjs-ignore'
@@ -668,10 +668,12 @@ const isKnown = (t: TypeDescriptor) =>
  * (`inferTypeFromValue`): `0 | null`, `''`, `string`, `'a' | 'b'`, `0 | undefined`.
  */
 function typeOfExample(text: string): TypeDescriptor | null {
+  // Read by the one example reader, as the compiler reads it (#4578): a return example may
+  // be an object of functions, a union of objects, or have `key = value` members.
+  const example = readExample(text, { defaults: true })
+  if (!example) return null
   try {
-    const t = inferTypeFromValue(
-      parseExpressionAt(text, 0, { ecmaVersion: 2022 }) as any
-    )
+    const t = inferTypeFromValue(example.node)
     return isKnown(t) ? t : null
   } catch {
     return null

@@ -380,7 +380,9 @@ export function typeDescriptorToTS(td: TypeDescriptor): string {
     case 'undefined':
       return 'undefined'
     case 'any':
-      base = 'any'
+      // A promise is not checked at run time, so its kind is `any`; what it resolves to is
+      // known when the example said (`Promise.resolve(x)`, an `async` arrow; #4586).
+      base = td.promise ? `Promise<${typeDescriptorToTS(td.promise)}>` : 'any'
       break
     case 'array':
       if (td.items) {
@@ -1557,7 +1559,12 @@ export function generateDTS(
           )
         }
       } else {
-        const tsType = inferTSTypeFromExample(exampleStr)
+        // The Type's example as the transpiler read it (#4586): an arrow in it keeps its
+        // parameters and return, which the source text alone does not give this reader.
+        const read = result.typeExamples?.[name]
+        const tsType = read
+          ? typeDescriptorToTS(read)
+          : inferTSTypeFromExample(exampleStr)
         // BOTH a type and a value, because function signatures reference the name in TYPE
         // position (`half(n: Even)`) while the runtime guard is a VALUE.
         //

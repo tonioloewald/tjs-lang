@@ -31,11 +31,14 @@ import {
 import { stripParamMarkers } from './parser-params'
 import { rt, RT_NS, WASM_JS_MARKER } from './rt-namespace'
 import {
+  inferTypeFromValue,
   literalUnionValues,
   refuseNonNegativeDecimal,
   typeArgumentSource,
   typeNameExample,
 } from './inference'
+import { readExample, readExampleAt } from './example-reader'
+import type { TypeDescriptor } from './types'
 
 /**
  * Extract a brace-balanced value from source after a regex match.
@@ -2517,8 +2520,22 @@ export function transformTypeDeclarations(
    * looking checked. Collected at the declaration sites rather than re-scanned from the
    * transformed source, because re-scanning would be one more literal-blind pass.
    */
-  declaredTypes?: Set<string>
+  declaredTypes?: Set<string>,
+  /**
+   * Out-param: each `Type`'s example (or, without one, its default) read as a TYPE, by name,
+   * by the reader a return example goes through too (#4578). The transpile result carries it
+   * as `typeExamples`, so a tool need not re-read the source with a reader of its own, and
+   * sees what an arrow in the example says about its parameters and return (#4586).
+   */
+  typeExamples?: Map<string, TypeDescriptor>
 ): string {
+  /** The example as the value to emit; its type goes to `typeExamples`. */
+  const exampleValue = (name: string, text: string): string => {
+    const ex = readExample(text)
+    if (!ex) return text
+    typeExamples?.set(name, inferTypeFromValue(ex.node))
+    return ex.js
+  }
   // `Type X = Y` edges, checked for cycles once every declaration has been seen.
   const aliasOf = new Map<string, { targets: string[]; at: number }>()
   const noteAlias = (name: string, text: string, at: number) => {
@@ -2585,17 +2602,19 @@ export function transformTypeDeclarations(
           // Old simple form: Type Name 'value' - value is both example and default.
           // Read with the SAME reader as every other type expression: it took only the
           // string, so `Type Foo 'a' + 'b'` emitted `Type('Foo', 'a') + 'b'`.
-          const ext = readTypeExpression(source, j)
+          const ext = readExampleAt(source, j)
           if (!ext)
             throw new SyntaxError(
               `\`${typeName}\` has a value that could not be read as one expression.`,
-              locAt(source, i)
+              locAt(source, j)
             )
           declaredTypes?.add(typeName)
           result += keep.emit(
             `const ${typeName} = ${rt(
               'Type'
-            )}('${typeName}', ${markExampleKinds(ext.value)})`
+            )}('${typeName}', ${markExampleKinds(
+              exampleValue(typeName, ext.value)
+            )})`
           )
           i = ext.end
           continue
@@ -2612,7 +2631,7 @@ export function transformTypeDeclarations(
         // `Type Opt = '' | undefined` emitted `Type('Opt', '') | undefined` (bitwise OR, so
         // `Opt` was the number 0), an object default stopped at its FIRST `}`, and a negative
         // number or a type name matched nothing at all.
-        const extracted = readTypeExpression(source, j)
+        const extracted = readExampleAt(source, j)
         // Unreadable is an ERROR, as for `example:` — falling through to the legacy one-token
         // regex is how `Type X = 'a' |\n 0` became `Type(…, 'a') | 0`.
         if (!extracted)
@@ -2620,10 +2639,10 @@ export function transformTypeDeclarations(
             `\`${typeName}\` has a \`= …\` default that could not be read as one ` +
               `expression, so the type would check the wrong thing. A default is a value, a ` +
               `type name, or a union of them: \`Type X = 0\`, \`Type X = A | null\`.`,
-            locAt(source, i)
+            locAt(source, j)
           )
         if (extracted) {
-          defaultValue = extracted.value
+          defaultValue = exampleValue(typeName, extracted.value)
           j = extracted.end
           posAfterDefault = j // Save position before consuming whitespace
           // Skip whitespace after default (only to check for block)
@@ -2672,15 +2691,21 @@ export function transformTypeDeclarations(
         const exampleKeyword = maskLiterals(blockBody).match(/\bexample\s*:\s*/)
         if (exampleKeyword) {
           const valueStart = exampleKeyword.index! + exampleKeyword[0].length
-          const extracted = readTypeExpression(blockBody, valueStart)
-          if (!extracted)
+          const extracted = readExampleAt(blockBody, valueStart)
+          if (!extracted) {
+            // Located at the example itself, not at the `Type` keyword lines above it.
+            // `blockBody` is the block trimmed, so its offsets start past the leading space.
+            const raw = source.slice(bodyStart, blockEnd - 1)
+            const at =
+              bodyStart + raw.length - raw.trimStart().length + valueStart
             throw new SyntaxError(
               `\`${typeName}\` has an \`example:\` that could not be read as one ` +
                 `expression, so the type would check NOTHING. An example is a value, a ` +
                 `type name, or a union of them: \`example: { a: 0 } \`, \`example: A | null\`.`,
-              locAt(source, i)
+              locAt(source, at)
             )
-          example = extracted.value
+          }
+          example = exampleValue(typeName, extracted.value)
         }
 
         // A `default:` MEMBER is not a form — a block's default is written before the
@@ -3267,21 +3292,30 @@ export function transformGenericDeclarations(
       // The example is what lets a parameterized type check its parameter without a
       // hand-written predicate restating where that parameter goes.
       let genericExample: string | undefined
-      // The same reader as the `Type` sites (`readTypeExpression`) — this was the third
-      // one-token copy, and `example: { value: T } | null` read only the object.
+      // The same reader as the `Type` sites (`readExampleAt`, src/lang/example-reader.ts) —
+      // this was the third one-token copy, and `example: { value: T } | null` read only the
+      // object.
       const exKeyword = maskLiterals(parsedBody).match(/\bexample\s*:\s*/)
       if (exKeyword) {
-        const extracted = readTypeExpression(
+        const extracted = readExampleAt(
           parsedBody,
           exKeyword.index! + exKeyword[0].length
         )
-        if (!extracted)
+        if (!extracted) {
+          // At the example itself: the first `example:` member of the block in the source.
+          const inBlock = maskLiterals(source)
+            .slice(bodyStart, blockEnd)
+            .match(/\bexample\s*:\s*/)
           throw new SyntaxError(
             `\`${genericName}\` has an \`example:\` that could not be read as one ` +
               `expression, so the generic would check NOTHING.`,
-            locAt(source, i)
+            locAt(
+              source,
+              inBlock ? bodyStart + inBlock.index! + inBlock[0].length : i
+            )
           )
-        genericExample = extracted.value
+        }
+        genericExample = readExample(extracted.value)?.js ?? extracted.value
       }
       const descMatch = parsedBody.match(/description\s*:\s*(['"`])([^]*?)\1/)
       // Same normalisation as the `Type` site. On a generic the type parameters follow
@@ -3452,9 +3486,9 @@ export function transformUnionDeclarations(
       } else {
         // Inline form: Union Foo 'desc' 'a' | 'b' | 'c'
         // Find the end of the line or statement
-        // The same extent rule as every other type expression (`readTypeExpression`): it
-        // ended at the first NEWLINE, so `Union U 'u' 'a'\n | 'b'` silently lost `'b'`.
-        const ext = readTypeExpression(source, j)
+        // The same extent rule as every other type expression (`readExampleAt`): it ended at
+        // the first NEWLINE, so `Union U 'u' 'a'\n | 'b'` silently lost `'b'`.
+        const ext = readExampleAt(source, j)
         let lineEnd = ext ? ext.end : source.indexOf('\n', j)
         if (lineEnd === -1) lineEnd = source.length
         const inlineValues = source
@@ -4622,70 +4656,6 @@ function parseGenericTypeParams(typeParamsStr: string): {
     }
   }
   return { entries, names }
-}
-
-/**
- * A TYPE EXPRESSION in a `Type` declaration — the `= …` default and the block's
- * `example: …` — read as ONE JavaScript expression, ending at a statement boundary.
- *
- * Both sites used to read one TOKEN: `Type Opt = '' | undefined` emitted
- * `Type(…, '') | undefined` (bitwise OR — `Opt` was the number 0), an object default stopped
- * at its first `}`, and `example: A | B`, `example: Node`, `example: Exactly('a')` read
- * NOTHING — so the block became `Type('X')`, which accepts every value. `fromTS` emits the
- * block form for every TypeScript union and alias, so converted code failed open on
- * `T | null` and rejected valid input for `string | number`. One reader now serves both
- * sites, and a declaration whose expression cannot be read is an ERROR, never a type that
- * silently checks nothing.
- */
-function readTypeExpression(
-  source: string,
-  start: number
-): { value: string; end: number } | null {
-  // The member's EXTENT first — to the first top-level `,` `;` newline `}` or comment —
-  // on the masked view, so a delimiter inside a string or a nested object does not end it.
-  // (Parsing straight from `start` let acorn read `0, default: 5` as a comma EXPRESSION.)
-  const masked = maskLiterals(source)
-  // A LEADING `|` — the multi-line union style Prettier writes — belongs to no member.
-  const lead = masked.slice(start).match(/^\s*\|(?!\|)/)
-  if (lead) start += lead[0].length
-  let depth = 0
-  let end = start
-  for (; end < masked.length; end++) {
-    const c = masked[end]
-    // `Type T = 0.0 { … }`: at the top level, a `{` after a COMPLETE expression is the
-    // declaration's block, not an object literal — `= { a: 0 }` has nothing before it.
-    if (c === '{' && depth === 0 && isOneExpression(source.slice(start, end)))
-      break
-    if (c === '(' || c === '[' || c === '{') depth++
-    else if (c === ')' || c === ']' || c === '}') {
-      if (depth === 0) break
-      depth--
-    } else if (depth === 0 && (c === ',' || c === ';')) break
-    else if (depth === 0 && c === '\n') {
-      // A newline ends the member only when what came before is already COMPLETE and the
-      // next line does not CONTINUE it. It used to end it unconditionally, so a multi-line
-      // union — `'a'\n | 0`, or Prettier's `A |\n B` — was silently TRUNCATED to its first
-      // line: `Type X = 'a' |\n 0` became the NUMBER 0.
-      const next = masked.slice(end + 1).match(/^\s*(\S)/)?.[1]
-      const continues = next !== undefined && '|&?:.'.includes(next)
-      if (!continues && isOneExpression(source.slice(start, end))) break
-    } else if (depth === 0 && c === '/' && /[/*]/.test(masked[end + 1] ?? ''))
-      break
-  }
-  const value = source.slice(start, end).trim()
-  // …then it must be exactly ONE expression.
-  if (!isOneExpression(value)) return null
-  return { value, end: start + source.slice(start, end).trimEnd().length }
-}
-
-function isOneExpression(text: string): boolean {
-  if (!text.trim()) return false
-  try {
-    const program: any = parseJS(`(${text})`, { ecmaVersion: 'latest' })
-    return program.body.length === 1
-  } catch {
-    return false
-  }
 }
 
 /** Index of the first top-level `=` that introduces a DEFAULT, or -1. */

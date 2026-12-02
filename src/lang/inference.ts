@@ -471,6 +471,8 @@ export function inferTypeFromValue(node: Expression): TypeDescriptor {
       ) {
         returns = inferTypeFromValue(fn.body)
       }
+      // An `async` function returns a promise of what its body returns (#4586).
+      if (fn.async) returns = { kind: 'any', promise: returns }
 
       return { kind: 'function', params, returns }
     }
@@ -506,8 +508,33 @@ export function inferTypeFromValue(node: Expression): TypeDescriptor {
     // nothing about the type. It stays `any`, MARKED, so a colon example that names one is
     // reported instead of silently checking nothing (#4114).
     case 'CallExpression':
-    case 'MemberExpression':
-      return { kind: 'any', unexamined: expressionLabel(node) }
+    case 'MemberExpression': {
+      const unexamined = {
+        kind: 'any' as const,
+        unexamined: expressionLabel(node),
+      }
+      // `Promise.resolve(x)` is an example of a promise of `x`: what an API method that
+      // answers later returns (#4586). Not checked at run time, like any promise, so it stays
+      // `any`, unexamined; the declaration file states it.
+      const n = node as any
+      if (
+        n.type === 'CallExpression' &&
+        n.callee?.type === 'MemberExpression' &&
+        !n.callee.computed &&
+        n.callee.object?.type === 'Identifier' &&
+        n.callee.object.name === 'Promise' &&
+        n.callee.property?.name === 'resolve' &&
+        n.arguments.length <= 1 &&
+        n.arguments[0]?.type !== 'SpreadElement'
+      )
+        return {
+          ...unexamined,
+          promise: n.arguments.length
+            ? inferTypeFromValue(n.arguments[0])
+            : { kind: 'undefined' },
+        }
+      return unexamined
+    }
 
     default:
       return { kind: 'any' }

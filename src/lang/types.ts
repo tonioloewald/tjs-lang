@@ -93,6 +93,13 @@ export interface TypeDescriptor {
   /** For functions: inferred return type. Concise arrow bodies infer from
    * the expression; block bodies and complex expressions stay `any`. */
   returns?: TypeDescriptor
+  /**
+   * With `kind: 'any'`: the value is a Promise, and this is what it resolves to. Set for
+   * `Promise.resolve(x)` as an example and for what an `async` arrow returns (#4586). A
+   * promise is not checked at run time, so the kind stays `any`; a declaration file states
+   * `Promise<…>`.
+   */
+  promise?: TypeDescriptor
 }
 
 /** Describes a function parameter */

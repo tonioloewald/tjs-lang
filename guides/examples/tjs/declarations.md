@@ -104,6 +104,42 @@ members. A function call inside an example, such as `Math.round(1.0)`, is run, a
 result (`1`) becomes the example. The `.0` the source wrote is gone, so that slot means an
 integer.
 
+### Functions in an example
+
+A member that is a function means "a function here". The example can also say what the
+function takes and what it returns, which is how an object of methods (a library's API, a
+host bridge) is described in one place. Give the arrow's parameters examples, as in a
+function signature. Its body is then the example of what it returns, or you can write a
+return example after `:!` and the body is ignored. `Promise.resolve(x)` says the function
+returns a promise of `x`, and so does an `async` arrow.
+
+```tjs:inline {"view": "code"}
+Type Bridge {
+  description: 'a shell: call(method, args) and on(event, listener)'
+  example: {
+    call: (method: '', args: {}) => Promise.resolve(null),
+    on: (event: '', listener: () => null) => () => null,
+    label: (n: 0):! '' => '',
+  }
+}
+
+test 'a function member is checked as a function, and only that' {
+  const shell = { call: async () => null, on: () => () => null, label: String }
+  expect(Bridge(shell)).toBe(true)
+  expect(Bridge({ ...shell, call: 'not a function' })).toBe(false)
+  // The parameter examples describe the API. They do not check calls made through it.
+  expect(shell.call(42) instanceof Promise).toBe(true)
+}
+```
+
+At run time a value passes when each such member is a function. TJS does not wrap the
+function or check the arguments of calls made through it, and the example's own function
+carries no checks either. The parameter and return examples are type information: the
+transpiler records each `Type`'s example, read as a type, in its result (`typeExamples`) for
+tools to use, and `tjs emit --dts` declares `Bridge` as
+`{ call: (method: string, args: Record<string, any>) => Promise<null>; … }`. The same arrows
+are accepted in a return example and in a parameter's example.
+
 ## Predicates — when an example is not enough
 
 An example says what a value looks like, not what it must satisfy. A `predicate` adds the
