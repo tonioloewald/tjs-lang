@@ -4384,14 +4384,12 @@ export function fromTS(
               )
             }
           } else {
-            // Default import, namespace import, or side-effect import
-            // Emit as-is (strip types via getText which preserves structure)
-            const importText = statement.getText(sourceFile)
-            // Remove type annotations by running through TS
-            const cleaned = importText
-              .replace(/\btype\s+/g, '')
-              .replace(/\s*:\s*\w+/g, '')
-            tjsFunctions.push(cleaned)
+            // Default import, namespace import, or side-effect import: emitted VERBATIM. A
+            // non-type-only import of these shapes has no type syntax in it (a type-only one
+            // was dropped above). This used to strip `\btype\s+` and `\s*:\s*\w+` over the
+            // whole statement, string literal included, so `import vm from 'node:vm'` came out
+            // as `import vm from 'node'`.
+            tjsFunctions.push(statement.getText(sourceFile))
           }
         }
       }

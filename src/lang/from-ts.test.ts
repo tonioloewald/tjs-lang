@@ -1024,6 +1024,42 @@ describe('default + named imports', () => {
 })
 
 /**
+ * A default, namespace or side-effect import is carried BYTE-IDENTICAL, specifier included.
+ *
+ * That branch emitted the statement's text after two regexes meant to strip type syntax,
+ * `\btype\s+` and `\s*:\s*\w+`, run over the whole statement, string literal and all. So
+ * `import vm from 'node:vm'` became `import vm from 'node'`, which loads the wrong module
+ * (or none), and every TypeScript file importing a Node builtin by default or namespace
+ * converted broken. A non-type-only import of these shapes carries no type syntax to strip.
+ * Found by the dogfood ratchet converting a suite that imported `node:vm`.
+ */
+describe('default, namespace and side-effect imports keep their specifier', () => {
+  const imports = (src: string) =>
+    fromTS(src + '\nconsole.log(1)', { emitTJS: true })
+      .code.split('\n')
+      .filter((l) => l.startsWith('import'))
+
+  for (const stmt of [
+    "import vm from 'node:vm'",
+    "import * as fs from 'node:fs'",
+    "import d, * as ns from 'node:path'",
+    "import 'node:process'",
+    "import x from 'a: b'",
+    "import t from './type thing'",
+    "import data from './x.json' with { type: 'json' }",
+  ]) {
+    it(stmt, () => {
+      expect(imports(stmt)).toEqual([stmt])
+    })
+  }
+
+  it('still drops a type-only default or namespace import (control)', () => {
+    expect(imports("import type D from 'node:vm'")).toEqual([])
+    expect(imports("import type * as NS from 'node:vm'")).toEqual([])
+  })
+})
+
+/**
  * An interface whose name the file USES as a value is not promoted.
  *
  * zod declares `interface File { type: string; size: number }` beside
