@@ -145,6 +145,8 @@ import { generateWasmBootstrap } from './js-wasm'
 import {
   rewriteBoolCoercion,
   rewriteBoolCoercionInSource,
+  LOGICAL_TEST,
+  LOGICAL_HELPER_SOURCE,
   type RewriteOptions,
 } from '../bool-coercion'
 import { switchAdvice } from '../switch-transform'
@@ -2388,6 +2390,15 @@ export function transpileToJS(
         })
         insertions.push({ position: func.end, text: `)\n}` })
       }
+    } else if (validation.suffix && func.body.end - 1 === func.body.start + 1) {
+      // An EMPTY body, `{}`: the preamble and the suffix land on one offset, and same-offset
+      // insertions apply last-pushed-first (`applyEdits`), so as two insertions the
+      // `} finally {` came out BEFORE the `try {` it closes — a module that did not parse,
+      // from `function greet(name: 'Alice') {}`. One insertion, in order.
+      insertions.push({
+        position: func.body.start + 1,
+        text: `\n  ${validation.preamble}\n\n  ${validation.suffix}\n`,
+      })
     } else {
       // Insert preamble right after the opening brace
       insertions.push({
@@ -2747,7 +2758,13 @@ export function transpileToJS(
     // so they exist wherever they are written, not only beside a checked function. A mention
     // in a string or comment also includes them: harmless, a few hundred bytes.
     /\b(?:is)?MonadicError\b/.test(helperUse)
-  const needsToBool = FULL_PRELUDE || helperUse.includes('__tjs.toBool(')
+  /**
+   * A value-context `&&`/`||` lowers to `__tjs_lt(a)?(b):__tjs_lv` (bool-coercion.ts), whose
+   * helper is emitted per module, after `__tjs`, because it calls THIS module's `toBool`.
+   */
+  const needsLogical = helperUse.includes(`${LOGICAL_TEST}(`)
+  const needsToBool =
+    FULL_PRELUDE || helperUse.includes('__tjs.toBool(') || needsLogical
   /** `switch` in native .tjs keys its discriminant — see swKey / switch-transform.ts. */
   const needsSwKey = FULL_PRELUDE || code.includes('__tjs.swKey(')
   /** `Exactly(…)` used as a value — a nested discriminant inside a Type example (#45). */
@@ -3492,7 +3509,9 @@ export function transpileToJS(
       // `switch` would dispatch on an unprojected value while `==` in the same file did not.
       (needsSwKey
         ? `const __tjsSwKey = __tjs.swKey; __tjs.swKey = function(v){ return __tjsSwKey(${RT_NS}.__proj(v)) };\n`
-        : '')
+        : '') +
+      // After the rebinding above, so `&&`/`||` test with this module's projection too.
+      (needsLogical ? LOGICAL_HELPER_SOURCE + '\n' : '')
 
     runtimePrelude = preamble
     code = preamble + code
@@ -3586,6 +3605,16 @@ export function transpileToJS(
     // Compile-time wasm lints (e.g. i32/i32 integer division — UI-#4).
     for (const w of wasmBootstrap.warnings) warnings.push(`wasm{}: ${w}`)
   }
+
+  // The output must PARSE, as the ES module it is (#4238). A defect in any source-rewriting
+  // pass that produces unparseable JavaScript used to surface only when something loaded
+  // the file: the transpile-time test run treats a module it cannot execute as INCONCLUSIVE
+  // (correctly, for user code), so `tjs check` printed ✓ over output that Bun refused with
+  // `Expected ":" but found ")"`, pointing at a line the author never wrote. One acorn parse
+  // of the output costs 1–4% of the transpile (measured on the repo's largest modules), and
+  // turns that whole class into an error at the compiler, naming the compiler.
+  const emitError = emittedModuleError(code)
+  if (emitError) throw new Error(emitError)
 
   // Run tests at transpile time if enabled
   let testResults: TestResult[] | undefined
@@ -3683,6 +3712,34 @@ export function transpileToJS(
     testResults,
     wasmCompiled,
     tjsModes: preprocessed.tjsModes,
+  }
+}
+
+/**
+ * Why `code` — the emitter's OUTPUT — does not parse as an ES module, or `null` if it does.
+ *
+ * The source has already parsed by the time anything is emitted, so a failure here is never
+ * the author's mistake: it is a rewriting pass that broke valid code. The message says so,
+ * and quotes the emitted line, because the location is in output the author has not seen.
+ */
+export function emittedModuleError(code: string): string | null {
+  try {
+    acornParse(code, { ecmaVersion: 'latest', sourceType: 'module' })
+    return null
+  } catch (e: any) {
+    const loc = e?.loc as { line: number; column: number } | undefined
+    const reason = String(e?.message ?? e).replace(/\s*\(\d+:\d+\)$/, '')
+    const line = loc ? code.split('\n')[loc.line - 1] ?? '' : ''
+    const excerpt = line.length > 160 ? line.slice(0, 160) + '…' : line
+    return (
+      `tjs internal error: the emitted JavaScript does not parse as an ES module — ` +
+      `${reason}${
+        loc ? ` (emitted line ${loc.line}, column ${loc.column})` : ''
+      }. ` +
+      `The source is valid; a tjs rewriting pass produced this. Please report it with the ` +
+      `source.` +
+      (excerpt ? `\n  emitted: ${excerpt.trim()}` : '')
+    )
   }
 }
 

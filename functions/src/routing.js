@@ -7,6 +7,7 @@ return {__ubxv,__ub,__proj,__ac,toBool};
 const toBool = __tjs_rt.toBool;
 const __tjs = (globalThis.__tjs?.abi >= 2 ? globalThis.__tjs.createRuntime?.() : undefined) ?? {toBool:__tjs_rt.toBool};
 const __tjsToBool = __tjs.toBool; __tjs.toBool = function(v){ return __tjsToBool(__tjs_rt.__proj(v)) };
+let __tjs_lv;function __tjs_lt(v){const r=__tjs.toBool(v);__tjs_lv=v;return r}
 /*#
 # URL Routing
 
@@ -20,7 +21,7 @@ import { getFirestore } from 'firebase-admin/firestore'
 
 let _db = null
 function db() {
-  if (__tjs.toBool(!__tjs.toBool(_db))) _db = getFirestore()
+  if (!__tjs.toBool(_db)) _db = getFirestore()
   return _db
 }
 db.__tjs = {
@@ -37,8 +38,8 @@ Returns extracted parameters if match succeeds, null otherwise.
 */
 export function matchUrlPattern(pattern, path) {
 
-  const normalizedPattern = ((__tjs__t)=>__tjs.toBool(__tjs__t)?__tjs__t:('/'))(pattern.replace(/\/+$/, ''))
-  const normalizedPath = ((__tjs__t)=>__tjs.toBool(__tjs__t)?__tjs__t:('/'))(path.replace(/\/+$/, ''))
+  const normalizedPattern = __tjs_lt(pattern.replace(/\/+$/, ''))?__tjs_lv:('/')
+  const normalizedPath = __tjs_lt(path.replace(/\/+$/, ''))?__tjs_lv:('/')
 
   const patternParts = normalizedPattern.split('/')
   const pathParts = normalizedPath.split('/')
@@ -99,7 +100,7 @@ const storedFunctionsCache = {
 export async function getStoredFunctions() {
   const now = Date.now()
 
-  if (__tjs.toBool(((__tjs__t)=>__tjs.toBool(__tjs__t)?((now - storedFunctionsCache.timestamp) < storedFunctionsCache.ttl):__tjs__t)(storedFunctionsCache.data))) {
+  if (__tjs.toBool(storedFunctionsCache.data) && __tjs.toBool((now - storedFunctionsCache.timestamp) < storedFunctionsCache.ttl)) {
     return storedFunctionsCache.data
   }
 

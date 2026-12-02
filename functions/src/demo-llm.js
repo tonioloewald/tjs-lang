@@ -9,6 +9,7 @@ return {__ubxv,__ub,__proj,__ac,LegacyDate,TypeOf,toBool};
 const LegacyDate = __tjs_rt.LegacyDate;const TypeOf = __tjs_rt.TypeOf;const toBool = __tjs_rt.toBool;
 const __tjs = (globalThis.__tjs?.abi >= 2 ? globalThis.__tjs.createRuntime?.() : undefined) ?? {TypeOf:__tjs_rt.TypeOf,toBool:__tjs_rt.toBool};
 const __tjsToBool = __tjs.toBool; __tjs.toBool = function(v){ return __tjsToBool(__tjs_rt.__proj(v)) };
+let __tjs_lv;function __tjs_lt(v){const r=__tjs.toBool(v);__tjs_lv=v;return r}
 /*#
 # Demo LLM — our key, their sign-in, a daily cap
 
@@ -117,8 +118,8 @@ Exported for tests: the counting is the part worth testing, and it should be tes
 a network or a model.
 */
 export async function claimQuota(db, uid, now, limits = {}) {
-  const perUser = ((__tjs__t)=>__tjs.toBool(__tjs__t)?__tjs__t:(DAILY_PER_USER))(limits.perUser)
-  const global = ((__tjs__t)=>__tjs.toBool(__tjs__t)?__tjs__t:(DAILY_GLOBAL))(limits.global)
+  const perUser = __tjs_lt(limits.perUser)?__tjs_lv:(DAILY_PER_USER)
+  const global = __tjs_lt(limits.global)?__tjs_lv:(DAILY_GLOBAL)
   const day = utcDay(now)
   const userRef = db.collection('users').doc(uid).collection('usage').doc(`demo-${day}`)
   const globalRef = db.collection('demoUsage').doc(day)
@@ -128,8 +129,8 @@ export async function claimQuota(db, uid, now, limits = {}) {
 
     const userSnap = await tx.get(userRef)
     const globalSnap = await tx.get(globalRef)
-    const used = ((__tjs__t)=>__tjs.toBool(__tjs__t)?__tjs__t:(0))(((__tjs__t)=>__tjs.toBool(__tjs__t)?(userSnap.data().count):__tjs__t)(userSnap.exists))
-    const globalUsed = ((__tjs__t)=>__tjs.toBool(__tjs__t)?__tjs__t:(0))(((__tjs__t)=>__tjs.toBool(__tjs__t)?(globalSnap.data().count):__tjs__t)(globalSnap.exists))
+    const used = __tjs_lt(__tjs_lt(userSnap.exists)?(userSnap.data().count):__tjs_lv)?__tjs_lv:(0)
+    const globalUsed = __tjs_lt(__tjs_lt(globalSnap.exists)?(globalSnap.data().count):__tjs_lv)?__tjs_lv:(0)
 
     if (__tjs.toBool(used >= perUser)) {
       return { ok: false, reason: 'per-user', used, remaining: 0 }
@@ -194,16 +195,16 @@ prompt), `internal` (upstream trouble).
 export const demoPredict = onCall(
   { secrets: [GEMINI_API_KEY], cors: true },
   async (request) => {
-    if (__tjs.toBool(!__tjs.toBool(request.auth))) {
+    if (!__tjs.toBool(request.auth)) {
       throw new HttpsError(
         'unauthenticated',
         'Sign in to use the demo model. This keeps usage attributable and the cap enforceable.'
       )
     }
     const uid = request.auth.uid
-    const prompt = ((__tjs__t)=>__tjs.toBool(__tjs__t)?(request.data.prompt):__tjs__t)(request.data)
+    const prompt = __tjs_lt(request.data)?(request.data.prompt):__tjs_lv
 
-    if (__tjs.toBool(((__tjs__t)=>__tjs.toBool(__tjs__t)?__tjs__t:((__tjs.toBool(typeof prompt === 'undefined')?('undefined'):(__tjs_rt.TypeOf(prompt))) !== 'string'))(!__tjs.toBool(prompt)))) {
+    if (!__tjs.toBool(prompt) || __tjs.toBool((__tjs.toBool(typeof prompt === 'undefined') ? 'undefined' : __tjs_rt.TypeOf(prompt)) !== 'string')) {
       throw new HttpsError('invalid-argument', 'prompt must be a non-empty string')
     }
     if (__tjs.toBool(prompt.length > MAX_PROMPT_CHARS)) {
@@ -219,10 +220,12 @@ export const demoPredict = onCall(
 
     const quota = await claimQuota(db, uid, Date.now())
 
-    if (__tjs.toBool(!__tjs.toBool(quota.ok))) {
+    if (!__tjs.toBool(quota.ok)) {
       throw new HttpsError(
         'resource-exhausted',
-        __tjs.toBool(quota.reason === 'per-user')?(`Daily limit reached (${DAILY_PER_USER} calls). It resets at 00:00 UTC. Add your own API key in settings to keep going.`):('The demo model has hit its daily limit across all users. Try again tomorrow, or add your own API key in settings.')
+        __tjs.toBool(quota.reason === 'per-user')
+          ? `Daily limit reached (${DAILY_PER_USER} calls). It resets at 00:00 UTC. Add your own API key in settings to keep going.`
+          : 'The demo model has hit its daily limit across all users. Try again tomorrow, or add your own API key in settings.'
       )
     }
 
@@ -243,7 +246,7 @@ export const demoPredict = onCall(
       }
     )
 
-    if (__tjs.toBool(!__tjs.toBool(res.ok))) {
+    if (!__tjs.toBool(res.ok)) {
 
 
       const detail = await res.text().catch(() => '')
@@ -256,7 +259,7 @@ export const demoPredict = onCall(
 
     const data = await res.json()
     const text =
-      ((__tjs__t)=>__tjs.toBool(__tjs__t)?__tjs__t:(''))(((__tjs__t)=>__tjs.toBool(__tjs__t)?(data.candidates[0].content.parts[0].text):__tjs__t)(((__tjs__t)=>__tjs.toBool(__tjs__t)?(data.candidates[0].content.parts[0]):__tjs__t)(((__tjs__t)=>__tjs.toBool(__tjs__t)?(data.candidates[0].content.parts):__tjs__t)(((__tjs__t)=>__tjs.toBool(__tjs__t)?(data.candidates[0].content):__tjs__t)(((__tjs__t)=>__tjs.toBool(__tjs__t)?(data.candidates[0]):__tjs__t)(data.candidates))))))
+      __tjs_lt(__tjs_lt(__tjs_lt(__tjs_lt(__tjs_lt(__tjs_lt(data.candidates)?(data.candidates[0]):__tjs_lv)?(data.candidates[0].content):__tjs_lv)?(data.candidates[0].content.parts):__tjs_lv)?(data.candidates[0].content.parts[0]):__tjs_lv)?(data.candidates[0].content.parts[0].text):__tjs_lv)?__tjs_lv:('')
 
     return { text, remaining: quota.remaining, model: MODEL }
   }

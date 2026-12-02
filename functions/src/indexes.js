@@ -7,6 +7,7 @@ return {__ubxv,__ub,__proj,__ac,toBool};
 const toBool = __tjs_rt.toBool;
 const __tjs = (globalThis.__tjs?.abi >= 2 ? globalThis.__tjs.createRuntime?.() : undefined) ?? {toBool:__tjs_rt.toBool};
 const __tjsToBool = __tjs.toBool; __tjs.toBool = function(v){ return __tjsToBool(__tjs_rt.__proj(v)) };
+let __tjs_lv;function __tjs_lt(v){const r=__tjs.toBool(v);__tjs_lv=v;return r}
 /*#
 # Automatic Index Management
 
@@ -44,7 +45,7 @@ import { getFirestore } from 'firebase-admin/firestore'
 
 let _db = null
 function db() {
-  if (__tjs.toBool(!__tjs.toBool(_db))) _db = getFirestore()
+  if (!__tjs.toBool(_db)) _db = getFirestore()
   return _db
 }
 db.__tjs = {
@@ -55,7 +56,7 @@ db.__tjs = {
 
 
 function matchesFilter(doc, filter) {
-  if (__tjs.toBool(!__tjs.toBool(filter))) return true
+  if (!__tjs.toBool(filter)) return true
   for (const [key, value] of Object.entries(filter)) {
     if (__tjs.toBool(doc[key] !== value)) return false
   }
@@ -83,7 +84,7 @@ matchesFilter.__tjs = {
 
 function extractFields(doc, fields, docId) {
   const entry = { _id: docId, _updated: Date.now() }
-  if (__tjs.toBool(((__tjs__t)=>__tjs.toBool(__tjs__t)?__tjs__t:(fields.length === 0))(!__tjs.toBool(fields)))) {
+  if (!__tjs.toBool(fields) || __tjs.toBool(fields.length === 0)) {
     return { ...doc, ...entry }
   }
   for (const field of fields) {
@@ -160,17 +161,17 @@ export async function updateIndexes(collection, docId, oldDoc, newDoc, indexes) 
   for (const index of indexes) {
     const { name, filter, fields, partitionBy, partitionByArray } = index
 
-    const oldMatches = __tjs.toBool(oldDoc)?(matchesFilter(oldDoc, filter)):(false)
+    const oldMatches = __tjs.toBool(oldDoc) ? matchesFilter(oldDoc, filter) : false
     const newMatches = matchesFilter(newDoc, filter)
 
     if (__tjs.toBool(partitionByArray)) {
 
-      const oldPartitions = __tjs.toBool(((__tjs__t)=>__tjs.toBool(__tjs__t)?(oldMatches):__tjs__t)(oldDoc))?(((__tjs__t)=>__tjs.toBool(__tjs__t)?__tjs__t:([]))(oldDoc[partitionByArray])):([])
-      const newPartitions = __tjs.toBool(newMatches)?(((__tjs__t)=>__tjs.toBool(__tjs__t)?__tjs__t:([]))(newDoc[partitionByArray])):([])
+      const oldPartitions = __tjs.toBool(oldDoc) && __tjs.toBool(oldMatches) ? (__tjs_lt(oldDoc[partitionByArray])?__tjs_lv:([])) : []
+      const newPartitions = __tjs.toBool(newMatches) ? (__tjs_lt(newDoc[partitionByArray])?__tjs_lv:([])) : []
 
 
       for (const partition of oldPartitions) {
-        if (__tjs.toBool(!__tjs.toBool(newPartitions.includes(partition)))) {
+        if (!__tjs.toBool(newPartitions.includes(partition))) {
           const indexPath = getIndexPath(collection, name, partition)
           await db().collection(indexPath).doc(docId).delete()
           updated++
@@ -186,11 +187,11 @@ export async function updateIndexes(collection, docId, oldDoc, newDoc, indexes) 
       }
     } else if (__tjs.toBool(partitionBy)) {
 
-      const oldPartition = __tjs.toBool(((__tjs__t)=>__tjs.toBool(__tjs__t)?(oldMatches):__tjs__t)(oldDoc))?(oldDoc[partitionBy]):(null)
-      const newPartition = __tjs.toBool(newMatches)?(newDoc[partitionBy]):(null)
+      const oldPartition = __tjs.toBool(oldDoc) && __tjs.toBool(oldMatches) ? oldDoc[partitionBy] : null
+      const newPartition = __tjs.toBool(newMatches) ? newDoc[partitionBy] : null
 
 
-      if (__tjs.toBool(((__tjs__t)=>__tjs.toBool(__tjs__t)?(oldPartition !== newPartition):__tjs__t)(oldPartition))) {
+      if (__tjs.toBool(oldPartition) && __tjs.toBool(oldPartition !== newPartition)) {
         const indexPath = getIndexPath(collection, name, oldPartition)
         await db().collection(indexPath).doc(docId).delete()
         updated++
@@ -207,7 +208,7 @@ export async function updateIndexes(collection, docId, oldDoc, newDoc, indexes) 
 
       const indexPath = getIndexPath(collection, name)
 
-      if (__tjs.toBool(((__tjs__t)=>__tjs.toBool(__tjs__t)?(!__tjs.toBool(newMatches)):__tjs__t)(oldMatches))) {
+      if (__tjs.toBool(oldMatches) && !__tjs.toBool(newMatches)) {
 
         await db().collection(indexPath).doc(docId).delete()
         updated++
@@ -270,10 +271,10 @@ export async function removeFromIndexes(collection, docId, doc, indexes) {
   for (const index of indexes) {
     const { name, filter, partitionBy, partitionByArray } = index
 
-    if (__tjs.toBool(!__tjs.toBool(matchesFilter(doc, filter)))) continue
+    if (!__tjs.toBool(matchesFilter(doc, filter))) continue
 
     if (__tjs.toBool(partitionByArray)) {
-      const partitions = ((__tjs__t)=>__tjs.toBool(__tjs__t)?__tjs__t:([]))(doc[partitionByArray])
+      const partitions = __tjs_lt(doc[partitionByArray])?__tjs_lv:([])
       for (const partition of partitions) {
         const indexPath = getIndexPath(collection, name, partition)
         await db().collection(indexPath).doc(docId).delete()

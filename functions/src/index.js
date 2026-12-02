@@ -9,6 +9,7 @@ return {__ubxv,__ub,__proj,__ac,TypeOf,toBool};
 const TypeOf = __tjs_rt.TypeOf;const toBool = __tjs_rt.toBool;
 const __tjs = (globalThis.__tjs?.abi >= 2 ? globalThis.__tjs.createRuntime?.() : undefined) ?? {TypeOf:__tjs_rt.TypeOf,toBool:__tjs_rt.toBool};
 const __tjsToBool = __tjs.toBool; __tjs.toBool = function(v){ return __tjsToBool(__tjs_rt.__proj(v)) };
+let __tjs_lv;function __tjs_lt(v){const r=__tjs.toBool(v);__tjs_lv=v;return r}
 /*#
 # TJS Platform Cloud Functions
 
@@ -62,14 +63,14 @@ Loads and decrypts the user's API keys from Firestore.
 async function getUserApiKeys(uid) {
   const userDoc = await db.collection('users').doc(uid).get()
 
-  if (__tjs.toBool(!__tjs.toBool(userDoc.exists))) {
+  if (!__tjs.toBool(userDoc.exists)) {
     return {}
   }
 
   const userData = userDoc.data()
   const { encryptionKey, apiKeys } = userData
 
-  if (__tjs.toBool(((__tjs__t)=>__tjs.toBool(__tjs__t)?__tjs__t:(!__tjs.toBool(apiKeys)))(!__tjs.toBool(encryptionKey)))) {
+  if (!__tjs.toBool(encryptionKey) || !__tjs.toBool(apiKeys)) {
     return {}
   }
 
@@ -152,21 +153,21 @@ hashPayload.__tjs = {
 }
 
 export const agentRun = onCall(async (request) => {
-  if (__tjs.toBool(!__tjs.toBool(request.auth))) {
+  if (!__tjs.toBool(request.auth)) {
     throw new HttpsError('unauthenticated', 'Must be authenticated to run agents')
   }
 
   const uid = request.auth.uid
   const { code, args = {}, fuel = 1000 } = request.data
 
-  if (__tjs.toBool(((__tjs__t)=>__tjs.toBool(__tjs__t)?__tjs__t:((__tjs.toBool(typeof code === 'undefined')?('undefined'):(__tjs_rt.TypeOf(code))) !== 'string'))(!__tjs.toBool(code)))) {
+  if (!__tjs.toBool(code) || __tjs.toBool((__tjs.toBool(typeof code === 'undefined') ? 'undefined' : __tjs_rt.TypeOf(code)) !== 'string')) {
     throw new HttpsError('invalid-argument', 'code must be a non-empty string')
   }
 
 
 
 
-  if (__tjs.toBool(((__tjs__t)=>__tjs.toBool(__tjs__t)?__tjs__t:(fuel > 10000))(((__tjs__t)=>__tjs.toBool(__tjs__t)?__tjs__t:(fuel <= 0))(((__tjs__t)=>__tjs.toBool(__tjs__t)?__tjs__t:(!__tjs.toBool(Number.isFinite(fuel))))((__tjs.toBool(typeof fuel === 'undefined')?('undefined'):(__tjs_rt.TypeOf(fuel))) !== 'number'))))) {
+  if (__tjs.toBool((__tjs.toBool(typeof fuel === 'undefined') ? 'undefined' : __tjs_rt.TypeOf(fuel)) !== 'number') || !__tjs.toBool(Number.isFinite(fuel)) || __tjs.toBool(fuel <= 0) || __tjs.toBool(fuel > 10000)) {
     throw new HttpsError('invalid-argument', 'fuel must be a number from 1 to 10000')
   }
 
@@ -196,11 +197,11 @@ export const agentRun = onCall(async (request) => {
     })
   } catch (err) {
     console.error('Agent execution error:', err)
-    error = { message: ((__tjs__t)=>__tjs.toBool(__tjs__t)?__tjs__t:('Execution failed'))(err.message) }
+    error = { message: __tjs_lt(err.message)?__tjs_lv:('Execution failed') }
   }
 
 
-  const fuelUsed = ((__tjs__t)=>__tjs.toBool(__tjs__t)?__tjs__t:(0))(result?.fuelUsed)
+  const fuelUsed = __tjs_lt(result?.fuelUsed)?__tjs_lv:(0)
   const duration = Date.now() - startTime
   const usageLog = {
     timestamp: Date.now(),
@@ -208,8 +209,8 @@ export const agentRun = onCall(async (request) => {
     payloadHash: hashPayload({ code, args }),
     fuelRequested: fuel,
     fuelUsed,
-    hasError: !__tjs.toBool(!__tjs.toBool(((__tjs__t)=>__tjs.toBool(__tjs__t)?__tjs__t:(result?.error))(error))),
-    resultHash: __tjs.toBool(result?.result)?(hashPayload(result.result)):(null)
+    hasError: !!(__tjs.toBool(error) || __tjs.toBool(result?.error)),
+    resultHash: __tjs.toBool(result?.result) ? hashPayload(result.result) : null
   }
 
   const usageRef = db.collection('users').doc(uid).collection('usage')
@@ -218,7 +219,7 @@ export const agentRun = onCall(async (request) => {
     totalCalls: FieldValue.increment(1),
     totalFuelUsed: FieldValue.increment(fuelUsed),
     totalDuration: FieldValue.increment(duration),
-    totalErrors: FieldValue.increment(__tjs.toBool(((__tjs__t)=>__tjs.toBool(__tjs__t)?__tjs__t:(result?.error))(error))?(1):(0)),
+    totalErrors: FieldValue.increment(__tjs.toBool(error) || __tjs.toBool(result?.error) ? 1 : 0),
     lastUpdated: Date.now()
   }, { merge: true }).catch(err => console.error('Failed to update totals:', err))
 
@@ -228,8 +229,8 @@ export const agentRun = onCall(async (request) => {
 
   return {
     result: result.result,
-    fuelUsed: ((__tjs__t)=>__tjs.toBool(__tjs__t)?__tjs__t:(0))(result.fuelUsed),
-    error: ((__tjs__t)=>__tjs.toBool(__tjs__t)?__tjs__t:(null))(result.error)
+    fuelUsed: __tjs_lt(result.fuelUsed)?__tjs_lv:(0),
+    error: __tjs_lt(result.error)?__tjs_lv:(null)
   }
 })
 
@@ -255,7 +256,7 @@ export const run = onRequest(async (req, res) => {
 
 
   const authHeader = req.headers.authorization
-  if (__tjs.toBool(!__tjs.toBool(authHeader?.startsWith('Bearer ')))) {
+  if (!__tjs.toBool(authHeader?.startsWith('Bearer '))) {
     return res.status(401).json({ error: 'Missing or invalid Authorization header' })
   }
 
@@ -271,12 +272,12 @@ export const run = onRequest(async (req, res) => {
 
   const { code, args = {}, fuel = 1000 } = req.body
 
-  if (__tjs.toBool(((__tjs__t)=>__tjs.toBool(__tjs__t)?__tjs__t:((__tjs.toBool(typeof code === 'undefined')?('undefined'):(__tjs_rt.TypeOf(code))) !== 'string'))(!__tjs.toBool(code)))) {
+  if (!__tjs.toBool(code) || __tjs.toBool((__tjs.toBool(typeof code === 'undefined') ? 'undefined' : __tjs_rt.TypeOf(code)) !== 'string')) {
     return res.status(400).json({ error: 'code must be a non-empty string' })
   }
 
 
-  if (__tjs.toBool(((__tjs__t)=>__tjs.toBool(__tjs__t)?__tjs__t:(fuel > 10000))(((__tjs__t)=>__tjs.toBool(__tjs__t)?__tjs__t:(fuel <= 0))(((__tjs__t)=>__tjs.toBool(__tjs__t)?__tjs__t:(!__tjs.toBool(Number.isFinite(fuel))))((__tjs.toBool(typeof fuel === 'undefined')?('undefined'):(__tjs_rt.TypeOf(fuel))) !== 'number'))))) {
+  if (__tjs.toBool((__tjs.toBool(typeof fuel === 'undefined') ? 'undefined' : __tjs_rt.TypeOf(fuel)) !== 'number') || !__tjs.toBool(Number.isFinite(fuel)) || __tjs.toBool(fuel <= 0) || __tjs.toBool(fuel > 10000)) {
     return res.status(400).json({ error: 'fuel must be a number from 1 to 10000' })
   }
 
@@ -306,11 +307,11 @@ export const run = onRequest(async (req, res) => {
     })
   } catch (err) {
     console.error('Agent execution error:', err)
-    error = { message: ((__tjs__t)=>__tjs.toBool(__tjs__t)?__tjs__t:('Execution failed'))(err.message) }
+    error = { message: __tjs_lt(err.message)?__tjs_lv:('Execution failed') }
   }
 
 
-  const fuelUsed = ((__tjs__t)=>__tjs.toBool(__tjs__t)?__tjs__t:(0))(result?.fuelUsed)
+  const fuelUsed = __tjs_lt(result?.fuelUsed)?__tjs_lv:(0)
   const duration = Date.now() - startTime
   const usageLog = {
     timestamp: Date.now(),
@@ -318,8 +319,8 @@ export const run = onRequest(async (req, res) => {
     payloadHash: hashPayload({ code, args }),
     fuelRequested: fuel,
     fuelUsed,
-    hasError: !__tjs.toBool(!__tjs.toBool(((__tjs__t)=>__tjs.toBool(__tjs__t)?__tjs__t:(result?.error))(error))),
-    resultHash: __tjs.toBool(result?.result)?(hashPayload(result.result)):(null)
+    hasError: !!(__tjs.toBool(error) || __tjs.toBool(result?.error)),
+    resultHash: __tjs.toBool(result?.result) ? hashPayload(result.result) : null
   }
 
   const usageRef = db.collection('users').doc(uid).collection('usage')
@@ -328,7 +329,7 @@ export const run = onRequest(async (req, res) => {
     totalCalls: FieldValue.increment(1),
     totalFuelUsed: FieldValue.increment(fuelUsed),
     totalDuration: FieldValue.increment(duration),
-    totalErrors: FieldValue.increment(__tjs.toBool(((__tjs__t)=>__tjs.toBool(__tjs__t)?__tjs__t:(result?.error))(error))?(1):(0)),
+    totalErrors: FieldValue.increment(__tjs.toBool(error) || __tjs.toBool(result?.error) ? 1 : 0),
     lastUpdated: Date.now()
   }, { merge: true }).catch(err => console.error('Failed to update totals:', err))
 
@@ -338,8 +339,8 @@ export const run = onRequest(async (req, res) => {
 
   res.json({
     result: result.result,
-    fuelUsed: ((__tjs__t)=>__tjs.toBool(__tjs__t)?__tjs__t:(0))(result.fuelUsed),
-    error: ((__tjs__t)=>__tjs.toBool(__tjs__t)?__tjs__t:(null))(result.error)
+    fuelUsed: __tjs_lt(result.fuelUsed)?__tjs_lv:(0),
+    error: __tjs_lt(result.error)?__tjs_lv:(null)
   })
 })
 
@@ -360,7 +361,7 @@ export const page = onRequest(async (req, res) => {
     return res.status(204).send('')
   }
 
-  const path = ((__tjs__t)=>__tjs.toBool(__tjs__t)?__tjs__t:('/'))(req.path)
+  const path = __tjs_lt(req.path)?__tjs_lv:('/')
 
   try {
     const storedFunctions = await getStoredFunctions()
@@ -370,7 +371,7 @@ export const page = onRequest(async (req, res) => {
     let params = null
 
     for (const fn of storedFunctions) {
-      if (__tjs.toBool(((__tjs__t)=>__tjs.toBool(__tjs__t)?__tjs__t:(!__tjs.toBool(fn.code)))(!__tjs.toBool(fn.urlPattern)))) continue
+      if (!__tjs.toBool(fn.urlPattern) || !__tjs.toBool(fn.code)) continue
 
       const match = matchUrlPattern(fn.urlPattern, path)
       if (__tjs.toBool(match !== null)) {
@@ -380,15 +381,15 @@ export const page = onRequest(async (req, res) => {
       }
     }
 
-    if (__tjs.toBool(!__tjs.toBool(matchedFunction))) {
+    if (!__tjs.toBool(matchedFunction)) {
       return res.status(404).json({ error: 'Not found', path })
     }
 
 
     let uid = null
-    if (__tjs.toBool(!__tjs.toBool(matchedFunction.public))) {
+    if (!__tjs.toBool(matchedFunction.public)) {
       const authHeader = req.headers.authorization
-      if (__tjs.toBool(!__tjs.toBool(authHeader?.startsWith('Bearer ')))) {
+      if (!__tjs.toBool(authHeader?.startsWith('Bearer '))) {
         return res.status(401).json({ error: 'Authentication required' })
       }
 
@@ -406,7 +407,7 @@ export const page = onRequest(async (req, res) => {
     const args = {
       ...params,
       ...req.query,
-      ...(((__tjs__t)=>__tjs.toBool(__tjs__t)?__tjs__t:({}))(req.body)),
+      ...(__tjs_lt(req.body)?__tjs_lv:({})),
       _path: path,
       _method: req.method,
       _uid: uid
@@ -426,25 +427,25 @@ export const page = onRequest(async (req, res) => {
       result = await Eval({
         code: matchedFunction.code,
         context: args,
-        fuel: ((__tjs__t)=>__tjs.toBool(__tjs__t)?__tjs__t:(1000))(matchedFunction.fuel),
-        timeoutMs: ((__tjs__t)=>__tjs.toBool(__tjs__t)?__tjs__t:(10000))(matchedFunction.timeoutMs),
-        capabilities: __tjs.toBool(llm)?({ llm }):({})
+        fuel: __tjs_lt(matchedFunction.fuel)?__tjs_lv:(1000),
+        timeoutMs: __tjs_lt(matchedFunction.timeoutMs)?__tjs_lv:(10000),
+        capabilities: __tjs.toBool(llm) ? { llm } : {}
       })
     } catch (err) {
       console.error('Stored function execution error:', err)
-      error = { message: ((__tjs__t)=>__tjs.toBool(__tjs__t)?__tjs__t:('Execution failed'))(err.message) }
+      error = { message: __tjs_lt(err.message)?__tjs_lv:('Execution failed') }
     }
 
-    if (__tjs.toBool(((__tjs__t)=>__tjs.toBool(__tjs__t)?__tjs__t:(result?.error))(error))) {
-      const errorMessage = ((__tjs__t)=>__tjs.toBool(__tjs__t)?__tjs__t:('Unknown error'))(((__tjs__t)=>__tjs.toBool(__tjs__t)?__tjs__t:(result?.error?.message))(error?.message))
+    if (__tjs.toBool(error) || __tjs.toBool(result?.error)) {
+      const errorMessage = __tjs_lt(__tjs_lt(error?.message)?__tjs_lv:(result?.error?.message))?__tjs_lv:('Unknown error')
       return res.status(500).json({ error: errorMessage })
     }
 
 
-    const contentType = ((__tjs__t)=>__tjs.toBool(__tjs__t)?__tjs__t:('application/json'))(matchedFunction.contentType)
+    const contentType = __tjs_lt(matchedFunction.contentType)?__tjs_lv:('application/json')
     res.set('Content-Type', contentType)
 
-    if (__tjs.toBool(((__tjs__t)=>__tjs.toBool(__tjs__t)?__tjs__t:(contentType.includes('html')))(contentType.includes('text/')))) {
+    if (__tjs.toBool(contentType.includes('text/')) || __tjs.toBool(contentType.includes('html'))) {
       return res.send(result.result)
     } else {
       return res.json(result.result)
