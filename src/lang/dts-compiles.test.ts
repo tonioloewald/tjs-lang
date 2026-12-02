@@ -1067,3 +1067,73 @@ export function plain(x: 0) { return x }
     expect(docOf('greet')).toContain('Says hello to **name**.')
   })
 })
+
+describe('functions in an example reach the .d.ts with their parameters (#4586)', () => {
+  // tosijs-native's bridge, as #4586 asks to write it: the arrows' parameter examples and
+  // return (the body, a `:!` return example, `Promise.resolve`, `async`) are recorded in the
+  // transpile result's `typeExamples`, and the declaration states them. Before, a typed
+  // arrow was refused, and an untyped one came out `(method: any, args: any) => null`.
+  const src = `
+export Type Bridge {
+  description: 'a shell: call(method, args) and on(event, listener)'
+  example: { call: (method: '', args: {}) => Promise.resolve(null), on: (event: '', listener: () => null) => () => null }
+}
+export function memoryStorage():! { getItem: (key: '') => null, setItem: (key: '', value: '') => null } {
+  return { getItem: (k) => null, setItem: (k, v) => null }
+}
+export function makeApi():! { load: async (id: '') => ({ id: '' }), label: (n: 0):! '' => '' } {
+  return { load: async (id) => ({ id }), label: (n) => String(n) }
+}
+export function use(b: Bridge):! 0 { return 1 }`
+
+  it('declares the parameters and the return', () => {
+    const dts = dtsFor(src)
+    expect(dts).toContain(
+      'call: (method: string, args: Record<string, any>) => Promise<null>'
+    )
+    expect(dts).toContain(
+      'on: (event: string, listener: () => null) => () => null'
+    )
+    expect(dts).toContain(
+      'memoryStorage(): { getItem: (key: string) => null; setItem: (key: string, value: string) => null }'
+    )
+    expect(dts).toContain('load: (id: string) => Promise<{ id: string }>')
+    expect(dts).toContain('label: (n: number) => string')
+  })
+
+  it('compiles, and a TypeScript consumer is told about a wrong call', () => {
+    const dts = dtsFor(src)
+    expect(
+      diagnose(`${dts}
+declare const b: Bridge
+const p: Promise<null> = b.call('open', { path: '/' })
+const off: () => null = b.on('ready', () => null)
+use({ call: () => Promise.resolve(null), on: () => () => null })
+const s: null = memoryStorage().getItem('k')
+const n: Promise<{ id: string }> = makeApi().load('x')
+`)
+    ).toEqual([])
+    expect(
+      diagnose(`${dts}\ndeclare const b: Bridge\nb.call(1, {})\n`).join()
+    ).toMatch(/TS2345/)
+    expect(diagnose(`${dts}\nmakeApi().label('x')\n`).join()).toMatch(/TS2345/)
+  })
+})
+
+describe("a Type's alias is its example as the transpiler read it (#4586)", () => {
+  // The alias used to come from re-reading the example in the source, a reader of its own:
+  // it could not read an arrow with typed parameters, and an all-literal union, a closed set
+  // at run time, was aliased `string`. A described default is pinned beside it: the re-read
+  // once captured the DESCRIPTION, so `Quantity` was `string`.
+  const src = `export Type Size = 'S' | 'M' | 'L'
+export Type Quantity 'how many, never negative' = +0
+export function pick(s: Size, q: Quantity):! '' { return s }`
+
+  it('a literal union is a literal union, and a described default is its value', () => {
+    const dts = dtsFor(src)
+    expect(dts).toContain('export type Size = "S" | "M" | "L";')
+    expect(dts).toContain('export type Quantity = number;')
+    expect(diagnose(`${dts}\npick('M', 2)\n`)).toEqual([])
+    expect(diagnose(`${dts}\npick('XL', 2)\n`).join()).toMatch(/TS2345/)
+  })
+})

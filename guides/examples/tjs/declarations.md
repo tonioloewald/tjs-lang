@@ -136,7 +136,9 @@ At run time a value passes when each such member is a function. TJS does not wra
 function or check the arguments of calls made through it, and the example's own function
 carries no checks either. The parameter and return examples are type information: the
 transpiler records each `Type`'s example, read as a type, in its result (`typeExamples`) for
-tools to use. The same arrows are accepted in a return example and in a parameter's example.
+tools to use, and `tjs emit --dts` declares `Bridge` as
+`{ call: (method: string, args: Record<string, any>) => Promise<null>; … }`. The same arrows
+are accepted in a return example and in a parameter's example.
 
 ## Predicates — when an example is not enough
 
