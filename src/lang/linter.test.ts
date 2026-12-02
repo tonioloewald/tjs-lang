@@ -66,6 +66,17 @@ export Type Name {
       ).toEqual([])
     })
 
+    it('does not flag the `new Proxy(…)` a class declaration generates', () => {
+      // Every TJS class is wrapped so it can be called; the wrapper is the compiler's code.
+      expect(
+        lint(`export class Box {
+  constructor(v: 0) { this.v = v }
+}
+class Hidden {}
+export const h = Hidden()`).diagnostics
+      ).toEqual([])
+    })
+
     it('`new` on a class declared in the file is the COMPILER’s error', () => {
       const diags = lint('class Foo {}\nexport const d = new Foo()').diagnostics
       expect(diags[0].rule).toBe('parse-error')
@@ -625,5 +636,159 @@ export const both = [a(), b()]`)
 function b(x) { x = null; return x }
 export const both = [a(), b(1)]`)
     ).toEqual([])
+  })
+})
+
+/**
+ * #4588: `let count: 0 | null = null` followed by `count = 'x'` passed everything: no runtime
+ * check and no static one. The owner's decision: a let's annotation is LINT input, checked
+ * statically wherever the assigned value's type is known, never at run time. Unannotated lets
+ * are not newly checked, so code that lints clean today gains no warnings.
+ */
+describe('safe-assign-type-mismatch: an annotated let is checked statically (#4588)', () => {
+  const mismatches = (src: string, opts = {}) =>
+    lint(src, opts).diagnostics.filter(
+      (d) => d.rule === 'safe-assign-type-mismatch'
+    )
+  const lines = (src: string) => mismatches(src).map((d) => d.line)
+
+  it('the reported shape: a string into `0 | null`', () => {
+    const d = mismatches(`let count: 0 | null = null
+export function set() { count = 'x'; return count }`)
+    expect(d).toHaveLength(1)
+    expect(d[0].severity).toBe('warning')
+    expect(d[0].line).toBe(2)
+    expect(d[0].message).toContain("'count'")
+    expect(d[0].message).toContain('0 | null')
+    expect(d[0].message).toContain('string')
+    // The fix, as code.
+    expect(d[0].message).toContain("let count: 0 | null | ''")
+  })
+
+  it('integers follow the example rules (the value decides, as at run time)', () => {
+    expect(
+      lines(`let n: 0 = 0
+export function f() {
+  n = 3
+  n = 2.0
+  n = 1.5
+  n = -4
+  return n
+}`)
+    ).toEqual([5])
+    expect(
+      lines(`let x: 0.0 = 0.0\nexport function f() { x = 1; return x }`)
+    ).toEqual([])
+    expect(
+      lines(`let c: +0 = 0\nexport function f() { c = 2; c = -1; return c }`)
+    ).toEqual([2])
+  })
+
+  it('strings, booleans, arrays and objects', () => {
+    expect(
+      lines(`let s: '' = ''
+let b: false = false
+let a: [0] = []
+let o: { k: '' } = { k: '' }
+export function f() {
+  s = \`t\`
+  s = true
+  b = !s
+  b = 1
+  a = [1, 2]
+  a = {}
+  o = { k: 'v' }
+  o = 'o'
+  return [s, b, a, o]
+}`)
+    ).toEqual([7, 9, 11, 13])
+  })
+
+  it('type names, unions, literal unions and `| undefined` mean what they mean in a parameter', () => {
+    expect(
+      lines(`let s: string = ''
+let u: 0 | '' = 0
+let m: 'on' | 'off' = 'on'
+let p: 0 | undefined = undefined
+export function f() {
+  s = 5
+  u = 'a'
+  u = 1
+  u = true
+  m = 'off'
+  m = 'dim'
+  p = undefined
+  p = 'x'
+  return [s, u, m, p]
+}`)
+    ).toEqual([6, 9, 11, 13])
+  })
+
+  it('the type of an identifier: a parameter with an example, an annotated let, a literal const', () => {
+    expect(
+      lines(`const LIMIT = 'max'
+let label: '' = ''
+let size: 0 = 0
+export function f(n: 0, v) {
+  label = n
+  label = v
+  size = label
+  size = LIMIT
+  return [label, size]
+}`)
+    ).toEqual([5, 7, 8])
+  })
+
+  it('the type of a call to a function in the file with a return example', () => {
+    expect(
+      lines(`import { external } from './elsewhere.tjs'
+function name():! '' { return 'a' }
+let n: 0 = 0
+export function f() {
+  n = name()
+  n = external()
+  return n
+}`)
+    ).toEqual([5])
+  })
+
+  it('the initializer is an assignment too', () => {
+    expect(lines(`export function f() { let n: 0 = 'x'; return n }`)).toEqual([
+      1,
+    ])
+  })
+
+  it('an unknown type is not reported', () => {
+    expect(
+      lines(`Type Item { example: { id: 0 } }
+let it: Item = Item({ id: 1 })
+let n: 0 = 0
+export function f(v, o: {}) {
+  it = 5
+  n = v
+  n = o.count
+  n = Math.round(1.5)
+  n += 'x'
+  return [it, n]
+}`)
+    ).toEqual([])
+  })
+
+  it('an UNANNOTATED let is not newly checked', () => {
+    expect(
+      lines(`export function f() { let n = 0; n = 'x'; return n }`)
+    ).toEqual([])
+  })
+
+  it('is an error under TjsStrict, and can be suppressed with a reason', () => {
+    const src = `let n: 0 = 0\nexport function f() { n = 'x'; return n }`
+    expect(mismatches(src, { strict: true })[0].severity).toBe('error')
+    const r = lint(
+      `let n: 0 = 0\nexport function f() {\n  n = 'x' // tjs-ignore safe-assign-type-mismatch: migrating\n  return n\n}`
+    )
+    expect(r.diagnostics).toEqual([])
+    expect(r.suppressed?.map((d) => d.rule)).toEqual([
+      'safe-assign-type-mismatch',
+    ])
   })
 })

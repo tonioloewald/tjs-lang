@@ -1343,7 +1343,8 @@ function readSignatureAt(
   return { type: extractReturnExampleFromSource(source.slice(i)), safety }
 }
 
-function extractFunctionReturnType(
+/** The return example written in `funcName`'s signature, or `null`. Shared with the linter. */
+export function extractFunctionReturnType(
   source: string,
   funcName: string
 ): string | null {

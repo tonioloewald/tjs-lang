@@ -562,8 +562,15 @@ let y = null   // note (not counted by --max-warnings): starts as null with no t
 A companion rule, `safe-assign-no-nullish`, warns when a `let` that has a type (from its
 initializer or example) is later assigned a literal `undefined` or `null`. A let that may
 hold nothing says so in its example: `let timer: 0 | null = null` may be set back to `null`
-(and `| undefined` admits `undefined`). The example is read by the linter only; it is not
-checked when the program runs.
+(and `| undefined` admits `undefined`).
+
+A `let`'s example is checked by the linter, statically, wherever the assigned value's type
+is known, and never at run time. `safe-assign-type-mismatch` flags `timer = 'soon'` on the
+`let` above. The type is known for a literal, a parameter with an example, another annotated
+`let`, a `const` with a literal value, and a call to a function in the same file with a
+return example; anything else (an untyped parameter, a call to an import) is not checked,
+and nothing stops it when the program runs. A `let` with no example, whose type comes only
+from its initializer, is not checked for mismatches.
 
 ## Gotchas
 

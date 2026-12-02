@@ -103,6 +103,7 @@ Its warnings count against `--max-warnings`. The rules:
 | `no-unreachable`             | a statement after a `return` in the same block                         |
 | `safe-assign-let-needs-type` | `let x` with no value and no colon example                             |
 | `safe-assign-no-nullish`     | `null` or `undefined` assigned to a `let` whose example does not allow it |
+| `safe-assign-type-mismatch`  | a value of another type assigned to an annotated `let` (`let n: 0 = 0` then `n = 'x'`) |
 | `dict-default-excess-key`    | a key a dictionary-default parameter does not declare (usually a typo) |
 
 When a warning is wrong for one line, silence it there and say why:

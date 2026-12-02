@@ -21,8 +21,12 @@ import type {
 import { parse } from './parser'
 import * as walk from 'acorn-walk'
 import { FORBIDDEN_KEYS_SET } from '../forbidden-keys'
+import { parseExpressionAt } from 'acorn'
 import { alignSources } from './source-align'
 import { letExampleAt } from './parser-transforms'
+import { inferTypeFromValue, typeToString } from './inference'
+import { extractFunctionReturnType } from './emitters/js'
+import type { TypeDescriptor } from './types'
 import {
   maskLiterals,
   scanLiterals,
@@ -53,6 +57,7 @@ export const LINT_RULES = [
   'no-unreachable',
   'safe-assign-let-needs-type',
   'safe-assign-no-nullish',
+  'safe-assign-type-mismatch',
   'dict-default-excess-key',
 ] as const
 
@@ -314,6 +319,82 @@ export function lint(source: string, options: LintOptions = {}): LintResult {
         }: <example> | ${nullishName(node.right)}.`
       )
     }
+
+    // An ANNOTATED let is checked against its annotation wherever the assigned value's type
+    // is known statically (#4588). The annotation is lint input: it is never checked at run
+    // time, so this is the only thing that reads it. Unannotated lets are not checked here
+    // (code that linted clean does not gain warnings), and a nullish value is the rule above.
+    const declaredTypeOf = (b: Binding) => {
+      if (b.kind !== 'let' || b.declarator?.id !== b.id) return null
+      const annotation = annotationOf(b.id)
+      if (annotation === undefined) return null
+      const type = typeOfExample(annotation)
+      return type && { annotation, type }
+    }
+    const knownType = (node: any): Known | null =>
+      literalType(node) ?? identifierOrCallType(node)
+    const identifierOrCallType = (node: any): Known | null => {
+      if (node.type === 'Identifier') {
+        const b = scopes.refs.get(node)
+        if (!b) return null
+        if (
+          b.kind === 'parameter' &&
+          b.declarator?.type === 'AssignmentPattern'
+        )
+          return typeOfNode(b.declarator.right)
+        if (
+          b.kind === 'const' &&
+          b.declarator?.id === b.id &&
+          b.declarator.init
+        )
+          return literalType(b.declarator.init)
+        const declared = declaredTypeOf(b)
+        return declared && { type: declared.type }
+      }
+      if (node.type === 'CallExpression' && node.callee.type === 'Identifier') {
+        const b = scopes.refs.get(node.callee)
+        if (!b || b.kind !== 'function' || !b.topLevel) return null
+        // A polymorphic function's variants each have their own return example.
+        const decls = maskLiterals(originalSource).match(
+          new RegExp(
+            `\\bfunction\\s+${b.name.replace(/\$/g, '\\$')}\\s*\\(`,
+            'g'
+          )
+        )
+        if (decls?.length !== 1) return null
+        const example = extractFunctionReturnType(originalSource, b.name)
+        const type = example === null ? null : typeOfExample(example)
+        return type && { type }
+      }
+      return null
+    }
+    const check = (anchor: Node, b: Binding, value: any) => {
+      if (isLiteralNullish(value)) return
+      const declared = declaredTypeOf(b)
+      if (!declared) return
+      const known = knownType(value)
+      if (!known || admits(declared.type, known) !== false) return
+      const readable = typeToString(declared.type)
+      report(
+        anchor,
+        safeAssignSeverity,
+        'safe-assign-type-mismatch',
+        `'${b.name}' is annotated \`${declared.annotation}\`${
+          readable !== 'any' && readable !== declared.annotation
+            ? ` (${readable})`
+            : ''
+        }, and this assigns ${describeKnown(
+          known
+        )}. If it may hold that too, widen the annotation: let ${b.name}: ${
+          declared.annotation
+        } | ${exampleOf(known.type)}`
+      )
+    }
+    for (const b of scopes.bindings)
+      if (b.declarator?.id === b.id && b.declarator.init)
+        check(b.id, b, b.declarator.init)
+    for (const { node, binding } of scopes.writes)
+      check(node, binding, node.right)
   }
 
   // `no-explicit-new` is RETIRED (#4233); see the deprecation note on `noExplicitNew`.
@@ -653,6 +734,187 @@ function admitsNullish(
   return splitTopLevelTrimmed(annotation, '|').includes(nullishName(node))
 }
 
+// --- Static types for annotated lets (#4588) ---
+
+/** A type known statically, and the value itself when the expression is a literal. */
+interface Known {
+  type: TypeDescriptor
+  literal?: boolean
+  value?: unknown
+}
+
+const NUMERIC = new Set(['number', 'integer', 'non-negative-integer'])
+
+/** `any` (and a Type only its predicate can decide) is not a known type. */
+const isKnown = (t: TypeDescriptor) =>
+  t.kind !== 'any' && t.kind !== 'declared' && t.kind !== 'declared-import'
+
+/**
+ * The type a colon example denotes, read by the same machinery as a parameter's
+ * (`inferTypeFromValue`): `0 | null`, `''`, `string`, `'a' | 'b'`, `0 | undefined`.
+ */
+function typeOfExample(text: string): TypeDescriptor | null {
+  try {
+    const t = inferTypeFromValue(
+      parseExpressionAt(text, 0, { ecmaVersion: 2022 }) as any
+    )
+    return isKnown(t) ? t : null
+  } catch {
+    return null
+  }
+}
+
+/** The type an example EXPRESSION denotes (a parameter's `n = 0`), not its value. */
+function typeOfNode(node: any): Known | null {
+  try {
+    const t = inferTypeFromValue(node)
+    return isKnown(t) ? { type: t } : null
+  } catch {
+    return null
+  }
+}
+
+/** The type of a literal expression, with its value where there is one. */
+function literalType(node: any): Known | null {
+  switch (node?.type) {
+    case 'Literal':
+      if (node.regex) return null
+      return {
+        type: inferTypeFromValue(node),
+        literal: true,
+        value: node.value,
+      }
+    case 'TemplateLiteral':
+      return node.expressions.length
+        ? { type: { kind: 'string' } }
+        : {
+            type: { kind: 'string' },
+            literal: true,
+            value: node.quasis[0]?.value.cooked,
+          }
+    case 'UnaryExpression':
+      if (
+        (node.operator === '-' || node.operator === '+') &&
+        node.argument.type === 'Literal' &&
+        typeof node.argument.value === 'number'
+      ) {
+        const value =
+          node.operator === '-' ? -node.argument.value : node.argument.value
+        const float = String(node.argument.raw).includes('.')
+        return {
+          type: { kind: float ? 'number' : 'integer' },
+          literal: true,
+          value,
+        }
+      }
+      return node.operator === '!' ? { type: { kind: 'boolean' } } : null
+    case 'ArrayExpression':
+      return { type: { kind: 'array' } }
+    case 'ObjectExpression':
+      return { type: { kind: 'object' } }
+    case 'ArrowFunctionExpression':
+    case 'FunctionExpression':
+      return { type: { kind: 'function' } }
+  }
+  return null
+}
+
+/**
+ * Does annotated type `A` admit `V`? `true`, `false` — or `undefined` when that cannot be
+ * known statically, which is never reported. Shallow for arrays and objects, and decided
+ * by the VALUE for a numeric literal, as the runtime decides it: `2.0` is an integer.
+ */
+function admits(A: TypeDescriptor, V: Known): boolean | undefined {
+  const v = V.type
+  if (!isKnown(v)) return undefined
+  if (v.kind === 'union') {
+    const each = (v.members ?? []).map((m) => admits(A, { type: m }))
+    if (each.length && each.every((r) => r === true)) return true
+    if (each.length && each.every((r) => r === false)) return false
+    return undefined
+  }
+  switch (A.kind) {
+    case 'union': {
+      const each = (A.members ?? []).map((m) => admits(m, V))
+      if (each.some((r) => r === true)) return true
+      return each.length && each.every((r) => r === false) ? false : undefined
+    }
+    case 'literal-union': {
+      const values = A.values ?? []
+      if (V.literal) return values.some((x) => x === V.value)
+      const kinds = new Set<string>(
+        values.map((x) => (x === null ? 'null' : typeof x))
+      )
+      return kinds.has(NUMERIC.has(v.kind) ? 'number' : v.kind)
+        ? undefined
+        : false
+    }
+    case 'string':
+      return v.kind === 'string'
+    case 'boolean':
+      return v.kind === 'boolean'
+    case 'number':
+      return NUMERIC.has(v.kind)
+    case 'integer':
+      if (V.literal && typeof V.value === 'number')
+        return Number.isInteger(V.value)
+      return v.kind === 'integer' || v.kind === 'non-negative-integer'
+    case 'non-negative-integer':
+      if (V.literal && typeof V.value === 'number')
+        return Number.isInteger(V.value) && V.value >= 0
+      if (v.kind === 'non-negative-integer') return true
+      return v.kind === 'integer' ? undefined : false
+    case 'bigint':
+    case 'array':
+    case 'object':
+    case 'function':
+      return v.kind === A.kind
+    case 'null':
+    case 'undefined':
+      return false // a non-nullish value, into an annotation that holds only nullish
+  }
+  return undefined
+}
+
+const KIND_NAMES: Record<string, string> = {
+  string: 'a string',
+  integer: 'an integer',
+  'non-negative-integer': 'a non-negative integer',
+  number: 'a number',
+  boolean: 'a boolean',
+  bigint: 'a bigint',
+  array: 'an array',
+  object: 'an object',
+  function: 'a function',
+}
+
+function describeKnown(V: Known): string {
+  const kind = KIND_NAMES[V.type.kind] ?? typeToString(V.type)
+  if (!V.literal) return kind
+  // Escaped OUTSIDE the template: a regex holding a quote inside `${ … }` desyncs
+  // `scanLiterals` (see `templateEnd`), and this file is converted by the self-hosting canary.
+  const escaped =
+    typeof V.value === 'string' ? V.value.replace(/'/g, "\\'") : ''
+  const shown = typeof V.value === 'string' ? `'${escaped}'` : String(V.value)
+  return `${shown} (${kind})`
+}
+
+/** The colon example that admits values of this type, for the suggested fix. */
+function exampleOf(t: TypeDescriptor): string {
+  const examples: Record<string, string> = {
+    string: "''",
+    integer: '0',
+    'non-negative-integer': '0',
+    number: '0.0',
+    boolean: 'false',
+    bigint: '0n',
+    array: '[]',
+    object: '{}',
+    function: '() => {}',
+  }
+  return examples[t.kind] ?? '<example>'
+}
+
 // --- Scope analysis ---
 
 type BindingKind =
@@ -710,9 +972,12 @@ function analyzeScopes(program: Program): {
   bindings: Binding[]
   /** Plain `x = …` assignments, with the binding `x` resolves to. */
   writes: Array<{ node: AssignmentExpression; binding: Binding }>
+  /** Every identifier that was READ, with the binding it resolved to. */
+  refs: Map<Identifier, Binding>
 } {
   const bindings: Binding[] = []
   const writes: Array<{ node: AssignmentExpression; binding: Binding }> = []
+  const refs = new Map<Identifier, Binding>()
   /** Per function: the bindings of each parameter position. */
   const paramLists: Binding[][][] = []
 
@@ -879,7 +1144,16 @@ function analyzeScopes(program: Program): {
     for (const p of node.params) {
       const plain = plainName(p)
       groups.push(
-        patternIds(p).map((id) => declare(s, id, 'parameter', id === plain))
+        // A plain parameter keeps its node: `n = 0` (from `n: 0`) carries the example.
+        patternIds(p).map((id) =>
+          declare(
+            s,
+            id,
+            'parameter',
+            id === plain,
+            id === plain ? p : undefined
+          )
+        )
       )
     }
     paramLists.push(groups)
@@ -1015,7 +1289,10 @@ function analyzeScopes(program: Program): {
         return
       case 'Identifier': {
         const b = resolve(s, node.name)
-        if (b) b.read = true
+        if (b) {
+          b.read = true
+          refs.set(node, b)
+        }
         return
       }
       case 'MemberExpression':
@@ -1061,7 +1338,7 @@ function analyzeScopes(program: Program): {
     for (let i = 0; i < last; i++)
       for (const b of groups[i]) b.reportable = false
   }
-  return { bindings, writes }
+  return { bindings, writes, refs }
 }
 
 /** Call `fn` on every child node of an ESTree node. */

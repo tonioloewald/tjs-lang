@@ -163,9 +163,15 @@ timer = null              // ✓ the annotation allows it
 
 These are lint warnings: `tjs check` reports them, and under `TjsStrict` they are errors that
 fail the check. The note about `let y = null` is not counted by `--max-warnings` and `tjs check`
-does not print it. From code, call `lint()` from `tjs-lang/lang`. The annotation is read by
-the linter only; it is not checked at runtime, so `let count: 0 = 0` followed by
-`count = 'x'` runs.
+does not print it. From code, call `lint()` from `tjs-lang/lang`.
+
+The annotation is checked by the linter, statically, and never at run time. After
+`let count: 0 = 0`, the linter flags `count = 'x'` (`safe-assign-type-mismatch`) wherever it
+can tell the assigned value's type: a literal, a parameter with an example, another annotated
+`let`, a `const` with a literal value, or a call to a function in the file with a return
+example. Where it cannot tell (an untyped parameter, a call to an import), it says nothing,
+and the program runs whatever the value is. A `let` without an annotation is not checked this
+way.
 
 ## 5. Classes that require `new`
 
