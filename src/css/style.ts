@@ -23,6 +23,7 @@ import { trustPredicate } from '../lang/predicate'
 import { CSS_COLOR_SOURCE } from './predicates'
 import { CSS_DIMENSION_SOURCE } from './dimensions'
 import { CSS_SHORTHAND_FRAGMENT } from './shorthands'
+import { CSS_PROPERTY_NAMES } from './property-names'
 
 /** The recursive structure predicates, layered on the leaf clusters. */
 const CSS_STRUCTURE_FRAGMENT = `
@@ -31,9 +32,50 @@ const CSS_STRUCTURE_FRAGMENT = `
 // lower-cased, dashes stripped, so 'background-color' === 'backgroundColor').
 var CSS_COLOR_PROPS = ['color','backgroundcolor','bordercolor','bordertopcolor','borderrightcolor','borderbottomcolor','borderleftcolor','outlinecolor','caretcolor','columnrulecolor','textdecorationcolor','accentcolor','fill','stroke','floodcolor','stopcolor','lightingcolor']
 
+// The CLOSED set of standard property names, dashed and lower-case (GitHub #5:
+// the old shape-only check accepted 'align-kontent'). Generated — see
+// property-names.ts for the sources and the date.
+var CSS_PROPERTY_NAMES = ${JSON.stringify(CSS_PROPERTY_NAMES)}
+var CSS_PROPERTY_NAME_MAX = ${CSS_PROPERTY_NAMES.reduce(
+  (max, name) => Math.max(max, name.length),
+  0
+)}
+
+// A custom property is a GRAMMAR, not a list: '--' then ident code points
+// (letters, digits, '-', '_', non-ASCII). Case-sensitive, as the names are;
+// '--' alone is reserved.
+function isCustomPropertyName(k) {
+  return /^--[a-zA-Z0-9_\\u0080-\\uffff-]+$/.test(k)
+}
+// Vendor-prefixed, also a grammar: '-webkit-' / '-moz-' / '-ms-' / '-o-' and an
+// ident, or the DOM's camelCase forms of those (WebkitX, webkitX, MozX, msX —
+// React's spelling — MsX, OX).
+function isVendorPropertyName(k) {
+  return /^-(webkit|moz|ms|o)-[a-z][a-z0-9-]*[a-z0-9]$/.test(k)
+      || /^(Webkit|webkit|Moz|ms|Ms|O)[A-Z][a-zA-Z0-9]*$/.test(k)
+}
+function cssKebabChar(c) {
+  return c >= 'A' && c <= 'Z' ? '-' + c.toLowerCase() : c
+}
+// A style-object key is spelled one of two ways, and both must name a listed
+// property: the dashed CSS name ('align-content', lower-case) or the DOM's
+// camelCase attribute ('alignContent': no dashes, each hump a dash). A mixed
+// spelling ('align-Content', 'Color') is neither — a style object handed to
+// element.style or to a camel-to-dash serializer would drop it silently.
+function isStandardPropertyName(k) {
+  // No listed name is longer, and a camelCase spelling is never longer than its
+  // dashed one — so a huge key is refused before it is copied or split.
+  if (k.length > CSS_PROPERTY_NAME_MAX) { return false }
+  if (k === k.toLowerCase()) { return CSS_PROPERTY_NAMES.includes(k) }
+  if (k.includes('-')) { return false }
+  return CSS_PROPERTY_NAMES.includes(k.split('').map(cssKebabChar).join(''))
+}
 function isCssProperty(k) {
-  // custom property (--foo) OR a standard/vendor-prefixed property (-webkit-…).
-  return typeof k === 'string' && /^(--[a-z0-9-]+|-?[a-z][a-z0-9-]*)$/i.test(k)
+  if (typeof k !== 'string' || k.length === 0) { return false }
+  if (k.startsWith('--')) { return isCustomPropertyName(k) }
+  // the one DOM attribute that is not the camelCase of its property's name
+  if (k === 'cssFloat') { return true }
+  return isStandardPropertyName(k) || isVendorPropertyName(k)
 }
 function isSelectorOrAtRule(k) {
   if (typeof k !== 'string' || k.length === 0) { return false }

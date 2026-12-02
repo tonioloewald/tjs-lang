@@ -37,6 +37,10 @@ export {
   CSS_GLOBAL_KEYWORDS,
 } from './dimensions'
 export {
+  CSS_PROPERTY_NAMES,
+  CSS_PROPERTY_NAMES_PROVENANCE,
+} from './property-names'
+export {
   CSS_STYLE_SOURCE,
   CSS_STYLE_ENTRIES,
   cssStyleSchema,
@@ -218,7 +222,16 @@ export const isStyleValueFor = (prop: unknown, val: unknown): boolean =>
     prop,
     val
   )
-/** Is `k` a CSS property name (`color`, `--custom`, `-webkit-foo`)? */
+/**
+ * Is `k` a CSS property name? Checked against a CLOSED set of real property names
+ * ({@link CSS_PROPERTY_NAMES}, generated from the W3C property index plus mdn-data), so a
+ * typo like `align-kontent` is `false` (GitHub #5). Accepts the two spellings a style object
+ * uses — dashed (`align-content`) and the DOM's camelCase (`alignContent`, `cssFloat`) — plus
+ * two open grammars: custom properties (`--anything`) and vendor prefixes (`-webkit-`, `-moz-`,
+ * `-ms-`, `-o-` and an ident, or `WebkitX`/`webkitX`/`MozX`/`msX`/`MsX`/`OX`).
+ * Matching is case-sensitive: CSS text is case-insensitive, so lower-case a name taken from a
+ * stylesheet before asking.
+ */
 export const isCssProperty = brandPredicate(
   (k: unknown): boolean => styleValidators().isCssProperty(k),
   'isCssProperty'
