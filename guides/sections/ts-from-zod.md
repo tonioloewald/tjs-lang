@@ -125,7 +125,7 @@ you convert your own schemas. `''` stands for "your example"; it is only the str
 | `z.enum(['a', 'b'])`                  | `'a' \| 'b'` inline, or `Union Name 'description' 'a' \| 'b'`            |
 | `z.nativeEnum(E)`                     | `Enum Name 'description' { … }`                                          |
 | `z.literal('circle')`                 | a one-member `Union Circle 'description' 'circle'`, or `Exactly('circle')` |
-| `z.discriminatedUnion(…)`             | one `Type` per variant, same-name functions to dispatch (see below)      |
+| `z.discriminatedUnion(…)`             | one `Type` per variant, named together by `Union Name 'd' { A, B }` (see below) |
 | `.refine(fn)`, `.superRefine(fn)`     | `predicate(x) { … }` in the `Type`                                       |
 | `.default(v)`                         | a dictionary default on the parameter: `(query = { page: 1 })`           |
 | `z.infer<typeof User>`                | not needed: `User` is the type                                           |
@@ -284,9 +284,11 @@ discriminated unions), but today it comes out as `{}` in JSON Schema, while the 
 `Union` comes out as `{"enum":["circle"]}`. If the schema leaves your process, use the
 `Union`.
 
-For `z.discriminatedUnion`, declare one `Type` per variant with its own tag and write a
-same-name function per variant; the call dispatches to the variant the value matches, and a
-value that matches none is an error. That section of TJS for TypeScript Programmers shows it.
+For `z.discriminatedUnion`, declare one `Type` per variant with its own tag and name the set
+with a `Union` of those Types (`Union Shape 'a shape' { Circle, Rect }`), which accepts any
+one variant and refuses everything else. To branch on the variant, write a same-name function
+per variant; the call dispatches to the variant the value matches, and a value that matches
+none is an error. That section of TJS for TypeScript Programmers shows both.
 
 ## `.default`: dictionary defaults
 

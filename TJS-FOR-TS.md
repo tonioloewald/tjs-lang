@@ -870,8 +870,31 @@ test 'dispatch on the discriminant' {
 }
 ```
 
-There is no `switch` on `kind` and no exhaustiveness check to remember: a value that
-matches no variant is an error value, not a fall-through.
+There is no `switch` on `kind`: a value that matches no variant is an error value, not a
+fall-through.
+
+To name the set, as `type Shape = Circle | Rect` does, list the variants in a `Union`. A
+member that names a Type is checked by that Type, so `Shape` accepts any one of them and
+refuses the rest before a function body runs:
+
+```tjs:inline
+Type Circle { example: { kind: Exactly('circle'), r: 1.0 } }
+Type Rect { example: { kind: Exactly('rect'), w: 1.0, h: 1.0 } }
+Union Shape 'a 2D shape' { Circle, Rect }
+
+function describe(s: Shape) { return s.kind }
+
+test 'a Union of Types names the closed set' {
+  expect(describe({ kind: 'rect', w: 2, h: 3 })).toBe('rect')
+  expect(isMonadicError(describe({ kind: 'triangle', b: 2, h: 3 }))).toBe(true)
+  expect(isMonadicError(describe(null))).toBe(true)
+  expect(Shape.values).toEqual([Circle, Rect])
+}
+```
+
+What TypeScript checks and TJS does not, yet, is totality: TJS does not report at compile
+time that `shapeArea` has no variant for a member of `Shape`. A value of an uncovered member
+is an error value when it arrives, not undefined behaviour.
 
 ## Predicates instead of type-level programming
 
@@ -930,7 +953,7 @@ console.log(contact('ada@example.com', 0).message)   // Expected PositiveInt for
 | Number in range     | branded type, manual check                             | `Type PositiveInt { predicate(v) {…} }` |
 | Nullable variant    | `T \| null` (compile time only)                        | `x: MyType \| null` (checked)          |
 | Union of literals   | `'a' \| 'b' \| 'c'` (compile time only)                | `Union Status 'a' \| 'b' \| 'c'`       |
-| Discriminated union | `{ kind: 'circle' } \| …` plus narrowing               | `kind: Exactly('circle')`, overloads   |
+| Discriminated union | `{ kind: 'circle' } \| …` plus narrowing               | `Union Shape 's' { Circle, Rect }`, overloads |
 | Generic container   | `interface Box<T>` (compile time only)                 | `Generic Box<T> { predicate(…) }`      |
 
 TJS also ships common types: `TString`, `TNumber`, `TBoolean`, `TInteger`, `TPositiveInt`,

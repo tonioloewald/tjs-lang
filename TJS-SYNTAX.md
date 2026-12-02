@@ -420,6 +420,7 @@ Enum Status 'request status' {          // the string is the description
 }
 
 Union Direction 'a direction' 'north' | 'south'   // description, then the members
+Union Someone 'a user or a name' { User | Name }  // a member that names a Type is that type
 
 Type Box<T> {
   example: { value: T }                 // T is checked at the value slot
@@ -434,6 +435,7 @@ function unbox(b: Box<int>) { return b.value }
 
 console.log(Name('Ada'), User({ name: 'Ada', age: 36 }), Even(3))  // true true false
 console.log(Status('done'), Status.Done, Direction('east'))       // true done false
+console.log(Someone('Ada'), Someone(3))                           // true false
 console.log(unbox({ value: 1 }))                                   // 1
 console.log(isMonadicError(unbox({ value: 1.5 })))                 // true
 console.log(Formatter((s) => s), Formatter(42))                    // true false

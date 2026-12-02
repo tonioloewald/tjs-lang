@@ -17,7 +17,7 @@ members, types that refer to other types) is the next chapter, [Types by Example
 | ------------------- | ------------------------------------------- | ---------------------------------- |
 | `Type`              | `Type Name 'Alice'`                         | "is this shaped like the example?" |
 | `Enum`              | `Enum Status 'status' { Done = 'done' }`    | "is this one of the members?"      |
-| `Union`             | `Union Dir 'a direction' 'n' \| 's'`        | "is this one of these values?"     |
+| `Union`             | `Union Dir 'a direction' 'n' \| 's'`        | "is this one of these?"            |
 | `Generic`           | `Generic NonEmpty<T> { … }`                 | builds a type for each `T` you give it |
 | `FunctionPredicate` | `FunctionPredicate F { params: … returns: … }` | "is this a function?"           |
 
@@ -226,9 +226,9 @@ test 'an Enum carries its whole set of values' {
 
 ## `Union` — an anonymous set
 
-A `Union` is a closed set of literal values with no names to look up. In
+A `Union` is a closed set with no names to look up. In
 `Union Direction 'cardinal' 'north' | …`, the first string, `'cardinal'`, is the
-description; the members follow it, separated by `|`.
+description; the members follow it, separated by `|` (commas and newlines work too).
 
 Use an `Enum` when the set wants names and reverse lookup. Use a `Union`, or a union written
 straight into a parameter (`m: 'on' | 'off'`), when it does not.
@@ -242,6 +242,27 @@ test 'a Union accepts exactly its values' {
   expect(Direction('cardinal')).toBe(false)
 }
 ```
+
+A member can also name a `Type`. A literal member is compared with `==`; a member that names
+a Type is checked by that Type, so a `Union` of Types names a set of shapes. `Exactly` makes
+`kind` a tag (a plain `'circle'` example would mean "any string"):
+
+```tjs:inline {"view": "code"}
+Type Circle { example: { kind: Exactly('circle'), r: 1.0 } }
+Type Square { example: { kind: Exactly('square'), side: 1.0 } }
+
+Union Shape 'a 2D shape' { Circle, Square }
+
+test 'a Union of Types accepts any one of them' {
+  expect(Shape({ kind: 'circle', r: 2 })).toBe(true)
+  expect(Shape({ kind: 'square', side: 3 })).toBe(true)
+  expect(Shape({ kind: 'circle', side: 3 })).toBe(false)
+  expect(Shape(null)).toBe(false)
+}
+```
+
+A member Type may be declared after the `Union`. A name the file neither declares nor imports
+is a compile error, so a misspelt member cannot quietly match nothing.
 
 ## Using a declaration in a signature
 
@@ -373,9 +394,8 @@ test 'a FunctionPredicate checks callability and carries the contract' {
 }
 ```
 
-A `FunctionPredicate` cannot yet stand as a parameter's type. Write `f: Formatter` in a
-signature and `tjs check` warns that `Formatter` could not be resolved to a runtime type,
-and the parameter goes unchecked.
+As a parameter's type, `f: Formatter` checks what calling `Formatter` checks: that the
+argument is a function.
 
 ## Ready-made types
 

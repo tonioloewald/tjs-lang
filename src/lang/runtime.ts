@@ -1627,7 +1627,8 @@ function descriptorMatches(value: unknown, d: any, path: string): boolean {
     case 'literal-union':
       return (d.values ?? []).some((v: unknown) => Eq(value, v))
     case 'declared':
-    case 'declared-import': {
+    case 'declared-import':
+    case 'declared-binding': {
       const key = `${path}:${d.typeName}`
       if (!unresolvedDeclared.has(key)) {
         unresolvedDeclared.add(key)
@@ -1678,7 +1679,9 @@ export function checkType(
     const d = expected as any
     if (descriptorMatches(value, d, path ?? '')) return null
     const label =
-      d.kind === 'declared' || d.kind === 'declared-import'
+      d.kind === 'declared' ||
+      d.kind === 'declared-import' ||
+      d.kind === 'declared-binding'
         ? d.typeName
         : d.kind
     return error(`Expected ${label} for '${path}', got ${typeOf(value)}`, {

@@ -114,6 +114,11 @@ export function typeDescriptorToTS(td: TypeDescriptor): string {
   }
 
   switch (td.kind) {
+    case 'declared-binding':
+      // A `const` holding a runtime type (#45) is a VALUE, not a TypeScript type: naming it
+      // here would be TS2749. Its runtime check is real; the declaration cannot say more.
+      base = 'any'
+      break
     case 'declared-import':
       // A Type IMPORTED from another module (#3588): its name, made available by the
       // `import type` that `generateDTS` adds for every imported name a declaration uses.
@@ -1006,7 +1011,21 @@ function detectUnions(source: string): Map<string, string> {
       i++
     }
     const body = source.slice(open + 1, i - 1).trim()
-    if (body) out.set(m[1], inferTSTypeFromExample(body))
+    if (!body) continue
+    // A union of Types this module knows (#45) is that TypeScript union: `{ Circle, Rect }`
+    // declares `Circle | Rect`. Anything else keeps the example reading it always had.
+    const members = splitTopLevelTrimmed(body, '|')
+      .flatMap((p) => splitTopLevelTrimmed(p, ','))
+      .flatMap((p) => splitTopLevelTrimmed(p, '\n'))
+    out.set(
+      m[1],
+      members.length &&
+        members.every(
+          (n) => /^[A-Za-z_$][\w$]*$/.test(n) && KNOWN_TYPE_NAMES.has(n)
+        )
+        ? members.join(' | ')
+        : inferTSTypeFromExample(body)
+    )
   }
   return out
 }

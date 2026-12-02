@@ -264,6 +264,9 @@ const FUNCTION_MEMBER = {
 /** A stand-in that infers to the right SHAPE; the real constraint is applied by path. */
 function representativeOf(t: RuntimeType): unknown {
   const vals = (t as { values?: unknown[] }).values
+  // A union naming TYPES has no representative value: any one member's shape would make
+  // inference refuse the others before the per-path check could accept them (#45).
+  if (Array.isArray(vals) && vals.some(isRuntimeType)) return null
   if (Array.isArray(vals) && vals.length > 0) return vals[0]
   if ((t as { example?: unknown }).example !== undefined) {
     return (t as { example?: unknown }).example
@@ -733,20 +736,6 @@ export function Optional<T>(
 }
 
 /**
- * Create a union type
- *
- * Two forms:
- *   Union(...types: RuntimeType[]) - combine existing types
- *   Union(description, values) - create literal union from values
- *
- * @example
- * // From RuntimeTypes
- * const StringOrNumber = Union(TString, TNumber)
- *
- * // From literal values (used by TJS syntax)
- * const Direction = Union('cardinal direction', ['up', 'down', 'left', 'right'])
- */
-/**
  * The value a membership check compares: a boxed primitive (`Object('n')`) unwrapped, and
  * `undefined` read as `null`, exactly as a literal-union parameter and the emitted `__oneOf`
  * read it, so `Union`, `Enum` and a parameter agree about one value (2026-11-14).
@@ -756,44 +745,264 @@ function memberValue(v: unknown): unknown {
   return u === undefined ? null : u
 }
 
-export function Union<T extends unknown[]>(
-  descriptionOrType: string | RuntimeType,
-  valuesOrType?: T | RuntimeType,
-  ...restTypes: RuntimeType[]
-): RuntimeType {
-  // New form: Union(description, values[])
-  if (typeof descriptionOrType === 'string' && Array.isArray(valuesOrType)) {
-    const description = descriptionOrType
-    const values = valuesOrType as unknown[]
-    const valueSet = new Set(values)
+/** A member that is checked by its own `.check`, rather than compared as a value. */
+function isTypeMember(m: unknown): m is RuntimeType {
+  return isRuntimeType(m) && typeof (m as RuntimeType).check === 'function'
+}
 
-    const result: RuntimeType & { values: unknown[] } = {
-      description,
-      check: (v: unknown): v is T[number] => valueSet.has(memberValue(v)),
-      toJSONSchema: () => ({
-        enum: values,
-      }),
-      strip: (value: unknown) => value,
-      __runtimeType: true as const,
-      values, // Expose values for introspection
-    }
-    return asPredicate(result, description)
+/** A plain object — the variants map of `Union(discriminant, { … })`. */
+function isVariantMap(v: unknown): v is Record<string, unknown> {
+  if (!v || typeof v !== 'object' || Array.isArray(v) || isRuntimeType(v))
+    return false
+  const proto = Object.getPrototypeOf(v)
+  return proto === Object.prototype || proto === null
+}
+
+/**
+ * Create a union type: "is this one of these?" (#45).
+ *
+ *   Union(description, [members])        a closed set of values AND/OR types
+ *   Union(description, () => [members])  the same, members read when first checked
+ *   Union(discriminant, { tag: shape })  a discriminated union
+ *   Union(...types)                      combine existing types (older form)
+ *
+ * A member that is a runtime type is checked with its own `.check`; any other member is a
+ * value, compared with the language's `==` (boxed primitives unwrapped, `undefined` read as
+ * `null`). So `Union('dir', ['up', 'down'])` is a set of values, `Union('shape', [Circle,
+ * Rect])` a set of types, and a mixed list accepts either. The declaration form
+ * `Union Shape 'a shape' { Circle, Rect }` compiles to the thunk form, so a member Type may
+ * be declared after the union. A thunk that cannot be read yet (a binding still in TDZ) leaves
+ * the union unchecked until it can be, as a forward reference in a Type example does.
+ *
+ * The discriminated form takes the DISCRIMINANT KEY first: the value must be an object whose
+ * `[discriminant]` is a string naming one of the variants (an own key of the map), and the value
+ * must satisfy that variant — an example shape, or a runtime type. Anything else, `null` and
+ * non-objects included, is refused, never thrown on.
+ *
+ * The inline stub emitted into every `.js` file (`src/lang/emitters/js.ts`) implements the same
+ * rules, and `discriminated-union.test.ts` holds the two to one corpus. The stub is what emitted
+ * code runs (docs/type-identity.md).
+ *
+ * @example
+ * const StringOrNumber = Union(TString, TNumber)
+ * const Direction = Union('cardinal direction', ['up', 'down', 'left', 'right'])
+ * const Shape = Union('kind', { circle: { radius: 1.5 }, square: { side: 1.5 } })
+ */
+export function Union(
+  descriptionOrType: string | RuntimeType,
+  ...rest: unknown[]
+): RuntimeType {
+  if (typeof descriptionOrType === 'string') {
+    const only = rest.length === 1 ? rest[0] : undefined
+    if (isVariantMap(only)) return discriminatedUnion(descriptionOrType, only)
+    if (typeof only === 'function' && !isRuntimeType(only))
+      return memberUnion(descriptionOrType, only as () => unknown)
+    return memberUnion(descriptionOrType, rest.flat())
   }
 
   // Old form: Union(...types: RuntimeType[])
-  const types: RuntimeType[] = []
-  if (isRuntimeType(descriptionOrType)) {
-    types.push(descriptionOrType)
-  }
-  if (isRuntimeType(valuesOrType)) {
-    types.push(valuesOrType as RuntimeType)
-  }
-  types.push(...restTypes)
-
+  const types: RuntimeType[] = [descriptionOrType, ...rest].filter(
+    isRuntimeType
+  ) as RuntimeType[]
   const description = types.map((t) => t.description).join(' | ')
   return Type(description, (v: unknown) =>
     types.some((t) => t.check(v) === true)
   )
+}
+
+function memberUnion(
+  description: string,
+  source: unknown[] | (() => unknown)
+): RuntimeType {
+  let members: unknown[] | null = null
+  let valueSet = new Set<unknown>()
+  let types: RuntimeType[] = []
+  let warned = false
+  /** False while a thunk's bindings are still in TDZ; the union is unchecked until then. */
+  const resolve = (): boolean => {
+    if (members) return true
+    let ms: unknown[]
+    if (Array.isArray(source)) ms = source
+    else {
+      try {
+        ms = ([] as unknown[]).concat(source())
+      } catch (e) {
+        if (e instanceof ReferenceError) return false
+        throw e
+      }
+    }
+    members = ms
+    // An `undefined` member is folded to `null`, as the probe is (`memberValue`), so
+    // `Union U 'u' { 'a' | undefined }` accepts `undefined` — it could never match before.
+    valueSet = new Set(
+      ms
+        .filter((m) => !isTypeMember(m))
+        .map((m) => (m === undefined ? null : m))
+    )
+    types = ms.filter(isTypeMember)
+    return true
+  }
+  resolve()
+
+  const p = asPredicate(
+    {
+      description,
+      check: (v: unknown): boolean => {
+        if (!resolve()) {
+          if (!warned) {
+            warned = true
+            try {
+              ;(globalThis as any).__tjs?.record?.({
+                source: 'type',
+                severity: 'warning',
+                message: `Union '${description}' names a member that is not initialised yet where it is checked, so the union is UNCHECKED there.`,
+              })
+            } catch {
+              // the recorder is advisory
+            }
+          }
+          return true
+        }
+        return (
+          valueSet.has(memberValue(v)) || types.some((t) => t.check(v) === true)
+        )
+      },
+      toJSONSchema: (): JSONSchemaObject => {
+        if (!resolve()) return {}
+        const values = [...valueSet]
+        if (!types.length) return { enum: values }
+        const parts: JSONSchemaObject[] = values.length
+          ? [{ enum: values }]
+          : []
+        for (const t of types)
+          parts.push(
+            typeof t.toJSONSchema === 'function'
+              ? (t.toJSONSchema() as JSONSchemaObject)
+              : {}
+          )
+        return parts.length === 1 ? parts[0] : { anyOf: parts }
+      },
+      strip: (value: unknown) => value,
+      __runtimeType: true as const,
+    },
+    description
+  )
+  // A getter, so a thunk's members appear once they can be read. Defined AFTER
+  // `asPredicate`, whose `Object.assign` would otherwise read it once and freeze the result.
+  Object.defineProperty(p, 'values', {
+    get: () => (resolve() ? members : []),
+    enumerable: true,
+    configurable: true,
+  })
+  return p
+}
+
+function discriminatedUnion(
+  discriminant: string,
+  variants: Record<string, unknown>
+): RuntimeType {
+  const tags = Object.keys(variants)
+  // A Map, so a tag is looked up among OWN keys only: `{ kind: 'toString' }` is not a variant.
+  const checks = new Map<string, RuntimeType | null>()
+  for (const tag of tags) {
+    const shape = variants[tag]
+    checks.set(
+      tag,
+      isTypeMember(shape)
+        ? shape
+        : shape === undefined
+        ? null
+        : Type(`${discriminant} '${tag}'`, undefined, shape)
+    )
+  }
+  const expected = tags.map((t) => JSON.stringify(t)).join(' | ')
+  const description = `${discriminant}: ${tags.join(' | ')}`
+  const variantOf = (v: unknown): [string, RuntimeType | null] | null => {
+    if (v === null || typeof v !== 'object' || Array.isArray(v)) return null
+    const tag = memberValue((v as Record<string, unknown>)[discriminant])
+    if (typeof tag !== 'string' || !checks.has(tag)) return null
+    return [tag, checks.get(tag) ?? null]
+  }
+  return asPredicate(
+    {
+      description,
+      discriminant,
+      variants,
+      check: (v: unknown): boolean | string => {
+        if (v === null || typeof v !== 'object' || Array.isArray(v))
+          return `expected an object with a '${discriminant}'`
+        const hit = variantOf(v)
+        if (!hit) return `${discriminant}: expected ${expected}`
+        const [tag, c] = hit
+        if (!c) return true
+        const r = c.check(v)
+        if (r === true) return true
+        return typeof r === 'string'
+          ? `${discriminant} '${tag}': ${r}`
+          : `expected the '${tag}' shape`
+      },
+      toJSONSchema: (): JSONSchemaObject => ({
+        oneOf: tags.map((tag) => {
+          const c = checks.get(tag)
+          const base = (
+            c && typeof c.toJSONSchema === 'function' ? c.toJSONSchema() : {}
+          ) as JSONSchemaObject
+          return withDiscriminant(base, discriminant, tag)
+        }),
+      }),
+      strip: (value: unknown): unknown => {
+        const hit = variantOf(value)
+        if (!hit || !hit[1]) return value
+        const stripped = hit[1].strip(value)
+        return stripped && typeof stripped === 'object'
+          ? {
+              [discriminant]: (value as Record<string, unknown>)[discriminant],
+              ...(stripped as object),
+            }
+          : stripped
+      },
+      __runtimeType: true as const,
+    },
+    description
+  )
+}
+
+/** A variant's schema with its discriminant stated as a `const` and required. */
+function withDiscriminant(
+  base: JSONSchemaObject,
+  discriminant: string,
+  tag: string
+): JSONSchemaObject {
+  const b = base as JSONSchemaObject & {
+    properties?: Record<string, unknown>
+    required?: string[]
+  }
+  if (b.type === 'object' && b.properties) {
+    return {
+      ...b,
+      // The discriminant first, where a reader looks for it; a member of that name in the
+      // variant's own shape is replaced by the `const`, keeping its position.
+      properties: {
+        [discriminant]: { const: tag },
+        ...b.properties,
+        [discriminant]: { const: tag },
+      },
+      required: [
+        discriminant,
+        ...(b.required ?? []).filter((r) => r !== discriminant),
+      ],
+    } as JSONSchemaObject
+  }
+  return {
+    allOf: [
+      b,
+      {
+        type: 'object',
+        properties: { [discriminant]: { const: tag } },
+        required: [discriminant],
+      },
+    ],
+  } as JSONSchemaObject
 }
 
 /**

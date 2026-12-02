@@ -62,10 +62,19 @@ export interface TypeDescriptor {
      * statically, and the alternative to paying for a runtime check is degrading to `any`.
      */
     | 'declared-import'
+    /**
+     * A module-level `const X = …` whose initialiser can produce a runtime type —
+     * `const Shape = Union('kind', { … })`, `const MaybeEmail = Nullable(TEmail)` (#45). Its
+     * value is known only at runtime, so like an import it is checked with its own `.check`
+     * when it IS a runtime type and left unchecked when it is not; unlike an import it can be
+     * in TDZ when a function is called, so the check is sentinel-guarded like `declared`.
+     */
+    | 'declared-binding'
     | 'any'
   /**
    * For `kind: 'declared'` — the name of a `Type`/`Generic` declared in this module.
    * For `kind: 'declared-import'` — the imported binding's local name.
+   * For `kind: 'declared-binding'` — the `const`'s name.
    * The check is `<name>.check(v)`, which already composes example-inferred structure
    * with the declared predicate (and gets `null` right, unlike raw `typeof`).
    */

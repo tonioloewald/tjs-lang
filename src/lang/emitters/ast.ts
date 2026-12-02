@@ -161,6 +161,7 @@ function kindToJsonSchema(
       )
     case 'declared':
     case 'declared-import':
+    case 'declared-binding':
       return refuse(
         `the named type ${
           type.typeName ?? ''
