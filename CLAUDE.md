@@ -1060,7 +1060,7 @@ Examples are auto-discovered by `bin/docs.js` (run via `bun run docs`), which wa
 
 **Testing playground examples:**
 
-The CLI (`bun src/cli/tjs.ts run`) does NOT inject the test-block `expect` harness — that's a playground-only thing. So running an extracted code block via the CLI prints "expect is not defined" for any `test { expect(...) }` blocks even though they pass in the playground. To verify an example:
+`tjs run` executes the module and does NOT run its `test { … }` blocks. `tjs test` and `tjs check` do: both run every test block under the `expect` harness and exit 1 when one fails (verified 2026-12-02). This entry used to say the harness was playground-only and that the CLI printed "expect is not defined"; that was stale, and the practices repo copied it. To verify an example:
 
 1. **Check it first, then run it.** `tjs run` **exits 0 on a broken example** — a wrong
    signature example (`function add(a: 2, b: 3): 0`) executes and prints happily, so a
@@ -1087,7 +1087,7 @@ The CLI (`bun src/cli/tjs.ts run`) does NOT inject the test-block `expect` harne
    entry has non-empty `code`; `src/example-order.test.ts` now fails on an empty one, which
    is the real check.
 
-2. **Test blocks**: spin up the dev server (`bun run start`) and load the example in the playground UI to confirm tests pass under the real `expect` harness.
+2. **Test blocks**: `bun src/cli/tjs.ts test /tmp/example.tjs` runs them (exit 1 on a failure; `check` in step 1 already ran them too). Then look at the page on the doc site (`bun run preview:site`) to confirm the example renders and runs there.
 
 3. **Frontmatter / registration**: after `bun run docs`, grep `demo/docs.json` for the slug to confirm it was picked up with the right `section`/`group`/`order`.
 
