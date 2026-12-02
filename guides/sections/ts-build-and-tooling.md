@@ -476,11 +476,44 @@ From npm the same modules are `tjs-lang/browser` and `tjs-lang/browser/from-ts`.
 The first bundle has no dependencies to fetch, which is why it loads from any CDN. The
 `new Function` call above is only there to run the result in a demo; in an app you would
 load the emitted code as a module. The second bundle does not include the TypeScript
-compiler (about 10 MB); its `fromTS` is `async` because the first call imports
-the compiler from `https://esm.sh/typescript@5`. esm.sh is the default because, when this
-was tested in a browser, it was the only CDN that served the compiler reliably. To use your
-own copy, pass `fromTS(source, { typescriptUrl })`, or set `globalThis.__TJS_TS__` to an
-already-loaded compiler before the first call.
+compiler (about 10 MB); its `fromTS` is `async` because the first call imports the
+compiler from esm.sh. esm.sh is the default because, when this was tested in a browser, it
+was the only CDN that served the compiler reliably.
+
+The default URL names an **exact** TypeScript version: the one tjs-lang itself is
+type-checked and tested with. Each release changes it only when tjs-lang upgrades its own
+compiler, so the compiler that runs in a reader's browser changes when you upgrade tjs-lang,
+and not between two page loads. (Before 0.14.1 it was the range `typescript@5`, which
+loaded whatever 5.x esm.sh served that day.) The bundle exports both values, so you can log
+or check them:
+
+```javascript
+const { fromTS, DEFAULT_TYPESCRIPT_URL, TYPESCRIPT_VERSION } = await import(
+  'https://cdn.jsdelivr.net/npm/tjs-lang/dist/tjs-browser-from-ts.js'
+)
+DEFAULT_TYPESCRIPT_URL // 'https://esm.sh/typescript@<TYPESCRIPT_VERSION>'
+```
+
+### Choosing the compiler yourself
+
+The compiler is fetched at runtime, so it is in no lockfile and no `npm audit`. If that
+matters to you, or you want nothing loaded from a third-party origin, there are two ways to
+supply it:
+
+- **`fromTS(source, { typescriptUrl })`** loads the compiler from your URL instead. The
+  module there must export the TypeScript compiler, as its default export or as the module
+  itself (tjs-lang checks for `createSourceFile` and throws if it is missing). A
+  same-origin copy works. Copying esm.sh's file alone does not cut esm.sh out: its build
+  imports Node polyfills from esm.sh's own origin, so you have to copy those too.
+- **`globalThis.__TJS_TS__ = ts`**, set before the first `fromTS` call, hands tjs-lang a
+  compiler you have already loaded, and nothing is fetched. If your app has a bundler, this
+  is the version that ends up in your lockfile: install `typescript`, import it, and assign
+  it.
+
+Either way, the first compiler wins. Once one is loaded or preloaded, a later
+`typescriptUrl` is ignored for the life of the page. `loadTypeScript(url)` (also exported)
+loads it ahead of time, for example while the page is idle. To see which compiler actually
+ran, read `globalThis.__TJS_TS__.version`.
 
 ## Debugging refused calls
 

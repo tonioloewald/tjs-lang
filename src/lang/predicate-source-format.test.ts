@@ -1,0 +1,397 @@
+/**
+ * The `$predicate` SOURCE FORMAT (#26), as specified in `docs/predicate-source-format.md`.
+ *
+ * tosijs-schema treats a `$predicate` string as opaque and documents that "the source format is
+ * defined by the registered evaluator, pending a specification from tjs-lang". Its own examples
+ * used a bare arrow (`'(cart) => cart.length >= 3'`), which this engine refused ("a predicate
+ * source must declare at least one function"), while its tests used a function cluster. The
+ * spec settles it: a source is a CLUSTER of function declarations whose last is the entry, or a
+ * SINGLE ARROW, which is the entry.
+ *
+ * Pinning the spec also pinned three gaps in what "verified" meant:
+ *   - Only top-level FUNCTION DECLARATIONS were walked. Any other top-level statement ran when the
+ *     cluster compiled, unverified: `const t = Math.random()` beside the functions was certified.
+ *   - An arrow written after helper functions was silently dead code, and the LAST HELPER became
+ *     the entry — exactly the shape a reader of tosijs-schema's arrow examples would write.
+ *   - `async` and generator functions verified (only `await` was refused), and always answered
+ *     `false`, since a Promise is not `true`.
+ *
+ * The last block runs the doc's worked examples AS WRITTEN, so the page cannot drift from the
+ * engine: every ```js fence in it is a program, and every `// →` line is checked.
+ */
+import { describe, it, expect } from 'bun:test'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import {
+  verifyPredicate,
+  compilePredicate,
+  compilePredicateEntry,
+  createPredicateEvaluator,
+  emitVerifiedPredicate,
+  suggest,
+  trustPredicate,
+  PredicateFuelExhausted,
+} from './predicate'
+import { compilePredicateSchema } from './predicate-schema'
+import { canonicalizePredicate } from './predicate-canonical'
+
+const why = (src: string) =>
+  verifyPredicate(src).diagnostics.map((d) => d.message)
+const evaluateAny = (opts = {}) =>
+  createPredicateEvaluator({
+    trustAllPredicates: true,
+    onUnsafe: () => {},
+    ...opts,
+  })
+
+describe('form 1: a cluster of function declarations, the LAST is the entry', () => {
+  const SRC = `function isEven(n) { return n % 2 === 0 }
+function allEven(xs) { return xs.every(isEven) }`
+
+  it('names the entry', () => {
+    const r = verifyPredicate(SRC)
+    expect(r.safe).toBe(true)
+    expect(r.entry).toBe('allEven')
+  })
+
+  it('evaluates through the entry', () => {
+    const evaluate = evaluateAny()
+    expect(evaluate(SRC, [2, 4])).toBe(true)
+    expect(evaluate(SRC, [2, 3])).toBe(false)
+  })
+})
+
+describe('form 2: a single arrow function IS the entry (#26)', () => {
+  const CART = '(cart) => cart.length >= 3'
+
+  it("tosijs-schema's documented example verifies and runs", () => {
+    const r = verifyPredicate(CART)
+    expect({ safe: r.safe, why: r.diagnostics.map((d) => d.message) }).toEqual({
+      safe: true,
+      why: [],
+    })
+    expect(r.entry).toBeString()
+    expect(r.predicates).toContain(r.entry!)
+    const evaluate = evaluateAny()
+    expect(evaluate(CART, [1, 2, 3])).toBe(true)
+    expect(evaluate(CART, [1])).toBe(false)
+  })
+
+  it('a block body, comments around it, and a trailing semicolon are fine', () => {
+    const evaluate = evaluateAny()
+    const src = `// at least one adult
+(people) => {
+  const adults = people.filter((p) => p.age >= 18)
+  return adults.length > 0
+}; /* end */`
+    expect(why(src)).toEqual([])
+    expect(evaluate(src, [{ age: 3 }, { age: 40 }])).toBe(true)
+    expect(evaluate(src, [{ age: 3 }])).toBe(false)
+  })
+
+  it('the arrow is verified EXACTLY like a function body', () => {
+    // Same body, both forms, same verdict and same reasons. The arrow is not a second dialect.
+    const BODIES = [
+      'return fetch(v)',
+      'for (const x of v) { if (!x) return false } return true',
+      'globalThis.seen = v; return true',
+      'return new Date(v) > 0',
+      'return Math.random() > v',
+      'return /(a)\\1/.test(v)',
+      'return v.match(v)',
+      'return v.push(1) > 0',
+      'return v > 0',
+      'return [v].every((x) => x > 0)',
+    ]
+    for (const body of BODIES) {
+      const asArrow = why(`(v) => { ${body} }`)
+      const asFunction = why(`function f(v) { ${body} }`)
+      expect({ body, asArrow }).toEqual({ body, asArrow: asFunction })
+    }
+  })
+
+  it('async and generator arrows are refused like their function forms', () => {
+    expect(verifyPredicate('async (v) => v > 0').safe).toBe(false)
+    expect(why('async (v) => v > 0').join(' ')).toMatch(/async/)
+  })
+
+  it('fuel bounds an arrow: a runaway INPUT answers false, never hangs', () => {
+    const src = '(xs) => xs.every((x) => x >= 0)'
+    const big = Array.from({ length: 1000 }, (_, i) => i)
+    expect(evaluateAny()(src, big)).toBe(true)
+    expect(evaluateAny({ fuel: 50 })(src, big)).toBe(false)
+    const fn = compilePredicateEntry(src, { fuel: 50 })
+    expect(() => fn(big)).toThrow(PredicateFuelExhausted)
+  })
+
+  it('every predicate API accepts it', () => {
+    const src = '(s) => typeof s === "string" && s.startsWith("#")'
+    const { entry } = verifyPredicate(src)
+    expect(entry).toBeString()
+
+    expect(compilePredicateEntry(src)('#fff')).toBe(true)
+    expect(compilePredicate(src, [entry!])[entry!]('fff')).toBe(false)
+
+    const check = compilePredicateSchema({
+      type: 'string',
+      $predicate: trustPredicate(src),
+    })
+    expect(check('#abc').valid).toBe(true)
+    expect(check('abc').valid).toBe(false)
+
+    const emitted = emitVerifiedPredicate(src, entry!)
+    expect(emitted.safe).toBe(true)
+    const guard = new Function(`return ${emitted.code}`)()
+    expect(guard('#1')).toBe(true)
+    expect(guard('1')).toBe(false)
+
+    const choices = suggest(`(v) => v === 'left' || v === 'right'`)
+    expect(choices.map((c) => c.value).sort()).toEqual(['left', 'right'])
+  })
+
+  it('canonicalizes: parameter names are not identity, the body is', () => {
+    const a = canonicalizePredicate('(cart) => cart.length >= 3')
+    const b = canonicalizePredicate('(items) => items.length >= 3')
+    const c = canonicalizePredicate('(items) => items.length >= 4')
+    expect(a.key).toBe(b.key)
+    expect(a.key).not.toBe(c.key)
+    expect(a.entry).toBe(verifyPredicate('(x) => x.length >= 3').entry!)
+  })
+
+  it('the entry name it is bound to never collides with a name in the source', () => {
+    const { entry } = verifyPredicate('(v) => v > 0')
+    // A source that USES that name gets a different one, so its own reference stays its own.
+    const shadow = `(${entry}) => ${entry} > 0`
+    const r = verifyPredicate(shadow)
+    expect(r.safe).toBe(true)
+    expect(r.entry).not.toBe(entry)
+    expect(evaluateAny()(shadow, 5)).toBe(true)
+    // ...and a call to that name is an unknown reference, not a call to itself.
+    expect(why(`(v) => ${entry}(v)`).join(' ')).toMatch(/unknown reference/)
+  })
+
+  it('emitVerifiedPredicate: a source ending in a line comment still emits a guard that parses', () => {
+    // The IIFE appended `return …` straight after the source, so a trailing `// comment` swallowed
+    // it: "Unexpected end of script", for clusters and arrows alike.
+    for (const [src, entryName] of [
+      ['function f(v) { return v > 0 } // positive', 'f'],
+      ['(v) => v > 0 // positive', verifyPredicate('(v) => v > 0 // c').entry!],
+    ]) {
+      const { safe, code } = emitVerifiedPredicate(src, entryName)
+      expect(safe).toBe(true)
+      const guard = new Function(`return ${code}`)()
+      expect([src, guard(1), guard(-1)]).toEqual([src, true, false])
+    }
+  })
+})
+
+describe('the top level: function declarations and constant data, nothing that RUNS', () => {
+  const PURE: Array<[string, string]> = [
+    [
+      'a var table (the shape src/css ships)',
+      `var TABLE = ['a', 'b']\nfunction f(v) { return TABLE.includes(v) }`,
+    ],
+    [
+      'a const object',
+      `const LIMITS = { max: 10 }\nfunction f(v) { return v <= LIMITS.max }`,
+    ],
+    [
+      'a pure call in an initializer',
+      `const DOUBLED = [1, 2].map((n) => n * 2)\nfunction f(v) { return DOUBLED.includes(v) }`,
+    ],
+    [
+      'a regex constant',
+      `const HEX = /^#[0-9a-f]{6}$/\nfunction f(v) { return HEX.test(v) }`,
+    ],
+    ['stray semicolons', `;function f(v) { return v > 0 };`],
+  ]
+  for (const [label, src] of PURE) {
+    it(`accepts: ${label}`, () => {
+      expect({ [label]: why(src) }).toEqual({ [label]: [] })
+    })
+  }
+
+  const REFUSED: Array<[string, string, RegExp]> = [
+    [
+      'an expression statement (it runs when the cluster compiles)',
+      `function p(v) { return v > 0 }\np(1)`,
+      /top-level .* would run when the predicate is compiled/,
+    ],
+    [
+      'a write to a global',
+      `globalThis.hit = 1\nfunction p(v) { return true }`,
+      /top-level .* would run when the predicate is compiled/,
+    ],
+    [
+      'an if statement',
+      `if (1) {}\nfunction p(v) { return true }`,
+      /top-level .* would run when the predicate is compiled/,
+    ],
+    [
+      'a class',
+      `class A {}\nfunction p(v) { return true }`,
+      /top-level .* would run when the predicate is compiled/,
+    ],
+    [
+      'an effectful initializer',
+      `const x = fetch('a')\nfunction p(v) { return true }`,
+      /fetch.*effectful/,
+    ],
+    [
+      'a nondeterministic initializer',
+      `const t = Math.random()\nfunction p(v) { return v < t }`,
+      /nondeterministic/,
+    ],
+    [
+      'construction in an initializer',
+      `const r = new Set([1])\nfunction p(v) { return true }`,
+      /new/,
+    ],
+    [
+      'a write hidden in an initializer',
+      `var a = (Math.k = 1)\nfunction p(v) { return true }`,
+      /side effect/,
+    ],
+  ]
+  for (const [label, src, reason] of REFUSED) {
+    it(`refuses: ${label}`, () => {
+      const r = verifyPredicate(src)
+      expect({ [label]: r.safe }).toEqual({ [label]: false })
+      expect(r.diagnostics.map((d) => d.message).join(' | ')).toMatch(reason)
+    })
+  }
+
+  it('an arrow AFTER helpers is refused, not silently ignored (the helper became the entry)', () => {
+    const src = `function isEven(n) { return n % 2 === 0 }\n(xs) => xs.every(isEven)`
+    const r = verifyPredicate(src)
+    expect(r.safe).toBe(false)
+    // The message names the form that WOULD work.
+    expect(r.diagnostics.map((d) => d.message).join(' ')).toMatch(
+      /function name\(value\)/
+    )
+    expect(evaluateAny()(src, [3])).toBe(false)
+  })
+
+  it('a top-level diagnostic says where it is', () => {
+    const [d] = verifyPredicate(
+      `function p(v) { return v > 0 }\np(1)`
+    ).diagnostics
+    expect(d.predicate).toBe('<top level>')
+    expect(d.line).toBe(2)
+  })
+})
+
+describe('synchronous and boolean: async and generators are refused', () => {
+  const REFUSED: Array<[string, string]> = [
+    ['an async function with no await', 'async function p(v) { return true }'],
+    ['a generator', 'function* p(v) { yield true }'],
+    [
+      'a nested async callback',
+      'function p(v) { return [v].some(async (x) => x) }',
+    ],
+  ]
+  for (const [label, src] of REFUSED) {
+    it(`refuses: ${label}`, () => {
+      expect({ [label]: verifyPredicate(src).safe }).toEqual({ [label]: false })
+    })
+  }
+})
+
+describe('a source with no function at all', () => {
+  it('is refused with a message naming both forms and the spec', () => {
+    let message = ''
+    try {
+      compilePredicateEntry('const LIMIT = 3')
+    } catch (e: any) {
+      message = e.message
+    }
+    expect(message).toMatch(/function name\(value\)/)
+    expect(message).toMatch(/\(value\) =>/)
+    expect(message).toMatch(/predicate-source-format/)
+  })
+
+  it('fails closed in the evaluator', () => {
+    const reasons: string[] = []
+    const evaluate = createPredicateEvaluator({
+      trustAllPredicates: true,
+      onUnsafe: (_s, e) => reasons.push(e.message),
+    })
+    expect(evaluate('const LIMIT = 3', 1)).toBe(false)
+    expect(reasons[0]).toMatch(/predicate-source-format/)
+  })
+})
+
+// ---------------------------------------------------------------------------------------------
+// The spec's worked examples, run as written.
+
+const DOC = join(
+  import.meta.dir,
+  '..',
+  '..',
+  'docs',
+  'predicate-source-format.md'
+)
+
+/** Every ```js fence in the doc: each is a whole program. */
+function programs(): Array<{ line: number; code: string }> {
+  const text = readFileSync(DOC, 'utf8')
+  return [...text.matchAll(/^```js\n([\s\S]*?)^```$/gm)].map((m) => ({
+    line: text.slice(0, m.index).split('\n').length,
+    code: m[1],
+  }))
+}
+
+const MODULES: Record<string, () => Promise<unknown>> = {
+  'tjs-lang/lang': () => import('./transpiler'),
+  'tjs-lang/schema': () => import('../schema'),
+}
+
+/**
+ * Run one program: `import { a, b } from 'tjs-lang/…'` becomes a destructure of the real module,
+ * and every `EXPR // → VALUE` line becomes a check that EXPR deep-equals VALUE.
+ */
+async function run(code: string) {
+  const mods: Record<string, unknown> = {}
+  const checks: Array<{ line: string; got: unknown; want: unknown }> = []
+  const lines = code.split('\n').map((line) => {
+    const imp = line.match(/^import \{([^}]+)\} from '([^']+)'$/)
+    if (imp) {
+      if (!MODULES[imp[2]]) throw new Error(`unknown module ${imp[2]}`)
+      return `const {${imp[1]}} = __mods[${JSON.stringify(imp[2])}]`
+    }
+    if (line.startsWith('import ')) throw new Error(`unhandled: ${line}`)
+    const arrow = line.match(/^(.*\S)\s*\/\/ → (.+)$/)
+    if (arrow)
+      return `__check(${JSON.stringify(line)}, (${arrow[1]}), (${arrow[2]}))`
+    return line
+  })
+  for (const [name, load] of Object.entries(MODULES)) mods[name] = await load()
+  new Function('__mods', '__check', lines.join('\n'))(
+    mods,
+    (line: string, got: unknown, want: unknown) =>
+      checks.push({ line, got, want })
+  )
+  return checks
+}
+
+describe('docs/predicate-source-format.md: the worked examples run as written', () => {
+  const found = programs()
+
+  it('finds the examples (apparatus)', () => {
+    // A regex that matched nothing would make every check below vacuously green.
+    expect(found.length).toBeGreaterThanOrEqual(5)
+  })
+
+  for (const { line, code } of found) {
+    it(`docs/predicate-source-format.md:${line}`, async () => {
+      const checks = await run(code)
+      // An example with no `// →` line asserts nothing, so it could rot silently.
+      expect(checks.length).toBeGreaterThan(0)
+      for (const c of checks)
+        expect({ line: c.line, got: c.got }).toEqual({
+          line: c.line,
+          got: c.want,
+        })
+    })
+  }
+})

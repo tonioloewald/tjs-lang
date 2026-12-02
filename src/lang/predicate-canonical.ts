@@ -38,7 +38,11 @@
  * and refuses to mint a key for an unverified cluster.
  */
 import * as acorn from 'acorn'
-import { verifyPredicate, type VerifyPredicateOptions } from './predicate'
+import {
+  verifyPredicate,
+  predicateArrowEntry,
+  type VerifyPredicateOptions,
+} from './predicate'
 
 export interface CanonicalPredicate {
   /** Deterministic serialization of the normalized AST — the ground-truth identity. */
@@ -205,6 +209,22 @@ export function canonicalizePredicate(
   }
 
   const ast: any = acorn.parse(source, { ecmaVersion: 'latest' })
+
+  // The arrow form (docs/predicate-source-format.md): the arrow IS the cluster, under the entry
+  // name the verifier bound it to. Its parameters are bound names like any function's.
+  const arrow = predicateArrowEntry(ast)
+  if (arrow) {
+    const entryName = verdict.entry!
+    if (opts.entry !== undefined && opts.entry !== entryName)
+      throw new Error(`Entry predicate '${opts.entry}' not found`)
+    const payload = {
+      entry: entryName,
+      cluster: [normalize(arrow, buildRenames(arrow))],
+    }
+    const canonical = JSON.stringify(payload)
+    return { canonical, ast: payload, key: fnv1a(canonical), entry: entryName }
+  }
+
   const fns = ast.body.filter(
     (n: any) => n.type === 'FunctionDeclaration' && n.id
   )
