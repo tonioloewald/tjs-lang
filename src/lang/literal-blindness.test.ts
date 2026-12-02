@@ -1418,3 +1418,32 @@ describe('the extend call rewrite inside a template literal (0.14.0 final review
     ).not.toThrow()
   })
 })
+
+describe('the truthiness rewrite leaves literals alone (#4238)', () => {
+  // `bool-coercion.ts` rewrites from the AST, so a literal cannot be mistaken for an operator
+  // — but its partial codegen COPIES source text between rewritten children, and the #4238
+  // rewrite changed which nodes are spliced and where. A template whose `${…}` holds a
+  // rewritten `&&` is the case where copied text and rewritten text interleave.
+  const CASES = [
+    ['single quotes', "const c = 'a && b || !c ? d : e'"],
+    ['double quotes', 'const c = "if (x) while (y) a || b"'],
+    ['template literal', 'const c = `o && o.go() ?? (await x) && y`'],
+    ['regex literal', 'const c = /a&&b|c\\|\\|d/'],
+  ] as const
+  for (const [label, decl] of CASES) {
+    it(`leaves it byte-identical — ${label}`, () => {
+      const src = `${decl}\nexport function f(o) { return o && o.v || c }`
+      expect(tjs(src, { runTests: false }).code).toContain(decl)
+    })
+  }
+
+  it('a rewritten `&&` inside ${…}: the text around it is byte-identical', () => {
+    const r = tjs(
+      'export function t(o) { return `<&& ${o && o.v} || ${!o}>` }',
+      { runTests: false }
+    )
+    const t = new Function(r.code.replace(/export /g, '') + '\nreturn t')()
+    expect(t(Object(false))).toBe('<&& false || true>')
+    expect(t({ v: 'V' })).toBe('<&& V || false>')
+  })
+})

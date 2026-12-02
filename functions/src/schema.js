@@ -18,24 +18,24 @@ Returns { valid: boolean, errors?: string[] }
 
 
 export function validateSchema(schema, data) {
-  if (__tjs.toBool(((__tjs__t)=>__tjs.toBool(__tjs__t)?__tjs__t:(!__tjs.toBool(data)))(!__tjs.toBool(schema)))) return { valid: true }
+  if (!__tjs.toBool(schema) || !__tjs.toBool(data)) return { valid: true }
 
   const errors = []
 
 
   if (__tjs.toBool(schema.type)) {
-    const actualType = __tjs.toBool(Array.isArray(data))?('array'):(__tjs.toBool(typeof data === 'undefined')?('undefined'):(__tjs_rt.TypeOf(data)))
-    if (__tjs.toBool(schema.type !== actualType)) {
+    const actualType = __tjs.toBool(Array.isArray(data)) ? 'array' : (typeof data === 'undefined' ? 'undefined' : __tjs_rt.TypeOf(data))
+    if (schema.type !== actualType) {
       errors.push(`Expected type ${schema.type}, got ${actualType}`)
     }
   }
 
 
-  if (__tjs.toBool(((__tjs__t)=>__tjs.toBool(__tjs__t)?(data !== null):__tjs__t)(((__tjs__t)=>__tjs.toBool(__tjs__t)?((__tjs.toBool(typeof data === 'undefined')?('undefined'):(__tjs_rt.TypeOf(data))) === 'object'):__tjs__t)(schema.type === 'object')))) {
+  if (schema.type === 'object' && (typeof data === 'undefined' ? 'undefined' : __tjs_rt.TypeOf(data)) === 'object' && data !== null) {
 
     if (__tjs.toBool(schema.required)) {
       for (const field of schema.required) {
-        if (__tjs.toBool(!__tjs.toBool(field in data))) {
+        if (!(field in data)) {
           errors.push(`Missing required field: ${field}`)
         }
       }
@@ -44,9 +44,9 @@ export function validateSchema(schema, data) {
 
     if (__tjs.toBool(schema.properties)) {
       for (const [key, propSchema] of Object.entries(schema.properties)) {
-        if (__tjs.toBool(key in data)) {
+        if (key in data) {
           const propResult = validateSchema(propSchema, data[key])
-          if (__tjs.toBool(!__tjs.toBool(propResult.valid))) {
+          if (!__tjs.toBool(propResult.valid)) {
             errors.push(...propResult.errors.map(e => `${key}: ${e}`))
           }
         }
@@ -55,40 +55,40 @@ export function validateSchema(schema, data) {
   }
 
 
-  if (__tjs.toBool(((__tjs__t)=>__tjs.toBool(__tjs__t)?((__tjs.toBool(typeof data === 'undefined')?('undefined'):(__tjs_rt.TypeOf(data))) === 'string'):__tjs__t)(schema.type === 'string'))) {
-    if (__tjs.toBool(((__tjs__t)=>__tjs.toBool(__tjs__t)?(data.length < schema.minLength):__tjs__t)(schema.minLength))) {
+  if (schema.type === 'string' && (typeof data === 'undefined' ? 'undefined' : __tjs_rt.TypeOf(data)) === 'string') {
+    if (__tjs.toBool(schema.minLength) && data.length < schema.minLength) {
       errors.push(`String too short (min ${schema.minLength})`)
     }
-    if (__tjs.toBool(((__tjs__t)=>__tjs.toBool(__tjs__t)?(data.length > schema.maxLength):__tjs__t)(schema.maxLength))) {
+    if (__tjs.toBool(schema.maxLength) && data.length > schema.maxLength) {
       errors.push(`String too long (max ${schema.maxLength})`)
     }
-    if (__tjs.toBool(((__tjs__t)=>__tjs.toBool(__tjs__t)?(!__tjs.toBool(new RegExp(schema.pattern).test(data))):__tjs__t)(schema.pattern))) {
+    if (__tjs.toBool(schema.pattern) && !__tjs.toBool(new RegExp(schema.pattern).test(data))) {
       errors.push(`String does not match pattern`)
     }
   }
 
 
-  if (__tjs.toBool(((__tjs__t)=>__tjs.toBool(__tjs__t)?((__tjs.toBool(typeof data === 'undefined')?('undefined'):(__tjs_rt.TypeOf(data))) === 'number'):__tjs__t)(schema.type === 'number'))) {
-    if (__tjs.toBool(((__tjs__t)=>__tjs.toBool(__tjs__t)?(data < schema.minimum):__tjs__t)(schema.minimum !== undefined))) {
+  if (schema.type === 'number' && (typeof data === 'undefined' ? 'undefined' : __tjs_rt.TypeOf(data)) === 'number') {
+    if (schema.minimum !== undefined && data < schema.minimum) {
       errors.push(`Number below minimum (${schema.minimum})`)
     }
-    if (__tjs.toBool(((__tjs__t)=>__tjs.toBool(__tjs__t)?(data > schema.maximum):__tjs__t)(schema.maximum !== undefined))) {
+    if (schema.maximum !== undefined && data > schema.maximum) {
       errors.push(`Number above maximum (${schema.maximum})`)
     }
   }
 
 
-  if (__tjs.toBool(((__tjs__t)=>__tjs.toBool(__tjs__t)?(Array.isArray(data)):__tjs__t)(schema.type === 'array'))) {
-    if (__tjs.toBool(((__tjs__t)=>__tjs.toBool(__tjs__t)?(data.length < schema.minItems):__tjs__t)(schema.minItems))) {
+  if (schema.type === 'array' && __tjs.toBool(Array.isArray(data))) {
+    if (__tjs.toBool(schema.minItems) && data.length < schema.minItems) {
       errors.push(`Array too short (min ${schema.minItems} items)`)
     }
-    if (__tjs.toBool(((__tjs__t)=>__tjs.toBool(__tjs__t)?(data.length > schema.maxItems):__tjs__t)(schema.maxItems))) {
+    if (__tjs.toBool(schema.maxItems) && data.length > schema.maxItems) {
       errors.push(`Array too long (max ${schema.maxItems} items)`)
     }
     if (__tjs.toBool(schema.items)) {
       data.forEach((item, i) => {
         const itemResult = validateSchema(schema.items, item)
-        if (__tjs.toBool(!__tjs.toBool(itemResult.valid))) {
+        if (!__tjs.toBool(itemResult.valid)) {
           errors.push(...itemResult.errors.map(e => `[${i}]: ${e}`))
         }
       })
@@ -96,7 +96,7 @@ export function validateSchema(schema, data) {
   }
 
 
-  if (__tjs.toBool(((__tjs__t)=>__tjs.toBool(__tjs__t)?(!__tjs.toBool(schema.enum.includes(data))):__tjs__t)(schema.enum))) {
+  if (__tjs.toBool(schema.enum) && !__tjs.toBool(schema.enum.includes(data))) {
     errors.push(`Value must be one of: ${schema.enum.join(', ')}`)
   }
 

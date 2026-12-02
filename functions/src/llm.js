@@ -8,6 +8,7 @@ return {__ubxv,__ub,__proj,__ac,TypeOf,toBool};
 const TypeOf = __tjs_rt.TypeOf;const toBool = __tjs_rt.toBool;
 const __tjs = (globalThis.__tjs?.abi >= 2 ? globalThis.__tjs.createRuntime?.() : undefined) ?? {TypeOf:__tjs_rt.TypeOf,toBool:__tjs_rt.toBool};
 const __tjsToBool = __tjs.toBool; __tjs.toBool = function(v){ return __tjsToBool(__tjs_rt.__proj(v)) };
+let __tjs_lv;function __tjs_lt(v){const r=__tjs.toBool(v);__tjs_lv=v;return r}
 /*#
 # LLM Capability
 
@@ -20,9 +21,9 @@ Supports OpenAI, Anthropic, Gemini, and DeepSeek providers.
 export function createLlmCapability(apiKeys) {
   return {
     async predict(prompt, options = {}) {
-      const apiKey = ((__tjs__t)=>__tjs.toBool(__tjs__t)?__tjs__t:(apiKeys.deepseek))(((__tjs__t)=>__tjs.toBool(__tjs__t)?__tjs__t:(apiKeys.gemini))(((__tjs__t)=>__tjs.toBool(__tjs__t)?__tjs__t:(apiKeys.anthropic))(apiKeys.openai)))
+      const apiKey = __tjs_lt(__tjs_lt(__tjs_lt(apiKeys.openai)?__tjs_lv:(apiKeys.anthropic))?__tjs_lv:(apiKeys.gemini))?__tjs_lv:(apiKeys.deepseek)
 
-      if (__tjs.toBool(!__tjs.toBool(apiKey))) {
+      if (!__tjs.toBool(apiKey)) {
         return { error: 'No LLM API key configured' }
       }
 
@@ -35,9 +36,9 @@ export function createLlmCapability(apiKeys) {
           'Content-Type': 'application/json'
         }
         body = {
-          model: ((__tjs__t)=>__tjs.toBool(__tjs__t)?__tjs__t:('gpt-4o-mini'))(options.model),
+          model: __tjs_lt(options.model)?__tjs_lv:('gpt-4o-mini'),
           messages: [{ role: 'user', content: prompt }],
-          max_tokens: ((__tjs__t)=>__tjs.toBool(__tjs__t)?__tjs__t:(1000))(options.maxTokens)
+          max_tokens: __tjs_lt(options.maxTokens)?__tjs_lv:(1000)
         }
       } else if (__tjs.toBool(apiKeys.anthropic)) {
         endpoint = 'https://api.anthropic.com/v1/messages'
@@ -47,12 +48,12 @@ export function createLlmCapability(apiKeys) {
           'Content-Type': 'application/json'
         }
         body = {
-          model: ((__tjs__t)=>__tjs.toBool(__tjs__t)?__tjs__t:('claude-3-haiku-20240307'))(options.model),
-          max_tokens: ((__tjs__t)=>__tjs.toBool(__tjs__t)?__tjs__t:(1000))(options.maxTokens),
+          model: __tjs_lt(options.model)?__tjs_lv:('claude-3-haiku-20240307'),
+          max_tokens: __tjs_lt(options.maxTokens)?__tjs_lv:(1000),
           messages: [{ role: 'user', content: prompt }]
         }
       } else if (__tjs.toBool(apiKeys.gemini)) {
-        const model = ((__tjs__t)=>__tjs.toBool(__tjs__t)?__tjs__t:('gemini-2.5-flash-lite'))(options.model)
+        const model = __tjs_lt(options.model)?__tjs_lv:('gemini-2.5-flash-lite')
         endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKeys.gemini}`
         headers = { 'Content-Type': 'application/json' }
         body = {
@@ -65,9 +66,9 @@ export function createLlmCapability(apiKeys) {
           'Content-Type': 'application/json'
         }
         body = {
-          model: ((__tjs__t)=>__tjs.toBool(__tjs__t)?__tjs__t:('deepseek-chat'))(options.model),
+          model: __tjs_lt(options.model)?__tjs_lv:('deepseek-chat'),
           messages: [{ role: 'user', content: prompt }],
-          max_tokens: ((__tjs__t)=>__tjs.toBool(__tjs__t)?__tjs__t:(1000))(options.maxTokens)
+          max_tokens: __tjs_lt(options.maxTokens)?__tjs_lv:(1000)
         }
       }
 
@@ -89,7 +90,7 @@ export function createLlmCapability(apiKeys) {
           text = data.choices?.[0]?.message?.content
         }
 
-        if (__tjs.toBool((__tjs.toBool(typeof text === 'undefined')?('undefined'):(__tjs_rt.TypeOf(text))) !== 'string')) {
+        if ((typeof text === 'undefined' ? 'undefined' : __tjs_rt.TypeOf(text)) !== 'string') {
           throw new Error('LLM returned unexpected format: ' + JSON.stringify(data))
         }
         return text

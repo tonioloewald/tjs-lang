@@ -7,6 +7,7 @@ return {__ubxv,__ub,__proj,__ac,toBool};
 const toBool = __tjs_rt.toBool;
 const __tjs = (globalThis.__tjs?.abi >= 2 ? globalThis.__tjs.createRuntime?.() : undefined) ?? {toBool:__tjs_rt.toBool};
 const __tjsToBool = __tjs.toBool; __tjs.toBool = function(v){ return __tjsToBool(__tjs_rt.__proj(v)) };
+let __tjs_lv;function __tjs_lt(v){const r=__tjs.toBool(v);__tjs_lv=v;return r}
 /*#
 # Store Capability with RBAC
 
@@ -24,7 +25,7 @@ import { updateIndexes, removeFromIndexes } from './indexes.js'
 
 let _db = null
 function db() {
-  if (__tjs.toBool(!__tjs.toBool(_db))) _db = getFirestore()
+  if (!__tjs.toBool(_db)) _db = getFirestore()
   return _db
 }
 db.__tjs = {
@@ -38,7 +39,7 @@ export function createStoreCapability(uid) {
   let cachedRoles = null
 
   async function getRoles() {
-    if (__tjs.toBool(cachedRoles === null)) {
+    if (cachedRoles === null) {
       cachedRoles = await loadUserRoles(uid)
     }
     return cachedRoles
@@ -49,14 +50,14 @@ export function createStoreCapability(uid) {
       const rule = await getSecurityRule(collection)
 
 
-      if (__tjs.toBool(!__tjs.toBool(rule))) {
+      if (!__tjs.toBool(rule)) {
         return { error: `No security rule for collection: ${collection}` }
       }
 
 
       const docRef = db().collection(collection).doc(docId)
       const docSnap = await docRef.get()
-      const doc = __tjs.toBool(docSnap.exists)?(docSnap.data()):(null)
+      const doc = __tjs.toBool(docSnap.exists) ? docSnap.data() : null
 
 
       const roles = await getRoles()
@@ -76,7 +77,7 @@ export function createStoreCapability(uid) {
 
       console.log(`RBAC [${collection}:read] ${ruleResult.evalTimeMs.toFixed(2)}ms, type: ${ruleResult.type}, fuel: ${ruleResult.fuelUsed}, allowed: ${ruleResult.allowed}`)
 
-      if (__tjs.toBool(!__tjs.toBool(ruleResult.allowed))) {
+      if (!__tjs.toBool(ruleResult.allowed)) {
         return { error: 'Permission denied', reason: ruleResult.reason }
       }
 
@@ -86,14 +87,14 @@ export function createStoreCapability(uid) {
     async set(collection, docId, data) {
       const rule = await getSecurityRule(collection)
 
-      if (__tjs.toBool(!__tjs.toBool(rule))) {
+      if (!__tjs.toBool(rule)) {
         return { error: `No security rule for collection: ${collection}` }
       }
 
 
       const docRef = db().collection(collection).doc(docId)
       const docSnap = await docRef.get()
-      const doc = __tjs.toBool(docSnap.exists)?(docSnap.data()):(null)
+      const doc = __tjs.toBool(docSnap.exists) ? docSnap.data() : null
 
 
       const roles = await getRoles()
@@ -113,7 +114,7 @@ export function createStoreCapability(uid) {
 
       console.log(`RBAC [${collection}:write] ${ruleResult.evalTimeMs.toFixed(2)}ms, type: ${ruleResult.type}, fuel: ${ruleResult.fuelUsed}, allowed: ${ruleResult.allowed}`)
 
-      if (__tjs.toBool(!__tjs.toBool(ruleResult.allowed))) {
+      if (!__tjs.toBool(ruleResult.allowed)) {
         return { error: 'Permission denied', reason: ruleResult.reason }
       }
 
@@ -131,16 +132,16 @@ export function createStoreCapability(uid) {
     async delete(collection, docId) {
       const rule = await getSecurityRule(collection)
 
-      if (__tjs.toBool(!__tjs.toBool(rule))) {
+      if (!__tjs.toBool(rule)) {
         return { error: `No security rule for collection: ${collection}` }
       }
 
 
       const docRef = db().collection(collection).doc(docId)
       const docSnap = await docRef.get()
-      const doc = __tjs.toBool(docSnap.exists)?(docSnap.data()):(null)
+      const doc = __tjs.toBool(docSnap.exists) ? docSnap.data() : null
 
-      if (__tjs.toBool(!__tjs.toBool(doc))) {
+      if (!__tjs.toBool(doc)) {
         return { error: 'Document not found' }
       }
 
@@ -161,7 +162,7 @@ export function createStoreCapability(uid) {
 
       console.log(`RBAC [${collection}:delete] ${ruleResult.evalTimeMs.toFixed(2)}ms, type: ${ruleResult.type}, fuel: ${ruleResult.fuelUsed}, allowed: ${ruleResult.allowed}`)
 
-      if (__tjs.toBool(!__tjs.toBool(ruleResult.allowed))) {
+      if (!__tjs.toBool(ruleResult.allowed)) {
         return { error: 'Permission denied', reason: ruleResult.reason }
       }
 
@@ -177,7 +178,7 @@ export function createStoreCapability(uid) {
     async query(collection, constraints = {}) {
       const rule = await getSecurityRule(collection)
 
-      if (__tjs.toBool(!__tjs.toBool(rule))) {
+      if (!__tjs.toBool(rule)) {
         return { error: `No security rule for collection: ${collection}` }
       }
 
@@ -200,7 +201,7 @@ export function createStoreCapability(uid) {
 
       console.log(`RBAC [${collection}:query] ${ruleResult.evalTimeMs.toFixed(2)}ms, type: ${ruleResult.type}, fuel: ${ruleResult.fuelUsed}, allowed: ${ruleResult.allowed}`)
 
-      if (__tjs.toBool(!__tjs.toBool(ruleResult.allowed))) {
+      if (!__tjs.toBool(ruleResult.allowed)) {
         return { error: 'Permission denied', reason: ruleResult.reason }
       }
 
@@ -213,7 +214,7 @@ export function createStoreCapability(uid) {
         }
       }
       if (__tjs.toBool(constraints.orderBy)) {
-        query = query.orderBy(constraints.orderBy, ((__tjs__t)=>__tjs.toBool(__tjs__t)?__tjs__t:('asc'))(constraints.orderDirection))
+        query = query.orderBy(constraints.orderBy, __tjs_lt(constraints.orderDirection)?__tjs_lv:('asc'))
       }
       if (__tjs.toBool(constraints.limit)) {
         query = query.limit(constraints.limit)
