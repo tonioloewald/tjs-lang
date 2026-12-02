@@ -120,6 +120,21 @@ export {
   type LintDiagnostic,
   type LintOptions,
 } from './linter'
+// The diagnostic codes (#4585): one table, the structured `Diagnostic` `tjs()` returns as
+// `result.diagnostics`, and the codes `// tjs-ignore` accepts.
+export {
+  DIAGNOSTIC_CODES,
+  SUPPRESSIBLE_CODES,
+  diagnosticText,
+  isDiagnosticCode,
+} from './diagnostics'
+export type {
+  Diagnostic,
+  DiagnosticCode,
+  DiagnosticCodeInfo,
+  DiagnosticKind,
+  DiagnosticSeverity,
+} from './diagnostics'
 export {
   generateDocs,
   generateDocsMarkdown,
@@ -407,6 +422,7 @@ export async function tjsWithCache(
       testRunner: cached.testRunner,
       testCount: cached.testCount,
       warnings: cached.warnings,
+      diagnostics: cached.diagnostics,
     }
   }
 
@@ -422,6 +438,7 @@ export async function tjsWithCache(
     testRunner: result.testRunner,
     testCount: result.testCount,
     warnings: result.warnings,
+    diagnostics: result.diagnostics,
   })
 
   return result

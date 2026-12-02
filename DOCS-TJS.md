@@ -92,40 +92,123 @@ bun src/cli/tjs.ts emit file.tjs    # Output transpiled JS
 bun src/cli/tjs.ts types file.tjs   # Output type metadata
 ```
 
-### Lint warnings and `tjs-ignore`
+### Diagnostics, codes and `tjs-ignore`
 
-`tjs check` also lints `.tjs` files (`lint()` from `tjs-lang/lang` does the same from code).
-Its warnings count against `--max-warnings`. The rules:
+`tjs check` reports three kinds of finding in one pass: the compiler's warnings and errors, the
+outcome of the file's tests (inline `test` blocks and signature examples), and lint warnings
+(`.tjs` files only; `lint()` from `tjs-lang/lang` does the same from code). Every one has a
+stable **code** and the line it is about, and the human output names the code in parentheses:
 
-| rule                         | warns about                                                            |
-| ---------------------------- | ---------------------------------------------------------------------- |
-| `no-unused-vars`             | a variable or parameter that is never read (exports count as read)     |
-| `no-unreachable`             | a statement after a `return` in the same block                         |
-| `safe-assign-let-needs-type` | `let x` with no value and no colon example                             |
-| `safe-assign-no-nullish`     | `null` or `undefined` assigned to a `let` whose example does not allow it |
-| `safe-assign-type-mismatch`  | a value of another type assigned to an annotated `let` (`let n: 0 = 0` then `n = 'x'`) |
-| `dict-default-excess-key`    | a key a dictionary-default parameter does not declare (usually a typo) |
+```text
+⚠ src/web.tjs: line 62: Could not parse return type: { getItem: (key) => null } (return-example-unparsed)
+⚠ src/web.tjs: line 118: 'leftover' is declared but never used (no-unused-vars)
+✗ src/add.tjs
+  line 3: The signature example of add failed: Expected 0 at 'add', got 5 (signature-example-failed)
+```
 
-When a warning is wrong for one line, silence it there and say why:
+Errors fail the check. Warnings count against `--max-warnings`. Notes are advice: never
+counted, and printed only by `--json`.
+
+When a warning is wrong for one line, silence it there and say why. Any warning code works,
+a lint rule or a compiler warning alike:
 
 ```javascript
 const unused = 1 // tjs-ignore no-unused-vars: kept for the next commit
 
 // tjs-ignore no-unused-vars, safe-assign-let-needs-type: scratch state for the demo
 let scratch
+
+// tjs-ignore switch-advisory: ported from C line for line; the fallthrough is deliberate
+switch (op) {
+  // …
+}
 ```
 
 The comment applies to its own line when it follows code, or to the line directly below it
-when it stands alone; a block comment (`/* tjs-ignore … */`) works the same way. The reason
-is required. A suppression with no reason, with a rule name that does not exist, or that
-matches no warning (a stale one, left behind after the code changed) is itself a counted
-warning. Suppressed warnings are not counted, and `tjs check` prints how many it suppressed,
-by rule. There is no configuration file and no way to turn a rule off for a whole file.
-
-`tjs-ignore` is for lint warnings only. Compiler warnings (the `switch` advisory, for
-example) cannot be suppressed. And `unsafe` is not a lint suppression: it is the spelling
-for keeping a construct TJS refuses (deprecated in favour of the named escapes such as
+when it stands alone; a block comment (`/* tjs-ignore … */`) works the same way. The line is
+the one the diagnostic names: for a parameter, the parameter's line; for a signature example,
+the function's; for a `test` block, its `test` line. The reason is required. A suppression with
+no reason, with a code that does not exist, or that matches no warning (a stale one, left
+behind after the code changed) is itself a counted warning (`tjs-ignore`). **Errors cannot be
+suppressed**: naming one (`test-failed`, `var`, or a lint rule that `TjsStrict` makes an error)
+leaves the error in place and reports the attempt. Suppressed warnings are not counted, and
+`tjs check` prints how many it suppressed, by code. There is no configuration file and no way
+to turn a code off for a whole file. And `unsafe` is not a suppression: it is the spelling for
+keeping a construct TJS refuses (deprecated in favour of the named escapes such as
 `LegacyDate(x)`), and only the compiler reads it.
+
+#### Machine-readable output: `tjs check --json`
+
+`--json` (or `--format json`) writes [JSON Lines](https://jsonlines.org) to stdout: one record
+per diagnostic as each file is checked, then one summary record. Nothing else goes to stdout
+(the `✓ file` narration moves to stderr), and the exit code is the one the same command exits
+with without `--json`, `--max-warnings` included.
+
+```bash
+tjs check src --json > diagnostics.jsonl
+```
+
+```json
+{"type":"diagnostic","file":"src/web.tjs","line":62,"column":8,"severity":"warning","code":"return-example-unparsed","message":"Could not parse return type: { getItem: (key) => null }"}
+{"type":"summary","files":11,"counts":{"bySeverity":{"error":0,"warning":1,"note":0},"byCode":{"return-example-unparsed":1}},"suppressed":[],"tjsVersion":"0.14.1"}
+```
+
+A diagnostic record has `type: "diagnostic"`, `file` (as the command named it), `line` and
+`column` (1-based, in the file as written), `severity` (`error`, `warning` or `note`), `code`,
+`message`, and `remedy` when the fix is a worked example (several lines of code, kept out of
+`message`). `endLine`/`endColumn` are reserved for diagnostics that span a range. The summary
+has `files` (how many were checked), `counts.bySeverity` (every severity, zeros included),
+`counts.byCode`, `suppressed` (`{ file, line, code, reason }` for each warning a `tjs-ignore`
+silenced) and `tjsVersion`. JSON Lines rather than one document because a consumer can act on
+each file's records as they arrive, and a run that dies part-way still leaves every complete
+record readable.
+
+#### Diagnostic codes
+
+One table, `DIAGNOSTIC_CODES` in `src/lang/diagnostics.ts`, holds every code, and a code keeps
+its meaning once published. Every **warning** code can be named by `tjs-ignore`.
+
+| code | from | severity | means |
+| ---- | ---- | -------- | ----- |
+| `asi-hazard` | compiler | warning | A line starts with `(`, `[` or a backtick; JavaScript would join it to the line above, TJS keeps it a separate statement. |
+| `switch-advisory` | compiler | warning | `switch` keeps JavaScript semantics (fallthrough, one shared scope); `given` is the .tjs form. |
+| `given-no-arms` | compiler | warning | A `given` with no arms can never do anything. |
+| `date-call` | compiler | warning | `Date(…)` called without `new` ignores its arguments and returns the current time as a string. |
+| `new-function` | compiler | warning | `new Function()` evaluates source with full ambient authority (flagged, not rewritten). |
+| `unsafe-deprecated` | compiler | warning | The `unsafe` marker is deprecated; use the named escape (`LegacyDate(x)`, …). |
+| `return-example-unparsed` | compiler | warning | A return example could not be parsed, so the return value is unchecked. |
+| `type-unresolved` | compiler | warning | A parameter annotation names nothing TJS can check at runtime, so the parameter is unchecked. |
+| `union-member-unresolved` | compiler | warning | A member of a union could not be resolved, so the whole union is unchecked. |
+| `destructured-type-unread` | compiler | warning | The type of a destructured parameter could not be read, so it is unchecked. |
+| `typed-default-unread` | compiler | warning | The type in `name: Type = default` could not be read, so the parameter is unchecked. |
+| `example-not-evaluated` | compiler | warning | An example that is an expression (a call, a member path) is not evaluated, so what it stands for is unchecked. |
+| `example-ref-undeclared` | compiler | warning | A Type example names something this file neither declares nor imports, so that member is unchecked. |
+| `predicate-unverified` | compiler | warning | A Type/Generic predicate could not be verified; it compiled as a plain function (not fuel-bounded). |
+| `wasm-warning` | compiler | reserved | A compile-time lint from a `wasm` block. Nothing produces one since the integer-division lint was retired. |
+| `test-failed` | test | error | A `test` block ran and an expectation failed. |
+| `test-could-not-run` | test | warning | A `test` block could not run here: it names something only the page or host provides (or a typo), or its module could not execute. |
+| `signature-example-failed` | test | error | A function was called with its parameter examples and did not return its return example. |
+| `signature-example-inconclusive` | test | warning | A signature example could not be evaluated here (an async function, or a module that could not execute). |
+| `syntax-error` | error | error | The source does not parse. |
+| `compile-error` | error | error | TJS refuses a construct; the message names it and what to write instead. |
+| `var` | error | error | `var` is refused in .tjs; use `let` or `const`. |
+| `eval` | error | error | `eval()` is refused in .tjs; `Eval()` is the sandboxed evaluator. |
+| `date-object` | error | error | `new Date()` is refused in .tjs; `LegacyDate(x)` keeps it deliberately. |
+| `new-local-class` | error | error | `new X` on a class declared in the file is refused; a TJS class is called. |
+| `boxed-constructor` | error | error | `new String/Number/Boolean(x)` is refused; `String(x)` for the value, `Object(x)` for a wrapper. |
+| `internal-error` | error | error | The compiler produced output that does not parse: a compiler bug, not your code. |
+| `no-unused-vars` | lint | warning | A variable or parameter that is never read (exports count as read). |
+| `no-unreachable` | lint | warning | A statement after a `return` in the same block. |
+| `safe-assign-let-needs-type` | lint | warning | `let x` with no value and no colon example (a note when it starts as null or undefined). |
+| `safe-assign-no-nullish` | lint | warning | `null` or `undefined` assigned to a `let` whose example does not allow it. |
+| `safe-assign-type-mismatch` | lint | warning | A value of another type assigned to an annotated `let` (`let n: 0 = 0` then `n = 'x'`). |
+| `dict-default-excess-key` | lint | warning | A key a dictionary-default parameter does not declare (usually a typo). |
+| `parse-error` | lint | error | `lint()` could not parse the source (`tjs check` reports `syntax-error` instead). |
+| `tjs-ignore` | suppression | warning | A `tjs-ignore` comment with no reason, an unknown code, a code that is an error, or nothing to suppress on its line. |
+
+Under `TjsStrict` the safe-assign rules and `dict-default-excess-key` are errors. `tjs()`
+returns the compiler's warnings structured as `result.diagnostics` (code, severity, line,
+column, message, remedy) beside the plain-string `result.warnings`.
 
 ---
 

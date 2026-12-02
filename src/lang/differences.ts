@@ -172,7 +172,7 @@ console.log(input.value)`,
     tjs: {
       accepts: false,
       error:
-        "Function signature example is inconsistent:\n    Expected 6 at 'add', got 5",
+        "Function signature example is inconsistent (line 1):\n    Expected 6 at 'add', got 5",
     },
     why: 'The other half of the previous row: the example is checked, not decoration. TypeScript has no equivalent — a return type cannot be wrong about a value.',
   },

@@ -27,6 +27,8 @@ export interface TestResultLike {
   error?: string
   isSignatureTest?: boolean
   line?: number
+  /** The test's (or signature's) own line, when `line` is withheld (see js-tests.ts). */
+  subjectLine?: number
 }
 
 export interface TestTally<T extends TestResultLike = TestResultLike> {

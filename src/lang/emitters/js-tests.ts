@@ -53,6 +53,11 @@ export interface TestResult {
   line?: number
   /** Source column number (1-indexed) */
   column?: number
+  /**
+   * The line of the test or signature this result is about, set when `line` is withheld
+   * because the failure happened elsewhere (the module could not execute).
+   */
+  subjectLine?: number
 }
 
 function fuzzyEqual(a: unknown, b: unknown, epsilon = 1e-9): boolean {
@@ -1285,6 +1290,11 @@ export function runAllTests(
     // No line is attributed: the error came from module-level execution, not a
     // specific function, and mis-attributing it would point the editor at the
     // wrong site. The message is preserved as a warning on each result.
+    //
+    // `subjectLine` still says which test or signature each result is ABOUT (#4585): a
+    // diagnostic reporter (`tjs check`) has to put "this example could not run" somewhere a
+    // `tjs-ignore` can name, and the example's own line is that place. It is not where the
+    // error is, which is why it is not `line`.
     const note = `Module could not be executed for testing: ${explainUnbound(
       String(e?.message ?? e),
       unbound
@@ -1295,6 +1305,7 @@ export function runAllTests(
         passed: false,
         inconclusive: true,
         error: note,
+        subjectLine: test.line,
       })
     }
     for (const info of syncSigTestInfos) {
@@ -1307,6 +1318,7 @@ export function runAllTests(
         inconclusive: true,
         error: note,
         isSignatureTest: true,
+        subjectLine: info.line,
       })
     }
   }

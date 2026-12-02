@@ -47,8 +47,11 @@ import type { Program } from 'acorn'
  * Nothing silently changes meaning, converted code is unaffected, and the construct that was
  * a hazard becomes a diagnostic. `docs/case-study-switch.md` records the whole decision.
  */
-export function switchAdvice(ast: Program, source: string): string[] {
-  const out: string[] = []
+export function switchAdvice(
+  ast: Program,
+  source: string
+): Array<{ node: any; message: string; remedy: string }> {
+  const out: Array<{ node: any; message: string; remedy: string }> = []
   const seen = new Set<number>()
 
   const visit = (node: any): void => {
@@ -74,15 +77,18 @@ export function switchAdvice(ast: Program, source: string): string[] {
       const arms = (node.cases as any[]).filter(
         (c) => c.consequent.length > 0
       ).length
-      out.push(
-        `\`switch\` here keeps JavaScript's semantics — arms fall through unless you write ` +
-          `\`break\`, and they share one scope. \`given\` is the .tjs form and fixes both:\n` +
+      out.push({
+        node,
+        message:
+          `\`switch\` here keeps JavaScript's semantics — arms fall through unless you write ` +
+          `\`break\`, and they share one scope. \`given\` is the .tjs form and fixes both:`,
+        remedy:
           `  given ${disc} {\n` +
           `    'first', 'second' { … }   // several values, no fallthrough\n` +
           `  } else { … }\n` +
           `It compares the way \`==\` does rather than \`===\`, and each arm has its own scope. ` +
-          `(${arms} arm${arms === 1 ? '' : 's'} here.)`
-      )
+          `(${arms} arm${arms === 1 ? '' : 's'} here.)`,
+      })
     }
     for (const key of Object.keys(node)) {
       if (key === 'type' || key === 'start' || key === 'end') continue

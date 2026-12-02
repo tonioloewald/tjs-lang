@@ -52,9 +52,13 @@ import {
   matchingBrace,
 } from '../strip-comments'
 import { GIVEN } from './keywords'
+import { lineColumnAt } from './diagnostics'
 
 export interface GivenWarning {
   message: string
+  /** 1-based line and column of the `given` keyword (lowering keeps lines, #4564). */
+  line: number
+  column: number
 }
 
 export interface GivenResult {
@@ -183,6 +187,7 @@ function lowerOnce(source: string, warnings: GivenWarning[]): string {
 
     if (armCount === 0) {
       warnings.push({
+        ...lineColumnAt(source, kw),
         message:
           `\`given ${disc}\` has no arms, so it can never do anything. An arm is ` +
           `\`value { … }\` — or \`value, other { … }\` for several values.`,

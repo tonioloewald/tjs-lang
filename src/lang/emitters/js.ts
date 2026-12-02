@@ -152,6 +152,13 @@ import {
   type RewriteOptions,
 } from '../bool-coercion'
 import { switchAdvice } from '../switch-transform'
+import {
+  diagnosticText,
+  lineColumnAt,
+  type Diagnostic,
+  type DiagnosticCode,
+} from '../diagnostics'
+import { alignSources, type SourceAlignment } from '../source-align'
 import { applyEdits, type SourceEdit } from '../source-edits'
 
 /** A key safe to emit as `base.key` (else it must be bracket-accessed). */
@@ -294,8 +301,13 @@ export interface TJSTranspileResult {
   types: Record<string, TJSTypeInfo>
   /** Function metadata (alias for types, used by runtime) */
   metadata: Record<string, TJSTypeInfo>
-  /** Any warnings during transpilation */
+  /** Any warnings during transpilation, as text (`Line N: message`, then any remedy). */
   warnings?: string[]
+  /**
+   * The same warnings, structured: a stable `code` (`src/lang/diagnostics.ts`), severity, and
+   * the user's 1-based line and column. What `tjs check --json` reports (#4585).
+   */
+  diagnostics?: Diagnostic[]
   /**
    * Per-`Type`/`Generic` predicate verification status: `verified` → compiled to
    * a fuel-bounded, DoS-safe native guard; `!verified` → fell back to a plain
@@ -450,9 +462,56 @@ function extractFunctionTypeInfo(
    * Module-level `const`s that may hold a runtime type (`const Shape = Union(…)`), and the
    * ones an annotation actually named — those get a TDZ sentinel. See `declared-binding`.
    */
-  typeBindings?: { names: Set<string>; used: Set<string> }
-): { types: TJSTypeInfo; warnings: string[] } {
-  const warnings: string[] = []
+  typeBindings?: { names: Set<string>; used: Set<string> },
+  /** The user's line and column of a node (1-based); defaults to the node's own `loc`. */
+  locate: (node: any) => { line?: number; column?: number } = nodeLoc
+): { types: TJSTypeInfo; warnings: Diagnostic[] } {
+  const warnings: Diagnostic[] = []
+  // Each warning names the user's line (#4585): the parameter it is about when it has a node,
+  // else the function. A parameter list over several lines puts each on its own line.
+  const warn = (
+    code: DiagnosticCode,
+    node: any,
+    message: string,
+    remedy?: string
+  ) =>
+    warnings.push({
+      code,
+      severity: 'warning',
+      ...locate(node ?? func),
+      message,
+      ...(remedy ? { remedy } : {}),
+    })
+  const paramNode = (name: string): any => {
+    const find = (p: any): any => {
+      if (!p) return undefined
+      if (p.type === 'Identifier') return p.name === name ? p : undefined
+      if (p.type === 'AssignmentPattern') return find(p.left)
+      if (p.type === 'RestElement') return find(p.argument)
+      if (p.type === 'ArrayPattern') {
+        for (const e of p.elements) {
+          const hit = find(e)
+          if (hit) return hit
+        }
+      }
+      if (p.type === 'ObjectPattern')
+        for (const q of p.properties) {
+          const hit =
+            q.type === 'RestElement'
+              ? find(q.argument)
+              : q.key?.name === name
+              ? q
+              : find(q.value)
+          if (hit) return hit
+        }
+      return undefined
+    }
+    for (const p of func.params ?? []) {
+      const hit = find(p)
+      if (hit) return hit
+    }
+    return undefined
+  }
 
   // Which of THIS function's parameters are required, read from the marker the parser
   // wrote between the `=` and the value.
@@ -523,7 +582,9 @@ function extractFunctionTypeInfo(
           required: true,
         }
       } else {
-        warnings.push(
+        warn(
+          'destructured-type-unread',
+          func.params[0],
           `The type of the destructured parameter ${shape.label} could not be read ('${shape.text}'); it is unchecked.`
         )
       }
@@ -597,7 +658,9 @@ function extractFunctionTypeInfo(
             )
           if (declared) paramInfo.type = declared
           else
-            warnings.push(
+            warn(
+              'typed-default-unread',
+              param,
               `The type of '${param.left.name}: ${typedMark.text} = …' could not be read; it is unchecked.`
             )
         } else if (
@@ -636,7 +699,9 @@ function extractFunctionTypeInfo(
           : undefined
         const declared = mark ? annotationType(mark.text) : undefined
         if (mark && !declared)
-          warnings.push(
+          warn(
+            'destructured-type-unread',
+            param,
             `The type of the destructured parameter ${key} could not be read ('${mark.text}'); it is unchecked.`
           )
         params[key] = {
@@ -680,7 +745,9 @@ function extractFunctionTypeInfo(
           : undefined
         const declared = mark ? annotationType(mark.text) : undefined
         if (mark && !declared)
-          warnings.push(
+          warn(
+            'destructured-type-unread',
+            param,
             `The type of the destructured parameter ${key} could not be read ('${mark.text}'); it is unchecked.`
           )
         params[key] = {
@@ -764,7 +831,11 @@ function extractFunctionTypeInfo(
     } catch {
       // If we can't parse the return type, just store it as-is
       returns = { kind: 'any' }
-      warnings.push(`Could not parse return type: ${returnTypeStr}`)
+      warn(
+        'return-example-unparsed',
+        func,
+        `Could not parse return type: ${returnTypeStr}`
+      )
     }
   }
 
@@ -827,7 +898,9 @@ function extractFunctionTypeInfo(
   for (const [name, descriptor] of Object.entries(params)) {
     const hit = descriptor.required ? unexamined(descriptor.type, name) : null
     if (hit)
-      warnings.push(
+      warn(
+        'example-not-evaluated',
+        paramNode(name),
         `In '${name}', the example '${hit[1]}' is an expression, and examples are not ` +
           `evaluated, so '${hit[0]}' is unchecked. Write the value it stands for ` +
           `(${hit[0]
@@ -885,16 +958,18 @@ function extractFunctionTypeInfo(
     if (descriptor.type?.kind === 'union') {
       const { ok, unresolved } = promoteUnion(descriptor.type)
       if (!ok) {
-        warnings.push(
+        warn(
+          'union-member-unresolved',
+          paramNode(name),
           `'${name}: ${unresolved.join(
             ' | '
           )}' — a union member could not be resolved to ` +
             `a runtime type, so the WHOLE union is unchecked (best effort). Checking only ` +
             `the members we know would reject valid values of the ones we do not. Declare ` +
-            `the missing type in this module:\n` +
-            `  Type ${
-              unresolved[0].replace(/\W/g, '') || 'Thing'
-            } { example: { kind: '', value: 0 } }`
+            `the missing type in this module:`,
+          `  Type ${
+            unresolved[0].replace(/\W/g, '') || 'Thing'
+          } { example: { kind: '', value: 0 } }`
         )
       }
       continue
@@ -920,13 +995,15 @@ function extractFunctionTypeInfo(
       continue
     }
     if (annotated) {
-      warnings.push(
+      warn(
+        'type-unresolved',
+        paramNode(name),
         `'${name}: ${annotated}' could not be resolved to a runtime type, so it is ` +
           `unchecked (best effort). For real runtime safety give an example ` +
-          `(${name}: 3), a sound type (${name}: number), or a predicate:\n` +
-          `  Type ${
-            String(annotated).replace(/\W/g, '') || 'Thing'
-          } { predicate(v) { return typeof v === 'object' && v !== null } }`
+          `(${name}: 3), a sound type (${name}: number), or a predicate:`,
+        `  Type ${
+          String(annotated).replace(/\W/g, '') || 'Thing'
+        } { predicate(v) { return typeof v === 'object' && v !== null } }`
       )
     }
   }
@@ -1503,8 +1580,11 @@ const preludeHash = () => fullPrelude().hash
  * file (any scope, imports included) or present on the transpiling host's `globalThis` is not
  * reported, so a browser-only global may be: the message says so.
  */
-function undeclaredExampleRefs(program: any): string[] {
-  const refs = new Map<string, string>()
+function undeclaredExampleRefs(
+  program: any,
+  locate: (node: any) => { line?: number; column?: number } = nodeLoc
+): Diagnostic[] {
+  const refs = new Map<string, { label: string; node: any }>()
   const root = (n: any): any =>
     n?.type === 'MemberExpression' ? root(n.object) : n
   walk.full(program, (n: any) => {
@@ -1522,21 +1602,48 @@ function undeclaredExampleRefs(program: any): string[] {
     ) {
       const r = root(thunk.body)
       if (r?.type === 'Identifier' && !refs.has(r.name))
-        refs.set(r.name, String(label?.value ?? r.name))
+        refs.set(r.name, { label: String(label?.value ?? r.name), node: r })
     }
   })
   if (!refs.size) return []
   const bound = boundNames(program)
-  const out: string[] = []
-  for (const [name, label] of refs) {
+  const out: Diagnostic[] = []
+  for (const [name, { label, node }] of refs) {
     if (bound.has(name) || name in globalThis) continue
-    out.push(
-      `A Type example names '${label}', which this file does not declare or import, so ` +
+    out.push({
+      code: 'example-ref-undeclared',
+      severity: 'warning',
+      ...locate(node),
+      message:
+        `A Type example names '${label}', which this file does not declare or import, so ` +
         `unless it is a global where the code runs, that member is unchecked. Declare it ` +
-        `(Type ${name} = …) or import it.`
-    )
+        `(Type ${name} = …) or import it.`,
+    })
   }
   return out
+}
+
+/** A node's own 1-based line and column (in the processed source, whose lines are the user's). */
+function nodeLoc(node: any): { line?: number; column?: number } {
+  const start = node?.loc?.start
+  return start ? { line: start.line, column: start.column + 1 } : {}
+}
+
+/**
+ * Where `Type Name` / `Generic Name` is declared in the user's source. A predicate's
+ * verification is reported per declaration, and the declaration is consumed by preprocessing,
+ * so the AST has no node for it.
+ */
+function declarationLoc(
+  userSource: string,
+  kind: string,
+  name: string
+): { line?: number; column?: number } {
+  const masked = maskLiterals(userSource)
+  const m = new RegExp(
+    `(?:^|[^\\w$.])(${kind}\\s+${name.replace(/[$]/g, '\\$')})(?![\\w$])`
+  ).exec(masked)
+  return m ? lineColumnAt(userSource, m.index + m[0].indexOf(m[1])) : {}
 }
 
 /** Every name bound anywhere in the file: declarations in any scope, parameters, imports. */
@@ -1684,7 +1791,9 @@ export function transpileToJS(
     debug = false,
     resolvedImports = {},
   } = options
-  const warnings: string[] = []
+  // Every warning, structured: code, severity, the user's line and column (#4585). `warnings`
+  // on the result is these as plain strings.
+  const diagnostics: Diagnostic[] = []
 
   // Strip single-line comments early — apostrophes in comments (e.g. "don't")
   // confuse brace matching in test extraction and other transforms
@@ -1716,6 +1825,7 @@ export function transpileToJS(
   const {
     ast: program,
     originalSource,
+    processedSource,
     requiredParams,
     unsafeFunctions,
   } = parse(cleanSource, {
@@ -1740,8 +1850,21 @@ export function transpileToJS(
   // Mode violations that are FLAGGED rather than rejected (unsafe `new Function`, the
   // numeric Date statics). They reach the caller as warnings so tooling and the converter
   // can surface them at the site — "turn all doubt into guidance".
-  warnings.push(...preprocessed.modeWarnings)
-  warnings.push(...undeclaredExampleRefs(program))
+  diagnostics.push(...preprocessed.modeDiagnostics)
+  // Where the user wrote an AST node, found by aligning the two texts (as the linter does),
+  // built only when a warning needs it. A node with no counterpart (generated code) keeps its
+  // own position: passes keep lines (#4564), so that is the line of the construct that
+  // generated it. Inside a construct preprocessing CONSUMES (a Type's example), only the
+  // alignment knows the line.
+  let alignment: SourceAlignment | undefined
+  const locate = (node: any): { line?: number; column?: number } => {
+    const own = nodeLoc(node)
+    if (own.line === undefined || typeof node?.start !== 'number') return own
+    alignment ??= alignSources(originalSource, processedSource)
+    const at = alignment.userOffset(node.start, node.end)
+    return at === undefined ? own : lineColumnAt(originalSource, at)
+  }
+  diagnostics.push(...undeclaredExampleRefs(program, locate))
   const unionFull = checkUnions(program, originalSource ?? source, filename)
 
   // Mirror unverifiable Type/Generic predicates into `warnings` (they still
@@ -1765,7 +1888,13 @@ export function transpileToJS(
         .join('\n')}`
     )
   }
-  for (const p of unverified) warnings.push(predicateMsg(p))
+  for (const p of unverified)
+    diagnostics.push({
+      code: 'predicate-unverified',
+      severity: 'warning',
+      ...declarationLoc(originalSource, p.kind, p.name),
+      message: predicateMsg(p),
+    })
   const predicateReport = preprocessed.predicates.length
     ? preprocessed.predicates
     : undefined
@@ -1982,7 +2111,8 @@ export function transpileToJS(
       preprocessed.requiredValueOffsets,
       importedNames,
       preprocessed.source,
-      typeBindings
+      typeBindings,
+      locate
     )
     // The shape marker is not code: it leaves the output whether or not checks are emitted.
     // (Inside a defaulted parameter it falls within the span a relocation replaces, and
@@ -1997,10 +2127,12 @@ export function transpileToJS(
     // An unsafe (`!`) function asks for NO checks, so "this parameter could not be resolved
     // and is unchecked" tells its author nothing: every WASM example declares
     // `(! arr: Float32Array, …)` and printed it. A checked function keeps the warning.
-    warnings.push(
+    diagnostics.push(
       ...(isUnsafe
         ? funcWarnings.filter(
-            (w) => !/could not be resolved to a runtime type/.test(w)
+            (w) =>
+              w.code !== 'type-unresolved' &&
+              w.code !== 'union-member-unresolved'
           )
         : funcWarnings)
     )
@@ -2821,7 +2953,13 @@ export function transpileToJS(
     // warning pointing at the replacement. See `docs/case-study-switch.md`.
     if (preprocessed.tjsModes.tjsStandard)
       for (const w of switchAdvice(program, preprocessed.source)) {
-        warnings.push(w)
+        diagnostics.push({
+          code: 'switch-advisory',
+          severity: 'warning',
+          ...locate(w.node),
+          message: w.message,
+          remedy: w.remedy,
+        })
       }
   }
 
@@ -3853,7 +3991,12 @@ export function transpileToJS(
       )
     }
     // Compile-time wasm lints (e.g. i32/i32 integer division — UI-#4).
-    for (const w of wasmBootstrap.warnings) warnings.push(`wasm{}: ${w}`)
+    for (const w of wasmBootstrap.warnings)
+      diagnostics.push({
+        code: 'wasm-warning',
+        severity: 'warning',
+        message: `wasm{}: ${w}`,
+      })
   }
 
   // The output must PARSE, as the ES module it is (#4238). A defect in any source-rewriting
@@ -3864,7 +4007,8 @@ export function transpileToJS(
   // of the output costs 1–4% of the transpile (measured on the repo's largest modules), and
   // turns that whole class into an error at the compiler, naming the compiler.
   const emitError = emittedModuleError(code)
-  if (emitError) throw new Error(emitError)
+  if (emitError)
+    throw Object.assign(new Error(emitError), { code: 'internal-error' })
 
   // Run tests at transpile time if enabled
   let testResults: TestResult[] | undefined
@@ -3913,10 +4057,10 @@ export function transpileToJS(
     const failures = testResults.filter((r) => !r.passed && !r.inconclusive)
     if (failures.length > 0 && runTests === true) {
       const errorLines = failures.map((f) => {
-        if (f.isSignatureTest) {
-          return `  Function signature example is inconsistent:\n    ${f.error}`
-        }
         const loc = f.line ? ` (line ${f.line})` : ''
+        if (f.isSignatureTest) {
+          return `  Function signature example is inconsistent${loc}:\n    ${f.error}`
+        }
         return `  Test '${f.description}'${loc} failed:\n    ${f.error}`
       })
       throw new Error(`Transpile-time test failures:\n${errorLines.join('\n')}`)
@@ -3971,7 +4115,9 @@ export function transpileToJS(
     hashbang: hashbang || undefined,
     types: allTypes,
     metadata: allTypes, // alias for runtime compatibility
-    warnings: warnings.length > 0 ? warnings : undefined,
+    warnings:
+      diagnostics.length > 0 ? diagnostics.map(diagnosticText) : undefined,
+    diagnostics: diagnostics.length > 0 ? diagnostics : undefined,
     predicates: predicateReport,
     testRunner:
       tests.length > 0 || runnerSigInfos.length > 0 ? testRunner : undefined,

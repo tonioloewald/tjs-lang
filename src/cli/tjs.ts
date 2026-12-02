@@ -18,6 +18,7 @@ import { run } from './commands/run'
 import { types } from './commands/types'
 import { emit } from './commands/emit'
 import { test } from './commands/test'
+import { SUPPRESSIBLE_CODES } from '../lang/diagnostics'
 
 // Read from package.json, like `bin/dev.ts` already does. Hard-coded, it drifted seven
 // minor versions: `tjs --version` reported 0.6.45 from a 0.13.0 package, so every bug
@@ -25,6 +26,21 @@ import { test } from './commands/test'
 import pkg from '../../package.json'
 
 const VERSION = pkg.version
+
+/** `items`, comma-separated, wrapped to the help text's width at `indent`. */
+function wrapList(items: readonly string[], indent: number): string {
+  const lines: string[] = []
+  let line = ''
+  for (const [i, item] of items.entries()) {
+    const word = item + (i < items.length - 1 ? ',' : '.')
+    if (line && indent + line.length + 1 + word.length > 82) {
+      lines.push(line)
+      line = word
+    } else line = line ? `${line} ${word}` : word
+  }
+  if (line) lines.push(line)
+  return lines.map((l) => ' '.repeat(indent) + l).join('\n')
+}
 
 const HELP = `
 tjs - Typed JavaScript CLI
@@ -60,13 +76,19 @@ Options:
                   Fail if more than n warnings (check command only). Lets CI gate
                   on type degradation without making every warning fatal — same
                   shape as eslint's flag, so a project can adopt gradually.
-                  A lint warning can be silenced on one line, with a reason:
+                  Every diagnostic is printed with its code in parentheses. A
+                  warning can be silenced on one line, with a reason:
                     // tjs-ignore no-unused-vars: kept for the next commit
-                  (trailing, or alone on the line above). Suppressed warnings are
-                  not counted; check prints how many. Rules: no-unused-vars,
-                  no-unreachable, safe-assign-let-needs-type,
-                  safe-assign-no-nullish, safe-assign-type-mismatch,
-                  dict-default-excess-key.
+                  (trailing, or alone on the line above). Errors cannot be.
+                  Suppressed warnings are not counted; check prints how many.
+                  Codes:
+${wrapList(SUPPRESSIBLE_CODES, 18)}
+  --json          Machine-readable output (check command only): JSON Lines on
+  --format json   stdout, one {"type":"diagnostic"} record per diagnostic (file,
+                  line, column, severity, code, message, remedy), then one
+                  {"type":"summary"} record (files, counts by severity and code,
+                  suppressions, tjs version). Narration goes to stderr; the exit
+                  code is the same as without it. Codes: DOCS-TJS.md.
   --verbose, -V   Verbose output. For 'check' over a DIRECTORY this turns the
                   per-function signature narration back on; it is off by default
                   there because the answer you want from a directory is "did
@@ -75,6 +97,7 @@ Options:
 Examples:
   tjs check src/utils.tjs
   tjs check src/ --max-warnings 0
+  tjs check src/ --json > diagnostics.jsonl
   tjs run examples/hello.tjs
   tjs types lib/api.tjs > api-types.json
   tjs emit src/utils.tjs > dist/utils.js
@@ -109,6 +132,19 @@ async function main() {
   const dts = args.includes('--dts')
   const jfdi = args.includes('--jfdi')
   const emitTJS = args.includes('--emit-tjs')
+
+  // `--json`, or `--format json` (the spelling eslint and friends use). Only `json` exists.
+  const formatIdx = args.findIndex((a) => a === '--format')
+  if (formatIdx !== -1 && args[formatIdx + 1] !== 'json') {
+    const raw = args[formatIdx + 1]
+    console.error(
+      `--format takes json; got ${
+        raw === undefined ? '(nothing)' : `'${raw}'`
+      }.\n  tjs check src/ --format json`
+    )
+    process.exit(2)
+  }
+  const json = args.includes('--json') || formatIdx !== -1
 
   // Parse -o <output> option
   const outputIdx = args.findIndex((a) => a === '-o' || a === '--output')
@@ -156,6 +192,7 @@ async function main() {
         args[i - 1] === '-t' ||
         args[i - 1] === '--test-name-pattern' ||
         args[i - 1] === '--max-warnings' ||
+        args[i - 1] === '--format' ||
         args[i - 1] === '--docs-dir')
     )
       return false
@@ -177,7 +214,7 @@ async function main() {
   try {
     switch (command) {
       case 'check':
-        await check(file, { maxWarnings, verbose })
+        await check(file, { maxWarnings, verbose, json })
         break
       case 'run':
         await run(file)

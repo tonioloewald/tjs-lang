@@ -27,11 +27,8 @@ import { letExampleAt } from './parser-transforms'
 import { inferTypeFromValue, typeToString } from './inference'
 import { extractFunctionReturnType } from './emitters/js'
 import type { TypeDescriptor } from './types'
-import {
-  maskLiterals,
-  scanLiterals,
-  splitTopLevelTrimmed,
-} from '../strip-comments'
+import { maskLiterals, splitTopLevelTrimmed } from '../strip-comments'
+import { applySuppressions } from './tjs-ignore'
 
 export interface LintDiagnostic {
   severity: 'error' | 'warning' | 'info'
@@ -92,6 +89,12 @@ export interface LintOptions {
    * silently strips. If undefined, follows the parser's `TjsDictDefaults` mode.
    */
   dictDefaultExcessKeys?: boolean
+  /**
+   * Apply `// tjs-ignore` comments (default `true`). `tjs check` turns it off and applies
+   * them itself, over the lint, compiler and test diagnostics together, so a suppression of
+   * any of them is judged against all of them.
+   */
+  suppress?: boolean
 }
 
 const DEFAULT_OPTIONS: LintOptions = {
@@ -484,134 +487,45 @@ export function lint(source: string, options: LintOptions = {}): LintResult {
       })
     }
   }
-  const { kept, suppressed } = applySuppressions(diagnostics, originalSource)
-  return {
-    diagnostics: kept,
-    valid: kept.every((d) => d.severity !== 'error'),
-    suppressed,
-  }
-}
-
-/**
- * `// tjs-ignore <rule>[, <rule>…]: <reason>` (#4566): silence the named rules on ONE line —
- * the comment's own line when it trails code, else the line directly below it. A block
- * comment works the same way.
- *
- * Each way a suppression can go wrong is a counted warning rather than a silent no-op: no
- * reason (it then suppresses nothing), an unknown rule, and a STALE suppression that matches
- * no diagnostic. The last is what keeps them from accumulating: code changes, the warning
- * goes away, and an orphaned ignore would otherwise wait to hide the next real one.
- *
- * Comments are found with `scanLiterals`, so `tjs-ignore` inside a string or a template is
- * text. Lines are the user's: diagnostics have already been located in the user's source.
- */
-function applySuppressions(
-  diagnostics: LintDiagnostic[],
-  source: string
-): {
-  kept: LintDiagnostic[]
-  suppressed: Array<LintDiagnostic & { reason: string }>
-} {
-  const suppressed: Array<LintDiagnostic & { reason: string }> = []
-  const problems: LintDiagnostic[] = []
-  const comments = scanLiterals(source).filter(
-    (r) =>
-      (r.kind === 'line-comment' || r.kind === 'block-comment') &&
-      /^\s*tjs-ignore(\s|$)/.test(source.slice(r.innerStart, r.innerEnd))
-  )
-  if (!comments.length) return { kept: diagnostics, suppressed }
-
-  const lineStarts = [0]
-  for (let i = 0; i < source.length; i++)
-    if (source[i] === '\n') lineStarts.push(i + 1)
-  const lineOf = (at: number) => {
-    let lo = 0
-    let hi = lineStarts.length - 1
-    while (lo < hi) {
-      const mid = (lo + hi + 1) >> 1
-      if (lineStarts[mid] <= at) lo = mid
-      else hi = mid - 1
+  if (opts.suppress === false)
+    return {
+      diagnostics,
+      valid: diagnostics.every((d) => d.severity !== 'error'),
+      suppressed: [],
     }
-    return lo + 1
-  }
-  // Comments and string contents are blank here, so a line with anything left has code on it.
-  const masked = maskLiterals(source)
-  const hasCode = (line: number) =>
-    masked
-      .slice(lineStarts[line - 1], lineStarts[line] ?? masked.length)
-      .trim() !== ''
-
-  const valid: readonly string[] = LINT_RULES
-  const listed = LINT_RULES.join(', ')
-  let kept = diagnostics
-  for (const c of comments) {
-    const body = source
-      .slice(c.innerStart, c.innerEnd)
-      .trim()
-      .slice('tjs-ignore'.length)
-      .trim()
-    const colon = body.indexOf(':')
-    const rules = (colon < 0 ? body : body.slice(0, colon))
-      .split(',')
-      .map((r) => r.trim())
-      .filter(Boolean)
-    const reason = colon < 0 ? '' : body.slice(colon + 1).trim()
-    const startLine = lineOf(c.start)
-    const endLine = lineOf(Math.max(c.start, c.end - 1))
-    const target = hasCode(startLine)
-      ? startLine
-      : hasCode(endLine)
-      ? endLine
-      : endLine + 1
-    const problem = (message: string) =>
-      problems.push({
+  // `// tjs-ignore` (#4566), judged here for the lint rules only: a suppression of a compiler
+  // or test code is left for `tjs check`, which sees those diagnostics too (#4585).
+  const lintRules: readonly string[] = LINT_RULES
+  const { kept, suppressed, problems } = applySuppressions(
+    diagnostics.map((d) => ({
+      code: d.rule,
+      line: d.line,
+      severity: d.severity,
+      d,
+    })),
+    originalSource,
+    (code) => lintRules.includes(code)
+  )
+  const all = [
+    ...kept.map((k) => k.d),
+    ...problems.map(
+      (p): LintDiagnostic => ({
         severity: 'warning',
         rule: 'tjs-ignore',
-        message,
-        line: startLine,
-        column: c.start - lineStarts[startLine - 1],
+        message: p.message,
+        line: p.line,
+        column: p.column,
       })
-
-    if (!rules.length) {
-      problem(
-        `\`tjs-ignore\` names no rule. Write \`// tjs-ignore <rule>: <why this is fine>\`; the rules are ${listed}.`
-      )
-      continue
-    }
-    const unknown = rules.filter((r) => !valid.includes(r))
-    if (unknown.length)
-      problem(
-        `\`tjs-ignore\` names ${unknown
-          .map((r) => `'${r}'`)
-          .join(', ')}, which ${
-          unknown.length === 1 ? 'is not a lint rule' : 'are not lint rules'
-        }. The rules are ${listed}. (\`unsafe\` is the spelling for a construct TJS refuses; it is not a lint suppression.)`
-      )
-    const known = rules.filter((r) => valid.includes(r))
-    if (!known.length) continue
-    if (!reason) {
-      problem(
-        `\`tjs-ignore ${known.join(
-          ', '
-        )}\` needs a reason, and suppresses nothing without one: \`// tjs-ignore ${known.join(
-          ', '
-        )}: <why this is fine>\`.`
-      )
-      continue
-    }
-    for (const rule of known) {
-      const hits = kept.filter((d) => d.rule === rule && d.line === target)
-      if (!hits.length) {
-        problem(
-          `\`tjs-ignore ${rule}\` matches no ${rule} diagnostic on line ${target}. Remove it: a suppression that silences nothing is waiting to hide the next real one.`
-        )
-        continue
-      }
-      for (const d of hits) suppressed.push({ ...d, reason })
-      kept = kept.filter((d) => !hits.includes(d))
-    }
+    ),
+  ]
+  return {
+    diagnostics: all,
+    valid: all.every((d) => d.severity !== 'error'),
+    suppressed: suppressed.map(({ diagnostic, reason }) => ({
+      ...diagnostic.d,
+      reason,
+    })),
   }
-  return { kept: [...kept, ...problems], suppressed }
 }
 
 // --- Internal types and helpers ---
