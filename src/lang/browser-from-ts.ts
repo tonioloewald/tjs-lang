@@ -14,28 +14,46 @@
 import type { FromTSOptions, FromTSResult } from './emitters/from-ts'
 
 /**
+ * The TypeScript version the default URL loads: EXACTLY the compiler this repo type-checks and
+ * tests with (`node_modules/typescript`, fixed by bun.lock). It used to be the major range
+ * `typescript@5`, so every consumer ran whatever 5.x esm.sh served that day — fetched at
+ * runtime, so in no lockfile and no audit (#55). Bump it with the devDependency;
+ * `browser-bundle.test.ts` fails while the two disagree.
+ */
+export const TYPESCRIPT_VERSION = '5.8.2'
+
+/**
  * Default CDN for the TypeScript compiler. **esm.sh** — verified the only CDN
  * that reliably serves `typescript` as ESM (default export = the compiler
  * namespace), in ~700ms. The on-the-fly bundlers choke on typescript's ~10MB
  * CommonJS size: jsDelivr `+esm`, esm.run → timeout; skypack → dead. So esm.sh
- * it is. Override via `BrowserFromTSOptions.typescriptUrl` (e.g. a self-hosted
- * copy) or preload your own compiler onto `globalThis.__TJS_TS__`.
+ * it is, pinned to {@link TYPESCRIPT_VERSION}. Override via
+ * `BrowserFromTSOptions.typescriptUrl` (e.g. a self-hosted copy) or preload your
+ * own compiler onto `globalThis.__TJS_TS__`.
  *
  * NOTE: only the *TypeScript* path depends on this. The TJS/AJS transpiler
  * (`tjs-lang/browser`) is fully self-contained and loads from ANY CDN.
  */
-export const DEFAULT_TYPESCRIPT_URL = 'https://esm.sh/typescript@5'
+export const DEFAULT_TYPESCRIPT_URL =
+  `https://esm.sh/typescript@${TYPESCRIPT_VERSION}` as const
 
 const TS_GLOBAL = '__TJS_TS__'
 
 export interface BrowserFromTSOptions extends FromTSOptions {
-  /** Override the CDN URL the TypeScript compiler is lazy-loaded from. */
+  /**
+   * Override the URL the TypeScript compiler is lazy-loaded from (default
+   * {@link DEFAULT_TYPESCRIPT_URL}). Read on the FIRST load only: once a compiler
+   * is loaded or preloaded onto `globalThis.__TJS_TS__`, later values are ignored.
+   */
   typescriptUrl?: string
 }
 
 let loading: Promise<void> | null = null
 
-/** Lazy-load the TypeScript compiler (once) onto `globalThis.__TJS_TS__`. */
+/**
+ * Lazy-load the TypeScript compiler (once) onto `globalThis.__TJS_TS__`. Does nothing if a
+ * compiler is already there, so a host that preloads its own is never overridden.
+ */
 export function loadTypeScript(
   url: string = DEFAULT_TYPESCRIPT_URL
 ): Promise<void> {

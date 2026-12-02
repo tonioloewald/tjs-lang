@@ -11,7 +11,8 @@
  */
 import { describe, it, expect } from 'bun:test'
 import { buildSync } from 'esbuild'
-import { DEFAULT_TYPESCRIPT_URL } from './browser-from-ts'
+import ts from 'typescript'
+import { DEFAULT_TYPESCRIPT_URL, TYPESCRIPT_VERSION } from './browser-from-ts'
 
 const HERE = import.meta.dir
 
@@ -110,6 +111,22 @@ function greet(name: 'World'): '' { return 'Hello, ' + name }`
   })
 
   it('default TypeScript CDN is esm.sh (the only one that serves it reliably)', () => {
-    expect(DEFAULT_TYPESCRIPT_URL).toBe('https://esm.sh/typescript@5')
+    expect(
+      DEFAULT_TYPESCRIPT_URL.startsWith('https://esm.sh/typescript@')
+    ).toBe(true)
+  })
+
+  // #55: the default was the major RANGE `typescript@5`, so every consumer ran whatever 5.x
+  // esm.sh served that day. It is fetched at runtime, so it appears in no lockfile and no audit.
+  // The pin is the EXACT compiler this repo type-checks and tests with, read from the installed
+  // package rather than package.json's caret range (which would call `^5.6.2` satisfied by any
+  // pin). A TypeScript upgrade that forgets the URL fails here. (Whether esm.sh serves the new
+  // version is checked by hand when bumping — `curl -sI` the URL — since this lane is offline.)
+  it('the default pins the EXACT TypeScript this repo is tested with (#55)', () => {
+    expect(TYPESCRIPT_VERSION).toMatch(/^\d+\.\d+\.\d+$/) // a version, never a range
+    expect(TYPESCRIPT_VERSION).toBe(ts.version)
+    expect(DEFAULT_TYPESCRIPT_URL).toBe(
+      `https://esm.sh/typescript@${ts.version}`
+    )
   })
 })

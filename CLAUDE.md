@@ -428,9 +428,14 @@ unpkg, esm.sh). The TS path lazy-loads the `typescript` compiler from a CDN on
 demand (Proxy shim aliased over `from-ts`'s `typescript` import; no source change).
 **Verified in a real browser: esm.sh is the ONLY CDN that reliably serves
 `typescript`** (~700ms) — jsDelivr `+esm` / esm.run time out on its ~10MB CJS,
-skypack is dead. So `DEFAULT_TYPESCRIPT_URL = https://esm.sh/typescript@5`,
-overridable via `fromTS(src, { typescriptUrl })` or by preloading
-`globalThis.__TJS_TS__`. Self-containment guarded by `src/lang/browser-bundle.test.ts`.
+skypack is dead. So `DEFAULT_TYPESCRIPT_URL = https://esm.sh/typescript@${TYPESCRIPT_VERSION}`,
+**pinned to the EXACT compiler this repo type-checks and tests with** (#55 — it was the
+range `typescript@5`, fetched at runtime and so in no consumer's lockfile or audit). Bumping
+the `typescript` devDependency fails `browser-bundle.test.ts` until `TYPESCRIPT_VERSION`
+matches; `curl -sI` the new URL before committing. Both are exported. The self-hosting seam
+is `fromTS(src, { typescriptUrl })` or preloading `globalThis.__TJS_TS__` (first load wins),
+documented in `guides/sections/ts-build-and-tooling.md`. Self-containment guarded by
+`src/lang/browser-bundle.test.ts`.
 
 ### Transpiler Chain (TS → TJS → JS)
 
