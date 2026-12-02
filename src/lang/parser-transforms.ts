@@ -5645,45 +5645,40 @@ export function validateNoBoxedConstructors(source: string): string {
 export function validateNoDate(source: string, warnings?: string[]): string {
   // The footgun is the Date OBJECT — mutable, timezone-dependent, and the source of most
   // date bugs. The numeric statics are not: `Date.now()`, `Date.parse()` and `Date.UTC()`
-  // all return a plain number and are perfectly well-behaved, so they are WARNINGS.
+  // return a plain number, so they compile WITHOUT A DIAGNOSTIC (#4237).
   //
-  // They were briefly hard errors recommending `Timestamp.now()` back when that returned
-  // an ISO STRING — advice which silently broke arithmetic like `Date.now() - start`. A
-  // remedy that does not work is worse than no remedy. Timestamp is now epoch-ms based, so
-  // the recommendation is finally true, and these stay warnings that may tighten later.
+  // They were briefly hard errors recommending `Timestamp.now()` back when that returned an
+  // ISO STRING (advice that silently broke `Date.now() - start`), then warnings. The warnings
+  // went too: each said the code was safe while counting against `--max-warnings`, so a
+  // zero-warning gate failed on code the compiler had just approved, and none of the remedies
+  // was worth taking. `Timestamp.now()` is `Date.now()` behind a 583KB import; "performance.now()
+  // is better for elapsed time" is false for anything spanning a sleep, which a monotonic
+  // clock may not count; `Timestamp.parse()` calls `Date.parse()`, so it parses non-ISO text
+  // exactly as implementation-defined as the warning complained. Transpile warnings have no
+  // non-counting severity, and inventing one in a patch was the wrong trade.
+  //
+  // Names the IMPORT, because `Timestamp` is not a global. Without it the remedy produced a
+  // second error — `Timestamp is not defined` — which is the errors-as-curriculum principle
+  // failing in the one place it matters most: the diagnostic IS the teaching moment, and
+  // following it verbatim did not work. (It said `Timestamp.from(iso)` to parse, which is
+  // NaN: `from` takes numbers.)
+  const remedy =
+    "  import { Timestamp } from 'tjs-lang'\n" +
+    '  const t = Timestamp.now()          // wall-clock, epoch ms\n' +
+    '  const t = Timestamp.parse(iso)     // parse\n\n' +
+    'Or `performance.now()` for a monotonic counter, which may not advance while the ' +
+    'device sleeps — no import needed.'
+  // `globalThis.Date` (or `window.`/`self.`) is the same constructor by its full name.
+  const global = '(?:(?:globalThis|window|self)\\s*\\.\\s*)?'
   const errors = [
     {
-      pattern: /\bnew\s+Date\b/,
+      pattern: new RegExp(`\\bnew\\s+${global}Date\\b`),
       message:
-        // Names the IMPORT, because `Timestamp` is not a global. Without it the remedy
-        // produced a second error — `Timestamp is not defined` — which is the
-        // errors-as-curriculum principle failing in the one place it matters most: the
-        // diagnostic IS the teaching moment, and following it verbatim did not work.
         '`new Date()` is not allowed in TJS — the Date object is mutable and ' +
         'timezone-dependent.\n\n' +
-        "  import { Timestamp } from 'tjs-lang'\n" +
-        '  const t = Timestamp.now()          // wall-clock, epoch ms\n' +
-        '  const t = Timestamp.from(iso)      // parse\n\n' +
-        'Or `performance.now()` for a monotonic counter — no import needed. ' +
-        'To keep Date deliberately: `LegacyDate(x)` — named and greppable, ' +
+        remedy +
+        ' To keep Date deliberately: `LegacyDate(x)` — named and greppable, ' +
         'like every other escape in this language.',
-    },
-  ]
-  const warns = [
-    {
-      pattern: /\bDate\.now\b/,
-      message:
-        'Date.now() is safe (it returns a number). Timestamp.now() is a drop-in with the same type and meaning; performance.now() is better for elapsed time, being monotonic and unaffected by clock changes.',
-    },
-    {
-      pattern: /\bDate\.parse\b/,
-      message:
-        'Date.parse() returns a number and is safe, but its parsing of non-ISO input is implementation-defined. Prefer Timestamp.parse() when you want a timestamp value.',
-    },
-    {
-      pattern: /\bDate\.UTC\b/,
-      message:
-        'Date.UTC() returns a number and is safe. Timestamp.from() is preferred when you want a timestamp value rather than milliseconds.',
     },
   ]
 
@@ -5691,8 +5686,46 @@ export function validateNoDate(source: string, warnings?: string[]): string {
   for (const { pattern, message } of errors) {
     rejectAll(source, scan, pattern, message)
   }
-  for (const { pattern, message } of warns) {
-    if (pattern.test(scan)) warnings?.push(message)
+
+  // `Date(…)` CALLED (#4584). It was the one raw spelling that got through, and the worst one:
+  // without `new`, Date ignores its arguments and returns the current time as a string, so
+  // `Date(0)` is not the epoch. Not a member call (`o.Date(…)`), not `LegacyDate(…)`, not
+  // `new Date(…)` (the rule above) and not a declaration (`function Date(`). An ALIAS
+  // (`const D = Date; D(0)`) is not caught: that needs value flow, and DOCS-TJS says so.
+  //
+  // A WARNING, not a refusal, because of PRINCIPLES.md's second hard invariant: every legal
+  // AJS source is legal TJS. In AJS `Date(x)` is the date factory, so refusing it here would
+  // make AJS-legal source TJS-illegal. A counted warning still fails `--max-warnings 0`.
+  //
+  // The `new`/`function` exclusion is checked here rather than in a lookbehind: `\s+` inside a
+  // lookbehind rescans a whitespace run from every position in it.
+  if (warnings) {
+    const lines = new Set<number>()
+    for (const m of scan.matchAll(
+      new RegExp(`(?<![\\w$.])${global}Date\\s*\\(`, 'g')
+    )) {
+      let k = m.index! - 1
+      while (k >= 0 && /\s/.test(scan[k])) k--
+      if (
+        /(?:^|[^\w$])(?:new|function)$/.test(
+          scan.slice(Math.max(0, k - 8), k + 1)
+        )
+      )
+        continue
+      lines.add(locAt(source, m.index!).line)
+    }
+    if (lines.size)
+      warnings.push(
+        `Line ${[...lines].join(
+          ', '
+        )}: \`Date(…)\` called without \`new\` ignores its ` +
+          'arguments and returns the current time as a string, so `Date(0)` is not the ' +
+          'epoch. (In AJS, `Date(x)` is the date factory; in a .tjs file it is ' +
+          'JavaScript’s Date.)\n\n' +
+          remedy +
+          ' For a real Date object: `LegacyDate(x)`. For the string `Date()` returns: ' +
+          '`LegacyDate().toString()`.'
+      )
   }
 
   return source
@@ -6475,6 +6508,25 @@ export function transformLetTypeAnnotations(source: string): {
     result = result.slice(0, r.start) + r.replacement + result.slice(r.end)
   }
   return { source: result, annotations }
+}
+
+/**
+ * The colon example written after a `let` name in the USER's source, or `undefined` when
+ * the name is not followed by one. `at` is the offset just past the name.
+ *
+ * `transformLetTypeAnnotations` returns its annotations keyed by NAME, which is all the
+ * transform needs but cannot tell two lets with one name apart: a `let t: 0` in one function
+ * made an unannotated `let t = null` in another count as typed (#4233). The linter asks per
+ * declaration with this, reading exactly the text the transform would have read.
+ */
+export function letExampleAt(source: string, at: number): string | undefined {
+  let k = at
+  while (k < source.length && /\s/.test(source[k])) k++
+  if (source[k] !== ':' || source[k + 1] === ':') return undefined
+  let exStart = k + 1
+  while (exStart < source.length && /[ \t]/.test(source[exStart])) exStart++
+  const exEnd = scanExampleEnd(source, exStart)
+  return exEnd > exStart ? source.slice(exStart, exEnd).trim() : undefined
 }
 
 /**

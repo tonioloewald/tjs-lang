@@ -92,6 +92,41 @@ bun src/cli/tjs.ts emit file.tjs    # Output transpiled JS
 bun src/cli/tjs.ts types file.tjs   # Output type metadata
 ```
 
+### Lint warnings and `tjs-ignore`
+
+`tjs check` also lints `.tjs` files (`lint()` from `tjs-lang/lang` does the same from code).
+Its warnings count against `--max-warnings`. The rules:
+
+| rule                         | warns about                                                            |
+| ---------------------------- | ---------------------------------------------------------------------- |
+| `no-unused-vars`             | a variable or parameter that is never read (exports count as read)     |
+| `no-unreachable`             | a statement after a `return` in the same block                         |
+| `safe-assign-let-needs-type` | `let x` with no value and no colon example                             |
+| `safe-assign-no-nullish`     | `null` or `undefined` assigned to a `let` whose example does not allow it |
+| `safe-assign-type-mismatch`  | a value of another type assigned to an annotated `let` (`let n: 0 = 0` then `n = 'x'`) |
+| `dict-default-excess-key`    | a key a dictionary-default parameter does not declare (usually a typo) |
+
+When a warning is wrong for one line, silence it there and say why:
+
+```javascript
+const unused = 1 // tjs-ignore no-unused-vars: kept for the next commit
+
+// tjs-ignore no-unused-vars, safe-assign-let-needs-type: scratch state for the demo
+let scratch
+```
+
+The comment applies to its own line when it follows code, or to the line directly below it
+when it stands alone; a block comment (`/* tjs-ignore … */`) works the same way. The reason
+is required. A suppression with no reason, with a rule name that does not exist, or that
+matches no warning (a stale one, left behind after the code changed) is itself a counted
+warning. Suppressed warnings are not counted, and `tjs check` prints how many it suppressed,
+by rule. There is no configuration file and no way to turn a rule off for a whole file.
+
+`tjs-ignore` is for lint warnings only. Compiler warnings (the `switch` advisory, for
+example) cannot be suppressed. And `unsafe` is not a lint suppression: it is the spelling
+for keeping a construct TJS refuses (deprecated in favour of the named escapes such as
+`LegacyDate(x)`), and only the compiler reads it.
+
 ---
 
 ## Syntax
@@ -355,6 +390,15 @@ To keep a real `Date` deliberately, use the named escape:
 ```typescript
 const d = LegacyDate(0)
 ```
+
+`new Date(…)` (also as `new globalThis.Date(…)`) is refused. `Date(…)` called without `new`
+is a warning, which `--max-warnings 0` counts: JavaScript's `Date` called as a function
+ignores its arguments and returns the current time as a string, so `Date(0)` is not the
+epoch. It is a warning rather than a refusal because in AJS `Date(x)` is the date factory,
+and AJS source must stay legal TJS. `LegacyDate(x)` is the Date object; `LegacyDate().toString()`
+is the string `Date()` returns. The check reads the source, so it does not follow an alias:
+`const D = Date; D(0)` is not caught. `Date.now()`, `Date.parse()` and `Date.UTC()` return
+numbers and are allowed without comment.
 
 ### Module Safety Directive
 
@@ -680,6 +724,11 @@ silently skips the body; see [Classes in the syntax reference](TJS-SYNTAX.md).
 forms are indistinguishable, so the keyword was decoration with the look of
 significance. There is no escape, because none is needed: drop the `new`. Built-ins are
 untouched — `new Float32Array(4)` is mandatory and still required.
+
+Nothing warns about `new` anywhere else: not on a built-in (`Map()`, `Set()`, `Promise()` and
+the typed arrays throw without it), and not on a class imported from another module, which
+the compiler cannot see. (The `no-explicit-new` lint rule that did warn was retired in
+0.14.1: every case it could still reach was one of these.)
 
 **What gets wrapped:** Only `class` declarations in your `.tjs` file.
 Specifically:

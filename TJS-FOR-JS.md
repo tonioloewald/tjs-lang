@@ -298,12 +298,18 @@ TJS classes are callable as functions:
 // JavaScript
 const p = new Point(10, 20)
 
-// TJS - both work, but the clean form is preferred
-const p1 = Point(10, 20) // works
-const p2 = new Point(10, 20) // also works (linter warns)
+// TJS, where Point is a class declared in this file
+const p1 = Point(10, 20) // the TJS way
+const p2 = new Point(10, 20) // compile error: the two forms are identical, so drop `new`
 ```
 
 This is cleaner and more consistent with functional style. Under the hood, TJS uses a Proxy to auto-construct when you call a class as a function.
+
+Only classes declared in `.tjs` files are wrapped. A TJS class imported from another
+module can be called either way. Built-in constructors are untouched, so `new` is still
+required for them: `Map()`, `Set()`, `Promise()`, the typed arrays and `TextEncoder()` throw
+without it, and `Date()` returns a string. Nothing warns about `new` on a built-in or an
+imported class.
 
 ### 7. `const` for Free
 

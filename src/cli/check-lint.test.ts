@@ -59,6 +59,77 @@ describe('tjs check runs the linter', () => {
   })
 })
 
+/**
+ * #4233: upgrading tosijs-native from 0.14.0-rc.9 to 0.14.0 took `tjs check src
+ * --max-warnings 0` from 0 warnings to 38 with no source change (205 over the project):
+ * exported names "unused", diagnostics on code generated from `Type` blocks, names shared by
+ * sibling functions "unused", and `no-explicit-new` on every built-in. This is the reduced
+ * file, through the CLI, at the gate the reporter runs.
+ */
+describe('tjs check --max-warnings 0 on a clean native file (#4233)', () => {
+  const CLEAN = `export const NAMES = ['a', 'b']
+export const TARGETS = ['web']
+
+export function first(names: ['']):! '' { const head = names[0]; return \`\${head}!\` }
+
+export Type Name {
+  description: 'n'
+  predicate(x) { return NAMES.includes(x) }
+}
+
+export Type Target {
+  description: 'a store'
+  example: 'web'
+  predicate(x) { return TARGETS.includes(x) }
+}
+
+export function configProblems(config: { appId: '' }):! [''] {
+  const problems = []
+  if (!config.appId) problems.push('appId')
+  return problems
+}
+
+export function defineConfig(config: { appId: '' }):! { appId: '' } {
+  const problems = configProblems(config)
+  if (problems.length > 0) throw new Error(problems.join('; '))
+  return config
+}
+
+export function collect(items: ['']):! [''] {
+  const seen = new Set()
+  const map = new Map()
+  for (let i = 0; i < items.length; i++) { seen.add(items[i]); map.set(i, items[i]) }
+  return [...seen]
+}
+
+let timer: 0 | null = null
+export function stop() { if (timer != null) timer = null }
+`
+
+  it('reports nothing and passes', () => {
+    const r = check(file('clean.tjs', CLEAN), '--max-warnings', '0')
+    expect(r.err).toBe('')
+    expect(r.code).toBe(0)
+  })
+
+  it('a real unused local still counts, at the line written', () => {
+    const r = check(
+      file(
+        'dirty.tjs',
+        `${CLEAN}export function g() {\n  const leftover = 1\n  return 2\n}\n`
+      ),
+      '--max-warnings',
+      '0'
+    )
+    expect(r.err).toContain(
+      `line ${
+        CLEAN.split('\n').length + 1
+      }: 'leftover' is declared but never used`
+    )
+    expect(r.code).toBe(1)
+  })
+})
+
 it('a directive line does not shift later line numbers', () => {
   const src = `TjsStrict\n\nfunction f(x: 0) { return x }\n`
   const code = tjs(src, { filename: 'ln.tjs' }).code

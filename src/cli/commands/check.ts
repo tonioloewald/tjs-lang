@@ -55,16 +55,18 @@ export async function check(
     // `--max-warnings 0` over a directory means something different from what it says.
     let total = 0
     let failed = false
+    const suppressed = new Map<string, number>()
     for (const f of files) {
       // Signature narration is OFF over a directory unless asked for. `check tjs-src`
       // (two files) printed 59 lines, 56 of them signatures — and this is the command CI
       // and agents run, where the answer is "did anything fail?" and every extra line is
       // something to scroll past. `--verbose` restores it; a single file still narrates,
       // because there the signatures ARE the output you came for.
-      const n = await checkOne(f, options.verbose === true)
+      const n = await checkOne(f, options.verbose === true, suppressed)
       if (n === null) failed = true
       else total += n
     }
+    reportSuppressed(suppressed)
     if (failed) process.exit(1)
     enforceMaxWarnings(total, options.maxWarnings)
     return
@@ -75,13 +77,34 @@ export async function check(
   // silently turned the signature line off — a flag about WARNING BUDGETS quietly
   // controlling OUTPUT VERBOSITY, while the help text asserted it could not happen.
   // `--verbose` is the narration control; `--max-warnings` is not.
-  const count = await checkOne(file, true)
+  const suppressed = new Map<string, number>()
+  const count = await checkOne(file, true, suppressed)
+  reportSuppressed(suppressed)
   if (count === null) process.exit(1)
   enforceMaxWarnings(count, options.maxWarnings)
 }
 
+/**
+ * Suppressed warnings leave the `--max-warnings` count but not the output (#4566): one line
+ * per run says how many, by rule, so a growing pile of `tjs-ignore` stays visible.
+ */
+function reportSuppressed(byRule: Map<string, number>): void {
+  const total = [...byRule.values()].reduce((a, b) => a + b, 0)
+  if (!total) return
+  const rules = [...byRule].map(([rule, n]) => `${rule} ×${n}`).join(', ')
+  console.error(
+    `${total} warning${
+      total === 1 ? '' : 's'
+    } suppressed by tjs-ignore (${rules})`
+  )
+}
+
 /** Check one file. Returns its warning count, or `null` if it failed to parse. */
-async function checkOne(file: string, verbose = true): Promise<number | null> {
+async function checkOne(
+  file: string,
+  verbose = true,
+  suppressed: Map<string, number> = new Map()
+): Promise<number | null> {
   // The `#!` line is handled in `preprocess`, where every command reaches it. It used to be
   // blanked HERE, which is why `check` accepted bin scripts that `emit`/`run`/`types`/`test`
   // rejected outright.
@@ -124,13 +147,18 @@ async function checkOne(file: string, verbose = true): Promise<number | null> {
     // runs on native .tjs files: it existed and nothing in the CLI called it (2026-11-14).
     // Plain .js keeps JavaScript's rules. Under `TjsStrict` safe-assign and excess dictionary
     // keys are ERRORS, which fail the check.
-    const lintDiagnostics =
+    const linted =
       dialectForSource(file, source) === 'tjs'
         ? lint(source, {
             filename: file,
             strict: !!preprocess(source).tjsModes?.tjsStrict,
-          }).diagnostics
-        : []
+          })
+        : { diagnostics: [], suppressed: [] }
+    const lintDiagnostics = linted.diagnostics
+    // An `info` note is neither printed nor counted, so silencing one is not worth a mention.
+    for (const d of linted.suppressed ?? [])
+      if (d.severity !== 'info')
+        suppressed.set(d.rule, (suppressed.get(d.rule) ?? 0) + 1)
     const lintErrors = lintDiagnostics.filter((d) => d.severity === 'error')
     const lintText = (d: (typeof lintDiagnostics)[number]) =>
       `${d.line ? `line ${d.line}: ` : ''}${d.message} (${d.rule})`

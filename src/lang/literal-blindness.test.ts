@@ -304,6 +304,23 @@ describe('literal blindness — a trigger inside a literal is not structure', ()
       )
     })
 
+    it('`tjs-ignore` in a string or template is text, not a suppression (#4566)', () => {
+      // The suppression scanner reads COMMENTS. A string that quotes the syntax, as docs and
+      // generators do, must neither suppress the warning on its line nor be reported stale.
+      const src = [
+        "export const doc = '// tjs-ignore no-unused-vars: example'",
+        'export function f() {',
+        '  const leftover = `/* tjs-ignore no-unused-vars: in a template */`',
+        '  return 1',
+        '}',
+      ].join('\n')
+      const r = lint(src)
+      expect(r.diagnostics.map((d) => `${d.line}:${d.rule}`)).toEqual([
+        '3:no-unused-vars',
+      ])
+      expect(r.suppressed).toEqual([])
+    })
+
     it('still flags an unguarded one', () => {
       // `new Foo()` on a locally-declared class became a COMPILE ERROR, so the linter
       // now reports the parse failure rather than the `no-explicit-new` suggestion.

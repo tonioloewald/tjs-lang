@@ -272,15 +272,15 @@ accepted as JavaScript. A `.tjs` file opts into the stricter rules below, uncond
 | truthiness                                         | a boxed `false` (`Object(false)`) is falsy                                             |
 | statements                                         | a line starting with `(`, `[` or `` ` `` begins a new statement (see below)            |
 | classes                                            | called without `new`; `new` on a class declared in the file is an error                |
-| `Date`                                             | `new Date` is not allowed; use `LegacyDate(x)`, or `Timestamp` from `tjs-lang`          |
+| `Date`                                             | `new Date` is not allowed and `Date(…)` warns; use `LegacyDate(x)`, or `Timestamp` from `tjs-lang` |
 | `var`                                              | not allowed; use `const` or `let`                                                      |
 | `eval()`                                           | not allowed; `Eval()` is the sandboxed form (`new Function` is a warning)              |
 | object-literal parameter defaults                  | dictionaries: per-member defaults, merged on a partial argument, validated             |
 | a first bare assignment to an undeclared `Capital` | becomes `const`                                                                        |
 
 `Timestamp` is TJS's date type (see [Built-in Types](/built-in-types/)), and `Eval()` runs
-code in a sandbox (see [Safe Eval](/safe-eval/)). `Date.now()` is allowed, because it
-returns a number; the compiler suggests `Timestamp.now()` or `performance.now()`.
+code in a sandbox (see [Safe Eval](/safe-eval/)). `Date.now()`, `Date.parse()` and
+`Date.UTC()` are allowed without comment, because they return numbers.
 
 There is no per-file switch for these rules. Older versions had nine mode directives that
 turned rules on one at a time; they were removed, and writing one now is an error that
