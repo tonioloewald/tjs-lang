@@ -185,7 +185,9 @@ JSDoc, nor the generated `.md`. That is a gap, listed at the end.
 | TJS                                  | In the `.d.ts`                                                                                                                         |
 | ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
 | `function f(a: 0, b: '')`            | `declare function f(a: number, b: string)`. A parameter with a default is optional (`by?: number`). With no return example, the declared return type is `any`; `:! 0` gives `number` without a tested value. |
+| `async function f(): 0`              | `declare function f(): Promise<number>`, for async arrows and methods too; with no return example, `Promise<any>`. A return type that already is a Promise is not wrapped again. |
 | Object example `{ x: 0.0 }`          | An object type, `{ x: number }`.                                                                                                       |
+| A member `y: 0 \| undefined`         | An optional member, `y?: number \| undefined`: the check accepts the object without it. It keeps `\| undefined` because an explicit `undefined` is accepted too, which `y?: number` refuses under `exactOptionalPropertyTypes`. |
 | Dictionary default `opts = { digits: 1 }` | The parameter and every member are optional (`opts?: { digits?: number }`), at every depth, because a caller may pass any subset.  |
 | Literal union in a parameter         | The same union: `m: 'on' \| 'off'` stays `"on" \| "off"`.                                                                              |
 | `Type Point`                         | A type alias **and** a value of the same name, so `Point` works as a type and `Point.check(x)` compiles.                               |

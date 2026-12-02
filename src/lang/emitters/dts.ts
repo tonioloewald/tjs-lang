@@ -46,6 +46,62 @@ let KNOWN_TYPE_NAMES: Set<string> = new Set()
  */
 let APPLIED_GENERICS: Map<string, string> = new Map()
 
+/**
+ * Local Types whose example admits `undefined` (`Type Opt = '' | undefined`): a member typed by
+ * one may be MISSING at run time, so it is declared optional (#4591). Set per call.
+ */
+let OPTIONAL_TYPE_NAMES: Set<string> = new Set()
+
+/**
+ * Local Types that already ARE a Promise (`Type Pending { // TS: Promise<string> }`), so an
+ * async function returning one is not declared `Promise<Promise<…>>` (#4590). Set per call.
+ */
+let PROMISE_TYPE_NAMES: Set<string> = new Set()
+
+/**
+ * Does a value of this type admit `undefined`? Then an object member of it may be absent:
+ * the runtime accepts `{}` for `{ b: 0 | undefined }` (example-kinds.test.ts, "T | undefined
+ * optional"). `null` does NOT: a missing `{ a: 0 | null }` member is refused.
+ */
+function admitsUndefined(td: TypeDescriptor | undefined): boolean {
+  if (!td) return false
+  if (td.kind === 'undefined') return true
+  if (td.kind === 'union') return (td.members ?? []).some(admitsUndefined)
+  const named =
+    (td as any).unresolved ??
+    (td.kind === 'declared' ? td.typeName?.split('(')[0].trim() : undefined)
+  return named !== undefined && OPTIONAL_TYPE_NAMES.has(String(named))
+}
+
+/**
+ * The declared return type of a function a caller CALLS: an async function's is a Promise of
+ * what it returns (#4590), unless that already is a Promise; a generator's is left alone.
+ */
+function callerReturn(
+  rendered: string,
+  isAsync: boolean | undefined,
+  isGenerator: boolean | undefined
+): string {
+  if (!isAsync || isGenerator) return rendered
+  return isPromiseType(rendered) ? rendered : `Promise<${rendered}>`
+}
+
+/** `Promise<…>` at the top level, or the name of a local Type that is one. */
+function isPromiseType(rendered: string): boolean {
+  const t = rendered.trim()
+  if (PROMISE_TYPE_NAMES.has(t)) return true
+  if (!t.startsWith('Promise<') || !t.endsWith('>')) return false
+  // The `<` after `Promise` must close at the very end: `Promise<A> | Promise<B>` is a union.
+  // (The `>` of an arrow's `=>` is not a bracket.)
+  let depth = 0
+  for (let i = 'Promise'.length; i < t.length; i++) {
+    if (t[i] === '<') depth++
+    else if (t[i] === '>' && t[i - 1] !== '=' && --depth === 0)
+      return i === t.length - 1
+  }
+  return false
+}
+
 /** Imports and re-exports of a module, read from its EMITTED JavaScript. */
 function moduleLinks(code: string): {
   imports: Map<string, { source: string; imported: string }>
@@ -177,8 +233,14 @@ export function typeDescriptorToTS(td: TypeDescriptor): string {
       break
     case 'object':
       if (td.shape && Object.keys(td.shape).length > 0) {
+        // A member that admits `undefined` may be absent at run time, so it is optional
+        // (#4591). It KEEPS `| undefined`: the runtime also accepts an explicit undefined,
+        // which `b?: number` alone refuses under `exactOptionalPropertyTypes`.
         const fields = Object.entries(td.shape)
-          .map(([k, v]) => `${k}: ${typeDescriptorToTS(v)}`)
+          .map(
+            ([k, v]) =>
+              `${k}${admitsUndefined(v) ? '?' : ''}: ${typeDescriptorToTS(v)}`
+          )
           .join('; ')
         base = `{ ${fields} }`
       } else {
@@ -278,13 +340,18 @@ function isValidParam(text: string): boolean {
   }
 }
 
-/** `{ w: number; h?: number }` from member descriptors; a defaulted member is optional. */
+/**
+ * `{ w: number; h?: number }` from member descriptors. A defaulted member is optional, and so
+ * is one whose type admits `undefined` (#4591): the runtime accepts it missing.
+ */
 function membersToTS(members: Array<[string, any]>): string {
   return `{ ${members
     .map(
       ([k, p]) =>
         `${k}${
-          !p.required && p.default !== undefined ? '?' : ''
+          (!p.required && p.default !== undefined) || admitsUndefined(p.type)
+            ? '?'
+            : ''
         }: ${typeDescriptorToTS(p.type)}`
     )
     .join('; ')} }`
@@ -314,7 +381,11 @@ function functionDeclToTS(
   // `(w: number, h: number)`: that told TypeScript consumers to call `area(2, 3)`, which the
   // runtime refuses, and refused the correct `area({ w: 2, h: 3 })`.
   if ((info as any).isDestructuredParam) {
-    const returnType = info.returns ? typeDescriptorToTS(info.returns) : 'any'
+    const returnType = callerReturn(
+      info.returns ? typeDescriptorToTS(info.returns) : 'any',
+      info.async,
+      info.generator
+    )
     const prefix = exported
       ? isDefault
         ? 'export default function'
@@ -370,7 +441,12 @@ function functionDeclToTS(
     })
     .join(', ')
 
-  const returnType = info.returns ? typeDescriptorToTS(info.returns) : 'any'
+  // An async function's caller gets a Promise (#4590).
+  const returnType = callerReturn(
+    info.returns ? typeDescriptorToTS(info.returns) : 'any',
+    info.async,
+    info.generator
+  )
   const prefix = exported
     ? isDefault
       ? 'export default function'
@@ -553,6 +629,10 @@ interface ClassInfo {
     kind: 'get' | 'set' | 'method'
     /** Declared `static`: on the class, not its instances. */
     isStatic: boolean
+    /** `async`: a caller gets a Promise (#4590). */
+    isAsync?: boolean
+    /** A generator (`*name()`): a caller gets an iterator, not the return type. */
+    isGenerator?: boolean
   }[]
 }
 
@@ -650,18 +730,23 @@ function detectClasses(source: string): Map<string, ClassInfo> {
           // so codegen walks straight around the hole.
           // Modifiers before a member's name (#3620): the scan matched `name(`, so
           // `static of(…)` skipped `static` and declared `of` an INSTANCE method, and a
-          // consumer's `Box.of(2)` failed with TS2339. `async` and a generator's `*` change
-          // nothing in the declaration's shape and are skipped. (`static {` is a static
-          // initialization block, not a modifier: the brace scan handles it.)
+          // consumer's `Box.of(2)` failed with TS2339. `async` makes the return a Promise
+          // (#4590: it was skipped as changing nothing, so `async load(): 0` was declared
+          // `load(): number`), and a generator's `*` keeps it from being one. (`static {` is a
+          // static initialization block, not a modifier: the brace scan handles it.)
           // A loop over single modifiers, not one repeated group: a nested quantifier is the
           // shape src/self-redos.test.ts keeps out of our own regexes.
           let isStatic = false
+          let isAsync = false
+          let isGenerator = false
           for (;;) {
             const mod = classBody
               .slice(pos)
               .match(/^(static|async)\s+(?=[A-Za-z_$*])|^\*\s*/)
             if (!mod) break
             if (mod[1] === 'static') isStatic = true
+            else if (mod[1] === 'async') isAsync = true
+            else isGenerator = true
             pos += mod[0].length
           }
           const accessorMatch = classBody
@@ -701,7 +786,15 @@ function detectClasses(source: string): Map<string, ClassInfo> {
               const afterParen = classBody.slice(j).match(/^\s*:\s*(.+?)\s*\{/)
               const returnType = afterParen ? afterParen[1].trim() : null
 
-              methods.push({ name, params, returnType, kind, isStatic })
+              methods.push({
+                name,
+                params,
+                returnType,
+                kind,
+                isStatic,
+                isAsync,
+                isGenerator,
+              })
               pos = j
               continue
             }
@@ -1106,7 +1199,22 @@ export function generateDTS(
   const links = moduleLinks(result.code ?? '')
   const savedKnown = KNOWN_TYPE_NAMES
   const savedApplied = APPLIED_GENERICS
+  const savedOptional = OPTIONAL_TYPE_NAMES
+  const savedPromise = PROMISE_TYPE_NAMES
   KNOWN_TYPE_NAMES = new Set([...typeDecls.keys(), ...links.imports.keys()])
+  // Local Types that admit `undefined` (#4591) or already are a Promise (#4590).
+  OPTIONAL_TYPE_NAMES = new Set()
+  PROMISE_TYPE_NAMES = new Set()
+  for (const [name, ex] of typeDecls) {
+    if (ex.startsWith('__ts__:')) {
+      if (isPromiseType(ex.slice(7))) PROMISE_TYPE_NAMES.add(name)
+    } else if (
+      ex.trim() === 'undefined' ||
+      (hasTopLevelPipe(ex) &&
+        splitOnPipe(ex).some((m) => m.trim() === 'undefined'))
+    )
+      OPTIONAL_TYPE_NAMES.add(name)
+  }
   try {
     const classes = detectClasses(source)
     const generics = detectGenerics(source)
@@ -1215,7 +1323,12 @@ export function generateDTS(
             // exactly right for the `input.value = 42` shape: reads narrow, writes wide.
             lines.push(`  ${st}set ${method.name}(${mParams || 'value: any'});`)
           } else {
-            lines.push(`  ${st}${method.name}(${mParams}): ${mReturn};`)
+            const ret = callerReturn(
+              mReturn,
+              method.isAsync,
+              method.isGenerator
+            )
+            lines.push(`  ${st}${method.name}(${mParams}): ${ret};`)
           }
         }
         lines.push(`}`)
@@ -1494,6 +1607,8 @@ export function generateDTS(
   } finally {
     KNOWN_TYPE_NAMES = savedKnown
     APPLIED_GENERICS = savedApplied
+    OPTIONAL_TYPE_NAMES = savedOptional
+    PROMISE_TYPE_NAMES = savedPromise
   }
 }
 

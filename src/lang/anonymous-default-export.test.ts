@@ -70,12 +70,14 @@ describe('anonymous export default — what it publishes', () => {
 
   it('its .d.ts declares a default export, not a named one', async () => {
     const { generateDTS } = await import('./emitters/dts')
-    for (const src of [
-      'export default function (x: 0) { return x }',
-      'export default async function (x: 0) { return x }',
+    // The async one returns a Promise (#4590): it was `: any` here, which said nothing
+    // wrong only because `any` says nothing at all.
+    for (const [src, ret] of [
+      ['export default function (x: 0) { return x }', 'any'],
+      ['export default async function (x: 0) { return x }', 'Promise<any>'],
     ]) {
       const dts = generateDTS(tjs(src, { runTests: false }), src).trim()
-      expect(dts).toBe('export default function(x: number): any;')
+      expect(dts).toBe(`export default function(x: number): ${ret};`)
     }
   })
 

@@ -53,7 +53,11 @@ const CLI = join(import.meta.dir, '..', 'cli', 'tjs.ts')
 let caseCounter = 0
 
 /** Compile a `.d.ts` in isolation and return its diagnostics as readable strings. */
-function diagnose(dts: string): string[] {
+function diagnose(
+  dts: string,
+  /** Extra compiler options, e.g. `exactOptionalPropertyTypes` (#4591). */
+  extra: ts.CompilerOptions = {}
+): string[] {
   // A UNIQUE name per case. `oldProgram` reuses any file the host reports as unchanged,
   // and every case previously shared one virtual path — so TypeScript reused the PREVIOUS
   // case's content and 7 of 10 tests checked the wrong source. Unique names leave only the
@@ -79,6 +83,7 @@ function diagnose(dts: string): string[] {
     moduleResolution: ts.ModuleResolutionKind.Bundler,
     module: ts.ModuleKind.ESNext,
     lib: ['lib.es5.d.ts'],
+    ...extra,
   }
   const host = ts.createCompilerHost(options)
   const original = host.getSourceFile.bind(host)
@@ -792,5 +797,157 @@ const n: string = 1 as A`,
       ),
       expect.stringContaining('TS2322'),
     ])
+  })
+})
+
+/**
+ * An async function returns a Promise (#4590). The declared return type was the resolved
+ * value's, so `export async function current(): Fix | null` was `current(): Fix | null`: a
+ * TypeScript caller writing `await current()` got the right type by accident, and
+ * `current().latitude` compiled. Async arrows and async methods the same. A return type that
+ * is already a Promise is not wrapped twice, and an async GENERATOR is not a Promise at all.
+ */
+describe('async functions return a Promise in the .d.ts (#4590)', () => {
+  const FIX = `export Type Fix {
+  description: 'one position'
+  example: { latitude: 0.0, longitude: 0.0, at: 0 }
+}
+export async function current(): Fix | null { return null }`
+
+  it("the card's repro: Promise<Fix | null>", () => {
+    const dts = dtsFor(FIX)
+    expect(dts).toContain(
+      'export declare function current(): Promise<Fix | null>;'
+    )
+    expect(
+      diagnose(`${dts}
+const lat: Promise<number | undefined> = current().then((f) => f?.latitude)
+`)
+    ).toEqual([])
+    // The mistake the old declaration allowed must not compile.
+    expect(diagnose(`${dts}\nconst bad = current().latitude\n`).join()).toMatch(
+      /TS2339/
+    )
+  })
+
+  it('async arrows, async methods and an unannotated async function', () => {
+    const dts = dtsFor(`export const arrow = async (x: 0): '' => 'a'
+export async function bare(x: 0) { return x }
+export function plain(x: 0): 0 { return x }
+export class Svc {
+  async load(id: ''): 0 { return 1 }
+  static async make(): '' { return 'a' }
+}`)
+    expect(dts).toContain(
+      'export declare function arrow(x: number): Promise<string>;'
+    )
+    expect(dts).toContain(
+      'export declare function bare(x: number): Promise<any>;'
+    )
+    expect(dts).toContain('export declare function plain(x: number): number;')
+    expect(dts).toContain('load(id: string): Promise<number>;')
+    expect(dts).toContain('static make(): Promise<string>;')
+    expect(
+      diagnose(`${dts}
+const a: Promise<string> = arrow(1)
+const b: Promise<number> = new Svc().load('x')
+const c: Promise<string> = Svc.make()
+const d: number = plain(1)
+`)
+    ).toEqual([])
+    expect(
+      diagnose(`${dts}\nconst n: number = new Svc().load('x')\n`)
+    ).not.toEqual([])
+  })
+
+  it('a return type that is already a Promise is not wrapped again', () => {
+    // `fromTS` writes `type Pending = Promise<string>` as a `// TS:` Type, and an async
+    // function returning it as `:! Pending`: Promise<Pending> would be Promise<Promise<…>>.
+    const dts = dtsFor(`export Type Pending {
+  // TS: Promise<string>
+}
+export async function wait():! Pending { return 'x' }`)
+    expect(dts).toContain('export declare function wait(): Pending;')
+    expect(
+      diagnose(
+        `${dts}\nconst n: Promise<number> = wait().then((s) => s.length)\n`
+      )
+    ).toEqual([])
+  })
+
+  it('an async generator is not declared as a Promise', () => {
+    const dts = dtsFor(`export async function* ticks(n: 0) { yield n }`)
+    expect(dts).not.toContain('Promise<')
+    expect(diagnose(dts)).toEqual([])
+  })
+})
+
+/**
+ * A member that admits `undefined` is OPTIONAL (#4591). `{ background: false | undefined }`
+ * accepts an object without `background` at run time (example-kinds.test.ts: "T | undefined
+ * optional"), but was declared `background: boolean | undefined`, a REQUIRED key, so a
+ * TypeScript caller passing `{ reason: 'x' }` failed to compile. It is
+ * `background?: boolean | undefined`: the `| undefined` stays because the runtime also accepts
+ * an EXPLICIT `undefined`, which `?: boolean` alone refuses under
+ * `exactOptionalPropertyTypes`. A `null` member is NOT optional (the runtime refuses a missing
+ * one), and a member typed by a local Type that admits `undefined` is.
+ */
+describe('members that admit undefined are optional in the .d.ts (#4591)', () => {
+  const LOC = `export Type LocationDeclaration {
+  description: 'location, with the reason the player is shown'
+  example: { reason: 'To record your walk', background: false | undefined, approximate: false | undefined }
+}
+export function show(loc: LocationDeclaration) { return 1 }`
+
+  it("the card's repro: background?: boolean | undefined", () => {
+    const dts = dtsFor(LOC)
+    expect(dts).toContain(
+      'export type LocationDeclaration = { reason: string; background?: boolean | undefined; approximate?: boolean | undefined };'
+    )
+    const ok = `show({ reason: 'x' })
+show({ reason: 'x', background: true })
+show({ reason: 'x', background: undefined })
+const l: LocationDeclaration = { reason: 'x' }`
+    expect(diagnose(`${dts}\n${ok}\n`)).toEqual([])
+    // ...and under exactOptionalPropertyTypes, an explicit undefined (which the runtime
+    // accepts) still compiles.
+    expect(
+      diagnose(`${dts}\n${ok}\n`, { exactOptionalPropertyTypes: true })
+    ).toEqual([])
+    // The required member is still required, and the member types still mean something.
+    expect(diagnose(`${dts}\nshow({})\n`)).not.toEqual([])
+    expect(
+      diagnose(`${dts}\nshow({ reason: 'x', background: 1 })\n`)
+    ).not.toEqual([])
+  })
+
+  it('inline object parameters, destructured members and list items', () => {
+    const dts =
+      dtsFor(`export function h(o: { x: 0, y: 0 | undefined }) { return 1 }
+export function d({ a: 0, b: 0 | undefined }) { return 1 }
+export function arr(xs: [{ v: 0 | undefined }]) { return 1 }`)
+    expect(
+      diagnose(`${dts}
+h({ x: 1 })
+d({ a: 1 })
+arr([{}, { v: 2 }])
+`)
+    ).toEqual([])
+    expect(diagnose(`${dts}\nh({ y: 1 })\n`)).not.toEqual([])
+  })
+
+  it('a member typed by a local Type that admits undefined is optional; a null one is not', () => {
+    const dts = dtsFor(`Type Opt = '' | undefined
+export Type T2 { example: { o: Opt, n: 0 } }
+export Type N { example: { a: 0 | null } }`)
+    expect(diagnose(`${dts}\nconst t: T2 = { n: 1 }\n`)).toEqual([])
+    expect(diagnose(`${dts}\nconst n: N = {}\n`).join()).toMatch(/TS2741/)
+  })
+
+  it('dictionary-default members stay optional (pinned)', () => {
+    const dts = dtsFor(
+      `export function g(opts = { x: 0, y: { z: 0 } }) { return 1 }`
+    )
+    expect(diagnose(`${dts}\ng({})\ng({ y: {} })\ng()\n`)).toEqual([])
   })
 })
