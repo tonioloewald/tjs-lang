@@ -534,14 +534,26 @@ export function preprocess(
     // After the declaration it applies, never before it — `const Box = …` is in the
     // temporal dead zone until its own line runs, so prepending threw
     // "Cannot access 'Box' before initialization" at module load.
-    const decl = source.indexOf(`const ${h.head} =`)
+    // Found and measured over the literal-masked view, so neither a string that spells the
+    // declaration nor a bracket in a string or regex inside it can move the insertion.
+    const masked = maskLiterals(source)
+    const decl = masked.indexOf(`const ${h.head} =`)
     if (decl === -1) {
       source = `${source}\n${h.text}`
       continue
     }
-    const eol = source.indexOf('\n', decl)
-    const at = eol === -1 ? source.length : eol
-    source = `${source.slice(0, at)}\n${h.text}${source.slice(at)}`
+    // After the declaration's END, on its last line. Two defects lived here:
+    //
+    // - It went after the first LINE BREAK past `const Box =`. A `Type`/`Generic` whose
+    //   `predicate` body spans lines compiles to a declaration that spans lines too, so the
+    //   hoist landed INSIDE the predicate: `Box_int` was declared in the predicate's scope,
+    //   the parameter's default read an undeclared name, and `unbox(b: Box<int>)` stopped
+    //   checking anything (`unbox({ value: 1.5 })` returned 1.5).
+    // - It started a NEW line, which moved every later line down by one, so each diagnostic
+    //   below a `b: Box<int>` signature named the line after its own (#4564). Appended at
+    //   EOF above, a new line moves nothing.
+    const at = statementEnd(masked, decl)
+    source = `${source.slice(0, at)}; ${h.text}${source.slice(at)}`
   }
 
   // NOTE: unsafe {} blocks removed - they provided no performance benefit because
@@ -715,6 +727,23 @@ export function preprocess(
     predicates,
     declaredTypes,
   }
+}
+
+/**
+ * Where the statement starting at `at` ends: the first `;` or line break at bracket depth 0.
+ * `masked` is the literal-masked view, so a bracket inside a string, regex or comment does
+ * not count. Statements end at line breaks in native TJS (`insertAsiProtection` has already
+ * run), and a declaration the `Type`/`Generic` transforms emit is one balanced call.
+ */
+function statementEnd(masked: string, at: number): number {
+  let depth = 0
+  for (let k = at; k < masked.length; k++) {
+    const c = masked[k]
+    if (c === '(' || c === '[' || c === '{') depth++
+    else if (c === ')' || c === ']' || c === '}') depth--
+    else if (depth <= 0 && (c === '\n' || c === ';')) return k
+  }
+  return masked.length
 }
 
 /**

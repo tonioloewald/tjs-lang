@@ -24,6 +24,9 @@ import {
   scanLiterals,
   splitTopLevel,
   splitTopLevelTrimmed,
+  blankKeepingNewlines,
+  countNewlines,
+  keepLineCount,
 } from '../strip-comments'
 import {
   isTypeNameAnnotation,
@@ -802,9 +805,12 @@ export function transformParenExpressions(
         }
       }
 
-      result += declaredName
-        ? `function${star} ${declaredName}(`
-        : `function${star} (`
+      // Rebuilt from its parts, so a line break inside the head (`function\nname(`) is
+      // carried as a newline rather than dropped (#4564).
+      result += keepLineCount(
+        source.slice(i, i + matchLen),
+        declaredName ? `function${star} ${declaredName}(` : `function${star} (`
+      )
       i = paramStart
 
       // Find matching ) using balanced counting
@@ -862,6 +868,9 @@ export function transformParenExpressions(
           }
           if (declaredName && !(declaredName in returnTypes))
             returnTypes[declaredName] = typeResult.type
+          // The annotation leaves the output, its LINES do not: a return example over
+          // several lines (`): {\n  x: 0\n} {`) used to move everything below it up (#4564).
+          result += blankKeepingNewlines(source.slice(i, typeResult.endPos))
           i = typeResult.endPos
         }
       }
@@ -978,7 +987,8 @@ export function transformParenExpressions(
       const matchLen = methodMatch[0].length
       const paramStart = i + matchLen
 
-      result += methodPart + '('
+      // A line break before the `(` is carried, not dropped (#4564).
+      result += keepLineCount(source.slice(i, paramStart), methodPart + '(')
       i = paramStart
 
       // Find matching )
@@ -1026,6 +1036,8 @@ export function transformParenExpressions(
           regexMemo
         )
         if (typeResult) {
+          // Blanked, not dropped: see the function-declaration branch above (#4564).
+          result += blankKeepingNewlines(source.slice(i, typeResult.endPos))
           i = typeResult.endPos
         }
       }
@@ -1184,20 +1196,26 @@ export function transformParenExpressions(
 
         // Check if content starts with safety marker (? or !) followed by whitespace
         const trimmedContent = fullContent.trimStart()
+        // The whitespace BEFORE the marker stays, so a `(\n! a: 0 …` list keeps its line
+        // break (#4564).
+        const beforeMarker = fullContent.slice(
+          0,
+          fullContent.length - trimmedContent.length
+        )
         if (
           trimmedContent.startsWith('?') &&
           (trimmedContent.length === 1 || /\s/.test(trimmedContent[1]))
         ) {
           refuseMarker('?', i)
           safetyMarker = '?'
-          params = trimmedContent.slice(1)
+          params = beforeMarker + trimmedContent.slice(1)
         } else if (
           trimmedContent.startsWith('!') &&
           (trimmedContent.length === 1 || /\s/.test(trimmedContent[1]))
         ) {
           refuseMarker('!', i)
           safetyMarker = '!'
-          params = trimmedContent.slice(1)
+          params = beforeMarker + trimmedContent.slice(1)
         }
 
         // Process the params, TRACKING REQUIRED — arrows follow the same rule as
@@ -1224,9 +1242,17 @@ export function transformParenExpressions(
           result += source[i]
           i++
         }
-        // If there was a return type, we need to skip past it to =>
+        // If there was a return type, skip past it AND the `=>`. Its lines survive (#4564),
+        // but AFTER the `=>`: JavaScript forbids a line break between an arrow's parameters
+        // and its `=>`, so blanking a multi-line return example in place
+        // (`(a: 0): {\n  x: 0\n} => …`) turned valid TJS into a syntax error.
         if (arrowReturnType) {
-          i = j
+          const skipped = source.slice(i, j)
+          result +=
+            blankKeepingNewlines(skipped).replace(/\n/g, '') +
+            '=>' +
+            '\n'.repeat(countNewlines(skipped))
+          i = j + 2
         }
       } else {
         // Not an arrow function - recursively transform the content for nested arrows
@@ -1948,6 +1974,43 @@ function applyTypeArguments(
   return `${name}(${resolved.join(', ')})`
 }
 
+/**
+ * A rewritten list part (a parameter, a destructured member, a literal's element), laid out as
+ * its source was (#4564). The whitespace around it is kept when it holds a line break, and any
+ * newline the rewrite dropped from inside it is appended, so the next part and everything after
+ * the list stay on their own lines.
+ *
+ * The parameter rewrite used to return each part TRIMMED and join them with `,`, so a typed
+ * parameter list over N lines became one line and every line number reported below it (lint,
+ * runtime type errors, compile errors) was N-1 too early. A part that was not rewritten is
+ * returned untouched, and one on a single line comes back exactly as rewritten, so single-line
+ * output is byte-identical to what it was.
+ */
+function keepPartLayout(part: string, rewritten: string): string {
+  if (rewritten === part) return part
+  const lead = part.slice(0, part.length - part.trimStart().length)
+  const trail = part.slice(part.trimEnd().length)
+  const laidOut =
+    (lead.includes('\n') && !/^\s/.test(rewritten) ? lead : '') +
+    rewritten +
+    (trail.includes('\n') && !/\s$/.test(rewritten) ? trail : '')
+  return keepLineCount(part, laidOut)
+}
+
+/**
+ * The whitespace a rebuilt `{ … }` / `[ … ]` puts inside its bracket: the source's own when it
+ * spans lines (#4564), else the single space the rebuild always wrote.
+ */
+function edgeLayout(body: string, edge: 'start' | 'end'): string {
+  // An all-whitespace body is both edges at once; count its newlines once.
+  if (!body.trim()) return edge === 'start' && body.includes('\n') ? body : ' '
+  const ws =
+    edge === 'start'
+      ? body.slice(0, body.length - body.trimStart().length)
+      : body.slice(body.trimEnd().length)
+  return ws.includes('\n') ? ws : ' '
+}
+
 /** Top-level comma split, untrimmed — see `splitTopLevel` in strip-comments. */
 function splitParameters(params: string): string[] {
   return splitTopLevel(params)
@@ -2249,7 +2312,7 @@ function processParamString(
     return param
   })
 
-  return processed.join(',')
+  return processed.map((out, k) => keepPartLayout(paramList[k], out)).join(',')
 }
 
 /**
@@ -2370,7 +2433,7 @@ function processDestructuredObjectParams(
     return part
   })
 
-  return processed.join(', ')
+  return processed.map((out, k) => keepPartLayout(parts[k], out)).join(', ')
 }
 
 /**
@@ -2387,7 +2450,8 @@ function processDestructuredObjectParams(
  */
 function processObjectLiteralValue(literal: string): string {
   // Remove outer braces, process content, restore braces
-  const inner = literal.slice(1, -1).trim()
+  const body = literal.slice(1, -1)
+  const inner = body.trim()
   const parts = splitParameters(inner)
 
   const processed = parts.map((part) => {
@@ -2429,7 +2493,9 @@ function processObjectLiteralValue(literal: string): string {
     return part
   })
 
-  return `{ ${processed.join(', ')} }`
+  return `{${edgeLayout(body, 'start')}${processed
+    .map((out, k) => keepPartLayout(parts[k], out))
+    .join(', ')}${edgeLayout(body, 'end')}}`
 }
 
 /**
@@ -2438,7 +2504,8 @@ function processObjectLiteralValue(literal: string): string {
  */
 function processArrayLiteralValue(literal: string): string {
   // Remove outer brackets, process content, restore brackets
-  const inner = literal.slice(1, -1).trim()
+  const body = literal.slice(1, -1)
+  const inner = body.trim()
   const parts = splitParameters(inner)
 
   const processed = parts.map((part) => {
@@ -2459,7 +2526,9 @@ function processArrayLiteralValue(literal: string): string {
     return part
   })
 
-  return `[ ${processed.join(', ')} ]`
+  return `[${edgeLayout(body, 'start')}${processed
+    .map((out, k) => keepPartLayout(parts[k], out))
+    .join(', ')}${edgeLayout(body, 'end')}]`
 }
 
 /**
