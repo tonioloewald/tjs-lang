@@ -122,8 +122,9 @@ preload = ["tjs-lang/bun-plugin"]
 preload = ["tjs-lang/bun-plugin"]
 ```
 
-The first `preload` covers `bun` and `tjs run`; `tjs run` needs it only when a file imports
-other `.tjs` files. The `[test]` one covers `bun test`, which reads only its own section.
+The first `preload` covers `bun`. The `[test]` one covers `bun test`, which reads only its own
+section. `tjs run` needs neither: it loads the `.tjs` files a program imports through the same
+plugin itself.
 
 ## The `tjs` CLI
 
@@ -377,10 +378,10 @@ Three things go wrong often:
 
 - **Write the extension.** `from './mymath.tjs'` works; `from './mymath'` does not. Bun
   resolves the import and does not guess `.tjs`.
-- **No preload, no `.tjs` imports.** Without `bunfig.toml`, Bun cannot load
-  `./mymath.tjs`, and both `bun` and `tjs run` stop with
-  `Export named 'add' not found in module '…/mymath.tjs'`. A single file with no `.tjs`
-  imports runs under `tjs run` either way.
+- **No preload, no `.tjs` imports under `bun`.** Without `bunfig.toml`, Bun cannot load
+  `./mymath.tjs`, and `bun main.tjs` stops with
+  `Export named 'add' not found in module '…/mymath.tjs'`. `tjs run main.tjs` loads the
+  imports itself, so it runs either way.
 - **Point `check` at your sources.** `tjs check .` also checks `dist/` and anything else
   ending in `.js`. Give it `src/`.
 

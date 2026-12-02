@@ -286,9 +286,9 @@ preload = ["tjs-lang/bun-plugin"]
 preload = ["tjs-lang/bun-plugin"]
 ```
 
-The first `preload` covers `bun` and the imports of a file run with `tjs run`; the `[test]`
-one covers `bun test`, which reads only its own section. Then either command runs the
-program:
+The first `preload` covers `bun`; the `[test]` one covers `bun test`, which reads only its own
+section. `tjs run` needs neither: it loads the `.tjs` files a program imports through the same
+plugin itself. Then either command runs the program:
 
 ```text
 $ bun app.tjs
@@ -299,8 +299,9 @@ $ bunx tjs run app.tjs
 true
 ```
 
-Without the preload, Bun reads `mymath.tjs` as if it were JavaScript, finds no exports it can
-see, and stops with a message that sends you looking in the wrong place:
+Without the preload, `bun app.tjs` reads `mymath.tjs` as a plain file rather than as code,
+finds no exports it can see, and stops with a message that sends you looking in the wrong
+place:
 
 ```text
 SyntaxError: Export named 'add' not found in module '…/mymath.tjs'.

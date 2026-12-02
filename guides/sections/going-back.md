@@ -264,13 +264,13 @@ it, so once nothing of yours does either, you can delete the `__tjs = { … }` a
 
 **Your types as JSON Schema**, if you export them before you go. `toJSONSchema()` lives in
 the full runtime, not in the inline block an emitted file carries, so run it through
-`tjs run` while TJS is still installed. `tjs run` does not resolve imports between `.tjs`
-files yet, so append the call to a copy of the file:
+`tjs run` while TJS is still installed, from a two-line file beside `cart.tjs` that imports
+the type:
 
 ```bash
-cp src/cart.tjs /tmp/item-schema.tjs
-echo 'console.log(JSON.stringify(Item.toJSONSchema(), null, 2))' >> /tmp/item-schema.tjs
-tjs run /tmp/item-schema.tjs > item.schema.json
+printf '%s\n' "import { Item } from './cart.tjs'" \
+  'console.log(JSON.stringify(Item.toJSONSchema(), null, 2))' > src/item-schema.tjs
+tjs run src/item-schema.tjs > item.schema.json
 ```
 
 The schema says `"additionalProperties": false`, which is stricter than the check: it
