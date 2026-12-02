@@ -43,20 +43,40 @@ export function isEscapedAt(source: string, index: number): boolean {
  */
 export function isRegexStart(emitted: string): boolean {
   let j = emitted.length - 1
-  while (j >= 0 && /\s/.test(emitted[j])) j--
+  while (j >= 0 && isSpace(emitted[j])) j--
+  literalScanWork.steps += emitted.length - 1 - j
   if (j < 0) return true // start of input
   const c = emitted[j]
   // A closing quote means a string literal just ended — strings are consumed whole, so a
   // trailing quote is always a VALUE, and `'a' // b` is a comment, not a regex.
   if (/[)\]'"`]/.test(c)) return false // (expr) / x, arr[0] / x, 'str' // comment
-  if (/[A-Za-z0-9_$]/.test(c)) {
+  if (isWordChar(c)) {
     // An identifier or number ends a value — UNLESS it is a keyword that expects an operand.
-    const word = (emitted
-      .slice(0, j + 1)
-      .match(/[A-Za-z_$][A-Za-z0-9_$]*$/) || [''])[0]
-    return REGEX_PRECEDING_KEYWORDS.has(word)
+    //
+    // The word is read BACKWARD from `j`. It was `emitted.slice(0, j + 1).match(/…$/)`, which
+    // the regex engine answers by trying every start position from the front: linear in the
+    // whole prefix per call (`transformBangAccess` passes everything emitted so far, so 64KB of
+    // `a/` took a second), and quadratic in ONE call when the prefix holds a long identifier
+    // that does not end it (`'x'.repeat(80000) + ' return'`: 2.7s). Same answer: the longest
+    // run of word characters ending at `j`, minus any leading digits.
+    let k = j
+    while (k > 0 && isWordChar(emitted[k - 1])) k--
+    literalScanWork.steps += j - k + 1
+    while (k <= j && emitted[k] >= '0' && emitted[k] <= '9') k++
+    return REGEX_PRECEDING_KEYWORDS.has(emitted.slice(k, j + 1))
   }
   return true // after ( , = : [ ! & | ? { } ; and friends
+}
+
+/** `[A-Za-z0-9_$]`: a character an identifier or a number can end in. */
+function isWordChar(ch: string): boolean {
+  return (
+    (ch >= 'a' && ch <= 'z') ||
+    (ch >= 'A' && ch <= 'Z') ||
+    (ch >= '0' && ch <= '9') ||
+    ch === '_' ||
+    ch === '$'
+  )
 }
 
 /** Keywords after which a `/` opens a regex rather than dividing. */
@@ -78,9 +98,10 @@ const REGEX_PRECEDING_KEYWORDS = new Set([
 ])
 
 /**
- * Work the literal scan has done, for the linearity test (`strip-comments.test.ts`): one step
- * per character `scanLiterals` visits, plus one per character a regex-literal probe reads
- * (from any caller). Counted, not timed. Cheap enough to leave on, like `docScanWork`.
+ * Work the literal scan has done, for the linearity tests (`strip-comments.test.ts`): one step
+ * per character `scanLiterals` visits, plus one per character `isRegexStart` or a regex-literal
+ * probe reads (from any caller). Counted, not timed. Cheap enough to leave on, like
+ * `docScanWork`.
  */
 export const literalScanWork = { steps: 0 }
 

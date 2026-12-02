@@ -10,6 +10,7 @@ import {
   stripLineComments,
   matchingBrace,
   literalScanWork,
+  isRegexStart,
 } from './strip-comments'
 
 /**
@@ -406,6 +407,111 @@ describe('inside `${ … }` a `/` is decided by the same rule as at the top leve
     // Over-eager, `a / b … /` would be one regex and hide the string between.
     const src = `x = a / b; y = '/'; z = c / d\nconst t = "after"`
     expect(scanLiterals(src).map((r) => r.kind)).toEqual(['string', 'string'])
+  })
+})
+
+describe('isRegexStart reads only the tail it decides from', () => {
+  /**
+   * It extracted the trailing word with `slice(0, j + 1).match(/[A-Za-z_$][A-Za-z0-9_$]*$/)`,
+   * which the regex engine answers by trying every start position from the front: linear in
+   * the whole prefix per call, and quadratic in one call when a long identifier sits inside
+   * the prefix. `transformBangAccess` passes everything it has emitted so far.
+   */
+  const oracle = (emitted: string): boolean => {
+    let j = emitted.length - 1
+    while (j >= 0 && /\s/.test(emitted[j])) j--
+    if (j < 0) return true
+    const c = emitted[j]
+    if (/[)\]'"`]/.test(c)) return false
+    if (/[A-Za-z0-9_$]/.test(c)) {
+      const word = (emitted
+        .slice(0, j + 1)
+        .match(/[A-Za-z_$][A-Za-z0-9_$]*$/) || [''])[0]
+      return [
+        'return',
+        'typeof',
+        'instanceof',
+        'in',
+        'of',
+        'new',
+        'delete',
+        'void',
+        'throw',
+        'case',
+        'do',
+        'else',
+        'yield',
+        'await',
+      ].includes(word)
+    }
+    return true
+  }
+
+  it('agrees with the regex form at every prefix of a corpus', () => {
+    // Every sequence of up to three tokens: self-contained, because the dogfood lane runs a
+    // converted copy of this file from another directory.
+    const NBSP = String.fromCharCode(0xa0)
+    const tokens = [
+      'a',
+      'x1',
+      '9',
+      '0x1f',
+      '1e5',
+      '_',
+      '$',
+      'return',
+      '9return',
+      'typeof',
+      'instanceof',
+      'in',
+      'of',
+      'do',
+      'else',
+      'await',
+      'case',
+      'returned',
+      ' ',
+      '\n',
+      '\t',
+      NBSP,
+      '(',
+      ')',
+      ']',
+      "'",
+      '"',
+      '`',
+      '/',
+      '=',
+      '.',
+      '}',
+    ]
+    const corpus: string[] = ['']
+    for (const a of tokens) {
+      corpus.push(a)
+      for (const b of tokens) {
+        corpus.push(a + b)
+        for (const c of tokens) corpus.push(a + b + c)
+      }
+    }
+    const bad: string[] = []
+    for (const src of corpus)
+      for (let p = 0; p <= src.length; p++) {
+        const prefix = src.slice(0, p)
+        if (isRegexStart(prefix) !== oracle(prefix))
+          bad.push(JSON.stringify(prefix.slice(-30)))
+      }
+    expect(bad.slice(0, 5)).toEqual([])
+  })
+
+  it('its work does not grow with the prefix', () => {
+    const work = (s: string) => {
+      literalScanWork.steps = 0
+      isRegexStart(s)
+      return literalScanWork.steps
+    }
+    expect(work('a/'.repeat(100_000) + 'x')).toBe(work('a/x'))
+    expect(work('x'.repeat(100_000) + ' return')).toBe(work('x return'))
+    expect(work('x'.repeat(100_000) + ' return')).toBeGreaterThan(0) // apparatus
   })
 })
 
