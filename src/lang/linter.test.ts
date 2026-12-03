@@ -470,6 +470,57 @@ export default fallback`)
   })
 })
 
+describe('no-unused-vars: a function inside an EXAMPLE documents a shape, it is not code', () => {
+  const unused = (src: string) =>
+    lint(src)
+      .diagnostics.filter((d) => d.rule === 'no-unused-vars')
+      .map((d) => d.message)
+
+  // tosijs-native's Bridge (src/bridge.tjs, 2026-12-02): nothing calls these arrows, so their
+  // parameter names are documentation. Reporting them failed a --max-warnings 0 gate.
+  it('Type, Generic and inline Type examples', () => {
+    expect(
+      unused(`export Type Bridge {
+  description: 'a shell: call(method, args) and on(event, listener)'
+  example: { call: (method, args) => null, on: (event, listener) => () => null }
+}
+export Type Typed {
+  description: 'typed arrows (#4586)'
+  example: { call: (method: '', args: {}) => Promise.resolve(null) }
+}
+export Generic Box<T> {
+  description: 'a box'
+  example: { value: 0, map: (f) => null }
+  predicate(x, T) { return T(x.value) }
+}
+export Type P = { call: (m) => null }`)
+    ).toEqual([])
+  })
+
+  it("a parameter's colon example", () => {
+    expect(
+      unused(
+        `export function make(cfg: { call: (m) => null }, cb: (x) => null) { return [cfg, cb] }`
+      )
+    ).toEqual([])
+  })
+
+  it('a = default is code: its functions are still checked', () => {
+    expect(
+      unused(`export function make(d = { call: (n) => null }) { return d }`)
+    ).toEqual(["'n' is declared but never used"])
+  })
+
+  it("a predicate's own code is still checked", () => {
+    expect(
+      unused(`export Type Even {
+  description: 'even'
+  predicate(x) { const unusedLocal = 1; return x % 2 === 0 }
+}`)
+    ).toEqual(["'unusedLocal' is declared but never used"])
+  })
+})
+
 describe('no-unused-vars: reads that preprocessing consumes still count', () => {
   const unused = (src: string) =>
     lint(src)

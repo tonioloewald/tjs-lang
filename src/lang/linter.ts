@@ -179,9 +179,16 @@ export function lint(source: string, options: LintOptions = {}): LintResult {
 
   // Report unused variables
   if (opts.unusedVariables) {
+    const exampleParams = exampleFunctionParams(
+      program,
+      originalSource,
+      alignment
+    )
     for (const b of scopes.bindings) {
       // Exported names are used by importers by definition (#4233).
       if (!b.reportable || b.read || b.exported) continue
+      // A parameter of a function that is an example VALUE documents a shape; nothing calls it.
+      if (b.kind === 'parameter' && exampleParams.has(b.id)) continue
       // Code the AST does not contain can still read a module-level name: a parameter's type
       // annotation (`p: Point`) and a `test` block are consumed by preprocessing, not
       // translated. A name the user wrote where the processed source has no counterpart is
@@ -833,6 +840,95 @@ function exampleOf(t: TypeDescriptor): string {
 }
 
 // --- Scope analysis ---
+
+/** The `__tjs_rt.<kind>(…)` calls the declaration transforms emit for a `Type`, `Generic`,
+ * `Union` or `Enum`; their object and array arguments hold the user's example. */
+const DECLARATION_CALLS = new Set(['Type', 'Generic', 'Union', 'Enum'])
+
+/**
+ * The parameter identifiers of functions that are EXAMPLE VALUES rather than code: a function
+ * inside a `Type`/`Generic`/`Union` example (`example: { call: (method, args) => null }`), or
+ * inside a parameter's colon example (`cfg: { call: (m) => null }`, `cb: (x) => null`). Nothing
+ * calls them, so their parameter names are documentation of the shape, and "never used" is
+ * noise (tosijs-native's Bridge failed a --max-warnings 0 gate on it, 2026-12-02).
+ *
+ * The linter walks the PROCESSED source, where a colon example has become a default
+ * (`cfg = { … }`) and looks exactly like a `=` default, whose functions ARE code (they run when
+ * the argument is omitted). So which one the user wrote is read from the USER's source, through
+ * the alignment: a `:` after the parameter's name. A user `predicate(x) { … }` compiles to a
+ * function DECLARATION, so its code is never mistaken for an example.
+ */
+function exampleFunctionParams(
+  program: Program,
+  originalSource: string,
+  alignment: ReturnType<typeof alignSources>
+): Set<any> {
+  const out = new Set<any>()
+  const isFunctionValue = (n: any) =>
+    n?.type === 'ArrowFunctionExpression' || n?.type === 'FunctionExpression'
+  const collectIds = (p: any): void => {
+    if (!p) return
+    if (p.type === 'Identifier') out.add(p)
+    else if (p.type === 'AssignmentPattern') collectIds(p.left)
+    else if (p.type === 'RestElement') collectIds(p.argument)
+    else if (p.type === 'ArrayPattern') p.elements.forEach(collectIds)
+    else if (p.type === 'ObjectPattern')
+      for (const prop of p.properties)
+        collectIds(prop.type === 'RestElement' ? prop.argument : prop.value)
+  }
+  // Every function VALUE under `root`; with `valuesOnly`, only those that are a property's
+  // value or an array element (an example's members), not one passed to a call.
+  const markWithin = (root: any, valuesOnly: boolean) =>
+    (walk as any).fullAncestor(
+      root,
+      (node: any, _st: any, ancestors: any[]) => {
+        if (!isFunctionValue(node)) return
+        if (valuesOnly) {
+          const parent = ancestors[ancestors.length - 2]
+          if (parent?.type !== 'Property' && parent?.type !== 'ArrayExpression')
+            return
+        }
+        for (const p of node.params) collectIds(p)
+      }
+    )
+  const userMask = maskLiterals(originalSource)
+  const colonFollows = (id: any) => {
+    const at = alignment.userOffset(id.start, id.end)
+    if (at === undefined) return false
+    let i = at + id.name.length
+    while (i < userMask.length && /[\s?!]/.test(userMask[i])) i++
+    return userMask[i] === ':'
+  }
+  const params = (node: any) => {
+    for (const p of node.params)
+      if (
+        p.type === 'AssignmentPattern' &&
+        p.left.type === 'Identifier' &&
+        colonFollows(p.left)
+      )
+        markWithin(p.right, false)
+  }
+  walk.simple(program, {
+    CallExpression(node: any) {
+      const c = node.callee
+      const kind =
+        c.type === 'MemberExpression' &&
+        !c.computed &&
+        c.object.type === 'Identifier' &&
+        c.object.name === '__tjs_rt'
+          ? c.property.name
+          : c.type === 'Identifier'
+          ? c.name
+          : null
+      if (!kind || !DECLARATION_CALLS.has(kind)) return
+      for (const a of node.arguments) markWithin(a, true)
+    },
+    FunctionDeclaration: params,
+    FunctionExpression: params,
+    ArrowFunctionExpression: params,
+  } as any)
+  return out
+}
 
 type BindingKind =
   | 'let'

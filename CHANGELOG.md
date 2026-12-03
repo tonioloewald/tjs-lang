@@ -150,6 +150,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   used (#4233), and so does a module-level name read only by a `test` block or a type annotation. A
   parameter before the last one used is not reported, since it cannot be removed. A variable that is
   only written is reported as assigned but never read.
+- `no-unused-vars` no longer reports the parameters of a function inside an example: a `Type`,
+  `Generic` or `Union` example (`example: { call: (method, args) => null }`) or a parameter's
+  colon example (`cfg: { call: (m) => null }`). Nothing calls such a function, so its parameter
+  names document the shape. A `=` default's functions are code and are still checked. Found by
+  running tosijs-native's current tree against the release candidate, where its `Bridge` example
+  drew four warnings.
 - The `no-explicit-new` lint rule is retired (#4562). `new` on a class declared in the file is
   already a compile error, the only case where dropping it is correct. Everywhere else the advice
   was wrong: `Map()`, `Set()`, `Promise()`, typed arrays and `TextEncoder()` throw without `new`,
