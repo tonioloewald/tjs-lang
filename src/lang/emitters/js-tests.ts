@@ -774,11 +774,9 @@ const quoted = (s: string) => JSON.stringify(s)
 function evaluateImportGraph(graph: TestImportGraph): {
   m: Record<string, object>
   /** What the importer's code reads its bound names through, and which names are bound */
-  bind: (imports: TestImportBinding[]) => {
-    live: object
-    read: (name: string) => unknown
-    bound: Set<string>
-  }
+  bind: (
+    imports: TestImportBinding[]
+  ) => Omit<PreparedTestImports['context'], 'm'> & { bound: Set<string> }
   /** Each name some module imports and could not bind, with why: for messages */
   unbound: Map<string, string>
 } {
@@ -826,23 +824,32 @@ function evaluateImportGraph(graph: TestImportGraph): {
 
   /**
    * What rewritten code reads its imports through (`live-imports.ts`): `live`, a getter per
-   * binding reading the exporting module now and a setter that refuses, and `read(name)`, the
-   * same read as a call, for a callee (so the function it returns is called with no `this`).
+   * binding reading the exporting module now and a setter that refuses; `read(name)`, the
+   * same read as a call, for a callee (so the function it returns is called with no `this`);
+   * and `typeOf(name)`, which is `'undefined'` for a binding that cannot be read, as `typeof`
+   * of a name nothing declares is.
    */
   const liveObject = (imports: TestImportBinding[], importer?: string) => {
     const live: Record<string, unknown> = Object.create(null)
-    for (const b of imports)
+    const byLocal = new Map(imports.map((b) => [b.local, b]))
+    for (const b of imports) {
+      // Readable once its module has finished: it stays so (a finished module never fails
+      // later, and an export never goes away), so later reads skip the check.
+      let ready = false
       Object.defineProperty(live, b.local, {
         enumerable: true,
         get: () => {
-          const why = unreadable(b)
-          if (why !== null) {
-            note(b, why, importer)
-            throw new ReferenceError(`${b.local} is not defined`)
+          if (!ready) {
+            const why = unreadable(b)
+            if (why !== null) {
+              note(b, why, importer)
+              throw new ReferenceError(`${b.local} is not defined`)
+            }
+            ready = done.has(b.id!)
           }
           const exports = m[b.id!] as Record<string, unknown>
           if (b.imported === '*') return exports
-          if (!hasOwn(exports, b.imported))
+          if (!ready && !hasOwn(exports, b.imported))
             throw new ReferenceError(
               `Cannot access '${b.local}' before initialization`
             )
@@ -854,7 +861,15 @@ function evaluateImportGraph(graph: TestImportGraph): {
           )
         },
       })
-    return { live, read: (name: string) => live[name] }
+    }
+    return {
+      live,
+      read: (name: string) => live[name],
+      typeOf: (name: string) => {
+        const b = byLocal.get(name)
+        return !b || unreadable(b) !== null ? 'undefined' : typeof live[name]
+      },
+    }
   }
 
   const visit = (id: string) => {
@@ -960,6 +975,7 @@ export interface PreparedTestImports {
     m: Record<string, object>
     live: object
     read: (name: string) => unknown
+    typeOf: (name: string) => string
   }
   bound: Set<string>
   unbound: Map<string, string>
@@ -985,7 +1001,7 @@ export function bindTestImports(
   const saved = (globalThis as any).__tjs
   try {
     const { m, bind, unbound } = evaluateImportGraph(graph)
-    const { live, read, bound } = bind(
+    const { live, read, typeOf, bound } = bind(
       graph.imports.filter(
         (b) =>
           b.local !== 'assert' &&
@@ -995,7 +1011,7 @@ export function bindTestImports(
     )
     return {
       rewrite: (code, options) => rewriteImportReferences(code, bound, options),
-      context: { m, live, read },
+      context: { m, live, read, typeOf },
       bound,
       unbound,
       explain: (error) => explainUnbound(error, unbound),

@@ -502,6 +502,32 @@ export function usesLocal(n: 50): 10 { return clamp(n, 0, 10) }
     expect((globalThis as any)[SENTINEL]).toBeUndefined()
   })
 
+  it('`typeof` an import that was not provided is "undefined" in an imported module, as before', () => {
+    // Live bindings (M2) read an import through a getter, which throws for one that was not
+    // provided; `typeof` must still answer, or a module that guards an optional import fails
+    // to load and every test of the importer goes inconclusive.
+    const { outcomes, errors } = run(
+      {
+        '/p/node_modules/pkg/index.js': 'export const v = 1\n',
+        '/p/lib.tjs': `import { v } from 'pkg'
+export const HAS_PKG = typeof v !== 'undefined'
+export function twice(n: 2): 4 { return n * 2 }
+`,
+        '/p/app.tjs': `import { twice, HAS_PKG } from './lib'
+test 'the module loads without its package' {
+  expect(HAS_PKG).toBe(false)
+  expect(twice(3)).toBe(6)
+}
+`,
+      },
+      '/p/app.tjs'
+    )
+    expect(errors['the module loads without its package']).toBeUndefined()
+    expect(outcomes).toEqual({
+      'the module loads without its package': 'pass',
+    })
+  })
+
   it('a module that throws as it loads leaves only its own names unbound', () => {
     const { outcomes, errors } = run(
       {

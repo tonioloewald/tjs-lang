@@ -28,6 +28,9 @@
  *     (`x = 1`, `x++`, `[x] = a`, `for (x of a)`) and a valid `new` callee;
  *   - the callee of a call or the tag of a template: `__tjs_ti.read("x")`, whose value, called,
  *     gets no `this`, as a function called through a binding does;
+ *   - `typeof x`, the whole expression: `__tjs_ti.typeOf("x")`, which is `'undefined'` for an
+ *     import that could not be provided, as `typeof` of an undeclared name is (a reference to
+ *     one throws "x is not defined", so a module guarding an optional import still loads);
  *   - a shorthand property gets its key back: `{ x }` becomes `{ x: __tjs_ti.live["x"] }`.
  */
 import { parse } from 'acorn'
@@ -66,9 +69,17 @@ export function rewriteImportReferences(
   const updated = new Set<any>()
   const called = new Set<any>()
   const shorthand = new Set<any>()
+  /** `x` in `typeof x`, and the whole expression */
+  const typeofs = new Map<any, any>()
   const scan = (node: any): void => {
     if (node.type === 'UpdateExpression' && node.argument.type === 'Identifier')
       updated.add(node.argument)
+    else if (
+      node.type === 'UnaryExpression' &&
+      node.operator === 'typeof' &&
+      node.argument.type === 'Identifier'
+    )
+      typeofs.set(node.argument, node)
     else if (
       node.type === 'CallExpression' &&
       node.callee.type === 'Identifier'
@@ -97,6 +108,13 @@ export function rewriteImportReferences(
 
   const edits = [...found].map(([node, write]) => {
     const name = JSON.stringify(node.name)
+    const unary = typeofs.get(node)
+    if (unary)
+      return {
+        start: unary.start as number,
+        end: unary.end as number,
+        text: `__tjs_ti.typeOf(${name})`,
+      }
     const text =
       !write && called.has(node)
         ? `__tjs_ti.read(${name})`

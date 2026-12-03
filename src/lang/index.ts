@@ -154,6 +154,8 @@ export {
   type ImportEntry,
   type ExportEntry,
 } from './module-loader'
+// The cache `moduleLoaderFor` shares across a run's files (its fourth argument takes one).
+export { TestImportCache } from './test-imports'
 export {
   extractTests,
   assertFunction,

@@ -26,7 +26,11 @@ describe('which identifiers are references to the import', () => {
     ['a member object, not its property', 'x.x + o.x', `${L('x')}.x + o.x`],
     ['a computed property', 'o[x]', `o[${L('x')}]`],
     ['a method call keeps its receiver', 'x.f()', `${L('x')}.f()`],
-    ['typeof', 'typeof x', `typeof ${L('x')}`],
+    [
+      'typeof, the whole expression',
+      'typeof x === "number" && typeof y',
+      '__tjs_ti.typeOf("x") === "number" && typeof y',
+    ],
     ['assignment', 'x = 1', `${L('x')} = 1`],
     ['compound assignment', 'x += 1', `${L('x')} += 1`],
     ['update', 'x++; --x', `${L('x')}++; --${L('x')}`],
@@ -128,6 +132,7 @@ describe('the rewritten code runs as a module would', () => {
     return new Function('__tjs_ti', out)({
       live,
       read: (n: string) => live[n],
+      typeOf: (n: string) => typeof live[n],
     })
   }
 
@@ -146,9 +151,9 @@ inc()
 const seen = count
 let threw = ''
 try { count = 9 } catch (e) { threw = e.constructor.name }
-return [seen, self() === undefined || self() === globalThis, threw, count]`,
+return [seen, self() === undefined || self() === globalThis, threw, count, typeof inc]`,
         state
       )
-    ).toEqual([2, true, 'TypeError', 2])
+    ).toEqual([2, true, 'TypeError', 2, 'function'])
   })
 })
