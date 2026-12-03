@@ -97,6 +97,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     not transpile, and `u: 'C' | 'F' | null = null`, which was refused, does.
   - The `safe-assign-type-mismatch` lint reads the set too, so `let u: 'C' | 'F' | undefined =
     'K'` is reported.
+- **BREAKING (towards correctness): `Type Bit = +0 | +1` is the set {0, 1}** (#4667). A `Type`
+  read a union of `+` literals as a union of non-negative-integer types, so it accepted 2, 7 and
+  every other non-negative integer, while `function f(n: +0 | +1)` accepted only 0 and 1. `+1` and
+  `1` are the same value, so the `Type` now reads `+0 | +1` (also `+0 | 1`, and with
+  `| undefined`) as `0 | 1`, as the parameter does. A value outside the set that used to pass is
+  now refused. `+1.5` is still refused, in a set as anywhere else: a leading `+` marks an integer.
 
 ## [0.14.1] — 2026-12-03
 

@@ -2224,8 +2224,17 @@ export function markExampleKinds(example: string): string {
   const literalKind = (n: any): string | null => {
     if (n.type === 'Literal' && !n.regex && n.value !== null)
       return typeof n.value
-    if (n.type === 'UnaryExpression' && n.operator === '-' && isNum(n.argument))
+    // `+1` and `1` are the same VALUE, so `+0 | +1` is the set {0, 1}, as it is for a
+    // parameter (`literalUnionValues`). Recognising only `-` read `+0 | +1` as a union of
+    // two non-negative-integer TYPES, which admits every non-negative integer (#4667).
+    if (
+      n.type === 'UnaryExpression' &&
+      (n.operator === '-' || n.operator === '+') &&
+      isNum(n.argument)
+    ) {
+      if (n.operator === '+') refuseNonNegativeDecimal(n.argument.raw) // #4113
       return 'number'
+    }
     return null
   }
 

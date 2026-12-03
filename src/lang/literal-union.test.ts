@@ -85,6 +85,36 @@ describe('membership is `==`, with the consequences that implies', () => {
     }
   })
 
+  it('`+0 | +1` is identical to `0 | 1` in a Type too (#4667)', () => {
+    // The Type path read `+0 | +1` as a union of two non-negative-integer TYPES, so it
+    // admitted 2 and 7 while the same union on a parameter admitted only 0 and 1.
+    const forms = [
+      `Type Bit = +0 | +1`,
+      `Type Bit = +0 | 1`,
+      `Type Bit { example: +0 | +1 }`,
+    ]
+    const plain = fn(`Type Bit = 0 | 1\nfunction f(n: Bit) { return n }`)
+    for (const form of forms) {
+      const plus = fn(`${form}\nfunction f(n: Bit) { return n }`)
+      for (const v of [0, 1, 2, 7, -1, 1.5])
+        expect(`${form} ${v}:${rejected(plus(v))}`).toBe(
+          `${form} ${v}:${rejected(plain(v))}`
+        )
+    }
+    const nullable = fn(
+      `Type Bit = +0 | +1 | undefined\nfunction f(n: Bit) { return n }`
+    )
+    expect([0, 1, undefined, 2, 7].map((v) => rejected(nullable(v)))).toEqual([
+      false,
+      false,
+      false,
+      true,
+      true,
+    ])
+    // A leading `+` still marks an INTEGER, in a set as anywhere else (#4113).
+    expect(() => tjs(`Type T = +1.5 | +2`)).toThrow(/non-negative INTEGER/)
+  })
+
   it('`1 | 1.0` is a ONE-member union', () => {
     // They are the same value, so de-duplication is not an optimisation — a two-member
     // union here would be a lie about what was written.
