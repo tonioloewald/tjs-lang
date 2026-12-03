@@ -183,18 +183,27 @@ function isEscapedAt(source, index) {
 }
 function isRegexStart(emitted) {
   let j = emitted.length - 1;
-  while (j >= 0 && /\s/.test(emitted[j]))
+  while (j >= 0 && isSpace(emitted[j]))
     j--;
+  literalScanWork.steps += emitted.length - 1 - j;
   if (j < 0)
     return true;
   const c = emitted[j];
   if (/[)\]'"`]/.test(c))
     return false;
-  if (/[A-Za-z0-9_$]/.test(c)) {
-    const word = (emitted.slice(0, j + 1).match(/[A-Za-z_$][A-Za-z0-9_$]*$/) || [""])[0];
-    return REGEX_PRECEDING_KEYWORDS.has(word);
+  if (isWordChar(c)) {
+    let k = j;
+    while (k > 0 && isWordChar(emitted[k - 1]))
+      k--;
+    literalScanWork.steps += j - k + 1;
+    while (k <= j && emitted[k] >= "0" && emitted[k] <= "9")
+      k++;
+    return REGEX_PRECEDING_KEYWORDS.has(emitted.slice(k, j + 1));
   }
   return true;
+}
+function isWordChar(ch) {
+  return ch >= "a" && ch <= "z" || ch >= "A" && ch <= "Z" || ch >= "0" && ch <= "9" || ch === "_" || ch === "$";
 }
 var REGEX_PRECEDING_KEYWORDS = new Set([
   "return",
@@ -212,6 +221,7 @@ var REGEX_PRECEDING_KEYWORDS = new Set([
   "yield",
   "await"
 ]);
+var literalScanWork = { steps: 0 };
 function findRegexEnd(source, start, memo) {
   let k = start + 1;
   let inClass = false;
@@ -224,6 +234,7 @@ function findRegexEnd(source, start, memo) {
     return -1;
   };
   while (k < source.length) {
+    literalScanWork.steps++;
     if (failed) {
       const state = inClass ? 2 : 1;
       if (failed[k] & state)
@@ -271,150 +282,169 @@ function scanLiterals(source) {
   scanCache.set(source, computed);
   return computed;
 }
-function templateEnd(source, start) {
-  let k = start + 1;
-  let inSubstitution = false;
-  let braces = 0;
-  while (k < source.length) {
-    const c = source[k];
-    if (c === "\\") {
-      k += 2;
-      continue;
-    }
-    if (!inSubstitution) {
-      if (c === "`")
-        return k;
-      if (c === "$" && source[k + 1] === "{") {
-        inSubstitution = true;
-        braces = 0;
-        k += 2;
-        continue;
-      }
-      k++;
-      continue;
-    }
-    if (c === "'" || c === '"') {
-      let j = k + 1;
-      while (j < source.length) {
-        if (source[j] === "\\") {
-          j += 2;
-          continue;
-        }
-        if (source[j] === c)
-          break;
-        j++;
-      }
-      k = j + 1;
-      continue;
-    }
-    if (c === "`") {
-      const nested = templateEnd(source, k);
-      k = nested === -1 ? source.length : nested + 1;
-      continue;
-    }
-    if (c === "/" && source[k + 1] === "/") {
-      const nl = source.indexOf(`
-`, k);
-      k = nl === -1 ? source.length : nl;
-      continue;
-    }
-    if (c === "/" && source[k + 1] === "*") {
-      const close = source.indexOf("*/", k + 2);
-      k = close === -1 ? source.length : close + 2;
-      continue;
-    }
-    if (c === "{")
-      braces++;
-    else if (c === "}") {
-      if (braces === 0)
-        inSubstitution = false;
-      else
-        braces--;
-    }
-    k++;
-  }
-  return -1;
+function extendTail(tail, text) {
+  return (tail + text).slice(-24);
+}
+function isSpace(ch) {
+  const c = ch.charCodeAt(0);
+  if (c < 128)
+    return c === 32 || c >= 9 && c <= 13;
+  return /\s/.test(ch);
 }
 function scanLiteralsUncached(source) {
   const regions = [];
   const regexMemo = {};
-  let i = 0;
+  const templates = [];
   let sigTail = "";
+  let braces = 0;
+  let i = 0;
   while (i < source.length) {
+    literalScanWork.steps++;
     const ch = source[i];
-    if (ch === "'" || ch === '"' || ch === "`") {
-      let j;
-      if (ch === "`") {
-        const close = templateEnd(source, i);
-        j = close === -1 ? source.length : close;
-      } else {
-        j = i + 1;
-        while (j < source.length) {
-          if (source[j] === "\\") {
-            j += 2;
-            continue;
-          }
-          if (source[j] === ch)
-            break;
-          j++;
-        }
+    const template = templates[templates.length - 1];
+    if (template !== undefined && !template.inSubstitution) {
+      if (ch === "\\") {
+        i += 2;
+        continue;
       }
-      regions.push({
-        kind: ch === "`" ? "template" : "string",
+      if (ch === "`") {
+        templates.pop();
+        if (templates.length === 0)
+          regions.push({
+            kind: "template",
+            start: template.start,
+            end: i + 1,
+            innerStart: template.start + 1,
+            innerEnd: i
+          });
+        sigTail = extendTail(template.outerTail, "`");
+        braces = template.outerBraces;
+        i++;
+        continue;
+      }
+      if (ch === "$" && source[i + 1] === "{") {
+        template.inSubstitution = true;
+        sigTail = "";
+        braces = 0;
+        i += 2;
+        continue;
+      }
+      i++;
+      continue;
+    }
+    const report = templates.length === 0;
+    if (ch === "`") {
+      templates.push({
         start: i,
-        end: Math.min(j + 1, source.length),
-        innerStart: i + 1,
-        innerEnd: j
+        inSubstitution: false,
+        outerTail: sigTail,
+        outerBraces: braces
       });
+      i++;
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      let j = i + 1;
+      while (j < source.length) {
+        literalScanWork.steps++;
+        if (source[j] === "\\") {
+          j += 2;
+          continue;
+        }
+        if (source[j] === ch)
+          break;
+        j++;
+      }
+      if (report)
+        regions.push({
+          kind: "string",
+          start: i,
+          end: Math.min(j + 1, source.length),
+          innerStart: i + 1,
+          innerEnd: j
+        });
       i = j + 1;
-      sigTail = (sigTail + ch).slice(-24);
+      sigTail = extendTail(sigTail, ch);
       continue;
     }
     if (ch === "/" && source[i + 1] === "/") {
       const nl = source.indexOf(`
 `, i);
       const end = nl === -1 ? source.length : nl;
-      regions.push({
-        kind: "line-comment",
-        start: i,
-        end,
-        innerStart: i + 2,
-        innerEnd: end
-      });
+      if (report)
+        regions.push({
+          kind: "line-comment",
+          start: i,
+          end,
+          innerStart: i + 2,
+          innerEnd: end
+        });
+      literalScanWork.steps += end - i;
       i = end;
+      if (!sigTail.endsWith(" "))
+        sigTail = extendTail(sigTail, " ");
       continue;
     }
     if (ch === "/" && source[i + 1] === "*") {
       const close = source.indexOf("*/", i + 2);
       const end = close === -1 ? source.length : close + 2;
-      regions.push({
-        kind: "block-comment",
-        start: i,
-        end,
-        innerStart: i + 2,
-        innerEnd: close === -1 ? source.length : close
-      });
+      if (report)
+        regions.push({
+          kind: "block-comment",
+          start: i,
+          end,
+          innerStart: i + 2,
+          innerEnd: close === -1 ? source.length : close
+        });
+      literalScanWork.steps += end - i;
       i = end;
+      if (!sigTail.endsWith(" "))
+        sigTail = extendTail(sigTail, " ");
       continue;
     }
     if (ch === "/" && isRegexStart(sigTail)) {
       const close = findRegexEnd(source, i, regexMemo);
       if (close !== -1) {
-        regions.push({
-          kind: "regex",
-          start: i,
-          end: close + 1,
-          innerStart: i + 1,
-          innerEnd: close
-        });
+        if (report)
+          regions.push({
+            kind: "regex",
+            start: i,
+            end: close + 1,
+            innerStart: i + 1,
+            innerEnd: close
+          });
         i = close + 1;
         sigTail = "/";
         continue;
       }
     }
-    if (!/\s/.test(ch))
-      sigTail = (sigTail + ch).slice(-24);
+    if (template !== undefined) {
+      if (ch === "{")
+        braces++;
+      else if (ch === "}") {
+        if (braces === 0) {
+          template.inSubstitution = false;
+          i++;
+          continue;
+        }
+        braces--;
+      }
+    }
+    if (!isSpace(ch))
+      sigTail = extendTail(sigTail, ch);
+    else if (!sigTail.endsWith(" "))
+      sigTail = extendTail(sigTail, " ");
     i++;
+  }
+  if (templates.length > 0) {
+    const outer = templates[0];
+    regions.push({
+      kind: "template",
+      start: outer.start,
+      end: source.length,
+      innerStart: outer.start + 1,
+      innerEnd: source.length
+    });
   }
   return regions;
 }
@@ -607,6 +637,21 @@ function hashbangOf(source) {
   const nl = source.indexOf(`
 `);
   return source.slice(0, nl === -1 ? source.length : nl);
+}
+function blankKeepingNewlines(text) {
+  return text.replace(/[^\n]/g, " ");
+}
+function countNewlines(text) {
+  let n = 0;
+  for (let k = 0;k < text.length; k++)
+    if (text.charCodeAt(k) === 10)
+      n++;
+  return n;
+}
+function keepLineCount(original, rewritten) {
+  const lost = countNewlines(original) - countNewlines(rewritten);
+  return lost > 0 ? rewritten + `
+`.repeat(lost) : rewritten;
 }
 
 // node_modules/acorn/dist/acorn.mjs
@@ -5936,10 +5981,13 @@ class TranspileError extends Error {
   column;
   source;
   filename;
+  bareMessage;
+  code;
   constructor(message, location, source, filename) {
     const loc = `${filename || "<source>"}:${location.line}:${location.column}`;
     super(`${message} at ${loc}`);
     this.name = "TranspileError";
+    this.bareMessage = message;
     this.line = location.line;
     this.column = location.column;
     this.source = source;
@@ -6308,6 +6356,8 @@ function inferTypeFromValue(node) {
       if (fn.type === "ArrowFunctionExpression" && fn.body && fn.body.type !== "BlockStatement") {
         returns = inferTypeFromValue(fn.body);
       }
+      if (fn.async)
+        returns = { kind: "any", promise: returns };
       return { kind: "function", params, returns };
     }
     case "UnaryExpression": {
@@ -6333,8 +6383,19 @@ function inferTypeFromValue(node) {
       return { kind: "any" };
     }
     case "CallExpression":
-    case "MemberExpression":
-      return { kind: "any", unexamined: expressionLabel(node) };
+    case "MemberExpression": {
+      const unexamined = {
+        kind: "any",
+        unexamined: expressionLabel(node)
+      };
+      const n = node;
+      if (n.type === "CallExpression" && n.callee?.type === "MemberExpression" && !n.callee.computed && n.callee.object?.type === "Identifier" && n.callee.object.name === "Promise" && n.callee.property?.name === "resolve" && n.arguments.length <= 1 && n.arguments[0]?.type !== "SpreadElement")
+        return {
+          ...unexamined,
+          promise: n.arguments.length ? inferTypeFromValue(n.arguments[0]) : { kind: "undefined" }
+        };
+      return unexamined;
+    }
     default:
       return { kind: "any" };
   }
@@ -6556,7 +6617,7 @@ class RegexError extends Error {
 }
 var noCharge = () => {};
 var MAX_CP = 1114111;
-var isWordChar = (c) => c >= 48 && c <= 57 || c >= 65 && c <= 90 || c >= 97 && c <= 122 || c === 95;
+var isWordChar2 = (c) => c >= 48 && c <= 57 || c >= 65 && c <= 90 || c >= 97 && c <= 122 || c === 95;
 var isDigit = (c) => c >= 48 && c <= 57;
 var isLeadSurrogate = (c) => c >= 55296 && c <= 56319;
 var isTrailSurrogate = (c) => c >= 56320 && c <= 57343;
@@ -6569,7 +6630,7 @@ var WORD = [
   [97, 122]
 ];
 var WORD_IU = [...WORD, [383, 383], [8490, 8490]];
-var isWordCharIU = (c) => isWordChar(c) || c === 383 || c === 8490;
+var isWordCharIU = (c) => isWordChar2(c) || c === 383 || c === 8490;
 var SPACE = [
   [9, 13],
   [32, 32],
@@ -7238,7 +7299,7 @@ function execRegex(re, input, from, charge, stickyOverride, scratch) {
   const copyCost = 1 + (nCaps >> 3);
   const unicode = flags.unicode;
   const multiline = flags.multiline;
-  const wordChar = flags.ignoreCase && unicode ? isWordCharIU : isWordChar;
+  const wordChar = flags.ignoreCase && unicode ? isWordCharIU : isWordChar2;
   let work = own ? 1 + (stateBase[prog.length] >> 3) : 0;
   classWork = 0;
   const flush = () => {
@@ -7665,6 +7726,10 @@ function split(s, sep, limit, m) {
   push(s.slice(p));
   return out;
 }
+
+// node_modules/tjs-lang/src/forbidden-keys.ts
+var FORBIDDEN_KEYS = ["__proto__", "constructor", "prototype"];
+var FORBIDDEN_KEYS_SET = new Set(FORBIDDEN_KEYS);
 
 // node_modules/tjs-lang/src/lang/parser-transforms.ts
 function locAt(source, pos) {
@@ -8137,7 +8202,7 @@ function transformParenExpressions(source, ctx) {
           ctx.safeFunctions.add(funcName);
         }
       }
-      result += declaredName ? `function${star} ${declaredName}(` : `function${star} (`;
+      result += keepLineCount(source.slice(i, i + matchLen), declaredName ? `function${star} ${declaredName}(` : `function${star} (`);
       i = paramStart;
       const paramsResult = extractBalancedContent(source, i, "(", ")", parenMemo, work, ctx.originalSource, regexMemo);
       if (!paramsResult) {
@@ -8173,6 +8238,7 @@ function transformParenExpressions(source, ctx) {
           }
           if (declaredName && !(declaredName in returnTypes))
             returnTypes[declaredName] = typeResult.type;
+          result += blankKeepingNewlines(source.slice(i, typeResult.endPos));
           i = typeResult.endPos;
         }
       }
@@ -8218,7 +8284,7 @@ function transformParenExpressions(source, ctx) {
       const methodPart = methodMatch[1];
       const matchLen = methodMatch[0].length;
       const paramStart = i + matchLen;
-      result += methodPart + "(";
+      result += keepLineCount(source.slice(i, paramStart), methodPart + "(");
       i = paramStart;
       const paramsResult = extractBalancedContent(source, i, "(", ")", parenMemo, work, ctx.originalSource, regexMemo);
       if (!paramsResult) {
@@ -8245,6 +8311,7 @@ function transformParenExpressions(source, ctx) {
           j++;
         const typeResult = extractReturnTypeValue(source, j, work, ctx.originalSource, regexMemo);
         if (typeResult) {
+          result += blankKeepingNewlines(source.slice(i, typeResult.endPos));
           i = typeResult.endPos;
         }
       }
@@ -8310,14 +8377,15 @@ function transformParenExpressions(source, ctx) {
         let safetyMarker = null;
         let params = fullContent;
         const trimmedContent = fullContent.trimStart();
+        const beforeMarker = fullContent.slice(0, fullContent.length - trimmedContent.length);
         if (trimmedContent.startsWith("?") && (trimmedContent.length === 1 || /\s/.test(trimmedContent[1]))) {
           refuseMarker("?", i);
           safetyMarker = "?";
-          params = trimmedContent.slice(1);
+          params = beforeMarker + trimmedContent.slice(1);
         } else if (trimmedContent.startsWith("!") && (trimmedContent.length === 1 || /\s/.test(trimmedContent[1]))) {
           refuseMarker("!", i);
           safetyMarker = "!";
-          params = trimmedContent.slice(1);
+          params = beforeMarker + trimmedContent.slice(1);
         }
         const processedParams = processParamString(params, ctx, true);
         const safetyComment = safetyMarker === "?" ? "/* safe */ " : safetyMarker === "!" ? "/* unsafe */ " : "";
@@ -8328,7 +8396,10 @@ function transformParenExpressions(source, ctx) {
           i++;
         }
         if (arrowReturnType) {
-          i = j;
+          const skipped = source.slice(i, j);
+          result += blankKeepingNewlines(skipped).replace(/\n/g, "") + "=>" + `
+`.repeat(countNewlines(skipped));
+          i = j + 2;
         }
       } else {
         charge(work, fullContent.length, ctx.originalSource);
@@ -8721,6 +8792,24 @@ function applyTypeArguments(type, declaredTypes) {
   }
   return `${name}(${resolved.join(", ")})`;
 }
+function keepPartLayout(part, rewritten) {
+  if (rewritten === part)
+    return part;
+  const lead = part.slice(0, part.length - part.trimStart().length);
+  const trail = part.slice(part.trimEnd().length);
+  const laidOut = (lead.includes(`
+`) && !/^\s/.test(rewritten) ? lead : "") + rewritten + (trail.includes(`
+`) && !/\s$/.test(rewritten) ? trail : "");
+  return keepLineCount(part, laidOut);
+}
+function edgeLayout(body, edge) {
+  if (!body.trim())
+    return edge === "start" && body.includes(`
+`) ? body : " ";
+  const ws = edge === "start" ? body.slice(0, body.length - body.trimStart().length) : body.slice(body.trimEnd().length);
+  return ws.includes(`
+`) ? ws : " ";
+}
 function splitParameters(params) {
   return splitTopLevel(params);
 }
@@ -8876,7 +8965,7 @@ function processParamString(params, ctx, trackRequired) {
     }
     return param;
   });
-  return processed.join(",");
+  return processed.map((out, k) => keepPartLayout(paramList[k], out)).join(",");
 }
 function isOptionalUnion(type) {
   return splitTopLevelTrimmed(type, "|").some((p) => p === "undefined");
@@ -8924,10 +9013,11 @@ function processDestructuredObjectParams(inner, ctx) {
     }
     return part;
   });
-  return processed.join(", ");
+  return processed.map((out, k) => keepPartLayout(parts[k], out)).join(", ");
 }
 function processObjectLiteralValue(literal) {
-  const inner = literal.slice(1, -1).trim();
+  const body = literal.slice(1, -1);
+  const inner = body.trim();
   const parts = splitParameters(inner);
   const processed = parts.map((part) => {
     const trimmed = part.trim();
@@ -8960,10 +9050,11 @@ function processObjectLiteralValue(literal) {
     }
     return part;
   });
-  return `{ ${processed.join(", ")} }`;
+  return `{${edgeLayout(body, "start")}${processed.map((out, k) => keepPartLayout(parts[k], out)).join(", ")}${edgeLayout(body, "end")}}`;
 }
 function processArrayLiteralValue(literal) {
-  const inner = literal.slice(1, -1).trim();
+  const body = literal.slice(1, -1);
+  const inner = body.trim();
   const parts = splitParameters(inner);
   const processed = parts.map((part) => {
     const trimmed = part.trim();
@@ -8977,7 +9068,7 @@ function processArrayLiteralValue(literal) {
     }
     return part;
   });
-  return `[ ${processed.join(", ")} ]`;
+  return `[${edgeLayout(body, "start")}${processed.map((out, k) => keepPartLayout(parts[k], out)).join(", ")}${edgeLayout(body, "end")}]`;
 }
 function hasColonNotEquals(param) {
   let depth = 0;
@@ -10231,6 +10322,7 @@ function kindToJsonSchema(type, refuse) {
       return refuse(`an agent's inputs and result are JSON, which cannot carry a function. Pass data, and ` + `give the agent the behaviour as an atom (a capability) instead.`);
     case "declared":
     case "declared-import":
+    case "declared-binding":
       return refuse(`the named type ${type.typeName ?? ""} cannot be checked in an agent's ` + `contract. Use an example value instead.`);
     default: {
       const unhandled = kind;
@@ -11746,10 +11838,6 @@ function extractCallArguments(expr, ctx) {
     args: expr.arguments.map((arg) => expressionToValue(arg, ctx))
   };
 }
-
-// node_modules/tjs-lang/src/forbidden-keys.ts
-var FORBIDDEN_KEYS = ["__proto__", "constructor", "prototype"];
-var FORBIDDEN_KEYS_SET = new Set(FORBIDDEN_KEYS);
 
 // node_modules/tjs-lang/src/unwrap-boxed.ts
 var TOSI_VALUE = Symbol.for("xin-value");
@@ -17140,7 +17228,7 @@ import { onRequest } from "firebase-functions/v2/https";
 import { onCall as onCall2, HttpsError as HttpsError2 } from "firebase-functions/v2/https";
 
 // src/version.js
-var TJS_LANG_VERSION = "0.14.0";
+var TJS_LANG_VERSION = "0.14.1";
 
 // src/index.js
 import { initializeApp } from "firebase-admin/app";
@@ -17260,11 +17348,17 @@ var __tjsToBool = __tjs.toBool;
 __tjs.toBool = function(v) {
   return __tjsToBool(__tjs_rt.__proj(v));
 };
+var __tjs_lv;
+function __tjs_lt(v) {
+  const r = __tjs.toBool(v);
+  __tjs_lv = v;
+  return r;
+}
 function createLlmCapability(apiKeys) {
   return {
     async predict(prompt, options = {}) {
-      const apiKey = ((__tjs__t) => __tjs.toBool(__tjs__t) ? __tjs__t : apiKeys.deepseek)(((__tjs__t) => __tjs.toBool(__tjs__t) ? __tjs__t : apiKeys.gemini)(((__tjs__t) => __tjs.toBool(__tjs__t) ? __tjs__t : apiKeys.anthropic)(apiKeys.openai)));
-      if (__tjs.toBool(!__tjs.toBool(apiKey))) {
+      const apiKey = __tjs_lt(__tjs_lt(__tjs_lt(apiKeys.openai) ? __tjs_lv : apiKeys.anthropic) ? __tjs_lv : apiKeys.gemini) ? __tjs_lv : apiKeys.deepseek;
+      if (!__tjs.toBool(apiKey)) {
         return { error: "No LLM API key configured" };
       }
       let endpoint, headers, body;
@@ -17275,9 +17369,9 @@ function createLlmCapability(apiKeys) {
           "Content-Type": "application/json"
         };
         body = {
-          model: ((__tjs__t) => __tjs.toBool(__tjs__t) ? __tjs__t : "gpt-4o-mini")(options.model),
+          model: __tjs_lt(options.model) ? __tjs_lv : "gpt-4o-mini",
           messages: [{ role: "user", content: prompt }],
-          max_tokens: ((__tjs__t) => __tjs.toBool(__tjs__t) ? __tjs__t : 1000)(options.maxTokens)
+          max_tokens: __tjs_lt(options.maxTokens) ? __tjs_lv : 1000
         };
       } else if (__tjs.toBool(apiKeys.anthropic)) {
         endpoint = "https://api.anthropic.com/v1/messages";
@@ -17287,12 +17381,12 @@ function createLlmCapability(apiKeys) {
           "Content-Type": "application/json"
         };
         body = {
-          model: ((__tjs__t) => __tjs.toBool(__tjs__t) ? __tjs__t : "claude-3-haiku-20240307")(options.model),
-          max_tokens: ((__tjs__t) => __tjs.toBool(__tjs__t) ? __tjs__t : 1000)(options.maxTokens),
+          model: __tjs_lt(options.model) ? __tjs_lv : "claude-3-haiku-20240307",
+          max_tokens: __tjs_lt(options.maxTokens) ? __tjs_lv : 1000,
           messages: [{ role: "user", content: prompt }]
         };
       } else if (__tjs.toBool(apiKeys.gemini)) {
-        const model = ((__tjs__t) => __tjs.toBool(__tjs__t) ? __tjs__t : "gemini-2.5-flash-lite")(options.model);
+        const model = __tjs_lt(options.model) ? __tjs_lv : "gemini-2.5-flash-lite";
         endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKeys.gemini}`;
         headers = { "Content-Type": "application/json" };
         body = {
@@ -17305,9 +17399,9 @@ function createLlmCapability(apiKeys) {
           "Content-Type": "application/json"
         };
         body = {
-          model: ((__tjs__t) => __tjs.toBool(__tjs__t) ? __tjs__t : "deepseek-chat")(options.model),
+          model: __tjs_lt(options.model) ? __tjs_lv : "deepseek-chat",
           messages: [{ role: "user", content: prompt }],
-          max_tokens: ((__tjs__t) => __tjs.toBool(__tjs__t) ? __tjs__t : 1000)(options.maxTokens)
+          max_tokens: __tjs_lt(options.maxTokens) ? __tjs_lv : 1000
         };
       }
       try {
@@ -17325,7 +17419,7 @@ function createLlmCapability(apiKeys) {
         } else {
           text = data.choices?.[0]?.message?.content;
         }
-        if (__tjs.toBool((__tjs.toBool(typeof text === "undefined") ? "undefined" : __tjs_rt.TypeOf(text)) !== "string")) {
+        if ((typeof text === "undefined" ? "undefined" : __tjs_rt.TypeOf(text)) !== "string") {
           throw new Error("LLM returned unexpected format: " + JSON.stringify(data));
         }
         return text;
@@ -17420,70 +17514,70 @@ __tjs2.toBool = function(v) {
   return __tjsToBool2(__tjs_rt2.__proj(v));
 };
 function validateSchema(schema, data) {
-  if (__tjs2.toBool(((__tjs__t) => __tjs2.toBool(__tjs__t) ? __tjs__t : !__tjs2.toBool(data))(!__tjs2.toBool(schema))))
+  if (!__tjs2.toBool(schema) || !__tjs2.toBool(data))
     return { valid: true };
   const errors = [];
   if (__tjs2.toBool(schema.type)) {
-    const actualType = __tjs2.toBool(Array.isArray(data)) ? "array" : __tjs2.toBool(typeof data === "undefined") ? "undefined" : __tjs_rt2.TypeOf(data);
-    if (__tjs2.toBool(schema.type !== actualType)) {
+    const actualType = __tjs2.toBool(Array.isArray(data)) ? "array" : typeof data === "undefined" ? "undefined" : __tjs_rt2.TypeOf(data);
+    if (schema.type !== actualType) {
       errors.push(`Expected type ${schema.type}, got ${actualType}`);
     }
   }
-  if (__tjs2.toBool(((__tjs__t) => __tjs2.toBool(__tjs__t) ? data !== null : __tjs__t)(((__tjs__t) => __tjs2.toBool(__tjs__t) ? (__tjs2.toBool(typeof data === "undefined") ? "undefined" : __tjs_rt2.TypeOf(data)) === "object" : __tjs__t)(schema.type === "object")))) {
+  if (schema.type === "object" && (typeof data === "undefined" ? "undefined" : __tjs_rt2.TypeOf(data)) === "object" && data !== null) {
     if (__tjs2.toBool(schema.required)) {
       for (const field of schema.required) {
-        if (__tjs2.toBool(!__tjs2.toBool(field in data))) {
+        if (!(field in data)) {
           errors.push(`Missing required field: ${field}`);
         }
       }
     }
     if (__tjs2.toBool(schema.properties)) {
       for (const [key, propSchema] of Object.entries(schema.properties)) {
-        if (__tjs2.toBool(key in data)) {
+        if (key in data) {
           const propResult = validateSchema(propSchema, data[key]);
-          if (__tjs2.toBool(!__tjs2.toBool(propResult.valid))) {
+          if (!__tjs2.toBool(propResult.valid)) {
             errors.push(...propResult.errors.map((e) => `${key}: ${e}`));
           }
         }
       }
     }
   }
-  if (__tjs2.toBool(((__tjs__t) => __tjs2.toBool(__tjs__t) ? (__tjs2.toBool(typeof data === "undefined") ? "undefined" : __tjs_rt2.TypeOf(data)) === "string" : __tjs__t)(schema.type === "string"))) {
-    if (__tjs2.toBool(((__tjs__t) => __tjs2.toBool(__tjs__t) ? data.length < schema.minLength : __tjs__t)(schema.minLength))) {
+  if (schema.type === "string" && (typeof data === "undefined" ? "undefined" : __tjs_rt2.TypeOf(data)) === "string") {
+    if (__tjs2.toBool(schema.minLength) && data.length < schema.minLength) {
       errors.push(`String too short (min ${schema.minLength})`);
     }
-    if (__tjs2.toBool(((__tjs__t) => __tjs2.toBool(__tjs__t) ? data.length > schema.maxLength : __tjs__t)(schema.maxLength))) {
+    if (__tjs2.toBool(schema.maxLength) && data.length > schema.maxLength) {
       errors.push(`String too long (max ${schema.maxLength})`);
     }
-    if (__tjs2.toBool(((__tjs__t) => __tjs2.toBool(__tjs__t) ? !__tjs2.toBool(new RegExp(schema.pattern).test(data)) : __tjs__t)(schema.pattern))) {
+    if (__tjs2.toBool(schema.pattern) && !__tjs2.toBool(new RegExp(schema.pattern).test(data))) {
       errors.push(`String does not match pattern`);
     }
   }
-  if (__tjs2.toBool(((__tjs__t) => __tjs2.toBool(__tjs__t) ? (__tjs2.toBool(typeof data === "undefined") ? "undefined" : __tjs_rt2.TypeOf(data)) === "number" : __tjs__t)(schema.type === "number"))) {
-    if (__tjs2.toBool(((__tjs__t) => __tjs2.toBool(__tjs__t) ? data < schema.minimum : __tjs__t)(schema.minimum !== undefined))) {
+  if (schema.type === "number" && (typeof data === "undefined" ? "undefined" : __tjs_rt2.TypeOf(data)) === "number") {
+    if (schema.minimum !== undefined && data < schema.minimum) {
       errors.push(`Number below minimum (${schema.minimum})`);
     }
-    if (__tjs2.toBool(((__tjs__t) => __tjs2.toBool(__tjs__t) ? data > schema.maximum : __tjs__t)(schema.maximum !== undefined))) {
+    if (schema.maximum !== undefined && data > schema.maximum) {
       errors.push(`Number above maximum (${schema.maximum})`);
     }
   }
-  if (__tjs2.toBool(((__tjs__t) => __tjs2.toBool(__tjs__t) ? Array.isArray(data) : __tjs__t)(schema.type === "array"))) {
-    if (__tjs2.toBool(((__tjs__t) => __tjs2.toBool(__tjs__t) ? data.length < schema.minItems : __tjs__t)(schema.minItems))) {
+  if (schema.type === "array" && __tjs2.toBool(Array.isArray(data))) {
+    if (__tjs2.toBool(schema.minItems) && data.length < schema.minItems) {
       errors.push(`Array too short (min ${schema.minItems} items)`);
     }
-    if (__tjs2.toBool(((__tjs__t) => __tjs2.toBool(__tjs__t) ? data.length > schema.maxItems : __tjs__t)(schema.maxItems))) {
+    if (__tjs2.toBool(schema.maxItems) && data.length > schema.maxItems) {
       errors.push(`Array too long (max ${schema.maxItems} items)`);
     }
     if (__tjs2.toBool(schema.items)) {
       data.forEach((item, i) => {
         const itemResult = validateSchema(schema.items, item);
-        if (__tjs2.toBool(!__tjs2.toBool(itemResult.valid))) {
+        if (!__tjs2.toBool(itemResult.valid)) {
           errors.push(...itemResult.errors.map((e) => `[${i}]: ${e}`));
         }
       });
     }
   }
-  if (__tjs2.toBool(((__tjs__t) => __tjs2.toBool(__tjs__t) ? !__tjs2.toBool(schema.enum.includes(data)) : __tjs__t)(schema.enum))) {
+  if (__tjs2.toBool(schema.enum) && !__tjs2.toBool(schema.enum.includes(data))) {
     errors.push(`Value must be one of: ${schema.enum.join(", ")}`);
   }
   return { valid: errors.length === 0, errors };
@@ -17572,25 +17666,31 @@ var __tjsToBool3 = __tjs3.toBool;
 __tjs3.toBool = function(v) {
   return __tjsToBool3(__tjs_rt3.__proj(v));
 };
+var __tjs_lv2;
+function __tjs_lt2(v) {
+  const r = __tjs3.toBool(v);
+  __tjs_lv2 = v;
+  return r;
+}
 function plainData(v, depth = 0) {
-  if (__tjs3.toBool(((__tjs__t) => __tjs3.toBool(__tjs__t) ? __tjs__t : depth > 64)(((__tjs__t) => __tjs3.toBool(__tjs__t) ? __tjs__t : (__tjs3.toBool(typeof v === "undefined") ? "undefined" : __tjs_rt3.TypeOf(v)) !== "object")(v === null))))
+  if (v === null || (typeof v === "undefined" ? "undefined" : __tjs_rt3.TypeOf(v)) !== "object" || depth > 64)
     return v;
   if (__tjs3.toBool(Array.isArray(v)))
     return v.map((x) => plainData(x, depth + 1));
-  if (__tjs3.toBool(v instanceof Date))
+  if (v instanceof Date)
     return v;
   const proto = Object.getPrototypeOf(v);
-  if (__tjs3.toBool(((__tjs__t) => __tjs3.toBool(__tjs__t) ? __tjs__t : proto === null)(proto === Object.prototype))) {
+  if (proto === Object.prototype || proto === null) {
     const out = {};
     for (const k of Object.keys(v))
       out[k] = plainData(v[k], depth + 1);
     return out;
   }
-  if (__tjs3.toBool(((__tjs__t) => __tjs3.toBool(__tjs__t) ? __tjs_rt3.TypeOf(v.seconds) === "number" : __tjs__t)(__tjs_rt3.TypeOf(v.toMillis) === "function")))
+  if (__tjs_rt3.TypeOf(v.toMillis) === "function" && __tjs_rt3.TypeOf(v.seconds) === "number")
     return { seconds: v.seconds, nanoseconds: v.nanoseconds };
-  if (__tjs3.toBool(((__tjs__t) => __tjs3.toBool(__tjs__t) ? __tjs_rt3.TypeOf(v.longitude) === "number" : __tjs__t)(__tjs_rt3.TypeOf(v.latitude) === "number")))
+  if (__tjs_rt3.TypeOf(v.latitude) === "number" && __tjs_rt3.TypeOf(v.longitude) === "number")
     return { latitude: v.latitude, longitude: v.longitude };
-  if (__tjs3.toBool(((__tjs__t) => __tjs3.toBool(__tjs__t) ? __tjs_rt3.TypeOf(v.id) === "string" : __tjs__t)(__tjs_rt3.TypeOf(v.path) === "string")))
+  if (__tjs_rt3.TypeOf(v.path) === "string" && __tjs_rt3.TypeOf(v.id) === "string")
     return { id: v.id, path: v.path };
   return v;
 }
@@ -17615,7 +17715,7 @@ plainData.__tjs = {
 };
 var _db = null;
 function db() {
-  if (__tjs3.toBool(!__tjs3.toBool(_db)))
+  if (!__tjs3.toBool(_db))
     _db = getFirestore();
   return _db;
 }
@@ -17631,7 +17731,7 @@ var securityRulesCache = {
 };
 async function getSecurityRule(collection) {
   const now = Date.now();
-  if (__tjs3.toBool(now - securityRulesCache.timestamp >= securityRulesCache.ttl)) {
+  if (now - securityRulesCache.timestamp >= securityRulesCache.ttl) {
     securityRulesCache.data.clear();
     securityRulesCache.timestamp = now;
   }
@@ -17656,7 +17756,7 @@ getSecurityRule.__tjs = {
   source: "rbac.tjs:75"
 };
 function evaluateAccessShortcut(accessRule, context) {
-  if (__tjs3.toBool((__tjs3.toBool(typeof accessRule === "undefined") ? "undefined" : __tjs_rt3.TypeOf(accessRule)) !== "string"))
+  if ((typeof accessRule === "undefined" ? "undefined" : __tjs_rt3.TypeOf(accessRule)) !== "string")
     return null;
   const { _uid, _roles, doc, newData } = context;
   switch (accessRule) {
@@ -17673,14 +17773,14 @@ function evaluateAccessShortcut(accessRule, context) {
     default:
       if (__tjs3.toBool(accessRule.startsWith("owner:"))) {
         const field = accessRule.slice(6);
-        const checkDoc = ((__tjs__t) => __tjs3.toBool(__tjs__t) ? __tjs__t : newData)(doc);
-        if (__tjs3.toBool(!__tjs3.toBool(_uid))) {
+        const checkDoc = __tjs_lt2(doc) ? __tjs_lv2 : newData;
+        if (!__tjs3.toBool(_uid)) {
           return { allowed: false, reason: "Authentication required" };
         }
-        if (__tjs3.toBool(((__tjs__t) => __tjs3.toBool(__tjs__t) ? checkDoc[field] === _uid : __tjs__t)(checkDoc))) {
+        if (__tjs3.toBool(checkDoc) && checkDoc[field] === _uid) {
           return { allowed: true };
         }
-        if (__tjs3.toBool(((__tjs__t) => __tjs3.toBool(__tjs__t) ? newData[field] === _uid : __tjs__t)(((__tjs__t) => __tjs3.toBool(__tjs__t) ? newData : __tjs__t)(!__tjs3.toBool(doc))))) {
+        if (!__tjs3.toBool(doc) && __tjs3.toBool(newData) && newData[field] === _uid) {
           return { allowed: true };
         }
         return { allowed: false, reason: `Must be owner (${field})` };
@@ -17715,29 +17815,29 @@ async function evaluateSecurityRule(rule, context) {
   const { _method, newData } = context;
   try {
     let accessRule = rule.code;
-    if (__tjs3.toBool(((__tjs__t) => __tjs3.toBool(__tjs__t) ? rule.read !== undefined : __tjs__t)(_method === "read"))) {
+    if (_method === "read" && rule.read !== undefined) {
       accessRule = rule.read;
-    } else if (__tjs3.toBool(_method === "write")) {
-      if (__tjs3.toBool(((__tjs__t) => __tjs3.toBool(__tjs__t) ? rule.create !== undefined : __tjs__t)(!__tjs3.toBool(context.doc)))) {
+    } else if (_method === "write") {
+      if (!__tjs3.toBool(context.doc) && rule.create !== undefined) {
         accessRule = rule.create;
-      } else if (__tjs3.toBool(((__tjs__t) => __tjs3.toBool(__tjs__t) ? rule.update !== undefined : __tjs__t)(context.doc))) {
+      } else if (__tjs3.toBool(context.doc) && rule.update !== undefined) {
         accessRule = rule.update;
-      } else if (__tjs3.toBool(rule.write !== undefined)) {
+      } else if (rule.write !== undefined) {
         accessRule = rule.write;
       }
-    } else if (__tjs3.toBool(((__tjs__t) => __tjs3.toBool(__tjs__t) ? rule.delete !== undefined : __tjs__t)(_method === "delete"))) {
+    } else if (_method === "delete" && rule.delete !== undefined) {
       accessRule = rule.delete;
     }
-    if (__tjs3.toBool((__tjs3.toBool(typeof accessRule === "undefined") ? "undefined" : __tjs_rt3.TypeOf(accessRule)) === "string")) {
+    if ((typeof accessRule === "undefined" ? "undefined" : __tjs_rt3.TypeOf(accessRule)) === "string") {
       const shortcutResult = evaluateAccessShortcut(accessRule, context);
       if (__tjs3.toBool(shortcutResult)) {
         const evalTimeMs = performance.now() - startTime;
         return { ...shortcutResult, evalTimeMs, fuelUsed: 0, type: "shortcut" };
       }
     }
-    if (__tjs3.toBool(((__tjs__t) => __tjs3.toBool(__tjs__t) ? newData : __tjs__t)(((__tjs__t) => __tjs3.toBool(__tjs__t) ? rule.schema : __tjs__t)(_method === "write")))) {
+    if (_method === "write" && __tjs3.toBool(rule.schema) && __tjs3.toBool(newData)) {
       const schemaResult = validateSchema(rule.schema, newData);
-      if (__tjs3.toBool(!__tjs3.toBool(schemaResult.valid))) {
+      if (!__tjs3.toBool(schemaResult.valid)) {
         const evalTimeMs = performance.now() - startTime;
         return {
           allowed: false,
@@ -17748,10 +17848,10 @@ async function evaluateSecurityRule(rule, context) {
         };
       }
     }
-    const codeToRun = __tjs3.toBool(((__tjs__t) => __tjs3.toBool(__tjs__t) ? accessRule?.code : __tjs__t)((__tjs3.toBool(typeof accessRule === "undefined") ? "undefined" : __tjs_rt3.TypeOf(accessRule)) === "object")) ? accessRule.code : rule.code;
+    const codeToRun = (typeof accessRule === "undefined" ? "undefined" : __tjs_rt3.TypeOf(accessRule)) === "object" && __tjs3.toBool(accessRule?.code) ? accessRule.code : rule.code;
     if (__tjs3.toBool(codeToRun)) {
-      const fuel = ((__tjs__t) => __tjs3.toBool(__tjs__t) ? __tjs__t : 100)(((__tjs__t) => __tjs3.toBool(__tjs__t) ? __tjs__t : rule.fuel)(((__tjs__t) => __tjs3.toBool(__tjs__t) ? accessRule?.fuel : __tjs__t)((__tjs3.toBool(typeof accessRule === "undefined") ? "undefined" : __tjs_rt3.TypeOf(accessRule)) === "object")));
-      const timeoutMs = ((__tjs__t) => __tjs3.toBool(__tjs__t) ? __tjs__t : 1000)(((__tjs__t) => __tjs3.toBool(__tjs__t) ? __tjs__t : rule.timeoutMs)(((__tjs__t) => __tjs3.toBool(__tjs__t) ? accessRule?.timeoutMs : __tjs__t)((__tjs3.toBool(typeof accessRule === "undefined") ? "undefined" : __tjs_rt3.TypeOf(accessRule)) === "object")));
+      const fuel = __tjs_lt2(__tjs_lt2((typeof accessRule === "undefined" ? "undefined" : __tjs_rt3.TypeOf(accessRule)) === "object" && accessRule?.fuel) ? __tjs_lv2 : rule.fuel) ? __tjs_lv2 : 100;
+      const timeoutMs = __tjs_lt2(__tjs_lt2((typeof accessRule === "undefined" ? "undefined" : __tjs_rt3.TypeOf(accessRule)) === "object" && accessRule?.timeoutMs) ? __tjs_lv2 : rule.timeoutMs) ? __tjs_lv2 : 1000;
       const result = await Eval({
         code: codeToRun,
         context: { ...context, doc: plainData(context.doc) },
@@ -17762,15 +17862,15 @@ async function evaluateSecurityRule(rule, context) {
       const evalTimeMs = performance.now() - startTime;
       let allowed = false;
       let reason = null;
-      if (__tjs3.toBool(__tjs_rt3.TypeOf(result.result) === "boolean")) {
+      if (__tjs_rt3.TypeOf(result.result) === "boolean") {
         allowed = result.result;
-      } else if (__tjs3.toBool(((__tjs__t) => __tjs3.toBool(__tjs__t) ? result.result !== null : __tjs__t)(__tjs_rt3.TypeOf(result.result) === "object"))) {
-        allowed = !__tjs3.toBool(!__tjs3.toBool(result.result.allow));
+      } else if (__tjs_rt3.TypeOf(result.result) === "object" && result.result !== null) {
+        allowed = !!__tjs3.toBool(result.result.allow);
         reason = result.result.reason;
       }
       return { allowed, reason, evalTimeMs, fuelUsed: result.fuelUsed, type: "code" };
     }
-    if (__tjs3.toBool(((__tjs__t) => __tjs3.toBool(__tjs__t) ? !__tjs3.toBool(rule.code) : __tjs__t)(rule.schema))) {
+    if (__tjs3.toBool(rule.schema) && !__tjs3.toBool(rule.code)) {
       const evalTimeMs = performance.now() - startTime;
       return { allowed: true, evalTimeMs, fuelUsed: 0, type: "schema-only" };
     }
@@ -17801,14 +17901,14 @@ evaluateSecurityRule.__tjs = {
   source: "rbac.tjs:179"
 };
 async function loadUserRoles(uid) {
-  if (__tjs3.toBool(!__tjs3.toBool(uid)))
+  if (!__tjs3.toBool(uid))
     return [];
   try {
     const userDoc = await db().collection("users").doc(uid).get();
-    if (__tjs3.toBool(!__tjs3.toBool(userDoc.exists)))
+    if (!__tjs3.toBool(userDoc.exists))
       return [];
     const userData = userDoc.data();
-    return ((__tjs__t) => __tjs3.toBool(__tjs__t) ? __tjs__t : [])(userData?.roles);
+    return __tjs_lt2(userData?.roles) ? __tjs_lv2 : [];
   } catch (err) {
     console.error("Failed to load user roles:", err.message);
     return [];
@@ -17889,9 +17989,15 @@ var __tjsToBool4 = __tjs4.toBool;
 __tjs4.toBool = function(v) {
   return __tjsToBool4(__tjs_rt4.__proj(v));
 };
+var __tjs_lv3;
+function __tjs_lt3(v) {
+  const r = __tjs4.toBool(v);
+  __tjs_lv3 = v;
+  return r;
+}
 var _db2 = null;
 function db2() {
-  if (__tjs4.toBool(!__tjs4.toBool(_db2)))
+  if (!__tjs4.toBool(_db2))
     _db2 = getFirestore2();
   return _db2;
 }
@@ -17901,10 +18007,10 @@ db2.__tjs = {
   source: "indexes.tjs:37"
 };
 function matchesFilter(doc, filter) {
-  if (__tjs4.toBool(!__tjs4.toBool(filter)))
+  if (!__tjs4.toBool(filter))
     return true;
   for (const [key, value] of Object.entries(filter)) {
-    if (__tjs4.toBool(doc[key] !== value))
+    if (doc[key] !== value)
       return false;
   }
   return true;
@@ -17929,11 +18035,11 @@ matchesFilter.__tjs = {
 };
 function extractFields(doc, fields, docId) {
   const entry = { _id: docId, _updated: Date.now() };
-  if (__tjs4.toBool(((__tjs__t) => __tjs4.toBool(__tjs__t) ? __tjs__t : fields.length === 0)(!__tjs4.toBool(fields)))) {
+  if (!__tjs4.toBool(fields) || fields.length === 0) {
     return { ...doc, ...entry };
   }
   for (const field of fields) {
-    if (__tjs4.toBool(field in doc)) {
+    if (field in doc) {
       entry[field] = doc[field];
     }
   }
@@ -18003,10 +18109,10 @@ async function updateIndexes(collection, docId, oldDoc, newDoc, indexes) {
     const oldMatches = __tjs4.toBool(oldDoc) ? matchesFilter(oldDoc, filter) : false;
     const newMatches = matchesFilter(newDoc, filter);
     if (__tjs4.toBool(partitionByArray)) {
-      const oldPartitions = __tjs4.toBool(((__tjs__t) => __tjs4.toBool(__tjs__t) ? oldMatches : __tjs__t)(oldDoc)) ? ((__tjs__t) => __tjs4.toBool(__tjs__t) ? __tjs__t : [])(oldDoc[partitionByArray]) : [];
-      const newPartitions = __tjs4.toBool(newMatches) ? ((__tjs__t) => __tjs4.toBool(__tjs__t) ? __tjs__t : [])(newDoc[partitionByArray]) : [];
+      const oldPartitions = __tjs4.toBool(oldDoc) && __tjs4.toBool(oldMatches) ? __tjs_lt3(oldDoc[partitionByArray]) ? __tjs_lv3 : [] : [];
+      const newPartitions = __tjs4.toBool(newMatches) ? __tjs_lt3(newDoc[partitionByArray]) ? __tjs_lv3 : [] : [];
       for (const partition of oldPartitions) {
-        if (__tjs4.toBool(!__tjs4.toBool(newPartitions.includes(partition)))) {
+        if (!__tjs4.toBool(newPartitions.includes(partition))) {
           const indexPath = getIndexPath(collection, name, partition);
           await db2().collection(indexPath).doc(docId).delete();
           updated++;
@@ -18019,9 +18125,9 @@ async function updateIndexes(collection, docId, oldDoc, newDoc, indexes) {
         updated++;
       }
     } else if (__tjs4.toBool(partitionBy)) {
-      const oldPartition = __tjs4.toBool(((__tjs__t) => __tjs4.toBool(__tjs__t) ? oldMatches : __tjs__t)(oldDoc)) ? oldDoc[partitionBy] : null;
+      const oldPartition = __tjs4.toBool(oldDoc) && __tjs4.toBool(oldMatches) ? oldDoc[partitionBy] : null;
       const newPartition = __tjs4.toBool(newMatches) ? newDoc[partitionBy] : null;
-      if (__tjs4.toBool(((__tjs__t) => __tjs4.toBool(__tjs__t) ? oldPartition !== newPartition : __tjs__t)(oldPartition))) {
+      if (__tjs4.toBool(oldPartition) && oldPartition !== newPartition) {
         const indexPath = getIndexPath(collection, name, oldPartition);
         await db2().collection(indexPath).doc(docId).delete();
         updated++;
@@ -18034,7 +18140,7 @@ async function updateIndexes(collection, docId, oldDoc, newDoc, indexes) {
       }
     } else {
       const indexPath = getIndexPath(collection, name);
-      if (__tjs4.toBool(((__tjs__t) => __tjs4.toBool(__tjs__t) ? !__tjs4.toBool(newMatches) : __tjs__t)(oldMatches))) {
+      if (__tjs4.toBool(oldMatches) && !__tjs4.toBool(newMatches)) {
         await db2().collection(indexPath).doc(docId).delete();
         updated++;
       } else if (__tjs4.toBool(newMatches)) {
@@ -18045,7 +18151,7 @@ async function updateIndexes(collection, docId, oldDoc, newDoc, indexes) {
     }
   }
   const elapsed = performance.now() - startTime;
-  if (__tjs4.toBool(updated > 0)) {
+  if (updated > 0) {
     console.log(`INDEX [${collection}] Updated ${updated} index entries in ${elapsed.toFixed(2)}ms`);
   }
 }
@@ -18090,10 +18196,10 @@ async function removeFromIndexes(collection, docId, doc, indexes) {
   let removed = 0;
   for (const index of indexes) {
     const { name, filter, partitionBy, partitionByArray } = index;
-    if (__tjs4.toBool(!__tjs4.toBool(matchesFilter(doc, filter))))
+    if (!__tjs4.toBool(matchesFilter(doc, filter)))
       continue;
     if (__tjs4.toBool(partitionByArray)) {
-      const partitions = ((__tjs__t) => __tjs4.toBool(__tjs__t) ? __tjs__t : [])(doc[partitionByArray]);
+      const partitions = __tjs_lt3(doc[partitionByArray]) ? __tjs_lv3 : [];
       for (const partition of partitions) {
         const indexPath = getIndexPath(collection, name, partition);
         await db2().collection(indexPath).doc(docId).delete();
@@ -18113,7 +18219,7 @@ async function removeFromIndexes(collection, docId, doc, indexes) {
     }
   }
   const elapsed = performance.now() - startTime;
-  if (__tjs4.toBool(removed > 0)) {
+  if (removed > 0) {
     console.log(`INDEX [${collection}] Removed ${removed} index entries in ${elapsed.toFixed(2)}ms`);
   }
 }
@@ -18209,9 +18315,15 @@ var __tjsToBool5 = __tjs5.toBool;
 __tjs5.toBool = function(v) {
   return __tjsToBool5(__tjs_rt5.__proj(v));
 };
+var __tjs_lv4;
+function __tjs_lt4(v) {
+  const r = __tjs5.toBool(v);
+  __tjs_lv4 = v;
+  return r;
+}
 var _db3 = null;
 function db3() {
-  if (__tjs5.toBool(!__tjs5.toBool(_db3)))
+  if (!__tjs5.toBool(_db3))
     _db3 = getFirestore3();
   return _db3;
 }
@@ -18223,7 +18335,7 @@ db3.__tjs = {
 function createStoreCapability(uid) {
   let cachedRoles = null;
   async function getRoles() {
-    if (__tjs5.toBool(cachedRoles === null)) {
+    if (cachedRoles === null) {
       cachedRoles = await loadUserRoles(uid);
     }
     return cachedRoles;
@@ -18231,7 +18343,7 @@ function createStoreCapability(uid) {
   return {
     async get(collection, docId) {
       const rule = await getSecurityRule(collection);
-      if (__tjs5.toBool(!__tjs5.toBool(rule))) {
+      if (!__tjs5.toBool(rule)) {
         return { error: `No security rule for collection: ${collection}` };
       }
       const docRef = db3().collection(collection).doc(docId);
@@ -18249,14 +18361,14 @@ function createStoreCapability(uid) {
         doc
       });
       console.log(`RBAC [${collection}:read] ${ruleResult.evalTimeMs.toFixed(2)}ms, type: ${ruleResult.type}, fuel: ${ruleResult.fuelUsed}, allowed: ${ruleResult.allowed}`);
-      if (__tjs5.toBool(!__tjs5.toBool(ruleResult.allowed))) {
+      if (!__tjs5.toBool(ruleResult.allowed)) {
         return { error: "Permission denied", reason: ruleResult.reason };
       }
       return doc;
     },
     async set(collection, docId, data) {
       const rule = await getSecurityRule(collection);
-      if (__tjs5.toBool(!__tjs5.toBool(rule))) {
+      if (!__tjs5.toBool(rule)) {
         return { error: `No security rule for collection: ${collection}` };
       }
       const docRef = db3().collection(collection).doc(docId);
@@ -18275,7 +18387,7 @@ function createStoreCapability(uid) {
         newData: data
       });
       console.log(`RBAC [${collection}:write] ${ruleResult.evalTimeMs.toFixed(2)}ms, type: ${ruleResult.type}, fuel: ${ruleResult.fuelUsed}, allowed: ${ruleResult.allowed}`);
-      if (__tjs5.toBool(!__tjs5.toBool(ruleResult.allowed))) {
+      if (!__tjs5.toBool(ruleResult.allowed)) {
         return { error: "Permission denied", reason: ruleResult.reason };
       }
       await docRef.set(data, { merge: true });
@@ -18286,13 +18398,13 @@ function createStoreCapability(uid) {
     },
     async delete(collection, docId) {
       const rule = await getSecurityRule(collection);
-      if (__tjs5.toBool(!__tjs5.toBool(rule))) {
+      if (!__tjs5.toBool(rule)) {
         return { error: `No security rule for collection: ${collection}` };
       }
       const docRef = db3().collection(collection).doc(docId);
       const docSnap = await docRef.get();
       const doc = __tjs5.toBool(docSnap.exists) ? docSnap.data() : null;
-      if (__tjs5.toBool(!__tjs5.toBool(doc))) {
+      if (!__tjs5.toBool(doc)) {
         return { error: "Document not found" };
       }
       const roles = await getRoles();
@@ -18307,7 +18419,7 @@ function createStoreCapability(uid) {
         doc
       });
       console.log(`RBAC [${collection}:delete] ${ruleResult.evalTimeMs.toFixed(2)}ms, type: ${ruleResult.type}, fuel: ${ruleResult.fuelUsed}, allowed: ${ruleResult.allowed}`);
-      if (__tjs5.toBool(!__tjs5.toBool(ruleResult.allowed))) {
+      if (!__tjs5.toBool(ruleResult.allowed)) {
         return { error: "Permission denied", reason: ruleResult.reason };
       }
       if (__tjs5.toBool(rule.indexes)) {
@@ -18318,7 +18430,7 @@ function createStoreCapability(uid) {
     },
     async query(collection, constraints = {}) {
       const rule = await getSecurityRule(collection);
-      if (__tjs5.toBool(!__tjs5.toBool(rule))) {
+      if (!__tjs5.toBool(rule)) {
         return { error: `No security rule for collection: ${collection}` };
       }
       const roles = await getRoles();
@@ -18335,7 +18447,7 @@ function createStoreCapability(uid) {
         _constraints: constraints
       });
       console.log(`RBAC [${collection}:query] ${ruleResult.evalTimeMs.toFixed(2)}ms, type: ${ruleResult.type}, fuel: ${ruleResult.fuelUsed}, allowed: ${ruleResult.allowed}`);
-      if (__tjs5.toBool(!__tjs5.toBool(ruleResult.allowed))) {
+      if (!__tjs5.toBool(ruleResult.allowed)) {
         return { error: "Permission denied", reason: ruleResult.reason };
       }
       let query = db3().collection(collection);
@@ -18345,7 +18457,7 @@ function createStoreCapability(uid) {
         }
       }
       if (__tjs5.toBool(constraints.orderBy)) {
-        query = query.orderBy(constraints.orderBy, ((__tjs__t) => __tjs5.toBool(__tjs__t) ? __tjs__t : "asc")(constraints.orderDirection));
+        query = query.orderBy(constraints.orderBy, __tjs_lt4(constraints.orderDirection) ? __tjs_lv4 : "asc");
       }
       if (__tjs5.toBool(constraints.limit)) {
         query = query.limit(constraints.limit);
@@ -18434,9 +18546,15 @@ var __tjsToBool6 = __tjs6.toBool;
 __tjs6.toBool = function(v) {
   return __tjsToBool6(__tjs_rt6.__proj(v));
 };
+var __tjs_lv5;
+function __tjs_lt5(v) {
+  const r = __tjs6.toBool(v);
+  __tjs_lv5 = v;
+  return r;
+}
 var _db4 = null;
 function db4() {
-  if (__tjs6.toBool(!__tjs6.toBool(_db4)))
+  if (!__tjs6.toBool(_db4))
     _db4 = getFirestore4();
   return _db4;
 }
@@ -18446,21 +18564,21 @@ db4.__tjs = {
   source: "routing.tjs:13"
 };
 function matchUrlPattern(pattern, path) {
-  const normalizedPattern = ((__tjs__t) => __tjs6.toBool(__tjs__t) ? __tjs__t : "/")(pattern.replace(/\/+$/, ""));
-  const normalizedPath = ((__tjs__t) => __tjs6.toBool(__tjs__t) ? __tjs__t : "/")(path.replace(/\/+$/, ""));
+  const normalizedPattern = __tjs_lt5(pattern.replace(/\/+$/, "")) ? __tjs_lv5 : "/";
+  const normalizedPath = __tjs_lt5(path.replace(/\/+$/, "")) ? __tjs_lv5 : "/";
   const patternParts = normalizedPattern.split("/");
   const pathParts = normalizedPath.split("/");
-  if (__tjs6.toBool(patternParts.length !== pathParts.length)) {
+  if (patternParts.length !== pathParts.length) {
     return null;
   }
   const params = {};
-  for (let i = 0;__tjs6.toBool(i < patternParts.length); i++) {
+  for (let i = 0;i < patternParts.length; i++) {
     const patternPart = patternParts[i];
     const pathPart = pathParts[i];
     if (__tjs6.toBool(patternPart.startsWith(":"))) {
       const paramName = patternPart.slice(1);
       params[paramName] = decodeURIComponent(pathPart);
-    } else if (__tjs6.toBool(patternPart !== pathPart)) {
+    } else if (patternPart !== pathPart) {
       return null;
     }
   }
@@ -18491,7 +18609,7 @@ var storedFunctionsCache = {
 };
 async function getStoredFunctions() {
   const now = Date.now();
-  if (__tjs6.toBool(((__tjs__t) => __tjs6.toBool(__tjs__t) ? now - storedFunctionsCache.timestamp < storedFunctionsCache.ttl : __tjs__t)(storedFunctionsCache.data))) {
+  if (__tjs6.toBool(storedFunctionsCache.data) && now - storedFunctionsCache.timestamp < storedFunctionsCache.ttl) {
     return storedFunctionsCache.data;
   }
   const snapshot = await db4().collection("storedFunctions").get();
@@ -18581,6 +18699,12 @@ var __tjsToBool7 = __tjs7.toBool;
 __tjs7.toBool = function(v) {
   return __tjsToBool7(__tjs_rt7.__proj(v));
 };
+var __tjs_lv6;
+function __tjs_lt6(v) {
+  const r = __tjs7.toBool(v);
+  __tjs_lv6 = v;
+  return r;
+}
 var GEMINI_API_KEY = defineSecret("GEMINI_API_KEY");
 var MODEL = "gemini-2.5-flash-lite";
 var DAILY_PER_USER = 100;
@@ -18602,20 +18726,20 @@ utcDay.__tjs = {
   source: "demo-llm.tjs:83"
 };
 async function claimQuota(db, uid, now, limits = {}) {
-  const perUser = ((__tjs__t) => __tjs7.toBool(__tjs__t) ? __tjs__t : DAILY_PER_USER)(limits.perUser);
-  const global = ((__tjs__t) => __tjs7.toBool(__tjs__t) ? __tjs__t : DAILY_GLOBAL)(limits.global);
+  const perUser = __tjs_lt6(limits.perUser) ? __tjs_lv6 : DAILY_PER_USER;
+  const global = __tjs_lt6(limits.global) ? __tjs_lv6 : DAILY_GLOBAL;
   const day = utcDay(now);
   const userRef = db.collection("users").doc(uid).collection("usage").doc(`demo-${day}`);
   const globalRef = db.collection("demoUsage").doc(day);
   return db.runTransaction(async (tx) => {
     const userSnap = await tx.get(userRef);
     const globalSnap = await tx.get(globalRef);
-    const used = ((__tjs__t) => __tjs7.toBool(__tjs__t) ? __tjs__t : 0)(((__tjs__t) => __tjs7.toBool(__tjs__t) ? userSnap.data().count : __tjs__t)(userSnap.exists));
-    const globalUsed = ((__tjs__t) => __tjs7.toBool(__tjs__t) ? __tjs__t : 0)(((__tjs__t) => __tjs7.toBool(__tjs__t) ? globalSnap.data().count : __tjs__t)(globalSnap.exists));
-    if (__tjs7.toBool(used >= perUser)) {
+    const used = __tjs_lt6(__tjs_lt6(userSnap.exists) ? userSnap.data().count : __tjs_lv6) ? __tjs_lv6 : 0;
+    const globalUsed = __tjs_lt6(__tjs_lt6(globalSnap.exists) ? globalSnap.data().count : __tjs_lv6) ? __tjs_lv6 : 0;
+    if (used >= perUser) {
       return { ok: false, reason: "per-user", used, remaining: 0 };
     }
-    if (__tjs7.toBool(globalUsed >= global)) {
+    if (globalUsed >= global) {
       return { ok: false, reason: "global", used, remaining: perUser - used };
     }
     tx.set(userRef, { count: FieldValue.increment(1), day, updated: FieldValue.serverTimestamp() }, { merge: true });
@@ -18656,21 +18780,21 @@ claimQuota.__tjs = {
   source: "demo-llm.tjs:96"
 };
 var demoPredict = onCall({ secrets: [GEMINI_API_KEY], cors: true }, async (request) => {
-  if (__tjs7.toBool(!__tjs7.toBool(request.auth))) {
+  if (!__tjs7.toBool(request.auth)) {
     throw new HttpsError("unauthenticated", "Sign in to use the demo model. This keeps usage attributable and the cap enforceable.");
   }
   const uid = request.auth.uid;
-  const prompt = ((__tjs__t) => __tjs7.toBool(__tjs__t) ? request.data.prompt : __tjs__t)(request.data);
-  if (__tjs7.toBool(((__tjs__t) => __tjs7.toBool(__tjs__t) ? __tjs__t : (__tjs7.toBool(typeof prompt === "undefined") ? "undefined" : __tjs_rt7.TypeOf(prompt)) !== "string")(!__tjs7.toBool(prompt)))) {
+  const prompt = __tjs_lt6(request.data) ? request.data.prompt : __tjs_lv6;
+  if (!__tjs7.toBool(prompt) || (typeof prompt === "undefined" ? "undefined" : __tjs_rt7.TypeOf(prompt)) !== "string") {
     throw new HttpsError("invalid-argument", "prompt must be a non-empty string");
   }
-  if (__tjs7.toBool(prompt.length > MAX_PROMPT_CHARS)) {
+  if (prompt.length > MAX_PROMPT_CHARS) {
     throw new HttpsError("invalid-argument", `prompt is ${prompt.length} characters; the demo model accepts up to ${MAX_PROMPT_CHARS}`);
   }
   const db = getFirestore5();
   const quota = await claimQuota(db, uid, Date.now());
-  if (__tjs7.toBool(!__tjs7.toBool(quota.ok))) {
-    throw new HttpsError("resource-exhausted", __tjs7.toBool(quota.reason === "per-user") ? `Daily limit reached (${DAILY_PER_USER} calls). It resets at 00:00 UTC. Add your own API key in settings to keep going.` : "The demo model has hit its daily limit across all users. Try again tomorrow, or add your own API key in settings.");
+  if (!__tjs7.toBool(quota.ok)) {
+    throw new HttpsError("resource-exhausted", quota.reason === "per-user" ? `Daily limit reached (${DAILY_PER_USER} calls). It resets at 00:00 UTC. Add your own API key in settings to keep going.` : "The demo model has hit its daily limit across all users. Try again tomorrow, or add your own API key in settings.");
   }
   const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent?key=${GEMINI_API_KEY.value()}`, {
     method: "POST",
@@ -18682,13 +18806,13 @@ var demoPredict = onCall({ secrets: [GEMINI_API_KEY], cors: true }, async (reque
       generationConfig: { maxOutputTokens: 1024 }
     })
   });
-  if (__tjs7.toBool(!__tjs7.toBool(res.ok))) {
+  if (!__tjs7.toBool(res.ok)) {
     const detail = await res.text().catch(() => "");
     console.error("demoPredict upstream error", res.status, detail.slice(0, 500));
     throw new HttpsError("internal", `The demo model returned ${res.status}. ${detail.slice(0, 200)}`);
   }
   const data = await res.json();
-  const text = ((__tjs__t) => __tjs7.toBool(__tjs__t) ? __tjs__t : "")(((__tjs__t) => __tjs7.toBool(__tjs__t) ? data.candidates[0].content.parts[0].text : __tjs__t)(((__tjs__t) => __tjs7.toBool(__tjs__t) ? data.candidates[0].content.parts[0] : __tjs__t)(((__tjs__t) => __tjs7.toBool(__tjs__t) ? data.candidates[0].content.parts : __tjs__t)(((__tjs__t) => __tjs7.toBool(__tjs__t) ? data.candidates[0].content : __tjs__t)(((__tjs__t) => __tjs7.toBool(__tjs__t) ? data.candidates[0] : __tjs__t)(data.candidates))))));
+  const text = __tjs_lt6(__tjs_lt6(__tjs_lt6(__tjs_lt6(__tjs_lt6(__tjs_lt6(data.candidates) ? data.candidates[0] : __tjs_lv6) ? data.candidates[0].content : __tjs_lv6) ? data.candidates[0].content.parts : __tjs_lv6) ? data.candidates[0].content.parts[0] : __tjs_lv6) ? data.candidates[0].content.parts[0].text : __tjs_lv6) ? __tjs_lv6 : "";
   return { text, remaining: quota.remaining, model: MODEL };
 });
 
@@ -18757,16 +18881,22 @@ var __tjsToBool8 = __tjs8.toBool;
 __tjs8.toBool = function(v) {
   return __tjsToBool8(__tjs_rt8.__proj(v));
 };
+var __tjs_lv7;
+function __tjs_lt7(v) {
+  const r = __tjs8.toBool(v);
+  __tjs_lv7 = v;
+  return r;
+}
 initializeApp();
 var db5 = getFirestore6();
 async function getUserApiKeys(uid) {
   const userDoc = await db5.collection("users").doc(uid).get();
-  if (__tjs8.toBool(!__tjs8.toBool(userDoc.exists))) {
+  if (!__tjs8.toBool(userDoc.exists)) {
     return {};
   }
   const userData = userDoc.data();
   const { encryptionKey, apiKeys } = userData;
-  if (__tjs8.toBool(((__tjs__t) => __tjs8.toBool(__tjs__t) ? __tjs__t : !__tjs8.toBool(apiKeys))(!__tjs8.toBool(encryptionKey)))) {
+  if (!__tjs8.toBool(encryptionKey) || !__tjs8.toBool(apiKeys)) {
     return {};
   }
   const decrypted = {};
@@ -18804,7 +18934,7 @@ var health = onRequest((req, res) => {
 function hashPayload(payload) {
   const str = JSON.stringify(payload);
   let hash = 0;
-  for (let i = 0;__tjs8.toBool(i < str.length); i++) {
+  for (let i = 0;i < str.length; i++) {
     const char = str.charCodeAt(i);
     hash = (hash << 5) - hash + char;
     hash = hash & hash;
@@ -18828,15 +18958,15 @@ Executes the code in a sandboxed VM with user's API keys as capabilities.`,
   source: "index.tjs:107"
 };
 var agentRun2 = onCall2(async (request) => {
-  if (__tjs8.toBool(!__tjs8.toBool(request.auth))) {
+  if (!__tjs8.toBool(request.auth)) {
     throw new HttpsError2("unauthenticated", "Must be authenticated to run agents");
   }
   const uid = request.auth.uid;
   const { code, args = {}, fuel = 1000 } = request.data;
-  if (__tjs8.toBool(((__tjs__t) => __tjs8.toBool(__tjs__t) ? __tjs__t : (__tjs8.toBool(typeof code === "undefined") ? "undefined" : __tjs_rt8.TypeOf(code)) !== "string")(!__tjs8.toBool(code)))) {
+  if (!__tjs8.toBool(code) || (typeof code === "undefined" ? "undefined" : __tjs_rt8.TypeOf(code)) !== "string") {
     throw new HttpsError2("invalid-argument", "code must be a non-empty string");
   }
-  if (__tjs8.toBool(((__tjs__t) => __tjs8.toBool(__tjs__t) ? __tjs__t : fuel > 1e4)(((__tjs__t) => __tjs8.toBool(__tjs__t) ? __tjs__t : fuel <= 0)(((__tjs__t) => __tjs8.toBool(__tjs__t) ? __tjs__t : !__tjs8.toBool(Number.isFinite(fuel)))((__tjs8.toBool(typeof fuel === "undefined") ? "undefined" : __tjs_rt8.TypeOf(fuel)) !== "number"))))) {
+  if ((typeof fuel === "undefined" ? "undefined" : __tjs_rt8.TypeOf(fuel)) !== "number" || !__tjs8.toBool(Number.isFinite(fuel)) || fuel <= 0 || fuel > 1e4) {
     throw new HttpsError2("invalid-argument", "fuel must be a number from 1 to 10000");
   }
   const startTime = Date.now();
@@ -18856,9 +18986,9 @@ var agentRun2 = onCall2(async (request) => {
     });
   } catch (err) {
     console.error("Agent execution error:", err);
-    error = { message: ((__tjs__t) => __tjs8.toBool(__tjs__t) ? __tjs__t : "Execution failed")(err.message) };
+    error = { message: __tjs_lt7(err.message) ? __tjs_lv7 : "Execution failed" };
   }
-  const fuelUsed = ((__tjs__t) => __tjs8.toBool(__tjs__t) ? __tjs__t : 0)(result?.fuelUsed);
+  const fuelUsed = __tjs_lt7(result?.fuelUsed) ? __tjs_lv7 : 0;
   const duration = Date.now() - startTime;
   const usageLog = {
     timestamp: Date.now(),
@@ -18866,7 +18996,7 @@ var agentRun2 = onCall2(async (request) => {
     payloadHash: hashPayload({ code, args }),
     fuelRequested: fuel,
     fuelUsed,
-    hasError: !__tjs8.toBool(!__tjs8.toBool(((__tjs__t) => __tjs8.toBool(__tjs__t) ? __tjs__t : result?.error)(error))),
+    hasError: !!(__tjs8.toBool(error) || __tjs8.toBool(result?.error)),
     resultHash: __tjs8.toBool(result?.result) ? hashPayload(result.result) : null
   };
   const usageRef = db5.collection("users").doc(uid).collection("usage");
@@ -18875,7 +19005,7 @@ var agentRun2 = onCall2(async (request) => {
     totalCalls: FieldValue2.increment(1),
     totalFuelUsed: FieldValue2.increment(fuelUsed),
     totalDuration: FieldValue2.increment(duration),
-    totalErrors: FieldValue2.increment(__tjs8.toBool(((__tjs__t) => __tjs8.toBool(__tjs__t) ? __tjs__t : result?.error)(error)) ? 1 : 0),
+    totalErrors: FieldValue2.increment(__tjs8.toBool(error) || __tjs8.toBool(result?.error) ? 1 : 0),
     lastUpdated: Date.now()
   }, { merge: true }).catch((err) => console.error("Failed to update totals:", err));
   if (__tjs8.toBool(error)) {
@@ -18883,23 +19013,23 @@ var agentRun2 = onCall2(async (request) => {
   }
   return {
     result: result.result,
-    fuelUsed: ((__tjs__t) => __tjs8.toBool(__tjs__t) ? __tjs__t : 0)(result.fuelUsed),
-    error: ((__tjs__t) => __tjs8.toBool(__tjs__t) ? __tjs__t : null)(result.error)
+    fuelUsed: __tjs_lt7(result.fuelUsed) ? __tjs_lv7 : 0,
+    error: __tjs_lt7(result.error) ? __tjs_lv7 : null
   };
 });
 var run = onRequest(async (req, res) => {
   res.set("Access-Control-Allow-Origin", "*");
-  if (__tjs8.toBool(req.method === "OPTIONS")) {
+  if (req.method === "OPTIONS") {
     res.set("Access-Control-Allow-Methods", "POST");
     res.set("Access-Control-Allow-Headers", "Authorization, Content-Type");
     res.set("Access-Control-Max-Age", "3600");
     return res.status(204).send("");
   }
-  if (__tjs8.toBool(req.method !== "POST")) {
+  if (req.method !== "POST") {
     return res.status(405).json({ error: "Method not allowed" });
   }
   const authHeader = req.headers.authorization;
-  if (__tjs8.toBool(!__tjs8.toBool(authHeader?.startsWith("Bearer ")))) {
+  if (!__tjs8.toBool(authHeader?.startsWith("Bearer "))) {
     return res.status(401).json({ error: "Missing or invalid Authorization header" });
   }
   const idToken = authHeader.slice(7);
@@ -18912,10 +19042,10 @@ var run = onRequest(async (req, res) => {
     return res.status(401).json({ error: "Invalid token" });
   }
   const { code, args = {}, fuel = 1000 } = req.body;
-  if (__tjs8.toBool(((__tjs__t) => __tjs8.toBool(__tjs__t) ? __tjs__t : (__tjs8.toBool(typeof code === "undefined") ? "undefined" : __tjs_rt8.TypeOf(code)) !== "string")(!__tjs8.toBool(code)))) {
+  if (!__tjs8.toBool(code) || (typeof code === "undefined" ? "undefined" : __tjs_rt8.TypeOf(code)) !== "string") {
     return res.status(400).json({ error: "code must be a non-empty string" });
   }
-  if (__tjs8.toBool(((__tjs__t) => __tjs8.toBool(__tjs__t) ? __tjs__t : fuel > 1e4)(((__tjs__t) => __tjs8.toBool(__tjs__t) ? __tjs__t : fuel <= 0)(((__tjs__t) => __tjs8.toBool(__tjs__t) ? __tjs__t : !__tjs8.toBool(Number.isFinite(fuel)))((__tjs8.toBool(typeof fuel === "undefined") ? "undefined" : __tjs_rt8.TypeOf(fuel)) !== "number"))))) {
+  if ((typeof fuel === "undefined" ? "undefined" : __tjs_rt8.TypeOf(fuel)) !== "number" || !__tjs8.toBool(Number.isFinite(fuel)) || fuel <= 0 || fuel > 1e4) {
     return res.status(400).json({ error: "fuel must be a number from 1 to 10000" });
   }
   const startTime = Date.now();
@@ -18935,9 +19065,9 @@ var run = onRequest(async (req, res) => {
     });
   } catch (err) {
     console.error("Agent execution error:", err);
-    error = { message: ((__tjs__t) => __tjs8.toBool(__tjs__t) ? __tjs__t : "Execution failed")(err.message) };
+    error = { message: __tjs_lt7(err.message) ? __tjs_lv7 : "Execution failed" };
   }
-  const fuelUsed = ((__tjs__t) => __tjs8.toBool(__tjs__t) ? __tjs__t : 0)(result?.fuelUsed);
+  const fuelUsed = __tjs_lt7(result?.fuelUsed) ? __tjs_lv7 : 0;
   const duration = Date.now() - startTime;
   const usageLog = {
     timestamp: Date.now(),
@@ -18945,7 +19075,7 @@ var run = onRequest(async (req, res) => {
     payloadHash: hashPayload({ code, args }),
     fuelRequested: fuel,
     fuelUsed,
-    hasError: !__tjs8.toBool(!__tjs8.toBool(((__tjs__t) => __tjs8.toBool(__tjs__t) ? __tjs__t : result?.error)(error))),
+    hasError: !!(__tjs8.toBool(error) || __tjs8.toBool(result?.error)),
     resultHash: __tjs8.toBool(result?.result) ? hashPayload(result.result) : null
   };
   const usageRef = db5.collection("users").doc(uid).collection("usage");
@@ -18954,7 +19084,7 @@ var run = onRequest(async (req, res) => {
     totalCalls: FieldValue2.increment(1),
     totalFuelUsed: FieldValue2.increment(fuelUsed),
     totalDuration: FieldValue2.increment(duration),
-    totalErrors: FieldValue2.increment(__tjs8.toBool(((__tjs__t) => __tjs8.toBool(__tjs__t) ? __tjs__t : result?.error)(error)) ? 1 : 0),
+    totalErrors: FieldValue2.increment(__tjs8.toBool(error) || __tjs8.toBool(result?.error) ? 1 : 0),
     lastUpdated: Date.now()
   }, { merge: true }).catch((err) => console.error("Failed to update totals:", err));
   if (__tjs8.toBool(error)) {
@@ -18962,40 +19092,40 @@ var run = onRequest(async (req, res) => {
   }
   res.json({
     result: result.result,
-    fuelUsed: ((__tjs__t) => __tjs8.toBool(__tjs__t) ? __tjs__t : 0)(result.fuelUsed),
-    error: ((__tjs__t) => __tjs8.toBool(__tjs__t) ? __tjs__t : null)(result.error)
+    fuelUsed: __tjs_lt7(result.fuelUsed) ? __tjs_lv7 : 0,
+    error: __tjs_lt7(result.error) ? __tjs_lv7 : null
   });
 });
 var page = onRequest(async (req, res) => {
   res.set("Access-Control-Allow-Origin", "*");
-  if (__tjs8.toBool(req.method === "OPTIONS")) {
+  if (req.method === "OPTIONS") {
     res.set("Access-Control-Allow-Methods", "GET, POST");
     res.set("Access-Control-Allow-Headers", "Authorization, Content-Type");
     res.set("Access-Control-Max-Age", "3600");
     return res.status(204).send("");
   }
-  const path = ((__tjs__t) => __tjs8.toBool(__tjs__t) ? __tjs__t : "/")(req.path);
+  const path = __tjs_lt7(req.path) ? __tjs_lv7 : "/";
   try {
     const storedFunctions = await getStoredFunctions();
     let matchedFunction = null;
     let params = null;
     for (const fn of storedFunctions) {
-      if (__tjs8.toBool(((__tjs__t) => __tjs8.toBool(__tjs__t) ? __tjs__t : !__tjs8.toBool(fn.code))(!__tjs8.toBool(fn.urlPattern))))
+      if (!__tjs8.toBool(fn.urlPattern) || !__tjs8.toBool(fn.code))
         continue;
       const match = matchUrlPattern(fn.urlPattern, path);
-      if (__tjs8.toBool(match !== null)) {
+      if (match !== null) {
         matchedFunction = fn;
         params = match;
         break;
       }
     }
-    if (__tjs8.toBool(!__tjs8.toBool(matchedFunction))) {
+    if (!__tjs8.toBool(matchedFunction)) {
       return res.status(404).json({ error: "Not found", path });
     }
     let uid = null;
-    if (__tjs8.toBool(!__tjs8.toBool(matchedFunction.public))) {
+    if (!__tjs8.toBool(matchedFunction.public)) {
       const authHeader = req.headers.authorization;
-      if (__tjs8.toBool(!__tjs8.toBool(authHeader?.startsWith("Bearer ")))) {
+      if (!__tjs8.toBool(authHeader?.startsWith("Bearer "))) {
         return res.status(401).json({ error: "Authentication required" });
       }
       const idToken = authHeader.slice(7);
@@ -19010,7 +19140,7 @@ var page = onRequest(async (req, res) => {
     const args = {
       ...params,
       ...req.query,
-      ...((__tjs__t) => __tjs8.toBool(__tjs__t) ? __tjs__t : {})(req.body),
+      ...__tjs_lt7(req.body) ? __tjs_lv7 : {},
       _path: path,
       _method: req.method,
       _uid: uid
@@ -19026,21 +19156,21 @@ var page = onRequest(async (req, res) => {
       result = await Eval({
         code: matchedFunction.code,
         context: args,
-        fuel: ((__tjs__t) => __tjs8.toBool(__tjs__t) ? __tjs__t : 1000)(matchedFunction.fuel),
-        timeoutMs: ((__tjs__t) => __tjs8.toBool(__tjs__t) ? __tjs__t : 1e4)(matchedFunction.timeoutMs),
+        fuel: __tjs_lt7(matchedFunction.fuel) ? __tjs_lv7 : 1000,
+        timeoutMs: __tjs_lt7(matchedFunction.timeoutMs) ? __tjs_lv7 : 1e4,
         capabilities: __tjs8.toBool(llm) ? { llm } : {}
       });
     } catch (err) {
       console.error("Stored function execution error:", err);
-      error = { message: ((__tjs__t) => __tjs8.toBool(__tjs__t) ? __tjs__t : "Execution failed")(err.message) };
+      error = { message: __tjs_lt7(err.message) ? __tjs_lv7 : "Execution failed" };
     }
-    if (__tjs8.toBool(((__tjs__t) => __tjs8.toBool(__tjs__t) ? __tjs__t : result?.error)(error))) {
-      const errorMessage = ((__tjs__t) => __tjs8.toBool(__tjs__t) ? __tjs__t : "Unknown error")(((__tjs__t) => __tjs8.toBool(__tjs__t) ? __tjs__t : result?.error?.message)(error?.message));
+    if (__tjs8.toBool(error) || __tjs8.toBool(result?.error)) {
+      const errorMessage = __tjs_lt7(__tjs_lt7(error?.message) ? __tjs_lv7 : result?.error?.message) ? __tjs_lv7 : "Unknown error";
       return res.status(500).json({ error: errorMessage });
     }
-    const contentType = ((__tjs__t) => __tjs8.toBool(__tjs__t) ? __tjs__t : "application/json")(matchedFunction.contentType);
+    const contentType = __tjs_lt7(matchedFunction.contentType) ? __tjs_lv7 : "application/json";
     res.set("Content-Type", contentType);
-    if (__tjs8.toBool(((__tjs__t) => __tjs8.toBool(__tjs__t) ? __tjs__t : contentType.includes("html"))(contentType.includes("text/")))) {
+    if (__tjs8.toBool(contentType.includes("text/")) || __tjs8.toBool(contentType.includes("html"))) {
       return res.send(result.result);
     } else {
       return res.json(result.result);
