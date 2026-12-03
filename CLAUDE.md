@@ -102,9 +102,11 @@ bun run release:ready       # `make`, then ATTEST (../tosijs-coding-practices/to
                             #   compat, compat-scan (package.json releaseDoctor.attestedLanes) —
                             #   on the CLEAN tree and writes release-attestation.json. Commit
                             #   that file ALONE, then tag it. Needs the LLM server up.
-                            #   The suite does NOT run in GitHub (Tonio, 2026-09-26): the
-                            #   attestation vouches for the locally tested tree; CI only
-                            #   builds, packs, smoke-tests and runs `test:release`.
+                            #   The suite does NOT run in the PUBLISH workflow (Tonio,
+                            #   2026-09-26): the attestation vouches for the locally tested
+                            #   tree; publish.yml only builds, packs, smoke-tests and runs
+                            #   `test:release`. Push CI (ci.yml) still runs the fast lane,
+                            #   dogfood and the audit (see "What CI actually runs").
                             #   (Until 2026-09-26 this wrote the `.release-gate` stamp for a
                             #   manual `npm publish`; prepublishOnly still guards that path.)
 bun run test:release        # The publish PRECONDITIONS as a lane (prepublish-check --lane):
@@ -381,7 +383,7 @@ import { Agent, AgentVM, ajs, tjs } from 'tjs-lang' // Main entry
 import { Eval, SafeFunction } from 'tjs-lang/eval' // Safe eval utilities
 import { tjs, transpile } from 'tjs-lang/lang' // Language tools only
 import { fromTS } from 'tjs-lang/lang/from-ts' // TypeScript transpilation
-import { AgentVM } from 'tjs-lang/vm' // VM + atoms; accepts SOURCE or AST (~221KB — the transpiler is 75% of it). Passing SOURCE is DEPRECATED (0.14.0): transpile separately and use vm-ast
+import { AgentVM } from 'tjs-lang/vm' // VM + atoms; accepts SOURCE or AST (the transpiler and acorn are most of it — README size table). Passing SOURCE is DEPRECATED (0.14.0): transpile separately and use vm-ast
 // The same AgentVM with NO PARSER in the bundle (no acorn). Takes an AST only;
 // transpile on the caller's side. THE RECOMMENDED VM (0.14.0): a sandbox that cannot parse has
 // no parser defect to reach, and a host that transpiles in a separate step can lose only that

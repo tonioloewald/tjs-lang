@@ -5,10 +5,11 @@
  * enforcement — and accepts **source as well as AST**, because this entry wires the
  * transpiler in (see `setTranspiler` in `./vm`).
  *
- * That convenience is what makes this bundle large: the transpiler and acorn are ~75% of it.
- * If you only ever hand the VM an AST — which is the shape "code travels to data" actually
- * implies — import **`tjs-lang/vm-ast`** instead: same `AgentVM`, no parser, ~56 KB against
- * ~221 KB, and no parser defect reachable from guest input.
+ * That convenience is what makes this bundle large: the transpiler and acorn are most of it
+ * (the README's bundle-size table has both bundles, and src/bundle-size.test.ts keeps it
+ * current). If you only ever hand the VM an AST — which is the shape "code travels to data"
+ * actually implies — import **`tjs-lang/vm-ast`** instead: same `AgentVM`, no parser, a
+ * fraction of the size, and no parser defect reachable from guest input.
  */
 import { setTranspiler } from './transpiler-slot'
 import { transpile } from '../lang/core'

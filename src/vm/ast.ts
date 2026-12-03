@@ -19,9 +19,9 @@
  *
  * Two reasons, and the second is the real one.
  *
- * **Size.** ~56 KB against ~221 KB (minified, `tosijs-schema` external). The transpiler and
- * acorn were 75% of the VM bundle — a parser shipped to every embedder who only ever
- * executes ASTs.
+ * **Size.** The transpiler and acorn are most of the `tjs-lang/vm` bundle — a parser shipped
+ * to every embedder who only ever executes ASTs. The README's bundle-size table has both
+ * bundles (src/bundle-size.test.ts keeps it current; hand-copied figures here went stale).
  *
  * **Attack surface that does not need to exist.** A sandbox exists to run untrusted code
  * safely; a sandbox that also *parses* has its parser reachable from untrusted input,
