@@ -141,9 +141,11 @@ keeping a construct TJS refuses (deprecated in favour of the named escapes such 
 #### Machine-readable output: `tjs check --json`
 
 `--json` (or `--format json`) writes [JSON Lines](https://jsonlines.org) to stdout: one record
-per diagnostic as each file is checked, then one summary record. Nothing else goes to stdout
-(the `✓ file` narration moves to stderr), and the exit code is the one the same command exits
-with without `--json`, `--max-warnings` included.
+per diagnostic as each file is checked, then one summary record. Nothing else goes to stdout:
+the `✓ file` narration moves to stderr, and so does anything the checked code prints (the
+`console.log` of the module, of the modules it imports and of its tests, which run during a
+check). The exit code is the one the same command exits with without `--json`,
+`--max-warnings` included.
 
 ```bash
 tjs check src --json > diagnostics.jsonl

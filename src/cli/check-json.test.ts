@@ -39,7 +39,12 @@ const dir = (files: Record<string, string>) => {
 }
 const file = (name: string, body: string) => join(dir({ [name]: body }), name)
 const run = (...args: string[]) => {
-  const p = Bun.spawnSync(['bun', CLI, 'check', ...args])
+  // A timeout, so a run that hangs (a module that holds the event loop open) fails here
+  // rather than stalling the suite.
+  const p = Bun.spawnSync(['bun', CLI, 'check', ...args], {
+    timeout: 30_000,
+    killSignal: 'SIGKILL',
+  })
   return {
     code: p.exitCode,
     out: p.stdout.toString(),
@@ -184,6 +189,130 @@ describe('tjs check --json writes JSON Lines and nothing else to stdout', () => 
     const r = run(file('mixed.tjs', MIXED), '--format', 'xml')
     expect(r.code).toBe(2)
     expect(r.err).toContain('json')
+  })
+})
+
+/**
+ * Output from the CHECKED code goes to stderr under `--json` (0.14.1 review M3).
+ *
+ * `check` executes the module to run its examples and tests, and loads the modules it imports to
+ * do that. Their `console.log` landed among the records, so the guide's own `main.tjs` printed
+ * `calculate(3, 4) = 14` before the summary and every per-line `JSON.parse` consumer threw on it.
+ * Nothing here logged, so the contract above passed without testing it.
+ *
+ * The output is kept, on stderr: someone debugging a test wants to see it.
+ */
+describe('tjs check --json: the checked code cannot write to stdout', () => {
+  // `double` has a signature example, so the module is executed (and its imports loaded).
+  const SIG = `export function double(n: 2): 4 { return n * 2 }\n`
+  const cases: Array<[string, Record<string, string>, string[]]> = [
+    [
+      'console.log at top level',
+      { 'main.tjs': `${SIG}console.log('LOG top level')\n` },
+      ['LOG top level'],
+    ],
+    [
+      'console.log in a test block',
+      {
+        'main.tjs': `${SIG}test 'logs' {\n  console.log('LOG sync test')\n  expect(double(1)).toBe(2)\n}\n`,
+      },
+      ['LOG sync test'],
+    ],
+    [
+      'console.log in an async test block',
+      {
+        'main.tjs': `${SIG}test 'logs later' {\n  await Promise.resolve()\n  console.log('LOG async test')\n  expect(double(1)).toBe(2)\n}\n`,
+      },
+      ['LOG async test'],
+    ],
+    [
+      'console.log in an imported .tjs module',
+      {
+        'lib.tjs': `console.log('LOG imported tjs')\nexport function inc(n: 0): 1 { return n + 1 }\n`,
+        'main.tjs': `import { inc } from './lib.tjs'\nexport function two(n: 0): 2 { return inc(inc(n)) }\n`,
+      },
+      ['LOG imported tjs'],
+    ],
+    [
+      'console.log and process.stdout.write in an imported .js module',
+      {
+        'lib.js': `console.log('LOG imported js')\nprocess.stdout.write('WRITE imported js\\n')\nexport function inc(n) { return n + 1 }\n`,
+        'main.tjs': `import { inc } from './lib.js'\nexport function two(n: 0): 2 { return inc(inc(n)) }\n`,
+      },
+      ['LOG imported js', 'WRITE imported js'],
+    ],
+    [
+      'every console method that writes to stdout',
+      {
+        'main.tjs': `${SIG}console.info('INFO')\nconsole.debug('DEBUG')\nconsole.dir({ k: 'DIR' })\nconsole.table([{ k: 'TABLE' }])\nconsole.group('GROUP')\nconsole.groupEnd()\nconsole.count('COUNT')\nconsole.trace('TRACE')\n`,
+      },
+      ['INFO', 'DEBUG', 'DIR', 'TABLE', 'GROUP', 'COUNT', 'TRACE'],
+    ],
+    [
+      'a timer an imported module started, firing while a test awaits',
+      {
+        'lib.js': `setTimeout(() => console.log('LOG from a timer'), 0)\nexport const one = 1\n`,
+        'main.tjs': `import { one } from './lib.js'\n${SIG}test 'waits' {\n  await new Promise((r) => setTimeout(r, 30))\n  expect(one).toBe(1)\n}\n`,
+      },
+      ['LOG from a timer'],
+    ],
+    [
+      'a test that fails after logging',
+      {
+        'main.tjs': `${SIG}test 'fails' {\n  console.log('LOG before failing')\n  expect(1).toBe(2)\n}\n`,
+      },
+      ['LOG before failing'],
+    ],
+  ]
+  for (const [label, files, said] of cases)
+    it(label, () => {
+      const root = dir(files)
+      const r = run(join(root, 'main.tjs'), '--json')
+      expect(r.code, r.err).not.toBeNull()
+      // Every stdout line is a record; `records` throws on one that is not JSON.
+      const all = records(r.out)
+      expect(all[all.length - 1].type).toBe('summary')
+      for (const s of said) {
+        expect(r.out).not.toContain(s)
+        expect(r.err, `"${s}" was dropped, not moved to stderr`).toContain(s)
+      }
+    })
+
+  it('without --json the output stays on stdout, where it always was', () => {
+    const root = dir({ 'main.tjs': `${SIG}console.log('LOG top level')\n` })
+    const r = run(join(root, 'main.tjs'))
+    expect(r.out).toContain('LOG top level')
+  })
+
+  it("the guide's example project (guides/running-tjs.md) is JSON Lines", () => {
+    const root = dir({
+      'mymath.tjs': `export function add(a: 0, b: 0): 0 {
+  return a + b
+}
+
+export function multiply(a: 0, b: 0): 0 {
+  return a * b
+}
+
+test 'add and multiply' {
+  expect(add(2, 3)).toBe(5)
+  expect(multiply(2, 3)).toBe(6)
+}
+`,
+      'main.tjs': `import { add, multiply } from './mymath.tjs'
+
+function calculate(x: 0, y: 0): 0 {
+  return multiply(add(x, y), 2)
+}
+
+console.log('calculate(3, 4) =', calculate(3, 4))
+console.log(add(1.5, 2).message)
+`,
+    })
+    const r = run(join(root, 'main.tjs'), '--json')
+    expect(r.code, r.err).toBe(0)
+    expect(() => records(r.out)).not.toThrow()
+    expect(r.err).toContain('calculate(3, 4) = 14')
   })
 })
 

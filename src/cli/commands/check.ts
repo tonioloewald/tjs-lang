@@ -16,6 +16,7 @@ import {
   type DiagnosticSeverity,
 } from '../../lang/diagnostics'
 import { TJS_VERSION } from '../../lang/runtime'
+import { divertStdoutToStderr } from '../divert-output'
 
 /**
  * Source files under `dir`.
@@ -79,13 +80,22 @@ export async function check(
   // The warning BUDGET is for the whole run, not per file — otherwise `--max-warnings 0`
   // over a directory means something different from what it says.
   const reports: FileReport[] = []
-  for (const f of files) {
-    const r = await checkFile(f)
-    reports.push(r)
-    if (options.json) writeJson(r, narrate)
-    else writeHuman(r, narrate)
+  // Under `--json`, stdout holds records and nothing else, so for the whole run (the modules,
+  // their imports and their tests execute inside it, and a timer one of them started may fire at
+  // any point) whatever the checked code prints goes to stderr. The records are written past
+  // the diversion.
+  const diversion = options.json ? divertStdoutToStderr() : null
+  try {
+    for (const f of files) {
+      const r = await checkFile(f)
+      reports.push(r)
+      if (diversion) writeJson(r, narrate, diversion.writeLine)
+      else writeHuman(r, narrate)
+    }
+    if (diversion) writeJsonSummary(reports, diversion.writeLine)
+  } finally {
+    diversion?.restore()
   }
-  if (options.json) writeJsonSummary(reports)
   reportSuppressed(reports)
 
   // The exit code is SET, not exited with: the CLI exits once stdout has flushed (`exitWhenFlushed`),
@@ -145,12 +155,17 @@ function writeHuman(r: FileReport, narrate: boolean): void {
 /**
  * One JSON object per line (JSON Lines), so a consumer can act on each file's diagnostics as
  * they arrive and a truncated run still yields every complete record. Narration goes to
- * stderr: stdout holds nothing but records.
+ * stderr, and so does whatever the checked code prints (`divertStdoutToStderr`): stdout holds
+ * nothing but records, written through `out`, past the diversion.
  */
-function writeJson(r: FileReport, narrate: boolean): void {
+function writeJson(
+  r: FileReport,
+  narrate: boolean,
+  out: (line: string) => void
+): void {
   for (const d of r.diagnostics) {
     const { file, line, column, endLine, endColumn, severity, code } = d
-    console.log(
+    out(
       JSON.stringify({
         type: 'diagnostic',
         file,
@@ -170,7 +185,10 @@ function writeJson(r: FileReport, narrate: boolean): void {
     for (const s of r.signatures) console.error(`  ${s}`)
 }
 
-function writeJsonSummary(reports: FileReport[]): void {
+function writeJsonSummary(
+  reports: FileReport[],
+  out: (line: string) => void
+): void {
   const bySeverity: Record<DiagnosticSeverity, number> = {
     error: 0,
     warning: 0,
@@ -182,7 +200,7 @@ function writeJsonSummary(reports: FileReport[]): void {
       bySeverity[d.severity]++
       byCode[d.code] = (byCode[d.code] ?? 0) + 1
     }
-  console.log(
+  out(
     JSON.stringify({
       type: 'summary',
       files: reports.length,

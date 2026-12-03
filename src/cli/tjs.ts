@@ -88,8 +88,10 @@ ${wrapList(SUPPRESSIBLE_CODES, 18)}
   --format json   stdout, one {"type":"diagnostic"} record per diagnostic (file,
                   line, column, severity, code, message, remedy), then one
                   {"type":"summary"} record (files, counts by severity and code,
-                  suppressions, tjs version). Narration goes to stderr; the exit
-                  code is the same as without it. Codes: DOCS-TJS.md.
+                  suppressions, tjs version). Narration goes to stderr, and so
+                  does anything the checked code prints (its console.log, its
+                  imports', its tests'). The exit code is the same as without
+                  it. Codes: DOCS-TJS.md.
   --verbose, -V   Verbose output. For 'check' over a DIRECTORY this turns the
                   per-function signature narration back on; it is off by default
                   there because the answer you want from a directory is "did
