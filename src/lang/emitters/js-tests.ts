@@ -18,6 +18,7 @@ import { expectFunction } from '../tests'
 import type { ExtractedTest, ExtractedMock } from '../tests'
 import { parseLiteralValue } from '../literal-value'
 import type { TestImportBinding, TestImportGraph } from '../test-imports'
+import { rewriteImportReferences } from '../live-imports'
 import { readExample, readExampleAt } from '../example-reader'
 
 /**
@@ -749,17 +750,28 @@ const quoted = (s: string) => JSON.stringify(s)
 /**
  * Evaluated modules of an import graph (#40), and the importer's bindings to them.
  *
- * Each module runs in its own scope, as an ES module does: its imports bound first, a getter
- * defined on its exports object for each export (so a hoisted function is reachable from an
- * import cycle before the module finishes), then its code. Dependencies run first, in source
- * order. A name is bound only when the module that exports it EVALUATED and the export exists
- * and can be read; otherwise it stays unbound, and a test using it is inconclusive exactly as
- * before. Bindings are snapshots taken when the module runs (re-taken once the graph is done,
- * for an import cycle), not live ES bindings: an exported `let` reassigned later reads stale.
+ * Each module runs in its own scope, as an ES module does: a getter defined on its exports
+ * object for each export (so a hoisted function is reachable from an import cycle before the
+ * module finishes), then its code. Dependencies run first, in source order.
+ *
+ * Bindings are LIVE, as ES module bindings are (the 0.14.1 review's M2). Nothing declares an
+ * imported name: each reference to one was rewritten (`live-imports.ts`) to read the module's
+ * `live` object, whose getter reads the exporting module's exports object when it runs. They
+ * used to be snapshots, so a test of an exported `let` that a call reassigns read the old value
+ * and FAILED. A binding to a module that did not evaluate, or to an export it does not have,
+ * stays unbound (reading it throws "x is not defined"), so a test that needs it is inconclusive
+ * as before; read inside an import cycle before the exporting module has defined it, it throws
+ * as a binding in its temporal dead zone does. Assigning to a binding throws a TypeError, as in
+ * a module.
  */
 function evaluateImportGraph(graph: TestImportGraph): {
   m: Record<string, object>
-  bind: (imports: TestImportBinding[]) => { code: string; bound: Set<string> }
+  /** What the importer's code reads its bound names through, and which names are bound */
+  bind: (imports: TestImportBinding[]) => {
+    live: object
+    read: (name: string) => unknown
+    bound: Set<string>
+  }
   /** Each name some module imports and could not bind, with why: for messages */
   unbound: Map<string, string>
 } {
@@ -767,7 +779,6 @@ function evaluateImportGraph(graph: TestImportGraph): {
   const done = new Set<string>()
   // A module that did not evaluate, and the error it threw
   const failed = new Map<string, string>()
-  const refresh: Array<() => void> = []
   const unbound = new Map<string, string>()
   const label = (id: string) => graph.labels?.get(id) ?? id
 
@@ -780,56 +791,63 @@ function evaluateImportGraph(graph: TestImportGraph): {
     return `, which has no export named '${b.imported}'`
   }
 
-  // A binding to a finished module is a `const`, emitted only if reading it works now; one to a
-  // module still running (an import cycle) is a `let`, re-read when the graph is done.
-  const bind = (
-    imports: TestImportBinding[],
-    cycles = false,
-    importer?: string
-  ) => {
-    const lines: string[] = []
-    const bound = new Set<string>()
-    const skip = (b: TestImportBinding) => {
-      if (!importer || !unbound.has(b.local))
-        unbound.set(
-          b.local,
-          `imported from '${b.specifier}'${
-            importer ? ` in ${label(importer)}` : ''
-          }${whyNot(b)}`
-        )
+  /**
+   * Null when `b` can be read (or cannot be decided yet: its module is still running, in an
+   * import cycle); otherwise why not.
+   */
+  const unreadable = (b: TestImportBinding): string | null => {
+    if (b.id === null || failed.has(b.id) || !(b.id in m)) return whyNot(b)
+    if (b.imported === '*' || !done.has(b.id)) return null
+    const exports = m[b.id] as Record<string, unknown>
+    try {
+      if (!hasOwn(exports, b.imported)) return whyNot(b)
+      void exports[b.imported]
+    } catch {
+      return whyNot(b)
     }
-    for (const b of imports) {
-      if (b.id === null || !(b.id in m) || failed.has(b.id)) {
-        skip(b)
-        continue
-      }
-      const ns = `__tjs_ti.m[${quoted(b.id)}]`
-      if (b.imported === '*') {
-        lines.push(`const ${b.local} = ${ns};`)
-      } else if (done.has(b.id)) {
-        const exports = m[b.id] as Record<string, unknown>
-        try {
-          if (!hasOwn(exports, b.imported)) {
-            skip(b)
-            continue
+    return null
+  }
+  const note = (b: TestImportBinding, why: string, importer?: string) => {
+    if (!importer || !unbound.has(b.local))
+      unbound.set(
+        b.local,
+        `imported from '${b.specifier}'${
+          importer ? ` in ${label(importer)}` : ''
+        }${why}`
+      )
+  }
+
+  /**
+   * What rewritten code reads its imports through (`live-imports.ts`): `live`, a getter per
+   * binding reading the exporting module now and a setter that refuses, and `read(name)`, the
+   * same read as a call, for a callee (so the function it returns is called with no `this`).
+   */
+  const liveObject = (imports: TestImportBinding[], importer?: string) => {
+    const live: Record<string, unknown> = Object.create(null)
+    for (const b of imports)
+      Object.defineProperty(live, b.local, {
+        enumerable: true,
+        get: () => {
+          const why = unreadable(b)
+          if (why !== null) {
+            note(b, why, importer)
+            throw new ReferenceError(`${b.local} is not defined`)
           }
-          void exports[b.imported]
-        } catch {
-          skip(b)
-          continue
-        }
-        lines.push(`const ${b.local} = ${ns}[${quoted(b.imported)}];`)
-      } else if (cycles) {
-        const read = `try { ${b.local} = ${ns}[${quoted(
-          b.imported
-        )}] } catch {}`
-        lines.push(
-          `let ${b.local}; ${read}; __tjs_ti.refresh.push(() => { ${read} });`
-        )
-      } else continue
-      bound.add(b.local)
-    }
-    return { code: lines.join('\n'), bound }
+          const exports = m[b.id!] as Record<string, unknown>
+          if (b.imported === '*') return exports
+          if (!hasOwn(exports, b.imported))
+            throw new ReferenceError(
+              `Cannot access '${b.local}' before initialization`
+            )
+          return exports[b.imported]
+        },
+        set: () => {
+          throw new TypeError(
+            `Assignment to constant variable '${b.local}': an imported binding is read-only`
+          )
+        },
+      })
+    return { live, read: (name: string) => live[name] }
   }
 
   const visit = (id: string) => {
@@ -841,7 +859,7 @@ function evaluateImportGraph(graph: TestImportGraph): {
       failed.set(id, 'not loaded')
       return
     }
-    // Loaded by the host: its namespace IS the exports object.
+    // Loaded by the host: its namespace IS the exports object (and its bindings are live).
     if (mod.namespace) {
       m[id] = mod.namespace
       done.add(id)
@@ -852,11 +870,21 @@ function evaluateImportGraph(graph: TestImportGraph): {
       `Object.defineProperty(__tjs_ti.self, ${quoted(
         name
       )}, { get: () => ${getter}, enumerable: true, configurable: true });`
-    const lines: string[] = [bind(mod.imports, true, id).code]
+    const imported = new Set(mod.imports.map((b) => b.local))
+    const lines: string[] = []
     const defined = new Set<string>()
     for (const e of mod.exports) {
       if (e.kind === 'local') {
-        lines.push(define(e.name, e.local))
+        // An imported name exported by name (`import { a } …; export { a }`) reads through
+        // `live`, as the module's own references to it do.
+        lines.push(
+          define(
+            e.name,
+            imported.has(e.local)
+              ? `__tjs_ti.live[${quoted(e.local)}]`
+              : e.local
+          )
+        )
         defined.add(e.name)
       } else if (e.kind === 'from' && e.id !== null && !failed.has(e.id)) {
         const ns = `__tjs_ti.m[${quoted(e.id)}]`
@@ -884,8 +912,17 @@ function evaluateImportGraph(graph: TestImportGraph): {
         defined.add(k)
       }
     }
+    // Say now why a binding cannot be read, where that is already known.
+    for (const b of mod.imports) {
+      const why = unreadable(b)
+      if (why !== null) note(b, why, id)
+    }
     try {
-      runInHarness(`${lines.join('\n')}\n${mod.body}`, { m, self, refresh })
+      runInHarness(`${lines.join('\n')}\n${mod.body}`, {
+        m,
+        self,
+        ...liveObject(mod.imports, id),
+      })
       done.add(id)
     } catch (e: any) {
       failed.set(id, String(e?.message ?? e).split('\n')[0])
@@ -893,25 +930,44 @@ function evaluateImportGraph(graph: TestImportGraph): {
   }
 
   for (const r of graph.requests) visit(r)
-  for (const f of refresh) f()
-  return { m, bind: (imports) => bind(imports), unbound }
+
+  const bind = (imports: TestImportBinding[]) => {
+    const bound = new Set<string>()
+    for (const b of imports) {
+      const why = unreadable(b)
+      if (why === null) bound.add(b.local)
+      else note(b, why)
+    }
+    return {
+      ...liveObject(imports.filter((b) => bound.has(b.local))),
+      bound,
+    }
+  }
+  return { m, bind, unbound }
 }
 
 /**
- * Evaluate an import graph and bind the importing module's names (#40, #4583): `prelude` declares
- * them, reading `context` passed as the `__tjs_ti` parameter. Used by the build-time run below and
- * by the CLI's asynchronous run. Returns null if evaluating failed outright, which leaves every
- * import unbound, as before.
+ * Evaluate an import graph and bind the importing module's names (#40, #4583), for the
+ * build-time run below and the CLI's asynchronous run. Pass the module's code (and its tests)
+ * through `rewrite` and run it with `context` as the `__tjs_ti` parameter: each reference to a
+ * bound import then reads the exporting module's current value (the 0.14.1 review's M2). A
+ * name not bound is left alone, so it stays undefined, as before. `rewrite` returns null when
+ * the code does not parse; run it unchanged then, with nothing bound. Returns null if evaluating
+ * failed outright, which leaves every import unbound, as before.
  *
  * Both runners declare `assert` and `expect` beside the module code, so an import of either name
- * is left to the runner, as it always was (binding it too would be a redeclaration).
+ * is left to the runner, as it always was.
  */
 export function bindTestImports(
   graph: TestImportGraph,
   resolvedImports: Record<string, string> = {}
 ): {
-  prelude: string
-  context: { m: Record<string, object> }
+  rewrite: (code: string, options?: { async?: boolean }) => string | null
+  context: {
+    m: Record<string, object>
+    live: object
+    read: (name: string) => unknown
+  }
   bound: Set<string>
   unbound: Map<string, string>
   explain: (error: string | undefined) => string | undefined
@@ -919,7 +975,7 @@ export function bindTestImports(
   const saved = (globalThis as any).__tjs
   try {
     const { m, bind, unbound } = evaluateImportGraph(graph)
-    const { code, bound } = bind(
+    const { live, read, bound } = bind(
       graph.imports.filter(
         (b) =>
           b.local !== 'assert' &&
@@ -928,8 +984,8 @@ export function bindTestImports(
       )
     )
     return {
-      prelude: code,
-      context: { m },
+      rewrite: (code, options) => rewriteImportReferences(code, bound, options),
+      context: { m, live, read },
       bound,
       unbound,
       explain: (error) => explainUnbound(error, unbound),
@@ -988,25 +1044,8 @@ export function runAllTests(
   const imported = importGraph
     ? bindTestImports(importGraph, resolvedImports)
     : null
-  const graphBindings = imported?.prelude ?? ''
-  const graphBound = imported?.bound ?? null
-  const graphModules = imported?.context.m ?? Object.create(null)
+  let graphBound = imported?.bound ?? null
   const unbound = imported?.unbound ?? new Map<string, string>()
-
-  // Detect unresolved imports — imports in source that aren't in resolvedImports (or, with an
-  // import graph, whose names were not all bound)
-  const importSpecifiers =
-    transpiledCode.match(/^import\s+.*?from\s+['"]([^'"]+)['"];?\s*$/gm) || []
-  const hasUnresolvedImports =
-    importGraph && graphBound
-      ? importGraph.imports.some(
-          (b) => !(b.specifier in resolvedImports) && !graphBound!.has(b.local)
-        )
-      : importSpecifiers.length > 0 &&
-        importSpecifiers.some((imp) => {
-          const match = imp.match(/from\s+['"]([^'"]+)['"]/)
-          return match && !(match[1] in resolvedImports)
-        })
 
   // Strip import/export for test execution (can't use modules in new Function)
   const executableCode = stripModuleSyntax(transpiledCode)
@@ -1106,6 +1145,37 @@ export function runAllTests(
     })
     .join('\n')
 
+  // The module code ONCE, then its test blocks, then its signature examples. Each test runs
+  // its own copy of the mock blocks, so no test sees state another left behind, as on the
+  // page (tests.ts) (2026-11-14: the two runners disagreed, and per test was the decision).
+  //
+  // Each reference to a name bound from the import graph is rewritten to read its exporting
+  // module's current value (#40, the 0.14.1 review's M2); see `bindTestImports`. Code that does
+  // not parse is run as it is, with nothing bound: the run then fails or the names are
+  // undefined, and either way the tests that need them are inconclusive, never wrong.
+  const moduleAndTests = `${executableCode}\n${testBodies}\n${sigTestBodies}`
+  let liveCode = moduleAndTests
+  if (imported && imported.bound.size > 0) {
+    const rewritten = imported.rewrite(moduleAndTests)
+    if (rewritten !== null) liveCode = rewritten
+    else graphBound = new Set()
+  }
+
+  // Detect unresolved imports — imports in source that aren't in resolvedImports (or, with an
+  // import graph, whose names were not all bound)
+  const importSpecifiers =
+    transpiledCode.match(/^import\s+.*?from\s+['"]([^'"]+)['"];?\s*$/gm) || []
+  const hasUnresolvedImports =
+    importGraph && graphBound
+      ? importGraph.imports.some(
+          (b) => !(b.specifier in resolvedImports) && !graphBound!.has(b.local)
+        )
+      : importSpecifiers.length > 0 &&
+        importSpecifiers.some((imp) => {
+          const match = imp.match(/from\s+['"]([^'"]+)['"]/)
+          return match && !(match[1] in resolvedImports)
+        })
+
   const tjsStub = `
     const __saved_tjs = globalThis.__tjs;
   `
@@ -1141,19 +1211,8 @@ export function runAllTests(
       // Inject resolved imports first (they may be dependencies)
       ${importedCode}
 
-      // Bind the names this module imports to the modules evaluated above (#40)
-      ${graphBindings}
-
-      // Execute the module code ONCE. Each test runs its own copy of the mock blocks, so no
-      // test sees state another left behind, as on the page (tests.ts) (2026-11-14: the two
-      // runners disagreed, and per test was the decision).
-      ${executableCode}
-
-      // Run explicit test blocks
-      ${testBodies}
-
-      // Run signature tests
-      ${sigTestBodies}
+      // The module code ONCE, its test blocks, its signature examples (see above)
+      ${liveCode}
 
     } finally {
       ${tjsRestore}
@@ -1165,7 +1224,7 @@ export function runAllTests(
     // Execute all tests
     const { testResults: blockResults, sigTestResults } = runInHarness(
       testCode,
-      { m: graphModules }
+      imported?.context
     )
 
     // Map block test results. A block test that threw a ReferenceError

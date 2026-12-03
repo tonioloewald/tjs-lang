@@ -12,6 +12,7 @@ import {
   letExampleAt,
 } from './parser-transforms'
 import { preprocess } from './parser'
+import { rewriteImportReferences } from './live-imports'
 import { commentSafe, trimTrailingWhitespace } from '../strip-comments'
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -1659,6 +1660,28 @@ describe('the example reader rewrites arrows by structure, never inside a litera
     const src = `Type T {\n  example: { /* (a: 0) => b = 1 */ f: (x: 0) => 1 }\n}`
     expect(tjs(src, { runTests: false }).code).toContain(
       '{ /* (a: 0) => b = 1 */ f: (x) => 1 }'
+    )
+  })
+})
+
+describe('the live-import rewrite leaves a name in a literal alone (M2)', () => {
+  // `rewriteImportReferences` rewrites every reference to an imported name in the code the
+  // test harness runs (`live-imports.ts`). It reads the AST, so a mention is not a reference;
+  // these rows hold it to that, byte for byte.
+  const names = new Set(['count'])
+  const places: Array<[string, (t: string) => string]> = [
+    ...HIDING_PLACES,
+    ['in a regex literal', (t) => `const hidden = /${t}/`],
+  ]
+  for (const [where, hide] of places)
+    it(`a name ${where}`, () => {
+      const src = hide('count = count + 1; count()')
+      expect(rewriteImportReferences(src, names)).toBe(src)
+    })
+
+  it('a real reference is rewritten (control)', () => {
+    expect(rewriteImportReferences('const n = count', names)).toBe(
+      'const n = __tjs_ti.live["count"]'
     )
   })
 })

@@ -1779,9 +1779,11 @@ function testImportGraph(
 /**
  * The imports a module's tests need, evaluated and bound, for a runner other than the build-time
  * one: the CLI's asynchronous run (a `test` block that awaits) uses it (#4583). `code` is
- * `tjs()`'s output; pass the same `filename` and `moduleLoader`. Run `prelude` before the module
- * code, with `context` as the `__tjs_ti` parameter; `explain` adds, to an "X is not defined"
- * error, which import X came from and why it was not loaded. Null when the module imports nothing.
+ * `tjs()`'s output; pass the same `filename` and `moduleLoader`. Pass the code to run through
+ * `rewrite` (so each reference to an import reads its current value, the 0.14.1 review's M2)
+ * and run it with `context` as the `__tjs_ti` parameter; `explain` adds, to an "X is not
+ * defined" error, which import X came from and why it was not loaded. Null when the module
+ * imports nothing.
  */
 export function prepareTestImports(
   code: string,

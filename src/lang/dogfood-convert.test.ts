@@ -271,8 +271,12 @@ const report = (label: string, st: Stage, total: number) => {
  *
  * Raised to 144 on 2026-12-03: two more files, `example-reader.ts` and its test (#4578), and
  * the whole corpus still graduates. Promoted because the ratchet asked.
+ *
+ * Raised to 146 on 2026-12-03: the live test-import bindings (the 0.14.1 review's M2) added
+ * `scope-analysis.ts` (moved out of `linter.ts`), `live-imports.ts` and its test, and they
+ * graduate. Promoted because the ratchet asked.
  */
-const GRADUATION_FLOOR = 144
+const GRADUATION_FLOOR = 146
 
 /** Improve by this much and the test asks for the floor to be raised. */
 const RATCHET_SLACK = 2

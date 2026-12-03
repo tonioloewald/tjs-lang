@@ -23,6 +23,7 @@
  */
 import { parse } from 'acorn'
 import { stripModuleSyntaxParsed } from './strip-exports'
+import { rewriteImportReferences } from './live-imports'
 
 /** The part of a `ModuleLoader` the test run uses (see `ModuleLoader.loadSource`). */
 export interface TestImportLoader {
@@ -58,7 +59,11 @@ export type TestExport =
 export interface TestModule {
   /** The module's resolved path */
   id: string
-  /** Its code as a script body: imports removed, `export` dropped (`''` for a host module) */
+  /**
+   * Its code as a script body: imports removed, `export` dropped, and each reference to an
+   * imported name rewritten to read `__tjs_ti.live`, so it sees the exporting module's current
+   * value (`''` for a host module). See `live-imports.ts`.
+   */
   body: string
   /** A module the host loaded: its namespace, used as is (no body, imports or exports) */
   namespace?: object
@@ -244,9 +249,15 @@ export function collectTestImports(
       if (!ast) return fail('does not parse as a module')
       if (awaitsAtTopLevel(ast))
         return fail('awaits at top level, so it cannot run synchronously')
-      const body = stripModuleSyntaxParsed(js)
-      if (!body) return fail('does not parse as a module')
+      const stripped = stripModuleSyntaxParsed(js)
+      if (!stripped) return fail('does not parse as a module')
       const shape = moduleShape(ast, (s) => provide(s, id))
+      // Its imports read the exporting modules' CURRENT values, as ES module bindings do.
+      const body = rewriteImportReferences(
+        stripped,
+        new Set(shape.imports.map((b) => b.local))
+      )
+      if (body === null) return fail('does not parse as a script body')
       modules.set(id, { id, body, ...shape })
       return { id }
     } catch (e: any) {
