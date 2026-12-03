@@ -88,7 +88,12 @@ export async function check(
   if (options.json) writeJsonSummary(reports)
   reportSuppressed(reports)
 
-  if (reports.some(hasErrors)) process.exit(1)
+  // The exit code is SET, not exited with: the CLI exits once stdout has flushed (`exitWhenFlushed`),
+  // so a large `--json` run that fails is not cut off mid-record.
+  if (reports.some(hasErrors)) {
+    process.exitCode = 1
+    return
+  }
   enforceMaxWarnings(
     reports.reduce((n, r) => n + warningCount(r), 0),
     options.maxWarnings
@@ -237,5 +242,5 @@ function enforceMaxWarnings(count: number, max: number | undefined): void {
       count === 1 ? '' : 's'
     } exceeds --max-warnings ${max}`
   )
-  process.exit(1)
+  process.exitCode = 1
 }
