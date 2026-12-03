@@ -5265,13 +5265,38 @@ export function transformPolymorphicConstructors(
   for (let ci = classInfos.length - 1; ci >= 0; ci--) {
     const { className, bodyStart, bodyEnd, body } = classInfos[ci]
 
-    // Find all constructor declarations in the class body
+    // Find all constructor declarations in the class body: a `constructor(` that is a MEMBER
+    // of this class, found over the literal-masked view. The raw scan took every
+    // `constructor(` in the body, so a string (`'built by constructor(n)'`), a call
+    // (`this.constructor(x)`) or a nested class's constructor made a one-constructor class
+    // "polymorphic", and the rewrite cut the class apart at that point.
+    const maskedBody = maskedSource.slice(bodyStart, bodyEnd)
     const ctorPattern = /\bconstructor\s*\(/g
     let ctorMatch
     const ctorPositions: number[] = []
-
-    while ((ctorMatch = ctorPattern.exec(body)) !== null) {
-      ctorPositions.push(ctorMatch.index)
+    let depth = 0
+    let scanned = 0
+    while ((ctorMatch = ctorPattern.exec(maskedBody)) !== null) {
+      for (; scanned < ctorMatch.index; scanned++) {
+        const c = maskedBody[scanned]
+        if (c === '{' || c === '(' || c === '[') depth++
+        else if (c === '}' || c === ')' || c === ']') depth--
+      }
+      if (depth !== 1) continue // inside a method, a parameter list or a nested class
+      // A member starts after `{`, `}`, `;` or a line break; `x.constructor(`, `= constructor(`
+      // and `static constructor(` (a static METHOD of that name) do not.
+      let k = ctorMatch.index - 1
+      let newline = false
+      while (k >= 0 && /\s/.test(maskedBody[k])) {
+        if (maskedBody[k] === '\n') newline = true
+        k--
+      }
+      const before = maskedBody[k]
+      if (
+        '{};'.includes(before) ||
+        (newline && before !== '.' && before !== '=')
+      )
+        ctorPositions.push(ctorMatch.index)
     }
 
     if (ctorPositions.length < 2) continue // Not polymorphic
@@ -5292,23 +5317,25 @@ export function transformPolymorphicConstructors(
     for (let i = 0; i < ctorPositions.length; i++) {
       const pos = ctorPositions[i]
 
-      // Find opening paren
-      const parenStart = body.indexOf('(', pos)
+      // Find opening paren (brackets counted over the masked view, so a `)` or `{` in a
+      // string default is not structure)
+      const parenStart = maskedBody.indexOf('(', pos)
       let parenDepth = 1
       let j = parenStart + 1
-      while (j < body.length && parenDepth > 0) {
-        if (body[j] === '(') parenDepth++
-        if (body[j] === ')') parenDepth--
+      while (j < maskedBody.length && parenDepth > 0) {
+        if (maskedBody[j] === '(') parenDepth++
+        if (maskedBody[j] === ')') parenDepth--
         j++
       }
       const paramStr = body.slice(parenStart + 1, j - 1)
 
       // Find opening brace
       let braceStart = j
-      while (braceStart < body.length && body[braceStart] !== '{') braceStart++
+      while (braceStart < maskedBody.length && maskedBody[braceStart] !== '{')
+        braceStart++
 
       // Find matching closing brace
-      const ctorBodyEnd = findFunctionBodyEnd(body, braceStart)
+      const ctorBodyEnd = findFunctionBodyEnd(body, braceStart, maskedBody)
       const bodyText = body.slice(braceStart + 1, ctorBodyEnd - 1)
 
       ctors.push({
