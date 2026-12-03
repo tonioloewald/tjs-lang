@@ -731,8 +731,11 @@ export function extractSignatureTestInfos(
  * the file under test imports (#40). Both run the author's own code (a TJS module and the files
  * it imports, never AJS), and `src/lang/eval-no-transpile-execution.test.ts` pins that this is
  * the only such site here.
+ *
+ * Compiling and running are separate steps so a caller can tell code that did not compile (so
+ * NOTHING ran) from code that threw while running.
  */
-function runInHarness(body: string, imports?: unknown): any {
+function compileHarness(body: string): (imports?: unknown) => any {
   const fn = new Function(
     '__deepEqual',
     '__format',
@@ -740,7 +743,11 @@ function runInHarness(body: string, imports?: unknown): any {
     '__tjs_ti',
     body
   )
-  return fn(deepEqual, formatValue, typeMatches, imports)
+  return (imports) => fn(deepEqual, formatValue, typeMatches, imports)
+}
+
+function runInHarness(body: string, imports?: unknown): any {
+  return compileHarness(body)(imports)
 }
 
 const hasOwn = (o: object, k: string) =>
@@ -946,6 +953,19 @@ function evaluateImportGraph(graph: TestImportGraph): {
   return { m, bind, unbound }
 }
 
+/** A module's imports, evaluated and bound for one test run (`bindTestImports`). */
+export interface PreparedTestImports {
+  rewrite: (code: string, options?: { async?: boolean }) => string | null
+  context: {
+    m: Record<string, object>
+    live: object
+    read: (name: string) => unknown
+  }
+  bound: Set<string>
+  unbound: Map<string, string>
+  explain: (error: string | undefined) => string | undefined
+}
+
 /**
  * Evaluate an import graph and bind the importing module's names (#40, #4583), for the
  * build-time run below and the CLI's asynchronous run. Pass the module's code (and its tests)
@@ -961,17 +981,7 @@ function evaluateImportGraph(graph: TestImportGraph): {
 export function bindTestImports(
   graph: TestImportGraph,
   resolvedImports: Record<string, string> = {}
-): {
-  rewrite: (code: string, options?: { async?: boolean }) => string | null
-  context: {
-    m: Record<string, object>
-    live: object
-    read: (name: string) => unknown
-  }
-  bound: Set<string>
-  unbound: Map<string, string>
-  explain: (error: string | undefined) => string | undefined
-} | null {
+): PreparedTestImports | null {
   const saved = (globalThis as any).__tjs
   try {
     const { m, bind, unbound } = evaluateImportGraph(graph)
@@ -1020,6 +1030,10 @@ function explainUnbound(
  * `importGraph` (#40): the modules this one imports, collected by `collectTestImports` when the
  * host passed a loader. They are evaluated first and the module's imported names bound to their
  * exports, so tests that call an imported function run instead of being inconclusive.
+ *
+ * `unused`: called with those evaluated imports when the module and its tests did not even
+ * compile here (a top-level `await`, a test block that awaits), so nothing ran against them. The
+ * asynchronous runner can run with them rather than evaluate every import a second time.
  */
 export function runAllTests(
   tests: ExtractedTest[],
@@ -1028,7 +1042,8 @@ export function runAllTests(
   transpiledCode: string,
   resolvedImports: Record<string, string> = {},
   extensions: Map<string, Set<string>> = new Map(),
-  importGraph?: TestImportGraph
+  importGraph?: TestImportGraph,
+  unused?: (imports: PreparedTestImports) => void
 ): TestResult[] {
   const results: TestResult[] = []
 
@@ -1221,11 +1236,16 @@ export function runAllTests(
   `
 
   try {
-    // Execute all tests
-    const { testResults: blockResults, sigTestResults } = runInHarness(
-      testCode,
-      imported?.context
-    )
+    // Execute all tests. Code that does not compile ran nothing, so the imports evaluated
+    // above are untouched, and the asynchronous runner may use them (`unused`).
+    let run: (imports?: unknown) => any
+    try {
+      run = compileHarness(testCode)
+    } catch (e) {
+      if (imported) unused?.(imported)
+      throw e
+    }
+    const { testResults: blockResults, sigTestResults } = run(imported?.context)
 
     // Map block test results. A block test that threw a ReferenceError
     // couldn't *run* (it names something TJS can't resolve at build time, e.g.

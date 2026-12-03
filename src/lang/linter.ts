@@ -130,6 +130,10 @@ export function lint(source: string, options: LintOptions = {}): LintResult {
     const result = parse(source, {
       filename: opts.filename,
       colonShorthand: true,
+      // Read, never run: a linter executes nothing. `parse` runs each `test` block by default
+      // (in an empty scope, its result unread here), so `tjs check`, which lints after the
+      // build-time test run, ran every block a second time.
+      dangerouslySkipTests: true,
     })
     program = result.ast
     processedSource = result.processedSource

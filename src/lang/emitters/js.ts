@@ -139,6 +139,7 @@ import {
   bindTestImports,
   extractSignatureTestInfos,
   signatureRunnerCases,
+  type PreparedTestImports,
 } from './js-tests'
 import { readExample, readExampleAt } from '../example-reader'
 export { stripModuleSyntax, stripTjsPreamble } from './js-tests'
@@ -1784,18 +1785,37 @@ function testImportGraph(
  * and run it with `context` as the `__tjs_ti` parameter; `explain` adds, to an "X is not
  * defined" error, which import X came from and why it was not loaded. Null when the module
  * imports nothing.
+ *
+ * When `tjs()` evaluated these imports for its own run and that run never started (its code
+ * did not compile: an `await`), they are handed over instead of evaluated again, so an imported
+ * module's top-level code runs once per file, not twice. Once only, and only for the same
+ * `code`, `filename` and `moduleLoader`.
  */
 export function prepareTestImports(
   code: string,
   options: { filename?: string; moduleLoader?: unknown }
-) {
-  const graph = testImportGraph(
-    code,
-    options.filename ?? '<source>',
-    options.moduleLoader
-  )
+): PreparedTestImports | null {
+  const filename = options.filename ?? '<source>'
+  const loader = options.moduleLoader
+  const left = isObject(loader) ? unusedTestImports.get(loader) : undefined
+  if (left) {
+    unusedTestImports.delete(loader as object)
+    if (left.code === code && left.filename === filename) return left.prepared
+  }
+  const graph = testImportGraph(code, filename, loader)
   return graph ? bindTestImports(graph) : null
 }
+
+/**
+ * Imports `tjs()` evaluated for a test run that never started, by the loader it was given, for
+ * `prepareTestImports`. Weak, so a loader nobody asks about takes its entry with it.
+ */
+const unusedTestImports = new WeakMap<
+  object,
+  { code: string; filename: string; prepared: PreparedTestImports }
+>()
+const isObject = (v: unknown): v is object =>
+  (typeof v === 'object' && v !== null) || typeof v === 'function'
 
 export function transpileToJS(
   source: string,
@@ -4059,6 +4079,7 @@ export function transpileToJS(
 
   // Run tests at transpile time if enabled
   let testResults: TestResult[] | undefined
+  let unusedImports: PreparedTestImports | undefined
 
   if (runTests) {
     // Extract signature tests info (doesn't execute yet) — native TJS only, as for the
@@ -4085,7 +4106,8 @@ export function transpileToJS(
           )
         : undefined
 
-    // Run all tests in a single execution context
+    // Run all tests in a single execution context. Imports it evaluated for a run that never
+    // started are kept for the asynchronous runner (`prepareTestImports`).
     testResults = runAllTests(
       tests,
       mocks,
@@ -4093,7 +4115,10 @@ export function transpileToJS(
       testedCode,
       resolvedImports,
       preprocessed.extensions,
-      importGraph
+      importGraph,
+      (prepared) => {
+        unusedImports = prepared
+      }
     )
 
     // Check for failures and throw only if runTests === true (strict mode)
@@ -4147,6 +4172,12 @@ export function transpileToJS(
   // Blanked regions (doc comments, test blocks, the hashbang) are padding while offsets
   // matter; in the output they are only bytes (pre-tag review m1).
   const finalCode = trimTrailingWhitespace(code)
+  if (unusedImports && isObject(options.moduleLoader))
+    unusedTestImports.set(options.moduleLoader, {
+      code: finalCode,
+      filename,
+      prepared: unusedImports,
+    })
   const prelude = runtimePrelude ? trimTrailingWhitespace(runtimePrelude) : ''
   const at = prelude ? finalCode.indexOf(prelude) : 0
   if (at < 0)
