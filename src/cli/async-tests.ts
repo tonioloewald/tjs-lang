@@ -49,15 +49,16 @@ export async function runTestsAsync(
   if (body === null) return null
   const prepared = hasImports ? prepareTestImports(result.code, imports!) : null
   const explain = prepared?.explain ?? ((e?: string) => e)
+  // Each reference to an import reads its exporting module's current value (the 0.14.1
+  // review's M2). Code the rewrite cannot parse runs as it is, with its imports undefined.
+  const code = `${body}\nreturn await ${result.testRunner}`
+  const live = prepared?.rewrite(code, { async: true }) ?? code
   const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor
   let out: any
   try {
-    out = await new AsyncFunction(
-      '__tjs_ti',
-      `${testUtils}\n${prepared?.prelude ?? ''}\n${body}\nreturn await ${
-        result.testRunner
-      }`
-    )(prepared?.context)
+    out = await new AsyncFunction('__tjs_ti', `${testUtils}\n${live}`)(
+      prepared?.context
+    )
   } catch (e: any) {
     return [
       {

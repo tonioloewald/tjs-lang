@@ -37,6 +37,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, isAbsolute, resolve as pathResolve, sep } from 'node:path'
 import { parse as parseTjs } from './parser'
+import { TestImportCache } from './test-imports'
 
 const SUPPORTED_EXTENSIONS = ['.tjs', '.ts', '.js']
 
@@ -93,6 +94,13 @@ export interface ModuleLoaderOptions {
    * modules unasked; `moduleLoaderFor`, which the CLI and the Bun plugins use, turns it on.
    */
   host?: boolean
+  /**
+   * Imported modules prepared for transpile-time tests, kept for the next file a run checks
+   * (the 0.14.1 review's M7): without it, each file transpiles its whole import closure again.
+   * Shared COMPILED CODE only; each file's tests still evaluate their imports afresh. See
+   * `TestImportCache`. `moduleLoaderFor` passes the process's own.
+   */
+  testImportCache?: TestImportCache
 }
 
 /**
@@ -152,6 +160,8 @@ export class ModuleLoader {
   /** Read by the transpiler: false composes no imported `wasm function` (see the option). */
   readonly composeWasm: boolean
   private host: boolean
+  /** Read by the test-import collector (see the option). */
+  readonly testImportCache?: TestImportCache
 
   constructor(options: ModuleLoaderOptions = {}) {
     this.fs = options.fs ?? defaultFileSystem
@@ -160,6 +170,7 @@ export class ModuleLoader {
     this.cacheLimit = options.cacheLimit ?? 256
     this.composeWasm = options.composeWasm ?? true
     this.host = options.host ?? false
+    this.testImportCache = options.testImportCache
   }
 
   /**
@@ -592,11 +603,18 @@ export function inMemoryFileSystem(
  * file's absolute path; every other importer (a module the loader itself read) is absolute.
  *
  * It loads the test run's `.ts`, `.js` and package imports the way the host does (`host`, #4583).
+ *
+ * Every loader it makes shares one `TestImportCache` per process unless given another, so a
+ * module the tests of one file import is transpiled once for the whole run, not once per file
+ * that reaches it (the 0.14.1 review's M7): one per run for the CLI, one per process for the Bun
+ * plugins. Entries are checked against the module's current source, so an edited file is
+ * transpiled again, and the cache is bounded (`TestImportCache`).
  */
 export function moduleLoaderFor(
   file: string,
   source: string,
-  label: string
+  label: string,
+  options: { testImportCache?: TestImportCache } = {}
 ): ModuleLoader {
   const absolute = pathResolve(file)
   return new (class extends ModuleLoader {
@@ -605,5 +623,16 @@ export function moduleLoaderFor(
         ? absolute
         : importerPath
     }
-  })({ composeWasm: /\bwasm\b/.test(source), host: true })
+  })({
+    composeWasm: /\bwasm\b/.test(source),
+    host: true,
+    testImportCache: options.testImportCache ?? processTestImportCache(),
+  })
 }
+
+/**
+ * The `TestImportCache` the loaders `moduleLoaderFor` makes share by default, made on first use
+ * (a module-scope call would be a side effect of importing this module).
+ */
+let processCache: TestImportCache | undefined
+const processTestImportCache = () => (processCache ??= new TestImportCache())

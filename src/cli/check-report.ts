@@ -153,7 +153,8 @@ export async function checkSource(
   if (dialect === 'tjs') {
     const linted = lint(source, {
       filename: file,
-      strict: !!preprocess(source).tjsModes?.tjsStrict,
+      strict: !!preprocess(source, { dangerouslySkipTests: true }).tjsModes
+        ?.tjsStrict,
       suppress: false,
     })
     for (const d of linted.diagnostics) {

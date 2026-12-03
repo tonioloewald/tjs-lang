@@ -32,6 +32,7 @@ import {
   MAX_TEST_IMPORT_MODULES,
 } from './test-imports'
 import { stripModuleSyntax } from './emitters/js-tests'
+import { runTestsAsync } from '../cli/async-tests'
 import {
   mkdtempSync,
   mkdirSync,
@@ -274,6 +275,208 @@ export function three(n: 1): 3 { return add(n, 2) }
   })
 })
 
+/**
+ * The 0.14.1 review's M2: the harness bound each import as a SNAPSHOT (`const count = ns.count`),
+ * so a correct test of an exported `let` that a call reassigns FAILED ("Expected 1 but got 0")
+ * while `tjs run`, Bun and Node print 1. Before imports were bound it was inconclusive; a wrong
+ * answer is worse than none (PRINCIPLES.md). Every row here asserts the ES module answer, and
+ * fails with "Expected 1 but got 0" (or its sibling) against snapshot bindings.
+ */
+describe('imported bindings are LIVE, as ES module bindings are (M2)', () => {
+  const COUNTER = `export let count = 0
+export function inc() {
+  count++
+}
+`
+  const USES_COUNT = `import { count, inc } from './counter'
+test 'an exported let a call reassigns reads its new value' {
+  inc()
+  expect(count).toBe(1)
+}
+`
+  for (const ext of ['tjs', 'js'])
+    it(`an exported let reassigned inside a function (.${ext})`, () => {
+      const { outcomes, errors } = run(
+        { [`/p/counter.${ext}`]: COUNTER, '/p/app.tjs': USES_COUNT },
+        '/p/app.tjs'
+      )
+      expect(errors).toEqual({
+        'an exported let a call reassigns reads its new value': undefined,
+      })
+      expect(outcomes).toEqual({
+        'an exported let a call reassigns reads its new value': 'pass',
+      })
+    })
+
+  it('named, renamed, default and namespace imports are all live', () => {
+    const { outcomes, errors } = run(
+      {
+        '/p/counter.tjs': COUNTER + 'export { count as default }\n',
+        '/p/app.tjs': `import n, { count as c, inc } from './counter'
+import * as ns from './counter'
+test 'every binding form reads the current value' {
+  inc()
+  inc()
+  expect([n, c, ns.count]).toEqual([2, 2, 2])
+}
+`,
+      },
+      '/p/app.tjs'
+    )
+    expect(errors).toEqual({
+      'every binding form reads the current value': undefined,
+    })
+    expect(outcomes['every binding form reads the current value']).toBe('pass')
+  })
+
+  it('a top-level callback that reassigns the export later is seen', () => {
+    const { outcomes } = run(
+      {
+        '/p/state.tjs': `const listeners = []
+export function on(f) { listeners.push(f) }
+export function emit(v) { for (const f of listeners) f(v) }
+export let last = 'none'
+on((v) => { last = v })
+export let total = 1
+;[1, 2, 3].forEach((n) => { total += n })
+`,
+        '/p/app.tjs': `import { emit, last, total } from './state'
+test 'a callback registered at top level' {
+  expect(last).toBe('none')
+  emit('ping')
+  expect(last).toBe('ping')
+}
+test 'a callback that ran while the module loaded' {
+  expect(total).toBe(7)
+}
+`,
+      },
+      '/p/app.tjs'
+    )
+    expect(outcomes).toEqual({
+      'a callback registered at top level': 'pass',
+      'a callback that ran while the module loaded': 'pass',
+    })
+  })
+
+  it('re-exports, `export *` and an import re-exported by name stay live', () => {
+    const { outcomes } = run(
+      {
+        '/p/counter.tjs': COUNTER,
+        '/p/barrel.tjs': `export { count, inc } from './counter'\n`,
+        '/p/star.tjs': `export * from './counter'\n`,
+        '/p/relay.tjs': `import { count } from './counter'\nexport { count as relayed }\n`,
+        '/p/app.tjs': `import { count, inc } from './barrel'
+import { count as starred } from './star'
+import { relayed } from './relay'
+test 'through every re-export' {
+  inc()
+  expect([count, starred, relayed]).toEqual([1, 1, 1])
+}
+`,
+      },
+      '/p/app.tjs'
+    )
+    expect(outcomes).toEqual({ 'through every re-export': 'pass' })
+  })
+
+  it("an imported module's own imports are live too", () => {
+    const { outcomes } = run(
+      {
+        '/p/counter.tjs': COUNTER,
+        '/p/stats.tjs': `import { count } from './counter'
+export function current() { return count }
+`,
+        '/p/app.tjs': `import { inc } from './counter'
+import { current } from './stats'
+test 'read inside another module' {
+  inc()
+  expect(current()).toBe(1)
+}
+`,
+      },
+      '/p/app.tjs'
+    )
+    expect(outcomes).toEqual({ 'read inside another module': 'pass' })
+  })
+
+  it('a binding is read-only, a shorthand property reads it, and a local shadows it', () => {
+    const { outcomes, errors } = run(
+      {
+        '/p/counter.tjs': COUNTER + 'export function self() { return this }\n',
+        '/p/app.tjs': `import { count, inc, self } from './counter'
+export function echo(count: 5): 5 { return count }
+test 'assigning to an import throws a TypeError, as in a module' {
+  let threw = 'nothing'
+  try {
+    count = 5
+  } catch (e) {
+    threw = e.constructor.name
+  }
+  expect(threw).toBe('TypeError')
+  expect(count).toBe(0)
+}
+test 'a shorthand property' {
+  inc()
+  expect({ count }).toEqual({ count: 1 })
+}
+test 'a local of the same name' {
+  {
+    const count = 42
+    expect(count).toBe(42)
+  }
+  expect([1, 2].map((count) => count * 2)).toEqual([2, 4])
+}
+test 'an imported function is called with no receiver' {
+  const t = self()
+  expect(t === undefined || t === globalThis).toBe(true)
+}
+`,
+      },
+      '/p/app.tjs'
+    )
+    expect(
+      errors['assigning to an import throws a TypeError, as in a module']
+    ).toBe(undefined)
+    expect(outcomes).toEqual({
+      'echo signature example': 'pass',
+      'assigning to an import throws a TypeError, as in a module': 'pass',
+      'a shorthand property': 'pass',
+      'a local of the same name': 'pass',
+      'an imported function is called with no receiver': 'pass',
+    })
+  })
+
+  it('the asynchronous runner binds them live too', async () => {
+    const files = {
+      '/p/counter.tjs': COUNTER,
+      '/p/app.tjs': `import { count, inc } from './counter'
+test 'after an await' {
+  inc()
+  await Promise.resolve()
+  expect(count).toBe(1)
+}
+`,
+    }
+    const moduleLoader = new ModuleLoader({
+      fs: inMemoryFileSystem(files),
+      composeWasm: false,
+    })
+    const result = tjs(files['/p/app.tjs'], {
+      filename: '/p/app.tjs',
+      runTests: 'report',
+      moduleLoader,
+    })
+    const rerun = await runTestsAsync(result, {
+      filename: '/p/app.tjs',
+      moduleLoader,
+    })
+    expect(
+      rerun?.map((r) => [r.description, r.passed, r.error ?? null])
+    ).toEqual([['after an await', true, null]])
+  })
+})
+
 describe('what cannot be provided stays inconclusive, and costs nothing else', () => {
   it('a package import is not loaded; tests that do not use it still run', () => {
     const { outcomes, errors } = run(
@@ -297,6 +500,32 @@ export function usesLocal(n: 50): 10 { return clamp(n, 0, 10) }
     )
     // never evaluated: without a host loader, bare specifiers are not loaded at all
     expect((globalThis as any)[SENTINEL]).toBeUndefined()
+  })
+
+  it('`typeof` an import that was not provided is "undefined" in an imported module, as before', () => {
+    // Live bindings (M2) read an import through a getter, which throws for one that was not
+    // provided; `typeof` must still answer, or a module that guards an optional import fails
+    // to load and every test of the importer goes inconclusive.
+    const { outcomes, errors } = run(
+      {
+        '/p/node_modules/pkg/index.js': 'export const v = 1\n',
+        '/p/lib.tjs': `import { v } from 'pkg'
+export const HAS_PKG = typeof v !== 'undefined'
+export function twice(n: 2): 4 { return n * 2 }
+`,
+        '/p/app.tjs': `import { twice, HAS_PKG } from './lib'
+test 'the module loads without its package' {
+  expect(HAS_PKG).toBe(false)
+  expect(twice(3)).toBe(6)
+}
+`,
+      },
+      '/p/app.tjs'
+    )
+    expect(errors['the module loads without its package']).toBeUndefined()
+    expect(outcomes).toEqual({
+      'the module loads without its package': 'pass',
+    })
   })
 
   it('a module that throws as it loads leaves only its own names unbound', () => {
@@ -579,6 +808,38 @@ test 'a failing case fails' { expect(double(1)).toBe(3) }
     expect(runHost('app.test.tjs').outcomes).toEqual({
       'host helpers': 'pass',
       'a failing case fails': 'fail',
+    })
+  })
+
+  it('an exported let a host .js or .ts module reassigns is read live (M2)', () => {
+    const counter = `export let count = 0
+export function inc() {
+  count++
+}
+`
+    write({
+      'counter.js': counter,
+      'tcounter.ts': counter.replace('count = 0', 'count: number = 0'),
+      'app.test.tjs': `import { count, inc } from './counter.js'
+import { count as tcount, inc as tinc } from './tcounter.ts'
+test 'a .js counter' {
+  inc()
+  expect(count).toBe(1)
+}
+test 'a .ts counter' {
+  tinc()
+  expect(tcount).toBe(1)
+}
+`,
+    })
+    const { outcomes, errors } = runHost('app.test.tjs')
+    expect(errors).toEqual({
+      'a .js counter': undefined,
+      'a .ts counter': undefined,
+    })
+    expect(outcomes).toEqual({
+      'a .js counter': 'pass',
+      'a .ts counter': 'pass',
     })
   })
 
