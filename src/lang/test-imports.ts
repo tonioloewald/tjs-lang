@@ -11,7 +11,10 @@
  * by the loader, `.tjs` transpiled with its own tests OFF (so nothing recurses), and the rest
  * either loaded by the host already (the CLI and the plugins: `.ts`, `.js`, packages, #4583) or
  * plain JavaScript to run as is. `runAllTests` evaluates each in a scope of its own, as ES
- * modules have, and binds the importer's names to what they export.
+ * modules have, and binds the importer's names to what they export, live (`live-imports.ts`).
+ * A prepared module is kept in the loader's `TestImportCache` for the next file the run checks,
+ * so a module is transpiled once per run, not once per file that reaches it (the 0.14.1 review's
+ * M7); each file still evaluates its imports afresh.
  *
  * Nothing here may make a test worse off than before. A module that cannot be loaded (a missing
  * file, a package or TypeScript without a host loader, a file over the size cap, a parse or
@@ -158,8 +161,116 @@ function awaitsAtTopLevel(node: any): boolean {
 }
 
 /**
+ * An imported module, prepared for a test run from its source alone: what the cache keeps. Its
+ * import and export declarations are recorded with their specifiers UNRESOLVED, because what a
+ * specifier resolves to is the loader's business on each run; the body is final.
+ */
+type PreparedModule =
+  | { body: string; declarations: Declaration[] }
+  | { error: string }
+
+/** A module's top-level import and export declarations, in source order. */
+type Declaration =
+  | {
+      kind: 'import'
+      specifier: string
+      bindings: Array<{ local: string; imported: string }>
+    }
+  | {
+      kind: 'from'
+      specifier: string
+      names: Array<{ name: string; imported: string }>
+    }
+  /** `export * from` (`as` absent) and `export * as ns from` */
+  | { kind: 'star'; specifier: string; as?: string }
+  | { kind: 'local'; name: string; local: string }
+
+/**
+ * Prepared modules for test imports, shared by every file a run checks (the 0.14.1 review's M7).
+ *
+ * Every file under test used to transpile its whole `.tjs` import closure itself, so checking a
+ * directory was quadratic in the length of an import chain: a 40-module chain did 780 import
+ * transpiles (N(N-1)/2) and took 6.6s where v0.14.0 took 0.5s; at 80 modules, 25s. Now each
+ * imported module is transpiled once per run.
+ *
+ * What is shared is COMPILED CODE, never a module instance: each file under test evaluates its
+ * imports afresh (`evaluateImportGraph`), so one file's tests cannot see state another file's
+ * tests left in a module. (A module the HOST loads, `.ts`/`.js`/packages under the CLI, is the
+ * host's own cached instance, as it always was.)
+ *
+ * An entry is keyed by the module's resolved path, the loader's `composeWasm`, and its kind, and
+ * is used only while its SOURCE is the same, compared whole, so an edited file is never served
+ * stale. Under `composeWasm` a module's compiled code depends on the modules it imports too, so
+ * nothing is cached for such a run. Least recently used entries go first past `maxEntries`
+ * entries or `maxChars` characters (sources and bodies), so a long-running process (a Bun plugin
+ * under `--watch`) stays bounded.
+ */
+export class TestImportCache {
+  private entries = new Map<
+    string,
+    { source: string; prepared: PreparedModule }
+  >()
+  private chars = 0
+
+  constructor(
+    readonly maxEntries = 2048,
+    readonly maxChars = 64 * 1024 * 1024
+  ) {}
+
+  /** The prepared module for `key`, if it was prepared from exactly `source`. */
+  get(key: string, source: string): PreparedModule | undefined {
+    const entry = this.entries.get(key)
+    if (!entry || entry.source !== source) return undefined
+    this.entries.delete(key)
+    this.entries.set(key, entry)
+    return entry.prepared
+  }
+
+  set(key: string, source: string, prepared: PreparedModule): void {
+    this.remove(key)
+    this.entries.set(key, { source, prepared })
+    this.chars += size(source, prepared)
+    for (const k of this.entries.keys()) {
+      if (this.entries.size <= this.maxEntries && this.chars <= this.maxChars)
+        break
+      this.remove(k)
+    }
+  }
+
+  get size(): number {
+    return this.entries.size
+  }
+
+  clear(): void {
+    this.entries.clear()
+    this.chars = 0
+  }
+
+  private remove(key: string) {
+    const entry = this.entries.get(key)
+    if (!entry) return
+    this.entries.delete(key)
+    this.chars -= size(entry.source, entry.prepared)
+  }
+}
+
+const size = (source: string, prepared: PreparedModule) =>
+  source.length + ('body' in prepared ? prepared.body.length : 0)
+
+/**
+ * How many imported `.tjs` modules test runs have TRANSPILED in this process: the work the cache
+ * saves, counted where it happens (each call to the `compile` callback). A diagnostic, read by
+ * the test that holds a directory check to O(N) transpiles for an N-module chain.
+ */
+export const testImportStats = { transpiles: 0 }
+
+/**
  * Collect the modules `code` imports, for its tests. Undefined when there is nothing to provide
  * (no loader, nothing imported by path), which leaves the test run exactly as it was.
+ *
+ * A loader may carry a `testImportCache` (a `TestImportCache`; `moduleLoaderFor` gives every
+ * loader it makes the process's own), and then a module prepared for one file's tests is reused
+ * for the next file's. Without one, a module is prepared once per call.
  *
  * @param code the importing module's emitted JavaScript (what the harness runs)
  * @param importer its `filename`, passed to the loader as the importer
@@ -184,18 +295,47 @@ export function collectTestImports(
     return undefined
   const loader = options.loader as TestImportLoader | undefined
   const modules = new Map<string, TestModule>()
+  const root = declarationsOf(program)
   // Without a loader nothing is provided, but the importer's bindings still say why.
   if (!loader || typeof loader.loadSource !== 'function') {
-    const root = moduleShape(program, () => ({
+    const shape = resolveShape(root, () => ({
       reason:
         'imports are loaded only when the transpiler is given a moduleLoader (the tjs CLI and the Bun plugins pass one)',
     }))
-    return { imports: root.imports, requests: [], modules }
+    return { imports: shape.imports, requests: [], modules }
   }
+  // By shape, not `instanceof`: the loader may come from another bundle's copy of this module.
+  const shared = (loader as any).testImportCache
+  const cache: Pick<TestImportCache, 'get' | 'set'> =
+    typeof shared?.get === 'function' && typeof shared?.set === 'function'
+      ? shared
+      : new TestImportCache()
+  // Under composition a module's compiled code depends on the modules it imports (their
+  // `wasm function`s are composed into it), so its own source does not identify it.
+  const cacheable = (loader as any).composeWasm === false
   // pending: being built (an import cycle reaches it); failed: not provided, and why.
   const pending = new Set<string>()
   const failed = new Map<string, string>()
   let budget = MAX_TEST_IMPORT_MODULES
+
+  /** A module's prepared form: from the cache when its source is unchanged. */
+  const prepare = (
+    id: string,
+    kind: 'tjs' | 'js',
+    source: string
+  ): PreparedModule => {
+    const key = `${kind}:${id}`
+    if (cacheable) {
+      const hit = cache.get(key, source)
+      if (hit) return hit
+    }
+    const prepared = prepareModule(kind, source, () => {
+      testImportStats.transpiles++
+      return options.compile(source, compileOptions(loader, id))
+    })
+    if (cacheable) cache.set(key, source, prepared)
+    return prepared
+  }
 
   const provide = (specifier: string, importer: string): Provided => {
     let loaded: ReturnType<TestImportLoader['loadSource']>
@@ -236,29 +376,10 @@ export function collectTestImports(
     budget--
     pending.add(id)
     try {
-      let js: string
-      try {
-        js =
-          loaded.kind === 'tjs'
-            ? options.compile(loaded.source, compileOptions(loader, id))
-            : loaded.source
-      } catch (e: any) {
-        return fail(`did not transpile: ${firstLine(e)}`)
-      }
-      const ast = tryParse(js)
-      if (!ast) return fail('does not parse as a module')
-      if (awaitsAtTopLevel(ast))
-        return fail('awaits at top level, so it cannot run synchronously')
-      const stripped = stripModuleSyntaxParsed(js)
-      if (!stripped) return fail('does not parse as a module')
-      const shape = moduleShape(ast, (s) => provide(s, id))
-      // Its imports read the exporting modules' CURRENT values, as ES module bindings do.
-      const body = rewriteImportReferences(
-        stripped,
-        new Set(shape.imports.map((b) => b.local))
-      )
-      if (body === null) return fail('does not parse as a script body')
-      modules.set(id, { id, body, ...shape })
+      const prepared = prepare(id, loaded.kind, loaded.source)
+      if ('error' in prepared) return fail(prepared.error)
+      const shape = resolveShape(prepared.declarations, (s) => provide(s, id))
+      modules.set(id, { id, body: prepared.body, ...shape })
       return { id }
     } catch (e: any) {
       return fail(firstLine(e))
@@ -268,7 +389,7 @@ export function collectTestImports(
   }
 
   try {
-    const root = moduleShape(program, (s) =>
+    const shape = resolveShape(root, (s) =>
       options.skip?.has(s)
         ? { reason: 'resolvedImports' }
         : provide(s, options.importer)
@@ -276,10 +397,51 @@ export function collectTestImports(
     const labels = new Map<string, string>()
     for (const id of modules.keys())
       labels.set(id, id.split(/[\\/]/).pop() || id)
-    return { imports: root.imports, requests: root.requests, modules, labels }
+    return {
+      imports: shape.imports,
+      requests: shape.requests,
+      modules,
+      labels,
+    }
   } catch {
     // Never let providing imports break a test run that would otherwise have happened.
     return undefined
+  }
+}
+
+/**
+ * Prepare one imported module from its source: compiled (`compile`, for `.tjs`), checked to run
+ * synchronously, its module syntax removed, its references to its imports made live
+ * (`live-imports.ts`), and its declarations read. A failure is a value, so it is cached too.
+ */
+function prepareModule(
+  kind: 'tjs' | 'js',
+  source: string,
+  compile: () => string
+): PreparedModule {
+  try {
+    let js: string
+    try {
+      js = kind === 'tjs' ? compile() : source
+    } catch (e: any) {
+      return { error: `did not transpile: ${firstLine(e)}` }
+    }
+    const ast = tryParse(js)
+    if (!ast) return { error: 'does not parse as a module' }
+    if (awaitsAtTopLevel(ast))
+      return { error: 'awaits at top level, so it cannot run synchronously' }
+    const stripped = stripModuleSyntaxParsed(js)
+    if (!stripped) return { error: 'does not parse as a module' }
+    const declarations = declarationsOf(ast)
+    // Its imports read the exporting modules' CURRENT values, as ES module bindings do.
+    const locals = new Set<string>()
+    for (const d of declarations)
+      if (d.kind === 'import') for (const b of d.bindings) locals.add(b.local)
+    const body = rewriteImportReferences(stripped, locals)
+    if (body === null) return { error: 'does not parse as a script body' }
+    return { body, declarations }
+  } catch (e: any) {
+    return { error: firstLine(e) }
   }
 }
 
@@ -317,9 +479,83 @@ function compileOptions(
   }
 }
 
+/** A module's import and export declarations, in source order, specifiers unresolved. */
+function declarationsOf(program: any): Declaration[] {
+  const out: Declaration[] = []
+  for (const node of program.body) {
+    switch (node.type) {
+      case 'ImportDeclaration':
+        out.push({
+          kind: 'import',
+          specifier: node.source.value,
+          bindings: node.specifiers.map((s: any) => ({
+            local: s.local.name,
+            imported:
+              s.type === 'ImportDefaultSpecifier'
+                ? 'default'
+                : s.type === 'ImportNamespaceSpecifier'
+                ? '*'
+                : nameOf(s.imported),
+          })),
+        })
+        break
+      case 'ExportNamedDeclaration':
+        if (node.source) {
+          out.push({
+            kind: 'from',
+            specifier: node.source.value,
+            names: node.specifiers.map((s: any) => ({
+              name: nameOf(s.exported),
+              imported: nameOf(s.local),
+            })),
+          })
+        } else if (node.declaration) {
+          const d = node.declaration
+          const names: string[] =
+            d.type === 'VariableDeclaration'
+              ? d.declarations.flatMap((v: any) => boundNames(v.id))
+              : d.id
+              ? [d.id.name]
+              : []
+          for (const n of names) out.push({ kind: 'local', name: n, local: n })
+        } else {
+          for (const s of node.specifiers)
+            out.push({
+              kind: 'local',
+              name: nameOf(s.exported),
+              local: nameOf(s.local),
+            })
+        }
+        break
+      case 'ExportDefaultDeclaration': {
+        const d = node.declaration
+        // `stripModuleSyntaxParsed` keeps a named declaration's name and binds anything else
+        // to `__default_export`.
+        const named =
+          (d.type === 'FunctionDeclaration' || d.type === 'ClassDeclaration') &&
+          d.id
+        out.push({
+          kind: 'local',
+          name: 'default',
+          local: named ? d.id.name : '__default_export',
+        })
+        break
+      }
+      case 'ExportAllDeclaration':
+        out.push({
+          kind: 'star',
+          specifier: node.source.value,
+          ...(node.exported ? { as: nameOf(node.exported) } : {}),
+        })
+        break
+    }
+  }
+  return out
+}
+
 /** A module's imports, exports and requests, each specifier resolved through `provide`. */
-function moduleShape(
-  program: any,
+function resolveShape(
+  declarations: Declaration[],
   provide: (specifier: string) => Provided
 ): Pick<TestModule, 'requests' | 'imports' | 'exports'> {
   const requests: string[] = []
@@ -335,79 +571,35 @@ function moduleShape(
     if (!requests.includes(got.id)) requests.push(got.id)
     return got.id
   }
-  for (const node of program.body) {
-    switch (node.type) {
-      case 'ImportDeclaration': {
-        const id = request(node.source.value)
-        const reason = reasons.get(node.source.value)
-        for (const s of node.specifiers)
+  for (const d of declarations) {
+    switch (d.kind) {
+      case 'import': {
+        const id = request(d.specifier)
+        const reason = reasons.get(d.specifier)
+        for (const b of d.bindings)
           imports.push({
-            specifier: node.source.value,
-            local: s.local.name,
-            imported:
-              s.type === 'ImportDefaultSpecifier'
-                ? 'default'
-                : s.type === 'ImportNamespaceSpecifier'
-                ? '*'
-                : nameOf(s.imported),
+            specifier: d.specifier,
+            local: b.local,
+            imported: b.imported,
             id,
             ...(id === null && reason !== undefined ? { reason } : {}),
           })
         break
       }
-      case 'ExportNamedDeclaration':
-        if (node.source) {
-          const id = request(node.source.value)
-          for (const s of node.specifiers)
-            exports.push({
-              kind: 'from',
-              name: nameOf(s.exported),
-              id,
-              imported: nameOf(s.local),
-            })
-        } else if (node.declaration) {
-          const d = node.declaration
-          const names =
-            d.type === 'VariableDeclaration'
-              ? d.declarations.flatMap((v: any) => boundNames(v.id))
-              : d.id
-              ? [d.id.name]
-              : []
-          for (const n of names)
-            exports.push({ kind: 'local', name: n, local: n })
-        } else {
-          for (const s of node.specifiers)
-            exports.push({
-              kind: 'local',
-              name: nameOf(s.exported),
-              local: nameOf(s.local),
-            })
-        }
-        break
-      case 'ExportDefaultDeclaration': {
-        const d = node.declaration
-        // `stripModuleSyntaxParsed` keeps a named declaration's name and binds anything else
-        // to `__default_export`.
-        const named =
-          (d.type === 'FunctionDeclaration' || d.type === 'ClassDeclaration') &&
-          d.id
-        exports.push({
-          kind: 'local',
-          name: 'default',
-          local: named ? d.id.name : '__default_export',
-        })
+      case 'from': {
+        const id = request(d.specifier)
+        for (const n of d.names)
+          exports.push({ kind: 'from', name: n.name, id, imported: n.imported })
         break
       }
-      case 'ExportAllDeclaration': {
-        const id = request(node.source.value)
+      case 'local':
+        exports.push({ kind: 'local', name: d.name, local: d.local })
+        break
+      case 'star': {
+        const id = request(d.specifier)
         exports.push(
-          node.exported
-            ? {
-                kind: 'from',
-                name: nameOf(node.exported),
-                id,
-                imported: '*',
-              }
+          d.as !== undefined
+            ? { kind: 'from', name: d.as, id, imported: '*' }
             : { kind: 'star', id }
         )
         break
