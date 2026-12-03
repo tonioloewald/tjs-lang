@@ -84,6 +84,14 @@ const DOCS = [
     .filter((f) => f.endsWith('.md'))
     .sort()
     .map((f) => `guides/learn/${f}`),
+  // The language book (Part II), every chapter, for the same reason. Its `tjs:inline` examples
+  // run on the doc site, test blocks included, and nothing here ran them: a regression in
+  // polymorphic constructors (every constructor after the first lost its parameter checks)
+  // failed the "Units at the boundary" example's own test while 10,000 tests stayed green.
+  ...readdirSync(resolve(import.meta.dir, '..', 'guides/language'))
+    .filter((f) => f.endsWith('.md'))
+    .sort()
+    .map((f) => `guides/language/${f}`),
 ]
 
 /*
@@ -114,8 +122,9 @@ function snippets(doc: string): Snippet[] {
     // Other HTML comments may sit between the directive and the fence (`<!-- prettier-ignore -->`
     // is common). Requiring the directive to touch the fence silently dropped it, so an
     // `expect-error` block was checked as ordinary code.
-    // The fence may be indented (inside a list item), and the directive with it.
-    /(?:<!--\s*tjs-doc:\s*(fragment|expect-error)\s*-->\s*\n(?:\s*<!--(?:(?!-->)[\s\S])*-->\s*\n)*[ \t]*)?```(typescript|tjs|js|javascript)(?::[a-z]+)?(?:[ \t]*\{.*\})?\n([\s\S]*?)```/g
+    // The fence may be indented (inside a list item), and the directive with it; or quoted
+    // (`> ```js` inside a blockquote), with the directive quoted on the line before it.
+    /(?:<!--\s*tjs-doc:\s*(fragment|expect-error)\s*-->\s*\n(?:\s*<!--(?:(?!-->)[\s\S])*-->\s*\n)*[ \t>]*)?```(typescript|tjs|js|javascript)(?::[a-z]+)?(?:[ \t]*\{.*\})?\n([\s\S]*?)```/g
   for (const m of text.matchAll(re)) {
     out.push({
       doc,

@@ -581,6 +581,7 @@ flags in full.
 The transcripts below come from this file. `slugify` has a bug (it turns surrounding spaces
 into dashes), `pageWidth` needs a browser, and one test catches the bug:
 
+<!-- tjs-doc: expect-error -->
 ```tjs:static
 function slugify(title: 'Hello World'): 'hello-world' {
   return title.toLowerCase().replace(/[^a-z0-9]+/g, '-')

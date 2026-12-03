@@ -506,6 +506,7 @@ everything, so it is tried last and catches whatever the others refuse.
 > transpiler applies step 2 only to variants that sit next to each other in the file. A
 > variant with a different parameter count declared between them stops the reordering:
 >
+> <!-- tjs-doc: fragment -->
 > ```javascript
 > function size(n: 0.0) { return 'number' }
 > function size(a: 0, b: 0) { return 'two' }
@@ -731,7 +732,9 @@ How it works:
   no parent constructor.** A factory body cannot call `super()` (that is a compile error), so
   it must assign every field itself, including the ones the parent would have set. A class
   with `#private` fields should have only one constructor: on a factory-built object the
-  private field does not exist, and a method that reads it throws a `TypeError`.
+  private field does not exist, and a method that reads it throws a `TypeError`. Writing
+  `this.#field` in a factory body is a compile error. Otherwise a factory body behaves as a
+  constructor's does: `new.target` is the class, and an object it returns is the result.
 - **A dispatcher chooses, then the chosen constructor validates.** The dispatcher picks the
   first constructor, in the order written, whose parameter count matches and whose
   parameters pass the quick check (a number, integer, string, boolean, array or object, or a

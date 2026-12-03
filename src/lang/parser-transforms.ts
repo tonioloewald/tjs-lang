@@ -5201,24 +5201,30 @@ export function extractAndRunTests(
  */
 
 /**
- * Transform polymorphic constructors into static factory functions.
- *
- * When a class has multiple constructor() declarations, the first becomes
- * the real constructor and the rest become factory functions. The wrapClass
- * Proxy routes through a polymorphic dispatcher.
+ * The private static method a polymorphic class's constructor `index` (2..N) becomes, and the
+ * name its parameter checks report. One place for both, because the emitter reads the method
+ * back by name to name it in a type error.
+ */
+export const POLY_CTOR_METHOD = /^__tjs_ctor\$(\d+)$/
+export const polyCtorMethodName = (index: number) => `__tjs_ctor$${index}`
+export const polyCtorDisplayName = (className: string, index: number) =>
+  `${className}$ctor$${index}`
+
+/**
+ * Transform polymorphic constructors: the first stays the class's constructor, the rest
+ * become factories, and the wrapClass Proxy routes through a dispatcher.
  *
  * class Point {
  *   constructor(x: 0.0, y: 0.0) { this.x = x; this.y = y }
  *   constructor(coords: { x: 0.0, y: 0.0 }) { this.x = coords.x; this.y = coords.y }
  * }
  *
- * becomes:
+ * becomes, line for line:
  *
  * class Point {
  *   constructor(x = 0.0, y = 0.0) { this.x = x; this.y = y }
- * }
- * function Point$ctor$2(coords = { x: 0.0, y: 0.0 }) { return new Point(coords.x, coords.y) }
- * // wrapClass Proxy dispatches through polymorphic factory
+ *   static { Point$dispatch.c2 = this.#__tjs_ctor$2 } static #__tjs_ctor$2(coords = { x: 0.0, y: 0.0 }) { return Reflect.construct(function () { this.x = coords.x; this.y = coords.y }, arguments, Point) }
+ * } function Point$dispatch(t, a) { … }
  */
 export function transformPolymorphicConstructors(
   source: string,
@@ -5324,12 +5330,39 @@ export function transformPolymorphicConstructors(
           loc
         )
       }
+      // A factory's object is not built by the class, so it has no private fields or private
+      // methods, and `this.#x` in the body would throw a TypeError when the constructor runs.
+      // Refused here, at the site, over the literal-masked view. Reading `other.#x` from an
+      // instance passed in is fine, as is a brand check (`#x in other`).
+      const bodyAt = bodyStart + ctors[i].braceStart + 1
+      const privateUse = /\bthis\s*\??\.\s*#([A-Za-z_$][\w$]*)/.exec(
+        maskedSource.slice(bodyAt, bodyStart + ctors[i].fullEnd - 1)
+      )
+      if (privateUse) {
+        throw new SyntaxError(
+          `Constructor ${ctors[i].index} of '${className}' cannot use \`this.#${privateUse[1]}\`: only the first constructor builds the object as the class does, so an object from any other has no private fields or methods. Move the private state into the first constructor, or give the class one constructor.`,
+          locAt(source, bodyAt + privateUse.index)
+        )
+      }
     }
 
-    // Constructors 2..N become factories, rewritten IN PLACE (#4564). Each is a function a
-    // `static {}` block stores on the dispatcher (a hoisted function declaration, so it exists
-    // when the block runs). The factory creates the object with `Object.create` and runs the
-    // constructor's own body on it, as before.
+    // Constructors 2..N become factories, rewritten IN PLACE (#4564) as private static METHODS
+    // of the class, each stored on the dispatcher by a `static {}` block on the same line (the
+    // dispatcher is a hoisted function declaration, so it exists when the block runs).
+    //
+    // A METHOD, because the emitter validates a method's parameters in full, as it does a
+    // function's: the object shape, every member, literal unions, dictionary defaults. The
+    // dispatcher only picks a variant by a quick check (`typeof`, member types), so without
+    // this `{ value: 300, unit: 'K' }` reached `unit: 'C' | 'F'` unchecked. (The first in-place
+    // rewrite used a function expression inside the static block, which the emitter does not
+    // validate, and lost every variant's contract silently.) PRIVATE, so the class gains no
+    // visible or inherited member and nothing outside it can call the factory directly.
+    //
+    // The body runs as `Reflect.construct(function () { body }, arguments, Class)`: a fresh
+    // object with the class's prototype as `this`, `new.target` the class, `arguments` the
+    // call's, and an object the body returns is the result, as for the first constructor. A
+    // plain `function`, so `super` stays a compile error (a factory runs no parent
+    // constructor), and the method's validation preamble runs before it.
     //
     // They used to be cut out of the class and re-emitted as functions after it, with the
     // dispatcher, which added lines below the class and took them from inside it, so every
@@ -5339,12 +5372,13 @@ export function transformPolymorphicConstructors(
     let cleanBody = body
     for (let i = ctors.length - 1; i >= 1; i--) {
       const ctor = ctors[i]
-      const head = `static { ${className}$dispatch.c${ctor.index} = function (${ctor.paramStr}) { const __obj = Object.create(${className}.prototype); ;(function() {`
+      const method = `#${polyCtorMethodName(ctor.index)}`
+      const head = `static { ${className}$dispatch.c${ctor.index} = this.${method} } static ${method}(${ctor.paramStr}) { return Reflect.construct(function () {`
       cleanBody =
         cleanBody.slice(0, ctor.fullStart) +
         keepLineCount(body.slice(ctor.fullStart, ctor.braceStart + 1), head) +
         ctor.bodyText +
-        '}).call(__obj); return __obj } }' +
+        `}, arguments, ${className}) }` +
         cleanBody.slice(ctor.fullEnd)
     }
 
