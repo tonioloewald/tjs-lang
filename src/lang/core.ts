@@ -11,11 +11,11 @@ import type {
   TranspileOptions,
   TranspileResult,
   FunctionSignature,
-  TypeDescriptor,
 } from './types'
 import { extractFunctions } from './parser'
 import { parseAgentSource } from './parser-agent'
 import { transformFunction } from './emitters/ast'
+import { admitsUndefined, typeDescriptorToJSONSchema } from './json-schema'
 import {
   transpileToJS,
   type TJSTranspileResult,
@@ -159,47 +159,29 @@ export function createAgent(
 }
 
 /**
- * Convert TypeDescriptor to JSON Schema
+ * An agent's parameters as a tool definition's `parameters` schema. The one renderer every JSON
+ * Schema of a type uses (`typeDescriptorToJSONSchema`), read as the agent's contract reads it:
+ * `{ x = null }` is anything, and a member that admits `undefined` is optional. This module had
+ * its own partial copy, which rendered an integer or a literal set as `{}` and listed an optional
+ * parameter as required (docs-swarm A3.6; the 0.14.2 review's renderer drift). `jsonOnly`: an
+ * LLM's tool call is JSON, so `| undefined` is said by `required` alone.
  */
-function typeDescriptorToJsonSchema(type: TypeDescriptor): any {
-  switch (type.kind) {
-    case 'string':
-      return { type: 'string' }
-    case 'number':
-      return { type: 'number' }
-    case 'boolean':
-      return { type: 'boolean' }
-    case 'null':
-      return { type: 'null' }
-    case 'array':
-      return {
-        type: 'array',
-        items: type.items ? typeDescriptorToJsonSchema(type.items) : {},
-      }
-    case 'object':
-      if (!type.shape) {
-        return { type: 'object' }
-      }
-      return {
-        type: 'object',
-        properties: Object.fromEntries(
-          Object.entries(type.shape).map(([k, v]) => [
-            k,
-            typeDescriptorToJsonSchema(v),
-          ])
-        ),
-      }
-    case 'union':
-      if (!type.members) {
-        return {}
-      }
-      return {
-        anyOf: type.members.map(typeDescriptorToJsonSchema),
-      }
-    case 'any':
-    default:
-      return {}
+export function toolParameters(sig: FunctionSignature): {
+  type: 'object'
+  properties: Record<string, any>
+  required: string[]
+} {
+  const properties: Record<string, any> = {}
+  const required: string[] = []
+  for (const [paramName, param] of Object.entries(sig.parameters)) {
+    properties[paramName] = typeDescriptorToJSONSchema(param.type, {
+      nullMeansAny: true,
+      jsonOnly: true,
+    })
+    if (param.description) properties[paramName].description = param.description
+    if (param.required && !admitsUndefined(param.type)) required.push(paramName)
   }
+  return { type: 'object', properties, required }
 }
 
 /**
@@ -221,30 +203,12 @@ export function getToolDefinitions(
 }> {
   return Object.entries(agents).map(([name, agent]) => {
     const sig = agent.signature
-
-    const properties: Record<string, any> = {}
-    const required: string[] = []
-
-    for (const [paramName, param] of Object.entries(sig.parameters)) {
-      properties[paramName] = typeDescriptorToJsonSchema(param.type)
-      if (param.description) {
-        properties[paramName].description = param.description
-      }
-      if (param.required) {
-        required.push(paramName)
-      }
-    }
-
     return {
       type: 'function' as const,
       function: {
         name,
         description: sig.description,
-        parameters: {
-          type: 'object' as const,
-          properties,
-          required,
-        },
+        parameters: toolParameters(sig),
       },
     }
   })

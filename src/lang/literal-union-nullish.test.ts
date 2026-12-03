@@ -284,18 +284,23 @@ describe('what the descriptor and every consumer of it say', () => {
         delete p.examples
       return input
     }
-    // `undefined` is "may be absent" (not required), never a `{}` that admits anything.
+    // `undefined` is "may be absent" (not required) plus a branch for a key that holds it,
+    // never a `{}` that admits anything. The set is a TYPED enum: the bare `{ enum }` this
+    // pinned admitted `{ unit: undefined }` under tosijs-schema wherever the function refuses
+    // it (0.14.2 review; schema-differential.test.ts runs the whole corpus).
+    const undef = { type: 'null', 'x-tjs-undefined': true }
+    const set = { type: 'string', enum: ['C', 'F'] }
     expect(
       schema("function f(unit: 'C' | 'F' | undefined) { return unit }")
     ).toEqual({
       type: 'object',
-      properties: { unit: { enum: ['C', 'F'] } },
+      properties: { unit: { anyOf: [set, undef] } },
       required: [],
     })
     expect(
       schema("function f(unit: null | 'C' | 'F') { return unit }").properties
         .unit
-    ).toEqual({ anyOf: [{ enum: ['C', 'F'] }, { type: 'null' }] })
+    ).toEqual({ anyOf: [set, { type: 'null' }] })
     // An object member that admits undefined is optional in the schema, as at run time.
     expect(
       schema(
@@ -303,7 +308,7 @@ describe('what the descriptor and every consumer of it say', () => {
       ).properties.r
     ).toEqual({
       type: 'object',
-      properties: { unit: { enum: ['C', 'F'] }, v: { type: 'integer' } },
+      properties: { unit: { anyOf: [set, undef] }, v: { type: 'integer' } },
       required: ['v'],
       additionalProperties: false,
     })

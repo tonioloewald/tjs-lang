@@ -58,148 +58,53 @@ import {
 } from '../inference'
 import { extractTDoc } from '../parser'
 import { AWAIT_REMEDY } from '../parser-agent'
+import { admitsUndefined, typeDescriptorToJSONSchema } from '../json-schema'
 
 /**
- * Convert TypeDescriptor to JSON Schema
+ * Why an agent's contract refuses a type, with the remedy. The rendering itself is the one
+ * every JSON Schema of a type uses (`typeDescriptorToJSONSchema`, json-schema.ts): this emitter
+ * and `functionMetaToJSONSchema` had separate copies, and they drifted (0.14.2 review). What is
+ * AJS's own is only this: what a guest contract cannot carry, and that `null` reads as "any".
  */
+function agentRefusal(type: TypeDescriptor): string {
+  switch (type.kind) {
+    case 'string':
+      return (
+        `a regex example (${type.pattern}) cannot be part of an agent's contract: ` +
+        `guest schemas may not carry host regex patterns. Take a string ('') and check ` +
+        `it in the body with regexMatch.`
+      )
+    case 'bigint':
+    case 'literal-union':
+      return (
+        `an agent's inputs and result are JSON, which has no bigint. Take a string ('') or a ` +
+        `number (0) and convert it in the body.`
+      )
+    case 'function':
+      return (
+        `an agent's inputs and result are JSON, which cannot carry a function. Pass data, and ` +
+        `give the agent the behaviour as an atom (a capability) instead.`
+      )
+    default:
+      return (
+        `the named type ${
+          type.typeName ?? ''
+        } cannot be checked in an agent's ` +
+        `contract. Use an example value instead.`
+      )
+  }
+}
+
+/** A declared AJS input or result type as the JSON Schema the VM validates against. */
 function typeToJsonSchema(
   type: TypeDescriptor,
   refuse: (why: string) => never
 ): any {
-  // `'' | null` is inferred as a NULLABLE string, not a union: without this, null was refused.
-  const base = kindToJsonSchema(type, refuse)
-  return type.nullable ? { anyOf: [base, { type: 'null' }] } : base
-}
-
-function kindToJsonSchema(
-  type: TypeDescriptor,
-  refuse: (why: string) => never
-): any {
-  // EVERY kind, exhaustively (#3835). This was a partial switch with `default: return {}`,
-  // and `{}` admits anything: `n: 10` (integer), `+0` and `'a' | 'b'` declared input
-  // contracts that checked nothing. A kind added to TypeDescriptor now fails to compile here.
-  const kind = type.kind
-  switch (kind) {
-    case 'string':
-      if (type.pattern)
-        refuse(
-          `a regex example (${type.pattern}) cannot be part of an agent's contract: ` +
-            `guest schemas may not carry host regex patterns. Take a string ('') and check ` +
-            `it in the body with regexMatch.`
-        )
-      return { type: 'string' }
-    case 'number':
-      return { type: 'number' }
-    case 'integer':
-      return { type: 'integer' }
-    case 'non-negative-integer':
-      return { type: 'integer', minimum: 0 }
-    case 'literal-union':
-      // Stored canonicalised: undefined is already folded to null.
-      return literalUnionSchema(type.values ?? [])
-    case 'boolean':
-      return { type: 'boolean' }
-    case 'null':
-      // null as a default value means "any type, defaults to null"
-      // In JSON Schema, empty object means any type is allowed
-      return {}
-    case 'undefined':
-      return {} // JSON Schema doesn't have undefined, treat as any
-    case 'any':
-      return {} // No constraints
-    case 'array':
-      return {
-        type: 'array',
-        items: type.items ? typeToJsonSchema(type.items, refuse) : {},
-      }
-    case 'object':
-      // `{}` as an example says "an object", not "an object with no keys": closing an empty
-      // property set refused every object (`{ writer = {} }`, docs-swarm digest A.30). Same rule
-      // as an agent with no declared parameters (`parametersToJsonSchema`).
-      if (type.shape && Object.keys(type.shape).length > 0) {
-        const properties: Record<string, any> = {}
-        for (const [key, propType] of Object.entries(type.shape)) {
-          properties[key] = typeToJsonSchema(propType, refuse)
-        }
-        // Every member is REQUIRED unless its example says it may be absent (`T | undefined`),
-        // as in TJS: `p: { x: 0 }` refuses `{}` there. Without `required` the AJS contract
-        // admitted an object missing every declared member.
-        const required = Object.entries(type.shape)
-          .filter(([, t]) => !mayBeAbsent(t))
-          .map(([key]) => key)
-        return {
-          type: 'object',
-          properties,
-          additionalProperties: false,
-          ...(required.length > 0 && { required }),
-        }
-      }
-      return { type: 'object' }
-    case 'union':
-      // anyOf, not oneOf: a union admits a value matching ANY member. `oneOf` means exactly
-      // one, so `'' | undefined` (undefined maps to `{}`) refused every string; any union
-      // whose members overlap refused the overlap.
-      // An `undefined` member says the value may be ABSENT, which `required` expresses (see
-      // `mayBeAbsent`). As a member it mapped to `{}`, which admits anything, so
-      // `'' | undefined` accepted 5. JSON has no undefined; it leaves the union.
-      if (type.members) {
-        const present = type.members.filter((m) => m.kind !== 'undefined')
-        if (present.length === 0) return {}
-        if (present.length === 1) return typeToJsonSchema(present[0]!, refuse)
-        return { anyOf: present.map((m) => typeToJsonSchema(m, refuse)) }
-      }
-      return {}
-    case 'bigint':
-      return refuse(
-        `an agent's inputs and result are JSON, which has no bigint. Take a string ('') or a ` +
-          `number (0) and convert it in the body.`
-      )
-    case 'function':
-      return refuse(
-        `an agent's inputs and result are JSON, which cannot carry a function. Pass data, and ` +
-          `give the agent the behaviour as an atom (a capability) instead.`
-      )
-    case 'declared':
-    case 'declared-import':
-    case 'declared-binding':
-      return refuse(
-        `the named type ${
-          type.typeName ?? ''
-        } cannot be checked in an agent's ` +
-          `contract. Use an example value instead.`
-      )
-    default: {
-      const unhandled: never = kind
-      throw new Error(
-        `tjs internal error: no input schema for kind ${unhandled}`
-      )
-    }
-  }
-}
-
-/**
- * A closed set of literals, WITH its type (#4100). A bare `{ enum }` let `undefined` through: the
- * member is required, a key holding `undefined` counts as present, and the validator skips an
- * enum for an undefined value, so `label: 'low' | 'high'` accepted `{ label: undefined }` and the
- * key vanished as JSON. `label: ''` was refused only because it carries a `type`. One type when
- * the values share it, else one branch per type.
- */
-function literalUnionSchema(values: unknown[]): any {
-  const typeOf = (v: unknown) =>
-    v === null ? 'null' : typeof v === 'string' ? 'string' : typeof v
-  const byType = new Map<string, unknown[]>()
-  for (const v of values) {
-    const t = typeOf(v)
-    byType.set(t, [...(byType.get(t) ?? []), v])
-  }
-  const branches = [...byType].map(([t, vs]) => ({ type: t, enum: vs }))
-  return branches.length === 1 ? branches[0] : { anyOf: branches }
-}
-
-/** Whether a member's example lets it be absent: `T | undefined`, or plain `undefined`. */
-function mayBeAbsent(t: TypeDescriptor): boolean {
-  if (t.kind === 'undefined') return true
-  return t.kind === 'union' && (t.members ?? []).some(mayBeAbsent)
+  return typeDescriptorToJSONSchema(type, {
+    // null as a default value means "any type, defaulting to null" (`{ x = null }`)
+    nullMeansAny: true,
+    refuse: (t) => refuse(agentRefusal(t)),
+  })
 }
 
 /**
@@ -237,7 +142,7 @@ function parametersToJsonSchema(
     properties[name] = typeToJsonSchema(param.type, (why) => refuse(name, why))
     // `| undefined` makes a parameter optional, as it makes a declared result's member optional
     // (#4106): a parameter `note: '' | undefined` used to stay required.
-    if (param.required && !mayBeAbsent(param.type)) {
+    if (param.required && !admitsUndefined(param.type)) {
       required.push(name)
     }
   }

@@ -213,7 +213,7 @@ export {
 
 // Re-import for local use in this file
 import { MetadataCache, getGlobalCache } from './metadata-cache'
-import { typeDescriptorToJSONSchema } from './json-schema'
+import { toolParameters } from './core'
 
 // ONE `transpile`: this module used to carry its own copy of core's, and the two drifted —
 // this one never got `requiredValueOffsets`, `parsed`, or the `maxSourceBytes` admission that
@@ -480,30 +480,13 @@ export function getToolDefinitions(
 }> {
   return Object.entries(agents).map(([name, agent]) => {
     const sig = agent.signature
-
-    const properties: Record<string, any> = {}
-    const required: string[] = []
-
-    for (const [paramName, param] of Object.entries(sig.parameters)) {
-      properties[paramName] = typeDescriptorToJSONSchema(param.type)
-      if (param.description) {
-        properties[paramName].description = param.description
-      }
-      if (param.required) {
-        required.push(paramName)
-      }
-    }
-
     return {
       type: 'function' as const,
       function: {
         name: sig.name || name,
         description: sig.description,
-        parameters: {
-          type: 'object' as const,
-          properties,
-          required,
-        },
+        // the same parameters schema as `tjs-lang/lang`'s twin (core.ts)
+        parameters: toolParameters(sig),
       },
     }
   })

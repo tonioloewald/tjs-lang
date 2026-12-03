@@ -362,10 +362,15 @@ describe('the schema path agrees with the matcher', () => {
       false
     )
     const s = T.toJSONSchema()
+    // A set is a TYPED enum and an optional member admits a key holding `undefined`: the bare
+    // `{ enum }` this pinned admitted `{ mode: undefined }`, which `T.check` refuses, and
+    // `b: { type: 'string' }` refused `{ b: undefined }`, which it accepts
+    // (schema-differential.test.ts holds every renderer to its check).
+    const undef = { type: 'null', 'x-tjs-undefined': true }
     expect(s.properties).toEqual({
-      mode: { enum: ['on', 'off'] },
-      b: { type: 'string' },
-      m: { enum: ['a', 'b'] },
+      mode: { type: 'string', enum: ['on', 'off'] },
+      b: { anyOf: [{ type: 'string' }, undef] },
+      m: { anyOf: [{ type: 'string', enum: ['a', 'b'] }, undef] },
       p: { type: 'number' },
     })
     expect(s.required).toEqual(['mode', 'p'])

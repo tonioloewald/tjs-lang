@@ -1088,10 +1088,10 @@ checked.__tjs.schema() // same { input, output } result
 
 ```typescript
 const Direction = Union('direction', ['up', 'down', 'left', 'right'])
-Direction.toJSONSchema() // { enum: ['up', 'down', 'left', 'right'] }
+Direction.toJSONSchema() // { type: 'string', enum: ['up', 'down', 'left', 'right'] }
 
 const Status = Enum('status', { Active: 1, Inactive: 0 })
-Status.toJSONSchema() // { enum: [1, 0] }
+Status.toJSONSchema() // { type: 'number', enum: [1, 0] }
 ```
 
 This gives you OpenAPI-ready API contracts from your function signatures — no extra schema definitions needed.

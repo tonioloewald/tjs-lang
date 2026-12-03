@@ -113,13 +113,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `| null` admits `null` and not `undefined`, as every other union in a type position already
   did. A union with a single literal is unchanged: `'C' | undefined` is any string, or
   undefined. Also fixed along the way:
+  - **BREAKING for AJS too.** The reading is shared, so AJS input and result contracts tightened
+    the same way. `function conv({ unit: 'C' | 'F' | undefined })` accepted `{ unit: 'K' }` and
+    refuses it now, and so do `null | 'C' | 'F'` and `1 | 2 | undefined` for a value outside
+    the set. A declared result `{ label: 'low' | 'high' | undefined }` holding `'mid'` now ends
+    the run ("Result does not match the declared result type"). An agent caller that relied on
+    the open reading must pass a member of the set. An AST stored before this keeps the
+    contract it was written with: the VM runs it as written (`src/vm/ast-fixtures/v2-0.14.1.json`).
   - The `.d.ts` declares `unit?: "C" | "F" | undefined`, not `string | string | undefined`. A
     class method's parameters and a `Union` declaration, which the `.d.ts` reads from source
     text, declared every literal set as its type (`m(unit: string)`, `type Dir = string`); they
     declare the set now, with or without `| undefined`.
-  - `functionMetaToJSONSchema` renders the set as `{ enum: ['C', 'F'] }`. An `undefined` union
-    member rendered as `{}`, which made the schema accept anything (also for `'' | undefined`),
-    and an object member that admits `undefined` is no longer listed as `required`.
+  - `functionMetaToJSONSchema` renders the set as `{ type: 'string', enum: ['C', 'F'] }`. An
+    `undefined` union member rendered as `{}`, which made the schema accept anything (also for
+    `'' | undefined`), and an object member that admits `undefined` is no longer listed as
+    `required`. (See the next entry for the rest of the schema rendering.)
   - A polymorphic dispatcher checks every member of a union example, not only the first, so
     `undefined` (or `null`, or the integer in `'S' | 0`) reaches the variant that declares it
     instead of failing with "no matching overload".
@@ -127,6 +135,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     not transpile, and `u: 'C' | 'F' | null = null`, which was refused, does.
   - The `safe-assign-type-mismatch` lint reads the set too, so `let u: 'C' | 'F' | undefined =
     'K'` is reported.
+- **Every JSON Schema of a type accepts what the type accepts** (0.14.2 review). A type was
+  rendered as JSON Schema by separate copies (`functionMetaToJSONSchema`, the AJS contract,
+  `getToolDefinitions`, and `Union`/`Enum`/`Type` `.toJSONSchema()` in the runtime and in
+  emitted code), and they disagreed. Now there is one renderer (`typeDescriptorToJSONSchema` and
+  `literalSetSchema` in `src/lang/json-schema.ts`, with an emitted twin), and
+  `src/lang/schema-differential.test.ts` runs one corpus through every renderer and the check it
+  describes, under tosijs-schema (`tjs-lang/schema`, the VM). What changed, where:
+  - A closed set is a typed enum (`{ type: 'string', enum: ['C', 'F'] }`) in
+    `functionMetaToJSONSchema` and in `Union`, `Enum` and `Type` schemas. The bare `{ enum }`
+    accepted `{ unit: undefined }`, because tosijs-schema skips an enum for an undefined value,
+    while the function, `Union` or `Enum` refused it. This was already true in 0.14.1. The AJS
+    contract has typed its enums since #4100.
+  - A member that admits `undefined` (`T | undefined`) gets an `undefined` branch,
+    `{ type: 'null', 'x-tjs-undefined': true }` (tosijs-schema's own `s.undefined`, and what
+    `Schema(undefined)` infers), as well as staying out of `required`. A key that is present and
+    holds `undefined` was refused, which TJS accepts. A validator that knows only standard JSON
+    Schema reads the branch as `{ type: 'null' }`, which is looser, never stricter.
+  - **AJS:** the same applies to an agent's contracts, so an optional input may be passed as
+    `undefined`, and `return { label: x }` for an absent `x` no longer ends the run with a
+    result mismatch. This is a new contract shape in ASTs transpiled from now on (it adds to the
+    format and is frozen in `src/vm/ast-fixtures/v2.json`). Every 0.14 VM admits
+    `x-tjs-undefined` in a guest schema, so these ASTs run on 0.14.0 and 0.14.1 with the same
+    meaning, and stored ASTs are unchanged.
+  - An empty object example (`x: {}`) renders `{ type: 'object' }` in `functionMetaToJSONSchema`.
+    It was closed with no properties, which refused every object with a key.
+  - `getToolDefinitions` (in `tjs-lang` and in `tjs-lang/lang`) describes an agent's parameters
+    the way its contract reads them. The `tjs-lang/lang` copy had its own partial renderer, which
+    said `{}` (anything) for an integer or a literal set (docs-swarm A3.6). Both listed an
+    optional parameter (`note: '' | undefined`) as required, and read `{ x = null }` as "only
+    null". An LLM's tool call is JSON, so here `| undefined` is said by `required` alone, with
+    no `undefined` branch (the `jsonOnly` option).
+  - `typeDescriptorToJSONSchema(td, { refuse, nullMeansAny, jsonOnly })` takes what the
+    contracts differ on: what the AJS contract refuses (a regex pattern, a bigint, a function, a
+    named type), that `{ x = null }` means "anything" there, and `jsonOnly`. A bigint literal
+    set (`1n | 2n`) in an agent's contract is refused with the same remedy as a bigint (`1n`);
+    it used to fail the transpile with a raw `JSON.stringify cannot serialize BigInt.`
 - **BREAKING (towards correctness): `Type Bit = +0 | +1` is the set {0, 1}** (#4667). A `Type`
   read a union of `+` literals as a union of non-negative-integer types, so it accepted 2, 7 and
   every other non-negative integer, while `function f(n: +0 | +1)` accepted only 0 and 1. `+1` and

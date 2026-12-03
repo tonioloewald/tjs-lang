@@ -326,20 +326,25 @@ const _stripped = User.strip({})`
       })
     })
 
-    it('Enum/Union emit an enum schema of their values', () => {
+    // TYPED: a bare `{ enum }` admits `undefined` under tosijs-schema, which `check` refuses
+    // (0.14.2 review; schema-differential.test.ts).
+    it('Enum/Union emit a typed enum schema of their values', () => {
       const Status = runStandalone(
         `const Status = Enum('status', { Active: 1, Inactive: 0 })
 const _s = Status.toJSONSchema()`,
         'Status'
       )
-      expect(Status.toJSONSchema()).toEqual({ enum: [1, 0] })
+      expect(Status.toJSONSchema()).toEqual({ type: 'number', enum: [1, 0] })
 
       const Dir = runStandalone(
         `const Dir = Union('direction', ['up', 'down'])
 const _d = Dir.toJSONSchema()`,
         'Dir'
       )
-      expect(Dir.toJSONSchema()).toEqual({ enum: ['up', 'down'] })
+      expect(Dir.toJSONSchema()).toEqual({
+        type: 'string',
+        enum: ['up', 'down'],
+      })
     })
   })
 })

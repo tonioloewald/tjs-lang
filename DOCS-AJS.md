@@ -607,10 +607,21 @@ What an example accepts:
 | `['']`                   | an array of strings                                          |
 | `{ k: 0 }`               | an object with exactly a required integer `k`                |
 | `'low' \| 'high'`        | one of these exact strings                                   |
+| `'low' \| 'high' \| undefined` | one of these exact strings, or absent (or `undefined`) |
+| `null \| 'low' \| 'high'` | one of these exact strings, or `null` (still required)      |
+| `'' \| undefined`        | a string, or absent (or `undefined`)                         |
 | `null`                   | any value                                                    |
 
 So `function f({ a: 0, b = 'x' })` accepts `{ a: 1 }` and `{ a: 1, b: 'y' }`, and refuses `{}`,
 `{ a: 'one' }` and `{ a: 1, z: 2 }`.
+
+A set of literals stays a set when it is optional or nullable, in any order and for numbers and
+booleans too: `{ unit: 'C' | 'F' | undefined }` refuses `{ unit: 'K' }`. Before 0.14.2 the
+`undefined` (or a `null` that did not come last) widened the set to "any string", so that call
+was accepted (#4639). `| undefined` admits a missing argument or one passed as `undefined`, not
+`null`; `| null` admits `null`, not a missing argument. A set of one literal is its type:
+`'C' | undefined` is any string, or absent. An AST stored before 0.14.2 keeps the contract it
+was written with, because the VM runs an AST as written.
 
 ### A declared result is the output contract
 
@@ -630,7 +641,9 @@ A lone example widens to its type (`score: 0` means any integer). A union of str
   appear. Each of these ends the run with `Result does not match the declared result type`:
   `{ score: 1.5, label: 'low' }` (not an integer), `{ score: 3, label: 'mid' }` (not one of the
   values), `{ score: 3 }` (no `label`), and `{ score: 3, label: 'low', debug: 1 }` (an extra key).
-- A member that may be absent says so: `note: '' | undefined`.
+- A member that may be absent says so: `note: '' | undefined`. It may also be present and
+  `undefined`, so `return { note }` is fine when `note` was not passed. A set stays closed:
+  `label: 'low' | 'high' | undefined` still refuses `'mid'` (it accepted it before 0.14.2).
 - Returning nothing at all, when a result is declared, is an error.
 - If the agent fails before it returns, the run reports that failure, not a contract error.
 - The check is paid from the fuel the run has left, so a run that cannot afford it ends

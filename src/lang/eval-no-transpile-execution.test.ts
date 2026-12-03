@@ -43,6 +43,7 @@ import { describe, it, expect, afterEach } from 'bun:test'
 import { Eval, SafeFunction } from './eval'
 import { transpile } from './core'
 import { tjs } from './index'
+import { AgentVM as AstVM } from '../vm/ast'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import {
   dirname,
@@ -542,6 +543,75 @@ describe('TJS constructs the AJS path does not accept (ratchet)', () => {
     // assertion above.
     expect(() => transpile('function f(n: 0) { return n * 2 }')).not.toThrow()
   })
+})
+
+/**
+ * The OTHER half of the shared-code rule (CLAUDE.md, `parser-params.ts`): a typed construct
+ * the AJS path ACCEPTS must carry its type into the contract, never drop it. Both failures have
+ * shipped: `name: Type = default` was accepted with the type dropped (#3596, rc.10), so a
+ * declared contract checked nothing, and the TJS safety markers were accepted and discarded
+ * (#2262).
+ *
+ * #4639 changed `inference.ts`, which AJS shares, so AJS contracts TIGHTENED with TJS's:
+ * `{ unit: 'C' | 'F' | undefined }` accepted `{ unit: 'K' }` on 0.14.1 (the set widened to
+ * "any string") and refuses it now; a declared result `{ label: 'low' | 'high' | undefined }`
+ * holding 'mid' now ends the run. Intended (BREAKING towards correctness, CHANGELOG #4639).
+ * Each row runs `transpile()` output on the VM, with values that must pass and values that
+ * must be refused: a dropped type fails the second list, an over-strict one the first.
+ */
+describe('typed constructs the AJS path accepts carry their type (ratchet)', () => {
+  const MISSING = Symbol('missing')
+  const ROWS: Array<[string, string, unknown[], unknown[]]> = [
+    // [label, source (one input, `x`, or a result built from it), must pass, must refuse]
+    [
+      'a nullable literal set (#4639)',
+      "function f({ x: 'C' | 'F' | undefined }) { return { x } }",
+      ['C', 'F', MISSING, undefined],
+      ['K', null, 1],
+    ],
+    [
+      'a nullable literal set, null first (#4639)',
+      "function f({ x: null | 'C' | 'F' }) { return { x } }",
+      ['C', null],
+      ['K', MISSING, undefined],
+    ],
+    [
+      'a nullable numeric set (#4639)',
+      'function f({ x: 1 | 2 | undefined }) { return { x } }',
+      [1, 2, MISSING],
+      [3, '1', null],
+    ],
+    [
+      'a nullable literal set in the declared result (#4639)',
+      "function f({ x: '' | undefined }): { label: 'low' | 'high' | undefined } { return { label: x } }",
+      ['low', MISSING],
+      ['mid', ''],
+    ],
+    [
+      '| undefined on an input (#4106)',
+      "function f({ x: '' | undefined }) { return { x } }",
+      ['hi', MISSING, undefined],
+      [5, null],
+    ],
+  ]
+  const vm = new AstVM()
+  const show = (v: unknown) =>
+    v === MISSING ? 'missing' : v === undefined ? 'undefined' : String(v)
+  for (const [label, src, pass, refuse] of ROWS)
+    it(label, async () => {
+      const { ast } = transpile(src)
+      const got: string[] = []
+      for (const v of [...pass, ...refuse]) {
+        const r = await vm.run(ast, v === MISSING ? {} : { x: v }, {
+          fuel: 1000,
+        })
+        got.push(`${show(v)}: ${r.error ? 'refused' : 'accepted'}`)
+      }
+      expect(got).toEqual([
+        ...pass.map((v) => `${show(v)}: accepted`),
+        ...refuse.map((v) => `${show(v)}: refused`),
+      ])
+    })
 })
 
 describe('a TJS example value is parsed, never executed', () => {

@@ -281,7 +281,7 @@ string", not "the string circle". For a literal tag, use the one-member union:
 `example: { kind: Circle, radius: 1.0 }`. `Exactly('circle')` written inline does the same
 check (it is what [TJS for TypeScript Programmers](/tjs-for-ts/) uses in its section on
 discriminated unions), but today it comes out as `{}` in JSON Schema, while the one-member
-`Union` comes out as `{"enum":["circle"]}`. If the schema leaves your process, use the
+`Union` comes out as `{"type":"string","enum":["circle"]}`. If the schema leaves your process, use the
 `Union`.
 
 For `z.discriminatedUnion`, declare one `Type` per variant with its own tag and name the set

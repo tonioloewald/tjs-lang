@@ -132,6 +132,7 @@ import {
   hashbangOf,
 } from '../../strip-comments'
 import { UNWRAP_BOXED_SOURCE, UNWRAP_TOSI_SOURCE } from '../../unwrap-boxed'
+import { LITERAL_SET_SCHEMA_SOURCE } from '../json-schema'
 import { blankDocComments, trimTrailingWhitespace } from '../../strip-comments'
 import { RT_NS, rt } from '../rt-namespace'
 import { orInType, orInTypeMessage } from '../type-or'
@@ -3431,7 +3432,11 @@ export function transpileToJS(
           needsKind ? 'if(v.__k)return __kjs(v,__ex2js);' : ''
         }const p={},r=[];for(const k of Object.keys(v)){p[k]=__ex2js(v[k]);${
           needsKind ? 'if(!__kOpt(v[k]))' : ''
-        }r.push(k)}return{type:'object',properties:p,required:r,additionalProperties:false}}return{}}`
+        }r.push(k)}return{type:'object',properties:p,required:r,additionalProperties:false}}return{}}`,
+        // A closed set as typed enums (json-schema.ts, `literalSetSchema`): the Type, Enum and
+        // Union stubs' schemas were a bare `{ enum }`, which admits `undefined` under
+        // tosijs-schema while their checks refuse it (schema-differential.test.ts).
+        LITERAL_SET_SCHEMA_SOURCE
       )
     }
     if (needsOneOf) {
@@ -3592,7 +3597,7 @@ export function transpileToJS(
           // Only `__ex2js` (`.toJSONSchema()`) reads a marker's schema.
           ...(needsExampleSchema
             ? [
-                `function __kjs(m,sub){const t=m.__k;if(t==='float')return{type:'number'};if(t==='nonneg')return{type:'integer',minimum:0};if(t==='set')return typeof m.arg[0]==='bigint'?{type:'integer'}:{enum:m.arg};if(t==='union'){const s=m.arg.filter(e=>!(e&&e.__k==='undef')).map(sub);return s.length===1?s[0]:{anyOf:s}}if(t==='ref'){const ref={$ref:'#/$defs/'+m.name};if(m.__busy){if(!__jsDefs)return{};__jsDefs.rec.add(m.name);return ref}m.__busy=true;try{const r=m.peek();if(r===__kUnset)return{};const s=r&&typeof r.toJSONSchema==='function'?r.toJSONSchema():sub(r);if(__jsDefs&&__jsDefs.rec.has(m.name)){__jsDefs.defs[m.name]=s;return ref}return s}finally{m.__busy=false}}return{}}`,
+                `function __kjs(m,sub){const t=m.__k;if(t==='float')return{type:'number'};if(t==='nonneg')return{type:'integer',minimum:0};if(t==='set')return __setjs(m.arg);if(t==='union'){const s=m.arg.filter(e=>!(e&&e.__k==='undef')).map(sub);if(s.length<m.arg.length)s.push({type:'null','x-tjs-undefined':true});return s.length===1?s[0]:s.length?{anyOf:s}:{}}if(t==='ref'){const ref={$ref:'#/$defs/'+m.name};if(m.__busy){if(!__jsDefs)return{};__jsDefs.rec.add(m.name);return ref}m.__busy=true;try{const r=m.peek();if(r===__kUnset)return{};const s=r&&typeof r.toJSONSchema==='function'?r.toJSONSchema():sub(r);if(__jsDefs&&__jsDefs.rec.has(m.name)){__jsDefs.defs[m.name]=s;return ref}return s}finally{m.__busy=false}}return{}}`,
               ]
             : []),
           needsRefDefaults
@@ -3658,7 +3663,7 @@ export function transpileToJS(
     }
     // An enum/union is a closed set of values, so its schema is just that set.
     const setSchema = needsExampleSchema
-      ? `,toJSONSchema:()=>({enum:vals})`
+      ? `,toJSONSchema:()=>__setjs(vals)`
       : ''
     if (needsEnum) {
       inlineParts.push(
@@ -3697,8 +3702,8 @@ export function transpileToJS(
           )}}`
         : ''
       const memberSchema = needsExampleSchema
-        ? `,toJSONSchema:()=>{if(!r())return{};if(!ts.length)return{enum:vs};${J(
-            `(()=>{const a=vs.length?[{enum:vs}]:[];for(const m of ts)a.push(typeof m.toJSONSchema==='function'?m.toJSONSchema():{});return a.length===1?a[0]:{anyOf:a}})()`
+        ? `,toJSONSchema:()=>{if(!r())return{};if(!ts.length)return __setjs(vs);${J(
+            `(()=>{const a=__setjs(vs,1);for(const m of ts)a.push(typeof m.toJSONSchema==='function'?m.toJSONSchema():{});return a.length===1?a[0]:{anyOf:a}})()`
           )}}`
         : ''
       // A file whose only unions are all-literal declarations gets the value-only stub: those
@@ -3707,7 +3712,7 @@ export function transpileToJS(
       if (!needsUnionFull)
         inlineParts.push(
           `function Union(d,...v){const vals=v.flat(),vs=vals.map(m=>m===undefined?null:m);return __pred({description:d,check:x=>__oneOf(x,vs),values:vals,__runtimeType:true${
-            needsExampleSchema ? ',toJSONSchema:()=>({enum:vs})' : ''
+            needsExampleSchema ? ',toJSONSchema:()=>__setjs(vs)' : ''
           }},d)}`
         )
       else
@@ -3845,7 +3850,7 @@ export function transpileToJS(
     if (needsTypeOf) rtExports.push('TypeOf')
     if (needsIs) rtExports.push('Is', 'tjsEquals')
     if (needsIsNot) rtExports.push('IsNot')
-    if (needsExampleSchema) rtExports.push('__ex2js')
+    if (needsExampleSchema) rtExports.push('__ex2js', '__setjs')
     if (needsOneOf) rtExports.push('__oneOf')
     if (needsType || needsGeneric || needsUnionFull) rtExports.push('__match')
     if (needsType) rtExports.push('Type')

@@ -946,5 +946,203 @@
     "result": {
       "log": ["caught boom", "cleanup"]
     }
+  },
+  {
+    "name": "nullable-literal-set-refuses-an-outsider",
+    "version": 2,
+    "source": "function conv({ unit: 'C' | 'F' | undefined }) { return { unit } }",
+    "args": {
+      "unit": "K"
+    },
+    "ast": {
+      "$ajs": 2,
+      "op": "seq",
+      "steps": [
+        {
+          "op": "varsImport",
+          "keys": ["unit"]
+        },
+        {
+          "op": "return",
+          "value": {
+            "unit": {
+              "$expr": "ident",
+              "name": "unit"
+            }
+          }
+        }
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": ["C", "F"]
+              },
+              {
+                "type": "null",
+                "x-tjs-undefined": true
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "result": {
+      "error": "Input validation failed: args do not match expected schema (unit: Union mismatch)"
+    }
+  },
+  {
+    "name": "nullable-literal-set-may-be-absent",
+    "version": 2,
+    "source": "function conv({ unit: 'C' | 'F' | undefined }) { return { unit } }",
+    "args": {},
+    "ast": {
+      "$ajs": 2,
+      "op": "seq",
+      "steps": [
+        {
+          "op": "varsImport",
+          "keys": ["unit"]
+        },
+        {
+          "op": "return",
+          "value": {
+            "unit": {
+              "$expr": "ident",
+              "name": "unit"
+            }
+          }
+        }
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": ["C", "F"]
+              },
+              {
+                "type": "null",
+                "x-tjs-undefined": true
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "result": {}
+  },
+  {
+    "name": "null-in-a-literal-set-is-required-and-admitted",
+    "version": 2,
+    "source": "function conv({ unit: null | 'C' | 'F' }) { return { unit } }",
+    "args": {
+      "unit": null
+    },
+    "ast": {
+      "$ajs": 2,
+      "op": "seq",
+      "steps": [
+        {
+          "op": "varsImport",
+          "keys": ["unit"]
+        },
+        {
+          "op": "return",
+          "value": {
+            "unit": {
+              "$expr": "ident",
+              "name": "unit"
+            }
+          }
+        }
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": ["C", "F"]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": ["unit"],
+        "additionalProperties": false
+      }
+    },
+    "result": {
+      "unit": null
+    }
+  },
+  {
+    "name": "nullable-literal-set-in-the-result",
+    "version": 2,
+    "source": "function label({ x: '' }): { label: 'low' | 'high' | undefined } { return { label: x } }",
+    "args": {
+      "x": "mid"
+    },
+    "ast": {
+      "$ajs": 2,
+      "op": "seq",
+      "steps": [
+        {
+          "op": "varsImport",
+          "keys": ["x"]
+        },
+        {
+          "op": "return",
+          "value": {
+            "label": {
+              "$expr": "ident",
+              "name": "x"
+            }
+          }
+        }
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "x": {
+            "type": "string"
+          }
+        },
+        "required": ["x"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": ["low", "high"]
+              },
+              {
+                "type": "null",
+                "x-tjs-undefined": true
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "result": {
+      "error": "Result does not match the declared result type"
+    }
   }
 ]

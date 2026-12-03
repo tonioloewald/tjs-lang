@@ -591,16 +591,18 @@ The output, abridged:
     "sku":   { "type": "string" },
     "qty":   { "type": "integer", "minimum": 0 },
     "price": { "type": "number" },
-    "size":  { "enum": ["S", "M", "L"] },
-    "note":  { "type": "string" }
+    "size":  { "type": "string", "enum": ["S", "M", "L"] },
+    "note":  { "anyOf": [{ "type": "string" }, { "type": "null", "x-tjs-undefined": true }] }
   },
   "required": ["sku", "qty", "price", "size"],
   "additionalProperties": false
 }
 ```
 
-`+0` became an integer with `minimum: 0`, `0.0` became `number`, the closed set became an
-`enum`, and the optional `note` was left out of `required`. The last line,
+`+0` became an integer with `minimum: 0`, `0.0` became `number`, the closed set became a
+typed `enum`, and the optional `note` was left out of `required`. Its second branch is how
+tosijs-schema spells `undefined`, so `{ note: undefined }` passes as it does at run time; a
+validator that only knows standard JSON Schema reads it as `null`. The last line,
 `additionalProperties: false`, disagrees with the check; see the gotchas below.
 
 ### `strip(value)`

@@ -1,0 +1,203 @@
+[
+  {
+    "name": "open-nullable-set-as-written",
+    "version": 2,
+    "writtenBy": "0.14.1",
+    "source": "function conv({ unit: 'C' | 'F' | undefined }) { return { unit } }",
+    "args": {
+      "unit": "K"
+    },
+    "ast": {
+      "$ajs": 2,
+      "op": "seq",
+      "steps": [
+        {
+          "op": "varsImport",
+          "keys": ["unit"]
+        },
+        {
+          "op": "return",
+          "value": {
+            "unit": {
+              "$expr": "ident",
+              "name": "unit"
+            }
+          }
+        }
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "string"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "result": {
+      "unit": "K"
+    }
+  },
+  {
+    "name": "typed-nullable-set-as-written",
+    "version": 2,
+    "writtenBy": "0.14.1",
+    "source": "function conv({ unit: 'C' | 'F' | null }) { return { unit } }",
+    "args": {
+      "unit": "K"
+    },
+    "ast": {
+      "$ajs": 2,
+      "op": "seq",
+      "steps": [
+        {
+          "op": "varsImport",
+          "keys": ["unit"]
+        },
+        {
+          "op": "return",
+          "value": {
+            "unit": {
+              "$expr": "ident",
+              "name": "unit"
+            }
+          }
+        }
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": ["C", "F"]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": ["unit"],
+        "additionalProperties": false
+      }
+    },
+    "result": {
+      "error": "Input validation failed: args do not match expected schema (unit: Union mismatch)"
+    }
+  },
+  {
+    "name": "open-result-set-as-written",
+    "version": 2,
+    "writtenBy": "0.14.1",
+    "source": "function label({ x: '' }): { label: 'low' | 'high' | undefined } { return { label: x } }",
+    "args": {
+      "x": "mid"
+    },
+    "ast": {
+      "$ajs": 2,
+      "op": "seq",
+      "steps": [
+        {
+          "op": "varsImport",
+          "keys": ["x"]
+        },
+        {
+          "op": "return",
+          "value": {
+            "label": {
+              "$expr": "ident",
+              "name": "x"
+            }
+          }
+        }
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "x": {
+            "type": "string"
+          }
+        },
+        "required": ["x"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "string"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "result": {
+      "label": "mid"
+    }
+  },
+  {
+    "name": "optional-member-as-written",
+    "version": 2,
+    "writtenBy": "0.14.1",
+    "source": "function f({ note: '' | undefined, n: 0 }) { return { note, n } }",
+    "args": {
+      "n": 1
+    },
+    "ast": {
+      "$ajs": 2,
+      "op": "seq",
+      "steps": [
+        {
+          "op": "varsImport",
+          "keys": ["note", "n"]
+        },
+        {
+          "op": "return",
+          "value": {
+            "note": {
+              "$expr": "ident",
+              "name": "note"
+            },
+            "n": {
+              "$expr": "ident",
+              "name": "n"
+            }
+          }
+        }
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "note": {
+            "type": "string"
+          },
+          "n": {
+            "type": "integer"
+          }
+        },
+        "required": ["n"],
+        "additionalProperties": false
+      }
+    },
+    "result": {
+      "n": 1
+    }
+  }
+]

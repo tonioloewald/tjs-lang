@@ -277,7 +277,7 @@ console.log(ast.inputSchema)
 console.log(ast.outputSchema)
 // { type: 'object',
 //   properties: { sensor: { type: 'string' }, score: { type: 'integer' },
-//                 label: { enum: ['low', 'high'] } },
+//                 label: { type: 'string', enum: ['low', 'high'] } },
 //   required: ['sensor', 'score', 'label'],
 //   additionalProperties: false }
 

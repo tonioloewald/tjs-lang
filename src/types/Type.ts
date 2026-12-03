@@ -24,7 +24,12 @@ import {
   isBuilder,
   type Base,
 } from 'tosijs-schema'
-import { exampleToJSONSchema, type JSONSchemaObject } from '../lang/json-schema'
+import {
+  exampleToJSONSchema,
+  literalSetBranches,
+  literalSetSchema,
+  type JSONSchemaObject,
+} from '../lang/json-schema'
 // The Timestamp/LegalDate predicates live with their implementations so the runtime
 // TYPE and the function module can never disagree about what a Timestamp is — they
 // did, for a whole release cycle. `./Timestamp` imports nothing, so this is a leaf edge.
@@ -869,11 +874,10 @@ function memberUnion(
       },
       toJSONSchema: (): JSONSchemaObject => {
         if (!resolve()) return {}
-        const values = [...valueSet]
-        if (!types.length) return { enum: values }
-        const parts: JSONSchemaObject[] = values.length
-          ? [{ enum: values }]
-          : []
+        // The values as typed enums, `null` (which `memberValue` makes of `undefined`) as
+        // null-or-undefined: a bare `{ enum }` admitted `undefined`, which `check` refuses
+        // (json-schema.ts, `literalSetBranches`; schema-differential.test.ts).
+        const parts: JSONSchemaObject[] = literalSetBranches([...valueSet])
         for (const t of types)
           parts.push(
             typeof t.toJSONSchema === 'function'
@@ -1219,9 +1223,9 @@ export function Enum<T extends Record<string, string | number>>(
     description,
     check: (v: unknown): v is T[keyof T] =>
       valueSet.has(memberValue(v) as T[keyof T]),
-    toJSONSchema: () => ({
-      enum: values as unknown[],
-    }),
+    // Typed, as every closed set is rendered: a bare `{ enum }` admitted `undefined`, which
+    // `check` refuses (json-schema.ts, `literalSetSchema`).
+    toJSONSchema: () => literalSetSchema(values as unknown[]),
     strip: (value: unknown) => value,
     __runtimeType: true as const,
     members,
