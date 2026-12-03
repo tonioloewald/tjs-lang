@@ -125,6 +125,9 @@ const SPELLINGS: [string, unknown[], unknown[]][] = [
   ['-1 | -2 | undefined', [-1, -2, undefined], [1, 0, null]],
   ['1.5 | 2.5 | undefined', [1.5, 2.5, undefined], [2, 3.5, null]],
   ['true | false | undefined', [true, false, undefined], [0, 'true', null]],
+  // `+1` and `1` are one value, at every site (#4667: a Type read `+0 | +1` as two types)
+  ['+0 | +1', [0, 1], [2, 7, -1, undefined]],
+  ['+0 | +1 | undefined', [0, 1, undefined], [2, 7, null]],
   // a ONE-literal union is its type, nullable — unchanged (the other direction)
   ["'C' | undefined", ['C', 'K', undefined], [1, null]],
   ["'C' | null", ['C', 'K', null], [1, undefined]],
