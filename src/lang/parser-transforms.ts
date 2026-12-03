@@ -78,6 +78,7 @@ import type {
 // type-expression readers got the wrong parser and rejected every example.
 import { parse as parseJS } from 'acorn'
 import { emitVerifiedPredicate, formatPredicateDiagnostics } from './predicate'
+import { moduleJsonConstants } from './module-constants'
 import type { PredicateVerification } from './types'
 import { typeSignatureFor } from './type-signature'
 
@@ -95,7 +96,9 @@ function verifiedGuardExpr(
   params: string,
   body: string,
   knownPredicates?: string[],
-  report?: PredicateVerification[]
+  report?: PredicateVerification[],
+  /** The module's JSON-data constants, which the predicate may read (`moduleJsonConstants`). */
+  constants?: Set<string>
 ): string | null {
   // Synthesize a named declaration the verifier can analyze. The body has
   // already been through the TJS equality/typeof rewrites (Eq/NotEq/Is/IsNot/
@@ -110,11 +113,10 @@ function verifiedGuardExpr(
   // names are unique within a module, so this is collision-free and deterministic.
   const entry = `__pred_${name}`
   const fnSource = `function ${entry}(${params}) { ${body} }`
-  const r = emitVerifiedPredicate(
-    fnSource,
-    entry,
-    knownPredicates ? { knownPredicates: new Set(knownPredicates) } : {}
-  )
+  const r = emitVerifiedPredicate(fnSource, entry, {
+    ...(knownPredicates ? { knownPredicates: new Set(knownPredicates) } : {}),
+    ...(constants ? { constants } : {}),
+  })
   if (r.safe) {
     report?.push({ name, kind, verified: true })
     return r.code!
@@ -2529,6 +2531,9 @@ export function transformTypeDeclarations(
    */
   typeExamples?: Map<string, TypeDescriptor>
 ): string {
+  // Read once, on the first predicate verified: the constants a predicate may read (#4621).
+  let constants: Set<string> | undefined
+  const moduleConstants = () => (constants ??= moduleJsonConstants(source))
   /** The example as the value to emit; its type goes to `typeExamples`. */
   const exampleValue = (name: string, text: string): string => {
     const ex = readExample(text)
@@ -2828,7 +2833,8 @@ export function transformTypeDeclarations(
             params,
             body,
             undefined,
-            report
+            report,
+            moduleConstants()
           )
           // The raw predicate (`__g`) and the structural example (`__ex`) ride on the check
           // function, so the Type can expose them SEPARATELY to the recursive solver: it
@@ -2856,7 +2862,8 @@ export function transformTypeDeclarations(
             params,
             body,
             undefined,
-            report
+            report,
+            moduleConstants()
           )
           const fn = guard ?? `(${params}) => { ${body} }`
           declaredTypes?.add(typeName)
@@ -3221,6 +3228,8 @@ export function transformGenericDeclarations(
   report?: PredicateVerification[],
   declaredTypes?: Set<string>
 ): string {
+  let constants: Set<string> | undefined
+  const moduleConstants = () => (constants ??= moduleJsonConstants(source))
   let result = ''
   const keep = lineKeeper(source)
   let i = 0
@@ -3372,7 +3381,8 @@ export function transformGenericDeclarations(
           paramList,
           body,
           typeCheckParams,
-          report
+          report,
+          moduleConstants()
         )
         const fn = guard ?? `(${paramList}) => { ${body} }`
         result += keep.emit(

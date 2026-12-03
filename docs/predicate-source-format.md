@@ -80,8 +80,20 @@ real boolean.
 Ordinary expression code is allowed: operators, local `const`/`let`/`var`, destructuring,
 default and rest parameters, template literals, optional chaining (`?.`, `??`), `if`/`else`,
 `switch`, `try`/`catch`, `throw` (of a value; `new Error` is refused because `new` is), nested
-arrow and function expressions, and recursion. A predicate may change bindings it declared
-itself, such as a local counter or a local array.
+arrow and function expressions, and recursion. A predicate may rebind variables it declared
+itself, such as a local counter, and write properties of an object or array literal it created
+(`const o = {}; o.k = v`), but no other object.
+
+**Names.** Every name a predicate uses is one it declares (a parameter, a local, a function or
+constant of the source), a name the host vouches for (`knownPredicates`, and `constants`: TJS
+passes a module's JSON-data constants, so a `Type` predicate can read `NAMES.includes(x)`), or a
+pure built-in: `undefined`, `NaN`, `Infinity`, the pure globals and namespaces listed under
+**Calls**, and the standard constructors on the right of `instanceof` (`v instanceof Map`). Any
+other name is refused, whether it is called, read or passed (0.14.2; before, a name was checked
+only against the effectful list, so `[['x']].map(Bun.spawnSync)` verified). `Math` and `JSON`
+are used only as `Math.max(…)`, `JSON.parse(…)`; `Object`, `Array`, `String`, `Number` and
+`Boolean` may also be passed as the callback of a pure method (`[v].map(String)`), but not held
+as a value, which would hand over their statics through a name the checks do not follow.
 
 These are refused, with a diagnostic naming the line and column:
 
@@ -93,6 +105,10 @@ These are refused, with a diagnostic naming the line and column:
 | `this`, `arguments`, `new.target`, `super` | they read the calling context: an arrow sees the `this` and `arguments` of the code that compiled it | name your parameters |
 | `import()`, `with`, `debugger` | `import()` loads a module and runs it; `with` makes every name dynamic, so nothing inside can be checked | |
 | assigning to, `++`/`--` on, or `delete` of anything not declared inside the predicate (a global, a module binding, a property of either, or a property of a call's result), including through destructuring (`[count] = [1]`) | a side effect | a local copy |
+| writing a property of anything but an object or array literal the predicate created: its argument (`v.seen = true`), a local holding an outside object (`const p = Object.getPrototypeOf({}); p.x = 1`), a local that was rebound, or a property of a property (`o.t.x = 1`) | it changes the caller's value, a constant, or a host object | `const o = { ...v }; o.seen = true` |
+| a name the source does not declare that is not a pure built-in (`Bun`, `Reflect`, `Deno`, `RegExp`, a host's own globals) | it reaches whatever the host put there | declare it, or pass it in `constants` if it is JSON data |
+| `Math.random`, or an `Object` static that changes its argument, used as a value (`[0].map(Math.random)`, `[T].map(Object.freeze)`, `const { assign } = Object`), and a namespace member chosen at run time (`Object[k]`) | the method it is passed to calls it all the same | call it directly, where the call rules apply |
+| a `thisArg` (`[1].map(f, x)`, `Array.from(xs, f, x)`) | a predicate has no `this`, and a builtin passed as the callback can read it: `[1].map(Array.of, C)` constructs `new C(1)` | |
 | reading a module binding that is assigned anywhere in the source | the answer would depend on when it is asked | a `const` that nothing writes |
 | reading `constructor`, `__proto__` or `prototype`, by `.`, by `['…']` or by destructuring | they reach the host's constructors: `[].constructor.constructor` is `Function` | `Array.isArray`, `typeof`, `Object.getPrototypeOf(v) === Object.getPrototypeOf({})` |
 | naming an effectful global or atom (the list below) as a value, not only calling it: `[v].map(eval)`, `globalThis.x` | the value is the effect, wherever it is passed | (the right side of `instanceof` is allowed: `v instanceof Date`) |
@@ -135,14 +151,13 @@ call (`f()()`), or `(0, f)()`. An effectful name is refused wherever it appears 
 only when it is called, unless the source declares that name itself (a parameter called
 `document` is the caller's document, not the global).
 
-The checks work on names and syntax, not on values. Reads of `constructor`, `__proto__` and
-`prototype` are refused, but other property reads are not checked; a name the source does not
-declare is checked only if it is effectful; and a write is checked by the name it goes through,
-so an outside object copied into a local (`const p = Object.getPrototypeOf({})`) can still be
-changed through it, and a predicate can change a property of its own argument (`v.seen = true`).
-A host function reached through a property read can also be passed to a pure method as a
-callback. That is enough to catch an author's mistakes, and it is not enough to contain an
-author who is trying to get out. See [Trust](#trust).
+The checks work on names and syntax, not on values. Every name is declared or listed, and every
+write lands on an object the predicate created, so a predicate reaches nothing the host did not
+put in its source or hand it (0.14.2). Property reads other than `constructor`, `__proto__` and
+`prototype` are not checked, though: a function the VALUE carries can be passed to a pure method
+as a callback and called (JSON data carries none), and a key chosen at run time (`obj[k]`) can
+still reach what `constructor` names. That is enough to catch an author's mistakes, and it is not
+enough to contain an author who is trying to get out. See [Trust](#trust).
 
 ## Regular expressions
 
@@ -370,10 +385,11 @@ predicateKey('(cart) => cart.length >= 3') === predicateKey('(items) => items.le
 predicateKey('(cart) => cart.length >= 3') === predicateKey('(cart) => cart.length >= 4') // → false
 ```
 
-The key is a 32-bit hash for cache bucketing, not for security decisions; hash
-`canonicalizePredicate(source).canonical` yourself where an adversary chooses the input. A
-canonical predicate that reaches a store through the AJS VM (`storeQueryWhere`) is the agent's
-data, so the store must not trust its `key` at all: see
+The key is the SHA-256 of `canonicalizePredicate(source).canonical`, as 64 hex digits, so two
+different predicates do not share one (before 0.14.2 it was a 32-bit hash that an offline
+search could collide). It identifies a predicate and vouches for nothing: a canonical predicate
+that reaches a store through the AJS VM (`storeQueryWhere`) is the agent's data, so the store
+must not trust the `key` it was sent, and recomputes it from a `canonical` it recognizes: see
 [Capabilities](/ajs-capabilities/#store).
 
 Where this is going: running untrusted predicates on the AJS VM, which would lift the trust
@@ -382,6 +398,16 @@ requirement, and carrying predicates as a serialized AST rather than source. See
 
 ## Changes
 
+- **0.14.2**: `predicateKey` and `canonicalizePredicate(…).key` are the SHA-256 of the canonical
+  text (64 hex digits). Before, they were a 32-bit FNV-1a, which an offline search could
+  collide. A store that saved keys must recompute them.
+- **0.14.2**: every name a predicate uses must be declared in the source, vouched for by the
+  host (`knownPredicates`, `constants`), or a pure built-in. Before, a name was checked only
+  against the effectful list, so `(v) => [['x']].map(Bun.spawnSync).length > 0` verified and ran
+  `Bun.spawnSync` on data (GHSA-q4jm-6mqc-w3g2). A property write must land on an object or array
+  literal the predicate created: changing its argument, or an outside object through a local,
+  is refused. `Math.random` and the `Object` statics that change their argument are refused as
+  values, not only as calls; `Math` and `JSON` are refused as values; and a `thisArg` is refused.
 - **0.14.1**: the arrow form is accepted. Top-level statements other than declarations are
   refused, and top-level initializers are verified (before, only function declarations were
   checked, so `const t = Math.random()` beside them passed). `async` functions and generators

@@ -9,6 +9,47 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- **A predicate could reach a host function through a name it never declared** (#4621; the
+  "Known gap in 0.14.1" in GHSA-q4jm-6mqc-w3g2). **Affected: 0.8.4 through 0.14.1.** The
+  verifier checked a name the source did not declare only against its list of effectful
+  globals, so a global nobody had listed passed: `(v) => [['x']].map(Bun.spawnSync).length > 0`
+  verified and called `Bun.spawnSync` on data, and `Reflect`, `Deno`, `RegExp` and any global a
+  host defines went through the same way. Since 0.14.0 the trust gate limits this to sources the
+  host registered with `trustPredicate` or ran under `trustAllPredicates`, and to the guards TJS
+  emits for `Type` predicates; through 0.13.13, any `$predicate` source. Now every name a
+  predicate uses is declared in its source, vouched for by the host (`knownPredicates`, and the
+  new `constants` option), or a pure built-in, and any other name is refused wherever it
+  appears. Closed in the same pass, all documented as not refused until now:
+  - **BREAKING.** A property write must land on an object or array literal the predicate
+    created. Changing a property of the argument (`v.seen = true`), writing through a local
+    that holds an outside object (`const p = Object.getPrototypeOf({}); p.x = v` wrote the
+    host's prototype), and writing a property of a property are refused.
+  - `Math.random` and the `Object` statics that change their argument are refused as values
+    (`[0].map(Math.random)`, `[T].map(Object.freeze)`, `const { assign } = Object`), not only as
+    calls; so is a namespace member chosen at run time (`Object[k]`). `Math` and `JSON` cannot
+    be held as values, and `Object`, `Array`, `String`, `Number` and `Boolean` only as the
+    callback of a pure method (`[v].map(String)`).
+  - A `thisArg` is refused (`[1].map(Array.of, C)` constructed `new C(1)`).
+
+### Changed
+
+- **BREAKING.** `predicateKey` and `canonicalizePredicate(…).key` are the SHA-256 of the
+  canonical text, as 64 hex digits (#4622). They were a 32-bit FNV-1a in base 36, which an
+  offline search could collide, so a store that recomputed the key from a guest's `canonical`
+  could be made to serve one predicate's rows for another. A store that saved keys must
+  recompute them. The digest is computed by a small synchronous implementation
+  (`src/sha256.ts`, checked against `node:crypto`), because `crypto.subtle.digest` is async and
+  these APIs are not.
+- **BREAKING (towards correctness).** A `Type` or `Generic` predicate that reads a name the
+  module declares is verified only when that name is a top-level `const` holding JSON data that
+  the module never visibly writes (`export const NAMES = ['a', 'b']` beside
+  `predicate(x) { return NAMES.includes(x) }` stays verified). A predicate that reads anything
+  else outside itself (a constant built by a call, a `let`, a constant the module pushes to)
+  now compiles unverified, with a `predicate-unverified` warning naming the name, and is an
+  error under `TjsStrict`. It still runs as before.
+
 ## [0.14.1] — 2026-12-03
 
 > **Most of 0.14.1 comes from tosijs-native**, the first project written natively in `.tjs`.

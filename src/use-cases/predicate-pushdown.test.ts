@@ -41,8 +41,9 @@ const TABLES: Record<string, Array<{ name: string; age: number }>> = {
  *     the `ast` (or the `canonical`) it was sent as code, because nothing verified them.
  *   - It derives its cache key from `canonical`, never from the `key` the guest supplied, and the
  *     key covers everything that decides the result (the collection and the limit too).
- *     `canonical` itself is used, not a 32-bit hash of it: a recomputed `key` is FNV-1a, which an
- *     offline search can collide. A store that must hash should use SHA-256.
+ *     `canonical` itself is used here; a key recomputed from it (`predicateKey`, SHA-256 since
+ *     0.14.2, #4622) would do as well. Until 0.14.2 that key was a 32-bit FNV-1a, which an
+ *     offline search could collide.
  */
 function makeStore() {
   const known = new Map<string, (row: { age: number }) => boolean>([

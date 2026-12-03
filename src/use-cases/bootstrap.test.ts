@@ -58,6 +58,7 @@ const PARSER_MODULES = [
   'parser-params.ts',
   'type-or.ts',
   'example-reader.ts', // the one example reader, for Type and return examples (#4578)
+  'module-constants.ts', // the constants a Type predicate may read (#4621)
   'parser-transforms.ts',
   'type-signature.ts',
   'keywords.ts',

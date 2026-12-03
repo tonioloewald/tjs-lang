@@ -64,6 +64,14 @@ export interface VerifyPredicateOptions {
    * registry), in addition to the functions declared in `source`.
    */
   knownPredicates?: Set<string>
+  /**
+   * Names declared OUTSIDE the source that the caller vouches are bound to JSON data (TJS passes
+   * a module's top-level `const NAME = <JSON literal>` bindings that nothing in the module writes,
+   * so a `Type` predicate can read `NAMES.includes(x)`). The predicate may read them; calling or
+   * writing one is refused. Every other name the source does not declare must be a pure built-in
+   * (#4621).
+   */
+  constants?: Set<string>
 }
 
 // --- the safe substrate -----------------------------------------------------
@@ -101,6 +109,107 @@ const PURE_NAMESPACES = new Set([
   'Array',
   'String',
   'Number',
+])
+
+/**
+ * The names a predicate may use without declaring them (#4621). Until 0.14.2 a name the source
+ * did not declare was checked only against the EFFECTFUL list, so a global nobody had listed
+ * passed: `(v) => [['x']].map(Bun.spawnSync).length > 0` verified, and `Bun.spawnSync` ran on
+ * data. Now every free name is one of these, or a name the source declares, or one the caller
+ * vouches for (`constants`, `knownPredicates`). Which of them may be a VALUE is narrower still
+ * (`NAMESPACE_ONLY`, `CALLBACK_ONLY`).
+ */
+const FREE_NAMES: ReadonlySet<string> = new Set([
+  ...PURE_GLOBALS,
+  ...PURE_NAMESPACES,
+  'undefined',
+  'NaN',
+  'Infinity',
+])
+
+/**
+ * Namespaces usable only as `NS.member` (a static, checked below) or as a callee: as a value they
+ * would hand the predicate the whole namespace, and with it `Math.random` and the `Object` statics
+ * that change their argument, through a name the checks do not follow (`[Object].map((O) => …)`).
+ */
+const NAMESPACE_ONLY: ReadonlySet<string> = new Set(['Math', 'JSON'])
+/** Constructors with statics, usable as a value only as the callback of a pure method
+ * (`[v].map(String)`), where the method calls them and the predicate never holds them. */
+const CALLBACK_ONLY: ReadonlySet<string> = new Set([
+  'Object',
+  'Array',
+  'String',
+  'Number',
+  'Boolean',
+])
+
+/**
+ * Standard constructors allowed on the right of `instanceof`, which reads their `prototype` and
+ * calls nothing of the predicate's choosing (`v instanceof Date`, `v instanceof Map`).
+ */
+const INSTANCEOF_CONSTRUCTORS: ReadonlySet<string> = new Set([
+  'Object',
+  'Array',
+  'Function',
+  'String',
+  'Number',
+  'Boolean',
+  'Symbol',
+  'BigInt',
+  'Date',
+  'RegExp',
+  'Error',
+  'TypeError',
+  'RangeError',
+  'SyntaxError',
+  'ReferenceError',
+  'EvalError',
+  'URIError',
+  'AggregateError',
+  'Map',
+  'Set',
+  'WeakMap',
+  'WeakSet',
+  'WeakRef',
+  'Promise',
+  'ArrayBuffer',
+  'SharedArrayBuffer',
+  'DataView',
+  'Int8Array',
+  'Uint8Array',
+  'Uint8ClampedArray',
+  'Int16Array',
+  'Uint16Array',
+  'Int32Array',
+  'Uint32Array',
+  'Float32Array',
+  'Float64Array',
+  'BigInt64Array',
+  'BigUint64Array',
+])
+
+/**
+ * Array methods whose optional argument after the callback is the callback's `this`. A predicate
+ * has no `this` (it is refused), so a `thisArg` can only matter to a builtin passed as the
+ * callback, and some read it: `[1].map(Array.of, C)` constructs `new C(1)`.
+ */
+const THIS_ARG_METHODS: ReadonlySet<string> = new Set([
+  'every',
+  'some',
+  'map',
+  'filter',
+  'find',
+  'findIndex',
+  'findLast',
+  'findLastIndex',
+  'flatMap',
+  'forEach',
+])
+/** The methods whose first argument is a callback the method calls. */
+const CALLBACK_METHODS: ReadonlySet<string> = new Set([
+  ...THIS_ARG_METHODS,
+  'reduce',
+  'reduceRight',
 ])
 
 /** Static members that are NOT pure even on a pure namespace. */
@@ -250,6 +359,40 @@ function staticKey(key: any, computed: boolean): string | undefined {
   if (key.type === 'TemplateLiteral' && key.expressions.length === 0)
     return key.quasis[0]?.value?.cooked ?? undefined
   return undefined
+}
+
+/** The object pattern `n` is destructured into (`const { a } = n`, `({ a } = n)`, a default), if any. */
+function destructuringSource(parent: any, n: any): any | null {
+  if (
+    parent?.type === 'VariableDeclarator' &&
+    parent.init === n &&
+    parent.id.type === 'ObjectPattern'
+  )
+    return parent.id
+  if (
+    (parent?.type === 'AssignmentExpression' ||
+      parent?.type === 'AssignmentPattern') &&
+    parent.right === n &&
+    parent.left.type === 'ObjectPattern'
+  )
+    return parent.left
+  return null
+}
+
+/** `n` is the callback a pure method calls: the first argument of `.map`/`.every`/…/`.reduce`,
+ * or the mapping function of `Array.from(items, fn)`. */
+function isCallbackArg(parent: any, n: any): boolean {
+  if (parent?.type !== 'CallExpression') return false
+  const callee = parent.callee
+  if (callee.type !== 'MemberExpression' || callee.computed) return false
+  if (parent.arguments[0] === n && CALLBACK_METHODS.has(callee.property.name))
+    return true
+  return (
+    parent.arguments[1] === n &&
+    callee.object.type === 'Identifier' &&
+    callee.object.name === 'Array' &&
+    callee.property.name === 'from'
+  )
 }
 
 const forbiddenKeyRefusal = (key: string) =>
@@ -671,6 +814,30 @@ function verifyWith(
       for (const d of n.declarations)
         if (d.id.type === 'Identifier') regexConsts.delete(d.id.name)
   })
+  // A property write is allowed only into an object or array the predicate itself created (#4621):
+  // a local `const`/`let`/`var` initialised to a literal, declared once in the source (so no other
+  // binding of the name can be the one written) and never rebound. Until 0.14.2 a write was checked
+  // by the name it went through, so `v.seen = true` changed the caller's value and
+  // `const p = Object.getPrototypeOf({}); p.x = v` wrote the host's prototype.
+  const rebound = new Set<string>()
+  const literalBound = new Set<string>()
+  walk.simple(ast, {
+    AssignmentExpression: (n: any) => collectPattern(n.left, rebound),
+    UpdateExpression: (n: any) => collectPattern(n.argument, rebound),
+    VariableDeclarator: (n: any) => {
+      if (
+        n.id.type === 'Identifier' &&
+        (n.init?.type === 'ObjectExpression' ||
+          n.init?.type === 'ArrayExpression' ||
+          (n.init?.type === 'Literal' && !!n.init.regex)) // a regex literal is a new object too
+      )
+        literalBound.add(n.id.name)
+    },
+  })
+  const holdsFresh = (name: string) =>
+    literalBound.has(name) && declarations.get(name) === 1 && !rebound.has(name)
+  const constants = opts.constants ?? new Set<string>()
+
   const isRegexValue = (arg: any) =>
     (arg.type === 'Literal' && !!arg.regex) ||
     // a string LITERAL is compiled by the engine, as JavaScript would compile it (lowered below)
@@ -762,6 +929,21 @@ function verifyWith(
       if (callee.type === 'MemberExpression' && !callee.computed) {
         const method = callee.property.name
         const recv = callee.object
+        // A spread could carry a thisArg the count cannot see (`[1].map(...pair)`).
+        const thisArg =
+          (THIS_ARG_METHODS.has(method) &&
+            (args.length > 1 ||
+              args.some((a) => a.type === 'SpreadElement'))) ||
+          (recv.type === 'Identifier' &&
+            recv.name === 'Array' &&
+            method === 'from' &&
+            (args.length > 2 || args.some((a) => a.type === 'SpreadElement')))
+        if (thisArg)
+          flag(
+            `'.${method}()' is given a thisArg — a predicate has no \`this\`, and a builtin passed as ` +
+              'the callback can read it (`[1].map(Array.of, C)` constructs `new C(1)`)',
+            callee.property
+          )
         if (recv.type === 'Identifier' && effectful.has(recv.name)) {
           flag(`'${recv.name}.${method}' is effectful`, callee)
         } else if (recv.type === 'Identifier' && recv.name === RT_NS) {
@@ -962,7 +1144,26 @@ function verifyWith(
         )
         return
       }
-      if (isLocal(root.name, anc)) return
+      if (isLocal(root.name, anc)) {
+        if (target.type !== 'MemberExpression') return // rebinding a local
+        if (target.object.type !== 'Identifier') {
+          flag(
+            `${verb} a property through a property of '${root.name}' lands on an object this ` +
+              'predicate may not have created — write only to an object or array literal the ' +
+              'predicate declares (`const o = {}; o.k = v`)',
+            target
+          )
+          return
+        }
+        if (holdsFresh(root.name)) return
+        flag(
+          `'${root.name}' does not hold an object this predicate created — ${verb} its property ` +
+            'changes whatever it holds (the argument, a constant, a host object); build a literal ' +
+            'and write to that (`const o = { ...v }; o.k = 1`)',
+          root
+        )
+        return
+      }
       flag(
         `'${root.name}' is not declared inside this predicate — ${verb} it is a side effect, ` +
           `and a predicate must be pure`,
@@ -973,6 +1174,17 @@ function verifyWith(
     const isCallee = (p: any, child: any) =>
       (p?.type === 'CallExpression' && p.callee === child) ||
       (p?.type === 'TaggedTemplateExpression' && p.tag === child)
+    /** A namespace static used as a value (passed, stored, destructured): the method it is passed
+     * to calls it, on whatever it passes. */
+    const staticAsValue = (name: string, at: any) => {
+      if (EFFECTFUL_STATICS.has(name)) flag(`'${name}' is nondeterministic`, at)
+      else if (MUTATING_STATICS.has(name))
+        flag(
+          `'${name}' mutates its argument — a side effect, and a predicate must be pure ` +
+            '(passed as a value, it is called on whatever the method hands it)',
+          at
+        )
+    }
     walk.ancestor(fn, {
       AssignmentExpression(n: any, _s: any, anc: any[]) {
         checkWrite(n.left, anc, 'assigning to')
@@ -1016,30 +1228,104 @@ function verifyWith(
         // reads host state. The call check (by name) owns the callee and receiver positions, and
         // the right of `instanceof` reads only `.prototype` (`v instanceof Date` stays pure).
         if (
-          !effectful.has(n.name) ||
           moduleBindings.has(n.name) ||
-          predicateNames.has(n.name)
+          predicateNames.has(n.name) ||
+          constants.has(n.name)
         )
           return
         const grand = anc[anc.length - 3]
-        if (isCallee(parent, n)) return
-        if (
-          parent?.type === 'MemberExpression' &&
-          parent.object === n &&
-          !parent.computed &&
-          isCallee(grand, parent)
-        )
-          return
-        if (
+        const callee = isCallee(parent, n)
+        const memberObject =
+          parent?.type === 'MemberExpression' && parent.object === n
+        const receiver =
+          memberObject && !parent.computed && isCallee(grand, parent)
+        const instanceofRight =
           parent?.type === 'BinaryExpression' &&
           parent.operator === 'instanceof' &&
           parent.right === n
+        if (effectful.has(n.name)) {
+          // The call check refuses an effectful callee or receiver by name, and the right of
+          // `instanceof` reads only `.prototype` (`v instanceof Date` stays pure).
+          if (callee || receiver || instanceofRight) return
+          flag(
+            `'${n.name}' is effectful — a predicate may not refer to it, even without calling it`,
+            n
+          )
+          return
+        }
+        if (instanceofRight && INSTANCEOF_CONSTRUCTORS.has(n.name)) return
+        if (n.name === RT_NS) {
+          if (receiver) return // the call check allows only the pure helpers
+          flag(
+            `'${RT_NS}' may be used only to call its pure helpers (\`${RT_NS}.Eq(a, b)\`)`,
+            n
+          )
+          return
+        }
+        if (!FREE_NAMES.has(n.name)) {
+          if (callee) return // the call check reports it as an unknown reference
+          flag(
+            `'${n.name}' is not declared in this predicate and is not a pure built-in — a ` +
+              "predicate may use its parameters and locals, the source's functions and " +
+              `constants, and the built-ins ${FORMAT_DOC} lists`,
+            n
+          )
+          return
+        }
+        // A pure built-in. `NS.member` is checked by the member rule below; as a plain value, a
+        // namespace or a constructor with statics would hand over `Object.assign` and
+        // `Math.random` through a name no check follows (`[Object].map((O) => O.assign)`).
+        if (callee || memberObject) return
+        const destructured = destructuringSource(parent, n)
+        if (destructured) {
+          for (const p of destructured.properties) {
+            if (p.type !== 'Property') continue
+            const key = staticKey(p.key, p.computed)
+            if (key === undefined)
+              flag(
+                `a member of '${n.name}' chosen at run time cannot be checked`,
+                p.key
+              )
+            else staticAsValue(`${n.name}.${key}`, p.key)
+          }
+          return
+        }
+        if (NAMESPACE_ONLY.has(n.name))
+          flag(
+            `'${n.name}' can be used only as \`${n.name}.member\`, not as a value`,
+            n
+          )
+        else if (CALLBACK_ONLY.has(n.name) && !isCallbackArg(parent, n))
+          flag(
+            `'${n.name}' can be a value only as the callback of a pure method ` +
+              `(\`[v].map(${n.name})\`): held as a value it hands over its statics, ` +
+              '`Object.assign` among them, through a name the checks do not follow',
+            n
+          )
+      },
+      MemberExpression(n: any, _s: any, anc: any[]) {
+        // A static of a pure namespace read as a VALUE: the call check sees `Math.random()`, not
+        // `[0].map(Math.random)` or `[T].map(Object.freeze)`, which call it all the same.
+        const ns = n.object
+        if (
+          ns.type !== 'Identifier' ||
+          !PURE_NAMESPACES.has(ns.name) ||
+          isLocal(ns.name, anc) ||
+          moduleBindings.has(ns.name) ||
+          constants.has(ns.name)
         )
           return
-        flag(
-          `'${n.name}' is effectful — a predicate may not refer to it, even without calling it`,
-          n
-        )
+        const called = isCallee(anc[anc.length - 2], n)
+        const key = staticKey(n.property, n.computed)
+        if (key === undefined) {
+          if (!called)
+            flag(
+              `a member of '${ns.name}' chosen at run time cannot be checked — name the static (\`${ns.name}.keys\`)`,
+              n.property
+            )
+          return
+        }
+        if (!called) staticAsValue(`${ns.name}.${key}`, n)
       },
     })
   }

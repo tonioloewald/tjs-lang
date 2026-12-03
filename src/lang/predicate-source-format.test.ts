@@ -480,6 +480,152 @@ describe('call shapes and context the verifier used to miss (0.14.1 review M4)',
   }
 })
 
+describe('free names, aliases and thisArg (#4621, the gap GHSA-q4jm-6mqc-w3g2 names)', () => {
+  // Each of these VERIFIED in 0.14.1. The first is the advisory's example: a name the source
+  // never declares reached a host function, which a pure method then called on data. A free
+  // name was checked only against the effectful list, so any global nobody had listed passed.
+  const REFUSED: Array<[string, string, RegExp]> = [
+    [
+      'a host function reached through an undeclared name, passed as a callback',
+      "(v) => [['x']].map(Bun.spawnSync).length > 0",
+      /'Bun' is not declared in this predicate/,
+    ],
+    [
+      'Reflect',
+      '(v) => Reflect.ownKeys(v).length > 0',
+      /'Reflect' is not declared/,
+    ],
+    ['Deno, read as a value', '(v) => !!Deno', /'Deno' is not declared/],
+    [
+      'RegExp as a callback (the host regex engine on a guest string)',
+      "(v) => ['(a+)+$', ''].reduce(RegExp) != null",
+      /'RegExp' is not declared/,
+    ],
+    [
+      'Math.random passed as a value',
+      '(v) => [0].map(Math.random)[0] < v',
+      /'Math\.random' is nondeterministic/,
+    ],
+    [
+      'a mutating static passed as a value',
+      'const T = { a: 1 }\nfunction f(v) { return [T].map(Object.freeze).length > 0 }',
+      /'Object\.freeze' mutates its argument/,
+    ],
+    [
+      'a mutating static destructured out of its namespace',
+      'const T = { a: 1 }\nfunction f(v) { const { assign } = Object; return [[T, v]].map((p) => assign(...p)).length > 0 }',
+      /'Object\.assign' mutates its argument/,
+    ],
+    [
+      'a namespace member chosen at run time',
+      '(v) => [v].map(Object[v]).length > 0',
+      /a member of 'Object' chosen at run time/,
+    ],
+    [
+      'changing a property of the argument',
+      'function f(v) { v.seen = true; return true }',
+      /'v' does not hold an object this predicate created/,
+    ],
+    [
+      'a host prototype aliased into a local, then written through it',
+      'function f(v) { const p = Object.getPrototypeOf({}); p.polluted = v; return true }',
+      /'p' does not hold an object this predicate created/,
+    ],
+    [
+      'a fresh local that was rebound before the write',
+      'function f(v) { let o = {}; o = Object.getPrototypeOf({}); o.x = v; return true }',
+      /'o' does not hold an object this predicate created/,
+    ],
+    [
+      'a write two levels into a fresh literal (it lands on what the literal holds)',
+      'const T = { a: {} }\nfunction f(v) { const o = { t: T.a }; o.t.x = v; return true }',
+      /through a property of 'o'/,
+    ],
+    [
+      'deleting a property of the argument',
+      'function f(v) { return delete v.x }',
+      /'v' does not hold an object this predicate created/,
+    ],
+    [
+      'an array method given a thisArg',
+      '(v) => [1].map(Array.of, Object).length > 0',
+      /thisArg/,
+    ],
+    [
+      'Array.from given a thisArg',
+      '(v) => Array.from([1], (x) => x, v).length > 0',
+      /thisArg/,
+    ],
+  ]
+  for (const [label, src, reason] of REFUSED) {
+    it(`refuses: ${label}`, () => {
+      const r = verifyPredicate(src)
+      expect({ [label]: r.safe }).toEqual({ [label]: false })
+      expect(r.diagnostics.map((d) => d.message).join(' | ')).toMatch(reason)
+      expect(() => compilePredicateEntry(src)).toThrow(/Not predicate-safe/)
+      expect(emitVerifiedPredicate(src, r.entry ?? 'f').safe).toBe(false)
+    })
+  }
+
+  it('the advisory repro no longer reaches a host function', () => {
+    let ran = false
+    ;(globalThis as any).__gapProbe = { run: () => (ran = true) }
+    try {
+      const src = '(v) => [[1]].map(__gapProbe.run).length > 0'
+      expect(evaluateAny()(src, 1)).toBe(false)
+      expect(ran).toBe(false)
+    } finally {
+      delete (globalThis as any).__gapProbe
+    }
+  })
+
+  const STILL_PURE: Array<[string, string]> = [
+    ['a pure global as a callback', '(v) => [v].map(String)[0].length > 0'],
+    ['a pure static as a callback', '(v) => [v, 1].every(Number.isInteger)'],
+    [
+      'undefined, NaN and Infinity',
+      '(v) => v !== undefined && v !== Infinity && !Number.isNaN(v) && v !== NaN',
+    ],
+    ['instanceof a standard constructor', '(v) => v instanceof Map'],
+    [
+      "the source's own constant",
+      "const NAMES = ['a', 'b']\nfunction f(v) { return NAMES.includes(v) }",
+    ],
+    [
+      'writing into an object literal the predicate made',
+      'function f(v) { const o = {}; o.n = v; return o.n === v }',
+    ],
+    [
+      'writing into an array literal by index',
+      'function f(v) { const a = [0, 0]; a[0] = v; return a[0] === v }',
+    ],
+    ['a TJS runtime helper', '(v) => __tjs_rt.Eq(v, 1)'],
+    [
+      'reduce with an initial value',
+      '(v) => [1, 2].reduce((a, b) => a + b, v) > 0',
+    ],
+  ]
+  for (const [label, src] of STILL_PURE) {
+    it(`still verifies: ${label}`, () => {
+      expect({ [label]: why(src) }).toEqual({ [label]: [] })
+    })
+  }
+
+  it('a constant the host vouches for (`constants`) may be read, never called or written', () => {
+    const constants = new Set(['NAMES'])
+    expect(
+      verifyPredicate('(v) => NAMES.includes(v)', { constants }).diagnostics
+    ).toEqual([])
+    expect(verifyPredicate('(v) => NAMES.includes(v)').safe).toBe(false)
+    expect(verifyPredicate('(v) => NAMES(v)', { constants }).safe).toBe(false)
+    expect(
+      verifyPredicate('function f(v) { NAMES.x = v; return true }', {
+        constants,
+      }).safe
+    ).toBe(false)
+  })
+})
+
 describe('a source with no function at all', () => {
   it('is refused with a message naming both forms and the spec', () => {
     let message = ''

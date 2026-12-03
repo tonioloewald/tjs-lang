@@ -124,3 +124,22 @@ describe('canonical predicates: identity is meaning, not spelling', () => {
     )
   })
 })
+
+describe('the key is collision-resistant (#4622)', () => {
+  // It was a 32-bit FNV-1a, which an offline search collides: a store that recomputed the key
+  // from a guest's `canonical` could be made to serve one predicate's rows for another.
+  it('is the SHA-256 of the canonical text, in hex', () => {
+    const { createHash } = require('node:crypto')
+    for (const src of [
+      '(cart) => cart.length >= 3',
+      'const MIN = 18\nfunction adult(p) { return p.age >= MIN }',
+    ]) {
+      const c = canonicalizePredicate(src)
+      expect(c.key).toMatch(/^[0-9a-f]{64}$/)
+      expect(c.key).toBe(
+        createHash('sha256').update(c.canonical, 'utf8').digest('hex')
+      )
+      expect(predicateKey(src)).toBe(c.key)
+    }
+  })
+})

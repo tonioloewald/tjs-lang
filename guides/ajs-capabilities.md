@@ -182,10 +182,10 @@ will look. So a store:
   built with `canonicalizePredicate` and look the text up), or an AST it interprets with its own
   evaluator that refuses anything it does not know. It never generates or runs code from the
   payload;
-- caches on `canonical` (or SHA-256 of it) together with everything else that decides the result,
-  such as `collection`, `limit` and, if results depend on who asks, the caller. Never on the `key`
-  it was given: that is the guest's claim, and even recomputed from `canonical` it is a 32-bit
-  hash that an offline search can collide.
+- caches on `canonical` (or `predicateKey`, its SHA-256) together with everything else that
+  decides the result, such as `collection`, `limit` and, if results depend on who asks, the
+  caller. Never on the `key` it was given: that is the guest's claim. (Before 0.14.2 even a
+  recomputed key was a 32-bit hash that an offline search could collide.)
 
 The reference store in `src/use-cases/predicate-pushdown.test.ts` follows these rules.
 

@@ -206,7 +206,7 @@ a standalone entry point, not an increment (import only what you need):
 | `tjs-lang/lang` (transpiler)  | tjs-lang.js      | 479 KB | 153 KB    |
 | `tjs-lang` (full, TS support) | index.js         | 629 KB | 203 KB    |
 | `tjs-lang/runtime` (runtime for emitted code) | tjs-runtime.js | 34 KB | 11 KB |
-| `tjs-lang/schema` (tosijs-schema + `$predicate`) | tjs-schema.js | 47 KB | 14 KB |
+| `tjs-lang/schema` (tosijs-schema + `$predicate`) | tjs-schema.js | 51 KB | 16 KB |
 | `tjs-lang/lang/from-ts` (TS converter; needs `typescript`) | tjs-from-ts.js | 50 KB | 16 KB |
 | `tjs-lang/browser` (self-contained, any CDN) | tjs-browser.js | 731 KB | 225 KB |
 | `tjs-lang/browser/from-ts` (lazy-loads `typescript`) | tjs-browser-from-ts.js | 51 KB | 17 KB |

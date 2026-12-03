@@ -43,6 +43,7 @@ import {
   predicateArrowEntry,
   type VerifyPredicateOptions,
 } from './predicate'
+import { sha256Hex } from '../sha256'
 
 export interface CanonicalPredicate {
   /** Deterministic serialization of the normalized AST — the ground-truth identity. */
@@ -50,13 +51,11 @@ export interface CanonicalPredicate {
   /** The normalized AST itself (the pushdown / splice payload). */
   ast: unknown
   /**
-   * Short digest of `canonical`, for use as a cache key.
-   *
-   * **Non-cryptographic** (FNV-1a, 32-bit). Fine for cache bucketing, where a collision
-   * costs a miss. NOT sufficient where an adversary picks the input — cache *poisoning*
-   * or an auth decision needs collision resistance, so hash `canonical` yourself with
-   * SHA-256 (`crypto.subtle.digest`) for those. Naming this `key` and leaving the
-   * strength implicit is exactly the kind of claim that rots into a vulnerability.
+   * SHA-256 of `canonical`, 64 hex digits: a key no search will collide, so a store may cache on
+   * it (0.14.2, #4622). Until then it was a 32-bit FNV-1a, which an offline search could collide,
+   * so a store that recomputed it from a guest's `canonical` could serve one predicate's rows for
+   * another. It identifies a predicate; it never vouches for one: a `key` a guest SUPPLIES is
+   * still the guest's data, so recompute it from a `canonical` you recognize.
    */
   key: string
   /** The entry predicate this canonical form describes. */
@@ -72,16 +71,6 @@ export class PredicateNotVerifiedError extends Error {
     )
     this.name = 'PredicateNotVerifiedError'
   }
-}
-
-/** FNV-1a. Non-cryptographic by construction — see `CanonicalPredicate.key`. */
-function fnv1a(s: string): string {
-  let h = 0x811c9dc5
-  for (let i = 0; i < s.length; i++) {
-    h ^= s.charCodeAt(i)
-    h = Math.imul(h, 0x01000193) >>> 0
-  }
-  return h.toString(36)
 }
 
 /** AST fields that carry position/formatting, never meaning. */
@@ -222,7 +211,12 @@ export function canonicalizePredicate(
       cluster: [normalize(arrow, buildRenames(arrow))],
     }
     const canonical = JSON.stringify(payload)
-    return { canonical, ast: payload, key: fnv1a(canonical), entry: entryName }
+    return {
+      canonical,
+      ast: payload,
+      key: sha256Hex(canonical),
+      entry: entryName,
+    }
   }
 
   const fns = ast.body.filter(
@@ -254,10 +248,15 @@ export function canonicalizePredicate(
     : { entry: entryName, cluster: parts }
   const canonical = JSON.stringify(payload)
 
-  return { canonical, ast: payload, key: fnv1a(canonical), entry: entryName }
+  return {
+    canonical,
+    ast: payload,
+    key: sha256Hex(canonical),
+    entry: entryName,
+  }
 }
 
-/** Convenience: just the cache key. Same caveats as `CanonicalPredicate.key`. */
+/** Convenience: just the key (`CanonicalPredicate.key`, SHA-256 of the canonical text). */
 export function predicateKey(
   source: string,
   opts?: VerifyPredicateOptions & { entry?: string }
