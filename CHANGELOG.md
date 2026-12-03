@@ -195,6 +195,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `tjs emit` build step stalled; only a failing run exited. The CLI exits once stdout and stderr
   have flushed, so a large `--json` run read by a slow consumer is not cut off. `tjs run` is
   unchanged, because the program it runs may be a server.
+- **`tjs emit file.tjs > out.js`, `tjs types` and `tjs convert` without `-o` write only their
+  artifact to stdout.** These commands run the file's tests, and now load its imports; a
+  `console.log` at the file's top level, in a test block or in an imported module went into the
+  emitted JavaScript (or the types JSON), which then did not parse. It goes to stderr now.
 - **`tjs check --json` writes only JSON Lines to stdout** (review M3). Anything the checked code
   prints (`console.log` and `process.stdout.write` in the module, in the modules it imports and in
   its tests) now goes to stderr; it used to land among the records and break any consumer that
