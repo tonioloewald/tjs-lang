@@ -275,8 +275,12 @@ const report = (label: string, st: Stage, total: number) => {
  * Raised to 146 on 2026-12-03: the live test-import bindings (the 0.14.1 review's M2) added
  * `scope-analysis.ts` (moved out of `linter.ts`), `live-imports.ts` and its test, and they
  * graduate. Promoted because the ratchet asked.
+ *
+ * Raised to 148 on 2026-12-03, measured on main after the rest of the review fixes merged
+ * (new modules such as `src/cli/exit.ts` and `src/cli/divert-output.ts` joined the corpus).
+ * Promoted because the ratchet asked.
  */
-const GRADUATION_FLOOR = 146
+const GRADUATION_FLOOR = 148
 
 /** Improve by this much and the test asks for the floor to be raised. */
 const RATCHET_SLACK = 2
