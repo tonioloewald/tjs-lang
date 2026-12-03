@@ -86,6 +86,28 @@ describe('the help text describes what commands actually do', () => {
     )
     expect(testLine).toMatch(/inline|test \{ \}/)
   })
+
+  it('says that check, emit, convert and test EXECUTE the modules a file imports (review M6)', () => {
+    // 0.14.1 started loading a file's imports to run its signature examples and test blocks
+    // (#40, #4583), so an unused import's `writeFileSync` runs under `tjs check` and its
+    // `Bun.serve` starts a server. That is ESM semantics, and what `bun test` does, but v0.14.0
+    // executed none of it and nothing said so. One paragraph names all four commands.
+    // Read as prose: the help text wraps wherever a line fills up.
+    const paragraph = HELP.split(/\n\s*\n/)
+      .map((p) => p.replace(/\s+/g, ' '))
+      .find((p) => /top-level code/.test(p))
+    expect(paragraph, 'no paragraph says imports are executed').toBeDefined()
+    expect(paragraph).toMatch(/execut/i)
+    expect(paragraph).toMatch(/import/)
+    for (const command of ['check', 'emit', 'convert', 'test'])
+      expect(paragraph).toMatch(new RegExp(`\\b${command}\\b`))
+    // What gets executed, said plainly: every kind of import, not only .tjs.
+    expect(paragraph).toMatch(/packages/)
+    expect(paragraph).toMatch(/\.js/)
+    // and why: to run the examples and tests
+    expect(paragraph).toMatch(/signature examples/)
+    expect(paragraph).toMatch(/test blocks/)
+  })
 })
 
 /**

@@ -19,6 +19,7 @@ import { types } from './commands/types'
 import { emit } from './commands/emit'
 import { test } from './commands/test'
 import { SUPPRESSIBLE_CODES } from '../lang/diagnostics'
+import { exitWhenFlushed } from './exit'
 
 // Read from package.json, like `bin/dev.ts` already does. Hard-coded, it drifted seven
 // minor versions: `tjs --version` reported 0.6.45 from a 0.13.0 package, so every bug
@@ -58,6 +59,12 @@ Commands:
                   when a test fails, cannot run, or nothing ran
   convert <src>   Convert TypeScript to JS (with runtime checks)
 
+  check, emit, convert and test run each file's signature examples and test
+  blocks, and to run them they load the modules the file imports (.tjs, .ts
+  and .js files, and packages). Loading a module executes its top-level code,
+  as importing it would: a module that writes a file, opens a server or
+  starts a timer when imported does so during these commands too.
+
 Options:
   -h, --help      Show this help message
   -v, --version   Show version
@@ -87,8 +94,10 @@ ${wrapList(SUPPRESSIBLE_CODES, 18)}
   --format json   stdout, one {"type":"diagnostic"} record per diagnostic (file,
                   line, column, severity, code, message, remedy), then one
                   {"type":"summary"} record (files, counts by severity and code,
-                  suppressions, tjs version). Narration goes to stderr; the exit
-                  code is the same as without it. Codes: DOCS-TJS.md.
+                  suppressions, tjs version). Narration goes to stderr, and so
+                  does anything the checked code prints (its console.log, its
+                  imports', its tests'). The exit code is the same as without
+                  it. Codes: DOCS-TJS.md.
   --verbose, -V   Verbose output. For 'check' over a DIRECTORY this turns the
                   per-function signature narration back on; it is off by default
                   there because the answer you want from a directory is "did
@@ -260,6 +269,13 @@ async function main() {
     console.error(`Error: ${error.message}`)
     process.exit(1)
   }
+
+  // The command has finished; end the process, once its output is flushed (0.14.1 review M1).
+  // `check`, `test`, `emit` and `convert` load the modules a file imports to run its examples
+  // and tests, and a module that opens a timer, a server or a socket at load kept a GREEN run
+  // alive forever after it printed its answer (a failing run called `process.exit(1)` and did
+  // exit). Not `run`: the program it runs may be a server, meant to keep running.
+  if (command !== 'run') await exitWhenFlushed(Number(process.exitCode ?? 0))
 }
 
 main()
