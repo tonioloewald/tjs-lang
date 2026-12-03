@@ -524,6 +524,81 @@ describe('a declaration inside a literal is data, not a declaration', () => {
 })
 
 /**
+ * A `constructor(` that is not a member of the class does not make it polymorphic.
+ *
+ * The polymorphic-constructor pass counted every `constructor(` in the raw class body, so a
+ * one-constructor class whose method merely MENTIONED one (in a string, a comment, a call,
+ * a nested class) was treated as having two, and the rewrite cut the class apart there: the
+ * output did not parse (`Unterminated string constant`) or silently lost code.
+ */
+describe('a constructor mention is not a constructor', () => {
+  const ONE = (member: string) => `class One {
+  constructor(n: 0) {
+    this.n = n
+  }
+  label() {
+    ${member}
+  }
+}
+const one = One(2)`
+
+  for (const [label, hide] of HIDING_PLACES) {
+    it(`a constructor(…) ${label} is left alone`, () => {
+      const hidden = hide('built by constructor(n) { }')
+      const out = tjs(ONE(hidden), { filename: 'c.tjs', runTests: false }).code
+      // Comments do not reach the output; a string must arrive byte-identical.
+      if (hidden.startsWith('const')) expect(out).toContain(hidden)
+      expect(out).not.toContain('One$dispatch')
+    })
+  }
+
+  it('a nested class, a call and a static method named constructor are not constructors', () => {
+    // (A nested class DECLARATION inside a method is a separate defect in the class
+    // wrapper, so the nested class here is an expression.)
+    const src = `class Outer {
+  constructor(n: 0) {
+    this.n = n
+  }
+  inner() {
+    const Inner = class {
+      constructor(s) {
+        this.s = s
+      }
+    }
+    return new Inner('x').s + (this.constructor === Outer ? '' : '?')
+  }
+  static constructor(v) {
+    return v
+  }
+}
+const o = Outer(1)`
+    const out = tjs(src, { filename: 'c.tjs', runTests: false }).code
+    expect(out).not.toContain('Outer$dispatch')
+    const saved = globalThis.__tjs
+    globalThis.__tjs = createRuntime()
+    try {
+      expect(new Function(`${out}\nreturn o.inner()`)()).toBe('x')
+    } finally {
+      globalThis.__tjs = saved
+    }
+  })
+
+  it('two real constructors still make a polymorphic class (control)', () => {
+    const src = `class Two {
+  constructor(n: 0) {
+    this.n = n
+  }
+  constructor(s: '') {
+    this.s = 'built by constructor(n)'
+  }
+}`
+    const out = tjs(src, { filename: 'c.tjs', runTests: false }).code
+    expect(out).toContain('Two$dispatch')
+    expect(out).toContain("this.s = 'built by constructor(n)'")
+  })
+})
+
+/**
  * A `/* unsafe *''/` written inside a STRING does not turn validation off.
  *
  * (That marker cannot be spelled in this comment without ending it — which is itself the

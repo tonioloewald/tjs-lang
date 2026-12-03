@@ -110,6 +110,8 @@ import {
   transformTypeofKeyword,
   transformIsOperators,
   locAt,
+  POLY_CTOR_METHOD,
+  polyCtorDisplayName,
 } from '../parser-transforms'
 import type {
   TypeDescriptor,
@@ -2875,7 +2877,16 @@ export function transpileToJS(
           : node.key?.type === 'PrivateIdentifier'
           ? `#${node.key.name}`
           : 'method'
-      const displayName = `${cls?.id?.name ?? 'class'}.${key}`
+      const className = cls?.id?.name ?? 'class'
+      // A polymorphic class's constructor 2..N is a private static method the parser wrote;
+      // its errors name it `Class$ctor$N`, as they did when it was a function of that name.
+      const variant =
+        node.static && node.key?.type === 'PrivateIdentifier'
+          ? POLY_CTOR_METHOD.exec(node.key.name)
+          : null
+      const displayName = variant
+        ? polyCtorDisplayName(className, Number(variant[1]))
+        : `${className}.${key}`
       validateMethodParams(fn, displayName)
     },
     // Object-literal methods get the same preamble (Tonio 2026-11-14: dictionary defaults apply

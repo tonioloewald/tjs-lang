@@ -221,6 +221,7 @@ What goes wrong is usually found later. A loop `for (let i = 0; i < n; i++)` sti
 an `f64` `n`, but a fractional count is no longer refused, and the first integer operation
 fails to compile:
 
+<!-- tjs-doc: expect-error -->
 ```tjs:static
 wasm function tail(n: 0): f64 {
   return n % 4
@@ -746,6 +747,7 @@ preload: it loads the `.tjs` files a program imports through the same plugin.
 Now suppose `app.tjs` wants a kernel of its own that calls the library's kernel from inside
 WASM:
 
+<!-- tjs-doc: fragment -->
 ```tjs:static
 // app.tjs: a consumer with a kernel of its own
 import { vecDot } from './vec.tjs'

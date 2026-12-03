@@ -167,6 +167,7 @@ this section, with the tests kept in the module that defines the functions.
 
 Import a local `.tjs` module by its relative path, extension included:
 
+<!-- tjs-doc: fragment -->
 ```javascript
 import { add } from './mymath.tjs'   // works
 import { add } from './mymath'       // Cannot find module './mymath'

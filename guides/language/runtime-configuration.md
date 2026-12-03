@@ -39,6 +39,7 @@ export function greet(name: 'World'): 'Hello, World!' {
 The JavaScript that `tjs emit greet.tjs` writes starts like this (lines cut short, and `…`
 where lines are left out):
 
+<!-- tjs-doc: fragment -->
 ```javascript
 const __tjs_rt = (() => {
 const MonadicError=(globalThis.__tjs_MonadicError_1??=class MonadicError extends Error{…});
