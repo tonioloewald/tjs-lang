@@ -9,6 +9,53 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.14.2] — 2026-12-04
+
+> **0.14.2 closes the gap GHSA-q4jm-6mqc-w3g2 named in 0.14.1**: a `$predicate` source could
+> reach a host function through a name it never declared (`[['x']].map(Bun.spawnSync)`). It also
+> fixes what this release's reviews and tosijs-native found: `tjs` ignoring a mistyped flag,
+> `tjs check` reading only its first path, nullable literal unions that accepted anything, JSON
+> Schema renderers that disagreed with the checks they describe, and the main entry failing to
+> load from a CDN since 0.14.1. Entries marked **BREAKING** make code that used to pass fail,
+> because it was wrong and nothing checked it; this is still a patch (owner, 2026-12-03, as for
+> 0.14.1). Read **Upgrading from 0.14.1** first.
+
+### Upgrading from 0.14.1
+
+0.14.2 closes the gap GHSA-q4jm-6mqc-w3g2 named in 0.14.1, and several of its fixes are
+**BREAKING (towards correctness)**. Who has to act:
+
+- **A store that saved predicate keys** must recompute them: `predicateKey` and
+  `canonicalizePredicate(…).key` are SHA-256 now (64 hex digits).
+- **A `$predicate` source** that uses a name it does not declare (`Symbol`, `Reflect`, a host
+  global), writes to its argument, or passes a `thisArg` is refused; declare constants in the
+  source. `compilePredicate` refuses the `constants` option.
+- **A TJS `Type` or `Generic` predicate** that reads a module binding other than a top-level
+  `const` holding a flat JSON literal (a constant built by `Object.freeze`, a regex constant, a
+  helper function, nested data), or that is declared inside a function, now compiles as a plain
+  function with a `predicate-unverified` warning, which fails `tjs check --max-warnings 0` and is
+  an error under `TjsStrict`. The warning says what to write instead; `// tjs-ignore
+  predicate-unverified: <why>` accepts it.
+- **A CI script or tool** that passed `tjs` a flag the command does not take now gets exit 2
+  instead of an ignored flag (`-r` on `emit`/`convert`, `--verbose` on `types`, `--watch` or
+  `--coverage` on `test`). `-v` is `--version` only before the command; after one it is refused,
+  with a hint to `-V` (`--verbose`). `tjs run <file> [args…]` still hands everything after the
+  file to the program.
+- **Code that relied on an open nullish literal union**: `'C' | 'F' | undefined` is the set
+  `{'C', 'F'}` or absent, in TJS parameters, object members, defaults, constructors, `Type`s and
+  in AJS input and result contracts; `Type Bit = +0 | +1` is `{0, 1}`.
+- **A `.d.ts` consumer** passing `string` where a literal set is now declared (`"C" | "F"`).
+- **A JSON Schema consumer**: closed sets are typed enums, and a `T | undefined` member renders an
+  undefined branch (`{ type: 'null', 'x-tjs-undefined': true }`) and is not `required`. **Ajv 8
+  in strict mode** needs `ajv.addKeyword('x-tjs-undefined')` (or `strict: false`). An empty object
+  example is an open `{ type: 'object' }`.
+- **AJS ASTs** transpiled by 0.14.2 carry that undefined branch; every 0.14 VM runs them, and
+  stored ASTs are unchanged.
+
+Bundle sizes: the transpiler entries grew by about 7–8 KB gzipped (`tjs-lang/lang` 153 → 160 KB,
+`tjs-lang/browser` 225 → 233 KB), `tjs-lang/schema` 14 → 16 KB and `tjs-lang/css` 23 → 25 KB,
+for the verifier's name rules and the one JSON Schema renderer. `tjs-lang/vm-ast` is unchanged.
+
 ### Security
 
 - **A predicate could reach a host function through a name it never declared** (#4621; the

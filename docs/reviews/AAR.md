@@ -3,6 +3,27 @@
 Per release, newest first: facts, not analysis (practice #2552, `releasing.md` step 10 in
 tosijs-coding-practices). The quarterly audit reads these across projects for patterns.
 
+## 0.14.2 — 2026-12-04
+
+- Went well: five planned fixes (#4619, #4620, #4621, #4622, #4639, plus #4667) landed with two
+  fix agents in worktrees and merged cleanly apart from `demo/docs.json`. The pre-release review
+  (GO with follow-ups, 0 blockers, 3 majors) and a fast remediation re-check found real defects in
+  the fixes themselves, all closed before the tag. The headless doc-site check found a published
+  0.14.1 regression no lens had: the main entry no longer loaded from a CDN.
+- Didn't: the first fix for M1 (a module constant vouched for by name) was a better text scan,
+  and the re-check found it still missed write forms; the second fix made the claim true by
+  construction (the verified guard reads its own copy). The schema agent's renderer unification
+  introduced an Ajv 8 strict-mode break that its own differential could not see (it validates
+  with tosijs-schema). Two direct actions were refused by the session's permission mode (the
+  practices write-back, an Ajv 8 devDependency) and were filed instead (#4701, #4709).
+- Surprised: `bun add` of the packed tarball into the tosijs-native clone put it under
+  `dependencies` while `devDependencies` still pinned the registry version, so the registry copy
+  installed; checking the installed source caught it. A test's ASI mistake looked like an
+  emitter bug, and next to it was a real one (#4711).
+- Friction: `demo/docs.json` conflicted on every cherry-pick; the review workflow script could
+  not be loaded from the virta cache path and had to be copied into the scratchpad.
+- Cycle: M1's fix led to a second M1 finding; stopped patching rows and changed the mechanism.
+
 ## 0.14.1 — 2026-12-03
 
 - Went well: the first project written natively in `.tjs` (tosijs-native) filed root-caused
