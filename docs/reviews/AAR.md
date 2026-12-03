@@ -7,7 +7,7 @@ tosijs-coding-practices). The quarterly audit reads these across projects for pa
 
 - Went well: the first project written natively in `.tjs` (tosijs-native) filed root-caused
   findings, and with them as acceptance tests its `tjs check src --max-warnings 0` went from
-  205 warnings to 0. Parallel fix agents in separate worktrees landed about 20 branches. The
+  205 warnings to 0. Parallel fix agents in separate worktrees landed 17 branches. The
   pre-release review returned GO WITH FOLLOW-UPS with no blocker; its eight majors were fixed
   before the tag ([0.14.1-remediation.md](0.14.1-remediation.md)).
 - Didn't: the session asked to start this stopped without acting, and nothing happened for 11
