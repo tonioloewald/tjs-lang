@@ -29,6 +29,7 @@ import { hostRegex, PREDICATE_FUEL_PER_REGEX_STEP } from './predicate-regex'
 import { budgetOption } from '../vm/admission'
 import { RT_NS } from './rt-namespace'
 import { brandPredicate } from '../types/predicate-brand'
+import { FORBIDDEN_KEYS_SET } from '../forbidden-keys'
 
 export interface PredicateDiagnostic {
   /** Name of the predicate the problem is in. */
@@ -104,6 +105,156 @@ const PURE_NAMESPACES = new Set([
 
 /** Static members that are NOT pure even on a pure namespace. */
 const EFFECTFUL_STATICS = new Set(['Math.random', 'Date.now'])
+
+/**
+ * Statics of a pure namespace that MUTATE an argument. `Object.assign(TABLE, v)` writes a module
+ * constant, and `Object.assign(Object.getPrototypeOf({}), …)` writes the host's prototypes: the
+ * same side effect as `TABLE.x = v`, which is refused, reached through a call that was allowed
+ * because `Object` is on the pure list. `Object.assign` onto an object or array LITERAL writes
+ * only the fresh value, so that one form stays allowed.
+ */
+const MUTATING_STATICS = new Set([
+  'Object.assign',
+  'Object.defineProperty',
+  'Object.defineProperties',
+  'Object.setPrototypeOf',
+  'Object.freeze',
+  'Object.seal',
+  'Object.preventExtensions',
+])
+
+const LOOP_REFUSAL =
+  'loops are not allowed — iterate with recursion or array methods (every/some/map/filter/reduce) so work stays fuel-bounded'
+const CLASS_REFUSAL =
+  'classes are not allowed in a predicate — `new` is refused, and a class body runs code (static blocks, field initializers) the verifier does not analyze'
+const MODULE_REFUSAL =
+  'module syntax is not allowed — a predicate source is a script'
+
+/**
+ * Every ESTree node type, and what the verifier does with it: `true` means a walk in `verifyWith`
+ * analyzes it; a string means it is refused, for that reason. A type NOT listed is refused as
+ * syntax the verifier does not analyze. The verifier certifies what it looked at, never what it
+ * failed to look at: until 0.14.1 it was a list of things to refuse, so a construct nobody had
+ * listed was certified, and ``[].constructor.constructor`…` `` (a tagged template is a call the
+ * call check never saw) and `import()` both verified (0.14.1 review M4).
+ *
+ * `src/lang/predicate-node-types.test.ts` enumerates acorn-walk's node types and fails on any this
+ * table does not classify, with a fixture per type, so a new construct is a decision, not a hole.
+ */
+export const PREDICATE_NODE_TYPES: Readonly<Record<string, true | string>> =
+  Object.freeze({
+    // statements
+    Program: true,
+    EmptyStatement: true,
+    ExpressionStatement: true,
+    BlockStatement: true,
+    IfStatement: true,
+    SwitchStatement: true,
+    SwitchCase: true,
+    ReturnStatement: true,
+    ThrowStatement: true,
+    TryStatement: true,
+    CatchClause: true,
+    LabeledStatement: true,
+    BreakStatement: true,
+    ContinueStatement: true, // only legal inside a loop, which is refused
+    // declarations and bindings (scoped by the write and reference checks)
+    FunctionDeclaration: true, // async and generators refused
+    FunctionExpression: true,
+    ArrowFunctionExpression: true,
+    VariableDeclaration: true,
+    VariableDeclarator: true,
+    ArrayPattern: true,
+    ObjectPattern: true, // a forbidden key refused
+    AssignmentPattern: true,
+    RestElement: true,
+    // expressions
+    Identifier: true, // `arguments` refused; an effectful name refused as a reference
+    Literal: true, // a regex compiled on the linear engine
+    TemplateLiteral: true,
+    TemplateElement: true,
+    ArrayExpression: true,
+    ObjectExpression: true,
+    Property: true,
+    SpreadElement: true,
+    UnaryExpression: true, // `delete` checked as a write
+    UpdateExpression: true, // checked as a write
+    BinaryExpression: true,
+    LogicalExpression: true,
+    AssignmentExpression: true, // checked as a write
+    ConditionalExpression: true,
+    SequenceExpression: true,
+    CallExpression: true, // the callee checked against the pure lists
+    TaggedTemplateExpression: true, // the tag checked exactly as a callee
+    MemberExpression: true, // a forbidden key refused
+    ChainExpression: true,
+    ParenthesizedExpression: true, // only under acorn's `preserveParens`, which is not set
+    // refused
+    WhileStatement: LOOP_REFUSAL,
+    DoWhileStatement: LOOP_REFUSAL,
+    ForStatement: LOOP_REFUSAL,
+    ForInStatement: LOOP_REFUSAL,
+    ForOfStatement: LOOP_REFUSAL,
+    AwaitExpression: '`await` not allowed — predicates must be synchronous',
+    YieldExpression: '`yield` not allowed — a predicate returns a boolean',
+    NewExpression: '`new` not allowed in a predicate (non-pure construction)',
+    ThisExpression:
+      '`this` not allowed in a predicate — an arrow sees the `this` of the code that compiled it',
+    Super: '`super` not allowed in a predicate',
+    MetaProperty:
+      '`new.target` and `import.meta` are not allowed in a predicate — they read the calling context',
+    ImportExpression:
+      '`import()` not allowed in a predicate — it loads a module and runs its top level',
+    WithStatement:
+      '`with` not allowed in a predicate — it makes every name inside it dynamic, so none can be checked',
+    DebuggerStatement: '`debugger` not allowed in a predicate',
+    ClassDeclaration: CLASS_REFUSAL,
+    ClassExpression: CLASS_REFUSAL,
+    ClassBody: CLASS_REFUSAL,
+    MethodDefinition: CLASS_REFUSAL,
+    PropertyDefinition: CLASS_REFUSAL,
+    StaticBlock: CLASS_REFUSAL,
+    PrivateIdentifier: CLASS_REFUSAL,
+    ImportDeclaration: MODULE_REFUSAL,
+    ImportSpecifier: MODULE_REFUSAL,
+    ImportDefaultSpecifier: MODULE_REFUSAL,
+    ImportNamespaceSpecifier: MODULE_REFUSAL,
+    ExportNamedDeclaration: MODULE_REFUSAL,
+    ExportDefaultDeclaration: MODULE_REFUSAL,
+    ExportAllDeclaration: MODULE_REFUSAL,
+  })
+
+/**
+ * Names `compileVerified` cannot shadow, because none of them can be a strict-mode parameter
+ * name. Its shadow is defense-in-depth beneath the verifier; for these the verifier is the whole
+ * defense, so each one is refused there (`import()` by node type, `eval` as an effectful name in
+ * any position, `arguments` by name). `predicate-node-types.test.ts` pins both halves: every name
+ * here is refused by the verifier, and is genuinely unshadowable.
+ */
+export const UNSHADOWABLE_NAMES: ReadonlySet<string> = new Set([
+  'import',
+  'eval',
+  'arguments',
+])
+
+/** The key a member access or pattern property names, when it is static (`a.b`, `a['b']`). */
+function staticKey(key: any, computed: boolean): string | undefined {
+  if (!computed)
+    return key.type === 'Identifier'
+      ? key.name
+      : key.type === 'Literal'
+      ? String(key.value)
+      : undefined
+  if (key.type === 'Literal' && typeof key.value !== 'object')
+    return String(key.value)
+  if (key.type === 'TemplateLiteral' && key.expressions.length === 0)
+    return key.quasis[0]?.value?.cooked ?? undefined
+  return undefined
+}
+
+const forbiddenKeyRefusal = (key: string) =>
+  `'${key}' cannot be read in a predicate — it reaches host constructors and prototypes ` +
+  '(`[].constructor.constructor` is `Function`)'
 
 /**
  * The inline-runtime helpers a native-TJS predicate body can legitimately contain.
@@ -376,7 +527,9 @@ function verifyWith(
   opts: VerifyPredicateOptions,
   regexes: RegexCompiler
 ): Verified {
-  const effectful = opts.effectful ?? new Set(EFFECTFUL_GLOBALS)
+  // The built-ins are ALWAYS included, as `VerifyPredicateOptions.effectful` promises: a caller's
+  // set used to REPLACE them, so `{ effectful: new Set(['myAtom']) }` let `fetch` and `eval` verify.
+  const effectful = new Set([...EFFECTFUL_GLOBALS, ...(opts.effectful ?? [])])
   let ast: any
   try {
     ast = acorn.parse(source, { ecmaVersion: 'latest', locations: true })
@@ -550,11 +703,23 @@ function verifyWith(
         column: n?.loc?.start?.column ?? 0,
       })
 
-    const loop = (n: any) =>
-      flag(
-        'loops are not allowed — iterate with recursion or array methods (every/some/map/filter/reduce) so work stays fuel-bounded',
-        n
-      )
+    // The allowlist: every node is a type some walk below analyzes, or it is refused. A type
+    // nobody classified is refused too — never certified because nothing looked at it.
+    walk.full(fn, (n: any) => {
+      const rule = Object.hasOwn(PREDICATE_NODE_TYPES, n.type)
+        ? PREDICATE_NODE_TYPES[n.type]
+        : `${n.type} is syntax the predicate verifier does not analyze, so it cannot certify it`
+      if (rule !== true) flag(rule, n)
+      // `arguments` is the CALLER's: in an arrow, the arguments of the function that compiled the
+      // predicate (the factory's meter and regex engine; in an emitted guard, the enclosing
+      // module's `require`). It is not a name a strict function can declare, so any use is it.
+      else if (n.type === 'Identifier' && n.name === 'arguments')
+        flag(
+          '`arguments` not allowed in a predicate — an arrow sees the arguments of the code that compiled it; name your parameters',
+          n
+        )
+    })
+
     // Only `await` used to be refused, so an async function with none verified, and answered
     // `false` for every value (a Promise is not `true`). Same for a generator.
     const synchronous = (n: any) => {
@@ -569,21 +734,120 @@ function verifyWith(
           n
         )
     }
+    /**
+     * The call check, shared by a call and a tagged template: `` tag`…` `` CALLS `tag`, with the
+     * template's strings array as its first argument. It used to be its own node type that this
+     * check never saw, so ``Math.random`` ``, ``console.log`x` `` and
+     * ``[].constructor.constructor`…` `` verified while their parenthesised forms were refused.
+     */
+    const checkCall = (callee: any, args: any[]) => {
+      // Bare call: f(...)
+      if (callee.type === 'Identifier') {
+        const name = callee.name
+        if (effectful.has(name))
+          flag(`'${name}' is effectful — not allowed in a predicate`, callee)
+        else if (predicateNames.has(name)) {
+          /* composition with another predicate — OK */
+        } else if (PURE_GLOBALS.has(name)) {
+          /* pure global — OK */
+        } else {
+          flag(
+            `unknown reference '${name}' — not a predicate or pure builtin`,
+            callee
+          )
+        }
+        return
+      }
+      // Method call: recv.method(...)
+      if (callee.type === 'MemberExpression' && !callee.computed) {
+        const method = callee.property.name
+        const recv = callee.object
+        if (recv.type === 'Identifier' && effectful.has(recv.name)) {
+          flag(`'${recv.name}.${method}' is effectful`, callee)
+        } else if (recv.type === 'Identifier' && recv.name === RT_NS) {
+          if (!PURE_RT_HELPERS.has(method))
+            flag(`'${RT_NS}.${method}' is not a verified-pure helper`, callee)
+          // else a TJS-injected pure helper — OK
+        } else if (
+          recv.type === 'Identifier' &&
+          PURE_NAMESPACES.has(recv.name)
+        ) {
+          const name = `${recv.name}.${method}`
+          if (EFFECTFUL_STATICS.has(name))
+            flag(`'${name}' is nondeterministic`, callee)
+          else if (
+            MUTATING_STATICS.has(name) &&
+            !(
+              name === 'Object.assign' &&
+              (args[0]?.type === 'ObjectExpression' ||
+                args[0]?.type === 'ArrayExpression')
+            )
+          )
+            flag(
+              `'${name}' mutates its argument — a side effect, and a predicate must be pure` +
+                (name === 'Object.assign'
+                  ? ' (`Object.assign({}, …)` onto a literal is fine)'
+                  : ''),
+              callee
+            )
+          // else pure namespace method — OK
+        } else if (!PURE_INSTANCE_METHODS.has(method)) {
+          flag(
+            `method '.${method}()' is not a known pure method`,
+            callee.property
+          )
+        } else if (
+          PATTERN_METHODS.has(method) &&
+          args[0]?.type === 'Literal' &&
+          typeof args[0].value === 'string'
+        ) {
+          try {
+            regexes.compile(args[0].value, method === 'matchAll' ? 'g' : '')
+          } catch (e) {
+            if (!(e instanceof RegexError)) throw e
+            flag(
+              `pattern '${args[0].value}' is not supported by the linear regex engine: ${e.message}`,
+              args[0]
+            )
+          }
+        } else if (
+          PATTERN_METHODS.has(method) &&
+          args.length &&
+          !isRegexValue(args[0])
+        ) {
+          // JavaScript compiles a STRING passed here as a regex, on the host's engine, which
+          // no fuel can see inside (rc.2 eleventh re-review B1). A regex literal is lowered
+          // onto the metered engine; anything else could be a string, so it is refused — the
+          // strings array a tagged template passes included (``s.match`(a+)+$` ``).
+          flag(
+            `'.${method}()' needs a regex literal: any other argument could be a string, which JavaScript would compile on its own unmetered regex engine`,
+            args[0]
+          )
+        }
+        return
+      }
+      // Anything else (computed member, call-of-call, etc.) — be conservative.
+      flag('unsupported call form in a predicate', callee)
+    }
+
     walk.simple(fn, {
       FunctionDeclaration: synchronous,
       FunctionExpression: synchronous,
       ArrowFunctionExpression: synchronous,
-      AwaitExpression(n: any) {
-        flag('`await` not allowed — predicates must be synchronous', n)
+      MemberExpression(n: any) {
+        const key = staticKey(n.property, n.computed)
+        if (key !== undefined && FORBIDDEN_KEYS_SET.has(key))
+          flag(forbiddenKeyRefusal(key), n.property)
       },
-      NewExpression(n: any) {
-        flag('`new` not allowed in a predicate (non-pure construction)', n)
+      ObjectPattern(n: any) {
+        // `const { constructor: C } = []` reads `constructor` as surely as `[].constructor`
+        for (const p of n.properties) {
+          if (p.type !== 'Property') continue
+          const key = staticKey(p.key, p.computed)
+          if (key !== undefined && FORBIDDEN_KEYS_SET.has(key))
+            flag(forbiddenKeyRefusal(key), p.key)
+        }
       },
-      WhileStatement: loop,
-      DoWhileStatement: loop,
-      ForStatement: loop,
-      ForInStatement: loop,
-      ForOfStatement: loop,
       Literal(n: any) {
         // A regex literal runs on the VM's LINEAR engine when compiled (`compilePredicate`
         // lowers it to `__rx(k)`), charged to the predicate's fuel — so ReDoS is ordinary,
@@ -603,80 +867,10 @@ function verifyWith(
         }
       },
       CallExpression(n: any) {
-        const callee = n.callee
-        // Bare call: f(...)
-        if (callee.type === 'Identifier') {
-          const name = callee.name
-          if (effectful.has(name))
-            flag(`'${name}' is effectful — not allowed in a predicate`, callee)
-          else if (predicateNames.has(name)) {
-            /* composition with another predicate — OK */
-          } else if (PURE_GLOBALS.has(name)) {
-            /* pure global — OK */
-          } else {
-            flag(
-              `unknown reference '${name}' — not a predicate or pure builtin`,
-              callee
-            )
-          }
-          return
-        }
-        // Method call: recv.method(...)
-        if (callee.type === 'MemberExpression' && !callee.computed) {
-          const method = callee.property.name
-          const recv = callee.object
-          if (recv.type === 'Identifier' && effectful.has(recv.name)) {
-            flag(`'${recv.name}.${method}' is effectful`, callee)
-          } else if (recv.type === 'Identifier' && recv.name === RT_NS) {
-            if (!PURE_RT_HELPERS.has(method))
-              flag(`'${RT_NS}.${method}' is not a verified-pure helper`, callee)
-            // else a TJS-injected pure helper — OK
-          } else if (
-            recv.type === 'Identifier' &&
-            PURE_NAMESPACES.has(recv.name)
-          ) {
-            if (EFFECTFUL_STATICS.has(`${recv.name}.${method}`))
-              flag(`'${recv.name}.${method}' is nondeterministic`, callee)
-            // else pure namespace method — OK
-          } else if (!PURE_INSTANCE_METHODS.has(method)) {
-            flag(
-              `method '.${method}()' is not a known pure method`,
-              callee.property
-            )
-          } else if (
-            PATTERN_METHODS.has(method) &&
-            n.arguments[0]?.type === 'Literal' &&
-            typeof n.arguments[0].value === 'string'
-          ) {
-            try {
-              regexes.compile(
-                n.arguments[0].value,
-                method === 'matchAll' ? 'g' : ''
-              )
-            } catch (e) {
-              if (!(e instanceof RegexError)) throw e
-              flag(
-                `pattern '${n.arguments[0].value}' is not supported by the linear regex engine: ${e.message}`,
-                n.arguments[0]
-              )
-            }
-          } else if (
-            PATTERN_METHODS.has(method) &&
-            n.arguments.length &&
-            !isRegexValue(n.arguments[0])
-          ) {
-            // JavaScript compiles a STRING passed here as a regex, on the host's engine, which
-            // no fuel can see inside (rc.2 eleventh re-review B1). A regex literal is lowered
-            // onto the metered engine; anything else could be a string, so it is refused.
-            flag(
-              `'.${method}()' needs a regex literal: any other argument could be a string, which JavaScript would compile on its own unmetered regex engine`,
-              n.arguments[0]
-            )
-          }
-          return
-        }
-        // Anything else (computed member, call-of-call, etc.) — be conservative.
-        flag('unsupported call form in a predicate', callee)
+        checkCall(n.callee, n.arguments)
+      },
+      TaggedTemplateExpression(n: any) {
+        checkCall(n.tag, [n.quasi])
       },
     })
 
@@ -738,9 +932,36 @@ function verifyWith(
       while (t && t.type === 'MemberExpression') t = t.object
       return t && t.type === 'Identifier' ? t : null
     }
-    const checkWrite = (target: any, anc: any[], verb: string) => {
+    // A write is checked through every target it names. A destructuring target used to fall
+    // through `writeRoot` as "no root", so `[count] = [1]` on a module-level `count` was
+    // certified; a target rooted in a call (`Object.getPrototypeOf([]).x = 1`) did the same.
+    const checkWrite = (target: any, anc: any[], verb: string): void => {
+      switch (target?.type) {
+        case 'ArrayPattern':
+          for (const el of target.elements) if (el) checkWrite(el, anc, verb)
+          return
+        case 'ObjectPattern':
+          for (const p of target.properties)
+            checkWrite(
+              p.type === 'RestElement' ? p.argument : p.value,
+              anc,
+              verb
+            )
+          return
+        case 'AssignmentPattern':
+          return checkWrite(target.left, anc, verb)
+        case 'RestElement':
+          return checkWrite(target.argument, anc, verb)
+      }
       const root = writeRoot(target)
-      if (!root) return
+      if (!root) {
+        flag(
+          `${verb} a property of a value this predicate did not declare is a side effect, ` +
+            `and a predicate must be pure`,
+          target
+        )
+        return
+      }
       if (isLocal(root.name, anc)) return
       flag(
         `'${root.name}' is not declared inside this predicate — ${verb} it is a side effect, ` +
@@ -748,6 +969,10 @@ function verifyWith(
         root
       )
     }
+    /** `n` is called (or is the receiver of a method called) — the call check owns it. */
+    const isCallee = (p: any, child: any) =>
+      (p?.type === 'CallExpression' && p.callee === child) ||
+      (p?.type === 'TaggedTemplateExpression' && p.tag === child)
     walk.ancestor(fn, {
       AssignmentExpression(n: any, _s: any, anc: any[]) {
         checkWrite(n.left, anc, 'assigning to')
@@ -755,11 +980,12 @@ function verifyWith(
       UpdateExpression(n: any, _s: any, anc: any[]) {
         checkWrite(n.argument, anc, 'updating')
       },
+      UnaryExpression(n: any, _s: any, anc: any[]) {
+        if (n.operator === 'delete') checkWrite(n.argument, anc, 'deleting')
+      },
       Identifier(n: any, _s: any, anc: any[]) {
-        // Only module-level mutable bindings: reading one makes the answer depend on WHEN
-        // it was asked. Property keys and non-computed member properties are not
-        // references and never reach here as a bare name we care about.
-        if (!moduleMutable.has(n.name) || isLocal(n.name, anc)) return
+        // Property keys and non-computed member properties are not references (acorn-walk does
+        // not visit them; this is defensive). A shorthand property's VALUE is a reference.
         const parent = anc[anc.length - 2]
         if (
           parent?.type === 'MemberExpression' &&
@@ -767,11 +993,51 @@ function verifyWith(
           !parent.computed
         )
           return
-        if (parent?.type === 'Property' && parent.key === n && !parent.computed)
+        if (
+          parent?.type === 'Property' &&
+          parent.key === n &&
+          parent.value !== n &&
+          !parent.computed
+        )
+          return
+        if (isLocal(n.name, anc)) return
+        // Module-level mutable bindings: reading one makes the answer depend on WHEN it was
+        // asked.
+        if (moduleMutable.has(n.name)) {
+          flag(
+            `'${n.name}' is mutable state declared outside this predicate — reading it makes ` +
+              `the result depend on when it is called`,
+            n
+          )
+          return
+        }
+        // An effectful name is refused as a VALUE, not only as a callee: `[v].map(eval)` calls
+        // eval on the input, `[v].map(Function)` builds functions from it, and `globalThis.x`
+        // reads host state. The call check (by name) owns the callee and receiver positions, and
+        // the right of `instanceof` reads only `.prototype` (`v instanceof Date` stays pure).
+        if (
+          !effectful.has(n.name) ||
+          moduleBindings.has(n.name) ||
+          predicateNames.has(n.name)
+        )
+          return
+        const grand = anc[anc.length - 3]
+        if (isCallee(parent, n)) return
+        if (
+          parent?.type === 'MemberExpression' &&
+          parent.object === n &&
+          !parent.computed &&
+          isCallee(grand, parent)
+        )
+          return
+        if (
+          parent?.type === 'BinaryExpression' &&
+          parent.operator === 'instanceof' &&
+          parent.right === n
+        )
           return
         flag(
-          `'${n.name}' is mutable state declared outside this predicate — reading it makes ` +
-            `the result depend on when it is called`,
+          `'${n.name}' is effectful — a predicate may not refer to it, even without calling it`,
           n
         )
       },
@@ -1098,10 +1364,12 @@ function compileVerified(
 
   // Shadow the effectful globals to undefined (defense-in-depth under the
   // verifier), and inject the fuel hook. `new Function` params shadow globals.
-  // Exclude reserved words that can't be parameter names (still verifier-rejected).
-  const shadowed = EFFECTFUL_GLOBALS.filter(
-    (g) => g !== 'import' && g !== 'eval' && g !== 'arguments'
-  )
+  // UNSHADOWABLE_NAMES cannot be strict-mode parameter names, so for them the verifier is the
+  // only defense: it refuses `import()` by node type, `eval` in any position and `arguments` by
+  // name. (Until 0.14.1 this comment said they were "still verifier-rejected", and `import()`,
+  // `[v].map(eval)` and an arrow's `arguments` all verified.) Pinned by
+  // predicate-node-types.test.ts.
+  const shadowed = EFFECTFUL_GLOBALS.filter((g) => !UNSHADOWABLE_NAMES.has(g))
   const factory = new Function(
     '__fuel',
     '__rx',
@@ -1198,8 +1466,10 @@ export interface EmitPredicateResult {
  * same way.
  *
  * The runtime effectful-global shadow that `compilePredicate` applies is omitted
- * here on purpose: a `safe` cluster references no effectful global by name (the static verifier
- * checks it), so the shadow would only bloat emitted output.
+ * here on purpose: a `safe` cluster names no effectful global except as the right operand of
+ * `instanceof` (the static verifier checks every reference, not only calls, since 0.14.1), and
+ * refuses `this` and `arguments`, so the guard cannot reach the code it is inlined into. The
+ * shadow would only bloat emitted output.
  *
  * **For source the caller trusts.** Verification is a promise to an author about their own
  * code, not a sandbox: a predicate compiles to native JavaScript, and a syntactic verifier cannot

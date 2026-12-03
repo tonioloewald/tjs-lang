@@ -88,14 +88,21 @@ These are refused, with a diagnostic naming the line and column:
 | Refused | Why | Write instead |
 | --- | --- | --- |
 | `for`, `for…in`, `for…of`, `while`, `do…while` | fuel is charged per function call, so a loop would be unbounded work | recursion, or `every` / `some` / `map` / `filter` / `reduce` with a callback |
-| `async` functions, `await`, generators | the result must be a boolean now, not a Promise or an iterator | |
-| `new` | construction is not a pure operation | a literal, or a pure global such as `Array(n)` |
-| assigning to, or `++`/`--` on, anything not declared inside the predicate (a global, a module binding, a property of either) | a side effect | a local copy |
+| `async` functions, `await`, generators, `yield` | the result must be a boolean now, not a Promise or an iterator | |
+| `new`, and classes | construction is not a pure operation, and a class body runs code (static blocks, field initializers) | a literal, or a pure global such as `Array(n)` |
+| `this`, `arguments`, `new.target`, `super` | they read the calling context: an arrow sees the `this` and `arguments` of the code that compiled it | name your parameters |
+| `import()`, `with`, `debugger` | `import()` loads a module and runs it; `with` makes every name dynamic, so nothing inside can be checked | |
+| assigning to, `++`/`--` on, or `delete` of anything not declared inside the predicate (a global, a module binding, a property of either, or a property of a call's result), including through destructuring (`[count] = [1]`) | a side effect | a local copy |
 | reading a module binding that is assigned anywhere in the source | the answer would depend on when it is asked | a `const` that nothing writes |
-| a call outside the lists below | it could do anything | |
+| reading `constructor`, `__proto__` or `prototype`, by `.`, by `['…']` or by destructuring | they reach the host's constructors: `[].constructor.constructor` is `Function` | `Array.isArray`, `typeof`, `Object.getPrototypeOf(v) === Object.getPrototypeOf({})` |
+| naming an effectful global or atom (the list below) as a value, not only calling it: `[v].map(eval)`, `globalThis.x` | the value is the effect, wherever it is passed | (the right side of `instanceof` is allowed: `v instanceof Date`) |
+| a call outside the lists below, including a tagged template whose tag is not on them | it could do anything | |
 | the names `__fuel` and `__rx` | the compiled form uses them for its meter and its regex engine | |
+| any other syntax | the verifier lists every kind of syntax node as analyzed or refused, and refuses one it does not know rather than certifying it unread | |
 
-**Calls.** A call is allowed when its callee is one of these:
+**Calls.** A call is allowed when its callee is one of these. A tagged template,
+`` tag`…` ``, calls `tag` with the template's strings array, so its tag follows the same rules:
+`` String.raw`…` `` is allowed, `` Math.random`` `` is not.
 
 - A function declared in the same source, or a name the host passes in `knownPredicates`.
 - A pure global: `parseInt`, `parseFloat`, `isNaN`, `isFinite`, `encodeURIComponent`,
@@ -103,7 +110,10 @@ These are refused, with a diagnostic naming the line and column:
   `Is`, `IsNot` and `TypeOf`, which TJS writes for `==`, `!=` and `typeof` when a predicate
   comes from a `.tjs` file.
 - A static method of `Math`, `JSON`, `Object`, `Array`, `String` or `Number`, except
-  `Math.random`.
+  `Math.random` and the ones that change an argument: `Object.assign` (allowed onto an object or
+  array literal, as in `Object.assign({}, v)`), `Object.defineProperty`,
+  `Object.defineProperties`, `Object.setPrototypeOf`, `Object.freeze`, `Object.seal` and
+  `Object.preventExtensions`.
 - A method called by one of these names, whatever the receiver. Strings: `startsWith`,
   `endsWith`, `includes`, `indexOf`, `lastIndexOf`, `slice`, `substring`, `substr`,
   `toLowerCase`, `toUpperCase`, `trim`, `trimStart`, `trimEnd`, `split`, `replace`,
@@ -117,14 +127,22 @@ These are refused, with a diagnostic naming the line and column:
 Everything else is refused: effectful globals (`fetch`, `XMLHttpRequest`, `WebSocket`, `Date`,
 `console`, `setTimeout`, `setInterval`, `requestAnimationFrame`, `queueMicrotask`,
 `localStorage`, `sessionStorage`, `indexedDB`, `document`, `window`, `globalThis`, `self`,
-`process`, `require`, `eval`, `Function`, `import`, `crypto`, `performance`, `navigator`), any
-name the host marks effectful (`effectfulFromAtoms` adds every VM atom tagged `effects: 'io'`),
-unknown names, mutating methods such as `push`, and call shapes the verifier does not analyze:
-a computed callee (`obj[name]()`), a call of a call (`f()()`), or `(0, f)()`.
+`process`, `require`, `eval`, `Function`, `crypto`, `performance`, `navigator`), any name the
+host marks effectful (`effectfulFromAtoms` adds every VM atom tagged `effects: 'io'`; the
+built-in list is always included), `import()`, unknown names, mutating methods such as `push`,
+and call shapes the verifier does not analyze: a computed callee (`obj[name]()`), a call of a
+call (`f()()`), or `(0, f)()`. An effectful name is refused wherever it appears as a value, not
+only when it is called, unless the source declares that name itself (a parameter called
+`document` is the caller's document, not the global).
 
-The call check works by name, and property reads are not checked at all. That is enough to
-catch an author's mistakes, and it is not enough to contain an author who is trying to get
-out. See [Trust](#trust).
+The checks work on names and syntax, not on values. Reads of `constructor`, `__proto__` and
+`prototype` are refused, but other property reads are not checked; a name the source does not
+declare is checked only if it is effectful; and a write is checked by the name it goes through,
+so an outside object copied into a local (`const p = Object.getPrototypeOf({})`) can still be
+changed through it, and a predicate can change a property of its own argument (`v.seen = true`).
+A host function reached through a property read can also be passed to a pure method as a
+callback. That is enough to catch an author's mistakes, and it is not enough to contain an
+author who is trying to get out. See [Trust](#trust).
 
 ## Regular expressions
 
@@ -270,6 +288,12 @@ clock.diagnostics[0].message // → "'Date.now' is effectful"
 
 const mixed = verifyPredicate('function isEven(n) { return n % 2 === 0 }\n(xs) => xs.every(isEven)')
 mixed.diagnostics[0].message.includes('function name(value)') // → true
+
+// A tag is a callee, and the calling context is not the predicate's.
+verifyPredicate('(v) => Math.random`` > v').diagnostics[0].message // → "'Math.random' is nondeterministic"
+verifyPredicate('(v) => arguments.length > 1').safe // → false
+verifyPredicate('(v) => [].constructor === v').diagnostics[0].message.startsWith("'constructor' cannot be read") // → true
+verifyPredicate('(v) => Object.getPrototypeOf(v) === Object.getPrototypeOf({})').safe // → true
 ```
 
 **Failing closed in the evaluator.** Every refusal is `false`, and the reason goes to
@@ -350,4 +374,13 @@ requirement, and carrying predicates as a serialized AST rather than source. See
   refused, and top-level initializers are verified (before, only function declarations were
   checked, so `const t = Math.random()` beside them passed). `async` functions and generators
   are refused even without `await`.
+- **0.14.1**: the verifier is an allowlist of syntax: every kind of node is analyzed or
+  refused, and an unknown one is refused. Before, a construct nobody had listed was certified:
+  a tagged template skipped the call check (`` Math.random`` ``, `` console.log`x` `` and
+  ``[].constructor.constructor`…` ``, which ran host code, all verified), and so did `import()`,
+  `this`, `arguments`, `new.target`, classes, `with` and `debugger`. Reading `constructor`,
+  `__proto__` or `prototype` is refused, an effectful name is refused as a value as well as a
+  callee (`[v].map(eval)`), writes through destructuring, through a call's result and by
+  `delete` are checked, and the `Object` statics that change an argument are refused. A host's
+  own `effectful` set now adds to the built-in list instead of replacing it.
 - **0.14.0**: the `$predicate` paths run only trusted sources.

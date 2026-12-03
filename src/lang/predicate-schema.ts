@@ -6,8 +6,12 @@
  * a single arrow function, which is the entry. The entry takes the value being
  * validated and returns a boolean. The format is specified in
  * `docs/predicate-source-format.md` (#26). The source is trivially
- * serializable (it's a string), and the predicate verifier (`./predicate`) is
- * what makes it *safe to embed and run*: no IO, no async, fuel-bounded.
+ * serializable (it's a string). The predicate verifier (`./predicate`) checks that
+ * it is pure and synchronous, and compilation bounds it with fuel. That is a check
+ * of an author's OWN code, not a sandbox: a syntactic verifier cannot make hostile
+ * JavaScript safe (the 0.14.1 review found a tagged template that verified and ran
+ * host code), so only sources the host trusts run here (`trustPredicate`, or
+ * `trustAllPredicates`). See the Trust section of the format doc.
  *
  * Progressive enhancement falls out for free:
  *   - A *naive* JSON-Schema validator ignores the unknown `$predicate` keyword
