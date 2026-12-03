@@ -79,6 +79,18 @@ const DEMONSTRATES: Record<string, RegExp> = {
 /** Examples that need a model say so instead of running (site/entry.ts). */
 const NEEDS_LLM = /needs an LLM, which the static site does not provide/
 
+/** Live examples the built page declares (`<pre data-example-mode="inline">`; a `static`
+ * block does not render as an example), or undefined if the built page is not available
+ * locally (e.g. `--only` against a remote `--base`). */
+function expectedExamples(slug: string): number | undefined {
+  const f = join(SITE_DIR, slug, 'index.html')
+  if (!existsSync(f)) return undefined
+  return (
+    readFileSync(f, 'utf8').match(/<pre\b[^>]*\bdata-example-mode="inline"/g) ??
+    []
+  ).length
+}
+
 function pagesFromBuild(): string[] {
   if (ONLY) return ONLY.split(',')
   if (!existsSync(SITE_DIR)) {
@@ -205,17 +217,26 @@ async function main() {
     const problems: string[] = []
     for (const slug of pages) {
       pageErrors = []
+      // How many live examples the page SHOULD render: the build marks each one
+      // `<pre data-example-mode="inline">`. Without this, `[].every(…)` is true, so a page that had
+      // not yet created its examples when the poll began "settled" with none, and was then
+      // reported as nothing at all: 24 pages and 130 examples vanished from one run under
+      // load and the summary still said 0 problems (2026-12-03).
+      const expected = expectedExamples(slug)
       await cdp.send('Page.navigate', { url: `${BASE}/${slug}/` })
       const t0 = Date.now()
       let snap: any[] = []
       while (Date.now() - t0 < TIMEOUT_MS) {
         await Bun.sleep(300)
         snap = (await cdp.eval(SNAPSHOT)) ?? []
-        const settled = snap.every((e) => e.preview || e.tests || e.console)
+        const settled =
+          snap.length >= (expected ?? 0) &&
+          snap.every((e) => e.preview || e.tests || e.console)
         // An example whose output is its console never settles here; after a few seconds,
         // go and open its code panel (below) rather than waiting out the timeout.
         if (Date.now() - t0 > 2000 && settled) break
-        if (Date.now() - t0 > 4000) break
+        // Past 4s, stop waiting for output, but keep waiting for the examples to EXIST.
+        if (Date.now() - t0 > 4000 && snap.length >= (expected ?? 0)) break
       }
       // Since tosijs-ui 1.16.4 what an example LOGS goes to a Console tab in its code panel, not
       // the preview. For an example that showed nothing, open the panel and read the console.
@@ -300,7 +321,13 @@ async function main() {
         lines.push(`  ! ${err}`)
         problems.push(`${slug}: ${err}`)
       }
-      if (snap.length || pageErrors.length)
+      if (expected !== undefined && snap.length < expected) {
+        lines.push(`  ! ${snap.length} of ${expected} examples rendered`)
+        problems.push(
+          `${slug}: ${snap.length} of ${expected} examples rendered (timed out)`
+        )
+      }
+      if (snap.length || pageErrors.length || expected)
         console.log(
           `${slug} (${snap.length} examples, ${
             Date.now() - t0
