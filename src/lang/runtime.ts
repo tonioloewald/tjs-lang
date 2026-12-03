@@ -11,6 +11,10 @@
  */
 
 import { RUNTIME_ABI } from './runtime-abi'
+// Only the version: a named import lets the bundler keep one field. `require('../../package.json')`
+// inlined the whole manifest (scripts, comments, devDependencies) into every bundle that
+// carries the runtime, about 5 KB gzipped each (0.14.1 review M8).
+import { version as PACKAGE_VERSION } from '../../package.json'
 import { validate, s } from 'tosijs-schema'
 import { functionMetaToJSONSchema } from './json-schema'
 import {
@@ -81,10 +85,7 @@ export {
   isValidLegalDate,
 }
 
-// Version from package.json - injected at build time or imported
-const pkg = require('../../package.json') as { version: string }
-
-export const TJS_VERSION: string = pkg.version
+export const TJS_VERSION: string = PACKAGE_VERSION
 
 export { RUNTIME_ABI }
 

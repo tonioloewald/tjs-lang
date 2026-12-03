@@ -172,3 +172,22 @@ describe('every published bundle is in the table (#2246)', () => {
     expect(stale).toEqual([])
   })
 })
+
+describe('no bundle carries package.json (0.14.1 review M8)', () => {
+  // `require('../../package.json')` in src/lang/runtime.ts inlined the whole manifest
+  // (every script, the overrides commentary, devDependencies) into each bundle that carries
+  // the runtime: about 5 KB gzipped apiece, 29% of tjs-runtime.js. Only `version` is needed.
+  // These two strings exist only in package.json: a script name and a comment key.
+  it.skipIf(!distBuilt)('tjs-runtime, tjs-lang, tjs-browser and index', () => {
+    const carriers = [
+      'tjs-runtime.js',
+      'tjs-lang.js',
+      'tjs-browser.js',
+      'index.js',
+    ].filter((f) => {
+      const text = readFileSync(join(DIST, f), 'utf8')
+      return text.includes('test:dogfood') || text.includes('comment:overrides')
+    })
+    expect(carriers).toEqual([])
+  })
+})
