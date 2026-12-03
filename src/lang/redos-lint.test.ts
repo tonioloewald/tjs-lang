@@ -225,6 +225,12 @@ describe('a pattern argument must be a regex (rc.2 eleventh re-review B1)', () =
       'a const shadowed by a parameter',
       `const r = /a/\n return [1].some((r) => s.search(r) !== -1)`,
     ],
+    [
+      // a tag CALLS the method with the template's strings array, which the host engine
+      // compiles as a pattern (0.14.1 review M4: tagged templates skipped the call check)
+      'a tagged template',
+      'return s.match`(a+)+$` != null',
+    ],
   ] as const)
     it(`refused: ${label}`, () => {
       const r = verifyPredicate(`function f(s, p) { ${body} }`)

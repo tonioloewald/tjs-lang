@@ -102,6 +102,69 @@ describe('predicate-schema — the computational half of JSON-Schema', () => {
     )
   })
 
+  // The schema path must agree with the evaluator (createPredicateEvaluator), which passes a value
+  // only on `=== true` and turns a throw or fuel exhaustion into `false`. It accepted any TRUTHY
+  // result, so `(s) => s.length` passed every non-empty string and `(v) => ({})` passed everything,
+  // and a predicate that threw or ran out of fuel threw out of the validator (board #4579).
+  describe('fails closed at validation, as the evaluator does', () => {
+    const NON_BOOLEAN: Array<[string, string, unknown]> = [
+      ['a number', '(s) => s.length', 'abc'],
+      ['an object', '(v) => ({})', 1],
+      ['an array', '(v) => [v]', 1],
+      ['a string', '(v) => "no"', 1],
+    ]
+    for (const [label, src, value] of NON_BOOLEAN)
+      it(`a predicate returning ${label} fails the value`, () => {
+        const check = compilePredicateSchema({
+          $predicate: trustPredicate(src),
+        })
+        expect(check(value)).toEqual({
+          valid: false,
+          errors: [{ path: '/', message: 'failed predicate at /' }],
+        })
+      })
+
+    it('only `true` passes', () => {
+      const check = compilePredicateSchema({
+        $predicate: trustPredicate('(v) => v === 1'),
+      })
+      expect(check(1).valid).toBe(true)
+      expect(check(2).valid).toBe(false)
+    })
+
+    it('fuel exhaustion is a validation error, not a throw', () => {
+      const check = compilePredicateSchema(
+        { $predicate: trustPredicate('(xs) => xs.every((x) => x >= 0)') },
+        { fuel: 100 }
+      )
+      const big = Array.from({ length: 1000 }, (_, i) => i)
+      let result: unknown
+      expect(() => (result = check(big))).not.toThrow()
+      expect(result).toEqual({
+        valid: false,
+        errors: [
+          { path: '/', message: 'failed predicate at / (it ran out of fuel)' },
+        ],
+      })
+    })
+
+    it('a predicate that throws is a validation error, not a throw', () => {
+      const check = compilePredicateSchema({
+        type: 'object',
+        properties: {
+          n: { $predicate: trustPredicate('(v) => v.deep.er > 0') },
+        },
+      })
+      let result: any
+      expect(() => (result = check({ n: {} }))).not.toThrow()
+      expect(result.valid).toBe(false)
+      expect(result.errors[0].path).toBe('/n')
+      expect(result.errors[0].message).toMatch(
+        /^failed predicate at \/n \(it threw: .+\)$/
+      )
+    })
+  })
+
   it('one-shot helper works too', () => {
     expect(validatePredicateSchema(colorSchema, { color: '#fff' }).valid).toBe(
       true

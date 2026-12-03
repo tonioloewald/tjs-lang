@@ -163,11 +163,25 @@ export interface Capabilities {
     /**
      * Predicate pushdown: filter at the data instead of dragging rows to the code.
      *
-     * Takes a **canonical verified predicate** (produced by `canonicalizePredicate`
-     * from `tjs-lang/lang`) — pure, total, serializable, and carrying a stable
-     * `key` the store can cache on. The VM never parses it; it is data in flight,
-     * which is what keeps the acorn-dependent canonicalizer out of the lean
-     * `tjs-lang/vm` bundle.
+     * Meant to receive a **canonical verified predicate** (produced by
+     * `canonicalizePredicate` from `tjs-lang/lang`). The VM never parses it; it is
+     * data in flight, which is what keeps the acorn-dependent canonicalizer out of
+     * the lean `tjs-lang/vm` bundle.
+     *
+     * **What arrives is GUEST DATA, not a verified predicate.** The VM checks only
+     * that `canonical` is a string and forwards the object the agent built, so
+     * `key`, `ast` and `entry` can each be forged independently of `canonical`
+     * (0.14.1 review M5: a guest passing another caller's `key` read that caller's
+     * cached rows from a store that cached on it, and could overwrite them). A store
+     * must:
+     *   - evaluate only what it can re-verify: a `canonical` it recognizes (forms the
+     *     host canonicalized itself), or an AST it interprets with its own evaluator
+     *     that refuses what it does not know. Never compile or run code built from
+     *     what it was sent;
+     *   - derive its cache key from `canonical` (and everything else that decides the
+     *     result: collection, limit, the caller if results depend on who asks), never
+     *     from the `key` it was handed. `canonical` itself, or SHA-256 of it: `key`,
+     *     even recomputed, is a 32-bit FNV-1a hash an offline search can collide.
      *
      * **Optional by design.** A store that can't evaluate predicates simply doesn't
      * implement this, and the guest filters with the ordinary `filter` atom — the
@@ -177,7 +191,8 @@ export interface Capabilities {
      */
     queryPredicate?: (query: {
       collection?: string
-      /** Canonical predicate: `{ key, canonical, ast, entry }`. */
+      /** The shape of a canonical predicate, `{ key, canonical, ast, entry }`, as the guest sent
+       * it: unverified, every field chosen by the agent (see above). */
       predicate: {
         key: string
         canonical: string
@@ -7709,16 +7724,22 @@ export const storeQuery = defineAtom(
 
 Send the *predicate* to the data instead of dragging rows to the code.
 
-`predicate` is a **canonical verified predicate** — build it at author/transpile time
-with `canonicalizePredicate()` from `tjs-lang/lang`, then pass the resulting object.
-Because it is verified pure and canonical, it is safe to ship, cheap to compare, and
-carries a stable `key` the store can cache on (two spellings of the same predicate hit
-the same cache entry).
+`predicate` is meant to be a **canonical verified predicate** — build it at author/transpile
+time with `canonicalizePredicate()` from `tjs-lang/lang`, then pass the resulting object.
+Two spellings of the same predicate have the same `canonical` text, so a store can cache
+on it.
 
 ```javascript
 // canonical form produced outside the VM; the VM forwards it as data
 const rows = storeQueryWhere({ collection: 'users', predicate: adultPredicate })
 ```
+
+**The store receives guest data.** The VM checks only that `canonical` is a string; the
+agent chooses every field, and `key`, `ast` and `entry` need not match `canonical`. So a
+store evaluates only predicates it can re-verify (a `canonical` it recognizes, or an AST
+its own evaluator interprets), never compiles code from what it was sent, and caches on
+`canonical` (plus collection and limit), never on the `key` it was handed — `key` is a
+32-bit hash, collidable even when recomputed.
 
 Requires a store that implements `queryPredicate`. If it doesn't, this fails with a
 message pointing at the ordinary `storeQuery` + `filter` path rather than silently

@@ -297,6 +297,189 @@ describe('synchronous and boolean: async and generators are refused', () => {
   }
 })
 
+describe('call shapes and context the verifier used to miss (0.14.1 review M4)', () => {
+  // Each of these VERIFIED before the fix, and compiled. The first ran host code with `process`
+  // reachable; `import()` ran a module's top level through a trusted evaluator; the tagged forms
+  // of effectful calls passed where their parenthesised forms were refused.
+  const REFUSED: Array<[string, string, RegExp]> = [
+    [
+      // `Function` built from a template, then CALLED by a second tag: no `(` anywhere
+      'a tagged template on the constructor chain',
+      '(v) => [].constructor.constructor`return process```.pid !== v',
+      /'constructor' cannot be read/,
+    ],
+    [
+      'Math.random as a tag (nondeterministic: breaks canonical identity)',
+      '(v) => Math.random`` > v',
+      /'Math\.random' is nondeterministic/,
+    ],
+    [
+      'console.log as a tag',
+      '(v) => !console.log`x`',
+      /'console\.log' is effectful/,
+    ],
+    ['fetch as a tag', '(v) => !!fetch`/x`', /'fetch' is effectful/],
+    [
+      'a pattern method as a tag (the host engine compiles its strings array)',
+      '(v) => v.match`(a+)+$` != null',
+      /needs a regex literal/,
+    ],
+    ['import()', '(v) => !!import(v)', /`import\(\)` not allowed/],
+    [
+      'an arrow reading `arguments` (the factory meter and regex engine)',
+      '(v) => arguments.length > 1',
+      /`arguments` not allowed/,
+    ],
+    [
+      'an arrow reading `this`',
+      '(v) => this === undefined',
+      /`this` not allowed/,
+    ],
+    [
+      'new.target',
+      'function f(v) { return new.target === undefined }',
+      /`new\.target`/,
+    ],
+    [
+      'super in an object method',
+      '(v) => ({ m() { return super.x } }).x === v',
+      /`super` not allowed/,
+    ],
+  ]
+  for (const [label, src, reason] of REFUSED) {
+    it(`refuses: ${label}`, () => {
+      const r = verifyPredicate(src)
+      expect({ [label]: r.safe }).toEqual({ [label]: false })
+      expect(r.diagnostics.map((d) => d.message).join(' | ')).toMatch(reason)
+      // and nothing downstream accepts it either
+      expect(() => compilePredicateEntry(src)).toThrow(/Not predicate-safe/)
+      expect(emitVerifiedPredicate(src, r.entry ?? 'f').safe).toBe(false)
+      expect(() => canonicalizePredicate(src)).toThrow()
+    })
+  }
+
+  it('the review repro: the tagged constructor chain no longer reaches host code', () => {
+    let ran = false
+    ;(globalThis as any).__m4probe = () => (ran = true)
+    try {
+      const src = '(v) => [].constructor.constructor`__m4probe()``` || true'
+      expect(evaluateAny()(src, 1)).toBe(false)
+      expect(ran).toBe(false)
+    } finally {
+      delete (globalThis as any).__m4probe
+    }
+  })
+
+  it("an emitted guard cannot reach the enclosing module's `require` through `arguments`", () => {
+    // The review's demonstration: inlined into `(exports, require) => …`, the guard's arrow saw
+    // the wrapper's `arguments`, and called `require('fs')`.
+    const src = '(v) => [v].map(arguments[1]).length > 0'
+    expect(emitVerifiedPredicate(src, '$predicate').safe).toBe(false)
+  })
+
+  const REFUSED_SIBLINGS: Array<[string, string, RegExp]> = [
+    [
+      'a forbidden key by literal computed access',
+      "(v) => v['constructor'] === Object",
+      /'constructor' cannot be read/,
+    ],
+    [
+      'a forbidden key by template computed access',
+      '(v) => v[`__proto__`] === null',
+      /'__proto__' cannot be read/,
+    ],
+    [
+      'a forbidden key read by destructuring',
+      'function f(v) { const { constructor: C } = []; return !!C }',
+      /'constructor' cannot be read/,
+    ],
+    [
+      'prototype',
+      '(v) => Object.getPrototypeOf(v) === Object.prototype',
+      /'prototype' cannot be read/,
+    ],
+    [
+      'eval passed as a callback (calls eval on the input)',
+      '(v) => [v].map(eval).length > 0',
+      /'eval' is effectful/,
+    ],
+    [
+      'Function passed as a callback (builds functions from the input)',
+      '(v) => [v].map(Function).length > 0',
+      /'Function' is effectful/,
+    ],
+    [
+      'reading a host global without calling it',
+      '(v) => globalThis.flag === v',
+      /'globalThis' is effectful/,
+    ],
+    [
+      'a destructuring write to a module binding',
+      'let count = 0\nfunction f(v) { [count] = [v]; return true }',
+      /'count' is not declared inside this predicate/,
+    ],
+    [
+      'a write through a call result (a host prototype)',
+      'function f(v) { Object.getPrototypeOf([]).x = v; return true }',
+      /did not declare is a side effect/,
+    ],
+    [
+      'delete through a call result',
+      'function f(v) { return delete Object.getPrototypeOf([]).x }',
+      /deleting/,
+    ],
+    [
+      'Object.assign onto a module constant',
+      'const DEFAULTS = { a: 1 }\nfunction f(v) { return Object.assign(DEFAULTS, v).a > 0 }',
+      /'Object\.assign' mutates its argument/,
+    ],
+    [
+      'Object.defineProperty',
+      "function f(v) { return !!Object.defineProperty(Object.getPrototypeOf({}), 'p', { value: v }) }",
+      /'Object\.defineProperty' mutates its argument/,
+    ],
+    ['with', 'function f(v) { with (v) { return x } }', /`with` not allowed/],
+    ['debugger', 'function f(v) { debugger; return true }', /`debugger`/],
+    [
+      'a class expression (a static block runs unanalyzed code)',
+      '(v) => (class { static { } }, true)',
+      /classes are not allowed/,
+    ],
+  ]
+  for (const [label, src, reason] of REFUSED_SIBLINGS) {
+    it(`refuses: ${label}`, () => {
+      const r = verifyPredicate(src)
+      expect({ [label]: r.safe }).toEqual({ [label]: false })
+      expect(r.diagnostics.map((d) => d.message).join(' | ')).toMatch(reason)
+    })
+  }
+
+  // The new checks are scoped, not name lists: these stay verified.
+  const STILL_PURE: Array<[string, string]> = [
+    ['String.raw as a tag', '(v) => String.raw`a${v}`.length > 1'],
+    [
+      'a parameter named like an effectful global',
+      '(document) => document.title.length > 0',
+    ],
+    ['instanceof a host constructor', '(v) => v instanceof Date'],
+    ['Object.assign onto a literal', '(v) => Object.assign({}, v).a > 0'],
+    [
+      'an object-literal KEY named constructor (a key is not a read)',
+      '(v) => Object.keys({ constructor: v }).length === 1',
+    ],
+    [
+      'a destructuring write to locals',
+      'function f(v) { let a, b; [a, b] = [v, 1]; return a === b }',
+    ],
+    ['a getter on a fresh object', '(v) => ({ get x() { return v } }).x === v'],
+  ]
+  for (const [label, src] of STILL_PURE) {
+    it(`still verifies: ${label}`, () => {
+      expect({ [label]: why(src) }).toEqual({ [label]: [] })
+    })
+  }
+})
+
 describe('a source with no function at all', () => {
   it('is refused with a message naming both forms and the spec', () => {
     let message = ''

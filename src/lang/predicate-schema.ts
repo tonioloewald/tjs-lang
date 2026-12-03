@@ -6,8 +6,12 @@
  * a single arrow function, which is the entry. The entry takes the value being
  * validated and returns a boolean. The format is specified in
  * `docs/predicate-source-format.md` (#26). The source is trivially
- * serializable (it's a string), and the predicate verifier (`./predicate`) is
- * what makes it *safe to embed and run*: no IO, no async, fuel-bounded.
+ * serializable (it's a string). The predicate verifier (`./predicate`) checks that
+ * it is pure and synchronous, and compilation bounds it with fuel. That is a check
+ * of an author's OWN code, not a sandbox: a syntactic verifier cannot make hostile
+ * JavaScript safe (the 0.14.1 review found a tagged template that verified and ran
+ * host code), so only sources the host trusts run here (`trustPredicate`, or
+ * `trustAllPredicates`). See the Trust section of the format doc.
  *
  * Progressive enhancement falls out for free:
  *   - A *naive* JSON-Schema validator ignores the unknown `$predicate` keyword
@@ -22,7 +26,11 @@
  * full JSON-Schema structural validation is `tosijs-schema`'s job. The novel
  * part is `$predicate`.
  */
-import { compilePredicateEntry, assertTrustedPredicate } from './predicate'
+import {
+  compilePredicateEntry,
+  assertTrustedPredicate,
+  PredicateFuelExhausted,
+} from './predicate'
 import type { CompilePredicateOptions } from './predicate'
 
 /** A JSON-Schema node, optionally carrying a `$predicate` (predicate source). */
@@ -81,8 +89,13 @@ function typeMatches(value: unknown, type: string): boolean {
 
 /**
  * Compile a predicate-aware JSON-Schema into a reusable validator. Every
- * `$predicate` cluster is verified + compiled once (fuel-bounded, IO-rejected);
- * an invalid/unsafe predicate throws here, at compile time.
+ * `$predicate` cluster is verified + compiled once (fuel-bounded); an untrusted or
+ * unverifiable predicate throws here, at compile time.
+ *
+ * At validation a predicate passes a value only by returning `true`. Any other
+ * result, a throw, or running out of fuel is a validation error at that path
+ * (`failed predicate at /x`, with the reason for the last two); the validator
+ * itself never throws on a value.
  */
 export function compilePredicateSchema(
   schema: PredicateSchema,
@@ -146,14 +159,25 @@ export function compilePredicateSchema(
     if (node.type === 'array' && node.items && Array.isArray(value)) {
       value.forEach((el, i) => check(node.items!, el, `${path}/${i}`, errors))
     }
-    // The computational half — only the aware validator runs it.
+    // The computational half — only the aware validator runs it. Only `true` passes, and a
+    // throw or fuel exhaustion fails the value, exactly as in createPredicateEvaluator: this
+    // path used to accept any TRUTHY result (`(s) => s.length` passed every non-empty string)
+    // and let a throwing predicate throw out of the validator (board #4579).
     if (node.$predicate && !ignorePredicates) {
       const fn = compiled.get(node.$predicate)!
-      if (!fn(value))
-        errors.push({
-          path: path || '/',
-          message: `failed predicate at ${path || '/'}`,
-        })
+      const at = path || '/'
+      let why = ''
+      try {
+        if (fn(value) !== true) why = `failed predicate at ${at}`
+      } catch (e) {
+        why =
+          e instanceof PredicateFuelExhausted
+            ? `failed predicate at ${at} (it ran out of fuel)`
+            : `failed predicate at ${at} (it threw: ${
+                e instanceof Error ? e.message : String(e)
+              })`
+      }
+      if (why) errors.push({ path: at, message: why })
     }
   }
 

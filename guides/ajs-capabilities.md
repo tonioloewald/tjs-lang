@@ -167,10 +167,27 @@ Only `get` and `set` are required. `storeQuery` returns `[]` when your store has
 `storeVectorSearch` returns `[]` without `vectorSearch`. `storeQueryWhere` is the exception: the
 agent calls `storeQueryWhere`, the VM calls your `queryPredicate`, and without one it fails
 (`Capability 'store.queryPredicate' missing …`) rather than return unfiltered rows, because a
-filter that silently does not filter is a data leak. Its `predicate` is a canonical verified
-predicate, built with `canonicalizePredicate` from `tjs-lang/lang`: a pure function in a
-normalized form, with a `key` that is the same for any two predicates that mean the same thing.
-The store can evaluate it next to the data, and cache results on that `key`.
+filter that silently does not filter is a data leak. Its `predicate` is meant to be a canonical
+verified predicate, built with `canonicalizePredicate` from `tjs-lang/lang`: a pure function in a
+normalized form, `{ key, canonical, ast, entry }`, whose `canonical` text is the same for any two
+spellings of the same predicate.
+
+**What `queryPredicate` receives is guest data, not a verified predicate.** The VM checks only
+that `canonical` is a string and passes on the object the agent built, so the agent chooses every
+field, and `key`, `ast` and `entry` need not match `canonical`. A store that trusted them could be
+made to serve one caller's cached rows to another, or to file the wrong rows where another caller
+will look. So a store:
+
+- evaluates only what it can re-verify: a `canonical` it recognizes (keep the forms your host
+  built with `canonicalizePredicate` and look the text up), or an AST it interprets with its own
+  evaluator that refuses anything it does not know. It never generates or runs code from the
+  payload;
+- caches on `canonical` (or SHA-256 of it) together with everything else that decides the result,
+  such as `collection`, `limit` and, if results depend on who asks, the caller. Never on the `key`
+  it was given: that is the guest's claim, and even recomputed from `canonical` it is a 32-bit
+  hash that an offline search can collide.
+
+The reference store in `src/use-cases/predicate-pushdown.test.ts` follows these rules.
 
 When you pass no `store`, each run gets its own in-memory store, discarded when the run ends. So
 this agent, run without a store, always returns a count of 1, because every run starts empty:

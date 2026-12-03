@@ -206,11 +206,11 @@ a standalone entry point, not an increment (import only what you need):
 | `tjs-lang/lang` (transpiler)  | tjs-lang.js      | 479 KB | 154 KB    |
 | `tjs-lang` (full, TS support) | index.js         | 630 KB | 204 KB    |
 | `tjs-lang/runtime` (runtime for emitted code) | tjs-runtime.js | 48 KB | 17 KB |
-| `tjs-lang/schema` (tosijs-schema + `$predicate`) | tjs-schema.js | 43 KB | 13 KB |
+| `tjs-lang/schema` (tosijs-schema + `$predicate`) | tjs-schema.js | 47 KB | 15 KB |
 | `tjs-lang/lang/from-ts` (TS converter; needs `typescript`) | tjs-from-ts.js | 50 KB | 16 KB |
 | `tjs-lang/browser` (self-contained, any CDN) | tjs-browser.js | 732 KB | 226 KB |
 | `tjs-lang/browser/from-ts` (lazy-loads `typescript`) | tjs-browser-from-ts.js | 51 KB | 17 KB |
-| `tjs-lang/css` (CSS validators) | tjs-css.js | 72 KB | 22 KB |
+| `tjs-lang/css` (CSS validators) | tjs-css.js | 77 KB | 23 KB |
 | `tjs-lang/linalg` (SIMD kernels) | tjs-linalg.js | 15 KB | 4 KB |
 | `tjs-lang/import-resolver` (bare imports, no bundler) | tjs-import-resolver.js | 7 KB | 3 KB |
 | `tjs-lang/rbac` (rule primitives) | tjs-rbac.js | 5 KB | 2 KB |
