@@ -4481,7 +4481,26 @@ function generateTypeMetadata(
     metadata.source = `${file}:${line}`
   }
 
-  return `${funcName}.__tjs = ${JSON.stringify(metadata, null, 2)}`
+  return `${funcName}.__tjs = ${JSON.stringify(
+    metadata,
+    metadataKindForRuntimes,
+    2
+  )}`
+}
+
+/**
+ * The EMITTED metadata names a parameter typed by a top-level `const` (`declared-binding`, #45)
+ * as `declared-import`. Both mean the same to a runtime: a named type the function checks
+ * inline, whose metadata carries only the name, so `wrap()`/`checkType` pass it. A 0.14.0
+ * shared runtime knows `declared-import` and returns `false` for any kind it does not know,
+ * so on a page mixing it with this module, `wrap(fn, fn.__tjs)` refused every call (0.14.1
+ * review). The emitter keeps the distinction internally (a `const` needs a TDZ guard). Pinned
+ * by src/lang/metadata-abi.test.ts against the kinds v0.14.0's runtime handles.
+ */
+function metadataKindForRuntimes(key: string, value: unknown): unknown {
+  return key === 'kind' && value === 'declared-binding'
+    ? 'declared-import'
+    : value
 }
 
 /**
