@@ -60,6 +60,23 @@ describe('canonical predicates: identity is meaning, not spelling', () => {
     expect(predicateKey(one)).not.toBe(predicateKey(two))
   })
 
+  it("identity covers the cluster's constants, not just its functions", () => {
+    // Top-level constants were left out of the canonical form, so these two shared one canonical
+    // text and one key: a store caching on either served one's rows for the other.
+    const at18 = canonicalizePredicate(
+      `const MIN = 18\nfunction f(p) { return p.age >= MIN }`
+    )
+    const at21 = canonicalizePredicate(
+      `const MIN = 21\nfunction f(p) { return p.age >= MIN }`
+    )
+    expect(at18.canonical).not.toBe(at21.canonical)
+    expect(at18.key).not.toBe(at21.key)
+    // ...while a cluster with no constants keeps its canonical form exactly (no `constants` field).
+    expect(
+      Object.keys(JSON.parse(canonicalizePredicate(base).canonical))
+    ).toEqual(['entry', 'cluster'])
+  })
+
   it('is stable across repeated canonicalization (deterministic)', () => {
     const a = canonicalizePredicate(base)
     const b = canonicalizePredicate(base)

@@ -241,7 +241,17 @@ export function canonicalizePredicate(
     // The function's own name is free (callable by name), so it is NOT renamed.
     return normalize(fn, renames)
   })
-  const payload = { entry: entryName, cluster: parts }
+  // The cluster's constant declarations are part of its meaning: `const MIN = 18` and
+  // `const MIN = 21` beside the same function are different predicates. They were left out, so
+  // the two shared a canonical form and a key, and a store caching on either served one's rows
+  // for the other (found with the 0.14.1 review's M5). Their names stay as written, since the
+  // functions refer to them by name. A cluster with none keeps its old canonical form and key.
+  const constants = ast.body
+    .filter((n: any) => n.type === 'VariableDeclaration')
+    .map((n: any) => normalize(n, new Map()))
+  const payload = constants.length
+    ? { entry: entryName, cluster: parts, constants }
+    : { entry: entryName, cluster: parts }
   const canonical = JSON.stringify(payload)
 
   return { canonical, ast: payload, key: fnv1a(canonical), entry: entryName }

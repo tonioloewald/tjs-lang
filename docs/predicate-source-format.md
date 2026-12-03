@@ -362,7 +362,10 @@ predicateKey('(cart) => cart.length >= 3') === predicateKey('(cart) => cart.leng
 ```
 
 The key is a 32-bit hash for cache bucketing, not for security decisions; hash
-`canonicalizePredicate(source).canonical` yourself where an adversary chooses the input.
+`canonicalizePredicate(source).canonical` yourself where an adversary chooses the input. A
+canonical predicate that reaches a store through the AJS VM (`storeQueryWhere`) is the agent's
+data, so the store must not trust its `key` at all: see
+[Capabilities](/ajs-capabilities/#store).
 
 Where this is going: running untrusted predicates on the AJS VM, which would lift the trust
 requirement, and carrying predicates as a serialized AST rather than source. See the
@@ -383,4 +386,7 @@ requirement, and carrying predicates as a serialized AST rather than source. See
   callee (`[v].map(eval)`), writes through destructuring, through a call's result and by
   `delete` are checked, and the `Object` statics that change an argument are refused. A host's
   own `effectful` set now adds to the built-in list instead of replacing it.
+- **0.14.1**: a cluster's constant declarations are part of its canonical form. Before, they
+  were left out, so `const MIN = 18` and `const MIN = 21` beside the same function had the same
+  canonical text and key. A cluster without constants keeps its canonical form and key.
 - **0.14.0**: the `$predicate` paths run only trusted sources.

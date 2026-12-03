@@ -357,8 +357,13 @@ function adults({ adult }) {
 ```
 
 The store's `queryPredicate({ collection, predicate, limit })` receives the predicate object and
-decides how to apply it; `predicate.key` does not change when the function is reformatted or its names are changed, so a
-store can cache on it.
+decides how to apply it. That object is **guest data**: the VM checks only that `canonical` is a
+string, and the agent can set `key`, `ast` and `entry` to anything. So a store evaluates only a
+`canonical` it recognizes or can re-verify, never runs code built from the payload, and caches on
+`canonical` (with `collection` and `limit`), never on the `key` it was handed. `canonical` does
+not change when the function is reformatted or its local names are changed, so a reformatted
+predicate still hits the cache. [Capabilities](/ajs-capabilities/#store) has the rules in full.
+
 Unlike `storeQuery` and `storeVectorSearch`, `storeQueryWhere` fails rather than returning
 everything when the store has no `queryPredicate`, because a filter that silently does not filter
 is a data-exposure bug.
