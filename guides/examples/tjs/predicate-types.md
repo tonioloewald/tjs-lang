@@ -332,9 +332,9 @@ yourself, as above.
   predicate source you received as data to `trustPredicate`.
 - **A verified predicate is bounded, not fast by fiat.** Fuel stops a runaway predicate; it
   does not make an expensive one cheap. A `Type` check or a `tjs-lang/schema` `validate` that
-  runs out of fuel answers `false`; a function from `compilePredicate` or
-  `compilePredicateSchema` throws `PredicateFuelExhausted` (exported from `tjs-lang/lang`), so
-  catch it if you call those on untrusted input.
+  runs out of fuel answers `false`, and a `compilePredicateSchema` validator reports a
+  validation error; a function from `compilePredicate` throws `PredicateFuelExhausted`
+  (exported from `tjs-lang/lang`), so catch it if you call one on untrusted input.
 
 ## Which one to use
 
@@ -346,7 +346,8 @@ yourself, as above.
   `$predicate`. Returns `true`/`false`, including `false` for an untrusted source or an
   exhausted budget.
 - **`compilePredicateSchema`**: when you want a reusable validator for one schema. Returns
-  `{ valid, … }` per call; throws on an untrusted source or an exhausted budget.
+  `{ valid, … }` per call. It throws on an untrusted source when the schema is compiled; on a
+  value, only `true` passes, and an exhausted budget is a validation error.
 
 See [Declarations](/declarations/) for the full `Type` syntax and the
 [north-star note](/type-system-north-star/) for where `$predicate` is heading.

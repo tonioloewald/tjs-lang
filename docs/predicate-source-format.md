@@ -206,7 +206,7 @@ The direct APIs, `verifyPredicate`, `compilePredicate`, `emitVerifiedPredicate`,
 | API | source not trusted | source not verifiable | throws or runs out of fuel on a value | returns a non-boolean |
 | --- | --- | --- | --- | --- |
 | `createPredicateEvaluator()`, and tosijs-schema's `validate` through it | `false`, reported once | `false`, reported once | `false` | `false`: only `true` passes |
-| `compilePredicateSchema`, `validatePredicateSchema` | throws when the schema is compiled | throws when the schema is compiled | the validator call throws | a truthy value passes |
+| `compilePredicateSchema`, `validatePredicateSchema` | throws when the schema is compiled | throws when the schema is compiled | a validation error at that path, saying it ran out of fuel or threw; the validator call does not throw | a validation error: only `true` passes |
 | `compilePredicate` | not checked | throws | throws | returned unchanged |
 | `emitVerifiedPredicate` | not checked | `{ safe: false, diagnostics }` | the emitted guard returns `false` when fuel or stack runs out; other errors propagate | coerced with `!!` |
 
@@ -326,8 +326,9 @@ evaluate(ALL, [1, 2, 3]) // → true
 evaluate(trustPredicate('(s) => s.length'), 'abc') // → false
 ```
 
-**Failing closed in `compilePredicateSchema`.** It refuses when the schema is compiled, not
-on the first value:
+**Failing closed in `compilePredicateSchema`.** It refuses an untrusted or unverifiable source
+when the schema is compiled, not on the first value. On a value, only `true` passes, and a
+predicate that throws or runs out of fuel fails that value with a validation error:
 
 ```js
 import { compilePredicateSchema, trustPredicate } from 'tjs-lang/lang'
@@ -341,6 +342,14 @@ check(2.5).errors[0].message // → 'expected integer, got number'
 let refused = ''
 try { compilePredicateSchema({ $predicate: '(n) => n > 1000' }) } catch (e) { refused = e.message }
 refused.startsWith('untrusted $predicate source') // → true
+
+// A truthy result is not `true`.
+compilePredicateSchema({ $predicate: trustPredicate('(s) => s.length') })('abc').valid // → false
+
+// Running out of fuel is an error in the result, not a throw.
+const AllPositive = { $predicate: trustPredicate('(xs) => xs.every((x) => x >= 0)') }
+const tight = compilePredicateSchema(AllPositive, { fuel: 100 })
+tight(Array.from({ length: 1000 }, (_, i) => i)).errors[0].message // → 'failed predicate at / (it ran out of fuel)'
 ```
 
 ## For other evaluators
@@ -389,4 +398,7 @@ requirement, and carrying predicates as a serialized AST rather than source. See
 - **0.14.1**: a cluster's constant declarations are part of its canonical form. Before, they
   were left out, so `const MIN = 18` and `const MIN = 21` beside the same function had the same
   canonical text and key. A cluster without constants keeps its canonical form and key.
+- **0.14.1**: `compilePredicateSchema` and `validatePredicateSchema` pass a value only when the
+  predicate returns `true`, and a predicate that throws or runs out of fuel fails the value
+  instead of throwing out of the validator. Before, any truthy result passed.
 - **0.14.0**: the `$predicate` paths run only trusted sources.

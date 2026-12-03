@@ -1642,11 +1642,11 @@ export interface PredicateEvaluatorOptions extends CompilePredicateOptions {
  *
  * Each distinct source is verified + compiled **once** and cached, so repeated
  * validation is just a native call. The entry is found as `compilePredicateSchema`
- * finds it (the LAST top-level function, or a lone arrow; docs/predicate-source-format.md),
- * but the failure semantics are stricter: an untrusted or unverifiable source, a throw,
- * fuel exhaustion, or any result other than `true` yields `false` — never a thrown error
- * mid-validation, never a silent pass. (`compilePredicateSchema` throws on the first four
- * and accepts a truthy result.)
+ * finds it (the LAST top-level function, or a lone arrow; docs/predicate-source-format.md).
+ * An untrusted or unverifiable source, a throw, fuel exhaustion, or any result other than
+ * `true` yields `false` — never a thrown error mid-validation, never a silent pass.
+ * (`compilePredicateSchema` agrees on the last three since 0.14.1, as validation errors;
+ * it refuses an untrusted or unverifiable source by throwing when the schema is compiled.)
  */
 export function createPredicateEvaluator(
   opts: PredicateEvaluatorOptions = {}
