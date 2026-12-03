@@ -2,15 +2,9 @@
 /**
  * TJS CLI - Command line interface for Typed JavaScript
  *
- * Commands:
- *   tjs check <file>   - Parse and type check, report errors
- *   tjs run <file>     - Transpile to JS and execute
- *   tjs types <file>   - Output type metadata as JSON
- *   tjs emit <file>    - Output transpiled JavaScript
- *
- * Options:
- *   --help, -h         - Show help
- *   --version, -v      - Show version
+ * Commands, flags and paths are declared in `./args` (one table, which the parser enforces
+ * and the dispatch below is typed by); `HELP` documents them, per command, and
+ * `help-accuracy.test.ts` holds the two to each other.
  */
 
 import { check } from './commands/check'
@@ -18,6 +12,7 @@ import { run } from './commands/run'
 import { types } from './commands/types'
 import { emit } from './commands/emit'
 import { test } from './commands/test'
+import { parseArgs } from './args'
 import { SUPPRESSIBLE_CODES } from '../lang/diagnostics'
 import { exitWhenFlushed } from './exit'
 
@@ -47,17 +42,19 @@ const HELP = `
 tjs - Typed JavaScript CLI
 
 Usage:
-  tjs <command> [options] <file>
+  tjs <command> [options] <path>
 
 Commands:
-  check <path>    Parse and type check a TJS file, or every .tjs/.js in a directory
+  check <path>... Parse and type check TJS files, or every .tjs/.js in a
+                  directory. Every path given is checked, as one report with
+                  one exit code
   run <file>      Transpile and execute a TJS file
   types <file>    Output type metadata as JSON
-  emit <file>     Output transpiled JavaScript (+ docs)
-  test [file]     Run tests — the inline 'test { }' blocks of .test.tjs files (or
+  emit <path>     Output transpiled JavaScript (+ docs)
+  test [path]     Run tests — the inline 'test { }' blocks of .test.tjs files (or
                   of any .tjs file passed directly), with their imports; fails
                   when a test fails, cannot run, or nothing ran
-  convert <src>   Convert TypeScript to JS (with runtime checks)
+  convert <path>  Convert TypeScript to JS (with runtime checks)
 
   check, emit, convert and test run each file's signature examples and test
   blocks, and to run them they load the modules the file imports (.tjs, .ts
@@ -65,24 +62,21 @@ Commands:
   as importing it would: a module that writes a file, opens a server or
   starts a timer when imported does so during these commands too.
 
-Options:
+Every command:
   -h, --help      Show this help message
   -v, --version   Show version
-  --debug         Include source locations in __tjs metadata (emit command)
-  --unsafe        Strip __tjs metadata for production builds (emit command)
-  --dts           Generate .d.ts declaration file (emit command)
-  --no-docs       Suppress documentation generation (emit command)
-  --docs-dir <d>  Output docs to separate directory (emit command)
-  --jfdi          Emit even if tests fail (just fucking do it)
-  --emit-tjs      Output intermediate TJS instead of JS (convert command)
-  -o, --output <path>
-                  Output path (for emit, convert commands)
-  -t, --test-name-pattern <pattern>
-                  Test name pattern (for test command)
+
+  A flag the command does not take, or a second path given to a command that
+  takes one, is an error (exit 2) rather than ignored: a gate a typo disables
+  is not a gate. A flag that takes a value takes it as the next argument, or
+  after an equals sign (--max-warnings=0). run and types take no flags.
+
+check options:
   --max-warnings <n>
-                  Fail if more than n warnings (check command only). Lets CI gate
-                  on type degradation without making every warning fatal — same
-                  shape as eslint's flag, so a project can adopt gradually.
+                  Fail if more than n warnings. Lets CI gate on type degradation
+                  without making every warning fatal — same shape as eslint's
+                  flag, so a project can adopt gradually. The budget covers
+                  every path given.
                   Every diagnostic is printed with its code in parentheses. A
                   warning can be silenced on one line, with a reason:
                     // tjs-ignore no-unused-vars: kept for the next commit
@@ -90,23 +84,45 @@ Options:
                   Suppressed warnings are not counted; check prints how many.
                   Codes:
 ${wrapList(SUPPRESSIBLE_CODES, 18)}
-  --json          Machine-readable output (check command only): JSON Lines on
-  --format json   stdout, one {"type":"diagnostic"} record per diagnostic (file,
-                  line, column, severity, code, message, remedy), then one
-                  {"type":"summary"} record (files, counts by severity and code,
-                  suppressions, tjs version). Narration goes to stderr, and so
-                  does anything the checked code prints (its console.log, its
-                  imports', its tests'). The exit code is the same as without
-                  it. Codes: DOCS-TJS.md.
-  --verbose, -V   Verbose output. For 'check' over a DIRECTORY this turns the
-                  per-function signature narration back on; it is off by default
-                  there because the answer you want from a directory is "did
-                  anything fail?". A single file always narrates.
+  --json          Machine-readable output: JSON Lines on stdout, one
+  --format json   {"type":"diagnostic"} record per diagnostic (file, line,
+                  column, severity, code, message, remedy), then one
+                  {"type":"summary"} record for the whole run (files, counts by
+                  severity and code, suppressions, tjs version). Narration goes
+                  to stderr, and so does anything the checked code prints (its
+                  console.log, its imports', its tests'). The exit code is the
+                  same as without it. Codes: DOCS-TJS.md.
+  --verbose, -V   Narrate every function's signature. A single file always
+                  does; several paths, or a directory, do not unless asked,
+                  because the answer you want from them is "did anything fail?".
+
+emit options:
+  -o, --output <path>
+                  Output file, or directory when emitting a directory
+  --debug         Include source locations in __tjs metadata
+  --unsafe        Strip __tjs metadata for production builds
+  --dts           Generate .d.ts declaration file
+  --no-docs       Suppress documentation generation
+  --docs-dir <dir>
+                  Output docs to a separate directory
+  --jfdi          Emit even if tests fail (just fucking do it)
+  --verbose, -V   Report each file written, and passing test results
+
+convert options:
+  -o, --output <path>
+                  Output file, or directory (required) when converting one
+  --emit-tjs      Output intermediate TJS instead of JS
+  --verbose, -V   Report skipped files, and passing test results
+
+test options:
+  -t, --test-name-pattern <pattern>
+                  Run only the tests whose names match the pattern
 
 Examples:
   tjs check src/utils.tjs
   tjs check src/ --max-warnings 0
   tjs check src/ --json > diagnostics.jsonl
+  tjs check a.tjs b.tjs lib/ --json   # Several paths, one report
   tjs run examples/hello.tjs
   tjs types lib/api.tjs > api-types.json
   tjs emit src/utils.tjs > dist/utils.js
@@ -121,130 +137,56 @@ Examples:
 `
 
 async function main() {
-  const args = process.argv.slice(2)
-
-  if (args.length === 0 || args.includes('--help') || args.includes('-h')) {
+  // Every flag and path goes through the one table (`./args`): an unknown flag, a flag the
+  // command does not take, or a path it cannot use is refused there (exit 2), never ignored
+  // (#4619, #4620). Nothing below reads argv.
+  const parsed = parseArgs(process.argv.slice(2))
+  if (parsed.kind === 'help') {
     console.log(HELP)
     process.exit(0)
   }
-
-  if (args.includes('--version') || args.includes('-v')) {
+  if (parsed.kind === 'version') {
     console.log(`tjs v${VERSION}`)
     process.exit(0)
   }
-
-  // Parse flags
-  const debug = args.includes('--debug')
-  const verbose = args.includes('--verbose') || args.includes('-V')
-  const unsafe = args.includes('--unsafe')
-  const noDocs = args.includes('--no-docs')
-  const dts = args.includes('--dts')
-  const jfdi = args.includes('--jfdi')
-  const emitTJS = args.includes('--emit-tjs')
-
-  // `--json`, or `--format json` (the spelling eslint and friends use). Only `json` exists.
-  const formatIdx = args.findIndex((a) => a === '--format')
-  if (formatIdx !== -1 && args[formatIdx + 1] !== 'json') {
-    const raw = args[formatIdx + 1]
-    console.error(
-      `--format takes json; got ${
-        raw === undefined ? '(nothing)' : `'${raw}'`
-      }.\n  tjs check src/ --format json`
-    )
-    process.exit(2)
+  if (parsed.kind === 'error') {
+    console.error(parsed.message)
+    process.exit(parsed.exitCode)
   }
-  const json = args.includes('--json') || formatIdx !== -1
-
-  // Parse -o <output> option
-  const outputIdx = args.findIndex((a) => a === '-o' || a === '--output')
-  const output = outputIdx !== -1 ? args[outputIdx + 1] : undefined
-
-  // Parse --docs-dir <dir> option
-  const docsDirIdx = args.findIndex((a) => a === '--docs-dir')
-  const docsDir = docsDirIdx !== -1 ? args[docsDirIdx + 1] : undefined
-
-  // Parse -t <pattern> option for test command
-  const patternIdx = args.findIndex(
-    (a) => a === '-t' || a === '--test-name-pattern'
-  )
-  const testPattern = patternIdx !== -1 ? args[patternIdx + 1] : undefined
-
-  // `--max-warnings N` — let CI fail on type degradation without making every warning
-  // fatal, the same shape as eslint's flag so a project can adopt the checks gradually.
-  const maxWarningsIdx = args.findIndex((a) => a === '--max-warnings')
-  let maxWarnings: number | undefined
-  if (maxWarningsIdx !== -1) {
-    const raw = args[maxWarningsIdx + 1]
-    maxWarnings = Number(raw)
-    // `Number(undefined)` is NaN, and `0 > NaN` is false — so a bare `--max-warnings`,
-    // or a typo'd value, used to print "0 warnings exceeds --max-warnings NaN" and exit 1
-    // on a CLEAN file. A CI flag that fails the build when you fumble its argument is
-    // worse than no flag: the failure looks like the codebase, not the invocation.
-    if (!Number.isFinite(maxWarnings) || maxWarnings < 0) {
-      console.error(
-        `--max-warnings needs a non-negative number; got ${
-          raw === undefined ? '(nothing)' : `'${raw}'`
-        }.\n` + `  tjs check src/ --max-warnings 0`
-      )
-      process.exit(2)
-    }
-  }
-
-  // Filter out flag arguments
-  const filteredArgs = args.filter((a, i) => {
-    if (a.startsWith('--') || a.startsWith('-')) return false
-    // Skip values that follow -o, -t, or --docs-dir
-    if (
-      i > 0 &&
-      (args[i - 1] === '-o' ||
-        args[i - 1] === '--output' ||
-        args[i - 1] === '-t' ||
-        args[i - 1] === '--test-name-pattern' ||
-        args[i - 1] === '--max-warnings' ||
-        args[i - 1] === '--format' ||
-        args[i - 1] === '--docs-dir')
-    )
-      return false
-    return true
-  })
-
-  const command = filteredArgs[0]
-  const file = filteredArgs[1]
-
-  // Some commands don't require a file argument
-  const noFileRequired = ['test']
-
-  if (!file && !noFileRequired.includes(command)) {
-    console.error(`Error: No file specified for command '${command}'`)
-    console.error(`Usage: tjs ${command} <file>`)
-    process.exit(1)
-  }
+  const inv = parsed.invocation
 
   try {
-    switch (command) {
+    // Each case reads its flags as `inv.flags.<name>`, and only those its row in COMMANDS
+    // declares (a type error otherwise); `cli-args-wiring.test.ts` fails on a declared flag a
+    // case does not read, which the parser would accept and the command ignore.
+    switch (inv.command) {
       case 'check':
-        await check(file, { maxWarnings, verbose, json })
+        await check(inv.paths, {
+          maxWarnings: inv.flags.maxWarnings,
+          verbose: inv.flags.verbose,
+          json: inv.flags.json || inv.flags.format === 'json',
+        })
         break
       case 'run':
-        await run(file)
+        await run(inv.paths[0])
         break
       case 'types':
-        await types(file)
+        await types(inv.paths[0])
         break
       case 'emit':
-        await emit(file, {
-          debug,
-          unsafe,
-          output,
-          verbose,
-          noDocs,
-          dts,
-          docsDir,
-          jfdi,
+        await emit(inv.paths[0], {
+          debug: inv.flags.debug,
+          unsafe: inv.flags.unsafe,
+          output: inv.flags.output,
+          verbose: inv.flags.verbose,
+          noDocs: inv.flags.noDocs,
+          dts: inv.flags.dts,
+          docsDir: inv.flags.docsDir,
+          jfdi: inv.flags.jfdi,
         })
         break
       case 'test':
-        await test(file, { pattern: testPattern })
+        await test(inv.paths[0], { pattern: inv.flags.testNamePattern })
         break
       case 'convert': {
         // DYNAMIC, and load-bearing. `convert` reaches `emitters/from-ts`, which statically
@@ -257,13 +199,18 @@ async function main() {
         // (snowfox hit it in production); the CLI entry simply had no equivalent guard.
         // `cli-tsfree.test.ts` is now that guard.
         const { convert } = await import('./commands/convert')
-        await convert(file, { output, verbose, emitTJS })
+        await convert(inv.paths[0], {
+          output: inv.flags.output,
+          verbose: inv.flags.verbose,
+          emitTJS: inv.flags.emitTJS,
+        })
         break
       }
-      default:
-        console.error(`Error: Unknown command '${command}'`)
-        console.error(`Run 'tjs --help' for usage`)
-        process.exit(1)
+      default: {
+        // Every row of COMMANDS has a case: adding a command without one fails to compile.
+        const unhandled: never = inv
+        throw new Error(`unhandled command ${JSON.stringify(unhandled)}`)
+      }
     }
   } catch (error: any) {
     console.error(`Error: ${error.message}`)
@@ -275,7 +222,8 @@ async function main() {
   // and tests, and a module that opens a timer, a server or a socket at load kept a GREEN run
   // alive forever after it printed its answer (a failing run called `process.exit(1)` and did
   // exit). Not `run`: the program it runs may be a server, meant to keep running.
-  if (command !== 'run') await exitWhenFlushed(Number(process.exitCode ?? 0))
+  if (inv.command !== 'run')
+    await exitWhenFlushed(Number(process.exitCode ?? 0))
 }
 
 main()

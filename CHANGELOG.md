@@ -50,6 +50,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   now compiles unverified, with a `predicate-unverified` warning naming the name, and is an
   error under `TjsStrict`. It still runs as before.
 
+### Fixed
+
+- **BREAKING: every `tjs` command refuses a flag it does not take** (#4619). It used to ignore
+  one, so `tjs check src --max-warning 0` (one letter short) ran an ungated check and passed a
+  zero-warning CI gate on a tree full of warnings: a gate a typo disables is not a gate. An unknown
+  flag, or another command's flag, now exits 2 and names it and the nearest flag the command takes
+  (`unknown flag --max-warning for tjs check (did you mean --max-warnings?)`). So does a boolean
+  flag given a value (`--json=false`), a value flag given twice, and a value flag with no value.
+  Invocations that passed something the CLI never read now fail: `-r` on `emit` or `convert`
+  (both always recurse), `--verbose` on `run` or `types`, `--watch` or `--coverage` on `test`.
+  Flags are declared once, per command, in `src/cli/args.ts`; the parser, the dispatch (typed by
+  that table) and `--help` (now one section per command) cannot disagree, and
+  `src/cli/cli-args-wiring.test.ts` fails on a declared flag a command does not read. A flag
+  that takes a value also accepts `--flag=value`, which used to be ignored too.
+- **`tjs check a b` checks both** (#4620). Only the first path was read, so tooling that passed its
+  staged files to `tjs check --json` checked one of them and reported the rest clean. Every path
+  (file or directory) is checked as one run: one warning budget for `--max-warnings`, one
+  `--json` summary record, one exit code, and a file named twice is checked once. A missing path
+  is named and fails the run before anything is checked. Several paths narrate signatures only
+  with `--verbose`, as a directory does. `run`, `types`, `emit`, `convert` and `test` take one
+  path and now exit 2 on a second, which they used to drop.
+
 ## [0.14.1] — 2026-12-03
 
 > **Most of 0.14.1 comes from tosijs-native**, the first project written natively in `.tjs`.

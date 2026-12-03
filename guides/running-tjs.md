@@ -153,7 +153,9 @@ $ tjs check src/mymath.tjs
 ```
 
 Over a directory it checks every `.tjs`, `.js`, `.mjs` and `.cjs` file (not `.ts`), prints one
-line per file, and stays quiet about signatures unless you add `--verbose`.
+line per file, and stays quiet about signatures unless you add `--verbose`. Give it several
+paths, files or directories (the staged files a pre-commit hook collects, say), and it checks
+all of them as one run, with one exit status; it is quiet about signatures then too.
 
 A signature example is a test. TJS calls each function with its parameter examples and checks
 that the result equals the return example. Here `add(2, 3)` is 5, not 0:
@@ -193,7 +195,9 @@ tjs check src/ --max-warnings 0
 ```
 
 A missing or non-numeric value (`--max-warnings` alone) is a usage error: it exits with
-status 2, so a typo cannot pass for a lint failure.
+status 2, so a typo cannot pass for a lint failure. So is a flag the command does not take, a
+misspelled one included: `tjs check src/ --max-warning 0` exits 2 and suggests
+`--max-warnings`, rather than running the check without its gate.
 
 ### `tjs run`: executes, does not test
 

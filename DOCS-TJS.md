@@ -151,6 +151,10 @@ check). The exit code is the one the same command exits with without `--json`,
 tjs check src --json > diagnostics.jsonl
 ```
 
+Several paths, files or directories, are one run: one summary record covering all of them,
+and one exit code. A tool that hands `tjs check --json` the files it cares about (the staged
+files, the files a change touched) gets every one of them checked.
+
 ```json
 {"type":"diagnostic","file":"src/web.tjs","line":62,"column":28,"severity":"warning","code":"return-example-unparsed","message":"'tagsOf': its return example `{ tags: string[] }` could not be read as an example, so the return is unchecked.","remedy":"A return example is a value, a type name, or a union of them, as in a Type: `:! { id: '' } | null`."}
 {"type":"summary","files":11,"counts":{"bySeverity":{"error":0,"warning":1,"note":0},"byCode":{"return-example-unparsed":1}},"suppressed":[],"tjsVersion":"0.14.1"}

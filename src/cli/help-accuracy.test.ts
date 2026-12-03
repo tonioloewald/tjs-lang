@@ -18,15 +18,22 @@ import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import pkg from '../../package.json'
+import {
+  COMMANDS,
+  FLAGS,
+  HELP_FLAGS,
+  VERSION_FLAGS,
+  type FlagName,
+} from './args'
 
 const SOURCE = readFileSync(join(import.meta.dir, 'tjs.ts'), 'utf8')
-const HELP = SOURCE.slice(
-  SOURCE.indexOf('const HELP = `') + 'const HELP = `'.length,
-  SOURCE.indexOf(
-    '`',
-    SOURCE.indexOf('const HELP = `') + 'const HELP = `'.length
-  )
-)
+// The help the CLI PRINTS, not a slice of its source: the source holds a template with an
+// interpolation in it, and what a user reads is the output.
+const HELP = Bun.spawnSync([
+  'bun',
+  join(import.meta.dir, 'tjs.ts'),
+  '--help',
+]).stdout.toString()
 
 describe('the version is the package version', () => {
   it('is not hard-coded', () => {
@@ -47,33 +54,91 @@ describe('the version is the package version', () => {
   })
 })
 
-describe('every flag the CLI parses is documented', () => {
-  // Read the flags the argument parser actually looks for, and require each to appear in
-  // the help text. Derived rather than listed, so a new flag cannot be added without
-  // either documenting it or failing here.
-  // Scoped to flags THIS file's argument parser recognises. `src/cli/commands/test.ts`
-  // also mentions `--preload`/`--coverage`/`--bail`/`--timeout`, but those are arguments
-  // it PASSES to `bun test`, not flags it accepts from the user.
-  const parsed = [
-    ...new Set(
-      [
-        ...SOURCE.matchAll(
-          /(?:a === |args\.includes\(|args\[i - 1\] === )'(--[a-z-]+)'/g
-        ),
-      ].map((m) => m[1])
-    ),
-  ]
+/**
+ * The help lists, per command, exactly the flags that command takes (#4619).
+ *
+ * Read against the table the parser enforces (`./args`), in both directions: a flag the
+ * command accepts and the help omits is undiscoverable, and a flag the help lists under a
+ * command that refuses it fails with exit 2 for anyone who follows the help. (This used to
+ * regex the parser's `args.includes('--x')` calls out of the source, and checked only that
+ * each flag appeared SOMEWHERE in the help; there are no such calls now.)
+ */
+describe('every flag the CLI parses is documented, under its command', () => {
+  /**
+   * `<command> options:` sections: the flags on each entry line (the part before its
+   * description), and those entry heads themselves, which carry a value flag's placeholder.
+   */
+  const sections = new Map<string, Set<string>>()
+  const heads = new Map<string, string[]>()
+  let current: Set<string> | undefined
+  let currentHeads: string[] = []
+  for (const line of HELP.split('\n')) {
+    const header = /^(\w+) options:$/.exec(line)
+    if (header || line === 'Every command:') {
+      current = new Set()
+      currentHeads = []
+      sections.set(header ? header[1] : '*', current)
+      heads.set(header ? header[1] : '*', currentHeads)
+      continue
+    }
+    if (line && !line.startsWith(' ')) current = undefined
+    if (current && /^ {2}-/.test(line)) {
+      const head = line.slice(2).split(/\s{2,}/)[0]
+      currentHeads.push(head)
+      for (const m of head.matchAll(/(?<![\w-])-{1,2}[a-zA-Z][\w-]*/g))
+        current.add(m[0])
+    }
+  }
 
-  it('found flags to check — apparatus', () => {
-    expect(parsed.length).toBeGreaterThan(5)
-    expect(parsed).toContain('--max-warnings')
+  it('a flag that takes a value shows the placeholder the parser names in its errors', () => {
+    for (const [command, spec] of Object.entries(COMMANDS))
+      for (const f of spec.flags as readonly FlagName[]) {
+        const { names, value } = FLAGS[f] as {
+          names: readonly string[]
+          value?: string
+        }
+        if (!value) continue
+        const head = heads
+          .get(command)
+          ?.find((h) => h.split(/[\s,]+/).includes(names[0]))
+        expect(head, `${command} ${names[0]}`).toContain(`${names[0]} ${value}`)
+      }
   })
 
-  for (const flag of parsed) {
-    it(`${flag} appears in --help`, () => {
-      expect(HELP).toContain(flag)
+  it('found the sections — apparatus', () => {
+    expect(sections.get('check')).toContain('--max-warnings')
+    expect(sections.get('*')).toContain('--help')
+  })
+
+  it('the flags every command takes are listed once, under "Every command"', () => {
+    expect([...sections.get('*')!].sort()).toEqual(
+      [...HELP_FLAGS, ...VERSION_FLAGS].sort()
+    )
+  })
+
+  for (const [command, spec] of Object.entries(COMMANDS)) {
+    const accepted = (spec.flags as readonly FlagName[])
+      .flatMap((f) => [...FLAGS[f].names])
+      .sort()
+    if (accepted.length === 0) {
+      it(`tjs ${command} takes no flags, and the help says so`, () => {
+        expect(sections.has(command)).toBe(false)
+        const sentence = HELP.replace(/\s+/g, ' ').match(
+          /[^.]*\btake no flags\./
+        )
+        expect(sentence?.[0]).toMatch(new RegExp(`\\b${command}\\b`))
+      })
+      continue
+    }
+    it(`tjs ${command}: the help lists exactly the flags it accepts`, () => {
+      expect([...(sections.get(command) ?? [])].sort()).toEqual(accepted)
     })
   }
+
+  it('every command is in the command list, with its paths as the parser takes them', () => {
+    for (const [command, spec] of Object.entries(COMMANDS))
+      expect(HELP).toContain(`  ${command} ${spec.usage}`)
+  })
 })
 
 describe('the help text describes what commands actually do', () => {

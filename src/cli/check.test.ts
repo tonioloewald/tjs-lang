@@ -159,10 +159,10 @@ describe('tjs check', () => {
       'src/bad.tjs': `function bad(a: 2, b: 3): 0 { return a + b }\n`,
     })
     const out = join(root, 'out')
-    const proc = Bun.spawn(
-      ['bun', CLI, 'emit', join(root, 'src'), '-o', out, '-r'],
-      { stdout: 'pipe', stderr: 'pipe' }
-    )
+    const proc = Bun.spawn(['bun', CLI, 'emit', join(root, 'src'), '-o', out], {
+      stdout: 'pipe',
+      stderr: 'pipe',
+    })
     const [so, se] = await Promise.all([
       new Response(proc.stdout).text(),
       new Response(proc.stderr).text(),

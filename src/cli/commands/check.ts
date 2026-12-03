@@ -2,7 +2,8 @@
  * tjs check - Parse and type check a TJS file
  */
 
-import { statSync } from 'node:fs'
+import { existsSync, statSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { findFiles } from '../walk'
 import {
   checkFile,
@@ -48,34 +49,62 @@ export interface CheckOptions {
 }
 
 export async function check(
-  file: string,
+  paths: readonly string[],
   options: CheckOptions = {}
 ): Promise<void> {
-  let files = [file]
-  // Signature narration is OFF over a directory unless asked for. `check tjs-src` (two files)
-  // printed 59 lines, 56 of them signatures — and this is the command CI and agents run, where
-  // the answer is "did anything fail?" and every extra line is something to scroll past.
-  // `--verbose` restores it; a single file ALWAYS narrates, because there the signatures ARE
-  // the output you came for. (`--max-warnings` used to turn the single-file narration off,
-  // silently: a flag about warning budgets controlling verbosity. It does not.)
-  let narrate = true
-  if (statSync(file).isDirectory()) {
-    files = findSourceFiles(file)
-    if (files.length === 0) {
-      // Name the extensions, and point at `convert` when the directory is TypeScript.
-      // "No source files found" on a directory full of `.ts` is technically true and
-      // completely unhelpful — it reads like the path is wrong.
-      const hasTS = findFiles(file, (n) => /\.tsx?$/.test(n)).length > 0
-      console.error(
-        `No .tjs/.js/.mjs/.cjs files found in ${file}` +
-          (hasTS
-            ? `\nIt contains TypeScript. \`tjs check\` does not parse .ts — convert it first: tjs convert ${file}`
-            : '')
-      )
-      process.exit(1)
+  // EVERY path, as one report (#4620). Only the first used to be read, so tooling that passed
+  // its staged files to `tjs check --json` checked one and reported the rest as clean.
+  //
+  // Paths are expanded and validated before anything runs: a missing path, or a directory with
+  // nothing to check, is a mistake in the invocation, reported for every path at once.
+  const files: string[] = []
+  const seen = new Set<string>()
+  let invalid = false
+  for (const path of paths) {
+    if (!existsSync(path)) {
+      console.error(`No such file or directory: ${path}`)
+      invalid = true
+      continue
     }
-    narrate = options.verbose === true
+    let found = [path]
+    if (statSync(path).isDirectory()) {
+      found = findSourceFiles(path)
+      if (found.length === 0) {
+        // Name the extensions, and point at `convert` when the directory is TypeScript.
+        // "No source files found" on a directory full of `.ts` is technically true and
+        // completely unhelpful — it reads like the path is wrong.
+        const hasTS = findFiles(path, (n) => /\.tsx?$/.test(n)).length > 0
+        console.error(
+          `No .tjs/.js/.mjs/.cjs files found in ${path}` +
+            (hasTS
+              ? `\nIt contains TypeScript. \`tjs check\` does not parse .ts — convert it first: tjs convert ${path}`
+              : '')
+        )
+        invalid = true
+        continue
+      }
+    }
+    // A file named twice (directly, and through its directory) is checked, and counted
+    // against the warning budget, once.
+    for (const f of found) {
+      const key = resolve(f)
+      if (seen.has(key)) continue
+      seen.add(key)
+      files.push(f)
+    }
   }
+  if (invalid) process.exit(1)
+
+  // Signature narration is OFF over a directory, or several paths, unless asked for. `check
+  // tjs-src` (two files) printed 59 lines, 56 of them signatures — and this is the command CI,
+  // agents and pre-commit hooks run, where the answer is "did anything fail?" and every extra
+  // line is something to scroll past. `--verbose` restores it; a single file ALWAYS narrates,
+  // because there the signatures ARE the output you came for. (`--max-warnings` used to turn
+  // the single-file narration off, silently: a flag about warning budgets controlling
+  // verbosity. It does not.)
+  const narrate =
+    options.verbose === true ||
+    (paths.length === 1 && !statSync(paths[0]).isDirectory())
 
   // The warning BUDGET is for the whole run, not per file — otherwise `--max-warnings 0`
   // over a directory means something different from what it says.
