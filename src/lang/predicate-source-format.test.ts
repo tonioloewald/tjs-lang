@@ -611,6 +611,28 @@ describe('free names, aliases and thisArg (#4621, the gap GHSA-q4jm-6mqc-w3g2 na
     })
   }
 
+  it('every constructor `instanceof` admits also COMPILES and answers (review 0.14.2)', () => {
+    // Verifying is half the promise. `Date` and `Function` are shadowed in compiled code, so
+    // `v instanceof Date` verified and then threw on every call (the evaluator turned that
+    // into a silent `false` for every Date). They are bound to brand-only stand-ins now.
+    const cases: Array<[string, unknown, unknown]> = [
+      ['Date', new Date(0), {}],
+      ['Function', () => 1, {}],
+      ['Map', new Map(), {}],
+      ['RegExp', /a/, 'a'],
+      ['Error', new TypeError('x'), {}],
+      ['Array', [], {}],
+      ['Object', {}, 1],
+    ]
+    for (const [ctor, yes, no] of cases) {
+      const src = `function isIt(v) { return v instanceof ${ctor} }`
+      const { isIt } = compilePredicate(src, ['isIt'])
+      expect({ [ctor]: [isIt!(yes), isIt!(no)] }).toEqual({
+        [ctor]: [true, false],
+      })
+    }
+  })
+
   it('a constant the host vouches for (`constants`) may be read, never called or written', () => {
     const constants = new Set(['NAMES'])
     expect(
@@ -623,6 +645,41 @@ describe('free names, aliases and thisArg (#4621, the gap GHSA-q4jm-6mqc-w3g2 na
         constants,
       }).safe
     ).toBe(false)
+  })
+
+  it('`constants` is names, for a compiler that binds them; compilePredicate refuses it (review 0.14.2)', () => {
+    // Passing values threw `constants.has is not a function`; passing the Set to
+    // compilePredicate verified, and the compiled predicate then read a host GLOBAL of that
+    // name (or turned the ReferenceError into a silent false).
+    expect(() =>
+      verifyPredicate('(v) => v < LIMIT', { constants: { LIMIT: 5 } as any })
+    ).toThrow(/a Set of names .* const LIMIT = 5/)
+    ;(globalThis as any).LIMIT = 1
+    try {
+      expect(() =>
+        compilePredicate('function f(v) { return v < LIMIT }', ['f'], {
+          constants: new Set(['LIMIT']),
+        })
+      ).toThrow(/cannot be bound here/)
+    } finally {
+      delete (globalThis as any).LIMIT
+    }
+    // Declared in the source, it needs no vouching.
+    const { f } = compilePredicate(
+      'const LIMIT = 5\nfunction f(v) { return v < LIMIT }',
+      ['f']
+    )
+    expect([f!(4), f!(6)]).toEqual([true, false])
+  })
+
+  it('DOCUMENTED, NOT REFUSED: a key built at run time still reaches `constructor` (the trust gate is the control)', () => {
+    // The spec says a predicate reaches no NAME it was not given; property reads by a run-time
+    // key are not checked. When this starts failing, the route is closed: update
+    // docs/predicate-source-format.md ("The checks work on names and syntax") and the advisory.
+    const src =
+      "function f(v) { const k = ['constr', 'uctor'].join(''); return ({})[k][k] === v }"
+    expect(verifyPredicate(src).safe).toBe(true)
+    expect(compilePredicate(src, ['f']).f!(Function)).toBe(true)
   })
 })
 

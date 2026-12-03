@@ -32,6 +32,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     be held as values, and `Object`, `Array`, `String`, `Number` and `Boolean` only as the
     callback of a pure method (`[v].map(String)`).
   - A `thisArg` is refused (`[1].map(Array.of, C)` constructed `new C(1)`).
+  - `Symbol` is not a pure built-in, so `Symbol.iterator in Object(v)` is refused.
+
+  What the checks still do not cover: property reads by a key built at run time, so
+  `const k = ['constr', 'uctor'].join(''); ({})[k][k]` verifies and is `Function`. The verifier
+  is a promise to an author about their own code, not a sandbox; the trust gate is the control,
+  and `docs/predicate-source-format.md` says so. Advisory:
+  https://github.com/tonioloewald/tjs-lang/security/advisories/GHSA-q4jm-6mqc-w3g2
 
 ### Changed
 
@@ -43,12 +50,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`src/sha256.ts`, checked against `node:crypto`), because `crypto.subtle.digest` is async and
   these APIs are not.
 - **BREAKING (towards correctness).** A `Type` or `Generic` predicate that reads a name the
-  module declares is verified only when that name is a top-level `const` holding JSON data that
-  the module never visibly writes (`export const NAMES = ['a', 'b']` beside
+  module declares is verified only when that name is a top-level `const`, declared once,
+  holding a flat JSON literal (strings, numbers, booleans, `null`, or a flat array or object of
+  them), that the module mentions only as `NAMES.x`, `NAMES[k]`, `k in NAMES`, `typeof NAMES`
+  or in `export { … }` (`export const NAMES = ['a', 'b']` beside
   `predicate(x) { return NAMES.includes(x) }` stays verified). A predicate that reads anything
-  else outside itself (a constant built by a call, a `let`, a constant the module pushes to)
-  now compiles unverified, with a `predicate-unverified` warning naming the name, and is an
-  error under `TjsStrict`. It still runs as before.
+  else outside itself now compiles unverified: a constant built by a call
+  (`Object.freeze([…])`), a regex constant (`const RE = /…/; RE.test(x)`), nested data, a
+  `let`, a module helper function, or a constant the module writes, passes to a function,
+  aliases, or shadows with a parameter of the same name. The `predicate-unverified` warning
+  names the binding, states the rule and carries a remedy (also in `tjs check --json`); it is an
+  error under `TjsStrict`, and `// tjs-ignore predicate-unverified: <why>` accepts it otherwise.
+  The predicate still runs as before. (The review of this release found that the rule as first
+  written vouched for a NAME: a parameter or an alias of the same name made a predicate that
+  called caller-supplied code report `verified: true`. The scan is also linear now.)
+- `compilePredicate` refuses the `constants` option, and `verifyPredicate` refuses one that is
+  not a `Set`. Passing values threw `constants.has is not a function`; passing a `Set` to
+  `compilePredicate` verified, and the compiled predicate then read a host global of that name.
+  A `$predicate` source declares its constants itself (`const LIMIT = 5`).
 
 ### Fixed
 
@@ -103,6 +122,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `1` are the same value, so the `Type` now reads `+0 | +1` (also `+0 | 1`, and with
   `| undefined`) as `0 | 1`, as the parameter does. A value outside the set that used to pass is
   now refused. `+1.5` is still refused, in a set as anywhere else: a leading `+` marks an integer.
+- **`compilePredicate`: `v instanceof Date` and `v instanceof Function` answer** (found in this
+  release's review). Both verified, then threw on every call, because the compiled predicate
+  shadows `Date` and `Function` (effectful globals) to `undefined`; the `$predicate` evaluator
+  turned that into a silent `false` for every Date. They are bound to stand-ins that answer
+  `instanceof` and nothing else, so `Date.now()` and `Function('…')` still cannot run. The guard
+  TJS emits for a `Type` predicate was not affected.
 
 ## [0.14.1] — 2026-12-03
 

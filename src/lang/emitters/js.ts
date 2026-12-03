@@ -1924,7 +1924,12 @@ export function transpileToJS(
       `TjsStrict: ${
         unverified.length
       } predicate(s) could not be verified:\n${unverified
-        .map((p) => `  ${predicateMsg(p)}`)
+        .map(
+          (p) =>
+            `  ${predicateMsg(p)}${
+              p.remedy ? `\n    ${p.remedy.replace(/\n/g, '\n    ')}` : ''
+            }`
+        )
         .join('\n')}`
     )
   }
@@ -1934,6 +1939,7 @@ export function transpileToJS(
       severity: 'warning',
       ...declarationLoc(originalSource, p.kind, p.name),
       message: predicateMsg(p),
+      ...(p.remedy ? { remedy: p.remedy } : {}),
     })
   const predicateReport = preprocessed.predicates.length
     ? preprocessed.predicates

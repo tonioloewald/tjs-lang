@@ -180,8 +180,9 @@ export interface Capabilities {
      *     what it was sent;
      *   - derive its cache key from `canonical` (and everything else that decides the
      *     result: collection, limit, the caller if results depend on who asks), never
-     *     from the `key` it was handed. `canonical` itself, or SHA-256 of it: `key`,
-     *     even recomputed, is a 32-bit FNV-1a hash an offline search can collide.
+     *     from the `key` it was handed: the guest chooses `key`. `canonical` itself, or
+     *     `predicateKey(canonical)` (its SHA-256, since 0.14.2; it was a 32-bit hash an
+     *     offline search could collide).
      *
      * **Optional by design.** A store that can't evaluate predicates simply doesn't
      * implement this, and the guest filters with the ordinary `filter` atom — the
@@ -7738,8 +7739,9 @@ const rows = storeQueryWhere({ collection: 'users', predicate: adultPredicate })
 agent chooses every field, and `key`, `ast` and `entry` need not match `canonical`. So a
 store evaluates only predicates it can re-verify (a `canonical` it recognizes, or an AST
 its own evaluator interprets), never compiles code from what it was sent, and caches on
-`canonical` (plus collection and limit), never on the `key` it was handed — `key` is a
-32-bit hash, collidable even when recomputed.
+`canonical` (plus collection and limit), never on the `key` it was handed — the agent
+chooses `key`. Recompute it with `predicateKey(canonical)` (SHA-256 since 0.14.2; before, a
+32-bit hash an offline search could collide).
 
 Requires a store that implements `queryPredicate`. If it doesn't, this fails with a
 message pointing at the ordinary `storeQuery` + `filter` path rather than silently

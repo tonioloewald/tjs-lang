@@ -77,7 +77,7 @@ import type {
 // canary (`bootstrap.test.ts`), where a bare `parse` is the TJS parser's own — so the
 // type-expression readers got the wrong parser and rejected every example.
 import { parse as parseJS } from 'acorn'
-import { emitVerifiedPredicate, formatPredicateDiagnostics } from './predicate'
+import { emitVerifiedPredicate, type PredicateDiagnostic } from './predicate'
 import { moduleJsonConstants } from './module-constants'
 import type { PredicateVerification } from './types'
 import { typeSignatureFor } from './type-signature'
@@ -121,15 +121,54 @@ function verifiedGuardExpr(
     report?.push({ name, kind, verified: true })
     return r.code!
   }
-  report?.push({
-    name,
-    kind,
-    verified: false,
-    // The verifier names the synthesized entry `__pred_<Name>`; surface the
-    // declaration name in the user-facing reason instead.
-    reason: formatPredicateDiagnostics(r.diagnostics).replace(/__pred_/g, ''),
-  })
+  report?.push({ name, kind, verified: false, ...typePredicateReason(r) })
   return null
+}
+
+/**
+ * The verifier speaks to a `$predicate` cluster ("not declared in this predicate… the source's
+ * functions and constants"), but a TJS predicate is verified alone, so to its author a module
+ * constant or helper IS declared (review 0.14.2, M3). Say what the rule is for a Type predicate
+ * and how to meet it; drop the line:column, which points into the synthesized wrapper.
+ */
+function typePredicateReason(r: { diagnostics: PredicateDiagnostic[] }): {
+  reason: string
+  remedy?: string
+} {
+  const moduleNames = new Set<string>()
+  let regex = false
+  const lines = r.diagnostics.map((d) => {
+    const free =
+      /^'([\w$]+)' is not declared in this predicate/.exec(d.message) ??
+      /^unknown reference '([\w$]+)'/.exec(d.message)
+    if (free) {
+      moduleNames.add(free[1]!)
+      return `'${free[1]}' is not something a Type predicate can read: it may use its parameters and locals, the pure built-ins, and a module constant only if it is a top-level const holding a flat JSON literal that the module only reads`
+    }
+    if (/^regex /.test(d.message)) regex = true
+    return d.message.replace(/__pred_/g, '')
+  })
+  const remedy: string[] = []
+  if (moduleNames.size)
+    remedy.push(
+      'A Type predicate is verified on its own, so it can read a module binding only when',
+      'the binding cannot change or hold a function: a top-level const, declared once, holding',
+      'a flat JSON literal (strings, numbers, booleans, null, or a flat array or object of them),',
+      'that the module only reads (NAMES.includes(x), NAMES[k], k in NAMES):',
+      "  const NAMES = ['a', 'b']     // not Object.freeze([...]), not nested, not a regex",
+      "  Type Name 'a' { predicate(x) { return NAMES.includes(x) } }",
+      'Move a helper function into the predicate body. Or accept a plain-function predicate:',
+      `  // tjs-ignore predicate-unverified: <why>`
+    )
+  if (regex && !moduleNames.size)
+    remedy.push(
+      'Or accept a plain-function predicate:',
+      `  // tjs-ignore predicate-unverified: <why>`
+    )
+  return {
+    reason: lines.join('; '),
+    ...(remedy.length ? { remedy: remedy.join('\n') } : {}),
+  }
 }
 
 export function transformTryWithoutCatch(source: string): string {

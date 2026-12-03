@@ -115,6 +115,8 @@ This file is a navigation index for AI agents. It does not contain the docs them
 - `src/lang/linter.ts` — static analysis over the user's source (scope-correct unused vars, unreachable code, safe-assign for annotated `let`s, `dict-default-excess-key`) and `// tjs-ignore <rule>: <reason>`. `no-explicit-new` was retired in 0.14.1.
 - `src/lang/diagnostics.ts` — `DIAGNOSTIC_CODES`, the one table of diagnostic codes (compiler, lint, test, error), and the structured `Diagnostic` every warning site builds.
 - `src/lang/tjs-ignore.ts` — `// tjs-ignore <code>: <reason>` suppression, shared by `lint()` and `tjs check`.
+- `src/lang/module-constants.ts` — `moduleJsonConstants`: the module constants a TJS `Type`/`Generic` predicate may read (top-level, flat JSON literal, only read), passed to the verifier as `constants`.
+- `src/sha256.ts` — synchronous, dependency-free SHA-256 for `predicateKey` (checked against `node:crypto`).
 - `src/redos.ts` — dependency-free ReDoS star-height detector (`reDoSRisk`). Since 0.14.0 it guards only OUR regexes (`src/self-redos.test.ts`): guest and predicate regexes run on the VM's linear engine instead, because recognising dangerous shapes is never complete (`/a*a*c/` passed it).
 - `src/vm/regex.ts` — the VM's own regex engine: a Pike VM, linear in input × pattern, every unit of work metered (closure visits, capture copies, class probes, compilation) and every pattern-sized quantity capped. Runs guest regexes (AJS) and `compilePredicate` regexes. `src/vm/regex-folds.ts` is its GENERATED case-fold table (`bun run build:regex-folds`, freshness-checked).
 - `src/vm/string-methods.ts` — `replace`/`replaceAll`/`match`/`search`/`split`, implemented by the VM over that engine and charged exactly.
@@ -125,6 +127,7 @@ This file is a navigation index for AI agents. It does not contain the docs them
 - `src/lang/declared-classes.ts` — one rule for `new X` on a locally declared class, shared by converter and validator.
 - `src/lang/differences.ts` — the TJS-vs-TypeScript difference table as DATA; every row is executed against `tsc` and TJS.
 - `scripts/build-differences.ts` — renders that table to `docs/tjs-vs-typescript.md`; pure `render()` plus an `import.meta.main`-guarded write.
+- `src/cli/args.ts` — the `tjs` command line as a table: every flag and command declared once; an unknown flag exits 2 with the nearest spelling.
 - `src/cli/port.ts` — safe port reclaim: listeners only, identity by command line, never signals its own pid, refuses by default.
 - `src/cli/warnings.ts` — shared warning formatting for `tjs emit`/`run`/`convert`.
 - `src/cli/check-report.ts` — `tjs check`'s findings for one file as data (diagnostics with codes and lines, suppressions); rendered human or `--json`.

@@ -65,11 +65,14 @@ export interface VerifyPredicateOptions {
    */
   knownPredicates?: Set<string>
   /**
-   * Names declared OUTSIDE the source that the caller vouches are bound to JSON data (TJS passes
-   * a module's top-level `const NAME = <JSON literal>` bindings that nothing in the module writes,
-   * so a `Type` predicate can read `NAMES.includes(x)`). The predicate may read them; calling or
-   * writing one is refused. Every other name the source does not declare must be a pure built-in
-   * (#4621).
+   * Names declared OUTSIDE the source that the caller vouches are bound to flat JSON data in the
+   * scope where the OUTPUT runs. For a compiler that places `emitVerifiedPredicate`'s output
+   * beside those bindings: TJS passes a module's constants (`moduleJsonConstants`), so a `Type`
+   * predicate can read `NAMES.includes(x)`. The predicate may read them; calling or writing one
+   * is refused. Every other name the source does not declare must be a pure built-in (#4621).
+   * `compilePredicate` and the `$predicate` evaluators refuse it: their output runs in its own
+   * scope, where a vouched name would resolve to a host global. A `$predicate` source declares
+   * its constants itself.
    */
   constants?: Set<string>
 }
@@ -147,6 +150,18 @@ const CALLBACK_ONLY: ReadonlySet<string> = new Set([
  * Standard constructors allowed on the right of `instanceof`, which reads their `prototype` and
  * calls nothing of the predicate's choosing (`v instanceof Date`, `v instanceof Map`).
  */
+/** For a shadowed global `instanceof` admits: answers `instanceof`, and nothing else. */
+const instanceofOnly = (ctor: abstract new (...args: any[]) => unknown) =>
+  Object.freeze(
+    Object.create(null, {
+      [Symbol.hasInstance]: { value: (v: unknown) => v instanceof ctor },
+    })
+  )
+const INSTANCEOF_STAND_INS: Readonly<Record<string, unknown>> = {
+  Date: instanceofOnly(Date),
+  Function: instanceofOnly(Function),
+}
+
 const INSTANCEOF_CONSTRUCTORS: ReadonlySet<string> = new Set([
   'Object',
   'Array',
@@ -836,6 +851,12 @@ function verifyWith(
   })
   const holdsFresh = (name: string) =>
     literalBound.has(name) && declarations.get(name) === 1 && !rebound.has(name)
+  if (opts.constants !== undefined && !(opts.constants instanceof Set))
+    throw new TypeError(
+      'verifyPredicate: `constants` is a Set of names a compiler binds beside the output ' +
+        "(new Set(['LIMIT'])), not their values; a $predicate source declares its constants " +
+        'itself: const LIMIT = 5'
+    )
   const constants = opts.constants ?? new Set<string>()
 
   const isRegexValue = (arg: any) =>
@@ -1630,6 +1651,12 @@ function compileVerified(
   // Through the funnel, FIRST: `--fuel < 0` is never true for NaN, so an unvalidated budget
   // was no budget at all (0.14.0 final re-review 12, B-1).
   const budget = budgetOption('fuel', opts.fuel, DEFAULT_PREDICATE_FUEL)
+  if (opts.constants?.size)
+    throw new Error(
+      'compilePredicate: `constants` cannot be bound here (the compiled predicate runs in its ' +
+        'own scope, so a vouched name would read a host global of that name); declare the ' +
+        'constant in the source: const LIMIT = 5'
+    )
   const regexes = new RegexCompiler(source.length)
   const result = verifyWith(source, opts, regexes)
   if (!result.safe)
@@ -1679,7 +1706,16 @@ function compileVerified(
     },
   }
   const rx = (k: number) => hostRegex(lowered.regexes[k], regexMeters)
-  const raw = factory(fuelHook, rx, ...shadowed.map(() => undefined))
+  // `Date` and `Function` are effectful globals, so they are shadowed, but the verifier admits
+  // both on the right of `instanceof`; shadowed to `undefined`, that verified and then threw on
+  // every call (review 0.14.2). They get brand-only stand-ins: `instanceof` works and nothing
+  // else does (no `Date.now()`, no `new Date()`, no `Function('…')`), so a verifier gap still
+  // reaches neither the clock nor the code constructor.
+  const raw = factory(
+    fuelHook,
+    rx,
+    ...shadowed.map((g) => INSTANCEOF_STAND_INS[g])
+  )
 
   // Each top-level call gets a fresh budget; inner composed calls share it.
   // A stack overflow (deep recursion past the JS frame limit before fuel runs

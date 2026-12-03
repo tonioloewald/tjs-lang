@@ -161,7 +161,9 @@ of literals of different types is a union of their types:
 - `0 | null` accepts any integer, or `null`;
 - `'on' | 'off' | undefined` accepts only `'on'`, `'off'` or `undefined`, in any order:
   `null` and `undefined` do not count as members, so the set stays closed, and `| null`
-  adds `null` the same way. `| undefined` does not admit `null`, nor `| null` `undefined`.
+  adds `null` the same way. `| undefined` does not admit `null`, nor `| null` `undefined`;
+- `'on' | undefined` accepts any string, or `undefined`: a set needs two literals, so a
+  single literal is an example, as it is everywhere else.
 
 ```tjs:inline
 function setMode(m: 'on' | 'off') { return m }

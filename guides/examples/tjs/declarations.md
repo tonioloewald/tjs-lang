@@ -201,6 +201,28 @@ and avoid regex literals. Then TJS compiles the predicate to a guard with a step
 no input can make validation hang. A predicate that breaks those rules still works, as a
 plain function, and `tjs check` warns that it is not bounded.
 
+A predicate is checked on its own, so the only module bindings it can read are ones that
+cannot change or hold a function: a top-level `const`, declared once, holding a flat JSON
+literal (strings, numbers, booleans, `null`, or a flat array or object of them), that the
+module only reads (`SIZES.includes(x)`, `SIZES[k]`, `k in SIZES`):
+
+```tjs:inline {"view": "code"}
+const SIZES = ['S', 'M', 'L']
+
+Type Size {
+  example: 'M'
+  predicate(x) { return SIZES.includes(x) }
+}
+
+console.log(Size.check('M'), Size.check('XL'))   // true false
+```
+
+`Object.freeze([...])` (a call), a regex, nested data, a helper function, or a constant the
+module also passes around or shadows with a parameter of the same name all make the predicate
+a plain function, and the warning says which name and what to write instead (0.14.2). Move a
+helper into the predicate body, or accept the plain function with
+`// tjs-ignore predicate-unverified: <why>`.
+
 Why not regex: the guard is emitted as self-contained JavaScript, so a regex in it would run
 on the host's own regex engine, which can take a very long time on some inputs (`/a*a*c/` on
 a long string of `a`s). `Email` uses string methods for that reason. The library route,

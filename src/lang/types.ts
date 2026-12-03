@@ -196,6 +196,8 @@ export interface PredicateVerification {
   verified: boolean
   /** When `!verified`, the verifier's reason(s). */
   reason?: string
+  /** When `!verified`, how to make it verifiable (or accept that it is not), as a worked example. */
+  remedy?: string
 }
 
 /** Source map for debugging */

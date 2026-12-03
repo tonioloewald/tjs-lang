@@ -265,7 +265,9 @@ require one, declare a `Type` with a predicate that checks the length and each p
 - otherwise it is a **union of types**: `0 | ''` accepts any integer or any string, because
   a set needs every member to be the same type;
 - `| undefined` makes a member **optional**, and `| null` makes it **nullable**. Neither
-  counts as a member of a set: `'S' | 'M' | undefined` is `'S'`, `'M'`, or absent.
+  counts as a member of a set: `'S' | 'M' | undefined` is `'S'`, `'M'`, or absent. A set
+  needs two literals, so `'S' | undefined` is any string, or absent: one literal is an
+  example, as it is everywhere else.
 
 ```tjs:inline
 function order(item: {

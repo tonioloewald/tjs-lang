@@ -27,6 +27,18 @@ history stays in git.
 | [madroidmaq/mlx-omni-server#129](https://github.com/madroidmaq/mlx-omni-server/issues/129) · Virta #2394 | `MLX_VLM_ONLY_MODELS = {"gemma4"}` gates vision to **one architecture**; every other VLM falls through to `mlx_lm` and fails with `Model type <arch> not supported` — naming the model, not the routing decision that caused it.                                                                                                                         | None. Recorded in `docs/mlx-setup.md` as gate 2 of 3, with the full 4-combination matrix so nobody re-runs the investigation.                                                                                                                                               | Routing derives from `mlx_vlm`'s own registry, or the error names the gate. Until then, VLM choice on this backend is not free.                                                                            |
 | [cubist38/mlx-openai-server#320](https://github.com/cubist38/mlx-openai-server/issues/320) · Virta #2395 | `--model-type multimodal` starts, lists the model, then fails at generation with `BatchGenerator.__init__() got an unexpected keyword argument 'kv_bits'` — dependency skew, surfacing only after everything says the setup is correct.                                                                                                                  | None. This server otherwise got **furthest**: it accepts the standard OpenAI image block and its `/v1/models` actually lists the model, so it is the one to re-test first when this lands.                                                                                  | `kv_bits` skew resolved upstream. Then re-evaluate it as the vision backend ahead of mlx-omni-server.                                                                                                      |
 
+## tosijs-coding-practices — shared tools ignore unknown flags
+
+**Virta:** #4700 (ours) · tosijs-coding-practices #4699 (filed 2026-12-04, from the 0.14.2
+pre-release review).
+
+`tools/weekly-maintenance.ts` and `tools/attest.ts` read their flags with
+`process.argv.includes(…)`, so a misspelled flag is ignored: `--dry-run` (for `--dry`) runs the
+weekly maintenance for real and writes to every enrolled board, and `--verfy` attests instead of
+verifying. The same class tjs-lang closed in its own CLI in 0.14.2 (#4619). No local
+workaround: we pass the flags those tools document, and `release:ready` calls `attest.ts` with
+none. Remove this entry when #4699 ships.
+
 ## tosijs-coding-practices — one canonical safe-port-reclaim
 
 **Virta:** #2397

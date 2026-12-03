@@ -85,15 +85,29 @@ itself, such as a local counter, and write properties of an object or array lite
 (`const o = {}; o.k = v`), but no other object.
 
 **Names.** Every name a predicate uses is one it declares (a parameter, a local, a function or
-constant of the source), a name the host vouches for (`knownPredicates`, and `constants`: TJS
-passes a module's JSON-data constants, so a `Type` predicate can read `NAMES.includes(x)`), or a
-pure built-in: `undefined`, `NaN`, `Infinity`, the pure globals and namespaces listed under
+constant of the source), a name the host vouches for (`knownPredicates`, and `constants`, below),
+or a pure built-in: `undefined`, `NaN`, `Infinity`, the pure globals and namespaces listed under
 **Calls**, and the standard constructors on the right of `instanceof` (`v instanceof Map`). Any
 other name is refused, whether it is called, read or passed (0.14.2; before, a name was checked
 only against the effectful list, so `[['x']].map(Bun.spawnSync)` verified). `Math` and `JSON`
 are used only as `Math.max(…)`, `JSON.parse(…)`; `Object`, `Array`, `String`, `Number` and
 `Boolean` may also be passed as the callback of a pure method (`[v].map(String)`), but not held
 as a value, which would hand over their statics through a name the checks do not follow.
+
+**`constants`** is a `Set` of names, for a compiler that places the verified output beside the
+bindings those names refer to. It is how a TJS `Type` predicate reads a module constant: a TJS
+predicate is verified on its own, so to the verifier the module's bindings are names it did not
+declare. TJS vouches for a module binding only where a name cannot stand for anything else: a
+top-level `const`, declared once, holding a flat JSON literal (strings, numbers, booleans, `null`,
+or a flat array or object of them; not a call such as `Object.freeze([…])`, not a regex, nothing
+nested), that the module mentions only as `NAMES.x`, `NAMES[k]`, `k in NAMES`, `typeof NAMES` or
+in `export { … }`. Any other mention (a parameter or local of the same name, an alias, an
+argument) may be another binding or hands the object to code the scan does not follow, so the
+predicate is reported unverified instead (0.14.2). One thing a single-module scan cannot see: a
+module that imports the constant and writes it (`NAMES.includes = f` in another file). A
+`$predicate` source has no such binding to read: it declares its constants itself
+(`const LIMIT = 5`), and `compilePredicate` refuses `constants`, because its output runs in its
+own scope, where a vouched name would read a host global.
 
 These are refused, with a diagnostic naming the line and column:
 
@@ -106,7 +120,7 @@ These are refused, with a diagnostic naming the line and column:
 | `import()`, `with`, `debugger` | `import()` loads a module and runs it; `with` makes every name dynamic, so nothing inside can be checked | |
 | assigning to, `++`/`--` on, or `delete` of anything not declared inside the predicate (a global, a module binding, a property of either, or a property of a call's result), including through destructuring (`[count] = [1]`) | a side effect | a local copy |
 | writing a property of anything but an object or array literal the predicate created: its argument (`v.seen = true`), a local holding an outside object (`const p = Object.getPrototypeOf({}); p.x = 1`), a local that was rebound, or a property of a property (`o.t.x = 1`) | it changes the caller's value, a constant, or a host object | `const o = { ...v }; o.seen = true` |
-| a name the source does not declare that is not a pure built-in (`Bun`, `Reflect`, `Deno`, `RegExp`, a host's own globals) | it reaches whatever the host put there | declare it, or pass it in `constants` if it is JSON data |
+| a name the source does not declare that is not a pure built-in (`Bun`, `Reflect`, `Deno`, `RegExp`, a host's own globals) | it reaches whatever the host put there | declare it in the source (`const LIMIT = 5`) |
 | `Math.random`, or an `Object` static that changes its argument, used as a value (`[0].map(Math.random)`, `[T].map(Object.freeze)`, `const { assign } = Object`), and a namespace member chosen at run time (`Object[k]`) | the method it is passed to calls it all the same | call it directly, where the call rules apply |
 | a `thisArg` (`[1].map(f, x)`, `Array.from(xs, f, x)`) | a predicate has no `this`, and a builtin passed as the callback can read it: `[1].map(Array.of, C)` constructs `new C(1)` | |
 | reading a module binding that is assigned anywhere in the source | the answer would depend on when it is asked | a `const` that nothing writes |
@@ -152,12 +166,16 @@ only when it is called, unless the source declares that name itself (a parameter
 `document` is the caller's document, not the global).
 
 The checks work on names and syntax, not on values. Every name is declared or listed, and every
-write lands on an object the predicate created, so a predicate reaches nothing the host did not
-put in its source or hand it (0.14.2). Property reads other than `constructor`, `__proto__` and
-`prototype` are not checked, though: a function the VALUE carries can be passed to a pure method
-as a callback and called (JSON data carries none), and a key chosen at run time (`obj[k]`) can
-still reach what `constructor` names. That is enough to catch an author's mistakes, and it is not
-enough to contain an author who is trying to get out. See [Trust](#trust).
+write lands on an object the predicate created, so a predicate reaches no NAME the host did not
+put in its source or hand it (0.14.2). That is not the same as reaching nothing: property reads
+other than `constructor`, `__proto__` and `prototype` are not checked. A function the VALUE
+carries can be passed to a pure method as a callback and called (JSON data carries none), and a
+key built at run time reaches what `constructor` names:
+`const k = ['constr', 'uctor'].join(''); ({})[k][k]` verifies, and is `Function`. That is
+enough to catch an author's mistakes, and it is not enough to contain an author who is trying to
+get out, which is why only registered sources run (see [Trust](#trust)).
+`src/lang/predicate-source-format.test.ts` pins that route as documented and not refused, so it
+fails, and this paragraph has to change, the day it is closed.
 
 ## Regular expressions
 
@@ -408,6 +426,9 @@ requirement, and carrying predicates as a serialized AST rather than source. See
   literal the predicate created: changing its argument, or an outside object through a local,
   is refused. `Math.random` and the `Object` statics that change their argument are refused as
   values, not only as calls; `Math` and `JSON` are refused as values; and a `thisArg` is refused.
+  `constants` must be a `Set` of names, and `compilePredicate` refuses it. `v instanceof Date`
+  and `v instanceof Function` compile and answer; before, they verified and then threw on every
+  call.
 - **0.14.1**: the arrow form is accepted. Top-level statements other than declarations are
   refused, and top-level initializers are verified (before, only function declarations were
   checked, so `const t = Math.random()` beside them passed). `async` functions and generators
