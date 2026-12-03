@@ -25,9 +25,9 @@ import { tjs } from './index'
  * Each emitted module carries its own preamble, so two of them in one scope declare
  * everything twice. Rather than DELETE the library's — which would leave it reaching for a
  * `__tjs_rt` that the other module populated for its own needs, and `__tjs_rt.Type` really
- * is absent from a module that declares no types — its runtime object is RENAMED, and only
- * the genuinely-shared bindings (`__tjs` and the ambient aliases) are dropped. That is much
- * closer to what two real modules get: two preambles, one per file.
+ * is absent from a module that declares no types — its runtime objects (`__tjs_rt` and
+ * `__tjs`) are RENAMED, and only the ambient aliases, which would collide, are dropped. That is
+ * much closer to what two real modules get: two preambles, one per file.
  *
  * The predecessor was `libJs.replace(/^const __tjs[\s\S]*?;\n/m, '')`, which worked only
  * while the preamble's first statement was single-line. Once it became an IIFE the lazy
@@ -36,13 +36,19 @@ import { tjs } from './index'
  */
 function isolateLib(js: string): string {
   const kept = js.split('\n').filter(
-    (l) =>
-      !l.startsWith('const __tjs = ') &&
-      !/^const __tjs(ToBool|SwKey) =/.test(l) &&
-      // the ambient-alias line, which would duplicate the other module's
-      !/^const \w+ = __tjs_rt\.\w+;/.test(l)
+    // the ambient-alias line, which would duplicate the other module's
+    (l) => !/^const \w+ = __tjs_rt\.\w+;/.test(l)
   )
-  return kept.join('\n').replace(/\b__tjs_rt\b/g, '__tjs_rt_lib')
+  // The library keeps its OWN `__tjs`, renamed. It used to borrow the importing module's, but
+  // each module emits only the helpers it uses: since 0.14.1 skips `toBool` where an operand is
+  // provably primitive (#3), the importer's subset can lack one the library's predicate calls,
+  // and the borrow threw `__tjs.toBool is not a function` wherever no global runtime is
+  // installed (CI). `globalThis.__tjs` (preceded by a dot) is left alone.
+  return kept
+    .join('\n')
+    .replace(/\b__tjs_rt\b/g, '__tjs_rt_lib')
+    .replace(/\b__tjs(ToBool|SwKey)\b/g, '__tjs$1_lib')
+    .replace(/(?<![.\w$])__tjs\b(?![\w$])/g, '__tjs_lib')
 }
 
 /** Transpile two modules and link them by hand — no filesystem, no import resolution. */
