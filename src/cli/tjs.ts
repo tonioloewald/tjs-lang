@@ -59,6 +59,12 @@ Commands:
                   when a test fails, cannot run, or nothing ran
   convert <src>   Convert TypeScript to JS (with runtime checks)
 
+  check, emit, convert and test run each file's signature examples and test
+  blocks, and to run them they load the modules the file imports (.tjs, .ts
+  and .js files, and packages). Loading a module executes its top-level code,
+  as importing it would: a module that writes a file, opens a server or
+  starts a timer when imported does so during these commands too.
+
 Options:
   -h, --help      Show this help message
   -v, --version   Show version
