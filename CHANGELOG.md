@@ -90,9 +90,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   unannotated `let x = null` is an info note, not a counted warning (#4565); `unsafe`, `Date(…)` and
   `new Function` warn once per use rather than once per file (#4585). `result.warnings` strings now
   begin `Line N:`, and every human diagnostic line ends with its code in parentheses.
-- **BREAKING for runtimes without ES2022 class static blocks** (Safari before 16.4, Node before
-  16.11): emitted classes with polymorphic constructors use `static {}` blocks, so every line stays
-  where it was written (#4564); the internal `P$ctor$N` helpers no longer exist.
+- **BREAKING for runtimes without ES2022 class static blocks and private methods** (Safari before
+  16.4, Node before 16.11): a polymorphic class's second and later constructors are emitted in place
+  as `static {}` blocks and private static methods, so every line stays where it was written
+  (#4564); the internal `P$ctor$N` helper functions no longer exist (type errors still name a
+  variant `P$ctor$N`).
+- **BREAKING: a polymorphic class's second and later constructors behave as constructors.** An
+  object their body returns is now the result, as for the first constructor (0.14.0 discarded it and
+  returned a half-built instance), so one can delegate: `constructor(s: '') { return Temp(Number(s))
+  }`. `new.target` is the class and `arguments` are the call's (0.14.0: `undefined` and empty).
+  `this.#field` in one is a compile error naming the field; reading another instance's private field
+  now works.
 - **`tjs check`, `emit`, `convert` and `test` execute a file's imports** (#40, #4583; review M6). To
   run its signature examples and test blocks they load the modules it imports, `.tjs`, `.ts` and
   `.js` files and packages, which runs their top-level code: a module that writes a file, opens a
@@ -189,6 +197,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Every constructor of a polymorphic class checks its own parameters again.** The line-number fix
+  for polymorphic constructors (#4564), made earlier in 0.14.1's development and never released,
+  rewrote constructors after the first in a form the emitter does not validate. Only the
+  dispatcher's quick check ran, so `Temperature({ value: 300, unit: 'K' })` built a Temperature
+  where 0.14.0 returned `Expected "C" | "F" for '…Temperature$ctor$2.reading.unit'`. They are now
+  private static methods, checked in full like any method, and their errors name the exact line. The
+  doc site's headless check found it, not a test: the language book's `tjs:inline` examples were
+  only ever transpiled. They now run in the suite (`src/doc-snippets.test.ts` covers
+  `guides/language/`).
+- **A class whose body mentions `constructor(`** (in a string, a comment, a call such as
+  `this.constructor(x)`, or a nested class expression) **is no longer treated as having several
+  constructors.** That cut the class apart and failed with `Unterminated string constant`, or lost
+  code. Affected 0.14.0.
 - **`tjs check`, `tjs test`, `tjs emit` and `tjs convert` exit when they finish**, even when a
   module the file imports (or the file itself) leaves a timer, server or socket open (review M1). A
   green run used to print its result and then hang until killed, so a `tjs check src` CI gate or a
