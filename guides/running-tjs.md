@@ -197,7 +197,10 @@ tjs check src/ --max-warnings 0
 A missing or non-numeric value (`--max-warnings` alone) is a usage error: it exits with
 status 2, so a typo cannot pass for a lint failure. So is a flag the command does not take, a
 misspelled one included: `tjs check src/ --max-warning 0` exits 2 and suggests
-`--max-warnings`, rather than running the check without its gate.
+`--max-warnings`, rather than running the check without its gate. `-v` (`--version`) counts
+only alone or before the command (`tjs -v`). After one it exits 2 and asks whether you meant
+`-V` (`--verbose`), so `tjs check src/ --max-warnings 0 -v` cannot print a version and pass.
+`--help` works before or after the command.
 
 ### `tjs run`: executes, does not test
 
@@ -214,6 +217,20 @@ about whether a file is correct: the broken `add` above runs happily. Check firs
 ```bash
 tjs check broken.tjs && tjs run broken.tjs
 ```
+
+Everything after the file belongs to the program, flags and `--` included; `tjs` reads none of
+it. The program finds its arguments in `process.argv`, which is the command line exactly as
+typed. It is not shortened to look like `bun app.tjs`:
+
+```text
+$ tjs run app.tjs input.txt --port 3000
+process.argv: [<bun>, <path to tjs>, 'run', 'app.tjs', 'input.txt', '--port', '3000']
+```
+
+So the program's own arguments are the ones after its path, and a `--` after the file reaches
+the program as one of them. `run` takes no flags of its own; a flag before the file
+(`tjs run --port 3000 app.tjs`) is refused with exit 2. A `--` before the file just marks
+where tjs's arguments end, so the next argument is the file even if it starts with `-`.
 
 ### `tjs test`: test blocks in one file
 

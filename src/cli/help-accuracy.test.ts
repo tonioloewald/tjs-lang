@@ -74,7 +74,7 @@ describe('every flag the CLI parses is documented, under its command', () => {
   let currentHeads: string[] = []
   for (const line of HELP.split('\n')) {
     const header = /^(\w+) options:$/.exec(line)
-    if (header || line === 'Every command:') {
+    if (header || line === 'Help and version:') {
       current = new Set()
       currentHeads = []
       sections.set(header ? header[1] : '*', current)
@@ -110,10 +110,22 @@ describe('every flag the CLI parses is documented, under its command', () => {
     expect(sections.get('*')).toContain('--help')
   })
 
-  it('the flags every command takes are listed once, under "Every command"', () => {
+  it('help and version are listed once, under "Help and version"', () => {
     expect([...sections.get('*')!].sort()).toEqual(
       [...HELP_FLAGS, ...VERSION_FLAGS].sort()
     )
+  })
+
+  it('says where --version is accepted, and that run hands on what follows its file', () => {
+    // 0.14.2 review: `-v` after a command is refused (it is most likely `-V`), and after
+    // `run`'s file every argument is the program's (M2). Both are what a user needs to know
+    // to read the exit 2, and neither is visible from the flag table.
+    const prose = HELP.replace(/\s+/g, ' ')
+    expect(prose).toMatch(
+      /--version Show the version: alone or before the command only/
+    )
+    expect(prose).toMatch(/Everything after run's file goes to the program/)
+    expect(prose).toMatch(/process\.argv/)
   })
 
   for (const [command, spec] of Object.entries(COMMANDS)) {

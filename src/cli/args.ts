@@ -11,6 +11,18 @@
  *   - a path a one-path command cannot use is exit 2. `tjs check a b` checked `a` and ignored
  *     `b`, so tooling that passed its staged files checked the first one; `check` now takes
  *     every path, and the others refuse a second one instead of dropping it.
+ *   - `-v`/`--version` counts only alone or before the command. Honoured anywhere, it made
+ *     `tjs check src --max-warnings 0 -v` (meaning `-V`, --verbose) print the version and exit
+ *     0, the same typo-disables-the-gate failure by another route. After a command it is an
+ *     unknown flag, with that hint. `--help` still works before or after the command, as is
+ *     conventional: no flag is a one-letter slip from `-h` the way `-V` is from `-v`.
+ *
+ * `run` is the exception that hands arguments on (`passthrough`): its file ENDS tjs's own
+ * arguments, and everything after it is the program's, flags, `--` and `-v` included, which
+ * the program reads in `process.argv`. That is the command line exactly as typed, untouched,
+ * as on 0.14.1 (`[bun, tjs, 'run', <file>, ...args]`); #4619 first refused it (0.14.2 review
+ * M2). A `--` BEFORE the file ends tjs's flags too, so the next argument is the file whatever
+ * it looks like. tjs's own flags still go before the file, and an unknown one is refused there.
  *
  * The parse result is typed by the table: a command's `flags` object has exactly the keys
  * the command declares, so `tjs.ts` cannot read a flag the parser would refuse (a type
@@ -74,6 +86,11 @@ interface CommandSpec {
   /** How many paths: `max` is `Infinity` for a command that takes any number. */
   readonly paths: { readonly min: number; readonly max: number }
   readonly flags: readonly FlagName[]
+  /**
+   * The (one) path ends tjs's arguments: everything after it belongs to the program, which
+   * reads it in `process.argv`, and is not parsed here at all.
+   */
+  readonly passthrough?: true
 }
 
 export const COMMANDS = {
@@ -82,7 +99,12 @@ export const COMMANDS = {
     paths: { min: 1, max: Infinity },
     flags: ['maxWarnings', 'json', 'format', 'verbose'],
   },
-  run: { usage: '<file>', paths: { min: 1, max: 1 }, flags: [] },
+  run: {
+    usage: '<file> [args...]',
+    paths: { min: 1, max: 1 },
+    flags: [],
+    passthrough: true,
+  },
   types: { usage: '<file>', paths: { min: 1, max: 1 }, flags: [] },
   emit: {
     usage: '<path>',
@@ -112,8 +134,12 @@ export const COMMANDS = {
 
 export type CommandName = keyof typeof COMMANDS
 
-/** Accepted by every command, anywhere on the line, before anything else is looked at. */
+/**
+ * Help: anywhere among tjs's own arguments, before or after the command (not as a flag's
+ * value, and not after `run`'s file, where it is the program's).
+ */
 export const HELP_FLAGS = ['--help', '-h'] as const
+/** Version: alone or before the command only. After one, `-v` is a typo for `-V`. */
 export const VERSION_FLAGS = ['--version', '-v'] as const
 
 type FlagValue<F extends FlagName> = (typeof FLAGS)[F] extends {
@@ -147,6 +173,13 @@ const SPELLINGS = new Map<string, FlagName>(
 
 const isCommand = (c: string | undefined): c is CommandName =>
   c !== undefined && Object.prototype.hasOwnProperty.call(COMMANDS, c)
+
+const passesThrough = (c: string | undefined): boolean =>
+  isCommand(c) && (COMMANDS[c] as CommandSpec).passthrough === true
+
+const isHelp = (a: string) => (HELP_FLAGS as readonly string[]).includes(a)
+const isVersion = (a: string) =>
+  (VERSION_FLAGS as readonly string[]).includes(a)
 
 const spec = (f: FlagName): FlagSpec => FLAGS[f]
 
@@ -230,30 +263,50 @@ export function nearest(
   return best
 }
 
+/** Why `spelling` is refused, as the parenthesis after "unknown flag X for tjs C". */
+function refusalReason(
+  spelling: string,
+  command: CommandName,
+  candidates: readonly string[]
+): string {
+  const accepted = COMMANDS[command].flags as readonly FlagName[]
+  if (isVersion(spelling)) {
+    // `-V` is --verbose on check, emit and convert, one shift key away.
+    const verbose = spelling === '-v' && accepted.includes('verbose')
+    return (
+      ` (${
+        spelling === '-v' ? '-v is --version, which' : '--version'
+      } goes before the command: tjs ${spelling}` +
+      (verbose ? `; did you mean -V (--verbose)?)` : ')')
+    )
+  }
+  if (spelling === '--')
+    return ` (only tjs run takes --, to hand what follows to the program)`
+  // A real flag of another command was most likely meant for that command; say so
+  // rather than guess at a near spelling of one of this command's flags.
+  const known = SPELLINGS.get(spelling)
+  if (known) return ` (it is a flag of ${ownersOf(known, command)})`
+  const guess = nearest(spelling, candidates)
+  return guess ? ` (did you mean ${guess}?)` : ''
+}
+
 /** One line per refused flag, then one line saying what the command does take. */
 function unknownFlags(spellings: string[], command: CommandName): string {
   const accepted = COMMANDS[command].flags as readonly FlagName[]
-  const candidates = [
-    ...accepted.flatMap((f) => spec(f).names),
-    ...HELP_FLAGS,
-    ...VERSION_FLAGS,
-  ]
-  const lines = spellings.map((spelling) => {
-    // A real flag of another command was most likely meant for that command; say so
-    // rather than guess at a near spelling of one of this command's flags.
-    const known = SPELLINGS.get(spelling)
-    const guess = known ? undefined : nearest(spelling, candidates)
-    const why = known
-      ? ` (it is a flag of ${ownersOf(known, command)})`
-      : guess
-      ? ` (did you mean ${guess}?)`
-      : ''
-    return `unknown flag ${spelling} for tjs ${command}${why}`
-  })
+  // Not the version flags: after a command they are refused too.
+  const candidates = [...accepted.flatMap((f) => spec(f).names), ...HELP_FLAGS]
+  const lines = spellings.map(
+    (spelling) =>
+      `unknown flag ${spelling} for tjs ${command}` +
+      refusalReason(spelling, command, candidates)
+  )
   lines.push(
     accepted.length
       ? `tjs ${command} takes: ${accepted.map(describeFlag).join(', ')}`
-      : `tjs ${command} takes no flags`
+      : `tjs ${command} takes no flags` +
+          (passesThrough(command)
+            ? `; the program's arguments go after the file: tjs ${command} ${COMMANDS[command].usage}`
+            : '')
   )
   return lines.join('\n')
 }
@@ -283,25 +336,41 @@ const usageError = (message: string): ParseResult => ({
 
 /**
  * Parse `argv` (without `bun tjs.ts`). A flag that takes a value takes the next argument,
- * whatever it looks like (`-t -foo` is the pattern `-foo`), or `--flag=value`.
+ * whatever it looks like (`-t -foo` is the pattern `-foo`, and `-t -v` the pattern `-v`), or
+ * `--flag=value`. For a `passthrough` command (`run`), parsing stops at the file: the rest is
+ * the program's, read from `process.argv`, and the invocation does not carry it.
  */
 export function parseArgs(argv: readonly string[]): ParseResult {
-  if (
-    argv.length === 0 ||
-    argv.some((a) => (HELP_FLAGS as readonly string[]).includes(a))
-  )
-    return { kind: 'help' }
-  if (argv.some((a) => (VERSION_FLAGS as readonly string[]).includes(a)))
-    return { kind: 'version' }
+  if (argv.length === 0) return { kind: 'help' }
 
   // Split into flags and positionals first, with the GLOBAL table (which flags take a
   // value is the same for every command), so a flag may come before the command.
   const positionals: string[] = []
   const given: { spelling: string; inline?: string; value?: string }[] = []
+  let help = false
+  let version = false
+  let endOfFlags = false
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
-    if (!a.startsWith('-')) {
+    const passthrough = passesThrough(positionals[0])
+    if (a === '--' && passthrough && !endOfFlags) {
+      endOfFlags = true
+      continue
+    }
+    if (endOfFlags || !a.startsWith('-')) {
       positionals.push(a)
+      // The file ends tjs's own arguments; what follows is the program's (review M2).
+      if (passthrough && positionals.length === 2) break
+      continue
+    }
+    if (isHelp(a)) {
+      help = true
+      continue
+    }
+    // Before the command it asks for the version. After it, it is refused below, as an
+    // unknown flag of that command, with the hint that `-V` is --verbose.
+    if (isVersion(a) && positionals.length === 0) {
+      version = true
       continue
     }
     const eq = a.startsWith('--') ? a.indexOf('=') : -1
@@ -312,6 +381,10 @@ export function parseArgs(argv: readonly string[]): ParseResult {
       given.push({ spelling, value: argv[++i] })
     else given.push({ spelling, inline })
   }
+
+  // Asking for help is never an error, so it wins over anything else on the line.
+  if (help) return { kind: 'help' }
+  if (version) return { kind: 'version' }
 
   const [command, ...paths] = positionals
   if (command === undefined)

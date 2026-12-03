@@ -48,7 +48,11 @@ Commands:
   check <path>... Parse and type check TJS files, or every .tjs/.js in a
                   directory. Every path given is checked, as one report with
                   one exit code
-  run <file>      Transpile and execute a TJS file
+  run <file> [args...]
+                  Transpile and execute a TJS file. Everything after the file
+                  is the program's, flags and -- included: tjs reads none of
+                  it, and the program finds it in process.argv, which is the
+                  command line unchanged (tjs, run, the file, then its args)
   types <file>    Output type metadata as JSON
   emit <path>     Output transpiled JavaScript (+ docs)
   test [path]     Run tests — the inline 'test { }' blocks of .test.tjs files (or
@@ -62,14 +66,18 @@ Commands:
   as importing it would: a module that writes a file, opens a server or
   starts a timer when imported does so during these commands too.
 
-Every command:
-  -h, --help      Show this help message
-  -v, --version   Show version
+Help and version:
+  -h, --help      Show this help message, before or after the command
+                  (tjs --help, tjs check --help)
+  -v, --version   Show the version: alone or before the command only (tjs -v).
+                  After a command it is an error, since -v there is most
+                  likely -V (--verbose) mistyped
 
   A flag the command does not take, or a second path given to a command that
   takes one, is an error (exit 2) rather than ignored: a gate a typo disables
   is not a gate. A flag that takes a value takes it as the next argument, or
   after an equals sign (--max-warnings=0). run and types take no flags.
+  Everything after run's file goes to the program, not to tjs.
 
 check options:
   --max-warnings <n>
@@ -124,6 +132,7 @@ Examples:
   tjs check src/ --json > diagnostics.jsonl
   tjs check a.tjs b.tjs lib/ --json   # Several paths, one report
   tjs run examples/hello.tjs
+  tjs run server.tjs --port 3000      # --port 3000 is the program's
   tjs types lib/api.tjs > api-types.json
   tjs emit src/utils.tjs > dist/utils.js
   tjs emit --debug src/utils.tjs > dist/utils.debug.js
@@ -168,6 +177,9 @@ async function main() {
         })
         break
       case 'run':
+        // The program's arguments are whatever followed its file; parseArgs stopped there
+        // and did not read them. The program reads them in `process.argv`, which is left
+        // exactly as typed (`[bun, tjs, 'run', <file>, ...args]`), as on 0.14.1 (review M2).
         await run(inv.paths[0])
         break
       case 'types':

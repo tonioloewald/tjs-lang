@@ -77,10 +77,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   flag, or another command's flag, now exits 2 and names it and the nearest flag the command takes
   (`unknown flag --max-warning for tjs check (did you mean --max-warnings?)`). So does a boolean
   flag given a value (`--json=false`), a value flag given twice, and a value flag with no value.
-  Invocations that passed something the CLI never read now fail: `-r` on `emit` or `convert`
-  (both always recurse), `--verbose` on `run` or `types`, `--watch` or `--coverage` on `test`.
-  Flags are declared once, per command, in `src/cli/args.ts`; the parser, the dispatch (typed by
-  that table) and `--help` (now one section per command) cannot disagree, and
+  Invocations that passed a flag the command ignored now fail: `-r` on `emit` or `convert` (both
+  always recurse), `--verbose` on `types`, `--watch` or `--coverage` on `test`. `-v`
+  (`--version`) now counts only alone or before the command (`tjs -v`). Anywhere else on the
+  line it used to print the version and exit 0 without running the command, so
+  `tjs check src --max-warnings 0 -v` (meaning `-V`, `--verbose`) passed the gate; after a
+  command it now exits 2 and asks whether you meant `-V`. `--help` still works before or after
+  the command. `tjs run` is the one command that hands arguments on: everything after its file
+  is the program's, flags and `--` included, as it was in 0.14.1, and the program reads it in
+  `process.argv`, which is the command line unchanged (`tjs run app.tjs input.txt --port 3000`
+  gives `[bun, tjs, 'run', 'app.tjs', 'input.txt', '--port', '3000']`). A `-v`, `-h` or
+  `--help` after the file now reaches the program too, where it used to print tjs's version or
+  help. `run` takes no flags of its own, so a flag before the file is refused. Flags are
+  declared once, per command, in `src/cli/args.ts`; the parser, the dispatch (typed by that
+  table) and `--help` (now one section per command) cannot disagree, and
   `src/cli/cli-args-wiring.test.ts` fails on a declared flag a command does not read. A flag
   that takes a value also accepts `--flag=value`, which used to be ignored too.
 - **`tjs check a b` checks both** (#4620). Only the first path was read, so tooling that passed its
@@ -88,8 +98,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (file or directory) is checked as one run: one warning budget for `--max-warnings`, one
   `--json` summary record, one exit code, and a file named twice is checked once. A missing path
   is named and fails the run before anything is checked. Several paths narrate signatures only
-  with `--verbose`, as a directory does. `run`, `types`, `emit`, `convert` and `test` take one
-  path and now exit 2 on a second, which they used to drop.
+  with `--verbose`, as a directory does. `types`, `emit`, `convert` and `test` take one path
+  and now exit 2 on a second, which they used to ignore. `run` is not one of them: a second path
+  after its file is an argument for the program, and always reached it.
 - **BREAKING (towards correctness): a literal union stays a closed set when it is also optional
   or nullable** (#4639). `function f(unit: 'C' | 'F' | undefined)` accepted `f('K')`: the
   `undefined` made the union look mixed, and a mixed union is read as a union of types, so every

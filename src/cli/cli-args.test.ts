@@ -87,16 +87,22 @@ describe('apparatus', () => {
 
 describe('#4619: an unknown flag is an error, on every command', () => {
   for (const [command, path] of Object.entries(VALID)) {
-    it(`tjs ${command} refuses --no-such-flag (exit 2, named)`, () => {
-      const r = tjs(command, path, '--no-such-flag')
+    it(`tjs ${command} refuses an unknown flag BEFORE the path`, () => {
+      const r = tjs(command, '--no-such-flag', path)
       expect(r.code, r.text).toBe(2)
       expect(r.err).toContain('--no-such-flag')
       expect(r.err).toContain(`tjs ${command}`)
     })
 
-    it(`tjs ${command} refuses an unknown flag BEFORE the path too`, () => {
-      const r = tjs(command, '--no-such-flag', path)
+    // After `run`'s file, every argument is the PROGRAM's (0.14.2 review M2): see the
+    // passthrough rows below.
+    if (command === 'run') continue
+
+    it(`tjs ${command} refuses --no-such-flag after the path (exit 2, named)`, () => {
+      const r = tjs(command, path, '--no-such-flag')
       expect(r.code, r.text).toBe(2)
+      expect(r.err).toContain('--no-such-flag')
+      expect(r.err).toContain(`tjs ${command}`)
     })
 
     it(`tjs ${command} refuses an unknown short flag`, () => {
@@ -146,19 +152,25 @@ describe('#4619: an unknown flag is an error, on every command', () => {
   })
 
   it('run and types take no flags, and say so', () => {
-    for (const command of ['run', 'types']) {
-      const r = tjs(command, GOOD, '--verbose')
+    // `run`'s own flags come before its file; after it they are the program's.
+    for (const args of [
+      ['run', '--verbose', GOOD],
+      ['types', GOOD, '--verbose'],
+    ]) {
+      const r = tjs(...args)
       expect(r.code, r.text).toBe(2)
-      expect(r.err).toContain(`tjs ${command} takes no flags`)
+      expect(r.err).toContain(`tjs ${args[0]} takes no flags`)
     }
   })
 
   it('a refused invocation runs nothing', () => {
     // Without the refusal, `run` would execute the program and print RAN-LOUD.
     expect(tjs('run', LOUD).out).toContain('RAN-LOUD')
-    const r = tjs('run', LOUD, '--no-such-flag')
+    const r = tjs('run', '--no-such-flag', LOUD)
     expect(r.code).toBe(2)
     expect(r.text).not.toContain('RAN-LOUD')
+    // and says where the program's arguments go
+    expect(r.err).toContain('after the file')
   })
 
   it('a boolean flag given a value is refused, not silently set', () => {
@@ -213,7 +225,7 @@ describe('#4619: an unknown flag is an error, on every command', () => {
   })
 })
 
-describe('--help and --version still work everywhere', () => {
+describe('--help works before or after the command', () => {
   for (const command of Object.keys(COMMANDS)) {
     for (const flag of ['--help', '-h']) {
       it(`tjs ${command} ${flag}`, () => {
@@ -222,19 +234,144 @@ describe('--help and --version still work everywhere', () => {
         expect(r.out).toContain('Usage:')
       })
     }
-    for (const flag of ['--version', '-v']) {
-      it(`tjs ${command} ${flag}`, () => {
-        const r = tjs(command, flag)
-        expect(r.code).toBe(0)
-        expect(r.out).toMatch(/^tjs v\d/)
-      })
-    }
   }
 
   it('--help wins over an unknown flag (asking for help is never an error)', () => {
     const r = tjs('check', GOOD, '--max-warning', '0', '--help')
     expect(r.code).toBe(0)
     expect(r.out).toContain('Usage:')
+  })
+
+  it('tjs --help, and tjs with nothing at all', () => {
+    for (const args of [['--help'], ['-h'], [], ['--help', 'check']]) {
+      const r = tjs(...args)
+      expect(r.code, args.join(' ')).toBe(0)
+      expect(r.out).toContain('Usage:')
+    }
+  })
+})
+
+/**
+ * `-v`/`--version` only alone or before the command (0.14.2 review, verified minor).
+ *
+ * It used to be honoured anywhere on the line, ahead of everything else, so
+ * `tjs check src --max-warnings 0 -v` (meaning `-V`, --verbose) printed the version and
+ * exited 0: one wrong letter turned a CI gate into a pass, which is what #4619 exists to
+ * stop. It even beat a value position (`tjs test f.tjs -t -v`).
+ */
+describe('--version only before the command', () => {
+  it('tjs -v, tjs --version and tjs -v <command> print the version', () => {
+    for (const args of [['-v'], ['--version'], ['-v', 'check', GOOD]]) {
+      const r = tjs(...args)
+      expect(r.code, args.join(' ')).toBe(0)
+      expect(r.out).toMatch(/^tjs v\d/)
+    }
+  })
+
+  for (const [command, path] of Object.entries(VALID)) {
+    for (const flag of ['-v', '--version']) {
+      // `run`'s flags come before its file (after it they are the program's).
+      const args = command === 'run' ? [command, flag, path] : [command, flag]
+      const shown = command === 'run' ? `run ${flag} <file>` : args.join(' ')
+      it(`tjs ${shown} is refused (exit 2), not a version`, () => {
+        const r = tjs(...args)
+        expect(r.code, r.text).toBe(2)
+        expect(r.out).not.toMatch(/tjs v\d/)
+        expect(r.err).toContain('before the command')
+      })
+    }
+  }
+
+  it('the reported case: -v for -V no longer passes a warning gate', () => {
+    // Exit 1 is what the gate says about this file...
+    expect(tjs('check', WARNS, '--max-warnings', '0', '-V').code).toBe(1)
+    // ...and with -v it printed the version and exited 0.
+    const r = tjs('check', WARNS, '--max-warnings', '0', '-v')
+    expect(r.code, r.text).toBe(2)
+    expect(r.out).not.toMatch(/tjs v\d/)
+    expect(r.err).toContain('did you mean -V (--verbose)?')
+  })
+
+  it('a value position takes -v as the value (tjs test f.tjs -t -v)', () => {
+    const r = tjs('test', GOOD, '-t', '-v')
+    expect(r.out).not.toMatch(/tjs v\d/)
+    expect(r.code, r.text).toBe(0)
+    expect(r.out).toContain('passed')
+  })
+})
+
+/**
+ * `tjs run <file> ...`: everything after the file is the program's (0.14.2 review M2).
+ *
+ * #4619 refused it: `tjs run a.tjs input.txt --port 3000` exited 2 ("takes one path", "unknown
+ * flag --port"), where 0.14.1 ran the program with those arguments in `process.argv`. The file
+ * ends tjs's own arguments now, as `--` does before it. `process.argv` is the command line as
+ * typed, unchanged, exactly as on 0.14.1: `[bun, tjs, 'run', <file>, ...args]`, with a `--`
+ * after the file passed through as one of them.
+ */
+describe('tjs run passes the arguments after the file to the program', () => {
+  // Prints the arguments after its own path, wherever that is on the line.
+  const ARGV = write(
+    'argv.tjs',
+    `const i = process.argv.findIndex((a) => a.endsWith('argv.tjs'))\n` +
+      `console.log('ARGS=' + JSON.stringify(process.argv.slice(i + 1)))\n`
+  )
+  // Prints process.argv after the interpreter and the CLI script.
+  const WHOLE = write(
+    'whole.tjs',
+    `console.log('ARGV=' + JSON.stringify(process.argv.slice(2)))\n`
+  )
+  const argsOf = (r: { out: string }) =>
+    JSON.parse(/^ARGS=(.*)$/m.exec(r.out)?.[1] ?? 'null')
+
+  it('tjs run argv.tjs a --b: the program sees a and --b, and exits 0', () => {
+    const r = tjs('run', ARGV, 'a', '--b')
+    expect(r.code, r.text).toBe(0)
+    expect(argsOf(r)).toEqual(['a', '--b'])
+  })
+
+  it('tjs run argv.tjs -- --port 1: the program receives -- --port 1 (-- passed through)', () => {
+    const r = tjs('run', ARGV, '--', '--port', '1')
+    expect(r.code, r.text).toBe(0)
+    expect(argsOf(r)).toEqual(['--', '--port', '1'])
+  })
+
+  it("a second path, and the help and version flags, are the program's after the file", () => {
+    const r = tjs('run', ARGV, GOOD, '-v', '--help', '-h', '--version')
+    expect(r.code, r.text).toBe(0)
+    expect(argsOf(r)).toEqual([GOOD, '-v', '--help', '-h', '--version'])
+    expect(r.out).not.toContain('Usage:')
+  })
+
+  it("-- before the file ends tjs's arguments too", () => {
+    const r = tjs('run', '--', ARGV, 'a')
+    expect(r.code, r.text).toBe(0)
+    expect(argsOf(r)).toEqual(['a'])
+  })
+
+  it('process.argv is the command line unchanged, as on 0.14.1', () => {
+    const r = tjs('run', WHOLE, 'x', '--', '-y')
+    expect(r.code, r.text).toBe(0)
+    expect(JSON.parse(/^ARGV=(.*)$/m.exec(r.out)?.[1] ?? 'null')).toEqual([
+      'run',
+      WHOLE,
+      'x',
+      '--',
+      '-y',
+    ])
+  })
+
+  it('tjs run --bogus f.tjs is still refused, and runs nothing', () => {
+    const r = tjs('run', '--bogus', LOUD)
+    expect(r.code, r.text).toBe(2)
+    expect(r.err).toContain('unknown flag --bogus for tjs run')
+    expect(r.text).not.toContain('RAN-LOUD')
+  })
+
+  it('-- is refused by the other commands, and says why', () => {
+    const r = tjs('check', GOOD, '--', GOOD2)
+    expect(r.code, r.text).toBe(2)
+    expect(r.err).toContain('tjs run')
   })
 })
 
@@ -305,8 +442,8 @@ describe('#4620: tjs check checks every path it is given', () => {
 })
 
 describe('#4620: a one-path command refuses a second path', () => {
+  // Not `run`: a second path after its file is the program's argument (review M2).
   const second: [string, string[]][] = [
-    ['run', [LOUD, GOOD]],
     ['types', [GOOD, GOOD2]],
     ['emit', [GOOD, GOOD2]],
     ['convert', [TS, TS]],
