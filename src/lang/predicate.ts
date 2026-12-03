@@ -1651,7 +1651,8 @@ function compileVerified(
   // Through the funnel, FIRST: `--fuel < 0` is never true for NaN, so an unvalidated budget
   // was no budget at all (0.14.0 final re-review 12, B-1).
   const budget = budgetOption('fuel', opts.fuel, DEFAULT_PREDICATE_FUEL)
-  if (opts.constants?.size)
+  // Any `constants` at all: a Set subclass can report `size` 0 and still vouch.
+  if (opts.constants !== undefined)
     throw new Error(
       'compilePredicate: `constants` cannot be bound here (the compiled predicate runs in its ' +
         'own scope, so a vouched name would read a host global of that name); declare the ' +

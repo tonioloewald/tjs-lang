@@ -52,18 +52,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **BREAKING (towards correctness).** A `Type` or `Generic` predicate that reads a name the
   module declares is verified only when that name is a top-level `const`, declared once,
   holding a flat JSON literal (strings, numbers, booleans, `null`, or a flat array or object of
-  them), that the module mentions only as `NAMES.x`, `NAMES[k]`, `k in NAMES`, `typeof NAMES`
-  or in `export { … }` (`export const NAMES = ['a', 'b']` beside
-  `predicate(x) { return NAMES.includes(x) }` stays verified). A predicate that reads anything
-  else outside itself now compiles unverified: a constant built by a call
-  (`Object.freeze([…])`), a regex constant (`const RE = /…/; RE.test(x)`), nested data, a
-  `let`, a module helper function, or a constant the module writes, passes to a function,
-  aliases, or shadows with a parameter of the same name. The `predicate-unverified` warning
-  names the binding, states the rule and carries a remedy (also in `tjs check --json`); it is an
+  them), that the module only reads (`NAMES.x`, `NAMES[k]`, `k in NAMES`, `for (… of NAMES)`,
+  `[...NAMES]`, `export { NAMES }`), and only when the `Type` or `Generic` is declared at the top
+  level (`export const NAMES = ['a', 'b']` beside `predicate(x) { return NAMES.includes(x) }`
+  stays verified). The verified guard then reads its OWN copy of the literal, bound around it,
+  not the module's binding, so no write anywhere in the module can change what it reads or make
+  it call anything. A predicate that reads anything else outside itself now compiles unverified:
+  a constant built by a call (`Object.freeze([…])`), a regex constant
+  (`const RE = /…/; RE.test(x)`), nested data, a `let`, a module helper function, a constant
+  the module writes or hands to a function, or any module constant from a `Type` declared inside
+  a function. The `predicate-unverified` warning names the binding, states the rule, names the
+  line that withdrew a constant, and carries a remedy (also in `tjs check --json`); it is an
   error under `TjsStrict`, and `// tjs-ignore predicate-unverified: <why>` accepts it otherwise.
   The predicate still runs as before. (The review of this release found that the rule as first
-  written vouched for a NAME: a parameter or an alias of the same name made a predicate that
-  called caller-supplied code report `verified: true`. The scan is also linear now.)
+  written vouched for a NAME, so a parameter or an alias of the same name made a predicate that
+  called caller-supplied code report `verified: true`; its re-check found that a text scan for
+  writes kept missing forms such as `(NAMES.includes) = f`. The copy makes the claim true
+  without that proof.)
 - `compilePredicate` refuses the `constants` option, and `verifyPredicate` refuses one that is
   not a `Set`. Passing values threw `constants.has is not a function`; passing a `Set` to
   `compilePredicate` verified, and the compiled predicate then read a host global of that name.
@@ -150,8 +155,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - A member that admits `undefined` (`T | undefined`) gets an `undefined` branch,
     `{ type: 'null', 'x-tjs-undefined': true }` (tosijs-schema's own `s.undefined`, and what
     `Schema(undefined)` infers), as well as staying out of `required`. A key that is present and
-    holds `undefined` was refused, which TJS accepts. A validator that knows only standard JSON
-    Schema reads the branch as `{ type: 'null' }`, which is looser, never stricter.
+    holds `undefined` was refused, which TJS accepts. A lenient validator that knows only
+    standard JSON Schema reads the branch as `{ type: 'null' }`, which is looser, never
+    stricter. **BREAKING for Ajv 8 in its default strict mode**, which refuses to compile a schema
+    with an unknown keyword (`strict mode: unknown keyword: "x-tjs-undefined"`): register it with
+    `ajv.addKeyword('x-tjs-undefined')`, or pass `strict: false`. It is the only keyword the
+    published schemas add to standard JSON Schema, and `schema-differential.test.ts` pins that.
+    Tool definitions (`getToolDefinitions`) do not carry it.
   - **AJS:** the same applies to an agent's contracts, so an optional input may be passed as
     `undefined`, and `return { label: x }` for an absent `x` no longer ends the run with a
     result mismatch. This is a new contract shape in ASTs transpiled from now on (it adds to the
@@ -177,6 +187,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `1` are the same value, so the `Type` now reads `+0 | +1` (also `+0 | 1`, and with
   `| undefined`) as `0 | 1`, as the parameter does. A value outside the set that used to pass is
   now refused. `+1.5` is still refused, in a set as anywhere else: a leading `+` marks an integer.
+- **The `tjs-lang` entry loads from a CDN again** (affected: 0.14.1). 0.14.1 added a static
+  `import { createRequire } from 'node:module'` for the test runner's host loader, and jsDelivr's
+  `+esm` then refused to bundle the whole main entry ("unsupported Node.js built-in module"), so
+  every page that imported `tjs-lang` from a CDN failed, among them 21 live examples on the
+  documentation site. The host loader now takes `createRequire` from `process.getBuiltinModule`
+  where it runs (Bun, Node 20.16+), and `src/lang/browser-bundle.test.ts` pins the main entry's
+  Node built-ins to `node:fs` and `node:path`, which CDNs shim.
 - **`compilePredicate`: `v instanceof Date` and `v instanceof Function` answer** (found in this
   release's review). Both verified, then threw on every call, because the compiled predicate
   shadows `Date` and `Function` (effectful globals) to `undefined`; the `$predicate` evaluator

@@ -201,10 +201,11 @@ and avoid regex literals. Then TJS compiles the predicate to a guard with a step
 no input can make validation hang. A predicate that breaks those rules still works, as a
 plain function, and `tjs check` warns that it is not bounded.
 
-A predicate is checked on its own, so the only module bindings it can read are ones that
-cannot change or hold a function: a top-level `const`, declared once, holding a flat JSON
-literal (strings, numbers, booleans, `null`, or a flat array or object of them), that the
-module only reads (`SIZES.includes(x)`, `SIZES[k]`, `k in SIZES`):
+A predicate is checked on its own, so the only module bindings it can read are top-level
+`const`s, declared once, holding a flat JSON literal (strings, numbers, booleans, `null`, or a
+flat array or object of them), that the module only reads (`SIZES.includes(x)`, `SIZES[k]`,
+`k in SIZES`, `for (… of SIZES)`). The verified predicate reads its own copy of the literal as
+written:
 
 ```tjs:inline {"view": "code"}
 const SIZES = ['S', 'M', 'L']
@@ -217,9 +218,10 @@ Type Size {
 console.log(Size.check('M'), Size.check('XL'))   // true false
 ```
 
-`Object.freeze([...])` (a call), a regex, nested data, a helper function, or a constant the
-module also passes around or shadows with a parameter of the same name all make the predicate
-a plain function, and the warning says which name and what to write instead (0.14.2). Move a
+`Object.freeze([...])` (a call), a regex, nested data, a helper function, a constant the
+module also changes or passes around, or a `Type` declared inside a function all make the
+predicate a plain function, and the warning says which name, which line and what to write
+instead (0.14.2). Move a
 helper into the predicate body, or accept the plain function with
 `// tjs-ignore predicate-unverified: <why>`.
 

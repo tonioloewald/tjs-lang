@@ -78,7 +78,11 @@ import type {
 // type-expression readers got the wrong parser and rejected every example.
 import { parse as parseJS } from 'acorn'
 import { emitVerifiedPredicate, type PredicateDiagnostic } from './predicate'
-import { moduleJsonConstants } from './module-constants'
+import {
+  atTopLevel,
+  moduleConstants,
+  type ModuleConstants,
+} from './module-constants'
 import type { PredicateVerification } from './types'
 import { typeSignatureFor } from './type-signature'
 
@@ -97,8 +101,8 @@ function verifiedGuardExpr(
   body: string,
   knownPredicates?: string[],
   report?: PredicateVerification[],
-  /** The module's JSON-data constants, which the predicate may read (`moduleJsonConstants`). */
-  constants?: Set<string>
+  /** The module's constants (`moduleConstants`), and whether this declaration is top-level. */
+  constants?: { info: ModuleConstants; topLevel: boolean }
 ): string | null {
   // Synthesize a named declaration the verifier can analyze. The body has
   // already been through the TJS equality/typeof rewrites (Eq/NotEq/Is/IsNot/
@@ -113,28 +117,50 @@ function verifiedGuardExpr(
   // names are unique within a module, so this is collision-free and deterministic.
   const entry = `__pred_${name}`
   const fnSource = `function ${entry}(${params}) { ${body} }`
+  // Only a top-level declaration reads module constants: there a name cannot mean another
+  // binding (see module-constants.ts).
+  const vouched = constants?.topLevel ? constants.info.vouched : undefined
   const r = emitVerifiedPredicate(fnSource, entry, {
     ...(knownPredicates ? { knownPredicates: new Set(knownPredicates) } : {}),
-    ...(constants ? { constants } : {}),
+    ...(vouched?.size ? { constants: new Set(vouched.keys()) } : {}),
   })
   if (r.safe) {
     report?.push({ name, kind, verified: true })
-    return r.code!
+    // The guard reads its OWN copy of each constant it mentions, bound around it, never the
+    // module's binding: no write anywhere in the module can change what a verified predicate
+    // reads or make it call anything (0.14.2 review, M1 re-check). One line, like the guard.
+    const mentioned = new Set(
+      maskLiterals(body).match(/(?<![\w$.])[A-Za-z_$][\w$]*/g) ?? []
+    )
+    const used = vouched
+      ? [...vouched.keys()].filter((n) => mentioned.has(n))
+      : []
+    if (!used.length) return r.code!
+    return `((${used.join(', ')}) => ${r.code})(${used
+      .map((n) => vouched!.get(n))
+      .join(', ')})`
   }
-  report?.push({ name, kind, verified: false, ...typePredicateReason(r) })
+  report?.push({
+    name,
+    kind,
+    verified: false,
+    ...typePredicateReason(r, kind, constants),
+  })
   return null
 }
 
 /**
  * The verifier speaks to a `$predicate` cluster ("not declared in this predicate… the source's
  * functions and constants"), but a TJS predicate is verified alone, so to its author a module
- * constant or helper IS declared (review 0.14.2, M3). Say what the rule is for a Type predicate
- * and how to meet it; drop the line:column, which points into the synthesized wrapper.
+ * constant or helper IS declared (review 0.14.2, M3). Say what the rule is for a Type predicate,
+ * which line broke it when the name is a module constant, and how to meet it; drop the
+ * line:column, which points into the synthesized wrapper.
  */
-function typePredicateReason(r: { diagnostics: PredicateDiagnostic[] }): {
-  reason: string
-  remedy?: string
-} {
+function typePredicateReason(
+  r: { diagnostics: PredicateDiagnostic[] },
+  kind: 'Type' | 'Generic',
+  constants?: { info: ModuleConstants; topLevel: boolean }
+): { reason: string; remedy?: string } {
   const moduleNames = new Set<string>()
   let regex = false
   const lines = r.diagnostics.map((d) => {
@@ -142,8 +168,14 @@ function typePredicateReason(r: { diagnostics: PredicateDiagnostic[] }): {
       /^'([\w$]+)' is not declared in this predicate/.exec(d.message) ??
       /^unknown reference '([\w$]+)'/.exec(d.message)
     if (free) {
-      moduleNames.add(free[1]!)
-      return `'${free[1]}' is not something a Type predicate can read: it may use its parameters and locals, the pure built-ins, and a module constant only if it is a top-level const holding a flat JSON literal that the module only reads`
+      const n = free[1]!
+      moduleNames.add(n)
+      const why = constants?.info.refused.get(n)
+      if (why)
+        return `'${n}' is a module constant, but ${why}, so a ${kind} predicate cannot read it (it reads its own copy of the literal, which would not match)`
+      if (constants && !constants.topLevel && constants.info.vouched.has(n))
+        return `'${n}' is a module constant, but this ${kind} is declared inside a function or block, where the name could mean another binding: declare the ${kind} at the top level`
+      return `'${n}' is not something a ${kind} predicate can read: it may use its parameters and locals, the pure built-ins, and a module constant only if it is a top-level const holding a flat JSON literal that the module only reads`
     }
     if (/^regex /.test(d.message)) regex = true
     return d.message.replace(/__pred_/g, '')
@@ -151,12 +183,12 @@ function typePredicateReason(r: { diagnostics: PredicateDiagnostic[] }): {
   const remedy: string[] = []
   if (moduleNames.size)
     remedy.push(
-      'A Type predicate is verified on its own, so it can read a module binding only when',
-      'the binding cannot change or hold a function: a top-level const, declared once, holding',
-      'a flat JSON literal (strings, numbers, booleans, null, or a flat array or object of them),',
-      'that the module only reads (NAMES.includes(x), NAMES[k], k in NAMES):',
+      `A ${kind} predicate is verified on its own, so the module bindings it can read are top-level`,
+      'consts, declared once, holding a flat JSON literal (strings, numbers, booleans, null, or a flat',
+      'array or object of them), that the module only reads (NAMES.includes(x), NAMES[k], k in NAMES,',
+      'for (… of NAMES), [...NAMES]); the verified predicate reads its own copy of the literal:',
       "  const NAMES = ['a', 'b']     // not Object.freeze([...]), not nested, not a regex",
-      "  Type Name 'a' { predicate(x) { return NAMES.includes(x) } }",
+      `  ${kind} Name 'a' { predicate(x) { return NAMES.includes(x) } }`,
       'Move a helper function into the predicate body. Or accept a plain-function predicate:',
       `  // tjs-ignore predicate-unverified: <why>`
     )
@@ -2580,8 +2612,12 @@ export function transformTypeDeclarations(
   typeExamples?: Map<string, TypeDescriptor>
 ): string {
   // Read once, on the first predicate verified: the constants a predicate may read (#4621).
-  let constants: Set<string> | undefined
-  const moduleConstants = () => (constants ??= moduleJsonConstants(source))
+  let constants: ModuleConstants | undefined
+  /** The module's constants, and whether the declaration starting at `at` is top-level. */
+  const constantsAt = (at: number) => ({
+    info: (constants ??= moduleConstants(source)),
+    topLevel: atTopLevel(source, at),
+  })
   /** The example as the value to emit; its type goes to `typeExamples`. */
   const exampleValue = (name: string, text: string): string => {
     const ex = readExample(text)
@@ -2617,6 +2653,7 @@ export function transformTypeDeclarations(
     )
     const typeMatch = typeHeader?.m
     if (typeMatch) {
+      const declStart = i
       const typeName = typeMatch[1]
       let j = i + typeMatch[0].length
 
@@ -2882,7 +2919,7 @@ export function transformTypeDeclarations(
             body,
             undefined,
             report,
-            moduleConstants()
+            constantsAt(declStart)
           )
           // The raw predicate (`__g`) and the structural example (`__ex`) ride on the check
           // function, so the Type can expose them SEPARATELY to the recursive solver: it
@@ -2911,7 +2948,7 @@ export function transformTypeDeclarations(
             body,
             undefined,
             report,
-            moduleConstants()
+            constantsAt(declStart)
           )
           const fn = guard ?? `(${params}) => { ${body} }`
           declaredTypes?.add(typeName)
@@ -3276,8 +3313,12 @@ export function transformGenericDeclarations(
   report?: PredicateVerification[],
   declaredTypes?: Set<string>
 ): string {
-  let constants: Set<string> | undefined
-  const moduleConstants = () => (constants ??= moduleJsonConstants(source))
+  let constants: ModuleConstants | undefined
+  /** The module's constants, and whether the declaration starting at `at` is top-level. */
+  const constantsAt = (at: number) => ({
+    info: (constants ??= moduleConstants(source)),
+    topLevel: atTopLevel(source, at),
+  })
   let result = ''
   const keep = lineKeeper(source)
   let i = 0
@@ -3299,6 +3340,7 @@ export function transformGenericDeclarations(
       /^\b(Generic|Type)\s+([A-Za-z_$][a-zA-Z0-9_$]*)\s*<([^>]+)>\s*\{/
     )?.m
     if (genericMatch) {
+      const declStart = i
       const genericName = genericMatch[2]
       const typeParamsStr = genericMatch[3]
       declaredTypes?.add(genericName)
@@ -3430,7 +3472,7 @@ export function transformGenericDeclarations(
           body,
           typeCheckParams,
           report,
-          moduleConstants()
+          constantsAt(declStart)
         )
         const fn = guard ?? `(${paramList}) => { ${body} }`
         result += keep.emit(

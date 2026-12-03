@@ -661,6 +661,16 @@ describe('free names, aliases and thisArg (#4621, the gap GHSA-q4jm-6mqc-w3g2 na
           constants: new Set(['LIMIT']),
         })
       ).toThrow(/cannot be bound here/)
+      class Quiet extends Set<string> {
+        get size() {
+          return 0
+        }
+      }
+      expect(() =>
+        compilePredicate('function f(v) { return v < LIMIT }', ['f'], {
+          constants: new Quiet(['LIMIT']),
+        })
+      ).toThrow(/cannot be bound here/)
     } finally {
       delete (globalThis as any).LIMIT
     }

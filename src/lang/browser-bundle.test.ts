@@ -43,6 +43,31 @@ function bareImports(src: string): string[] {
   )
 }
 
+describe('the main entry still loads from a CDN (0.14.2)', () => {
+  it('imports no Node built-in beyond the ones jsDelivr shims (node:fs, node:path)', () => {
+    // 0.14.1 added `import { createRequire } from 'node:module'` (the test runner's host
+    // loader), and jsDelivr's +esm then refused to bundle the WHOLE `tjs-lang` entry
+    // ("unsupported Node.js built-in module node:module"): 21 live examples on the doc site
+    // failed. node:fs and node:path were imported since 0.14.0 and are shimmed. A new Node
+    // built-in belongs behind `process.getBuiltinModule` at its call site, not at module scope.
+    const out = buildSync({
+      entryPoints: [`${HERE}/../index.ts`],
+      bundle: true,
+      format: 'esm',
+      platform: 'neutral',
+      write: false,
+      packages: 'external',
+      logLevel: 'silent',
+    }).outputFiles[0].text
+    const builtins = [
+      ...new Set(
+        [...out.matchAll(/from\s*["'](node:[^"']+)["']/g)].map((m) => m[1])
+      ),
+    ].sort()
+    expect(builtins).toEqual(['node:fs', 'node:path'])
+  })
+})
+
 describe('browser bundles are self-contained (CDN drop-in)', () => {
   it('tjs-browser inlines all deps — no bare/node imports', () => {
     const out = bundle('browser.ts')

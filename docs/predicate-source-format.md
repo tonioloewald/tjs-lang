@@ -97,14 +97,15 @@ as a value, which would hand over their statics through a name the checks do not
 **`constants`** is a `Set` of names, for a compiler that places the verified output beside the
 bindings those names refer to. It is how a TJS `Type` predicate reads a module constant: a TJS
 predicate is verified on its own, so to the verifier the module's bindings are names it did not
-declare. TJS vouches for a module binding only where a name cannot stand for anything else: a
-top-level `const`, declared once, holding a flat JSON literal (strings, numbers, booleans, `null`,
-or a flat array or object of them; not a call such as `Object.freeze([…])`, not a regex, nothing
-nested), that the module mentions only as `NAMES.x`, `NAMES[k]`, `k in NAMES`, `typeof NAMES` or
-in `export { … }`. Any other mention (a parameter or local of the same name, an alias, an
-argument) may be another binding or hands the object to code the scan does not follow, so the
-predicate is reported unverified instead (0.14.2). One thing a single-module scan cannot see: a
-module that imports the constant and writes it (`NAMES.includes = f` in another file). A
+declare. TJS vouches for a top-level `const`, declared once, holding a flat JSON literal (strings,
+numbers, booleans, `null`, or a flat array or object of them; not a call such as
+`Object.freeze([…])`, not a regex, nothing nested), and only for a `Type` or `Generic` declared at
+the top level, where the name cannot mean another binding. The verified guard reads its OWN copy
+of that literal, bound around it, not the module's binding, so nothing the module (or a module
+that imports the constant) does to it changes what the predicate reads (0.14.2). So that the copy
+does not silently differ from what the author sees, a constant the module visibly changes or hands
+on (an alias, an argument) is not vouched for, and the warning names the line; reads such as
+`NAMES.x`, `NAMES[k]`, `k in NAMES`, `for (… of NAMES)` and `[...NAMES]` keep the vouch. A
 `$predicate` source has no such binding to read: it declares its constants itself
 (`const LIMIT = 5`), and `compilePredicate` refuses `constants`, because its output runs in its
 own scope, where a vouched name would read a host global.

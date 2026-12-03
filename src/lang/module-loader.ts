@@ -34,7 +34,6 @@
  */
 
 import { existsSync, readFileSync } from 'node:fs'
-import { createRequire } from 'node:module'
 import { dirname, isAbsolute, resolve as pathResolve, sep } from 'node:path'
 import { parse as parseTjs } from './parser'
 import { TestImportCache } from './test-imports'
@@ -329,6 +328,17 @@ export class ModuleLoader {
       importer && isAbsolute(importer)
         ? importer
         : pathResolve(this.baseDir, '<importer>')
+    // Not a static `import { createRequire } from 'node:module'`: that made the whole
+    // `tjs-lang` entry unbundleable for jsDelivr's +esm (0.14.1; browser-bundle.test.ts). Host
+    // loading runs only under Bun or Node, and both have `process.getBuiltinModule`.
+    const createRequire = (globalThis as any).process?.getBuiltinModule?.(
+      'module'
+    )?.createRequire as ((from: string) => NodeJS.Require) | undefined
+    if (!createRequire)
+      return {
+        error:
+          'loading a host module needs Bun or Node 20.16+ (process.getBuiltinModule)',
+      }
     const req = createRequire(from)
     let path: string
     try {

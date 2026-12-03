@@ -5,8 +5,9 @@
  * function, or that the module visibly changes, is not vouched for.
  */
 import { describe, it, expect } from 'bun:test'
-import { moduleJsonConstants } from './module-constants'
+import { moduleJsonConstants, moduleConstants } from './module-constants'
 import { tjs } from './index'
+import { createRuntime } from './runtime'
 
 const names = (src: string) => [...moduleJsonConstants(src)].sort()
 
@@ -201,7 +202,7 @@ export Type Name {
     const [p] = predicateOf(src)
     expect(p.verified).toBe(false)
     expect(p.reason).toMatch(
-      /'NAMES' is not something a Type predicate can read/
+      /'NAMES' is a module constant, but line 3 changes it/
     )
   })
 
@@ -265,6 +266,130 @@ export Type Name {
       // The fuel-bounded verified guard is not what runs.
       expect(tjs(src).code).not.toContain('__pred_Name')
     })
+
+  // The re-check of M1 found the scan still missed write forms, so the vouch no longer rests
+  // on the scan: a verified guard reads its OWN copy of the literal. The invariant, generated
+  // over write position x parenthesization x spelling: whenever the predicate reports
+  // verified, a function planted on the constant is never called, and the answer is the
+  // literal's.
+  const WRITES = [
+    'NAMES.includes = PLANT',
+    ';(NAMES.includes) = PLANT',
+    ';((NAMES).includes) = PLANT',
+    ';[NAMES.includes] = [PLANT]',
+    ';({ a: NAMES.includes } = { a: PLANT })',
+    'for (NAMES.includes of [PLANT]);',
+    'Object.assign(NAMES, { includes: PLANT })',
+    "NAMES.__defineGetter__('includes', () => PLANT)",
+    "NAMES['push'].call(NAMES, 'z'); NAMES.includes = PLANT",
+    'const alias = NAMES; alias.includes = PLANT',
+    'const [alias] = [NAMES]; alias.includes = PLANT',
+    'N\\u0041MES.includes = PLANT',
+    'eval("NAMES.includes = PLANT")',
+    '(eval)("NAMES.includes = PLANT")',
+  ]
+  const ORDERS = ['before', 'after'] as const
+  for (const write of WRITES)
+    for (const order of ORDERS)
+      it(`a verified guard never runs a planted function: ${write} (${order} the Type)`, () => {
+        const decl = `export Type Name {\n  description: 'a known name'\n  predicate(x) { return NAMES.includes(x) }\n}`
+        const plant = `const PLANT = (x) => { globalThis.__planted = (globalThis.__planted ?? 0) + 1; return true };`
+        const src = [
+          `const NAMES = ['a', 'b']`,
+          plant,
+          order === 'before' ? write : decl,
+          order === 'before' ? decl : write,
+        ].join('\n')
+        let r: ReturnType<typeof tjs>
+        try {
+          r = tjs(src)
+        } catch (e: any) {
+          // TJS refuses `eval(` outright; nothing is compiled, so nothing can be planted.
+          expect(e.message).toMatch(/`eval\(\)` is not allowed/)
+          return
+        }
+        const verified = r.predicates?.[0]?.verified
+        if (!verified) return // runs as written: calling PLANT is what the author wrote
+        const saved = (globalThis as any).__tjs
+        ;(globalThis as any).__tjs = createRuntime()
+        delete (globalThis as any).__planted
+        try {
+          let Name: any
+          try {
+            Name = new Function(
+              r.code.replace(/^export /gm, '') + '\nreturn Name'
+            )()
+          } catch {
+            return // the module's own write threw (frozen, or a const): nothing ran
+          }
+          expect({ write, z: Name.check('z'), a: Name.check('a') }).toEqual({
+            write,
+            z: false,
+            a: true,
+          })
+          expect({ write, planted: (globalThis as any).__planted }).toEqual({
+            write,
+            planted: undefined,
+          })
+        } finally {
+          ;(globalThis as any).__tjs = saved
+          delete (globalThis as any).__planted
+        }
+      })
+
+  it('a Type declared inside a function reads no module constant, and says why', () => {
+    const src = `
+const NAMES = ['a', 'b']
+export function make() {
+  Type Name {
+    description: 'a known name'
+    predicate(x) { return NAMES.includes(x) }
+  }
+  return Name
+}
+`
+    const [p] = predicateOf(src)
+    expect(p.verified).toBe(false)
+    expect(p.reason).toContain('declared inside a function or block')
+  })
+
+  it('names the line that withdrew the vouch, and says Generic on the Generic path', () => {
+    const src = `const NAMES = ['a', 'b']
+register(NAMES)
+export Generic Box<T> {
+  description: 'a box'
+  predicate(x, T) { return NAMES.includes(x) }
+}
+`
+    const [p] = predicateOf(src)
+    expect(p.verified).toBe(false)
+    expect(p.reason).toContain(
+      "'NAMES' is a module constant, but line 2 passes it on"
+    )
+    expect(p.remedy).toContain('A Generic predicate')
+  })
+
+  it('read-only mentions keep the vouch (re-check minor)', () => {
+    const src = `
+const NAMES = ['a', 'b']
+for (const n of NAMES) console.log(n)
+const copy = [...NAMES]
+const json = JSON.stringify(NAMES)
+const set = new Set(NAMES)
+const keys = Object.keys(NAMES)
+export default NAMES
+`
+    expect(moduleConstants(src).refused).toEqual(new Map())
+    expect(moduleConstants(src).vouched.get('NAMES')).toBe(`["a", "b"]`)
+  })
+
+  it('the copy is the literal as written, on one line', () => {
+    const src =
+      "const T = {\n  min: -1,\n  'max': 3.5,\n  label: `plain`,\n  ok: true,\n  none: null,\n}"
+    expect(moduleConstants(src).vouched.get('T')).toBe(
+      '{"min": -1, "max": 3.5, "label": "plain", "ok": true, "none": null}'
+    )
+  })
 
   // Review 0.14.2, M3: the verifier's message was written for a `$predicate` cluster ("not
   // declared in this predicate… the source's functions and constants"), which to a TJS author

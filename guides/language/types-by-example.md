@@ -602,7 +602,9 @@ The output, abridged:
 `+0` became an integer with `minimum: 0`, `0.0` became `number`, the closed set became a
 typed `enum`, and the optional `note` was left out of `required`. Its second branch is how
 tosijs-schema spells `undefined`, so `{ note: undefined }` passes as it does at run time; a
-validator that only knows standard JSON Schema reads it as `null`. The last line,
+lenient validator that only knows standard JSON Schema reads it as `null`. Ajv 8 in its default
+strict mode refuses the unknown keyword instead: register it with
+`ajv.addKeyword('x-tjs-undefined')`, or pass `strict: false`. The last line,
 `additionalProperties: false`, disagrees with the check; see the gotchas below.
 
 ### `strip(value)`

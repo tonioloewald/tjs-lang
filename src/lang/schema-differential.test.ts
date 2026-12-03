@@ -441,3 +441,78 @@ describe('the AJS emitter and typeDescriptorToJSONSchema are one renderer', () =
     }
   })
 })
+
+describe('the published schemas add exactly one keyword to standard JSON Schema', () => {
+  // A `T | undefined` member renders tosijs-schema's undefined branch, `x-tjs-undefined`. A
+  // validator in a strict mode refuses an unknown keyword (Ajv 8's default: "strict mode:
+  // unknown keyword"), so the docs tell its users to register THIS one keyword. If another
+  // non-standard keyword appears, that advice is incomplete and this fails. (An Ajv 8 compile row
+  // needs `ajv@8` as a devDependency; until then this pins what the docs promise.)
+  const STANDARD = new Set([
+    'type',
+    'enum',
+    'const',
+    'anyOf',
+    'oneOf',
+    'allOf',
+    'not',
+    'properties',
+    'required',
+    'additionalProperties',
+    'items',
+    'minimum',
+    'maximum',
+    'pattern',
+    'format',
+    'minItems',
+    'maxItems',
+    'minLength',
+    'maxLength',
+    '$schema',
+    '$id',
+    '$ref',
+    '$defs',
+    'description',
+    'title',
+    'default',
+    'examples',
+    '$predicate',
+  ])
+  const keywords = (schema: unknown, out = new Set<string>()): Set<string> => {
+    if (Array.isArray(schema)) for (const s of schema) keywords(s, out)
+    else if (schema && typeof schema === 'object')
+      for (const [k, v] of Object.entries(schema)) {
+        out.add(k)
+        if (k === 'properties' || k === '$defs')
+          for (const sub of Object.values(v as object)) keywords(sub, out)
+        else if (
+          k !== 'enum' &&
+          k !== 'const' &&
+          k !== 'default' &&
+          k !== 'examples'
+        )
+          keywords(v, out)
+      }
+    return out
+  }
+  it('across functionMetaToJSONSchema, a Type and the AJS contract, over the corpus', () => {
+    const seen = new Set<string>()
+    for (const [sp] of CORPUS) {
+      for (const make of [tjsParam, tjsMember])
+        keywords(functionMetaToJSONSchema(make(sp).f.__tjs).input, seen)
+      keywords(
+        load(
+          `Type T = ${sp}\nconst __s = () => T.toJSONSchema()`,
+          'T'
+        ).toJSONSchema(),
+        seen
+      )
+      keywords(
+        transpile(`function f({ x: ${sp} }) { return { x } }`).ast.inputSchema,
+        seen
+      )
+    }
+    const extra = [...seen].filter((k) => !STANDARD.has(k)).sort()
+    expect(extra).toEqual(['x-tjs-undefined'])
+  })
+})
