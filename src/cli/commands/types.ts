@@ -4,11 +4,19 @@
 
 import { readFileSync } from 'fs'
 import { tjs, dialectForSource } from '../../lang'
+import { divertStdoutToStderr } from '../divert-output'
 
 export async function types(file: string): Promise<void> {
   const source = readFileSync(file, 'utf-8')
 
-  const result = tjs(source, { dialect: dialectForSource(file, source) })
+  // stdout is the JSON: what the checked code prints while its tests run goes to stderr.
+  const diversion = divertStdoutToStderr()
+  let result: ReturnType<typeof tjs>
+  try {
+    result = tjs(source, { dialect: dialectForSource(file, source) })
+  } finally {
+    diversion.restore()
+  }
 
   // Output the type information as JSON
   const typeInfo = {

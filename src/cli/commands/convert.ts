@@ -20,6 +20,7 @@ import { reportWarnings } from '../warnings'
 import { tjs } from '../../lang'
 import { tallyTestResults, testLabel } from '../test-report'
 import { moduleLoaderFor } from '../../lang/module-loader'
+import { divertStdoutToStderr } from '../divert-output'
 
 export interface ConvertOptions {
   output?: string
@@ -91,6 +92,9 @@ async function convertFile(
   // migration docs point TypeScript users at, i.e. the one most likely to meet a real bin
   // script.
   const hashbang = hashbangOf(source) || undefined
+  // With no `-o`, stdout IS the artifact: the checked code's output (its tests, and since
+  // 0.14.1 the modules it imports) and this command's own narration go to stderr (0.14.1 review).
+  const diversion = outputPath === undefined ? divertStdoutToStderr() : null
 
   try {
     const tjsResult = fromTS(source, { emitTJS: true, filename })
@@ -201,13 +205,16 @@ async function convertFile(
       console.log(`✓ ${inputPath} -> ${outputPath}`)
     } else {
       // Same as `emit`: stdout is an artifact sink and carries the `#!` line too.
-      process.stdout.write(hashbang ? `${hashbang}\n${code}` : code)
-      if (!code.endsWith('\n')) process.stdout.write('\n')
+      const out = diversion!.write
+      out(hashbang ? `${hashbang}\n${code}` : code)
+      if (!code.endsWith('\n')) out('\n')
     }
     return true
   } catch (error: any) {
     console.error(`✗ ${inputPath}: ${error.message}`)
     return false
+  } finally {
+    diversion?.restore()
   }
 }
 

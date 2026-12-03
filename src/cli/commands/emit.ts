@@ -22,6 +22,7 @@ import { reportWarnings } from '../warnings'
 import { tallyTestResults, testLabel } from '../test-report'
 import { generateDTS } from '../../lang/emitters/dts'
 import { moduleLoaderFor } from '../../lang/module-loader'
+import { divertStdoutToStderr } from '../divert-output'
 
 export interface EmitOptions {
   /** Include source locations in __tjs metadata */
@@ -122,6 +123,10 @@ async function emitFile(
 ): Promise<boolean> {
   const source = readFileSync(inputPath, 'utf-8')
   const filename = basename(inputPath)
+  // With no `-o`, stdout IS the artifact: whatever the checked code prints while its tests
+  // run (its own top level, its test blocks, and since 0.14.1 the modules it imports) goes to
+  // stderr, or `tjs emit file.tjs > out.js` wrote it into the JavaScript (0.14.1 review).
+  const diversion = outputPath === undefined ? divertStdoutToStderr() : null
 
   try {
     // Use 'report' mode to get test results without throwing.
@@ -265,10 +270,9 @@ async function emitFile(
       // file-write seam fixed `-o` and silently regressed this branch — the same
       // sibling-site miss, inside the fix for that class. A file and a pipe are two
       // consumers of one decision; they must not be written in two places.
-      process.stdout.write(
-        result.hashbang ? `${result.hashbang}\n${code}` : code
-      )
-      if (!code.endsWith('\n')) process.stdout.write('\n')
+      const out = diversion!.write
+      out(result.hashbang ? `${result.hashbang}\n${code}` : code)
+      if (!code.endsWith('\n')) out('\n')
       if (!hasFailures) reportTests()
     }
     return true
@@ -278,6 +282,8 @@ async function emitFile(
     // REPORTED, not swallowed. The caller decides the exit code — a single-file emit exits
     // non-zero, and a directory emit counts it and exits non-zero at the end.
     return false
+  } finally {
+    diversion?.restore()
   }
 }
 

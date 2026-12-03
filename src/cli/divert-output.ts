@@ -38,6 +38,8 @@ const STDOUT_METHODS = [
 export interface Diversion {
   /** Write `line` and a newline to the real stdout. */
   writeLine(line: string): void
+  /** Write `text` as is to the real stdout (an artifact: emitted JavaScript, JSON). */
+  write(text: string): void
   /** Put `console` and `process.stdout.write` back as they were. */
   restore(): void
 }
@@ -79,6 +81,9 @@ export function divertStdoutToStderr(): Diversion {
   return {
     writeLine(line) {
       realWrite.call(stdout, line + '\n')
+    },
+    write(text) {
+      realWrite.call(stdout, text)
     },
     restore() {
       if (restored) return
