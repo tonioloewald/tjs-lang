@@ -18,9 +18,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > warnings. The rest are the open GitHub issues and the defects the fixes uncovered. Read
 > **Changed** before upgrading: some fixes make code that used to pass fail, because it was
 > wrong and nothing checked it.
+>
+> Entries marked **BREAKING** make code that used to pass fail. This is still a patch (owner,
+> 2026-12-03): each one moves towards correctness by catching code that was already wrong (a
+> wrong example, an annotation that checked nothing, an unknown CSS property, an unsafe
+> predicate), and `^0.14.0` consumers get the fixes without changing their ranges, as 0.13.6 did.
 
 ### Security
 
+- **The predicate verifier certified tagged templates, `import()` and the calling context, so
+  "verified" source could run host code** (0.14.1 review M4, GitHub #26). **Affected: every
+  published version from 0.8.4 through 0.14.0. Through 0.13.13 (and 0.14.0-rc.1) no trust was
+  needed: `compilePredicateSchema`/`validatePredicateSchema` (0.8.4+) and
+  `createPredicateEvaluator`, which `tjs-lang/schema` installs into tosijs-schema's `validate`
+  (0.9.0+), compiled any `$predicate` source, so a schema taken from untrusted data could run
+  arbitrary host code. From 0.14.0-rc.2 the trust gate limits this to sources registered with
+  `trustPredicate` or run under `trustAllPredicates: true`, and to emitted `Type` guards.** A tagged
+  template is a call the call check never saw: ``[].constructor.constructor`…` `` built and ran a
+  function with `process` in reach, and ``Math.random`` ``, ``console.log`x` `` and ``fetch`/x` ``
+  verified while their parenthesised forms were refused. `import()` ran a module's top level. An
+  arrow predicate saw the compiling code's `arguments` and `this`, which inside an emitted guard is
+  the enclosing module's `require`. The verifier is now an allowlist of syntax: every kind of node
+  is analyzed or refused, and an unknown kind is refused. Also refused: `new.target`, `super`,
+  classes, `with`, `debugger`, reading `constructor`/`__proto__`/`prototype`, an effectful name used
+  as a value (`[v].map(eval)`, `globalThis.x`), writes through destructuring, through a call's
+  result or by `delete`, and the `Object` statics that change an argument. **What to do:** upgrade;
+  on 0.13 or earlier, if you validate schemas you did not write, upgrade now. A trusted predicate
+  using one of these shapes now fails verification: `compilePredicate` throws, the evaluator answers
+  `false`, and a `Type` predicate compiles unverified with a `predicate-unverified` warning (an
+  error under `TjsStrict`).
+- **The docs told a store answering `storeQueryWhere` to trust what the agent sent** (0.14.1 review
+  M5). **Affected: hosts that implement `store.queryPredicate` following the docs or the reference
+  store, since 0.13.0. The VM itself leaked nothing.** The predicate object is guest data: the VM
+  checks only that `canonical` is a string, and `key`, `ast` and `entry` can be forged. A store that
+  cached on the supplied `key` served one caller's cached rows to an agent that named that key, and
+  let it overwrite them. **What to do:** evaluate only a `canonical` you recognize or can re-verify;
+  never compile code from the payload; key a cache on `canonical` (or SHA-256 of it) plus
+  collection, limit and the caller if results depend on who asks, never on `key`, which is a 32-bit
+  hash even when recomputed. The guides and the reference store now do this.
 - **Dependency advisories that appeared after 0.14.0, fixed by overrides** (#4230, GitHub #57).
   **Affected: the deployed Cloud Functions (`functions/`) and this repo's dev tooling only; no
   published version of the npm package ships any of these packages.** In `functions/`, which
@@ -36,27 +71,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **Tests now run with their imports, so wrong examples that used to be reported inconclusive now
+- **BREAKING: tests now run with their imports, so wrong examples that used to be reported inconclusive now
   fail** (#40, #4583). `tjs test` on a file with no tests, or with a `test` block that could not
   run, now fails.
-- **Annotations that checked nothing now check.** A `Union` of Types and the function form
+- **BREAKING: annotations that checked nothing now check.** A `Union` of Types and the function form
   `Union('kind', {…})` validate (#45), and a parameter annotated with a top-level `const` that holds
   a runtime type is checked when the program runs. Calls that passed because nothing checked them
   may now return a `MonadicError`.
-- **`isCssProperty` and `isStyleObject` refuse unknown property names** and mixed spellings such as
+- **BREAKING: `isCssProperty` and `isStyleObject` refuse unknown property names** and mixed spellings such as
   `align-Content` (#5).
-- **The predicate verifier refuses top-level statements other than `var`/`let`/`const`**, and checks
-  their initializers; `async` and generator predicates are refused (#26).
+- **BREAKING: the predicate verifier refuses more** (#26, review M4; see Security): top-level
+  statements other than `var`/`let`/`const` (whose initializers are now checked), `async` and
+  generator predicates, and every construct listed in the Security entry. `compilePredicateSchema`
+  and `validatePredicateSchema` pass a value only when the predicate returns `true`, and fail closed
+  on a throw or fuel exhaustion (#4579): before, any truthy result passed (`(s) => s.length`
+  accepted every non-empty string) and a predicate that threw made the validator throw.
 - **Lint:** `no-explicit-new` is retired and its `noExplicitNew` option is ignored (#4562); an
   unannotated `let x = null` is an info note, not a counted warning (#4565); `unsafe`, `Date(…)` and
   `new Function` warn once per use rather than once per file (#4585). `result.warnings` strings now
   begin `Line N:`, and every human diagnostic line ends with its code in parentheses.
-- **Emitted classes with polymorphic constructors use `static {}` blocks** (ES2022), so every line
-  stays where it was written (#4564); the internal `P$ctor$N` helpers no longer exist.
-- **Bundle sizes** (README table, re-measured at 0.14.1): `tjs-lang/lang` 132 KB to 154 KB gzipped
-  (the linter rewrite and source alignment, loading imports for tests, structured diagnostics, the
-  example reader and the Union checks), `tjs-lang/runtime` 15 KB to 17 KB (the WASM API and the
-  discriminated-union check), `tjs-lang/css` 17 KB to 22 KB (the property-name set).
+- **BREAKING for runtimes without ES2022 class static blocks** (Safari before 16.4, Node before
+  16.11): emitted classes with polymorphic constructors use `static {}` blocks, so every line stays
+  where it was written (#4564); the internal `P$ctor$N` helpers no longer exist.
+- **`tjs check`, `emit`, `convert` and `test` execute a file's imports** (#40, #4583; review M6). To
+  run its signature examples and test blocks they load the modules it imports, `.tjs`, `.ts` and
+  `.js` files and packages, which runs their top-level code: a module that writes a file, opens a
+  server or starts a timer when imported now does so during these commands. `--help` says so. The
+  commands exit when they finish even if such a module leaves a handle open.
+- **Bundle sizes**, gzipped, against the published 0.14.0: `tjs-lang/lang` 136.9 to 153.3 KB, the
+  main entry 186.0 to 203.1 KB and `tjs-browser.js` 208.5 to 225.2 KB (the linter rewrite and source
+  alignment, loading imports for tests, structured diagnostics, the example reader, the Union checks
+  and the predicate verifier's syntax table); `tjs-lang/css` 16.6 to 23.0 KB (the property-name set
+  and the syntax table); `tjs-lang/schema` 12.4 to 14.3 KB; `tjs-lang/runtime` 15.2 to 11.5 KB,
+  smaller because four bundles no longer carry the whole `package.json` (review M8). The VM bundles
+  are unchanged.
 - Native TJS no longer wraps a truthiness test in `toBool` where the operand is provably a
   primitive. This covers comparisons, `!`, `typeof`, `instanceof`, `in`, arithmetic, literals, `==`
   and `!=`, and `&&`, `||` and `?:` built from them. A `&&` or `||` whose left operand is such an
@@ -67,6 +115,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `TestImportCache`, exported from the main entry beside `moduleLoaderFor`, with
+  `ModuleLoaderOptions.testImportCache` and an optional fourth argument to `moduleLoaderFor(file,
+  source, label, { testImportCache })` (review M7).
 - `// tjs-ignore <rule>: <reason>` silences one lint rule on one line, as a trailing comment or
   alone on the line above; several rules may share one reason (#4566). The reason is required, and a
   suppression with no reason, an unknown rule, or no matching warning is itself a counted warning.
@@ -138,6 +189,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`tjs check`, `tjs test`, `tjs emit` and `tjs convert` exit when they finish**, even when a
+  module the file imports (or the file itself) leaves a timer, server or socket open (review M1). A
+  green run used to print its result and then hang until killed, so a `tjs check src` CI gate or a
+  `tjs emit` build step stalled; only a failing run exited. The CLI exits once stdout and stderr
+  have flushed, so a large `--json` run read by a slow consumer is not cut off. `tjs run` is
+  unchanged, because the program it runs may be a server.
+- **`tjs check --json` writes only JSON Lines to stdout** (review M3). Anything the checked code
+  prints (`console.log` and `process.stdout.write` in the module, in the modules it imports and in
+  its tests) now goes to stderr; it used to land among the records and break any consumer that
+  parses each line.
+- **Transpile-time tests read imported bindings live, as ES modules do** (review M2). The first cut
+  of #40 bound each import as a snapshot, so a correct test of an exported `let` that a call
+  reassigns (`inc(); expect(count).toBe(1)`) failed with "Expected 1 but got 0". Each reference to
+  an import now reads the exporting module's current value (scope analysis decides which references,
+  so a local that shadows an import is left alone); assigning to an import throws a TypeError, and
+  `typeof` of an import that could not be loaded is `'undefined'`.
+- **`tjs check <dir>` transpiles each imported module once per run, not once per file** (review M7).
+  Loading was quadratic in an import chain's length (a 40-module chain did 780 transpiles; 80
+  modules of 20 functions went from 0.6 s on 0.14.0 to 14.5 s); it now takes 1.4 s. Each file still
+  evaluates its imports afresh, so one file's tests cannot see state another left behind.
+- **`tjs check` runs each test block once.** It ran each three times, where `tjs test` ran it once:
+  `lint()` no longer executes test blocks (which also affected the playground's lint), and neither
+  does the `TjsStrict` probe. A file whose tests await evaluates its imports once instead of twice.
+- **Emitted metadata keeps to the descriptor kinds a 0.14.0 runtime knows** (review). A parameter
+  typed by a top-level `const` (#45) was described with a new kind that a 0.14.0 shared runtime's
+  `wrap()` and `checkType` refuse, so on a page mixing the two every call to such a function was
+  refused. It is now described as an inline-checked named type, which every 0.14.x runtime passes.
+- `canonicalizePredicate` includes a cluster's top-level constants. Before, `const MIN = 18` and
+  `const MIN = 21` beside the same function had the same `canonical` and `key`, so a cache keyed on
+  either served one's rows for the other. A cluster without constants keeps its canonical form and
+  key.
+- `VerifyPredicateOptions.effectful` adds to the built-in effectful globals, as documented. A
+  caller's own set used to replace them, which let `fetch` and `eval` verify.
 - `tjs check` no longer reports lint warnings on code the compiler generated (#4233). The linter
   walks the preprocessed source, so a `Type` block produced "Unnecessary 'new' keyword …
   RangeError(...)" and "'let __sc' has no initializer", every class drew a warning on its own `new
@@ -226,7 +310,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   packages the way Bun or Node loads them. An import that cannot be loaded is named in each test
   that needed it, with the reason. Nothing is loaded when `tjs()` is called without a `moduleLoader`
   (the doc site, a browser). New API: `ModuleLoader.loadSource()`, the `ModuleLoaderOptions` `host`
-  and `composeWasm`, and `prepareTestImports()`; `moduleLoaderFor` now always returns a loader. A
+  and `composeWasm`; `moduleLoaderFor` now always returns a loader. A
   wrong example that used to pass as inconclusive now fails.
 - `tjs test` runs the `test` blocks of `*.test.tjs` files itself, with their imports (#4583). It
   used to hand every such file to `bun test`, which skips `test` blocks, and report "0 pass, 0 fail"
@@ -324,17 +408,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   or a camelCase-to-dash serializer would drop it silently.
 - Custom property names may now contain `_` and non-ASCII characters, as CSS allows; `--my_var` used
   to be rejected.
-- The `tjs-lang/css` bundle grows by about 17 KB raw (about 5 KB gzipped) to carry the name set.
 - `tjs-lang/browser/from-ts` now loads an exact TypeScript version by default
   (`https://esm.sh/typescript@5.8.2`, the compiler tjs-lang is tested with) instead of the range
   `typescript@5`, which loaded whatever 5.x esm.sh served that day and appeared in no lockfile or
-  audit. A test fails when the installed compiler and the pin disagree (GitHub #55).
+  audit; every release from 0.8.5 through 0.14.0 defaulted to the range. A test fails when the installed compiler and the pin disagree (GitHub #55).
 - The predicate verifier now checks top-level variable initializers and refuses any other top-level
   statement. Before, only function declarations were checked, so code beside them ran unchecked when
   the predicate compiled. An arrow written after helper functions is refused instead of silently
   leaving the last helper as the entry (GitHub #26).
-- `async` functions and generators are refused in predicates even without `await`; they used to pass
-  verification and then answer `false` for every value.
+- `async` functions and generators are refused in predicates even without `await`. They used to pass
+  verification; the evaluator then answered `false` for every value, and `compilePredicateSchema`
+  accepted every value, since a promise is truthy.
 - `emitVerifiedPredicate` no longer produces unparseable code for a source that ends in a `//`
   comment.
 - `fromTS` no longer truncates the module specifier of a default, namespace or side-effect import at
