@@ -7,16 +7,23 @@ tosijs-coding-practices). The quarterly audit reads these across projects for pa
 
 - Went well: the first project written natively in `.tjs` (tosijs-native) filed root-caused
   findings, and with them as acceptance tests its `tjs check src --max-warnings 0` went from
-  205 warnings to 0. Parallel fix agents in separate worktrees landed 14 branches in a day.
-- Didn't: the session that was asked to start this stopped without acting, and nothing
-  happened for 11 days. A `bun run make` in the main checkout reformatted generated files
-  inside every agent worktree (`.prettierignore` did not exclude `.claude/`).
-- Surprised: two fixes that merged without conflict broke each other (the line-number fix
-  moved the `Box<int>` hoist mid-line; the `.d.ts` scan looked only at line starts). Three
-  tests caught it. The emitted-output parse check found an older bug on its first run.
+  205 warnings to 0. Parallel fix agents in separate worktrees landed about 20 branches. The
+  pre-release review returned GO WITH FOLLOW-UPS with no blocker; its eight majors were fixed
+  before the tag ([0.14.1-remediation.md](0.14.1-remediation.md)).
+- Didn't: the session asked to start this stopped without acting, and nothing happened for 11
+  days. A `bun run make` in the main checkout reformatted generated files inside every agent
+  worktree (`.prettierignore` did not exclude `.claude/`). The release commit was pushed while
+  CI was red (a test passed locally only because the bunfig preload installed a global runtime).
+- Surprised: two fixes that merged without conflict broke each other (the line-number fix moved
+  the `Box<int>` hoist mid-line; the `.d.ts` scan looked only at line starts). The same
+  line-number fix silently dropped validation from polymorphic constructors, and only the
+  headless doc-site check caught it. The predicate verifier hole reached back to 0.8.4.
 - Friction: generated files (`demo/docs.json`, the README size table, the dogfood floor)
-  conflicted or drifted on almost every merge and had to be regenerated each time.
-- Cycle: none.
+  conflicted or drifted on almost every merge. `bun add` of a same-version tarball kept the old
+  install and produced a false regression. The doc-site checker reported 24 unrendered pages
+  as success.
+- Cycle: none (no blocker). One fix produced a defect: the #4564 line-number fix lost
+  constructor validation; caught before release.
 
 ## 0.14.0 — 2026-11-18
 
