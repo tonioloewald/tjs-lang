@@ -651,13 +651,15 @@ function extractFunctionTypeInfo(
           const literal =
             dv?.type === 'Literal' ||
             (dv?.type === 'UnaryExpression' && dv.argument?.type === 'Literal')
+          // `valueMatchesDescriptor` knows a closed set (and one inside a union, which is how
+          // `'C' | 'F' | undefined` reads; #4639), and honours `nullable`, so `u: 'C' | 'F' |
+          // null = null` is its own type. A set used to be special-cased here with a bare
+          // `includes`, which refused that `null`.
           if (
             declared &&
             literal &&
             paramInfo.example !== undefined &&
-            !(declared.kind === 'literal-union'
-              ? (declared.values ?? []).includes(paramInfo.example)
-              : valueMatchesDescriptor(paramInfo.example, declared))
+            !valueMatchesDescriptor(paramInfo.example, declared)
           )
             throw new TJSSyntaxError(
               `The default of '${param.left.name}: ${

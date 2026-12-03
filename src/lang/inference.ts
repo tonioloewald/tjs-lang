@@ -389,6 +389,9 @@ export function inferTypeFromValue(node: Expression): TypeDescriptor {
       const { operator, left, right } = node as any
       // | means union type (e.g., 0 | null, '' | undefined)
       if (operator === '|') {
+        const nullable = nullableLiteralSet(node)
+        if (nullable) return nullable
+
         const leftType = inferTypeFromValue(left)
         const rightType = inferTypeFromValue(right)
 
@@ -852,6 +855,24 @@ export function typeToString(type: TypeDescriptor): string {
     }
     case 'union':
       return type.members?.map(typeToString).join(' | ') || 'any'
+    case 'undefined':
+      return 'undefined'
+    // In the source's own spelling, so a lint message that quotes the annotation does not
+    // repeat it, and `'C' | 'F' | undefined` (a union around a set; #4639) does not read as
+    // `any | any`.
+    case 'literal-union': {
+      const set = (type.values ?? [])
+        .map((v) =>
+          typeof v === 'string'
+            ? `'${v.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`
+            : typeof v === 'bigint'
+            ? `${v}n`
+            : String(v)
+        )
+        .join(' | ')
+      if (!set) return 'any'
+      return type.nullable ? `${set} | null` : set
+    }
     default:
       return 'any'
   }
@@ -871,6 +892,10 @@ export function checkType(value: any, type: TypeDescriptor): boolean {
       return true
     case 'null':
       return value === null
+    // Only a nullish value is undefined, and those were answered above. Falling to `default`
+    // passed EVERY value, so a union with an `undefined` member admitted anything.
+    case 'undefined':
+      return false
     case 'string':
       return typeof value === 'string'
     case 'number':
@@ -900,6 +925,11 @@ export function checkType(value: any, type: TypeDescriptor): boolean {
     case 'union':
       if (!type.members) return true
       return type.members.some((member) => checkType(value, member))
+    // A closed set admits its members and nothing else. Without this case a set passed
+    // every value, so a typed default outside a NULLABLE set (`u: 'C' | 'F' | undefined =
+    // 'K'`, whose descriptor is a union around the set) transpiled (#4639).
+    case 'literal-union':
+      return (type.values ?? []).includes(value)
     default:
       return true
   }
@@ -922,6 +952,53 @@ export function refuseNonNegativeDecimal(
         )} for a non-negative integer.`,
       loc ?? { line: 1, column: 0 }
     )
+}
+
+/**
+ * A closed set that is ALSO nullable, or `null` when the union is not one (#4639).
+ *
+ * `'C' | 'F' | undefined` is "C, F, or absent". Judged whole, it looked MIXED (a string and
+ * an undefined), and a mixed union is read as a union of its members' types — so the literals
+ * widened and `'K'` passed. `| null` kept the set only by the accident of a right-hand-side
+ * shortcut, so `null | 'C' | 'F'` widened too. The nullish members leave the union, the rest
+ * is judged by `literalUnionValues` exactly as if they had never been written, and they come
+ * back as what they always meant: `null` as `nullable`, `undefined` as an `undefined` member
+ * (the shape a defaulted key already takes, so every consumer reads it). A Type example reads
+ * the same source the same way (`markExampleKinds`; example-kinds-oracle.test.ts).
+ *
+ * Two or more literals, as there: `'C' | undefined` is a string or undefined, the way
+ * `0 | null` is an integer or null, because one literal says nothing its type does not.
+ */
+function nullableLiteralSet(node: any): TypeDescriptor | null {
+  const flat: any[] = []
+  const walk = (n: any) => {
+    if (n.type === 'BinaryExpression' && n.operator === '|') {
+      walk(n.left)
+      walk(n.right)
+    } else flat.push(n)
+  }
+  walk(node)
+  const isNull = (n: any) =>
+    n.type === 'Literal' && n.value === null && !n.regex
+  const isUndefined = (n: any) =>
+    n.type === 'Identifier' && n.name === 'undefined'
+  const rest = flat.filter((n) => !isNull(n) && !isUndefined(n))
+  if (rest.length < 2 || rest.length === flat.length) return null
+  const values: unknown[] = []
+  for (const n of rest) {
+    const v = literalUnionValues(n)
+    if (!v) return null
+    values.push(...v)
+  }
+  // The same judgement `literalUnionValues` makes of a whole union: one kind, de-duplicated.
+  if (new Set(values.map((v) => typeof v)).size !== 1) return null
+  let result: TypeDescriptor = {
+    kind: 'literal-union',
+    values: [...new Set(values)],
+  }
+  if (flat.some(isUndefined))
+    result = { kind: 'union', members: [result, { kind: 'undefined' }] }
+  return flat.some(isNull) ? { ...result, nullable: true } : result
 }
 
 /**

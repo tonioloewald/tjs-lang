@@ -158,7 +158,10 @@ of literals of different types is a union of their types:
 - `'on' | 'off'` accepts only `'on'` and `'off'`;
 - `0 | 1` accepts only `0` and `1`;
 - `0 | ''` accepts any integer or any string;
-- `0 | null` accepts any integer, or `null`.
+- `0 | null` accepts any integer, or `null`;
+- `'on' | 'off' | undefined` accepts only `'on'`, `'off'` or `undefined`, in any order:
+  `null` and `undefined` do not count as members, so the set stays closed, and `| null`
+  adds `null` the same way. `| undefined` does not admit `null`, nor `| null` `undefined`.
 
 ```tjs:inline
 function setMode(m: 'on' | 'off') { return m }

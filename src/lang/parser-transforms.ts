@@ -4365,12 +4365,46 @@ function objectExampleMembers(example: string): [string, string][] | null {
   return out
 }
 
+/** The members of a top-level `a | b | …` example, as source, or null when it is not one. */
+function unionMemberSources(example: string): string[] | null {
+  if (!example.includes('|')) return null
+  let ast: any
+  try {
+    ast = parseJS(`(${example})`, { ecmaVersion: 'latest' })
+  } catch {
+    return null
+  }
+  const top = ast.body[0]?.expression
+  if (top?.type !== 'BinaryExpression' || top.operator !== '|') return null
+  const out: string[] = []
+  const walk = (n: any) => {
+    if (n.type === 'BinaryExpression' && n.operator === '|') {
+      walk(n.left)
+      walk(n.right)
+    } else out.push(example.slice(n.start - 1, n.end - 1))
+  }
+  walk(top)
+  return out
+}
+
 function typeCheckForDefault(
   argExpr: string,
   defaultValue: string,
   declaredTypes?: ReadonlySet<string>
 ): string {
   const dv = defaultValue.trim()
+
+  // A union admits a value any member admits (#4639). Read by its first character, it was
+  // its FIRST member: `'C' | 'F' | undefined` dispatched only strings, so the optional
+  // argument could never be undefined, and `null | 'C'` dispatched anything. The quick check
+  // need only find the variant; the variant's own check then holds the closed set.
+  const members = unionMemberSources(dv)
+  if (members) {
+    const checks = members.map((m) =>
+      typeCheckForDefault(argExpr, m, declaredTypes)
+    )
+    return checks.includes('true') ? 'true' : `(${checks.join(' || ')})`
+  }
 
   // String literal
   if (/^['"`]/.test(dv)) return `typeof ${argExpr} === 'string'`

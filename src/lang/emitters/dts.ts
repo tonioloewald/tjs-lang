@@ -1841,6 +1841,25 @@ function inferTSTypeFromExample(example: string): string {
   // Unions first: "'' | 0 | null" → "string | number | null"
   // Only split on | that's outside quotes/braces/brackets
   if (hasTopLevelPipe(s)) {
+    // A closed SET (`'C' | 'F'`, also with `| undefined` or `| null`) is read the way the
+    // compiler reads it, so it is declared as the set. Read member by member, each literal
+    // widened to its type, so a class method's `unit: 'C' | 'F' | undefined` was declared
+    // `string | undefined` while the runtime refused 'K' (#4639). Other unions keep the
+    // member-by-member reading below.
+    const isSet = (t: TypeDescriptor) =>
+      t.kind === 'literal-union' &&
+      (t.values ?? []).every((v) =>
+        ['string', 'number', 'boolean'].includes(typeof v)
+      )
+    try {
+      const td = inferTypeFromValue(
+        parseExpressionAt(`(${s})`, 0, { ecmaVersion: 'latest' }) as any
+      )
+      if (isSet(td) || (td.kind === 'union' && (td.members ?? []).some(isSet)))
+        return typeDescriptorToTS(td)
+    } catch {
+      // Not one expression; read it member by member.
+    }
     const members = splitOnPipe(s).map((m) => inferTSTypeFromExample(m.trim()))
     return [...new Set(members)].join(' | ')
   }

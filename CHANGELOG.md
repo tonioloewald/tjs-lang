@@ -71,6 +71,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   is named and fails the run before anything is checked. Several paths narrate signatures only
   with `--verbose`, as a directory does. `run`, `types`, `emit`, `convert` and `test` take one
   path and now exit 2 on a second, which they used to drop.
+- **BREAKING (towards correctness): a literal union stays a closed set when it is also optional
+  or nullable** (#4639). `function f(unit: 'C' | 'F' | undefined)` accepted `f('K')`: the
+  `undefined` made the union look mixed, and a mixed union is read as a union of types, so every
+  literal widened to "any string". The same happened to `| null` unless `null` came last
+  (`null | 'C' | 'F'`), to numeric and boolean sets (`1 | 2 | undefined` accepted 3), to object
+  members (`{ unit: 'C' | 'F' | undefined }`), to typed defaults, and to polymorphic constructors
+  and functions. A value outside the set that used to pass is now refused. A `Type` example
+  already read these as the set plus `undefined` or `null`; parameters now agree with it.
+  `| undefined` admits `undefined` (or a missing argument or member) and not `null`, and
+  `| null` admits `null` and not `undefined`, as every other union in a type position already
+  did. A union with a single literal is unchanged: `'C' | undefined` is any string, or
+  undefined. Also fixed along the way:
+  - The `.d.ts` declares `unit?: "C" | "F" | undefined`, not `string | string | undefined`. A
+    class method's parameters and a `Union` declaration, which the `.d.ts` reads from source
+    text, declared every literal set as its type (`m(unit: string)`, `type Dir = string`); they
+    declare the set now, with or without `| undefined`.
+  - `functionMetaToJSONSchema` renders the set as `{ enum: ['C', 'F'] }`. An `undefined` union
+    member rendered as `{}`, which made the schema accept anything (also for `'' | undefined`),
+    and an object member that admits `undefined` is no longer listed as `required`.
+  - A polymorphic dispatcher checks every member of a union example, not only the first, so
+    `undefined` (or `null`, or the integer in `'S' | 0`) reaches the variant that declares it
+    instead of failing with "no matching overload".
+  - A typed default is checked against the whole union: `u: 'C' | 'F' | undefined = 'K'` does
+    not transpile, and `u: 'C' | 'F' | null = null`, which was refused, does.
+  - The `safe-assign-type-mismatch` lint reads the set too, so `let u: 'C' | 'F' | undefined =
+    'K'` is reported.
 
 ## [0.14.1] — 2026-12-03
 

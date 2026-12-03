@@ -19,6 +19,12 @@ export interface JSONSchemaObject {
   [key: string]: unknown
 }
 
+/** Does a value of this type admit `undefined`, so a member of it may be absent? */
+function admitsUndefined(td: TypeDescriptor): boolean {
+  if (td.kind === 'undefined') return true
+  return td.kind === 'union' && (td.members ?? []).some(admitsUndefined)
+}
+
 /**
  * Convert a TypeDescriptor to JSON Schema
  */
@@ -72,7 +78,9 @@ export function typeDescriptorToJSONSchema(
         const required: string[] = []
         for (const [key, fieldTd] of Object.entries(td.shape)) {
           properties[key] = typeDescriptorToJSONSchema(fieldTd)
-          required.push(key)
+          // A member that admits `undefined` may be absent, as the runtime check and the
+          // `.d.ts` already say (#4591); listing it as required refused `{}`.
+          if (!admitsUndefined(fieldTd)) required.push(key)
         }
         return {
           type: 'object',
@@ -83,8 +91,15 @@ export function typeDescriptorToJSONSchema(
       }
       return { type: 'object' }
     case 'union':
+      // JSON has no `undefined`: an `undefined` member says the value may be ABSENT, which is
+      // `required`'s job (above, and in `functionMetaToJSONSchema`). As a member it rendered
+      // as `{}`, which admits anything, so `'C' | 'F' | undefined` accepted 'K' (#4639). The
+      // AJS contract (`emitters/ast.ts`) and a Type's `toJSONSchema` already drop it.
       if (td.members) {
-        return { anyOf: td.members.map(typeDescriptorToJSONSchema) }
+        const present = td.members.filter((m) => m.kind !== 'undefined')
+        if (present.length === 0) return {}
+        if (present.length === 1) return typeDescriptorToJSONSchema(present[0])
+        return { anyOf: present.map(typeDescriptorToJSONSchema) }
       }
       return {}
     // A closed set of literals is exactly JSON Schema's `enum`, so this is lossless too.
