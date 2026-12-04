@@ -8859,7 +8859,9 @@ function processParamString(params, ctx, trackRequired) {
     parenDepth: (ctx.parenDepth ?? 0) + 1,
     work: ctx.work,
     refuseTypedDefaults: ctx.refuseTypedDefaults,
-    refuseSafetyMarkers: ctx.refuseSafetyMarkers
+    refuseSafetyMarkers: ctx.refuseSafetyMarkers,
+    jsPatterns: ctx.jsPatterns,
+    nestedPatterns: ctx.nestedPatterns
   }).source;
   const paramList = splitParameters(withArrows);
   let sawOptional = false;
@@ -9017,12 +9019,29 @@ function isDestructuringRename(value) {
   const m = /^([A-Za-z_$][\w$]*)\s*(=(?!=)[\s\S]*)?$/.exec(value.trim());
   return !!m && !LITERAL_KEYWORDS.has(m[1]);
 }
+function isNestedPattern(value) {
+  const v = value.trim();
+  if (v[0] !== "{" && v[0] !== "[")
+    return false;
+  const probe = `(${v}) => 0`;
+  try {
+    const node = parseExpressionAt(probe, 0, { ecmaVersion: "latest" });
+    return node.type === "ArrowFunctionExpression" && node.end === probe.length;
+  } catch {
+    return false;
+  }
+}
 function processDestructuredObjectParams(inner, ctx) {
   const parts = splitParameters(inner);
   const processed = parts.map((part) => {
     const trimmed = part.trim();
     if (!trimmed)
       return part;
+    const memberValue = /^\w+\s*:\s*([\s\S]+)$/.exec(trimmed)?.[1];
+    if (ctx.jsPatterns && memberValue && isNestedPattern(memberValue)) {
+      ctx.nestedPatterns?.push(trimmed);
+      return part;
+    }
     const nestedObjectMatch = trimmed.match(/^(\w+)\s*:\s*(\{[\s\S]*\})$/);
     if (nestedObjectMatch) {
       const [, name, objectLiteral] = nestedObjectMatch;
@@ -17311,7 +17330,7 @@ import { onRequest } from "firebase-functions/v2/https";
 import { onCall as onCall2, HttpsError as HttpsError2 } from "firebase-functions/v2/https";
 
 // src/version.js
-var TJS_LANG_VERSION = "0.14.2";
+var TJS_LANG_VERSION = "0.14.3";
 
 // src/index.js
 import { initializeApp } from "firebase-admin/app";
