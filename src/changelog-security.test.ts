@@ -39,8 +39,36 @@ function securityBullets(text: string): string[] {
 }
 
 describe('CHANGELOG Security entries', () => {
-  it('[Unreleased] or the newest release has Security entries (apparatus)', () => {
-    expect(securityBullets(changelog).length).toBeGreaterThan(0)
+  // The apparatus reads a fixture. It used to assert that the real CHANGELOG had Security
+  // entries, which held only while every release had one, and failed the first that did not
+  // (0.14.3). A release with no security fix has nothing for the rows below to check.
+  it('the parser finds every bullet of a Security block, and only those (apparatus)', () => {
+    const fixture = [
+      '',
+      '## [Unreleased]',
+      '',
+      '## [9.9.9] — 2026-01-01',
+      '',
+      '### Security',
+      '',
+      '- **A hole.** Fixed. Affected: 9.9.8.',
+      '- **Another.** Not a shipped defect.',
+      '',
+      '### Fixed',
+      '',
+      '- **Not this one.**',
+      '',
+      '## [9.9.8] — 2025-12-01',
+      '',
+      '### Security',
+      '',
+      '- **Too old to read.**',
+      '',
+    ].join('\n')
+    expect(securityBullets(fixture).map((b) => b.slice(0, 12))).toEqual([
+      '- **A hole.*',
+      '- **Another.',
+    ])
   })
   it('each names the affected shipped versions', () => {
     const missing = securityBullets(changelog)
