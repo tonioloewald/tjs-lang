@@ -6317,6 +6317,9 @@ function inferTypeFromValue(node) {
     case "BinaryExpression": {
       const { operator, left, right } = node;
       if (operator === "|") {
+        const nullable = nullableLiteralSet(node);
+        if (nullable)
+          return nullable;
         const leftType = inferTypeFromValue(left);
         const rightType = inferTypeFromValue(right);
         if (rightType.kind === "null") {
@@ -6576,6 +6579,38 @@ function parseReturnType(typeExpr) {
 function refuseNonNegativeDecimal(raw, loc) {
   if (raw && /[.eE]/.test(raw) && !/^0x/i.test(raw))
     throw new SyntaxError2(`+${raw}: a leading + marks a non-negative INTEGER, and ${raw} is not one. ` + `Write ${raw} for any number, or +${Math.round(Number(raw))} for a non-negative integer.`, loc ?? { line: 1, column: 0 });
+}
+function nullableLiteralSet(node) {
+  const flat = [];
+  const walk = (n) => {
+    if (n.type === "BinaryExpression" && n.operator === "|") {
+      walk(n.left);
+      walk(n.right);
+    } else
+      flat.push(n);
+  };
+  walk(node);
+  const isNull = (n) => n.type === "Literal" && n.value === null && !n.regex;
+  const isUndefined = (n) => n.type === "Identifier" && n.name === "undefined";
+  const rest = flat.filter((n) => !isNull(n) && !isUndefined(n));
+  if (rest.length < 2 || rest.length === flat.length)
+    return null;
+  const values = [];
+  for (const n of rest) {
+    const v = literalUnionValues(n);
+    if (!v)
+      return null;
+    values.push(...v);
+  }
+  if (new Set(values.map((v) => typeof v)).size !== 1)
+    return null;
+  let result = {
+    kind: "literal-union",
+    values: [...new Set(values)]
+  };
+  if (flat.some(isUndefined))
+    result = { kind: "union", members: [result, { kind: "undefined" }] };
+  return flat.some(isNull) ? { ...result, nullable: true } : result;
 }
 function groupedUnion(node) {
   const flat = [];
@@ -10258,92 +10293,140 @@ var GUEST_METHODS = new Set([
   "with"
 ]);
 
-// node_modules/tjs-lang/src/lang/emitters/ast.ts
-function typeToJsonSchema(type, refuse) {
-  const base = kindToJsonSchema(type, refuse);
-  return type.nullable ? { anyOf: [base, { type: "null" }] } : base;
+// node_modules/tjs-lang/src/lang/json-schema.ts
+function undefinedSchema() {
+  return { type: "null", "x-tjs-undefined": true };
 }
-function kindToJsonSchema(type, refuse) {
-  const kind = type.kind;
+function admitsUndefined(td) {
+  if (td.kind === "undefined")
+    return true;
+  return td.kind === "union" && (td.members ?? []).some(admitsUndefined);
+}
+function literalSetBranches(values) {
+  const byType = new Map;
+  for (const v of values) {
+    const t = v == null ? "null" : typeof v;
+    const group = byType.get(t);
+    if (group)
+      group.push(v);
+    else
+      byType.set(t, [v]);
+  }
+  const branches = [];
+  for (const [t, vs] of byType) {
+    if (t === "null")
+      branches.push({ type: "null" }, undefinedSchema());
+    else if (t === "bigint")
+      branches.push({ type: "integer" });
+    else
+      branches.push({ type: t, enum: vs });
+  }
+  return branches;
+}
+function literalSetSchema(values) {
+  const branches = literalSetBranches(values);
+  return branches.length === 1 ? branches[0] : { anyOf: branches };
+}
+var LITERAL_SET_SCHEMA_SOURCE = `function __setjs(vs,br){const g=new Map();for(const v of vs){const t=v==null?'null':typeof v;` + `if(g.has(t))g.get(t).push(v);else g.set(t,[v])}const b=[];for(const[t,xs]of g){` + `if(t==='null')b.push({type:'null'},{type:'null','x-tjs-undefined':true});` + `else if(t==='bigint')b.push({type:'integer'});else b.push({type:t,enum:xs})}` + `return br?b:b.length===1?b[0]:{anyOf:b}}`;
+function typeDescriptorToJSONSchema(td, opts = {}) {
+  const render = (t) => typeDescriptorToJSONSchema(t, opts);
+  if (td.nullable) {
+    const base = render({ ...td, nullable: false });
+    return { anyOf: [base, { type: "null" }] };
+  }
+  const kind = td.kind;
   switch (kind) {
     case "string":
-      if (type.pattern)
-        refuse(`a regex example (${type.pattern}) cannot be part of an agent's contract: ` + `guest schemas may not carry host regex patterns. Take a string ('') and check ` + `it in the body with regexMatch.`);
-      return { type: "string" };
+      if (td.pattern)
+        opts.refuse?.(td);
+      return td.pattern && !td.flags ? { type: "string", pattern: td.pattern } : { type: "string" };
     case "number":
       return { type: "number" };
     case "integer":
       return { type: "integer" };
     case "non-negative-integer":
       return { type: "integer", minimum: 0 };
-    case "literal-union":
-      return literalUnionSchema(type.values ?? []);
+    case "bigint":
+      opts.refuse?.(td);
+      return { type: "integer" };
     case "boolean":
       return { type: "boolean" };
     case "null":
-      return {};
+      return opts.nullMeansAny ? {} : { type: "null" };
     case "undefined":
       return {};
     case "any":
       return {};
     case "array":
+      if (td.items)
+        return { type: "array", items: render(td.items) };
+      return { type: "array" };
+    case "object": {
+      if (!td.shape || Object.keys(td.shape).length === 0)
+        return { type: "object" };
+      const properties = {};
+      const required = [];
+      for (const [key, fieldTd] of Object.entries(td.shape)) {
+        properties[key] = render(fieldTd);
+        if (!admitsUndefined(fieldTd))
+          required.push(key);
+      }
       return {
-        type: "array",
-        items: type.items ? typeToJsonSchema(type.items, refuse) : {}
+        type: "object",
+        properties,
+        additionalProperties: false,
+        ...required.length > 0 && { required }
       };
-    case "object":
-      if (type.shape && Object.keys(type.shape).length > 0) {
-        const properties = {};
-        for (const [key, propType] of Object.entries(type.shape)) {
-          properties[key] = typeToJsonSchema(propType, refuse);
-        }
-        const required = Object.entries(type.shape).filter(([, t]) => !mayBeAbsent(t)).map(([key]) => key);
-        return {
-          type: "object",
-          properties,
-          additionalProperties: false,
-          ...required.length > 0 && { required }
-        };
-      }
-      return { type: "object" };
-    case "union":
-      if (type.members) {
-        const present = type.members.filter((m) => m.kind !== "undefined");
-        if (present.length === 0)
-          return {};
-        if (present.length === 1)
-          return typeToJsonSchema(present[0], refuse);
-        return { anyOf: present.map((m) => typeToJsonSchema(m, refuse)) };
-      }
-      return {};
-    case "bigint":
-      return refuse(`an agent's inputs and result are JSON, which has no bigint. Take a string ('') or a ` + `number (0) and convert it in the body.`);
+    }
+    case "union": {
+      if (!td.members)
+        return {};
+      const present = td.members.filter((m) => m.kind !== "undefined");
+      const branches = present.map(render);
+      if (present.length < td.members.length && !opts.jsonOnly)
+        branches.push(undefinedSchema());
+      if (branches.length === 0)
+        return {};
+      return branches.length === 1 ? branches[0] : { anyOf: branches };
+    }
+    case "literal-union": {
+      const values = td.values ?? [];
+      if (values.some((v) => typeof v === "bigint"))
+        opts.refuse?.(td);
+      return values.length > 0 ? literalSetSchema(values) : {};
+    }
     case "function":
-      return refuse(`an agent's inputs and result are JSON, which cannot carry a function. Pass data, and ` + `give the agent the behaviour as an atom (a capability) instead.`);
     case "declared":
     case "declared-import":
     case "declared-binding":
-      return refuse(`the named type ${type.typeName ?? ""} cannot be checked in an agent's ` + `contract. Use an example value instead.`);
+      opts.refuse?.(td);
+      return {};
     default: {
       const unhandled = kind;
-      throw new Error(`tjs internal error: no input schema for kind ${unhandled}`);
+      throw new Error(`tjs internal error: no JSON Schema for kind ${unhandled}`);
     }
   }
 }
-function literalUnionSchema(values) {
-  const typeOf = (v) => v === null ? "null" : typeof v === "string" ? "string" : typeof v;
-  const byType = new Map;
-  for (const v of values) {
-    const t = typeOf(v);
-    byType.set(t, [...byType.get(t) ?? [], v]);
+
+// node_modules/tjs-lang/src/lang/emitters/ast.ts
+function agentRefusal(type) {
+  switch (type.kind) {
+    case "string":
+      return `a regex example (${type.pattern}) cannot be part of an agent's contract: ` + `guest schemas may not carry host regex patterns. Take a string ('') and check ` + `it in the body with regexMatch.`;
+    case "bigint":
+    case "literal-union":
+      return `an agent's inputs and result are JSON, which has no bigint. Take a string ('') or a ` + `number (0) and convert it in the body.`;
+    case "function":
+      return `an agent's inputs and result are JSON, which cannot carry a function. Pass data, and ` + `give the agent the behaviour as an atom (a capability) instead.`;
+    default:
+      return `the named type ${type.typeName ?? ""} cannot be checked in an agent's ` + `contract. Use an example value instead.`;
   }
-  const branches = [...byType].map(([t, vs]) => ({ type: t, enum: vs }));
-  return branches.length === 1 ? branches[0] : { anyOf: branches };
 }
-function mayBeAbsent(t) {
-  if (t.kind === "undefined")
-    return true;
-  return t.kind === "union" && (t.members ?? []).some(mayBeAbsent);
+function typeToJsonSchema(type, refuse) {
+  return typeDescriptorToJSONSchema(type, {
+    nullMeansAny: true,
+    refuse: (t) => refuse(agentRefusal(t))
+  });
 }
 function returnTypeToJsonSchema(type, refuse) {
   const objectLike = (t) => t.kind === "object" || t.kind === "any" || t.kind === "union" && (t.members ?? []).every(objectLike);
@@ -10356,7 +10439,7 @@ function parametersToJsonSchema(parameters, refuse) {
   const required = [];
   for (const [name, param] of Object.entries(parameters)) {
     properties[name] = typeToJsonSchema(param.type, (why) => refuse(name, why));
-    if (param.required && !mayBeAbsent(param.type)) {
+    if (param.required && !admitsUndefined(param.type)) {
       required.push(name);
     }
   }
@@ -17228,7 +17311,7 @@ import { onRequest } from "firebase-functions/v2/https";
 import { onCall as onCall2, HttpsError as HttpsError2 } from "firebase-functions/v2/https";
 
 // src/version.js
-var TJS_LANG_VERSION = "0.14.1";
+var TJS_LANG_VERSION = "0.14.2";
 
 // src/index.js
 import { initializeApp } from "firebase-admin/app";
