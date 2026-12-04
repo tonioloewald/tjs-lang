@@ -59,6 +59,7 @@ const PARSER_MODULES = [
   'type-or.ts',
   'example-reader.ts', // the one example reader, for Type and return examples (#4578)
   'module-constants.ts', // the constants a Type predicate may read (#4621)
+  'test-blocks.ts', // THE test/mock block recognizer, shared with tests.ts (#4719)
   'parser-transforms.ts',
   'type-signature.ts',
   'keywords.ts',

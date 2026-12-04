@@ -6,6 +6,7 @@
  */
 
 import { SyntaxError } from './types'
+import { findTestBlocks, findEmbeddedTests } from './test-blocks'
 import { lineColumnAt, type Diagnostic } from './diagnostics'
 import {
   blankKeepingNewlines,
@@ -14,7 +15,6 @@ import {
   replaceKeepingLines,
   findUnsafeSpans,
   maskLiterals,
-  maskLiteralsKeepComments,
   isEscapedAt,
   scanLiterals,
   matchingBrace,
@@ -5225,99 +5225,62 @@ export function extractAndRunTests(
   const errors: string[] = []
 
   /**
-   * Detection runs over a view with LITERALS blanked and COMMENTS INTACT.
+   * The blocks are found by `findTestBlocks`, the recognizer `tjs()`'s `extractTests` uses, so
+   * the two paths cannot disagree about what a test block is. They did: this function carried
+   * its own scan, which knew no `mock { }`, no `test('…') { }` and no `test{ }`, so `tjs check`
+   * (which lints through `parse()`) refused all three as parse errors while `tjs test` ran
+   * them, and the module loader silently gave up on an imported file containing one (#4719).
+   * It also read comments, so a `test { … }` in prose inside a block comment was RUN.
    *
-   * It used to scan RAW source, so a `test '…' { … }` written inside a template literal or
-   * a double-quoted string was taken for a real test block: its body was EXECUTED at
-   * transpile time via `new Function`, and the text was deleted from the emitted output.
-   * Silent on both counts. A file that merely QUOTES a test block — every fixture in this
-   * repo's own language tests, and any doc example — lost the quoted text:
+   * Its earlier history is the same defect class: it scanned RAW source, so a `test '…' { … }`
+   * quoted inside a string was executed at transpile time via `new Function` and deleted from
+   * the output; 52 of the 99 failures in the dogfood behaviour gate were that.
    *
-   *     tjs(`test 'uses toBe' {\n  expect(1).toBe(1)\n}`)   ->   tjs(``)
-   *
-   * That accounted for 52 of the 99 failures in the dogfood behaviour gate, in three
-   * suites, all of which were being read as "conversion loses assertions" when the
-   * assertions were being deleted by this function on the way through.
-   *
-   * Comments stay INTACT because `/*test 'x' { … }*\/` is a deliberate TS-compat spelling
-   * — a test written inside a comment so TypeScript tooling ignores it. That is exactly the
-   * case `maskLiteralsKeepComments` exists for.
+   * The deliberate TS-compat spelling, a test inside a comment (`/*test 'x' { … }*\/`), is read
+   * by `findEmbeddedTests` and run here too; the comment stays in the source.
    */
-  const masked = maskLiteralsKeepComments(source)
-
-  /** `test` as a whole word at `at`, followed by whitespace. */
-  const testKeywordAt = (at: number): boolean => {
-    if (!masked.startsWith('test', at)) return false
-    // The previous spelling was `source.slice(at).match(/^\btest\s+/)`, where `\b` sits at
-    // the START of the sliced string and is therefore ALWAYS satisfied — so the word
-    // boundary it was written to enforce was never checked, and `mytest 'x' { }` matched.
-    if (at > 0 && /[\w$]/.test(source[at - 1]!)) return false
-    return /\s/.test(masked[at + 4] ?? '')
-  }
+  const blocks = findTestBlocks(source)
+  // Each test runs after every mock, as `tjs()`'s runner runs them.
+  const setup = blocks
+    .filter((b) => b.kind === 'mock')
+    .map((b) => source.slice(b.bodyStart, b.bodyEnd))
+    .join('\n')
 
   let result = ''
-  let i = 0
+  let copied = 0
+  for (const b of blocks) {
+    // Blanked in place, newlines kept, so every later position (line AND column) still names
+    // the user's source.
+    result +=
+      source.slice(copied, b.start) +
+      source.slice(b.start, b.end).replace(/[^\n]/g, ' ')
+    copied = b.end
+    if (b.kind === 'test')
+      tests.push({
+        description: b.description,
+        body: source.slice(b.bodyStart, b.bodyEnd).trim(),
+        start: b.start,
+        end: b.end,
+        line: b.line,
+      })
+  }
+  result += source.slice(copied)
+  for (const t of findEmbeddedTests(source)) tests.push(t)
 
-  while (i < source.length) {
-    if (testKeywordAt(i)) {
-      const start = i
-      let j = i + 4
-      while (j < masked.length && /\s/.test(masked[j]!)) j++
-
-      // Optional description. Read the EXTENT from the masked view (which knows where a
-      // literal really ends, escapes included) and the TEXT from the original.
-      let description: string | undefined
-      const quote = masked[j]
-      if (quote === "'" || quote === '"' || quote === '`') {
-        const close = masked.indexOf(quote, j + 1)
-        if (close !== -1) {
-          description = source.slice(j + 1, close)
-          j = close + 1
-          while (j < masked.length && /\s/.test(masked[j]!)) j++
-        }
-      }
-
-      if (masked[j] === '{') {
-        // THE balanced-brace matcher, over the masked view. This function used to carry its
-        // own — a fifth hand-rolled literal scanner, with the same missing `${ … }` handling
-        // that broke the bang-access transform.
-        const close = matchingBrace(masked, j)
-        if (close !== -1) {
-          const bodyStart = j + 1
-          const body = source.slice(bodyStart, close).trim()
-          const end = close + 1 // one PAST the brace, the convention callers expect
-
-          const line = (source.slice(0, start).match(/\n/g) || []).length + 1
-          tests.push({ description, body, start, end, line })
-
-          // Run the test unless skipped
-          if (!skipTests) {
-            try {
-              // Execute test in isolated context
-              // The test has access to the Types defined before it
-              const testFn = new Function(body)
-              testFn()
-            } catch (err: any) {
-              const desc = description || `test at line ${line}`
-              errors.push(
-                `Test failed: ${desc} (line ${line})\n  ${err.message || err}`
-              )
-            }
-          }
-
-          // Strip the test block from output (replace with whitespace to preserve line numbers)
-          const removed = source.slice(start, end)
-          const newlines = (removed.match(/\n/g) || []).length
-          result += '\n'.repeat(newlines)
-          i = end
-          continue
-        }
+  if (!skipTests)
+    for (const t of tests) {
+      try {
+        // Isolated: the test sees the mocks, not the module.
+        const code = setup ? `${setup}\n${t.body}` : t.body
+        const testFn = new Function(code)
+        testFn()
+      } catch (err: any) {
+        const desc = t.description || `test at line ${t.line}`
+        errors.push(
+          `Test failed: ${desc} (line ${t.line})\n  ${err.message || err}`
+        )
       }
     }
-
-    result += source[i]
-    i++
-  }
 
   return { source: result, tests, errors }
 }

@@ -277,6 +277,7 @@ bun run functions:serve     # Local functions emulator
 - `src/lang/core.ts` - Transpiler core **without** the TypeScript dependency; import from here (not `./index`) to avoid pulling in the TS compiler
 - `src/lang/dialect.ts` - `dialect` resolution + the canonical extension→dialect helpers (`dialectForFilename` / `sourceKindForFilename`); the modes-on/off decision lives here
 - `src/lang/tests.ts` - Inline `test '…' { }` block extraction and runner generation
+- `src/lang/test-blocks.ts` - THE recognizer for `test` and `mock` blocks (`findTestBlocks`, plus `findEmbeddedTests` for `/*test '…' { }*/`). A leaf, used by `tests.ts` (`tjs()`) and the parser's `extractAndRunTests` (`parse()`, the linter, the module loader). They had a scanner each and disagreed: `tjs check` refused `mock { }` while `tjs test` ran it, and with no word boundary `class Latest { }` lost its body in plain JS (#4719)
 - `src/lang/docs.ts` - Doc generation (walk source in order, signature IS the docs)
 - `src/lang/schema.ts` - `Schema(x)` — infer-by-example over tosijs-schema, plus fixed `typeof` (`null` → `'null'`)
 - `src/lang/metadata-cache.ts` - IndexedDB cache of transpile results (playground/autocomplete fast path)

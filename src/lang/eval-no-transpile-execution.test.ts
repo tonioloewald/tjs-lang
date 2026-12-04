@@ -321,7 +321,7 @@ describe('the AJS path runs AJS and nothing else', () => {
     // writing before this list grows.
     expect(sites.sort()).toEqual(
       [
-        'parser-transforms.ts: const testFn = new Function(body)',
+        'parser-transforms.ts: const testFn = new Function(code)',
         'predicate.ts: const factory = new Function(',
         'emitters/js-tests.ts: const fn = new Function(',
       ].sort()

@@ -1874,6 +1874,10 @@ export function transpileToJS(
     colonShorthand: true,
     dialect: options.dialect,
     moduleLoader: options.moduleLoader,
+    // The tests were extracted above and run by this function's own runner, with the module in
+    // scope. The parser's run would repeat each embedded `/*test*/` block in an empty scope, its
+    // result unread: once here and once in `preprocess` below (#4719).
+    dangerouslySkipTests: true,
   })
 
   // Find ALL functions in the program
@@ -1886,6 +1890,7 @@ export function transpileToJS(
     dialect: options.dialect,
     moduleLoader: options.moduleLoader,
     filename,
+    dangerouslySkipTests: true,
   })
 
   // Mode violations that are FLAGGED rather than rejected (unsafe `new Function`, the

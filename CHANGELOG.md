@@ -9,6 +9,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Plain JavaScript with a class named `Latest`, `Contest` or `Unmock` compiles again** (#4719).
+  The scan for `test { }` and `mock { }` blocks had no word boundary, so the end of a name
+  (`class Latest { … }`) was read as a test block and the class lost its body: `tjs run latest.js`
+  failed with a syntax error on legal JavaScript, in `.js` and `.tjs` alike. The same went for a
+  class named `test` or `mock` and `class A extends mock { }`. These are now names, not blocks.
+- **`tjs check` accepts every documented test-block spelling** (#4719). It refused
+  `mock { … }`, `test('…') { … }` and `test{ … }` as parse errors while `tjs test` ran them: the
+  check lints through the parser, which had its own block scanner and knew only `test '…' {` and
+  `test {`. There is now one recognizer, used by both. The parser's own test run (`preprocess()`
+  without `dangerouslySkipTests`) now runs each test after the file's `mock` blocks, as `tjs()`
+  does, and no longer runs a `test { … }` written in prose inside a block comment; the
+  `/*test '…' { }*/` spelling still runs.
+- **`tjs()` runs a `/*test '…' { }*/` block once.** It ran three times per transpile, twice in an
+  empty scope with the result unread, because the parser re-ran tests that `tjs()` had already
+  extracted.
+
 ## [0.14.2] — 2026-12-04
 
 > **0.14.2 closes the gap GHSA-q4jm-6mqc-w3g2 named in 0.14.1**: a `$predicate` source could

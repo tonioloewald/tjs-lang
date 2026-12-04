@@ -37,15 +37,10 @@
  */
 
 import { tosiUnwrapSource } from '../unwrap-boxed'
-import {
-  maskLiteralsKeepComments,
-  maskLiterals,
-  commentRanges,
-  matchingBrace,
-  blankDocComments,
-} from '../strip-comments'
+import { blankDocComments } from '../strip-comments'
+import { findEmbeddedTests, findTestBlocks } from './test-blocks'
 
-// Note: parser could be used for more robust test extraction in future
+export { findTestBlocks, type TestBlockSpan } from './test-blocks'
 
 export interface ExtractedTest {
   description: string
@@ -72,47 +67,6 @@ export interface TestExtractionResult {
 }
 
 /**
- * Comment detection is now done via `commentRanges` in `extractTests`, hoisted out of the
- * per-match loop — see the comment there.
- *
- * The local wrapper this replaces delegated to the shared scanner, which was itself a fix:
- * the hand-rolled version before it counted `/*` and `*\/` from the top of the file with
- * no notion of string literals, so `const OPEN = '/*'` — or the ordinary glob
- * `'**\/*.ts'` — convinced it the rest of the file was one giant comment, and every
- * `test { }` block after that point was silently dropped. For a language whose thesis is
- * that tests live in the source, reporting zero tests without a word is the worst
- * available failure.
- */
-
-/**
- * Recover a capture group's text from the ORIGINAL source.
- *
- * The regex runs over a masked view (string contents blanked) so it cannot be fooled by
- * quoted syntax, but the text we want back is the real thing — a test body is mostly
- * string literals, and handing back the blanked version would emit a test full of spaces.
- * Since masking preserves length, the group's offset in the mask is its offset in the
- * source.
- */
-function sliceGroup(
-  source: string,
-  scanned: string,
-  match: RegExpExecArray,
-  group: number
-): string {
-  const text = match[group]
-  if (text === undefined) return ''
-  // The group's OFFSETS (the regex's `d` flag), read back out of the original source: the
-  // masked view blanks string contents, so searching for the masked text matched the wrong
-  // place, and a one-character description (one blank) matched the space after `test`, which
-  // renamed `test 'x'` to `test 1` (#4120).
-  const span = (match as RegExpExecArray & { indices?: [number, number][] })
-    .indices?.[group]
-  if (span) return source.slice(span[0], span[1])
-  const at = scanned.indexOf(text, match.index)
-  return at === -1 ? text : source.slice(at, at + text.length)
-}
-
-/**
  * Extract embedded tests from block comments
  *
  * Syntax:
@@ -124,40 +78,11 @@ function sliceGroup(
  * otherwise strip out `test {}` blocks during TS compilation.
  */
 function extractEmbeddedTests(source: string): ExtractedTest[] {
-  const tests: ExtractedTest[] = []
-
-  // Scan a view with STRING/TEMPLATE/REGEX contents blanked but comments intact — we are
-  // reading comments, so we cannot mask them, but we must not read a `/*test` that is
-  // merely quoted inside a string (documentation about this syntax does exactly that).
-  // Offsets are preserved, so every index below still points into the real source.
-  const scanned = maskLiteralsKeepComments(source)
-
-  // Match: /*test 'description' { ... }*/  or  /*test { ... }*/
-  // Each quote type gets its own alternative so the description can contain
-  // the other quote types (e.g. `test 'typeof null is "null"' {`).
-  const embeddedRegex =
-    /\/\*test\s+'([^']*)'\s*\{([\s\S]*?)\}\s*\*\/|\/\*test\s+"([^"]*)"\s*\{([\s\S]*?)\}\s*\*\/|\/\*test\s+`([^`]*)`\s*\{([\s\S]*?)\}\s*\*\/|\/\*test\s*\{([\s\S]*?)\}\s*\*\//dg
-
-  let match
-  while ((match = embeddedRegex.exec(scanned)) !== null) {
-    // Groups: 1/3/5 = description for ' " ` ; 2/4/6 = body for ' " ` ; 7 = body for anonymous
-    const desc =
-      match[1] || match[3] || match[5] || `embedded test ${tests.length + 1}`
-    // Read the BODY back out of the original source at the matched offsets. The mask has
-    // the body's string literals blanked, and a test body is mostly string literals.
-    const bodyGroup = [2, 4, 6, 7].find((g) => match![g] !== undefined)
-    const body = bodyGroup
-      ? sliceGroup(source, scanned, match, bodyGroup).trim()
-      : ''
-
-    tests.push({
-      description: desc,
-      body,
-      line: getLineNumber(source, match.index),
-    })
-  }
-
-  return tests
+  return findEmbeddedTests(source).map(({ description, body, line }) => ({
+    description,
+    body,
+    line,
+  }))
 }
 
 /**
@@ -183,123 +108,28 @@ export function extractTests(source: string): TestExtractionResult {
   const embeddedTests = extractEmbeddedTests(scan)
   tests.push(...embeddedTests)
 
-  // Regex to match test blocks - three syntaxes supported:
-  //   test { ... }                   (anonymous test)
-  //   test 'description' { ... }     (canonical TJS)
-  //   test('description') { ... }    (also valid - parenthesized string is still a string)
-  // Each quote type has its own alternative so the description can contain
-  // the other quote types (e.g. `test 'typeof null is "null"' {`).
-  const testRegex =
-    /test\s+'([^']*)'\s*\{|test\s+"([^"]*)"\s*\{|test\s+`([^`]*)`\s*\{|test\s*\(\s*'([^']*)'\s*\)\s*\{|test\s*\(\s*"([^"]*)"\s*\)\s*\{|test\s*\(\s*`([^`]*)`\s*\)\s*\{|test\s*\{/dg
-  const mockRegex = /mock\s*\{/g
-
-  let cleanCode = source
-  let match
-
-  /**
-   * ONE masked view for the whole extraction, and one set of comment ranges.
-   *
-   * Both were recomputed per match: `findMatchingBrace` re-masked the entire file for
-   * every `test` block, and `isInsideComment` re-scanned it for every candidate position.
-   * That is quadratic in the number of tests, and `extractTests` runs on every playground
-   * keystroke and every `.tjs` import — measured at 31% of total transpile time for a
-   * 13KB file with 35 tests (6.5ms -> 0.59ms hoisted, byte-identical output).
-   *
-   * `strip-comments.ts` documents exactly this ("Prefer `commentRanges` when testing many
-   * positions") and neither call site had taken it.
-   *
-   * Masking preserves offsets — content is blanked, never removed — so every slice below
-   * still reads the ORIGINAL source.
-   */
-  const maskedSource = maskLiterals(scan)
-  const comments = commentRanges(scan)
-  const insideComment = (pos: number): boolean =>
-    comments.some(([from, to]) => pos >= from && pos < to)
-
-  // Extract test blocks
-  // We need to find matching braces for each test
-  const testMatches: Array<{ start: number; end: number; desc: string }> = []
-
-  // Scan the MASKED view, not the raw source.
-  //
-  // This regex ran over raw text, so `test { }` written INSIDE a string or template was
-  // matched as a real test block and the extraction chopped the literal apart. Two files
-  // in this repo hit it the day it was noticed: a `--help` string containing
-  // "inline 'test { }' blocks", and a test file whose fixtures are TJS source held as
-  // DATA (`"test 'regex' {"`). Both failed to convert with "Unterminated template" /
-  // "Unterminated string constant" — errors pointing at the literal, not at the scanner.
-  //
-  // Same defect class as everything else in this file's history, and it survived a commit
-  // that hoisted the masked view three lines above without moving the regex onto it.
-  //
-  // Descriptions are recovered from the ORIGINAL source, since masking blanks exactly the
-  // text a description is made of.
-  while ((match = testRegex.exec(maskedSource)) !== null) {
-    const start = match.index
-
-    // Skip matches inside comments (but embedded tests were already extracted above)
-    if (insideComment(start)) {
-      continue
-    }
-
-    // Groups 1/2/3 = `test 'desc'` / `test "desc"` / `test \`desc\``
-    // Groups 4/5/6 = parenthesized variants
-    // No group when description is omitted
-    const descGroup = [1, 2, 3, 4, 5, 6].find(
-      (g) => match![g] !== undefined && match![g] !== null
-    )
-    const desc = descGroup
-      ? sliceGroup(source, maskedSource, match, descGroup).trim() ||
-        `test ${tests.length + 1}`
-      : `test ${tests.length + 1}`
-    const bodyStart = match.index + match[0].length
-
-    // Find matching closing brace
-    const end = matchingBrace(maskedSource, bodyStart - 1)
-    if (end === -1) continue
-
-    const body = source.slice(bodyStart, end).trim()
-
-    tests.push({
-      description: desc,
-      body,
-      line: getLineNumber(source, start),
-    })
-
-    testMatches.push({ start, end: end + 1, desc })
+  // The blocks themselves: ONE recognizer, shared with the parser (`findTestBlocks`).
+  let cleanCode = ''
+  let copied = 0
+  for (const block of findTestBlocks(source)) {
+    const body = source.slice(block.bodyStart, block.bodyEnd).trim()
+    if (block.kind === 'test')
+      tests.push({
+        description: block.description?.trim() || `test ${tests.length + 1}`,
+        body,
+        line: block.line,
+      })
+    else mocks.push({ body, line: block.line })
+    // BLANK each block in place, newlines kept: the code returned here is what the parser and
+    // every later pass report positions in. Cutting the blocks out, collapsing blank lines and
+    // trimming made every compile error below a test block (or below a few comment lines,
+    // which arrive here already blanked) name the wrong line — see `diagnostic-lines.test.ts`.
+    cleanCode +=
+      source.slice(copied, block.start) +
+      source.slice(block.start, block.end).replace(/[^\n]/g, ' ')
+    copied = block.end
   }
-
-  // Extract mock blocks
-  const mockMatches: Array<{ start: number; end: number }> = []
-
-  while ((match = mockRegex.exec(maskedSource)) !== null) {
-    const start = match.index
-    const bodyStart = match.index + match[0].length
-
-    const end = matchingBrace(maskedSource, bodyStart - 1)
-    if (end === -1) continue
-
-    const body = source.slice(bodyStart, end).trim()
-
-    mocks.push({
-      body,
-      line: getLineNumber(source, start),
-    })
-
-    mockMatches.push({ start, end: end + 1 })
-  }
-
-  // BLANK test and mock blocks in place, newlines kept: the code returned here is what the
-  // parser and every later pass report positions in. Cutting the blocks out, collapsing blank
-  // lines and trimming made every compile error below a test block (or below a few comment
-  // lines, which arrive here already blanked) name the wrong line — see
-  // `diagnostic-lines.test.ts`.
-  for (const m of [...testMatches, ...mockMatches]) {
-    cleanCode =
-      cleanCode.slice(0, m.start) +
-      cleanCode.slice(m.start, m.end).replace(/[^\n]/g, ' ') +
-      cleanCode.slice(m.end)
-  }
+  cleanCode += source.slice(copied)
 
   // Generate test runner
   const testRunner = generateTestRunner(tests, mocks)
@@ -310,13 +140,6 @@ export function extractTests(source: string): TestExtractionResult {
     mocks,
     testRunner,
   }
-}
-
-/**
- * Get line number for a position in source
- */
-function getLineNumber(source: string, pos: number): number {
-  return source.slice(0, pos).split('\n').length
 }
 
 /**

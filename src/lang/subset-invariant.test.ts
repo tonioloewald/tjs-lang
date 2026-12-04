@@ -186,6 +186,31 @@ describe('Language subset invariants (PRINCIPLES.md)', () => {
         'unsafe as a declared function',
         `function unsafe(x) { return x }\nconst r = unsafe(1)`,
       ],
+      // `test { }` and `mock { }` blocks (#4719): the block scanner had no word boundary, so a
+      // class whose name ENDS in `test` or `mock` lost its body. Behaviour, not just
+      // acceptance, is pinned in `test-blocks.test.ts`.
+      [
+        'a class whose name ends in test',
+        `class Latest { static at() { return 1 } }\nconst r = Latest.at()`,
+      ],
+      [
+        'a class whose name ends in mock',
+        `class Unmock { static at() { return 2 } }\nconst r = Unmock.at()`,
+      ],
+      ['a class named test', `class test { at() { return 3 } }`],
+      ['a class named mock', `class mock { at() { return 4 } }`],
+      [
+        'extending a class named mock',
+        `class mock {}\nclass A extends mock { at() { return 5 } }`,
+      ],
+      [
+        'extending a member named test',
+        `const lib = { test: class {} }\nclass A extends lib.test { at() { return 6 } }`,
+      ],
+      [
+        'methods named test and mock',
+        `const o = { test() { return 7 }, mock() { return 8 } }`,
+      ],
     ]
     for (const [label, src] of identifierSnippets) {
       for (const dialect of ['js', 'tjs'] as const) {
