@@ -1,0 +1,639 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script>
+    document.documentElement.classList.add('tosi-js')
+    document.addEventListener('click', function (e) {
+      if (customElements.get('tosi-doc-system')) return
+      var b = e.target.closest && e.target.closest('.doc-nav .nav-toggle')
+      if (!b) return
+      var open = b.closest('.nav-branch').classList.toggle('-open')
+      b.setAttribute('aria-expanded', String(open))
+    })
+    try {
+      var p = JSON.parse(localStorage.getItem('tosi-doc-system-prefs') || '{}')
+      var t = p.theme || 'system'
+      if (t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches))
+        document.documentElement.classList.add('darkmode')
+      if (p.highContrast) document.documentElement.classList.add('high-contrast')
+      if (p.style && /^[a-z-]+$/.test(p.style))
+        document.documentElement.classList.add('tosi-style-' + p.style)
+    } catch (e) {}
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="doc-system.css?v=5c6405a5c87c" data-tosi-doc-system />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Aleo:ital,wght@0,100..900;1,100..900&amp;family=Spline+Sans+Mono:ital,wght@0,300..700;1,300..700&amp;display=swap" />
+  <title>Predicate Types — tjs-lang</title>
+  <meta name="description" content="A predicate type is a type that is a function you can run: it takes a value and returns true or false." />
+  <link rel="canonical" href="https://tjs.tosijs.net/predicate-types/" />
+  <link rel="alternate" type="text/markdown" href="index.md" title="Predicate Types — tjs-lang (markdown)" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="tjs-lang" />
+  <meta property="og:title" content="Predicate Types — tjs-lang" />
+  <meta property="og:description" content="A predicate type is a type that is a function you can run: it takes a value and returns true or false." />
+  <meta property="og:url" content="https://tjs.tosijs.net/predicate-types/" />
+  <meta property="og:image" content="https://tjs.tosijs.net/tjs-lang-512.png" />
+  <meta property="og:image:width" content="512" />
+  <meta property="og:image:height" content="512" />
+  <meta property="og:image:alt" content="Predicate Types — tjs-lang" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:image" content="https://tjs.tosijs.net/tjs-lang-512.png" />
+  <meta name="twitter:image:alt" content="Predicate Types — tjs-lang" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Predicate Types","description":"A predicate type is a type that is a function you can run: it takes a value and returns true or false.","url":"https://tjs.tosijs.net/predicate-types/","inLanguage":"en","image":"https://tjs.tosijs.net/tjs-lang-512.png","dateModified":"2026-12-03T03:45:59+02:00","author":{"@type":"Person","name":"Tonio Loewald"},"isPartOf":{"@type":"WebSite","name":"tjs-lang","url":"https://tjs.tosijs.net/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"TJS: Typed JavaScript","item":"https://tjs.tosijs.net/tjs/"},{"@type":"ListItem","position":2,"name":"TJS Interactive Examples","item":"https://tjs.tosijs.net/tjs-examples/"},{"@type":"ListItem","position":3,"name":"Advanced","item":"https://tjs.tosijs.net/tjs-advanced/"},{"@type":"ListItem","position":4,"name":"Predicate Types","item":"https://tjs.tosijs.net/predicate-types/"}]}</script>
+  <link rel="icon" href="favicon.svg" />
+<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+<meta name="theme-color" content="#3ea9f5" />
+<style>.logo-mark{border-radius:6px;box-shadow:0 0 0 2px #fff}</style><script>globalThis.__TJS_LOCAL_BASE="/tjs/"</script><script>globalThis.__TOSI_EXAMPLE_POLICY="opt-in"</script><script>globalThis.__TOSI_DIALECTS=["ajs"]</script><script>globalThis.__TOSI_IMPORT_RESOLVER={"prefix":"/lib/","workerUrl":"/import-resolver-worker.js","reloadOnFirstInstall":false}</script>
+</head>
+<body>
+  <tosi-doc-system docs="docs.json?v=c6ba1fae5700" config="{&quot;projectName&quot;:&quot;tjs-lang&quot;,&quot;projectLinks&quot;:{&quot;github&quot;:&quot;https://github.com/tonioloewald/tjs-lang&quot;,&quot;npm&quot;:&quot;https://www.npmjs.com/package/tjs-lang&quot;},&quot;logo&quot;:&quot;/favicon.svg&quot;,&quot;bookVolumes&quot;:&quot;/epub-volumes.json&quot;,&quot;ebooks&quot;:[{&quot;title&quot;:&quot;tjs-lang&quot;,&quot;url&quot;:&quot;/tjs-lang.epub&quot;},{&quot;title&quot;:&quot;AJS and Safe Eval&quot;,&quot;url&quot;:&quot;/tjs-lang-ajs.epub&quot;},{&quot;title&quot;:&quot;The TJS Programming Language&quot;,&quot;url&quot;:&quot;/tjs-lang-language.epub&quot;},{&quot;title&quot;:&quot;TypeScript: The Good, the Bad, and the Ugly&quot;,&quot;url&quot;:&quot;/tjs-lang-ts.epub&quot;}]}">
+  <article class="doc-content" data-doc="predicate-types.md">
+<!--{"section": "tjs", "type": "example", "group": "advanced", "order": 30, "parent": "tjs-advanced.md"}-->
+<!-- TODO review --><h1 id="predicate-types">Predicate Types</h1>
+<p>A predicate type is a type that is a <strong>function you can run</strong>: it takes a value and returns
+<code>true</code> or <code>false</code>. When the toolchain can prove the function is safe, the same function also
+validates untrusted input without hanging, supplies autocomplete, and can travel inside a JSON
+Schema.</p>
+<p>&quot;Safe&quot; here means three things: the function has no side effects, gives the same answer for
+the same input, and cannot run forever. The proof happens when the code is compiled, and
+success is silent: a predicate that passes produces no warning.</p>
+<p>The examples on this page that import <code>tjs-lang/css</code>, <code>tjs-lang/lang</code> or <code>tjs-lang/schema</code>
+use real library code. To run one outside this page, install <code>tjs-lang</code> and run the file with
+the <code>tjs</code> command (<code>tjs run file.tjs</code>). The <code>HexColor</code> example below has no imports.</p>
+<pre data-example-mode="inline"><code class="language-tjs">/#
+## A predicate is a function: call it
+
+`isColor` answers whether a string is a valid CSS color, in any of its
+forms: `#f00`, `rgb(1 2 3)`, `color-mix(in oklch, red, blue)` and 148
+named keywords. `suggestColor` offers completions for a prefix, mined from
+the same predicate.
+#/
+
+import { isColor, suggestColor } from &#39;tjs-lang/css&#39;
+
+console.log(&#39;validation:&#39;)
+console.log(&#39;  #ff0000              -&gt;&#39;, isColor(&#39;#ff0000&#39;))
+console.log(&#39;  rebeccapurple        -&gt;&#39;, isColor(&#39;rebeccapurple&#39;))
+console.log(&#39;  rgb(255 128 0)       -&gt;&#39;, isColor(&#39;rgb(255 128 0)&#39;))
+console.log(&#39;  notacolor            -&gt;&#39;, isColor(&#39;notacolor&#39;))
+console.log(&#39;  #gggggg              -&gt;&#39;, isColor(&#39;#gggggg&#39;))
+
+// It is an ordinary function, so it works anywhere a function does.
+console.log(&#39;  filter -&gt;&#39;, [&#39;red&#39;, &#39;nope&#39;, &#39;#0af&#39;].filter(isColor))
+
+// --- Completions are mined from the same predicate that validates ---
+console.log(&#39;\nautocomplete from the same source:&#39;)
+const forRe = suggestColor(&#39;re&#39;)
+console.log(&#39;  &quot;re&quot;  -&gt;&#39;, forRe.map((s) =&gt; `${s.value} (${s.kind})`).join(&#39;, &#39;))
+console.log(&#39;  &quot;var&quot; -&gt;&#39;, suggestColor(&#39;var&#39;).map((s) =&gt; `${s.value} (${s.kind})`).join(&#39;, &#39;))
+
+// suggestColor has already checked its values. We check again here only to
+// show the guarantee; you never need to do this yourself.
+const allValid = forRe.every((s) =&gt; s.kind !== &#39;value&#39; || isColor(s.value))
+console.log(&#39;  every value suggestion is valid -&gt;&#39;, allValid)
+
+test &#39;the predicate accepts every CSS color form&#39; {
+  expect(isColor(&#39;#ff0000&#39;)).toBe(true)
+  expect(isColor(&#39;rebeccapurple&#39;)).toBe(true)
+  expect(isColor(&#39;rgb(255 128 0)&#39;)).toBe(true)
+}
+
+test &#39;and rejects near-misses&#39; {
+  expect(isColor(&#39;notacolor&#39;)).toBe(false)
+  expect(isColor(&#39;#gggggg&#39;)).toBe(false)
+}
+
+test &#39;completions come from the predicate, and are all valid&#39; {
+  const suggestions = suggestColor(&#39;re&#39;)
+  expect(suggestions.length &gt; 0).toBe(true)
+  expect(suggestions.every((s) =&gt; s.kind !== &#39;value&#39; || isColor(s.value))).toBe(
+    true
+  )
+}
+
+test &#39;suggestions are relevant to the prefix&#39; {
+  const values = suggestColor(&#39;re&#39;).map((s) =&gt; s.value)
+  expect(values).toContain(&#39;red&#39;)
+}
+</code></pre>
+<p>The <code>/# … #/</code> block at the top is a TJS doc comment: markdown that renders above the code (see
+<a href="/tjs-syntax/">TJS Syntax</a>).</p>
+<h2 id="what-to-notice">What to notice</h2>
+<ul>
+<li><strong><code>isColor</code> is called like any function.</strong> There is no schema object to build and no
+separate validate step. You can pass it to <code>filter</code>, as the example does, or to <code>every</code>,
+<code>some</code> and anything else that takes a test.</li>
+<li><strong>A suggestion is <code>{ value, kind }</code>, and <code>kind</code> is <code>&#39;value&#39;</code> or <code>&#39;stub&#39;</code>.</strong> A value is a
+complete color (<code>red</code>). A stub is an open-ended prefix the user still has to finish, such as
+<code>var(--</code>, so it cannot be validated yet. <code>suggestColor</code> never offers a complete value that
+<code>isColor</code> would reject: the completions are mined from the predicate&#39;s own source (its
+keyword lists and <code>startsWith</code> guards), and each mined value is run back through the compiled
+predicate before it is returned. A completion list kept by hand beside a validator written by
+hand is two sources of truth that drift apart; this is one.</li>
+</ul>
+<h2 id="why-json-schema-needs-this">Why JSON Schema needs this</h2>
+<p>JSON Schema describes structure well and computation not at all. It can say &quot;a string&quot;. It
+cannot say &quot;a valid CSS color&quot;, because that is a grammar, not a shape. So real schemas end up
+with a <code>pattern</code> that approximates the grammar badly, or give up and say <code>type: &#39;string&#39;</code>. A
+predicate is the missing half.</p>
+<p>The verifier checks a <strong>predicate cluster</strong> (a few functions that may call each other) for
+what it needs: no IO, no clock, no randomness, no loops, no <code>await</code>, no <code>new</code>. A cluster that
+passes gets three things:</p>
+<ol>
+<li><strong>It compiles to plain JavaScript with a fuel budget</strong>, so validation costs a function
+call, and a hostile input cannot make it hang. Fuel is a step budget: the compiled code
+spends one unit each time a function in the cluster is entered (including each call of an
+<code>every</code> callback), and when the budget runs out the check stops. The default is 1,000,000
+per top-level call. What happens then is covered under &quot;Limits worth knowing&quot; below.</li>
+<li><strong>It can be mined for completions</strong>, as <code>suggestColor</code> shows.</li>
+<li><strong>Its source can be carried in JSON Schema</strong> under the <code>$predicate</code> keyword. A validator
+that does not know the keyword checks the structure and ignores it; one that does also runs
+the predicate.</li>
+</ol>
+<p>The CSS validators in <code>tjs-lang/css</code> are all built this way.</p>
+<h2 id="writing-your-own">Writing your own</h2>
+<p>You do not need the CSS library to get a predicate type. A <code>Type</code> with a <code>predicate</code> is one,
+and the transpiler runs the verifier over the predicate when it compiles the file. The block
+has three fields: <code>description</code> is documentation, <code>example</code> says what a value looks like (here
+a string, so non-strings fail before the predicate runs), and <code>predicate(x)</code> is the rule. The
+Type&#39;s <code>.check(value)</code> method returns <code>true</code> or <code>false</code>. <a href="/declarations/">Declarations</a> covers
+the full <code>Type</code> syntax.</p>
+<pre data-example-mode="inline"><code class="language-tjs">Type HexColor {
+  description: &#39;a #rgb or #rrggbb color&#39;
+  example: &#39;#ff0000&#39;
+  predicate(x) {
+    return (
+      typeof x === &#39;string&#39; &amp;&amp;
+      (x.length === 4 || x.length === 7) &amp;&amp;
+      x[0] === &#39;#&#39; &amp;&amp;
+      x.slice(1).split(&#39;&#39;).every((c) =&gt; &#39;0123456789abcdefABCDEF&#39;.includes(c))
+    )
+  }
+}
+
+// The Type is a parameter type like any other.
+function swatch(color: HexColor) {
+  return `swatch ${color}`
+}
+
+console.log(&#39;HexColor.check:&#39;)
+for (const v of [&#39;#f00&#39;, &#39;#ff8800&#39;, &#39;red&#39;, &#39;#ggg&#39;, 42]) {
+  console.log(`  ${JSON.stringify(v).padEnd(10)} -&gt; ${HexColor.check(v)}`)
+}
+
+console.log(&#39;\nas a parameter type:&#39;)
+console.log(&#39;  swatch(&quot;#0af&quot;) -&gt;&#39;, swatch(&#39;#0af&#39;))
+const bad = swatch(&#39;blue&#39;)
+console.log(
+  &#39;  swatch(&quot;blue&quot;) -&gt;&#39;,
+  bad instanceof Error ? &#39;MonadicError: &#39; + bad.message : bad
+)
+</code></pre>
+<p>This compiles with no warning, which means the predicate was verified. A call with a bad
+argument does not throw: it returns a <code>MonadicError</code> describing the failure (see
+<a href="/error-handling/">Error Handling</a>). A <code>MonadicError</code> is an <code>Error</code>, so <code>instanceof Error</code>
+detects it.</p>
+<p>The predicate iterates with <code>every</code> rather than a <code>for</code> loop on purpose. Fuel is spent when a
+function is entered, so an <code>every</code> callback pays for each element it visits. A loop body is
+not a function, so its iterations would cost nothing, and the verifier does not certify loops.
+Here is the same kind of check written with a loop:</p>
+<pre data-example-mode="inline"><code class="language-tjs">Type Digits {
+  example: &#39;123&#39;
+  predicate(x) {
+    if (typeof x !== &#39;string&#39;) return false
+    for (const c of x) {
+      if (!&#39;0123456789&#39;.includes(c)) return false
+    }
+    return true
+  }
+}
+
+console.log(Digits.check(&#39;42&#39;), Digits.check(&#39;4x&#39;))   // true false
+</code></pre>
+<p>It still works: TJS never rejects a predicate it cannot verify (that would make legal
+JavaScript illegal). It compiles it as a plain function and warns:</p>
+<pre><code class="language-text" data-highlighted>Warning: Type 'Digits': predicate is not verifiable, compiled as a plain function
+(not fuel-bounded, not safe on untrusted data) — Digits (2:4): loops are not allowed —
+iterate with recursion or array methods (every/some/map/filter/reduce) so work stays
+fuel-bounded
+</code></pre>
+<p>Prefer the verifiable style for anything that will see untrusted data.</p>
+<h2 id="regular-expressions-two-different-paths">Regular expressions: two different paths</h2>
+<p>Whether a regex is allowed depends on where the predicate runs. The two answers differ
+because the two paths run regexes on different engines.</p>
+<table>
+<thead>
+<tr>
+<th>Where the predicate runs</th>
+<th>Regex literal allowed?</th>
+<th>Engine</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>a <code>Type</code> predicate in a <code>.tjs</code> file</td>
+<td>no: unverified</td>
+<td>the host&#39;s native <code>RegExp</code></td>
+</tr>
+<tr>
+<td><code>compilePredicate</code> (a library call)</td>
+<td>yes</td>
+<td>tjs-lang&#39;s linear engine</td>
+</tr>
+<tr>
+<td>a <code>$predicate</code> validator (<code>tjs-lang/schema</code> etc)</td>
+<td>yes</td>
+<td>tjs-lang&#39;s linear engine</td>
+</tr>
+</tbody></table>
+<p>The <strong>linear engine</strong> is tjs-lang&#39;s own regex engine. Its time grows in step with the input
+and the pattern, so no pattern can backtrack catastrophically, and each step it takes is
+charged to the predicate&#39;s fuel.</p>
+<p><strong>In a <code>Type</code> predicate, a regex makes the predicate unverifiable.</strong> The transpiler writes the
+verified predicate into your file as self-contained JavaScript, with no tjs-lang import, so it
+cannot bring the linear engine along. A native regex match is one call that fuel cannot see
+inside, so the predicate falls back to a plain function, with a warning that ends:</p>
+<pre><code class="language-text" data-highlighted>regex /^#[0-9a-f]{3}$/ cannot be verified in an emitted guard: a native match is one call
+that fuel cannot see inside. Write the check with string methods (includes, indexOf,
+startsWith, split) to keep it verified, or accept an unverified predicate; compilePredicate
+(a library call) can run regexes on the metered engine
+</code></pre>
+<p>This is the rule <a href="/declarations/">Declarations</a> states for <code>Type</code>, and why its <code>Email</code> example
+uses string methods.</p>
+<p><strong>In the library paths, a regex literal is fine.</strong> <code>compilePredicate</code> (from <code>tjs-lang/lang</code>)
+takes the predicate source and a list of the function names you want back, and returns an
+object of compiled functions keyed by those names. A pattern that backtracks catastrophically
+in a normal engine answers at once here:</p>
+<pre data-example-mode="inline"><code class="language-tjs">import { compilePredicate } from &#39;tjs-lang/lang&#39;
+
+// /^(a+)+$/ against &quot;aaa…a!&quot; takes exponential time in a backtracking engine.
+const { isRun } = compilePredicate(
+  `function isRun(s) { return typeof s === &#39;string&#39; &amp;&amp; /^(a+)+$/.test(s) }`,
+  [&#39;isRun&#39;]
+)
+
+console.log(isRun(&#39;aaaa&#39;))                      // true
+console.log(isRun(&#39;a&#39;.repeat(30) + &#39;!&#39;))        // false, immediately
+console.log(isRun(&#39;a&#39;.repeat(100000) + &#39;!&#39;))    // false
+</code></pre>
+<p>The last call is a genuine <code>false</code>: the linear engine finishes 100,000 characters well within
+the default budget. With a smaller budget (<code>compilePredicate(source, [&#39;isRun&#39;], { fuel: 1000 })</code>)
+the same call throws <code>PredicateFuelExhausted</code> instead.</p>
+<p>The linear engine has no backreferences and no lookaround. <code>compilePredicate</code> throws at
+compile time on a pattern that uses them, with a message such as
+<code>regex /(a)\1/ is not supported by the linear regex engine: Backreferences are not supported</code>.</p>
+<h2 id="predicates-in-json-schema-predicate">Predicates in JSON Schema: <code>$predicate</code></h2>
+<p>A <code>$predicate</code> is a JSON Schema keyword whose value is the source of a predicate cluster, as a
+string. The last function in the source is the one the validator calls; a source that is a
+single arrow function, such as <code>&#39;(cart) =&gt; cart.length &gt;= 3&#39;</code>, is called directly.
+(<code>compilePredicate</code> does not use that rule, because you name the functions you want.) The
+<a href="/predicate-source-format/"><code>$predicate</code> source format</a> page specifies the string in full.</p>
+<p>A predicate-aware validator runs a <code>$predicate</code> source only if the host has said it trusts
+that source. <code>tjs-lang/css</code> registers its own predicates as trusted when it is imported, so
+its schemas work with no setup:</p>
+<pre data-example-mode="inline"><code class="language-tjs">import { cssColorSchema } from &#39;tjs-lang/css&#39;
+import { compilePredicateSchema } from &#39;tjs-lang/lang&#39;
+
+const schema = cssColorSchema()
+console.log(Object.keys(schema))   // [ &quot;type&quot;, &quot;title&quot;, &quot;$predicate&quot; ]
+console.log(schema.type)           // string
+
+// A validator that knows $predicate runs it...
+const aware = compilePredicateSchema(schema)
+console.log(aware(&#39;red&#39;).valid, aware(&#39;notacolor&#39;).valid)   // true false
+
+// ...one that does not checks only the structure: any string passes.
+const naive = compilePredicateSchema(schema, { ignorePredicates: true })
+console.log(naive(&#39;notacolor&#39;).valid)                        // true
+</code></pre>
+<p>That is progressive enhancement: one schema, which other JSON Schema tools accept and check
+loosely, and which a predicate-aware validator checks exactly.</p>
+<p><strong><code>tjs-lang/schema</code> is the batteries-included consumer.</strong> It is tosijs-schema with tjs-lang&#39;s
+predicate engine registered on import, so its <code>validate(value, schema)</code> runs <code>$predicate</code> with
+no wiring:</p>
+<pre data-example-mode="inline"><code class="language-tjs">import { validate } from &#39;tjs-lang/schema&#39;
+import { cssColorSchema } from &#39;tjs-lang/css&#39;
+
+console.log(validate(&#39;rebeccapurple&#39;, cssColorSchema()))   // true
+console.log(validate(&#39;notacolor&#39;, cssColorSchema()))       // false
+</code></pre>
+<p><strong>Your own predicate in a schema.</strong> Write the source as a string, put it under <code>$predicate</code>,
+and register it with <code>trustPredicate</code> (exported from <code>tjs-lang/schema</code> and <code>tjs-lang/lang</code>).
+Until it is registered, the validator fails closed and logs why:</p>
+<pre data-example-mode="inline"><code class="language-tjs">import { validate, trustPredicate } from &#39;tjs-lang/schema&#39;
+
+const source = `function isHex(s) {
+  return s.length === 7 &amp;&amp; s[0] === &#39;#&#39; &amp;&amp;
+    s.slice(1).split(&#39;&#39;).every((c) =&gt; &#39;0123456789abcdef&#39;.includes(c))
+}`
+const schema = { type: &#39;string&#39;, $predicate: source }
+
+console.log(validate(&#39;#ff8800&#39;, schema))   // false: not trusted yet
+
+trustPredicate(source)
+console.log(validate(&#39;#ff8800&#39;, schema))   // true
+console.log(validate(&#39;#ff88zz&#39;, schema))   // false
+console.log(validate(42, schema))          // false: not a string
+</code></pre>
+<p>The <a href="/ts-from-zod/">Zod chapter</a> has a longer worked example.</p>
+<p><strong>A <code>Type</code>&#39;s own schema does not carry its predicate today.</strong> <code>HexColor.toJSONSchema()</code> from
+the example above returns <code>{}</code>, not even <code>{ type: &#39;string&#39; }</code>. That is a gap, not a design
+choice. To ship a predicate in a schema, write it as source and build the <code>$predicate</code> schema
+yourself, as above.</p>
+<h2 id="limits-worth-knowing">Limits worth knowing</h2>
+<ul>
+<li><strong>&quot;Verified&quot; is a promise about your own code, not a sandbox.</strong> Verified predicates compile
+to native JavaScript, and no syntactic check makes native JavaScript safe against a
+<em>hostile author</em>. So the <code>$predicate</code> paths (<code>compilePredicateSchema</code>,
+<code>createPredicateEvaluator</code>, <code>tjs-lang/schema</code>&#39;s <code>validate</code>) run a predicate source only if
+the host registered it with <code>trustPredicate</code> or opted in with <code>trustAllPredicates</code>. Anything
+else fails closed: <code>compilePredicateSchema</code> throws, and <code>validate</code> returns <code>false</code>. Never pass
+predicate source you received as data to <code>trustPredicate</code>.</li>
+<li><strong>A verified predicate is bounded, not fast by fiat.</strong> Fuel stops a runaway predicate; it
+does not make an expensive one cheap. A <code>Type</code> check or a <code>tjs-lang/schema</code> <code>validate</code> that
+runs out of fuel answers <code>false</code>, and a <code>compilePredicateSchema</code> validator reports a
+validation error; a function from <code>compilePredicate</code> throws <code>PredicateFuelExhausted</code>
+(exported from <code>tjs-lang/lang</code>), so catch it if you call one on untrusted input.</li>
+</ul>
+<h2 id="which-one-to-use">Which one to use</h2>
+<ul>
+<li><strong>A <code>Type</code> with a <code>predicate</code></strong>: to check parameters and values in your own <code>.tjs</code> code. A
+bad parameter returns a <code>MonadicError</code>; <code>.check(v)</code> returns <code>false</code>. No regex literals.</li>
+<li><strong><code>compilePredicate</code></strong>: for a standalone predicate function, regexes allowed. Returns
+<code>true</code>/<code>false</code>, and throws <code>PredicateFuelExhausted</code> when the budget runs out.</li>
+<li><strong><code>validate</code> from <code>tjs-lang/schema</code></strong>: to check data against a JSON Schema that may carry
+<code>$predicate</code>. Returns <code>true</code>/<code>false</code>, including <code>false</code> for an untrusted source or an
+exhausted budget.</li>
+<li><strong><code>compilePredicateSchema</code></strong>: when you want a reusable validator for one schema. Returns
+<code>{ valid, … }</code> per call. It throws on an untrusted source when the schema is compiled; on a
+value, only <code>true</code> passes, and an exhausted budget is a validation error.</li>
+</ul>
+<p>See <a href="/declarations/">Declarations</a> for the full <code>Type</code> syntax and the
+<a href="/type-system-north-star/">north-star note</a> for where <code>$predicate</code> is heading.</p>
+
+  </article>
+  <nav class="doc-nav" aria-label="Documentation">
+  <ul>
+    <li><a class="doc-link" href="./">TJS Platform</a></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-learn-to-program" aria-label="Learn to Program"></button><a class="doc-link" href="learn-to-program/">Learn to Program</a></div>
+    <ul id="tosi-nav-learn-to-program">
+      <li><a class="doc-link" href="how-this-book-works/">How This Book Works</a></li>
+      <li><a class="doc-link" href="hello-screen/">Hello, Screen</a></li>
+      <li><a class="doc-link" href="values-and-names/">Values and Names</a></li>
+      <li><a class="doc-link" href="functions/">Functions</a></li>
+      <li><a class="doc-link" href="checking-your-work/">Checking Your Work</a></li>
+      <li><a class="doc-link" href="decisions/">Decisions</a></li>
+      <li><a class="doc-link" href="repetition/">Repetition</a></li>
+      <li><a class="doc-link" href="lists/">Lists</a></li>
+      <li><a class="doc-link" href="things-with-parts/">Things with Parts</a></li>
+      <li><a class="doc-link" href="responding-to-the-reader/">Responding to the Reader</a></li>
+      <li><a class="doc-link" href="when-things-go-wrong/">When Things Go Wrong</a></li>
+      <li><a class="doc-link" href="things-that-take-time/">Things That Take Time</a></li>
+      <li><a class="doc-link" href="a-calculator/">A Calculator</a></li>
+      <li><a class="doc-link" href="recursion/">Recursion</a></li>
+      <li><a class="doc-link" href="time-and-events/">Time and Events</a></li>
+      <li><a class="doc-link" href="tetris/">Tetris</a></li>
+    </ul></li>
+    <li class="nav-branch -open"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="true" aria-controls="tosi-nav-tjs" aria-label="TJS: Typed JavaScript"></button><a class="doc-link" href="tjs/">TJS: Typed JavaScript</a></div>
+    <ul id="tosi-nav-tjs">
+      <li class="nav-branch -open"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="true" aria-controls="tosi-nav-tjs-examples" aria-label="TJS Interactive Examples"></button><a class="doc-link" href="tjs-examples/">TJS Interactive Examples</a></div>
+      <ul id="tosi-nav-tjs-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-featured" aria-label="Featured"></button><a class="doc-link" href="tjs-featured/">Featured</a></div>
+        <ul id="tosi-nav-tjs-featured">
+          <li><a class="doc-link" href="wasm-starfield/">Starfield</a></li>
+          <li><a class="doc-link" href="tjs-grammar-demo/">TJS Grammar Reference</a></li>
+          <li><a class="doc-link" href="wasm-vector-search/">Vector Search Benchmark</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-basics" aria-label="Basics"></button><a class="doc-link" href="tjs-basics/">Basics</a></div>
+        <ul id="tosi-nav-tjs-basics">
+          <li><a class="doc-link" href="hello-tjs/">Hello TJS</a></li>
+          <li><a class="doc-link" href="required-vs-optional/">Required vs Optional</a></li>
+          <li><a class="doc-link" href="object-types/">Object Types</a></li>
+          <li><a class="doc-link" href="array-types/">Array Types</a></li>
+          <li><a class="doc-link" href="given-dispatch/">Control Flow: given</a></li>
+          <li><a class="doc-link" href="dictionary-defaults-example/">Dictionary Defaults</a></li>
+          <li><a class="doc-link" href="const-and-bang/">const! and Bang Access</a></li>
+          <li><a class="doc-link" href="honest-equality/">Honest Equality</a></li>
+          <li><a class="doc-link" href="polymorphic-functions/">Polymorphic Functions</a></li>
+          <li><a class="doc-link" href="js-footgun-fixes/">JS Footgun Fixes</a></li>
+          <li><a class="doc-link" href="polymorphic-constructors/">Polymorphic Constructors</a></li>
+          <li><a class="doc-link" href="safety-validation/">Safety &amp; Validation</a></li>
+          <li><a class="doc-link" href="better-classes/">Better Classes</a></li>
+          <li><a class="doc-link" href="local-extensions/">Local Class Extensions</a></li>
+          <li><a class="doc-link" href="safer-code/">What .tjs Refuses</a></li>
+          <li><a class="doc-link" href="built-in-types/">Built-in Types and Dates</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-patterns" aria-label="Patterns"></button><a class="doc-link" href="tjs-patterns/">Patterns</a></div>
+        <ul id="tosi-nav-tjs-patterns">
+          <li><a class="doc-link" href="running-tjs/">Running TJS: Files, the CLI and Bundlers</a></li>
+          <li><a class="doc-link" href="higher-order-functions/">Higher-Order Functions</a></li>
+          <li><a class="doc-link" href="async-functions/">Async Functions</a></li>
+          <li><a class="doc-link" href="error-handling/">Error Handling</a></li>
+          <li><a class="doc-link" href="error-history/">Flight Recorder</a></li>
+          <li><a class="doc-link" href="schema-validation/">Types at Runtime</a></li>
+          <li><a class="doc-link" href="date-formatting-with-import/">Date Formatting (with import)</a></li>
+          <li><a class="doc-link" href="local-module-imports/">Local Module Imports</a></li>
+          <li><a class="doc-link" href="lodash-utilities-with-import/">Lodash Utilities (with import)</a></li>
+          <li><a class="doc-link" href="wasm-basics/">Inline WASM</a></li>
+          <li><a class="doc-link" href="wasm-simd/">WASM SIMD</a></li>
+          <li><a class="doc-link" href="wasm-memory/">WASM Memory</a></li>
+          <li><a class="doc-link" href="wasm-functions/">WASM Functions (reusable kernels)</a></li>
+        </ul></li>
+        <li class="nav-branch -open"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="true" aria-controls="tosi-nav-tjs-advanced" aria-label="Advanced"></button><a class="doc-link" href="tjs-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-tjs-advanced">
+          <li><a class="doc-link" href="the-universal-endpoint/">The Universal Endpoint</a></li>
+          <li><a class="doc-link" href="inline-tests-test-private-functions/">Inline Tests: Test Private Functions</a></li>
+          <li><a class="doc-link current" href="predicate-types/" aria-current="page">Predicate Types</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-fullstack" aria-label="Full Stack"></button><a class="doc-link" href="tjs-fullstack/">Full Stack</a></div>
+        <ul id="tosi-nav-tjs-fullstack">
+          <li><a class="doc-link" href="full-stack-demo-user-service/">Full-Stack Demo: User Service</a></li>
+          <li><a class="doc-link" href="full-stack-demo-client-app/">Full-Stack Demo: Client App</a></li>
+          <li><a class="doc-link" href="full-stack-demo-todo-api/">Full-Stack Demo: Todo API</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-unbundled" aria-label="Unbundled"></button><a class="doc-link" href="tjs-unbundled/">Unbundled</a></div>
+        <ul id="tosi-nav-tjs-unbundled">
+          <li><a class="doc-link" href="react-todo-comparison/">React Todo (Comparison)</a></li>
+          <li><a class="doc-link" href="tosijs-todo/">tosijs Todo App</a></li>
+          <li><a class="doc-link" href="cdn-hints/">CDN Hints (overriding the default)</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-wasmlib" aria-label="WASM Libraries"></button><a class="doc-link" href="tjs-wasmlib/">WASM Libraries</a></div>
+        <ul id="tosi-nav-tjs-wasmlib">
+          <li><a class="doc-link" href="wasm-library-author/">WASM Library: SIMD Linalg</a></li>
+          <li><a class="doc-link" href="wasm-library-consumer/">Using a WASM Library</a></li>
+        </ul></li>
+      </ul></li>
+      <li><a class="doc-link" href="DOCS-TJS/">TJS: Typed JavaScript</a></li>
+      <li><a class="doc-link" href="TJS-FOR-JS/">TJS for JavaScript Programmers</a></li>
+      <li><a class="doc-link" href="footguns/">JS Footguns That TJS Quietly Fixes</a></li>
+      <li><a class="doc-link" href="DOCS-WASM/">WASM in TJS</a></li>
+      <li><a class="doc-link" href="WASM-QUICKSTART/">WASM Quick Start</a></li>
+      <li><a class="doc-link" href="playground-imports/">Import Resolver</a></li>
+      <li><a class="doc-link" href="tosijs-schema/">Context: Working with tosijs-schema</a></li>
+      <li><a class="doc-link" href="performance/">TJS Performance Guide</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs" aria-label="AJS: Code That Travels to Data"></button><a class="doc-link" href="ajs/">AJS: Code That Travels to Data</a></div>
+    <ul id="tosi-nav-ajs">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-writing-agents" aria-label="Writing Agents"></button><a class="doc-link" href="writing-agents/">Writing Agents</a></div>
+      <ul id="tosi-nav-writing-agents">
+        <li><a class="doc-link" href="ajs-first-agent/">A First Agent</a></li>
+        <li><a class="doc-link" href="ajs-values/">Values and Expressions</a></li>
+        <li><a class="doc-link" href="ajs-calling-atoms/">Calling Atoms</a></li>
+        <li><a class="doc-link" href="ajs-control-flow/">Decisions, Loops and Helpers</a></li>
+        <li><a class="doc-link" href="ajs-errors/">When Things Fail</a></li>
+        <li><a class="doc-link" href="ajs-contracts/">Contracts</a></li>
+        <li><a class="doc-link" href="ajs-limits/">Limits</a></li>
+      </ul></li>
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-examples" aria-label="AJS Examples"></button><a class="doc-link" href="ajs-examples/">AJS Examples</a></div>
+      <ul id="tosi-nav-ajs-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-featured" aria-label="Start Here: Two AJS Examples"></button><a class="doc-link" href="ajs-featured/">Start Here: Two AJS Examples</a></div>
+        <ul id="tosi-nav-ajs-featured">
+          <li><a class="doc-link" href="llm-api-data/">LLM + API Data</a></li>
+          <li><a class="doc-link" href="fuel-limits/">Fuel Limits</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-basics" aria-label="Basics"></button><a class="doc-link" href="ajs-basics/">Basics</a></div>
+        <ul id="tosi-nav-ajs-basics">
+          <li><a class="doc-link" href="hello-world/">Hello World</a></li>
+          <li><a class="doc-link" href="math-operations/">Math Operations</a></li>
+          <li><a class="doc-link" href="conditional-logic/">Conditional Logic</a></li>
+          <li><a class="doc-link" href="loop-filter/">Loop &amp; Filter</a></li>
+          <li><a class="doc-link" href="string-processing/">String Processing</a></li>
+          <li><a class="doc-link" href="json-processing/">JSON Processing</a></li>
+          <li><a class="doc-link" href="ajs-error-handling/">Error Handling</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-api" aria-label="Agents that call APIs"></button><a class="doc-link" href="ajs-api/">Agents that call APIs</a></div>
+        <ul id="tosi-nav-ajs-api">
+          <li><a class="doc-link" href="weather-api/">Weather API</a></li>
+          <li><a class="doc-link" href="itunes-search/">iTunes Search</a></li>
+          <li><a class="doc-link" href="github-repos/">GitHub Repos</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-llm" aria-label="LLMs"></button><a class="doc-link" href="ajs-llm/">LLMs</a></div>
+        <ul id="tosi-nav-ajs-llm">
+          <li><a class="doc-link" href="llm-chat/">LLM Chat</a></li>
+          <li><a class="doc-link" href="llm-summarizer/">LLM Summarizer</a></li>
+          <li><a class="doc-link" href="llm-structured-output/">LLM Structured Output</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-advanced" aria-label="Advanced"></button><a class="doc-link" href="ajs-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-ajs-advanced">
+          <li><a class="doc-link" href="llm-with-tool/">LLM with Tool</a></li>
+          <li><a class="doc-link" href="multi-agent-pipeline/">Multi-Agent Pipeline</a></li>
+          <li><a class="doc-link" href="vision-ocr/">Vision: OCR</a></li>
+          <li><a class="doc-link" href="vision-classification/">Vision: Classification</a></li>
+          <li><a class="doc-link" href="llm-code-solver/">LLM Code Solver</a></li>
+          <li><a class="doc-link" href="llm-code-generator/">LLM Code Generator</a></li>
+        </ul></li>
+      </ul></li>
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-embedding-the-vm" aria-label="Embedding the VM"></button><a class="doc-link" href="embedding-the-vm/">Embedding the VM</a></div>
+      <ul id="tosi-nav-embedding-the-vm">
+        <li><a class="doc-link" href="ajs-host/">Embedding the AJS VM</a></li>
+        <li><a class="doc-link" href="ajs-capabilities/">Capabilities and Custom Atoms</a></li>
+        <li><a class="doc-link" href="safe-eval/">Safe Eval</a></li>
+        <li><a class="doc-link" href="ajs-sandbox/">The Sandbox</a></li>
+      </ul></li>
+      <li><a class="doc-link" href="vm-budgets/">VM budgets: fuel, memory and boundary limits</a></li>
+      <li><a class="doc-link" href="ajs-native-vm/">AJS Native VM (Rust → wasm): the planned 1.0 VM</a></li>
+      <li><a class="doc-link" href="pattern/">Pattern: the planned replacement for regex in AJS</a></li>
+      <li><a class="doc-link" href="universal-endpoint/">The universal endpoint: isomorphic atoms, one security model</a></li>
+      <li><a class="doc-link" href="runtime/">seq (Sequence)</a></li>
+      <li><a class="doc-link" href="ajs-llm-prompt/">AJS LLM System Prompt</a></li>
+      <li><a class="doc-link" href="index/">Store Module</a></li>
+      <li><a class="doc-link" href="patterns/">AJS Patterns</a></li>
+      <li><a class="doc-link" href="interface/">Store Interface</a></li>
+      <li><a class="doc-link" href="memory/">In-Memory Store</a></li>
+      <li><a class="doc-link" href="indexeddb/">IndexedDB Store</a></li>
+      <li><a class="doc-link" href="ajs-lean-spec/">A Lean 4 specification of the AJS VM</a></li>
+      <li><a class="doc-link" href="CONTEXT/">The AJS VM: Technical Context</a></li>
+      <li><a class="doc-link" href="DOCS-AJS/">The AJS Language</a></li>
+      <li><a class="doc-link" href="ajs-atoms/">Atom Reference</a></li>
+      <li><a class="doc-link" href="mlx-setup/">Local models with MLX</a></li>
+      <li><a class="doc-link" href="lm-studio-setup/">Running a local model (LM Studio)</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-typescript-good-bad-ugly" aria-label="TypeScript: The Good, the Bad, and the Ugly"></button><a class="doc-link" href="typescript-good-bad-ugly/">TypeScript: The Good, the Bad, and the Ugly</a></div>
+    <ul id="tosi-nav-typescript-good-bad-ugly">
+      <li><a class="doc-link" href="tjs-vs-typescript/">TJS vs TypeScript vs JavaScript</a></li>
+      <li><a class="doc-link" href="generic-dts-design/">Generic .d.ts Emission: Design Notes</a></li>
+      <li><a class="doc-link" href="postmortem-ts-emitter/">Post-mortem: we spent nearly eight months testing TypeScript's compiler</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-TJS-FOR-TS" aria-label="TJS for TypeScript Programmers"></button><a class="doc-link" href="TJS-FOR-TS/">TJS for TypeScript Programmers</a></div>
+    <ul id="tosi-nav-TJS-FOR-TS">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-examples" aria-label="TypeScript Examples"></button><a class="doc-link" href="ts-examples/">TypeScript Examples</a></div>
+      <ul id="tosi-nav-ts-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-intro" aria-label="Introduction"></button><a class="doc-link" href="ts-intro/">Introduction</a></div>
+        <ul id="tosi-nav-ts-intro">
+          <li><a class="doc-link" href="ts-hello-typescript/">Hello TypeScript</a></li>
+          <li><a class="doc-link" href="ts-multiple-functions/">Multiple Functions</a></li>
+          <li><a class="doc-link" href="ts-type-transformation/">Type Transformation</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-validation" aria-label="Validation"></button><a class="doc-link" href="ts-validation/">Validation</a></div>
+        <ul id="tosi-nav-ts-validation">
+          <li><a class="doc-link" href="ts-runtime-validation/">Runtime Validation</a></li>
+          <li><a class="doc-link" href="ts-object-validation/">Object Validation</a></li>
+          <li><a class="doc-link" href="ts-optional-parameters/">Optional Parameters</a></li>
+          <li><a class="doc-link" href="ts-embedded-tests/">Embedded Tests</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-patterns" aria-label="Patterns"></button><a class="doc-link" href="ts-patterns/">Patterns</a></div>
+        <ul id="tosi-nav-ts-patterns">
+          <li><a class="doc-link" href="ts-array-operations/">Arrays: Checking Every Element</a></li>
+          <li><a class="doc-link" href="ts-nested-objects/">Nested Objects</a></li>
+          <li><a class="doc-link" href="ts-union-types/">Union Types</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-advanced" aria-label="Advanced"></button><a class="doc-link" href="ts-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-ts-advanced">
+          <li><a class="doc-link" href="ts-generic-functions/">Generic Functions</a></li>
+          <li><a class="doc-link" href="ts-async-functions/">Async Functions</a></li>
+          <li><a class="doc-link" href="ts-classes/">Classes</a></li>
+          <li><a class="doc-link" href="ts-the-full-picture/">The Full Picture: an order handler end to end</a></li>
+        </ul></li>
+      </ul></li>
+      <li><a class="doc-link" href="ts-converting-a-project/">Converting a TypeScript Project</a></li>
+      <li><a class="doc-link" href="ts-json-boundary/">Validating JSON at the Boundary</a></li>
+      <li><a class="doc-link" href="ts-publishing-a-library/">Publishing a TJS Library to TypeScript</a></li>
+      <li><a class="doc-link" href="ts-from-zod/">Replacing Zod, io-ts and Ajv</a></li>
+      <li><a class="doc-link" href="ts-build-and-tooling/">Build, CI and Editors</a></li>
+      <li><a class="doc-link" href="going-back/">Going Back</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-the-tjs-language" aria-label="The TJS Language"></button><a class="doc-link" href="the-tjs-language/">The TJS Language</a></div>
+    <ul id="tosi-nav-the-tjs-language">
+      <li><a class="doc-link" href="why-tjs/">Why TJS</a></li>
+      <li><a class="doc-link" href="declarations/">Declarations</a></li>
+      <li><a class="doc-link" href="dictionary-defaults/">Dictionary Defaults</a></li>
+      <li><a class="doc-link" href="type-identity/">Type identity: who answers "does this value satisfy this type?"</a></li>
+      <li><a class="doc-link" href="runtime-fusion/">Runtime fusion: what may be shared between TJS modules, and what may not</a></li>
+      <li><a class="doc-link" href="type-system-north-star/">North star: JSON-Schema + predicates as the single source of truth for types</a></li>
+      <li><a class="doc-link" href="shared-runtime/">One runtime for many TJS libraries (proposed spike, after 1.0)</a></li>
+      <li><a class="doc-link" href="predicate-source-format/">The $predicate Source Format</a></li>
+      <li><a class="doc-link" href="function-predicate-design/">FunctionPredicate: Design Notes</a></li>
+      <li><a class="doc-link" href="case-study-switch/">Case study: fixing switch</a></li>
+      <li><a class="doc-link" href="types-by-example/">Types by Example</a></li>
+      <li><a class="doc-link" href="parser-primitives/">Small parsers for the TJS preprocessor</a></li>
+      <li><a class="doc-link" href="ambient-contracts/">Ambient Contracts — probe reality, derive verified predicate contracts</a></li>
+      <li><a class="doc-link" href="native-engine-integration/">Native Engine Integration: TJS in V8 or JavaScriptCore</a></li>
+      <li><a class="doc-link" href="classes-and-dispatch/">Classes and Dispatch</a></li>
+      <li><a class="doc-link" href="safety-markers/">Safety and Validation</a></li>
+      <li><a class="doc-link" href="defaults/">Dictionary Defaults</a></li>
+      <li><a class="doc-link" href="equality/">Equality and the Footguns TJS Removes</a></li>
+      <li><a class="doc-link" href="errors-as-values/">Errors as Values</a></li>
+      <li><a class="doc-link" href="testing/">Testing</a></li>
+      <li><a class="doc-link" href="modules-and-imports/">Modules and Imports</a></li>
+      <li><a class="doc-link" href="inline-wasm/">Inline WebAssembly</a></li>
+      <li><a class="doc-link" href="runtime-configuration/">The Runtime</a></li>
+      <li><a class="doc-link" href="TJS-SYNTAX/">TJS Syntax Reference</a></li>
+      <li><a class="doc-link" href="PRINCIPLES/">Design Principles &amp; Invariants</a></li>
+    </ul></li>
+    <li><a class="doc-link" href="for-programmers/">For Programmers</a></li>
+    <li><a class="doc-link" href="CHANGELOG/">Changelog</a></li>
+    <li><a class="doc-link" href="PLAN/">TJS Roadmap</a></li>
+    <li><a class="doc-link" href="ASSUMPTIONS/">Assumptions ledger</a></li>
+    <li><a class="doc-link" href="MANIFESTO-BUILDER/">Applied Laziness: The "Zero-Infrastructure" Stack</a></li>
+    <li><a class="doc-link" href="MANIFESTO-ENTERPRISE/">Governance: Safe Execution of Untrusted Logic</a></li>
+    <li><a class="doc-link" href="benchmarks/">TJS Benchmarks</a></li>
+  </ul>
+  </nav>
+
+  </tosi-doc-system>
+  <script type="module" src="hydrate-4tnhr4z5.js"></script>
+</body>
+</html>

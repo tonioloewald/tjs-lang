@@ -1,0 +1,695 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script>
+    document.documentElement.classList.add('tosi-js')
+    document.addEventListener('click', function (e) {
+      if (customElements.get('tosi-doc-system')) return
+      var b = e.target.closest && e.target.closest('.doc-nav .nav-toggle')
+      if (!b) return
+      var open = b.closest('.nav-branch').classList.toggle('-open')
+      b.setAttribute('aria-expanded', String(open))
+    })
+    try {
+      var p = JSON.parse(localStorage.getItem('tosi-doc-system-prefs') || '{}')
+      var t = p.theme || 'system'
+      if (t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches))
+        document.documentElement.classList.add('darkmode')
+      if (p.highContrast) document.documentElement.classList.add('high-contrast')
+      if (p.style && /^[a-z-]+$/.test(p.style))
+        document.documentElement.classList.add('tosi-style-' + p.style)
+    } catch (e) {}
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="doc-system.css?v=5c6405a5c87c" data-tosi-doc-system />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Aleo:ital,wght@0,100..900;1,100..900&amp;family=Spline+Sans+Mono:ital,wght@0,300..700;1,300..700&amp;display=swap" />
+  <title>Repetition — tjs-lang</title>
+  <meta name="description" content="Computers are good at doing the same thing many times without getting bored or making a mistake on the four-hundredth try." />
+  <link rel="canonical" href="https://tjs.tosijs.net/repetition/" />
+  <link rel="alternate" type="text/markdown" href="index.md" title="Repetition — tjs-lang (markdown)" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="tjs-lang" />
+  <meta property="og:title" content="Repetition — tjs-lang" />
+  <meta property="og:description" content="Computers are good at doing the same thing many times without getting bored or making a mistake on the four-hundredth try." />
+  <meta property="og:url" content="https://tjs.tosijs.net/repetition/" />
+  <meta property="og:image" content="https://tjs.tosijs.net/tjs-lang-512.png" />
+  <meta property="og:image:width" content="512" />
+  <meta property="og:image:height" content="512" />
+  <meta property="og:image:alt" content="Repetition — tjs-lang" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:image" content="https://tjs.tosijs.net/tjs-lang-512.png" />
+  <meta name="twitter:image:alt" content="Repetition — tjs-lang" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Repetition","description":"Computers are good at doing the same thing many times without getting bored or making a mistake on the four-hundredth try.","url":"https://tjs.tosijs.net/repetition/","inLanguage":"en","image":"https://tjs.tosijs.net/tjs-lang-512.png","dateModified":"2026-11-11T01:28:30+02:00","author":{"@type":"Person","name":"Tonio Loewald"},"isPartOf":{"@type":"WebSite","name":"tjs-lang","url":"https://tjs.tosijs.net/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Learn to Program","item":"https://tjs.tosijs.net/learn-to-program/"},{"@type":"ListItem","position":2,"name":"Repetition","item":"https://tjs.tosijs.net/repetition/"}]}</script>
+  <link rel="icon" href="favicon.svg" />
+<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+<meta name="theme-color" content="#3ea9f5" />
+<style>.logo-mark{border-radius:6px;box-shadow:0 0 0 2px #fff}</style><script>globalThis.__TJS_LOCAL_BASE="/tjs/"</script><script>globalThis.__TOSI_EXAMPLE_POLICY="opt-in"</script><script>globalThis.__TOSI_DIALECTS=["ajs"]</script><script>globalThis.__TOSI_IMPORT_RESOLVER={"prefix":"/lib/","workerUrl":"/import-resolver-worker.js","reloadOnFirstInstall":false}</script>
+</head>
+<body>
+  <tosi-doc-system docs="docs.json?v=c6ba1fae5700" config="{&quot;projectName&quot;:&quot;tjs-lang&quot;,&quot;projectLinks&quot;:{&quot;github&quot;:&quot;https://github.com/tonioloewald/tjs-lang&quot;,&quot;npm&quot;:&quot;https://www.npmjs.com/package/tjs-lang&quot;},&quot;logo&quot;:&quot;/favicon.svg&quot;,&quot;bookVolumes&quot;:&quot;/epub-volumes.json&quot;,&quot;ebooks&quot;:[{&quot;title&quot;:&quot;tjs-lang&quot;,&quot;url&quot;:&quot;/tjs-lang.epub&quot;},{&quot;title&quot;:&quot;AJS and Safe Eval&quot;,&quot;url&quot;:&quot;/tjs-lang-ajs.epub&quot;},{&quot;title&quot;:&quot;The TJS Programming Language&quot;,&quot;url&quot;:&quot;/tjs-lang-language.epub&quot;},{&quot;title&quot;:&quot;TypeScript: The Good, the Bad, and the Ugly&quot;,&quot;url&quot;:&quot;/tjs-lang-ts.epub&quot;}]}">
+  <article class="doc-content" data-doc="repetition.md">
+<!--{"parent": "learn-to-program.md", "order": 6}-->
+<!-- TODO review --><h1 id="repetition">Repetition</h1>
+<p>Computers are good at doing the same thing many times without getting bored or making a
+mistake on the four-hundredth try. A <strong>loop</strong> runs a block of code again and again. This
+chapter counts, adds up, builds tables and draws rows of boxes, each with a few lines of loop.</p>
+<p>Here is the problem. To put the numbers 1 to 5 on the page, you could write five lines:
+<code>preview.append(&#39;1 &#39;)</code>, <code>preview.append(&#39;2 &#39;)</code>, and so on. To put 1 to 1,000 on the page you
+would need a thousand lines, and if you then wanted them separated by commas instead of spaces,
+you would change a thousand lines. A loop says it once: &quot;for each number from 1 to 1,000, do
+this&quot;. Change the 1,000, or the &quot;this&quot;, in one place.</p>
+<h2 id="counting-with-for">Counting with <code>for</code></h2>
+<pre data-example-mode="inline" data-example-options="{&quot;view&quot;:&quot;code&quot;}"><code class="language-tjs">for (let i = 1; i &lt;= 5; i++) {
+  preview.append(`${i} `)
+}
+</code></pre>
+<p>A <code>for</code> loop has three parts in its parentheses, separated by semicolons:</p>
+<ol>
+<li><code>let i = 1</code> runs once, before anything else: it makes a counter called <code>i</code>.</li>
+<li><code>i &lt;= 5</code> is checked before each round, including the first: if it is true, the block runs;
+if it is false, the loop ends.</li>
+<li><code>i++</code> runs after each round: it adds one to <code>i</code>. (<code>i++</code> is short for <code>i = i + 1</code>.)</li>
+</ol>
+<p>So the block runs with <code>i</code> set to 1, 2, 3, 4 and 5. After the fifth round <code>i++</code> makes <code>i</code> 6,
+<code>i &lt;= 5</code> is false, and the loop stops. Change the 5 to 20, or start <code>i</code> at 10.</p>
+<p>The <strong>block</strong> is the code between <code>{</code> and <code>}</code>, as it was for <code>if</code> in Decisions: here it is the
+one line that puts <code>i</code> on the page.</p>
+<p><code>i</code> is a name like any other; programmers use <code>i</code> for a counter out of long habit. It is a
+<code>let</code>, not a <code>const</code>, because it changes every round. Try changing <code>let</code> to <code>const</code> in the
+loop: the first round runs and shows <code>1</code>, then the loop stops with an error the first time
+<code>i++</code> tries to change a constant.</p>
+<h2 id="counting-other-ways">Counting other ways</h2>
+<p>The three parts do not have to count by one from 1. The start can set the counter to any
+value, the check can be any true-or-false question, and the step can change the counter however
+you like. Count by twos by adding 2 each round,
+or count down by starting high and subtracting:</p>
+<pre data-example-mode="inline" data-example-options="{&quot;view&quot;:&quot;code&quot;}"><code class="language-tjs">let evens = &#39;&#39;
+for (let i = 2; i &lt;= 10; i += 2) {
+  evens = evens + `${i} `
+}
+
+let countdown = &#39;&#39;
+for (let i = 5; i &gt;= 1; i--) {
+  countdown = countdown + `${i}... `
+}
+countdown = countdown + &#39;lift off!&#39;
+
+preview.append(evens, &#39; / &#39;, countdown)
+
+test &#39;counting by twos, and counting down&#39; {
+  expect(evens).toBe(&#39;2 4 6 8 10 &#39;)
+  expect(countdown).toBe(&#39;5... 4... 3... 2... 1... lift off!&#39;)
+}
+</code></pre>
+<p><code>i += 2</code> adds 2 to <code>i</code>, the shorthand you met in Values and Names. <code>i--</code> is the opposite of
+<code>i++</code>: it takes one away. Each loop builds a string a piece at a time, in a <code>let</code> that starts
+empty (<code>&#39;&#39;</code>) and grows each round. <code>evens = evens + …</code> could also be written <code>evens += …</code>; the
+two mean the same, and this chapter uses both.</p>
+<h2 id="off-by-one">Off by one</h2>
+<p>The most common loop mistake has a name: <strong>off by one</strong>. The loop runs one time too many or
+one time too few, because the condition is <code>&lt;</code> where it should be <code>&lt;=</code>, or the counter starts
+at 0 where it should start at 1. In the countdown above, change <code>i &gt;= 1</code> to <code>i &gt; 1</code>. The test
+fails (tests work as they did in Checking Your Work: each <code>expect(…).toBe(…)</code> is one check, and
+a failure is reported beside the example), and its message shows the string it got: the <code>1...</code>
+is missing. One character, one
+round.</p>
+<p>The two usual ways of counting five rounds look different, and mixing them up is how the
+mistake happens:</p>
+<pre data-example-mode="inline" data-example-options="{&quot;view&quot;:&quot;code&quot;}"><code class="language-tjs">let fromZero = 0
+for (let i = 0; i &lt; 5; i++) {
+  fromZero += 1
+}
+
+let fromZeroAtMost = 0
+for (let i = 0; i &lt;= 5; i++) {
+  fromZeroAtMost += 1
+}
+
+preview.append(
+  `Starting at 0 and going while i &lt; 5: ${fromZero} rounds. `,
+  `Starting at 0 and going while i &lt;= 5: ${fromZeroAtMost} rounds.`
+)
+
+test &#39;counting the rounds&#39; {
+  expect(fromZero).toBe(5)
+  expect(fromZeroAtMost).toBe(6)
+}
+</code></pre>
+<p>Start at 1 and use <code>&lt;=</code>, or start at 0 and use <code>&lt;</code>: both run five times. Start at 0 and use
+<code>&lt;=</code>, and you get six, because 0, 1, 2, 3, 4 and 5 are six numbers. Counting from 0 looks
+odd now, but lists number their items from 0, so you will see the second form again in Lists.</p>
+<p>You cannot always see an off-by-one mistake by looking at the output; with a thousand numbers,
+who notices that the last one is missing? That is why a loop&#39;s tests should check its first
+and last rounds, not only that it produced something.</p>
+<h2 id="adding-things-up">Adding things up</h2>
+<p>A loop that builds an answer usually keeps a running total in a <code>let</code> outside it:</p>
+<pre data-example-mode="inline" data-example-options="{&quot;view&quot;:&quot;code&quot;}"><code class="language-tjs">function sumTo(n: 0) {
+  let total = 0
+  for (let i = 1; i &lt;= n; i++) {
+    total = total + i
+  }
+  return total
+}
+
+preview.append(`1 + 2 + ... + 100 = ${sumTo(100)}`)
+
+test &#39;adding up&#39; {
+  expect(sumTo(4)).toBe(10)
+  expect(sumTo(100)).toBe(5050)
+  expect(sumTo(0)).toBe(0)
+}
+</code></pre>
+<p><code>sumTo(0)</code> is 0 because the loop never runs at all: <code>1 &lt;= 0</code> is false from the start. A loop
+that may run zero times is normal, and worth a test.</p>
+<p>Why must <code>total</code> be made <strong>outside</strong> the loop? Move the line <code>let total = 0</code> inside the loop,
+as its first line, and the example stops with an error: <code>total</code> is not defined where the
+function returns it. A name made inside a block belongs to that block, and is gone when the
+block ends. Worse, if it did survive, it would be reset to 0 every round. The running total has
+to live outside the loop so that it lasts from one round to the next.</p>
+<p>Now change <code>sumTo(100)</code> in the <code>preview.append</code> line to <code>sumTo(2.5)</code>. The example <code>0</code> says <code>n</code>
+is a whole number, so TJS refuses the call and gives back an error instead of adding up to two
+and a half: the preview shows a <code>MonadicError</code> saying it expected an integer.</p>
+<h2 id="building-a-table">Building a table</h2>
+<p>The block of a loop can do anything a program can do, including building text. Here a loop
+builds a times table, one line per round. The first two lines are the import from Hello,
+Screen: they fetch <code>pre</code> from tosijs, the way that chapter fetched <code>h1</code> and <code>p</code>.</p>
+<pre data-example-mode="inline" data-example-options="{&quot;view&quot;:&quot;code&quot;}"><code class="language-tjs">import { elements } from &#39;tosijs&#39;
+
+const { pre } = elements
+
+function timesTable(n: 0) {
+  let lines = &#39;&#39;
+  for (let i = 1; i &lt;= 10; i++) {
+    lines = lines + `${i} x ${n} = ${i * n}\n`
+  }
+  return lines
+}
+
+preview.append(pre(timesTable(7)))
+
+test &#39;the seven times table&#39; {
+  expect(timesTable(7).startsWith(&#39;1 x 7 = 7\n&#39;)).toBe(true)
+  expect(timesTable(7).includes(&#39;10 x 7 = 70&#39;)).toBe(true)
+}
+</code></pre>
+<p><code>\n</code> inside a string means &quot;start a new line&quot;, and <code>pre</code> shows text with its line breaks kept;
+an ordinary paragraph would run all ten lines together. The test asks two questions of the
+string, written with a dot as in Checking Your Work: <code>startsWith</code> checks how it begins, and
+<code>includes</code> checks that the last line is in it somewhere.</p>
+<h2 id="loops-inside-loops">Loops inside loops</h2>
+<p>A loop&#39;s block can contain another loop. The inner loop then runs all the way through, every
+round of the outer one. That is how a program makes anything with rows and columns:</p>
+<pre data-example-mode="inline" data-example-options="{&quot;view&quot;:&quot;code&quot;}"><code class="language-tjs">import { elements } from &#39;tosijs&#39;
+
+const { pre } = elements
+
+function grid(rows: 0, columns: 0) {
+  let text = &#39;&#39;
+  for (let row = 1; row &lt;= rows; row++) {
+    for (let column = 1; column &lt;= columns; column++) {
+      text = text + &#39;* &#39;
+    }
+    text = text + &#39;\n&#39;
+  }
+  return text
+}
+
+preview.append(pre(grid(3, 5)))
+
+test &#39;three rows of five&#39; {
+  expect(grid(3, 5)).toBe(&#39;* * * * * \n* * * * * \n* * * * * \n&#39;)
+  expect(grid(0, 5)).toBe(&#39;&#39;)
+}
+</code></pre>
+<p>The inner loop puts five stars on a line; the outer loop runs it three times and ends each line.
+That is 15 stars from a few lines of code. Try <code>grid(10, 20)</code>. Then the challenge: change the
+inner loop&#39;s condition to <code>column &lt;= row</code>, so each row is as long as its number, and see what
+shape you get. (Keep the answer in mind: Try it at the end asks for that shape the other way
+up.)</p>
+<h2 id="drawing-many-things">Drawing many things</h2>
+<p>Loops are how a program draws a row of anything. This one makes boxes that grow:</p>
+<pre data-example-mode="inline" data-example-options="{&quot;view&quot;:&quot;code&quot;}"><code class="language-tjs">import { elements } from &#39;tosijs&#39;
+
+const { div } = elements
+
+for (let i = 1; i &lt;= 6; i++) {
+  preview.append(
+    div({
+      style: {
+        display: &#39;inline-block&#39;,
+        width: `${i * 10}px`,
+        height: `${i * 10}px`,
+        margin: &#39;4px&#39;,
+        background: &#39;teal&#39;,
+      },
+    })
+  )
+}
+</code></pre>
+<p>A <code>div</code> is a plain box. The part in curly braces gives it settings, each a name, a colon and
+a value: here its <code>style</code>, which says how big it is, how much space to leave around it, and
+what colour to fill it. (Things with Parts explains the curly braces properly.)
+<code>display: &#39;inline-block&#39;</code> lets the boxes sit side by side, like words in a line; without it
+each box would start a new line. <code>px</code> means pixels, the dots on your screen. Each round makes
+one box, <code>i * 10</code> pixels across, so the first is 10 and the sixth is 60.</p>
+<p>Try changing <code>teal</code> to <code>orange</code>, <code>6</code> to <code>12</code>, or <code>i * 10</code> to <code>i * i</code>.</p>
+<h2 id="shapes-from-a-rule">Shapes from a rule</h2>
+<p>The boxes above are all the same shape. A loop can do something bigger: follow one rule and
+produce a different shape every time you change a number. Here one function draws any
+regular polygon, the shape with equal sides that a stop sign (8 sides) or a honeycomb cell
+(6) is:</p>
+<pre data-example-mode="inline" data-example-options="{&quot;view&quot;:&quot;code&quot;}"><code class="language-tjs">import { svgElements } from &#39;tosijs&#39;
+
+const { svg, polygon } = svgElements
+
+// The corners of a regular polygon, as the &quot;x,y x,y …&quot; text a polygon is drawn from.
+function corners(sides: 3, radius: 40.0, cx: 50.0, cy: 50.0) {
+  let points = &#39;&#39;
+  for (let i = 0; i &lt; sides; i++) {
+    const turn = (i / sides) * 2 * Math.PI
+    const x = cx + radius * Math.cos(turn)
+    const y = cy + radius * Math.sin(turn)
+    points = points + x.toFixed(1) + &#39;,&#39; + y.toFixed(1) + &#39; &#39;
+  }
+  return points
+}
+
+for (let sides = 3; sides &lt;= 8; sides++) {
+  preview.append(
+    svg(
+      { viewBox: &#39;0 0 100 100&#39;, width: 70, height: 70 },
+      polygon({ points: corners(sides, 40, 50, 50), fill: &#39;teal&#39; })
+    )
+  )
+}
+
+test &#39;a square has its four corners&#39; {
+  expect(corners(4, 40, 50, 50)).toBe(&#39;90.0,50.0 50.0,90.0 10.0,50.0 50.0,10.0 &#39;)
+}
+</code></pre>
+<p>Each corner is the same step further round a circle. A full turn is <code>2 * Math.PI</code> (π is
+about 3.14), so corner <code>i</code> is <code>i / sides</code> of the way round. <code>Math.cos</code> and <code>Math.sin</code> turn
+&quot;how far round&quot; into how far across (<code>x</code>) and how far down (<code>y</code>); you do not need to know
+how they work to use them, only what they give you. <code>toFixed(1)</code> keeps one decimal place.
+<code>svg</code> is a drawing area, <code>viewBox: &#39;0 0 100 100&#39;</code> says it is 100 units each way, and a
+<code>polygon</code> joins its points with straight lines and fills the shape inside.</p>
+<p>The leverage is the point. The loop does not care how many sides there are: change the <code>8</code>
+to <code>40</code> and the last shape is nearly a circle. Writing those 40 corners out by hand would
+take a page; the rule takes three lines.</p>
+<h2 id="a-honeycomb">A honeycomb</h2>
+<p>Put <code>corners</code> inside loops inside loops, and a few lines of code tile a whole surface:</p>
+<pre data-example-mode="inline" data-example-options="{&quot;view&quot;:&quot;code&quot;}"><code class="language-tjs">import { svgElements } from &#39;tosijs&#39;
+
+const { svg, polygon } = svgElements
+
+function corners(sides: 6, radius: 10.0, cx: 0.0, cy: 0.0) {
+  let points = &#39;&#39;
+  for (let i = 0; i &lt; sides; i++) {
+    const turn = (i / sides) * 2 * Math.PI
+    points =
+      points +
+      (cx + radius * Math.cos(turn)).toFixed(1) +
+      &#39;,&#39; +
+      (cy + radius * Math.sin(turn)).toFixed(1) +
+      &#39; &#39;
+  }
+  return points
+}
+
+const r = 10 // each hexagon&#39;s radius
+const across = 1.5 * r // how far apart the columns are
+const down = Math.sqrt(3) * r // how far apart the rows are
+
+const board = svg({ viewBox: &#39;0 0 130 122&#39;, width: 220, height: 206 })
+for (let column = 0; column &lt; 8; column++) {
+  for (let row = 0; row &lt; 6; row++) {
+    const cx = r + column * across
+    // every other column sits half a cell lower, so the edges fit together
+    const cy = down / 2 + row * down + (column % 2) * (down / 2)
+    board.append(
+      polygon({ points: corners(6, r, cx, cy), fill: &#39;teal&#39;, stroke: &#39;white&#39; })
+    )
+  }
+}
+preview.append(board)
+
+test &#39;a hexagon is centred where we ask&#39; {
+  expect(corners(6, 10, 20, 20).startsWith(&#39;30.0,20.0 &#39;)).toBe(true)
+}
+</code></pre>
+<p>The outer loop walks across the columns and the inner loop down the rows: 8 × 6 = 48
+hexagons. <code>column % 2</code> (the remainder from Decisions) is 0 for even columns and 1 for odd
+ones, which is what shifts every other column down by half a cell. <code>Math.sqrt</code> is the
+square root; <code>down</code> is how tall one hexagon is.</p>
+<p>Now change <code>8</code> and <code>6</code> to <code>30</code> and <code>20</code>, and widen the <code>viewBox</code> to <code>&#39;0 0 460 360&#39;</code>: 600
+hexagons, and not one more line of code. That is what loops are for. Not only working
+through a list you already have, but making far more than you could ever write out.</p>
+<h2 id="while-until-something-changes"><code>while</code>: until something changes</h2>
+<p><code>for</code> is for counting. When you do not know how many rounds it will take, <code>while</code> repeats as
+long as its condition is true:</p>
+<pre data-example-mode="inline" data-example-options="{&quot;view&quot;:&quot;code&quot;}"><code class="language-tjs">function halvings(n: 0.0) {
+  let steps = 0
+  while (n &gt; 1) {
+    n = n / 2
+    steps = steps + 1
+  }
+  return steps
+}
+
+preview.append(`Halving 100 until it is 1 or less takes ${halvings(100)} steps.`)
+
+test &#39;halving&#39; {
+  expect(halvings(100)).toBe(7)
+  expect(halvings(1)).toBe(0)
+}
+</code></pre>
+<p>The example is <code>0.0</code>, not <code>0</code>, because halving makes fractions (100, 50, 25, 12.5, …), and
+<code>n: 0</code> would accept whole numbers only. <code>n = n / 2</code> gives the parameter a new value: inside the
+function, a parameter is a name you can change, like a <code>let</code>.</p>
+<p>Every <code>while</code> needs something inside it that eventually makes its condition false; here,
+<code>n</code> keeps shrinking. A loop whose condition can never become false runs forever, and the page
+stops responding until you reload it. If that happens, nothing is broken: check what your
+loop changes each round.</p>
+<h2 id="stopping-early-with-break">Stopping early with <code>break</code></h2>
+<p>Sometimes a loop finds what it is looking for before the end. <code>break</code> leaves the loop at once,
+and the program carries on after it:</p>
+<pre data-example-mode="inline" data-example-options="{&quot;view&quot;:&quot;code&quot;}"><code class="language-tjs">function firstSquareOver(limit: 0) {
+  let answer = 0
+  for (let i = 1; i &lt;= limit; i++) {
+    if (i * i &gt; limit) {
+      answer = i
+      break
+    }
+  }
+  return answer
+}
+
+preview.append(`The first number whose square is over 1000 is ${firstSquareOver(1000)}.`)
+
+test &#39;stop as soon as it is found&#39; {
+  expect(firstSquareOver(1000)).toBe(32)
+  expect(firstSquareOver(10)).toBe(4)
+}
+</code></pre>
+<p>Without <code>break</code>, the loop would carry on to 1,000 and keep overwriting <code>answer</code>; with it, the
+loop stops at 32, the first number that works. (32 × 32 is 1,024, and 31 × 31 is 961.)</p>
+<p>When to use which loop? Use <code>for</code> when you know how many rounds: count from here to there. Use
+<code>while</code> when you know when to <strong>stop</strong>, but not how long it will take. Inside either one, use
+<code>break</code> when you are searching, and can stop as soon as you have found it.</p>
+<h2 id="try-it">Try it</h2>
+<p>Write <code>countMultiples(n: 0, of: 0)</code> that counts how many numbers from 1 to <code>n</code> divide evenly
+by <code>of</code> (remember <code>%</code> from Decisions). Test that <code>countMultiples(10, 3)</code> is 3 (3, 6 and 9).
+Then try a famous beginner&#39;s puzzle called FizzBuzz. For each number from 1 to 15, add a
+word to a string: <code>fizz</code> for multiples of 3, <code>buzz</code> for multiples of 5, <code>fizzbuzz</code> for
+multiples of both, and the number itself otherwise, with a space after each. Show the string
+with <code>preview.append</code>. It should begin <code>1 2 fizz 4 buzz fizz</code> and end <code>fizzbuzz</code>. Hint: check
+for &quot;both&quot; before the others. Why does the order matter?</p>
+<p>Then:</p>
+<ol>
+<li>Write <code>factorial(n: 0)</code>, which multiplies 1 × 2 × 3 × … × <code>n</code>. Test that <code>factorial(5)</code> is<ol start="120">
+<li>What should <code>factorial(0)</code> be? (Mathematicians say 1. Does your loop agree?)</li>
+</ol>
+</li>
+<li>Using two loops, make <code>triangle(rows: 0)</code> that builds an upside-down triangle of stars:
+<code>rows</code> stars on the first line, one fewer on the next, down to one. Start from <code>grid</code> and the
+challenge in &quot;Loops inside loops&quot;. Show it in a <code>pre</code>, and test <code>triangle(3)</code>.</li>
+<li>Write <code>doublings(target: 0)</code> with <code>while</code>: how many times must you double 1 before it
+reaches <code>target</code> or more? <code>doublings(1)</code> is 0 and <code>doublings(2)</code> is 1; for 1,000, work out
+by hand how many doublings it takes to pass it, then test that too.</li>
+<li>Draw a five-pointed star. Start from <code>corners</code>, but visit the corners of a pentagon two at a
+time: corner <code>i * 2</code> instead of corner <code>i</code>. Does the same trick give a star for 7 sides?
+For 6? (Try it and see; then think about why.)</li>
+</ol>
+<p>Work them here:</p>
+<pre data-example-mode="inline" data-example-options="{&quot;view&quot;:&quot;code&quot;}"><code class="language-tjs">// Your code here. Show results with preview.append(…), check them with a
+// test block, then press the refresh button (or ⌘S / Ctrl+S) to run it.
+</code></pre>
+
+<p class="doc-continue"><a href="lists/" rel="next"><tosi-localized>Continue</tosi-localized>: Lists <span aria-hidden="true">→</span></a></p>
+  </article>
+  <nav class="doc-nav" aria-label="Documentation">
+  <ul>
+    <li><a class="doc-link" href="./">TJS Platform</a></li>
+    <li class="nav-branch -open"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="true" aria-controls="tosi-nav-learn-to-program" aria-label="Learn to Program"></button><a class="doc-link" href="learn-to-program/">Learn to Program</a></div>
+    <ul id="tosi-nav-learn-to-program">
+      <li><a class="doc-link" href="how-this-book-works/">How This Book Works</a></li>
+      <li><a class="doc-link" href="hello-screen/">Hello, Screen</a></li>
+      <li><a class="doc-link" href="values-and-names/">Values and Names</a></li>
+      <li><a class="doc-link" href="functions/">Functions</a></li>
+      <li><a class="doc-link" href="checking-your-work/">Checking Your Work</a></li>
+      <li><a class="doc-link" href="decisions/">Decisions</a></li>
+      <li><a class="doc-link current" href="repetition/" aria-current="page">Repetition</a></li>
+      <li><a class="doc-link" href="lists/">Lists</a></li>
+      <li><a class="doc-link" href="things-with-parts/">Things with Parts</a></li>
+      <li><a class="doc-link" href="responding-to-the-reader/">Responding to the Reader</a></li>
+      <li><a class="doc-link" href="when-things-go-wrong/">When Things Go Wrong</a></li>
+      <li><a class="doc-link" href="things-that-take-time/">Things That Take Time</a></li>
+      <li><a class="doc-link" href="a-calculator/">A Calculator</a></li>
+      <li><a class="doc-link" href="recursion/">Recursion</a></li>
+      <li><a class="doc-link" href="time-and-events/">Time and Events</a></li>
+      <li><a class="doc-link" href="tetris/">Tetris</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs" aria-label="TJS: Typed JavaScript"></button><a class="doc-link" href="tjs/">TJS: Typed JavaScript</a></div>
+    <ul id="tosi-nav-tjs">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-examples" aria-label="TJS Interactive Examples"></button><a class="doc-link" href="tjs-examples/">TJS Interactive Examples</a></div>
+      <ul id="tosi-nav-tjs-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-featured" aria-label="Featured"></button><a class="doc-link" href="tjs-featured/">Featured</a></div>
+        <ul id="tosi-nav-tjs-featured">
+          <li><a class="doc-link" href="wasm-starfield/">Starfield</a></li>
+          <li><a class="doc-link" href="tjs-grammar-demo/">TJS Grammar Reference</a></li>
+          <li><a class="doc-link" href="wasm-vector-search/">Vector Search Benchmark</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-basics" aria-label="Basics"></button><a class="doc-link" href="tjs-basics/">Basics</a></div>
+        <ul id="tosi-nav-tjs-basics">
+          <li><a class="doc-link" href="hello-tjs/">Hello TJS</a></li>
+          <li><a class="doc-link" href="required-vs-optional/">Required vs Optional</a></li>
+          <li><a class="doc-link" href="object-types/">Object Types</a></li>
+          <li><a class="doc-link" href="array-types/">Array Types</a></li>
+          <li><a class="doc-link" href="given-dispatch/">Control Flow: given</a></li>
+          <li><a class="doc-link" href="dictionary-defaults-example/">Dictionary Defaults</a></li>
+          <li><a class="doc-link" href="const-and-bang/">const! and Bang Access</a></li>
+          <li><a class="doc-link" href="honest-equality/">Honest Equality</a></li>
+          <li><a class="doc-link" href="polymorphic-functions/">Polymorphic Functions</a></li>
+          <li><a class="doc-link" href="js-footgun-fixes/">JS Footgun Fixes</a></li>
+          <li><a class="doc-link" href="polymorphic-constructors/">Polymorphic Constructors</a></li>
+          <li><a class="doc-link" href="safety-validation/">Safety &amp; Validation</a></li>
+          <li><a class="doc-link" href="better-classes/">Better Classes</a></li>
+          <li><a class="doc-link" href="local-extensions/">Local Class Extensions</a></li>
+          <li><a class="doc-link" href="safer-code/">What .tjs Refuses</a></li>
+          <li><a class="doc-link" href="built-in-types/">Built-in Types and Dates</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-patterns" aria-label="Patterns"></button><a class="doc-link" href="tjs-patterns/">Patterns</a></div>
+        <ul id="tosi-nav-tjs-patterns">
+          <li><a class="doc-link" href="running-tjs/">Running TJS: Files, the CLI and Bundlers</a></li>
+          <li><a class="doc-link" href="higher-order-functions/">Higher-Order Functions</a></li>
+          <li><a class="doc-link" href="async-functions/">Async Functions</a></li>
+          <li><a class="doc-link" href="error-handling/">Error Handling</a></li>
+          <li><a class="doc-link" href="error-history/">Flight Recorder</a></li>
+          <li><a class="doc-link" href="schema-validation/">Types at Runtime</a></li>
+          <li><a class="doc-link" href="date-formatting-with-import/">Date Formatting (with import)</a></li>
+          <li><a class="doc-link" href="local-module-imports/">Local Module Imports</a></li>
+          <li><a class="doc-link" href="lodash-utilities-with-import/">Lodash Utilities (with import)</a></li>
+          <li><a class="doc-link" href="wasm-basics/">Inline WASM</a></li>
+          <li><a class="doc-link" href="wasm-simd/">WASM SIMD</a></li>
+          <li><a class="doc-link" href="wasm-memory/">WASM Memory</a></li>
+          <li><a class="doc-link" href="wasm-functions/">WASM Functions (reusable kernels)</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-advanced" aria-label="Advanced"></button><a class="doc-link" href="tjs-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-tjs-advanced">
+          <li><a class="doc-link" href="the-universal-endpoint/">The Universal Endpoint</a></li>
+          <li><a class="doc-link" href="inline-tests-test-private-functions/">Inline Tests: Test Private Functions</a></li>
+          <li><a class="doc-link" href="predicate-types/">Predicate Types</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-fullstack" aria-label="Full Stack"></button><a class="doc-link" href="tjs-fullstack/">Full Stack</a></div>
+        <ul id="tosi-nav-tjs-fullstack">
+          <li><a class="doc-link" href="full-stack-demo-user-service/">Full-Stack Demo: User Service</a></li>
+          <li><a class="doc-link" href="full-stack-demo-client-app/">Full-Stack Demo: Client App</a></li>
+          <li><a class="doc-link" href="full-stack-demo-todo-api/">Full-Stack Demo: Todo API</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-unbundled" aria-label="Unbundled"></button><a class="doc-link" href="tjs-unbundled/">Unbundled</a></div>
+        <ul id="tosi-nav-tjs-unbundled">
+          <li><a class="doc-link" href="react-todo-comparison/">React Todo (Comparison)</a></li>
+          <li><a class="doc-link" href="tosijs-todo/">tosijs Todo App</a></li>
+          <li><a class="doc-link" href="cdn-hints/">CDN Hints (overriding the default)</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-wasmlib" aria-label="WASM Libraries"></button><a class="doc-link" href="tjs-wasmlib/">WASM Libraries</a></div>
+        <ul id="tosi-nav-tjs-wasmlib">
+          <li><a class="doc-link" href="wasm-library-author/">WASM Library: SIMD Linalg</a></li>
+          <li><a class="doc-link" href="wasm-library-consumer/">Using a WASM Library</a></li>
+        </ul></li>
+      </ul></li>
+      <li><a class="doc-link" href="DOCS-TJS/">TJS: Typed JavaScript</a></li>
+      <li><a class="doc-link" href="TJS-FOR-JS/">TJS for JavaScript Programmers</a></li>
+      <li><a class="doc-link" href="footguns/">JS Footguns That TJS Quietly Fixes</a></li>
+      <li><a class="doc-link" href="DOCS-WASM/">WASM in TJS</a></li>
+      <li><a class="doc-link" href="WASM-QUICKSTART/">WASM Quick Start</a></li>
+      <li><a class="doc-link" href="playground-imports/">Import Resolver</a></li>
+      <li><a class="doc-link" href="tosijs-schema/">Context: Working with tosijs-schema</a></li>
+      <li><a class="doc-link" href="performance/">TJS Performance Guide</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs" aria-label="AJS: Code That Travels to Data"></button><a class="doc-link" href="ajs/">AJS: Code That Travels to Data</a></div>
+    <ul id="tosi-nav-ajs">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-writing-agents" aria-label="Writing Agents"></button><a class="doc-link" href="writing-agents/">Writing Agents</a></div>
+      <ul id="tosi-nav-writing-agents">
+        <li><a class="doc-link" href="ajs-first-agent/">A First Agent</a></li>
+        <li><a class="doc-link" href="ajs-values/">Values and Expressions</a></li>
+        <li><a class="doc-link" href="ajs-calling-atoms/">Calling Atoms</a></li>
+        <li><a class="doc-link" href="ajs-control-flow/">Decisions, Loops and Helpers</a></li>
+        <li><a class="doc-link" href="ajs-errors/">When Things Fail</a></li>
+        <li><a class="doc-link" href="ajs-contracts/">Contracts</a></li>
+        <li><a class="doc-link" href="ajs-limits/">Limits</a></li>
+      </ul></li>
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-examples" aria-label="AJS Examples"></button><a class="doc-link" href="ajs-examples/">AJS Examples</a></div>
+      <ul id="tosi-nav-ajs-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-featured" aria-label="Start Here: Two AJS Examples"></button><a class="doc-link" href="ajs-featured/">Start Here: Two AJS Examples</a></div>
+        <ul id="tosi-nav-ajs-featured">
+          <li><a class="doc-link" href="llm-api-data/">LLM + API Data</a></li>
+          <li><a class="doc-link" href="fuel-limits/">Fuel Limits</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-basics" aria-label="Basics"></button><a class="doc-link" href="ajs-basics/">Basics</a></div>
+        <ul id="tosi-nav-ajs-basics">
+          <li><a class="doc-link" href="hello-world/">Hello World</a></li>
+          <li><a class="doc-link" href="math-operations/">Math Operations</a></li>
+          <li><a class="doc-link" href="conditional-logic/">Conditional Logic</a></li>
+          <li><a class="doc-link" href="loop-filter/">Loop &amp; Filter</a></li>
+          <li><a class="doc-link" href="string-processing/">String Processing</a></li>
+          <li><a class="doc-link" href="json-processing/">JSON Processing</a></li>
+          <li><a class="doc-link" href="ajs-error-handling/">Error Handling</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-api" aria-label="Agents that call APIs"></button><a class="doc-link" href="ajs-api/">Agents that call APIs</a></div>
+        <ul id="tosi-nav-ajs-api">
+          <li><a class="doc-link" href="weather-api/">Weather API</a></li>
+          <li><a class="doc-link" href="itunes-search/">iTunes Search</a></li>
+          <li><a class="doc-link" href="github-repos/">GitHub Repos</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-llm" aria-label="LLMs"></button><a class="doc-link" href="ajs-llm/">LLMs</a></div>
+        <ul id="tosi-nav-ajs-llm">
+          <li><a class="doc-link" href="llm-chat/">LLM Chat</a></li>
+          <li><a class="doc-link" href="llm-summarizer/">LLM Summarizer</a></li>
+          <li><a class="doc-link" href="llm-structured-output/">LLM Structured Output</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-advanced" aria-label="Advanced"></button><a class="doc-link" href="ajs-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-ajs-advanced">
+          <li><a class="doc-link" href="llm-with-tool/">LLM with Tool</a></li>
+          <li><a class="doc-link" href="multi-agent-pipeline/">Multi-Agent Pipeline</a></li>
+          <li><a class="doc-link" href="vision-ocr/">Vision: OCR</a></li>
+          <li><a class="doc-link" href="vision-classification/">Vision: Classification</a></li>
+          <li><a class="doc-link" href="llm-code-solver/">LLM Code Solver</a></li>
+          <li><a class="doc-link" href="llm-code-generator/">LLM Code Generator</a></li>
+        </ul></li>
+      </ul></li>
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-embedding-the-vm" aria-label="Embedding the VM"></button><a class="doc-link" href="embedding-the-vm/">Embedding the VM</a></div>
+      <ul id="tosi-nav-embedding-the-vm">
+        <li><a class="doc-link" href="ajs-host/">Embedding the AJS VM</a></li>
+        <li><a class="doc-link" href="ajs-capabilities/">Capabilities and Custom Atoms</a></li>
+        <li><a class="doc-link" href="safe-eval/">Safe Eval</a></li>
+        <li><a class="doc-link" href="ajs-sandbox/">The Sandbox</a></li>
+      </ul></li>
+      <li><a class="doc-link" href="vm-budgets/">VM budgets: fuel, memory and boundary limits</a></li>
+      <li><a class="doc-link" href="ajs-native-vm/">AJS Native VM (Rust → wasm): the planned 1.0 VM</a></li>
+      <li><a class="doc-link" href="pattern/">Pattern: the planned replacement for regex in AJS</a></li>
+      <li><a class="doc-link" href="universal-endpoint/">The universal endpoint: isomorphic atoms, one security model</a></li>
+      <li><a class="doc-link" href="runtime/">seq (Sequence)</a></li>
+      <li><a class="doc-link" href="ajs-llm-prompt/">AJS LLM System Prompt</a></li>
+      <li><a class="doc-link" href="index/">Store Module</a></li>
+      <li><a class="doc-link" href="patterns/">AJS Patterns</a></li>
+      <li><a class="doc-link" href="interface/">Store Interface</a></li>
+      <li><a class="doc-link" href="memory/">In-Memory Store</a></li>
+      <li><a class="doc-link" href="indexeddb/">IndexedDB Store</a></li>
+      <li><a class="doc-link" href="ajs-lean-spec/">A Lean 4 specification of the AJS VM</a></li>
+      <li><a class="doc-link" href="CONTEXT/">The AJS VM: Technical Context</a></li>
+      <li><a class="doc-link" href="DOCS-AJS/">The AJS Language</a></li>
+      <li><a class="doc-link" href="ajs-atoms/">Atom Reference</a></li>
+      <li><a class="doc-link" href="mlx-setup/">Local models with MLX</a></li>
+      <li><a class="doc-link" href="lm-studio-setup/">Running a local model (LM Studio)</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-typescript-good-bad-ugly" aria-label="TypeScript: The Good, the Bad, and the Ugly"></button><a class="doc-link" href="typescript-good-bad-ugly/">TypeScript: The Good, the Bad, and the Ugly</a></div>
+    <ul id="tosi-nav-typescript-good-bad-ugly">
+      <li><a class="doc-link" href="tjs-vs-typescript/">TJS vs TypeScript vs JavaScript</a></li>
+      <li><a class="doc-link" href="generic-dts-design/">Generic .d.ts Emission: Design Notes</a></li>
+      <li><a class="doc-link" href="postmortem-ts-emitter/">Post-mortem: we spent nearly eight months testing TypeScript's compiler</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-TJS-FOR-TS" aria-label="TJS for TypeScript Programmers"></button><a class="doc-link" href="TJS-FOR-TS/">TJS for TypeScript Programmers</a></div>
+    <ul id="tosi-nav-TJS-FOR-TS">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-examples" aria-label="TypeScript Examples"></button><a class="doc-link" href="ts-examples/">TypeScript Examples</a></div>
+      <ul id="tosi-nav-ts-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-intro" aria-label="Introduction"></button><a class="doc-link" href="ts-intro/">Introduction</a></div>
+        <ul id="tosi-nav-ts-intro">
+          <li><a class="doc-link" href="ts-hello-typescript/">Hello TypeScript</a></li>
+          <li><a class="doc-link" href="ts-multiple-functions/">Multiple Functions</a></li>
+          <li><a class="doc-link" href="ts-type-transformation/">Type Transformation</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-validation" aria-label="Validation"></button><a class="doc-link" href="ts-validation/">Validation</a></div>
+        <ul id="tosi-nav-ts-validation">
+          <li><a class="doc-link" href="ts-runtime-validation/">Runtime Validation</a></li>
+          <li><a class="doc-link" href="ts-object-validation/">Object Validation</a></li>
+          <li><a class="doc-link" href="ts-optional-parameters/">Optional Parameters</a></li>
+          <li><a class="doc-link" href="ts-embedded-tests/">Embedded Tests</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-patterns" aria-label="Patterns"></button><a class="doc-link" href="ts-patterns/">Patterns</a></div>
+        <ul id="tosi-nav-ts-patterns">
+          <li><a class="doc-link" href="ts-array-operations/">Arrays: Checking Every Element</a></li>
+          <li><a class="doc-link" href="ts-nested-objects/">Nested Objects</a></li>
+          <li><a class="doc-link" href="ts-union-types/">Union Types</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-advanced" aria-label="Advanced"></button><a class="doc-link" href="ts-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-ts-advanced">
+          <li><a class="doc-link" href="ts-generic-functions/">Generic Functions</a></li>
+          <li><a class="doc-link" href="ts-async-functions/">Async Functions</a></li>
+          <li><a class="doc-link" href="ts-classes/">Classes</a></li>
+          <li><a class="doc-link" href="ts-the-full-picture/">The Full Picture: an order handler end to end</a></li>
+        </ul></li>
+      </ul></li>
+      <li><a class="doc-link" href="ts-converting-a-project/">Converting a TypeScript Project</a></li>
+      <li><a class="doc-link" href="ts-json-boundary/">Validating JSON at the Boundary</a></li>
+      <li><a class="doc-link" href="ts-publishing-a-library/">Publishing a TJS Library to TypeScript</a></li>
+      <li><a class="doc-link" href="ts-from-zod/">Replacing Zod, io-ts and Ajv</a></li>
+      <li><a class="doc-link" href="ts-build-and-tooling/">Build, CI and Editors</a></li>
+      <li><a class="doc-link" href="going-back/">Going Back</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-the-tjs-language" aria-label="The TJS Language"></button><a class="doc-link" href="the-tjs-language/">The TJS Language</a></div>
+    <ul id="tosi-nav-the-tjs-language">
+      <li><a class="doc-link" href="why-tjs/">Why TJS</a></li>
+      <li><a class="doc-link" href="declarations/">Declarations</a></li>
+      <li><a class="doc-link" href="dictionary-defaults/">Dictionary Defaults</a></li>
+      <li><a class="doc-link" href="type-identity/">Type identity: who answers "does this value satisfy this type?"</a></li>
+      <li><a class="doc-link" href="runtime-fusion/">Runtime fusion: what may be shared between TJS modules, and what may not</a></li>
+      <li><a class="doc-link" href="type-system-north-star/">North star: JSON-Schema + predicates as the single source of truth for types</a></li>
+      <li><a class="doc-link" href="shared-runtime/">One runtime for many TJS libraries (proposed spike, after 1.0)</a></li>
+      <li><a class="doc-link" href="predicate-source-format/">The $predicate Source Format</a></li>
+      <li><a class="doc-link" href="function-predicate-design/">FunctionPredicate: Design Notes</a></li>
+      <li><a class="doc-link" href="case-study-switch/">Case study: fixing switch</a></li>
+      <li><a class="doc-link" href="types-by-example/">Types by Example</a></li>
+      <li><a class="doc-link" href="parser-primitives/">Small parsers for the TJS preprocessor</a></li>
+      <li><a class="doc-link" href="ambient-contracts/">Ambient Contracts — probe reality, derive verified predicate contracts</a></li>
+      <li><a class="doc-link" href="native-engine-integration/">Native Engine Integration: TJS in V8 or JavaScriptCore</a></li>
+      <li><a class="doc-link" href="classes-and-dispatch/">Classes and Dispatch</a></li>
+      <li><a class="doc-link" href="safety-markers/">Safety and Validation</a></li>
+      <li><a class="doc-link" href="defaults/">Dictionary Defaults</a></li>
+      <li><a class="doc-link" href="equality/">Equality and the Footguns TJS Removes</a></li>
+      <li><a class="doc-link" href="errors-as-values/">Errors as Values</a></li>
+      <li><a class="doc-link" href="testing/">Testing</a></li>
+      <li><a class="doc-link" href="modules-and-imports/">Modules and Imports</a></li>
+      <li><a class="doc-link" href="inline-wasm/">Inline WebAssembly</a></li>
+      <li><a class="doc-link" href="runtime-configuration/">The Runtime</a></li>
+      <li><a class="doc-link" href="TJS-SYNTAX/">TJS Syntax Reference</a></li>
+      <li><a class="doc-link" href="PRINCIPLES/">Design Principles &amp; Invariants</a></li>
+    </ul></li>
+    <li><a class="doc-link" href="for-programmers/">For Programmers</a></li>
+    <li><a class="doc-link" href="CHANGELOG/">Changelog</a></li>
+    <li><a class="doc-link" href="PLAN/">TJS Roadmap</a></li>
+    <li><a class="doc-link" href="ASSUMPTIONS/">Assumptions ledger</a></li>
+    <li><a class="doc-link" href="MANIFESTO-BUILDER/">Applied Laziness: The "Zero-Infrastructure" Stack</a></li>
+    <li><a class="doc-link" href="MANIFESTO-ENTERPRISE/">Governance: Safe Execution of Untrusted Logic</a></li>
+    <li><a class="doc-link" href="benchmarks/">TJS Benchmarks</a></li>
+  </ul>
+  </nav>
+
+  </tosi-doc-system>
+  <script type="module" src="hydrate-4tnhr4z5.js"></script>
+</body>
+</html>

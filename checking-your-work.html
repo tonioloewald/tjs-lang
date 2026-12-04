@@ -1,0 +1,582 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script>
+    document.documentElement.classList.add('tosi-js')
+    document.addEventListener('click', function (e) {
+      if (customElements.get('tosi-doc-system')) return
+      var b = e.target.closest && e.target.closest('.doc-nav .nav-toggle')
+      if (!b) return
+      var open = b.closest('.nav-branch').classList.toggle('-open')
+      b.setAttribute('aria-expanded', String(open))
+    })
+    try {
+      var p = JSON.parse(localStorage.getItem('tosi-doc-system-prefs') || '{}')
+      var t = p.theme || 'system'
+      if (t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches))
+        document.documentElement.classList.add('darkmode')
+      if (p.highContrast) document.documentElement.classList.add('high-contrast')
+      if (p.style && /^[a-z-]+$/.test(p.style))
+        document.documentElement.classList.add('tosi-style-' + p.style)
+    } catch (e) {}
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="doc-system.css?v=5c6405a5c87c" data-tosi-doc-system />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Aleo:ital,wght@0,100..900;1,100..900&amp;family=Spline+Sans+Mono:ital,wght@0,300..700;1,300..700&amp;display=swap" />
+  <title>Checking Your Work — tjs-lang</title>
+  <meta name="description" content="Many examples so far have ended with a test, and you have watched them turn green and red. Now that you can write functions, you can write tests of your…" />
+  <link rel="canonical" href="https://tjs.tosijs.net/checking-your-work/" />
+  <link rel="alternate" type="text/markdown" href="index.md" title="Checking Your Work — tjs-lang (markdown)" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="tjs-lang" />
+  <meta property="og:title" content="Checking Your Work — tjs-lang" />
+  <meta property="og:description" content="Many examples so far have ended with a test, and you have watched them turn green and red. Now that you can write functions, you can write tests of your…" />
+  <meta property="og:url" content="https://tjs.tosijs.net/checking-your-work/" />
+  <meta property="og:image" content="https://tjs.tosijs.net/tjs-lang-512.png" />
+  <meta property="og:image:width" content="512" />
+  <meta property="og:image:height" content="512" />
+  <meta property="og:image:alt" content="Checking Your Work — tjs-lang" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:image" content="https://tjs.tosijs.net/tjs-lang-512.png" />
+  <meta name="twitter:image:alt" content="Checking Your Work — tjs-lang" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Checking Your Work","description":"Many examples so far have ended with a test, and you have watched them turn green and red. Now that you can write functions, you can write tests of your…","url":"https://tjs.tosijs.net/checking-your-work/","inLanguage":"en","image":"https://tjs.tosijs.net/tjs-lang-512.png","dateModified":"2026-11-10T18:21:36+02:00","author":{"@type":"Person","name":"Tonio Loewald"},"isPartOf":{"@type":"WebSite","name":"tjs-lang","url":"https://tjs.tosijs.net/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Learn to Program","item":"https://tjs.tosijs.net/learn-to-program/"},{"@type":"ListItem","position":2,"name":"Checking Your Work","item":"https://tjs.tosijs.net/checking-your-work/"}]}</script>
+  <link rel="icon" href="favicon.svg" />
+<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+<meta name="theme-color" content="#3ea9f5" />
+<style>.logo-mark{border-radius:6px;box-shadow:0 0 0 2px #fff}</style><script>globalThis.__TJS_LOCAL_BASE="/tjs/"</script><script>globalThis.__TOSI_EXAMPLE_POLICY="opt-in"</script><script>globalThis.__TOSI_DIALECTS=["ajs"]</script><script>globalThis.__TOSI_IMPORT_RESOLVER={"prefix":"/lib/","workerUrl":"/import-resolver-worker.js","reloadOnFirstInstall":false}</script>
+</head>
+<body>
+  <tosi-doc-system docs="docs.json?v=c6ba1fae5700" config="{&quot;projectName&quot;:&quot;tjs-lang&quot;,&quot;projectLinks&quot;:{&quot;github&quot;:&quot;https://github.com/tonioloewald/tjs-lang&quot;,&quot;npm&quot;:&quot;https://www.npmjs.com/package/tjs-lang&quot;},&quot;logo&quot;:&quot;/favicon.svg&quot;,&quot;bookVolumes&quot;:&quot;/epub-volumes.json&quot;,&quot;ebooks&quot;:[{&quot;title&quot;:&quot;tjs-lang&quot;,&quot;url&quot;:&quot;/tjs-lang.epub&quot;},{&quot;title&quot;:&quot;AJS and Safe Eval&quot;,&quot;url&quot;:&quot;/tjs-lang-ajs.epub&quot;},{&quot;title&quot;:&quot;The TJS Programming Language&quot;,&quot;url&quot;:&quot;/tjs-lang-language.epub&quot;},{&quot;title&quot;:&quot;TypeScript: The Good, the Bad, and the Ugly&quot;,&quot;url&quot;:&quot;/tjs-lang-ts.epub&quot;}]}">
+  <article class="doc-content" data-doc="checking-your-work.md">
+<!--{"parent": "learn-to-program.md", "order": 4}-->
+<!-- TODO review --><h1 id="checking-your-work">Checking Your Work</h1>
+<p>Many examples so far have ended with a test, and you have watched them turn green and red. Now
+that you can write functions, you can write tests of your own. They are how you find out that
+a program does what you meant, and keep finding out every time you change it.</p>
+<p>Why not look at the answer instead? Because looking does not last. Take <code>tip</code> from Functions,
+which works out 15% of a bill. You run <code>tip(40)</code>, see 6, and are satisfied. A week later you
+change <code>tip</code> to round to the nearest penny, and you look at <code>tip(40)</code> again. It is still 6.
+You do not look at <code>tip(20.5)</code>, which now comes out a penny wrong. A test is a look you only
+have to take once: written down, it is taken again, automatically, every time the program
+runs.</p>
+<h2 id="a-test-is-a-small-program-about-another-program">A test is a small program about another program</h2>
+<pre data-example-mode="inline" data-example-options="{&quot;view&quot;:&quot;code&quot;}"><code class="language-tjs">function double(n: 0) {
+  return n * 2
+}
+
+test &#39;double doubles&#39; {
+  expect(double(21)).toBe(42)
+}
+</code></pre>
+<ul>
+<li><code>test &#39;double doubles&#39; { … }</code> names a test and holds its checks. The name says what should
+be true, so a failure reads like a sentence: &quot;double doubles&quot; failed.</li>
+<li><code>double(21)</code> runs the code you are checking, and <code>expect(…)</code> takes its answer so you can
+check it.</li>
+<li><code>.toBe(42)</code>, joined on with a dot, says what the answer should be.</li>
+</ul>
+<p>A test does not change what the program does. It runs beside it, and reports. The line under
+the code shows the report: how many tests passed, or, in red, which one failed, what it
+expected and what it got.</p>
+<h2 id="several-checks-in-one-test">Several checks in one test</h2>
+<p>A test can check several things. All of them must pass for the test to pass, and the test
+stops at the first check that fails:</p>
+<pre data-example-mode="inline" data-example-options="{&quot;view&quot;:&quot;code&quot;}"><code class="language-tjs">function initials(first: &#39;Ada&#39;, last: &#39;Lovelace&#39;) {
+  return first[0] + last[0]
+}
+
+preview.append(initials(&#39;Grace&#39;, &#39;Hopper&#39;))
+
+test &#39;initials take the first letter of each name&#39; {
+  expect(initials(&#39;Ada&#39;, &#39;Lovelace&#39;)).toBe(&#39;AL&#39;)
+  expect(initials(&#39;Grace&#39;, &#39;Hopper&#39;)).toBe(&#39;GH&#39;)
+  expect(initials(&#39;Alan&#39;, &#39;Turing&#39;).length).toBe(2)
+}
+</code></pre>
+<p><code>first[0]</code> is the first letter. The letters of a string are numbered from 0, not 1, so
+<code>first[1]</code> is the second letter. (Lists, later in this book, are numbered the same way.)
+<code>.length</code> is how many letters a string has.</p>
+<h2 id="the-checks-you-will-use-most">The checks you will use most</h2>
+<ul>
+<li><code>toBe(value)</code> for one number, string or true/false: <code>expect(2 + 2).toBe(4)</code>.</li>
+<li><code>toEqual(value)</code> for something with parts, such as the lists and objects you will meet
+later, compared by what is inside them. (In TJS, <code>toBe</code> compares those by their insides
+too, but <code>toEqual</code> says so in its name.)</li>
+<li><code>toContain(part)</code> for a string or list that should include something.</li>
+<li><code>toBeGreaterThan(n)</code> and <code>toBeLessThan(n)</code> when only a range matters.</li>
+</ul>
+<pre data-example-mode="inline" data-example-options="{&quot;view&quot;:&quot;code&quot;}"><code class="language-tjs">const greeting = &#39;Hello, world!&#39;
+
+function percent(part: 1.0, whole: 4.0) {
+  return part / whole * 100
+}
+
+preview.append(`1 out of 3 is ${percent(1, 3)}%`)
+
+test &#39;a few kinds of check&#39; {
+  expect(greeting).toContain(&#39;world&#39;)
+  expect(greeting.startsWith(&#39;Hello&#39;)).toBe(true)
+  expect(percent(1, 3)).toBeGreaterThan(33)
+  expect(percent(1, 3)).toBeLessThan(34)
+}
+</code></pre>
+<p><code>greeting.startsWith(&#39;Hello&#39;)</code> is a question you can ask a string. Its answer is <code>true</code> or
+<code>false</code>, and <code>toBe(true)</code> checks it. Any question with a yes-or-no answer can be tested this
+way. One out of three is a third, which has no exact decimal, so the last two checks only ask
+that it lands between 33 and 34. You will see why that matters below.</p>
+<h2 id="a-signature-example-is-a-test">A signature example is a test</h2>
+<p>You met this in Functions, and it deserves a closer look, because it is the cheapest test you
+will ever write. Put an example of the <strong>answer</strong> after the parentheses:</p>
+<pre data-example-mode="inline" data-example-options="{&quot;view&quot;:&quot;code&quot;}"><code class="language-tjs">function fahrenheit(celsius: 100.0): 212.0 {
+  return celsius * 9 / 5 + 32
+}
+
+preview.append(`Water boils at ${fahrenheit(100)}°F.`)
+</code></pre>
+<p>The first line says: &quot;<code>fahrenheit(100)</code> is 212&quot;.</p>
+<p>The examples are written <code>100.0</code> and <code>212.0</code> for the reason you saw in Functions: <code>100</code> would
+allow only whole numbers, and <code>100.0</code> allows any number, including temperatures like 36.6. On
+the answer side the decimal point changes nothing about the check: <code>212.0</code> still has to equal
+the real answer, 212.</p>
+<p>TJS reads that line as a test. It takes the example on the parameter (<code>100</code>), calls the
+function with it, and compares the answer with the example after the parentheses (<code>212</code>). It
+does this every time the program runs, and reports the result alongside your <code>test</code> blocks.</p>
+<p>Try it. Change <code>9 / 5</code> to <code>5 / 9</code>, the classic slip in this formula. The line under the code turns red:
+<code>fahrenheit(100)</code> should have been 212, and was 87.55555555555556. You did not write a <code>test</code>
+block, and the mistake was still caught.</p>
+<p>Three things are worth knowing about signature examples:</p>
+<ol>
+<li><strong>The answer must be exactly right.</strong> <code>212</code> means 212, not &quot;some number&quot;. A function
+<code>add(a: 2, b: 3): 0</code> fails, because <code>add(2, 3)</code> is 5, not 0. The answer example is a
+worked example, not a description of the kind of answer.</li>
+<li><strong>They check one call, with the examples you chose.</strong> One example cannot try the edges.
+That is what <code>test</code> blocks are for.</li>
+<li><strong>They are documentation that cannot go stale.</strong> Anyone reading the first line of
+<code>fahrenheit</code> learns what it does from an example. If someone changes the function so the
+example is no longer true, the example says so the next time the program runs.</li>
+</ol>
+<p>Give every function whose answer you can predict a good signature example, one where a wrong
+function would give a different answer. Add <code>test</code> blocks for everything else: the edges, the
+mistakes it should refuse (more on those below), and answers too long to fit on the first
+line.</p>
+<h2 id="test-the-edges">Test the edges</h2>
+<p>Most mistakes happen at the edges: zero, one, the empty string <code>&#39;&#39;</code>, the exact boundary. A good set of
+tests always tries them.</p>
+<pre data-example-mode="inline" data-example-options="{&quot;view&quot;:&quot;code&quot;}"><code class="language-tjs">function canVote(age: 0) {
+  return age &gt;= 18
+}
+
+test &#39;the edges of voting age&#39; {
+  expect(canVote(17)).toBe(false)
+  expect(canVote(18)).toBe(true)
+  expect(canVote(19)).toBe(true)
+  expect(canVote(0)).toBe(false)
+}
+</code></pre>
+<p><code>&gt;=</code> means &quot;at least&quot;, and <code>&gt;</code> means &quot;more than&quot;. Change <code>&gt;=</code> to <code>&gt;</code> in <code>canVote</code>. The test
+goes red: the check at exactly 18 fails, and it is the one that matters. The other checks
+would have passed, because 17, 19 and 0 get the same answer either way.</p>
+<h2 id="does-your-test-catch-anything">Does your test catch anything?</h2>
+<p>A test that only checks easy cases misses the mistakes you are likely to make. Here is a test
+that looks fine:</p>
+<pre data-example-mode="inline" data-example-options="{&quot;view&quot;:&quot;code&quot;}"><code class="language-tjs">function canVote(age: 0) {
+  return age &gt;= 18
+}
+
+test &#39;voting&#39; {
+  expect(canVote(40)).toBe(true)
+  expect(canVote(5)).toBe(false)
+}
+</code></pre>
+<p>It passes. Now change <code>18</code> to <code>16</code>, or to <code>21</code>, or <code>&gt;=</code> to <code>&gt;</code>. It still passes: every one of
+those wrong programs still lets a 40-year-old vote and stops a 5-year-old. The test checks
+easy cases that any reasonable version gets right.</p>
+<p>The way to find out whether a test is any good is to <strong>break the program on purpose</strong> and see
+whether the test notices. If you can make a mistake and the tests stay green, you have found a
+check that is missing. This is called <strong>mutation testing</strong>, and programmers do it so often
+that there are tools that do it automatically. You can do it by hand, in the page, right now.</p>
+<h2 id="numbers-with-fractions-are-not-exact">Numbers with fractions are not exact</h2>
+<p>Here is a surprise that catches every programmer once. Type <code>0.1 + 0.2</code> at the console&#39;s prompt (the line where you type, under the
+console&#39;s messages) and press Enter:</p>
+<pre data-example-mode="inline" data-example-options="{&quot;view&quot;:&quot;console&quot;}"><code class="language-tjs">console.log(&#39;Type 0.1 + 0.2 at the prompt below.&#39;)
+</code></pre>
+<p>The answer is <code>0.30000000000000004</code>. Computers store numbers in binary, as ones and zeros, and most decimal
+fractions (like 0.1) cannot be written exactly in binary, just as 1/3 cannot be written exactly
+in decimals. The error is tiny, but <code>toBe(0.3)</code> asks for <strong>exactly</strong> 0.3, and fails.</p>
+<p>When an answer may have a fraction in it, test it to the precision you care about. Rounding
+to the nearest penny is one way. <code>Math.round</code> rounds a number to a whole number, so
+multiplying by 100 first, rounding, and dividing by 100 again rounds to whole pennies:</p>
+<pre data-example-mode="inline" data-example-options="{&quot;view&quot;:&quot;code&quot;}"><code class="language-tjs">function priceWithTax(price: 0.0) {
+  return price * 1.1
+}
+
+function toPennies(amount: 0.0) {
+  return Math.round(amount * 100) / 100
+}
+
+preview.append(`1.10 with tax is ${priceWithTax(1.1)}`)
+
+test &#39;tax, to the nearest penny&#39; {
+  expect(toPennies(priceWithTax(1.1))).toBe(1.21)
+  expect(priceWithTax(1.1)).toBeGreaterThan(1.2)
+  expect(priceWithTax(1.1)).toBeLessThan(1.22)
+}
+</code></pre>
+<p>Look at what the page shows: not 1.21, but 1.2100000000000002. The checks say the same thing
+in two ways: rounded to pennies it is 1.21, and it is between 1.2 and 1.22. Whole numbers have
+no such problem: <code>6 * 7</code> is exactly 42, always.</p>
+<p><code>priceWithTax</code> itself does not round. The tiny error does no harm until someone sees the
+number, so the rounding goes where the number is shown or checked.</p>
+<p>Signature examples are compared exactly too. Choose ones whose answers come out exact, like
+212 for <code>fahrenheit</code>, and use <code>test</code> blocks with rounding or a range for the rest.</p>
+<h2 id="mistakes-are-values-and-you-can-test-for-them">Mistakes are values, and you can test for them</h2>
+<p>When a function is called with the wrong kind of value, TJS does not crash: the call gives
+back an <strong>error</strong>. That error is a value like any other, so a test can check for it:</p>
+<pre data-example-mode="inline" data-example-options="{&quot;view&quot;:&quot;code&quot;}"><code class="language-tjs">function double(n: 0) {
+  return n * 2
+}
+
+test &#39;the wrong kind of value gives back an error&#39; {
+  expect(double(&#39;ten&#39;) instanceof Error).toBe(true)
+  expect(isMonadicError(double(&#39;ten&#39;))).toBe(true)
+  expect(double(5)).toBe(10)
+}
+</code></pre>
+<p><code>instanceof Error</code> asks &quot;is this an error?&quot;. <code>isMonadicError(x)</code> asks a narrower question: is
+this one of the errors TJS gives back when a call has the wrong kind of value? Later chapters
+meet other errors, and later chapters for working programmers use <code>isMonadicError</code> to tell
+them apart. (The odd name is a programmer&#39;s word; you do not need to know what it means.)
+Both checks pass here. Testing the mistakes your function refuses
+is as useful as testing the answers it gives.</p>
+<h2 id="reading-a-failure">Reading a failure</h2>
+<p>When a check fails, the line under the code turns red. It names the test and the line where
+the test starts, and says what was expected and what came back. Go back to <code>initials</code> and
+change <code>first[0]</code> to <code>first[1]</code>. The failure reads something like this:</p>
+<pre><code class="language-text" data-highlighted>Test 'initials take the first letter of each name' (line 5) failed:
+  Expected "AL" but got "dL"
+</code></pre>
+<p>The second line is the useful part. The test expected <code>&quot;AL&quot;</code> and got <code>&quot;dL&quot;</code>: the second letter
+of <code>&#39;Ada&#39;</code> instead of the first. It does not say which check failed, but the expected answer
+tells you, and since a test stops at its first failed check, the checks after it have not run
+yet. The failure tells you where to look.</p>
+<p>Read a failure before you change anything. There are always two possibilities: the program is
+wrong, or the test is. A test is a program too, and it can have a typo in it. Ask which of the
+two answers, the expected one or the one you got, is actually right. Then fix that side, and
+only that side. Changing the test until it agrees with the program is easy, and it turns a test
+into a record of whatever the program happens to do.</p>
+<h2 id="write-the-test-first">Write the test first</h2>
+<p>Here is a good habit: before writing a function, write the test that says what it should do.
+Then write the function until the test passes. The test is your description of the job, and it
+tells you when you are finished. A test may sit above the function it calls: TJS reads the
+whole program before it runs the tests.</p>
+<pre data-example-mode="inline" data-example-options="{&quot;view&quot;:&quot;code&quot;}"><code class="language-tjs">// First the tests: what should shout do?
+test &#39;shout makes it loud&#39; {
+  expect(shout(&#39;hello&#39;)).toBe(&#39;HELLO!&#39;)
+  expect(shout(&#39;&#39;)).toBe(&#39;!&#39;)
+}
+
+// Then the function that makes them pass.
+function shout(words: &#39;hello&#39;) {
+  return words.toUpperCase() + &#39;!&#39;
+}
+</code></pre>
+<p>Writing the test first does three things for you. It makes you decide what the function
+should do before you decide how (what should <code>shout(&#39;&#39;)</code> give? You have to choose, and the
+test records the choice). It lets you see the test fail before it passes, which proves it can.
+Try that here: change the function&#39;s last line to <code>return words</code>, a first version that is
+wrong on purpose. The test goes red, expecting <code>&quot;HELLO!&quot;</code> and getting <code>&quot;hello&quot;</code>. Put
+<code>.toUpperCase() + &#39;!&#39;</code> back and it turns green. (A test that calls a function you have not
+written at all is reported as &quot;inconclusive&quot; (it could not run), not as a failure, so start with a wrong version
+rather than none.) And it tells you when to stop: when the tests pass, the job is done.</p>
+<h2 id="try-it">Try it</h2>
+<p>Write the tests first, then the function: <code>average(a: 0.0, b: 0.0, c: 0.0)</code> gives back the
+average of three numbers (add them up, divide by 3). Test <code>average(1, 2, 3)</code>, three numbers
+that are all the same, and some negative numbers. Then try <code>average(1, 2, 2)</code>: the answer is
+5/3, which has no exact decimal. Decide how to test it, using what you learned about
+fractions.</p>
+<p>More to try:</p>
+<ul>
+<li>Give <code>average</code> a signature example: <code>average(a: 1.0, b: 2.0, c: 3.0): 2.0</code>. Then break the
+function by dividing by 2 instead of 3, and see which checks notice: the example, the tests,
+or both.</li>
+<li>Take <code>canVote</code> and its tests from &quot;Test the edges&quot;. Make three different mistakes in the
+function, one at a time. Did the tests catch every one? If one got through, write the check
+that would have caught it.</li>
+<li>Come back to this one after the next chapter, Decisions, which introduces <code>&amp;&amp;</code> (&quot;and&quot;: both
+sides must be true). Write <code>isTeenager(age: 0)</code>, true from 13 to 19, as
+<code>age &gt;= 13 &amp;&amp; age &lt;= 19</code>. Write the tests first, and test both edges from both sides: 12,
+13, 19 and 20.</li>
+</ul>
+<p>Work them here:</p>
+<pre data-example-mode="inline" data-example-options="{&quot;view&quot;:&quot;code&quot;}"><code class="language-tjs">// Your code here. Show results with preview.append(…), check them with a
+// test block, then press the refresh button (or ⌘S / Ctrl+S) to run it.
+</code></pre>
+
+<p class="doc-continue"><a href="decisions/" rel="next"><tosi-localized>Continue</tosi-localized>: Decisions <span aria-hidden="true">→</span></a></p>
+  </article>
+  <nav class="doc-nav" aria-label="Documentation">
+  <ul>
+    <li><a class="doc-link" href="./">TJS Platform</a></li>
+    <li class="nav-branch -open"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="true" aria-controls="tosi-nav-learn-to-program" aria-label="Learn to Program"></button><a class="doc-link" href="learn-to-program/">Learn to Program</a></div>
+    <ul id="tosi-nav-learn-to-program">
+      <li><a class="doc-link" href="how-this-book-works/">How This Book Works</a></li>
+      <li><a class="doc-link" href="hello-screen/">Hello, Screen</a></li>
+      <li><a class="doc-link" href="values-and-names/">Values and Names</a></li>
+      <li><a class="doc-link" href="functions/">Functions</a></li>
+      <li><a class="doc-link current" href="checking-your-work/" aria-current="page">Checking Your Work</a></li>
+      <li><a class="doc-link" href="decisions/">Decisions</a></li>
+      <li><a class="doc-link" href="repetition/">Repetition</a></li>
+      <li><a class="doc-link" href="lists/">Lists</a></li>
+      <li><a class="doc-link" href="things-with-parts/">Things with Parts</a></li>
+      <li><a class="doc-link" href="responding-to-the-reader/">Responding to the Reader</a></li>
+      <li><a class="doc-link" href="when-things-go-wrong/">When Things Go Wrong</a></li>
+      <li><a class="doc-link" href="things-that-take-time/">Things That Take Time</a></li>
+      <li><a class="doc-link" href="a-calculator/">A Calculator</a></li>
+      <li><a class="doc-link" href="recursion/">Recursion</a></li>
+      <li><a class="doc-link" href="time-and-events/">Time and Events</a></li>
+      <li><a class="doc-link" href="tetris/">Tetris</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs" aria-label="TJS: Typed JavaScript"></button><a class="doc-link" href="tjs/">TJS: Typed JavaScript</a></div>
+    <ul id="tosi-nav-tjs">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-examples" aria-label="TJS Interactive Examples"></button><a class="doc-link" href="tjs-examples/">TJS Interactive Examples</a></div>
+      <ul id="tosi-nav-tjs-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-featured" aria-label="Featured"></button><a class="doc-link" href="tjs-featured/">Featured</a></div>
+        <ul id="tosi-nav-tjs-featured">
+          <li><a class="doc-link" href="wasm-starfield/">Starfield</a></li>
+          <li><a class="doc-link" href="tjs-grammar-demo/">TJS Grammar Reference</a></li>
+          <li><a class="doc-link" href="wasm-vector-search/">Vector Search Benchmark</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-basics" aria-label="Basics"></button><a class="doc-link" href="tjs-basics/">Basics</a></div>
+        <ul id="tosi-nav-tjs-basics">
+          <li><a class="doc-link" href="hello-tjs/">Hello TJS</a></li>
+          <li><a class="doc-link" href="required-vs-optional/">Required vs Optional</a></li>
+          <li><a class="doc-link" href="object-types/">Object Types</a></li>
+          <li><a class="doc-link" href="array-types/">Array Types</a></li>
+          <li><a class="doc-link" href="given-dispatch/">Control Flow: given</a></li>
+          <li><a class="doc-link" href="dictionary-defaults-example/">Dictionary Defaults</a></li>
+          <li><a class="doc-link" href="const-and-bang/">const! and Bang Access</a></li>
+          <li><a class="doc-link" href="honest-equality/">Honest Equality</a></li>
+          <li><a class="doc-link" href="polymorphic-functions/">Polymorphic Functions</a></li>
+          <li><a class="doc-link" href="js-footgun-fixes/">JS Footgun Fixes</a></li>
+          <li><a class="doc-link" href="polymorphic-constructors/">Polymorphic Constructors</a></li>
+          <li><a class="doc-link" href="safety-validation/">Safety &amp; Validation</a></li>
+          <li><a class="doc-link" href="better-classes/">Better Classes</a></li>
+          <li><a class="doc-link" href="local-extensions/">Local Class Extensions</a></li>
+          <li><a class="doc-link" href="safer-code/">What .tjs Refuses</a></li>
+          <li><a class="doc-link" href="built-in-types/">Built-in Types and Dates</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-patterns" aria-label="Patterns"></button><a class="doc-link" href="tjs-patterns/">Patterns</a></div>
+        <ul id="tosi-nav-tjs-patterns">
+          <li><a class="doc-link" href="running-tjs/">Running TJS: Files, the CLI and Bundlers</a></li>
+          <li><a class="doc-link" href="higher-order-functions/">Higher-Order Functions</a></li>
+          <li><a class="doc-link" href="async-functions/">Async Functions</a></li>
+          <li><a class="doc-link" href="error-handling/">Error Handling</a></li>
+          <li><a class="doc-link" href="error-history/">Flight Recorder</a></li>
+          <li><a class="doc-link" href="schema-validation/">Types at Runtime</a></li>
+          <li><a class="doc-link" href="date-formatting-with-import/">Date Formatting (with import)</a></li>
+          <li><a class="doc-link" href="local-module-imports/">Local Module Imports</a></li>
+          <li><a class="doc-link" href="lodash-utilities-with-import/">Lodash Utilities (with import)</a></li>
+          <li><a class="doc-link" href="wasm-basics/">Inline WASM</a></li>
+          <li><a class="doc-link" href="wasm-simd/">WASM SIMD</a></li>
+          <li><a class="doc-link" href="wasm-memory/">WASM Memory</a></li>
+          <li><a class="doc-link" href="wasm-functions/">WASM Functions (reusable kernels)</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-advanced" aria-label="Advanced"></button><a class="doc-link" href="tjs-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-tjs-advanced">
+          <li><a class="doc-link" href="the-universal-endpoint/">The Universal Endpoint</a></li>
+          <li><a class="doc-link" href="inline-tests-test-private-functions/">Inline Tests: Test Private Functions</a></li>
+          <li><a class="doc-link" href="predicate-types/">Predicate Types</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-fullstack" aria-label="Full Stack"></button><a class="doc-link" href="tjs-fullstack/">Full Stack</a></div>
+        <ul id="tosi-nav-tjs-fullstack">
+          <li><a class="doc-link" href="full-stack-demo-user-service/">Full-Stack Demo: User Service</a></li>
+          <li><a class="doc-link" href="full-stack-demo-client-app/">Full-Stack Demo: Client App</a></li>
+          <li><a class="doc-link" href="full-stack-demo-todo-api/">Full-Stack Demo: Todo API</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-unbundled" aria-label="Unbundled"></button><a class="doc-link" href="tjs-unbundled/">Unbundled</a></div>
+        <ul id="tosi-nav-tjs-unbundled">
+          <li><a class="doc-link" href="react-todo-comparison/">React Todo (Comparison)</a></li>
+          <li><a class="doc-link" href="tosijs-todo/">tosijs Todo App</a></li>
+          <li><a class="doc-link" href="cdn-hints/">CDN Hints (overriding the default)</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-wasmlib" aria-label="WASM Libraries"></button><a class="doc-link" href="tjs-wasmlib/">WASM Libraries</a></div>
+        <ul id="tosi-nav-tjs-wasmlib">
+          <li><a class="doc-link" href="wasm-library-author/">WASM Library: SIMD Linalg</a></li>
+          <li><a class="doc-link" href="wasm-library-consumer/">Using a WASM Library</a></li>
+        </ul></li>
+      </ul></li>
+      <li><a class="doc-link" href="DOCS-TJS/">TJS: Typed JavaScript</a></li>
+      <li><a class="doc-link" href="TJS-FOR-JS/">TJS for JavaScript Programmers</a></li>
+      <li><a class="doc-link" href="footguns/">JS Footguns That TJS Quietly Fixes</a></li>
+      <li><a class="doc-link" href="DOCS-WASM/">WASM in TJS</a></li>
+      <li><a class="doc-link" href="WASM-QUICKSTART/">WASM Quick Start</a></li>
+      <li><a class="doc-link" href="playground-imports/">Import Resolver</a></li>
+      <li><a class="doc-link" href="tosijs-schema/">Context: Working with tosijs-schema</a></li>
+      <li><a class="doc-link" href="performance/">TJS Performance Guide</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs" aria-label="AJS: Code That Travels to Data"></button><a class="doc-link" href="ajs/">AJS: Code That Travels to Data</a></div>
+    <ul id="tosi-nav-ajs">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-writing-agents" aria-label="Writing Agents"></button><a class="doc-link" href="writing-agents/">Writing Agents</a></div>
+      <ul id="tosi-nav-writing-agents">
+        <li><a class="doc-link" href="ajs-first-agent/">A First Agent</a></li>
+        <li><a class="doc-link" href="ajs-values/">Values and Expressions</a></li>
+        <li><a class="doc-link" href="ajs-calling-atoms/">Calling Atoms</a></li>
+        <li><a class="doc-link" href="ajs-control-flow/">Decisions, Loops and Helpers</a></li>
+        <li><a class="doc-link" href="ajs-errors/">When Things Fail</a></li>
+        <li><a class="doc-link" href="ajs-contracts/">Contracts</a></li>
+        <li><a class="doc-link" href="ajs-limits/">Limits</a></li>
+      </ul></li>
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-examples" aria-label="AJS Examples"></button><a class="doc-link" href="ajs-examples/">AJS Examples</a></div>
+      <ul id="tosi-nav-ajs-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-featured" aria-label="Start Here: Two AJS Examples"></button><a class="doc-link" href="ajs-featured/">Start Here: Two AJS Examples</a></div>
+        <ul id="tosi-nav-ajs-featured">
+          <li><a class="doc-link" href="llm-api-data/">LLM + API Data</a></li>
+          <li><a class="doc-link" href="fuel-limits/">Fuel Limits</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-basics" aria-label="Basics"></button><a class="doc-link" href="ajs-basics/">Basics</a></div>
+        <ul id="tosi-nav-ajs-basics">
+          <li><a class="doc-link" href="hello-world/">Hello World</a></li>
+          <li><a class="doc-link" href="math-operations/">Math Operations</a></li>
+          <li><a class="doc-link" href="conditional-logic/">Conditional Logic</a></li>
+          <li><a class="doc-link" href="loop-filter/">Loop &amp; Filter</a></li>
+          <li><a class="doc-link" href="string-processing/">String Processing</a></li>
+          <li><a class="doc-link" href="json-processing/">JSON Processing</a></li>
+          <li><a class="doc-link" href="ajs-error-handling/">Error Handling</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-api" aria-label="Agents that call APIs"></button><a class="doc-link" href="ajs-api/">Agents that call APIs</a></div>
+        <ul id="tosi-nav-ajs-api">
+          <li><a class="doc-link" href="weather-api/">Weather API</a></li>
+          <li><a class="doc-link" href="itunes-search/">iTunes Search</a></li>
+          <li><a class="doc-link" href="github-repos/">GitHub Repos</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-llm" aria-label="LLMs"></button><a class="doc-link" href="ajs-llm/">LLMs</a></div>
+        <ul id="tosi-nav-ajs-llm">
+          <li><a class="doc-link" href="llm-chat/">LLM Chat</a></li>
+          <li><a class="doc-link" href="llm-summarizer/">LLM Summarizer</a></li>
+          <li><a class="doc-link" href="llm-structured-output/">LLM Structured Output</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-advanced" aria-label="Advanced"></button><a class="doc-link" href="ajs-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-ajs-advanced">
+          <li><a class="doc-link" href="llm-with-tool/">LLM with Tool</a></li>
+          <li><a class="doc-link" href="multi-agent-pipeline/">Multi-Agent Pipeline</a></li>
+          <li><a class="doc-link" href="vision-ocr/">Vision: OCR</a></li>
+          <li><a class="doc-link" href="vision-classification/">Vision: Classification</a></li>
+          <li><a class="doc-link" href="llm-code-solver/">LLM Code Solver</a></li>
+          <li><a class="doc-link" href="llm-code-generator/">LLM Code Generator</a></li>
+        </ul></li>
+      </ul></li>
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-embedding-the-vm" aria-label="Embedding the VM"></button><a class="doc-link" href="embedding-the-vm/">Embedding the VM</a></div>
+      <ul id="tosi-nav-embedding-the-vm">
+        <li><a class="doc-link" href="ajs-host/">Embedding the AJS VM</a></li>
+        <li><a class="doc-link" href="ajs-capabilities/">Capabilities and Custom Atoms</a></li>
+        <li><a class="doc-link" href="safe-eval/">Safe Eval</a></li>
+        <li><a class="doc-link" href="ajs-sandbox/">The Sandbox</a></li>
+      </ul></li>
+      <li><a class="doc-link" href="vm-budgets/">VM budgets: fuel, memory and boundary limits</a></li>
+      <li><a class="doc-link" href="ajs-native-vm/">AJS Native VM (Rust → wasm): the planned 1.0 VM</a></li>
+      <li><a class="doc-link" href="pattern/">Pattern: the planned replacement for regex in AJS</a></li>
+      <li><a class="doc-link" href="universal-endpoint/">The universal endpoint: isomorphic atoms, one security model</a></li>
+      <li><a class="doc-link" href="runtime/">seq (Sequence)</a></li>
+      <li><a class="doc-link" href="ajs-llm-prompt/">AJS LLM System Prompt</a></li>
+      <li><a class="doc-link" href="index/">Store Module</a></li>
+      <li><a class="doc-link" href="patterns/">AJS Patterns</a></li>
+      <li><a class="doc-link" href="interface/">Store Interface</a></li>
+      <li><a class="doc-link" href="memory/">In-Memory Store</a></li>
+      <li><a class="doc-link" href="indexeddb/">IndexedDB Store</a></li>
+      <li><a class="doc-link" href="ajs-lean-spec/">A Lean 4 specification of the AJS VM</a></li>
+      <li><a class="doc-link" href="CONTEXT/">The AJS VM: Technical Context</a></li>
+      <li><a class="doc-link" href="DOCS-AJS/">The AJS Language</a></li>
+      <li><a class="doc-link" href="ajs-atoms/">Atom Reference</a></li>
+      <li><a class="doc-link" href="mlx-setup/">Local models with MLX</a></li>
+      <li><a class="doc-link" href="lm-studio-setup/">Running a local model (LM Studio)</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-typescript-good-bad-ugly" aria-label="TypeScript: The Good, the Bad, and the Ugly"></button><a class="doc-link" href="typescript-good-bad-ugly/">TypeScript: The Good, the Bad, and the Ugly</a></div>
+    <ul id="tosi-nav-typescript-good-bad-ugly">
+      <li><a class="doc-link" href="tjs-vs-typescript/">TJS vs TypeScript vs JavaScript</a></li>
+      <li><a class="doc-link" href="generic-dts-design/">Generic .d.ts Emission: Design Notes</a></li>
+      <li><a class="doc-link" href="postmortem-ts-emitter/">Post-mortem: we spent nearly eight months testing TypeScript's compiler</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-TJS-FOR-TS" aria-label="TJS for TypeScript Programmers"></button><a class="doc-link" href="TJS-FOR-TS/">TJS for TypeScript Programmers</a></div>
+    <ul id="tosi-nav-TJS-FOR-TS">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-examples" aria-label="TypeScript Examples"></button><a class="doc-link" href="ts-examples/">TypeScript Examples</a></div>
+      <ul id="tosi-nav-ts-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-intro" aria-label="Introduction"></button><a class="doc-link" href="ts-intro/">Introduction</a></div>
+        <ul id="tosi-nav-ts-intro">
+          <li><a class="doc-link" href="ts-hello-typescript/">Hello TypeScript</a></li>
+          <li><a class="doc-link" href="ts-multiple-functions/">Multiple Functions</a></li>
+          <li><a class="doc-link" href="ts-type-transformation/">Type Transformation</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-validation" aria-label="Validation"></button><a class="doc-link" href="ts-validation/">Validation</a></div>
+        <ul id="tosi-nav-ts-validation">
+          <li><a class="doc-link" href="ts-runtime-validation/">Runtime Validation</a></li>
+          <li><a class="doc-link" href="ts-object-validation/">Object Validation</a></li>
+          <li><a class="doc-link" href="ts-optional-parameters/">Optional Parameters</a></li>
+          <li><a class="doc-link" href="ts-embedded-tests/">Embedded Tests</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-patterns" aria-label="Patterns"></button><a class="doc-link" href="ts-patterns/">Patterns</a></div>
+        <ul id="tosi-nav-ts-patterns">
+          <li><a class="doc-link" href="ts-array-operations/">Arrays: Checking Every Element</a></li>
+          <li><a class="doc-link" href="ts-nested-objects/">Nested Objects</a></li>
+          <li><a class="doc-link" href="ts-union-types/">Union Types</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-advanced" aria-label="Advanced"></button><a class="doc-link" href="ts-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-ts-advanced">
+          <li><a class="doc-link" href="ts-generic-functions/">Generic Functions</a></li>
+          <li><a class="doc-link" href="ts-async-functions/">Async Functions</a></li>
+          <li><a class="doc-link" href="ts-classes/">Classes</a></li>
+          <li><a class="doc-link" href="ts-the-full-picture/">The Full Picture: an order handler end to end</a></li>
+        </ul></li>
+      </ul></li>
+      <li><a class="doc-link" href="ts-converting-a-project/">Converting a TypeScript Project</a></li>
+      <li><a class="doc-link" href="ts-json-boundary/">Validating JSON at the Boundary</a></li>
+      <li><a class="doc-link" href="ts-publishing-a-library/">Publishing a TJS Library to TypeScript</a></li>
+      <li><a class="doc-link" href="ts-from-zod/">Replacing Zod, io-ts and Ajv</a></li>
+      <li><a class="doc-link" href="ts-build-and-tooling/">Build, CI and Editors</a></li>
+      <li><a class="doc-link" href="going-back/">Going Back</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-the-tjs-language" aria-label="The TJS Language"></button><a class="doc-link" href="the-tjs-language/">The TJS Language</a></div>
+    <ul id="tosi-nav-the-tjs-language">
+      <li><a class="doc-link" href="why-tjs/">Why TJS</a></li>
+      <li><a class="doc-link" href="declarations/">Declarations</a></li>
+      <li><a class="doc-link" href="dictionary-defaults/">Dictionary Defaults</a></li>
+      <li><a class="doc-link" href="type-identity/">Type identity: who answers "does this value satisfy this type?"</a></li>
+      <li><a class="doc-link" href="runtime-fusion/">Runtime fusion: what may be shared between TJS modules, and what may not</a></li>
+      <li><a class="doc-link" href="type-system-north-star/">North star: JSON-Schema + predicates as the single source of truth for types</a></li>
+      <li><a class="doc-link" href="shared-runtime/">One runtime for many TJS libraries (proposed spike, after 1.0)</a></li>
+      <li><a class="doc-link" href="predicate-source-format/">The $predicate Source Format</a></li>
+      <li><a class="doc-link" href="function-predicate-design/">FunctionPredicate: Design Notes</a></li>
+      <li><a class="doc-link" href="case-study-switch/">Case study: fixing switch</a></li>
+      <li><a class="doc-link" href="types-by-example/">Types by Example</a></li>
+      <li><a class="doc-link" href="parser-primitives/">Small parsers for the TJS preprocessor</a></li>
+      <li><a class="doc-link" href="ambient-contracts/">Ambient Contracts — probe reality, derive verified predicate contracts</a></li>
+      <li><a class="doc-link" href="native-engine-integration/">Native Engine Integration: TJS in V8 or JavaScriptCore</a></li>
+      <li><a class="doc-link" href="classes-and-dispatch/">Classes and Dispatch</a></li>
+      <li><a class="doc-link" href="safety-markers/">Safety and Validation</a></li>
+      <li><a class="doc-link" href="defaults/">Dictionary Defaults</a></li>
+      <li><a class="doc-link" href="equality/">Equality and the Footguns TJS Removes</a></li>
+      <li><a class="doc-link" href="errors-as-values/">Errors as Values</a></li>
+      <li><a class="doc-link" href="testing/">Testing</a></li>
+      <li><a class="doc-link" href="modules-and-imports/">Modules and Imports</a></li>
+      <li><a class="doc-link" href="inline-wasm/">Inline WebAssembly</a></li>
+      <li><a class="doc-link" href="runtime-configuration/">The Runtime</a></li>
+      <li><a class="doc-link" href="TJS-SYNTAX/">TJS Syntax Reference</a></li>
+      <li><a class="doc-link" href="PRINCIPLES/">Design Principles &amp; Invariants</a></li>
+    </ul></li>
+    <li><a class="doc-link" href="for-programmers/">For Programmers</a></li>
+    <li><a class="doc-link" href="CHANGELOG/">Changelog</a></li>
+    <li><a class="doc-link" href="PLAN/">TJS Roadmap</a></li>
+    <li><a class="doc-link" href="ASSUMPTIONS/">Assumptions ledger</a></li>
+    <li><a class="doc-link" href="MANIFESTO-BUILDER/">Applied Laziness: The "Zero-Infrastructure" Stack</a></li>
+    <li><a class="doc-link" href="MANIFESTO-ENTERPRISE/">Governance: Safe Execution of Untrusted Logic</a></li>
+    <li><a class="doc-link" href="benchmarks/">TJS Benchmarks</a></li>
+  </ul>
+  </nav>
+
+  </tosi-doc-system>
+  <script type="module" src="hydrate-4tnhr4z5.js"></script>
+</body>
+</html>

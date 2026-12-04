@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script>
+    document.documentElement.classList.add('tosi-js')
+    document.addEventListener('click', function (e) {
+      if (customElements.get('tosi-doc-system')) return
+      var b = e.target.closest && e.target.closest('.doc-nav .nav-toggle')
+      if (!b) return
+      var open = b.closest('.nav-branch').classList.toggle('-open')
+      b.setAttribute('aria-expanded', String(open))
+    })
+    try {
+      var p = JSON.parse(localStorage.getItem('tosi-doc-system-prefs') || '{}')
+      var t = p.theme || 'system'
+      if (t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches))
+        document.documentElement.classList.add('darkmode')
+      if (p.highContrast) document.documentElement.classList.add('high-contrast')
+      if (p.style && /^[a-z-]+$/.test(p.style))
+        document.documentElement.classList.add('tosi-style-' + p.style)
+    } catch (e) {}
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="doc-system.css?v=5c6405a5c87c" data-tosi-doc-system />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Aleo:ital,wght@0,100..900;1,100..900&amp;family=Spline+Sans+Mono:ital,wght@0,300..700;1,300..700&amp;display=swap" />
+  <title>GitHub Repos — tjs-lang</title>
+  <meta name="description" content="A research agent&#39;s first step: find the candidates and keep only what you need from each. This one searches GitHub for repositories and returns names…" />
+  <link rel="canonical" href="https://tjs.tosijs.net/github-repos/" />
+  <link rel="alternate" type="text/markdown" href="index.md" title="GitHub Repos — tjs-lang (markdown)" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="tjs-lang" />
+  <meta property="og:title" content="GitHub Repos — tjs-lang" />
+  <meta property="og:description" content="A research agent&#39;s first step: find the candidates and keep only what you need from each. This one searches GitHub for repositories and returns names…" />
+  <meta property="og:url" content="https://tjs.tosijs.net/github-repos/" />
+  <meta property="og:image" content="https://tjs.tosijs.net/tjs-lang-512.png" />
+  <meta property="og:image:width" content="512" />
+  <meta property="og:image:height" content="512" />
+  <meta property="og:image:alt" content="GitHub Repos — tjs-lang" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:image" content="https://tjs.tosijs.net/tjs-lang-512.png" />
+  <meta name="twitter:image:alt" content="GitHub Repos — tjs-lang" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"GitHub Repos","description":"A research agent's first step: find the candidates and keep only what you need from each. This one searches GitHub for repositories and returns names…","url":"https://tjs.tosijs.net/github-repos/","inLanguage":"en","image":"https://tjs.tosijs.net/tjs-lang-512.png","dateModified":"2026-11-10T18:21:36+02:00","author":{"@type":"Person","name":"Tonio Loewald"},"isPartOf":{"@type":"WebSite","name":"tjs-lang","url":"https://tjs.tosijs.net/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"AJS: Code That Travels to Data","item":"https://tjs.tosijs.net/ajs/"},{"@type":"ListItem","position":2,"name":"AJS Examples","item":"https://tjs.tosijs.net/ajs-examples/"},{"@type":"ListItem","position":3,"name":"Agents that call APIs","item":"https://tjs.tosijs.net/ajs-api/"},{"@type":"ListItem","position":4,"name":"GitHub Repos","item":"https://tjs.tosijs.net/github-repos/"}]}</script>
+  <link rel="icon" href="favicon.svg" />
+<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+<meta name="theme-color" content="#3ea9f5" />
+<style>.logo-mark{border-radius:6px;box-shadow:0 0 0 2px #fff}</style><script>globalThis.__TJS_LOCAL_BASE="/tjs/"</script><script>globalThis.__TOSI_EXAMPLE_POLICY="opt-in"</script><script>globalThis.__TOSI_DIALECTS=["ajs"]</script><script>globalThis.__TOSI_IMPORT_RESOLVER={"prefix":"/lib/","workerUrl":"/import-resolver-worker.js","reloadOnFirstInstall":false}</script>
+</head>
+<body>
+  <tosi-doc-system docs="docs.json?v=c6ba1fae5700" config="{&quot;projectName&quot;:&quot;tjs-lang&quot;,&quot;projectLinks&quot;:{&quot;github&quot;:&quot;https://github.com/tonioloewald/tjs-lang&quot;,&quot;npm&quot;:&quot;https://www.npmjs.com/package/tjs-lang&quot;},&quot;logo&quot;:&quot;/favicon.svg&quot;,&quot;bookVolumes&quot;:&quot;/epub-volumes.json&quot;,&quot;ebooks&quot;:[{&quot;title&quot;:&quot;tjs-lang&quot;,&quot;url&quot;:&quot;/tjs-lang.epub&quot;},{&quot;title&quot;:&quot;AJS and Safe Eval&quot;,&quot;url&quot;:&quot;/tjs-lang-ajs.epub&quot;},{&quot;title&quot;:&quot;The TJS Programming Language&quot;,&quot;url&quot;:&quot;/tjs-lang-language.epub&quot;},{&quot;title&quot;:&quot;TypeScript: The Good, the Bad, and the Ugly&quot;,&quot;url&quot;:&quot;/tjs-lang-ts.epub&quot;}]}">
+  <article class="doc-content" data-doc="github-repos.md">
+<!--{"section": "ajs", "type": "example", "group": "api", "order": 9, "parent": "ajs-api.md"}-->
+<!-- TODO review --><h1 id="github-repos">GitHub Repos</h1>
+<p>A research agent&#39;s first step: find the candidates and keep only what you need from each. This
+one searches GitHub for repositories and returns names, stars and descriptions, most-starred
+first.</p>
+<pre data-example-mode="inline"><code class="language-ajs">function searchRepos({ query = &#39;tosijs&#39;, perPage = 5 }) {
+  let url =
+    &#39;https://api.github.com/search/repositories?q=&#39; +
+    encodeURIComponent(query) +
+    &#39;&amp;per_page=&#39; +
+    perPage +
+    &#39;&amp;sort=stars&#39;
+  let response = httpFetch({ url })
+  if (response.items == null) {
+    return {
+      total: 0,
+      repos: [],
+      error: response.message ?? &#39;unexpected response&#39;,
+    }
+  }
+  let repos = response.items.map((x) =&gt; ({
+    name: x.full_name,
+    stars: x.stargazers_count,
+    description: x.description,
+  }))
+  return { total: response.total_count, repos }
+}
+</code></pre>
+<p><code>httpFetch</code> is the built-in fetch atom. It returns the response body, parsed as JSON when the
+server sends JSON. It does not return the HTTP status or a <code>Response</code> object. Besides <code>url</code> it
+accepts <code>method</code>, <code>headers</code> and <code>body</code>; <code>httpFetch({ url, headers: { Accept: &#39;text/plain&#39; } })</code>
+is a valid call.</p>
+<p>The agent&#39;s parameters are the run&#39;s arguments: the host passes an object such as
+<code>{ query: &#39;language:rust&#39;, perPage: 10 }</code>, and the defaults apply to whatever it leaves out.</p>
+<h2 id="what-to-notice">What to notice</h2>
+<ul>
+<li><strong>The query is encoded.</strong> GitHub&#39;s search syntax uses spaces, <code>:</code> and <code>&gt;</code>, so a query like
+<code>language:typescript stars:&gt;1000</code> must go through <code>encodeURIComponent</code> to arrive intact.</li>
+<li><strong>The shape is checked before the <code>map</code>.</strong> When GitHub refuses a search, it still answers
+with JSON, but with a <code>message</code> instead of <code>items</code>. For an empty query GitHub answers
+<code>{ &quot;message&quot;: &quot;Validation Failed&quot;, … }</code>, and the agent turns that into
+<code>{ total: 0, repos: [], error: &#39;Validation Failed&#39; }</code>. Without the <code>if</code>, the agent would call
+<code>map</code> on <code>undefined</code> and the run would fail with <code>map: items is not an array</code>.</li>
+<li><strong>Both outcomes have the same shape.</strong> Success and failure each return <code>total</code> and <code>repos</code>,
+and only a failure has <code>error</code>. A caller, or a model reading the result, checks for <code>error</code>.</li>
+<li><strong>The result is small on purpose.</strong> GitHub returns dozens of fields per repository; the agent
+keeps three, plus the total match count. Everything passing between the agent and the host is
+copied as plain JSON data, so a smaller result is a smaller copy, and whatever the agent hands
+a model costs tokens.</li>
+<li><strong>The domain is allowed by the host.</strong> The live examples on this site run with
+<code>context: { allowedFetchDomains: [&#39;api.github.com&#39;, …] }</code>. In your own host you pass that
+yourself; the host code at the end of this page shows where.</li>
+</ul>
+<h2 id="a-variation">A variation</h2>
+<p>One repository&#39;s vital signs:</p>
+<pre data-example-mode="inline"><code class="language-ajs">function repoInfo({ owner = &#39;tonioloewald&#39;, repo = &#39;tjs-lang&#39; }) {
+  let r = httpFetch({
+    url:
+      &#39;https://api.github.com/repos/&#39; +
+      encodeURIComponent(owner) +
+      &#39;/&#39; +
+      encodeURIComponent(repo),
+  })
+  if (r.full_name == null) {
+    return { error: r.message ?? &#39;not found&#39; }
+  }
+  return {
+    name: r.full_name,
+    stars: r.stargazers_count,
+    language: r.language,
+    openIssues: r.open_issues_count,
+  }
+}
+</code></pre>
+<p>The owner and repository names are encoded too. A real GitHub name never needs it, but the
+arguments come from whoever runs the agent, and a <code>repo</code> of <code>&#39;x/../../users/someone&#39;</code> would
+otherwise point the request at a different endpoint.</p>
+<p>A missing repository does not make <code>httpFetch</code> fail. GitHub answers 404 with a JSON body
+(<code>{ &quot;message&quot;: &quot;Not Found&quot;, … }</code>), and, as above, <code>httpFetch</code> hands the agent that body, not the
+status. With <code>repo: &#39;no-such-repo&#39;</code> this agent returns <code>{ error: &#39;Not Found&#39; }</code>. The <code>if</code> is how
+you tell.</p>
+<h2 id="the-gotchas">The gotchas</h2>
+<ul>
+<li><strong>Rate limits.</strong> Without a token, GitHub allows about 60 requests an hour from one address,
+and search has its own, tighter limit of about 10 requests a minute. Past either limit it
+answers with <code>{ &quot;message&quot;: &quot;API rate limit exceeded for …&quot; }</code> instead of data, which both
+examples above return as their <code>error</code>. If they stop returning results, that is why.</li>
+<li><strong><code>openIssues</code> is not a bug count.</strong> GitHub&#39;s <code>open_issues_count</code> counts open pull requests as
+well as open issues, so it is a rough measure of activity.</li>
+<li><strong>Never put a token in agent source.</strong> Source is data: it is stored, logged, sent to models
+and passed around. A token written into an agent is a token published to everyone who handles
+that agent.</li>
+</ul>
+<h3 id="where-the-token-goes-instead">Where the token goes instead</h3>
+<p>A host that needs authenticated requests puts the credential in its own <code>fetch</code> capability, a
+function the host passes to <code>vm.run</code>. The agent calls <code>httpFetch</code> exactly as above. The VM checks
+the request (the scheme, the method, the agent&#39;s headers against a fixed list, and the domain
+against the allowlist) and then calls the capability with it, including any headers the agent
+set. The capability adds the token on the way out, so the agent can use the token without ever
+holding it. This sample is Node or Bun code (it reads <code>process.env</code>):</p>
+<pre><code class="language-javascript" data-highlighted><span class="token keyword">import</span> <span class="token punctuation">{</span> transpile <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'tjs-lang/lang'</span>
+<span class="token keyword">import</span> <span class="token punctuation">{</span> AgentVM <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'tjs-lang/vm-ast'</span>
+
+<span class="token keyword">const</span> token <span class="token operator">=</span> process<span class="token punctuation">.</span>env<span class="token punctuation">.</span><span class="token constant">GITHUB_TOKEN</span>
+<span class="token keyword">if</span> <span class="token punctuation">(</span><span class="token operator">!</span>token<span class="token punctuation">)</span> <span class="token keyword">throw</span> <span class="token keyword">new</span> <span class="token class-name">Error</span><span class="token punctuation">(</span><span class="token string">'GITHUB_TOKEN is not set'</span><span class="token punctuation">)</span>
+
+<span class="token comment">// Called with the request after the VM's checks. Returns plain JSON data.</span>
+<span class="token keyword">const</span> <span class="token function-variable function">githubFetch</span> <span class="token operator">=</span> <span class="token keyword">async</span> <span class="token punctuation">(</span><span class="token parameter">url<span class="token punctuation">,</span> <span class="token punctuation">{</span> method<span class="token punctuation">,</span> headers<span class="token punctuation">,</span> body<span class="token punctuation">,</span> signal <span class="token punctuation">}</span></span><span class="token punctuation">)</span> <span class="token operator">=></span> <span class="token punctuation">{</span>
+  <span class="token keyword">const</span> h <span class="token operator">=</span> <span class="token keyword">new</span> <span class="token class-name">Headers</span><span class="token punctuation">(</span>headers<span class="token punctuation">)</span>
+  h<span class="token punctuation">.</span><span class="token function">set</span><span class="token punctuation">(</span><span class="token string">'Accept'</span><span class="token punctuation">,</span> <span class="token string">'application/vnd.github+json'</span><span class="token punctuation">)</span>
+  <span class="token comment">// set() replaces an Authorization header the agent sent, in any spelling</span>
+  h<span class="token punctuation">.</span><span class="token function">set</span><span class="token punctuation">(</span><span class="token string">'Authorization'</span><span class="token punctuation">,</span> <span class="token template-string"><span class="token template-punctuation string">`</span><span class="token string">Bearer </span><span class="token interpolation"><span class="token interpolation-punctuation punctuation">${</span>token<span class="token interpolation-punctuation punctuation">}</span></span><span class="token template-punctuation string">`</span></span><span class="token punctuation">)</span>
+  <span class="token keyword">const</span> res <span class="token operator">=</span> <span class="token keyword">await</span> <span class="token function">fetch</span><span class="token punctuation">(</span>url<span class="token punctuation">,</span> <span class="token punctuation">{</span>
+    method<span class="token punctuation">,</span>
+    signal<span class="token punctuation">,</span>
+    <span class="token literal-property property">headers</span><span class="token operator">:</span> h<span class="token punctuation">,</span>
+    <span class="token literal-property property">body</span><span class="token operator">:</span> body <span class="token operator">===</span> <span class="token keyword">undefined</span> <span class="token operator">?</span> <span class="token keyword">undefined</span> <span class="token operator">:</span> <span class="token constant">JSON</span><span class="token punctuation">.</span><span class="token function">stringify</span><span class="token punctuation">(</span>body<span class="token punctuation">)</span><span class="token punctuation">,</span>
+  <span class="token punctuation">}</span><span class="token punctuation">)</span>
+  <span class="token keyword">return</span> res<span class="token punctuation">.</span><span class="token function">json</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+<span class="token punctuation">}</span>
+
+<span class="token comment">// agentSource: the repoInfo agent above, as a string</span>
+<span class="token keyword">const</span> agentSource <span class="token operator">=</span> <span class="token template-string"><span class="token template-punctuation string">`</span><span class="token string">function repoInfo({ owner = 'tonioloewald', repo = 'tjs-lang' }) { … }</span><span class="token template-punctuation string">`</span></span>
+
+<span class="token comment">// Transpile on your side: vm-ast runs ASTs only. Passing the VM's atoms lets the</span>
+<span class="token comment">// transpiler check every atom call against the atom's declared inputs.</span>
+<span class="token keyword">const</span> vm <span class="token operator">=</span> <span class="token keyword">new</span> <span class="token class-name">AgentVM</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+<span class="token keyword">const</span> <span class="token punctuation">{</span> ast <span class="token punctuation">}</span> <span class="token operator">=</span> <span class="token function">transpile</span><span class="token punctuation">(</span>agentSource<span class="token punctuation">,</span> <span class="token punctuation">{</span> <span class="token literal-property property">atoms</span><span class="token operator">:</span> vm<span class="token punctuation">.</span>atoms <span class="token punctuation">}</span><span class="token punctuation">)</span>
+<span class="token keyword">const</span> run <span class="token operator">=</span> <span class="token keyword">await</span> vm<span class="token punctuation">.</span><span class="token function">run</span><span class="token punctuation">(</span>
+  ast<span class="token punctuation">,</span>
+  <span class="token punctuation">{</span> <span class="token literal-property property">owner</span><span class="token operator">:</span> <span class="token string">'tonioloewald'</span><span class="token punctuation">,</span> <span class="token literal-property property">repo</span><span class="token operator">:</span> <span class="token string">'tjs-lang'</span> <span class="token punctuation">}</span><span class="token punctuation">,</span> <span class="token comment">// the agent's arguments</span>
+  <span class="token punctuation">{</span>
+    <span class="token literal-property property">fuel</span><span class="token operator">:</span> <span class="token number">1000</span><span class="token punctuation">,</span> <span class="token comment">// the run's work budget; this agent uses about 7</span>
+    <span class="token literal-property property">capabilities</span><span class="token operator">:</span> <span class="token punctuation">{</span> <span class="token literal-property property">fetch</span><span class="token operator">:</span> githubFetch <span class="token punctuation">}</span><span class="token punctuation">,</span> <span class="token comment">// the IO functions the agent may reach</span>
+    <span class="token literal-property property">context</span><span class="token operator">:</span> <span class="token punctuation">{</span> <span class="token literal-property property">allowedFetchDomains</span><span class="token operator">:</span> <span class="token punctuation">[</span><span class="token string">'api.github.com'</span><span class="token punctuation">]</span> <span class="token punctuation">}</span><span class="token punctuation">,</span> <span class="token comment">// policy the VM enforces</span>
+  <span class="token punctuation">}</span>
+<span class="token punctuation">)</span>
+
+<span class="token keyword">if</span> <span class="token punctuation">(</span>run<span class="token punctuation">.</span>error<span class="token punctuation">)</span> console<span class="token punctuation">.</span><span class="token function">error</span><span class="token punctuation">(</span>run<span class="token punctuation">.</span>error<span class="token punctuation">.</span>message<span class="token punctuation">)</span>
+<span class="token keyword">else</span> console<span class="token punctuation">.</span><span class="token function">log</span><span class="token punctuation">(</span>run<span class="token punctuation">.</span>result<span class="token punctuation">)</span> <span class="token comment">// { name: 'tonioloewald/tjs-lang', stars: …, … }</span>
+</code></pre>
+<p>The two option bags do different jobs. <code>capabilities</code> holds the functions that do the IO.
+<code>context</code> holds the run&#39;s policy, which the VM applies before any capability is called, so the
+allowlist goes there and not inside your function. Fuel is the run&#39;s budget for work: each step
+costs a little and a fetch costs 5, so 1000 is generous for one request. A 100-result search uses
+about 26, because mapping more items is more work. See <a href="/fuel-limits/">Fuel Limits</a>.</p>
+<p>What the allowlist does depends on which fetch the run uses:</p>
+<ul>
+<li><strong>The built-in fetch, no allowlist:</strong> every request is refused with
+<code>Fetch blocked: no allowedFetchDomains configured</code>.</li>
+<li><strong>Your own <code>fetch</code>, no allowlist:</strong> the VM does not check the destination. Your capability
+owns it, and this one would attach your token to whatever URL the agent chose.</li>
+<li><strong>Either fetch, with an allowlist:</strong> a request to any other host fails with
+<code>Fetch blocked: domain not in allowlist</code> before your capability runs. Keep it.</li>
+</ul>
+<p>If the capability throws, the agent sees an ordinary error: <code>try</code>/<code>catch</code> in the agent catches
+it, and the caught value is the error&#39;s message as a string. Do not put anything secret in that
+message. Without a <code>try</code>, the run ends with that message as its <code>error</code>. This sample does not
+check <code>res.ok</code>, because GitHub&#39;s error responses are JSON bodies the agents above already handle;
+a capability for an API that answers errors with HTML should check the status and return or
+throw something the agent can read.</p>
+<p>Return data, not the <code>Response</code>. A live host object cannot cross into the agent: a capability
+that returns one ends the run. <a href="/ajs-capabilities/">Capabilities and Custom Atoms</a> covers what
+a capability may return and has a fuller safe fetch.</p>
+
+  </article>
+  <nav class="doc-nav" aria-label="Documentation">
+  <ul>
+    <li><a class="doc-link" href="./">TJS Platform</a></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-learn-to-program" aria-label="Learn to Program"></button><a class="doc-link" href="learn-to-program/">Learn to Program</a></div>
+    <ul id="tosi-nav-learn-to-program">
+      <li><a class="doc-link" href="how-this-book-works/">How This Book Works</a></li>
+      <li><a class="doc-link" href="hello-screen/">Hello, Screen</a></li>
+      <li><a class="doc-link" href="values-and-names/">Values and Names</a></li>
+      <li><a class="doc-link" href="functions/">Functions</a></li>
+      <li><a class="doc-link" href="checking-your-work/">Checking Your Work</a></li>
+      <li><a class="doc-link" href="decisions/">Decisions</a></li>
+      <li><a class="doc-link" href="repetition/">Repetition</a></li>
+      <li><a class="doc-link" href="lists/">Lists</a></li>
+      <li><a class="doc-link" href="things-with-parts/">Things with Parts</a></li>
+      <li><a class="doc-link" href="responding-to-the-reader/">Responding to the Reader</a></li>
+      <li><a class="doc-link" href="when-things-go-wrong/">When Things Go Wrong</a></li>
+      <li><a class="doc-link" href="things-that-take-time/">Things That Take Time</a></li>
+      <li><a class="doc-link" href="a-calculator/">A Calculator</a></li>
+      <li><a class="doc-link" href="recursion/">Recursion</a></li>
+      <li><a class="doc-link" href="time-and-events/">Time and Events</a></li>
+      <li><a class="doc-link" href="tetris/">Tetris</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs" aria-label="TJS: Typed JavaScript"></button><a class="doc-link" href="tjs/">TJS: Typed JavaScript</a></div>
+    <ul id="tosi-nav-tjs">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-examples" aria-label="TJS Interactive Examples"></button><a class="doc-link" href="tjs-examples/">TJS Interactive Examples</a></div>
+      <ul id="tosi-nav-tjs-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-featured" aria-label="Featured"></button><a class="doc-link" href="tjs-featured/">Featured</a></div>
+        <ul id="tosi-nav-tjs-featured">
+          <li><a class="doc-link" href="wasm-starfield/">Starfield</a></li>
+          <li><a class="doc-link" href="tjs-grammar-demo/">TJS Grammar Reference</a></li>
+          <li><a class="doc-link" href="wasm-vector-search/">Vector Search Benchmark</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-basics" aria-label="Basics"></button><a class="doc-link" href="tjs-basics/">Basics</a></div>
+        <ul id="tosi-nav-tjs-basics">
+          <li><a class="doc-link" href="hello-tjs/">Hello TJS</a></li>
+          <li><a class="doc-link" href="required-vs-optional/">Required vs Optional</a></li>
+          <li><a class="doc-link" href="object-types/">Object Types</a></li>
+          <li><a class="doc-link" href="array-types/">Array Types</a></li>
+          <li><a class="doc-link" href="given-dispatch/">Control Flow: given</a></li>
+          <li><a class="doc-link" href="dictionary-defaults-example/">Dictionary Defaults</a></li>
+          <li><a class="doc-link" href="const-and-bang/">const! and Bang Access</a></li>
+          <li><a class="doc-link" href="honest-equality/">Honest Equality</a></li>
+          <li><a class="doc-link" href="polymorphic-functions/">Polymorphic Functions</a></li>
+          <li><a class="doc-link" href="js-footgun-fixes/">JS Footgun Fixes</a></li>
+          <li><a class="doc-link" href="polymorphic-constructors/">Polymorphic Constructors</a></li>
+          <li><a class="doc-link" href="safety-validation/">Safety &amp; Validation</a></li>
+          <li><a class="doc-link" href="better-classes/">Better Classes</a></li>
+          <li><a class="doc-link" href="local-extensions/">Local Class Extensions</a></li>
+          <li><a class="doc-link" href="safer-code/">What .tjs Refuses</a></li>
+          <li><a class="doc-link" href="built-in-types/">Built-in Types and Dates</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-patterns" aria-label="Patterns"></button><a class="doc-link" href="tjs-patterns/">Patterns</a></div>
+        <ul id="tosi-nav-tjs-patterns">
+          <li><a class="doc-link" href="running-tjs/">Running TJS: Files, the CLI and Bundlers</a></li>
+          <li><a class="doc-link" href="higher-order-functions/">Higher-Order Functions</a></li>
+          <li><a class="doc-link" href="async-functions/">Async Functions</a></li>
+          <li><a class="doc-link" href="error-handling/">Error Handling</a></li>
+          <li><a class="doc-link" href="error-history/">Flight Recorder</a></li>
+          <li><a class="doc-link" href="schema-validation/">Types at Runtime</a></li>
+          <li><a class="doc-link" href="date-formatting-with-import/">Date Formatting (with import)</a></li>
+          <li><a class="doc-link" href="local-module-imports/">Local Module Imports</a></li>
+          <li><a class="doc-link" href="lodash-utilities-with-import/">Lodash Utilities (with import)</a></li>
+          <li><a class="doc-link" href="wasm-basics/">Inline WASM</a></li>
+          <li><a class="doc-link" href="wasm-simd/">WASM SIMD</a></li>
+          <li><a class="doc-link" href="wasm-memory/">WASM Memory</a></li>
+          <li><a class="doc-link" href="wasm-functions/">WASM Functions (reusable kernels)</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-advanced" aria-label="Advanced"></button><a class="doc-link" href="tjs-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-tjs-advanced">
+          <li><a class="doc-link" href="the-universal-endpoint/">The Universal Endpoint</a></li>
+          <li><a class="doc-link" href="inline-tests-test-private-functions/">Inline Tests: Test Private Functions</a></li>
+          <li><a class="doc-link" href="predicate-types/">Predicate Types</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-fullstack" aria-label="Full Stack"></button><a class="doc-link" href="tjs-fullstack/">Full Stack</a></div>
+        <ul id="tosi-nav-tjs-fullstack">
+          <li><a class="doc-link" href="full-stack-demo-user-service/">Full-Stack Demo: User Service</a></li>
+          <li><a class="doc-link" href="full-stack-demo-client-app/">Full-Stack Demo: Client App</a></li>
+          <li><a class="doc-link" href="full-stack-demo-todo-api/">Full-Stack Demo: Todo API</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-unbundled" aria-label="Unbundled"></button><a class="doc-link" href="tjs-unbundled/">Unbundled</a></div>
+        <ul id="tosi-nav-tjs-unbundled">
+          <li><a class="doc-link" href="react-todo-comparison/">React Todo (Comparison)</a></li>
+          <li><a class="doc-link" href="tosijs-todo/">tosijs Todo App</a></li>
+          <li><a class="doc-link" href="cdn-hints/">CDN Hints (overriding the default)</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-wasmlib" aria-label="WASM Libraries"></button><a class="doc-link" href="tjs-wasmlib/">WASM Libraries</a></div>
+        <ul id="tosi-nav-tjs-wasmlib">
+          <li><a class="doc-link" href="wasm-library-author/">WASM Library: SIMD Linalg</a></li>
+          <li><a class="doc-link" href="wasm-library-consumer/">Using a WASM Library</a></li>
+        </ul></li>
+      </ul></li>
+      <li><a class="doc-link" href="DOCS-TJS/">TJS: Typed JavaScript</a></li>
+      <li><a class="doc-link" href="TJS-FOR-JS/">TJS for JavaScript Programmers</a></li>
+      <li><a class="doc-link" href="footguns/">JS Footguns That TJS Quietly Fixes</a></li>
+      <li><a class="doc-link" href="DOCS-WASM/">WASM in TJS</a></li>
+      <li><a class="doc-link" href="WASM-QUICKSTART/">WASM Quick Start</a></li>
+      <li><a class="doc-link" href="playground-imports/">Import Resolver</a></li>
+      <li><a class="doc-link" href="tosijs-schema/">Context: Working with tosijs-schema</a></li>
+      <li><a class="doc-link" href="performance/">TJS Performance Guide</a></li>
+    </ul></li>
+    <li class="nav-branch -open"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="true" aria-controls="tosi-nav-ajs" aria-label="AJS: Code That Travels to Data"></button><a class="doc-link" href="ajs/">AJS: Code That Travels to Data</a></div>
+    <ul id="tosi-nav-ajs">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-writing-agents" aria-label="Writing Agents"></button><a class="doc-link" href="writing-agents/">Writing Agents</a></div>
+      <ul id="tosi-nav-writing-agents">
+        <li><a class="doc-link" href="ajs-first-agent/">A First Agent</a></li>
+        <li><a class="doc-link" href="ajs-values/">Values and Expressions</a></li>
+        <li><a class="doc-link" href="ajs-calling-atoms/">Calling Atoms</a></li>
+        <li><a class="doc-link" href="ajs-control-flow/">Decisions, Loops and Helpers</a></li>
+        <li><a class="doc-link" href="ajs-errors/">When Things Fail</a></li>
+        <li><a class="doc-link" href="ajs-contracts/">Contracts</a></li>
+        <li><a class="doc-link" href="ajs-limits/">Limits</a></li>
+      </ul></li>
+      <li class="nav-branch -open"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="true" aria-controls="tosi-nav-ajs-examples" aria-label="AJS Examples"></button><a class="doc-link" href="ajs-examples/">AJS Examples</a></div>
+      <ul id="tosi-nav-ajs-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-featured" aria-label="Start Here: Two AJS Examples"></button><a class="doc-link" href="ajs-featured/">Start Here: Two AJS Examples</a></div>
+        <ul id="tosi-nav-ajs-featured">
+          <li><a class="doc-link" href="llm-api-data/">LLM + API Data</a></li>
+          <li><a class="doc-link" href="fuel-limits/">Fuel Limits</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-basics" aria-label="Basics"></button><a class="doc-link" href="ajs-basics/">Basics</a></div>
+        <ul id="tosi-nav-ajs-basics">
+          <li><a class="doc-link" href="hello-world/">Hello World</a></li>
+          <li><a class="doc-link" href="math-operations/">Math Operations</a></li>
+          <li><a class="doc-link" href="conditional-logic/">Conditional Logic</a></li>
+          <li><a class="doc-link" href="loop-filter/">Loop &amp; Filter</a></li>
+          <li><a class="doc-link" href="string-processing/">String Processing</a></li>
+          <li><a class="doc-link" href="json-processing/">JSON Processing</a></li>
+          <li><a class="doc-link" href="ajs-error-handling/">Error Handling</a></li>
+        </ul></li>
+        <li class="nav-branch -open"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="true" aria-controls="tosi-nav-ajs-api" aria-label="Agents that call APIs"></button><a class="doc-link" href="ajs-api/">Agents that call APIs</a></div>
+        <ul id="tosi-nav-ajs-api">
+          <li><a class="doc-link" href="weather-api/">Weather API</a></li>
+          <li><a class="doc-link" href="itunes-search/">iTunes Search</a></li>
+          <li><a class="doc-link current" href="github-repos/" aria-current="page">GitHub Repos</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-llm" aria-label="LLMs"></button><a class="doc-link" href="ajs-llm/">LLMs</a></div>
+        <ul id="tosi-nav-ajs-llm">
+          <li><a class="doc-link" href="llm-chat/">LLM Chat</a></li>
+          <li><a class="doc-link" href="llm-summarizer/">LLM Summarizer</a></li>
+          <li><a class="doc-link" href="llm-structured-output/">LLM Structured Output</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-advanced" aria-label="Advanced"></button><a class="doc-link" href="ajs-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-ajs-advanced">
+          <li><a class="doc-link" href="llm-with-tool/">LLM with Tool</a></li>
+          <li><a class="doc-link" href="multi-agent-pipeline/">Multi-Agent Pipeline</a></li>
+          <li><a class="doc-link" href="vision-ocr/">Vision: OCR</a></li>
+          <li><a class="doc-link" href="vision-classification/">Vision: Classification</a></li>
+          <li><a class="doc-link" href="llm-code-solver/">LLM Code Solver</a></li>
+          <li><a class="doc-link" href="llm-code-generator/">LLM Code Generator</a></li>
+        </ul></li>
+      </ul></li>
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-embedding-the-vm" aria-label="Embedding the VM"></button><a class="doc-link" href="embedding-the-vm/">Embedding the VM</a></div>
+      <ul id="tosi-nav-embedding-the-vm">
+        <li><a class="doc-link" href="ajs-host/">Embedding the AJS VM</a></li>
+        <li><a class="doc-link" href="ajs-capabilities/">Capabilities and Custom Atoms</a></li>
+        <li><a class="doc-link" href="safe-eval/">Safe Eval</a></li>
+        <li><a class="doc-link" href="ajs-sandbox/">The Sandbox</a></li>
+      </ul></li>
+      <li><a class="doc-link" href="vm-budgets/">VM budgets: fuel, memory and boundary limits</a></li>
+      <li><a class="doc-link" href="ajs-native-vm/">AJS Native VM (Rust → wasm): the planned 1.0 VM</a></li>
+      <li><a class="doc-link" href="pattern/">Pattern: the planned replacement for regex in AJS</a></li>
+      <li><a class="doc-link" href="universal-endpoint/">The universal endpoint: isomorphic atoms, one security model</a></li>
+      <li><a class="doc-link" href="runtime/">seq (Sequence)</a></li>
+      <li><a class="doc-link" href="ajs-llm-prompt/">AJS LLM System Prompt</a></li>
+      <li><a class="doc-link" href="index/">Store Module</a></li>
+      <li><a class="doc-link" href="patterns/">AJS Patterns</a></li>
+      <li><a class="doc-link" href="interface/">Store Interface</a></li>
+      <li><a class="doc-link" href="memory/">In-Memory Store</a></li>
+      <li><a class="doc-link" href="indexeddb/">IndexedDB Store</a></li>
+      <li><a class="doc-link" href="ajs-lean-spec/">A Lean 4 specification of the AJS VM</a></li>
+      <li><a class="doc-link" href="CONTEXT/">The AJS VM: Technical Context</a></li>
+      <li><a class="doc-link" href="DOCS-AJS/">The AJS Language</a></li>
+      <li><a class="doc-link" href="ajs-atoms/">Atom Reference</a></li>
+      <li><a class="doc-link" href="mlx-setup/">Local models with MLX</a></li>
+      <li><a class="doc-link" href="lm-studio-setup/">Running a local model (LM Studio)</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-typescript-good-bad-ugly" aria-label="TypeScript: The Good, the Bad, and the Ugly"></button><a class="doc-link" href="typescript-good-bad-ugly/">TypeScript: The Good, the Bad, and the Ugly</a></div>
+    <ul id="tosi-nav-typescript-good-bad-ugly">
+      <li><a class="doc-link" href="tjs-vs-typescript/">TJS vs TypeScript vs JavaScript</a></li>
+      <li><a class="doc-link" href="generic-dts-design/">Generic .d.ts Emission: Design Notes</a></li>
+      <li><a class="doc-link" href="postmortem-ts-emitter/">Post-mortem: we spent nearly eight months testing TypeScript's compiler</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-TJS-FOR-TS" aria-label="TJS for TypeScript Programmers"></button><a class="doc-link" href="TJS-FOR-TS/">TJS for TypeScript Programmers</a></div>
+    <ul id="tosi-nav-TJS-FOR-TS">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-examples" aria-label="TypeScript Examples"></button><a class="doc-link" href="ts-examples/">TypeScript Examples</a></div>
+      <ul id="tosi-nav-ts-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-intro" aria-label="Introduction"></button><a class="doc-link" href="ts-intro/">Introduction</a></div>
+        <ul id="tosi-nav-ts-intro">
+          <li><a class="doc-link" href="ts-hello-typescript/">Hello TypeScript</a></li>
+          <li><a class="doc-link" href="ts-multiple-functions/">Multiple Functions</a></li>
+          <li><a class="doc-link" href="ts-type-transformation/">Type Transformation</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-validation" aria-label="Validation"></button><a class="doc-link" href="ts-validation/">Validation</a></div>
+        <ul id="tosi-nav-ts-validation">
+          <li><a class="doc-link" href="ts-runtime-validation/">Runtime Validation</a></li>
+          <li><a class="doc-link" href="ts-object-validation/">Object Validation</a></li>
+          <li><a class="doc-link" href="ts-optional-parameters/">Optional Parameters</a></li>
+          <li><a class="doc-link" href="ts-embedded-tests/">Embedded Tests</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-patterns" aria-label="Patterns"></button><a class="doc-link" href="ts-patterns/">Patterns</a></div>
+        <ul id="tosi-nav-ts-patterns">
+          <li><a class="doc-link" href="ts-array-operations/">Arrays: Checking Every Element</a></li>
+          <li><a class="doc-link" href="ts-nested-objects/">Nested Objects</a></li>
+          <li><a class="doc-link" href="ts-union-types/">Union Types</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-advanced" aria-label="Advanced"></button><a class="doc-link" href="ts-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-ts-advanced">
+          <li><a class="doc-link" href="ts-generic-functions/">Generic Functions</a></li>
+          <li><a class="doc-link" href="ts-async-functions/">Async Functions</a></li>
+          <li><a class="doc-link" href="ts-classes/">Classes</a></li>
+          <li><a class="doc-link" href="ts-the-full-picture/">The Full Picture: an order handler end to end</a></li>
+        </ul></li>
+      </ul></li>
+      <li><a class="doc-link" href="ts-converting-a-project/">Converting a TypeScript Project</a></li>
+      <li><a class="doc-link" href="ts-json-boundary/">Validating JSON at the Boundary</a></li>
+      <li><a class="doc-link" href="ts-publishing-a-library/">Publishing a TJS Library to TypeScript</a></li>
+      <li><a class="doc-link" href="ts-from-zod/">Replacing Zod, io-ts and Ajv</a></li>
+      <li><a class="doc-link" href="ts-build-and-tooling/">Build, CI and Editors</a></li>
+      <li><a class="doc-link" href="going-back/">Going Back</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-the-tjs-language" aria-label="The TJS Language"></button><a class="doc-link" href="the-tjs-language/">The TJS Language</a></div>
+    <ul id="tosi-nav-the-tjs-language">
+      <li><a class="doc-link" href="why-tjs/">Why TJS</a></li>
+      <li><a class="doc-link" href="declarations/">Declarations</a></li>
+      <li><a class="doc-link" href="dictionary-defaults/">Dictionary Defaults</a></li>
+      <li><a class="doc-link" href="type-identity/">Type identity: who answers "does this value satisfy this type?"</a></li>
+      <li><a class="doc-link" href="runtime-fusion/">Runtime fusion: what may be shared between TJS modules, and what may not</a></li>
+      <li><a class="doc-link" href="type-system-north-star/">North star: JSON-Schema + predicates as the single source of truth for types</a></li>
+      <li><a class="doc-link" href="shared-runtime/">One runtime for many TJS libraries (proposed spike, after 1.0)</a></li>
+      <li><a class="doc-link" href="predicate-source-format/">The $predicate Source Format</a></li>
+      <li><a class="doc-link" href="function-predicate-design/">FunctionPredicate: Design Notes</a></li>
+      <li><a class="doc-link" href="case-study-switch/">Case study: fixing switch</a></li>
+      <li><a class="doc-link" href="types-by-example/">Types by Example</a></li>
+      <li><a class="doc-link" href="parser-primitives/">Small parsers for the TJS preprocessor</a></li>
+      <li><a class="doc-link" href="ambient-contracts/">Ambient Contracts — probe reality, derive verified predicate contracts</a></li>
+      <li><a class="doc-link" href="native-engine-integration/">Native Engine Integration: TJS in V8 or JavaScriptCore</a></li>
+      <li><a class="doc-link" href="classes-and-dispatch/">Classes and Dispatch</a></li>
+      <li><a class="doc-link" href="safety-markers/">Safety and Validation</a></li>
+      <li><a class="doc-link" href="defaults/">Dictionary Defaults</a></li>
+      <li><a class="doc-link" href="equality/">Equality and the Footguns TJS Removes</a></li>
+      <li><a class="doc-link" href="errors-as-values/">Errors as Values</a></li>
+      <li><a class="doc-link" href="testing/">Testing</a></li>
+      <li><a class="doc-link" href="modules-and-imports/">Modules and Imports</a></li>
+      <li><a class="doc-link" href="inline-wasm/">Inline WebAssembly</a></li>
+      <li><a class="doc-link" href="runtime-configuration/">The Runtime</a></li>
+      <li><a class="doc-link" href="TJS-SYNTAX/">TJS Syntax Reference</a></li>
+      <li><a class="doc-link" href="PRINCIPLES/">Design Principles &amp; Invariants</a></li>
+    </ul></li>
+    <li><a class="doc-link" href="for-programmers/">For Programmers</a></li>
+    <li><a class="doc-link" href="CHANGELOG/">Changelog</a></li>
+    <li><a class="doc-link" href="PLAN/">TJS Roadmap</a></li>
+    <li><a class="doc-link" href="ASSUMPTIONS/">Assumptions ledger</a></li>
+    <li><a class="doc-link" href="MANIFESTO-BUILDER/">Applied Laziness: The "Zero-Infrastructure" Stack</a></li>
+    <li><a class="doc-link" href="MANIFESTO-ENTERPRISE/">Governance: Safe Execution of Untrusted Logic</a></li>
+    <li><a class="doc-link" href="benchmarks/">TJS Benchmarks</a></li>
+  </ul>
+  </nav>
+
+  </tosi-doc-system>
+  <script type="module" src="hydrate-4tnhr4z5.js"></script>
+</body>
+</html>

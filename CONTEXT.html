@@ -1,0 +1,860 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script>
+    document.documentElement.classList.add('tosi-js')
+    document.addEventListener('click', function (e) {
+      if (customElements.get('tosi-doc-system')) return
+      var b = e.target.closest && e.target.closest('.doc-nav .nav-toggle')
+      if (!b) return
+      var open = b.closest('.nav-branch').classList.toggle('-open')
+      b.setAttribute('aria-expanded', String(open))
+    })
+    try {
+      var p = JSON.parse(localStorage.getItem('tosi-doc-system-prefs') || '{}')
+      var t = p.theme || 'system'
+      if (t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches))
+        document.documentElement.classList.add('darkmode')
+      if (p.highContrast) document.documentElement.classList.add('high-contrast')
+      if (p.style && /^[a-z-]+$/.test(p.style))
+        document.documentElement.classList.add('tosi-style-' + p.style)
+    } catch (e) {}
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="doc-system.css?v=5c6405a5c87c" data-tosi-doc-system />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Aleo:ital,wght@0,100..900;1,100..900&amp;family=Spline+Sans+Mono:ital,wght@0,300..700;1,300..700&amp;display=swap" />
+  <title>The AJS VM: Technical Context — tjs-lang</title>
+  <meta name="description" content="AJS lets a program run code it did not write, from a user, another service or a language model, without trusting it." />
+  <link rel="canonical" href="https://tjs.tosijs.net/CONTEXT/" />
+  <link rel="alternate" type="text/markdown" href="index.md" title="The AJS VM: Technical Context — tjs-lang (markdown)" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="tjs-lang" />
+  <meta property="og:title" content="The AJS VM: Technical Context — tjs-lang" />
+  <meta property="og:description" content="AJS lets a program run code it did not write, from a user, another service or a language model, without trusting it." />
+  <meta property="og:url" content="https://tjs.tosijs.net/CONTEXT/" />
+  <meta property="og:image" content="https://tjs.tosijs.net/tjs-lang-512.png" />
+  <meta property="og:image:width" content="512" />
+  <meta property="og:image:height" content="512" />
+  <meta property="og:image:alt" content="The AJS VM: Technical Context — tjs-lang" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:image" content="https://tjs.tosijs.net/tjs-lang-512.png" />
+  <meta name="twitter:image:alt" content="The AJS VM: Technical Context — tjs-lang" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"The AJS VM: Technical Context","description":"AJS lets a program run code it did not write, from a user, another service or a language model, without trusting it.","url":"https://tjs.tosijs.net/CONTEXT/","inLanguage":"en","image":"https://tjs.tosijs.net/tjs-lang-512.png","dateModified":"2026-11-14T03:46:36+02:00","author":{"@type":"Person","name":"Tonio Loewald"},"isPartOf":{"@type":"WebSite","name":"tjs-lang","url":"https://tjs.tosijs.net/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"AJS: Code That Travels to Data","item":"https://tjs.tosijs.net/ajs/"},{"@type":"ListItem","position":2,"name":"The AJS VM: Technical Context","item":"https://tjs.tosijs.net/CONTEXT/"}]}</script>
+  <link rel="icon" href="favicon.svg" />
+<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+<meta name="theme-color" content="#3ea9f5" />
+<style>.logo-mark{border-radius:6px;box-shadow:0 0 0 2px #fff}</style><script>globalThis.__TJS_LOCAL_BASE="/tjs/"</script><script>globalThis.__TOSI_EXAMPLE_POLICY="opt-in"</script><script>globalThis.__TOSI_DIALECTS=["ajs"]</script><script>globalThis.__TOSI_IMPORT_RESOLVER={"prefix":"/lib/","workerUrl":"/import-resolver-worker.js","reloadOnFirstInstall":false}</script>
+</head>
+<body>
+  <tosi-doc-system docs="docs.json?v=c6ba1fae5700" config="{&quot;projectName&quot;:&quot;tjs-lang&quot;,&quot;projectLinks&quot;:{&quot;github&quot;:&quot;https://github.com/tonioloewald/tjs-lang&quot;,&quot;npm&quot;:&quot;https://www.npmjs.com/package/tjs-lang&quot;},&quot;logo&quot;:&quot;/favicon.svg&quot;,&quot;bookVolumes&quot;:&quot;/epub-volumes.json&quot;,&quot;ebooks&quot;:[{&quot;title&quot;:&quot;tjs-lang&quot;,&quot;url&quot;:&quot;/tjs-lang.epub&quot;},{&quot;title&quot;:&quot;AJS and Safe Eval&quot;,&quot;url&quot;:&quot;/tjs-lang-ajs.epub&quot;},{&quot;title&quot;:&quot;The TJS Programming Language&quot;,&quot;url&quot;:&quot;/tjs-lang-language.epub&quot;},{&quot;title&quot;:&quot;TypeScript: The Good, the Bad, and the Ugly&quot;,&quot;url&quot;:&quot;/tjs-lang-ts.epub&quot;}]}">
+  <article class="doc-content" data-doc="CONTEXT.md">
+<!--{"section": "ajs", "group": "docs", "order": 14, "navTitle": "Technical Context", "parent": "ajs.md", "book": ["default"]}-->
+<!-- TODO review --><h1 id="the-ajs-vm-technical-context">The AJS VM: Technical Context</h1>
+<p>AJS lets a program run code it did not write, from a user, another service or a language model,
+without trusting it. The code runs inside a VM (a virtual machine: a program that executes other
+programs). It cannot touch anything you did not hand it, and it always stops. AJS is a subset of
+TJS: JavaScript with typed signatures. You do not need this chapter to write TJS or AJS programs.</p>
+<p>This chapter is advanced material: the map of how the AJS VM is built, for people embedding the
+VM in their own program or reviewing it. If you only want to write agents, read
+<a href="/DOCS-AJS/">AJS: The Agent Language</a> first, and you can skip this page. The day-to-day host API
+(every run option, capabilities, quotas, tracing) is in <a href="/ajs-host/">Embedding the AJS VM</a>, and
+writing atoms is in <a href="/ajs-capabilities/">Capabilities and Custom Atoms</a>.</p>
+<h2 id="terms">Terms</h2>
+<ul>
+<li><strong>Host</strong>: your program. It creates the VM, decides what the agent may do, and calls <code>vm.run</code>.</li>
+<li><strong>Agent</strong>: the untrusted program the VM runs. (VM source code and some error messages call it
+the <em>guest</em>.)</li>
+<li><strong>Front end</strong>: anything that produces an agent&#39;s AST: the transpiler, the builder, or a
+compiler of your own.</li>
+<li><strong>Atom</strong>: one operation an agent can call, such as <code>httpFetch</code> or <code>storeGet</code>. The VM&#39;s core
+atoms are built in; the host can register more.</li>
+<li><strong>Capability</strong>: a piece of the host&#39;s IO (a <code>fetch</code> function, a key-value store, a model client)
+that the host passes to a run. Atoms reach the outside world only through capabilities.</li>
+<li><strong>Fuel</strong>: the work budget. Every step spends some, and the run stops when it reaches zero. An
+expression node costs 0.01, setting a variable 0.1, <code>storeSet</code> 5 and <code>llmPredict</code> 100; the
+default budget is 1000. The full table is in <a href="/DOCS-AJS/#what-a-run-costs">What a run costs</a>.</li>
+<li><strong>Membrane</strong>: the copy-and-check layer every value passes through when it enters or leaves the
+VM. A value that crosses is a fresh copy of plain JSON data (plus <code>Date</code>), so the agent never
+holds a live host object, and the host never receives a live agent one.</li>
+<li><strong>Heap ceiling</strong>: the cap on how much memory the agent may hold at once (<code>maxHeapBytes</code>).</li>
+</ul>
+<h2 id="1-the-pieces">1. The pieces</h2>
+<p>An agent travels as a <strong>JSON AST</strong>: its program written out as plain JSON data. A front end
+produces the AST, and the VM runs it:</p>
+<table>
+<thead>
+<tr>
+<th>Piece</th>
+<th>Where it lives</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Transpiler</td>
+<td><code>transpile</code> from <code>tjs-lang/lang</code></td>
+<td>AJS source to AST. Checks atom calls, parameters and syntax, and explains what to write instead.</td>
+</tr>
+<tr>
+<td>Builder</td>
+<td><code>Agent</code> from <code>tjs-lang</code>, or <code>vm.Agent</code></td>
+<td>Builds the same AST in code with a fluent API. It does not check atom calls or parameters.</td>
+</tr>
+<tr>
+<td>AST</td>
+<td>plain JSON, <code>&quot;$ajs&quot;: 2</code> from the transpiler</td>
+<td>The wire format. It can be stored, sent over a network and run elsewhere.</td>
+</tr>
+<tr>
+<td>VM</td>
+<td><code>AgentVM</code> from <code>tjs-lang/vm-ast</code></td>
+<td>Runs an AST: the atoms, fuel, timeouts, the heap ceiling and the membrane.</td>
+</tr>
+<tr>
+<td>Atoms</td>
+<td>core atoms, plus any the host registers</td>
+<td>The operations an agent can call (<code>httpFetch</code>, <code>storeGet</code>, <code>llmPredict</code>, your own).</td>
+</tr>
+<tr>
+<td>Capabilities</td>
+<td>the <code>capabilities</code> run option</td>
+<td>The host&#39;s IO: <code>fetch</code>, <code>store</code>, <code>llm</code>, <code>agent</code>, and whatever your own atoms read. Empty by default.</td>
+</tr>
+</tbody></table>
+<p>The split between the front ends and the VM is deliberate. The builder and the transpiler
+contain no execution logic, and the VM&#39;s core contains no parser; <code>tjs-lang/vm-ast</code> ships it
+without one. That is why <code>vm-ast</code> is the recommended VM.</p>
+<p>Parsing is the risky step. How long it takes and how much memory it uses is decided by the
+source text, and it happens before fuel, timeouts or any other budget apply, so crafted source
+can make it slow or memory-hungry. A VM with no parser cannot be attacked that way. So transpile
+on the side that owns the source (your build, a worker, a separate process), and send the AST:</p>
+<pre><code class="language-typescript" data-highlighted><span class="token keyword">import</span> <span class="token punctuation">{</span> transpile <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'tjs-lang/lang'</span>
+<span class="token keyword">import</span> <span class="token punctuation">{</span> AgentVM <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'tjs-lang/vm-ast'</span>
+
+<span class="token comment">// Where the source is handled: source in, JSON AST out.</span>
+<span class="token comment">// Parameter values are examples, as in TJS: 0.0 means "a number".</span>
+<span class="token keyword">const</span> <span class="token punctuation">{</span> ast <span class="token punctuation">}</span> <span class="token operator">=</span> <span class="token function">transpile</span><span class="token punctuation">(</span><span class="token template-string"><span class="token template-punctuation string">`</span><span class="token string">
+  function total({ price: 0.0, taxRate: 0.0 }) {
+    return { total: price * (1 + taxRate) }
+  }
+</span><span class="token template-punctuation string">`</span></span><span class="token punctuation">)</span>
+
+<span class="token comment">// Where the agent runs: AST in, result out.</span>
+<span class="token keyword">const</span> vm <span class="token operator">=</span> <span class="token keyword">new</span> <span class="token class-name">AgentVM</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+<span class="token keyword">const</span> run <span class="token operator">=</span> <span class="token keyword">await</span> vm<span class="token punctuation">.</span><span class="token function">run</span><span class="token punctuation">(</span>ast<span class="token punctuation">,</span> <span class="token punctuation">{</span> price<span class="token operator">:</span> <span class="token number">100</span><span class="token punctuation">,</span> taxRate<span class="token operator">:</span> <span class="token number">0.2</span> <span class="token punctuation">}</span><span class="token punctuation">,</span> <span class="token punctuation">{</span> fuel<span class="token operator">:</span> <span class="token number">100</span> <span class="token punctuation">}</span><span class="token punctuation">)</span>
+<span class="token builtin">console</span><span class="token punctuation">.</span><span class="token function">log</span><span class="token punctuation">(</span>run<span class="token punctuation">.</span>result<span class="token punctuation">,</span> run<span class="token punctuation">.</span>error<span class="token punctuation">)</span> <span class="token comment">// { total: 120 } undefined</span>
+<span class="token builtin">console</span><span class="token punctuation">.</span><span class="token function">log</span><span class="token punctuation">(</span>run<span class="token punctuation">.</span>fuelUsed <span class="token operator">&lt;</span> <span class="token number">1</span><span class="token punctuation">)</span> <span class="token comment">// true: this agent spends under 1 of its 100 fuel</span>
+</code></pre>
+<p><code>tjs-lang/vm</code> is the same <code>AgentVM</code> with the transpiler wired in, so it also accepts source.
+Passing source to <code>vm.run</code> is deprecated as of 0.14.0; <code>tjs-lang/vm-ast</code> refuses it and says
+where to transpile instead. On <code>tjs-lang/vm</code>, <code>vm.run(source)</code> refuses source over
+<code>maxSourceBytes</code> (8 KB by default). If you call <code>transpile</code> yourself on source you did not write,
+cap it the same way: <code>transpile(source, { maxSourceBytes: 64 * 1024 })</code>.</p>
+<h3 id="the-builder">The builder</h3>
+<p>The builder is for generating agents in code. Start with <code>Agent.take(schema)</code> (the input
+schema), chain atom calls, and finish with <code>.toJSON()</code>. <code>vm.Agent</code> is the same builder with the
+VM&#39;s custom atoms added.</p>
+<pre><code class="language-typescript" data-highlighted><span class="token keyword">import</span> <span class="token punctuation">{</span> Agent<span class="token punctuation">,</span> AgentVM <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'tjs-lang'</span>
+<span class="token keyword">import</span> <span class="token punctuation">{</span> s <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'tjs-lang/schema'</span>
+
+<span class="token keyword">const</span> ast <span class="token operator">=</span> Agent<span class="token punctuation">.</span><span class="token function">take</span><span class="token punctuation">(</span>s<span class="token punctuation">.</span><span class="token function">object</span><span class="token punctuation">(</span><span class="token punctuation">{</span> n<span class="token operator">:</span> s<span class="token punctuation">.</span><span class="token builtin">number</span> <span class="token punctuation">}</span><span class="token punctuation">)</span><span class="token punctuation">)</span> <span class="token comment">// the input schema</span>
+  <span class="token punctuation">.</span><span class="token function">varsImport</span><span class="token punctuation">(</span><span class="token punctuation">[</span><span class="token string">'n'</span><span class="token punctuation">]</span><span class="token punctuation">)</span> <span class="token comment">// copy the input field n into the agent's state</span>
+  <span class="token punctuation">.</span><span class="token function">if</span><span class="token punctuation">(</span>
+    <span class="token string">'n > 10'</span><span class="token punctuation">,</span> <span class="token comment">// the condition, as a string</span>
+    <span class="token punctuation">{</span> n<span class="token operator">:</span> <span class="token string">'n'</span> <span class="token punctuation">}</span><span class="token punctuation">,</span> <span class="token comment">// condition name -> state variable</span>
+    <span class="token punctuation">(</span>then<span class="token punctuation">)</span> <span class="token operator">=></span> then<span class="token punctuation">.</span><span class="token function">varSet</span><span class="token punctuation">(</span><span class="token punctuation">{</span> key<span class="token operator">:</span> <span class="token string">'size'</span><span class="token punctuation">,</span> value<span class="token operator">:</span> <span class="token string">'big'</span> <span class="token punctuation">}</span><span class="token punctuation">)</span><span class="token punctuation">,</span>
+    <span class="token punctuation">(</span>otherwise<span class="token punctuation">)</span> <span class="token operator">=></span> otherwise<span class="token punctuation">.</span><span class="token function">varSet</span><span class="token punctuation">(</span><span class="token punctuation">{</span> key<span class="token operator">:</span> <span class="token string">'size'</span><span class="token punctuation">,</span> value<span class="token operator">:</span> <span class="token string">'small'</span> <span class="token punctuation">}</span><span class="token punctuation">)</span>
+  <span class="token punctuation">)</span>
+  <span class="token punctuation">.</span><span class="token function">return</span><span class="token punctuation">(</span>s<span class="token punctuation">.</span><span class="token function">object</span><span class="token punctuation">(</span><span class="token punctuation">{</span> size<span class="token operator">:</span> s<span class="token punctuation">.</span><span class="token builtin">string</span> <span class="token punctuation">}</span><span class="token punctuation">)</span><span class="token punctuation">)</span> <span class="token comment">// the output schema</span>
+  <span class="token punctuation">.</span><span class="token function">toJSON</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+
+<span class="token keyword">const</span> vm <span class="token operator">=</span> <span class="token keyword">new</span> <span class="token class-name">AgentVM</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+<span class="token builtin">console</span><span class="token punctuation">.</span><span class="token function">log</span><span class="token punctuation">(</span><span class="token punctuation">(</span><span class="token keyword">await</span> vm<span class="token punctuation">.</span><span class="token function">run</span><span class="token punctuation">(</span>ast<span class="token punctuation">,</span> <span class="token punctuation">{</span> n<span class="token operator">:</span> <span class="token number">42</span> <span class="token punctuation">}</span><span class="token punctuation">)</span><span class="token punctuation">)</span><span class="token punctuation">.</span>result<span class="token punctuation">)</span> <span class="token comment">// { size: 'big' }</span>
+<span class="token builtin">console</span><span class="token punctuation">.</span><span class="token function">log</span><span class="token punctuation">(</span><span class="token punctuation">(</span><span class="token keyword">await</span> vm<span class="token punctuation">.</span><span class="token function">run</span><span class="token punctuation">(</span>ast<span class="token punctuation">,</span> <span class="token punctuation">{</span> n<span class="token operator">:</span> <span class="token number">1</span> <span class="token punctuation">}</span><span class="token punctuation">)</span><span class="token punctuation">)</span><span class="token punctuation">.</span>result<span class="token punctuation">)</span> <span class="token comment">// { size: 'small' }</span>
+</code></pre>
+<p>An <code>if</code> or <code>while</code> condition in the builder is a string, parsed when the AST is built:</p>
+<ul>
+<li><strong>Supported:</strong> comparisons, <code>&amp;&amp;</code>, <code>||</code>, <code>!</code>, arithmetic, parentheses, member access
+(<code>obj.foo.bar</code>) and literals.</li>
+<li><strong>Refused:</strong> a ternary, an index (<code>a[0]</code>) or a call (<code>f(x)</code>). Building the AST throws
+<code>Unsupported condition syntax</code>.</li>
+<li><strong>The name map:</strong> the second argument maps each name the condition uses to a variable (or a
+dotted path) in the agent&#39;s state. A name the condition reads that the map leaves out gets a
+<code>console.warn</code> from the builder, at build time.</li>
+</ul>
+<p>To test something the condition grammar refuses, compute it first with a <code>varSet</code> whose value is
+an expression node (see the next section), then test that variable:</p>
+<pre><code class="language-typescript" data-highlighted><span class="token keyword">import</span> <span class="token punctuation">{</span> Agent<span class="token punctuation">,</span> AgentVM <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'tjs-lang'</span>
+<span class="token keyword">import</span> <span class="token punctuation">{</span> s <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'tjs-lang/schema'</span>
+
+<span class="token keyword">const</span> ast <span class="token operator">=</span> Agent<span class="token punctuation">.</span><span class="token function">take</span><span class="token punctuation">(</span>s<span class="token punctuation">.</span><span class="token function">object</span><span class="token punctuation">(</span><span class="token punctuation">{</span> items<span class="token operator">:</span> s<span class="token punctuation">.</span><span class="token function">array</span><span class="token punctuation">(</span>s<span class="token punctuation">.</span><span class="token builtin">number</span><span class="token punctuation">)</span> <span class="token punctuation">}</span><span class="token punctuation">)</span><span class="token punctuation">)</span>
+  <span class="token punctuation">.</span><span class="token function">varsImport</span><span class="token punctuation">(</span><span class="token punctuation">[</span><span class="token string">'items'</span><span class="token punctuation">]</span><span class="token punctuation">)</span>
+  <span class="token punctuation">.</span><span class="token function">varSet</span><span class="token punctuation">(</span><span class="token punctuation">{</span>
+    key<span class="token operator">:</span> <span class="token string">'first'</span><span class="token punctuation">,</span> <span class="token comment">// items[0], as an expression node</span>
+    value<span class="token operator">:</span> <span class="token punctuation">{</span>
+      $expr<span class="token operator">:</span> <span class="token string">'member'</span><span class="token punctuation">,</span>
+      object<span class="token operator">:</span> <span class="token punctuation">{</span> $expr<span class="token operator">:</span> <span class="token string">'ident'</span><span class="token punctuation">,</span> name<span class="token operator">:</span> <span class="token string">'items'</span> <span class="token punctuation">}</span><span class="token punctuation">,</span>
+      property<span class="token operator">:</span> <span class="token punctuation">{</span> $expr<span class="token operator">:</span> <span class="token string">'literal'</span><span class="token punctuation">,</span> value<span class="token operator">:</span> <span class="token number">0</span> <span class="token punctuation">}</span><span class="token punctuation">,</span>
+      computed<span class="token operator">:</span> <span class="token boolean">true</span><span class="token punctuation">,</span>
+    <span class="token punctuation">}</span><span class="token punctuation">,</span>
+  <span class="token punctuation">}</span><span class="token punctuation">)</span>
+  <span class="token punctuation">.</span><span class="token function">if</span><span class="token punctuation">(</span>
+    <span class="token string">'first > 10'</span><span class="token punctuation">,</span>
+    <span class="token punctuation">{</span> first<span class="token operator">:</span> <span class="token string">'first'</span> <span class="token punctuation">}</span><span class="token punctuation">,</span>
+    <span class="token punctuation">(</span>then<span class="token punctuation">)</span> <span class="token operator">=></span> then<span class="token punctuation">.</span><span class="token function">varSet</span><span class="token punctuation">(</span><span class="token punctuation">{</span> key<span class="token operator">:</span> <span class="token string">'size'</span><span class="token punctuation">,</span> value<span class="token operator">:</span> <span class="token string">'big'</span> <span class="token punctuation">}</span><span class="token punctuation">)</span><span class="token punctuation">,</span>
+    <span class="token punctuation">(</span>otherwise<span class="token punctuation">)</span> <span class="token operator">=></span> otherwise<span class="token punctuation">.</span><span class="token function">varSet</span><span class="token punctuation">(</span><span class="token punctuation">{</span> key<span class="token operator">:</span> <span class="token string">'size'</span><span class="token punctuation">,</span> value<span class="token operator">:</span> <span class="token string">'small'</span> <span class="token punctuation">}</span><span class="token punctuation">)</span>
+  <span class="token punctuation">)</span>
+  <span class="token punctuation">.</span><span class="token function">return</span><span class="token punctuation">(</span>s<span class="token punctuation">.</span><span class="token function">object</span><span class="token punctuation">(</span><span class="token punctuation">{</span> size<span class="token operator">:</span> s<span class="token punctuation">.</span><span class="token builtin">string</span> <span class="token punctuation">}</span><span class="token punctuation">)</span><span class="token punctuation">)</span>
+  <span class="token punctuation">.</span><span class="token function">toJSON</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+
+<span class="token keyword">const</span> vm <span class="token operator">=</span> <span class="token keyword">new</span> <span class="token class-name">AgentVM</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+<span class="token builtin">console</span><span class="token punctuation">.</span><span class="token function">log</span><span class="token punctuation">(</span><span class="token punctuation">(</span><span class="token keyword">await</span> vm<span class="token punctuation">.</span><span class="token function">run</span><span class="token punctuation">(</span>ast<span class="token punctuation">,</span> <span class="token punctuation">{</span> items<span class="token operator">:</span> <span class="token punctuation">[</span><span class="token number">42</span><span class="token punctuation">]</span> <span class="token punctuation">}</span><span class="token punctuation">)</span><span class="token punctuation">)</span><span class="token punctuation">.</span>result<span class="token punctuation">)</span> <span class="token comment">// { size: 'big' }</span>
+</code></pre>
+<p>The builder writes a version-1 AST (<code>&quot;$ajs&quot;: 1</code>), the older format, in which a bare string that
+names a variable in scope is read as that variable. In the first builder example, <code>&#39;big&#39;</code> stays
+a string only because the agent has no variable called <code>big</code>; if it had one, <code>size</code> would get
+that variable&#39;s value. To write a string that is always a string, use a literal node:
+<code>value: { $expr: &#39;literal&#39;, value: &#39;big&#39; }</code>. The transpiler writes version 2, in which a bare
+string is always a string, so for anything written by hand the transpiler is the safer front
+end. Both formats run; they are described under <a href="/DOCS-AJS/#json-ast-format">JSON AST Format</a>.</p>
+<h3 id="expressions-are-nodes">Expressions are nodes</h3>
+<p>There is no <code>eval</code> anywhere in the VM. Arithmetic and logic are AST nodes, evaluated by the VM:</p>
+<table>
+<thead>
+<tr>
+<th><code>$expr</code></th>
+<th>Shape</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>literal</code></td>
+<td><code>{ $expr: &#39;literal&#39;, value: 5 }</code></td>
+</tr>
+<tr>
+<td><code>ident</code></td>
+<td><code>{ $expr: &#39;ident&#39;, name: &#39;x&#39; }</code></td>
+</tr>
+<tr>
+<td><code>member</code></td>
+<td><code>{ $expr: &#39;member&#39;, object, property, computed? }</code>; <code>computed</code> is <code>obj[key]</code></td>
+</tr>
+<tr>
+<td><code>binary</code></td>
+<td><code>+ - * / % **</code>, comparisons, <code>==</code> <code>!=</code> <code>===</code> <code>!==</code></td>
+</tr>
+<tr>
+<td><code>unary</code></td>
+<td><code>!</code>, <code>-</code>, <code>+</code>, <code>typeof</code></td>
+</tr>
+<tr>
+<td><code>logical</code></td>
+<td><code>&amp;&amp;</code>, <code>||</code>, <code>??</code></td>
+</tr>
+<tr>
+<td><code>conditional</code></td>
+<td><code>test ? consequent : alternate</code></td>
+</tr>
+<tr>
+<td><code>array</code>, <code>object</code></td>
+<td>literals</td>
+</tr>
+<tr>
+<td><code>call</code></td>
+<td>a builtin (<code>Math.max</code>) or one of the agent&#39;s own <a href="/DOCS-AJS/#local-helper-functions">helper functions</a></td>
+</tr>
+<tr>
+<td><code>methodCall</code></td>
+<td>a method the VM&#39;s method table lists (<code>name.trim()</code>)</td>
+</tr>
+<tr>
+<td><code>regex</code></td>
+<td>a regex literal, run on the VM&#39;s own engine, whose running time cannot blow up on crafted input</td>
+</tr>
+</tbody></table>
+<p>Each node costs 0.01 fuel. <code>__proto__</code>, <code>constructor</code> and <code>prototype</code> are refused as property
+names, read or written. <code>new</code> and <code>this</code> do not exist. A method can be called only if the
+method table (<code>METHOD_TABLE</code> in <code>src/vm/runtime.ts</code>) has an entry for it, and every entry bounds
+what the call can allocate; see <a href="/vm-budgets/">VM budgets</a>.</p>
+<h2 id="2-what-happens-in-a-run">2. What happens in a run</h2>
+<p><code>vm.run(ast, args, options)</code> does these things in order. The agent&#39;s code runs only in step 7.</p>
+<pre><code class="language-text" data-highlighted>1. Admit the options      read each option once, check it, freeze the result
+2. Resolve the AST        a stored-procedure token (proc_…) is looked up here (section 5)
+3. Gate the format        an AST version this build cannot read is refused
+4. Check the root         the AST's root must be a seq (its top-level list of steps)
+5. Admit the arguments    copied through the membrane, budgeted by fuel and argsMaxBytes
+6. Check the input        the arguments against the AST's inputSchema
+7. Execute                the root seq, step by step, charging fuel; the run timeout,
+                          the heap ceiling and per-atom quotas apply throughout
+8. Check the output       the result against the AST's outputSchema, if it declares one
+9. Return                 { result, error, fuelUsed, trace?, warnings? }
+</code></pre>
+<p>The schemas come from the front end. The transpiler derives <code>inputSchema</code> from the function&#39;s
+parameter examples and <code>outputSchema</code> from a declared result; the builder takes them from
+<code>.take()</code> and <code>.return()</code>.</p>
+<p>Some failures come back as the run&#39;s <code>error</code>, and some throw into the host:</p>
+<table>
+<thead>
+<tr>
+<th>Comes back as <code>error</code></th>
+<th>Throws into the host</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Anything the agent does: a failed atom, <code>Error(...)</code>, out of fuel, a timeout</td>
+<td>A token that is missing (<code>Procedure not found</code>) or expired (<code>Procedure expired</code>)</td>
+</tr>
+<tr>
+<td>A bad run option (<code>fuel: -1</code>)</td>
+<td>An AST format version this build cannot read</td>
+</tr>
+<tr>
+<td>Arguments the membrane refuses</td>
+<td>A root that is not a <code>seq</code></td>
+</tr>
+<tr>
+<td>Arguments that do not match <code>inputSchema</code></td>
+<td>Source passed to <code>tjs-lang/vm-ast</code></td>
+</tr>
+<tr>
+<td>A result that does not match <code>outputSchema</code></td>
+<td>Source that fails to transpile, on <code>tjs-lang/vm</code></td>
+</tr>
+</tbody></table>
+<p>The rule: what the agent does, and whether its options, arguments and result are admitted,
+comes back as a value. A host mistake about <em>what</em> is being run throws.</p>
+<p><code>error</code> is an <code>AgentError</code> with the step that failed (<code>error.op</code>) and why (<code>error.message</code>).
+Test for one with <code>isAgentError(value)</code>, exported from <code>tjs-lang/vm-ast</code>.</p>
+<h2 id="3-the-security-model">3. The security model</h2>
+<p>The sandbox protects the host from the <strong>agent</strong>: the AST is untrusted. It does not protect the
+host from its own <strong>atoms</strong> and <strong>capabilities</strong>: you register those, and they are trusted to be
+non-blocking, to stop when the run&#39;s abort signal (<code>ctx.signal</code>, an <code>AbortSignal</code>) fires, and to
+return plain data.</p>
+<p><strong>No ambient authority.</strong> The VM has no IO of its own. Every network call, store read or model
+call goes through a capability the host passed. See <a href="/ajs-capabilities/">Capabilities</a>.</p>
+<p><strong>Bounded work.</strong> Every step costs fuel; at zero the run ends with <code>Out of Fuel</code>. Work that grows
+with its input (copying, string building, a regex) is charged in proportion. See
+<a href="/vm-budgets/">VM budgets</a>.</p>
+<p><strong>Bounded time.</strong> Each run has a timeout. The default is the larger of 60 seconds and twice the
+longest timeout of any registered atom; <code>timeoutMs</code> sets it. Each atom call also has its own
+timeout, and the host can cancel a run with the <code>signal</code> option. See
+<a href="/ajs-host/#run-options">Run options</a>.</p>
+<p><strong>Bounded memory.</strong> <code>maxHeapBytes</code> (64 MB by default) caps what the agent holds live;
+<code>membraneMaxBytes</code> (4 MB) caps one value crossing to or from a capability. See
+<a href="/vm-budgets/">VM budgets</a>.</p>
+<p><strong>Bounded external calls.</strong> <code>quotas: { llmPredict: 3 }</code> caps how many times an atom may be called
+in a run, which fuel cannot express. See <a href="/ajs-host/#quotas-across-nested-runs">Quotas</a>.</p>
+<p><strong>A closed boundary.</strong> Values crossing to or from a capability are copies of JSON data plus
+<code>Date</code>, built by the VM. Getters never run; functions and class instances are refused. See
+<a href="/ajs-capabilities/#what-a-capability-may-return">What a capability may return</a>.</p>
+<p><strong>No host code from the agent.</strong> No <code>eval</code>, no function values, no prototype keys; only listed
+methods; regexes on the VM&#39;s own engine. See <a href="/DOCS-AJS/">AJS: The Agent Language</a>.</p>
+<p><strong>Errors are values.</strong> Failures are returned as <code>AgentError</code>, never thrown into the host. Inside
+the agent, AJS&#39;s <code>try</code>/<code>catch</code> can catch a failure of the outside world: a fetch that returns an
+error or is blocked, a capability answer that is too large. A bug at the capability boundary
+ends the run even inside a <code>try</code>: an atom called with input that does not match its declared
+schema, or a capability that returns a class instance. See
+<a href="/DOCS-AJS/#catchable-and-run-ending">Catchable, and run-ending</a>.</p>
+<p>Each run starts with fresh state, and the host&#39;s <code>capabilities</code> object is used exactly as passed:
+the VM never copies it or writes to it. When there is no <code>store</code> capability, the run gets a
+private in-memory store, and a warning in the run&#39;s <code>warnings</code> if the agent uses it.</p>
+<h2 id="4-request-context">4. Request context</h2>
+<p>The <code>context</code> option carries request-scoped data, such as who is asking, to your atoms. The
+agent cannot read it: it is not in the agent&#39;s scope, and <code>context</code> inside an agent is an
+ordinary undefined name. So an atom can make authorization decisions that the agent cannot
+influence.</p>
+<p><code>defineAtom</code> takes the atom&#39;s name, its input schema, its output schema and its implementation.
+The implementation receives the input and <code>ctx</code>, the per-call context the VM passes to every
+atom; <code>ctx.context</code> is the run&#39;s <code>context</code> option. An atom may throw: the VM turns that into a
+failed step, which the agent can catch, and which otherwise becomes the run&#39;s <code>error</code>.</p>
+<pre><code class="language-typescript" data-highlighted><span class="token keyword">import</span> <span class="token punctuation">{</span> transpile <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'tjs-lang/lang'</span>
+<span class="token keyword">import</span> <span class="token punctuation">{</span> AgentVM<span class="token punctuation">,</span> defineAtom <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'tjs-lang/vm-ast'</span>
+<span class="token keyword">import</span> <span class="token punctuation">{</span> s <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'tjs-lang/schema'</span>
+
+<span class="token keyword">const</span> readRecord <span class="token operator">=</span> <span class="token function">defineAtom</span><span class="token punctuation">(</span>
+  <span class="token string">'readRecord'</span><span class="token punctuation">,</span> <span class="token comment">// name</span>
+  s<span class="token punctuation">.</span><span class="token function">object</span><span class="token punctuation">(</span><span class="token punctuation">{</span> id<span class="token operator">:</span> s<span class="token punctuation">.</span><span class="token builtin">string</span> <span class="token punctuation">}</span><span class="token punctuation">)</span><span class="token punctuation">,</span> <span class="token comment">// input schema</span>
+  s<span class="token punctuation">.</span><span class="token function">object</span><span class="token punctuation">(</span><span class="token punctuation">{</span> id<span class="token operator">:</span> s<span class="token punctuation">.</span><span class="token builtin">string</span><span class="token punctuation">,</span> owner<span class="token operator">:</span> s<span class="token punctuation">.</span><span class="token builtin">string</span> <span class="token punctuation">}</span><span class="token punctuation">)</span><span class="token punctuation">,</span> <span class="token comment">// output schema</span>
+  <span class="token keyword">async</span> <span class="token punctuation">(</span><span class="token punctuation">{</span> id <span class="token punctuation">}</span><span class="token punctuation">,</span> ctx<span class="token punctuation">)</span> <span class="token operator">=></span> <span class="token punctuation">{</span>
+    <span class="token keyword">const</span> user <span class="token operator">=</span> ctx<span class="token punctuation">.</span>context<span class="token operator">?.</span>user
+    <span class="token keyword">if</span> <span class="token punctuation">(</span><span class="token operator">!</span>user<span class="token operator">?.</span>permissions<span class="token punctuation">.</span><span class="token function">includes</span><span class="token punctuation">(</span><span class="token string">'records:read'</span><span class="token punctuation">)</span><span class="token punctuation">)</span>
+      <span class="token keyword">throw</span> <span class="token keyword">new</span> <span class="token class-name">Error</span><span class="token punctuation">(</span><span class="token string">'not allowed to read records'</span><span class="token punctuation">)</span>
+    <span class="token keyword">return</span> <span class="token punctuation">{</span> id<span class="token punctuation">,</span> owner<span class="token operator">:</span> user<span class="token punctuation">.</span>id <span class="token punctuation">}</span>
+  <span class="token punctuation">}</span>
+<span class="token punctuation">)</span>
+
+<span class="token keyword">const</span> vm <span class="token operator">=</span> <span class="token keyword">new</span> <span class="token class-name">AgentVM</span><span class="token punctuation">(</span><span class="token punctuation">{</span> readRecord <span class="token punctuation">}</span><span class="token punctuation">)</span>
+<span class="token keyword">const</span> <span class="token punctuation">{</span> ast <span class="token punctuation">}</span> <span class="token operator">=</span> <span class="token function">transpile</span><span class="token punctuation">(</span>
+  <span class="token template-string"><span class="token template-punctuation string">`</span><span class="token string">function report({ id: 'r1' }) {
+    const row = readRecord({ id })
+    return { row }
+  }</span><span class="token template-punctuation string">`</span></span><span class="token punctuation">,</span>
+  <span class="token punctuation">{</span> atoms<span class="token operator">:</span> vm<span class="token punctuation">.</span>atoms <span class="token punctuation">}</span>
+<span class="token punctuation">)</span>
+
+<span class="token keyword">const</span> allowed <span class="token operator">=</span> <span class="token keyword">await</span> vm<span class="token punctuation">.</span><span class="token function">run</span><span class="token punctuation">(</span>ast<span class="token punctuation">,</span> <span class="token punctuation">{</span> id<span class="token operator">:</span> <span class="token string">'r1'</span> <span class="token punctuation">}</span><span class="token punctuation">,</span> <span class="token punctuation">{</span>
+  context<span class="token operator">:</span> <span class="token punctuation">{</span> user<span class="token operator">:</span> <span class="token punctuation">{</span> id<span class="token operator">:</span> <span class="token string">'u-123'</span><span class="token punctuation">,</span> permissions<span class="token operator">:</span> <span class="token punctuation">[</span><span class="token string">'records:read'</span><span class="token punctuation">]</span> <span class="token punctuation">}</span> <span class="token punctuation">}</span><span class="token punctuation">,</span>
+<span class="token punctuation">}</span><span class="token punctuation">)</span>
+<span class="token builtin">console</span><span class="token punctuation">.</span><span class="token function">log</span><span class="token punctuation">(</span>allowed<span class="token punctuation">.</span>result<span class="token punctuation">)</span> <span class="token comment">// { row: { id: 'r1', owner: 'u-123' } }</span>
+
+<span class="token keyword">const</span> denied <span class="token operator">=</span> <span class="token keyword">await</span> vm<span class="token punctuation">.</span><span class="token function">run</span><span class="token punctuation">(</span>ast<span class="token punctuation">,</span> <span class="token punctuation">{</span> id<span class="token operator">:</span> <span class="token string">'r1'</span> <span class="token punctuation">}</span><span class="token punctuation">,</span> <span class="token punctuation">{</span>
+  context<span class="token operator">:</span> <span class="token punctuation">{</span> user<span class="token operator">:</span> <span class="token punctuation">{</span> id<span class="token operator">:</span> <span class="token string">'u-456'</span><span class="token punctuation">,</span> permissions<span class="token operator">:</span> <span class="token punctuation">[</span><span class="token punctuation">]</span> <span class="token punctuation">}</span> <span class="token punctuation">}</span><span class="token punctuation">,</span>
+<span class="token punctuation">}</span><span class="token punctuation">)</span>
+<span class="token builtin">console</span><span class="token punctuation">.</span><span class="token function">log</span><span class="token punctuation">(</span>denied<span class="token punctuation">.</span>error<span class="token punctuation">.</span>message<span class="token punctuation">)</span> <span class="token comment">// not allowed to read records</span>
+</code></pre>
+<p>Passing <code>{ atoms: vm.atoms }</code> to <code>transpile</code> lets it check calls to <code>readRecord</code> the way it
+checks core atoms. The VM itself reads a few <code>context</code> keys, all for <code>httpFetch</code>&#39;s policy; they
+are listed in <a href="/ajs-host/#fetch-policy">Fetch policy</a>.</p>
+<h3 id="streaming-partial-results">Streaming partial results</h3>
+<p><code>vm.run</code> returns once, when the agent finishes. To send results while it runs, give it an atom
+that calls a callback from <code>context</code>:</p>
+<pre><code class="language-typescript" data-highlighted><span class="token keyword">import</span> <span class="token punctuation">{</span> transpile <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'tjs-lang/lang'</span>
+<span class="token keyword">import</span> <span class="token punctuation">{</span> AgentVM<span class="token punctuation">,</span> defineAtom <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'tjs-lang/vm-ast'</span>
+<span class="token keyword">import</span> <span class="token punctuation">{</span> s <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'tjs-lang/schema'</span>
+
+<span class="token keyword">const</span> emit <span class="token operator">=</span> <span class="token function">defineAtom</span><span class="token punctuation">(</span>
+  <span class="token string">'emit'</span><span class="token punctuation">,</span>
+  s<span class="token punctuation">.</span><span class="token function">object</span><span class="token punctuation">(</span><span class="token punctuation">{</span> data<span class="token operator">:</span> s<span class="token punctuation">.</span><span class="token builtin">any</span> <span class="token punctuation">}</span><span class="token punctuation">)</span><span class="token punctuation">,</span>
+  s<span class="token punctuation">.</span>null<span class="token punctuation">,</span>
+  <span class="token keyword">async</span> <span class="token punctuation">(</span><span class="token punctuation">{</span> data <span class="token punctuation">}</span><span class="token punctuation">,</span> ctx<span class="token punctuation">)</span> <span class="token operator">=></span> <span class="token punctuation">{</span>
+    <span class="token keyword">await</span> ctx<span class="token punctuation">.</span>context<span class="token operator">?.</span>onChunk<span class="token operator">?.</span><span class="token punctuation">(</span>data<span class="token punctuation">)</span>
+    <span class="token keyword">return</span> <span class="token keyword">null</span>
+  <span class="token punctuation">}</span>
+<span class="token punctuation">)</span>
+
+<span class="token keyword">const</span> vm <span class="token operator">=</span> <span class="token keyword">new</span> <span class="token class-name">AgentVM</span><span class="token punctuation">(</span><span class="token punctuation">{</span> emit <span class="token punctuation">}</span><span class="token punctuation">)</span>
+<span class="token keyword">const</span> <span class="token punctuation">{</span> ast <span class="token punctuation">}</span> <span class="token operator">=</span> <span class="token function">transpile</span><span class="token punctuation">(</span>
+  <span class="token template-string"><span class="token template-punctuation string">`</span><span class="token string">function countdown({ from: 3 }) {
+    let n = from
+    while (n > 0) {
+      emit({ data: { n } })
+      n -= 1
+    }
+    return { done: true }
+  }</span><span class="token template-punctuation string">`</span></span><span class="token punctuation">,</span>
+  <span class="token punctuation">{</span> atoms<span class="token operator">:</span> vm<span class="token punctuation">.</span>atoms <span class="token punctuation">}</span>
+<span class="token punctuation">)</span>
+
+<span class="token keyword">const</span> chunks <span class="token operator">=</span> <span class="token punctuation">[</span><span class="token punctuation">]</span>
+<span class="token keyword">const</span> run <span class="token operator">=</span> <span class="token keyword">await</span> vm<span class="token punctuation">.</span><span class="token function">run</span><span class="token punctuation">(</span>ast<span class="token punctuation">,</span> <span class="token punctuation">{</span> from<span class="token operator">:</span> <span class="token number">3</span> <span class="token punctuation">}</span><span class="token punctuation">,</span> <span class="token punctuation">{</span>
+  context<span class="token operator">:</span> <span class="token punctuation">{</span> <span class="token function-variable function">onChunk</span><span class="token operator">:</span> <span class="token punctuation">(</span>data<span class="token punctuation">)</span> <span class="token operator">=></span> chunks<span class="token punctuation">.</span><span class="token function">push</span><span class="token punctuation">(</span>data<span class="token punctuation">)</span> <span class="token punctuation">}</span><span class="token punctuation">,</span>
+<span class="token punctuation">}</span><span class="token punctuation">)</span>
+<span class="token builtin">console</span><span class="token punctuation">.</span><span class="token function">log</span><span class="token punctuation">(</span>chunks<span class="token punctuation">,</span> run<span class="token punctuation">.</span>result<span class="token punctuation">)</span> <span class="token comment">// [{ n: 3 }, { n: 2 }, { n: 1 }] { done: true }</span>
+</code></pre>
+<p>The agent writes <code>emit(...)</code> without <code>await</code>, but the VM waits for every atom call to finish
+before the next step, so chunks arrive in order. In a server, <code>onChunk</code> would write to the
+response (<code>res.write(JSON.stringify(data) + &#39;\n&#39;)</code>). The atom&#39;s input has crossed the membrane,
+so the callback receives a plain copy, never a live object from inside the agent.</p>
+<h2 id="5-stored-procedures">5. Stored procedures</h2>
+<p>The <code>storeProcedure</code> atom stores an AST and returns a token, a string like
+<code>proc_6f1c…</code> (<code>proc_</code> plus a random UUID). A token can be run anywhere an AST can: by the host
+with <code>vm.run(token, args)</code>, or by an agent with <code>agentRun({ agentId: token, input })</code>. That lets
+behaviour be passed around as a string, the way a function pointer would be.</p>
+<pre><code class="language-typescript" data-highlighted><span class="token keyword">import</span> <span class="token punctuation">{</span> transpile <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'tjs-lang/lang'</span>
+<span class="token keyword">import</span> <span class="token punctuation">{</span> AgentVM <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'tjs-lang/vm-ast'</span>
+
+<span class="token keyword">const</span> vm <span class="token operator">=</span> <span class="token keyword">new</span> <span class="token class-name">AgentVM</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+<span class="token keyword">const</span> double <span class="token operator">=</span> <span class="token function">transpile</span><span class="token punctuation">(</span><span class="token template-string"><span class="token template-punctuation string">`</span><span class="token string">function double({ n: 0 }) { return { n: n * 2 } }</span><span class="token template-punctuation string">`</span></span><span class="token punctuation">)</span><span class="token punctuation">.</span>ast
+
+<span class="token comment">// An agent that registers a handler and hands back its token.</span>
+<span class="token comment">// handler has no example value: it accepts anything, here an AST passed as plain JSON.</span>
+<span class="token keyword">const</span> register <span class="token operator">=</span> <span class="token function">transpile</span><span class="token punctuation">(</span><span class="token template-string"><span class="token template-punctuation string">`</span><span class="token string">
+  function register({ handler }) {
+    const token = storeProcedure({ ast: handler, ttl: 300000 })
+    return { token }
+  }</span><span class="token template-punctuation string">`</span></span><span class="token punctuation">)</span><span class="token punctuation">.</span>ast
+
+<span class="token comment">// An agent that runs whichever handler it is given.</span>
+<span class="token comment">// 'proc_' is only an example value: it says "a string".</span>
+<span class="token keyword">const</span> dispatch <span class="token operator">=</span> <span class="token function">transpile</span><span class="token punctuation">(</span><span class="token template-string"><span class="token template-punctuation string">`</span><span class="token string">
+  function dispatch({ handler: 'proc_', value: 0 }) {
+    const out = agentRun({ agentId: handler, input: { n: value } })
+    return { answer: out.n }
+  }</span><span class="token template-punctuation string">`</span></span><span class="token punctuation">)</span><span class="token punctuation">.</span>ast
+
+<span class="token keyword">const</span> <span class="token punctuation">{</span> token <span class="token punctuation">}</span> <span class="token operator">=</span> <span class="token punctuation">(</span><span class="token keyword">await</span> vm<span class="token punctuation">.</span><span class="token function">run</span><span class="token punctuation">(</span>register<span class="token punctuation">,</span> <span class="token punctuation">{</span> handler<span class="token operator">:</span> double <span class="token punctuation">}</span><span class="token punctuation">)</span><span class="token punctuation">)</span><span class="token punctuation">.</span>result
+
+<span class="token builtin">console</span><span class="token punctuation">.</span><span class="token function">log</span><span class="token punctuation">(</span><span class="token punctuation">(</span><span class="token keyword">await</span> vm<span class="token punctuation">.</span><span class="token function">run</span><span class="token punctuation">(</span>token<span class="token punctuation">,</span> <span class="token punctuation">{</span> n<span class="token operator">:</span> <span class="token number">21</span> <span class="token punctuation">}</span><span class="token punctuation">)</span><span class="token punctuation">)</span><span class="token punctuation">.</span>result<span class="token punctuation">)</span> <span class="token comment">// { n: 42 }</span>
+<span class="token builtin">console</span><span class="token punctuation">.</span><span class="token function">log</span><span class="token punctuation">(</span><span class="token punctuation">(</span><span class="token keyword">await</span> vm<span class="token punctuation">.</span><span class="token function">run</span><span class="token punctuation">(</span>dispatch<span class="token punctuation">,</span> <span class="token punctuation">{</span> handler<span class="token operator">:</span> token<span class="token punctuation">,</span> value<span class="token operator">:</span> <span class="token number">5</span> <span class="token punctuation">}</span><span class="token punctuation">)</span><span class="token punctuation">)</span><span class="token punctuation">.</span>result<span class="token punctuation">)</span> <span class="token comment">// { answer: 10 }</span>
+</code></pre>
+<p>An AST is plain JSON, so it is a legal run argument: it crosses the membrane like any other
+data.</p>
+<p>How the store behaves:</p>
+<ul>
+<li><strong>It is in memory, per process.</strong> Tokens do not survive a restart and are not shared between
+processes or machines. The store is <code>procedureStore</code>, a <code>Map</code> exported from the VM, so a host
+can inspect it or clear it.</li>
+<li><strong>Entries expire.</strong> The default <code>ttl</code> is one hour (3,600,000 ms). Running an expired token
+fails with <code>Procedure expired</code>. <code>releaseProcedure({ token })</code> deletes one early and returns
+whether it existed; <code>clearExpiredProcedures()</code> sweeps expired entries and returns how many it
+removed.</li>
+<li><strong>Size is capped.</strong> An AST over <code>maxSize</code> bytes of JSON is refused; the default is 100 KB, and
+<code>storeProcedure({ ast, maxSize })</code> sets another. The AST&#39;s root must have an <code>op</code> field (every
+AST from the transpiler or the builder has one); anything else is refused as <code>Invalid AST</code>.</li>
+<li><strong>The format is checked twice:</strong> when the AST is stored and again when the token is run, so an
+AST this build cannot read fails at the door, not later in someone else&#39;s run.</li>
+<li><strong>A token is a capability to run code, not to gain privileges.</strong> The stored AST runs with the
+capabilities, fuel and quotas of whoever runs the token, never of whoever stored it. Tokens are
+random, so they cannot be enumerated, but anyone holding one can run it in the same process.</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>Atom</th>
+<th>Base fuel</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>storeProcedure</code></td>
+<td>1</td>
+<td>plus copying the AST, charged by its size (<a href="/vm-budgets/">VM budgets</a>)</td>
+</tr>
+<tr>
+<td><code>releaseProcedure</code></td>
+<td>0.1</td>
+<td></td>
+</tr>
+<tr>
+<td><code>clearExpiredProcedures</code></td>
+<td>0.5</td>
+<td></td>
+</tr>
+</tbody></table>
+<h2 id="6-sub-agents-and-whose-budget-they-spend">6. Sub-agents and whose budget they spend</h2>
+<p><code>agentRun({ agentId, input })</code> runs another agent, which sees only <code>input</code>. What <code>agentId</code> is
+decides where it runs:</p>
+<ul>
+<li><strong>An AST, or a string starting with <code>proc_</code></strong> (a stored-procedure token) runs inside the
+caller&#39;s run. It spends the caller&#39;s fuel, counts against the caller&#39;s quotas, and uses the
+caller&#39;s capabilities. A sub-agent that loops forever runs the caller out of fuel; it cannot
+escape the budget.</li>
+<li><strong>Any other string</strong> (usually a name) goes to the host&#39;s <code>agent</code> capability, whose minimal shape
+is <code>{ agent: { run: async (agentId, input) =&gt; result } }</code>. That is typically a new <code>vm.run</code>,
+with a fresh fuel budget and fresh quotas that the host chooses. Without an <code>agent</code> capability,
+the call fails with <code>Capability &#39;agent.run&#39; missing</code>.</li>
+</ul>
+<p>An inline sub-agent&#39;s declared parameters and result are <strong>not</strong> checked: steps 6 and 8 of a run
+happen only in <code>vm.run</code>. A stored <code>function double({ n: 0 }): { n: 0 }</code> run through <code>agentRun</code>
+with <code>{ n: &#39;x&#39; }</code> runs and returns whatever it computes. If a sub-agent&#39;s contract matters, check
+its result in the caller, or serve it through the <code>agent</code> capability with its own <code>vm.run</code>.</p>
+<p>So the host decides how much a named sub-agent may spend. The worked example of holding one quota
+across a whole call tree is in <a href="/ajs-host/#quotas-across-nested-runs">Quotas across nested runs</a>;
+composition patterns (fan-out, pipelines, workers) are in
+<a href="/patterns/#composing-agents">Composing Agents</a>.</p>
+<h2 id="7-runs-are-not-transactions">7. Runs are not transactions</h2>
+<p>If an agent fails part way through, what it already did through a capability stays done. The VM
+has no rollback, because it cannot undo a write it does not own:</p>
+<pre><code class="language-typescript" data-highlighted><span class="token keyword">import</span> <span class="token punctuation">{</span> transpile <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'tjs-lang/lang'</span>
+<span class="token keyword">import</span> <span class="token punctuation">{</span> AgentVM <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'tjs-lang/vm-ast'</span>
+
+<span class="token keyword">const</span> vm <span class="token operator">=</span> <span class="token keyword">new</span> <span class="token class-name">AgentVM</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+<span class="token keyword">const</span> <span class="token punctuation">{</span> ast <span class="token punctuation">}</span> <span class="token operator">=</span> <span class="token function">transpile</span><span class="token punctuation">(</span><span class="token template-string"><span class="token template-punctuation string">`</span><span class="token string">
+  function transfer({ amount: 0 }) {
+    storeSet({ key: 'debited', value: amount })
+    if (amount > 100) {
+      Error('limit exceeded') // AJS has no throw: calling Error(...) fails the run
+    }
+    storeSet({ key: 'credited', value: amount })
+    return { ok: true }
+  }</span><span class="token template-punctuation string">`</span></span><span class="token punctuation">)</span>
+
+<span class="token comment">// The smallest store capability: async get and set.</span>
+<span class="token keyword">const</span> data <span class="token operator">=</span> <span class="token keyword">new</span> <span class="token class-name">Map</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+<span class="token keyword">const</span> store <span class="token operator">=</span> <span class="token punctuation">{</span>
+  <span class="token function-variable function">get</span><span class="token operator">:</span> <span class="token keyword">async</span> <span class="token punctuation">(</span>key<span class="token punctuation">)</span> <span class="token operator">=></span> data<span class="token punctuation">.</span><span class="token function">get</span><span class="token punctuation">(</span>key<span class="token punctuation">)</span><span class="token punctuation">,</span>
+  <span class="token function-variable function">set</span><span class="token operator">:</span> <span class="token keyword">async</span> <span class="token punctuation">(</span>key<span class="token punctuation">,</span> value<span class="token punctuation">)</span> <span class="token operator">=></span> <span class="token punctuation">{</span>
+    data<span class="token punctuation">.</span><span class="token function">set</span><span class="token punctuation">(</span>key<span class="token punctuation">,</span> value<span class="token punctuation">)</span>
+  <span class="token punctuation">}</span><span class="token punctuation">,</span>
+<span class="token punctuation">}</span>
+
+<span class="token keyword">const</span> run <span class="token operator">=</span> <span class="token keyword">await</span> vm<span class="token punctuation">.</span><span class="token function">run</span><span class="token punctuation">(</span>ast<span class="token punctuation">,</span> <span class="token punctuation">{</span> amount<span class="token operator">:</span> <span class="token number">500</span> <span class="token punctuation">}</span><span class="token punctuation">,</span> <span class="token punctuation">{</span> capabilities<span class="token operator">:</span> <span class="token punctuation">{</span> store <span class="token punctuation">}</span> <span class="token punctuation">}</span><span class="token punctuation">)</span>
+<span class="token builtin">console</span><span class="token punctuation">.</span><span class="token function">log</span><span class="token punctuation">(</span>run<span class="token punctuation">.</span>error<span class="token punctuation">.</span>message<span class="token punctuation">,</span> Object<span class="token punctuation">.</span><span class="token function">fromEntries</span><span class="token punctuation">(</span>data<span class="token punctuation">)</span><span class="token punctuation">)</span>
+<span class="token comment">// limit exceeded { debited: 500 }</span>
+</code></pre>
+<p>When several writes must succeed or fail together, make that one capability call that the host
+performs atomically (a <code>transfer</code> atom that runs a database transaction), rather than a sequence
+the agent drives. How <code>Error(...)</code> and <code>try</code>/<code>catch</code> work is in <a href="/DOCS-AJS/#errors">Errors</a>.</p>
+<h2 id="8-dependencies-and-size">8. Dependencies and size</h2>
+<p><code>tjs-lang/vm-ast</code> needs one package at runtime, <code>tosijs-schema</code> (<code>^1.12.0</code>), for schema
+validation. 1.12 is the floor because it marks its schema builders, so tjs-lang can tell a
+builder from a plain object that happens to have a <code>schema</code> key. The transpiler adds <code>acorn</code>,
+the JavaScript parser. The package as a whole also ships <code>acorn-walk</code> (for the linter and the
+predicate verifier) and <code>acorn-loose</code> (so editor tooling can read half-typed code). Between them
+they pull in nothing else: <code>acorn-walk</code> and <code>acorn-loose</code> depend only on <code>acorn</code>, and <code>acorn</code> and
+<code>tosijs-schema</code> have no dependencies.</p>
+<p>Sizes, measured on the 2026-11-05 build with <code>tosijs-schema</code> left external: <code>tjs-lang/vm-ast</code>
+is about 137 KB minified (43 KB gzipped); <code>tjs-lang/vm</code>, which adds the transpiler and acorn,
+is about 324 KB (98 KB gzipped).</p>
+<h2 id="further-reading">Further reading</h2>
+<ul>
+<li><a href="/ajs-host/">Embedding the AJS VM</a>: run options, capabilities, quotas, tracing.</li>
+<li><a href="/vm-budgets/">VM budgets</a>: how fuel and the heap ceiling are measured.</li>
+<li><a href="/universal-endpoint/">The universal endpoint</a>: the same agent and atoms running in a browser and on a server, under one security model.</li>
+</ul>
+
+  </article>
+  <nav class="doc-nav" aria-label="Documentation">
+  <ul>
+    <li><a class="doc-link" href="./">TJS Platform</a></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-learn-to-program" aria-label="Learn to Program"></button><a class="doc-link" href="learn-to-program/">Learn to Program</a></div>
+    <ul id="tosi-nav-learn-to-program">
+      <li><a class="doc-link" href="how-this-book-works/">How This Book Works</a></li>
+      <li><a class="doc-link" href="hello-screen/">Hello, Screen</a></li>
+      <li><a class="doc-link" href="values-and-names/">Values and Names</a></li>
+      <li><a class="doc-link" href="functions/">Functions</a></li>
+      <li><a class="doc-link" href="checking-your-work/">Checking Your Work</a></li>
+      <li><a class="doc-link" href="decisions/">Decisions</a></li>
+      <li><a class="doc-link" href="repetition/">Repetition</a></li>
+      <li><a class="doc-link" href="lists/">Lists</a></li>
+      <li><a class="doc-link" href="things-with-parts/">Things with Parts</a></li>
+      <li><a class="doc-link" href="responding-to-the-reader/">Responding to the Reader</a></li>
+      <li><a class="doc-link" href="when-things-go-wrong/">When Things Go Wrong</a></li>
+      <li><a class="doc-link" href="things-that-take-time/">Things That Take Time</a></li>
+      <li><a class="doc-link" href="a-calculator/">A Calculator</a></li>
+      <li><a class="doc-link" href="recursion/">Recursion</a></li>
+      <li><a class="doc-link" href="time-and-events/">Time and Events</a></li>
+      <li><a class="doc-link" href="tetris/">Tetris</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs" aria-label="TJS: Typed JavaScript"></button><a class="doc-link" href="tjs/">TJS: Typed JavaScript</a></div>
+    <ul id="tosi-nav-tjs">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-examples" aria-label="TJS Interactive Examples"></button><a class="doc-link" href="tjs-examples/">TJS Interactive Examples</a></div>
+      <ul id="tosi-nav-tjs-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-featured" aria-label="Featured"></button><a class="doc-link" href="tjs-featured/">Featured</a></div>
+        <ul id="tosi-nav-tjs-featured">
+          <li><a class="doc-link" href="wasm-starfield/">Starfield</a></li>
+          <li><a class="doc-link" href="tjs-grammar-demo/">TJS Grammar Reference</a></li>
+          <li><a class="doc-link" href="wasm-vector-search/">Vector Search Benchmark</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-basics" aria-label="Basics"></button><a class="doc-link" href="tjs-basics/">Basics</a></div>
+        <ul id="tosi-nav-tjs-basics">
+          <li><a class="doc-link" href="hello-tjs/">Hello TJS</a></li>
+          <li><a class="doc-link" href="required-vs-optional/">Required vs Optional</a></li>
+          <li><a class="doc-link" href="object-types/">Object Types</a></li>
+          <li><a class="doc-link" href="array-types/">Array Types</a></li>
+          <li><a class="doc-link" href="given-dispatch/">Control Flow: given</a></li>
+          <li><a class="doc-link" href="dictionary-defaults-example/">Dictionary Defaults</a></li>
+          <li><a class="doc-link" href="const-and-bang/">const! and Bang Access</a></li>
+          <li><a class="doc-link" href="honest-equality/">Honest Equality</a></li>
+          <li><a class="doc-link" href="polymorphic-functions/">Polymorphic Functions</a></li>
+          <li><a class="doc-link" href="js-footgun-fixes/">JS Footgun Fixes</a></li>
+          <li><a class="doc-link" href="polymorphic-constructors/">Polymorphic Constructors</a></li>
+          <li><a class="doc-link" href="safety-validation/">Safety &amp; Validation</a></li>
+          <li><a class="doc-link" href="better-classes/">Better Classes</a></li>
+          <li><a class="doc-link" href="local-extensions/">Local Class Extensions</a></li>
+          <li><a class="doc-link" href="safer-code/">What .tjs Refuses</a></li>
+          <li><a class="doc-link" href="built-in-types/">Built-in Types and Dates</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-patterns" aria-label="Patterns"></button><a class="doc-link" href="tjs-patterns/">Patterns</a></div>
+        <ul id="tosi-nav-tjs-patterns">
+          <li><a class="doc-link" href="running-tjs/">Running TJS: Files, the CLI and Bundlers</a></li>
+          <li><a class="doc-link" href="higher-order-functions/">Higher-Order Functions</a></li>
+          <li><a class="doc-link" href="async-functions/">Async Functions</a></li>
+          <li><a class="doc-link" href="error-handling/">Error Handling</a></li>
+          <li><a class="doc-link" href="error-history/">Flight Recorder</a></li>
+          <li><a class="doc-link" href="schema-validation/">Types at Runtime</a></li>
+          <li><a class="doc-link" href="date-formatting-with-import/">Date Formatting (with import)</a></li>
+          <li><a class="doc-link" href="local-module-imports/">Local Module Imports</a></li>
+          <li><a class="doc-link" href="lodash-utilities-with-import/">Lodash Utilities (with import)</a></li>
+          <li><a class="doc-link" href="wasm-basics/">Inline WASM</a></li>
+          <li><a class="doc-link" href="wasm-simd/">WASM SIMD</a></li>
+          <li><a class="doc-link" href="wasm-memory/">WASM Memory</a></li>
+          <li><a class="doc-link" href="wasm-functions/">WASM Functions (reusable kernels)</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-advanced" aria-label="Advanced"></button><a class="doc-link" href="tjs-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-tjs-advanced">
+          <li><a class="doc-link" href="the-universal-endpoint/">The Universal Endpoint</a></li>
+          <li><a class="doc-link" href="inline-tests-test-private-functions/">Inline Tests: Test Private Functions</a></li>
+          <li><a class="doc-link" href="predicate-types/">Predicate Types</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-fullstack" aria-label="Full Stack"></button><a class="doc-link" href="tjs-fullstack/">Full Stack</a></div>
+        <ul id="tosi-nav-tjs-fullstack">
+          <li><a class="doc-link" href="full-stack-demo-user-service/">Full-Stack Demo: User Service</a></li>
+          <li><a class="doc-link" href="full-stack-demo-client-app/">Full-Stack Demo: Client App</a></li>
+          <li><a class="doc-link" href="full-stack-demo-todo-api/">Full-Stack Demo: Todo API</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-unbundled" aria-label="Unbundled"></button><a class="doc-link" href="tjs-unbundled/">Unbundled</a></div>
+        <ul id="tosi-nav-tjs-unbundled">
+          <li><a class="doc-link" href="react-todo-comparison/">React Todo (Comparison)</a></li>
+          <li><a class="doc-link" href="tosijs-todo/">tosijs Todo App</a></li>
+          <li><a class="doc-link" href="cdn-hints/">CDN Hints (overriding the default)</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-wasmlib" aria-label="WASM Libraries"></button><a class="doc-link" href="tjs-wasmlib/">WASM Libraries</a></div>
+        <ul id="tosi-nav-tjs-wasmlib">
+          <li><a class="doc-link" href="wasm-library-author/">WASM Library: SIMD Linalg</a></li>
+          <li><a class="doc-link" href="wasm-library-consumer/">Using a WASM Library</a></li>
+        </ul></li>
+      </ul></li>
+      <li><a class="doc-link" href="DOCS-TJS/">TJS: Typed JavaScript</a></li>
+      <li><a class="doc-link" href="TJS-FOR-JS/">TJS for JavaScript Programmers</a></li>
+      <li><a class="doc-link" href="footguns/">JS Footguns That TJS Quietly Fixes</a></li>
+      <li><a class="doc-link" href="DOCS-WASM/">WASM in TJS</a></li>
+      <li><a class="doc-link" href="WASM-QUICKSTART/">WASM Quick Start</a></li>
+      <li><a class="doc-link" href="playground-imports/">Import Resolver</a></li>
+      <li><a class="doc-link" href="tosijs-schema/">Context: Working with tosijs-schema</a></li>
+      <li><a class="doc-link" href="performance/">TJS Performance Guide</a></li>
+    </ul></li>
+    <li class="nav-branch -open"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="true" aria-controls="tosi-nav-ajs" aria-label="AJS: Code That Travels to Data"></button><a class="doc-link" href="ajs/">AJS: Code That Travels to Data</a></div>
+    <ul id="tosi-nav-ajs">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-writing-agents" aria-label="Writing Agents"></button><a class="doc-link" href="writing-agents/">Writing Agents</a></div>
+      <ul id="tosi-nav-writing-agents">
+        <li><a class="doc-link" href="ajs-first-agent/">A First Agent</a></li>
+        <li><a class="doc-link" href="ajs-values/">Values and Expressions</a></li>
+        <li><a class="doc-link" href="ajs-calling-atoms/">Calling Atoms</a></li>
+        <li><a class="doc-link" href="ajs-control-flow/">Decisions, Loops and Helpers</a></li>
+        <li><a class="doc-link" href="ajs-errors/">When Things Fail</a></li>
+        <li><a class="doc-link" href="ajs-contracts/">Contracts</a></li>
+        <li><a class="doc-link" href="ajs-limits/">Limits</a></li>
+      </ul></li>
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-examples" aria-label="AJS Examples"></button><a class="doc-link" href="ajs-examples/">AJS Examples</a></div>
+      <ul id="tosi-nav-ajs-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-featured" aria-label="Start Here: Two AJS Examples"></button><a class="doc-link" href="ajs-featured/">Start Here: Two AJS Examples</a></div>
+        <ul id="tosi-nav-ajs-featured">
+          <li><a class="doc-link" href="llm-api-data/">LLM + API Data</a></li>
+          <li><a class="doc-link" href="fuel-limits/">Fuel Limits</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-basics" aria-label="Basics"></button><a class="doc-link" href="ajs-basics/">Basics</a></div>
+        <ul id="tosi-nav-ajs-basics">
+          <li><a class="doc-link" href="hello-world/">Hello World</a></li>
+          <li><a class="doc-link" href="math-operations/">Math Operations</a></li>
+          <li><a class="doc-link" href="conditional-logic/">Conditional Logic</a></li>
+          <li><a class="doc-link" href="loop-filter/">Loop &amp; Filter</a></li>
+          <li><a class="doc-link" href="string-processing/">String Processing</a></li>
+          <li><a class="doc-link" href="json-processing/">JSON Processing</a></li>
+          <li><a class="doc-link" href="ajs-error-handling/">Error Handling</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-api" aria-label="Agents that call APIs"></button><a class="doc-link" href="ajs-api/">Agents that call APIs</a></div>
+        <ul id="tosi-nav-ajs-api">
+          <li><a class="doc-link" href="weather-api/">Weather API</a></li>
+          <li><a class="doc-link" href="itunes-search/">iTunes Search</a></li>
+          <li><a class="doc-link" href="github-repos/">GitHub Repos</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-llm" aria-label="LLMs"></button><a class="doc-link" href="ajs-llm/">LLMs</a></div>
+        <ul id="tosi-nav-ajs-llm">
+          <li><a class="doc-link" href="llm-chat/">LLM Chat</a></li>
+          <li><a class="doc-link" href="llm-summarizer/">LLM Summarizer</a></li>
+          <li><a class="doc-link" href="llm-structured-output/">LLM Structured Output</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-advanced" aria-label="Advanced"></button><a class="doc-link" href="ajs-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-ajs-advanced">
+          <li><a class="doc-link" href="llm-with-tool/">LLM with Tool</a></li>
+          <li><a class="doc-link" href="multi-agent-pipeline/">Multi-Agent Pipeline</a></li>
+          <li><a class="doc-link" href="vision-ocr/">Vision: OCR</a></li>
+          <li><a class="doc-link" href="vision-classification/">Vision: Classification</a></li>
+          <li><a class="doc-link" href="llm-code-solver/">LLM Code Solver</a></li>
+          <li><a class="doc-link" href="llm-code-generator/">LLM Code Generator</a></li>
+        </ul></li>
+      </ul></li>
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-embedding-the-vm" aria-label="Embedding the VM"></button><a class="doc-link" href="embedding-the-vm/">Embedding the VM</a></div>
+      <ul id="tosi-nav-embedding-the-vm">
+        <li><a class="doc-link" href="ajs-host/">Embedding the AJS VM</a></li>
+        <li><a class="doc-link" href="ajs-capabilities/">Capabilities and Custom Atoms</a></li>
+        <li><a class="doc-link" href="safe-eval/">Safe Eval</a></li>
+        <li><a class="doc-link" href="ajs-sandbox/">The Sandbox</a></li>
+      </ul></li>
+      <li><a class="doc-link" href="vm-budgets/">VM budgets: fuel, memory and boundary limits</a></li>
+      <li><a class="doc-link" href="ajs-native-vm/">AJS Native VM (Rust → wasm): the planned 1.0 VM</a></li>
+      <li><a class="doc-link" href="pattern/">Pattern: the planned replacement for regex in AJS</a></li>
+      <li><a class="doc-link" href="universal-endpoint/">The universal endpoint: isomorphic atoms, one security model</a></li>
+      <li><a class="doc-link" href="runtime/">seq (Sequence)</a></li>
+      <li><a class="doc-link" href="ajs-llm-prompt/">AJS LLM System Prompt</a></li>
+      <li><a class="doc-link" href="index/">Store Module</a></li>
+      <li><a class="doc-link" href="patterns/">AJS Patterns</a></li>
+      <li><a class="doc-link" href="interface/">Store Interface</a></li>
+      <li><a class="doc-link" href="memory/">In-Memory Store</a></li>
+      <li><a class="doc-link" href="indexeddb/">IndexedDB Store</a></li>
+      <li><a class="doc-link" href="ajs-lean-spec/">A Lean 4 specification of the AJS VM</a></li>
+      <li><a class="doc-link current" href="CONTEXT/" aria-current="page">The AJS VM: Technical Context</a></li>
+      <li><a class="doc-link" href="DOCS-AJS/">The AJS Language</a></li>
+      <li><a class="doc-link" href="ajs-atoms/">Atom Reference</a></li>
+      <li><a class="doc-link" href="mlx-setup/">Local models with MLX</a></li>
+      <li><a class="doc-link" href="lm-studio-setup/">Running a local model (LM Studio)</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-typescript-good-bad-ugly" aria-label="TypeScript: The Good, the Bad, and the Ugly"></button><a class="doc-link" href="typescript-good-bad-ugly/">TypeScript: The Good, the Bad, and the Ugly</a></div>
+    <ul id="tosi-nav-typescript-good-bad-ugly">
+      <li><a class="doc-link" href="tjs-vs-typescript/">TJS vs TypeScript vs JavaScript</a></li>
+      <li><a class="doc-link" href="generic-dts-design/">Generic .d.ts Emission: Design Notes</a></li>
+      <li><a class="doc-link" href="postmortem-ts-emitter/">Post-mortem: we spent nearly eight months testing TypeScript's compiler</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-TJS-FOR-TS" aria-label="TJS for TypeScript Programmers"></button><a class="doc-link" href="TJS-FOR-TS/">TJS for TypeScript Programmers</a></div>
+    <ul id="tosi-nav-TJS-FOR-TS">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-examples" aria-label="TypeScript Examples"></button><a class="doc-link" href="ts-examples/">TypeScript Examples</a></div>
+      <ul id="tosi-nav-ts-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-intro" aria-label="Introduction"></button><a class="doc-link" href="ts-intro/">Introduction</a></div>
+        <ul id="tosi-nav-ts-intro">
+          <li><a class="doc-link" href="ts-hello-typescript/">Hello TypeScript</a></li>
+          <li><a class="doc-link" href="ts-multiple-functions/">Multiple Functions</a></li>
+          <li><a class="doc-link" href="ts-type-transformation/">Type Transformation</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-validation" aria-label="Validation"></button><a class="doc-link" href="ts-validation/">Validation</a></div>
+        <ul id="tosi-nav-ts-validation">
+          <li><a class="doc-link" href="ts-runtime-validation/">Runtime Validation</a></li>
+          <li><a class="doc-link" href="ts-object-validation/">Object Validation</a></li>
+          <li><a class="doc-link" href="ts-optional-parameters/">Optional Parameters</a></li>
+          <li><a class="doc-link" href="ts-embedded-tests/">Embedded Tests</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-patterns" aria-label="Patterns"></button><a class="doc-link" href="ts-patterns/">Patterns</a></div>
+        <ul id="tosi-nav-ts-patterns">
+          <li><a class="doc-link" href="ts-array-operations/">Arrays: Checking Every Element</a></li>
+          <li><a class="doc-link" href="ts-nested-objects/">Nested Objects</a></li>
+          <li><a class="doc-link" href="ts-union-types/">Union Types</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-advanced" aria-label="Advanced"></button><a class="doc-link" href="ts-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-ts-advanced">
+          <li><a class="doc-link" href="ts-generic-functions/">Generic Functions</a></li>
+          <li><a class="doc-link" href="ts-async-functions/">Async Functions</a></li>
+          <li><a class="doc-link" href="ts-classes/">Classes</a></li>
+          <li><a class="doc-link" href="ts-the-full-picture/">The Full Picture: an order handler end to end</a></li>
+        </ul></li>
+      </ul></li>
+      <li><a class="doc-link" href="ts-converting-a-project/">Converting a TypeScript Project</a></li>
+      <li><a class="doc-link" href="ts-json-boundary/">Validating JSON at the Boundary</a></li>
+      <li><a class="doc-link" href="ts-publishing-a-library/">Publishing a TJS Library to TypeScript</a></li>
+      <li><a class="doc-link" href="ts-from-zod/">Replacing Zod, io-ts and Ajv</a></li>
+      <li><a class="doc-link" href="ts-build-and-tooling/">Build, CI and Editors</a></li>
+      <li><a class="doc-link" href="going-back/">Going Back</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-the-tjs-language" aria-label="The TJS Language"></button><a class="doc-link" href="the-tjs-language/">The TJS Language</a></div>
+    <ul id="tosi-nav-the-tjs-language">
+      <li><a class="doc-link" href="why-tjs/">Why TJS</a></li>
+      <li><a class="doc-link" href="declarations/">Declarations</a></li>
+      <li><a class="doc-link" href="dictionary-defaults/">Dictionary Defaults</a></li>
+      <li><a class="doc-link" href="type-identity/">Type identity: who answers "does this value satisfy this type?"</a></li>
+      <li><a class="doc-link" href="runtime-fusion/">Runtime fusion: what may be shared between TJS modules, and what may not</a></li>
+      <li><a class="doc-link" href="type-system-north-star/">North star: JSON-Schema + predicates as the single source of truth for types</a></li>
+      <li><a class="doc-link" href="shared-runtime/">One runtime for many TJS libraries (proposed spike, after 1.0)</a></li>
+      <li><a class="doc-link" href="predicate-source-format/">The $predicate Source Format</a></li>
+      <li><a class="doc-link" href="function-predicate-design/">FunctionPredicate: Design Notes</a></li>
+      <li><a class="doc-link" href="case-study-switch/">Case study: fixing switch</a></li>
+      <li><a class="doc-link" href="types-by-example/">Types by Example</a></li>
+      <li><a class="doc-link" href="parser-primitives/">Small parsers for the TJS preprocessor</a></li>
+      <li><a class="doc-link" href="ambient-contracts/">Ambient Contracts — probe reality, derive verified predicate contracts</a></li>
+      <li><a class="doc-link" href="native-engine-integration/">Native Engine Integration: TJS in V8 or JavaScriptCore</a></li>
+      <li><a class="doc-link" href="classes-and-dispatch/">Classes and Dispatch</a></li>
+      <li><a class="doc-link" href="safety-markers/">Safety and Validation</a></li>
+      <li><a class="doc-link" href="defaults/">Dictionary Defaults</a></li>
+      <li><a class="doc-link" href="equality/">Equality and the Footguns TJS Removes</a></li>
+      <li><a class="doc-link" href="errors-as-values/">Errors as Values</a></li>
+      <li><a class="doc-link" href="testing/">Testing</a></li>
+      <li><a class="doc-link" href="modules-and-imports/">Modules and Imports</a></li>
+      <li><a class="doc-link" href="inline-wasm/">Inline WebAssembly</a></li>
+      <li><a class="doc-link" href="runtime-configuration/">The Runtime</a></li>
+      <li><a class="doc-link" href="TJS-SYNTAX/">TJS Syntax Reference</a></li>
+      <li><a class="doc-link" href="PRINCIPLES/">Design Principles &amp; Invariants</a></li>
+    </ul></li>
+    <li><a class="doc-link" href="for-programmers/">For Programmers</a></li>
+    <li><a class="doc-link" href="CHANGELOG/">Changelog</a></li>
+    <li><a class="doc-link" href="PLAN/">TJS Roadmap</a></li>
+    <li><a class="doc-link" href="ASSUMPTIONS/">Assumptions ledger</a></li>
+    <li><a class="doc-link" href="MANIFESTO-BUILDER/">Applied Laziness: The "Zero-Infrastructure" Stack</a></li>
+    <li><a class="doc-link" href="MANIFESTO-ENTERPRISE/">Governance: Safe Execution of Untrusted Logic</a></li>
+    <li><a class="doc-link" href="benchmarks/">TJS Benchmarks</a></li>
+  </ul>
+  </nav>
+
+  </tosi-doc-system>
+  <script type="module" src="hydrate-4tnhr4z5.js"></script>
+</body>
+</html>

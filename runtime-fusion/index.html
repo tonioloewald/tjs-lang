@@ -1,0 +1,655 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script>
+    document.documentElement.classList.add('tosi-js')
+    document.addEventListener('click', function (e) {
+      if (customElements.get('tosi-doc-system')) return
+      var b = e.target.closest && e.target.closest('.doc-nav .nav-toggle')
+      if (!b) return
+      var open = b.closest('.nav-branch').classList.toggle('-open')
+      b.setAttribute('aria-expanded', String(open))
+    })
+    try {
+      var p = JSON.parse(localStorage.getItem('tosi-doc-system-prefs') || '{}')
+      var t = p.theme || 'system'
+      if (t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches))
+        document.documentElement.classList.add('darkmode')
+      if (p.highContrast) document.documentElement.classList.add('high-contrast')
+      if (p.style && /^[a-z-]+$/.test(p.style))
+        document.documentElement.classList.add('tosi-style-' + p.style)
+    } catch (e) {}
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="../doc-system.css?v=5c6405a5c87c" data-tosi-doc-system />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Aleo:ital,wght@0,100..900;1,100..900&amp;family=Spline+Sans+Mono:ital,wght@0,300..700;1,300..700&amp;display=swap" />
+  <title>Runtime fusion: what may be shared between TJS modules, and what may not — tjs-lang</title>
+  <meta name="description" content="If you only want to know what to do: leave the default alone unless you build an application bundle out of many TJS modules." />
+  <link rel="canonical" href="https://tjs.tosijs.net/runtime-fusion/" />
+  <link rel="alternate" type="text/markdown" href="index.md" title="Runtime fusion: what may be shared between TJS modules, and what may not — tjs-lang (markdown)" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="tjs-lang" />
+  <meta property="og:title" content="Runtime fusion: what may be shared between TJS modules, and what may not — tjs-lang" />
+  <meta property="og:description" content="If you only want to know what to do: leave the default alone unless you build an application bundle out of many TJS modules." />
+  <meta property="og:url" content="https://tjs.tosijs.net/runtime-fusion/" />
+  <meta property="og:image" content="https://tjs.tosijs.net/tjs-lang-512.png" />
+  <meta property="og:image:width" content="512" />
+  <meta property="og:image:height" content="512" />
+  <meta property="og:image:alt" content="Runtime fusion: what may be shared between TJS modules, and what may not — tjs-lang" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:image" content="https://tjs.tosijs.net/tjs-lang-512.png" />
+  <meta name="twitter:image:alt" content="Runtime fusion: what may be shared between TJS modules, and what may not — tjs-lang" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Runtime fusion: what may be shared between TJS modules, and what may not","description":"If you only want to know what to do: leave the default alone unless you build an application bundle out of many TJS modules.","url":"https://tjs.tosijs.net/runtime-fusion/","inLanguage":"en","image":"https://tjs.tosijs.net/tjs-lang-512.png","dateModified":"2026-11-14T03:46:36+02:00","author":{"@type":"Person","name":"Tonio Loewald"},"isPartOf":{"@type":"WebSite","name":"tjs-lang","url":"https://tjs.tosijs.net/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"The TJS Language","item":"https://tjs.tosijs.net/the-tjs-language/"},{"@type":"ListItem","position":2,"name":"Runtime fusion: what may be shared between TJS modules, and what may not","item":"https://tjs.tosijs.net/runtime-fusion/"}]}</script>
+  <link rel="icon" href="../favicon.svg" />
+<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+<meta name="theme-color" content="#3ea9f5" />
+<style>.logo-mark{border-radius:6px;box-shadow:0 0 0 2px #fff}</style><script>globalThis.__TJS_LOCAL_BASE="/tjs/"</script><script>globalThis.__TOSI_EXAMPLE_POLICY="opt-in"</script><script>globalThis.__TOSI_DIALECTS=["ajs"]</script><script>globalThis.__TOSI_IMPORT_RESOLVER={"prefix":"/lib/","workerUrl":"/import-resolver-worker.js","reloadOnFirstInstall":false}</script>
+</head>
+<body>
+  <tosi-doc-system docs="../docs.json?v=c6ba1fae5700" config="{&quot;projectName&quot;:&quot;tjs-lang&quot;,&quot;projectLinks&quot;:{&quot;github&quot;:&quot;https://github.com/tonioloewald/tjs-lang&quot;,&quot;npm&quot;:&quot;https://www.npmjs.com/package/tjs-lang&quot;},&quot;logo&quot;:&quot;/favicon.svg&quot;,&quot;bookVolumes&quot;:&quot;/epub-volumes.json&quot;,&quot;ebooks&quot;:[{&quot;title&quot;:&quot;tjs-lang&quot;,&quot;url&quot;:&quot;/tjs-lang.epub&quot;},{&quot;title&quot;:&quot;AJS and Safe Eval&quot;,&quot;url&quot;:&quot;/tjs-lang-ajs.epub&quot;},{&quot;title&quot;:&quot;The TJS Programming Language&quot;,&quot;url&quot;:&quot;/tjs-lang-language.epub&quot;},{&quot;title&quot;:&quot;TypeScript: The Good, the Bad, and the Ugly&quot;,&quot;url&quot;:&quot;/tjs-lang-ts.epub&quot;}]}">
+  <article class="doc-content" data-doc="runtime-fusion.md">
+<!--{"parent": "the-tjs-language.md", "order": 7, "book": ["default"]}-->
+<!-- TODO review --><h1 id="runtime-fusion-what-may-be-shared-between-tjs-modules-and-what-may-not">Runtime fusion: what may be shared between TJS modules, and what may not</h1>
+<p><strong>If you only want to know what to do:</strong> leave the default alone unless you build an
+application bundle out of many TJS modules.</p>
+<p>Every emitted <code>.js</code> file carries its own copy of a small runtime (the <strong>inline prelude</strong>): the
+error class, the type-check helpers, and per-file state such as what the file&#39;s <code>extend</code>
+blocks registered. That is why emitted output runs anywhere with no setup, and why a published
+library depends on nothing. The cost is duplication: a bundle of N TJS modules holds N copies,
+and before the fix in §4 it also held N different error classes, so <code>err instanceof MonadicError</code> was false for an error made in another module.</p>
+<p>When you bundle many modules with Bun, <code>tjsPlugin({ sharedPrelude: true })</code> (from
+<code>tjs-lang/bun-build-plugin</code>) makes them share one copy instead; the programmatic spelling is
+<code>tjs(source, { prelude: &#39;import&#39; })</code>. That output imports <code>tjs-lang/prelude</code> and records a
+hash of the exact prelude it was built with; it throws at load if the installed tjs-lang has a
+different prelude (§8, item 4). So use it for your own bundle, never for files you publish. It
+shrinks the code the browser has to parse (about 30% in the measurement below), not the
+compressed download, because gzip already removes most of the duplication. For a handful of
+small modules it is larger: five one-function modules measured larger shared than inline. How
+to set up the plugin is in <a href="../DOCS-TJS.md#module-system">TJS: Typed JavaScript → Module System</a>
+and <a href="../guides/sections/ts-publishing-a-library.md">Publishing a library</a>.</p>
+<p><strong>The rest of this page is the design record, mainly for contributors.</strong> It covers three
+things, all shipped:</p>
+<ol>
+<li><strong>Fusing with the canonical runtime</strong> (§1–§6): <code>MonadicError</code>, and only <code>MonadicError</code>, is
+shared program-wide through a global slot.</li>
+<li><strong>The <code>Predicate</code> slot</strong> (§7): the same mechanism for a different class, which lives in the
+library bundles rather than in the prelude.</li>
+<li><strong>The shared prelude</strong> (§8, 0.14.0): one copy of the inline prelude&#39;s code per bundle, with
+its state still kept per module.</li>
+</ol>
+<p>Two terms used throughout. The <strong>inline prelude</strong> is the runtime copied into each emitted
+file; emitted code calls it through a per-file object named <code>__tjs_rt</code>. The <strong>canonical
+runtime</strong> is <code>tjs-lang/runtime</code>, which <code>installRuntime()</code> installs as <code>globalThis.__tjs</code>. They
+are separate implementations and do not behave identically (see
+<a href="type-identity.md">Type identity</a>), which is the constraint this whole page works within.</p>
+<h2 id="1-the-measurement-before-the-slot">1. The measurement (before the slot)</h2>
+<p>Two libraries, each emitted from TJS, loaded together in Node. Bytes of emitted output:</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>bytes</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>one module alone</td>
+<td>3,504</td>
+</tr>
+<tr>
+<td>two bundled with esbuild</td>
+<td>8,806</td>
+</tr>
+</tbody></table>
+<p>The bundler emitted <code>MonadicError</code> <strong>and</strong> <code>MonadicError2</code>, and declared <code>typeError</code> twice. A
+bundler cannot dedupe these: they are textually separate top-level declarations in different
+modules, so scope-hoisting renames them rather than merging them. A script that bundled both
+modules, ran the result and compared the two error classes printed:</p>
+<pre><code>  bundled + ran            : true
+  same class after bundling: false
+</code></pre>
+<p>By extrapolation, ten TJS-derived packages meant ten copies of an identical prelude and ten
+distinct error classes.</p>
+<p>Nothing was broken by this. Because there were two classes, <code>err instanceof MonadicError</code> was
+false for an error from the other module. <code>isMonadicError(err)</code> still worked, because it checks
+shape rather than class: an <code>Error</code> whose <code>name</code> is <code>&#39;MonadicError&#39;</code> and which has a <code>path</code>.
+But <code>instanceof</code> is what most people reach for first, and when it fails the error seems to
+vanish rather than to have a type-identity problem. §4 fixed the class identity; §8 deals with
+the duplicated prelude.</p>
+<h2 id="2-the-rule-code-fuses-data-unions">2. The rule: code fuses, data unions</h2>
+<p>The distinction that decides every case:</p>
+<ul>
+<li><strong>Code is fungible.</strong> Two copies of <code>MonadicError</code> with the same shape behave the same, so it
+does not matter which one is used.</li>
+<li><strong>Data is not.</strong> A module&#39;s types, and any id-to-shape map, belong to that module. Keeping
+only one module&#39;s copy of data silently <em>drops</em> another library&#39;s types. Data must merge by
+<strong>union</strong>, or not merge at all.</li>
+</ul>
+<p>Two policies decide which copy of code is used, and they differ:</p>
+<ul>
+<li><code>installRuntime()</code> is <strong>newest-wins</strong> for the canonical runtime object, guarded by a
+major-version compatibility check.</li>
+<li>The global slots in §4 and §7 are <strong>first-writer-wins</strong>: whichever module loads first
+defines the class, and the rest adopt it. That is safe only because every candidate under one
+slot key is identical, so which one is first does not matter.</li>
+</ul>
+<p>Both stop at code. For example, a table mapping ids to types, shared between modules, would
+have to derive its ids from content rather than from a counter: content-derived ids let two
+modules&#39; tables union with no collisions, while counter-derived ids both start at 1, so the
+tables could only be merged by discarding one.</p>
+<h2 id="3-which-prelude-members-qualify">3. Which prelude members qualify</h2>
+<p>Only members whose inline and canonical implementations are <strong>observationally identical</strong>.
+This is a real constraint, not a formality: the inline prelude is a separate implementation
+with different behaviour, so swapping one for the other changes results.</p>
+<table>
+<thead>
+<tr>
+<th>member</th>
+<th>identical?</th>
+<th>may fuse?</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>MonadicError</code></td>
+<td>yes — same six constructor params, same order, same fields, same <code>name</code></td>
+<td><strong>yes</strong></td>
+</tr>
+<tr>
+<td><code>Type</code></td>
+<td>no — the real one throws where the stub is permissive</td>
+<td>no</td>
+</tr>
+<tr>
+<td><code>FunctionPredicate</code></td>
+<td>no — real <code>.check()</code> returns a reason string, the stub returns <code>false</code></td>
+<td>no</td>
+</tr>
+<tr>
+<td><code>typeError</code></td>
+<td>no — the canonical one captures a call stack when <code>callStacks</code> or <code>debug</code> is configured; the inline one never does</td>
+<td>no</td>
+</tr>
+</tbody></table>
+<p>The <code>MonadicError</code> constructor is
+<code>(message, path, expected?, actual?, callStack?, reason?)</code>; it sets <code>name = &#39;MonadicError&#39;</code>
+and stores the other five as fields of the same names. That list is the &quot;shape&quot; the slot key
+in §4 is versioned by.</p>
+<p>So among prelude members the exception is exactly one. <code>MonadicError</code> is a plain data class: it
+carries fields and does nothing else. That is what makes swapping it free of behaviour change,
+and it is the only prelude member of which that is true today. (<code>Predicate</code>, §7, is not a
+prelude member; §8 shares the prelude&#39;s code without fusing it with the canonical runtime.)</p>
+<h2 id="4-mechanism">4. Mechanism</h2>
+<p>A <strong>shape-versioned</strong> global slot, claimed with <code>??=</code>:</p>
+<pre><code class="language-js" data-highlighted><span class="token keyword">const</span> MonadicError <span class="token operator">=</span> <span class="token punctuation">(</span>globalThis<span class="token punctuation">.</span>__tjs_MonadicError_1 <span class="token operator">??=</span> <span class="token keyword">class</span> <span class="token class-name">MonadicError</span> <span class="token keyword">extends</span> <span class="token class-name">Error</span> <span class="token punctuation">{</span>
+  <span class="token comment">/* … */</span>
+<span class="token punctuation">}</span><span class="token punctuation">)</span>
+</code></pre>
+<p>Properties that matter:</p>
+<ul>
+<li><strong>Standalone output is preserved.</strong> No runtime need be installed; the first module to load
+defines the class and the rest reuse it. An emitted file on its own still works.</li>
+<li><strong>Load order is irrelevant.</strong> The slot is first-writer-wins, but every candidate is
+identical, so whichever wins is correct.</li>
+<li><strong>The canonical runtime participates.</strong> <code>tjs-lang/runtime</code> also reads the class from this
+slot rather than always using its own. Otherwise a module that loaded before the runtime
+would still hold a different class, and <code>instanceof</code> would still be false.</li>
+</ul>
+<h3 id="why-the-key-is-a-shape-version-not-the-package-version">Why the key is a SHAPE version, not the package version</h3>
+<p><code>__tjs_MonadicError_1</code> is versioned by the class&#39;s shape, and the number changes only if the
+shape changes incompatibly. Keying on the package version would defeat the point: every
+release would mint a new slot and nothing would ever be shared.</p>
+<p>Fields have only ever been added, so a module built against an older tjs-lang reading a newer
+class is fine: it reads the fields it knows and ignores the rest. If a field is ever <em>removed
+or repurposed</em>, the slot number is bumped, and old and new libraries get separate slots
+instead of the newer silently winning over code that cannot cope with it. That is the same
+&quot;compatible ⇒ fuse, incompatible ⇒ isolate&quot; rule as <code>installRuntime()</code>&#39;s version check,
+expressed in a key.</p>
+<h2 id="5-what-this-buys-honestly">5. What this buys, honestly</h2>
+<ul>
+<li><code>instanceof MonadicError</code> becomes true across module boundaries. <code>isMonadicError</code> already
+worked, so this is an ergonomic gain for consumers who reach for <code>instanceof</code> first, not a
+correctness fix.</li>
+<li>One class in a debugger instead of N.</li>
+<li>A small size win, bounded by one class declaration per module.</li>
+</ul>
+<p>It does <strong>not</strong> dedupe the rest of the prelude (<code>typeError</code>, <code>__arrKinds</code>, the call-stack
+ring) by fusing it with the canonical runtime, because those are not identical to their
+canonical versions. Sharing them that way would be a behaviour change disguised as a size
+optimisation. (§8 dedupes them a different way.)</p>
+<h2 id="6-keeping-the-two-copies-honest">6. Keeping the two copies honest</h2>
+<p>With a <strong>differential test</strong>, <code>src/lang/monadic-error-fusion.test.ts</code>. The inline class and
+the canonical class are constructed with identical arguments and compared field by field, so
+the two cannot drift apart silently. Two copies of anything stay in sync because a test says
+so, never because someone remembered.</p>
+<h2 id="7-the-trust-model-of-a-global-slot-and-the-predicate-decision">7. The trust model of a global slot, and the <code>Predicate</code> decision</h2>
+<p>A shape-versioned slot is first-writer-wins: <code>globalThis.__tjs_X_1 ??= X</code>. So <strong>any script that
+runs earlier can pre-seed it</strong>, and every TJS module loaded afterward adopts the impostor.</p>
+<p>For <code>MonadicError</code> that was accepted when the slot was introduced: a pre-seeded class can make
+<code>instanceof MonadicError</code> lie, but a script with that much reach can already monkey-patch far
+more than one class, so the slot adds no capability an attacker in that position lacks.</p>
+<p><code>Predicate</code> (0.14.0) is the class that marks a function as a TJS predicate: <code>Type(…)</code> results
+and validators such as <code>isColor</code> (from <code>tjs-lang/css</code>) are functions whose prototype is
+<code>Predicate.prototype</code>. That marking is the <strong>brand</strong>, and type checking uses it to recognise a
+predicate. Each published bundle (<code>tjs-lang</code>, <code>tjs-lang/css</code>, …) carries its own copy of the
+class, so <code>Predicate</code> uses the same kind of slot, <code>__tjs_Predicate_1</code>; without it,
+<code>isColor instanceof Predicate</code> would be false for a consumer who imported <code>Predicate</code> from
+one bundle and <code>isColor</code> from another. The class has no behaviour, so the copies are
+identical.</p>
+<p>A pre-release review asked whether the <code>MonadicError</code> trust model was acceptable for a brand
+that type checking reads. The difference worth weighing:</p>
+<ul>
+<li>A pre-seeded <code>Predicate</code> decides <code>instanceof Predicate</code> program-wide, and, because branding
+sets each predicate&#39;s prototype to <code>Predicate.prototype</code>, it decides the prototype <strong>every
+branded predicate inherits</strong>, getters included. An accessor on that prototype runs on
+property reads of <code>isColor</code>, <code>Type(…)</code> and the rest.</li>
+<li>It does <strong>not</strong> decide the verdict. <code>check</code> is an own property (the function itself), and
+type checking finds it by <code>&#39;check&#39; in expected</code> and calls it. A poisoned prototype can
+observe and interfere through inherited members, but the decision path reads own properties.</li>
+<li>The same-reach argument still mostly holds: code that can run before TJS loads can already
+replace <code>Function.prototype.call</code>, <code>JSON.stringify</code>, or <code>globalThis.__tjs</code> itself.</li>
+</ul>
+<p>The options weighed:</p>
+<ol>
+<li><strong>Accept</strong> the <code>MonadicError</code> trust model for <code>Predicate</code>.</li>
+<li><strong>Harden the slot</strong>: validate what is found there before adopting it (e.g. require a frozen
+class with an empty prototype chain up to <code>Function.prototype</code>, else ignore the slot and use
+the local class, losing fusion only in the hostile case).</li>
+<li><strong>Drop fusion for the brand</strong> and accept per-bundle <code>Predicate</code> classes, which brings back
+the cross-bundle <code>instanceof</code> failure (pinned by <code>src/predicate-bundles.test.ts</code>).</li>
+</ol>
+<p><strong>Decided 2026-09-25 (maintainer): option 1.</strong></p>
+<p>The deciding observation was the maintainer&#39;s: option 2 is option 1 plus robustness against
+<em>honest</em> conflicts, not against an attacker. Code that runs before tjs-lang can build a class
+that passes any structural check, so validating the slot&#39;s contents defends against nobody
+hostile (&quot;anything beyond that is just security theater&quot;). And its failure mode is worse than
+the thing it guards: a rejected slot splits the brand per bundle, which silently brings back
+the cross-bundle <code>instanceof</code> failure. The shape-versioned key already absorbs most honest
+conflicts: a different shape claims <code>_2</code>, not <code>_1</code>.</p>
+<p>What remains is one guard, for the only honest accident left: a value under our exact key that
+<strong>cannot be a constructor at all</strong> (a number, a plain object, an arrow). That is not adopted
+(adopting it would break every predicate the first time one is branded) and is recorded in the
+flight recorder (<code>source: &#39;type&#39;</code>, <code>severity: &#39;warning&#39;</code>). <strong>Any</strong> constructor is adopted, with
+no check of what it is. Pinned both ways by <code>src/types/predicate-slot.test.ts</code>.</p>
+<h2 id="8-a-shared-prelude-one-copy-per-bundle-3594-shipped-in-0140">8. A shared prelude: one copy per bundle (#3594, shipped in 0.14.0)</h2>
+<p>tosijs-native bundled six small <code>.tjs</code> modules with <code>Bun.build</code> and got six per-file runtime
+objects, <code>__tjs_rt</code> … <code>__tjs_rt5</code>: six preludes, 69 KB raw. (The measurement below was taken
+later, when the project had seven modules.) §5 said the rest of the prelude cannot be deduped
+<em>by fusing with the canonical runtime</em>, and that still holds. This section dedupes it a
+different way: every module shares <strong>one copy of the inline prelude itself</strong>, which by
+definition behaves like the inline prelude.</p>
+<h3 id="what-the-prelude-actually-is">What the prelude actually is</h3>
+<p>Not one text. The prelude differs per file depending on which features the file uses, and some
+features change what a function does, not only whether it is included. It also holds
+<strong>per-file state</strong>, such as what the file&#39;s <code>extend</code> blocks registered. That is per file on
+purpose: an earlier global table let one module&#39;s <code>extend</code> change how another module&#39;s
+<code>if (x)</code> treated a value.</p>
+<p>(In the emitter: about twenty <code>needs*</code> flags decide the prelude, and three of them change
+function bodies: <code>needsKind</code> (example-kind markers), <code>needsSolver</code> (the recursive-Type solver)
+and <code>needsExampleSchema</code> (<code>toJSONSchema</code>/<code>strip</code>). The <code>extend</code> state is <code>__ac</code>.)</p>
+<h3 id="design">Design</h3>
+<p>The default prelude is emitted as an immediately invoked function whose result is bound to
+<code>__tjs_rt</code>.</p>
+<ol>
+<li><p><strong>Code fuses, state stays per module.</strong> The shared artifact is a FACTORY,
+<code>createPrelude()</code>, exported by a new subpath <code>tjs-lang/prelude</code>. A module emitted with
+<code>prelude: &#39;import&#39;</code> replaces its immediately invoked function with</p>
+<pre><code class="language-js" data-highlighted><span class="token keyword">import</span> <span class="token punctuation">{</span> createPrelude <span class="token keyword">as</span> __tjs_createPrelude <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'tjs-lang/prelude'</span>
+<span class="token keyword">const</span> __tjs_rt <span class="token operator">=</span> <span class="token function">__tjs_createPrelude</span><span class="token punctuation">(</span><span class="token string">'d4d0b72127e3058a'</span><span class="token punctuation">)</span>
+</code></pre>
+<p>so the CODE exists once in the bundle and each module still gets its own <code>extend</code> state,
+its own call-stack ring, its own everything. Nothing about which state is shared has to be
+audited member by member, because none is.</p>
+</li>
+<li><p><strong>One source.</strong> The factory is the emitter&#39;s own prelude with every flag on, GENERATED from
+the same code path into <code>src/lang/prelude.generated.js</code>, with a test that regenerates it and
+fails on any difference. There is no second hand-written copy.</p>
+</li>
+<li><p><strong>Maximal variant ⇒ a differential test.</strong> A file that needed only a minimal <code>Type</code> now gets
+the full one. The flags only ADD handling (kind markers, the solver, schema methods), but
+&quot;only adds&quot; is a claim, so it is checked: a corpus is emitted both ways and every call&#39;s
+result, error message and path must agree. The risk measured first was that the full
+variant tests values for an internal marker key (<code>__k</code>), so it could mistake a user value
+with an own <code>__k</code> key for a kind marker; the corpus includes such values and the two forms
+agree on them.</p>
+</li>
+<li><p><strong>Locked to the exact code.</strong> The argument in the emitted call is a content hash of the
+prelude the emitter built (<code>&#39;d4d0b72127e3058a&#39;</code> above), not a version number, and the
+factory throws on any mismatch at load, naming both hashes. The prelude changes nearly
+every release and its internals are not an API, so a mismatch would silently change what a
+check returns; a load error is the honest failure. Under the build plugin the transpiler and
+<code>tjs-lang/prelude</code> are the same installed package (the plugin resolves the import to its
+own copy), so it cannot fire there.</p>
+</li>
+<li><p><strong>Opt-in, default unchanged.</strong> <code>tjs(src, { prelude: &#39;inline&#39; | &#39;import&#39; })</code>, default
+<code>&#39;inline&#39;</code>: emitted files stay standalone, which is the default this page opens by
+defending. <code>tjsPlugin({ sharedPrelude: true })</code> turns it on for a bundle. <code>tjs emit</code> does
+not offer it: a published package would then depend on an EXACT tjs-lang version, which is
+a packaging decision for its author, and the plugin case is what was asked for.</p>
+</li>
+<li><p><strong>What stays per file</strong>: the bare aliases (<code>Type</code>, <code>Is</code>, …) and the <code>__tjs</code> fallback are
+built from this file&#39;s flags exactly as before; only the prelude&#39;s code moves.</p>
+</li>
+</ol>
+<h3 id="what-shipped-and-how-it-is-tested">What shipped, and how it is tested</h3>
+<ul>
+<li><code>tjs(src, { prelude: &#39;inline&#39; | &#39;import&#39; })</code>, default <code>&#39;inline&#39;</code>;
+<code>tjsPlugin({ sharedPrelude: true })</code>; and the <code>tjs-lang/prelude</code> entry point, generated into
+<code>src/lang/prelude.generated.js</code> by <code>bun run build:prelude</code>.</li>
+<li><code>src/lang/prelude.test.ts</code>: the committed prelude matches what the emitter builds now; a
+differential corpus gives the same results inline and imported; one module&#39;s <code>extend</code> does
+not reach another module&#39;s <code>==</code> or <code>if</code>; a prelude from another emitter is refused at load,
+naming both hashes; import-mode output carries no prelude of its own.</li>
+<li><code>src/bun-plugin/build-plugin.test.ts</code>: a five-module <code>Bun.build</code> carries five preludes
+inline and one with <code>sharedPrelude</code>, with the same results; and a wrong signature example
+still fails the build under <code>sharedPrelude</code> (the transpile-time tests run against the inline
+form, because an <code>import</code> cannot resolve where they run).</li>
+<li>Default output is unchanged; every other test in the suite runs it.</li>
+</ul>
+<h3 id="measured-2026-10-31">Measured (2026-10-31)</h3>
+<p>tosijs-native&#39;s <code>index.tjs</code>, seven modules, <code>Bun.build</code>:</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>raw</th>
+<th>gzip</th>
+<th>preludes</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>inline (default)</td>
+<td>102,593</td>
+<td>15,374</td>
+<td>7</td>
+</tr>
+<tr>
+<td><code>sharedPrelude</code></td>
+<td>72,334</td>
+<td>15,571</td>
+<td>1</td>
+</tr>
+</tbody></table>
+<p>The raw size drops 30%; the gzip size does not move, because compression already folded the
+seven near-identical copies. So this is a parse-size and debugging win (one runtime to step
+through), not a transfer win. The full prelude is about 20 KB raw (6.6 KB gzip), so a bundle
+of a handful of small modules comes out LARGER shared: five one-function modules measured
+34.6 KB inline against 36.2 KB shared. A transfer win needs the bundler to tree-shake the
+prelude, which a factory prevents. Getting it means splitting stateless helpers (top-level
+exports a bundler can drop) from the stateful core (the <code>extend</code> state and everything that
+reads it), which is a follow-up, not part of this change.</p>
+<h3 id="self-critique">Self-critique</h3>
+<ul>
+<li><em>Why not import <code>tjs-lang/runtime</code>?</em> It is not the inline runtime (§3): <code>Type</code> throws where
+the stub is permissive. Swapping would change behaviour based on a build flag.</li>
+<li><em>Why not union the flags across the bundle&#39;s modules?</em> It needs every module before emitting
+any, which <code>onLoad</code> does not offer, and buys a few KB once per bundle.</li>
+<li><em>Cost for a one-module bundle:</em> larger, since it gets the full prelude. That is why it is
+opt-in and why the size row reports both cases.</li>
+</ul>
+
+  </article>
+  <nav class="doc-nav" aria-label="Documentation">
+  <ul>
+    <li><a class="doc-link" href="../">TJS Platform</a></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-learn-to-program" aria-label="Learn to Program"></button><a class="doc-link" href="../learn-to-program/">Learn to Program</a></div>
+    <ul id="tosi-nav-learn-to-program">
+      <li><a class="doc-link" href="../how-this-book-works/">How This Book Works</a></li>
+      <li><a class="doc-link" href="../hello-screen/">Hello, Screen</a></li>
+      <li><a class="doc-link" href="../values-and-names/">Values and Names</a></li>
+      <li><a class="doc-link" href="../functions/">Functions</a></li>
+      <li><a class="doc-link" href="../checking-your-work/">Checking Your Work</a></li>
+      <li><a class="doc-link" href="../decisions/">Decisions</a></li>
+      <li><a class="doc-link" href="../repetition/">Repetition</a></li>
+      <li><a class="doc-link" href="../lists/">Lists</a></li>
+      <li><a class="doc-link" href="../things-with-parts/">Things with Parts</a></li>
+      <li><a class="doc-link" href="../responding-to-the-reader/">Responding to the Reader</a></li>
+      <li><a class="doc-link" href="../when-things-go-wrong/">When Things Go Wrong</a></li>
+      <li><a class="doc-link" href="../things-that-take-time/">Things That Take Time</a></li>
+      <li><a class="doc-link" href="../a-calculator/">A Calculator</a></li>
+      <li><a class="doc-link" href="../recursion/">Recursion</a></li>
+      <li><a class="doc-link" href="../time-and-events/">Time and Events</a></li>
+      <li><a class="doc-link" href="../tetris/">Tetris</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs" aria-label="TJS: Typed JavaScript"></button><a class="doc-link" href="../tjs/">TJS: Typed JavaScript</a></div>
+    <ul id="tosi-nav-tjs">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-examples" aria-label="TJS Interactive Examples"></button><a class="doc-link" href="../tjs-examples/">TJS Interactive Examples</a></div>
+      <ul id="tosi-nav-tjs-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-featured" aria-label="Featured"></button><a class="doc-link" href="../tjs-featured/">Featured</a></div>
+        <ul id="tosi-nav-tjs-featured">
+          <li><a class="doc-link" href="../wasm-starfield/">Starfield</a></li>
+          <li><a class="doc-link" href="../tjs-grammar-demo/">TJS Grammar Reference</a></li>
+          <li><a class="doc-link" href="../wasm-vector-search/">Vector Search Benchmark</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-basics" aria-label="Basics"></button><a class="doc-link" href="../tjs-basics/">Basics</a></div>
+        <ul id="tosi-nav-tjs-basics">
+          <li><a class="doc-link" href="../hello-tjs/">Hello TJS</a></li>
+          <li><a class="doc-link" href="../required-vs-optional/">Required vs Optional</a></li>
+          <li><a class="doc-link" href="../object-types/">Object Types</a></li>
+          <li><a class="doc-link" href="../array-types/">Array Types</a></li>
+          <li><a class="doc-link" href="../given-dispatch/">Control Flow: given</a></li>
+          <li><a class="doc-link" href="../dictionary-defaults-example/">Dictionary Defaults</a></li>
+          <li><a class="doc-link" href="../const-and-bang/">const! and Bang Access</a></li>
+          <li><a class="doc-link" href="../honest-equality/">Honest Equality</a></li>
+          <li><a class="doc-link" href="../polymorphic-functions/">Polymorphic Functions</a></li>
+          <li><a class="doc-link" href="../js-footgun-fixes/">JS Footgun Fixes</a></li>
+          <li><a class="doc-link" href="../polymorphic-constructors/">Polymorphic Constructors</a></li>
+          <li><a class="doc-link" href="../safety-validation/">Safety &amp; Validation</a></li>
+          <li><a class="doc-link" href="../better-classes/">Better Classes</a></li>
+          <li><a class="doc-link" href="../local-extensions/">Local Class Extensions</a></li>
+          <li><a class="doc-link" href="../safer-code/">What .tjs Refuses</a></li>
+          <li><a class="doc-link" href="../built-in-types/">Built-in Types and Dates</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-patterns" aria-label="Patterns"></button><a class="doc-link" href="../tjs-patterns/">Patterns</a></div>
+        <ul id="tosi-nav-tjs-patterns">
+          <li><a class="doc-link" href="../running-tjs/">Running TJS: Files, the CLI and Bundlers</a></li>
+          <li><a class="doc-link" href="../higher-order-functions/">Higher-Order Functions</a></li>
+          <li><a class="doc-link" href="../async-functions/">Async Functions</a></li>
+          <li><a class="doc-link" href="../error-handling/">Error Handling</a></li>
+          <li><a class="doc-link" href="../error-history/">Flight Recorder</a></li>
+          <li><a class="doc-link" href="../schema-validation/">Types at Runtime</a></li>
+          <li><a class="doc-link" href="../date-formatting-with-import/">Date Formatting (with import)</a></li>
+          <li><a class="doc-link" href="../local-module-imports/">Local Module Imports</a></li>
+          <li><a class="doc-link" href="../lodash-utilities-with-import/">Lodash Utilities (with import)</a></li>
+          <li><a class="doc-link" href="../wasm-basics/">Inline WASM</a></li>
+          <li><a class="doc-link" href="../wasm-simd/">WASM SIMD</a></li>
+          <li><a class="doc-link" href="../wasm-memory/">WASM Memory</a></li>
+          <li><a class="doc-link" href="../wasm-functions/">WASM Functions (reusable kernels)</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-advanced" aria-label="Advanced"></button><a class="doc-link" href="../tjs-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-tjs-advanced">
+          <li><a class="doc-link" href="../the-universal-endpoint/">The Universal Endpoint</a></li>
+          <li><a class="doc-link" href="../inline-tests-test-private-functions/">Inline Tests: Test Private Functions</a></li>
+          <li><a class="doc-link" href="../predicate-types/">Predicate Types</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-fullstack" aria-label="Full Stack"></button><a class="doc-link" href="../tjs-fullstack/">Full Stack</a></div>
+        <ul id="tosi-nav-tjs-fullstack">
+          <li><a class="doc-link" href="../full-stack-demo-user-service/">Full-Stack Demo: User Service</a></li>
+          <li><a class="doc-link" href="../full-stack-demo-client-app/">Full-Stack Demo: Client App</a></li>
+          <li><a class="doc-link" href="../full-stack-demo-todo-api/">Full-Stack Demo: Todo API</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-unbundled" aria-label="Unbundled"></button><a class="doc-link" href="../tjs-unbundled/">Unbundled</a></div>
+        <ul id="tosi-nav-tjs-unbundled">
+          <li><a class="doc-link" href="../react-todo-comparison/">React Todo (Comparison)</a></li>
+          <li><a class="doc-link" href="../tosijs-todo/">tosijs Todo App</a></li>
+          <li><a class="doc-link" href="../cdn-hints/">CDN Hints (overriding the default)</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-wasmlib" aria-label="WASM Libraries"></button><a class="doc-link" href="../tjs-wasmlib/">WASM Libraries</a></div>
+        <ul id="tosi-nav-tjs-wasmlib">
+          <li><a class="doc-link" href="../wasm-library-author/">WASM Library: SIMD Linalg</a></li>
+          <li><a class="doc-link" href="../wasm-library-consumer/">Using a WASM Library</a></li>
+        </ul></li>
+      </ul></li>
+      <li><a class="doc-link" href="../DOCS-TJS/">TJS: Typed JavaScript</a></li>
+      <li><a class="doc-link" href="../TJS-FOR-JS/">TJS for JavaScript Programmers</a></li>
+      <li><a class="doc-link" href="../footguns/">JS Footguns That TJS Quietly Fixes</a></li>
+      <li><a class="doc-link" href="../DOCS-WASM/">WASM in TJS</a></li>
+      <li><a class="doc-link" href="../WASM-QUICKSTART/">WASM Quick Start</a></li>
+      <li><a class="doc-link" href="../playground-imports/">Import Resolver</a></li>
+      <li><a class="doc-link" href="../tosijs-schema/">Context: Working with tosijs-schema</a></li>
+      <li><a class="doc-link" href="../performance/">TJS Performance Guide</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs" aria-label="AJS: Code That Travels to Data"></button><a class="doc-link" href="../ajs/">AJS: Code That Travels to Data</a></div>
+    <ul id="tosi-nav-ajs">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-writing-agents" aria-label="Writing Agents"></button><a class="doc-link" href="../writing-agents/">Writing Agents</a></div>
+      <ul id="tosi-nav-writing-agents">
+        <li><a class="doc-link" href="../ajs-first-agent/">A First Agent</a></li>
+        <li><a class="doc-link" href="../ajs-values/">Values and Expressions</a></li>
+        <li><a class="doc-link" href="../ajs-calling-atoms/">Calling Atoms</a></li>
+        <li><a class="doc-link" href="../ajs-control-flow/">Decisions, Loops and Helpers</a></li>
+        <li><a class="doc-link" href="../ajs-errors/">When Things Fail</a></li>
+        <li><a class="doc-link" href="../ajs-contracts/">Contracts</a></li>
+        <li><a class="doc-link" href="../ajs-limits/">Limits</a></li>
+      </ul></li>
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-examples" aria-label="AJS Examples"></button><a class="doc-link" href="../ajs-examples/">AJS Examples</a></div>
+      <ul id="tosi-nav-ajs-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-featured" aria-label="Start Here: Two AJS Examples"></button><a class="doc-link" href="../ajs-featured/">Start Here: Two AJS Examples</a></div>
+        <ul id="tosi-nav-ajs-featured">
+          <li><a class="doc-link" href="../llm-api-data/">LLM + API Data</a></li>
+          <li><a class="doc-link" href="../fuel-limits/">Fuel Limits</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-basics" aria-label="Basics"></button><a class="doc-link" href="../ajs-basics/">Basics</a></div>
+        <ul id="tosi-nav-ajs-basics">
+          <li><a class="doc-link" href="../hello-world/">Hello World</a></li>
+          <li><a class="doc-link" href="../math-operations/">Math Operations</a></li>
+          <li><a class="doc-link" href="../conditional-logic/">Conditional Logic</a></li>
+          <li><a class="doc-link" href="../loop-filter/">Loop &amp; Filter</a></li>
+          <li><a class="doc-link" href="../string-processing/">String Processing</a></li>
+          <li><a class="doc-link" href="../json-processing/">JSON Processing</a></li>
+          <li><a class="doc-link" href="../ajs-error-handling/">Error Handling</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-api" aria-label="Agents that call APIs"></button><a class="doc-link" href="../ajs-api/">Agents that call APIs</a></div>
+        <ul id="tosi-nav-ajs-api">
+          <li><a class="doc-link" href="../weather-api/">Weather API</a></li>
+          <li><a class="doc-link" href="../itunes-search/">iTunes Search</a></li>
+          <li><a class="doc-link" href="../github-repos/">GitHub Repos</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-llm" aria-label="LLMs"></button><a class="doc-link" href="../ajs-llm/">LLMs</a></div>
+        <ul id="tosi-nav-ajs-llm">
+          <li><a class="doc-link" href="../llm-chat/">LLM Chat</a></li>
+          <li><a class="doc-link" href="../llm-summarizer/">LLM Summarizer</a></li>
+          <li><a class="doc-link" href="../llm-structured-output/">LLM Structured Output</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-advanced" aria-label="Advanced"></button><a class="doc-link" href="../ajs-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-ajs-advanced">
+          <li><a class="doc-link" href="../llm-with-tool/">LLM with Tool</a></li>
+          <li><a class="doc-link" href="../multi-agent-pipeline/">Multi-Agent Pipeline</a></li>
+          <li><a class="doc-link" href="../vision-ocr/">Vision: OCR</a></li>
+          <li><a class="doc-link" href="../vision-classification/">Vision: Classification</a></li>
+          <li><a class="doc-link" href="../llm-code-solver/">LLM Code Solver</a></li>
+          <li><a class="doc-link" href="../llm-code-generator/">LLM Code Generator</a></li>
+        </ul></li>
+      </ul></li>
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-embedding-the-vm" aria-label="Embedding the VM"></button><a class="doc-link" href="../embedding-the-vm/">Embedding the VM</a></div>
+      <ul id="tosi-nav-embedding-the-vm">
+        <li><a class="doc-link" href="../ajs-host/">Embedding the AJS VM</a></li>
+        <li><a class="doc-link" href="../ajs-capabilities/">Capabilities and Custom Atoms</a></li>
+        <li><a class="doc-link" href="../safe-eval/">Safe Eval</a></li>
+        <li><a class="doc-link" href="../ajs-sandbox/">The Sandbox</a></li>
+      </ul></li>
+      <li><a class="doc-link" href="../vm-budgets/">VM budgets: fuel, memory and boundary limits</a></li>
+      <li><a class="doc-link" href="../ajs-native-vm/">AJS Native VM (Rust → wasm): the planned 1.0 VM</a></li>
+      <li><a class="doc-link" href="../pattern/">Pattern: the planned replacement for regex in AJS</a></li>
+      <li><a class="doc-link" href="../universal-endpoint/">The universal endpoint: isomorphic atoms, one security model</a></li>
+      <li><a class="doc-link" href="../runtime/">seq (Sequence)</a></li>
+      <li><a class="doc-link" href="../ajs-llm-prompt/">AJS LLM System Prompt</a></li>
+      <li><a class="doc-link" href="../index/">Store Module</a></li>
+      <li><a class="doc-link" href="../patterns/">AJS Patterns</a></li>
+      <li><a class="doc-link" href="../interface/">Store Interface</a></li>
+      <li><a class="doc-link" href="../memory/">In-Memory Store</a></li>
+      <li><a class="doc-link" href="../indexeddb/">IndexedDB Store</a></li>
+      <li><a class="doc-link" href="../ajs-lean-spec/">A Lean 4 specification of the AJS VM</a></li>
+      <li><a class="doc-link" href="../CONTEXT/">The AJS VM: Technical Context</a></li>
+      <li><a class="doc-link" href="../DOCS-AJS/">The AJS Language</a></li>
+      <li><a class="doc-link" href="../ajs-atoms/">Atom Reference</a></li>
+      <li><a class="doc-link" href="../mlx-setup/">Local models with MLX</a></li>
+      <li><a class="doc-link" href="../lm-studio-setup/">Running a local model (LM Studio)</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-typescript-good-bad-ugly" aria-label="TypeScript: The Good, the Bad, and the Ugly"></button><a class="doc-link" href="../typescript-good-bad-ugly/">TypeScript: The Good, the Bad, and the Ugly</a></div>
+    <ul id="tosi-nav-typescript-good-bad-ugly">
+      <li><a class="doc-link" href="../tjs-vs-typescript/">TJS vs TypeScript vs JavaScript</a></li>
+      <li><a class="doc-link" href="../generic-dts-design/">Generic .d.ts Emission: Design Notes</a></li>
+      <li><a class="doc-link" href="../postmortem-ts-emitter/">Post-mortem: we spent nearly eight months testing TypeScript's compiler</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-TJS-FOR-TS" aria-label="TJS for TypeScript Programmers"></button><a class="doc-link" href="../TJS-FOR-TS/">TJS for TypeScript Programmers</a></div>
+    <ul id="tosi-nav-TJS-FOR-TS">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-examples" aria-label="TypeScript Examples"></button><a class="doc-link" href="../ts-examples/">TypeScript Examples</a></div>
+      <ul id="tosi-nav-ts-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-intro" aria-label="Introduction"></button><a class="doc-link" href="../ts-intro/">Introduction</a></div>
+        <ul id="tosi-nav-ts-intro">
+          <li><a class="doc-link" href="../ts-hello-typescript/">Hello TypeScript</a></li>
+          <li><a class="doc-link" href="../ts-multiple-functions/">Multiple Functions</a></li>
+          <li><a class="doc-link" href="../ts-type-transformation/">Type Transformation</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-validation" aria-label="Validation"></button><a class="doc-link" href="../ts-validation/">Validation</a></div>
+        <ul id="tosi-nav-ts-validation">
+          <li><a class="doc-link" href="../ts-runtime-validation/">Runtime Validation</a></li>
+          <li><a class="doc-link" href="../ts-object-validation/">Object Validation</a></li>
+          <li><a class="doc-link" href="../ts-optional-parameters/">Optional Parameters</a></li>
+          <li><a class="doc-link" href="../ts-embedded-tests/">Embedded Tests</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-patterns" aria-label="Patterns"></button><a class="doc-link" href="../ts-patterns/">Patterns</a></div>
+        <ul id="tosi-nav-ts-patterns">
+          <li><a class="doc-link" href="../ts-array-operations/">Arrays: Checking Every Element</a></li>
+          <li><a class="doc-link" href="../ts-nested-objects/">Nested Objects</a></li>
+          <li><a class="doc-link" href="../ts-union-types/">Union Types</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-advanced" aria-label="Advanced"></button><a class="doc-link" href="../ts-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-ts-advanced">
+          <li><a class="doc-link" href="../ts-generic-functions/">Generic Functions</a></li>
+          <li><a class="doc-link" href="../ts-async-functions/">Async Functions</a></li>
+          <li><a class="doc-link" href="../ts-classes/">Classes</a></li>
+          <li><a class="doc-link" href="../ts-the-full-picture/">The Full Picture: an order handler end to end</a></li>
+        </ul></li>
+      </ul></li>
+      <li><a class="doc-link" href="../ts-converting-a-project/">Converting a TypeScript Project</a></li>
+      <li><a class="doc-link" href="../ts-json-boundary/">Validating JSON at the Boundary</a></li>
+      <li><a class="doc-link" href="../ts-publishing-a-library/">Publishing a TJS Library to TypeScript</a></li>
+      <li><a class="doc-link" href="../ts-from-zod/">Replacing Zod, io-ts and Ajv</a></li>
+      <li><a class="doc-link" href="../ts-build-and-tooling/">Build, CI and Editors</a></li>
+      <li><a class="doc-link" href="../going-back/">Going Back</a></li>
+    </ul></li>
+    <li class="nav-branch -open"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="true" aria-controls="tosi-nav-the-tjs-language" aria-label="The TJS Language"></button><a class="doc-link" href="../the-tjs-language/">The TJS Language</a></div>
+    <ul id="tosi-nav-the-tjs-language">
+      <li><a class="doc-link" href="../why-tjs/">Why TJS</a></li>
+      <li><a class="doc-link" href="../declarations/">Declarations</a></li>
+      <li><a class="doc-link" href="../dictionary-defaults/">Dictionary Defaults</a></li>
+      <li><a class="doc-link" href="../type-identity/">Type identity: who answers "does this value satisfy this type?"</a></li>
+      <li><a class="doc-link current" href="../runtime-fusion/" aria-current="page">Runtime fusion: what may be shared between TJS modules, and what may not</a></li>
+      <li><a class="doc-link" href="../type-system-north-star/">North star: JSON-Schema + predicates as the single source of truth for types</a></li>
+      <li><a class="doc-link" href="../shared-runtime/">One runtime for many TJS libraries (proposed spike, after 1.0)</a></li>
+      <li><a class="doc-link" href="../predicate-source-format/">The $predicate Source Format</a></li>
+      <li><a class="doc-link" href="../function-predicate-design/">FunctionPredicate: Design Notes</a></li>
+      <li><a class="doc-link" href="../case-study-switch/">Case study: fixing switch</a></li>
+      <li><a class="doc-link" href="../types-by-example/">Types by Example</a></li>
+      <li><a class="doc-link" href="../parser-primitives/">Small parsers for the TJS preprocessor</a></li>
+      <li><a class="doc-link" href="../ambient-contracts/">Ambient Contracts — probe reality, derive verified predicate contracts</a></li>
+      <li><a class="doc-link" href="../native-engine-integration/">Native Engine Integration: TJS in V8 or JavaScriptCore</a></li>
+      <li><a class="doc-link" href="../classes-and-dispatch/">Classes and Dispatch</a></li>
+      <li><a class="doc-link" href="../safety-markers/">Safety and Validation</a></li>
+      <li><a class="doc-link" href="../defaults/">Dictionary Defaults</a></li>
+      <li><a class="doc-link" href="../equality/">Equality and the Footguns TJS Removes</a></li>
+      <li><a class="doc-link" href="../errors-as-values/">Errors as Values</a></li>
+      <li><a class="doc-link" href="../testing/">Testing</a></li>
+      <li><a class="doc-link" href="../modules-and-imports/">Modules and Imports</a></li>
+      <li><a class="doc-link" href="../inline-wasm/">Inline WebAssembly</a></li>
+      <li><a class="doc-link" href="../runtime-configuration/">The Runtime</a></li>
+      <li><a class="doc-link" href="../TJS-SYNTAX/">TJS Syntax Reference</a></li>
+      <li><a class="doc-link" href="../PRINCIPLES/">Design Principles &amp; Invariants</a></li>
+    </ul></li>
+    <li><a class="doc-link" href="../for-programmers/">For Programmers</a></li>
+    <li><a class="doc-link" href="../CHANGELOG/">Changelog</a></li>
+    <li><a class="doc-link" href="../PLAN/">TJS Roadmap</a></li>
+    <li><a class="doc-link" href="../ASSUMPTIONS/">Assumptions ledger</a></li>
+    <li><a class="doc-link" href="../MANIFESTO-BUILDER/">Applied Laziness: The "Zero-Infrastructure" Stack</a></li>
+    <li><a class="doc-link" href="../MANIFESTO-ENTERPRISE/">Governance: Safe Execution of Untrusted Logic</a></li>
+    <li><a class="doc-link" href="../benchmarks/">TJS Benchmarks</a></li>
+  </ul>
+  </nav>
+
+  </tosi-doc-system>
+  <script type="module" src="../hydrate-4tnhr4z5.js"></script>
+</body>
+</html>

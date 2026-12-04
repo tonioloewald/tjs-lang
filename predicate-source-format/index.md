@@ -1,0 +1,452 @@
+<!--{"parent": "the-tjs-language.md", "order": 8.5, "book": ["default"]}-->
+<!-- TODO review -->
+
+# The `$predicate` Source Format
+
+`$predicate` is a JSON Schema keyword for the checks JSON Schema cannot express: a grammar
+for a string, a rule that relates two fields, a recursive shape. Its value is the source code
+of a function, as a string, so the check travels with the schema. A validator that does not
+know the keyword ignores it and checks only the structure. A validator that does know it runs
+the function.
+
+This page specifies that string. It is the canonical format: tosijs-schema treats the source
+as opaque and leaves its format to whichever evaluator is registered, and tjs-lang's
+`createPredicateEvaluator` is that evaluator. The page covers what a source looks like, what
+the body may do, how regular expressions run, what a host must do before a source runs, and
+what every API does when it cannot run one. Every example on this page is run by
+`src/lang/predicate-source-format.test.ts`; the `// →` comments are the results it checks.
+
+## Summary
+
+A `$predicate` is JavaScript source in one of two forms:
+
+- **A single arrow function**, which is the entry: `(cart) => cart.length >= 3`.
+- **A cluster** of function declarations, optionally with constant declarations beside them.
+  The **last** function declared is the entry. The others are helpers it can call by name.
+
+The entry is called with one argument, the value at the schema node, and accepts the value by
+returning `true`. The body must be pure and synchronous: its answer depends only on its
+argument and the source's constants, it has no effects, and it always finishes. A host runs a
+source only after registering it as trusted.
+
+## The grammar
+
+The source is parsed as an ECMAScript **script** (the latest edition), not a module, so it
+cannot contain `import` or `export`.
+
+```text
+source   :=  arrow  |  cluster
+arrow    :=  ArrowFunction  ';'*                  -- the whole source; the arrow is the entry
+cluster  :=  ( FunctionDeclaration
+             | VariableDeclaration
+             | ';' )*                              -- at least one FunctionDeclaration
+entry    :=  the arrow  |  the LAST FunctionDeclaration of the cluster
+```
+
+Comments may appear anywhere.
+
+**The arrow form.** The source is exactly one arrow function, with an expression body or a
+block body. It cannot be `async`. When it is compiled, the arrow is bound to the name
+`$predicate` (or `$predicate1`, `$predicate2`, … if the source already uses that name), and
+that name is the `entry` that `verifyPredicate` reports and that appears in diagnostics. The
+arrow cannot call itself, because it has no name it can see. Write a cluster when you need
+recursion or helpers.
+
+**The cluster form.** Three kinds of statement may appear at the top level:
+
+- **Function declarations** are the predicates. They cannot be `async` or generators. Any of
+  them may call any other by name, including itself. The last one declared is the entry, even
+  if an earlier one is called more.
+- **Variable declarations** (`var`, `let` or `const`) hold constant data the functions read,
+  such as a keyword table. Their initializers are verified like a function body. A binding
+  that is assigned anywhere in the source cannot be read by a predicate, whatever keyword
+  declared it.
+- **Empty statements** (stray semicolons).
+
+Anything else at the top level is refused, because it would run when the source is
+compiled, and nothing would have checked it: an expression statement, an `if`, a `class`, and
+also an arrow written after the functions. The last of these deserves a note: an arrow after
+helper functions is not the entry, and before 0.14.1 it was silently ignored while the last
+helper became the entry. It is now refused with a message that says to declare the entry as
+`function name(value) { … }`.
+
+**The entry.** Called as `entry(value)`. Declare one parameter. A second parameter receives
+`undefined`, and a default value applies as usual. Return `true` to accept. What a non-boolean
+return does depends on the API (see [Failing closed](#failing-closed-api-by-api)), so return a
+real boolean.
+
+## What the body may do
+
+Ordinary expression code is allowed: operators, local `const`/`let`/`var`, destructuring,
+default and rest parameters, template literals, optional chaining (`?.`, `??`), `if`/`else`,
+`switch`, `try`/`catch`, `throw` (of a value; `new Error` is refused because `new` is), nested
+arrow and function expressions, and recursion. A predicate may rebind variables it declared
+itself, such as a local counter, and write properties of an object or array literal it created
+(`const o = {}; o.k = v`), but no other object.
+
+**Names.** Every name a predicate uses is one it declares (a parameter, a local, a function or
+constant of the source), a name the host vouches for (`knownPredicates`, and `constants`, below),
+or a pure built-in: `undefined`, `NaN`, `Infinity`, the pure globals and namespaces listed under
+**Calls**, and the standard constructors on the right of `instanceof` (`v instanceof Map`). Any
+other name is refused, whether it is called, read or passed (0.14.2; before, a name was checked
+only against the effectful list, so `[['x']].map(Bun.spawnSync)` verified). `Math` and `JSON`
+are used only as `Math.max(…)`, `JSON.parse(…)`; `Object`, `Array`, `String`, `Number` and
+`Boolean` may also be passed as the callback of a pure method (`[v].map(String)`), but not held
+as a value, which would hand over their statics through a name the checks do not follow.
+
+**`constants`** is a `Set` of names, for a compiler that places the verified output beside the
+bindings those names refer to. It is how a TJS `Type` predicate reads a module constant: a TJS
+predicate is verified on its own, so to the verifier the module's bindings are names it did not
+declare. TJS vouches for a top-level `const`, declared once, holding a flat JSON literal (strings,
+numbers, booleans, `null`, or a flat array or object of them; not a call such as
+`Object.freeze([…])`, not a regex, nothing nested), and only for a `Type` or `Generic` declared at
+the top level, where the name cannot mean another binding. The verified guard reads its OWN copy
+of that literal, bound around it, not the module's binding, so nothing the module (or a module
+that imports the constant) does to it changes what the predicate reads (0.14.2). So that the copy
+does not silently differ from what the author sees, a constant the module visibly changes or hands
+on (an alias, an argument) is not vouched for, and the warning names the line; reads such as
+`NAMES.x`, `NAMES[k]`, `k in NAMES`, `for (… of NAMES)` and `[...NAMES]` keep the vouch. A
+`$predicate` source has no such binding to read: it declares its constants itself
+(`const LIMIT = 5`), and `compilePredicate` refuses `constants`, because its output runs in its
+own scope, where a vouched name would read a host global.
+
+These are refused, with a diagnostic naming the line and column:
+
+| Refused | Why | Write instead |
+| --- | --- | --- |
+| `for`, `for…in`, `for…of`, `while`, `do…while` | fuel is charged per function call, so a loop would be unbounded work | recursion, or `every` / `some` / `map` / `filter` / `reduce` with a callback |
+| `async` functions, `await`, generators, `yield` | the result must be a boolean now, not a Promise or an iterator | |
+| `new`, and classes | construction is not a pure operation, and a class body runs code (static blocks, field initializers) | a literal, or a pure global such as `Array(n)` |
+| `this`, `arguments`, `new.target`, `super` | they read the calling context: an arrow sees the `this` and `arguments` of the code that compiled it | name your parameters |
+| `import()`, `with`, `debugger` | `import()` loads a module and runs it; `with` makes every name dynamic, so nothing inside can be checked | |
+| assigning to, `++`/`--` on, or `delete` of anything not declared inside the predicate (a global, a module binding, a property of either, or a property of a call's result), including through destructuring (`[count] = [1]`) | a side effect | a local copy |
+| writing a property of anything but an object or array literal the predicate created: its argument (`v.seen = true`), a local holding an outside object (`const p = Object.getPrototypeOf({}); p.x = 1`), a local that was rebound, or a property of a property (`o.t.x = 1`) | it changes the caller's value, a constant, or a host object | `const o = { ...v }; o.seen = true` |
+| a name the source does not declare that is not a pure built-in (`Bun`, `Reflect`, `Deno`, `RegExp`, a host's own globals) | it reaches whatever the host put there | declare it in the source (`const LIMIT = 5`) |
+| `Math.random`, or an `Object` static that changes its argument, used as a value (`[0].map(Math.random)`, `[T].map(Object.freeze)`, `const { assign } = Object`), and a namespace member chosen at run time (`Object[k]`) | the method it is passed to calls it all the same | call it directly, where the call rules apply |
+| a `thisArg` (`[1].map(f, x)`, `Array.from(xs, f, x)`) | a predicate has no `this`, and a builtin passed as the callback can read it: `[1].map(Array.of, C)` constructs `new C(1)` | |
+| reading a module binding that is assigned anywhere in the source | the answer would depend on when it is asked | a `const` that nothing writes |
+| reading `constructor`, `__proto__` or `prototype`, by `.`, by `['…']` or by destructuring | they reach the host's constructors: `[].constructor.constructor` is `Function` | `Array.isArray`, `typeof`, `Object.getPrototypeOf(v) === Object.getPrototypeOf({})` |
+| naming an effectful global or atom (the list below) as a value, not only calling it: `[v].map(eval)`, `globalThis.x` | the value is the effect, wherever it is passed | (the right side of `instanceof` is allowed: `v instanceof Date`) |
+| a call outside the lists below, including a tagged template whose tag is not on them | it could do anything | |
+| the names `__fuel` and `__rx` | the compiled form uses them for its meter and its regex engine | |
+| any other syntax | the verifier lists every kind of syntax node as analyzed or refused, and refuses one it does not know rather than certifying it unread | |
+
+**Calls.** A call is allowed when its callee is one of these. A tagged template,
+`` tag`…` ``, calls `tag` with the template's strings array, so its tag follows the same rules:
+`` String.raw`…` `` is allowed, `` Math.random`` `` is not.
+
+- A function declared in the same source, or a name the host passes in `knownPredicates`.
+- A pure global: `parseInt`, `parseFloat`, `isNaN`, `isFinite`, `encodeURIComponent`,
+  `decodeURIComponent`, `String`, `Number`, `Boolean`, `Array`, `Object`. Also `Eq`, `NotEq`,
+  `Is`, `IsNot` and `TypeOf`, which TJS writes for `==`, `!=` and `typeof` when a predicate
+  comes from a `.tjs` file.
+- A static method of `Math`, `JSON`, `Object`, `Array`, `String` or `Number`, except
+  `Math.random` and the ones that change an argument: `Object.assign` (allowed onto an object or
+  array literal, as in `Object.assign({}, v)`), `Object.defineProperty`,
+  `Object.defineProperties`, `Object.setPrototypeOf`, `Object.freeze`, `Object.seal` and
+  `Object.preventExtensions`.
+- A method called by one of these names, whatever the receiver. Strings: `startsWith`,
+  `endsWith`, `includes`, `indexOf`, `lastIndexOf`, `slice`, `substring`, `substr`,
+  `toLowerCase`, `toUpperCase`, `trim`, `trimStart`, `trimEnd`, `split`, `replace`,
+  `replaceAll`, `match`, `matchAll`, `charAt`, `charCodeAt`, `codePointAt`, `padStart`,
+  `padEnd`, `repeat`, `concat`, `at`, `normalize`, `search`, `localeCompare`. Arrays: `every`,
+  `some`, `map`, `filter`, `reduce`, `reduceRight`, `find`, `findIndex`, `findLast`,
+  `findLastIndex`, `flat`, `flatMap`, `join`, `keys`, `entries`, `values`, `forEach`. Regular
+  expressions: `test`, `exec`. Any value: `toFixed`, `toPrecision`, `toString`, `valueOf`,
+  `hasOwnProperty`.
+
+Everything else is refused: effectful globals (`fetch`, `XMLHttpRequest`, `WebSocket`, `Date`,
+`console`, `setTimeout`, `setInterval`, `requestAnimationFrame`, `queueMicrotask`,
+`localStorage`, `sessionStorage`, `indexedDB`, `document`, `window`, `globalThis`, `self`,
+`process`, `require`, `eval`, `Function`, `crypto`, `performance`, `navigator`), any name the
+host marks effectful (`effectfulFromAtoms` adds every VM atom tagged `effects: 'io'`; the
+built-in list is always included), `import()`, unknown names, mutating methods such as `push`,
+and call shapes the verifier does not analyze: a computed callee (`obj[name]()`), a call of a
+call (`f()()`), or `(0, f)()`. An effectful name is refused wherever it appears as a value, not
+only when it is called, unless the source declares that name itself (a parameter called
+`document` is the caller's document, not the global).
+
+The checks work on names and syntax, not on values. Every name is declared or listed, and every
+write lands on an object the predicate created, so a predicate reaches no NAME the host did not
+put in its source or hand it (0.14.2). That is not the same as reaching nothing: property reads
+other than `constructor`, `__proto__` and `prototype` are not checked. A function the VALUE
+carries can be passed to a pure method as a callback and called (JSON data carries none), and a
+key built at run time reaches what `constructor` names:
+`const k = ['constr', 'uctor'].join(''); ({})[k][k]` verifies, and is `Function`. That is
+enough to catch an author's mistakes, and it is not enough to contain an author who is trying to
+get out, which is why only registered sources run (see [Trust](#trust)).
+`src/lang/predicate-source-format.test.ts` pins that route as documented and not refused, so it
+fails, and this paragraph has to change, the day it is closed.
+
+## Regular expressions
+
+A regex literal in a predicate runs on tjs-lang's own regex engine (the one the AJS VM uses),
+never on the host's. Its work is linear in the size of the input times the size of the
+pattern, and every step is charged to the predicate's fuel, so a pathological input either
+gets an answer or runs out of fuel. It cannot hang. `/^(a+)+$/` against five thousand `a`s and
+a `!` answers `false` in milliseconds.
+
+- **Flags**: `g`, `i`, `m`, `s`, `u` and `y`. The `d` and `v` flags are refused.
+- **Refused at verification**: backreferences (`\1`), lookahead and lookbehind (`(?=`,
+  `(?!`, `(?<=`, `(?<!`), and Unicode property escapes (`\p{…}`). Named groups are fine.
+- **`match`, `matchAll` and `search`** compile their argument as a pattern, so the argument
+  must be a regex literal, a string literal (compiled on the same engine), or a `const`
+  declared once in the source as a regex literal. Any other argument could be a string that
+  the host's engine would compile, so it is refused. (`replace`, `replaceAll` and `split`
+  treat a string argument as plain text, so they take any argument.)
+- `RegExp(…)` and `new RegExp(…)` are refused: `RegExp` is not a pure global, and `new` is
+  refused anyway.
+
+One exception: a `Type` predicate that TJS compiles into standalone output
+(`emitVerifiedPredicate`) cannot carry the engine with it, so a regex literal there is not
+certified. See [Predicate Types](/predicate-types/).
+
+## Fuel
+
+Each top-level call gets a fresh budget, 1,000,000 by default (the `fuel` option on every
+API). Every function entry costs one unit, callbacks included, and the regex engine charges
+0.01 per step. A call that runs out throws `PredicateFuelExhausted` from the direct APIs and
+counts as a refusal in the evaluator; a stack overflow counts the same way.
+
+## Trust
+
+A verified predicate is compiled to native JavaScript, and a check of the source's syntax
+cannot make native JavaScript safe against an author who is trying to escape. So the
+`$predicate` paths run a source only if the host trusts it:
+
+- `createPredicateEvaluator()`, and so tosijs-schema's `validate` once `tjs-lang/schema` has
+  installed it (importing `tjs-lang/schema` installs it);
+- `compilePredicateSchema` and `validatePredicateSchema`.
+
+There are two ways to trust a source:
+
+- **`trustPredicate(source)`** registers that exact string: whitespace and comments count. It
+  returns the string, so a schema can register and use it in one expression:
+  `{ $predicate: trustPredicate('(n) => n % 2 === 0') }`. The registry is global and shared by
+  every tjs-lang bundle on the page (`tjs-lang/css` registers its own sources when imported),
+  and it is exported from both `tjs-lang/lang` and `tjs-lang/schema`.
+- **`trustAllPredicates: true`**, an option of `createPredicateEvaluator`,
+  `compilePredicateSchema` and `validatePredicateSchema`, trusts every source. Use it only
+  when no source that evaluator sees can come from data.
+
+Never call `trustPredicate` on a source that arrived as data: in a request, a file, a database
+row, or the schema you are about to validate with. Trust what your own code contains.
+
+The direct APIs, `verifyPredicate`, `compilePredicate`, `emitVerifiedPredicate`, `suggest` and
+`canonicalizePredicate`, do not consult the registry. They are for source you wrote.
+
+## Failing closed, API by API
+
+| API | source not trusted | source not verifiable | throws or runs out of fuel on a value | returns a non-boolean |
+| --- | --- | --- | --- | --- |
+| `createPredicateEvaluator()`, and tosijs-schema's `validate` through it | `false`, reported once | `false`, reported once | `false` | `false`: only `true` passes |
+| `compilePredicateSchema`, `validatePredicateSchema` | throws when the schema is compiled | throws when the schema is compiled | a validation error at that path, saying it ran out of fuel or threw; the validator call does not throw | a validation error: only `true` passes |
+| `compilePredicate` | not checked | throws | throws | returned unchanged |
+| `emitVerifiedPredicate` | not checked | `{ safe: false, diagnostics }` | the emitted guard returns `false` when fuel or stack runs out; other errors propagate | coerced with `!!` |
+
+"Reported once" means the evaluator calls its `onUnsafe(source, error)` option for each
+failing source the first time it sees it, or `console.warn` if `onUnsafe` was not given. The
+evaluator never throws.
+
+tosijs-schema adds two rules of its own. It runs a `$predicate` only on a value that already
+matched the node's structural keywords, so a predicate never sees `null` or `undefined` unless
+`type` admits them. And with no evaluator registered, `validate` ignores `$predicate`, while
+its contract gate refuses writes to a contracted schema that carries one.
+
+## Worked examples
+
+**The arrow form, through tosijs-schema.** This is the example tosijs-schema's own
+documentation uses.
+
+```js
+import { validate, trustPredicate } from 'tjs-lang/schema'
+
+const Cart = {
+  type: 'array',
+  $predicate: trustPredicate('(cart) => cart.length >= 3'),
+}
+validate([1, 2, 3], Cart) // → true
+validate([1, 2], Cart) // → false
+validate('abc', Cart) // → false
+```
+
+**A cluster with constant data and a helper.** `isOrder` is the entry because it is declared
+last. `isLine` is a helper it passes to `every`.
+
+```js
+import { createPredicateEvaluator, trustPredicate } from 'tjs-lang/lang'
+
+const ORDER = trustPredicate(`
+const SIZES = ['S', 'M', 'L', 'XL']
+
+function isLine(line) {
+  return SIZES.includes(line.size) && Number.isInteger(line.qty) && line.qty > 0
+}
+
+function isOrder(order) {
+  return Array.isArray(order.lines) && order.lines.length > 0 && order.lines.every(isLine)
+}
+`)
+const evaluate = createPredicateEvaluator()
+evaluate(ORDER, { lines: [{ size: 'M', qty: 2 }] }) // → true
+evaluate(ORDER, { lines: [{ size: 'XXL', qty: 2 }] }) // → false
+evaluate(ORDER, { lines: [] }) // → false
+```
+
+**A regular expression**, run on the linear engine:
+
+```js
+import { createPredicateEvaluator, trustPredicate } from 'tjs-lang/lang'
+
+const SKU = trustPredicate('(s) => /^[A-Z]{3}-[0-9]{4}$/.test(s)')
+const evaluate = createPredicateEvaluator()
+evaluate(SKU, 'ABC-1234') // → true
+evaluate(SKU, 'abc-1234') // → false
+```
+
+**Checking a source before you ship it.** `verifyPredicate` reports what is wrong and where,
+and names the entry:
+
+```js
+import { verifyPredicate } from 'tjs-lang/lang'
+
+verifyPredicate('(cart) => cart.length >= 3').safe // → true
+verifyPredicate('function a(n) { return n > 0 }\nfunction b(n) { return a(n) && n < 10 }').entry // → 'b'
+
+const loop = verifyPredicate('(xs) => { for (const x of xs) if (x < 0) return false; return true }')
+loop.safe // → false
+loop.diagnostics[0].message.startsWith('loops are not allowed') // → true
+
+const clock = verifyPredicate('const now = Date.now()\nfunction fresh(t) { return t > now }')
+clock.diagnostics[0].message // → "'Date.now' is effectful"
+
+const mixed = verifyPredicate('function isEven(n) { return n % 2 === 0 }\n(xs) => xs.every(isEven)')
+mixed.diagnostics[0].message.includes('function name(value)') // → true
+
+// A tag is a callee, and the calling context is not the predicate's.
+verifyPredicate('(v) => Math.random`` > v').diagnostics[0].message // → "'Math.random' is nondeterministic"
+verifyPredicate('(v) => arguments.length > 1').safe // → false
+verifyPredicate('(v) => [].constructor === v').diagnostics[0].message.startsWith("'constructor' cannot be read") // → true
+verifyPredicate('(v) => Object.getPrototypeOf(v) === Object.getPrototypeOf({})').safe // → true
+```
+
+**Failing closed in the evaluator.** Every refusal is `false`, and the reason goes to
+`onUnsafe`:
+
+```js
+import { createPredicateEvaluator, trustPredicate } from 'tjs-lang/lang'
+
+const reasons = []
+const evaluate = createPredicateEvaluator({
+  onUnsafe: (source, error) => reasons.push(error.message),
+})
+
+// Not registered: refused without being compiled.
+evaluate('(n) => n > 100', 500) // → false
+reasons[0].startsWith('untrusted $predicate source') // → true
+
+// Registered, but not verifiable.
+const SUM = trustPredicate('(xs) => { let t = 0; for (const x of xs) t += x; return t > 0 }')
+evaluate(SUM, [1, 2]) // → false
+reasons[1].includes('loops are not allowed') // → true
+
+// Verifiable, but this input exhausts a small budget.
+const ALL = trustPredicate('(xs) => xs.every((x) => x >= 0)')
+const tight = createPredicateEvaluator({ fuel: 100 })
+tight(ALL, Array.from({ length: 1000 }, (_, i) => i)) // → false
+evaluate(ALL, [1, 2, 3]) // → true
+
+// Only `true` passes.
+evaluate(trustPredicate('(s) => s.length'), 'abc') // → false
+```
+
+**Failing closed in `compilePredicateSchema`.** It refuses an untrusted or unverifiable source
+when the schema is compiled, not on the first value. On a value, only `true` passes, and a
+predicate that throws or runs out of fuel fails that value with a validation error:
+
+```js
+import { compilePredicateSchema, trustPredicate } from 'tjs-lang/lang'
+
+const Even = { type: 'integer', $predicate: trustPredicate('(n) => n % 2 === 0') }
+const check = compilePredicateSchema(Even)
+check(4).valid // → true
+check(3).errors[0].message // → 'failed predicate at /'
+check(2.5).errors[0].message // → 'expected integer, got number'
+
+let refused = ''
+try { compilePredicateSchema({ $predicate: '(n) => n > 1000' }) } catch (e) { refused = e.message }
+refused.startsWith('untrusted $predicate source') // → true
+
+// A truthy result is not `true`.
+compilePredicateSchema({ $predicate: trustPredicate('(s) => s.length') })('abc').valid // → false
+
+// Running out of fuel is an error in the result, not a throw.
+const AllPositive = { $predicate: trustPredicate('(xs) => xs.every((x) => x >= 0)') }
+const tight = compilePredicateSchema(AllPositive, { fuel: 100 })
+tight(Array.from({ length: 1000 }, (_, i) => i)).errors[0].message // → 'failed predicate at / (it ran out of fuel)'
+```
+
+## For other evaluators
+
+An evaluator that follows this page accepts the same strings as tjs-lang's: parse the source
+as a script, find the entry by the two rules above, call it with the value, and accept only
+`true`. An evaluator that simply runs the source (a test stand-in built on `new Function`, for
+example) accepts more than this page allows, so check a schema with `verifyPredicate` before
+you publish it.
+
+Two predicates that differ only in formatting, comments or the names of their parameters and
+locals have the same canonical form, which makes a usable cache key:
+
+```js
+import { predicateKey } from 'tjs-lang/lang'
+
+predicateKey('(cart) => cart.length >= 3') === predicateKey('(items) => items.length >= 3') // → true
+predicateKey('(cart) => cart.length >= 3') === predicateKey('(cart) => cart.length >= 4') // → false
+```
+
+The key is the SHA-256 of `canonicalizePredicate(source).canonical`, as 64 hex digits, so two
+different predicates do not share one (before 0.14.2 it was a 32-bit hash that an offline
+search could collide). It identifies a predicate and vouches for nothing: a canonical predicate
+that reaches a store through the AJS VM (`storeQueryWhere`) is the agent's data, so the store
+must not trust the `key` it was sent, and recomputes it from a `canonical` it recognizes: see
+[Capabilities](/ajs-capabilities/#store).
+
+Where this is going: running untrusted predicates on the AJS VM, which would lift the trust
+requirement, and carrying predicates as a serialized AST rather than source. See the
+[type-system north star](/type-system-north-star/).
+
+## Changes
+
+- **0.14.2**: `predicateKey` and `canonicalizePredicate(…).key` are the SHA-256 of the canonical
+  text (64 hex digits). Before, they were a 32-bit FNV-1a, which an offline search could
+  collide. A store that saved keys must recompute them.
+- **0.14.2**: every name a predicate uses must be declared in the source, vouched for by the
+  host (`knownPredicates`, `constants`), or a pure built-in. Before, a name was checked only
+  against the effectful list, so `(v) => [['x']].map(Bun.spawnSync).length > 0` verified and ran
+  `Bun.spawnSync` on data (GHSA-q4jm-6mqc-w3g2). A property write must land on an object or array
+  literal the predicate created: changing its argument, or an outside object through a local,
+  is refused. `Math.random` and the `Object` statics that change their argument are refused as
+  values, not only as calls; `Math` and `JSON` are refused as values; and a `thisArg` is refused.
+  `constants` must be a `Set` of names, and `compilePredicate` refuses it. `v instanceof Date`
+  and `v instanceof Function` compile and answer; before, they verified and then threw on every
+  call.
+- **0.14.1**: the arrow form is accepted. Top-level statements other than declarations are
+  refused, and top-level initializers are verified (before, only function declarations were
+  checked, so `const t = Math.random()` beside them passed). `async` functions and generators
+  are refused even without `await`.
+- **0.14.1**: the verifier is an allowlist of syntax: every kind of node is analyzed or
+  refused, and an unknown one is refused. Before, a construct nobody had listed was certified:
+  a tagged template skipped the call check (`` Math.random`` ``, `` console.log`x` `` and
+  ``[].constructor.constructor`…` ``, which ran host code, all verified), and so did `import()`,
+  `this`, `arguments`, `new.target`, classes, `with` and `debugger`. Reading `constructor`,
+  `__proto__` or `prototype` is refused, an effectful name is refused as a value as well as a
+  callee (`[v].map(eval)`), writes through destructuring, through a call's result and by
+  `delete` are checked, and the `Object` statics that change an argument are refused. A host's
+  own `effectful` set now adds to the built-in list instead of replacing it.
+- **0.14.1**: a cluster's constant declarations are part of its canonical form. Before, they
+  were left out, so `const MIN = 18` and `const MIN = 21` beside the same function had the same
+  canonical text and key. A cluster without constants keeps its canonical form and key.
+- **0.14.1**: `compilePredicateSchema` and `validatePredicateSchema` pass a value only when the
+  predicate returns `true`, and a predicate that throws or runs out of fuel fails the value
+  instead of throwing out of the validator. Before, any truthy result passed.
+- **0.14.0**: the `$predicate` paths run only trusted sources.

@@ -1,0 +1,577 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script>
+    document.documentElement.classList.add('tosi-js')
+    document.addEventListener('click', function (e) {
+      if (customElements.get('tosi-doc-system')) return
+      var b = e.target.closest && e.target.closest('.doc-nav .nav-toggle')
+      if (!b) return
+      var open = b.closest('.nav-branch').classList.toggle('-open')
+      b.setAttribute('aria-expanded', String(open))
+    })
+    try {
+      var p = JSON.parse(localStorage.getItem('tosi-doc-system-prefs') || '{}')
+      var t = p.theme || 'system'
+      if (t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches))
+        document.documentElement.classList.add('darkmode')
+      if (p.highContrast) document.documentElement.classList.add('high-contrast')
+      if (p.style && /^[a-z-]+$/.test(p.style))
+        document.documentElement.classList.add('tosi-style-' + p.style)
+    } catch (e) {}
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="../doc-system.css?v=5c6405a5c87c" data-tosi-doc-system />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Aleo:ital,wght@0,100..900;1,100..900&amp;family=Spline+Sans+Mono:ital,wght@0,300..700;1,300..700&amp;display=swap" />
+  <title>LLM Structured Output — tjs-lang</title>
+  <meta name="description" content="Free text is hard for a program to use. Ask the model for JSON in a declared shape instead, and an agent can pull fields out of prose, classify a message…" />
+  <link rel="canonical" href="https://tjs.tosijs.net/llm-structured-output/" />
+  <link rel="alternate" type="text/markdown" href="index.md" title="LLM Structured Output — tjs-lang (markdown)" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="tjs-lang" />
+  <meta property="og:title" content="LLM Structured Output — tjs-lang" />
+  <meta property="og:description" content="Free text is hard for a program to use. Ask the model for JSON in a declared shape instead, and an agent can pull fields out of prose, classify a message…" />
+  <meta property="og:url" content="https://tjs.tosijs.net/llm-structured-output/" />
+  <meta property="og:image" content="https://tjs.tosijs.net/tjs-lang-512.png" />
+  <meta property="og:image:width" content="512" />
+  <meta property="og:image:height" content="512" />
+  <meta property="og:image:alt" content="LLM Structured Output — tjs-lang" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:image" content="https://tjs.tosijs.net/tjs-lang-512.png" />
+  <meta name="twitter:image:alt" content="LLM Structured Output — tjs-lang" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"LLM Structured Output","description":"Free text is hard for a program to use. Ask the model for JSON in a declared shape instead, and an agent can pull fields out of prose, classify a message…","url":"https://tjs.tosijs.net/llm-structured-output/","inLanguage":"en","image":"https://tjs.tosijs.net/tjs-lang-512.png","dateModified":"2026-11-10T18:33:04+02:00","author":{"@type":"Person","name":"Tonio Loewald"},"isPartOf":{"@type":"WebSite","name":"tjs-lang","url":"https://tjs.tosijs.net/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"AJS: Code That Travels to Data","item":"https://tjs.tosijs.net/ajs/"},{"@type":"ListItem","position":2,"name":"AJS Examples","item":"https://tjs.tosijs.net/ajs-examples/"},{"@type":"ListItem","position":3,"name":"LLMs","item":"https://tjs.tosijs.net/ajs-llm/"},{"@type":"ListItem","position":4,"name":"LLM Structured Output","item":"https://tjs.tosijs.net/llm-structured-output/"}]}</script>
+  <link rel="icon" href="../favicon.svg" />
+<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+<meta name="theme-color" content="#3ea9f5" />
+<style>.logo-mark{border-radius:6px;box-shadow:0 0 0 2px #fff}</style><script>globalThis.__TJS_LOCAL_BASE="/tjs/"</script><script>globalThis.__TOSI_EXAMPLE_POLICY="opt-in"</script><script>globalThis.__TOSI_DIALECTS=["ajs"]</script><script>globalThis.__TOSI_IMPORT_RESOLVER={"prefix":"/lib/","workerUrl":"/import-resolver-worker.js","reloadOnFirstInstall":false}</script>
+</head>
+<body>
+  <tosi-doc-system docs="../docs.json?v=c6ba1fae5700" config="{&quot;projectName&quot;:&quot;tjs-lang&quot;,&quot;projectLinks&quot;:{&quot;github&quot;:&quot;https://github.com/tonioloewald/tjs-lang&quot;,&quot;npm&quot;:&quot;https://www.npmjs.com/package/tjs-lang&quot;},&quot;logo&quot;:&quot;/favicon.svg&quot;,&quot;bookVolumes&quot;:&quot;/epub-volumes.json&quot;,&quot;ebooks&quot;:[{&quot;title&quot;:&quot;tjs-lang&quot;,&quot;url&quot;:&quot;/tjs-lang.epub&quot;},{&quot;title&quot;:&quot;AJS and Safe Eval&quot;,&quot;url&quot;:&quot;/tjs-lang-ajs.epub&quot;},{&quot;title&quot;:&quot;The TJS Programming Language&quot;,&quot;url&quot;:&quot;/tjs-lang-language.epub&quot;},{&quot;title&quot;:&quot;TypeScript: The Good, the Bad, and the Ugly&quot;,&quot;url&quot;:&quot;/tjs-lang-ts.epub&quot;}]}">
+  <article class="doc-content" data-doc="llm-structured-output.md">
+<!--{"section": "ajs", "type": "example", "group": "llm", "order": 12, "requiresApi": true, "parent": "ajs-llm.md"}-->
+<!-- TODO review --><h1 id="llm-structured-output">LLM Structured Output</h1>
+<p>Free text is hard for a program to use. Ask the model for JSON in a declared shape instead, and
+an agent can pull fields out of prose, classify a message, or fill in a form.</p>
+<p>The VM has no model of its own. The <strong>host</strong>, the JavaScript program that runs the VM, passes in
+an <code>llm</code> capability with a <code>predict</code> function, and every <code>llmPredict</code> call goes to it. This site&#39;s
+host provides no model, so the examples that call one show &quot;This example needs an LLM, which the
+static site does not provide. Run it locally with tjs-lang and LM Studio (see the AJS guide).&quot;
+instead of a result. <a href="/llm-chat/">LLM Chat</a> has a ready-made host to run them locally.</p>
+<p>The examples use three AJS built-ins: <code>llmPredict({ prompt, options })</code> sends a prompt to the
+model and returns its reply as a string; <code>Schema</code> builds and checks JSON schemas; <code>JSON.parse</code>
+works as in JavaScript. <code>llmPredict</code>&#39;s <code>options</code> may contain <code>responseFormat</code> (below),
+<code>temperature</code>, <code>maxTokens</code>, <code>topP</code>, <code>stop</code>, <code>seed</code>, <code>model</code> and <code>tools</code> (<code>max_tokens</code> and <code>top_p</code> are accepted as spellings too); any
+other key is refused. <code>temperature: 0</code> asks the model for its most likely answer every time, which suits
+extraction.</p>
+<pre data-example-mode="inline"><code class="language-ajs">function extractInfo({
+  text = &#39;John Smith is a 35-year-old software engineer from San Francisco who loves hiking and photography.&#39;,
+}) {
+  let schema = Schema.response(&#39;person_info&#39;, {
+    name: &#39;&#39;,
+    age: 0,
+    occupation: &#39;&#39;,
+    location: &#39;&#39;,
+    hobbies: [&#39;&#39;],
+  })
+  let prompt = &#39;Extract the person described in this text: &#39; + text
+  let reply = llmPredict({ prompt, options: { responseFormat: schema } })
+  let person = JSON.parse(reply)
+  return { person }
+}
+</code></pre>
+<p>With a model that follows the schema, the result is:</p>
+<pre><code class="language-javascript" data-highlighted><span class="token punctuation">{</span>
+  <span class="token literal-property property">person</span><span class="token operator">:</span> <span class="token punctuation">{</span>
+    <span class="token literal-property property">name</span><span class="token operator">:</span> <span class="token string">'John Smith'</span><span class="token punctuation">,</span>
+    <span class="token literal-property property">age</span><span class="token operator">:</span> <span class="token number">35</span><span class="token punctuation">,</span>
+    <span class="token literal-property property">occupation</span><span class="token operator">:</span> <span class="token string">'software engineer'</span><span class="token punctuation">,</span>
+    <span class="token literal-property property">location</span><span class="token operator">:</span> <span class="token string">'San Francisco'</span><span class="token punctuation">,</span>
+    <span class="token literal-property property">hobbies</span><span class="token operator">:</span> <span class="token punctuation">[</span><span class="token string">'hiking'</span><span class="token punctuation">,</span> <span class="token string">'photography'</span><span class="token punctuation">]</span><span class="token punctuation">,</span>
+  <span class="token punctuation">}</span><span class="token punctuation">,</span>
+<span class="token punctuation">}</span>
+</code></pre>
+<h2 id="what-to-notice">What to notice</h2>
+<ul>
+<li><strong>The schema is built from an example.</strong> <code>Schema.response(name, example)</code> returns plain JSON,
+the OpenAI-style response format:
+<code>{ type: &#39;json_schema&#39;, json_schema: { name, strict: true, schema } }</code>. From the example above,
+<code>schema</code> says <code>name</code> is a string, <code>age</code> an integer, <code>hobbies</code> an array of strings, and every
+field is required.</li>
+<li><strong><code>responseFormat</code> is passed through to the host.</strong> <code>llmPredict</code> hands <code>options</code> to the host&#39;s
+<code>predict</code> unchanged; the host from <a href="/llm-chat/">LLM Chat</a> sends it to the server as
+<code>response_format</code>. The VM checks its shape first: only the <code>json_schema</code> form above,
+<code>{ type: &#39;json_object&#39; }</code> and <code>{ type: &#39;text&#39; }</code> are accepted. Anything else fails the call
+with <code>responseFormat is not available in AsyncJS: use { type: &#39;json_schema&#39;, json_schema: { name, schema } } (Schema.response builds it)</code>
+(AsyncJS is AJS&#39;s full name). The refusal is an ordinary error: a <code>try</code> around the call
+catches it.</li>
+<li><strong>The reply is still a string.</strong> <code>llmPredict</code> returns text, and <code>JSON.parse</code> turns it into data.
+If the reply is not JSON, <code>JSON.parse</code> fails, and with no <code>try</code> around it the agent stops
+there. <code>vm.run</code> does not throw: it resolves with <code>run.error</code> set to the parse error (for
+example <code>JSON Parse error: Unexpected identifier &quot;Sure&quot;</code>) and no <code>person</code>. See
+<a href="/ajs-error-handling/">Error Handling</a>.</li>
+</ul>
+<h2 id="checking-the-reply">Checking the reply</h2>
+<p>The schema is a request, not a guarantee. A server that supports structured output constrains
+the model to it; another may treat it as a hint or ignore it, and the model can still answer
+with prose. So an agent that other code depends on parses inside <code>try</code> and validates what
+it got.</p>
+<p><code>Schema.response</code> wraps the JSON Schema in the response format, so the schema itself is at
+<code>schema.json_schema.schema</code>. <code>Schema.isValid(value, schema)</code> takes that inner schema, not the
+wrapper. And unlike JavaScript, a caught error in AJS is a string (its message), which is why the
+<code>catch</code> can write <code>&#39;reply is not JSON: &#39; + e</code>.</p>
+<pre data-example-mode="inline"><code class="language-ajs">function extractChecked({ text = &#39;Ada Lovelace, 36, mathematician, London.&#39; }) {
+  let schema = Schema.response(&#39;person&#39;, { name: &#39;&#39;, age: 0, occupation: &#39;&#39; })
+  let reply = llmPredict({
+    prompt: &#39;Extract the person described in this text: &#39; + text,
+    options: { responseFormat: schema, temperature: 0 },
+  })
+  try {
+    let person = JSON.parse(reply)
+    // the inner JSON Schema, not the response-format wrapper
+    if (!Schema.isValid(person, schema.json_schema.schema)) {
+      return { error: &#39;reply does not match the schema&#39;, person }
+    }
+    return { person }
+  } catch (e) {
+    return { error: &#39;reply is not JSON: &#39; + e, reply }
+  }
+}
+</code></pre>
+<p>The three outcomes, for three replies:</p>
+<table>
+<thead>
+<tr>
+<th>The model replies</th>
+<th>The agent returns</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>{&quot;name&quot;:&quot;Ada Lovelace&quot;,&quot;age&quot;:36,&quot;occupation&quot;:&quot;mathematician&quot;}</code></td>
+<td><code>{ person: { … } }</code></td>
+</tr>
+<tr>
+<td><code>{&quot;name&quot;:&quot;Ada Lovelace&quot;,&quot;age&quot;:&quot;36&quot;,&quot;occupation&quot;:&quot;mathematician&quot;}</code></td>
+<td><code>{ error: &#39;reply does not match the schema&#39;, person }</code></td>
+</tr>
+<tr>
+<td><code>Sure! Here is the JSON</code></td>
+<td><code>{ error: &#39;reply is not JSON: …&#39;, reply }</code></td>
+</tr>
+</tbody></table>
+<p>The second reply differs from the first only in <code>&quot;36&quot;</code>: the age is a string, and the schema says
+integer.</p>
+<p>Validation costs <strong>fuel</strong>, the VM&#39;s work budget: the host sets it for each run, every step
+spends some, and the run stops with <code>Out of Fuel</code> when it is gone. Validation costs in proportion
+to the size of the schema times the size of the data, which is small next to the <code>llmPredict</code>
+call itself (about 100 fuel). <a href="/fuel-limits/">Fuel Limits</a> shows a run hitting its budget.</p>
+<p>A schema built from an example lists every field as required but does not forbid extra ones: a
+reply with an added <code>notes</code> field passes <code>isValid</code>. To refuse extra fields, build the object with
+<code>Schema.object</code>, which takes the same kind of example and adds <code>additionalProperties: false</code>,
+and pass the result to <code>Schema.response</code>:</p>
+<pre data-example-mode="inline"><code class="language-ajs">function strictPerson({}) {
+  let schema = Schema.response(
+    &#39;person&#39;,
+    Schema.object({ name: &#39;&#39;, age: 0, occupation: &#39;&#39; })
+  )
+  let reply = { name: &#39;Ada Lovelace&#39;, age: 36, occupation: &#39;mathematician&#39;, notes: &#39;x&#39; }
+  return { ok: Schema.isValid(reply, schema.json_schema.schema) }
+}
+</code></pre>
+<p>This returns <code>{ ok: false }</code>; without the <code>notes</code> field it would be <code>{ ok: true }</code>.</p>
+<h2 id="classifying">Classifying</h2>
+<p>A fixed set of answers is an <code>enum</code>. An example value cannot say &quot;one of these four strings&quot;, so
+put a schema value in the example at that spot, and fall back to a safe default when the reply
+does not fit:</p>
+<pre data-example-mode="inline"><code class="language-ajs">function classify({ ticket = &#39;The app crashes every time I open the settings page.&#39; }) {
+  let schema = Schema.response(&#39;triage&#39;, {
+    category: Schema.enum([&#39;bug&#39;, &#39;billing&#39;, &#39;feature&#39;, &#39;other&#39;]),
+    urgent: false,
+    summary: &#39;&#39;,
+  })
+  let reply = llmPredict({
+    prompt:
+      &#39;Triage this support ticket. Summarize it in one sentence.\n\n&#39; + ticket,
+    options: { responseFormat: schema, temperature: 0 },
+  })
+  try {
+    let triage = JSON.parse(reply)
+    if (Schema.isValid(triage, schema.json_schema.schema)) {
+      return { triage }
+    }
+  } catch (e) {}
+  return { triage: { category: &#39;other&#39;, urgent: false, summary: ticket } }
+}
+</code></pre>
+<p><code>Schema.enum([...])</code> becomes <code>{ type: &#39;string&#39;, enum: [...] }</code>, so a reply with
+<code>&quot;category&quot;: &quot;crash&quot;</code> fails validation and the agent returns the fallback instead of an
+unexpected category. The fallback puts the whole ticket in <code>summary</code> on purpose: when the model&#39;s
+answer is unusable, the raw text is kept for a person to read, so nothing is lost.</p>
+<h3 id="schema-values-you-can-put-in-an-example">Schema values you can put in an example</h3>
+<p>Anywhere an example takes a value, a schema value can stand in for it:</p>
+<ul>
+<li><strong>Ready-made schemas, used without a call:</strong> <code>Schema.string</code>, <code>Schema.number</code>,
+<code>Schema.integer</code>, <code>Schema.boolean</code>, <code>Schema.email</code> and the other named formats. Each is
+already a plain JSON schema: <code>Schema.number</code> is <code>{ type: &#39;number&#39; }</code>, <code>Schema.email</code> is
+<code>{ type: &#39;string&#39;, format: &#39;email&#39; }</code>.</li>
+<li><strong>Builders, called with arguments:</strong> <code>Schema.enum([...])</code>, <code>Schema.const(value)</code>,
+<code>Schema.object({ ... })</code>, <code>Schema.array(item)</code> and a few more.</li>
+<li><strong>A plain JSON Schema object</strong>, for constraints no builder covers:
+<code>{ type: &#39;integer&#39;, minimum: 0, maximum: 150 }</code>.</li>
+</ul>
+<p>The full list is under Schema in the <a href="/DOCS-AJS/">AJS guide</a>.</p>
+<h2 id="fractional-numbers-use-schemanumber">Fractional numbers: use <code>Schema.number</code></h2>
+<p><code>price: 0.0</code> in a <code>Schema.response</code> example gives an <strong>integer</strong> schema, so a model held to it
+cannot answer <code>19.99</code>. For a field that may hold a fraction (a price, a score, a confidence),
+write <code>Schema.number</code>.</p>
+<p>The reason: in an agent&#39;s own parameters, <code>0.0</code> means &quot;a number that may be fractional&quot; and <code>0</code>
+means &quot;an integer&quot;, because the transpiler reads the example from the source text, where the two
+are written differently. <code>Schema.response</code> runs inside the VM and receives a value, not source
+text, and <code>0.0</code> and <code>0</code> are the same number, so both mean integer there.</p>
+<pre data-example-mode="inline"><code class="language-ajs">// An agent always takes one object of named inputs; this one needs none.
+function priceSchemas({}) {
+  let fromExample = Schema.response(&#39;item&#39;, { name: &#39;&#39;, price: 0.0 })
+  let explicit = Schema.response(&#39;item&#39;, { name: &#39;&#39;, price: Schema.number })
+  return {
+    fromExample: fromExample.json_schema.schema.properties.price,
+    explicit: explicit.json_schema.schema.properties.price,
+  }
+}
+</code></pre>
+<p>This returns <code>{ fromExample: { type: &#39;integer&#39; }, explicit: { type: &#39;number&#39; } }</code>. A
+non-integer example, such as <code>0.5</code>, also gives <code>{ type: &#39;number&#39; }</code>.</p>
+<p>With the integer schema, a server that enforces it will not let the model write <code>19.99</code>, and
+<code>Schema.isValid</code> refuses a <code>19.99</code> that gets through anyway.</p>
+<h2 id="which-schema-keywords-are-allowed">Which schema keywords are allowed</h2>
+<p>A schema the agent builds is <strong>guest</strong> data: it comes from the agent, which may be untrusted, so
+the VM checks it before using it. It admits only keywords it can check while metering the work:
+<code>type</code>, <code>properties</code>, <code>required</code>, <code>items</code>, <code>additionalProperties</code>, <code>enum</code>, <code>const</code>, <code>anyOf</code>,
+<code>oneOf</code>, the numeric and length bounds (<code>minimum</code>, <code>maxLength</code>, and so on), <code>format</code> with one of
+<code>email</code>, <code>uuid</code>, <code>uri</code>, <code>ipv4</code>, <code>date</code>, <code>date-time</code> or <code>emoji</code>, and the annotation keywords
+<code>title</code>, <code>description</code>, <code>default</code> and <code>examples</code>. The full list is under Schema in the
+<a href="/DOCS-AJS/">AJS guide</a>.</p>
+<p><code>pattern</code> is refused. Checking it would run the host&#39;s regex engine, which the VM does not meter,
+so a hostile pattern could hang the host. The message says so and names the replacement:</p>
+<pre><code class="language-text" data-highlighted>This schema is not available in AsyncJS (.properties.z.pattern: a 'pattern' is compiled by the host's regex engine). Guest schemas may use only the validation keywords the VM admits; for a pattern, use regexMatch (it runs on the VM's regex engine).
+</code></pre>
+<p>Like the <code>responseFormat</code> refusal, this is an ordinary error, and a <code>try</code> around the call that
+used the schema (<code>Schema.isValid</code> here) catches it.</p>
+<p>To check a field against a pattern, parse the reply and test the field with
+<code>regexMatch({ pattern, value })</code>, which runs on the VM&#39;s own regex engine and returns <code>true</code> or
+<code>false</code>:</p>
+<pre><code class="language-javascript" data-highlighted><span class="token keyword">let</span> order <span class="token operator">=</span> <span class="token constant">JSON</span><span class="token punctuation">.</span><span class="token function">parse</span><span class="token punctuation">(</span>reply<span class="token punctuation">)</span>
+<span class="token keyword">let</span> codeOk <span class="token operator">=</span> <span class="token function">regexMatch</span><span class="token punctuation">(</span><span class="token punctuation">{</span> <span class="token literal-property property">pattern</span><span class="token operator">:</span> <span class="token regex"><span class="token regex-delimiter">/</span><span class="token regex-source language-regex">^[A-Z]{2}-\d{4}$</span><span class="token regex-delimiter">/</span></span><span class="token punctuation">,</span> <span class="token literal-property property">value</span><span class="token operator">:</span> order<span class="token punctuation">.</span>code <span class="token punctuation">}</span><span class="token punctuation">)</span> <span class="token comment">// true for 'AB-1234'</span>
+</code></pre>
+<h2 id="testing-an-agent-without-a-model">Testing an agent without a model</h2>
+<p>Capabilities are the only way an agent reaches the outside world, and the VM calls
+<code>capabilities.llm.predict(prompt, options)</code> for every <code>llmPredict({ prompt, options })</code>: the
+agent&#39;s one object becomes two positional arguments. So a host can stand in for the model with a
+<code>predict</code> that returns a canned reply. That makes the checking code above testable without a
+server, and shows exactly what the agent sent:</p>
+<pre><code class="language-javascript" data-highlighted><span class="token keyword">import</span> <span class="token punctuation">{</span> transpile <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'tjs-lang/lang'</span>
+<span class="token keyword">import</span> <span class="token punctuation">{</span> AgentVM <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'tjs-lang/vm-ast'</span>
+
+<span class="token keyword">const</span> sent <span class="token operator">=</span> <span class="token punctuation">[</span><span class="token punctuation">]</span>
+<span class="token keyword">const</span> llm <span class="token operator">=</span> <span class="token punctuation">{</span>
+  <span class="token keyword">async</span> <span class="token function">predict</span><span class="token punctuation">(</span><span class="token parameter">prompt<span class="token punctuation">,</span> options</span><span class="token punctuation">)</span> <span class="token punctuation">{</span>
+    sent<span class="token punctuation">.</span><span class="token function">push</span><span class="token punctuation">(</span><span class="token punctuation">{</span> prompt<span class="token punctuation">,</span> options <span class="token punctuation">}</span><span class="token punctuation">)</span>
+    <span class="token keyword">return</span> <span class="token string">'{"name":"Ada Lovelace","age":"36","occupation":"mathematician"}'</span>
+  <span class="token punctuation">}</span><span class="token punctuation">,</span>
+<span class="token punctuation">}</span>
+
+<span class="token keyword">const</span> source <span class="token operator">=</span> <span class="token template-string"><span class="token template-punctuation string">`</span><span class="token string">
+function extractChecked({ text = 'Ada Lovelace, 36, mathematician, London.' }) {
+  let schema = Schema.response('person', { name: '', age: 0, occupation: '' })
+  let reply = llmPredict({
+    prompt: 'Extract the person described in this text: ' + text,
+    options: { responseFormat: schema, temperature: 0 },
+  })
+  try {
+    let person = JSON.parse(reply)
+    if (!Schema.isValid(person, schema.json_schema.schema)) {
+      return { error: 'reply does not match the schema', person }
+    }
+    return { person }
+  } catch (e) {
+    return { error: 'reply is not JSON: ' + e, reply }
+  }
+}
+</span><span class="token template-punctuation string">`</span></span>
+
+<span class="token keyword">const</span> <span class="token punctuation">{</span> ast <span class="token punctuation">}</span> <span class="token operator">=</span> <span class="token function">transpile</span><span class="token punctuation">(</span>source<span class="token punctuation">)</span>
+<span class="token comment">// {} passes no inputs, so the agent uses its default `text`</span>
+<span class="token keyword">const</span> run <span class="token operator">=</span> <span class="token keyword">await</span> <span class="token keyword">new</span> <span class="token class-name">AgentVM</span><span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token punctuation">.</span><span class="token function">run</span><span class="token punctuation">(</span>ast<span class="token punctuation">,</span> <span class="token punctuation">{</span><span class="token punctuation">}</span><span class="token punctuation">,</span> <span class="token punctuation">{</span> <span class="token literal-property property">fuel</span><span class="token operator">:</span> <span class="token number">1000</span><span class="token punctuation">,</span> <span class="token literal-property property">capabilities</span><span class="token operator">:</span> <span class="token punctuation">{</span> llm <span class="token punctuation">}</span> <span class="token punctuation">}</span><span class="token punctuation">)</span>
+console<span class="token punctuation">.</span><span class="token function">log</span><span class="token punctuation">(</span>run<span class="token punctuation">.</span>result<span class="token punctuation">)</span> <span class="token comment">// { error: 'reply does not match the schema', person: { … } }</span>
+console<span class="token punctuation">.</span><span class="token function">log</span><span class="token punctuation">(</span>sent<span class="token punctuation">[</span><span class="token number">0</span><span class="token punctuation">]</span><span class="token punctuation">.</span>options<span class="token punctuation">.</span>responseFormat<span class="token punctuation">.</span>json_schema<span class="token punctuation">.</span>schema<span class="token punctuation">.</span>properties<span class="token punctuation">.</span>age<span class="token punctuation">)</span> <span class="token comment">// { type: 'integer' }</span>
+</code></pre>
+<p>If the run itself fails (out of fuel, a missing capability, an error nothing caught), <code>run.error</code>
+holds the failure. Each <code>llmPredict</code> call costs about 100 fuel and this run uses about 101, so
+1000 is generous for one call; budget for the number of model calls an agent makes, or a run
+with 50 fuel stops with <code>Out of Fuel</code> at its first <code>llmPredict</code>.</p>
+
+  </article>
+  <nav class="doc-nav" aria-label="Documentation">
+  <ul>
+    <li><a class="doc-link" href="../">TJS Platform</a></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-learn-to-program" aria-label="Learn to Program"></button><a class="doc-link" href="../learn-to-program/">Learn to Program</a></div>
+    <ul id="tosi-nav-learn-to-program">
+      <li><a class="doc-link" href="../how-this-book-works/">How This Book Works</a></li>
+      <li><a class="doc-link" href="../hello-screen/">Hello, Screen</a></li>
+      <li><a class="doc-link" href="../values-and-names/">Values and Names</a></li>
+      <li><a class="doc-link" href="../functions/">Functions</a></li>
+      <li><a class="doc-link" href="../checking-your-work/">Checking Your Work</a></li>
+      <li><a class="doc-link" href="../decisions/">Decisions</a></li>
+      <li><a class="doc-link" href="../repetition/">Repetition</a></li>
+      <li><a class="doc-link" href="../lists/">Lists</a></li>
+      <li><a class="doc-link" href="../things-with-parts/">Things with Parts</a></li>
+      <li><a class="doc-link" href="../responding-to-the-reader/">Responding to the Reader</a></li>
+      <li><a class="doc-link" href="../when-things-go-wrong/">When Things Go Wrong</a></li>
+      <li><a class="doc-link" href="../things-that-take-time/">Things That Take Time</a></li>
+      <li><a class="doc-link" href="../a-calculator/">A Calculator</a></li>
+      <li><a class="doc-link" href="../recursion/">Recursion</a></li>
+      <li><a class="doc-link" href="../time-and-events/">Time and Events</a></li>
+      <li><a class="doc-link" href="../tetris/">Tetris</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs" aria-label="TJS: Typed JavaScript"></button><a class="doc-link" href="../tjs/">TJS: Typed JavaScript</a></div>
+    <ul id="tosi-nav-tjs">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-examples" aria-label="TJS Interactive Examples"></button><a class="doc-link" href="../tjs-examples/">TJS Interactive Examples</a></div>
+      <ul id="tosi-nav-tjs-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-featured" aria-label="Featured"></button><a class="doc-link" href="../tjs-featured/">Featured</a></div>
+        <ul id="tosi-nav-tjs-featured">
+          <li><a class="doc-link" href="../wasm-starfield/">Starfield</a></li>
+          <li><a class="doc-link" href="../tjs-grammar-demo/">TJS Grammar Reference</a></li>
+          <li><a class="doc-link" href="../wasm-vector-search/">Vector Search Benchmark</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-basics" aria-label="Basics"></button><a class="doc-link" href="../tjs-basics/">Basics</a></div>
+        <ul id="tosi-nav-tjs-basics">
+          <li><a class="doc-link" href="../hello-tjs/">Hello TJS</a></li>
+          <li><a class="doc-link" href="../required-vs-optional/">Required vs Optional</a></li>
+          <li><a class="doc-link" href="../object-types/">Object Types</a></li>
+          <li><a class="doc-link" href="../array-types/">Array Types</a></li>
+          <li><a class="doc-link" href="../given-dispatch/">Control Flow: given</a></li>
+          <li><a class="doc-link" href="../dictionary-defaults-example/">Dictionary Defaults</a></li>
+          <li><a class="doc-link" href="../const-and-bang/">const! and Bang Access</a></li>
+          <li><a class="doc-link" href="../honest-equality/">Honest Equality</a></li>
+          <li><a class="doc-link" href="../polymorphic-functions/">Polymorphic Functions</a></li>
+          <li><a class="doc-link" href="../js-footgun-fixes/">JS Footgun Fixes</a></li>
+          <li><a class="doc-link" href="../polymorphic-constructors/">Polymorphic Constructors</a></li>
+          <li><a class="doc-link" href="../safety-validation/">Safety &amp; Validation</a></li>
+          <li><a class="doc-link" href="../better-classes/">Better Classes</a></li>
+          <li><a class="doc-link" href="../local-extensions/">Local Class Extensions</a></li>
+          <li><a class="doc-link" href="../safer-code/">What .tjs Refuses</a></li>
+          <li><a class="doc-link" href="../built-in-types/">Built-in Types and Dates</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-patterns" aria-label="Patterns"></button><a class="doc-link" href="../tjs-patterns/">Patterns</a></div>
+        <ul id="tosi-nav-tjs-patterns">
+          <li><a class="doc-link" href="../running-tjs/">Running TJS: Files, the CLI and Bundlers</a></li>
+          <li><a class="doc-link" href="../higher-order-functions/">Higher-Order Functions</a></li>
+          <li><a class="doc-link" href="../async-functions/">Async Functions</a></li>
+          <li><a class="doc-link" href="../error-handling/">Error Handling</a></li>
+          <li><a class="doc-link" href="../error-history/">Flight Recorder</a></li>
+          <li><a class="doc-link" href="../schema-validation/">Types at Runtime</a></li>
+          <li><a class="doc-link" href="../date-formatting-with-import/">Date Formatting (with import)</a></li>
+          <li><a class="doc-link" href="../local-module-imports/">Local Module Imports</a></li>
+          <li><a class="doc-link" href="../lodash-utilities-with-import/">Lodash Utilities (with import)</a></li>
+          <li><a class="doc-link" href="../wasm-basics/">Inline WASM</a></li>
+          <li><a class="doc-link" href="../wasm-simd/">WASM SIMD</a></li>
+          <li><a class="doc-link" href="../wasm-memory/">WASM Memory</a></li>
+          <li><a class="doc-link" href="../wasm-functions/">WASM Functions (reusable kernels)</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-advanced" aria-label="Advanced"></button><a class="doc-link" href="../tjs-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-tjs-advanced">
+          <li><a class="doc-link" href="../the-universal-endpoint/">The Universal Endpoint</a></li>
+          <li><a class="doc-link" href="../inline-tests-test-private-functions/">Inline Tests: Test Private Functions</a></li>
+          <li><a class="doc-link" href="../predicate-types/">Predicate Types</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-fullstack" aria-label="Full Stack"></button><a class="doc-link" href="../tjs-fullstack/">Full Stack</a></div>
+        <ul id="tosi-nav-tjs-fullstack">
+          <li><a class="doc-link" href="../full-stack-demo-user-service/">Full-Stack Demo: User Service</a></li>
+          <li><a class="doc-link" href="../full-stack-demo-client-app/">Full-Stack Demo: Client App</a></li>
+          <li><a class="doc-link" href="../full-stack-demo-todo-api/">Full-Stack Demo: Todo API</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-unbundled" aria-label="Unbundled"></button><a class="doc-link" href="../tjs-unbundled/">Unbundled</a></div>
+        <ul id="tosi-nav-tjs-unbundled">
+          <li><a class="doc-link" href="../react-todo-comparison/">React Todo (Comparison)</a></li>
+          <li><a class="doc-link" href="../tosijs-todo/">tosijs Todo App</a></li>
+          <li><a class="doc-link" href="../cdn-hints/">CDN Hints (overriding the default)</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-wasmlib" aria-label="WASM Libraries"></button><a class="doc-link" href="../tjs-wasmlib/">WASM Libraries</a></div>
+        <ul id="tosi-nav-tjs-wasmlib">
+          <li><a class="doc-link" href="../wasm-library-author/">WASM Library: SIMD Linalg</a></li>
+          <li><a class="doc-link" href="../wasm-library-consumer/">Using a WASM Library</a></li>
+        </ul></li>
+      </ul></li>
+      <li><a class="doc-link" href="../DOCS-TJS/">TJS: Typed JavaScript</a></li>
+      <li><a class="doc-link" href="../TJS-FOR-JS/">TJS for JavaScript Programmers</a></li>
+      <li><a class="doc-link" href="../footguns/">JS Footguns That TJS Quietly Fixes</a></li>
+      <li><a class="doc-link" href="../DOCS-WASM/">WASM in TJS</a></li>
+      <li><a class="doc-link" href="../WASM-QUICKSTART/">WASM Quick Start</a></li>
+      <li><a class="doc-link" href="../playground-imports/">Import Resolver</a></li>
+      <li><a class="doc-link" href="../tosijs-schema/">Context: Working with tosijs-schema</a></li>
+      <li><a class="doc-link" href="../performance/">TJS Performance Guide</a></li>
+    </ul></li>
+    <li class="nav-branch -open"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="true" aria-controls="tosi-nav-ajs" aria-label="AJS: Code That Travels to Data"></button><a class="doc-link" href="../ajs/">AJS: Code That Travels to Data</a></div>
+    <ul id="tosi-nav-ajs">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-writing-agents" aria-label="Writing Agents"></button><a class="doc-link" href="../writing-agents/">Writing Agents</a></div>
+      <ul id="tosi-nav-writing-agents">
+        <li><a class="doc-link" href="../ajs-first-agent/">A First Agent</a></li>
+        <li><a class="doc-link" href="../ajs-values/">Values and Expressions</a></li>
+        <li><a class="doc-link" href="../ajs-calling-atoms/">Calling Atoms</a></li>
+        <li><a class="doc-link" href="../ajs-control-flow/">Decisions, Loops and Helpers</a></li>
+        <li><a class="doc-link" href="../ajs-errors/">When Things Fail</a></li>
+        <li><a class="doc-link" href="../ajs-contracts/">Contracts</a></li>
+        <li><a class="doc-link" href="../ajs-limits/">Limits</a></li>
+      </ul></li>
+      <li class="nav-branch -open"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="true" aria-controls="tosi-nav-ajs-examples" aria-label="AJS Examples"></button><a class="doc-link" href="../ajs-examples/">AJS Examples</a></div>
+      <ul id="tosi-nav-ajs-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-featured" aria-label="Start Here: Two AJS Examples"></button><a class="doc-link" href="../ajs-featured/">Start Here: Two AJS Examples</a></div>
+        <ul id="tosi-nav-ajs-featured">
+          <li><a class="doc-link" href="../llm-api-data/">LLM + API Data</a></li>
+          <li><a class="doc-link" href="../fuel-limits/">Fuel Limits</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-basics" aria-label="Basics"></button><a class="doc-link" href="../ajs-basics/">Basics</a></div>
+        <ul id="tosi-nav-ajs-basics">
+          <li><a class="doc-link" href="../hello-world/">Hello World</a></li>
+          <li><a class="doc-link" href="../math-operations/">Math Operations</a></li>
+          <li><a class="doc-link" href="../conditional-logic/">Conditional Logic</a></li>
+          <li><a class="doc-link" href="../loop-filter/">Loop &amp; Filter</a></li>
+          <li><a class="doc-link" href="../string-processing/">String Processing</a></li>
+          <li><a class="doc-link" href="../json-processing/">JSON Processing</a></li>
+          <li><a class="doc-link" href="../ajs-error-handling/">Error Handling</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-api" aria-label="Agents that call APIs"></button><a class="doc-link" href="../ajs-api/">Agents that call APIs</a></div>
+        <ul id="tosi-nav-ajs-api">
+          <li><a class="doc-link" href="../weather-api/">Weather API</a></li>
+          <li><a class="doc-link" href="../itunes-search/">iTunes Search</a></li>
+          <li><a class="doc-link" href="../github-repos/">GitHub Repos</a></li>
+        </ul></li>
+        <li class="nav-branch -open"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="true" aria-controls="tosi-nav-ajs-llm" aria-label="LLMs"></button><a class="doc-link" href="../ajs-llm/">LLMs</a></div>
+        <ul id="tosi-nav-ajs-llm">
+          <li><a class="doc-link" href="../llm-chat/">LLM Chat</a></li>
+          <li><a class="doc-link" href="../llm-summarizer/">LLM Summarizer</a></li>
+          <li><a class="doc-link current" href="../llm-structured-output/" aria-current="page">LLM Structured Output</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-advanced" aria-label="Advanced"></button><a class="doc-link" href="../ajs-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-ajs-advanced">
+          <li><a class="doc-link" href="../llm-with-tool/">LLM with Tool</a></li>
+          <li><a class="doc-link" href="../multi-agent-pipeline/">Multi-Agent Pipeline</a></li>
+          <li><a class="doc-link" href="../vision-ocr/">Vision: OCR</a></li>
+          <li><a class="doc-link" href="../vision-classification/">Vision: Classification</a></li>
+          <li><a class="doc-link" href="../llm-code-solver/">LLM Code Solver</a></li>
+          <li><a class="doc-link" href="../llm-code-generator/">LLM Code Generator</a></li>
+        </ul></li>
+      </ul></li>
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-embedding-the-vm" aria-label="Embedding the VM"></button><a class="doc-link" href="../embedding-the-vm/">Embedding the VM</a></div>
+      <ul id="tosi-nav-embedding-the-vm">
+        <li><a class="doc-link" href="../ajs-host/">Embedding the AJS VM</a></li>
+        <li><a class="doc-link" href="../ajs-capabilities/">Capabilities and Custom Atoms</a></li>
+        <li><a class="doc-link" href="../safe-eval/">Safe Eval</a></li>
+        <li><a class="doc-link" href="../ajs-sandbox/">The Sandbox</a></li>
+      </ul></li>
+      <li><a class="doc-link" href="../vm-budgets/">VM budgets: fuel, memory and boundary limits</a></li>
+      <li><a class="doc-link" href="../ajs-native-vm/">AJS Native VM (Rust → wasm): the planned 1.0 VM</a></li>
+      <li><a class="doc-link" href="../pattern/">Pattern: the planned replacement for regex in AJS</a></li>
+      <li><a class="doc-link" href="../universal-endpoint/">The universal endpoint: isomorphic atoms, one security model</a></li>
+      <li><a class="doc-link" href="../runtime/">seq (Sequence)</a></li>
+      <li><a class="doc-link" href="../ajs-llm-prompt/">AJS LLM System Prompt</a></li>
+      <li><a class="doc-link" href="../index/">Store Module</a></li>
+      <li><a class="doc-link" href="../patterns/">AJS Patterns</a></li>
+      <li><a class="doc-link" href="../interface/">Store Interface</a></li>
+      <li><a class="doc-link" href="../memory/">In-Memory Store</a></li>
+      <li><a class="doc-link" href="../indexeddb/">IndexedDB Store</a></li>
+      <li><a class="doc-link" href="../ajs-lean-spec/">A Lean 4 specification of the AJS VM</a></li>
+      <li><a class="doc-link" href="../CONTEXT/">The AJS VM: Technical Context</a></li>
+      <li><a class="doc-link" href="../DOCS-AJS/">The AJS Language</a></li>
+      <li><a class="doc-link" href="../ajs-atoms/">Atom Reference</a></li>
+      <li><a class="doc-link" href="../mlx-setup/">Local models with MLX</a></li>
+      <li><a class="doc-link" href="../lm-studio-setup/">Running a local model (LM Studio)</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-typescript-good-bad-ugly" aria-label="TypeScript: The Good, the Bad, and the Ugly"></button><a class="doc-link" href="../typescript-good-bad-ugly/">TypeScript: The Good, the Bad, and the Ugly</a></div>
+    <ul id="tosi-nav-typescript-good-bad-ugly">
+      <li><a class="doc-link" href="../tjs-vs-typescript/">TJS vs TypeScript vs JavaScript</a></li>
+      <li><a class="doc-link" href="../generic-dts-design/">Generic .d.ts Emission: Design Notes</a></li>
+      <li><a class="doc-link" href="../postmortem-ts-emitter/">Post-mortem: we spent nearly eight months testing TypeScript's compiler</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-TJS-FOR-TS" aria-label="TJS for TypeScript Programmers"></button><a class="doc-link" href="../TJS-FOR-TS/">TJS for TypeScript Programmers</a></div>
+    <ul id="tosi-nav-TJS-FOR-TS">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-examples" aria-label="TypeScript Examples"></button><a class="doc-link" href="../ts-examples/">TypeScript Examples</a></div>
+      <ul id="tosi-nav-ts-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-intro" aria-label="Introduction"></button><a class="doc-link" href="../ts-intro/">Introduction</a></div>
+        <ul id="tosi-nav-ts-intro">
+          <li><a class="doc-link" href="../ts-hello-typescript/">Hello TypeScript</a></li>
+          <li><a class="doc-link" href="../ts-multiple-functions/">Multiple Functions</a></li>
+          <li><a class="doc-link" href="../ts-type-transformation/">Type Transformation</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-validation" aria-label="Validation"></button><a class="doc-link" href="../ts-validation/">Validation</a></div>
+        <ul id="tosi-nav-ts-validation">
+          <li><a class="doc-link" href="../ts-runtime-validation/">Runtime Validation</a></li>
+          <li><a class="doc-link" href="../ts-object-validation/">Object Validation</a></li>
+          <li><a class="doc-link" href="../ts-optional-parameters/">Optional Parameters</a></li>
+          <li><a class="doc-link" href="../ts-embedded-tests/">Embedded Tests</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-patterns" aria-label="Patterns"></button><a class="doc-link" href="../ts-patterns/">Patterns</a></div>
+        <ul id="tosi-nav-ts-patterns">
+          <li><a class="doc-link" href="../ts-array-operations/">Arrays: Checking Every Element</a></li>
+          <li><a class="doc-link" href="../ts-nested-objects/">Nested Objects</a></li>
+          <li><a class="doc-link" href="../ts-union-types/">Union Types</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-advanced" aria-label="Advanced"></button><a class="doc-link" href="../ts-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-ts-advanced">
+          <li><a class="doc-link" href="../ts-generic-functions/">Generic Functions</a></li>
+          <li><a class="doc-link" href="../ts-async-functions/">Async Functions</a></li>
+          <li><a class="doc-link" href="../ts-classes/">Classes</a></li>
+          <li><a class="doc-link" href="../ts-the-full-picture/">The Full Picture: an order handler end to end</a></li>
+        </ul></li>
+      </ul></li>
+      <li><a class="doc-link" href="../ts-converting-a-project/">Converting a TypeScript Project</a></li>
+      <li><a class="doc-link" href="../ts-json-boundary/">Validating JSON at the Boundary</a></li>
+      <li><a class="doc-link" href="../ts-publishing-a-library/">Publishing a TJS Library to TypeScript</a></li>
+      <li><a class="doc-link" href="../ts-from-zod/">Replacing Zod, io-ts and Ajv</a></li>
+      <li><a class="doc-link" href="../ts-build-and-tooling/">Build, CI and Editors</a></li>
+      <li><a class="doc-link" href="../going-back/">Going Back</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-the-tjs-language" aria-label="The TJS Language"></button><a class="doc-link" href="../the-tjs-language/">The TJS Language</a></div>
+    <ul id="tosi-nav-the-tjs-language">
+      <li><a class="doc-link" href="../why-tjs/">Why TJS</a></li>
+      <li><a class="doc-link" href="../declarations/">Declarations</a></li>
+      <li><a class="doc-link" href="../dictionary-defaults/">Dictionary Defaults</a></li>
+      <li><a class="doc-link" href="../type-identity/">Type identity: who answers "does this value satisfy this type?"</a></li>
+      <li><a class="doc-link" href="../runtime-fusion/">Runtime fusion: what may be shared between TJS modules, and what may not</a></li>
+      <li><a class="doc-link" href="../type-system-north-star/">North star: JSON-Schema + predicates as the single source of truth for types</a></li>
+      <li><a class="doc-link" href="../shared-runtime/">One runtime for many TJS libraries (proposed spike, after 1.0)</a></li>
+      <li><a class="doc-link" href="../predicate-source-format/">The $predicate Source Format</a></li>
+      <li><a class="doc-link" href="../function-predicate-design/">FunctionPredicate: Design Notes</a></li>
+      <li><a class="doc-link" href="../case-study-switch/">Case study: fixing switch</a></li>
+      <li><a class="doc-link" href="../types-by-example/">Types by Example</a></li>
+      <li><a class="doc-link" href="../parser-primitives/">Small parsers for the TJS preprocessor</a></li>
+      <li><a class="doc-link" href="../ambient-contracts/">Ambient Contracts — probe reality, derive verified predicate contracts</a></li>
+      <li><a class="doc-link" href="../native-engine-integration/">Native Engine Integration: TJS in V8 or JavaScriptCore</a></li>
+      <li><a class="doc-link" href="../classes-and-dispatch/">Classes and Dispatch</a></li>
+      <li><a class="doc-link" href="../safety-markers/">Safety and Validation</a></li>
+      <li><a class="doc-link" href="../defaults/">Dictionary Defaults</a></li>
+      <li><a class="doc-link" href="../equality/">Equality and the Footguns TJS Removes</a></li>
+      <li><a class="doc-link" href="../errors-as-values/">Errors as Values</a></li>
+      <li><a class="doc-link" href="../testing/">Testing</a></li>
+      <li><a class="doc-link" href="../modules-and-imports/">Modules and Imports</a></li>
+      <li><a class="doc-link" href="../inline-wasm/">Inline WebAssembly</a></li>
+      <li><a class="doc-link" href="../runtime-configuration/">The Runtime</a></li>
+      <li><a class="doc-link" href="../TJS-SYNTAX/">TJS Syntax Reference</a></li>
+      <li><a class="doc-link" href="../PRINCIPLES/">Design Principles &amp; Invariants</a></li>
+    </ul></li>
+    <li><a class="doc-link" href="../for-programmers/">For Programmers</a></li>
+    <li><a class="doc-link" href="../CHANGELOG/">Changelog</a></li>
+    <li><a class="doc-link" href="../PLAN/">TJS Roadmap</a></li>
+    <li><a class="doc-link" href="../ASSUMPTIONS/">Assumptions ledger</a></li>
+    <li><a class="doc-link" href="../MANIFESTO-BUILDER/">Applied Laziness: The "Zero-Infrastructure" Stack</a></li>
+    <li><a class="doc-link" href="../MANIFESTO-ENTERPRISE/">Governance: Safe Execution of Untrusted Logic</a></li>
+    <li><a class="doc-link" href="../benchmarks/">TJS Benchmarks</a></li>
+  </ul>
+  </nav>
+
+  </tosi-doc-system>
+  <script type="module" src="../hydrate-4tnhr4z5.js"></script>
+</body>
+</html>

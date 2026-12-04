@@ -1,0 +1,619 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script>
+    document.documentElement.classList.add('tosi-js')
+    document.addEventListener('click', function (e) {
+      if (customElements.get('tosi-doc-system')) return
+      var b = e.target.closest && e.target.closest('.doc-nav .nav-toggle')
+      if (!b) return
+      var open = b.closest('.nav-branch').classList.toggle('-open')
+      b.setAttribute('aria-expanded', String(open))
+    })
+    try {
+      var p = JSON.parse(localStorage.getItem('tosi-doc-system-prefs') || '{}')
+      var t = p.theme || 'system'
+      if (t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches))
+        document.documentElement.classList.add('darkmode')
+      if (p.highContrast) document.documentElement.classList.add('high-contrast')
+      if (p.style && /^[a-z-]+$/.test(p.style))
+        document.documentElement.classList.add('tosi-style-' + p.style)
+    } catch (e) {}
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="../doc-system.css?v=5c6405a5c87c" data-tosi-doc-system />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Aleo:ital,wght@0,100..900;1,100..900&amp;family=Spline+Sans+Mono:ital,wght@0,300..700;1,300..700&amp;display=swap" />
+  <title>Polymorphic Functions — tjs-lang</title>
+  <meta name="description" content="Declare a function more than once with the same name and different parameters, and TJS merges the declarations into one function that picks the right…" />
+  <link rel="canonical" href="https://tjs.tosijs.net/polymorphic-functions/" />
+  <link rel="alternate" type="text/markdown" href="index.md" title="Polymorphic Functions — tjs-lang (markdown)" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="tjs-lang" />
+  <meta property="og:title" content="Polymorphic Functions — tjs-lang" />
+  <meta property="og:description" content="Declare a function more than once with the same name and different parameters, and TJS merges the declarations into one function that picks the right…" />
+  <meta property="og:url" content="https://tjs.tosijs.net/polymorphic-functions/" />
+  <meta property="og:image" content="https://tjs.tosijs.net/tjs-lang-512.png" />
+  <meta property="og:image:width" content="512" />
+  <meta property="og:image:height" content="512" />
+  <meta property="og:image:alt" content="Polymorphic Functions — tjs-lang" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:image" content="https://tjs.tosijs.net/tjs-lang-512.png" />
+  <meta name="twitter:image:alt" content="Polymorphic Functions — tjs-lang" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Polymorphic Functions","description":"Declare a function more than once with the same name and different parameters, and TJS merges the declarations into one function that picks the right…","url":"https://tjs.tosijs.net/polymorphic-functions/","inLanguage":"en","image":"https://tjs.tosijs.net/tjs-lang-512.png","dateModified":"2026-11-10T18:21:36+02:00","author":{"@type":"Person","name":"Tonio Loewald"},"isPartOf":{"@type":"WebSite","name":"tjs-lang","url":"https://tjs.tosijs.net/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"TJS: Typed JavaScript","item":"https://tjs.tosijs.net/tjs/"},{"@type":"ListItem","position":2,"name":"TJS Interactive Examples","item":"https://tjs.tosijs.net/tjs-examples/"},{"@type":"ListItem","position":3,"name":"Basics","item":"https://tjs.tosijs.net/tjs-basics/"},{"@type":"ListItem","position":4,"name":"Polymorphic Functions","item":"https://tjs.tosijs.net/polymorphic-functions/"}]}</script>
+  <link rel="icon" href="../favicon.svg" />
+<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+<meta name="theme-color" content="#3ea9f5" />
+<style>.logo-mark{border-radius:6px;box-shadow:0 0 0 2px #fff}</style><script>globalThis.__TJS_LOCAL_BASE="/tjs/"</script><script>globalThis.__TOSI_EXAMPLE_POLICY="opt-in"</script><script>globalThis.__TOSI_DIALECTS=["ajs"]</script><script>globalThis.__TOSI_IMPORT_RESOLVER={"prefix":"/lib/","workerUrl":"/import-resolver-worker.js","reloadOnFirstInstall":false}</script>
+</head>
+<body>
+  <tosi-doc-system docs="../docs.json?v=c6ba1fae5700" config="{&quot;projectName&quot;:&quot;tjs-lang&quot;,&quot;projectLinks&quot;:{&quot;github&quot;:&quot;https://github.com/tonioloewald/tjs-lang&quot;,&quot;npm&quot;:&quot;https://www.npmjs.com/package/tjs-lang&quot;},&quot;logo&quot;:&quot;/favicon.svg&quot;,&quot;bookVolumes&quot;:&quot;/epub-volumes.json&quot;,&quot;ebooks&quot;:[{&quot;title&quot;:&quot;tjs-lang&quot;,&quot;url&quot;:&quot;/tjs-lang.epub&quot;},{&quot;title&quot;:&quot;AJS and Safe Eval&quot;,&quot;url&quot;:&quot;/tjs-lang-ajs.epub&quot;},{&quot;title&quot;:&quot;The TJS Programming Language&quot;,&quot;url&quot;:&quot;/tjs-lang-language.epub&quot;},{&quot;title&quot;:&quot;TypeScript: The Good, the Bad, and the Ugly&quot;,&quot;url&quot;:&quot;/tjs-lang-ts.epub&quot;}]}">
+  <article class="doc-content" data-doc="polymorphic-functions.md">
+<!--{"section": "tjs", "order": 16, "parent": "tjs-basics.md"}-->
+<!-- TODO review --><h1 id="polymorphic-functions">Polymorphic Functions</h1>
+<p>Declare a function more than once with the same name and different parameters, and TJS
+merges the declarations into one function that picks the right version for each call. It is
+overloading as in Swift, C++ or Java, with one difference: those languages choose the
+version when they compile, from declared types. TJS chooses when the function is called,
+from the arguments it actually receives.</p>
+<pre data-example-mode="inline"><code class="language-tjs">function describe(value: 0) {
+  return &#39;integer: &#39; + value
+}
+
+function describe(value: &#39;&#39;) {
+  return &#39;string: &#39; + value
+}
+
+function describe(value: true) {
+  return &#39;boolean: &#39; + value
+}
+
+// Same name, different number of parameters
+function area(radius: 1.0) {
+  return Math.PI * radius * radius
+}
+
+function area(width: 1.0, height: 1.0) {
+  return width * height
+}
+
+console.log(describe(42)) // → integer: 42
+console.log(describe(&#39;hello&#39;)) // → string: hello
+console.log(describe(false)) // → boolean: false
+console.log(area(1).toFixed(4)) // → 3.1416
+console.log(area(3, 4)) // → 12
+
+test &#39;dispatch by type&#39; {
+  expect(describe(42)).toBe(&#39;integer: 42&#39;)
+  expect(describe(&#39;hello&#39;)).toBe(&#39;string: hello&#39;)
+  expect(describe(true)).toBe(&#39;boolean: true&#39;)
+}
+
+test &#39;dispatch by number of arguments&#39; {
+  expect(Math.round(area(1))).toBe(3)
+  expect(area(3, 4)).toBe(12)
+}
+</code></pre>
+<p>Each declaration is an ordinary TJS function, and the colon values are examples, as
+everywhere else in TJS: <code>value: 0</code> means &quot;an integer&quot;, <code>value: &#39;&#39;</code> means &quot;a string&quot;,
+<code>radius: 1.0</code> means &quot;a number&quot;. The three <code>describe</code> declarations differ only in those types,
+and the two <code>area</code> declarations differ in how many parameters they take. Those differences
+are what the merged function uses to choose.</p>
+<p>The number types nest. A non-negative integer (<code>+0</code>) is also an integer (<code>0</code>), and every
+integer is also a number (<code>1.0</code> or <code>0.0</code>). That is why <code>area(1)</code> works: <code>1</code> is an integer,
+so it fits a number parameter.</p>
+<h2 id="why-not-one-function">Why not one function?</h2>
+<p>Without overloading you write the choice yourself:</p>
+<pre><code class="language-javascript" data-highlighted><span class="token keyword">function</span> <span class="token function">describe</span><span class="token punctuation">(</span><span class="token parameter">value</span><span class="token punctuation">)</span> <span class="token punctuation">{</span>
+  <span class="token keyword">if</span> <span class="token punctuation">(</span>Number<span class="token punctuation">.</span><span class="token function">isInteger</span><span class="token punctuation">(</span>value<span class="token punctuation">)</span><span class="token punctuation">)</span> <span class="token keyword">return</span> <span class="token string">'integer: '</span> <span class="token operator">+</span> value
+  <span class="token keyword">if</span> <span class="token punctuation">(</span><span class="token keyword">typeof</span> value <span class="token operator">===</span> <span class="token string">'string'</span><span class="token punctuation">)</span> <span class="token keyword">return</span> <span class="token string">'string: '</span> <span class="token operator">+</span> value
+  <span class="token keyword">if</span> <span class="token punctuation">(</span><span class="token keyword">typeof</span> value <span class="token operator">===</span> <span class="token string">'boolean'</span><span class="token punctuation">)</span> <span class="token keyword">return</span> <span class="token string">'boolean: '</span> <span class="token operator">+</span> value
+  <span class="token keyword">throw</span> <span class="token keyword">new</span> <span class="token class-name">TypeError</span><span class="token punctuation">(</span><span class="token string">'describe: unsupported argument'</span><span class="token punctuation">)</span>
+<span class="token punctuation">}</span>
+</code></pre>
+<p>With separate declarations, each version has its own signature, which TJS validates and
+documents, and the checks are written for you. Because the choice happens at call time, a
+value whose type you only learn while the program runs, such as a field parsed from JSON,
+still reaches the right version.</p>
+<h2 id="what-the-transpiler-builds">What the transpiler builds</h2>
+<p>When a name is declared more than once in a file, the transpiler renames the declarations
+<code>describe$1</code>, <code>describe$2</code>, <code>describe$3</code> (the <strong>variants</strong>) and writes one new <code>describe</code> (the
+<strong>dispatcher</strong>). The dispatcher takes whatever arguments it is given, tests them against the
+variants in a fixed order (described in the next section), and calls the first variant they
+fit.</p>
+<p>Everything else about each variant is unchanged. It keeps its own argument validation, and
+its own signature test. A colon after the parameter list gives an example result, and TJS
+checks it by calling the function with the example inputs, as it would for a lone function.
+Writing the second <code>area</code> as <code>function area(width: 2.0, height: 3.0): 6.0</code> passes, because
+2 × 3 is 6; with <code>: 7.0</code> the file fails <code>tjs check</code>.</p>
+<h2 id="the-order-variants-are-tried-in">The order variants are tried in</h2>
+<ol>
+<li><strong>Number of arguments.</strong> A variant matches only a call with exactly as many arguments as
+it has parameters. <code>area(1)</code> can only be the one-parameter <code>area</code>; <code>area(1, 2, 3)</code> matches
+neither.</li>
+<li><strong>How specific the types are.</strong> Among variants with the same number of parameters, the
+more specific one is tried first. A non-negative integer (<code>+0</code>) counts as more specific
+than an integer (<code>0</code>), an integer more than a number (<code>0.0</code>), and any declared type more
+than an untyped parameter. With several parameters the specificity is added up across all
+of them, so a variant can win overall even if one of its parameters is wider.</li>
+<li><strong>Declaration order.</strong> When two variants are equally specific and a call fits both, the one
+declared first wins.</li>
+</ol>
+<p>Step 2 is what makes integer and number useful as separate variants. When every variant of a
+name has the same number of parameters, the order you write them in does not matter; the
+narrower type is always tried first:</p>
+<pre data-example-mode="inline"><code class="language-tjs">// Declared widest first on purpose: dispatch still tries the narrowest first
+function format(n: 0.0) {
+  return `${n.toFixed(2)} (number)`
+}
+
+function format(n: 0) {
+  return `${n} (integer)`
+}
+
+function format(n: +0) {
+  return `${n} (count)`
+}
+
+console.log(format(1.5)) // → 1.50 (number)
+console.log(format(-3)) // → -3 (integer)
+console.log(format(42)) // → 42 (count)
+
+test &#39;narrowest type wins&#39; {
+  expect(format(1.5)).toBe(&#39;1.50 (number)&#39;)
+  expect(format(-3)).toBe(&#39;-3 (integer)&#39;)
+  expect(format(42)).toBe(&#39;42 (count)&#39;)
+}
+</code></pre>
+<p><code>42</code> fits all three variants. It goes to <code>+0</code> because that is the narrowest; <code>-3</code> is not
+non-negative, so it falls to <code>0</code>; <code>1.5</code> is not an integer, so only <code>0.0</code> takes it.</p>
+<p>One caution: if variants with a different number of parameters are mixed in, the current
+transpiler does not always apply step 2. With <code>g(n: 0.0)</code>, then <code>g(a: 0, b: 0)</code>, then
+<code>g(n: 0)</code> declared in that order, <code>g(42)</code> goes to the <code>0.0</code> variant. Declaring the narrower
+variant before the wider one avoids this.</p>
+<p>An untyped parameter fits anything, so an untyped variant makes a catch-all. Because it is
+the least specific, it is tried last:</p>
+<pre data-example-mode="inline"><code class="language-tjs">function kind(x: 0) {
+  return &#39;integer&#39;
+}
+
+function kind(x) {
+  return &#39;something else&#39;
+}
+
+console.log(kind(3)) // → integer
+console.log(kind(&#39;hi&#39;)) // → something else
+
+test &#39;the untyped variant catches the rest&#39; {
+  expect(kind(3)).toBe(&#39;integer&#39;)
+  expect(kind(null)).toBe(&#39;something else&#39;)
+}
+</code></pre>
+<h2 id="when-nothing-matches">When nothing matches</h2>
+<p>If no variant fits, the dispatcher does not throw, and it does not fall back to the
+&quot;closest&quot; variant. It returns a <code>MonadicError</code>: an <code>Error</code> object handed back as the return
+value instead of being thrown. You can test for one with <code>instanceof Error</code> (or
+<code>isMonadicError()</code>). It is the same kind of value a single function returns for a bad
+argument (see <a href="/error-handling/">Error Handling</a>). Its message contains &quot;no matching
+overload&quot; and the types of the arguments it was given:</p>
+<pre data-example-mode="inline"><code class="language-tjs">function scale(n: 1.0) {
+  return n * 10
+}
+
+function scale(text: &#39;&#39;) {
+  return text.repeat(10)
+}
+
+const tooMany = scale(1, 2)
+const wrongType = scale(true)
+
+// → true Expected no matching overload for &#39;scale&#39;, got array of number
+console.log(tooMany instanceof Error, tooMany.message)
+// → true Expected no matching overload for &#39;scale&#39;, got array of boolean
+console.log(wrongType instanceof Error, wrongType.message)
+
+test &#39;no match is an error value, not an exception&#39; {
+  expect(scale(true) instanceof Error).toBe(true)
+}
+</code></pre>
+<p>There is one more case. If an argument is already an error, the dispatcher returns that
+error unchanged instead of making a new one. Below, <code>half(&#39;ten&#39;)</code> fails because <code>&#39;ten&#39;</code> is
+not a number, and passing its error on to <code>scale</code> hands back the same error. In a chain of
+calls, the error you end up with is the one that names the first thing that went wrong:</p>
+<pre data-example-mode="inline"><code class="language-tjs">function scale(n: 1.0) {
+  return n * 10
+}
+
+function scale(text: &#39;&#39;) {
+  return text.repeat(10)
+}
+
+function half(n: 1.0) {
+  return n / 2
+}
+
+const earlier = half(&#39;ten&#39;)
+// → true Expected number for &#39;…half.n&#39;, got string
+console.log(scale(earlier) === earlier, earlier.message)
+
+test &#39;an error argument passes through unchanged&#39; {
+  expect(scale(earlier)).toBe(earlier)
+}
+</code></pre>
+<h2 id="telling-objects-apart">Telling objects apart</h2>
+<p>The dispatcher compares types, and every object literal example has the same type:
+&quot;object&quot;. It does not look at the keys. So <code>shape(s: { radius: 1.0 })</code> and
+<code>shape(s: { width: 1.0, height: 1.0 })</code> count as the same signature, and the file is
+rejected as ambiguous (see the first rule under Rules and gotchas). Inside a lone function an
+object example does still check the shape; it is only the dispatcher that cannot tell two of
+them apart.</p>
+<p>Give each shape a name with <code>Type</code> and use the names. Two different declared types are two
+different signatures, and the dispatcher calls the first variant whose <code>Type</code> accepts the
+argument:</p>
+<pre data-example-mode="inline"><code class="language-tjs">Type Circle {
+  example: { radius: 1.0 }
+}
+
+Type Rect {
+  example: { width: 1.0, height: 1.0 }
+}
+
+function shapeArea(s: Circle) {
+  return Math.PI * s.radius * s.radius
+}
+
+function shapeArea(s: Rect) {
+  return s.width * s.height
+}
+
+console.log(shapeArea({ radius: 2 }).toFixed(2)) // → 12.57
+console.log(shapeArea({ width: 3, height: 4 })) // → 12
+
+test &#39;named types dispatch&#39; {
+  expect(shapeArea({ width: 3, height: 4 })).toBe(12)
+  expect(shapeArea({ name: &#39;neither&#39; }) instanceof Error).toBe(true)
+}
+</code></pre>
+<p>A <code>Type</code> built from an example accepts an object that has the example&#39;s keys with values of
+the right types; extra keys are allowed. So an object with <code>radius</code>, <code>width</code> and <code>height</code>
+fits both <code>Circle</code> and <code>Rect</code>. The two variants are equally specific, so step 3 applies and
+the one declared first, <code>Circle</code>, wins. <a href="/object-types/">Object Types</a> covers <code>Type</code>
+declarations in full.</p>
+<h2 id="what-the-metadata-and-docs-show">What the metadata and docs show</h2>
+<p>The dispatcher&#39;s own signature is &quot;any arguments&quot;: <code>tjs check</code> lists it as
+<code>describe(__args?: array)</code>, meaning one optional array holding whatever was passed. The
+variants are where the types live, and <code>tjs check</code> lists them separately under their
+numbered names. These are the <code>describe</code> lines it prints for the first example:</p>
+<pre><code class="language-text" data-highlighted>describe$1(value: integer) -> void
+describe$2(value: string) -> void
+describe$3(value: boolean) -> void
+describe(__args?: array) -> void
+</code></pre>
+<p>The <code>-&gt; void</code> does not mean the functions return nothing. It means the listing has no return
+type recorded for that entry, because none of these declarations gives a return example.</p>
+<p>Every TJS function carries a <code>__tjs</code> property, the metadata object TJS attaches to it, which
+tools and documentation generators read. On a dispatcher it says the function is polymorphic
+and names its variants:</p>
+<pre data-example-mode="inline"><code class="language-tjs">function show(n: 0.0) {
+  return &#39;number &#39; + n
+}
+
+function show(s: &#39;&#39;) {
+  return &#39;text &#39; + s
+}
+
+test &#39;the dispatcher lists its variants&#39; {
+  expect(show.__tjs.polymorphic).toBe(true)
+  expect(show.__tjs.variants).toEqual([&#39;show$1&#39;, &#39;show$2&#39;])
+}
+</code></pre>
+<p>The metadata is attached at the very end of the file, after every top-level statement has
+run. A top-level <code>console.log(show.__tjs)</code> anywhere in the same file prints <code>undefined</code>.
+Read it from a <code>test</code> block, as above, or from another module after this one has loaded.</p>
+<h2 id="rules-and-gotchas">Rules and gotchas</h2>
+<h3 id="two-variants-must-be-distinguishable">Two variants must be distinguishable</h3>
+<p>If two declarations have the same number of parameters and the same type at every position,
+the file is rejected with &quot;ambiguous signatures&quot;. Only types count: renaming a parameter does
+not make a new signature, and <code>(x: &#39;&#39;)</code> and <code>(x: &#39;a&#39;)</code> are the same signature, because both
+mean &quot;a string&quot;.</p>
+<!-- tjs-doc: expect-error --><pre data-example-mode="static"><code class="language-tjs" data-highlighted><span class="token keyword">function</span> <span class="token function">label</span><span class="token punctuation">(</span><span class="token parameter"><span class="token literal-property property">id</span><span class="token operator">:</span> <span class="token number">0</span></span><span class="token punctuation">)</span> <span class="token punctuation">{</span>
+  <span class="token keyword">return</span> <span class="token string">'by id'</span>
+<span class="token punctuation">}</span>
+
+<span class="token comment">// Same signature as the first (one integer): the file is rejected</span>
+<span class="token keyword">function</span> <span class="token function">label</span><span class="token punctuation">(</span><span class="token parameter"><span class="token literal-property property">index</span><span class="token operator">:</span> <span class="token number">0</span></span><span class="token punctuation">)</span> <span class="token punctuation">{</span>
+  <span class="token keyword">return</span> <span class="token string">'by index'</span>
+<span class="token punctuation">}</span>
+</code></pre>
+<h3 id="other-rules">Other rules</h3>
+<ul>
+<li><strong>Dispatch looks at types, not values.</strong> Overloading is for &quot;a number or a string&quot;, not
+for &quot;zero or not zero&quot;. Branch on values inside one function, or with
+<a href="/given-dispatch/"><code>given</code></a>.</li>
+<li><strong>A default does not make a parameter optional to the dispatcher.</strong> In
+<code>function opt(a: 0, b = 1)</code>, <code>b = 1</code> gives <code>b</code> a default, and the default also serves as
+its example, so <code>b</code> is an integer. But the argument count must match exactly, so <code>opt(1)</code>
+matches nothing. Declare a one-parameter variant if you want that call to work.</li>
+<li><strong>No rest parameters.</strong> A variant with <code>...rest</code> is a transpile error; use a separate
+function name.</li>
+<li><strong>All variants are sync, or all are async.</strong> Mixing <code>function</code> and <code>async function</code> under
+one name is a transpile error, because callers could not tell whether they will get a
+value or a promise.</li>
+<li><strong><code>export</code> exports the dispatcher.</strong> Marking any one variant <code>export</code> exports the
+dispatcher under the plain name; marking all of them does the same. The numbered variants
+stay private to the file.</li>
+<li><strong>Variants merge within one file.</strong> Function declarations with the same name in the same
+file are merged. A function with the same name in another module is a separate function.</li>
+<li><strong>Dispatch costs a check per call.</strong> Each call tests the argument count and types against
+the variants in order until one fits, so a polymorphic call does a little more work than a
+call to a lone function.</li>
+<li>Classes get the same treatment for constructors: see
+<a href="/polymorphic-constructors/">Polymorphic Constructors</a>.</li>
+</ul>
+
+  </article>
+  <nav class="doc-nav" aria-label="Documentation">
+  <ul>
+    <li><a class="doc-link" href="../">TJS Platform</a></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-learn-to-program" aria-label="Learn to Program"></button><a class="doc-link" href="../learn-to-program/">Learn to Program</a></div>
+    <ul id="tosi-nav-learn-to-program">
+      <li><a class="doc-link" href="../how-this-book-works/">How This Book Works</a></li>
+      <li><a class="doc-link" href="../hello-screen/">Hello, Screen</a></li>
+      <li><a class="doc-link" href="../values-and-names/">Values and Names</a></li>
+      <li><a class="doc-link" href="../functions/">Functions</a></li>
+      <li><a class="doc-link" href="../checking-your-work/">Checking Your Work</a></li>
+      <li><a class="doc-link" href="../decisions/">Decisions</a></li>
+      <li><a class="doc-link" href="../repetition/">Repetition</a></li>
+      <li><a class="doc-link" href="../lists/">Lists</a></li>
+      <li><a class="doc-link" href="../things-with-parts/">Things with Parts</a></li>
+      <li><a class="doc-link" href="../responding-to-the-reader/">Responding to the Reader</a></li>
+      <li><a class="doc-link" href="../when-things-go-wrong/">When Things Go Wrong</a></li>
+      <li><a class="doc-link" href="../things-that-take-time/">Things That Take Time</a></li>
+      <li><a class="doc-link" href="../a-calculator/">A Calculator</a></li>
+      <li><a class="doc-link" href="../recursion/">Recursion</a></li>
+      <li><a class="doc-link" href="../time-and-events/">Time and Events</a></li>
+      <li><a class="doc-link" href="../tetris/">Tetris</a></li>
+    </ul></li>
+    <li class="nav-branch -open"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="true" aria-controls="tosi-nav-tjs" aria-label="TJS: Typed JavaScript"></button><a class="doc-link" href="../tjs/">TJS: Typed JavaScript</a></div>
+    <ul id="tosi-nav-tjs">
+      <li class="nav-branch -open"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="true" aria-controls="tosi-nav-tjs-examples" aria-label="TJS Interactive Examples"></button><a class="doc-link" href="../tjs-examples/">TJS Interactive Examples</a></div>
+      <ul id="tosi-nav-tjs-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-featured" aria-label="Featured"></button><a class="doc-link" href="../tjs-featured/">Featured</a></div>
+        <ul id="tosi-nav-tjs-featured">
+          <li><a class="doc-link" href="../wasm-starfield/">Starfield</a></li>
+          <li><a class="doc-link" href="../tjs-grammar-demo/">TJS Grammar Reference</a></li>
+          <li><a class="doc-link" href="../wasm-vector-search/">Vector Search Benchmark</a></li>
+        </ul></li>
+        <li class="nav-branch -open"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="true" aria-controls="tosi-nav-tjs-basics" aria-label="Basics"></button><a class="doc-link" href="../tjs-basics/">Basics</a></div>
+        <ul id="tosi-nav-tjs-basics">
+          <li><a class="doc-link" href="../hello-tjs/">Hello TJS</a></li>
+          <li><a class="doc-link" href="../required-vs-optional/">Required vs Optional</a></li>
+          <li><a class="doc-link" href="../object-types/">Object Types</a></li>
+          <li><a class="doc-link" href="../array-types/">Array Types</a></li>
+          <li><a class="doc-link" href="../given-dispatch/">Control Flow: given</a></li>
+          <li><a class="doc-link" href="../dictionary-defaults-example/">Dictionary Defaults</a></li>
+          <li><a class="doc-link" href="../const-and-bang/">const! and Bang Access</a></li>
+          <li><a class="doc-link" href="../honest-equality/">Honest Equality</a></li>
+          <li><a class="doc-link current" href="../polymorphic-functions/" aria-current="page">Polymorphic Functions</a></li>
+          <li><a class="doc-link" href="../js-footgun-fixes/">JS Footgun Fixes</a></li>
+          <li><a class="doc-link" href="../polymorphic-constructors/">Polymorphic Constructors</a></li>
+          <li><a class="doc-link" href="../safety-validation/">Safety &amp; Validation</a></li>
+          <li><a class="doc-link" href="../better-classes/">Better Classes</a></li>
+          <li><a class="doc-link" href="../local-extensions/">Local Class Extensions</a></li>
+          <li><a class="doc-link" href="../safer-code/">What .tjs Refuses</a></li>
+          <li><a class="doc-link" href="../built-in-types/">Built-in Types and Dates</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-patterns" aria-label="Patterns"></button><a class="doc-link" href="../tjs-patterns/">Patterns</a></div>
+        <ul id="tosi-nav-tjs-patterns">
+          <li><a class="doc-link" href="../running-tjs/">Running TJS: Files, the CLI and Bundlers</a></li>
+          <li><a class="doc-link" href="../higher-order-functions/">Higher-Order Functions</a></li>
+          <li><a class="doc-link" href="../async-functions/">Async Functions</a></li>
+          <li><a class="doc-link" href="../error-handling/">Error Handling</a></li>
+          <li><a class="doc-link" href="../error-history/">Flight Recorder</a></li>
+          <li><a class="doc-link" href="../schema-validation/">Types at Runtime</a></li>
+          <li><a class="doc-link" href="../date-formatting-with-import/">Date Formatting (with import)</a></li>
+          <li><a class="doc-link" href="../local-module-imports/">Local Module Imports</a></li>
+          <li><a class="doc-link" href="../lodash-utilities-with-import/">Lodash Utilities (with import)</a></li>
+          <li><a class="doc-link" href="../wasm-basics/">Inline WASM</a></li>
+          <li><a class="doc-link" href="../wasm-simd/">WASM SIMD</a></li>
+          <li><a class="doc-link" href="../wasm-memory/">WASM Memory</a></li>
+          <li><a class="doc-link" href="../wasm-functions/">WASM Functions (reusable kernels)</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-advanced" aria-label="Advanced"></button><a class="doc-link" href="../tjs-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-tjs-advanced">
+          <li><a class="doc-link" href="../the-universal-endpoint/">The Universal Endpoint</a></li>
+          <li><a class="doc-link" href="../inline-tests-test-private-functions/">Inline Tests: Test Private Functions</a></li>
+          <li><a class="doc-link" href="../predicate-types/">Predicate Types</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-fullstack" aria-label="Full Stack"></button><a class="doc-link" href="../tjs-fullstack/">Full Stack</a></div>
+        <ul id="tosi-nav-tjs-fullstack">
+          <li><a class="doc-link" href="../full-stack-demo-user-service/">Full-Stack Demo: User Service</a></li>
+          <li><a class="doc-link" href="../full-stack-demo-client-app/">Full-Stack Demo: Client App</a></li>
+          <li><a class="doc-link" href="../full-stack-demo-todo-api/">Full-Stack Demo: Todo API</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-unbundled" aria-label="Unbundled"></button><a class="doc-link" href="../tjs-unbundled/">Unbundled</a></div>
+        <ul id="tosi-nav-tjs-unbundled">
+          <li><a class="doc-link" href="../react-todo-comparison/">React Todo (Comparison)</a></li>
+          <li><a class="doc-link" href="../tosijs-todo/">tosijs Todo App</a></li>
+          <li><a class="doc-link" href="../cdn-hints/">CDN Hints (overriding the default)</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-wasmlib" aria-label="WASM Libraries"></button><a class="doc-link" href="../tjs-wasmlib/">WASM Libraries</a></div>
+        <ul id="tosi-nav-tjs-wasmlib">
+          <li><a class="doc-link" href="../wasm-library-author/">WASM Library: SIMD Linalg</a></li>
+          <li><a class="doc-link" href="../wasm-library-consumer/">Using a WASM Library</a></li>
+        </ul></li>
+      </ul></li>
+      <li><a class="doc-link" href="../DOCS-TJS/">TJS: Typed JavaScript</a></li>
+      <li><a class="doc-link" href="../TJS-FOR-JS/">TJS for JavaScript Programmers</a></li>
+      <li><a class="doc-link" href="../footguns/">JS Footguns That TJS Quietly Fixes</a></li>
+      <li><a class="doc-link" href="../DOCS-WASM/">WASM in TJS</a></li>
+      <li><a class="doc-link" href="../WASM-QUICKSTART/">WASM Quick Start</a></li>
+      <li><a class="doc-link" href="../playground-imports/">Import Resolver</a></li>
+      <li><a class="doc-link" href="../tosijs-schema/">Context: Working with tosijs-schema</a></li>
+      <li><a class="doc-link" href="../performance/">TJS Performance Guide</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs" aria-label="AJS: Code That Travels to Data"></button><a class="doc-link" href="../ajs/">AJS: Code That Travels to Data</a></div>
+    <ul id="tosi-nav-ajs">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-writing-agents" aria-label="Writing Agents"></button><a class="doc-link" href="../writing-agents/">Writing Agents</a></div>
+      <ul id="tosi-nav-writing-agents">
+        <li><a class="doc-link" href="../ajs-first-agent/">A First Agent</a></li>
+        <li><a class="doc-link" href="../ajs-values/">Values and Expressions</a></li>
+        <li><a class="doc-link" href="../ajs-calling-atoms/">Calling Atoms</a></li>
+        <li><a class="doc-link" href="../ajs-control-flow/">Decisions, Loops and Helpers</a></li>
+        <li><a class="doc-link" href="../ajs-errors/">When Things Fail</a></li>
+        <li><a class="doc-link" href="../ajs-contracts/">Contracts</a></li>
+        <li><a class="doc-link" href="../ajs-limits/">Limits</a></li>
+      </ul></li>
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-examples" aria-label="AJS Examples"></button><a class="doc-link" href="../ajs-examples/">AJS Examples</a></div>
+      <ul id="tosi-nav-ajs-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-featured" aria-label="Start Here: Two AJS Examples"></button><a class="doc-link" href="../ajs-featured/">Start Here: Two AJS Examples</a></div>
+        <ul id="tosi-nav-ajs-featured">
+          <li><a class="doc-link" href="../llm-api-data/">LLM + API Data</a></li>
+          <li><a class="doc-link" href="../fuel-limits/">Fuel Limits</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-basics" aria-label="Basics"></button><a class="doc-link" href="../ajs-basics/">Basics</a></div>
+        <ul id="tosi-nav-ajs-basics">
+          <li><a class="doc-link" href="../hello-world/">Hello World</a></li>
+          <li><a class="doc-link" href="../math-operations/">Math Operations</a></li>
+          <li><a class="doc-link" href="../conditional-logic/">Conditional Logic</a></li>
+          <li><a class="doc-link" href="../loop-filter/">Loop &amp; Filter</a></li>
+          <li><a class="doc-link" href="../string-processing/">String Processing</a></li>
+          <li><a class="doc-link" href="../json-processing/">JSON Processing</a></li>
+          <li><a class="doc-link" href="../ajs-error-handling/">Error Handling</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-api" aria-label="Agents that call APIs"></button><a class="doc-link" href="../ajs-api/">Agents that call APIs</a></div>
+        <ul id="tosi-nav-ajs-api">
+          <li><a class="doc-link" href="../weather-api/">Weather API</a></li>
+          <li><a class="doc-link" href="../itunes-search/">iTunes Search</a></li>
+          <li><a class="doc-link" href="../github-repos/">GitHub Repos</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-llm" aria-label="LLMs"></button><a class="doc-link" href="../ajs-llm/">LLMs</a></div>
+        <ul id="tosi-nav-ajs-llm">
+          <li><a class="doc-link" href="../llm-chat/">LLM Chat</a></li>
+          <li><a class="doc-link" href="../llm-summarizer/">LLM Summarizer</a></li>
+          <li><a class="doc-link" href="../llm-structured-output/">LLM Structured Output</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-advanced" aria-label="Advanced"></button><a class="doc-link" href="../ajs-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-ajs-advanced">
+          <li><a class="doc-link" href="../llm-with-tool/">LLM with Tool</a></li>
+          <li><a class="doc-link" href="../multi-agent-pipeline/">Multi-Agent Pipeline</a></li>
+          <li><a class="doc-link" href="../vision-ocr/">Vision: OCR</a></li>
+          <li><a class="doc-link" href="../vision-classification/">Vision: Classification</a></li>
+          <li><a class="doc-link" href="../llm-code-solver/">LLM Code Solver</a></li>
+          <li><a class="doc-link" href="../llm-code-generator/">LLM Code Generator</a></li>
+        </ul></li>
+      </ul></li>
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-embedding-the-vm" aria-label="Embedding the VM"></button><a class="doc-link" href="../embedding-the-vm/">Embedding the VM</a></div>
+      <ul id="tosi-nav-embedding-the-vm">
+        <li><a class="doc-link" href="../ajs-host/">Embedding the AJS VM</a></li>
+        <li><a class="doc-link" href="../ajs-capabilities/">Capabilities and Custom Atoms</a></li>
+        <li><a class="doc-link" href="../safe-eval/">Safe Eval</a></li>
+        <li><a class="doc-link" href="../ajs-sandbox/">The Sandbox</a></li>
+      </ul></li>
+      <li><a class="doc-link" href="../vm-budgets/">VM budgets: fuel, memory and boundary limits</a></li>
+      <li><a class="doc-link" href="../ajs-native-vm/">AJS Native VM (Rust → wasm): the planned 1.0 VM</a></li>
+      <li><a class="doc-link" href="../pattern/">Pattern: the planned replacement for regex in AJS</a></li>
+      <li><a class="doc-link" href="../universal-endpoint/">The universal endpoint: isomorphic atoms, one security model</a></li>
+      <li><a class="doc-link" href="../runtime/">seq (Sequence)</a></li>
+      <li><a class="doc-link" href="../ajs-llm-prompt/">AJS LLM System Prompt</a></li>
+      <li><a class="doc-link" href="../index/">Store Module</a></li>
+      <li><a class="doc-link" href="../patterns/">AJS Patterns</a></li>
+      <li><a class="doc-link" href="../interface/">Store Interface</a></li>
+      <li><a class="doc-link" href="../memory/">In-Memory Store</a></li>
+      <li><a class="doc-link" href="../indexeddb/">IndexedDB Store</a></li>
+      <li><a class="doc-link" href="../ajs-lean-spec/">A Lean 4 specification of the AJS VM</a></li>
+      <li><a class="doc-link" href="../CONTEXT/">The AJS VM: Technical Context</a></li>
+      <li><a class="doc-link" href="../DOCS-AJS/">The AJS Language</a></li>
+      <li><a class="doc-link" href="../ajs-atoms/">Atom Reference</a></li>
+      <li><a class="doc-link" href="../mlx-setup/">Local models with MLX</a></li>
+      <li><a class="doc-link" href="../lm-studio-setup/">Running a local model (LM Studio)</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-typescript-good-bad-ugly" aria-label="TypeScript: The Good, the Bad, and the Ugly"></button><a class="doc-link" href="../typescript-good-bad-ugly/">TypeScript: The Good, the Bad, and the Ugly</a></div>
+    <ul id="tosi-nav-typescript-good-bad-ugly">
+      <li><a class="doc-link" href="../tjs-vs-typescript/">TJS vs TypeScript vs JavaScript</a></li>
+      <li><a class="doc-link" href="../generic-dts-design/">Generic .d.ts Emission: Design Notes</a></li>
+      <li><a class="doc-link" href="../postmortem-ts-emitter/">Post-mortem: we spent nearly eight months testing TypeScript's compiler</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-TJS-FOR-TS" aria-label="TJS for TypeScript Programmers"></button><a class="doc-link" href="../TJS-FOR-TS/">TJS for TypeScript Programmers</a></div>
+    <ul id="tosi-nav-TJS-FOR-TS">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-examples" aria-label="TypeScript Examples"></button><a class="doc-link" href="../ts-examples/">TypeScript Examples</a></div>
+      <ul id="tosi-nav-ts-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-intro" aria-label="Introduction"></button><a class="doc-link" href="../ts-intro/">Introduction</a></div>
+        <ul id="tosi-nav-ts-intro">
+          <li><a class="doc-link" href="../ts-hello-typescript/">Hello TypeScript</a></li>
+          <li><a class="doc-link" href="../ts-multiple-functions/">Multiple Functions</a></li>
+          <li><a class="doc-link" href="../ts-type-transformation/">Type Transformation</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-validation" aria-label="Validation"></button><a class="doc-link" href="../ts-validation/">Validation</a></div>
+        <ul id="tosi-nav-ts-validation">
+          <li><a class="doc-link" href="../ts-runtime-validation/">Runtime Validation</a></li>
+          <li><a class="doc-link" href="../ts-object-validation/">Object Validation</a></li>
+          <li><a class="doc-link" href="../ts-optional-parameters/">Optional Parameters</a></li>
+          <li><a class="doc-link" href="../ts-embedded-tests/">Embedded Tests</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-patterns" aria-label="Patterns"></button><a class="doc-link" href="../ts-patterns/">Patterns</a></div>
+        <ul id="tosi-nav-ts-patterns">
+          <li><a class="doc-link" href="../ts-array-operations/">Arrays: Checking Every Element</a></li>
+          <li><a class="doc-link" href="../ts-nested-objects/">Nested Objects</a></li>
+          <li><a class="doc-link" href="../ts-union-types/">Union Types</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-advanced" aria-label="Advanced"></button><a class="doc-link" href="../ts-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-ts-advanced">
+          <li><a class="doc-link" href="../ts-generic-functions/">Generic Functions</a></li>
+          <li><a class="doc-link" href="../ts-async-functions/">Async Functions</a></li>
+          <li><a class="doc-link" href="../ts-classes/">Classes</a></li>
+          <li><a class="doc-link" href="../ts-the-full-picture/">The Full Picture: an order handler end to end</a></li>
+        </ul></li>
+      </ul></li>
+      <li><a class="doc-link" href="../ts-converting-a-project/">Converting a TypeScript Project</a></li>
+      <li><a class="doc-link" href="../ts-json-boundary/">Validating JSON at the Boundary</a></li>
+      <li><a class="doc-link" href="../ts-publishing-a-library/">Publishing a TJS Library to TypeScript</a></li>
+      <li><a class="doc-link" href="../ts-from-zod/">Replacing Zod, io-ts and Ajv</a></li>
+      <li><a class="doc-link" href="../ts-build-and-tooling/">Build, CI and Editors</a></li>
+      <li><a class="doc-link" href="../going-back/">Going Back</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-the-tjs-language" aria-label="The TJS Language"></button><a class="doc-link" href="../the-tjs-language/">The TJS Language</a></div>
+    <ul id="tosi-nav-the-tjs-language">
+      <li><a class="doc-link" href="../why-tjs/">Why TJS</a></li>
+      <li><a class="doc-link" href="../declarations/">Declarations</a></li>
+      <li><a class="doc-link" href="../dictionary-defaults/">Dictionary Defaults</a></li>
+      <li><a class="doc-link" href="../type-identity/">Type identity: who answers "does this value satisfy this type?"</a></li>
+      <li><a class="doc-link" href="../runtime-fusion/">Runtime fusion: what may be shared between TJS modules, and what may not</a></li>
+      <li><a class="doc-link" href="../type-system-north-star/">North star: JSON-Schema + predicates as the single source of truth for types</a></li>
+      <li><a class="doc-link" href="../shared-runtime/">One runtime for many TJS libraries (proposed spike, after 1.0)</a></li>
+      <li><a class="doc-link" href="../predicate-source-format/">The $predicate Source Format</a></li>
+      <li><a class="doc-link" href="../function-predicate-design/">FunctionPredicate: Design Notes</a></li>
+      <li><a class="doc-link" href="../case-study-switch/">Case study: fixing switch</a></li>
+      <li><a class="doc-link" href="../types-by-example/">Types by Example</a></li>
+      <li><a class="doc-link" href="../parser-primitives/">Small parsers for the TJS preprocessor</a></li>
+      <li><a class="doc-link" href="../ambient-contracts/">Ambient Contracts — probe reality, derive verified predicate contracts</a></li>
+      <li><a class="doc-link" href="../native-engine-integration/">Native Engine Integration: TJS in V8 or JavaScriptCore</a></li>
+      <li><a class="doc-link" href="../classes-and-dispatch/">Classes and Dispatch</a></li>
+      <li><a class="doc-link" href="../safety-markers/">Safety and Validation</a></li>
+      <li><a class="doc-link" href="../defaults/">Dictionary Defaults</a></li>
+      <li><a class="doc-link" href="../equality/">Equality and the Footguns TJS Removes</a></li>
+      <li><a class="doc-link" href="../errors-as-values/">Errors as Values</a></li>
+      <li><a class="doc-link" href="../testing/">Testing</a></li>
+      <li><a class="doc-link" href="../modules-and-imports/">Modules and Imports</a></li>
+      <li><a class="doc-link" href="../inline-wasm/">Inline WebAssembly</a></li>
+      <li><a class="doc-link" href="../runtime-configuration/">The Runtime</a></li>
+      <li><a class="doc-link" href="../TJS-SYNTAX/">TJS Syntax Reference</a></li>
+      <li><a class="doc-link" href="../PRINCIPLES/">Design Principles &amp; Invariants</a></li>
+    </ul></li>
+    <li><a class="doc-link" href="../for-programmers/">For Programmers</a></li>
+    <li><a class="doc-link" href="../CHANGELOG/">Changelog</a></li>
+    <li><a class="doc-link" href="../PLAN/">TJS Roadmap</a></li>
+    <li><a class="doc-link" href="../ASSUMPTIONS/">Assumptions ledger</a></li>
+    <li><a class="doc-link" href="../MANIFESTO-BUILDER/">Applied Laziness: The "Zero-Infrastructure" Stack</a></li>
+    <li><a class="doc-link" href="../MANIFESTO-ENTERPRISE/">Governance: Safe Execution of Untrusted Logic</a></li>
+    <li><a class="doc-link" href="../benchmarks/">TJS Benchmarks</a></li>
+  </ul>
+  </nav>
+
+  </tosi-doc-system>
+  <script type="module" src="../hydrate-4tnhr4z5.js"></script>
+</body>
+</html>

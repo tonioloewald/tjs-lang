@@ -1,0 +1,1031 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script>
+    document.documentElement.classList.add('tosi-js')
+    document.addEventListener('click', function (e) {
+      if (customElements.get('tosi-doc-system')) return
+      var b = e.target.closest && e.target.closest('.doc-nav .nav-toggle')
+      if (!b) return
+      var open = b.closest('.nav-branch').classList.toggle('-open')
+      b.setAttribute('aria-expanded', String(open))
+    })
+    try {
+      var p = JSON.parse(localStorage.getItem('tosi-doc-system-prefs') || '{}')
+      var t = p.theme || 'system'
+      if (t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches))
+        document.documentElement.classList.add('darkmode')
+      if (p.highContrast) document.documentElement.classList.add('high-contrast')
+      if (p.style && /^[a-z-]+$/.test(p.style))
+        document.documentElement.classList.add('tosi-style-' + p.style)
+    } catch (e) {}
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="doc-system.css?v=5c6405a5c87c" data-tosi-doc-system />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Aleo:ital,wght@0,100..900;1,100..900&amp;family=Spline+Sans+Mono:ital,wght@0,300..700;1,300..700&amp;display=swap" />
+  <title>North star: JSON-Schema + predicates as the single source of truth for types — tjs-lang</title>
+  <meta name="description" content="Design note about where TJS types are heading. You do not need it to write TJS. Read it if you want to know why types behave as they do, or if you are…" />
+  <link rel="canonical" href="https://tjs.tosijs.net/type-system-north-star/" />
+  <link rel="alternate" type="text/markdown" href="index.md" title="North star: JSON-Schema + predicates as the single source of truth for types — tjs-lang (markdown)" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="tjs-lang" />
+  <meta property="og:title" content="North star: JSON-Schema + predicates as the single source of truth for types — tjs-lang" />
+  <meta property="og:description" content="Design note about where TJS types are heading. You do not need it to write TJS. Read it if you want to know why types behave as they do, or if you are…" />
+  <meta property="og:url" content="https://tjs.tosijs.net/type-system-north-star/" />
+  <meta property="og:image" content="https://tjs.tosijs.net/tjs-lang-512.png" />
+  <meta property="og:image:width" content="512" />
+  <meta property="og:image:height" content="512" />
+  <meta property="og:image:alt" content="North star: JSON-Schema + predicates as the single source of truth for types — tjs-lang" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:image" content="https://tjs.tosijs.net/tjs-lang-512.png" />
+  <meta name="twitter:image:alt" content="North star: JSON-Schema + predicates as the single source of truth for types — tjs-lang" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"North star: JSON-Schema + predicates as the single source of truth for types","description":"Design note about where TJS types are heading. You do not need it to write TJS. Read it if you want to know why types behave as they do, or if you are…","url":"https://tjs.tosijs.net/type-system-north-star/","inLanguage":"en","image":"https://tjs.tosijs.net/tjs-lang-512.png","dateModified":"2026-11-16T09:10:36+02:00","author":{"@type":"Person","name":"Tonio Loewald"},"isPartOf":{"@type":"WebSite","name":"tjs-lang","url":"https://tjs.tosijs.net/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"The TJS Language","item":"https://tjs.tosijs.net/the-tjs-language/"},{"@type":"ListItem","position":2,"name":"North star: JSON-Schema + predicates as the single source of truth for types","item":"https://tjs.tosijs.net/type-system-north-star/"}]}</script>
+  <link rel="icon" href="favicon.svg" />
+<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+<meta name="theme-color" content="#3ea9f5" />
+<style>.logo-mark{border-radius:6px;box-shadow:0 0 0 2px #fff}</style><script>globalThis.__TJS_LOCAL_BASE="/tjs/"</script><script>globalThis.__TOSI_EXAMPLE_POLICY="opt-in"</script><script>globalThis.__TOSI_DIALECTS=["ajs"]</script><script>globalThis.__TOSI_IMPORT_RESOLVER={"prefix":"/lib/","workerUrl":"/import-resolver-worker.js","reloadOnFirstInstall":false}</script>
+</head>
+<body>
+  <tosi-doc-system docs="docs.json?v=c6ba1fae5700" config="{&quot;projectName&quot;:&quot;tjs-lang&quot;,&quot;projectLinks&quot;:{&quot;github&quot;:&quot;https://github.com/tonioloewald/tjs-lang&quot;,&quot;npm&quot;:&quot;https://www.npmjs.com/package/tjs-lang&quot;},&quot;logo&quot;:&quot;/favicon.svg&quot;,&quot;bookVolumes&quot;:&quot;/epub-volumes.json&quot;,&quot;ebooks&quot;:[{&quot;title&quot;:&quot;tjs-lang&quot;,&quot;url&quot;:&quot;/tjs-lang.epub&quot;},{&quot;title&quot;:&quot;AJS and Safe Eval&quot;,&quot;url&quot;:&quot;/tjs-lang-ajs.epub&quot;},{&quot;title&quot;:&quot;The TJS Programming Language&quot;,&quot;url&quot;:&quot;/tjs-lang-language.epub&quot;},{&quot;title&quot;:&quot;TypeScript: The Good, the Bad, and the Ugly&quot;,&quot;url&quot;:&quot;/tjs-lang-ts.epub&quot;}]}">
+  <article class="doc-content" data-doc="type-system-north-star.md">
+<!--{"parent": "the-tjs-language.md", "order": 8, "book": ["default"]}-->
+<!-- TODO review --><h1 id="north-star-json-schema--predicates-as-the-single-source-of-truth-for-types">North star: JSON-Schema + predicates as the single source of truth for types</h1>
+<blockquote>
+<p><strong>Status: strategic direction (2026-07-06, set by the language&#39;s author, Tonio Loewald).
+Possibly post-1.0. Use as a decision lens NOW.</strong> Related: <code>$predicate</code> keyword
+(<code>src/lang/predicate-schema.ts</code>), <code>createPredicateEvaluator</code>, the <code>tjs-lang/css</code>
+library, <code>docs/ambient-contracts.md</code>, PRINCIPLES.md.</p>
+</blockquote>
+<p>This is a design note about where TJS types are heading. You do not need it to write TJS.
+Read it if you want to know why types behave as they do, or if you are changing how they
+work. Dated decisions below are the author&#39;s.</p>
+<p>Each section below carries its own status, because this note mixes three kinds of material:</p>
+<table>
+<thead>
+<tr>
+<th>status</th>
+<th>meaning</th>
+<th>sections</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>direction</strong></td>
+<td>the goal and the lens; nothing here is a promise about a release</td>
+<td>the principle, the decision lens, why, the portable predicate VM, Predicate as data</td>
+</tr>
+<tr>
+<td><strong>shipped</strong></td>
+<td>built and released; the section records why it is shaped as it is</td>
+<td><code>asCompared</code>, the registry chain, <code>Predicate</code> as the umbrella</td>
+</tr>
+<tr>
+<td><strong>open</strong></td>
+<td>undecided; listed so the question is stated rather than assumed</td>
+<td>each &quot;Still open&quot; list, and the open questions at the end</td>
+</tr>
+</tbody></table>
+<p>The lens is the first two sections. The rest is the design record for the pieces of it that
+have been built.</p>
+<h2 id="the-principle">The principle</h2>
+<p><em>Status: direction.</em></p>
+<p><strong>A TJS type is, canonically, a JSON-Schema node — optionally carrying a
+<code>$predicate</code> (a verified-pure predicate cluster) for the computational part that
+plain JSON-Schema can&#39;t express.</strong> Everything else — examples-as-types (<code>x: 0</code>),
+TS-derived types, <code>Type</code>/<code>Generic</code> declarations, <code>TypeDescriptor</code> — is <strong>surface
+syntax or an internal projection</strong> of that one canonical form, not a competing
+source of truth.</p>
+<p>The terms: <strong>JSON Schema</strong> is a standard JSON format that describes the shape of data. A
+<strong>predicate</strong> is a function that answers yes or no about a value. <strong>Verified-pure</strong> means a
+verifier has checked it has no side effects; a <strong>cluster</strong> is a set of predicates that call
+each other. <strong><code>TypeDescriptor</code></strong> is TJS&#39;s internal in-memory type record.</p>
+<p>Two real outputs show the two halves. <code>Type(&#39;user&#39;, { name: &#39;&#39;, age: 0 }).toJSONSchema()</code> is
+plain structure; <code>cssColorSchema()</code> from <code>tjs-lang/css</code> adds a <code>$predicate</code>, because &quot;is this a
+CSS colour&quot; is not something structure can say:</p>
+<pre><code class="language-text" data-highlighted>{ "type": "object",
+  "properties": { "name": { "type": "string" }, "age": { "type": "integer" } },
+  "required": ["name", "age"], "additionalProperties": true }
+
+{ "type": "string", "title": "CSSColor", "$predicate": "var CSS_NAMED_COLORS = [ … ] …" }
+</code></pre>
+<ul>
+<li><strong>Structure</strong> (shape, required keys, enums, ranges, nesting) → JSON-Schema
+keywords, which any validator understands.</li>
+<li><strong>Computation</strong> → <code>$predicate</code>, which a predicate-aware validator runs. This is the part
+TypeScript and plain JSON Schema can only call <code>string</code> or <code>any</code>: open value grammars (a
+CSS colour), cross-field invariants (an end date after its start date), and recursive
+grammars (nested expressions).</li>
+</ul>
+<p>Together they express the full range of what TJS types mean, in a <strong>standard,
+serializable, inspectable, cross-language</strong> form.</p>
+<h2 id="the-decision-lens">The decision lens</h2>
+<p>For any architecture or implementation choice, ask:</p>
+<blockquote>
+<p><strong>Does this move types toward — or away from — being fully expressible as
+JSON-Schema + <code>$predicate</code>?</strong></p>
+</blockquote>
+<p>Concretely, <em>toward</em> looks like:</p>
+<ul>
+<li>New type capabilities are added by (a) a JSON-Schema keyword, or (b) a
+predicate — never a bespoke <code>TypeDescriptor</code> field that can&#39;t round-trip to
+JSON-Schema + <code>$predicate</code>.</li>
+<li><code>TypeDescriptor</code> is treated as a <strong>lossless projection</strong> of the canonical form
+(a convenient in-memory shape), not a superset. If something can live in
+<code>TypeDescriptor</code> but not in JSON-Schema + <code>$predicate</code>, that&#39;s a smell.</li>
+<li><code>.d.ts</code> emission, runtime validation, inference, and autocomplete all <strong>derive
+from</strong> the canonical form rather than from a parallel representation.</li>
+<li>The subset of JavaScript that predicates may use stays <strong>small and portable</strong> (see
+below) so <code>$predicate</code>
+can run anywhere — expanding it is a cost, not a free win.</li>
+</ul>
+<p><em>Away</em> looks like: a TJS-only internal type IR that accretes features that JSON-Schema
+plus <code>$predicate</code> can&#39;t carry; validation logic that only the JS runtime can do;
+predicate features that need a full JS engine.</p>
+<h2 id="why-this-is-the-right-endgame">Why this is the right endgame</h2>
+<ul>
+<li><strong>Types as data.</strong> JSON-Schema + <code>$predicate</code> is just JSON — it travels, it&#39;s
+inspectable, it&#39;s diffable, it survives a network hop or a file. Types stop
+being a compile-time-only artifact.</li>
+<li><strong>Cross-language by construction.</strong> Any language with a JSON-Schema validator
+gets TJS <em>structure</em> for free; add a small predicate VM (below) and it gets the
+<em>computational</em> half too. TJS types become a contract multiple runtimes share.</li>
+<li><strong>Standard, not bespoke.</strong> We ride the JSON-Schema ecosystem (tooling, docs,
+editors) instead of reinventing it, and add exactly the one thing it lacks.</li>
+<li><strong>It&#39;s already real.</strong> <code>tjs-lang/css</code> is a working JSON-Schema + <code>$predicate</code>
+artifact; <code>tosijs-schema</code> (via <code>createPredicateEvaluator</code>) already runs it;
+<code>cssStyleSchema()</code> produces exactly this shape. The endgame exists in miniature.</li>
+</ul>
+<h2 id="the-priority-that-unlocks-it-a-small-portable-predicate-vm">The priority that unlocks it: a small, portable predicate VM</h2>
+<p><em>Status: direction, not built.</em></p>
+<p>For &quot;types across language boundaries&quot; to be real, <code>$predicate</code> must <strong>run
+anywhere</strong>, not just in JS. The priority is a <strong>reference implementation of a tiny,
+portable VM that safely evaluates the predicate subset</strong> — ideally smaller than a
+JS runtime, implementable in a few hundred lines in any language.</p>
+<p>It&#39;s tractable precisely because the predicate subset is deliberately minimal
+(the verifier enforces it): pure, synchronous, <strong>no loops</strong> (recursion + array
+methods only), fuel-bounded (fuel is a work budget that stops a runaway computation), no
+IO, a whitelist of pure operations (member access, comparisons, <code>&amp;&amp;</code>/<code>||</code>/ternary, <code>typeof</code>,
+a fixed set of string/array/Math/regex methods). Regex is on that list today and is planned
+to be replaced by Pattern (next section but one). That&#39;s a small tree-walking interpreter — no closures-over-mutable-state,
+no async, no allocation surprises, no host access.</p>
+<p><strong>Key architectural implication — carry the AST, not (only) the source.</strong> Today
+<code>$predicate</code> is predicate <em>source</em> (JS/AJS text). A portable VM in Rust/Go/Python
+shouldn&#39;t have to embed a JS parser. So the canonical portable form of a predicate
+should be its <strong>serialized AST</strong> (JSON) — the idea behind AJS, TJS&#39;s sandboxed agent
+language, which compiles to a JSON syntax tree so that code can travel as data. Source stays the authoring form; the serialized
+AST is the wire/exec form the small VM walks. A <code>$predicate</code> could carry either,
+with the AST as the portable default.</p>
+<h2 id="predicate-as-data--patterns-sibling-2026-10-04">Predicate as DATA — Pattern&#39;s sibling (2026-10-04)</h2>
+<p><em>Status: decided direction, not built. <code>docs/pattern.md</code> is itself a proposal, so <code>$pattern</code>
+below is a planned keyword, not one that exists today.</em></p>
+<p>Pattern (<code>docs/pattern.md</code>) is the planned replacement for regex: a grammar built as data and
+run by TJS&#39;s own engine, which charges fuel for its work (&quot;metered&quot;), never by JavaScript&#39;s
+<code>RegExp</code>. That decision argues for the same shape here: <strong><code>Predicate</code> becomes the
+first-class, serializable, safely executable representation of a predicate.</strong></p>
+<ul>
+<li><strong>The serialized form is what executes, not a by-product.</strong> Today a <code>$predicate</code> carries
+SOURCE, which compiles to native JS. Verification checks that well-meaning code is pure; it
+cannot make hostile code safe, because native JavaScript has routes no syntactic check
+closes. So the <code>$predicate</code> paths run only source the host has registered with
+<code>trustPredicate</code>, and refuse the rest: &quot;verified&quot; is a promise to an author, not a sandbox.
+A Predicate as data (the predicate-subset AST, the same AST family as AJS) runs on the
+metered engine, so an UNTRUSTED predicate is safe to evaluate. Running untrusted predicates
+is planned; this makes it structural.</li>
+<li><strong>One engine.</strong> It runs on the AJS VM, so on the Rust/wasm VM once that ships
+(<code>docs/ajs-native-vm.md</code>). That is the &quot;small portable predicate VM&quot; above, and it does not
+have to be a separate VM.</li>
+<li><strong>It composes with Pattern.</strong> A string predicate&#39;s matching is a Pattern (data), never a regex
+literal, so a serialized Predicate gives untrusted input no way to reach JavaScript&#39;s regex
+engine.</li>
+<li><strong>Same delivery as Pattern:</strong> a fluent builder and the TJS/AJS source forms author it; <code>toJSON</code>
+and <code>fromJSON</code> round-trip exactly; JSON Schema carries it as <code>$predicate</code>, alongside
+<code>$pattern</code>.</li>
+<li><strong>Home: tjs-lang (2026-10-04).</strong> AJS is the runtime that executes it, so Predicate lives
+with the VM rather than in tosijs-schema; tosijs-schema keeps its <code>$predicate</code> evaluator slot
+(<code>setPredicateEvaluator</code>), which tjs-lang fills. (Pattern is different: it has users that are
+not schemas, so it is its own leaf package.)</li>
+<li><strong>Native compilation stays an optimisation for TRUSTED predicates.</strong> A verified predicate from
+a trusted author may still compile to JS for speed. The data form is the contract, and the
+compiled form must agree with it (a differential test, as with the inline runtime).</li>
+</ul>
+<h2 id="ascompared--the-missing-half-of-a-type"><code>asCompared</code> — the missing half of a type</h2>
+<p><em>Status: shipped.</em> <code>extend Foo { asCompared() {…} }</code> landed in 0.13.4; 0.13.5 made the
+registry file-local (0.13.4 shipped it process-global by mistake); 0.13.6 added the type&#39;s
+own <code>asCompared()</code> method as the layer beneath the registries. The section below is the
+design record, kept because it explains the choices.</p>
+<p>Some TJS background the section relies on. In native TJS, <code>==</code> is not JavaScript&#39;s: it
+compiles to <code>Eq</code>, which unwraps boxed primitives and treats <code>null</code> and <code>undefined</code> as equal,
+but neither coerces types nor compares objects by structure. <code>Is(a, b)</code> is deep structural
+equality. Conditions (<code>if</code>, <code>?:</code>, <code>&amp;&amp;</code>) decide truthiness through <code>toBool</code>, which also unwraps
+boxed primitives. An <code>extend Foo { … }</code> block adds methods to a class locally, without editing
+its prototype. And a class is called without <code>new</code>.</p>
+<h3 id="the-gap">The gap</h3>
+<p>A type today answers one question: <strong>membership</strong> — does <code>v</code> satisfy <code>T</code>? That is what
+<code>predicate</code> is. It cannot answer the other one: <strong>equivalence</strong> — are <code>a</code> and <code>b</code> the same,
+<em>as T</em>?</p>
+<p>The author&#39;s framing, which states it better than anything else here:</p>
+<blockquote>
+<p>a number is a number for comparison, but <code>-1</code> is not a positive integer</p>
+</blockquote>
+<p>Those are independent. <code>-1</code> failing <code>Positive</code> is membership. <code>1</code> and <code>1.0</code> being the same
+number is equivalence. A type that can only answer the first is half a type.</p>
+<h3 id="the-hook-that-exists-and-why-it-cannot-close-the-gap">The hook that exists, and why it cannot close the gap</h3>
+<p>A class can define an <code>Equals(other)</code> method (or <code>[Symbol.for(&#39;tjs.equals&#39;)]</code>), and <code>Is</code>
+calls it. That is a method <strong>bound to the value</strong>, Java-style. Three things follow, and each
+is fatal on its own:</p>
+<ol>
+<li><strong>Primitives cannot participate.</strong> The hook is only consulted for objects. There is no way
+to say &quot;compare these floats with tolerance&quot;.</li>
+<li><strong>You must own the class.</strong> Making a Firestore <code>Timestamp</code> compare as a timestamp would
+mean monkey-patching a prototype you do not own — prototype pollution, which this
+codebase treats as a security boundary (<code>FORBIDDEN_KEYS</code>).</li>
+<li><strong>Equivalence is type-relative, so it cannot live on the value.</strong> <code>1.0000001</code> and <code>1.0</code>
+are equal as <code>Approximate</code>, distinct as <code>Float</code>. Only the <em>comparator</em> knows which
+question is being asked. The current design put the answer in the wrong place.</li>
+</ol>
+<h3 id="the-language-already-does-this--for-three-types-hardcoded">The language already does this — for three types, hardcoded</h3>
+<p>In essence (<code>src/unwrap-boxed.ts</code> has the full version, which fails soft and reads the
+internal slot rather than trusting <code>instanceof</code>):</p>
+<pre><code class="language-javascript" data-highlighted><span class="token keyword">if</span> <span class="token punctuation">(</span>v <span class="token keyword">instanceof</span> <span class="token class-name">String</span><span class="token punctuation">)</span>  <span class="token keyword">return</span> <span class="token class-name">String</span><span class="token punctuation">.</span>prototype<span class="token punctuation">.</span><span class="token function">valueOf</span><span class="token punctuation">.</span><span class="token function">call</span><span class="token punctuation">(</span>v<span class="token punctuation">)</span>
+<span class="token keyword">if</span> <span class="token punctuation">(</span>v <span class="token keyword">instanceof</span> <span class="token class-name">Number</span><span class="token punctuation">)</span>  <span class="token keyword">return</span> <span class="token class-name">Number</span><span class="token punctuation">.</span>prototype<span class="token punctuation">.</span><span class="token function">valueOf</span><span class="token punctuation">.</span><span class="token function">call</span><span class="token punctuation">(</span>v<span class="token punctuation">)</span>
+<span class="token keyword">if</span> <span class="token punctuation">(</span>v <span class="token keyword">instanceof</span> <span class="token class-name">Boolean</span><span class="token punctuation">)</span> <span class="token keyword">return</span> <span class="token class-name">Boolean</span><span class="token punctuation">.</span>prototype<span class="token punctuation">.</span><span class="token function">valueOf</span><span class="token punctuation">.</span><span class="token function">call</span><span class="token punctuation">(</span>v<span class="token punctuation">)</span>
+</code></pre>
+<p><code>unwrapBoxed</code> <strong>is</strong> a comparator registry with three host entries. (It now also sees through
+tosijs proxies via <code>Symbol.for(&#39;xin-value&#39;)</code>; that came later and is a fourth, library-specific
+case.) It is precisely
+&quot;compare this object as something else&quot; — a <code>String</code> instance normalised to a string before
+comparison. The semantics were decided and shipped; what was missing until 0.13.4 was a way to add
+a fourth entry.</p>
+<p><code>asCompared</code> generalises those three hardcoded cases into an open registry. They become its
+base cases rather than a special rule.</p>
+<h3 id="a-projection-not-a-comparison">A projection, not a comparison</h3>
+<pre><code class="language-tjs" data-highlighted><span class="token keyword">class</span> <span class="token class-name">Timestamp</span> <span class="token punctuation">{</span>
+  <span class="token function">constructor</span><span class="token punctuation">(</span><span class="token parameter">seconds<span class="token punctuation">,</span> nanoseconds</span><span class="token punctuation">)</span> <span class="token punctuation">{</span>
+    <span class="token keyword">this</span><span class="token punctuation">.</span>seconds <span class="token operator">=</span> seconds
+    <span class="token keyword">this</span><span class="token punctuation">.</span>nanoseconds <span class="token operator">=</span> nanoseconds
+  <span class="token punctuation">}</span>
+<span class="token punctuation">}</span>
+
+extend Timestamp <span class="token punctuation">{</span>
+  <span class="token function">asCompared</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token punctuation">{</span> <span class="token keyword">return</span> <span class="token keyword">this</span><span class="token punctuation">.</span>seconds <span class="token operator">*</span> <span class="token number">1000</span> <span class="token operator">+</span> <span class="token keyword">this</span><span class="token punctuation">.</span>nanoseconds <span class="token operator">/</span> <span class="token number">1e6</span> <span class="token punctuation">}</span>
+<span class="token punctuation">}</span>
+
+<span class="token keyword">const</span> a <span class="token operator">=</span> <span class="token function">Timestamp</span><span class="token punctuation">(</span><span class="token number">1</span><span class="token punctuation">,</span> <span class="token number">500000000</span><span class="token punctuation">)</span>
+<span class="token keyword">const</span> b <span class="token operator">=</span> <span class="token function">Timestamp</span><span class="token punctuation">(</span><span class="token number">0</span><span class="token punctuation">,</span> <span class="token number">1500000000</span><span class="token punctuation">)</span>
+
+console<span class="token punctuation">.</span><span class="token function">log</span><span class="token punctuation">(</span>a <span class="token operator">==</span> b<span class="token punctuation">)</span>                          <span class="token comment">// true: both project to 1500</span>
+console<span class="token punctuation">.</span><span class="token function">log</span><span class="token punctuation">(</span><span class="token function">Is</span><span class="token punctuation">(</span><span class="token punctuation">{</span> <span class="token literal-property property">when</span><span class="token operator">:</span> a <span class="token punctuation">}</span><span class="token punctuation">,</span> <span class="token punctuation">{</span> <span class="token literal-property property">when</span><span class="token operator">:</span> b <span class="token punctuation">}</span><span class="token punctuation">)</span><span class="token punctuation">)</span>    <span class="token comment">// true: the deep walk projects nested values</span>
+</code></pre>
+<p>(<code>Timestamp</code> here is a local class standing in for one you do not own, such as Firestore&#39;s.
+<code>a</code> and <code>b</code> are two representations of the same instant: 1 × 1000 + 500000000 / 1e6 and
+0 × 1000 + 1500000000 / 1e6 are both 1500. Their fields differ, so without the <code>extend</code> block
+both lines print <code>false</code>.)</p>
+<p>The name is deliberate: it says what the value <strong>is, for comparison</strong> — not how to compare
+it. That distinction carries real weight:</p>
+<ul>
+<li><strong>It composes.</strong> A deep walk normalises each node before comparing, exactly as
+<code>unwrapBoxed</code> already does. A <code>Timestamp</code> nested three levels inside an object just works.
+An <code>Equals(other)</code> predicate only fires where something remembers to dispatch it.</li>
+<li><strong>It can generalise past equality.</strong> Once a value can say what it is for comparison,
+ordering and range checks could follow from the same hook, which <code>Equals</code> could never
+give. That is a possible future use: today only <code>==</code>, <code>Is</code> and truthiness read it, and
+<code>&lt;</code>, <code>&gt;</code> and sorting compare the value as JavaScript does.</li>
+</ul>
+<h3 id="it-is-consumed-by-eq-is-and-tobool">It is consumed by <code>Eq</code>, <code>Is</code> AND <code>toBool</code></h3>
+<p>This is the part that makes it more than an equality feature. The design started from a
+question: why don&#39;t <code>Eq</code> (what <code>==</code> compiles to) and <code>toBool</code> (what conditions use) use a
+type&#39;s comparator? Because there wasn&#39;t one, and both need it.</p>
+<p><code>toBool</code> is <code>Boolean(unwrapBoxed(v))</code>. An errored service result is an object, objects are
+truthy, so <code>if (result)</code> takes the <strong>success</strong> branch and the type cannot say otherwise:</p>
+<pre><code class="language-text" data-highlighted>toBool({ ok: false, error: 'timeout' })   ->  true
+</code></pre>
+<p>A plain object like that stays truthy. The fix needs the result to be a type that declares
+<code>asCompared</code>; with <code>asCompared → false</code>, <code>if (result)</code> is correct. This example declares it as
+a method on the class itself, the second of the two ways (the first is an <code>extend</code> block, as
+above; see the registry chain below):</p>
+<pre><code class="language-tjs" data-highlighted><span class="token keyword">class</span> <span class="token class-name">Result</span> <span class="token punctuation">{</span>
+  <span class="token function">constructor</span><span class="token punctuation">(</span><span class="token parameter">ok</span><span class="token punctuation">)</span> <span class="token punctuation">{</span> <span class="token keyword">this</span><span class="token punctuation">.</span>ok <span class="token operator">=</span> ok <span class="token punctuation">}</span>
+  <span class="token function">asCompared</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token punctuation">{</span> <span class="token keyword">return</span> <span class="token keyword">this</span><span class="token punctuation">.</span>ok <span class="token punctuation">}</span>
+<span class="token punctuation">}</span>
+
+<span class="token keyword">const</span> failed <span class="token operator">=</span> <span class="token function">Result</span><span class="token punctuation">(</span><span class="token boolean">false</span><span class="token punctuation">)</span>
+console<span class="token punctuation">.</span><span class="token function">log</span><span class="token punctuation">(</span>failed <span class="token operator">?</span> <span class="token string">'success branch'</span> <span class="token operator">:</span> <span class="token string">'failure branch'</span><span class="token punctuation">)</span>  <span class="token comment">// failure branch</span>
+</code></pre>
+<p>The same applies to any library&#39;s own boolean wrapper, which <code>unwrapBoxed</code> cannot see because
+it only knows <code>Boolean</code>.</p>
+<h3 id="return-type-a-primitive-or-nothing">Return type: a primitive, or nothing</h3>
+<p><strong>Allowed: <code>number</code>, <code>string</code>, <code>boolean</code>, <code>null</code>, <code>undefined</code>.</strong></p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>why</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>number</code></td>
+<td>quantities and instants; would also let ordering use the same hook (not done: <code>&lt;</code>, <code>&gt;</code> and sorting do not read it today)</td>
+</tr>
+<tr>
+<td><code>string</code></td>
+<td>identity and normalisation — <code>URL → href</code>, case-insensitive keys; and it is what the existing <code>String</code> entry already returns</td>
+</tr>
+<tr>
+<td><code>boolean</code></td>
+<td>feeds <code>toBool</code>; errored results and foreign boolean wrappers</td>
+</tr>
+<tr>
+<td><code>null</code> / <code>undefined</code></td>
+<td><code>Option</code>/<code>Maybe</code> — <code>None</code> projects to <code>null</code>, and <code>Eq</code> already treats the two as equal</td>
+</tr>
+</tbody></table>
+<p><strong>Rejected:</strong></p>
+<ul>
+<li><strong><code>bigint</code></strong> — the only case was nanosecond-exact timestamp equality. Almost nobody needs
+that precision, and anyone who does would not reach for <code>==</code>. Excluding it also removes a
+genuine trap: <code>1n === 1</code> is <code>false</code>, so two modules projecting the same type to <code>bigint</code>
+and to <code>number</code> would silently compare unequal.</li>
+<li><strong><code>symbol</code></strong> — no case that an object reference does not serve.</li>
+<li><strong>object references</strong> — &quot;compare as another object&quot; defers the question rather than
+answering it.</li>
+</ul>
+<p>The rule is simpler than the list: <strong>project to a primitive, or to nothing.</strong> Which is
+exactly what <code>unwrapBoxed</code> already does.</p>
+<p>Participation is signalled by whether the type <strong>declares</strong> <code>asCompared</code>, not by what it
+returns — otherwise <code>null</code>/<code>undefined</code> would be ambiguous with declining.</p>
+<h3 id="resolved-a-registry-chain-rooted-at-the-host">Resolved: a registry CHAIN, rooted at the host</h3>
+<p><em>Status: shipped (0.13.5 and 0.13.6).</em></p>
+<p>The scoping question is settled, and the answer reframes what <code>asCompared</code> is.</p>
+<p><strong>The registry chain is TJS&#39;s view of the type environment.</strong></p>
+<pre><code class="language-text" data-highlighted>1. module registry    ← `extend` lands here; local, does not leak (SHIPPED GLOBAL in
+                        0.13.4 by mistake — fixed in 0.13.5; see the CHANGELOG)
+2. globalThis.__tjs   ← the shared view, one of them, installed before anything runs
+3. the type ITSELF    ← `class Foo { asCompared() {…} }` (0.13.6)
+4. host built-ins     ← String / Number / Boolean base entries
+</code></pre>
+<p>Lookup tries each layer in that order and the first match wins; writes land in the module&#39;s
+own layer. The global layer is written only by a host calling <code>registerProjection</code> (from
+<code>tjs-lang/runtime</code>) before modules run; <code>extend</code> never writes it. A module can say &quot;a Firestore <code>Timestamp</code> compares as
+millis&quot; without any other module seeing it, while everyone inherits the shared view of
+<code>String</code>.</p>
+<p><strong>The type&#39;s own method is the layer beneath the registries</strong>, and it is the one that makes
+the chain complete rather than merely long. The registries are keyed by <code>constructor.name</code> —
+that is a <em>third party</em> describing a type it does not own, which is why a registration is an
+override and is consulted first. A method is the type answering for itself, so it is the
+default everyone inherits, exactly like the host entries below it.</p>
+<p>It is also the only layer a JavaScript <strong>Proxy</strong> can supply: a proxy has no internal slot for
+the base layer to read, and it reports its target&#39;s <code>constructor.name</code> to the registries, but
+its <code>get</code> trap can serve a method. That is why this layer is a method and not another table.
+(The case that proved it, tosijs&#39;s boxed scalars, #33, is now also handled by the base layer&#39;s
+<code>Symbol.for(&#39;xin-value&#39;)</code> see-through; the reasoning holds for proxies in general.)</p>
+<p><strong>Duck-typed on the name, deliberately.</strong> <code>[tjsEquals]</code> and <code>.Equals</code> are dispatched the same
+way, and the line this codebase draws is the right one: <em>a hook a type declares about itself</em>
+is categorically different from <em>a boxed primitive intercepting a comparison it never agreed
+to join</em>. Nobody writes <code>asCompared</code> by accident — unlike <code>valueOf</code>, which every <code>Date</code> and
+<code>Number</code> already has, and which is precisely why <code>unwrapBoxed</code> reads the internal slot
+instead of calling it. Containment is unchanged either way: the probe and the call are both
+fail-soft, and a projection that is not a primitive is ignored rather than honoured.</p>
+<p>Each compiled <code>.js</code> file carries a small built-in (&quot;inline&quot;) runtime of its own, and uses a
+shared runtime instead when one is installed. The emitted preamble encodes exactly this link:</p>
+<pre><code class="language-javascript" data-highlighted><span class="token keyword">const</span> __tjs <span class="token operator">=</span> <span class="token punctuation">(</span>globalThis<span class="token punctuation">.</span>__tjs<span class="token operator">?.</span>abi <span class="token operator">>=</span> <span class="token number">2</span> <span class="token operator">?</span> globalThis<span class="token punctuation">.</span>__tjs<span class="token punctuation">.</span>createRuntime<span class="token operator">?.</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token operator">:</span> <span class="token keyword">undefined</span><span class="token punctuation">)</span> <span class="token operator">??</span> <span class="token punctuation">{</span> …inline stubs <span class="token punctuation">}</span>
+</code></pre>
+<p>The module layer is a table in that same inline runtime (<code>__tjs_rt.__ac</code>); an
+<code>extend Timestamp { asCompared() {…} }</code> block writes its entry there, so it is file-local by
+construction.</p>
+<p><strong>Why a module&#39;s parent is the global layer, never its importer — and must be.</strong> Above the
+type itself, the chain has exactly two registry levels: the module, then <code>globalThis</code>. Modules form a flat GRAPH, not a tree: at runtime nothing knows who
+imported it, and a module imported by two others would have two candidate parents. Which one
+it got would then depend on <strong>evaluation order</strong> — the same module producing different
+comparison semantics depending on who won the import race. <code>Is(a, b)</code> answering differently
+by load order is about the worst property a comparator can have: nondeterministic, invisible
+and unreproducible.</p>
+<p>So lexical inheritance is not merely hard here, it is incoherent. The flat module graph
+forces the flat chain, and each layer&#39;s determinism is then trivially statable: a module&#39;s
+own extends are its own, the global layer is whatever was installed before anything ran, and
+the base is fixed.</p>
+<p><strong>What this makes true, that the earlier framing missed:</strong></p>
+<ul>
+<li><strong><code>unwrapBoxed</code> is not a special case — it IS the root layer.</strong> Its three entries are the
+host built-ins&#39; comparison projections. &quot;A <code>String</code> instance compares as a string&quot; is
+TJS&#39;s view of a host type, which is precisely what the root is for. This feature does not
+<em>generalise</em> three hardcoded cases; those cases were always registry contents that had
+nowhere to be stored.</li>
+<li><strong>The inline-runtime blocker dissolves.</strong> A standalone emitted file does not need a full
+registry — it needs its own local table plus the fixed base entries, which an inline stub
+can carry. With no shared runtime the chain degrades to module → base and still works.</li>
+<li><strong>It is the same layer as <code>docs/ambient-contracts.md</code>.</strong> That document is about the DOM
+being pessimistically typed (<code>e.target.value</code> failing because <code>EventTarget</code> does not
+declare <code>value</code>) and proposes deriving contracts for ambient types. Membership contracts
+and comparison projections are two kinds of entry in ONE table, not two mechanisms.</li>
+<li><strong>It answers &quot;local, or it is prototype pollution by another name.&quot;</strong> A single flat global
+table that every module writes to and every module reads from would be exactly that. The
+chain gives sharing without leaking.</li>
+</ul>
+<h3 id="finding-extends-method-dispatch-has-no-runtime-half">Finding: <code>extend</code>&#39;s method dispatch has no runtime half</h3>
+<p><em>Status: still true (re-measured 2026-11). It did not block <code>asCompared</code>, which reads its
+own table rather than dispatching extension methods.</em></p>
+<p><code>asCompared</code> in an <code>extend</code> block works, as the <code>Timestamp</code> example shows. Calling an
+<code>extend</code> method works on any receiver since 0.14.0 (#3823). Until then only a LITERAL receiver
+was rewritten (measured at 0.13.3): <code>&#39;hello&#39;.cap()</code> became <code>__ext_String.cap.call(&#39;hello&#39;)</code>,
+while <code>s.cap()</code> on a parameter, annotated or not, stayed as written and threw
+<code>s.cap is not a function</code>.</p>
+<p>Now every call to a method an <code>extend</code> block declares goes through a dispatcher belonging to
+the file, <code>__tjs_ext_cap(s)</code>, which checks the receiver&#39;s type when the call runs and falls
+back to <code>s.cap()</code> as written. That is the MODULE level of the chain above, by design rather
+than by accident: no prototype is touched and nothing is global. The registry is still
+write-only (emitted code calls <code>registerExtension</code>, nothing calls <code>resolveExtension</code>), and
+wiring it remains the open question below: done without the chain model it would be a flat
+global table, the prototype pollution the feature exists to avoid. If extension methods ever
+dispatch beyond the file, they should use the same module → global → type → host chain.</p>
+<h3 id="still-open">Still open</h3>
+<ul>
+<li><strong>Declaration site.</strong> Two are shipped: <code>extend Timestamp { asCompared() { … } }</code> (no new
+syntax) and a class&#39;s own <code>asCompared()</code> method. A slot on <code>Type</code> is not; it would
+serialize into the <code>$predicate</code> story and travel to the portable predicate VM. The chain
+model works for all three.</li>
+<li><strong>Whose registry answers <code>Is(a, b)</code></strong> when the call is in module A and the value came from
+module B. As shipped it is the caller&#39;s: each file&#39;s comparators consult that file&#39;s own
+table, so <em>you</em> choose how to compare, which is what &quot;as compared&quot; says. The alternative
+(the value&#39;s defining module) is defensible and disagrees; it is recorded here so the
+choice is explicit.</li>
+<li><strong>The test harness ignores <code>asCompared</code>.</strong> <code>expect(…).toEqual(…)</code> compares structurally
+where <code>==</code> and <code>Is</code> project (see the implementation notes).</li>
+</ul>
+<h3 id="implementation-notes">Implementation notes</h3>
+<p><em>Written before the build; the first point records where the shipped code differs from the
+plan.</em></p>
+<ul>
+<li><p>Probe fail-soft — asking a Proxy whether it declares <code>asCompared</code> runs a trap that can
+throw, and a hostile object must not throw out of <code>==</code>. The plan was to invoke strictly,
+so that a declared hook that throws surfaces as the author&#39;s bug. <strong>As shipped, the call is
+fail-soft too:</strong> a projection that throws, or returns something other than a primitive, is
+ignored and the value compares as itself (0.13.4 CHANGELOG: a hook that breaks <code>==</code> for
+every value is worse than one that does not apply).</p>
+</li>
+<li><p>Several copies of the comparator exist by design (bundle isolation):</p>
+<ul>
+<li><code>runtime.ts</code></li>
+<li><code>tests.ts</code>&#39;s <code>expectFunction</code></li>
+<li><code>emitters/js-tests.ts</code>&#39;s <code>__deepEqual</code> (and <code>formatValue</code>, which prints the values)</li>
+<li>the emitted inline <code>Is</code></li>
+</ul>
+<p><strong>They must move together or they drift, and they already have:</strong> the two test-harness
+copies do not consult <code>asCompared</code>, so in an inline test
+<code>expect(Ts(1, 0)).toEqual(Ts(0, 1000))</code> fails for a type whose <code>==</code> and <code>Is</code> call those two
+values equal. This is open (see &quot;Still open&quot;).</p>
+</li>
+<li><p>The hot path must stay allocation-free. <code>Eq</code> is ~29ns; a lookup on every comparison is the
+main risk to watch.</p>
+</li>
+</ul>
+<h2 id="predicate-is-the-umbrella--and-it-already-exists-unnamed"><code>Predicate</code> is the umbrella — and it already exists, unnamed</h2>
+<p><em>Status: the umbrella is shipped as the <code>Predicate</code> class (<code>src/types/predicate-brand.ts</code>,
+exported from <code>tjs-lang</code>); whether it gets a declaration keyword is open (end of section).</em></p>
+<p><strong>Design position (2026-09-19):</strong> <em>predicates stay plain functions under the hood, but
+within TJS they are instances of <code>Predicate</code>.</em> &quot;Instance&quot; here means a plain function whose
+prototype chain includes <code>Predicate.prototype</code> (the code is further down). Everything that answers <strong>&quot;does <code>v</code> satisfy X&quot;</strong>
+is a predicate; the declaration forms differ only in how they are constructed and how much they
+can tell you about themselves.</p>
+<p>This started as an argument for renaming <code>FunctionPredicate</code> to <code>FunctionType</code>, on the grounds
+that it declares a function <em>type</em>. That argument proves too much: <code>Type Age 0</code> (the
+declaration form of <code>Type(&#39;Age&#39;, 0)</code>; the declaration syntax is in <code>TJS-SYNTAX.md</code>) also produces a
+runtime checker, so if producing a check disqualifies something from being a predicate, nothing
+in the language is one. The taxonomy was wrong at the root, and the rename was abandoned
+mid-flight.</p>
+<h3 id="the-finding-the-interface-is-already-implemented">The finding: the interface is already implemented</h3>
+<p>In the full runtime (<code>src/types/</code>, what <code>import { Type } from &#39;tjs-lang&#39;</code> gives you), every
+declaration form returns a value sharing <strong>six members</strong> (besides a function&#39;s own <code>name</code>
+and <code>length</code>):</p>
+<pre><code>__runtimeType   check   description   strip   toJSONSchema   toJSON
+</code></pre>
+<p>(<code>toJSON</code> is what <code>JSON.stringify</code> uses; for a <code>Type</code> it gives the description and example,
+not the JSON Schema) and each
+adds its own introspection on top:</p>
+<table>
+<thead>
+<tr>
+<th>form</th>
+<th>adds</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>Type Age 0</code></td>
+<td><code>example</code>, <code>examples</code>, <code>default</code>, <code>schema</code>, <code>predicate</code></td>
+</tr>
+<tr>
+<td><code>Enum Colour &#39;a colour&#39; { Red = &#39;red&#39; … }</code></td>
+<td><code>values</code>, <code>keys</code>, <code>names</code>, <code>members</code>, and each member by name (<code>Colour.Red</code>)</td>
+</tr>
+<tr>
+<td><code>Union Direction &#39;a direction&#39; &#39;north&#39; | &#39;south&#39;</code></td>
+<td><code>values</code></td>
+</tr>
+<tr>
+<td><code>FunctionPredicate Formatter { params: … returns: … }</code></td>
+<td><code>params</code>, <code>returns</code>, <code>returnContract</code></td>
+</tr>
+</tbody></table>
+<p>The inline runtime that emitted <code>.js</code> carries is smaller: its declarations have
+<code>__runtimeType</code>, <code>check</code> and <code>description</code> plus their own introspection (a <code>Type</code> has
+<code>default</code> but no <code>example</code>, <code>strip</code> or <code>toJSONSchema</code>), and <code>Predicate</code> is not in scope in
+emitted code. This is the &quot;inline runtime is not the real runtime&quot; rule
+(<code>docs/type-identity.md</code>): the shared six are a property of the full runtime.</p>
+<p>One member is already odd: a <code>FunctionPredicate</code> implements <code>strip</code>, though a function has no
+shape to strip.</p>
+<p>So the common concept is not hypothetical — it is built, consistent across four constructs, and
+branded (<code>__runtimeType: true</code>). <strong>It has no name.</strong> That is the gap.</p>
+<h3 id="why-naming-it-is-not-cosmetic">Why naming it is not cosmetic</h3>
+<p>A named umbrella gives one answer where there are currently four parallel ones:</p>
+<ul>
+<li><strong>One thing to serialise.</strong> <code>$predicate</code> needs a subject; today each form implements
+<code>toJSONSchema</code> separately and nothing says they are the same kind of thing.</li>
+<li><strong>One thing to compose.</strong> <code>verifyPredicate</code> certifies clusters of plain functions, and there
+is currently no expressible relationship between a verified <code>isColor</code> and a <code>Type</code> — though
+both answer the same question.</li>
+<li><strong>One thing to introspect.</strong> Editor tooling, <code>suggest()</code>, and <code>.d.ts</code> generation all want
+&quot;give me the check and whatever else you know&quot;, which is precisely this interface.</li>
+<li><strong>One thing to document.</strong> The book currently needs a declarations chapter that explains four
+constructs and then separately explains predicates, when it should explain one idea with four
+constructions.</li>
+</ul>
+<h3 id="what-plain-functions-under-the-hood-buys-and-must-not-cost">What &quot;plain functions under the hood&quot; buys, and must not cost</h3>
+<p>The constraint that keeps this honest: a <code>Predicate</code> must remain <strong>an ordinary JavaScript
+function</strong> underneath. Not a class instance requiring a runtime, not a wrapper that has to be
+unwrapped at a boundary. That is what lets a verified predicate compile to native JS, travel as
+<code>$predicate</code>, and be called by code that has never heard of TJS — and it is the same
+&quot;inside JavaScript&quot; commitment the rest of the language rests on (<code>guides/why-tjs.md</code>).</p>
+<p><code>FunctionPredicate</code> then stops looking like an outlier and reads correctly: <strong>a <code>Predicate</code> whose
+subject happens to be a function, distinguished by richer introspection</strong> — it can report
+<code>params</code> and <code>returns</code>, not merely &quot;yes, that is a function&quot;. The specialisation is in what it
+knows, not in what kind of thing it is.</p>
+<h3 id="the-concrete-difference-a-type-is-a-predicate-that-carries-a-witness">The concrete difference: a <code>Type</code> is a <code>Predicate</code> that carries a WITNESS</h3>
+<p><strong>Decided 2026-09-20.</strong> The relationship between <code>Type</code> and <code>Predicate</code> is not a hierarchy. It
+is <em>what the predicate additionally carries</em>, which makes it an <strong>instances</strong> story rather than
+a subclass one.</p>
+<p>A <strong><code>Predicate</code> can decide</strong> — <code>check(v) -&gt; boolean</code>, and that is the entire contract. <code>n % 2 === 0</code> has nothing else to offer; you cannot ask it for an even number.</p>
+<p>A <strong><code>Type</code> is built from an example</strong>, so it carries a <strong>witness value</strong> (a sample value known
+to pass the check) — and every other capability it has follows from that one fact:</p>
+<pre><code>Type(&#39;age&#39;, 0).check(5)   -&gt; true      it decides, like any predicate
+Type(&#39;age&#39;, 0).example    -&gt; 0         it carries a witness
+Type(&#39;age&#39;, 0).default    -&gt; 0         ...so it can GENERATE a valid value
+                                       ...so it can STRIP (remove fields its shape lacks)
+                                       ...so it can describe STRUCTURE in JSON Schema
+</code></pre>
+<p>Generalised, the four existing forms differ only in what they carry:</p>
+<table>
+<thead>
+<tr>
+<th>carries</th>
+<th>can additionally</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>Predicate</code> — nothing</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>Type</code> — one example</td>
+<td>generate, strip, describe structure</td>
+</tr>
+<tr>
+<td><code>Enum</code> / <code>Union</code> — the whole finite domain</td>
+<td>generate, <strong>enumerate → autocomplete for free</strong></td>
+</tr>
+<tr>
+<td><code>FunctionPredicate</code> — a signature</td>
+<td>describe <code>params</code>/<code>returns</code> (its <code>check</code> only tests that the value is a function; see below)</td>
+</tr>
+</tbody></table>
+<p>Capabilities are <strong>properties present or absent</strong>, not subclasses. <code>instanceof Predicate</code>
+comes from a <strong>real prototype chain</strong>: <code>brandPredicate</code> (<code>src/types/predicate-brand.ts</code>) sets a
+predicate&#39;s prototype to <code>Predicate.prototype</code>, which itself links to <code>Function.prototype</code>, so a
+predicate keeps <code>call</code>/<code>apply</code>/<code>bind</code> and stays a function to everything that does not know
+better.</p>
+<p>The class is claimed through a shape-versioned global slot so it is the SAME class across
+bundles (<code>docs/runtime-fusion.md</code>). (A first draft used <code>Symbol.hasInstance</code> instead of a real
+prototype chain; it stopped being needed once runtime types became functions.)</p>
+<h3 id="autocomplete-is-not-in-the-minimum-and-that-is-load-bearing">Autocomplete is NOT in the minimum, and that is load-bearing</h3>
+<p>A predicate drives autocomplete <strong>iff it carries values</strong>. <code>Enum</code> does, for free. A bare
+predicate does not — and <code>suggest()</code> already covers that case by <strong>mining the source</strong> (keyword
+sets, <code>startsWith</code> guards) rather than asking the predicate for something it cannot know.</p>
+<p>Suggestion is therefore a capability some predicates <em>have</em> and others have <em>recovered by
+analysis</em>. Requiring it of the minimum would force every predicate to answer a question most
+cannot.</p>
+<h3 id="sensible-defaults-the-minimum-is-one-member">Sensible defaults: the minimum is ONE member</h3>
+<table>
+<thead>
+<tr>
+<th>member</th>
+<th>default</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>check</code></td>
+<td><strong>required</strong> — it <em>is</em> the function</td>
+</tr>
+<tr>
+<td><code>description</code></td>
+<td><code>fn.name</code></td>
+</tr>
+<tr>
+<td><code>toJSONSchema</code></td>
+<td><code>{ $predicate: … }</code> — claims no structure, which is exactly the progressive-enhancement story</td>
+</tr>
+<tr>
+<td><code>strip</code></td>
+<td>identity — you cannot strip what you cannot describe</td>
+</tr>
+<tr>
+<td><code>example</code> / <code>values</code></td>
+<td><strong>absent</strong>; presence <em>is</em> the capability</td>
+</tr>
+</tbody></table>
+<p>This also resolves the <code>strip</code>-on-a-<code>FunctionPredicate</code> oddity noted above: it is identity
+there, and should be <strong>inherited by default</strong> rather than separately implemented on each form.
+The observed shared members stop being an accidental intersection and become one required
+member plus defaults (<code>toJSON</code> follows from <code>toJSONSchema</code> and <code>description</code>).</p>
+<h3 id="type-is-already-a-predicate-with-more-attached--so-nothing-needs-restructuring"><code>Type</code> is already a <code>Predicate</code> with more attached — so nothing needs restructuring</h3>
+<p><strong>Settled 2026-09-20.</strong> <em>&quot;Can&#39;t <code>Type</code> just be a predicate with more information
+attached?&quot;</em> — it can, and it already is. The extra information is <strong>properties on the object</strong>,
+so there is nothing to construct <em>through</em>. The &quot;is <code>Type</code> built on <code>Predicate</code> or does it
+merely satisfy it&quot; question does not need an answer; it dissolves.</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th></th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong><code>Predicate</code></strong></td>
+<td>a function, with <code>check</code> pointing to itself</td>
+</tr>
+<tr>
+<td><strong><code>Type</code></strong></td>
+<td>a <code>Predicate</code> with an <strong>example</strong> attached</td>
+</tr>
+<tr>
+<td><strong><code>Enum</code> / <code>Union</code></strong></td>
+<td>a <code>Predicate</code> with a <strong>finite domain</strong> attached</td>
+</tr>
+<tr>
+<td><strong><code>FunctionPredicate</code></strong></td>
+<td>a <code>Predicate</code> with a <strong>signature</strong> attached</td>
+</tr>
+</tbody></table>
+<p><strong>Predicates are FUNCTIONS WITH PROPERTIES, not objects with a callable test.</strong> That was the
+original conception and it is the right one; an earlier draft of this section argued against it
+and was wrong on every count. The objections, and what measuring them showed:</p>
+<table>
+<thead>
+<tr>
+<th>objection raised</th>
+<th>measured reality</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Two guards branch on <code>typeof === &#39;object&#39;</code> (<code>runtime.ts</code>, and the inline <code>__match</code> stub)</td>
+<td>a <strong>two-line widening</strong> (<code>|| typeof ex === &#39;function&#39;</code>), backward compatible — object-shaped types still match</td>
+</tr>
+<tr>
+<td><code>Object.setPrototypeOf</code> is expensive</td>
+<td><strong>2.7ms vs 0.7ms per 20,000 declarations</strong> (~0.1µs each), at module-init only. Non-issue</td>
+</tr>
+<tr>
+<td>Old emitted files would not recognise a callable type</td>
+<td><strong>no exposure.</strong> Emitted types are file-local <code>const</code>s, never exported, and the param check calls <code>.check()</code> directly rather than going through <code>__match</code>. A file only ever checks against types its own stub built</td>
+</tr>
+</tbody></table>
+<p>The shape, which needs no <code>eval</code> and no <code>new Function</code> (as built in <code>src/types/Type.ts</code>):</p>
+<pre><code>const Age = (v) =&gt; /* the test */
+Object.setPrototypeOf(Age, Predicate.prototype) // real prototype chain
+Object.assign(Age, { description: &#39;age&#39;, example: 0, check: Age, __runtimeType: true })
+
+Age(5)                   // true   — callable, the natural JS idiom
+Age.check(5)             // true   — same function, cannot drift
+Age instanceof Predicate // true   — real instanceof, no Symbol.hasInstance
+Age instanceof Type      // false  — `Type` is a factory, not the prototype
+</code></pre>
+<p>(<code>Predicate</code> is exported from <code>tjs-lang</code>; it is not in scope inside emitted code.)</p>
+<p><strong>Why this is better than the object-shaped alternative</strong>, beyond taste:</p>
+<ul>
+<li>A verified plain function like <code>isColor</code> becomes a <code>Predicate</code> by <strong>attaching properties</strong> —
+no wrapping, no lifting, no two populations to reconcile. The &quot;remaining loose end&quot; an earlier
+draft recorded simply does not arise.</li>
+<li><code>check</code> <strong>is</strong> the function, so there is one implementation that cannot drift from itself.
+This repo has paid for two copies of one runtime before (<code>docs/runtime-fusion.md</code>).</li>
+<li><code>instanceof</code> comes from a real prototype chain rather than <code>Symbol.hasInstance</code> standing in
+for one.</li>
+</ul>
+<p><strong>The one genuine finding</strong>, which is worth fixing on its own merits: a callable <code>Type</code> satisfies
+<code>FunctionPredicate.check</code>, because that check is literally <code>v =&gt; typeof v === &#39;function&#39;</code> and so
+already accepts <strong>any</strong> function regardless of signature. Callable predicates add one more
+category to a check that is already too permissive. The defect is the weak <code>check</code>, and it
+exists today.</p>
+<p>Minor and known: functions carry <code>name</code> and <code>length</code> as own properties. Both are configurable
+and no declaration form uses <code>.name</code> today, but a property named <code>name</code> would need care.</p>
+<h3 id="open-and-genuinely-undecided">Open, and genuinely undecided</h3>
+<ul>
+<li><p><strong>Is there a <code>Predicate</code> declaration keyword, or is the umbrella type-level only?</strong> A keyword
+(<code>Predicate isEven(n: 0) { … }</code>) makes the concept first-class but competes with &quot;it is just a
+function&quot;, which would contradict the rule that a predicate is a plain function. The alternative is that <code>verifyPredicate</code> <em>lifts</em> a plain
+function into a <code>Predicate</code> and nothing new appears in the grammar.</p>
+</li>
+<li><p><del><strong>What is the minimal interface?</strong></del> <strong>Answered above:</strong> one required member (<code>check</code>) plus
+defaults. <code>strip</code> on a <code>FunctionPredicate</code> was indeed incidental — identity, inherited.</p>
+</li>
+<li><p><strong>Does <code>Type</code> become a constructor of <code>Predicate</code>, or stay parallel to it?</strong> The <em>conceptual</em>
+answer is settled (a <code>Type</code> is a <code>Predicate</code> carrying a witness). The implementation question
+is smaller than it looks. The type checkers (the full <code>Type</code> and the inline stub) used to
+disagree in four measured cases (<code>docs/type-identity.md</code>); all four were closed in 2026-08,
+and <code>src/lang/type-identity.test.ts</code> checks that they agree across its corpus.</p>
+<p>So unifying them is closer to a refactor than to a behaviour change, and the remaining
+question is design (should <code>Type</code> be constructed <em>through</em> <code>Predicate</code>, or merely satisfy
+it?) rather than &quot;which semantics win&quot;. Branding stays orthogonal either way; it is a real
+prototype chain (see &quot;The concrete difference: a <code>Type</code> is a <code>Predicate</code> that carries a
+WITNESS&quot; above).</p>
+</li>
+</ul>
+<h2 id="open-questions">Open questions</h2>
+<ul>
+<li><strong><code>TypeDescriptor</code>&#39;s fate:</strong> keep it as a cached projection of JSON-Schema +
+<code>$predicate</code>, or eventually retire it? At minimum, guard that it can&#39;t express
+what the canonical form can&#39;t.</li>
+<li><strong>The predicate instruction set:</strong> pin down the exact set of AST nodes and operations
+the reference VM must support (a spec), and a <strong>conformance suite</strong> every port
+runs — so &quot;TJS types&quot; means the same thing in every language.</li>
+<li><strong>AST format:</strong> settle the serialized predicate AST schema (it should itself be
+describable: the AST format as a JSON Schema).</li>
+<li><strong>Fuel across languages:</strong> the fuel model must be spec&#39;d (per-node cost) so a
+runaway predicate is bounded identically everywhere.</li>
+<li><strong>Structure/predicate split:</strong> conventions for what belongs in JSON-Schema
+keywords vs <code>$predicate</code> (prefer standard keywords; reach for <code>$predicate</code> only
+for the genuinely computational).</li>
+</ul>
+
+  </article>
+  <nav class="doc-nav" aria-label="Documentation">
+  <ul>
+    <li><a class="doc-link" href="./">TJS Platform</a></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-learn-to-program" aria-label="Learn to Program"></button><a class="doc-link" href="learn-to-program/">Learn to Program</a></div>
+    <ul id="tosi-nav-learn-to-program">
+      <li><a class="doc-link" href="how-this-book-works/">How This Book Works</a></li>
+      <li><a class="doc-link" href="hello-screen/">Hello, Screen</a></li>
+      <li><a class="doc-link" href="values-and-names/">Values and Names</a></li>
+      <li><a class="doc-link" href="functions/">Functions</a></li>
+      <li><a class="doc-link" href="checking-your-work/">Checking Your Work</a></li>
+      <li><a class="doc-link" href="decisions/">Decisions</a></li>
+      <li><a class="doc-link" href="repetition/">Repetition</a></li>
+      <li><a class="doc-link" href="lists/">Lists</a></li>
+      <li><a class="doc-link" href="things-with-parts/">Things with Parts</a></li>
+      <li><a class="doc-link" href="responding-to-the-reader/">Responding to the Reader</a></li>
+      <li><a class="doc-link" href="when-things-go-wrong/">When Things Go Wrong</a></li>
+      <li><a class="doc-link" href="things-that-take-time/">Things That Take Time</a></li>
+      <li><a class="doc-link" href="a-calculator/">A Calculator</a></li>
+      <li><a class="doc-link" href="recursion/">Recursion</a></li>
+      <li><a class="doc-link" href="time-and-events/">Time and Events</a></li>
+      <li><a class="doc-link" href="tetris/">Tetris</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs" aria-label="TJS: Typed JavaScript"></button><a class="doc-link" href="tjs/">TJS: Typed JavaScript</a></div>
+    <ul id="tosi-nav-tjs">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-examples" aria-label="TJS Interactive Examples"></button><a class="doc-link" href="tjs-examples/">TJS Interactive Examples</a></div>
+      <ul id="tosi-nav-tjs-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-featured" aria-label="Featured"></button><a class="doc-link" href="tjs-featured/">Featured</a></div>
+        <ul id="tosi-nav-tjs-featured">
+          <li><a class="doc-link" href="wasm-starfield/">Starfield</a></li>
+          <li><a class="doc-link" href="tjs-grammar-demo/">TJS Grammar Reference</a></li>
+          <li><a class="doc-link" href="wasm-vector-search/">Vector Search Benchmark</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-basics" aria-label="Basics"></button><a class="doc-link" href="tjs-basics/">Basics</a></div>
+        <ul id="tosi-nav-tjs-basics">
+          <li><a class="doc-link" href="hello-tjs/">Hello TJS</a></li>
+          <li><a class="doc-link" href="required-vs-optional/">Required vs Optional</a></li>
+          <li><a class="doc-link" href="object-types/">Object Types</a></li>
+          <li><a class="doc-link" href="array-types/">Array Types</a></li>
+          <li><a class="doc-link" href="given-dispatch/">Control Flow: given</a></li>
+          <li><a class="doc-link" href="dictionary-defaults-example/">Dictionary Defaults</a></li>
+          <li><a class="doc-link" href="const-and-bang/">const! and Bang Access</a></li>
+          <li><a class="doc-link" href="honest-equality/">Honest Equality</a></li>
+          <li><a class="doc-link" href="polymorphic-functions/">Polymorphic Functions</a></li>
+          <li><a class="doc-link" href="js-footgun-fixes/">JS Footgun Fixes</a></li>
+          <li><a class="doc-link" href="polymorphic-constructors/">Polymorphic Constructors</a></li>
+          <li><a class="doc-link" href="safety-validation/">Safety &amp; Validation</a></li>
+          <li><a class="doc-link" href="better-classes/">Better Classes</a></li>
+          <li><a class="doc-link" href="local-extensions/">Local Class Extensions</a></li>
+          <li><a class="doc-link" href="safer-code/">What .tjs Refuses</a></li>
+          <li><a class="doc-link" href="built-in-types/">Built-in Types and Dates</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-patterns" aria-label="Patterns"></button><a class="doc-link" href="tjs-patterns/">Patterns</a></div>
+        <ul id="tosi-nav-tjs-patterns">
+          <li><a class="doc-link" href="running-tjs/">Running TJS: Files, the CLI and Bundlers</a></li>
+          <li><a class="doc-link" href="higher-order-functions/">Higher-Order Functions</a></li>
+          <li><a class="doc-link" href="async-functions/">Async Functions</a></li>
+          <li><a class="doc-link" href="error-handling/">Error Handling</a></li>
+          <li><a class="doc-link" href="error-history/">Flight Recorder</a></li>
+          <li><a class="doc-link" href="schema-validation/">Types at Runtime</a></li>
+          <li><a class="doc-link" href="date-formatting-with-import/">Date Formatting (with import)</a></li>
+          <li><a class="doc-link" href="local-module-imports/">Local Module Imports</a></li>
+          <li><a class="doc-link" href="lodash-utilities-with-import/">Lodash Utilities (with import)</a></li>
+          <li><a class="doc-link" href="wasm-basics/">Inline WASM</a></li>
+          <li><a class="doc-link" href="wasm-simd/">WASM SIMD</a></li>
+          <li><a class="doc-link" href="wasm-memory/">WASM Memory</a></li>
+          <li><a class="doc-link" href="wasm-functions/">WASM Functions (reusable kernels)</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-advanced" aria-label="Advanced"></button><a class="doc-link" href="tjs-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-tjs-advanced">
+          <li><a class="doc-link" href="the-universal-endpoint/">The Universal Endpoint</a></li>
+          <li><a class="doc-link" href="inline-tests-test-private-functions/">Inline Tests: Test Private Functions</a></li>
+          <li><a class="doc-link" href="predicate-types/">Predicate Types</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-fullstack" aria-label="Full Stack"></button><a class="doc-link" href="tjs-fullstack/">Full Stack</a></div>
+        <ul id="tosi-nav-tjs-fullstack">
+          <li><a class="doc-link" href="full-stack-demo-user-service/">Full-Stack Demo: User Service</a></li>
+          <li><a class="doc-link" href="full-stack-demo-client-app/">Full-Stack Demo: Client App</a></li>
+          <li><a class="doc-link" href="full-stack-demo-todo-api/">Full-Stack Demo: Todo API</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-unbundled" aria-label="Unbundled"></button><a class="doc-link" href="tjs-unbundled/">Unbundled</a></div>
+        <ul id="tosi-nav-tjs-unbundled">
+          <li><a class="doc-link" href="react-todo-comparison/">React Todo (Comparison)</a></li>
+          <li><a class="doc-link" href="tosijs-todo/">tosijs Todo App</a></li>
+          <li><a class="doc-link" href="cdn-hints/">CDN Hints (overriding the default)</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-wasmlib" aria-label="WASM Libraries"></button><a class="doc-link" href="tjs-wasmlib/">WASM Libraries</a></div>
+        <ul id="tosi-nav-tjs-wasmlib">
+          <li><a class="doc-link" href="wasm-library-author/">WASM Library: SIMD Linalg</a></li>
+          <li><a class="doc-link" href="wasm-library-consumer/">Using a WASM Library</a></li>
+        </ul></li>
+      </ul></li>
+      <li><a class="doc-link" href="DOCS-TJS/">TJS: Typed JavaScript</a></li>
+      <li><a class="doc-link" href="TJS-FOR-JS/">TJS for JavaScript Programmers</a></li>
+      <li><a class="doc-link" href="footguns/">JS Footguns That TJS Quietly Fixes</a></li>
+      <li><a class="doc-link" href="DOCS-WASM/">WASM in TJS</a></li>
+      <li><a class="doc-link" href="WASM-QUICKSTART/">WASM Quick Start</a></li>
+      <li><a class="doc-link" href="playground-imports/">Import Resolver</a></li>
+      <li><a class="doc-link" href="tosijs-schema/">Context: Working with tosijs-schema</a></li>
+      <li><a class="doc-link" href="performance/">TJS Performance Guide</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs" aria-label="AJS: Code That Travels to Data"></button><a class="doc-link" href="ajs/">AJS: Code That Travels to Data</a></div>
+    <ul id="tosi-nav-ajs">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-writing-agents" aria-label="Writing Agents"></button><a class="doc-link" href="writing-agents/">Writing Agents</a></div>
+      <ul id="tosi-nav-writing-agents">
+        <li><a class="doc-link" href="ajs-first-agent/">A First Agent</a></li>
+        <li><a class="doc-link" href="ajs-values/">Values and Expressions</a></li>
+        <li><a class="doc-link" href="ajs-calling-atoms/">Calling Atoms</a></li>
+        <li><a class="doc-link" href="ajs-control-flow/">Decisions, Loops and Helpers</a></li>
+        <li><a class="doc-link" href="ajs-errors/">When Things Fail</a></li>
+        <li><a class="doc-link" href="ajs-contracts/">Contracts</a></li>
+        <li><a class="doc-link" href="ajs-limits/">Limits</a></li>
+      </ul></li>
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-examples" aria-label="AJS Examples"></button><a class="doc-link" href="ajs-examples/">AJS Examples</a></div>
+      <ul id="tosi-nav-ajs-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-featured" aria-label="Start Here: Two AJS Examples"></button><a class="doc-link" href="ajs-featured/">Start Here: Two AJS Examples</a></div>
+        <ul id="tosi-nav-ajs-featured">
+          <li><a class="doc-link" href="llm-api-data/">LLM + API Data</a></li>
+          <li><a class="doc-link" href="fuel-limits/">Fuel Limits</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-basics" aria-label="Basics"></button><a class="doc-link" href="ajs-basics/">Basics</a></div>
+        <ul id="tosi-nav-ajs-basics">
+          <li><a class="doc-link" href="hello-world/">Hello World</a></li>
+          <li><a class="doc-link" href="math-operations/">Math Operations</a></li>
+          <li><a class="doc-link" href="conditional-logic/">Conditional Logic</a></li>
+          <li><a class="doc-link" href="loop-filter/">Loop &amp; Filter</a></li>
+          <li><a class="doc-link" href="string-processing/">String Processing</a></li>
+          <li><a class="doc-link" href="json-processing/">JSON Processing</a></li>
+          <li><a class="doc-link" href="ajs-error-handling/">Error Handling</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-api" aria-label="Agents that call APIs"></button><a class="doc-link" href="ajs-api/">Agents that call APIs</a></div>
+        <ul id="tosi-nav-ajs-api">
+          <li><a class="doc-link" href="weather-api/">Weather API</a></li>
+          <li><a class="doc-link" href="itunes-search/">iTunes Search</a></li>
+          <li><a class="doc-link" href="github-repos/">GitHub Repos</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-llm" aria-label="LLMs"></button><a class="doc-link" href="ajs-llm/">LLMs</a></div>
+        <ul id="tosi-nav-ajs-llm">
+          <li><a class="doc-link" href="llm-chat/">LLM Chat</a></li>
+          <li><a class="doc-link" href="llm-summarizer/">LLM Summarizer</a></li>
+          <li><a class="doc-link" href="llm-structured-output/">LLM Structured Output</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-advanced" aria-label="Advanced"></button><a class="doc-link" href="ajs-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-ajs-advanced">
+          <li><a class="doc-link" href="llm-with-tool/">LLM with Tool</a></li>
+          <li><a class="doc-link" href="multi-agent-pipeline/">Multi-Agent Pipeline</a></li>
+          <li><a class="doc-link" href="vision-ocr/">Vision: OCR</a></li>
+          <li><a class="doc-link" href="vision-classification/">Vision: Classification</a></li>
+          <li><a class="doc-link" href="llm-code-solver/">LLM Code Solver</a></li>
+          <li><a class="doc-link" href="llm-code-generator/">LLM Code Generator</a></li>
+        </ul></li>
+      </ul></li>
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-embedding-the-vm" aria-label="Embedding the VM"></button><a class="doc-link" href="embedding-the-vm/">Embedding the VM</a></div>
+      <ul id="tosi-nav-embedding-the-vm">
+        <li><a class="doc-link" href="ajs-host/">Embedding the AJS VM</a></li>
+        <li><a class="doc-link" href="ajs-capabilities/">Capabilities and Custom Atoms</a></li>
+        <li><a class="doc-link" href="safe-eval/">Safe Eval</a></li>
+        <li><a class="doc-link" href="ajs-sandbox/">The Sandbox</a></li>
+      </ul></li>
+      <li><a class="doc-link" href="vm-budgets/">VM budgets: fuel, memory and boundary limits</a></li>
+      <li><a class="doc-link" href="ajs-native-vm/">AJS Native VM (Rust → wasm): the planned 1.0 VM</a></li>
+      <li><a class="doc-link" href="pattern/">Pattern: the planned replacement for regex in AJS</a></li>
+      <li><a class="doc-link" href="universal-endpoint/">The universal endpoint: isomorphic atoms, one security model</a></li>
+      <li><a class="doc-link" href="runtime/">seq (Sequence)</a></li>
+      <li><a class="doc-link" href="ajs-llm-prompt/">AJS LLM System Prompt</a></li>
+      <li><a class="doc-link" href="index/">Store Module</a></li>
+      <li><a class="doc-link" href="patterns/">AJS Patterns</a></li>
+      <li><a class="doc-link" href="interface/">Store Interface</a></li>
+      <li><a class="doc-link" href="memory/">In-Memory Store</a></li>
+      <li><a class="doc-link" href="indexeddb/">IndexedDB Store</a></li>
+      <li><a class="doc-link" href="ajs-lean-spec/">A Lean 4 specification of the AJS VM</a></li>
+      <li><a class="doc-link" href="CONTEXT/">The AJS VM: Technical Context</a></li>
+      <li><a class="doc-link" href="DOCS-AJS/">The AJS Language</a></li>
+      <li><a class="doc-link" href="ajs-atoms/">Atom Reference</a></li>
+      <li><a class="doc-link" href="mlx-setup/">Local models with MLX</a></li>
+      <li><a class="doc-link" href="lm-studio-setup/">Running a local model (LM Studio)</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-typescript-good-bad-ugly" aria-label="TypeScript: The Good, the Bad, and the Ugly"></button><a class="doc-link" href="typescript-good-bad-ugly/">TypeScript: The Good, the Bad, and the Ugly</a></div>
+    <ul id="tosi-nav-typescript-good-bad-ugly">
+      <li><a class="doc-link" href="tjs-vs-typescript/">TJS vs TypeScript vs JavaScript</a></li>
+      <li><a class="doc-link" href="generic-dts-design/">Generic .d.ts Emission: Design Notes</a></li>
+      <li><a class="doc-link" href="postmortem-ts-emitter/">Post-mortem: we spent nearly eight months testing TypeScript's compiler</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-TJS-FOR-TS" aria-label="TJS for TypeScript Programmers"></button><a class="doc-link" href="TJS-FOR-TS/">TJS for TypeScript Programmers</a></div>
+    <ul id="tosi-nav-TJS-FOR-TS">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-examples" aria-label="TypeScript Examples"></button><a class="doc-link" href="ts-examples/">TypeScript Examples</a></div>
+      <ul id="tosi-nav-ts-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-intro" aria-label="Introduction"></button><a class="doc-link" href="ts-intro/">Introduction</a></div>
+        <ul id="tosi-nav-ts-intro">
+          <li><a class="doc-link" href="ts-hello-typescript/">Hello TypeScript</a></li>
+          <li><a class="doc-link" href="ts-multiple-functions/">Multiple Functions</a></li>
+          <li><a class="doc-link" href="ts-type-transformation/">Type Transformation</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-validation" aria-label="Validation"></button><a class="doc-link" href="ts-validation/">Validation</a></div>
+        <ul id="tosi-nav-ts-validation">
+          <li><a class="doc-link" href="ts-runtime-validation/">Runtime Validation</a></li>
+          <li><a class="doc-link" href="ts-object-validation/">Object Validation</a></li>
+          <li><a class="doc-link" href="ts-optional-parameters/">Optional Parameters</a></li>
+          <li><a class="doc-link" href="ts-embedded-tests/">Embedded Tests</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-patterns" aria-label="Patterns"></button><a class="doc-link" href="ts-patterns/">Patterns</a></div>
+        <ul id="tosi-nav-ts-patterns">
+          <li><a class="doc-link" href="ts-array-operations/">Arrays: Checking Every Element</a></li>
+          <li><a class="doc-link" href="ts-nested-objects/">Nested Objects</a></li>
+          <li><a class="doc-link" href="ts-union-types/">Union Types</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-advanced" aria-label="Advanced"></button><a class="doc-link" href="ts-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-ts-advanced">
+          <li><a class="doc-link" href="ts-generic-functions/">Generic Functions</a></li>
+          <li><a class="doc-link" href="ts-async-functions/">Async Functions</a></li>
+          <li><a class="doc-link" href="ts-classes/">Classes</a></li>
+          <li><a class="doc-link" href="ts-the-full-picture/">The Full Picture: an order handler end to end</a></li>
+        </ul></li>
+      </ul></li>
+      <li><a class="doc-link" href="ts-converting-a-project/">Converting a TypeScript Project</a></li>
+      <li><a class="doc-link" href="ts-json-boundary/">Validating JSON at the Boundary</a></li>
+      <li><a class="doc-link" href="ts-publishing-a-library/">Publishing a TJS Library to TypeScript</a></li>
+      <li><a class="doc-link" href="ts-from-zod/">Replacing Zod, io-ts and Ajv</a></li>
+      <li><a class="doc-link" href="ts-build-and-tooling/">Build, CI and Editors</a></li>
+      <li><a class="doc-link" href="going-back/">Going Back</a></li>
+    </ul></li>
+    <li class="nav-branch -open"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="true" aria-controls="tosi-nav-the-tjs-language" aria-label="The TJS Language"></button><a class="doc-link" href="the-tjs-language/">The TJS Language</a></div>
+    <ul id="tosi-nav-the-tjs-language">
+      <li><a class="doc-link" href="why-tjs/">Why TJS</a></li>
+      <li><a class="doc-link" href="declarations/">Declarations</a></li>
+      <li><a class="doc-link" href="dictionary-defaults/">Dictionary Defaults</a></li>
+      <li><a class="doc-link" href="type-identity/">Type identity: who answers "does this value satisfy this type?"</a></li>
+      <li><a class="doc-link" href="runtime-fusion/">Runtime fusion: what may be shared between TJS modules, and what may not</a></li>
+      <li><a class="doc-link current" href="type-system-north-star/" aria-current="page">North star: JSON-Schema + predicates as the single source of truth for types</a></li>
+      <li><a class="doc-link" href="shared-runtime/">One runtime for many TJS libraries (proposed spike, after 1.0)</a></li>
+      <li><a class="doc-link" href="predicate-source-format/">The $predicate Source Format</a></li>
+      <li><a class="doc-link" href="function-predicate-design/">FunctionPredicate: Design Notes</a></li>
+      <li><a class="doc-link" href="case-study-switch/">Case study: fixing switch</a></li>
+      <li><a class="doc-link" href="types-by-example/">Types by Example</a></li>
+      <li><a class="doc-link" href="parser-primitives/">Small parsers for the TJS preprocessor</a></li>
+      <li><a class="doc-link" href="ambient-contracts/">Ambient Contracts — probe reality, derive verified predicate contracts</a></li>
+      <li><a class="doc-link" href="native-engine-integration/">Native Engine Integration: TJS in V8 or JavaScriptCore</a></li>
+      <li><a class="doc-link" href="classes-and-dispatch/">Classes and Dispatch</a></li>
+      <li><a class="doc-link" href="safety-markers/">Safety and Validation</a></li>
+      <li><a class="doc-link" href="defaults/">Dictionary Defaults</a></li>
+      <li><a class="doc-link" href="equality/">Equality and the Footguns TJS Removes</a></li>
+      <li><a class="doc-link" href="errors-as-values/">Errors as Values</a></li>
+      <li><a class="doc-link" href="testing/">Testing</a></li>
+      <li><a class="doc-link" href="modules-and-imports/">Modules and Imports</a></li>
+      <li><a class="doc-link" href="inline-wasm/">Inline WebAssembly</a></li>
+      <li><a class="doc-link" href="runtime-configuration/">The Runtime</a></li>
+      <li><a class="doc-link" href="TJS-SYNTAX/">TJS Syntax Reference</a></li>
+      <li><a class="doc-link" href="PRINCIPLES/">Design Principles &amp; Invariants</a></li>
+    </ul></li>
+    <li><a class="doc-link" href="for-programmers/">For Programmers</a></li>
+    <li><a class="doc-link" href="CHANGELOG/">Changelog</a></li>
+    <li><a class="doc-link" href="PLAN/">TJS Roadmap</a></li>
+    <li><a class="doc-link" href="ASSUMPTIONS/">Assumptions ledger</a></li>
+    <li><a class="doc-link" href="MANIFESTO-BUILDER/">Applied Laziness: The "Zero-Infrastructure" Stack</a></li>
+    <li><a class="doc-link" href="MANIFESTO-ENTERPRISE/">Governance: Safe Execution of Untrusted Logic</a></li>
+    <li><a class="doc-link" href="benchmarks/">TJS Benchmarks</a></li>
+  </ul>
+  </nav>
+
+  </tosi-doc-system>
+  <script type="module" src="hydrate-4tnhr4z5.js"></script>
+</body>
+</html>

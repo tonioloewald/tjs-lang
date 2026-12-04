@@ -1,0 +1,975 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script>
+    document.documentElement.classList.add('tosi-js')
+    document.addEventListener('click', function (e) {
+      if (customElements.get('tosi-doc-system')) return
+      var b = e.target.closest && e.target.closest('.doc-nav .nav-toggle')
+      if (!b) return
+      var open = b.closest('.nav-branch').classList.toggle('-open')
+      b.setAttribute('aria-expanded', String(open))
+    })
+    try {
+      var p = JSON.parse(localStorage.getItem('tosi-doc-system-prefs') || '{}')
+      var t = p.theme || 'system'
+      if (t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches))
+        document.documentElement.classList.add('darkmode')
+      if (p.highContrast) document.documentElement.classList.add('high-contrast')
+      if (p.style && /^[a-z-]+$/.test(p.style))
+        document.documentElement.classList.add('tosi-style-' + p.style)
+    } catch (e) {}
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="doc-system.css?v=5c6405a5c87c" data-tosi-doc-system />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Aleo:ital,wght@0,100..900;1,100..900&amp;family=Spline+Sans+Mono:ital,wght@0,300..700;1,300..700&amp;display=swap" />
+  <title>Errors as Values — tjs-lang</title>
+  <meta name="description" content="In JavaScript a function that fails throws. The exception unwinds the stack past every caller until something catches it, and nothing in those callers&#39;…" />
+  <link rel="canonical" href="https://tjs.tosijs.net/errors-as-values/" />
+  <link rel="alternate" type="text/markdown" href="index.md" title="Errors as Values — tjs-lang (markdown)" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="tjs-lang" />
+  <meta property="og:title" content="Errors as Values — tjs-lang" />
+  <meta property="og:description" content="In JavaScript a function that fails throws. The exception unwinds the stack past every caller until something catches it, and nothing in those callers&#39;…" />
+  <meta property="og:url" content="https://tjs.tosijs.net/errors-as-values/" />
+  <meta property="og:image" content="https://tjs.tosijs.net/tjs-lang-512.png" />
+  <meta property="og:image:width" content="512" />
+  <meta property="og:image:height" content="512" />
+  <meta property="og:image:alt" content="Errors as Values — tjs-lang" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:image" content="https://tjs.tosijs.net/tjs-lang-512.png" />
+  <meta name="twitter:image:alt" content="Errors as Values — tjs-lang" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Errors as Values","description":"In JavaScript a function that fails throws. The exception unwinds the stack past every caller until something catches it, and nothing in those callers'…","url":"https://tjs.tosijs.net/errors-as-values/","inLanguage":"en","image":"https://tjs.tosijs.net/tjs-lang-512.png","dateModified":"2026-11-14T10:53:28+02:00","author":{"@type":"Person","name":"Tonio Loewald"},"isPartOf":{"@type":"WebSite","name":"tjs-lang","url":"https://tjs.tosijs.net/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"The TJS Language","item":"https://tjs.tosijs.net/the-tjs-language/"},{"@type":"ListItem","position":2,"name":"Errors as Values","item":"https://tjs.tosijs.net/errors-as-values/"}]}</script>
+  <link rel="icon" href="favicon.svg" />
+<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+<meta name="theme-color" content="#3ea9f5" />
+<style>.logo-mark{border-radius:6px;box-shadow:0 0 0 2px #fff}</style><script>globalThis.__TJS_LOCAL_BASE="/tjs/"</script><script>globalThis.__TOSI_EXAMPLE_POLICY="opt-in"</script><script>globalThis.__TOSI_DIALECTS=["ajs"]</script><script>globalThis.__TOSI_IMPORT_RESOLVER={"prefix":"/lib/","workerUrl":"/import-resolver-worker.js","reloadOnFirstInstall":false}</script>
+</head>
+<body>
+  <tosi-doc-system docs="docs.json?v=c6ba1fae5700" config="{&quot;projectName&quot;:&quot;tjs-lang&quot;,&quot;projectLinks&quot;:{&quot;github&quot;:&quot;https://github.com/tonioloewald/tjs-lang&quot;,&quot;npm&quot;:&quot;https://www.npmjs.com/package/tjs-lang&quot;},&quot;logo&quot;:&quot;/favicon.svg&quot;,&quot;bookVolumes&quot;:&quot;/epub-volumes.json&quot;,&quot;ebooks&quot;:[{&quot;title&quot;:&quot;tjs-lang&quot;,&quot;url&quot;:&quot;/tjs-lang.epub&quot;},{&quot;title&quot;:&quot;AJS and Safe Eval&quot;,&quot;url&quot;:&quot;/tjs-lang-ajs.epub&quot;},{&quot;title&quot;:&quot;The TJS Programming Language&quot;,&quot;url&quot;:&quot;/tjs-lang-language.epub&quot;},{&quot;title&quot;:&quot;TypeScript: The Good, the Bad, and the Ugly&quot;,&quot;url&quot;:&quot;/tjs-lang-ts.epub&quot;}]}">
+  <article class="doc-content" data-doc="errors-as-values.md">
+<!--{"parent": "the-tjs-language.md", "order": 60}-->
+<!-- TODO review --><h1 id="errors-as-values">Errors as Values</h1>
+<p>In JavaScript a function that fails throws. The exception unwinds the stack past every
+caller until something catches it, and nothing in those callers&#39; code says that it might
+happen. You find out which functions throw what by reading their source, their docs, or a
+stack trace in production.</p>
+<p>A TJS type error is returned instead of thrown. The call hands back an error value where
+its result would have been, so the failure is visible in the data flow: it is in a variable,
+you can log it, pass it on, or test it. Nothing unwinds.</p>
+<p>Only the runtime&#39;s own type checks return errors automatically. Failures you detect
+yourself are returned by hand, as an ordinary <code>Error</code>, and <code>throw</code> and <code>catch</code> work exactly
+as they do in JavaScript.</p>
+<p>That has a cost, and it is worth stating up front: <strong>a returned value is easy to ignore.</strong>
+An exception nobody catches stops the program and says so. An error value nobody checks
+sits in a variable, or gets thrown away with the rest of an unused result. TJS&#39;s answer
+is the flight recorder, a bounded record of every type error the runtime produced, checked
+or not, covered in <a href="#the-flight-recorder">the last part of this chapter</a>.</p>
+<p>If you have not met TJS errors at all, <a href="/when-things-go-wrong/">When Things Go Wrong</a> in
+Part I introduces them from scratch. This chapter assumes you write JavaScript and covers
+what a caller sees, how errors travel, how to report your own failures, when to throw
+anyway, and how the recorder works.</p>
+<h2 id="what-a-caller-sees">What a caller sees</h2>
+<p>In TJS a parameter declares its type with an example value: <code>name: &#39; Ada &#39;</code> means &quot;a
+string, for instance <code>&#39; Ada &#39;</code>&quot;, and makes <code>name</code> a <strong>checked parameter</strong>.
+<a href="/types-by-example/">Types by Example</a> covers the notation. When a call passes a value a
+checked parameter does not accept, the function skips its body and returns a
+<code>MonadicError</code>:</p>
+<pre data-example-mode="inline"><code class="language-tjs">function clean(name: &#39; Ada &#39;): &#39;ada&#39; {
+  return name.trim().toLowerCase()
+}
+
+const err = clean(42)
+
+console.log(err instanceof Error)   // true: a MonadicError is an Error
+console.log(isMonadicError(err))    // true
+console.log(err.path)               // …:1:clean.name
+console.log(err.expected)           // string
+console.log(err.actual)             // number
+console.log(err.message)            // Expected string for &#39;…:1:clean.name&#39;, got number
+
+test &#39;a refused call returns an error, not a result&#39; {
+  expect(clean(&#39; Grace &#39;)).toBe(&#39;grace&#39;)
+  expect(isMonadicError(err)).toBe(true)
+  expect(err.path.endsWith(&#39;:1:clean.name&#39;)).toBe(true)
+  expect(err.received).toBe(42)
+}
+</code></pre>
+<p>The <code>: &#39;ada&#39;</code> after the parameter list is a <strong>return example</strong>: a worked example, tested
+once when the file is transpiled (<code>clean(&#39; Ada &#39;)</code> must give <code>&#39;ada&#39;</code>). It is not compared
+against each value the function returns at runtime, which matters later in this chapter,
+when functions start returning errors.</p>
+<p><code>MonadicError</code> is a subclass of <code>Error</code>, so everything that works on an <code>Error</code> works on
+it. (&quot;Monadic&quot; names the style: a failure travels as a value instead of being thrown. There
+is no <code>.map</code> or <code>.then</code> API on it; propagation through checked parameters, below, plays that
+role.) The fields a caller reads:</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Contents</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>path</code></td>
+<td>Where the check failed: file, line, function and parameter (<code>app.tjs:1:clean.name</code>)</td>
+</tr>
+<tr>
+<td><code>expected</code></td>
+<td>The type the parameter wanted (<code>string</code>)</td>
+</tr>
+<tr>
+<td><code>actual</code></td>
+<td>The type that arrived (<code>number</code>)</td>
+</tr>
+<tr>
+<td><code>message</code></td>
+<td>One line built from the three above</td>
+</tr>
+<tr>
+<td><code>received</code></td>
+<td>The argument itself, as it arrived (<code>42</code>)</td>
+</tr>
+</tbody></table>
+<p>The file name in <code>path</code> is whatever the code was transpiled as; on this site it is a
+placeholder, which is why the comments above show <code>…</code>.</p>
+<h3 id="return-values-are-not-checked-unless-you-ask">Return values are not checked unless you ask</h3>
+<p>The check runs on the way in. A function whose body returns a value of the wrong type
+returns it as is, with no <code>MonadicError</code>, unless its return annotation is written <code>:?</code>
+instead of <code>:</code>. Then the worked example is still tested at transpile time, and every result
+is checked at runtime as well; a wrong one comes back as a <code>MonadicError</code> whose <code>path</code> ends
+in <code>:return</code>:</p>
+<pre data-example-mode="inline"><code class="language-tjs">function half(n: 4):? 2 {
+  return n / 2
+}
+
+console.log(half(4))                   // 2
+console.log(isMonadicError(half(3)))   // true: 1.5 is not an integer
+console.log(half(3).path)              // …:1:half:return
+
+test &#39;:? checks every result&#39; {
+  expect(half(10)).toBe(5)
+  expect(half(3).path.endsWith(&#39;:1:half:return&#39;)).toBe(true)
+}
+</code></pre>
+<p>(<code>2</code>, with no decimal point, declares an integer; <code>2.0</code> would accept any number.)
+<a href="/safety-markers/">Safety and Validation</a> covers <code>:?</code> and its opposite, <code>:!</code>.</p>
+<h3 id="async-functions-resolve-to-the-error">Async functions resolve to the error</h3>
+<p>An <code>async</code> function with a checked parameter refuses a bad argument the same way. The
+promise it returns <strong>resolves</strong> to the <code>MonadicError</code>; it does not reject:</p>
+<pre data-example-mode="inline"><code class="language-tjs">async function loadUser(id: 1) {
+  return { id, name: &#39;Ada&#39; }
+}
+
+const user = await loadUser(&#39;one&#39;)
+console.log(isMonadicError(user))   // true
+console.log(user.message)           // Expected integer for &#39;…:1:loadUser.id&#39;, got string
+
+// A .catch() handler never runs: there is no rejection
+loadUser(&#39;two&#39;).catch(() =&gt; console.log(&#39;never printed&#39;))
+</code></pre>
+<p>So test the awaited value, as you would a synchronous result. A <code>.catch()</code> or a
+<code>try</code>/<code>catch</code> around the <code>await</code> sees nothing.</p>
+<p>Only the parameter check behaves this way. An exception thrown in the body of an <code>async</code>
+TJS function still rejects the promise, as in JavaScript, unless you use the form of <code>try</code>
+with no <code>catch</code> described <a href="#try-without-catch">under Exceptions</a>.</p>
+<h3 id="ismonadicerror-is-the-check"><code>isMonadicError</code> is the check</h3>
+<p><code>isMonadicError(x)</code> is true for errors the TJS runtime produced. It does not depend on which
+copy of the <code>MonadicError</code> class made the error: it checks that the value is an <code>Error</code>
+whose <code>name</code> is <code>&#39;MonadicError&#39;</code> and that has a <code>path</code>. So it gives the right answer for an
+error from another module, another bundle, or another copy of tjs-lang on the same page.
+(The <code>instanceof Error</code> part means an error made in another realm, such as an iframe, does
+not pass.)</p>
+<p>In a <code>.tjs</code> file that declares at least one checked function it is available without an
+import, which covers every example on this page. A file with no checked function does not
+get it; there, and in plain JavaScript, import it from <code>tjs-lang/runtime</code>.</p>
+<h2 id="how-errors-travel">How errors travel</h2>
+<p>A checked parameter that receives a <code>MonadicError</code> does not report a second error about
+the first. It returns the error it was given, unchanged, without running its body. So a
+chain of checked calls needs no checks in the middle:</p>
+<pre data-example-mode="inline"><code class="language-tjs">function clean(name: &#39; Ada &#39;): &#39;ada&#39; {
+  return name.trim().toLowerCase()
+}
+
+function shout(text: &#39;ada&#39;): &#39;ADA&#39; {
+  return text.toUpperCase()
+}
+
+console.log(shout(clean(&#39; Grace &#39;)))  // GRACE
+
+const err = clean(42)
+const bad = shout(err)
+
+console.log(bad === err)              // true: shout handed back clean&#39;s error
+console.log(bad.path)                 // …:1:clean.name
+
+test &#39;the error comes out of shout as clean made it&#39; {
+  expect(shout(err)).toBe(err)
+  expect(bad.path.endsWith(&#39;clean.name&#39;)).toBe(true)
+}
+</code></pre>
+<p><code>clean</code> refuses the number. <code>shout</code> gets that error where it wanted a string, recognises
+it, and hands it back. The error that reaches the end still names <code>clean.name</code>, the place
+the failure began, because it is the same object: nothing along the way wraps it, copies it
+or adds context. That is what makes the path useful at the end of a long pipeline.</p>
+<h3 id="errors-inside-an-argument">Errors inside an argument</h3>
+<p>An error can also arrive inside an argument, for instance as one element of an array. When
+the argument fails its check, the runtime looks inside it before making a new error, and if
+it finds a <code>MonadicError</code> it returns that one:</p>
+<pre data-example-mode="inline"><code class="language-tjs">function clean(name: &#39; Ada &#39;): &#39;ada&#39; {
+  return name.trim().toLowerCase()
+}
+
+function total(counts: [0]) {
+  return counts.reduce((sum, n) =&gt; sum + n, 0)
+}
+
+const err = clean(42)
+
+console.log(total([1, 2, 3]))         // 6
+console.log(total([1, err]) === err)  // true: the error inside the array comes out
+
+test &#39;a carried error is found and returned&#39; {
+  expect(total([1, err])).toBe(err)
+  expect(total([[err]])).toBe(err)
+}
+</code></pre>
+<p>(<code>[0]</code> is an example meaning &quot;an array of integers&quot;.) The search goes through plain arrays
+and plain objects at any depth, up to a few thousand values, and stops at class instances.
+It runs only when the check fails: an error in a place the check does not look, such as an
+extra key on an object or anywhere inside a parameter declared <code>{}</code>, is passed through
+without comment.</p>
+<h3 id="where-propagation-stops">Where propagation stops</h3>
+<p>Propagation happens at checked parameters, and nowhere else. A parameter with no example
+(so not checked), a parameter declared <code>any</code>, and every ordinary expression treat the error
+as an ordinary object:</p>
+<pre data-example-mode="inline"><code class="language-tjs">function clean(name: &#39; Ada &#39;): &#39;ada&#39; {
+  return name.trim().toLowerCase()
+}
+
+function untyped(text) {
+  return &#39;body ran with &#39; + typeof text
+}
+
+function anything(text: any) {
+  return &#39;body ran with &#39; + typeof text
+}
+
+const err = clean(42)
+
+console.log(untyped(err))    // body ran with object
+console.log(anything(err))   // body ran with object
+console.log(`${err}`)        // MonadicError: Expected string for &#39;…:1:clean.name&#39;, got number
+console.log(err + 1)         // MonadicError: Expected string … got number1
+
+test &#39;only a checked parameter hands the error back&#39; {
+  expect(untyped(err)).toBe(&#39;body ran with object&#39;)
+  expect(anything(err)).toBe(&#39;body ran with object&#39;)
+  expect(`${err}`.startsWith(&#39;MonadicError: Expected string&#39;)).toBe(true)
+  expect(isMonadicError(err + 1)).toBe(false)
+}
+</code></pre>
+<p>A template literal or <code>+</code> turns the error into its message text, and from then on it is a
+string, not an error. So code that does arithmetic or string work on a value that might be
+an error has to check first: <code>if (value instanceof Error) return value</code>. That uses
+<code>instanceof Error</code> rather than <code>isMonadicError</code> because it also catches errors you return
+yourself, <a href="#reporting-your-own-failures">described below</a>.</p>
+<h3 id="handle-errors-at-the-edge">Handle errors at the edge</h3>
+<p>Because typed functions pass errors along, most of them never look at one. Somewhere an
+error has to become a message, a status code or a retry, and that decision belongs in one
+place: the edge, where the program meets its caller or its user.</p>
+<pre data-example-mode="inline"><code class="language-tjs">function clean(name: &#39; Ada &#39;): &#39;ada&#39; {
+  return name.trim().toLowerCase()
+}
+
+function shout(text: &#39;ada&#39;): &#39;ADA&#39; {
+  return text.toUpperCase()
+}
+
+// The edge: the one place that decides what an error means to the user
+function greeting(input) {
+  const loud = shout(clean(input))
+  if (loud instanceof Error) {
+    return &#39;please type a name&#39;
+  }
+  return `HELLO, ${loud}`
+}
+
+console.log(greeting(&#39; Grace &#39;))   // HELLO, GRACE
+console.log(greeting(42))          // please type a name
+
+test &#39;only the edge looks at the error&#39; {
+  expect(isMonadicError(shout(clean(42)))).toBe(true)
+  expect(greeting(42)).toBe(&#39;please type a name&#39;)
+}
+</code></pre>
+<p><code>clean</code> and <code>shout</code> contain no error handling. <code>greeting</code> checks once, with
+<code>instanceof Error</code>, which also catches errors of your own (next section). Its parameter has
+no example, so it is not checked: the bad input reaches the body, where <code>greeting</code> decides
+what to say about it.</p>
+<h2 id="reporting-your-own-failures">Reporting your own failures</h2>
+<p>The runtime catches values of the wrong type. It cannot know that a well-typed value is
+wrong: a birth year in the future, an empty cart, a division by zero. Reporting those is
+your job, and the TJS way is to return an <code>Error</code> with a message the caller can act on:</p>
+<pre data-example-mode="inline"><code class="language-tjs">function ageIn(year: 2026, born: 1990): 36 {
+  if (born &gt; year) {
+    return Error(`born ${born} is after ${year}`)
+  }
+  return year - born
+}
+
+function describe(age: 36): &#39;36 years&#39; {
+  return `${age} years`
+}
+
+const failed = ageIn(2026, 2030)
+const later = describe(failed)
+
+console.log(failed.message)            // born 2030 is after 2026
+console.log(later.message)             // Expected integer for &#39;…:8:describe.age&#39;, got object
+console.log(later.received.message)    // born 2030 is after 2026
+
+test &#39;a returned Error is yours, not the runtime\&#39;s&#39; {
+  expect(ageIn(2026, 1990)).toBe(36)
+  expect(failed instanceof Error).toBe(true)
+  expect(isMonadicError(failed)).toBe(false)
+}
+
+test &#39;a typed callee refuses it, and keeps it&#39; {
+  expect(isMonadicError(later)).toBe(true)
+  expect(later === failed).toBe(false)
+  expect(later.received).toBe(failed)
+}
+</code></pre>
+<p>(<code>Error(&#39;…&#39;)</code> without <code>new</code> is ordinary JavaScript; <code>Error</code> has always worked both ways.)</p>
+<p>Two things in this example need a word. First, <code>ageIn</code> returns an <code>Error</code> although its
+return example is <code>36</code>. That is allowed because, as <a href="#what-a-caller-sees">noted above</a>, a
+return example is tested once at transpile time and is not checked against each result.
+Second, the message says &quot;integer&quot; because the example <code>36</code> has no decimal point, which
+declares an integer; <code>36.0</code> would accept any number.</p>
+<p>Your <code>Error</code> does <strong>not</strong> propagate the way a <code>MonadicError</code> does. Hand it to <code>describe</code>,
+which wants an integer, and <code>describe</code> refuses it like any other wrong value: it returns a
+new <code>MonadicError</code> whose <code>path</code> names <code>describe.age</code>. The original is not lost. It is kept
+as <code>.received</code>, so the message you wrote is still there for the edge to read, and from
+there on the new <code>MonadicError</code> propagates normally.</p>
+<p>The reason is that a plain <code>Error</code> is an ordinary value as far as TJS is concerned. A logger
+or an error reporter legitimately takes one as an argument, and declares a parameter that
+accepts it. If every <code>Error</code> propagated, that logger would hand each error back unlogged
+instead of running. So propagation is reserved for errors the runtime made.</p>
+<p>When you do want your failure to propagate like the runtime&#39;s own, return a <code>MonadicError</code>.
+<code>MonadicError(message)</code> builds one; like every TJS class it is called without <code>new</code> (with <code>new</code>
+works too), and it is in scope in every <code>.tjs</code> file:</p>
+<pre data-example-mode="inline"><code class="language-tjs">function ageIn(year: 2026, born: 1990): 36 {
+  if (born &gt; year) {
+    return MonadicError(`born ${born} is after ${year}`)
+  }
+  return year - born
+}
+
+function describe(age: 36): &#39;36 years&#39; {
+  return `${age} years`
+}
+
+const failed = describe(ageIn(2026, 2030))
+console.log(failed.message)   // born 2030 is after 2026: it travelled through describe
+
+test &#39;your MonadicError propagates unchanged&#39; {
+  const own = ageIn(2026, 2030)
+  expect(isMonadicError(own)).toBe(true)
+  expect(describe(own)).toBe(own)
+}
+</code></pre>
+<p>Pass only the message: the constructor&#39;s other arguments (path, expected, actual) are filled in
+by the runtime for its own errors. A <code>try</code> with no <code>catch</code>, <a href="#try-without-catch">described below</a>,
+turns a thrown failure into one too.</p>
+<p>So where you handle errors, check with <code>instanceof Error</code>: it catches the runtime&#39;s errors
+and yours in one test. Use <code>isMonadicError</code> when you specifically want the errors TJS made.</p>
+<h3 id="the-result-object-alternative">The result-object alternative</h3>
+<p>Code ported from Go or Rust often reports failure in a field of an ordinary object:</p>
+<pre data-example-mode="inline"><code class="language-tjs">function divide(a: 10.0, b: 2.0): { value: 5 } {
+  if (b == 0) {
+    return { value: NaN, error: &#39;division by zero&#39; }
+  }
+  return { value: a / b }
+}
+
+console.log(divide(10, 4).value)   // 2.5
+console.log(divide(10, 0).error)   // division by zero
+
+test &#39;nothing marks the failure except the field&#39; {
+  expect(divide(10, 0) instanceof Error).toBe(false)
+  expect(isMonadicError(divide(10, 0))).toBe(false)
+  expect(Number.isNaN(divide(10, 0).value)).toBe(true)
+}
+</code></pre>
+<p>It works, and TJS allows it, but every caller has to know to look at <code>.error</code>, and one that
+forgets reads <code>NaN</code> as an answer. Nothing else sees a failure either: not <code>instanceof Error</code>,
+not <code>isMonadicError</code>, not a typed parameter downstream, and not the flight recorder. Use it
+when the shape is fixed by something outside your code, such as an API you are matching.</p>
+<h2 id="exceptions">Exceptions</h2>
+<p>TJS changes how type errors are reported. It does not change exceptions. A <code>throw</code> in a TJS
+function, or an exception from a library you call, unwinds the stack exactly as it does in
+JavaScript, and a <code>try</code> with a <code>catch</code> or a <code>finally</code> behaves exactly as it does there.</p>
+<h3 id="try-without-catch"><code>try</code> without <code>catch</code></h3>
+<p>TJS adds one form. A <code>try</code> block with no <code>catch</code> (and no <code>finally</code>) turns an exception
+thrown inside it into a returned <code>MonadicError</code>, which propagates like a type error.</p>
+<p>The example&#39;s <code>parse</code> has a return annotation written <code>:!</code> instead of <code>:</code>. That declares the
+return type without a worked example to test. With a plain <code>: {}</code>, TJS would call
+<code>parse(&#39;{&quot;port&quot;:8080}&#39;)</code> at transpile time, get <code>{ port: 8080 }</code>, compare it by value with
+<code>{}</code>, and fail the file.</p>
+<pre data-example-mode="inline"><code class="language-tjs">function parse(json: &#39;{&quot;port&quot;:8080}&#39;):! {} {
+  try {
+    return JSON.parse(json)
+  }
+}
+
+function portOf(config: { port: 8080 }): 8080 {
+  return config.port
+}
+
+const good = parse(&#39;{&quot;port&quot;:3000}&#39;)
+const bad = parse(&#39;{port&#39;)
+
+console.log(portOf(good))           // 3000
+console.log(isMonadicError(bad))    // true
+console.log(portOf(bad) === bad)    // true: it travels like any MonadicError
+
+test &#39;an exception becomes a returned error&#39; {
+  expect(isMonadicError(bad)).toBe(true)
+  expect(bad.path).toBe(&#39;try&#39;)
+  expect(portOf(bad)).toBe(bad)
+}
+</code></pre>
+<p>In JavaScript a <code>try</code> must have a <code>catch</code> or a <code>finally</code>, so this form cannot change the
+meaning of any existing code. When something inside the block throws, the function returns
+the error at once and the code after the <code>try</code> does not run.</p>
+<p>The error keeps the exception&#39;s <code>message</code> (its wording comes from the JavaScript engine) and
+little else. Its <code>path</code> is the bare string <code>&#39;try&#39;</code>, with no file, line or function, and the
+exception object itself, stack trace included, is not kept. That is unlike a refused
+argument, which is kept as <code>.received</code>. When you need to know where an exception came from,
+write a real <code>catch</code> and look at the exception there.</p>
+<p>This form depends on the shared TJS runtime, which this site, <code>tjs run</code> and the bun plugin
+install. In emitted code running without it, the <code>try</code> returns a plain <code>Error</code> instead: it
+carries the same message, but <code>isMonadicError</code> is false for it and a checked callee refuses
+it with a new error rather than passing it on. <a href="/runtime-configuration/">The Runtime</a>
+explains the two runtimes.</p>
+<p>Inside an <code>async</code> function the same form catches a rejected <code>await</code>, so the function
+resolves to the error instead of rejecting:</p>
+<pre data-example-mode="inline"><code class="language-tjs">async function fetchJson(url: &#39;https://example.com/data.json&#39;) {
+  try {
+    const res = await Promise.reject(new Error(&#39;network down&#39;))
+    return res
+  }
+}
+
+const result = await fetchJson(&#39;https://example.com/data.json&#39;)
+console.log(isMonadicError(result))   // true
+console.log(result.message)           // network down
+</code></pre>
+<p>(The rejected promise stands in for a <code>fetch</code> that fails, so the example runs offline.)</p>
+<h3 id="when-to-throw-anyway">When to throw anyway</h3>
+<p>Return an error when the caller can do something about it: bad input, a missing record, a
+failed request. Throw when nobody should carry on:</p>
+<ul>
+<li><strong>Programmer bugs.</strong> A state that cannot happen if the code is right, such as a broken
+internal invariant, is better as an exception that stops the process with a stack trace
+than as a value that might be ignored.</li>
+<li><strong>Framework boundaries.</strong> A test runner, a web framework&#39;s request handler, or a promise
+chain built by someone else expects failures as exceptions or rejections. At that boundary,
+turn a returned error into a throw (or a rejection) yourself.</li>
+</ul>
+<p>At a framework boundary that looks like this:</p>
+<pre data-example-mode="inline"><code class="language-tjs">function clean(name: &#39; Ada &#39;): &#39;ada&#39; {
+  return name.trim().toLowerCase()
+}
+
+// A handler a framework calls; the framework expects failures to be thrown
+function handler(input) {
+  const name = clean(input)
+  if (name instanceof Error) {
+    throw name
+  }
+  return { status: 200, body: name }
+}
+
+try {
+  handler(42)
+} catch (e) {
+  console.log(&#39;framework caught:&#39;, e.message)
+}
+// → framework caught: Expected string for &#39;…:1:clean.name&#39;, got number
+</code></pre>
+<h2 id="the-flight-recorder">The flight recorder</h2>
+<p>The recorder is a fixed-size buffer, a ring, where the runtime writes everything it noticed:
+every type error, whether or not anyone checked it, plus near-misses that are not errors yet.
+It is on by default and costs nothing on calls that succeed.</p>
+<p>Where the recorder lives takes a little explaining:</p>
+<ul>
+<li><strong>Errors as values work everywhere.</strong> Every emitted file carries a small inline runtime,
+enough to check parameters and return <code>MonadicError</code>s, so nothing above depends on setup.</li>
+<li><strong>The recorder needs the shared TJS runtime.</strong> This site, <code>tjs run</code> and the bun plugin
+install it for you; <a href="/runtime-configuration/">The Runtime</a> shows how to install it
+yourself.</li>
+<li><strong>Each file has its own recorder, and it forwards to the shared one.</strong> Inside a <code>.tjs</code>
+file, <code>__tjs</code> is that file&#39;s recorder and sees calls to that file&#39;s functions.
+<code>globalThis.__tjs</code> is the shared recorder: every file&#39;s entries are copied there, and AJS
+runs report there too.</li>
+<li><strong>Without the shared runtime there is no recorder.</strong> <code>globalThis.__tjs</code> is undefined, and
+a file&#39;s <code>__tjs</code> is a small stub with no recorder methods, so <code>__tjs.errors</code> is
+<code>undefined</code> and calling <code>__tjs.clearErrors()</code> throws a <code>TypeError</code>.</li>
+</ul>
+<p>Read a file&#39;s <code>__tjs</code> when you care about that file, as in a test block. Read
+<code>globalThis.__tjs</code> when you want everything, as in the audit example below.</p>
+<h3 id="errors-type-errors-only"><code>errors()</code>: type errors only</h3>
+<pre data-example-mode="inline"><code class="language-tjs">function shout(text: &#39;ada&#39;): &#39;ADA&#39; {
+  return text.toUpperCase()
+}
+
+__tjs.clearErrors()
+
+shout(&#39;ada&#39;)
+console.log(&#39;after a good call:&#39;, __tjs.errors().length)  // 0
+
+// Two bad calls, and nobody looks at the results
+shout(42)
+shout(null)
+
+console.log(&#39;after two bad calls:&#39;, __tjs.errors().length) // 2
+for (const err of __tjs.errors()) {
+  console.log(&#39;  &#39;, err.message)
+}
+
+test &#39;clear, run, expect none&#39; {
+  __tjs.clearErrors()
+  shout(&#39;grace&#39;)
+  expect(__tjs.errors().length).toBe(0)
+}
+</code></pre>
+<p><code>__tjs.errors()</code> returns the type errors still in the ring, oldest first. The ring holds the
+last 64 records of every kind (the size is the <code>maxErrors</code> option of <code>configure()</code>), so
+notices and warnings share it and can push type errors out. The two calls above threw their
+results away; the recorder still has both.</p>
+<p><code>errors()</code> returns type errors and nothing else, and that narrowness is deliberate. The
+idiom in the test (clear, run the code, expect no errors) only works if nothing but a real
+type error can appear there. If warnings and notices showed up in <code>errors()</code>, a test would
+fail on an event that is not a failure. Asserting on errors in tests is covered in
+<a href="/testing/">Testing</a>.</p>
+<h3 id="records-everything"><code>records()</code>: everything</h3>
+<p><code>__tjs.records()</code> returns every entry, and <code>__tjs.record(entry)</code> adds one of your own:</p>
+<pre data-example-mode="inline"><code class="language-tjs">function shout(text: &#39;ada&#39;): &#39;ADA&#39; {
+  return text.toUpperCase()
+}
+
+__tjs.clearRecords()
+
+__tjs.record({
+  source: &#39;app&#39;,
+  severity: &#39;notice&#39;,
+  message: &#39;cache miss on user lookup&#39;,
+  data: { userId: 42 },
+})
+
+shout(99)
+
+for (const r of __tjs.records()) {
+  console.log(`[${r.source}/${r.severity}]`, r.message)
+}
+// → [app/notice] cache miss on user lookup
+// → [type/error] Expected string for &#39;…:1:shout.text&#39;, got number
+
+console.log(__tjs.records({ source: &#39;type&#39; }).length)      // 1
+console.log(__tjs.records({ severity: &#39;notice&#39; }).length)  // 1
+console.log(__tjs.errors().length)                         // 1: the notice is not in it
+</code></pre>
+<p>Each record is a plain object with a <code>source</code> (who reported it), a <code>severity</code>
+(<code>&#39;error&#39;</code>, <code>&#39;warning&#39;</code> or <code>&#39;notice&#39;</code>), a <code>message</code>, optional <code>data</code>, and on type errors the
+<code>error</code> itself. Filter with <code>{ source }</code>, <code>{ severity }</code> or both. The main things the
+runtime reports:</p>
+<ul>
+<li><strong><code>&#39;type&#39;</code>, error:</strong> every type error. These are the entries <code>errors()</code> returns.</li>
+<li><strong><code>&#39;type&#39;</code>, warning or notice:</strong> problems with types themselves rather than with values,
+such as a misused type predicate, and a named type that <code>wrap()</code> (the runtime function
+that adds checks to a plain JavaScript function; see
+<a href="/runtime-configuration/">The Runtime</a>) passes unchecked because it cannot check it.</li>
+<li><strong><code>&#39;wasm&#39;</code>:</strong> a <code>wasm {}</code> block that fell back to JavaScript or failed to load, and a typed
+array copied on every call because it was not allocated with <code>wasmBuffer()</code> (see
+<a href="/inline-wasm/">Inline WebAssembly</a>).</li>
+<li><strong><code>&#39;vm&#39;</code>:</strong> every AJS VM error, caught by the agent or not (fuel exhausted, an atom timing
+out, a capability refused), and a few notices. These go to the shared recorder,
+<code>globalThis.__tjs</code>.</li>
+<li><strong><code>&#39;app&#39;</code>:</strong> your own entries, and an occasional runtime warning.</li>
+</ul>
+<p>The <code>wasm</code> entries are why the recorder takes more than errors. A block that quietly fell
+back to JavaScript is correct and slow: nothing throws and every test passes. The bar for
+recording is &quot;might be useful afterwards&quot;, because a false alarm costs one slot in the ring
+and a missing entry costs a debugging session with no evidence.</p>
+<p><code>record()</code> follows the same rule the runtime does: it never throws, never logs on its own,
+and never changes what your program does. Use it for anything in your own code that can
+silently degrade (a fallback taken, a retry, a cache bypassed) instead of inventing a side
+channel.</p>
+<h3 id="counting-clearing-and-loss">Counting, clearing and loss</h3>
+<p>The ring holds 64 entries by default and overwrites the oldest. The counts keep going past that, and
+the loss is reported rather than hidden:</p>
+<pre data-example-mode="inline"><code class="language-tjs">function shout(text: &#39;ada&#39;): &#39;ADA&#39; {
+  return text.toUpperCase()
+}
+
+__tjs.clearRecords()
+for (let i = 0; i &lt; 100; i++) {
+  shout(i)
+}
+
+console.log(&#39;type errors:   &#39;, __tjs.getErrorCount())    // 100
+console.log(&#39;all records:   &#39;, __tjs.getRecordCount())   // 100
+console.log(&#39;still in ring: &#39;, __tjs.records().length)   // 64
+console.log(&#39;lost to wrap:  &#39;, __tjs.getDroppedCount())  // 36
+</code></pre>
+<p>There is one ring per recorder, so the two clears empty the same thing and differ only in
+what they return: <code>clearErrors()</code> returns the type errors it removed, and <code>clearRecords()</code>
+returns every entry. Both reset the counts.</p>
+<p>A type error is recorded on every call, as the loop shows. The near-miss entries (the
+<code>wasm</code> and <code>wrap()</code> notices) are recorded once per site, not once per call, so a hot loop
+full of slow WebAssembly calls does not fill the ring with copies of one warning.</p>
+<h3 id="audit-a-unit-of-work">Audit a unit of work</h3>
+<p>The recorder is useful outside tests. Note the count, run a job, then look at what the job
+added, including errors it produced and dropped:</p>
+<pre data-example-mode="inline"><code class="language-tjs">function parsePort(text: &#39;8080&#39;): 8080 {
+  return Number(text)
+}
+
+function audited(label: &#39;job&#39;, job = () =&gt; 0) {
+  const recorder = globalThis.__tjs
+  const before = recorder.getErrorCount()
+  const result = job()
+  const added = recorder.getErrorCount() - before
+  console.log(`${label}: ${added ? added + &#39; type error(s)&#39; : &#39;clean&#39;}`)
+  if (added &gt; 0) {
+    for (const e of recorder.errors().slice(-added)) {
+      console.log(&#39;   &#39;, e.message)
+    }
+  }
+  return result
+}
+
+audited(&#39;good config&#39;, () =&gt; parsePort(&#39;3000&#39;))
+// → good config: clean
+
+audited(&#39;sloppy config&#39;, () =&gt; {
+  parsePort(3000)          // a number: refused, and the result is thrown away
+  return parsePort(&#39;80&#39;)
+})
+// → sloppy config: 1 type error(s)
+// →     Expected string for &#39;…:1:parsePort.text&#39;, got number
+</code></pre>
+<p>The second job returns a good port and would pass any test that looked only at its result.
+The audit shows it also made a bad call on the way.</p>
+<p>It reads the shared recorder, <code>globalThis.__tjs</code>, so it sees errors from typed functions in
+other files too. And it compares counts instead of clearing, so it does not erase evidence
+that other code on the page may want. (If a job adds more than 64 errors, the oldest are
+gone from the ring, but <code>added</code> still says how many there were.)</p>
+<p>The recorder&#39;s settings, including turning it off with <code>trackErrors</code>, and the debugging
+options <code>callStacks</code> and <code>throwTypeErrors</code>, are set with <code>configure()</code>; see
+<a href="/runtime-configuration/">The Runtime</a>.</p>
+<h2 id="gotchas">Gotchas</h2>
+<p><strong>An ignored error is silent, except in the recorder.</strong> This is the price of returning
+errors. A call whose result nobody reads, or whose error is turned into a string by an
+expression, fails without a sound. The recorder is the only place it shows up.</p>
+<p><strong>Callbacks drop returned errors.</strong> <code>forEach</code>, an event listener, a timer and any other
+caller that ignores its callback&#39;s result also ignores an error the callback returns:</p>
+<pre data-example-mode="inline"><code class="language-tjs">const saved = []
+
+function save(name: &#39;Ada&#39;) {
+  saved.push(name.trim())
+}
+
+__tjs.clearErrors()
+
+// forEach discards whatever its callback returns
+const names = [&#39; Ada &#39;, 42, &#39; Grace &#39;]
+names.forEach((name) =&gt; save(name))
+
+console.log(saved)                    // [ &quot;Ada&quot;, &quot;Grace&quot; ]
+console.log(__tjs.errors().length)    // 1: only the recorder knows
+</code></pre>
+<p>Where a failure matters, collect the results (<code>map</code> keeps the errors in the array) or check
+inside the callback.</p>
+<p><strong>Setter parameters are not checked.</strong> JavaScript discards a setter&#39;s return value, so a
+refusal would vanish. TJS therefore does not check a setter&#39;s parameter at all, and the
+example on it is documentation; <a href="/classes-and-dispatch/">Classes and Dispatch</a> explains what
+to do instead.</p>
+<p><strong>A return example does not check failure shapes.</strong> A return annotation such as
+<code>: { value: 5 }</code> is a worked example, tested once when the file is transpiled. It is not
+compared against every value the function returns, so an <code>Error</code>, a <code>MonadicError</code> or a
+result object with an extra <code>error</code> field all come back unchecked. Use <code>:?</code> if you want
+every result checked, and test failure paths yourself (see <a href="/testing/">Testing</a>).</p>
+<p><strong>AJS has its own error type.</strong> An AJS agent&#39;s failures are <code>AgentError</code> values returned in
+the run&#39;s result, not <code>MonadicError</code>s, and they are outside this chapter. A failed AJS run
+also writes an entry to the shared recorder under <code>source: &#39;vm&#39;</code>.</p>
+
+  </article>
+  <nav class="doc-nav" aria-label="Documentation">
+  <ul>
+    <li><a class="doc-link" href="./">TJS Platform</a></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-learn-to-program" aria-label="Learn to Program"></button><a class="doc-link" href="learn-to-program/">Learn to Program</a></div>
+    <ul id="tosi-nav-learn-to-program">
+      <li><a class="doc-link" href="how-this-book-works/">How This Book Works</a></li>
+      <li><a class="doc-link" href="hello-screen/">Hello, Screen</a></li>
+      <li><a class="doc-link" href="values-and-names/">Values and Names</a></li>
+      <li><a class="doc-link" href="functions/">Functions</a></li>
+      <li><a class="doc-link" href="checking-your-work/">Checking Your Work</a></li>
+      <li><a class="doc-link" href="decisions/">Decisions</a></li>
+      <li><a class="doc-link" href="repetition/">Repetition</a></li>
+      <li><a class="doc-link" href="lists/">Lists</a></li>
+      <li><a class="doc-link" href="things-with-parts/">Things with Parts</a></li>
+      <li><a class="doc-link" href="responding-to-the-reader/">Responding to the Reader</a></li>
+      <li><a class="doc-link" href="when-things-go-wrong/">When Things Go Wrong</a></li>
+      <li><a class="doc-link" href="things-that-take-time/">Things That Take Time</a></li>
+      <li><a class="doc-link" href="a-calculator/">A Calculator</a></li>
+      <li><a class="doc-link" href="recursion/">Recursion</a></li>
+      <li><a class="doc-link" href="time-and-events/">Time and Events</a></li>
+      <li><a class="doc-link" href="tetris/">Tetris</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs" aria-label="TJS: Typed JavaScript"></button><a class="doc-link" href="tjs/">TJS: Typed JavaScript</a></div>
+    <ul id="tosi-nav-tjs">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-examples" aria-label="TJS Interactive Examples"></button><a class="doc-link" href="tjs-examples/">TJS Interactive Examples</a></div>
+      <ul id="tosi-nav-tjs-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-featured" aria-label="Featured"></button><a class="doc-link" href="tjs-featured/">Featured</a></div>
+        <ul id="tosi-nav-tjs-featured">
+          <li><a class="doc-link" href="wasm-starfield/">Starfield</a></li>
+          <li><a class="doc-link" href="tjs-grammar-demo/">TJS Grammar Reference</a></li>
+          <li><a class="doc-link" href="wasm-vector-search/">Vector Search Benchmark</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-basics" aria-label="Basics"></button><a class="doc-link" href="tjs-basics/">Basics</a></div>
+        <ul id="tosi-nav-tjs-basics">
+          <li><a class="doc-link" href="hello-tjs/">Hello TJS</a></li>
+          <li><a class="doc-link" href="required-vs-optional/">Required vs Optional</a></li>
+          <li><a class="doc-link" href="object-types/">Object Types</a></li>
+          <li><a class="doc-link" href="array-types/">Array Types</a></li>
+          <li><a class="doc-link" href="given-dispatch/">Control Flow: given</a></li>
+          <li><a class="doc-link" href="dictionary-defaults-example/">Dictionary Defaults</a></li>
+          <li><a class="doc-link" href="const-and-bang/">const! and Bang Access</a></li>
+          <li><a class="doc-link" href="honest-equality/">Honest Equality</a></li>
+          <li><a class="doc-link" href="polymorphic-functions/">Polymorphic Functions</a></li>
+          <li><a class="doc-link" href="js-footgun-fixes/">JS Footgun Fixes</a></li>
+          <li><a class="doc-link" href="polymorphic-constructors/">Polymorphic Constructors</a></li>
+          <li><a class="doc-link" href="safety-validation/">Safety &amp; Validation</a></li>
+          <li><a class="doc-link" href="better-classes/">Better Classes</a></li>
+          <li><a class="doc-link" href="local-extensions/">Local Class Extensions</a></li>
+          <li><a class="doc-link" href="safer-code/">What .tjs Refuses</a></li>
+          <li><a class="doc-link" href="built-in-types/">Built-in Types and Dates</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-patterns" aria-label="Patterns"></button><a class="doc-link" href="tjs-patterns/">Patterns</a></div>
+        <ul id="tosi-nav-tjs-patterns">
+          <li><a class="doc-link" href="running-tjs/">Running TJS: Files, the CLI and Bundlers</a></li>
+          <li><a class="doc-link" href="higher-order-functions/">Higher-Order Functions</a></li>
+          <li><a class="doc-link" href="async-functions/">Async Functions</a></li>
+          <li><a class="doc-link" href="error-handling/">Error Handling</a></li>
+          <li><a class="doc-link" href="error-history/">Flight Recorder</a></li>
+          <li><a class="doc-link" href="schema-validation/">Types at Runtime</a></li>
+          <li><a class="doc-link" href="date-formatting-with-import/">Date Formatting (with import)</a></li>
+          <li><a class="doc-link" href="local-module-imports/">Local Module Imports</a></li>
+          <li><a class="doc-link" href="lodash-utilities-with-import/">Lodash Utilities (with import)</a></li>
+          <li><a class="doc-link" href="wasm-basics/">Inline WASM</a></li>
+          <li><a class="doc-link" href="wasm-simd/">WASM SIMD</a></li>
+          <li><a class="doc-link" href="wasm-memory/">WASM Memory</a></li>
+          <li><a class="doc-link" href="wasm-functions/">WASM Functions (reusable kernels)</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-advanced" aria-label="Advanced"></button><a class="doc-link" href="tjs-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-tjs-advanced">
+          <li><a class="doc-link" href="the-universal-endpoint/">The Universal Endpoint</a></li>
+          <li><a class="doc-link" href="inline-tests-test-private-functions/">Inline Tests: Test Private Functions</a></li>
+          <li><a class="doc-link" href="predicate-types/">Predicate Types</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-fullstack" aria-label="Full Stack"></button><a class="doc-link" href="tjs-fullstack/">Full Stack</a></div>
+        <ul id="tosi-nav-tjs-fullstack">
+          <li><a class="doc-link" href="full-stack-demo-user-service/">Full-Stack Demo: User Service</a></li>
+          <li><a class="doc-link" href="full-stack-demo-client-app/">Full-Stack Demo: Client App</a></li>
+          <li><a class="doc-link" href="full-stack-demo-todo-api/">Full-Stack Demo: Todo API</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-unbundled" aria-label="Unbundled"></button><a class="doc-link" href="tjs-unbundled/">Unbundled</a></div>
+        <ul id="tosi-nav-tjs-unbundled">
+          <li><a class="doc-link" href="react-todo-comparison/">React Todo (Comparison)</a></li>
+          <li><a class="doc-link" href="tosijs-todo/">tosijs Todo App</a></li>
+          <li><a class="doc-link" href="cdn-hints/">CDN Hints (overriding the default)</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-wasmlib" aria-label="WASM Libraries"></button><a class="doc-link" href="tjs-wasmlib/">WASM Libraries</a></div>
+        <ul id="tosi-nav-tjs-wasmlib">
+          <li><a class="doc-link" href="wasm-library-author/">WASM Library: SIMD Linalg</a></li>
+          <li><a class="doc-link" href="wasm-library-consumer/">Using a WASM Library</a></li>
+        </ul></li>
+      </ul></li>
+      <li><a class="doc-link" href="DOCS-TJS/">TJS: Typed JavaScript</a></li>
+      <li><a class="doc-link" href="TJS-FOR-JS/">TJS for JavaScript Programmers</a></li>
+      <li><a class="doc-link" href="footguns/">JS Footguns That TJS Quietly Fixes</a></li>
+      <li><a class="doc-link" href="DOCS-WASM/">WASM in TJS</a></li>
+      <li><a class="doc-link" href="WASM-QUICKSTART/">WASM Quick Start</a></li>
+      <li><a class="doc-link" href="playground-imports/">Import Resolver</a></li>
+      <li><a class="doc-link" href="tosijs-schema/">Context: Working with tosijs-schema</a></li>
+      <li><a class="doc-link" href="performance/">TJS Performance Guide</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs" aria-label="AJS: Code That Travels to Data"></button><a class="doc-link" href="ajs/">AJS: Code That Travels to Data</a></div>
+    <ul id="tosi-nav-ajs">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-writing-agents" aria-label="Writing Agents"></button><a class="doc-link" href="writing-agents/">Writing Agents</a></div>
+      <ul id="tosi-nav-writing-agents">
+        <li><a class="doc-link" href="ajs-first-agent/">A First Agent</a></li>
+        <li><a class="doc-link" href="ajs-values/">Values and Expressions</a></li>
+        <li><a class="doc-link" href="ajs-calling-atoms/">Calling Atoms</a></li>
+        <li><a class="doc-link" href="ajs-control-flow/">Decisions, Loops and Helpers</a></li>
+        <li><a class="doc-link" href="ajs-errors/">When Things Fail</a></li>
+        <li><a class="doc-link" href="ajs-contracts/">Contracts</a></li>
+        <li><a class="doc-link" href="ajs-limits/">Limits</a></li>
+      </ul></li>
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-examples" aria-label="AJS Examples"></button><a class="doc-link" href="ajs-examples/">AJS Examples</a></div>
+      <ul id="tosi-nav-ajs-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-featured" aria-label="Start Here: Two AJS Examples"></button><a class="doc-link" href="ajs-featured/">Start Here: Two AJS Examples</a></div>
+        <ul id="tosi-nav-ajs-featured">
+          <li><a class="doc-link" href="llm-api-data/">LLM + API Data</a></li>
+          <li><a class="doc-link" href="fuel-limits/">Fuel Limits</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-basics" aria-label="Basics"></button><a class="doc-link" href="ajs-basics/">Basics</a></div>
+        <ul id="tosi-nav-ajs-basics">
+          <li><a class="doc-link" href="hello-world/">Hello World</a></li>
+          <li><a class="doc-link" href="math-operations/">Math Operations</a></li>
+          <li><a class="doc-link" href="conditional-logic/">Conditional Logic</a></li>
+          <li><a class="doc-link" href="loop-filter/">Loop &amp; Filter</a></li>
+          <li><a class="doc-link" href="string-processing/">String Processing</a></li>
+          <li><a class="doc-link" href="json-processing/">JSON Processing</a></li>
+          <li><a class="doc-link" href="ajs-error-handling/">Error Handling</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-api" aria-label="Agents that call APIs"></button><a class="doc-link" href="ajs-api/">Agents that call APIs</a></div>
+        <ul id="tosi-nav-ajs-api">
+          <li><a class="doc-link" href="weather-api/">Weather API</a></li>
+          <li><a class="doc-link" href="itunes-search/">iTunes Search</a></li>
+          <li><a class="doc-link" href="github-repos/">GitHub Repos</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-llm" aria-label="LLMs"></button><a class="doc-link" href="ajs-llm/">LLMs</a></div>
+        <ul id="tosi-nav-ajs-llm">
+          <li><a class="doc-link" href="llm-chat/">LLM Chat</a></li>
+          <li><a class="doc-link" href="llm-summarizer/">LLM Summarizer</a></li>
+          <li><a class="doc-link" href="llm-structured-output/">LLM Structured Output</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-advanced" aria-label="Advanced"></button><a class="doc-link" href="ajs-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-ajs-advanced">
+          <li><a class="doc-link" href="llm-with-tool/">LLM with Tool</a></li>
+          <li><a class="doc-link" href="multi-agent-pipeline/">Multi-Agent Pipeline</a></li>
+          <li><a class="doc-link" href="vision-ocr/">Vision: OCR</a></li>
+          <li><a class="doc-link" href="vision-classification/">Vision: Classification</a></li>
+          <li><a class="doc-link" href="llm-code-solver/">LLM Code Solver</a></li>
+          <li><a class="doc-link" href="llm-code-generator/">LLM Code Generator</a></li>
+        </ul></li>
+      </ul></li>
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-embedding-the-vm" aria-label="Embedding the VM"></button><a class="doc-link" href="embedding-the-vm/">Embedding the VM</a></div>
+      <ul id="tosi-nav-embedding-the-vm">
+        <li><a class="doc-link" href="ajs-host/">Embedding the AJS VM</a></li>
+        <li><a class="doc-link" href="ajs-capabilities/">Capabilities and Custom Atoms</a></li>
+        <li><a class="doc-link" href="safe-eval/">Safe Eval</a></li>
+        <li><a class="doc-link" href="ajs-sandbox/">The Sandbox</a></li>
+      </ul></li>
+      <li><a class="doc-link" href="vm-budgets/">VM budgets: fuel, memory and boundary limits</a></li>
+      <li><a class="doc-link" href="ajs-native-vm/">AJS Native VM (Rust → wasm): the planned 1.0 VM</a></li>
+      <li><a class="doc-link" href="pattern/">Pattern: the planned replacement for regex in AJS</a></li>
+      <li><a class="doc-link" href="universal-endpoint/">The universal endpoint: isomorphic atoms, one security model</a></li>
+      <li><a class="doc-link" href="runtime/">seq (Sequence)</a></li>
+      <li><a class="doc-link" href="ajs-llm-prompt/">AJS LLM System Prompt</a></li>
+      <li><a class="doc-link" href="index/">Store Module</a></li>
+      <li><a class="doc-link" href="patterns/">AJS Patterns</a></li>
+      <li><a class="doc-link" href="interface/">Store Interface</a></li>
+      <li><a class="doc-link" href="memory/">In-Memory Store</a></li>
+      <li><a class="doc-link" href="indexeddb/">IndexedDB Store</a></li>
+      <li><a class="doc-link" href="ajs-lean-spec/">A Lean 4 specification of the AJS VM</a></li>
+      <li><a class="doc-link" href="CONTEXT/">The AJS VM: Technical Context</a></li>
+      <li><a class="doc-link" href="DOCS-AJS/">The AJS Language</a></li>
+      <li><a class="doc-link" href="ajs-atoms/">Atom Reference</a></li>
+      <li><a class="doc-link" href="mlx-setup/">Local models with MLX</a></li>
+      <li><a class="doc-link" href="lm-studio-setup/">Running a local model (LM Studio)</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-typescript-good-bad-ugly" aria-label="TypeScript: The Good, the Bad, and the Ugly"></button><a class="doc-link" href="typescript-good-bad-ugly/">TypeScript: The Good, the Bad, and the Ugly</a></div>
+    <ul id="tosi-nav-typescript-good-bad-ugly">
+      <li><a class="doc-link" href="tjs-vs-typescript/">TJS vs TypeScript vs JavaScript</a></li>
+      <li><a class="doc-link" href="generic-dts-design/">Generic .d.ts Emission: Design Notes</a></li>
+      <li><a class="doc-link" href="postmortem-ts-emitter/">Post-mortem: we spent nearly eight months testing TypeScript's compiler</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-TJS-FOR-TS" aria-label="TJS for TypeScript Programmers"></button><a class="doc-link" href="TJS-FOR-TS/">TJS for TypeScript Programmers</a></div>
+    <ul id="tosi-nav-TJS-FOR-TS">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-examples" aria-label="TypeScript Examples"></button><a class="doc-link" href="ts-examples/">TypeScript Examples</a></div>
+      <ul id="tosi-nav-ts-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-intro" aria-label="Introduction"></button><a class="doc-link" href="ts-intro/">Introduction</a></div>
+        <ul id="tosi-nav-ts-intro">
+          <li><a class="doc-link" href="ts-hello-typescript/">Hello TypeScript</a></li>
+          <li><a class="doc-link" href="ts-multiple-functions/">Multiple Functions</a></li>
+          <li><a class="doc-link" href="ts-type-transformation/">Type Transformation</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-validation" aria-label="Validation"></button><a class="doc-link" href="ts-validation/">Validation</a></div>
+        <ul id="tosi-nav-ts-validation">
+          <li><a class="doc-link" href="ts-runtime-validation/">Runtime Validation</a></li>
+          <li><a class="doc-link" href="ts-object-validation/">Object Validation</a></li>
+          <li><a class="doc-link" href="ts-optional-parameters/">Optional Parameters</a></li>
+          <li><a class="doc-link" href="ts-embedded-tests/">Embedded Tests</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-patterns" aria-label="Patterns"></button><a class="doc-link" href="ts-patterns/">Patterns</a></div>
+        <ul id="tosi-nav-ts-patterns">
+          <li><a class="doc-link" href="ts-array-operations/">Arrays: Checking Every Element</a></li>
+          <li><a class="doc-link" href="ts-nested-objects/">Nested Objects</a></li>
+          <li><a class="doc-link" href="ts-union-types/">Union Types</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-advanced" aria-label="Advanced"></button><a class="doc-link" href="ts-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-ts-advanced">
+          <li><a class="doc-link" href="ts-generic-functions/">Generic Functions</a></li>
+          <li><a class="doc-link" href="ts-async-functions/">Async Functions</a></li>
+          <li><a class="doc-link" href="ts-classes/">Classes</a></li>
+          <li><a class="doc-link" href="ts-the-full-picture/">The Full Picture: an order handler end to end</a></li>
+        </ul></li>
+      </ul></li>
+      <li><a class="doc-link" href="ts-converting-a-project/">Converting a TypeScript Project</a></li>
+      <li><a class="doc-link" href="ts-json-boundary/">Validating JSON at the Boundary</a></li>
+      <li><a class="doc-link" href="ts-publishing-a-library/">Publishing a TJS Library to TypeScript</a></li>
+      <li><a class="doc-link" href="ts-from-zod/">Replacing Zod, io-ts and Ajv</a></li>
+      <li><a class="doc-link" href="ts-build-and-tooling/">Build, CI and Editors</a></li>
+      <li><a class="doc-link" href="going-back/">Going Back</a></li>
+    </ul></li>
+    <li class="nav-branch -open"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="true" aria-controls="tosi-nav-the-tjs-language" aria-label="The TJS Language"></button><a class="doc-link" href="the-tjs-language/">The TJS Language</a></div>
+    <ul id="tosi-nav-the-tjs-language">
+      <li><a class="doc-link" href="why-tjs/">Why TJS</a></li>
+      <li><a class="doc-link" href="declarations/">Declarations</a></li>
+      <li><a class="doc-link" href="dictionary-defaults/">Dictionary Defaults</a></li>
+      <li><a class="doc-link" href="type-identity/">Type identity: who answers "does this value satisfy this type?"</a></li>
+      <li><a class="doc-link" href="runtime-fusion/">Runtime fusion: what may be shared between TJS modules, and what may not</a></li>
+      <li><a class="doc-link" href="type-system-north-star/">North star: JSON-Schema + predicates as the single source of truth for types</a></li>
+      <li><a class="doc-link" href="shared-runtime/">One runtime for many TJS libraries (proposed spike, after 1.0)</a></li>
+      <li><a class="doc-link" href="predicate-source-format/">The $predicate Source Format</a></li>
+      <li><a class="doc-link" href="function-predicate-design/">FunctionPredicate: Design Notes</a></li>
+      <li><a class="doc-link" href="case-study-switch/">Case study: fixing switch</a></li>
+      <li><a class="doc-link" href="types-by-example/">Types by Example</a></li>
+      <li><a class="doc-link" href="parser-primitives/">Small parsers for the TJS preprocessor</a></li>
+      <li><a class="doc-link" href="ambient-contracts/">Ambient Contracts — probe reality, derive verified predicate contracts</a></li>
+      <li><a class="doc-link" href="native-engine-integration/">Native Engine Integration: TJS in V8 or JavaScriptCore</a></li>
+      <li><a class="doc-link" href="classes-and-dispatch/">Classes and Dispatch</a></li>
+      <li><a class="doc-link" href="safety-markers/">Safety and Validation</a></li>
+      <li><a class="doc-link" href="defaults/">Dictionary Defaults</a></li>
+      <li><a class="doc-link" href="equality/">Equality and the Footguns TJS Removes</a></li>
+      <li><a class="doc-link current" href="errors-as-values/" aria-current="page">Errors as Values</a></li>
+      <li><a class="doc-link" href="testing/">Testing</a></li>
+      <li><a class="doc-link" href="modules-and-imports/">Modules and Imports</a></li>
+      <li><a class="doc-link" href="inline-wasm/">Inline WebAssembly</a></li>
+      <li><a class="doc-link" href="runtime-configuration/">The Runtime</a></li>
+      <li><a class="doc-link" href="TJS-SYNTAX/">TJS Syntax Reference</a></li>
+      <li><a class="doc-link" href="PRINCIPLES/">Design Principles &amp; Invariants</a></li>
+    </ul></li>
+    <li><a class="doc-link" href="for-programmers/">For Programmers</a></li>
+    <li><a class="doc-link" href="CHANGELOG/">Changelog</a></li>
+    <li><a class="doc-link" href="PLAN/">TJS Roadmap</a></li>
+    <li><a class="doc-link" href="ASSUMPTIONS/">Assumptions ledger</a></li>
+    <li><a class="doc-link" href="MANIFESTO-BUILDER/">Applied Laziness: The "Zero-Infrastructure" Stack</a></li>
+    <li><a class="doc-link" href="MANIFESTO-ENTERPRISE/">Governance: Safe Execution of Untrusted Logic</a></li>
+    <li><a class="doc-link" href="benchmarks/">TJS Benchmarks</a></li>
+  </ul>
+  </nav>
+
+  </tosi-doc-system>
+  <script type="module" src="hydrate-4tnhr4z5.js"></script>
+</body>
+</html>

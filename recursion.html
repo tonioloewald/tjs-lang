@@ -1,0 +1,730 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script>
+    document.documentElement.classList.add('tosi-js')
+    document.addEventListener('click', function (e) {
+      if (customElements.get('tosi-doc-system')) return
+      var b = e.target.closest && e.target.closest('.doc-nav .nav-toggle')
+      if (!b) return
+      var open = b.closest('.nav-branch').classList.toggle('-open')
+      b.setAttribute('aria-expanded', String(open))
+    })
+    try {
+      var p = JSON.parse(localStorage.getItem('tosi-doc-system-prefs') || '{}')
+      var t = p.theme || 'system'
+      if (t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches))
+        document.documentElement.classList.add('darkmode')
+      if (p.highContrast) document.documentElement.classList.add('high-contrast')
+      if (p.style && /^[a-z-]+$/.test(p.style))
+        document.documentElement.classList.add('tosi-style-' + p.style)
+    } catch (e) {}
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="doc-system.css?v=5c6405a5c87c" data-tosi-doc-system />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Aleo:ital,wght@0,100..900;1,100..900&amp;family=Spline+Sans+Mono:ital,wght@0,300..700;1,300..700&amp;display=swap" />
+  <title>Recursion — tjs-lang</title>
+  <meta name="description" content="A function can call other functions; Functions showed bill calling cost and withTax. A function can also call itself." />
+  <link rel="canonical" href="https://tjs.tosijs.net/recursion/" />
+  <link rel="alternate" type="text/markdown" href="index.md" title="Recursion — tjs-lang (markdown)" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="tjs-lang" />
+  <meta property="og:title" content="Recursion — tjs-lang" />
+  <meta property="og:description" content="A function can call other functions; Functions showed bill calling cost and withTax. A function can also call itself." />
+  <meta property="og:url" content="https://tjs.tosijs.net/recursion/" />
+  <meta property="og:image" content="https://tjs.tosijs.net/tjs-lang-512.png" />
+  <meta property="og:image:width" content="512" />
+  <meta property="og:image:height" content="512" />
+  <meta property="og:image:alt" content="Recursion — tjs-lang" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:image" content="https://tjs.tosijs.net/tjs-lang-512.png" />
+  <meta name="twitter:image:alt" content="Recursion — tjs-lang" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Recursion","description":"A function can call other functions; Functions showed bill calling cost and withTax. A function can also call itself.","url":"https://tjs.tosijs.net/recursion/","inLanguage":"en","image":"https://tjs.tosijs.net/tjs-lang-512.png","dateModified":"2026-11-11T10:45:48+02:00","author":{"@type":"Person","name":"Tonio Loewald"},"isPartOf":{"@type":"WebSite","name":"tjs-lang","url":"https://tjs.tosijs.net/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Learn to Program","item":"https://tjs.tosijs.net/learn-to-program/"},{"@type":"ListItem","position":2,"name":"Recursion","item":"https://tjs.tosijs.net/recursion/"}]}</script>
+  <link rel="icon" href="favicon.svg" />
+<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+<meta name="theme-color" content="#3ea9f5" />
+<style>.logo-mark{border-radius:6px;box-shadow:0 0 0 2px #fff}</style><script>globalThis.__TJS_LOCAL_BASE="/tjs/"</script><script>globalThis.__TOSI_EXAMPLE_POLICY="opt-in"</script><script>globalThis.__TOSI_DIALECTS=["ajs"]</script><script>globalThis.__TOSI_IMPORT_RESOLVER={"prefix":"/lib/","workerUrl":"/import-resolver-worker.js","reloadOnFirstInstall":false}</script>
+</head>
+<body>
+  <tosi-doc-system docs="docs.json?v=c6ba1fae5700" config="{&quot;projectName&quot;:&quot;tjs-lang&quot;,&quot;projectLinks&quot;:{&quot;github&quot;:&quot;https://github.com/tonioloewald/tjs-lang&quot;,&quot;npm&quot;:&quot;https://www.npmjs.com/package/tjs-lang&quot;},&quot;logo&quot;:&quot;/favicon.svg&quot;,&quot;bookVolumes&quot;:&quot;/epub-volumes.json&quot;,&quot;ebooks&quot;:[{&quot;title&quot;:&quot;tjs-lang&quot;,&quot;url&quot;:&quot;/tjs-lang.epub&quot;},{&quot;title&quot;:&quot;AJS and Safe Eval&quot;,&quot;url&quot;:&quot;/tjs-lang-ajs.epub&quot;},{&quot;title&quot;:&quot;The TJS Programming Language&quot;,&quot;url&quot;:&quot;/tjs-lang-language.epub&quot;},{&quot;title&quot;:&quot;TypeScript: The Good, the Bad, and the Ugly&quot;,&quot;url&quot;:&quot;/tjs-lang-ts.epub&quot;}]}">
+  <article class="doc-content" data-doc="recursion.md">
+<!--{"parent": "learn-to-program.md", "order": 13}-->
+<!-- TODO review --><h1 id="recursion">Recursion</h1>
+<p>A function can call other functions; Functions showed <code>bill</code> calling <code>cost</code> and <code>withTax</code>. A
+function can also call <strong>itself</strong>. That sounds like a way to go round in circles forever, and
+done carelessly it is. Done properly, it is one of the most useful ideas in programming: to
+solve a problem, solve a <strong>smaller copy of the same problem</strong>, and use that answer to finish
+the job. This is called <strong>recursion</strong>.</p>
+<p>Some problems are shaped like that already. A tree is a trunk with smaller trees growing from
+it. A box can hold things, and some of those things are boxes. For problems like these,
+recursion is not a trick: it is the plainest way to say what you mean.</p>
+<h2 id="factorial-two-ways">Factorial, two ways</h2>
+<p>The factorial of a number, written with an exclamation mark, multiplies together every whole
+number from 1 up to it: 5! is 1 × 2 × 3 × 4 × 5, which is 120. Repetition asked you to write
+it with a loop, and the calculator&#39;s n! key needs it. Here is the loop version beside a
+recursive one:</p>
+<pre data-example-mode="inline" data-example-options="{&quot;view&quot;:&quot;code&quot;}"><code class="language-tjs">function factorialLoop(n: 0) {
+  let answer = 1
+  for (let i = 2; i &lt;= n; i++) {
+    answer = answer * i
+  }
+  return answer
+}
+
+function factorial(n: 0) {
+  if (n == 0) {
+    return 1
+  }
+  return n * factorial(n - 1)
+}
+
+preview.append(`5! is ${factorialLoop(5)} with a loop, and ${factorial(5)} without one.`)
+
+test &#39;both ways give the same answers&#39; {
+  expect(factorial(5)).toBe(120)
+  expect(factorial(0)).toBe(1)
+  for (let n = 0; n &lt;= 10; n++) {
+    expect(factorial(n)).toBe(factorialLoop(n))
+  }
+}
+</code></pre>
+<p>The loop version builds the answer up, one multiplication per round. The recursive version
+has no loop at all. It says two things:</p>
+<ul>
+<li>The factorial of 0 is 1. (Mathematicians agree, and it makes the rest work.)</li>
+<li>The factorial of any other number is that number times the factorial of the number below
+it. 5! is 5 × 4!, because 4! is already 1 × 2 × 3 × 4.</li>
+</ul>
+<p>Both of those are true, and together they are the whole definition. <code>factorial(5)</code> does not
+know what 4! is, so it asks: it calls <code>factorial(4)</code>, which asks <code>factorial(3)</code>, and so on
+down to <code>factorial(0)</code>, which knows the answer without asking anyone.</p>
+<p>The test does more than check two answers: its <code>for</code> loop checks that the two versions agree
+for every number from 0 to 10. A loop is allowed inside a test, and when you rewrite a
+function a new way, checking it against the old one is a good test to write.</p>
+<h2 id="what-each-call-is-waiting-for">What each call is waiting for</h2>
+<p>When <code>factorial(5)</code> calls <code>factorial(4)</code>, it does not stop and forget what it was doing. It
+<strong>waits</strong>, holding on to its own <code>n</code>, which is 5, until <code>factorial(4)</code> gives back an answer.
+Then it multiplies and gives back its own. Each call has its own <code>n</code>, just as Functions said
+names inside a function stay inside: the <code>n</code> of <code>factorial(5)</code> and the <code>n</code> of <code>factorial(4)</code>
+are different names that happen to be spelled the same.</p>
+<p>Here is <code>factorial(4)</code> worked out by hand. Each line replaces one call with what that call
+works out:</p>
+<pre><code class="language-text" data-highlighted>factorial(4)
+= 4 × factorial(3)
+= 4 × 3 × factorial(2)
+= 4 × 3 × 2 × factorial(1)
+= 4 × 3 × 2 × 1 × factorial(0)
+= 4 × 3 × 2 × 1 × 1
+= 24
+</code></pre>
+<p>Going down, every call is waiting. Only when <code>factorial(0)</code> answers can the multiplications
+happen, on the way back up. This version says out loud what each call is doing:</p>
+<pre data-example-mode="inline" data-example-options="{&quot;view&quot;:&quot;console&quot;}"><code class="language-tjs">function factorial(n: 0) {
+  if (n == 0) {
+    console.log(&#39;factorial(0) is 1, without asking anyone&#39;)
+    return 1
+  }
+  console.log(`factorial(${n}) waits for factorial(${n - 1})`)
+  const answer = n * factorial(n - 1)
+  console.log(`factorial(${n}) is ${answer}`)
+  return answer
+}
+
+factorial(4)
+
+test &#39;talking does not change the answer&#39; {
+  expect(factorial(4)).toBe(24)
+}
+</code></pre>
+<p>The console shows four calls waiting, one after another, then the answers coming back in the
+opposite order: the last call to start is the first to finish. Type <code>factorial(6)</code> at the
+prompt to watch a longer one.</p>
+<h2 id="the-base-case">The base case</h2>
+<p>The <code>if (n == 0)</code> is called the <strong>base case</strong>: the copy of the problem small enough to answer
+straight away. Every recursion needs one. Without it, each call asks the next, which asks the
+next, and nothing ever answers.</p>
+<p>Try it. In the first example of this chapter, delete the three lines of the <code>if</code> in
+<code>factorial</code>, so it reads:</p>
+<!-- tjs-doc: fragment -->
+<pre data-example-mode="static"><code class="language-tjs" data-highlighted><span class="token keyword">function</span> <span class="token function">factorial</span><span class="token punctuation">(</span><span class="token parameter"><span class="token literal-property property">n</span><span class="token operator">:</span> <span class="token number">0</span></span><span class="token punctuation">)</span> <span class="token punctuation">{</span>
+  <span class="token keyword">return</span> n <span class="token operator">*</span> <span class="token function">factorial</span><span class="token punctuation">(</span>n <span class="token operator">-</span> <span class="token number">1</span><span class="token punctuation">)</span>
+<span class="token punctuation">}</span>
+</code></pre>
+<p>and run it. The example stops, and instead of a result it shows an error:
+<strong>Maximum call stack size exceeded</strong>. (Firefox says <strong>too much recursion</strong>.) It is not
+running forever, as a <code>while</code> loop with the wrong condition would. Every call that is waiting
+takes up a little memory, to remember its own <code>n</code> and where to carry on. The list of waiting
+calls is called the <strong>call stack</strong>, and it has a limit. <code>factorial(5)</code> called <code>factorial(4)</code>,
+then <code>factorial(0)</code>, then <code>factorial(-1)</code>, then <code>factorial(-2)</code>, and so on, thousands of
+calls deep, until there was no room for one more. Then the program stopped.</p>
+<p>That message is one of the mistakes that stop the program, like <code>is not defined</code> in When
+Things Go Wrong: there is no sensible value to give back. When you see it, look for a
+function that calls itself, and ask two questions. Does it have a base case? Does every call
+get closer to it?</p>
+<h3 id="a-base-case-that-is-stepped-over">A base case that is stepped over</h3>
+<p>Put the <code>if</code> back, so the tests pass again. The base case is there now, but it can still be
+missed. <code>factorial(-1)</code> calls <code>factorial(-2)</code>, which calls <code>factorial(-3)</code>: counting down from
+a negative number never reaches 0. The example <code>n: 0</code> means any whole number, and -1 is one.</p>
+<p>The factorial of a negative number has no meaning, so the honest fix is to refuse one, and
+you already know how: the example <code>+0</code> means a whole number that is zero or more.</p>
+<pre data-example-mode="inline" data-example-options="{&quot;view&quot;:&quot;code&quot;}"><code class="language-tjs">function factorial(n: +0) {
+  if (n == 0) {
+    return 1
+  }
+  return n * factorial(n - 1)
+}
+
+const answer = factorial(-1)
+if (answer instanceof Error) {
+  preview.append(answer.message)
+} else {
+  preview.append(`The answer is ${answer}.`)
+}
+
+test &#39;factorial of a negative number is refused&#39; {
+  expect(factorial(6)).toBe(720)
+  expect(factorial(-1) instanceof Error).toBe(true)
+}
+</code></pre>
+<p>Now <code>factorial(-1)</code> never runs at all: it gives back an error saying it expected a
+non-negative integer. Change <code>n: +0</code> back to <code>n: 0</code> and run it again to see the call stack
+overflow instead. The example on the parameter is what keeps every call on the road to the
+base case.</p>
+<h2 id="a-tree">A tree</h2>
+<p>Factorial can be written either way. A tree is different: it is made of smaller copies of
+itself. A tree is a trunk with two smaller trees growing from its tip, each a little shorter
+and leaning a little to one side. Each of those is a trunk with two smaller trees on it, and
+so on, until the trees are too small to bother with. That sentence is the program:</p>
+<pre data-example-mode="inline" data-example-options="{&quot;view&quot;:&quot;code&quot;}"><code class="language-tjs">import { svgElements } from &#39;tosijs&#39;
+
+const { svg, line } = svgElements
+
+// Every line in a tree: its trunk, then the lines of two smaller trees on top.
+function tree(x: 50.0, y: 100.0, length: 30.0, angle: 0.0, depth: 0) {
+  if (depth == 0) {
+    return []
+  }
+  const tipX = x + length * Math.cos(angle)
+  const tipY = y + length * Math.sin(angle)
+  const trunk = { x1: x, y1: y, x2: tipX, y2: tipY }
+  const left = tree(tipX, tipY, length * 0.7, angle - 0.5, depth - 1)
+  const right = tree(tipX, tipY, length * 0.7, angle + 0.5, depth - 1)
+  return [trunk, ...left, ...right]
+}
+
+const up = -Math.PI / 2 // a quarter turn: on screen, y counts down, so up is negative
+
+const picture = svg({ viewBox: &#39;0 0 100 100&#39;, width: 240, height: 240 })
+for (const l of tree(50, 100, 30, up, 8)) {
+  picture.append(line({ x1: l.x1, y1: l.y1, x2: l.x2, y2: l.y2, stroke: &#39;sienna&#39; }))
+}
+preview.append(picture)
+
+test &#39;a tree is a trunk with two smaller trees on it&#39; {
+  expect(tree(50, 100, 30, up, 0)).toEqual([])
+  expect(tree(50, 100, 30, up, 1).length).toBe(1)
+  expect(tree(50, 100, 30, up, 2).length).toBe(3)
+  expect(tree(50, 100, 30, up, 8).length).toBe(255)
+}
+
+test &#39;the trunk grows straight up from the bottom&#39; {
+  const trunk = tree(50, 100, 30, up, 1)[0]
+  expect(trunk.x2).toBe(50)
+  expect(trunk.y2).toBe(70)
+}
+</code></pre>
+<p><code>tree</code> does not draw anything itself. It gives back a list of lines, each an object with a
+start (<code>x1</code>, <code>y1</code>) and an end (<code>x2</code>, <code>y2</code>), and the loop after it draws them. Keeping the
+drawing apart from the working-out is what lets the tests check the tree: they count its
+lines, and look at where the trunk ends.</p>
+<p>Read <code>tree</code> from the top:</p>
+<ul>
+<li>The base case: a tree with a <code>depth</code> of 0 has no lines at all, so it gives back an empty
+list.</li>
+<li>Otherwise it works out where the trunk&#39;s tip is, with <code>Math.cos</code> and <code>Math.sin</code> turning an
+angle into how far across and how far down, as in Repetition&#39;s polygons. (Angles here are
+measured the same way, in fractions of <code>2 * Math.PI</code>: 0.5 is about a twelfth of a turn.)</li>
+<li>It asks for two smaller trees, starting at the tip: each 0.7 times as long, one leaning
+left (<code>angle - 0.5</code>) and one right (<code>angle + 0.5</code>), and each one level less deep. Each
+<code>depth - 1</code> is the problem getting smaller, so the calls are sure to reach 0.</li>
+<li>It gives back its trunk followed by the lines of both smaller trees. <code>...left</code> spreads one
+list&#39;s items into another, as in Lists.</li>
+</ul>
+<p>A tree of depth 1 is one line. Depth 2 is that line and two more: 3. Each level doubles the
+number of branches at the top, so depth 8 is 255 lines, from a function of a dozen lines.
+Change the 8 to 4 to see the shape clearly, or to 11 for a full tree (2,047 lines). Change
+<code>0.5</code> to <code>0.3</code> for a tall, thin tree, or <code>0.7</code> to <code>0.8</code> for a bushy one.</p>
+<p>Try writing this with loops alone. It can be done, but you have to keep your own list of
+branches still to draw, which is the call stack&#39;s job here. Recursion keeps that list for you.</p>
+<h2 id="lists-inside-lists">Lists inside lists</h2>
+<p>A list can hold other lists, which can hold more lists. How many things are in this box?</p>
+<pre data-example-mode="inline" data-example-options="{&quot;view&quot;:&quot;code&quot;}"><code class="language-tjs">function countItems(list: []) {
+  let count = 0
+  for (const item of list) {
+    if (Array.isArray(item)) {
+      count = count + countItems(item)
+    } else {
+      count = count + 1
+    }
+  }
+  return count
+}
+
+const box = [&#39;spoon&#39;, [&#39;fork&#39;, &#39;knife&#39;], [[&#39;cup&#39;, &#39;saucer&#39;], &#39;plate&#39;]]
+
+preview.append(`There are ${countItems(box)} things in the box.`)
+
+test &#39;counting every item, however deep&#39; {
+  expect(countItems(box)).toBe(6)
+  expect(countItems([&#39;a&#39;, &#39;b&#39;])).toBe(2)
+  expect(countItems([])).toBe(0)
+  expect(countItems([[[]]])).toBe(0)
+}
+</code></pre>
+<p>The example <code>[]</code> is an empty list, which says &quot;a list of anything&quot;: the items can be words,
+numbers or other lists. (<code>[0.0]</code> in Lists meant a list of numbers; with nothing in the
+example, nothing is said about the items.) <code>Array.isArray(item)</code> asks &quot;is this item a list?&quot;,
+and is true for <code>[&#39;fork&#39;, &#39;knife&#39;]</code> and false for <code>&#39;spoon&#39;</code>.</p>
+<p>So <code>countItems</code> goes through the list, as <code>for … of</code> always does, and counts each item as
+one, except that an item which is itself a list is counted by asking <code>countItems</code> about it.
+The inner list is part of the outer one, so it is a smaller copy of the problem.</p>
+<p>Where is the base case? There are two, and neither is an <code>if</code> at the top. An item that is not
+a list is answered straight away: it counts as 1. And an empty list is answered without
+calling anything, because the loop runs zero times and <code>count</code> stays 0. That is why
+<code>countItems([[[]]])</code>, three lists one inside another with nothing in the middle, is 0.</p>
+<p>A loop alone cannot do this, because you do not know how deep the lists go. Two levels would
+need a loop inside a loop; three levels, three loops. <code>countItems</code> handles any depth, because
+each call only has to handle one level and pass the rest on.</p>
+<h2 id="a-shopping-list-with-sections">A shopping list with sections</h2>
+<p>Real data is often nested the same way. This shopping list has sections, and one section has
+a section of its own. Each entry has a <code>name</code>; an entry with <code>items</code> is a section, and an
+entry with a <code>price</code> is a thing to buy.</p>
+<pre data-example-mode="inline" data-example-options="{&quot;view&quot;:&quot;code&quot;}"><code class="language-tjs">import { elements } from &#39;tosijs&#39;
+
+const { pre } = elements
+
+const shopping = {
+  name: &#39;Shopping&#39;,
+  items: [
+    { name: &#39;bread&#39;, price: 2.5 },
+    {
+      name: &#39;fruit&#39;,
+      items: [
+        { name: &#39;apples&#39;, price: 3 },
+        { name: &#39;pears&#39;, price: 1.75 },
+      ],
+    },
+    {
+      name: &#39;party&#39;,
+      items: [
+        { name: &#39;balloons&#39;, price: 4 },
+        {
+          name: &#39;cake&#39;,
+          items: [
+            { name: &#39;flour&#39;, price: 1.25 },
+            { name: &#39;eggs&#39;, price: 2.5 },
+          ],
+        },
+      ],
+    },
+  ],
+}
+
+function cost(entry: { name: &#39;&#39; }) {
+  if (entry.items == undefined) {
+    return entry.price
+  }
+  let sum = 0
+  for (const part of entry.items) {
+    sum = sum + cost(part)
+  }
+  return sum
+}
+
+function outline(entry: { name: &#39;&#39; }, indent = &#39;&#39;) {
+  let text = `${indent}${entry.name}\n`
+  if (entry.items != undefined) {
+    for (const part of entry.items) {
+      text = text + outline(part, indent + &#39;  &#39;)
+    }
+  }
+  return text
+}
+
+preview.append(pre(outline(shopping)), `It all comes to ${cost(shopping)}.`)
+
+test &#39;a section costs what its parts cost&#39; {
+  expect(cost({ name: &#39;eggs&#39;, price: 2.5 })).toBe(2.5)
+  expect(cost(shopping.items[1])).toBe(4.75)
+  expect(cost(shopping)).toBe(15)
+}
+
+test &#39;the outline indents each section&#39; {
+  expect(outline(shopping.items[1])).toBe(&#39;fruit\n  apples\n  pears\n&#39;)
+}
+</code></pre>
+<p><code>cost</code> has the same shape as <code>countItems</code>. Its base case is a thing to buy, which costs its
+<code>price</code>. A section costs the total of its parts, and each part is either a thing (answered
+straight away) or a smaller section (asked about). The <code>{ name: &#39;&#39; }</code> example says every
+entry must have a name; <code>items</code> and <code>price</code> are allowed as extra parts. Change <code>name</code> to
+<code>title</code> on the pears and run it: <code>cost</code> refuses the pears with an error naming
+<code>cost.entry.name</code>, and because <code>sum + …</code> sticks that error onto the total as text, the page
+shows a jumble with the message in it. The tests go red too.</p>
+<p><code>outline</code> walks the same shape to make the text on the page. The <code>indent</code> parameter has a
+default, <code>&#39;&#39;</code>, so the first call needs only the list. Each call passes its own indent plus two
+spaces to the parts inside it, so the deeper an entry is, the further in it sits. Nobody had
+to say how deep the list goes. Add a section inside <code>cake</code> and both functions handle it.</p>
+<h2 id="forgetting-to-make-it-smaller">Forgetting to make it smaller</h2>
+<p>A recursion has two jobs: a base case, and a step that brings every call closer to it. The
+first mistake in the base case section left out the base case. The other common mistake keeps
+the base case, and forgets to make the problem smaller.</p>
+<p>Here is a list of prices added up recursively. The total of an empty list is 0; the total of
+any other list is its first price plus the total of the rest:</p>
+<pre data-example-mode="inline" data-example-options="{&quot;view&quot;:&quot;code&quot;}"><code class="language-tjs">function total(prices: [0.0]) {
+  if (prices.length == 0) {
+    return 0
+  }
+  return prices[0] + total(prices.slice(1))
+}
+
+preview.append(`The bill comes to ${total([2.5, 4, 1.25])}.`)
+
+test &#39;adding up a list, one price at a time&#39; {
+  expect(total([2.5, 4, 1.25])).toBe(7.75)
+  expect(total([9])).toBe(9)
+  expect(total([])).toBe(0)
+}
+</code></pre>
+<p><code>prices.slice(1)</code> is the list without its first item: <code>slice</code> from Lists, from position 1 to
+the end. So each call hands on a list one shorter than its own, and after as many calls as
+there are prices, the list is empty and the base case answers.</p>
+<p>Now make the mistake. Change <code>slice(1)</code> to <code>slice(0)</code>. It looks almost the same, and it is
+an easy slip, but <code>slice(0)</code> copies the <strong>whole</strong> list. Each call hands on a list exactly as
+long as its own, so the problem never shrinks, and the base case is never reached. Run it:
+the example stops with Maximum call stack size exceeded.</p>
+<p>Change it back, and try a quieter mistake. Change the base case to stop at one price instead
+of none:</p>
+<!-- tjs-doc: fragment -->
+<pre data-example-mode="static"><code class="language-tjs" data-highlighted>  <span class="token keyword">if</span> <span class="token punctuation">(</span>prices<span class="token punctuation">.</span>length <span class="token operator">==</span> <span class="token number">1</span><span class="token punctuation">)</span> <span class="token punctuation">{</span>
+    <span class="token keyword">return</span> prices<span class="token punctuation">[</span><span class="token number">0</span><span class="token punctuation">]</span>
+  <span class="token punctuation">}</span>
+</code></pre>
+<p>Run it. The page still says the bill comes to 7.75, because a list of three prices shrinks to
+one and stops. But the test goes red, on <code>total([])</code>: an empty list is not one price long, so
+it is handed on, still empty, forever. Only the test noticed. The page used a list of three,
+and nothing on it was wrong.</p>
+<p>That is why the tests for a recursive function should always try the smallest cases: the
+empty list, 0, the tree of depth 0. Those are where the base case lives, and a mistake there
+does not show up in a big example that happens to step past it. Put the base case back to
+<code>prices.length == 0</code>, and every test passes.</p>
+<h2 id="loop-or-recursion">Loop or recursion?</h2>
+<p>Anything a recursion does, a loop can do too, and the other way round, but one of them is
+usually much easier to read.</p>
+<p>Use a loop when you are going through things one after another: the numbers from 1 to 100, or
+the items in a flat list. The loop says so directly, and it has no limit on how many rounds it
+runs. A recursive <code>total</code> of a list with a hundred thousand prices would run out of call stack;
+the loop in Lists would not notice.</p>
+<p>Use recursion when the thing you are working on is made of smaller things of the same kind: a
+tree of branches, lists inside lists, sections inside sections. Then the recursive function is
+a description of the shape, and it works however deep the shape goes.</p>
+<p>Either way, ask the two questions before you run it: what is the base case, and does every
+call get closer to it?</p>
+<h2 id="try-it">Try it</h2>
+<ol>
+<li>Write <code>power(base: 2.0, exponent: +0)</code> recursively: any number to the power of 0 is 1, and
+<code>base</code> to the power of <code>exponent</code> is <code>base</code> times <code>base</code> to the power of one less. Test that
+<code>power(2, 10)</code> is 1024 and <code>power(5, 0)</code> is 1. Then use it, or your recursive <code>factorial</code>, to
+add a key to the calculator from the last chapter.</li>
+<li>Write <code>reverse(text: &#39;&#39;)</code>, which gives back a string backwards: <code>reverse(&#39;stressed&#39;)</code> is
+<code>&#39;desserts&#39;</code>. Strings have a <code>slice</code> too: <code>&#39;hello&#39;.slice(1)</code> is <code>&#39;ello&#39;</code>, and <code>&#39;hello&#39;[0]</code> is
+<code>&#39;h&#39;</code>. Hint: the reverse of a word is the reverse of everything after its first letter, then
+its first letter. What is the base case? Test the empty string as well as a word.</li>
+<li>Write <code>countdown(n: +0)</code>, which gives back <code>&#39;3 2 1 lift off!&#39;</code> for 3, without a loop.
+Then change the step from <code>n - 1</code> to <code>n - 2</code>, and test <code>countdown(3)</code>. What happens, and why?
+Which test would you write to catch it?</li>
+<li>Write <code>deepest(list: [])</code>, which says how many lists deep the deepest item is:
+<code>deepest([&#39;a&#39;])</code> is 1, and <code>deepest([&#39;a&#39;, [&#39;b&#39;, [&#39;c&#39;]]])</code> is 3. (<code>Math.max(a, b)</code> is the
+bigger of two numbers.)</li>
+<li>Change the tree. Give it three branches at each tip instead of two (what happens to the
+number of lines?), or make the left and right branches lean by different amounts. Add a test
+that counts the lines.</li>
+<li>Draw a Koch snowflake edge. At depth 0, it is one straight line. At any other depth, it is
+four edges, each a third as long, one level less deep, drawn one after another: the first
+at the same angle, the second turned by <code>-Math.PI / 3</code> (a sixth of a turn), the third by
+<code>Math.PI / 3</code> from the original angle, and the fourth at the original angle again. Each one
+starts where the one before ended. Start from <code>tree</code>: it already works out where a line
+ends. Three edges, turned a third of a turn each, make the whole snowflake.</li>
+</ol>
+<p>Work them here:</p>
+<pre data-example-mode="inline" data-example-options="{&quot;view&quot;:&quot;code&quot;}"><code class="language-tjs">// Your code here. Show results with preview.append(…), check them with a
+// test block, then press the refresh button (or ⌘S / Ctrl+S) to run it.
+</code></pre>
+
+<p class="doc-continue"><a href="time-and-events/" rel="next"><tosi-localized>Continue</tosi-localized>: Time and Events <span aria-hidden="true">→</span></a></p>
+  </article>
+  <nav class="doc-nav" aria-label="Documentation">
+  <ul>
+    <li><a class="doc-link" href="./">TJS Platform</a></li>
+    <li class="nav-branch -open"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="true" aria-controls="tosi-nav-learn-to-program" aria-label="Learn to Program"></button><a class="doc-link" href="learn-to-program/">Learn to Program</a></div>
+    <ul id="tosi-nav-learn-to-program">
+      <li><a class="doc-link" href="how-this-book-works/">How This Book Works</a></li>
+      <li><a class="doc-link" href="hello-screen/">Hello, Screen</a></li>
+      <li><a class="doc-link" href="values-and-names/">Values and Names</a></li>
+      <li><a class="doc-link" href="functions/">Functions</a></li>
+      <li><a class="doc-link" href="checking-your-work/">Checking Your Work</a></li>
+      <li><a class="doc-link" href="decisions/">Decisions</a></li>
+      <li><a class="doc-link" href="repetition/">Repetition</a></li>
+      <li><a class="doc-link" href="lists/">Lists</a></li>
+      <li><a class="doc-link" href="things-with-parts/">Things with Parts</a></li>
+      <li><a class="doc-link" href="responding-to-the-reader/">Responding to the Reader</a></li>
+      <li><a class="doc-link" href="when-things-go-wrong/">When Things Go Wrong</a></li>
+      <li><a class="doc-link" href="things-that-take-time/">Things That Take Time</a></li>
+      <li><a class="doc-link" href="a-calculator/">A Calculator</a></li>
+      <li><a class="doc-link current" href="recursion/" aria-current="page">Recursion</a></li>
+      <li><a class="doc-link" href="time-and-events/">Time and Events</a></li>
+      <li><a class="doc-link" href="tetris/">Tetris</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs" aria-label="TJS: Typed JavaScript"></button><a class="doc-link" href="tjs/">TJS: Typed JavaScript</a></div>
+    <ul id="tosi-nav-tjs">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-examples" aria-label="TJS Interactive Examples"></button><a class="doc-link" href="tjs-examples/">TJS Interactive Examples</a></div>
+      <ul id="tosi-nav-tjs-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-featured" aria-label="Featured"></button><a class="doc-link" href="tjs-featured/">Featured</a></div>
+        <ul id="tosi-nav-tjs-featured">
+          <li><a class="doc-link" href="wasm-starfield/">Starfield</a></li>
+          <li><a class="doc-link" href="tjs-grammar-demo/">TJS Grammar Reference</a></li>
+          <li><a class="doc-link" href="wasm-vector-search/">Vector Search Benchmark</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-basics" aria-label="Basics"></button><a class="doc-link" href="tjs-basics/">Basics</a></div>
+        <ul id="tosi-nav-tjs-basics">
+          <li><a class="doc-link" href="hello-tjs/">Hello TJS</a></li>
+          <li><a class="doc-link" href="required-vs-optional/">Required vs Optional</a></li>
+          <li><a class="doc-link" href="object-types/">Object Types</a></li>
+          <li><a class="doc-link" href="array-types/">Array Types</a></li>
+          <li><a class="doc-link" href="given-dispatch/">Control Flow: given</a></li>
+          <li><a class="doc-link" href="dictionary-defaults-example/">Dictionary Defaults</a></li>
+          <li><a class="doc-link" href="const-and-bang/">const! and Bang Access</a></li>
+          <li><a class="doc-link" href="honest-equality/">Honest Equality</a></li>
+          <li><a class="doc-link" href="polymorphic-functions/">Polymorphic Functions</a></li>
+          <li><a class="doc-link" href="js-footgun-fixes/">JS Footgun Fixes</a></li>
+          <li><a class="doc-link" href="polymorphic-constructors/">Polymorphic Constructors</a></li>
+          <li><a class="doc-link" href="safety-validation/">Safety &amp; Validation</a></li>
+          <li><a class="doc-link" href="better-classes/">Better Classes</a></li>
+          <li><a class="doc-link" href="local-extensions/">Local Class Extensions</a></li>
+          <li><a class="doc-link" href="safer-code/">What .tjs Refuses</a></li>
+          <li><a class="doc-link" href="built-in-types/">Built-in Types and Dates</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-patterns" aria-label="Patterns"></button><a class="doc-link" href="tjs-patterns/">Patterns</a></div>
+        <ul id="tosi-nav-tjs-patterns">
+          <li><a class="doc-link" href="running-tjs/">Running TJS: Files, the CLI and Bundlers</a></li>
+          <li><a class="doc-link" href="higher-order-functions/">Higher-Order Functions</a></li>
+          <li><a class="doc-link" href="async-functions/">Async Functions</a></li>
+          <li><a class="doc-link" href="error-handling/">Error Handling</a></li>
+          <li><a class="doc-link" href="error-history/">Flight Recorder</a></li>
+          <li><a class="doc-link" href="schema-validation/">Types at Runtime</a></li>
+          <li><a class="doc-link" href="date-formatting-with-import/">Date Formatting (with import)</a></li>
+          <li><a class="doc-link" href="local-module-imports/">Local Module Imports</a></li>
+          <li><a class="doc-link" href="lodash-utilities-with-import/">Lodash Utilities (with import)</a></li>
+          <li><a class="doc-link" href="wasm-basics/">Inline WASM</a></li>
+          <li><a class="doc-link" href="wasm-simd/">WASM SIMD</a></li>
+          <li><a class="doc-link" href="wasm-memory/">WASM Memory</a></li>
+          <li><a class="doc-link" href="wasm-functions/">WASM Functions (reusable kernels)</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-advanced" aria-label="Advanced"></button><a class="doc-link" href="tjs-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-tjs-advanced">
+          <li><a class="doc-link" href="the-universal-endpoint/">The Universal Endpoint</a></li>
+          <li><a class="doc-link" href="inline-tests-test-private-functions/">Inline Tests: Test Private Functions</a></li>
+          <li><a class="doc-link" href="predicate-types/">Predicate Types</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-fullstack" aria-label="Full Stack"></button><a class="doc-link" href="tjs-fullstack/">Full Stack</a></div>
+        <ul id="tosi-nav-tjs-fullstack">
+          <li><a class="doc-link" href="full-stack-demo-user-service/">Full-Stack Demo: User Service</a></li>
+          <li><a class="doc-link" href="full-stack-demo-client-app/">Full-Stack Demo: Client App</a></li>
+          <li><a class="doc-link" href="full-stack-demo-todo-api/">Full-Stack Demo: Todo API</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-unbundled" aria-label="Unbundled"></button><a class="doc-link" href="tjs-unbundled/">Unbundled</a></div>
+        <ul id="tosi-nav-tjs-unbundled">
+          <li><a class="doc-link" href="react-todo-comparison/">React Todo (Comparison)</a></li>
+          <li><a class="doc-link" href="tosijs-todo/">tosijs Todo App</a></li>
+          <li><a class="doc-link" href="cdn-hints/">CDN Hints (overriding the default)</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-wasmlib" aria-label="WASM Libraries"></button><a class="doc-link" href="tjs-wasmlib/">WASM Libraries</a></div>
+        <ul id="tosi-nav-tjs-wasmlib">
+          <li><a class="doc-link" href="wasm-library-author/">WASM Library: SIMD Linalg</a></li>
+          <li><a class="doc-link" href="wasm-library-consumer/">Using a WASM Library</a></li>
+        </ul></li>
+      </ul></li>
+      <li><a class="doc-link" href="DOCS-TJS/">TJS: Typed JavaScript</a></li>
+      <li><a class="doc-link" href="TJS-FOR-JS/">TJS for JavaScript Programmers</a></li>
+      <li><a class="doc-link" href="footguns/">JS Footguns That TJS Quietly Fixes</a></li>
+      <li><a class="doc-link" href="DOCS-WASM/">WASM in TJS</a></li>
+      <li><a class="doc-link" href="WASM-QUICKSTART/">WASM Quick Start</a></li>
+      <li><a class="doc-link" href="playground-imports/">Import Resolver</a></li>
+      <li><a class="doc-link" href="tosijs-schema/">Context: Working with tosijs-schema</a></li>
+      <li><a class="doc-link" href="performance/">TJS Performance Guide</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs" aria-label="AJS: Code That Travels to Data"></button><a class="doc-link" href="ajs/">AJS: Code That Travels to Data</a></div>
+    <ul id="tosi-nav-ajs">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-writing-agents" aria-label="Writing Agents"></button><a class="doc-link" href="writing-agents/">Writing Agents</a></div>
+      <ul id="tosi-nav-writing-agents">
+        <li><a class="doc-link" href="ajs-first-agent/">A First Agent</a></li>
+        <li><a class="doc-link" href="ajs-values/">Values and Expressions</a></li>
+        <li><a class="doc-link" href="ajs-calling-atoms/">Calling Atoms</a></li>
+        <li><a class="doc-link" href="ajs-control-flow/">Decisions, Loops and Helpers</a></li>
+        <li><a class="doc-link" href="ajs-errors/">When Things Fail</a></li>
+        <li><a class="doc-link" href="ajs-contracts/">Contracts</a></li>
+        <li><a class="doc-link" href="ajs-limits/">Limits</a></li>
+      </ul></li>
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-examples" aria-label="AJS Examples"></button><a class="doc-link" href="ajs-examples/">AJS Examples</a></div>
+      <ul id="tosi-nav-ajs-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-featured" aria-label="Start Here: Two AJS Examples"></button><a class="doc-link" href="ajs-featured/">Start Here: Two AJS Examples</a></div>
+        <ul id="tosi-nav-ajs-featured">
+          <li><a class="doc-link" href="llm-api-data/">LLM + API Data</a></li>
+          <li><a class="doc-link" href="fuel-limits/">Fuel Limits</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-basics" aria-label="Basics"></button><a class="doc-link" href="ajs-basics/">Basics</a></div>
+        <ul id="tosi-nav-ajs-basics">
+          <li><a class="doc-link" href="hello-world/">Hello World</a></li>
+          <li><a class="doc-link" href="math-operations/">Math Operations</a></li>
+          <li><a class="doc-link" href="conditional-logic/">Conditional Logic</a></li>
+          <li><a class="doc-link" href="loop-filter/">Loop &amp; Filter</a></li>
+          <li><a class="doc-link" href="string-processing/">String Processing</a></li>
+          <li><a class="doc-link" href="json-processing/">JSON Processing</a></li>
+          <li><a class="doc-link" href="ajs-error-handling/">Error Handling</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-api" aria-label="Agents that call APIs"></button><a class="doc-link" href="ajs-api/">Agents that call APIs</a></div>
+        <ul id="tosi-nav-ajs-api">
+          <li><a class="doc-link" href="weather-api/">Weather API</a></li>
+          <li><a class="doc-link" href="itunes-search/">iTunes Search</a></li>
+          <li><a class="doc-link" href="github-repos/">GitHub Repos</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-llm" aria-label="LLMs"></button><a class="doc-link" href="ajs-llm/">LLMs</a></div>
+        <ul id="tosi-nav-ajs-llm">
+          <li><a class="doc-link" href="llm-chat/">LLM Chat</a></li>
+          <li><a class="doc-link" href="llm-summarizer/">LLM Summarizer</a></li>
+          <li><a class="doc-link" href="llm-structured-output/">LLM Structured Output</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-advanced" aria-label="Advanced"></button><a class="doc-link" href="ajs-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-ajs-advanced">
+          <li><a class="doc-link" href="llm-with-tool/">LLM with Tool</a></li>
+          <li><a class="doc-link" href="multi-agent-pipeline/">Multi-Agent Pipeline</a></li>
+          <li><a class="doc-link" href="vision-ocr/">Vision: OCR</a></li>
+          <li><a class="doc-link" href="vision-classification/">Vision: Classification</a></li>
+          <li><a class="doc-link" href="llm-code-solver/">LLM Code Solver</a></li>
+          <li><a class="doc-link" href="llm-code-generator/">LLM Code Generator</a></li>
+        </ul></li>
+      </ul></li>
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-embedding-the-vm" aria-label="Embedding the VM"></button><a class="doc-link" href="embedding-the-vm/">Embedding the VM</a></div>
+      <ul id="tosi-nav-embedding-the-vm">
+        <li><a class="doc-link" href="ajs-host/">Embedding the AJS VM</a></li>
+        <li><a class="doc-link" href="ajs-capabilities/">Capabilities and Custom Atoms</a></li>
+        <li><a class="doc-link" href="safe-eval/">Safe Eval</a></li>
+        <li><a class="doc-link" href="ajs-sandbox/">The Sandbox</a></li>
+      </ul></li>
+      <li><a class="doc-link" href="vm-budgets/">VM budgets: fuel, memory and boundary limits</a></li>
+      <li><a class="doc-link" href="ajs-native-vm/">AJS Native VM (Rust → wasm): the planned 1.0 VM</a></li>
+      <li><a class="doc-link" href="pattern/">Pattern: the planned replacement for regex in AJS</a></li>
+      <li><a class="doc-link" href="universal-endpoint/">The universal endpoint: isomorphic atoms, one security model</a></li>
+      <li><a class="doc-link" href="runtime/">seq (Sequence)</a></li>
+      <li><a class="doc-link" href="ajs-llm-prompt/">AJS LLM System Prompt</a></li>
+      <li><a class="doc-link" href="index/">Store Module</a></li>
+      <li><a class="doc-link" href="patterns/">AJS Patterns</a></li>
+      <li><a class="doc-link" href="interface/">Store Interface</a></li>
+      <li><a class="doc-link" href="memory/">In-Memory Store</a></li>
+      <li><a class="doc-link" href="indexeddb/">IndexedDB Store</a></li>
+      <li><a class="doc-link" href="ajs-lean-spec/">A Lean 4 specification of the AJS VM</a></li>
+      <li><a class="doc-link" href="CONTEXT/">The AJS VM: Technical Context</a></li>
+      <li><a class="doc-link" href="DOCS-AJS/">The AJS Language</a></li>
+      <li><a class="doc-link" href="ajs-atoms/">Atom Reference</a></li>
+      <li><a class="doc-link" href="mlx-setup/">Local models with MLX</a></li>
+      <li><a class="doc-link" href="lm-studio-setup/">Running a local model (LM Studio)</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-typescript-good-bad-ugly" aria-label="TypeScript: The Good, the Bad, and the Ugly"></button><a class="doc-link" href="typescript-good-bad-ugly/">TypeScript: The Good, the Bad, and the Ugly</a></div>
+    <ul id="tosi-nav-typescript-good-bad-ugly">
+      <li><a class="doc-link" href="tjs-vs-typescript/">TJS vs TypeScript vs JavaScript</a></li>
+      <li><a class="doc-link" href="generic-dts-design/">Generic .d.ts Emission: Design Notes</a></li>
+      <li><a class="doc-link" href="postmortem-ts-emitter/">Post-mortem: we spent nearly eight months testing TypeScript's compiler</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-TJS-FOR-TS" aria-label="TJS for TypeScript Programmers"></button><a class="doc-link" href="TJS-FOR-TS/">TJS for TypeScript Programmers</a></div>
+    <ul id="tosi-nav-TJS-FOR-TS">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-examples" aria-label="TypeScript Examples"></button><a class="doc-link" href="ts-examples/">TypeScript Examples</a></div>
+      <ul id="tosi-nav-ts-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-intro" aria-label="Introduction"></button><a class="doc-link" href="ts-intro/">Introduction</a></div>
+        <ul id="tosi-nav-ts-intro">
+          <li><a class="doc-link" href="ts-hello-typescript/">Hello TypeScript</a></li>
+          <li><a class="doc-link" href="ts-multiple-functions/">Multiple Functions</a></li>
+          <li><a class="doc-link" href="ts-type-transformation/">Type Transformation</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-validation" aria-label="Validation"></button><a class="doc-link" href="ts-validation/">Validation</a></div>
+        <ul id="tosi-nav-ts-validation">
+          <li><a class="doc-link" href="ts-runtime-validation/">Runtime Validation</a></li>
+          <li><a class="doc-link" href="ts-object-validation/">Object Validation</a></li>
+          <li><a class="doc-link" href="ts-optional-parameters/">Optional Parameters</a></li>
+          <li><a class="doc-link" href="ts-embedded-tests/">Embedded Tests</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-patterns" aria-label="Patterns"></button><a class="doc-link" href="ts-patterns/">Patterns</a></div>
+        <ul id="tosi-nav-ts-patterns">
+          <li><a class="doc-link" href="ts-array-operations/">Arrays: Checking Every Element</a></li>
+          <li><a class="doc-link" href="ts-nested-objects/">Nested Objects</a></li>
+          <li><a class="doc-link" href="ts-union-types/">Union Types</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-advanced" aria-label="Advanced"></button><a class="doc-link" href="ts-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-ts-advanced">
+          <li><a class="doc-link" href="ts-generic-functions/">Generic Functions</a></li>
+          <li><a class="doc-link" href="ts-async-functions/">Async Functions</a></li>
+          <li><a class="doc-link" href="ts-classes/">Classes</a></li>
+          <li><a class="doc-link" href="ts-the-full-picture/">The Full Picture: an order handler end to end</a></li>
+        </ul></li>
+      </ul></li>
+      <li><a class="doc-link" href="ts-converting-a-project/">Converting a TypeScript Project</a></li>
+      <li><a class="doc-link" href="ts-json-boundary/">Validating JSON at the Boundary</a></li>
+      <li><a class="doc-link" href="ts-publishing-a-library/">Publishing a TJS Library to TypeScript</a></li>
+      <li><a class="doc-link" href="ts-from-zod/">Replacing Zod, io-ts and Ajv</a></li>
+      <li><a class="doc-link" href="ts-build-and-tooling/">Build, CI and Editors</a></li>
+      <li><a class="doc-link" href="going-back/">Going Back</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-the-tjs-language" aria-label="The TJS Language"></button><a class="doc-link" href="the-tjs-language/">The TJS Language</a></div>
+    <ul id="tosi-nav-the-tjs-language">
+      <li><a class="doc-link" href="why-tjs/">Why TJS</a></li>
+      <li><a class="doc-link" href="declarations/">Declarations</a></li>
+      <li><a class="doc-link" href="dictionary-defaults/">Dictionary Defaults</a></li>
+      <li><a class="doc-link" href="type-identity/">Type identity: who answers "does this value satisfy this type?"</a></li>
+      <li><a class="doc-link" href="runtime-fusion/">Runtime fusion: what may be shared between TJS modules, and what may not</a></li>
+      <li><a class="doc-link" href="type-system-north-star/">North star: JSON-Schema + predicates as the single source of truth for types</a></li>
+      <li><a class="doc-link" href="shared-runtime/">One runtime for many TJS libraries (proposed spike, after 1.0)</a></li>
+      <li><a class="doc-link" href="predicate-source-format/">The $predicate Source Format</a></li>
+      <li><a class="doc-link" href="function-predicate-design/">FunctionPredicate: Design Notes</a></li>
+      <li><a class="doc-link" href="case-study-switch/">Case study: fixing switch</a></li>
+      <li><a class="doc-link" href="types-by-example/">Types by Example</a></li>
+      <li><a class="doc-link" href="parser-primitives/">Small parsers for the TJS preprocessor</a></li>
+      <li><a class="doc-link" href="ambient-contracts/">Ambient Contracts — probe reality, derive verified predicate contracts</a></li>
+      <li><a class="doc-link" href="native-engine-integration/">Native Engine Integration: TJS in V8 or JavaScriptCore</a></li>
+      <li><a class="doc-link" href="classes-and-dispatch/">Classes and Dispatch</a></li>
+      <li><a class="doc-link" href="safety-markers/">Safety and Validation</a></li>
+      <li><a class="doc-link" href="defaults/">Dictionary Defaults</a></li>
+      <li><a class="doc-link" href="equality/">Equality and the Footguns TJS Removes</a></li>
+      <li><a class="doc-link" href="errors-as-values/">Errors as Values</a></li>
+      <li><a class="doc-link" href="testing/">Testing</a></li>
+      <li><a class="doc-link" href="modules-and-imports/">Modules and Imports</a></li>
+      <li><a class="doc-link" href="inline-wasm/">Inline WebAssembly</a></li>
+      <li><a class="doc-link" href="runtime-configuration/">The Runtime</a></li>
+      <li><a class="doc-link" href="TJS-SYNTAX/">TJS Syntax Reference</a></li>
+      <li><a class="doc-link" href="PRINCIPLES/">Design Principles &amp; Invariants</a></li>
+    </ul></li>
+    <li><a class="doc-link" href="for-programmers/">For Programmers</a></li>
+    <li><a class="doc-link" href="CHANGELOG/">Changelog</a></li>
+    <li><a class="doc-link" href="PLAN/">TJS Roadmap</a></li>
+    <li><a class="doc-link" href="ASSUMPTIONS/">Assumptions ledger</a></li>
+    <li><a class="doc-link" href="MANIFESTO-BUILDER/">Applied Laziness: The "Zero-Infrastructure" Stack</a></li>
+    <li><a class="doc-link" href="MANIFESTO-ENTERPRISE/">Governance: Safe Execution of Untrusted Logic</a></li>
+    <li><a class="doc-link" href="benchmarks/">TJS Benchmarks</a></li>
+  </ul>
+  </nav>
+
+  </tosi-doc-system>
+  <script type="module" src="hydrate-4tnhr4z5.js"></script>
+</body>
+</html>

@@ -1,0 +1,743 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script>
+    document.documentElement.classList.add('tosi-js')
+    document.addEventListener('click', function (e) {
+      if (customElements.get('tosi-doc-system')) return
+      var b = e.target.closest && e.target.closest('.doc-nav .nav-toggle')
+      if (!b) return
+      var open = b.closest('.nav-branch').classList.toggle('-open')
+      b.setAttribute('aria-expanded', String(open))
+    })
+    try {
+      var p = JSON.parse(localStorage.getItem('tosi-doc-system-prefs') || '{}')
+      var t = p.theme || 'system'
+      if (t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches))
+        document.documentElement.classList.add('darkmode')
+      if (p.highContrast) document.documentElement.classList.add('high-contrast')
+      if (p.style && /^[a-z-]+$/.test(p.style))
+        document.documentElement.classList.add('tosi-style-' + p.style)
+    } catch (e) {}
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="../doc-system.css?v=5c6405a5c87c" data-tosi-doc-system />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Aleo:ital,wght@0,100..900;1,100..900&amp;family=Spline+Sans+Mono:ital,wght@0,300..700;1,300..700&amp;display=swap" />
+  <title>The Runtime — tjs-lang</title>
+  <meta name="description" content="Every chapter so far has said &quot;TJS checks this at runtime&quot;. This one is about what does the checking: which code is running when a .tjs function refuses…" />
+  <link rel="canonical" href="https://tjs.tosijs.net/runtime-configuration/" />
+  <link rel="alternate" type="text/markdown" href="index.md" title="The Runtime — tjs-lang (markdown)" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="tjs-lang" />
+  <meta property="og:title" content="The Runtime — tjs-lang" />
+  <meta property="og:description" content="Every chapter so far has said &quot;TJS checks this at runtime&quot;. This one is about what does the checking: which code is running when a .tjs function refuses…" />
+  <meta property="og:url" content="https://tjs.tosijs.net/runtime-configuration/" />
+  <meta property="og:image" content="https://tjs.tosijs.net/tjs-lang-512.png" />
+  <meta property="og:image:width" content="512" />
+  <meta property="og:image:height" content="512" />
+  <meta property="og:image:alt" content="The Runtime — tjs-lang" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:image" content="https://tjs.tosijs.net/tjs-lang-512.png" />
+  <meta name="twitter:image:alt" content="The Runtime — tjs-lang" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"The Runtime","description":"Every chapter so far has said \"TJS checks this at runtime\". This one is about what does the checking: which code is running when a .tjs function refuses…","url":"https://tjs.tosijs.net/runtime-configuration/","inLanguage":"en","image":"https://tjs.tosijs.net/tjs-lang-512.png","dateModified":"2026-12-03T08:37:55+02:00","author":{"@type":"Person","name":"Tonio Loewald"},"isPartOf":{"@type":"WebSite","name":"tjs-lang","url":"https://tjs.tosijs.net/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"The TJS Language","item":"https://tjs.tosijs.net/the-tjs-language/"},{"@type":"ListItem","position":2,"name":"The Runtime","item":"https://tjs.tosijs.net/runtime-configuration/"}]}</script>
+  <link rel="icon" href="../favicon.svg" />
+<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+<meta name="theme-color" content="#3ea9f5" />
+<style>.logo-mark{border-radius:6px;box-shadow:0 0 0 2px #fff}</style><script>globalThis.__TJS_LOCAL_BASE="/tjs/"</script><script>globalThis.__TOSI_EXAMPLE_POLICY="opt-in"</script><script>globalThis.__TOSI_DIALECTS=["ajs"]</script><script>globalThis.__TOSI_IMPORT_RESOLVER={"prefix":"/lib/","workerUrl":"/import-resolver-worker.js","reloadOnFirstInstall":false}</script>
+</head>
+<body>
+  <tosi-doc-system docs="../docs.json?v=c6ba1fae5700" config="{&quot;projectName&quot;:&quot;tjs-lang&quot;,&quot;projectLinks&quot;:{&quot;github&quot;:&quot;https://github.com/tonioloewald/tjs-lang&quot;,&quot;npm&quot;:&quot;https://www.npmjs.com/package/tjs-lang&quot;},&quot;logo&quot;:&quot;/favicon.svg&quot;,&quot;bookVolumes&quot;:&quot;/epub-volumes.json&quot;,&quot;ebooks&quot;:[{&quot;title&quot;:&quot;tjs-lang&quot;,&quot;url&quot;:&quot;/tjs-lang.epub&quot;},{&quot;title&quot;:&quot;AJS and Safe Eval&quot;,&quot;url&quot;:&quot;/tjs-lang-ajs.epub&quot;},{&quot;title&quot;:&quot;The TJS Programming Language&quot;,&quot;url&quot;:&quot;/tjs-lang-language.epub&quot;},{&quot;title&quot;:&quot;TypeScript: The Good, the Bad, and the Ugly&quot;,&quot;url&quot;:&quot;/tjs-lang-ts.epub&quot;}]}">
+  <article class="doc-content" data-doc="runtime-configuration.md">
+<!--{"parent": "the-tjs-language.md", "order": 100}-->
+<!-- TODO review --><h1 id="the-runtime">The Runtime</h1>
+<p>Every chapter so far has said &quot;TJS checks this at runtime&quot;. This one is about what does the
+checking: which code is running when a <code>.tjs</code> function refuses an argument, where the
+refused calls are recorded, and how to change what happens when a check fails.</p>
+<p>Four terms, used exactly this way for the rest of the chapter:</p>
+<ul>
+<li><strong>The inline runtime</strong> is the small set of helpers the compiler writes into every emitted
+file: the error class, the function that builds a type error, and whatever else that file
+needs. It is always there.</li>
+<li><strong>The full runtime</strong> is the library, <code>tjs-lang/runtime</code>. It has everything the inline
+runtime has and more: an error history, settings, and the complete type machinery.</li>
+<li><strong>The shared runtime</strong> is the full runtime installed on <code>globalThis.__tjs</code>, where every
+TJS module in the program can find it. Your program installs it, or does not.</li>
+<li><strong>The prelude</strong> is the inline runtime&#39;s code published as a module you can import, so that
+a bundle can contain one copy instead of one per file. It is a size option, not a
+different runtime.</li>
+</ul>
+<p>The chapter takes them in that order and ends with a table of which to use when.</p>
+<p>(The AJS virtual machine has a runtime of its own, with fuel, capabilities and timeouts. It
+is a different thing entirely and has nothing to do with this chapter; see the
+<a href="/ajs/">AJS book</a> and <a href="/embedding-the-vm/">Embedding the VM</a>.)</p>
+<h2 id="the-inline-runtime">The inline runtime</h2>
+<p>Save one small function as <code>greet.tjs</code>:</p>
+<pre data-example-mode="static"><code class="language-tjs" data-highlighted><span class="token keyword">export</span> <span class="token keyword">function</span> <span class="token function">greet</span><span class="token punctuation">(</span>name<span class="token operator">:</span> <span class="token string">'World'</span><span class="token punctuation">)</span><span class="token operator">:</span> <span class="token string">'Hello, World!'</span> <span class="token punctuation">{</span>
+  <span class="token keyword">return</span> <span class="token template-string"><span class="token template-punctuation string">`</span><span class="token string">Hello, </span><span class="token interpolation"><span class="token interpolation-punctuation punctuation">${</span>name<span class="token interpolation-punctuation punctuation">}</span></span><span class="token string">!</span><span class="token template-punctuation string">`</span></span>
+<span class="token punctuation">}</span>
+</code></pre>
+<p>The JavaScript that <code>tjs emit greet.tjs</code> writes starts like this (lines cut short, and <code>…</code>
+where lines are left out):</p>
+<!-- tjs-doc: fragment -->
+<pre><code class="language-javascript" data-highlighted><span class="token keyword">const</span> __tjs_rt <span class="token operator">=</span> <span class="token punctuation">(</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token operator">=></span> <span class="token punctuation">{</span>
+<span class="token keyword">const</span> MonadicError<span class="token operator">=</span><span class="token punctuation">(</span>globalThis<span class="token punctuation">.</span>__tjs_MonadicError_1<span class="token operator">??=</span><span class="token keyword">class</span> <span class="token class-name">MonadicError</span> <span class="token keyword">extends</span> <span class="token class-name">Error</span><span class="token punctuation">{</span>…<span class="token punctuation">}</span><span class="token punctuation">)</span><span class="token punctuation">;</span>
+<span class="token keyword">function</span> <span class="token function">typeError</span><span class="token punctuation">(</span><span class="token parameter">p<span class="token punctuation">,</span>e<span class="token punctuation">,</span>v<span class="token punctuation">,</span>r<span class="token punctuation">,</span>o</span><span class="token punctuation">)</span><span class="token punctuation">{</span>…<span class="token punctuation">}</span>
+<span class="token keyword">function</span> <span class="token function">isMonadicError</span><span class="token punctuation">(</span><span class="token parameter">v</span><span class="token punctuation">)</span><span class="token punctuation">{</span><span class="token keyword">return</span> v <span class="token keyword">instanceof</span> <span class="token class-name">Error</span><span class="token operator">&amp;&amp;</span>v<span class="token punctuation">.</span>name<span class="token operator">===</span><span class="token string">'MonadicError'</span><span class="token operator">&amp;&amp;</span><span class="token string">'path'</span> <span class="token keyword">in</span> v<span class="token punctuation">}</span><span class="token punctuation">;</span>
+<span class="token keyword">function</span> <span class="token function">pushStack</span><span class="token punctuation">(</span><span class="token parameter">n</span><span class="token punctuation">)</span><span class="token punctuation">{</span>…<span class="token punctuation">}</span><span class="token keyword">function</span> <span class="token function">popStack</span><span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token punctuation">{</span>…<span class="token punctuation">}</span><span class="token keyword">function</span> <span class="token function">getStack</span><span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token punctuation">{</span>…<span class="token punctuation">}</span><span class="token punctuation">;</span>
+…
+<span class="token keyword">return</span> <span class="token punctuation">{</span>MonadicError<span class="token punctuation">,</span>typeError<span class="token punctuation">,</span>isMonadicError<span class="token punctuation">,</span>pushStack<span class="token punctuation">,</span>popStack<span class="token punctuation">,</span>getStack<span class="token punctuation">,</span>__xv<span class="token punctuation">,</span>__tv<span class="token punctuation">}</span><span class="token punctuation">;</span>
+<span class="token punctuation">}</span><span class="token punctuation">)</span><span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token punctuation">;</span>
+…
+<span class="token keyword">const</span> __tjs <span class="token operator">=</span> <span class="token punctuation">(</span>globalThis<span class="token punctuation">.</span>__tjs<span class="token operator">?.</span>abi <span class="token operator">>=</span> <span class="token number">2</span> <span class="token operator">?</span> globalThis<span class="token punctuation">.</span>__tjs<span class="token punctuation">.</span>createRuntime<span class="token operator">?.</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token operator">:</span> <span class="token keyword">undefined</span><span class="token punctuation">)</span> <span class="token operator">??</span> <span class="token punctuation">{</span><span class="token literal-property property">typeError</span><span class="token operator">:</span>__tjs_rt<span class="token punctuation">.</span>typeError<span class="token punctuation">,</span> …<span class="token punctuation">}</span><span class="token punctuation">;</span>
+
+<span class="token keyword">export</span> <span class="token keyword">function</span> <span class="token function">greet</span><span class="token punctuation">(</span><span class="token parameter">name</span><span class="token punctuation">)</span> <span class="token punctuation">{</span>
+  __tjs<span class="token punctuation">.</span><span class="token function">pushStack</span><span class="token punctuation">(</span><span class="token string">'greet.tjs:1:greet'</span><span class="token punctuation">)</span><span class="token punctuation">;</span>
+  <span class="token keyword">const</span> __cv_name <span class="token operator">=</span> __tjs_rt<span class="token punctuation">.</span><span class="token function">__tv</span><span class="token punctuation">(</span>name<span class="token punctuation">)</span><span class="token punctuation">;</span>
+  <span class="token keyword">if</span> <span class="token punctuation">(</span><span class="token keyword">typeof</span> __cv_name <span class="token operator">!==</span> <span class="token string">'string'</span><span class="token punctuation">)</span> <span class="token punctuation">{</span> <span class="token keyword">return</span> __tjs<span class="token punctuation">.</span><span class="token function">typeError</span><span class="token punctuation">(</span><span class="token string">'greet.tjs:1:greet.name'</span><span class="token punctuation">,</span> <span class="token string">'string'</span><span class="token punctuation">,</span> __cv_name<span class="token punctuation">)</span><span class="token punctuation">;</span> <span class="token punctuation">}</span>
+  <span class="token keyword">return</span> <span class="token template-string"><span class="token template-punctuation string">`</span><span class="token string">Hello, </span><span class="token interpolation"><span class="token interpolation-punctuation punctuation">${</span>name<span class="token interpolation-punctuation punctuation">}</span></span><span class="token string">!</span><span class="token template-punctuation string">`</span></span>
+  …
+<span class="token punctuation">}</span>
+</code></pre>
+<p>Reading it from the top:</p>
+<ul>
+<li><strong><code>const __tjs_rt = …</code></strong> is the inline runtime: an object holding the helpers this file
+uses and nothing else. The whole file is about 3.6 KB (1.5 KB gzipped), nearly all of it
+this block. A file that declares types or uses <code>==</code> gets the helpers for those as well.
+(<code>__tv</code> unwraps a value held in tosijs&#39;s reactive state, which arrives wrapped in a proxy,
+so the check sees the real value. You can ignore it.)</li>
+<li><strong><code>const __tjs = …</code></strong> decides, once, which helpers this module reports errors through. If
+a shared runtime is installed and speaks the interface this compiler expects (<code>abi</code> is the
+runtime&#39;s interface version), the module asks it for an instance of its own with
+<code>createRuntime()</code>. Otherwise it uses the inline helpers.</li>
+<li><strong><code>__tjs.pushStack(…)</code></strong> notes that <code>greet</code> was entered, for the optional call-stack
+feature described under <a href="#configure"><code>configure()</code></a>. With only the inline runtime it writes
+the name into a fixed 64-slot ring buffer (a list that keeps the last 64 entries and
+overwrites the oldest), which is a single array write that nothing reads. With a shared
+runtime it does nothing unless call stacks are turned on.</li>
+<li><strong><code>__tjs.typeError(…)</code></strong> builds the error the function returns. Its first argument is the
+error&#39;s <strong>path</strong>, which says where the check is: <code>file:line:function.parameter</code>, here line
+1 of <code>greet.tjs</code>, function <code>greet</code>, parameter <code>name</code>.</li>
+</ul>
+<p>Because the runtime travels inside the file, the output runs in Node, Bun, a browser or any
+bundler with no setup and without tjs-lang installed:</p>
+<pre><code class="language-text" data-highlighted>$ node -e "import('./greet.js').then(m => console.log(m.greet(42).message))"
+Expected string for 'greet.tjs:1:greet.name', got number
+</code></pre>
+<p><a href="/running-tjs/#what-emitted-javascript-looks-like">Running TJS</a> walks through the rest of an
+emitted file: the checks, and the signature metadata after each function.</p>
+<h3 id="it-is-not-a-fallback">It is not a fallback</h3>
+<p>Your function reports errors through <code>__tjs</code>, which is the shared runtime when one is
+installed and the inline helpers otherwise. So it is tempting to think of the inline runtime
+as the fallback, used only when the real one is missing.</p>
+<p>For error reporting that is right. For <strong>declarations</strong> it is not. A <code>Type</code>, <code>Generic</code>,
+<code>Enum</code>, <code>Union</code> or <code>FunctionPredicate</code> in a <code>.tjs</code> file is built by calling the file&#39;s own
+<code>__tjs_rt</code> (<code>__tjs_rt.Type(&#39;Age&#39;, …)</code>), never through <code>__tjs</code>. The inline version always
+builds it, even on a page that has the full runtime installed. The inline runtime is the
+shipped behaviour of every declaration.</p>
+<p>You can see which code answers by asking a type for its example. The library&#39;s <code>Type</code> keeps
+it as <code>.example</code>; the inline one keeps it under another name:</p>
+<pre data-example-mode="inline"><code class="language-tjs">Type Age = 30
+
+console.log(Age.check(30), Age.check(&#39;thirty&#39;))   // true false
+console.log(Age.example)                          // undefined
+console.log(globalThis.__tjs !== undefined)       // true: the full runtime is installed
+</code></pre>
+<p>This page has the full runtime installed, and <code>Age</code> still came from the inline runtime. The
+same declaration made with the library gives the example back:</p>
+<pre><code class="language-javascript" data-highlighted><span class="token keyword">import</span> <span class="token punctuation">{</span> Type <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'tjs-lang/runtime'</span>
+
+<span class="token function">Type</span><span class="token punctuation">(</span><span class="token string">'Age'</span><span class="token punctuation">,</span> <span class="token number">30</span><span class="token punctuation">)</span><span class="token punctuation">.</span>example <span class="token comment">// 30</span>
+</code></pre>
+<p>Why not let emitted code switch to the library&#39;s <code>Type</code> when it is available? Because a
+type&#39;s behaviour would then depend on whether some other module happened to install a
+runtime first. Load order must not change what a type does, so the file&#39;s own copy always
+answers.</p>
+<p>That leaves the two implementations to keep in step, and they are not fully there. For a
+correctly declared type, both accept the same values. They differ in what a type exposes
+(<code>.example</code>, as above), in what a failed <code>FunctionPredicate</code> check returns (the library gives
+a reason, the inline one <code>false</code>), and in malformed declarations: <code>Type(&#39;Anything&#39;)</code>, with
+no example and no predicate, throws in the library and produces a type that accepts
+everything in the inline runtime. These are gaps, not design. The library&#39;s behaviour is the
+intended one, and bringing the inline runtime into line is tracked on the project board
+(<a href="https://virta.tosijs.net/?2108">#2108</a>).
+<a href="/declarations/#declared-in-the-file-or-imported-from-the-library">Declarations</a> shows the
+differences you can observe, and <a href="/type-identity/">Type identity</a> is the full map, kept
+honest by a test.</p>
+<p>The rule to take away: <strong>a declaration in a <code>.tjs</code> file behaves the same whatever else is
+loaded.</strong> Nothing in the rest of this chapter changes what a type accepts.</p>
+<h2 id="the-shared-runtime">The shared runtime</h2>
+<p>A TJS function that refuses an argument returns an error instead of throwing it (see
+<a href="/errors-as-values/">Errors as Values</a>), and a returned error that nobody looks at
+disappears. The full runtime&#39;s answer is the <strong>flight recorder</strong>: a bounded history of every
+type error, kept whether or not the caller looked at the error, that you can read afterwards.</p>
+<p>The inline runtime has no flight recorder. A program with no shared runtime returns its
+errors as usual, but records them nowhere you can query. Installing a shared runtime gives
+the whole program one recorder.</p>
+<p>This book&#39;s pages install it, so this example runs here as written:</p>
+<pre data-example-mode="inline"><code class="language-tjs">const shared = globalThis.__tjs
+console.log(&#39;shared runtime installed:&#39;, shared !== undefined)
+
+function double(n: 0): 0 {
+  return n * 2
+}
+
+shared.clearErrors()
+double(&#39;two&#39;)   // the result is ignored...
+double(1.5)     // ...and so is this one
+console.log(shared.errors().map(e =&gt; e.expected + &#39;, got &#39; + e.actual))
+</code></pre>
+<p>It prints:</p>
+<pre><code class="language-text" data-highlighted>shared runtime installed: true
+[ "integer, got string", "integer, got number" ]
+</code></pre>
+<p>Both refused calls were ignored by the code that made them, and both are in the record. Each
+entry is the <code>MonadicError</code> the call returned, which carries the <code>path</code> of the failed check,
+the type it <code>expected</code> and the kind of value it got (<code>actual</code>). (<code>got number</code> for <code>1.5</code>
+means a number that is not an integer.)</p>
+<h3 id="installing-it">Installing it</h3>
+<p>The examples in the rest of this chapter use one small module, <code>price.tjs</code>:</p>
+<pre data-example-mode="static"><code class="language-tjs" data-highlighted>Type Price <span class="token operator">=</span> <span class="token number">9.99</span>
+
+<span class="token keyword">export</span> <span class="token keyword">function</span> <span class="token function">total</span><span class="token punctuation">(</span><span class="token parameter"><span class="token literal-property property">price</span><span class="token operator">:</span> Price<span class="token punctuation">,</span> <span class="token literal-property property">qty</span><span class="token operator">:</span> <span class="token number">0</span></span><span class="token punctuation">)</span><span class="token operator">:</span><span class="token operator">!</span> <span class="token number">0.0</span> <span class="token punctuation">{</span>
+  <span class="token keyword">return</span> price <span class="token operator">*</span> qty
+<span class="token punctuation">}</span>
+</code></pre>
+<p><code>price</code> must be a number (a <code>Price</code>), <code>qty</code> an integer. In your own program, install the
+shared runtime with <code>installRuntime()</code> from <code>tjs-lang/runtime</code>, then load the TJS modules:</p>
+<pre><code class="language-javascript" data-highlighted><span class="token comment">// main.js</span>
+<span class="token keyword">import</span> <span class="token punctuation">{</span> installRuntime <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'tjs-lang/runtime'</span>
+<span class="token function">installRuntime</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+
+<span class="token comment">// Loaded after installRuntime(), so callStacks can reach it: see "When settings reach a module".</span>
+<span class="token keyword">const</span> <span class="token punctuation">{</span> total <span class="token punctuation">}</span> <span class="token operator">=</span> <span class="token keyword">await</span> <span class="token keyword">import</span><span class="token punctuation">(</span><span class="token string">'./price.js'</span><span class="token punctuation">)</span>
+<span class="token function">total</span><span class="token punctuation">(</span><span class="token string">'9.99'</span><span class="token punctuation">,</span> <span class="token number">2</span><span class="token punctuation">)</span>
+<span class="token function">total</span><span class="token punctuation">(</span><span class="token number">9.99</span><span class="token punctuation">,</span> <span class="token number">2.5</span><span class="token punctuation">)</span>
+__tjs<span class="token punctuation">.</span><span class="token function">errors</span><span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token punctuation">.</span><span class="token function">map</span><span class="token punctuation">(</span><span class="token punctuation">(</span><span class="token parameter">e</span><span class="token punctuation">)</span> <span class="token operator">=></span> e<span class="token punctuation">.</span>path<span class="token punctuation">)</span>
+<span class="token comment">// [ 'price.tjs:3:total.price', 'price.tjs:3:total.qty' ]</span>
+</code></pre>
+<p><code>installRuntime()</code> puts the full runtime on <code>globalThis.__tjs</code>. It is safe to call twice.
+If two copies of tjs-lang are loaded (two dependencies that each bring their own), the newer
+version wins, with a console warning when the two versions are incompatible.
+<code>globalThis.__tjs = createRuntime()</code> also works, but see the note at the end of
+<a href="#configure"><code>configure()</code></a>.</p>
+<p><code>tjs run</code>, the Bun preload (<code>tjs-lang/bun-plugin</code>) and this book&#39;s pages install it for you.</p>
+<h3 id="what-it-adds-and-what-it-does-not-change">What it adds, and what it does not change</h3>
+<p>It adds two things:</p>
+<ul>
+<li><strong>One flight recorder for the process.</strong> Each module that loads after the install still
+gets its own runtime instance from <code>createRuntime()</code>, with its own error list and its own
+copy of the settings. One module clearing its errors, or turning on call stacks for
+itself, does not affect another. But every instance copies what it records into the
+shared one, so <code>globalThis.__tjs.errors()</code> and <code>globalThis.__tjs.records()</code> see the whole
+program. What gets recorded, and how to read it, is in
+<a href="/errors-as-values/#the-flight-recorder">Errors as Values</a>.</li>
+<li><strong>Settings.</strong> <code>configure()</code>, below, changes how type errors are reported. The inline
+runtime has no settings of its own, so without a shared runtime there is nothing to
+configure.</li>
+</ul>
+<p>It does not change two things:</p>
+<ul>
+<li><p><strong>What declarations accept.</strong> That is the inline runtime&#39;s job, as above.</p>
+</li>
+<li><p><strong><code>isMonadicError</code>.</strong> It recognises an error from any TJS module compiled by any copy of
+tjs-lang, with or without a shared runtime:</p>
+<pre><code class="language-javascript" data-highlighted><span class="token keyword">import</span> <span class="token punctuation">{</span> isMonadicError <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'tjs-lang/runtime'</span>
+<span class="token keyword">import</span> <span class="token punctuation">{</span> total <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'./price.js'</span>
+
+<span class="token function">isMonadicError</span><span class="token punctuation">(</span><span class="token function">total</span><span class="token punctuation">(</span><span class="token string">'9.99'</span><span class="token punctuation">,</span> <span class="token number">2</span><span class="token punctuation">)</span><span class="token punctuation">)</span> <span class="token comment">// true, no installRuntime() needed</span>
+</code></pre>
+<p>Every module&#39;s inline runtime claims the same error class through one global slot (the
+<code>globalThis.__tjs_MonadicError_1 ??=</code> in the listing above), so an error from one file is
+an instance of the class every other file checks for.
+<a href="/runtime-fusion/">Runtime fusion</a> explains what may be shared between modules this way,
+and what may not.</p>
+</li>
+</ul>
+<h3 id="configure"><code>configure()</code></h3>
+<p><code>configure()</code> changes how the shared runtime reports type errors. Import it from
+<code>tjs-lang/runtime</code> (it is not in <code>tjs-lang/lang</code>):</p>
+<pre><code class="language-javascript" data-highlighted><span class="token keyword">import</span> <span class="token punctuation">{</span> installRuntime<span class="token punctuation">,</span> configure <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'tjs-lang/runtime'</span>
+
+<span class="token function">installRuntime</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+<span class="token function">configure</span><span class="token punctuation">(</span><span class="token punctuation">{</span> <span class="token literal-property property">logTypeErrors</span><span class="token operator">:</span> <span class="token boolean">true</span> <span class="token punctuation">}</span><span class="token punctuation">)</span>
+</code></pre>
+<p>It can run before or after <code>installRuntime()</code>; both act on the same settings. What matters is
+that both run before your TJS modules load, for the reasons in the next section. Calls merge:
+<code>configure({ callStacks: true })</code> leaves the other settings as they were. The settings you
+will use:</p>
+<p><strong><code>logTypeErrors: true</code></strong> prints each type error to the console as it happens, with
+<code>console.error</code>:</p>
+<pre><code class="language-text" data-highlighted>[TJS TypeError] Expected Price for 'price.tjs:3:total.price', got string
+</code></pre>
+<p>The error is still returned as usual. Use it when you want to see refused calls without
+writing code to look for them.</p>
+<p><strong><code>throwTypeErrors: true</code></strong> throws each type error instead of returning it. The thrown value
+is the same <code>MonadicError</code>. This exists for a debugger&#39;s &quot;pause on exceptions&quot;: with it on,
+the debugger stops at the call that failed instead of somewhere downstream where the error
+was finally noticed. It <strong>changes your program&#39;s behaviour</strong>: code that checks the returned
+error never sees it, and a refused call now unwinds the stack. Use it while debugging, never
+in production.</p>
+<p><strong><code>callStacks: true</code></strong> adds a <code>callStack</code> to every error, listing the TJS functions entered
+before it, ending with the one whose check failed. With this <code>app.tjs</code>:</p>
+<pre data-example-mode="static"><code class="language-tjs" data-highlighted><span class="token keyword">export</span> <span class="token keyword">function</span> <span class="token function">inner</span><span class="token punctuation">(</span><span class="token parameter"><span class="token literal-property property">n</span><span class="token operator">:</span> <span class="token number">0</span></span><span class="token punctuation">)</span><span class="token operator">:</span><span class="token operator">!</span> <span class="token number">0</span> <span class="token punctuation">{</span>
+  <span class="token keyword">return</span> n
+<span class="token punctuation">}</span>
+
+<span class="token keyword">export</span> <span class="token keyword">function</span> <span class="token function">outer</span><span class="token punctuation">(</span><span class="token parameter"><span class="token literal-property property">n</span><span class="token operator">:</span> <span class="token number">0</span></span><span class="token punctuation">)</span><span class="token operator">:</span><span class="token operator">!</span> <span class="token number">0.0</span> <span class="token punctuation">{</span>
+  <span class="token keyword">return</span> <span class="token function">inner</span><span class="token punctuation">(</span>n <span class="token operator">+</span> <span class="token number">0.5</span><span class="token punctuation">)</span>
+<span class="token punctuation">}</span>
+</code></pre>
+<p><code>outer(1)</code> passes <code>1.5</code> to <code>inner</code>, which wants an integer:</p>
+<pre><code class="language-javascript" data-highlighted><span class="token function">outer</span><span class="token punctuation">(</span><span class="token number">1</span><span class="token punctuation">)</span><span class="token punctuation">.</span>callStack <span class="token comment">// [ 'app.tjs:5:outer', 'app.tjs:1:inner' ]</span>
+</code></pre>
+<p>An error&#39;s <code>path</code> says where the check failed; <code>callStack</code> says how the program got there.
+It adds work to every call, not only to failing ones (roughly doubling the cost of a call),
+so turn it on while debugging.</p>
+<p>It is the stack of checked functions at the moment the check failed: a function is removed
+when it returns or throws, so an earlier <code>inner(2)</code> that succeeded is not listed. The ring
+holds the latest 64 entries (<code>maxStackSize</code>); a deeper stack keeps its innermost calls.</p>
+<p><strong><code>trackErrors: false</code></strong> turns the flight recorder off. It is on by default and costs nothing
+until a check fails, because recording happens only on the error path. The recorder keeps
+the latest 64 records; the <code>maxErrors</code> setting changes that number. There is rarely a reason
+to turn it off.</p>
+<p>The settings type lists a few more, none of which you need for compiled <code>.tjs</code> code:</p>
+<ul>
+<li><code>maxStackSize</code> is the size of the call-stack ring (default 64). A module&#39;s instance reads
+it when the module loads.</li>
+<li><code>debug</code> is an older name with the same effect as <code>callStacks</code>, and is deprecated.</li>
+<li><code>safety</code> applies only to functions wrapped at runtime with the library&#39;s <code>wrap(fn, meta)</code>,
+which adds checks to an ordinary function from its signature metadata. Compiled <code>.tjs</code>
+code has its checks written into the output when it is compiled; see
+<a href="/safety-markers/">Safety and Validation</a> for how to control those.</li>
+</ul>
+<h3 id="when-settings-reach-a-module">When settings reach a module</h3>
+<p>Every module sees the current settings, whenever it loaded. Each module&#39;s instance (the
+<code>const __tjs = …</code> line) reads the settings of the runtime it came from each time it needs
+them, so a <code>configure()</code> reaches modules loaded before it and after it alike. Install and
+configure in whatever order suits the program:</p>
+<pre><code class="language-javascript" data-highlighted><span class="token keyword">import</span> <span class="token punctuation">{</span> installRuntime<span class="token punctuation">,</span> configure <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'tjs-lang/runtime'</span>
+<span class="token keyword">import</span> <span class="token punctuation">{</span> total <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'./price.js'</span>
+
+<span class="token function">installRuntime</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+<span class="token function">configure</span><span class="token punctuation">(</span><span class="token punctuation">{</span> <span class="token literal-property property">logTypeErrors</span><span class="token operator">:</span> <span class="token boolean">true</span> <span class="token punctuation">}</span><span class="token punctuation">)</span>
+<span class="token function">total</span><span class="token punctuation">(</span><span class="token string">'9.99'</span><span class="token punctuation">,</span> <span class="token number">2</span><span class="token punctuation">)</span> <span class="token comment">// logs: [TJS TypeError] Expected … for 'price.tjs:3:total.price', got string</span>
+</code></pre>
+<p>A module that loaded before any shared runtime existed uses its inline helpers, which look
+for <code>globalThis.__tjs</code> each time they report an error, so they also follow <code>logTypeErrors</code>
+and <code>throwTypeErrors</code>. They have no way to attach a call stack, so <code>callStacks</code> reaches only
+modules loaded after the runtime was installed.</p>
+<p><code>__tjs.configure</code> and the imported <code>configure</code> differ only in where the setting lives. After
+<code>installRuntime()</code> they are the same function. After <code>globalThis.__tjs = createRuntime()</code>,
+<code>__tjs.configure</code> sets it on that instance, and every module created from the instance
+inherits it. A module&#39;s own instance can override a setting for itself
+(<code>__tjs.configure</code> inside the module); its override wins over later changes to the parent.</p>
+<h2 id="the-shared-prelude">The shared prelude</h2>
+<p>The prelude is about size, not behaviour. Every emitted file carries its inline runtime, so
+a bundle of forty <code>.tjs</code> modules carries forty copies of nearly the same code. With the
+<strong>shared prelude</strong>, the inline runtime is compiled once and every module imports it.</p>
+<p>From code, pass <code>prelude: &#39;import&#39;</code> to <code>tjs()</code>:</p>
+<pre><code class="language-javascript" data-highlighted><span class="token keyword">import</span> <span class="token punctuation">{</span> tjs <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'tjs-lang/lang'</span>
+
+<span class="token keyword">const</span> <span class="token punctuation">{</span> code <span class="token punctuation">}</span> <span class="token operator">=</span> <span class="token function">tjs</span><span class="token punctuation">(</span>source<span class="token punctuation">,</span> <span class="token punctuation">{</span> <span class="token literal-property property">filename</span><span class="token operator">:</span> <span class="token string">'greet.tjs'</span><span class="token punctuation">,</span> <span class="token literal-property property">prelude</span><span class="token operator">:</span> <span class="token string">'import'</span> <span class="token punctuation">}</span><span class="token punctuation">)</span>
+</code></pre>
+<p>The output starts with an import instead of the inline block:</p>
+<pre><code class="language-javascript" data-highlighted><span class="token keyword">import</span> <span class="token punctuation">{</span> createPrelude <span class="token keyword">as</span> __tjs_createPrelude <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'tjs-lang/prelude'</span><span class="token punctuation">;</span>
+<span class="token keyword">const</span> __tjs_rt <span class="token operator">=</span> <span class="token function">__tjs_createPrelude</span><span class="token punctuation">(</span><span class="token string">'3d173a14852f9275'</span><span class="token punctuation">)</span><span class="token punctuation">;</span>
+</code></pre>
+<p>The argument is a hash of the exact prelude the compiler built; the value shown is an
+example, and it changes whenever a tjs-lang release changes the inline runtime. &quot;What it
+costs&quot;, below, explains why it is there.</p>
+<p>With <code>Bun.build</code>, the build plugin does it for every module:</p>
+<pre><code class="language-javascript" data-highlighted><span class="token keyword">import</span> <span class="token punctuation">{</span> tjsPlugin <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'tjs-lang/bun-build-plugin'</span>
+
+<span class="token keyword">await</span> Bun<span class="token punctuation">.</span><span class="token function">build</span><span class="token punctuation">(</span><span class="token punctuation">{</span>
+  <span class="token literal-property property">entrypoints</span><span class="token operator">:</span> <span class="token punctuation">[</span><span class="token string">'./src/main.tjs'</span><span class="token punctuation">]</span><span class="token punctuation">,</span>
+  <span class="token literal-property property">outdir</span><span class="token operator">:</span> <span class="token string">'./bundle'</span><span class="token punctuation">,</span>
+  <span class="token literal-property property">plugins</span><span class="token operator">:</span> <span class="token punctuation">[</span><span class="token function">tjsPlugin</span><span class="token punctuation">(</span><span class="token punctuation">{</span> <span class="token literal-property property">sharedPrelude</span><span class="token operator">:</span> <span class="token boolean">true</span> <span class="token punctuation">}</span><span class="token punctuation">)</span><span class="token punctuation">]</span><span class="token punctuation">,</span>
+<span class="token punctuation">}</span><span class="token punctuation">)</span>
+</code></pre>
+<p><code>createPrelude</code> is a factory, so the bundle contains its code once and each module still calls
+it for an instance of its own. Nothing one module does to its runtime state (for example what
+its <code>extend</code> blocks register) can reach another. <code>tjs emit</code> does not offer this option,
+because files emitted one at a time are often published, which a prelude-built file must not
+be (see below).</p>
+<h3 id="what-it-costs">What it costs</h3>
+<ul>
+<li><p><strong>It usually does not shrink the gzipped bundle.</strong> The shared copy contains every inline
+helper, because it cannot know which ones the modules will need, and compression had
+already folded the near-identical inline copies together. What it buys is a smaller raw
+bundle on projects with many modules (less to parse) and one runtime to step through in a
+debugger. Measure before you turn it on:</p>
+<table>
+<thead>
+<tr>
+<th>Project</th>
+<th>Shared prelude, against inline</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>two files (<a href="/running-tjs/#bundling-with-bunbuild">Running TJS</a>)</td>
+<td>larger: about 32 KB against 11 KB</td>
+</tr>
+<tr>
+<td>seven modules</td>
+<td>raw bundle 30% smaller; gzipped size unchanged</td>
+</tr>
+</tbody></table>
+</li>
+<li><p><strong>It is locked to the compiler that produced it.</strong> A module compiled by a different
+tjs-lang refuses to load, because its hash does not match the installed prelude:</p>
+<pre><code class="language-text" data-highlighted>Error: tjs-lang/prelude: this module was compiled against prelude 0000000000000000,
+but the installed tjs-lang provides 3d173a14852f9275. Rebuild it with the installed
+tjs-lang, or emit it with prelude: "inline".
+</code></pre>
+<p>So use it only for a bundle built in one go, by one tjs-lang. Never publish files compiled
+this way in a library: they would only work with the exact tjs-lang version you built
+with.</p>
+</li>
+</ul>
+<h3 id="it-is-not-the-shared-runtime">It is not the shared runtime</h3>
+<p>The two are easy to confuse, so to be explicit:</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Shared prelude</th>
+<th>Shared runtime</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>What it is</td>
+<td>the inline runtime&#39;s code, one copy per bundle</td>
+<td>the full <code>tjs-lang/runtime</code>, on <code>globalThis.__tjs</code></td>
+</tr>
+<tr>
+<td>Turned on by</td>
+<td><code>prelude: &#39;import&#39;</code> or <code>sharedPrelude: true</code>, at build time</td>
+<td><code>installRuntime()</code>, at startup</td>
+</tr>
+<tr>
+<td>Changes behaviour?</td>
+<td>no: it is the same code the inline runtime would have been</td>
+<td>adds the flight recorder and the <code>configure()</code> settings</td>
+</tr>
+<tr>
+<td>Declarations built by</td>
+<td>the prelude</td>
+<td>still the inline runtime (or the prelude)</td>
+</tr>
+</tbody></table>
+<p>They are independent. A bundle can use either, both or neither.</p>
+<p>One runtime shared by many separately published TJS libraries is a different problem again,
+and is not shipped. <a href="/shared-runtime/">Shared runtime</a> is a proposal for after 1.0: a small
+runtime package versioned by its shape and taken as a peer dependency.</p>
+<h2 id="which-to-use-when">Which to use when</h2>
+<table>
+<thead>
+<tr>
+<th>Situation</th>
+<th>Use</th>
+<th>Why</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Publishing a library</td>
+<td>the inline runtime (the default)</td>
+<td>consumers need no setup and no matching tjs-lang version</td>
+</tr>
+<tr>
+<td>An app or a test suite that wants one error history</td>
+<td><code>installRuntime()</code> at startup, before TJS modules load</td>
+<td>one <code>__tjs.errors()</code> for the whole program</td>
+</tr>
+<tr>
+<td>A large bundle of many TJS modules</td>
+<td>measure <code>sharedPrelude: true</code></td>
+<td>smaller raw bundle when there are many modules; larger when there are few</td>
+</tr>
+<tr>
+<td>Debugging a refused call</td>
+<td><code>configure({ throwTypeErrors: true })</code> or <code>configure({ callStacks: true })</code></td>
+<td>stop at the failing call, or see how the program got there</td>
+</tr>
+<tr>
+<td>Seeing refused calls without stopping</td>
+<td><code>configure({ logTypeErrors: true })</code></td>
+<td>every type error on the console</td>
+</tr>
+<tr>
+<td>Production</td>
+<td>the defaults, with <code>trackErrors</code> left on</td>
+<td>recording costs nothing until something fails</td>
+</tr>
+</tbody></table>
+<p>This is the last chapter of the language part. The <a href="/TJS-SYNTAX/">TJS Syntax Reference</a> has
+every construct in one place, for looking things up from here on.</p>
+
+  </article>
+  <nav class="doc-nav" aria-label="Documentation">
+  <ul>
+    <li><a class="doc-link" href="../">TJS Platform</a></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-learn-to-program" aria-label="Learn to Program"></button><a class="doc-link" href="../learn-to-program/">Learn to Program</a></div>
+    <ul id="tosi-nav-learn-to-program">
+      <li><a class="doc-link" href="../how-this-book-works/">How This Book Works</a></li>
+      <li><a class="doc-link" href="../hello-screen/">Hello, Screen</a></li>
+      <li><a class="doc-link" href="../values-and-names/">Values and Names</a></li>
+      <li><a class="doc-link" href="../functions/">Functions</a></li>
+      <li><a class="doc-link" href="../checking-your-work/">Checking Your Work</a></li>
+      <li><a class="doc-link" href="../decisions/">Decisions</a></li>
+      <li><a class="doc-link" href="../repetition/">Repetition</a></li>
+      <li><a class="doc-link" href="../lists/">Lists</a></li>
+      <li><a class="doc-link" href="../things-with-parts/">Things with Parts</a></li>
+      <li><a class="doc-link" href="../responding-to-the-reader/">Responding to the Reader</a></li>
+      <li><a class="doc-link" href="../when-things-go-wrong/">When Things Go Wrong</a></li>
+      <li><a class="doc-link" href="../things-that-take-time/">Things That Take Time</a></li>
+      <li><a class="doc-link" href="../a-calculator/">A Calculator</a></li>
+      <li><a class="doc-link" href="../recursion/">Recursion</a></li>
+      <li><a class="doc-link" href="../time-and-events/">Time and Events</a></li>
+      <li><a class="doc-link" href="../tetris/">Tetris</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs" aria-label="TJS: Typed JavaScript"></button><a class="doc-link" href="../tjs/">TJS: Typed JavaScript</a></div>
+    <ul id="tosi-nav-tjs">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-examples" aria-label="TJS Interactive Examples"></button><a class="doc-link" href="../tjs-examples/">TJS Interactive Examples</a></div>
+      <ul id="tosi-nav-tjs-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-featured" aria-label="Featured"></button><a class="doc-link" href="../tjs-featured/">Featured</a></div>
+        <ul id="tosi-nav-tjs-featured">
+          <li><a class="doc-link" href="../wasm-starfield/">Starfield</a></li>
+          <li><a class="doc-link" href="../tjs-grammar-demo/">TJS Grammar Reference</a></li>
+          <li><a class="doc-link" href="../wasm-vector-search/">Vector Search Benchmark</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-basics" aria-label="Basics"></button><a class="doc-link" href="../tjs-basics/">Basics</a></div>
+        <ul id="tosi-nav-tjs-basics">
+          <li><a class="doc-link" href="../hello-tjs/">Hello TJS</a></li>
+          <li><a class="doc-link" href="../required-vs-optional/">Required vs Optional</a></li>
+          <li><a class="doc-link" href="../object-types/">Object Types</a></li>
+          <li><a class="doc-link" href="../array-types/">Array Types</a></li>
+          <li><a class="doc-link" href="../given-dispatch/">Control Flow: given</a></li>
+          <li><a class="doc-link" href="../dictionary-defaults-example/">Dictionary Defaults</a></li>
+          <li><a class="doc-link" href="../const-and-bang/">const! and Bang Access</a></li>
+          <li><a class="doc-link" href="../honest-equality/">Honest Equality</a></li>
+          <li><a class="doc-link" href="../polymorphic-functions/">Polymorphic Functions</a></li>
+          <li><a class="doc-link" href="../js-footgun-fixes/">JS Footgun Fixes</a></li>
+          <li><a class="doc-link" href="../polymorphic-constructors/">Polymorphic Constructors</a></li>
+          <li><a class="doc-link" href="../safety-validation/">Safety &amp; Validation</a></li>
+          <li><a class="doc-link" href="../better-classes/">Better Classes</a></li>
+          <li><a class="doc-link" href="../local-extensions/">Local Class Extensions</a></li>
+          <li><a class="doc-link" href="../safer-code/">What .tjs Refuses</a></li>
+          <li><a class="doc-link" href="../built-in-types/">Built-in Types and Dates</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-patterns" aria-label="Patterns"></button><a class="doc-link" href="../tjs-patterns/">Patterns</a></div>
+        <ul id="tosi-nav-tjs-patterns">
+          <li><a class="doc-link" href="../running-tjs/">Running TJS: Files, the CLI and Bundlers</a></li>
+          <li><a class="doc-link" href="../higher-order-functions/">Higher-Order Functions</a></li>
+          <li><a class="doc-link" href="../async-functions/">Async Functions</a></li>
+          <li><a class="doc-link" href="../error-handling/">Error Handling</a></li>
+          <li><a class="doc-link" href="../error-history/">Flight Recorder</a></li>
+          <li><a class="doc-link" href="../schema-validation/">Types at Runtime</a></li>
+          <li><a class="doc-link" href="../date-formatting-with-import/">Date Formatting (with import)</a></li>
+          <li><a class="doc-link" href="../local-module-imports/">Local Module Imports</a></li>
+          <li><a class="doc-link" href="../lodash-utilities-with-import/">Lodash Utilities (with import)</a></li>
+          <li><a class="doc-link" href="../wasm-basics/">Inline WASM</a></li>
+          <li><a class="doc-link" href="../wasm-simd/">WASM SIMD</a></li>
+          <li><a class="doc-link" href="../wasm-memory/">WASM Memory</a></li>
+          <li><a class="doc-link" href="../wasm-functions/">WASM Functions (reusable kernels)</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-advanced" aria-label="Advanced"></button><a class="doc-link" href="../tjs-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-tjs-advanced">
+          <li><a class="doc-link" href="../the-universal-endpoint/">The Universal Endpoint</a></li>
+          <li><a class="doc-link" href="../inline-tests-test-private-functions/">Inline Tests: Test Private Functions</a></li>
+          <li><a class="doc-link" href="../predicate-types/">Predicate Types</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-fullstack" aria-label="Full Stack"></button><a class="doc-link" href="../tjs-fullstack/">Full Stack</a></div>
+        <ul id="tosi-nav-tjs-fullstack">
+          <li><a class="doc-link" href="../full-stack-demo-user-service/">Full-Stack Demo: User Service</a></li>
+          <li><a class="doc-link" href="../full-stack-demo-client-app/">Full-Stack Demo: Client App</a></li>
+          <li><a class="doc-link" href="../full-stack-demo-todo-api/">Full-Stack Demo: Todo API</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-unbundled" aria-label="Unbundled"></button><a class="doc-link" href="../tjs-unbundled/">Unbundled</a></div>
+        <ul id="tosi-nav-tjs-unbundled">
+          <li><a class="doc-link" href="../react-todo-comparison/">React Todo (Comparison)</a></li>
+          <li><a class="doc-link" href="../tosijs-todo/">tosijs Todo App</a></li>
+          <li><a class="doc-link" href="../cdn-hints/">CDN Hints (overriding the default)</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-wasmlib" aria-label="WASM Libraries"></button><a class="doc-link" href="../tjs-wasmlib/">WASM Libraries</a></div>
+        <ul id="tosi-nav-tjs-wasmlib">
+          <li><a class="doc-link" href="../wasm-library-author/">WASM Library: SIMD Linalg</a></li>
+          <li><a class="doc-link" href="../wasm-library-consumer/">Using a WASM Library</a></li>
+        </ul></li>
+      </ul></li>
+      <li><a class="doc-link" href="../DOCS-TJS/">TJS: Typed JavaScript</a></li>
+      <li><a class="doc-link" href="../TJS-FOR-JS/">TJS for JavaScript Programmers</a></li>
+      <li><a class="doc-link" href="../footguns/">JS Footguns That TJS Quietly Fixes</a></li>
+      <li><a class="doc-link" href="../DOCS-WASM/">WASM in TJS</a></li>
+      <li><a class="doc-link" href="../WASM-QUICKSTART/">WASM Quick Start</a></li>
+      <li><a class="doc-link" href="../playground-imports/">Import Resolver</a></li>
+      <li><a class="doc-link" href="../tosijs-schema/">Context: Working with tosijs-schema</a></li>
+      <li><a class="doc-link" href="../performance/">TJS Performance Guide</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs" aria-label="AJS: Code That Travels to Data"></button><a class="doc-link" href="../ajs/">AJS: Code That Travels to Data</a></div>
+    <ul id="tosi-nav-ajs">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-writing-agents" aria-label="Writing Agents"></button><a class="doc-link" href="../writing-agents/">Writing Agents</a></div>
+      <ul id="tosi-nav-writing-agents">
+        <li><a class="doc-link" href="../ajs-first-agent/">A First Agent</a></li>
+        <li><a class="doc-link" href="../ajs-values/">Values and Expressions</a></li>
+        <li><a class="doc-link" href="../ajs-calling-atoms/">Calling Atoms</a></li>
+        <li><a class="doc-link" href="../ajs-control-flow/">Decisions, Loops and Helpers</a></li>
+        <li><a class="doc-link" href="../ajs-errors/">When Things Fail</a></li>
+        <li><a class="doc-link" href="../ajs-contracts/">Contracts</a></li>
+        <li><a class="doc-link" href="../ajs-limits/">Limits</a></li>
+      </ul></li>
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-examples" aria-label="AJS Examples"></button><a class="doc-link" href="../ajs-examples/">AJS Examples</a></div>
+      <ul id="tosi-nav-ajs-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-featured" aria-label="Start Here: Two AJS Examples"></button><a class="doc-link" href="../ajs-featured/">Start Here: Two AJS Examples</a></div>
+        <ul id="tosi-nav-ajs-featured">
+          <li><a class="doc-link" href="../llm-api-data/">LLM + API Data</a></li>
+          <li><a class="doc-link" href="../fuel-limits/">Fuel Limits</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-basics" aria-label="Basics"></button><a class="doc-link" href="../ajs-basics/">Basics</a></div>
+        <ul id="tosi-nav-ajs-basics">
+          <li><a class="doc-link" href="../hello-world/">Hello World</a></li>
+          <li><a class="doc-link" href="../math-operations/">Math Operations</a></li>
+          <li><a class="doc-link" href="../conditional-logic/">Conditional Logic</a></li>
+          <li><a class="doc-link" href="../loop-filter/">Loop &amp; Filter</a></li>
+          <li><a class="doc-link" href="../string-processing/">String Processing</a></li>
+          <li><a class="doc-link" href="../json-processing/">JSON Processing</a></li>
+          <li><a class="doc-link" href="../ajs-error-handling/">Error Handling</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-api" aria-label="Agents that call APIs"></button><a class="doc-link" href="../ajs-api/">Agents that call APIs</a></div>
+        <ul id="tosi-nav-ajs-api">
+          <li><a class="doc-link" href="../weather-api/">Weather API</a></li>
+          <li><a class="doc-link" href="../itunes-search/">iTunes Search</a></li>
+          <li><a class="doc-link" href="../github-repos/">GitHub Repos</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-llm" aria-label="LLMs"></button><a class="doc-link" href="../ajs-llm/">LLMs</a></div>
+        <ul id="tosi-nav-ajs-llm">
+          <li><a class="doc-link" href="../llm-chat/">LLM Chat</a></li>
+          <li><a class="doc-link" href="../llm-summarizer/">LLM Summarizer</a></li>
+          <li><a class="doc-link" href="../llm-structured-output/">LLM Structured Output</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-advanced" aria-label="Advanced"></button><a class="doc-link" href="../ajs-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-ajs-advanced">
+          <li><a class="doc-link" href="../llm-with-tool/">LLM with Tool</a></li>
+          <li><a class="doc-link" href="../multi-agent-pipeline/">Multi-Agent Pipeline</a></li>
+          <li><a class="doc-link" href="../vision-ocr/">Vision: OCR</a></li>
+          <li><a class="doc-link" href="../vision-classification/">Vision: Classification</a></li>
+          <li><a class="doc-link" href="../llm-code-solver/">LLM Code Solver</a></li>
+          <li><a class="doc-link" href="../llm-code-generator/">LLM Code Generator</a></li>
+        </ul></li>
+      </ul></li>
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-embedding-the-vm" aria-label="Embedding the VM"></button><a class="doc-link" href="../embedding-the-vm/">Embedding the VM</a></div>
+      <ul id="tosi-nav-embedding-the-vm">
+        <li><a class="doc-link" href="../ajs-host/">Embedding the AJS VM</a></li>
+        <li><a class="doc-link" href="../ajs-capabilities/">Capabilities and Custom Atoms</a></li>
+        <li><a class="doc-link" href="../safe-eval/">Safe Eval</a></li>
+        <li><a class="doc-link" href="../ajs-sandbox/">The Sandbox</a></li>
+      </ul></li>
+      <li><a class="doc-link" href="../vm-budgets/">VM budgets: fuel, memory and boundary limits</a></li>
+      <li><a class="doc-link" href="../ajs-native-vm/">AJS Native VM (Rust → wasm): the planned 1.0 VM</a></li>
+      <li><a class="doc-link" href="../pattern/">Pattern: the planned replacement for regex in AJS</a></li>
+      <li><a class="doc-link" href="../universal-endpoint/">The universal endpoint: isomorphic atoms, one security model</a></li>
+      <li><a class="doc-link" href="../runtime/">seq (Sequence)</a></li>
+      <li><a class="doc-link" href="../ajs-llm-prompt/">AJS LLM System Prompt</a></li>
+      <li><a class="doc-link" href="../index/">Store Module</a></li>
+      <li><a class="doc-link" href="../patterns/">AJS Patterns</a></li>
+      <li><a class="doc-link" href="../interface/">Store Interface</a></li>
+      <li><a class="doc-link" href="../memory/">In-Memory Store</a></li>
+      <li><a class="doc-link" href="../indexeddb/">IndexedDB Store</a></li>
+      <li><a class="doc-link" href="../ajs-lean-spec/">A Lean 4 specification of the AJS VM</a></li>
+      <li><a class="doc-link" href="../CONTEXT/">The AJS VM: Technical Context</a></li>
+      <li><a class="doc-link" href="../DOCS-AJS/">The AJS Language</a></li>
+      <li><a class="doc-link" href="../ajs-atoms/">Atom Reference</a></li>
+      <li><a class="doc-link" href="../mlx-setup/">Local models with MLX</a></li>
+      <li><a class="doc-link" href="../lm-studio-setup/">Running a local model (LM Studio)</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-typescript-good-bad-ugly" aria-label="TypeScript: The Good, the Bad, and the Ugly"></button><a class="doc-link" href="../typescript-good-bad-ugly/">TypeScript: The Good, the Bad, and the Ugly</a></div>
+    <ul id="tosi-nav-typescript-good-bad-ugly">
+      <li><a class="doc-link" href="../tjs-vs-typescript/">TJS vs TypeScript vs JavaScript</a></li>
+      <li><a class="doc-link" href="../generic-dts-design/">Generic .d.ts Emission: Design Notes</a></li>
+      <li><a class="doc-link" href="../postmortem-ts-emitter/">Post-mortem: we spent nearly eight months testing TypeScript's compiler</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-TJS-FOR-TS" aria-label="TJS for TypeScript Programmers"></button><a class="doc-link" href="../TJS-FOR-TS/">TJS for TypeScript Programmers</a></div>
+    <ul id="tosi-nav-TJS-FOR-TS">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-examples" aria-label="TypeScript Examples"></button><a class="doc-link" href="../ts-examples/">TypeScript Examples</a></div>
+      <ul id="tosi-nav-ts-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-intro" aria-label="Introduction"></button><a class="doc-link" href="../ts-intro/">Introduction</a></div>
+        <ul id="tosi-nav-ts-intro">
+          <li><a class="doc-link" href="../ts-hello-typescript/">Hello TypeScript</a></li>
+          <li><a class="doc-link" href="../ts-multiple-functions/">Multiple Functions</a></li>
+          <li><a class="doc-link" href="../ts-type-transformation/">Type Transformation</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-validation" aria-label="Validation"></button><a class="doc-link" href="../ts-validation/">Validation</a></div>
+        <ul id="tosi-nav-ts-validation">
+          <li><a class="doc-link" href="../ts-runtime-validation/">Runtime Validation</a></li>
+          <li><a class="doc-link" href="../ts-object-validation/">Object Validation</a></li>
+          <li><a class="doc-link" href="../ts-optional-parameters/">Optional Parameters</a></li>
+          <li><a class="doc-link" href="../ts-embedded-tests/">Embedded Tests</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-patterns" aria-label="Patterns"></button><a class="doc-link" href="../ts-patterns/">Patterns</a></div>
+        <ul id="tosi-nav-ts-patterns">
+          <li><a class="doc-link" href="../ts-array-operations/">Arrays: Checking Every Element</a></li>
+          <li><a class="doc-link" href="../ts-nested-objects/">Nested Objects</a></li>
+          <li><a class="doc-link" href="../ts-union-types/">Union Types</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-advanced" aria-label="Advanced"></button><a class="doc-link" href="../ts-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-ts-advanced">
+          <li><a class="doc-link" href="../ts-generic-functions/">Generic Functions</a></li>
+          <li><a class="doc-link" href="../ts-async-functions/">Async Functions</a></li>
+          <li><a class="doc-link" href="../ts-classes/">Classes</a></li>
+          <li><a class="doc-link" href="../ts-the-full-picture/">The Full Picture: an order handler end to end</a></li>
+        </ul></li>
+      </ul></li>
+      <li><a class="doc-link" href="../ts-converting-a-project/">Converting a TypeScript Project</a></li>
+      <li><a class="doc-link" href="../ts-json-boundary/">Validating JSON at the Boundary</a></li>
+      <li><a class="doc-link" href="../ts-publishing-a-library/">Publishing a TJS Library to TypeScript</a></li>
+      <li><a class="doc-link" href="../ts-from-zod/">Replacing Zod, io-ts and Ajv</a></li>
+      <li><a class="doc-link" href="../ts-build-and-tooling/">Build, CI and Editors</a></li>
+      <li><a class="doc-link" href="../going-back/">Going Back</a></li>
+    </ul></li>
+    <li class="nav-branch -open"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="true" aria-controls="tosi-nav-the-tjs-language" aria-label="The TJS Language"></button><a class="doc-link" href="../the-tjs-language/">The TJS Language</a></div>
+    <ul id="tosi-nav-the-tjs-language">
+      <li><a class="doc-link" href="../why-tjs/">Why TJS</a></li>
+      <li><a class="doc-link" href="../declarations/">Declarations</a></li>
+      <li><a class="doc-link" href="../dictionary-defaults/">Dictionary Defaults</a></li>
+      <li><a class="doc-link" href="../type-identity/">Type identity: who answers "does this value satisfy this type?"</a></li>
+      <li><a class="doc-link" href="../runtime-fusion/">Runtime fusion: what may be shared between TJS modules, and what may not</a></li>
+      <li><a class="doc-link" href="../type-system-north-star/">North star: JSON-Schema + predicates as the single source of truth for types</a></li>
+      <li><a class="doc-link" href="../shared-runtime/">One runtime for many TJS libraries (proposed spike, after 1.0)</a></li>
+      <li><a class="doc-link" href="../predicate-source-format/">The $predicate Source Format</a></li>
+      <li><a class="doc-link" href="../function-predicate-design/">FunctionPredicate: Design Notes</a></li>
+      <li><a class="doc-link" href="../case-study-switch/">Case study: fixing switch</a></li>
+      <li><a class="doc-link" href="../types-by-example/">Types by Example</a></li>
+      <li><a class="doc-link" href="../parser-primitives/">Small parsers for the TJS preprocessor</a></li>
+      <li><a class="doc-link" href="../ambient-contracts/">Ambient Contracts — probe reality, derive verified predicate contracts</a></li>
+      <li><a class="doc-link" href="../native-engine-integration/">Native Engine Integration: TJS in V8 or JavaScriptCore</a></li>
+      <li><a class="doc-link" href="../classes-and-dispatch/">Classes and Dispatch</a></li>
+      <li><a class="doc-link" href="../safety-markers/">Safety and Validation</a></li>
+      <li><a class="doc-link" href="../defaults/">Dictionary Defaults</a></li>
+      <li><a class="doc-link" href="../equality/">Equality and the Footguns TJS Removes</a></li>
+      <li><a class="doc-link" href="../errors-as-values/">Errors as Values</a></li>
+      <li><a class="doc-link" href="../testing/">Testing</a></li>
+      <li><a class="doc-link" href="../modules-and-imports/">Modules and Imports</a></li>
+      <li><a class="doc-link" href="../inline-wasm/">Inline WebAssembly</a></li>
+      <li><a class="doc-link current" href="../runtime-configuration/" aria-current="page">The Runtime</a></li>
+      <li><a class="doc-link" href="../TJS-SYNTAX/">TJS Syntax Reference</a></li>
+      <li><a class="doc-link" href="../PRINCIPLES/">Design Principles &amp; Invariants</a></li>
+    </ul></li>
+    <li><a class="doc-link" href="../for-programmers/">For Programmers</a></li>
+    <li><a class="doc-link" href="../CHANGELOG/">Changelog</a></li>
+    <li><a class="doc-link" href="../PLAN/">TJS Roadmap</a></li>
+    <li><a class="doc-link" href="../ASSUMPTIONS/">Assumptions ledger</a></li>
+    <li><a class="doc-link" href="../MANIFESTO-BUILDER/">Applied Laziness: The "Zero-Infrastructure" Stack</a></li>
+    <li><a class="doc-link" href="../MANIFESTO-ENTERPRISE/">Governance: Safe Execution of Untrusted Logic</a></li>
+    <li><a class="doc-link" href="../benchmarks/">TJS Benchmarks</a></li>
+  </ul>
+  </nav>
+
+  </tosi-doc-system>
+  <script type="module" src="../hydrate-4tnhr4z5.js"></script>
+</body>
+</html>

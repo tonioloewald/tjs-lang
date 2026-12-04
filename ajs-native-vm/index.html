@@ -1,0 +1,660 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script>
+    document.documentElement.classList.add('tosi-js')
+    document.addEventListener('click', function (e) {
+      if (customElements.get('tosi-doc-system')) return
+      var b = e.target.closest && e.target.closest('.doc-nav .nav-toggle')
+      if (!b) return
+      var open = b.closest('.nav-branch').classList.toggle('-open')
+      b.setAttribute('aria-expanded', String(open))
+    })
+    try {
+      var p = JSON.parse(localStorage.getItem('tosi-doc-system-prefs') || '{}')
+      var t = p.theme || 'system'
+      if (t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches))
+        document.documentElement.classList.add('darkmode')
+      if (p.highContrast) document.documentElement.classList.add('high-contrast')
+      if (p.style && /^[a-z-]+$/.test(p.style))
+        document.documentElement.classList.add('tosi-style-' + p.style)
+    } catch (e) {}
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="../doc-system.css?v=5c6405a5c87c" data-tosi-doc-system />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Aleo:ital,wght@0,100..900;1,100..900&amp;family=Spline+Sans+Mono:ital,wght@0,300..700;1,300..700&amp;display=swap" />
+  <title>AJS Native VM (Rust → wasm): the planned 1.0 VM — tjs-lang</title>
+  <meta name="description" content="Design note, not a guide: it records the plan for a second AJS VM, written in Rust and compiled to WebAssembly, that is meant to replace the JavaScript VM…" />
+  <link rel="canonical" href="https://tjs.tosijs.net/ajs-native-vm/" />
+  <link rel="alternate" type="text/markdown" href="index.md" title="AJS Native VM (Rust → wasm): the planned 1.0 VM — tjs-lang (markdown)" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="tjs-lang" />
+  <meta property="og:title" content="AJS Native VM (Rust → wasm): the planned 1.0 VM — tjs-lang" />
+  <meta property="og:description" content="Design note, not a guide: it records the plan for a second AJS VM, written in Rust and compiled to WebAssembly, that is meant to replace the JavaScript VM…" />
+  <meta property="og:url" content="https://tjs.tosijs.net/ajs-native-vm/" />
+  <meta property="og:image" content="https://tjs.tosijs.net/tjs-lang-512.png" />
+  <meta property="og:image:width" content="512" />
+  <meta property="og:image:height" content="512" />
+  <meta property="og:image:alt" content="AJS Native VM (Rust → wasm): the planned 1.0 VM — tjs-lang" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:image" content="https://tjs.tosijs.net/tjs-lang-512.png" />
+  <meta name="twitter:image:alt" content="AJS Native VM (Rust → wasm): the planned 1.0 VM — tjs-lang" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"AJS Native VM (Rust → wasm): the planned 1.0 VM","description":"Design note, not a guide: it records the plan for a second AJS VM, written in Rust and compiled to WebAssembly, that is meant to replace the JavaScript VM…","url":"https://tjs.tosijs.net/ajs-native-vm/","inLanguage":"en","image":"https://tjs.tosijs.net/tjs-lang-512.png","dateModified":"2026-11-14T03:46:06+02:00","author":{"@type":"Person","name":"Tonio Loewald"},"isPartOf":{"@type":"WebSite","name":"tjs-lang","url":"https://tjs.tosijs.net/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"AJS: Code That Travels to Data","item":"https://tjs.tosijs.net/ajs/"},{"@type":"ListItem","position":2,"name":"AJS Native VM (Rust → wasm): the planned 1.0 VM","item":"https://tjs.tosijs.net/ajs-native-vm/"}]}</script>
+  <link rel="icon" href="../favicon.svg" />
+<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+<meta name="theme-color" content="#3ea9f5" />
+<style>.logo-mark{border-radius:6px;box-shadow:0 0 0 2px #fff}</style><script>globalThis.__TJS_LOCAL_BASE="/tjs/"</script><script>globalThis.__TOSI_EXAMPLE_POLICY="opt-in"</script><script>globalThis.__TOSI_DIALECTS=["ajs"]</script><script>globalThis.__TOSI_IMPORT_RESOLVER={"prefix":"/lib/","workerUrl":"/import-resolver-worker.js","reloadOnFirstInstall":false}</script>
+</head>
+<body>
+  <tosi-doc-system docs="../docs.json?v=c6ba1fae5700" config="{&quot;projectName&quot;:&quot;tjs-lang&quot;,&quot;projectLinks&quot;:{&quot;github&quot;:&quot;https://github.com/tonioloewald/tjs-lang&quot;,&quot;npm&quot;:&quot;https://www.npmjs.com/package/tjs-lang&quot;},&quot;logo&quot;:&quot;/favicon.svg&quot;,&quot;bookVolumes&quot;:&quot;/epub-volumes.json&quot;,&quot;ebooks&quot;:[{&quot;title&quot;:&quot;tjs-lang&quot;,&quot;url&quot;:&quot;/tjs-lang.epub&quot;},{&quot;title&quot;:&quot;AJS and Safe Eval&quot;,&quot;url&quot;:&quot;/tjs-lang-ajs.epub&quot;},{&quot;title&quot;:&quot;The TJS Programming Language&quot;,&quot;url&quot;:&quot;/tjs-lang-language.epub&quot;},{&quot;title&quot;:&quot;TypeScript: The Good, the Bad, and the Ugly&quot;,&quot;url&quot;:&quot;/tjs-lang-ts.epub&quot;}]}">
+  <article class="doc-content" data-doc="ajs-native-vm.md">
+<!--{"parent": "ajs.md", "order": 6, "book": ["default"]}-->
+<!-- TODO review --><h1 id="ajs-native-vm-rust--wasm-the-planned-10-vm">AJS Native VM (Rust → wasm): the planned 1.0 VM</h1>
+<p>This is a design note, not a guide: it records the plan for a second AJS VM, written in Rust and
+compiled to WebAssembly, that is meant to replace the JavaScript VM on the untrusted path for 1.0.
+Nothing described here ships today.</p>
+<p>&quot;The untrusted path&quot; means every place the VM runs code its host did not write: <code>vm.run</code> on a
+guest AST (<code>tjs-lang/vm</code> and <code>tjs-lang/vm-ast</code>), <code>Eval</code> and <code>SafeFunction</code> (<code>tjs-lang/eval</code>, the
+safe replacements for <code>eval</code> and <code>new Function</code>), on the client and on the server.</p>
+<h2 id="what-this-means-for-you-today">What this means for you today</h2>
+<p>If you embed the VM, four things follow from this plan:</p>
+<ul>
+<li><strong>Stored ASTs stay runnable.</strong> Every AST carries a format version at its root, <code>$ajs</code> (see
+<a href="#2-version-the-ast">constraint 2</a>). The native VM is planned to read both formats in use, v2
+(what the transpiler writes) and v1 (what the builder writes, and every AST with no <code>$ajs</code>
+field), so persisting ASTs is safe.</li>
+<li><strong>Custom atoms return plain data.</strong> An atom must return JSON data plus <code>Date</code>, never a host
+object or function. Since 0.14 the membrane (the copy-and-check step every value goes through
+between host and guest) already refuses anything else, so an atom&#39;s return values will not
+break on the native VM. How a host registers and calls atoms there is not settled yet; see
+<a href="#open-questions">Open questions</a>.</li>
+<li><strong>Prefer <code>tjs-lang/vm-ast</code>.</strong> It takes an AST and contains no parser, so no source text, and no
+parser defect, ever reaches the sandbox. The native VM implements that same contract; see
+<a href="#relationship-to-tjs-langvm-ast">the next section</a>.</li>
+<li><strong>Plan for CSP.</strong> If you run under a strict Content Security Policy, <code>script-src</code> will need
+<code>&#39;wasm-unsafe-eval&#39;</code> once the native VM lands; see <a href="#known-regression-csp">Known regression: CSP</a>.</li>
+</ul>
+<h2 id="relationship-to-tjs-langvm-ast">Relationship to <code>tjs-lang/vm-ast</code></h2>
+<p><code>tjs-lang/vm-ast</code>, shipped in 0.14.0, is the first step of this plan, taken for independent
+reasons. It is the AST-only VM: no parser and no acorn, 137 KB raw against 324 KB for
+<code>tjs-lang/vm</code> (<code>dist/tjs-vm-ast.js</code> vs <code>dist/tjs-vm.js</code>, unminified, measured 2026-11-06). It
+already makes <strong>&quot;the VM accepts an AST, not source&quot;</strong> a supported contract with real consumers.
+The Rust VM would implement that contract rather than a new one, which removes the riskiest part
+of a swap: persuading callers to change how they invoke the VM.</p>
+<h2 id="status">Status</h2>
+<p><strong>Decided: critical path for 1.0, after 0.14 ships and Pattern lands</strong> (Pattern is the planned
+replacement for regex in AJS, a grammar built as data; see <a href="/pattern/">Pattern</a>). The JS VM
+finishes 0.14; the Rust/wasm VM is the next VM workstream, with the JS VM as its conformance
+reference until it replaces it on the untrusted path.</p>
+<p><strong>Why now:</strong> in a VM written in JavaScript and running inside JavaScript, every host builtin a
+guest can reach does work the VM did not do itself: type coercion, <code>structuredClone</code>,
+<code>JSON.stringify</code>, the host regex engine. Each one has to be found, given a size limit and charged
+fuel, one at a time; and guest values that are host objects bring prototypes, getters and live
+references in both directions. Reviews kept finding one more such place, and each fix exposed a
+variant of itself (most blockers in the thirty-one 0.14.0-rc.2 review rounds were
+this one class). That is the second of the <a href="#triggers-for-making-this-critical-path">triggers</a>
+below, and it has fired. In wasm the VM owns its allocator and its value representation, so
+&quot;charged before it allocates&quot; and &quot;nothing live crosses&quot; hold for the whole VM at once, and the VM
+is isolated from ordinary JavaScript.</p>
+<p>Expected side benefit: throughput, because metering stops being a check at every one of those
+places. To be measured in the phase-1 spike against the JS VM, not assumed: capability crossings
+and string conversion at the boundary cost something the JS VM does not pay.</p>
+<p><strong>Why not go native for TJS too?</strong> That would mean forking V8 or JavaScriptCore, and it is
+decided against. TJS works within the JavaScript ecosystem and influences it; it does not replace
+it. AJS is different: it is the untrusted-code path, and that is where a second implementation
+earns its keep.</p>
+<h2 id="thesis">Thesis</h2>
+<p>Executing the AST natively, with no JavaScript invoked at all, removes whole classes of sandbox
+risk rather than mitigating them. A Rust VM compiled to wasm can run in the browser, Bun, Node,
+wasmtime and Postgres, and can serve as the client-side engine for <code>Eval</code>/<code>SafeFunction</code>. So the
+end state is <strong>one VM</strong>, not two, unless a JS fallback is kept for strict CSP
+(<a href="#known-regression-csp">see below</a>).</p>
+<h2 id="what-changes-categorically">What changes categorically</h2>
+<ul>
+<li><strong>No JS object model in the guest.</strong> Guest values live in an arena the host never shares: no
+prototype chain, no getters, no <code>__proto__</code>/<code>constructor</code>/<code>prototype</code> blocklist. Today the
+membrane inspects each property descriptor of a host value to build its copy; in the native VM
+a value crosses as an encoded byte buffer the VM decodes into its own arena, so nothing else can
+cross. The encoding is not chosen yet (see <a href="#open-questions">Open questions</a>).</li>
+<li><strong>Parser leaves the trust path.</strong> The VM accepts only ASTs. The 0.13.7 class of bug cannot
+recur: transpiling untrusted source ran part of it, because a <code>test</code> block in the source was
+executed with <code>new Function</code> while the AST was being built (see CHANGELOG.md, 0.13.7). With no
+parser in the VM, the attack surface is the AST validator plus the interpreter.</li>
+<li><strong>ReDoS stays gone as a category.</strong> Since 0.14 the JS VM runs guest regexes on its own
+linear-time engine (<code>src/vm/regex.ts</code>); the native VM keeps that property with a linear Rust
+engine (<code>regex</code>/<code>regex-lite</code>) instead of a port.</li>
+<li><strong>JS-engine JIT bugs no longer apply to guest execution.</strong> Today guest programs drive the host
+engine&#39;s JIT-compiled code, so a bug in V8&#39;s or JavaScriptCore&#39;s JIT is reachable from a guest,
+and nothing in the JS VM defends against it. Under the native VM, guest execution is wasm.</li>
+</ul>
+<h2 id="what-merely-moves">What merely moves</h2>
+<ul>
+<li>Capabilities still cross into a JS host; the boundary shrinks to a byte buffer but remains.</li>
+<li>Timing side channels: still shared-process. Only process isolation addresses these.</li>
+<li><strong>Memory safety is the trade to watch.</strong> JS gave it for free. The VM must be Rust with <code>unsafe</code>
+forbidden, compiled to wasm so the wasm sandbox catches what the Rust misses. C/C++ would swap
+JIT bugs for buffer overflows, which is worse.</li>
+</ul>
+<h2 id="known-regression-csp">Known regression: CSP</h2>
+<p><code>WebAssembly.instantiate</code> is blocked under a strict <code>script-src</code> unless <code>&#39;wasm-unsafe-eval&#39;</code> (or
+<code>&#39;unsafe-eval&#39;</code>) is granted. <code>Eval</code> exists so that you never have to grant <code>&#39;unsafe-eval&#39;</code>; the
+native VM needs the narrower <code>&#39;wasm-unsafe-eval&#39;</code> instead. Whether to document that requirement
+or keep the JS VM as a fallback for locked-down contexts is an <a href="#open-questions">open question</a>.</p>
+<h2 id="architecture-sketch">Architecture sketch</h2>
+<ul>
+<li><strong>Input:</strong> versioned JSON AST only, v1 and v2. No source. Validation before execution.</li>
+<li><strong>Execution:</strong> resumable step machine. On a capability call the VM returns
+<code>{ suspended, atom, args }</code>; the host awaits the capability and calls <code>resume</code>. This avoids
+JSPI and asyncify (the wasm mechanisms that let wasm code wait on a JavaScript promise), so
+behaviour is identical on every host. A suspended VM is also serializable: it can be
+checkpointed, migrated and replayed, which suits the <a href="/error-history/">flight recorder</a> (the
+runtime&#39;s record of what went wrong, kept for after the fact).</li>
+<li><strong>Fuel, quotas, heap ceiling, depth caps (call depth, membrane nesting, schema nesting),
+trace:</strong> ported as they are; semantics must match the JS VM exactly (see
+<a href="#the-two-vm-hazard">the two-VM hazard</a>).</li>
+<li><strong>Atoms:</strong> pure core atoms (<code>seq</code>, <code>varSet</code>, arithmetic and the rest) are implemented inside the
+Rust VM. IO atoms, the core ones (<code>httpFetch</code>, the store and LLM atoms) and every custom atom,
+are host capabilities behind schemas: the VM suspends, the host runs them, and only data
+crosses. Nothing may assume a shared heap.</li>
+<li><strong>tosijs-schema:</strong> atom I/O validation moves into Rust. A schema can carry a <code>$predicate</code>, AJS
+code that decides whether a value is valid (see the
+<a href="/type-system-north-star/">type-system north star</a>), so validating a value can mean running
+AJS: the VM hosts the validator, which hosts the VM. Natural in Rust, but it means a Rust
+implementation of tosijs-schema&#39;s core comes along. Scope this before starting; it is the
+largest hidden chunk.</li>
+<li><strong>String semantics:</strong> a single VM gets to define them, so UTF-16 <code>.length</code> quirks need not
+survive. They can change only once the JS VM is retired from the untrusted path, or under a new
+AST version; until then the two VMs must agree (see the open question on strings).</li>
+</ul>
+<h2 id="estimates">Estimates</h2>
+<table>
+<thead>
+<tr>
+<th>Component</th>
+<th>Rust lines</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>AST deserializer + validator</td>
+<td>1–2k</td>
+</tr>
+<tr>
+<td>Value model, arena, per-key heap accounting</td>
+<td>2–3k</td>
+</tr>
+<tr>
+<td>Interpreter core, expressions, operator semantics</td>
+<td>2–4k</td>
+</tr>
+<tr>
+<td>Fuel, quotas, depth caps, tracing, suspend/resume</td>
+<td>1–2k</td>
+</tr>
+<tr>
+<td>Builtins (Array/Object/String/Number/Math/JSON/Set/Schema)</td>
+<td>3–5k</td>
+</tr>
+<tr>
+<td>Date subset</td>
+<td>1–2k</td>
+</tr>
+<tr>
+<td>tosijs-schema core</td>
+<td>3–6k</td>
+</tr>
+<tr>
+<td>Host boundary, membrane, atom registry</td>
+<td>1–2k</td>
+</tr>
+<tr>
+<td><strong>Total</strong></td>
+<td><strong>~15–30k + tests</strong></td>
+</tr>
+</tbody></table>
+<p>Reference: QuickJS is ~55k lines of C for full ES2020. AJS forbids most of what makes engines
+large.</p>
+<p><strong>Binary:</strong> 150–300 KB gzipped is realistic, roughly 3–7× today&#39;s <code>tjs-vm-ast.js</code>. Today,
+measured 2026-11-06 with <code>gzip -9</code> on <code>dist/</code>: 43 KB for <code>tjs-vm-ast.js</code>, 63 KB for
+<code>tjs-eval.js</code>, 98 KB for <code>tjs-vm.js</code>. The floor is ~120 KB with <code>opt-level = &quot;z&quot;</code>,
+<code>panic = &quot;abort&quot;</code>, LTO, <code>wasm-opt</code>, <code>regex-lite</code>, a hand-rolled Date subset and an ASCII fast path
+for Unicode. Careless choices (full <code>regex</code>, <code>chrono</code>, ICU-style tables) land at 500+ KB. Whether
+the growth is acceptable is for the phase-1 spike to measure; what it buys is the removal of the
+risk classes above.</p>
+<p><strong>Effort:</strong> the interpreter core is weeks. Builtins, the schema validator and conformance are the
+long tail: months, and mostly specification work.</p>
+<h2 id="the-two-vm-hazard">The two-VM hazard</h2>
+<p>While both VMs exist, semantic divergence is a <strong>security bug</strong>, not a compatibility bug. For
+example: a schema that limits a string&#39;s length is checked on the client by one VM and enforced on
+the server by the other. If the two count length differently (UTF-16 units against code points),
+a value can pass one check and fail the other, so what the client validated is not what the
+server enforces. Fuel costs, error shapes, monadic error values, heap accounting and membrane
+behaviour must agree exactly. Once the Rust VM reaches parity it becomes the reference; the JS VM
+is either held to the conformance suite or retired from the untrusted path.</p>
+<h2 id="constraints-on-10-cheap-now-expensive-later">Constraints on 1.0 (cheap now, expensive later)</h2>
+<p>These are the only things the initial release must do to keep this option open. Status is as of
+0.14.0.</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Constraint</th>
+<th>Status</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>1</td>
+<td>Do not document JS builtin behaviour as AJS&#39;s</td>
+<td>Partly satisfied</td>
+</tr>
+<tr>
+<td>2</td>
+<td>Version the AST</td>
+<td>Done (0.14.0)</td>
+</tr>
+<tr>
+<td>3</td>
+<td>Keep custom atoms opaque to the guest</td>
+<td>Satisfied</td>
+</tr>
+<tr>
+<td>4</td>
+<td>Accumulate golden fixtures</td>
+<td>Started (0.14.0)</td>
+</tr>
+<tr>
+<td>5</td>
+<td>Do not promise that a variable may change type</td>
+<td>Open</td>
+</tr>
+<tr>
+<td>6</td>
+<td>Refuse JS constructs that cost the VM complexity</td>
+<td>Open</td>
+</tr>
+<tr>
+<td>7</td>
+<td>No ambient time or randomness</td>
+<td>Done (0.14.0)</td>
+</tr>
+</tbody></table>
+<h3 id="1-do-not-document-js-builtin-behaviour-as-ajs-behaviour">1. Do not document JS builtin behaviour as AJS behaviour</h3>
+<p><a href="/DOCS-AJS/">The language guide</a> promises little about builtins, but it now documents the regex
+flavour (the VM&#39;s linear engine: no backreferences or lookaround, a fixed flag set). That is a
+conformance obligation the native VM must meet, and a linear Rust engine can. Keep the rest
+unpromised: anything said about string <code>.length</code>, Date formatting or number-to-string becomes an
+obligation too.</p>
+<h3 id="2-version-the-ast">2. Version the AST</h3>
+<p>The root carries <code>$ajs</code>, for example <code>{&quot;$ajs&quot;:2,&quot;op&quot;:&quot;seq&quot;,…}</code>. <code>src/vm/ast-version.ts</code> is the
+single source, and the VM refuses a version it cannot read. The timeline: before 0.14.0 no AST had
+the field; 0.14.0 introduced it, with &quot;absent means 1&quot; as the rule for older ASTs, and in the same
+release shipped v2 (bare strings always literal, explicit references, <code>varAssign</code>, block-scoped
+<code>while</code>). The transpiler writes <code>$ajs: 2</code>; the builder writes an explicit <code>$ajs: 1</code>; the VM reads
+both by version. Tests check that every producer stamps the field and every boundary refuses an
+unknown version.</p>
+<p>The rule this leaves: <strong>never change the AST format without bumping the version.</strong> &quot;Absent means
+1&quot; is unambiguous only because the field arrived before the format first changed; a format change
+without a version bump would make an AST&#39;s meaning unknowable.</p>
+<h3 id="3-keep-custom-atoms-opaque-to-the-guest">3. Keep custom atoms opaque to the guest</h3>
+<p>Satisfied structurally. Every <code>effects: &#39;io&#39;</code> return crosses a membrane that builds its own copy
+of JSON data plus <code>Date</code> and refuses functions, accessors and every other kind, so nothing can
+leak a reference that assumes a shared heap. This is a property of the membrane, not a convention,
+so it cannot rot.</p>
+<h3 id="4-accumulate-golden-fixtures">4. Accumulate golden fixtures</h3>
+<p><code>src/vm/ast-fixtures/v2.json</code> (source → exact emitted AST → result) and <code>v1.json</code> (hand-written v1
+ASTs → the results they must keep producing), checked by <code>src/vm/ast-fixtures.test.ts</code>. They
+caught, by mutation, an <code>m[i]</code> regression the rest of the suite missed. Every fix to AST semantics
+should add one.</p>
+<h3 id="5-do-not-promise-that-a-variable-may-change-type">5. Do not promise that a variable may change type</h3>
+<p>A direction, not yet a rule. If a variable&#39;s type is fixed at its initializer (<code>let n = 0</code> is a
+number for its life; a Set of strings holds strings), every method resolves at transpile time and
+a native VM can store values in slots of known type instead of tagging every value with its type.
+External data (arguments, capability returns) would need an escape type, <code>json</code> (any JSON value),
+narrowed by schema validation before use. Cheap to keep open now: nothing documents re-typing a
+variable, and the guest value domain is already closed data. Expensive later: once programs that
+re-type variables are persisted, the rule can only arrive as a new AST version. (Card #2788.)</p>
+<h3 id="6-refuse-js-constructs-that-cost-the-vm-complexity-or-surface">6. Refuse JS constructs that cost the VM complexity or surface</h3>
+<p>A direction. These are constructs JavaScript linters already ban as bad practice, and every one a
+VM must implement is conformance surface for the native one: <code>for…in</code>/<code>in</code> (prototype walks),
+<code>var</code>/hoisting/<code>arguments</code>, accessors and <code>__proto__</code> in literals, sparse arrays, <code>delete</code>, the
+comma operator, labels, <code>switch</code> fallthrough. The transpiler, which can see the construct, would
+refuse each with an error naming what to write instead. (Card #2789.)</p>
+<h3 id="7-no-ambient-time-or-randomness">7. No ambient time or randomness</h3>
+<p>The guest reads the clock and the random source only through capabilities the host grants:
+<code>capabilities.clock</code> (<code>now()</code>) and <code>capabilities.random</code> (<code>next()</code>), behind <code>Date.now()</code>,
+<code>Date()</code> with no argument, <code>Math.random()</code>, <code>random</code> and <code>uuid</code> (#4091, 0.14.0). The first
+native host, a 3D engine (native tosi-3d), needs to inject its own simulation clock, and a VM
+that read the host&#39;s clock directly would make that impossible. Deciding this before the native
+VM exists keeps the two VMs one contract: neither has ambient time, and a run with a recorded
+clock and a seeded source replays exactly on either.</p>
+<h2 id="phases">Phases</h2>
+<ol start="0">
+<li><strong>Now (no cost):</strong> the constraints above. A short AST specification is to be written as the
+format stabilises; it does not exist yet.</li>
+<li><strong>Spike:</strong> Rust interpreter for the core atoms and expressions, no builtins, driven by the
+golden fixtures. Measure wasm size and suspend/resume ergonomics. Kill or continue.</li>
+<li><strong>Parity:</strong> builtins, Date subset, regex, tosijs-schema core. Full conformance against the JS
+VM. Resolve string semantics.</li>
+<li><strong>Swap:</strong> the Rust VM becomes the <code>Eval</code>/<code>SafeFunction</code> engine on the client and the VM on the
+server. The JS VM is retired from the untrusted path, or kept strictly as a CSP fallback held to
+the conformance suite.</li>
+<li><strong>Hosts:</strong> a wasmtime binary; Postgres via pgrx (the Rust framework for writing Postgres
+extensions), so logic travels to the data, literally; anything else that appears.</li>
+</ol>
+<h2 id="triggers-for-making-this-critical-path">Triggers for making this critical path</h2>
+<p>The second one fired in 0.14.0-rc.2 (see <a href="#status">Status</a>). Kept for the record.</p>
+<ul>
+<li><a href="/universal-endpoint/">Universal endpoints</a> want predicates executed inside Postgres.</li>
+<li>A sandbox issue that is structural to JS-in-JS rather than a bug.</li>
+<li>A consumer needing AJS without a JS host (embedded, edge runtime without JS, agent-local
+execution).</li>
+</ul>
+<h2 id="open-questions">Open questions</h2>
+<ul>
+<li>CSP: document <code>&#39;wasm-unsafe-eval&#39;</code> as a requirement, or keep a JS fallback (two VMs, with the
+hazard above)?</li>
+<li>Host API for atoms: does <code>defineAtom</code> stay as it is, and is the suspend/resume loop hidden
+behind the same <code>vm.run</code> promise? The intent is that embedders do not change how they call the
+VM, but this is not designed yet.</li>
+<li>Boundary encoding: what byte format values cross in (JSON text, or a binary encoding).</li>
+<li>Regex engine: <code>regex-lite</code> (small, linear) or full <code>regex</code> (Unicode classes, larger)?</li>
+<li>Date: which subset is actually promised?</li>
+<li>String semantics: code points, UTF-8 bytes, or JS-compatible UTF-16 units?</li>
+<li>How much of tosijs-schema must be in Rust for atom I/O: all of it, or a core subset with the
+rest host-side?</li>
+<li>Errors as values instead of <code>try</code>: see the proposal below.</li>
+</ul>
+<h3 id="proposal-errors-as-values-instead-of-try-ast-v3-undecided">Proposal: errors as values instead of <code>try</code> (AST v3, undecided)</h3>
+<p>Today AJS has <code>try</code>/<code>catch</code>, as <a href="/DOCS-AJS/">the language guide</a> teaches, and nothing here changes
+that until a decision is made and a new AST version ships.</p>
+<p>Inside, the VM is already monadic: once an error is set on the run, the remaining steps are
+skipped, and <code>try</code> is the one node that clears it. That is exception semantics built without
+<code>throw</code>. The alternative is two clean classes:</p>
+<ul>
+<li>a recoverable failure becomes an error VALUE bound to the call&#39;s result, and the guest checks
+it with a guest builtin (name to be decided; not TJS&#39;s deprecated <code>isError</code>);</li>
+<li>a fatal one (capability-boundary refusal, fuel, heap, timeout) HALTS the run, which 0.14.0
+already does for refusals.</li>
+</ul>
+<p>It removes a control construct from the AST and the step machine (no unwinding, no catch scope),
+makes errors data, and matches TJS&#39;s <code>MonadicError</code>. What it needs:</p>
+<ul>
+<li>a propagation rule for an error value used as an atom input, operand, member or method receiver
+(propagate, as TJS does, or refuse);</li>
+<li>a new kind in the closed guest value domain (<code>guest-values.test.ts</code>);</li>
+<li>a format version, since v1 and v2 ASTs contain <code>try</code>;</li>
+<li>a decision on <code>try</code>/<code>catch</code> in AJS source: lower it in the transpiler to result checks, or
+refuse it with an instructive error. Models write <code>try</code>/<code>catch</code> reflexively, so the deciding
+measure is the grokkability lane&#39;s repair rate (how often a small model&#39;s AJS needs fixing
+before it runs; #2809).</li>
+</ul>
+<h2 id="decision-log">Decision log</h2>
+<p>The 1.0 critical-path decision, the decision against a native TJS runtime and the errors-as-values
+proposal are Tonio&#39;s, 2026-10-04; constraints 5 and 6 are his, 2026-10-02.</p>
+
+  </article>
+  <nav class="doc-nav" aria-label="Documentation">
+  <ul>
+    <li><a class="doc-link" href="../">TJS Platform</a></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-learn-to-program" aria-label="Learn to Program"></button><a class="doc-link" href="../learn-to-program/">Learn to Program</a></div>
+    <ul id="tosi-nav-learn-to-program">
+      <li><a class="doc-link" href="../how-this-book-works/">How This Book Works</a></li>
+      <li><a class="doc-link" href="../hello-screen/">Hello, Screen</a></li>
+      <li><a class="doc-link" href="../values-and-names/">Values and Names</a></li>
+      <li><a class="doc-link" href="../functions/">Functions</a></li>
+      <li><a class="doc-link" href="../checking-your-work/">Checking Your Work</a></li>
+      <li><a class="doc-link" href="../decisions/">Decisions</a></li>
+      <li><a class="doc-link" href="../repetition/">Repetition</a></li>
+      <li><a class="doc-link" href="../lists/">Lists</a></li>
+      <li><a class="doc-link" href="../things-with-parts/">Things with Parts</a></li>
+      <li><a class="doc-link" href="../responding-to-the-reader/">Responding to the Reader</a></li>
+      <li><a class="doc-link" href="../when-things-go-wrong/">When Things Go Wrong</a></li>
+      <li><a class="doc-link" href="../things-that-take-time/">Things That Take Time</a></li>
+      <li><a class="doc-link" href="../a-calculator/">A Calculator</a></li>
+      <li><a class="doc-link" href="../recursion/">Recursion</a></li>
+      <li><a class="doc-link" href="../time-and-events/">Time and Events</a></li>
+      <li><a class="doc-link" href="../tetris/">Tetris</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs" aria-label="TJS: Typed JavaScript"></button><a class="doc-link" href="../tjs/">TJS: Typed JavaScript</a></div>
+    <ul id="tosi-nav-tjs">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-examples" aria-label="TJS Interactive Examples"></button><a class="doc-link" href="../tjs-examples/">TJS Interactive Examples</a></div>
+      <ul id="tosi-nav-tjs-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-featured" aria-label="Featured"></button><a class="doc-link" href="../tjs-featured/">Featured</a></div>
+        <ul id="tosi-nav-tjs-featured">
+          <li><a class="doc-link" href="../wasm-starfield/">Starfield</a></li>
+          <li><a class="doc-link" href="../tjs-grammar-demo/">TJS Grammar Reference</a></li>
+          <li><a class="doc-link" href="../wasm-vector-search/">Vector Search Benchmark</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-basics" aria-label="Basics"></button><a class="doc-link" href="../tjs-basics/">Basics</a></div>
+        <ul id="tosi-nav-tjs-basics">
+          <li><a class="doc-link" href="../hello-tjs/">Hello TJS</a></li>
+          <li><a class="doc-link" href="../required-vs-optional/">Required vs Optional</a></li>
+          <li><a class="doc-link" href="../object-types/">Object Types</a></li>
+          <li><a class="doc-link" href="../array-types/">Array Types</a></li>
+          <li><a class="doc-link" href="../given-dispatch/">Control Flow: given</a></li>
+          <li><a class="doc-link" href="../dictionary-defaults-example/">Dictionary Defaults</a></li>
+          <li><a class="doc-link" href="../const-and-bang/">const! and Bang Access</a></li>
+          <li><a class="doc-link" href="../honest-equality/">Honest Equality</a></li>
+          <li><a class="doc-link" href="../polymorphic-functions/">Polymorphic Functions</a></li>
+          <li><a class="doc-link" href="../js-footgun-fixes/">JS Footgun Fixes</a></li>
+          <li><a class="doc-link" href="../polymorphic-constructors/">Polymorphic Constructors</a></li>
+          <li><a class="doc-link" href="../safety-validation/">Safety &amp; Validation</a></li>
+          <li><a class="doc-link" href="../better-classes/">Better Classes</a></li>
+          <li><a class="doc-link" href="../local-extensions/">Local Class Extensions</a></li>
+          <li><a class="doc-link" href="../safer-code/">What .tjs Refuses</a></li>
+          <li><a class="doc-link" href="../built-in-types/">Built-in Types and Dates</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-patterns" aria-label="Patterns"></button><a class="doc-link" href="../tjs-patterns/">Patterns</a></div>
+        <ul id="tosi-nav-tjs-patterns">
+          <li><a class="doc-link" href="../running-tjs/">Running TJS: Files, the CLI and Bundlers</a></li>
+          <li><a class="doc-link" href="../higher-order-functions/">Higher-Order Functions</a></li>
+          <li><a class="doc-link" href="../async-functions/">Async Functions</a></li>
+          <li><a class="doc-link" href="../error-handling/">Error Handling</a></li>
+          <li><a class="doc-link" href="../error-history/">Flight Recorder</a></li>
+          <li><a class="doc-link" href="../schema-validation/">Types at Runtime</a></li>
+          <li><a class="doc-link" href="../date-formatting-with-import/">Date Formatting (with import)</a></li>
+          <li><a class="doc-link" href="../local-module-imports/">Local Module Imports</a></li>
+          <li><a class="doc-link" href="../lodash-utilities-with-import/">Lodash Utilities (with import)</a></li>
+          <li><a class="doc-link" href="../wasm-basics/">Inline WASM</a></li>
+          <li><a class="doc-link" href="../wasm-simd/">WASM SIMD</a></li>
+          <li><a class="doc-link" href="../wasm-memory/">WASM Memory</a></li>
+          <li><a class="doc-link" href="../wasm-functions/">WASM Functions (reusable kernels)</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-advanced" aria-label="Advanced"></button><a class="doc-link" href="../tjs-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-tjs-advanced">
+          <li><a class="doc-link" href="../the-universal-endpoint/">The Universal Endpoint</a></li>
+          <li><a class="doc-link" href="../inline-tests-test-private-functions/">Inline Tests: Test Private Functions</a></li>
+          <li><a class="doc-link" href="../predicate-types/">Predicate Types</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-fullstack" aria-label="Full Stack"></button><a class="doc-link" href="../tjs-fullstack/">Full Stack</a></div>
+        <ul id="tosi-nav-tjs-fullstack">
+          <li><a class="doc-link" href="../full-stack-demo-user-service/">Full-Stack Demo: User Service</a></li>
+          <li><a class="doc-link" href="../full-stack-demo-client-app/">Full-Stack Demo: Client App</a></li>
+          <li><a class="doc-link" href="../full-stack-demo-todo-api/">Full-Stack Demo: Todo API</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-unbundled" aria-label="Unbundled"></button><a class="doc-link" href="../tjs-unbundled/">Unbundled</a></div>
+        <ul id="tosi-nav-tjs-unbundled">
+          <li><a class="doc-link" href="../react-todo-comparison/">React Todo (Comparison)</a></li>
+          <li><a class="doc-link" href="../tosijs-todo/">tosijs Todo App</a></li>
+          <li><a class="doc-link" href="../cdn-hints/">CDN Hints (overriding the default)</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-wasmlib" aria-label="WASM Libraries"></button><a class="doc-link" href="../tjs-wasmlib/">WASM Libraries</a></div>
+        <ul id="tosi-nav-tjs-wasmlib">
+          <li><a class="doc-link" href="../wasm-library-author/">WASM Library: SIMD Linalg</a></li>
+          <li><a class="doc-link" href="../wasm-library-consumer/">Using a WASM Library</a></li>
+        </ul></li>
+      </ul></li>
+      <li><a class="doc-link" href="../DOCS-TJS/">TJS: Typed JavaScript</a></li>
+      <li><a class="doc-link" href="../TJS-FOR-JS/">TJS for JavaScript Programmers</a></li>
+      <li><a class="doc-link" href="../footguns/">JS Footguns That TJS Quietly Fixes</a></li>
+      <li><a class="doc-link" href="../DOCS-WASM/">WASM in TJS</a></li>
+      <li><a class="doc-link" href="../WASM-QUICKSTART/">WASM Quick Start</a></li>
+      <li><a class="doc-link" href="../playground-imports/">Import Resolver</a></li>
+      <li><a class="doc-link" href="../tosijs-schema/">Context: Working with tosijs-schema</a></li>
+      <li><a class="doc-link" href="../performance/">TJS Performance Guide</a></li>
+    </ul></li>
+    <li class="nav-branch -open"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="true" aria-controls="tosi-nav-ajs" aria-label="AJS: Code That Travels to Data"></button><a class="doc-link" href="../ajs/">AJS: Code That Travels to Data</a></div>
+    <ul id="tosi-nav-ajs">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-writing-agents" aria-label="Writing Agents"></button><a class="doc-link" href="../writing-agents/">Writing Agents</a></div>
+      <ul id="tosi-nav-writing-agents">
+        <li><a class="doc-link" href="../ajs-first-agent/">A First Agent</a></li>
+        <li><a class="doc-link" href="../ajs-values/">Values and Expressions</a></li>
+        <li><a class="doc-link" href="../ajs-calling-atoms/">Calling Atoms</a></li>
+        <li><a class="doc-link" href="../ajs-control-flow/">Decisions, Loops and Helpers</a></li>
+        <li><a class="doc-link" href="../ajs-errors/">When Things Fail</a></li>
+        <li><a class="doc-link" href="../ajs-contracts/">Contracts</a></li>
+        <li><a class="doc-link" href="../ajs-limits/">Limits</a></li>
+      </ul></li>
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-examples" aria-label="AJS Examples"></button><a class="doc-link" href="../ajs-examples/">AJS Examples</a></div>
+      <ul id="tosi-nav-ajs-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-featured" aria-label="Start Here: Two AJS Examples"></button><a class="doc-link" href="../ajs-featured/">Start Here: Two AJS Examples</a></div>
+        <ul id="tosi-nav-ajs-featured">
+          <li><a class="doc-link" href="../llm-api-data/">LLM + API Data</a></li>
+          <li><a class="doc-link" href="../fuel-limits/">Fuel Limits</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-basics" aria-label="Basics"></button><a class="doc-link" href="../ajs-basics/">Basics</a></div>
+        <ul id="tosi-nav-ajs-basics">
+          <li><a class="doc-link" href="../hello-world/">Hello World</a></li>
+          <li><a class="doc-link" href="../math-operations/">Math Operations</a></li>
+          <li><a class="doc-link" href="../conditional-logic/">Conditional Logic</a></li>
+          <li><a class="doc-link" href="../loop-filter/">Loop &amp; Filter</a></li>
+          <li><a class="doc-link" href="../string-processing/">String Processing</a></li>
+          <li><a class="doc-link" href="../json-processing/">JSON Processing</a></li>
+          <li><a class="doc-link" href="../ajs-error-handling/">Error Handling</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-api" aria-label="Agents that call APIs"></button><a class="doc-link" href="../ajs-api/">Agents that call APIs</a></div>
+        <ul id="tosi-nav-ajs-api">
+          <li><a class="doc-link" href="../weather-api/">Weather API</a></li>
+          <li><a class="doc-link" href="../itunes-search/">iTunes Search</a></li>
+          <li><a class="doc-link" href="../github-repos/">GitHub Repos</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-llm" aria-label="LLMs"></button><a class="doc-link" href="../ajs-llm/">LLMs</a></div>
+        <ul id="tosi-nav-ajs-llm">
+          <li><a class="doc-link" href="../llm-chat/">LLM Chat</a></li>
+          <li><a class="doc-link" href="../llm-summarizer/">LLM Summarizer</a></li>
+          <li><a class="doc-link" href="../llm-structured-output/">LLM Structured Output</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-advanced" aria-label="Advanced"></button><a class="doc-link" href="../ajs-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-ajs-advanced">
+          <li><a class="doc-link" href="../llm-with-tool/">LLM with Tool</a></li>
+          <li><a class="doc-link" href="../multi-agent-pipeline/">Multi-Agent Pipeline</a></li>
+          <li><a class="doc-link" href="../vision-ocr/">Vision: OCR</a></li>
+          <li><a class="doc-link" href="../vision-classification/">Vision: Classification</a></li>
+          <li><a class="doc-link" href="../llm-code-solver/">LLM Code Solver</a></li>
+          <li><a class="doc-link" href="../llm-code-generator/">LLM Code Generator</a></li>
+        </ul></li>
+      </ul></li>
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-embedding-the-vm" aria-label="Embedding the VM"></button><a class="doc-link" href="../embedding-the-vm/">Embedding the VM</a></div>
+      <ul id="tosi-nav-embedding-the-vm">
+        <li><a class="doc-link" href="../ajs-host/">Embedding the AJS VM</a></li>
+        <li><a class="doc-link" href="../ajs-capabilities/">Capabilities and Custom Atoms</a></li>
+        <li><a class="doc-link" href="../safe-eval/">Safe Eval</a></li>
+        <li><a class="doc-link" href="../ajs-sandbox/">The Sandbox</a></li>
+      </ul></li>
+      <li><a class="doc-link" href="../vm-budgets/">VM budgets: fuel, memory and boundary limits</a></li>
+      <li><a class="doc-link current" href="../ajs-native-vm/" aria-current="page">AJS Native VM (Rust → wasm): the planned 1.0 VM</a></li>
+      <li><a class="doc-link" href="../pattern/">Pattern: the planned replacement for regex in AJS</a></li>
+      <li><a class="doc-link" href="../universal-endpoint/">The universal endpoint: isomorphic atoms, one security model</a></li>
+      <li><a class="doc-link" href="../runtime/">seq (Sequence)</a></li>
+      <li><a class="doc-link" href="../ajs-llm-prompt/">AJS LLM System Prompt</a></li>
+      <li><a class="doc-link" href="../index/">Store Module</a></li>
+      <li><a class="doc-link" href="../patterns/">AJS Patterns</a></li>
+      <li><a class="doc-link" href="../interface/">Store Interface</a></li>
+      <li><a class="doc-link" href="../memory/">In-Memory Store</a></li>
+      <li><a class="doc-link" href="../indexeddb/">IndexedDB Store</a></li>
+      <li><a class="doc-link" href="../ajs-lean-spec/">A Lean 4 specification of the AJS VM</a></li>
+      <li><a class="doc-link" href="../CONTEXT/">The AJS VM: Technical Context</a></li>
+      <li><a class="doc-link" href="../DOCS-AJS/">The AJS Language</a></li>
+      <li><a class="doc-link" href="../ajs-atoms/">Atom Reference</a></li>
+      <li><a class="doc-link" href="../mlx-setup/">Local models with MLX</a></li>
+      <li><a class="doc-link" href="../lm-studio-setup/">Running a local model (LM Studio)</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-typescript-good-bad-ugly" aria-label="TypeScript: The Good, the Bad, and the Ugly"></button><a class="doc-link" href="../typescript-good-bad-ugly/">TypeScript: The Good, the Bad, and the Ugly</a></div>
+    <ul id="tosi-nav-typescript-good-bad-ugly">
+      <li><a class="doc-link" href="../tjs-vs-typescript/">TJS vs TypeScript vs JavaScript</a></li>
+      <li><a class="doc-link" href="../generic-dts-design/">Generic .d.ts Emission: Design Notes</a></li>
+      <li><a class="doc-link" href="../postmortem-ts-emitter/">Post-mortem: we spent nearly eight months testing TypeScript's compiler</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-TJS-FOR-TS" aria-label="TJS for TypeScript Programmers"></button><a class="doc-link" href="../TJS-FOR-TS/">TJS for TypeScript Programmers</a></div>
+    <ul id="tosi-nav-TJS-FOR-TS">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-examples" aria-label="TypeScript Examples"></button><a class="doc-link" href="../ts-examples/">TypeScript Examples</a></div>
+      <ul id="tosi-nav-ts-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-intro" aria-label="Introduction"></button><a class="doc-link" href="../ts-intro/">Introduction</a></div>
+        <ul id="tosi-nav-ts-intro">
+          <li><a class="doc-link" href="../ts-hello-typescript/">Hello TypeScript</a></li>
+          <li><a class="doc-link" href="../ts-multiple-functions/">Multiple Functions</a></li>
+          <li><a class="doc-link" href="../ts-type-transformation/">Type Transformation</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-validation" aria-label="Validation"></button><a class="doc-link" href="../ts-validation/">Validation</a></div>
+        <ul id="tosi-nav-ts-validation">
+          <li><a class="doc-link" href="../ts-runtime-validation/">Runtime Validation</a></li>
+          <li><a class="doc-link" href="../ts-object-validation/">Object Validation</a></li>
+          <li><a class="doc-link" href="../ts-optional-parameters/">Optional Parameters</a></li>
+          <li><a class="doc-link" href="../ts-embedded-tests/">Embedded Tests</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-patterns" aria-label="Patterns"></button><a class="doc-link" href="../ts-patterns/">Patterns</a></div>
+        <ul id="tosi-nav-ts-patterns">
+          <li><a class="doc-link" href="../ts-array-operations/">Arrays: Checking Every Element</a></li>
+          <li><a class="doc-link" href="../ts-nested-objects/">Nested Objects</a></li>
+          <li><a class="doc-link" href="../ts-union-types/">Union Types</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-advanced" aria-label="Advanced"></button><a class="doc-link" href="../ts-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-ts-advanced">
+          <li><a class="doc-link" href="../ts-generic-functions/">Generic Functions</a></li>
+          <li><a class="doc-link" href="../ts-async-functions/">Async Functions</a></li>
+          <li><a class="doc-link" href="../ts-classes/">Classes</a></li>
+          <li><a class="doc-link" href="../ts-the-full-picture/">The Full Picture: an order handler end to end</a></li>
+        </ul></li>
+      </ul></li>
+      <li><a class="doc-link" href="../ts-converting-a-project/">Converting a TypeScript Project</a></li>
+      <li><a class="doc-link" href="../ts-json-boundary/">Validating JSON at the Boundary</a></li>
+      <li><a class="doc-link" href="../ts-publishing-a-library/">Publishing a TJS Library to TypeScript</a></li>
+      <li><a class="doc-link" href="../ts-from-zod/">Replacing Zod, io-ts and Ajv</a></li>
+      <li><a class="doc-link" href="../ts-build-and-tooling/">Build, CI and Editors</a></li>
+      <li><a class="doc-link" href="../going-back/">Going Back</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-the-tjs-language" aria-label="The TJS Language"></button><a class="doc-link" href="../the-tjs-language/">The TJS Language</a></div>
+    <ul id="tosi-nav-the-tjs-language">
+      <li><a class="doc-link" href="../why-tjs/">Why TJS</a></li>
+      <li><a class="doc-link" href="../declarations/">Declarations</a></li>
+      <li><a class="doc-link" href="../dictionary-defaults/">Dictionary Defaults</a></li>
+      <li><a class="doc-link" href="../type-identity/">Type identity: who answers "does this value satisfy this type?"</a></li>
+      <li><a class="doc-link" href="../runtime-fusion/">Runtime fusion: what may be shared between TJS modules, and what may not</a></li>
+      <li><a class="doc-link" href="../type-system-north-star/">North star: JSON-Schema + predicates as the single source of truth for types</a></li>
+      <li><a class="doc-link" href="../shared-runtime/">One runtime for many TJS libraries (proposed spike, after 1.0)</a></li>
+      <li><a class="doc-link" href="../predicate-source-format/">The $predicate Source Format</a></li>
+      <li><a class="doc-link" href="../function-predicate-design/">FunctionPredicate: Design Notes</a></li>
+      <li><a class="doc-link" href="../case-study-switch/">Case study: fixing switch</a></li>
+      <li><a class="doc-link" href="../types-by-example/">Types by Example</a></li>
+      <li><a class="doc-link" href="../parser-primitives/">Small parsers for the TJS preprocessor</a></li>
+      <li><a class="doc-link" href="../ambient-contracts/">Ambient Contracts — probe reality, derive verified predicate contracts</a></li>
+      <li><a class="doc-link" href="../native-engine-integration/">Native Engine Integration: TJS in V8 or JavaScriptCore</a></li>
+      <li><a class="doc-link" href="../classes-and-dispatch/">Classes and Dispatch</a></li>
+      <li><a class="doc-link" href="../safety-markers/">Safety and Validation</a></li>
+      <li><a class="doc-link" href="../defaults/">Dictionary Defaults</a></li>
+      <li><a class="doc-link" href="../equality/">Equality and the Footguns TJS Removes</a></li>
+      <li><a class="doc-link" href="../errors-as-values/">Errors as Values</a></li>
+      <li><a class="doc-link" href="../testing/">Testing</a></li>
+      <li><a class="doc-link" href="../modules-and-imports/">Modules and Imports</a></li>
+      <li><a class="doc-link" href="../inline-wasm/">Inline WebAssembly</a></li>
+      <li><a class="doc-link" href="../runtime-configuration/">The Runtime</a></li>
+      <li><a class="doc-link" href="../TJS-SYNTAX/">TJS Syntax Reference</a></li>
+      <li><a class="doc-link" href="../PRINCIPLES/">Design Principles &amp; Invariants</a></li>
+    </ul></li>
+    <li><a class="doc-link" href="../for-programmers/">For Programmers</a></li>
+    <li><a class="doc-link" href="../CHANGELOG/">Changelog</a></li>
+    <li><a class="doc-link" href="../PLAN/">TJS Roadmap</a></li>
+    <li><a class="doc-link" href="../ASSUMPTIONS/">Assumptions ledger</a></li>
+    <li><a class="doc-link" href="../MANIFESTO-BUILDER/">Applied Laziness: The "Zero-Infrastructure" Stack</a></li>
+    <li><a class="doc-link" href="../MANIFESTO-ENTERPRISE/">Governance: Safe Execution of Untrusted Logic</a></li>
+    <li><a class="doc-link" href="../benchmarks/">TJS Benchmarks</a></li>
+  </ul>
+  </nav>
+
+  </tosi-doc-system>
+  <script type="module" src="../hydrate-4tnhr4z5.js"></script>
+</body>
+</html>

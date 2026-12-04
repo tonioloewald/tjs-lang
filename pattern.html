@@ -1,0 +1,924 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script>
+    document.documentElement.classList.add('tosi-js')
+    document.addEventListener('click', function (e) {
+      if (customElements.get('tosi-doc-system')) return
+      var b = e.target.closest && e.target.closest('.doc-nav .nav-toggle')
+      if (!b) return
+      var open = b.closest('.nav-branch').classList.toggle('-open')
+      b.setAttribute('aria-expanded', String(open))
+    })
+    try {
+      var p = JSON.parse(localStorage.getItem('tosi-doc-system-prefs') || '{}')
+      var t = p.theme || 'system'
+      if (t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches))
+        document.documentElement.classList.add('darkmode')
+      if (p.highContrast) document.documentElement.classList.add('high-contrast')
+      if (p.style && /^[a-z-]+$/.test(p.style))
+        document.documentElement.classList.add('tosi-style-' + p.style)
+    } catch (e) {}
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="doc-system.css?v=5c6405a5c87c" data-tosi-doc-system />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Aleo:ital,wght@0,100..900;1,100..900&amp;family=Spline+Sans+Mono:ital,wght@0,300..700;1,300..700&amp;display=swap" />
+  <title>Pattern: the planned replacement for regex in AJS — tjs-lang</title>
+  <meta name="description" content="Regex in AJS is on its way out. This page says what that means for agents you write and VMs you host today, then keeps the design history of its…" />
+  <link rel="canonical" href="https://tjs.tosijs.net/pattern/" />
+  <link rel="alternate" type="text/markdown" href="index.md" title="Pattern: the planned replacement for regex in AJS — tjs-lang (markdown)" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="tjs-lang" />
+  <meta property="og:title" content="Pattern: the planned replacement for regex in AJS — tjs-lang" />
+  <meta property="og:description" content="Regex in AJS is on its way out. This page says what that means for agents you write and VMs you host today, then keeps the design history of its…" />
+  <meta property="og:url" content="https://tjs.tosijs.net/pattern/" />
+  <meta property="og:image" content="https://tjs.tosijs.net/tjs-lang-512.png" />
+  <meta property="og:image:width" content="512" />
+  <meta property="og:image:height" content="512" />
+  <meta property="og:image:alt" content="Pattern: the planned replacement for regex in AJS — tjs-lang" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:image" content="https://tjs.tosijs.net/tjs-lang-512.png" />
+  <meta name="twitter:image:alt" content="Pattern: the planned replacement for regex in AJS — tjs-lang" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Pattern: the planned replacement for regex in AJS","description":"Regex in AJS is on its way out. This page says what that means for agents you write and VMs you host today, then keeps the design history of its…","url":"https://tjs.tosijs.net/pattern/","inLanguage":"en","image":"https://tjs.tosijs.net/tjs-lang-512.png","dateModified":"2026-11-14T03:46:36+02:00","author":{"@type":"Person","name":"Tonio Loewald"},"isPartOf":{"@type":"WebSite","name":"tjs-lang","url":"https://tjs.tosijs.net/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"AJS: Code That Travels to Data","item":"https://tjs.tosijs.net/ajs/"},{"@type":"ListItem","position":2,"name":"Pattern: the planned replacement for regex in AJS","item":"https://tjs.tosijs.net/pattern/"}]}</script>
+  <link rel="icon" href="favicon.svg" />
+<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+<meta name="theme-color" content="#3ea9f5" />
+<style>.logo-mark{border-radius:6px;box-shadow:0 0 0 2px #fff}</style><script>globalThis.__TJS_LOCAL_BASE="/tjs/"</script><script>globalThis.__TOSI_EXAMPLE_POLICY="opt-in"</script><script>globalThis.__TOSI_DIALECTS=["ajs"]</script><script>globalThis.__TOSI_IMPORT_RESOLVER={"prefix":"/lib/","workerUrl":"/import-resolver-worker.js","reloadOnFirstInstall":false}</script>
+</head>
+<body>
+  <tosi-doc-system docs="docs.json?v=c6ba1fae5700" config="{&quot;projectName&quot;:&quot;tjs-lang&quot;,&quot;projectLinks&quot;:{&quot;github&quot;:&quot;https://github.com/tonioloewald/tjs-lang&quot;,&quot;npm&quot;:&quot;https://www.npmjs.com/package/tjs-lang&quot;},&quot;logo&quot;:&quot;/favicon.svg&quot;,&quot;bookVolumes&quot;:&quot;/epub-volumes.json&quot;,&quot;ebooks&quot;:[{&quot;title&quot;:&quot;tjs-lang&quot;,&quot;url&quot;:&quot;/tjs-lang.epub&quot;},{&quot;title&quot;:&quot;AJS and Safe Eval&quot;,&quot;url&quot;:&quot;/tjs-lang-ajs.epub&quot;},{&quot;title&quot;:&quot;The TJS Programming Language&quot;,&quot;url&quot;:&quot;/tjs-lang-language.epub&quot;},{&quot;title&quot;:&quot;TypeScript: The Good, the Bad, and the Ugly&quot;,&quot;url&quot;:&quot;/tjs-lang-ts.epub&quot;}]}">
+  <article class="doc-content" data-doc="pattern.md">
+<!--{"parent": "ajs.md", "order": 8, "book": ["default"]}-->
+<!-- TODO review --><h1 id="pattern-the-planned-replacement-for-regex-in-ajs">Pattern: the planned replacement for regex in AJS</h1>
+<p>Regex in AJS is on its way out. This page says what that means for agents you write and VMs you
+host today, then keeps the design history of its replacement, <code>Pattern</code>. Pattern is now its own
+library, <a href="https://pattern.tosijs.net">tosijs-pattern</a>
+(<a href="https://github.com/tonioloewald/tosijs-pattern">source</a>), and its documentation is the
+current reference for the design. Where it differs from the history below, it wins.</p>
+<p>Why replace regex at all: regex is a second language inside AJS. Its cost is hard to meter (the
+0.14.0 release spent three review rounds making the VM&#39;s engine charge for all of its work), and
+its mistakes go unnoticed, because a pattern that is almost right still parses and still matches.
+Pattern is a grammar built as data by a fluent builder, and every step the engine takes is
+charged as fuel, so its cost is accounted for by construction. The long version is under
+<a href="#why-replace-regex">Why replace regex</a> in the design history.</p>
+<p>A few terms used on this page, each covered in its own chapter: <strong>fuel</strong> is the VM&#39;s budget for
+work, charged per operation, and a run stops when it runs out (<a href="DOCS-AJS.md">The Language</a>);
+an <strong>atom</strong> is a named operation the VM provides, called from AJS with named inputs
+(<a href="guides/ajs-atoms.md">Atom Reference</a>); the <strong>membrane</strong> is the copy-and-check every value
+goes through when it crosses between the guest and the host, and an atom tagged
+<code>effects: &#39;io&#39;</code> has its inputs and outputs sent through it
+(<a href="guides/ajs-capabilities.md">Capabilities and Custom Atoms</a>).</p>
+<h2 id="what-changes-for-your-agents">What changes for your agents</h2>
+<p><strong>Today (0.14.0-rc.10), nothing.</strong> Regex literals work in AJS in <code>match</code>, <code>search</code>, <code>replace</code>,
+<code>replaceAll</code> and <code>split</code>, and as the <code>pattern</code> of the <code>regexMatch</code> atom. They run on the VM&#39;s own
+linear-time engine, never the host&#39;s, and their work is charged as fuel. The supported subset and
+its limits are in <a href="DOCS-AJS.md">The Language</a> under &quot;Regular expressions&quot;.</p>
+<p><strong>The plan, which is not yet built:</strong></p>
+<table>
+<thead>
+<tr>
+<th>Step</th>
+<th>What happens</th>
+<th>Status</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Deprecation</td>
+<td>The transpiler warns on every regex use: literals, <code>regexMatch</code>, and regex arguments to the string methods.</td>
+<td>Planned, not yet built: the transpiler does not warn today. Whether the warning lands in 0.14.0 or a 0.14.x patch is not decided.</td>
+</tr>
+<tr>
+<td>The replacement</td>
+<td>A <code>Pattern</code> builtin in AJS (planned name; it may change while the library is 0.x), running the tosijs-pattern engine with its steps charged as fuel. Regex literals that translate exactly become Pattern at compile time; the rest are compile errors that say why.</td>
+<td>tosijs-pattern 0.1.0 exists as a library, not yet on npm. The AJS builtin does not exist.</td>
+</tr>
+<tr>
+<td>Removal</td>
+<td>Regex leaves the core VM: literals, <code>regexMatch</code>, and regex arguments to <code>match</code>/<code>search</code>/<code>replace</code>/<code>replaceAll</code>/<code>split</code>.</td>
+<td>Planned for 0.15, but only once a gate passes; if it has not passed, removal waits. The gate: a small language model the project pins for this measurement writes Pattern code that is correct on held-out inputs at least as often as it writes correct regex (the project&#39;s <code>test:grok</code> lane).</td>
+</tr>
+</tbody></table>
+<p><strong>What to do now.</strong> Write agents that will survive the change:</p>
+<ul>
+<li>Prefer plain string methods where they do the job: <code>split(&#39; &#39;)</code>, <code>includes</code>, <code>startsWith</code>,
+<code>endsWith</code>, <code>slice</code>, <code>trim</code>, <code>toLowerCase</code>. They are not affected by any of this.</li>
+<li>Keep the regexes you do write simple: a character class, a repetition, a literal, an anchor.
+Those are the ones that translate to Pattern mechanically. A regex whose match depends on a
+repetition giving characters back (<code>\w+\d</code>: <code>\w+</code> must leave the last digit for <code>\d</code>) will
+not translate, and will need rewriting by hand.</li>
+</ul>
+<h2 id="migrating-a-regex-an-example">Migrating a regex: an example</h2>
+<p>The variation in <a href="guides/examples/ajs/string-processing.md">String Processing</a> uses three
+regexes:</p>
+<pre><code class="language-javascript" data-highlighted><span class="token keyword">let</span> words <span class="token operator">=</span> text<span class="token punctuation">.</span><span class="token function">toLowerCase</span><span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token punctuation">.</span><span class="token function">match</span><span class="token punctuation">(</span><span class="token regex"><span class="token regex-delimiter">/</span><span class="token regex-source language-regex">[a-z]+</span><span class="token regex-delimiter">/</span><span class="token regex-flags">g</span></span><span class="token punctuation">)</span>
+<span class="token keyword">let</span> slug <span class="token operator">=</span> text<span class="token punctuation">.</span><span class="token function">toLowerCase</span><span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token punctuation">.</span><span class="token function">replace</span><span class="token punctuation">(</span><span class="token regex"><span class="token regex-delimiter">/</span><span class="token regex-source language-regex">[^a-z0-9]+</span><span class="token regex-delimiter">/</span><span class="token regex-flags">g</span></span><span class="token punctuation">,</span> <span class="token string">'-'</span><span class="token punctuation">)</span><span class="token punctuation">.</span><span class="token function">replace</span><span class="token punctuation">(</span><span class="token regex"><span class="token regex-delimiter">/</span><span class="token regex-source language-regex">^-+|-+$</span><span class="token regex-delimiter">/</span><span class="token regex-flags">g</span></span><span class="token punctuation">,</span> <span class="token string">''</span><span class="token punctuation">)</span>
+</code></pre>
+<p>Here is the same work in tosijs-pattern 0.1.0. This is the <strong>library</strong>, run as ordinary
+JavaScript; the AJS builtin does not exist yet, so this is not AJS code and will not run in an
+agent. tosijs-pattern is not on npm yet, so to try this today, clone
+<a href="https://github.com/tonioloewald/tosijs-pattern">the repository</a> and, under Bun, import from its
+<code>src/index.ts</code> in place of <code>&#39;tosijs-pattern&#39;</code>.</p>
+<pre><code class="language-javascript" data-highlighted><span class="token keyword">import</span> <span class="token punctuation">{</span> pattern<span class="token punctuation">,</span> fromRegex <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'tosijs-pattern'</span>
+
+<span class="token keyword">const</span> text <span class="token operator">=</span> <span class="token string">'The quick brown fox jumps over the lazy dog. The dog sleeps.'</span>
+<span class="token keyword">const</span> lower <span class="token operator">=</span> text<span class="token punctuation">.</span><span class="token function">toLowerCase</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+
+<span class="token comment">// /[a-z]+/g: one or more lowercase letters, everywhere they occur</span>
+<span class="token keyword">const</span> words <span class="token operator">=</span> pattern<span class="token punctuation">.</span><span class="token function">lowercaseLetters</span><span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token punctuation">.</span><span class="token function">findAll</span><span class="token punctuation">(</span>lower<span class="token punctuation">)</span><span class="token punctuation">.</span><span class="token function">map</span><span class="token punctuation">(</span><span class="token punctuation">(</span><span class="token parameter">m</span><span class="token punctuation">)</span> <span class="token operator">=></span> m<span class="token punctuation">.</span>text<span class="token punctuation">)</span>
+
+<span class="token comment">// the slug: the runs of letters and digits, joined by '-'</span>
+<span class="token comment">// (charsIn matches one or more characters in the range string)</span>
+<span class="token keyword">const</span> slug <span class="token operator">=</span> pattern<span class="token punctuation">.</span><span class="token function">charsIn</span><span class="token punctuation">(</span><span class="token string">'a-z0-9'</span><span class="token punctuation">)</span><span class="token punctuation">.</span><span class="token function">findAll</span><span class="token punctuation">(</span>lower<span class="token punctuation">)</span><span class="token punctuation">.</span><span class="token function">map</span><span class="token punctuation">(</span><span class="token punctuation">(</span><span class="token parameter">m</span><span class="token punctuation">)</span> <span class="token operator">=></span> m<span class="token punctuation">.</span>text<span class="token punctuation">)</span><span class="token punctuation">.</span><span class="token function">join</span><span class="token punctuation">(</span><span class="token string">'-'</span><span class="token punctuation">)</span>
+
+<span class="token comment">// words.length === 12, new Set(words).size === 9</span>
+<span class="token comment">// slug === 'the-quick-brown-fox-jumps-over-the-lazy-dog-the-dog-sleeps'</span>
+
+<span class="token comment">// fromRegex converts a regex it can translate exactly, and toCode() returns</span>
+<span class="token comment">// the equivalent Pattern source as a string:</span>
+<span class="token function">fromRegex</span><span class="token punctuation">(</span><span class="token regex"><span class="token regex-delimiter">/</span><span class="token regex-source language-regex">[a-z]+</span><span class="token regex-delimiter">/</span><span class="token regex-flags">g</span></span><span class="token punctuation">)</span><span class="token punctuation">.</span><span class="token function">toCode</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token comment">// 'pattern.lowercaseLetters()'</span>
+</code></pre>
+<p>Two things to notice. <code>fromRegex</code> is the library&#39;s converter: it turns a regex into the
+equivalent Pattern, or refuses one it cannot translate exactly (it refuses <code>/\w+\d/</code> and
+converts <code>/\d+px/</code>). The simple regexes convert mechanically. And the slug is clearer once it is stated as
+what it is: the regex version replaces the gaps with dashes and then trims stray dashes from the
+ends; the Pattern version collects the words and joins them, so there are no stray dashes to
+trim.</p>
+<p>The literal translation of <code>/^-+|-+$/</code> works too. Each piece is available both as a function on
+<code>pattern</code> and as a method, and chaining a method means &quot;followed by&quot;, so
+<code>pattern.start().oneOrMore(&#39;-&#39;)</code> is &quot;the start, followed by one or more dashes&quot;:</p>
+<pre><code class="language-javascript" data-highlighted><span class="token keyword">const</span> ends <span class="token operator">=</span> pattern<span class="token punctuation">.</span><span class="token function">oneOf</span><span class="token punctuation">(</span>pattern<span class="token punctuation">.</span><span class="token function">start</span><span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token punctuation">.</span><span class="token function">oneOrMore</span><span class="token punctuation">(</span><span class="token string">'-'</span><span class="token punctuation">)</span><span class="token punctuation">,</span> pattern<span class="token punctuation">.</span><span class="token function">oneOrMore</span><span class="token punctuation">(</span><span class="token string">'-'</span><span class="token punctuation">)</span><span class="token punctuation">.</span><span class="token function">end</span><span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token punctuation">)</span>
+ends<span class="token punctuation">.</span><span class="token function">replaceAll</span><span class="token punctuation">(</span><span class="token string">'--a-b--'</span><span class="token punctuation">,</span> <span class="token string">''</span><span class="token punctuation">)</span> <span class="token comment">// 'a-b'</span>
+</code></pre>
+<p>The vocabulary is at
+<a href="https://pattern.tosijs.net/vocabulary/">pattern.tosijs.net/vocabulary</a>, and it is 0.x: names may
+still change before the AJS builtin is built.</p>
+<h2 id="for-hosts-keeping-regex-after-it-leaves-the-core">For hosts: keeping regex after it leaves the core</h2>
+<p>Two ways are planned, both at the host&#39;s own risk:</p>
+<ul>
+<li><strong><code>regexAtoms</code></strong>, from a planned <code>tjs-lang/regex</code> entry point, registered like <code>batteryAtoms</code>:
+the linear engine moved out of the core VM, still charged to the run&#39;s fuel and heap budgets.
+This entry point does not exist yet.</li>
+<li><strong>The host&#39;s own atom.</strong> A host can already write an atom that runs the host&#39;s <code>RegExp</code>, and
+this works today. Fuel cannot see inside a host atom, so a catastrophic pattern there is the
+host&#39;s to own. Keep the pattern on the host side and let the guest supply only the text:</li>
+</ul>
+<pre><code class="language-javascript" data-highlighted><span class="token keyword">import</span> <span class="token punctuation">{</span> AgentVM<span class="token punctuation">,</span> defineAtom <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'tjs-lang/vm-ast'</span>
+<span class="token keyword">import</span> <span class="token punctuation">{</span> transpile <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'tjs-lang/lang'</span>
+<span class="token keyword">import</span> <span class="token punctuation">{</span> s <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'tosijs-schema'</span>
+
+<span class="token comment">// The pattern is the host's; the guest only supplies the text. The length cap</span>
+<span class="token comment">// bounds how much work the host's backtracking engine can be asked to do.</span>
+<span class="token keyword">const</span> isSlug <span class="token operator">=</span> <span class="token function">defineAtom</span><span class="token punctuation">(</span>
+  <span class="token string">'isSlug'</span><span class="token punctuation">,</span>
+  s<span class="token punctuation">.</span><span class="token function">object</span><span class="token punctuation">(</span><span class="token punctuation">{</span> <span class="token literal-property property">value</span><span class="token operator">:</span> s<span class="token punctuation">.</span>string <span class="token punctuation">}</span><span class="token punctuation">)</span><span class="token punctuation">,</span>
+  s<span class="token punctuation">.</span>boolean<span class="token punctuation">,</span>
+  <span class="token keyword">async</span> <span class="token punctuation">(</span><span class="token parameter"><span class="token punctuation">{</span> value <span class="token punctuation">}</span></span><span class="token punctuation">)</span> <span class="token operator">=></span>
+    value<span class="token punctuation">.</span>length <span class="token operator">&lt;=</span> <span class="token number">200</span> <span class="token operator">&amp;&amp;</span> <span class="token regex"><span class="token regex-delimiter">/</span><span class="token regex-source language-regex">^[a-z0-9]+(?:-[a-z0-9]+)*$</span><span class="token regex-delimiter">/</span></span><span class="token punctuation">.</span><span class="token function">test</span><span class="token punctuation">(</span>value<span class="token punctuation">)</span><span class="token punctuation">,</span>
+  <span class="token punctuation">{</span> <span class="token literal-property property">docs</span><span class="token operator">:</span> <span class="token string">'true if value is a lowercase slug'</span><span class="token punctuation">,</span> <span class="token literal-property property">effects</span><span class="token operator">:</span> <span class="token string">'io'</span> <span class="token punctuation">}</span>
+<span class="token punctuation">)</span>
+
+<span class="token keyword">const</span> <span class="token punctuation">{</span> ast <span class="token punctuation">}</span> <span class="token operator">=</span> <span class="token function">transpile</span><span class="token punctuation">(</span>
+  <span class="token template-string"><span class="token template-punctuation string">`</span><span class="token string">function check({ slug = 'hello-world' }) {
+    let ok = isSlug({ value: slug })
+    return { ok }
+  }</span><span class="token template-punctuation string">`</span></span><span class="token punctuation">,</span>
+  <span class="token punctuation">{</span> <span class="token literal-property property">atoms</span><span class="token operator">:</span> <span class="token punctuation">{</span> isSlug <span class="token punctuation">}</span> <span class="token punctuation">}</span>
+<span class="token punctuation">)</span>
+<span class="token keyword">const</span> vm <span class="token operator">=</span> <span class="token keyword">new</span> <span class="token class-name">AgentVM</span><span class="token punctuation">(</span><span class="token punctuation">{</span> isSlug <span class="token punctuation">}</span><span class="token punctuation">)</span>
+<span class="token keyword">const</span> <span class="token punctuation">{</span> result <span class="token punctuation">}</span> <span class="token operator">=</span> <span class="token keyword">await</span> vm<span class="token punctuation">.</span><span class="token function">run</span><span class="token punctuation">(</span>ast<span class="token punctuation">,</span> <span class="token punctuation">{</span><span class="token punctuation">}</span><span class="token punctuation">,</span> <span class="token punctuation">{</span> <span class="token literal-property property">fuel</span><span class="token operator">:</span> <span class="token number">100</span> <span class="token punctuation">}</span><span class="token punctuation">)</span> <span class="token comment">// result: { ok: true }</span>
+<span class="token keyword">const</span> second <span class="token operator">=</span> <span class="token keyword">await</span> vm<span class="token punctuation">.</span><span class="token function">run</span><span class="token punctuation">(</span>ast<span class="token punctuation">,</span> <span class="token punctuation">{</span> <span class="token literal-property property">slug</span><span class="token operator">:</span> <span class="token string">'Not A Slug'</span> <span class="token punctuation">}</span><span class="token punctuation">,</span> <span class="token punctuation">{</span> <span class="token literal-property property">fuel</span><span class="token operator">:</span> <span class="token number">100</span> <span class="token punctuation">}</span><span class="token punctuation">)</span>
+<span class="token comment">// second.result: { ok: false }</span>
+</code></pre>
+<p>The atom is tagged <code>effects: &#39;io&#39;</code> so that the guest&#39;s input crosses the membrane: the body
+receives a checked copy that matches the declared schema, never a live guest value. That tag
+also brings a restriction: an <code>effects: &#39;io&#39;</code> atom&#39;s input schema may not contain a <code>pattern</code>
+(<code>defineAtom</code> refuses it), because the membrane would run that pattern on guest-chosen strings
+on the host&#39;s engine. Check patterns in the atom&#39;s body, as above. (Guest schemas refuse
+<code>pattern</code> too.)</p>
+<hr>
+<p><strong>Everything below is design history.</strong> You don&#39;t need it to write or host agents today.</p>
+<h2 id="design-history">Design history</h2>
+<p>What follows is the design record from tjs-lang, 2026-10-02 to 2026-10-04, kept because it
+records what the AJS builtin must do and why. Pattern moved to its own repository on
+2026-11-02, and tosijs-pattern&#39;s <code>CLAUDE.md</code> and <code>DECISIONS.md</code> are current where they differ
+from it. The dated quotes are from Tonio Loewald, the project&#39;s author, whose decisions they
+record.</p>
+<p><strong>The names in this history are not the library&#39;s.</strong> The examples below use the draft API, and
+the &quot;Fluency&quot; section uses a third, illustrative vocabulary. The current (0.1.0) vocabulary is at
+<a href="https://pattern.tosijs.net/vocabulary/">pattern.tosijs.net/vocabulary</a>. The main differences:</p>
+<table>
+<thead>
+<tr>
+<th>Draft API (below)</th>
+<th>&quot;Fluency&quot; section</th>
+<th>Current (0.1.0)</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>exactly(str)</code> (a literal)</td>
+<td>(not used)</td>
+<td><code>text(str)</code></td>
+</tr>
+<tr>
+<td><code>capture(name, p)</code></td>
+<td>(not used)</td>
+<td><code>.as(name)</code></td>
+</tr>
+<tr>
+<td><code>anyOf(a, b)</code> (ordered choice)</td>
+<td><code>oneOf</code></td>
+<td><code>oneOf</code></td>
+</tr>
+<tr>
+<td><code>oneOrMore(p)</code></td>
+<td><code>atLeastOne(p)</code></td>
+<td><code>oneOrMore(p)</code></td>
+</tr>
+<tr>
+<td><code>zeroOrMore(p)</code></td>
+<td><code>any(p)</code></td>
+<td><code>zeroOrMore(p)</code></td>
+</tr>
+<tr>
+<td><code>repeat(p, 3, 3)</code></td>
+<td><code>exactly(3, digit)</code></td>
+<td>a count argument, e.g. <code>digits(3)</code></td>
+</tr>
+<tr>
+<td><code>sepBy(p, sep)</code></td>
+<td><code>sepBy</code></td>
+<td><code>listOf(p, { separatedBy })</code></td>
+</tr>
+<tr>
+<td><code>replace</code></td>
+<td>(not used)</td>
+<td><code>replaceAll</code></td>
+</tr>
+</tbody></table>
+<p>One behaviour changed as well: a replacement template inserts a capture&#39;s matched <strong>text</strong>, not
+its typed value, so <code>$3.50</code> stays <code>&#39;3.50&#39;</code> (the draft&#39;s <code>price.replace</code> example below shows the
+old behaviour).</p>
+<p>The note began as an imperative <code>Scanner</code> proposal. An outside draft (written by Gemini, under
+Tonio&#39;s direction) argued for a declarative builder, which is the better shape for this project;
+the draft&#39;s specifics were challenged, and the outcomes are recorded below.</p>
+<h3 id="priorities-tonio-2026-10-03">Priorities (Tonio, 2026-10-03)</h3>
+<p>Pattern is a standalone library (now <code>tosijs-pattern</code>), and its first users harden it before the
+AJS builtin is built: it is used to edit source code and to replace regex in tjs-lang&#39;s own
+compiler, and the AJS builtin comes last. The library&#39;s own docs cover the first two.</p>
+<h3 id="regex-is-not-a-parser-and-pattern-does-not-pretend-it-is-tonio-2026-10-03">Regex is not a parser, and Pattern does not pretend it is (Tonio, 2026-10-03)</h3>
+<blockquote>
+<p>&quot;The worst features in Regex are basically workarounds to allow it to do slightly more terrible
+things to work around the fact that it&#39;s simply not a parser.&quot; &quot;To the extent we can&#39;t just
+convert regex into Pattern it will reflect that regex does not correctly reflect intent.&quot;</p>
+</blockquote>
+<ul>
+<li><strong>What regex costs.</strong> A backtracking regex always terminates, but its worst case is
+exponential, and with backreferences matching is NP-hard. Its cost cannot be read from its
+source, which is why this project spent review rounds metering it. Pattern&#39;s cost is a property
+of the engine.</li>
+<li><strong>The conversion rule.</strong> Simple regexes convert to Pattern mechanically. Where one cannot, the
+converter does not approximate: it explains the site and points to the docs. An inconvertible
+regex is EVIDENCE that the regex does not state its intent (a lookaround standing in for
+structure, a backreference standing in for a grammar). The refusal is the useful output.</li>
+<li><strong>Why regex backtracks (Tonio, 2026-10-03: &quot;the reason for backtracking is typically to solve
+problems caused by working around its lack of statefulness&quot;).</strong> Plain regular expressions
+need no backtracking: Thompson&#39;s construction (1968) matches them in linear time, and so does
+our linear engine. Backtracking engines exist to serve the extensions that fake STATE or
+STRUCTURE: backreferences (memory), lookaround (context) and greedy/lazy capture (extracting
+structure by retrying). Even plain ambiguity, as in <code>(a|ab)c</code> or <code>.*foo</code>, is structure regex
+cannot state. Pattern removes the ambiguity instead of searching it: possessive repetition,
+ordered choice, and named stateful pieces (<code>quoted</code>, <code>balanced</code>, <code>sepBy</code>). A PEG (see
+&quot;Semantics&quot; below) re-reads input only within one choice, and can be memoised to linear time
+(packrat parsing: caching each rule&#39;s result at each position). So the
+converter&#39;s rule is: when a regex needs backtracking to be correct, NAME the structure it is
+encoding; never reproduce the retries.</li>
+<li><strong>The long term.</strong> Pattern paves the way to eliminating regex from TJS itself, not only from
+AsyncJS: the transpiler&#39;s own regex and hand-rolled scans first (see the priorities above), then
+the language surface.</li>
+</ul>
+<h3 id="the-goal-cost-it-accurately-for-free">The goal: cost it accurately, for free</h3>
+<p>The point is not to stop ReDoS (Tonio, 2026-10-02). The point is that whatever a pattern
+costs is <strong>charged accurately, as a side effect of running it</strong>, with no metering bolted on.
+In the engine, one step of execution IS one unit of charge: the cost model and the execution
+model are the same loop. A pattern that does exponential work is then not a vulnerability; it
+runs out of fuel, and the run fails honestly with an error naming it. That is the same contract
+every other AJS operation has.</p>
+<p>Regex could not offer that for free. A backtracking engine&#39;s work is invisible to the caller.
+Our own linear engine got there only after three review rounds added meters to every place it
+did work and caps to every quantity that grew with the pattern. Each round found another place
+the work was not being counted.</p>
+<h3 id="why-replace-regex">Why replace regex</h3>
+<p>Regex was the most expensive surface of the 0.14.0 release. It took three review rounds
+(<code>docs/reviews/0.14.0-rc.2-rereview-{6,7,8}.md</code>) and produced a 7 KB engine of its own, a
+generated Unicode fold table, two differential fuzzers, and a long list of caps and meters. Even
+metered, it is a second language inside the language, and every reviewer has to re-verify its
+semantics against ECMAScript.</p>
+<p>Regex is also hard to get right, for models and people alike, and its failures are silent: a
+pattern that is almost right still parses and still matches. This release is evidence. A
+star-height screen certified <code>/a*a*c/</code>; hand-written case-fold rules were wrong four ways; and the
+engine itself diverged from JavaScript on nested quantifiers until a fuzzer looked.</p>
+<h3 id="why-a-declarative-pattern-not-an-imperative-scanner">Why a declarative Pattern (not an imperative scanner)</h3>
+<p>A pattern is a value, not a procedure:</p>
+<ul>
+<li><strong>Serializable.</strong> It can be persisted, cross the capability membrane, and travel inside a
+<code>$predicate</code>. The portable predicate VM (<code>docs/type-system-north-star.md</code>) can carry it, where
+it could never carry ECMAScript regex.</li>
+<li><strong>Readable.</strong> <code>Pattern.number()</code> says what it matches. Captures come back as a NAMED
+dictionary, not as positional groups.</li>
+<li><strong>Diagnosable.</strong> A failed match reports where and what was expected, not just <code>null</code>.</li>
+<li><strong>Usable for validation.</strong> CSS predicates and <code>$predicate</code> can use it, which an imperative
+scanner could not.</li>
+</ul>
+<h3 id="semantics-peg-stated-plainly">Semantics: PEG, stated plainly</h3>
+<p>A PEG (Parsing Expression Grammar) is a grammar whose choices are tried in order and whose
+repetitions never give input back. The semantics are chosen for <strong>predictability</strong>, not as a safety mechanism (charging is the
+safety mechanism). They make a pattern&#39;s cost easy to read off the pattern:</p>
+<ul>
+<li><strong>Repetition is possessive</strong> (it keeps what it took). <code>oneOrMore(p)</code> takes as much as it can and
+never gives any back.</li>
+<li><strong>Choice is ordered.</strong> <code>anyOf(a, b)</code> tries <code>a</code> first; if <code>a</code> succeeds, <code>b</code> is never tried, even
+if the rest of the pattern then fails.</li>
+<li><strong>No recursion in v1.</strong> Patterns are finite trees. <code>Pattern.ref</code> (recursive rules, for nested
+parentheses) is deferred. Fuel keeps a recursive grammar safe; packrat memoization keeps it
+fast (see the last consequence below).</li>
+</ul>
+<p>Consequences, documented wherever the API is:</p>
+<ul>
+<li><strong>Behaviour differs from regex, predictably.</strong> <code>oneOrMore(digits())</code> then <code>exactly(&#39;5&#39;)</code> FAILS
+on <code>&quot;1235&quot;</code>: the digits already took the 5. The grok tasks include cases where this matters.</li>
+<li><strong>Anchored matching (<code>parse</code>) is linear</strong> in the input times the pattern size.</li>
+<li><strong>Unanchored search (<code>replace</code>, <code>matchAll</code>) is O(n²) in the worst case</strong>, because it attempts a
+match at each position. (A Pike VM does this in one pass; a PEG does not.) That is acceptable
+because every step is charged: the cost is accurate, not hidden. A first-character set (the
+characters a match could begin with) computed from the pattern skips most start positions cheaply, as an optimisation.</li>
+<li><strong>Recursion (later) does not need memoization for safety.</strong> Exponential re-parsing would be
+charged step by step and run out of fuel. Packrat memoization is a performance choice for
+grammars that need it.</li>
+</ul>
+<h3 id="primitives-loops-over-character-ranges-never-regexp-decided">Primitives: loops over character ranges, never RegExp (decided)</h3>
+<p>Primitives are plain loops over merged character-range tables (the ones the regex engine already
+builds; when the regex engine leaves the core, the tables move into Pattern), <strong>not</strong> sticky <code>RegExp</code> calls. Host regex inside the VM would bring back the dependency
+this replaces and tie the portable VM to ECMAScript regex. Range loops are also faster than a
+regex call per token, and port to any language in an afternoon.</p>
+<h3 id="fluency-and-natural-mapping-tonio-2026-10-03">Fluency and natural mapping (Tonio, 2026-10-03)</h3>
+<blockquote>
+<p>&quot;Going from rail diagram to Pattern code should be trivial and reading a pattern invocation
+should read like a description of a clean regex read back by a fluent engineer. <code>[a-z]+</code> e.g.
+<code>atLeastOne(lowercase.letter)</code> where <code>atLeastOne</code> and <code>lowercase</code> are pieces of Pattern.&quot;</p>
+</blockquote>
+<p>The names in this section are illustrative, not the library&#39;s; see the mapping table at the top
+of the design history. The API is judged by two read-aloud tests:</p>
+<ul>
+<li><strong>Rail diagram to code is one-to-one.</strong> Every element of a railroad diagram (a terminal, a
+sequence, a choice branch, a loop, an optional bypass) is exactly one Pattern piece, nested the
+way the diagram nests. Drawing the diagram from the code, or the code from the diagram, is
+mechanical. That also makes the diagram a free rendering of any Pattern, for docs and the
+playground.</li>
+<li><strong>Code reads as a description.</strong> A pattern invocation reads like a fluent engineer reading a
+clean regex aloud: <code>[a-z]+</code> is <code>atLeastOne(lowercase.letter)</code>, <code>\d{3}</code> is
+<code>exactly(3, digit)</code>, <code>(,\s*)?</code> is <code>optional(sequence(&#39;,&#39;, any(whitespace)))</code>. Character
+classes are NOUNS with readable refinements (<code>lowercase.letter</code>, <code>digit</code>, <code>hex.digit</code>);
+repetition and choice are VERBS that take the noun (<code>atLeastOne</code>, <code>any</code>, <code>optional</code>,
+<code>oneOf</code>).</li>
+<li><strong>Names come from the reading, not from regex syntax.</strong> No <code>plus</code>, <code>star</code> or <code>question</code>; no
+flags. Where a reader would say &quot;a quoted string&quot; or &quot;a comma-separated list&quot;, there is a
+piece by that name (<code>quoted</code>, <code>sepBy</code>), which is also how inconvertible regexes get their
+structure named.</li>
+</ul>
+<h3 id="the-api-draft">The API (draft)</h3>
+<p>Combinators take sub-patterns. There are no modifier flags that apply to &quot;the next token&quot;: those
+are stateful and order-sensitive, cannot group a sequence, and need getters, which the VM treats
+as code. Each thing has one way to write it.</p>
+<pre><code class="language-javascript" data-highlighted><span class="token keyword">const</span> price <span class="token operator">=</span> Pattern<span class="token punctuation">.</span><span class="token function">exactly</span><span class="token punctuation">(</span><span class="token string">'foo:'</span><span class="token punctuation">)</span>
+  <span class="token punctuation">.</span><span class="token function">maybe</span><span class="token punctuation">(</span>Pattern<span class="token punctuation">.</span><span class="token function">spaces</span><span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token punctuation">)</span>
+  <span class="token punctuation">.</span><span class="token function">capture</span><span class="token punctuation">(</span><span class="token string">'amount'</span><span class="token punctuation">,</span> Pattern<span class="token punctuation">.</span><span class="token function">number</span><span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token punctuation">)</span>
+
+price<span class="token punctuation">.</span><span class="token function">parse</span><span class="token punctuation">(</span><span class="token string">'foo: 42.5'</span><span class="token punctuation">)</span>
+<span class="token comment">// { success: true, match: 'foo: 42.5', length: 9, captures: { amount: 42.5 }, error: null }</span>
+price<span class="token punctuation">.</span><span class="token function">parse</span><span class="token punctuation">(</span><span class="token string">'foo: x'</span><span class="token punctuation">)</span>
+<span class="token comment">// { success: false, error: 'expected number at 5', ... }</span>
+
+price<span class="token punctuation">.</span><span class="token function">replace</span><span class="token punctuation">(</span><span class="token string">'Cost is foo: 42.50'</span><span class="token punctuation">,</span> <span class="token string">'(USD {amount})'</span><span class="token punctuation">)</span>  <span class="token comment">// 'Cost is (USD 42.5)'</span>
+<span class="token comment">// (in this draft, amount is a number capture, so 42.50 printed as 42.5; the</span>
+<span class="token comment">// library now inserts the matched text, giving '(USD 42.50)')</span>
+<span class="token keyword">for</span> <span class="token punctuation">(</span><span class="token keyword">const</span> m <span class="token keyword">of</span> price<span class="token punctuation">.</span><span class="token function">matchAll</span><span class="token punctuation">(</span>text<span class="token punctuation">)</span><span class="token punctuation">)</span> <span class="token punctuation">{</span> <span class="token comment">/* m.captures.amount */</span> <span class="token punctuation">}</span>
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Builder</th>
+<th>Matches</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>exactly(str, { caseless? })</code></td>
+<td>the literal</td>
+</tr>
+<tr>
+<td><code>chars(set)</code> / <code>notChars(set)</code></td>
+<td>one or more characters in / not in a range string (<code>&#39;a-z0-9_&#39;</code>)</td>
+</tr>
+<tr>
+<td><code>digits(n?)</code>, <code>spaces()</code>, <code>word()</code>, <code>letters()</code></td>
+<td>named shortcuts over <code>chars</code> (<code>letters</code> is Unicode-aware)</td>
+</tr>
+<tr>
+<td><code>number()</code></td>
+<td>JSON&#39;s number grammar exactly (so <code>-1</code>, <code>1.5</code>, <code>1e5</code>; not <code>.5</code> or <code>+1</code>)</td>
+</tr>
+<tr>
+<td><code>until(str)</code></td>
+<td>everything up to (not including) a literal</td>
+</tr>
+<tr>
+<td><code>start()</code>, <code>end()</code></td>
+<td>anchors</td>
+</tr>
+<tr>
+<td><code>maybe(p)</code>, <code>oneOrMore(p)</code>, <code>zeroOrMore(p)</code>, <code>repeat(p, min, max)</code></td>
+<td>repetition (possessive)</td>
+</tr>
+<tr>
+<td><code>anyOf(p1, p2, …)</code></td>
+<td>ordered choice (strings are shorthand for <code>exactly</code>)</td>
+</tr>
+<tr>
+<td><code>not(p)</code></td>
+<td>negative lookahead: succeeds without consuming if <code>p</code> fails</td>
+</tr>
+<tr>
+<td><code>capture(name, p)</code></td>
+<td>names what <code>p</code> matched</td>
+</tr>
+<tr>
+<td><code>quoted(q, { escape? })</code></td>
+<td>a quoted span, no nesting; <code>escape</code> is a character (<code>&#39;\\&#39;</code>) or <code>&#39;double&#39;</code> (<code>&quot;&quot;</code> inside <code>&quot;…&quot;</code>, as CSV does); captures the unescaped inside</td>
+</tr>
+<tr>
+<td><code>balanced(open, close, { escape?, quotes? })</code></td>
+<td>a NESTED span: <code>(a (b) c)</code> closes at its own <code>)</code>; <code>quotes</code> names quote characters whose contents are skipped, so <code>f(&quot;)&quot;)</code> closes correctly</td>
+</tr>
+<tr>
+<td><code>sepBy(p, sep)</code></td>
+<td>zero or more <code>p</code> separated by <code>sep</code>; captures an ARRAY</td>
+</tr>
+</tbody></table>
+<ul>
+<li><p><strong>Delimited spans are what regex cannot do</strong> (Tonio, 2026-10-02; the capability matters, not
+the name). Balanced delimiters are not a regular language, so no regex matches <code>(a (b) c)</code> to
+its own closing parenthesis, and the usual workarounds are wrong on nesting, on escapes, or on
+delimiters inside quotes. <code>quoted</code> and <code>balanced</code> are each one linear pass: a depth counter, an
+escape rule, and (for <code>balanced</code>) quote characters whose contents are skipped. Cost is one
+charge per character scanned, like every primitive. They cover the common reason people reach
+for recursive grammars, without <code>Pattern.ref</code>.</p>
+<p>CSV, correctly (quoted fields, doubled-quote escapes, commas and newlines inside quotes):</p>
+<pre><code class="language-javascript" data-highlighted><span class="token keyword">const</span> field <span class="token operator">=</span> Pattern<span class="token punctuation">.</span><span class="token function">anyOf</span><span class="token punctuation">(</span>
+  Pattern<span class="token punctuation">.</span><span class="token function">quoted</span><span class="token punctuation">(</span><span class="token string">'"'</span><span class="token punctuation">,</span> <span class="token punctuation">{</span> <span class="token literal-property property">escape</span><span class="token operator">:</span> <span class="token string">'double'</span> <span class="token punctuation">}</span><span class="token punctuation">)</span><span class="token punctuation">,</span>
+  Pattern<span class="token punctuation">.</span><span class="token function">maybe</span><span class="token punctuation">(</span>Pattern<span class="token punctuation">.</span><span class="token function">notChars</span><span class="token punctuation">(</span><span class="token string">',\n'</span><span class="token punctuation">)</span><span class="token punctuation">)</span> <span class="token comment">// an empty field (`a,,b`) is a field too</span>
+<span class="token punctuation">)</span>
+<span class="token keyword">const</span> row <span class="token operator">=</span> Pattern<span class="token punctuation">.</span><span class="token function">capture</span><span class="token punctuation">(</span><span class="token string">'fields'</span><span class="token punctuation">,</span> Pattern<span class="token punctuation">.</span><span class="token function">sepBy</span><span class="token punctuation">(</span>field<span class="token punctuation">,</span> <span class="token string">','</span><span class="token punctuation">)</span><span class="token punctuation">)</span>
+<span class="token keyword">const</span> csv <span class="token operator">=</span> Pattern<span class="token punctuation">.</span><span class="token function">capture</span><span class="token punctuation">(</span><span class="token string">'rows'</span><span class="token punctuation">,</span> Pattern<span class="token punctuation">.</span><span class="token function">sepBy</span><span class="token punctuation">(</span>row<span class="token punctuation">,</span> <span class="token string">'\n'</span><span class="token punctuation">)</span><span class="token punctuation">)</span>
+
+csv<span class="token punctuation">.</span><span class="token function">parse</span><span class="token punctuation">(</span><span class="token string">'name,quote\n"Ada","said ""hi"", then left"'</span><span class="token punctuation">)</span><span class="token punctuation">.</span>captures<span class="token punctuation">.</span>rows
+<span class="token comment">// [{ fields: ['name', 'quote'] }, { fields: ['Ada', 'said "hi", then left'] }]</span>
+</code></pre>
+<p>Captures nest: a <code>capture</code> inside each element of a <code>sepBy</code> yields one dictionary per element,
+so the result has the shape of the grammar.</p>
+<p>And a call&#39;s arguments, nested and quote-aware:</p>
+<pre><code class="language-javascript" data-highlighted>Pattern<span class="token punctuation">.</span><span class="token function">word</span><span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token punctuation">.</span><span class="token function">capture</span><span class="token punctuation">(</span><span class="token string">'args'</span><span class="token punctuation">,</span> Pattern<span class="token punctuation">.</span><span class="token function">balanced</span><span class="token punctuation">(</span><span class="token string">'('</span><span class="token punctuation">,</span> <span class="token string">')'</span><span class="token punctuation">,</span> <span class="token punctuation">{</span> <span class="token literal-property property">quotes</span><span class="token operator">:</span> <span class="token string">'"\''</span> <span class="token punctuation">}</span><span class="token punctuation">)</span><span class="token punctuation">)</span>
+  <span class="token punctuation">.</span><span class="token function">parse</span><span class="token punctuation">(</span><span class="token string">'f(a, g(b), ")")'</span><span class="token punctuation">)</span>   <span class="token comment">// captures.args === 'a, g(b), ")"'</span>
+</code></pre>
+</li>
+<li><p><strong>Typed captures:</strong> a capture is a string, unless its primitive defines a value (<code>number()</code>
+captures a number).</p>
+</li>
+<li><p><strong>Immutable:</strong> every builder call returns a new pattern (a small, charged allocation in the VM).</p>
+</li>
+<li><p><strong><code>replace</code> takes a template</strong> (<code>&#39;{name}&#39;</code> placeholders), not a callback. Anything more is a
+<code>matchAll</code> loop in ordinary code.</p>
+</li>
+<li><p><strong>Cost in the VM:</strong> every engine step is one charge, and every result goes through
+<code>allocate()</code>. There is no other work, so nothing can go uncounted.</p>
+</li>
+</ul>
+<h3 id="one-engine-two-hosts">One engine, two hosts</h3>
+<p>The library (planned here as <code>tjs-lang/pattern</code>, now the separate <code>tosijs-pattern</code> package) is
+usable from plain JS and TJS. The VM will expose the same engine as a builtin, planned as
+<code>Pattern</code>: a value the VM builds, as AJS&#39;s <code>Date()</code> and <code>Set()</code> are
+(<a href="DOCS-AJS.md">The Language</a>). There is one implementation, held honest
+by a differential test, the same arrangement as predicates.</p>
+<h3 id="regex-as-an-opt-in">Regex as an opt-in</h3>
+<p>The two options are described under <a href="#for-hosts-keeping-regex-after-it-leaves-the-core">For hosts</a>
+above: <code>regexAtoms</code> on the linear engine (<code>src/vm/regex.ts</code>, moved out of the core), or the host&#39;s
+own atom running native <code>RegExp</code>.</p>
+<h3 id="migration-the-transpiler-converts-what-it-can-prove-tonio-2026-10-02">Migration: the transpiler converts what it can prove (Tonio, 2026-10-02)</h3>
+<p>The AJS transpiler detects each regex and either <strong>converts it to the equivalent Pattern</strong> or
+<strong>explains how to write it</strong>, the same discipline as <code>switch-to-given</code> (<code>src/lang/switch-to-given.ts</code>):
+rewrite only where the meaning provably does not change.</p>
+<p>A conversion is exact when possessive matching cannot differ from backtracking. Regex can give
+characters back to its continuation and retry later alternatives; a PEG cannot. They agree when
+nothing would ever need giving back:</p>
+<ul>
+<li>a repetition&#39;s character set is <strong>disjoint from the first set of what follows it</strong> (<code>\d+px</code>
+converts; <code>\w+\d</code> does not — <code>\w+</code> would swallow the digit);</li>
+<li>an alternation&#39;s branches <strong>cannot start the same way</strong>, or each one is followed by nothing
+the others could also reach.</li>
+</ul>
+<p>Everything else gets a diagnostic at the regex&#39;s location that names the problem (&quot;<code>\w+</code> is
+followed by <code>\d</code>, which <code>\w</code> also matches; a Pattern would take the digit too&quot;) and shows the
+nearest Pattern. Backreferences and lookbehind have no Pattern equivalent, and the diagnostic
+says so.</p>
+<p>The oracle already exists: the converter is fuzzed against the linear regex engine (random
+patterns, random inputs) and must agree everywhere it converts. In 0.14 the conversion is a
+<strong>suggestion</strong> printed with the deprecation warning; in 0.15, when regex leaves the core, it is
+what <code>tjs convert</code>-style migration applies.</p>
+<h3 id="sequencing">Sequencing</h3>
+<p>As planned on 2026-10-04; superseded by the table under
+<a href="#what-changes-for-your-agents">What changes for your agents</a>, which is current.</p>
+<table>
+<thead>
+<tr>
+<th>Release</th>
+<th>AJS core</th>
+<th>Opt-in</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>0.14</td>
+<td>Regex works (linear, metered); <strong>the transpiler warns</strong> on every use: &quot;deprecated: use Pattern, or register regexAtoms&quot;. <code>Pattern</code> ships if the design settles, otherwise in 0.14.x.</td>
+<td>—</td>
+</tr>
+<tr>
+<td>0.14.x</td>
+<td><code>Pattern</code></td>
+<td><code>tjs-lang/regex</code> (<code>regexAtoms</code>)</td>
+</tr>
+<tr>
+<td>0.15</td>
+<td><strong>Regex removed</strong>: literals, <code>regexMatch</code>, regex arguments to <code>match</code>/<code>search</code>/<code>replace</code>/<code>replaceAll</code>/<code>split</code>. The engine leaves <code>vm-ast</code> (~7 KB gzipped).</td>
+<td><code>tjs-lang/regex</code></td>
+</tr>
+</tbody></table>
+<p><strong>Removal gate:</strong> <code>bun run test:grok</code> shows the pinned small model writes Pattern code that is
+<strong>correct on held-out inputs</strong>, at a rate comparable to its regex rate. Score behaviour, not
+compilation: a regex that compiles can still be subtly wrong, and scoring compilation would
+count those as passes. Each grok task carries test inputs the model never sees, edge cases
+included (possessive repetition among them), and both styles are scored on what they return. The
+expectation (Tonio, 2026-10-02) is that Pattern wins this, not merely ties.</p>
+<h3 id="design-input-editing-source-tonio-2026-10-02">Design input: editing source (Tonio, 2026-10-02)</h3>
+<p>Regex-driven edits of source code fail often, through formatting drift, layers of escaping and
+invisible precedence in replacement strings, so Pattern is also meant for editing code (a code
+mode that skips whitespace and comments, unique-match edits, a dry run). That work belongs to
+tosijs-pattern and is documented there.</p>
+<h3 id="performance-expectations-to-be-measured-tonio-2026-10-02">Performance: expectations, to be measured (Tonio, 2026-10-02)</h3>
+<p>Native regex will win some cases: V8 compiles a pattern to machine code with fast literal
+scanning, so short, simple, anchored patterns on short inputs (most CSS values) favour it on
+constant factors. Pattern in JavaScript should win wherever regex backtracks, wherever it cannot
+express the job (nesting, quoting), and wherever structured captures save a second pass. Its
+cost is also the cost charged, where native regex is fast on average and unbounded at worst.</p>
+<p>A Rust engine (to wasm; <code>docs/ajs-native-vm.md</code>) is where results may get interesting. Because a
+pattern is DATA, the same grammar runs on it unchanged: the regular subset (no <code>balanced</code>)
+compiles to a DFA — linear with a tiny constant, as Rust&#39;s <code>regex</code> crate does — and <code>balanced</code>
+stays a depth counter. The catch is the boundary: copying a string into wasm memory per call can
+dominate tiny inputs, so the wins are long inputs, batch validation (a whole theme per call), or
+a VM that already lives in wasm. Swapping the engine never touches anyone&#39;s patterns, which is
+hard to do with regex: any engine that runs one has to match ECMAScript&#39;s semantics exactly.</p>
+<p><strong>Measure, don&#39;t guess:</strong> one benchmark corpus — CSS values, CSV rows, log lines, nested calls —
+run across native regex, the linear regex engine, Pattern in JavaScript, and later Pattern in
+wasm, with results dated in <code>benchmarks.md</code>.</p>
+<h3 id="later-the-transpiler-itself-tonio-2026-10-02">Later: the transpiler itself (Tonio, 2026-10-02)</h3>
+<p>The same engine could replace the regex and hand-rolled scanning transforms in our own front
+ends. That is where three of this project&#39;s chronic problems live:</p>
+<ul>
+<li><strong>Literal-blindness</strong>, the dominant defect class (<code>src/lang/literal-blindness.test.ts</code>): a pass
+that mis-reads code mentioning the syntax it scans for. <code>quoted</code> and <code>balanced</code> make literal-
+and brace-awareness part of the grammar instead of something each pass re-implements.</li>
+<li><strong>Pre-budget parse cost.</strong> Parsing runs before any budget exists, which is why the 0.14.0
+reviews spent nine rounds on super-linear shapes in the AJS preprocessor, and why front ends
+must run outside the VM host&#39;s trust boundary or behind <code>maxSourceBytes</code>. A Pattern-based front
+end charges every step, so transpiling untrusted AJS gets a fuel budget like everything else.</li>
+<li><strong>The parser-primitives direction</strong> (<code>docs/parser-primitives.md</code>): scoped parsers for
+expression extent and colon disambiguation are grammar fragments; Pattern is the substrate.</li>
+</ul>
+<p>The point is <strong>correctness</strong>; speed is the cost (Tonio, 2026-10-02). Native regex is fast and
+a Pattern pass may be slower; that is measured and reported per pass, and accepted where the pass
+becomes correct by construction. It is not a gate. Migration is per pass, each held to its old self
+byte-for-byte over the dogfood and compat corpora: the AJS preprocessor first (four steps,
+untrusted input), then the TJS transforms one at a time. Not before <code>Pattern</code> itself is solid.</p>
+<h3 id="serializable-and-the-answer-to-json-schemas-pattern-tonio-2026-10-04">Serializable, and the answer to JSON Schema&#39;s <code>pattern</code> (Tonio, 2026-10-04)</h3>
+<p><strong>A Pattern serializes.</strong> It is built as data by a fluent builder, so it has a canonical JSON
+form that round-trips exactly (<code>Pattern.fromJSON(p.toJSON())</code> matches what <code>p</code> matches), carries
+no code, and can be stored, sent to another process, or embedded in a schema. This is part of
+the spec, not an afterthought: it is what lets a Pattern travel with an AST and run on any host
+(including the Rust/wasm VM, <code>docs/ajs-native-vm.md</code>).</p>
+<p><strong>JSON Schema&#39;s <code>pattern</code> keyword is ECMAScript regex by definition</strong>, and running it on a
+backtracking host engine is the door the 0.14.0 reviews kept closing. The direction:</p>
+<ul>
+<li><strong>Accept only a <code>pattern</code> that converts to a Pattern.</strong> The converter (see Migration) either
+proves the regex equivalent and runs it on the Pattern engine, or refuses it and explains why,
+pointing at the docs. An inconvertible regex is evidence it does not state its intent.</li>
+<li><strong>A Pattern keyword for schemas</strong> (working name <code>$pattern</code>): the serialized Pattern, the same
+progressive-enhancement shape as <code>$predicate</code>. Aware validators run the Pattern; naive ones
+can be given the equivalent regex where one exists.</li>
+<li><strong>A library of named Patterns for the classic entities</strong>: email address, URL, UUID, ISO date
+and time, semver, hostname, IPv4/IPv6, hex colour, and so on. Each is written once, readable,
+tested against published corpora, and serializes like any other Pattern. The argument for
+Pattern replacing regex is made by these being better than the regexes people copy from
+Stack Overflow.</li>
+</ul>
+<p>Until then, schemas that would run a <code>pattern</code> on guest strings are refused; see the end of
+<a href="#for-hosts-keeping-regex-after-it-leaves-the-core">For hosts</a>.</p>
+<h3 id="out-of-scope-for-now-predicates">Out of scope for now: predicates</h3>
+<p><code>compilePredicate</code>, <code>tjs-lang/css</code> and <code>$predicate</code> keep regex on the linear engine. JSON
+Schema&#39;s <code>pattern</code> keyword is covered above. Moving predicates to <code>Pattern</code> is
+a likely next step, since the pattern is data, but it is a separate decision, made after
+<code>Pattern</code> exists.</p>
+<h3 id="open-decisions">Open decisions</h3>
+<p>As they stood on 2026-10-04, with each item&#39;s status as recorded on this page. Items marked
+&quot;open here&quot; may have been settled in tosijs-pattern since; its <code>DECISIONS.md</code> is the current
+record, and the library&#39;s own tracker holds what is still open (naming, a look-behind piece).</p>
+<ol start="0">
+<li>The goal. <strong>Decided:</strong> not to prevent ReDoS, but to charge whatever a pattern costs,
+accurately and for free (one engine step = one charge) (Tonio, 2026-10-02).</li>
+<li>Primitives. <strong>Decided:</strong> range loops, not sticky <code>RegExp</code> (Tonio agreed, 2026-10-02).</li>
+<li>PEG semantics (possessive repetition, ordered choice), for predictability, with the
+documented O(n²) unanchored search. <strong>Open here</strong>; the library is built this way.</li>
+<li>Combinators taking sub-patterns, instead of modifier flags on the next token. <strong>Open here</strong>;
+the library is built this way.</li>
+<li>Primitive definitions: <code>number()</code> = JSON&#39;s grammar; a general <code>chars(set)</code>. <strong>Open here.</strong></li>
+<li>Typed captures (<code>number()</code> captures a number). <strong>Open here</strong>; note that replacement templates
+now insert the matched text, not the typed value.</li>
+<li><code>replace</code> takes a template, not a callback. <strong>Superseded:</strong> the library&#39;s <code>replaceAll</code> takes a
+<code>{name}</code> template or a function.</li>
+<li>One engine for <code>tjs-lang/pattern</code> and the VM builtin. <strong>Superseded</strong> in part: the library is
+<code>tosijs-pattern</code>, not <code>tjs-lang/pattern</code>; one engine for both hosts still stands.</li>
+<li>No recursion in v1. <strong>Open here.</strong></li>
+</ol>
+
+  </article>
+  <nav class="doc-nav" aria-label="Documentation">
+  <ul>
+    <li><a class="doc-link" href="./">TJS Platform</a></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-learn-to-program" aria-label="Learn to Program"></button><a class="doc-link" href="learn-to-program/">Learn to Program</a></div>
+    <ul id="tosi-nav-learn-to-program">
+      <li><a class="doc-link" href="how-this-book-works/">How This Book Works</a></li>
+      <li><a class="doc-link" href="hello-screen/">Hello, Screen</a></li>
+      <li><a class="doc-link" href="values-and-names/">Values and Names</a></li>
+      <li><a class="doc-link" href="functions/">Functions</a></li>
+      <li><a class="doc-link" href="checking-your-work/">Checking Your Work</a></li>
+      <li><a class="doc-link" href="decisions/">Decisions</a></li>
+      <li><a class="doc-link" href="repetition/">Repetition</a></li>
+      <li><a class="doc-link" href="lists/">Lists</a></li>
+      <li><a class="doc-link" href="things-with-parts/">Things with Parts</a></li>
+      <li><a class="doc-link" href="responding-to-the-reader/">Responding to the Reader</a></li>
+      <li><a class="doc-link" href="when-things-go-wrong/">When Things Go Wrong</a></li>
+      <li><a class="doc-link" href="things-that-take-time/">Things That Take Time</a></li>
+      <li><a class="doc-link" href="a-calculator/">A Calculator</a></li>
+      <li><a class="doc-link" href="recursion/">Recursion</a></li>
+      <li><a class="doc-link" href="time-and-events/">Time and Events</a></li>
+      <li><a class="doc-link" href="tetris/">Tetris</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs" aria-label="TJS: Typed JavaScript"></button><a class="doc-link" href="tjs/">TJS: Typed JavaScript</a></div>
+    <ul id="tosi-nav-tjs">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-examples" aria-label="TJS Interactive Examples"></button><a class="doc-link" href="tjs-examples/">TJS Interactive Examples</a></div>
+      <ul id="tosi-nav-tjs-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-featured" aria-label="Featured"></button><a class="doc-link" href="tjs-featured/">Featured</a></div>
+        <ul id="tosi-nav-tjs-featured">
+          <li><a class="doc-link" href="wasm-starfield/">Starfield</a></li>
+          <li><a class="doc-link" href="tjs-grammar-demo/">TJS Grammar Reference</a></li>
+          <li><a class="doc-link" href="wasm-vector-search/">Vector Search Benchmark</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-basics" aria-label="Basics"></button><a class="doc-link" href="tjs-basics/">Basics</a></div>
+        <ul id="tosi-nav-tjs-basics">
+          <li><a class="doc-link" href="hello-tjs/">Hello TJS</a></li>
+          <li><a class="doc-link" href="required-vs-optional/">Required vs Optional</a></li>
+          <li><a class="doc-link" href="object-types/">Object Types</a></li>
+          <li><a class="doc-link" href="array-types/">Array Types</a></li>
+          <li><a class="doc-link" href="given-dispatch/">Control Flow: given</a></li>
+          <li><a class="doc-link" href="dictionary-defaults-example/">Dictionary Defaults</a></li>
+          <li><a class="doc-link" href="const-and-bang/">const! and Bang Access</a></li>
+          <li><a class="doc-link" href="honest-equality/">Honest Equality</a></li>
+          <li><a class="doc-link" href="polymorphic-functions/">Polymorphic Functions</a></li>
+          <li><a class="doc-link" href="js-footgun-fixes/">JS Footgun Fixes</a></li>
+          <li><a class="doc-link" href="polymorphic-constructors/">Polymorphic Constructors</a></li>
+          <li><a class="doc-link" href="safety-validation/">Safety &amp; Validation</a></li>
+          <li><a class="doc-link" href="better-classes/">Better Classes</a></li>
+          <li><a class="doc-link" href="local-extensions/">Local Class Extensions</a></li>
+          <li><a class="doc-link" href="safer-code/">What .tjs Refuses</a></li>
+          <li><a class="doc-link" href="built-in-types/">Built-in Types and Dates</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-patterns" aria-label="Patterns"></button><a class="doc-link" href="tjs-patterns/">Patterns</a></div>
+        <ul id="tosi-nav-tjs-patterns">
+          <li><a class="doc-link" href="running-tjs/">Running TJS: Files, the CLI and Bundlers</a></li>
+          <li><a class="doc-link" href="higher-order-functions/">Higher-Order Functions</a></li>
+          <li><a class="doc-link" href="async-functions/">Async Functions</a></li>
+          <li><a class="doc-link" href="error-handling/">Error Handling</a></li>
+          <li><a class="doc-link" href="error-history/">Flight Recorder</a></li>
+          <li><a class="doc-link" href="schema-validation/">Types at Runtime</a></li>
+          <li><a class="doc-link" href="date-formatting-with-import/">Date Formatting (with import)</a></li>
+          <li><a class="doc-link" href="local-module-imports/">Local Module Imports</a></li>
+          <li><a class="doc-link" href="lodash-utilities-with-import/">Lodash Utilities (with import)</a></li>
+          <li><a class="doc-link" href="wasm-basics/">Inline WASM</a></li>
+          <li><a class="doc-link" href="wasm-simd/">WASM SIMD</a></li>
+          <li><a class="doc-link" href="wasm-memory/">WASM Memory</a></li>
+          <li><a class="doc-link" href="wasm-functions/">WASM Functions (reusable kernels)</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-advanced" aria-label="Advanced"></button><a class="doc-link" href="tjs-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-tjs-advanced">
+          <li><a class="doc-link" href="the-universal-endpoint/">The Universal Endpoint</a></li>
+          <li><a class="doc-link" href="inline-tests-test-private-functions/">Inline Tests: Test Private Functions</a></li>
+          <li><a class="doc-link" href="predicate-types/">Predicate Types</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-fullstack" aria-label="Full Stack"></button><a class="doc-link" href="tjs-fullstack/">Full Stack</a></div>
+        <ul id="tosi-nav-tjs-fullstack">
+          <li><a class="doc-link" href="full-stack-demo-user-service/">Full-Stack Demo: User Service</a></li>
+          <li><a class="doc-link" href="full-stack-demo-client-app/">Full-Stack Demo: Client App</a></li>
+          <li><a class="doc-link" href="full-stack-demo-todo-api/">Full-Stack Demo: Todo API</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-unbundled" aria-label="Unbundled"></button><a class="doc-link" href="tjs-unbundled/">Unbundled</a></div>
+        <ul id="tosi-nav-tjs-unbundled">
+          <li><a class="doc-link" href="react-todo-comparison/">React Todo (Comparison)</a></li>
+          <li><a class="doc-link" href="tosijs-todo/">tosijs Todo App</a></li>
+          <li><a class="doc-link" href="cdn-hints/">CDN Hints (overriding the default)</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-wasmlib" aria-label="WASM Libraries"></button><a class="doc-link" href="tjs-wasmlib/">WASM Libraries</a></div>
+        <ul id="tosi-nav-tjs-wasmlib">
+          <li><a class="doc-link" href="wasm-library-author/">WASM Library: SIMD Linalg</a></li>
+          <li><a class="doc-link" href="wasm-library-consumer/">Using a WASM Library</a></li>
+        </ul></li>
+      </ul></li>
+      <li><a class="doc-link" href="DOCS-TJS/">TJS: Typed JavaScript</a></li>
+      <li><a class="doc-link" href="TJS-FOR-JS/">TJS for JavaScript Programmers</a></li>
+      <li><a class="doc-link" href="footguns/">JS Footguns That TJS Quietly Fixes</a></li>
+      <li><a class="doc-link" href="DOCS-WASM/">WASM in TJS</a></li>
+      <li><a class="doc-link" href="WASM-QUICKSTART/">WASM Quick Start</a></li>
+      <li><a class="doc-link" href="playground-imports/">Import Resolver</a></li>
+      <li><a class="doc-link" href="tosijs-schema/">Context: Working with tosijs-schema</a></li>
+      <li><a class="doc-link" href="performance/">TJS Performance Guide</a></li>
+    </ul></li>
+    <li class="nav-branch -open"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="true" aria-controls="tosi-nav-ajs" aria-label="AJS: Code That Travels to Data"></button><a class="doc-link" href="ajs/">AJS: Code That Travels to Data</a></div>
+    <ul id="tosi-nav-ajs">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-writing-agents" aria-label="Writing Agents"></button><a class="doc-link" href="writing-agents/">Writing Agents</a></div>
+      <ul id="tosi-nav-writing-agents">
+        <li><a class="doc-link" href="ajs-first-agent/">A First Agent</a></li>
+        <li><a class="doc-link" href="ajs-values/">Values and Expressions</a></li>
+        <li><a class="doc-link" href="ajs-calling-atoms/">Calling Atoms</a></li>
+        <li><a class="doc-link" href="ajs-control-flow/">Decisions, Loops and Helpers</a></li>
+        <li><a class="doc-link" href="ajs-errors/">When Things Fail</a></li>
+        <li><a class="doc-link" href="ajs-contracts/">Contracts</a></li>
+        <li><a class="doc-link" href="ajs-limits/">Limits</a></li>
+      </ul></li>
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-examples" aria-label="AJS Examples"></button><a class="doc-link" href="ajs-examples/">AJS Examples</a></div>
+      <ul id="tosi-nav-ajs-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-featured" aria-label="Start Here: Two AJS Examples"></button><a class="doc-link" href="ajs-featured/">Start Here: Two AJS Examples</a></div>
+        <ul id="tosi-nav-ajs-featured">
+          <li><a class="doc-link" href="llm-api-data/">LLM + API Data</a></li>
+          <li><a class="doc-link" href="fuel-limits/">Fuel Limits</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-basics" aria-label="Basics"></button><a class="doc-link" href="ajs-basics/">Basics</a></div>
+        <ul id="tosi-nav-ajs-basics">
+          <li><a class="doc-link" href="hello-world/">Hello World</a></li>
+          <li><a class="doc-link" href="math-operations/">Math Operations</a></li>
+          <li><a class="doc-link" href="conditional-logic/">Conditional Logic</a></li>
+          <li><a class="doc-link" href="loop-filter/">Loop &amp; Filter</a></li>
+          <li><a class="doc-link" href="string-processing/">String Processing</a></li>
+          <li><a class="doc-link" href="json-processing/">JSON Processing</a></li>
+          <li><a class="doc-link" href="ajs-error-handling/">Error Handling</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-api" aria-label="Agents that call APIs"></button><a class="doc-link" href="ajs-api/">Agents that call APIs</a></div>
+        <ul id="tosi-nav-ajs-api">
+          <li><a class="doc-link" href="weather-api/">Weather API</a></li>
+          <li><a class="doc-link" href="itunes-search/">iTunes Search</a></li>
+          <li><a class="doc-link" href="github-repos/">GitHub Repos</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-llm" aria-label="LLMs"></button><a class="doc-link" href="ajs-llm/">LLMs</a></div>
+        <ul id="tosi-nav-ajs-llm">
+          <li><a class="doc-link" href="llm-chat/">LLM Chat</a></li>
+          <li><a class="doc-link" href="llm-summarizer/">LLM Summarizer</a></li>
+          <li><a class="doc-link" href="llm-structured-output/">LLM Structured Output</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-advanced" aria-label="Advanced"></button><a class="doc-link" href="ajs-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-ajs-advanced">
+          <li><a class="doc-link" href="llm-with-tool/">LLM with Tool</a></li>
+          <li><a class="doc-link" href="multi-agent-pipeline/">Multi-Agent Pipeline</a></li>
+          <li><a class="doc-link" href="vision-ocr/">Vision: OCR</a></li>
+          <li><a class="doc-link" href="vision-classification/">Vision: Classification</a></li>
+          <li><a class="doc-link" href="llm-code-solver/">LLM Code Solver</a></li>
+          <li><a class="doc-link" href="llm-code-generator/">LLM Code Generator</a></li>
+        </ul></li>
+      </ul></li>
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-embedding-the-vm" aria-label="Embedding the VM"></button><a class="doc-link" href="embedding-the-vm/">Embedding the VM</a></div>
+      <ul id="tosi-nav-embedding-the-vm">
+        <li><a class="doc-link" href="ajs-host/">Embedding the AJS VM</a></li>
+        <li><a class="doc-link" href="ajs-capabilities/">Capabilities and Custom Atoms</a></li>
+        <li><a class="doc-link" href="safe-eval/">Safe Eval</a></li>
+        <li><a class="doc-link" href="ajs-sandbox/">The Sandbox</a></li>
+      </ul></li>
+      <li><a class="doc-link" href="vm-budgets/">VM budgets: fuel, memory and boundary limits</a></li>
+      <li><a class="doc-link" href="ajs-native-vm/">AJS Native VM (Rust → wasm): the planned 1.0 VM</a></li>
+      <li><a class="doc-link current" href="pattern/" aria-current="page">Pattern: the planned replacement for regex in AJS</a></li>
+      <li><a class="doc-link" href="universal-endpoint/">The universal endpoint: isomorphic atoms, one security model</a></li>
+      <li><a class="doc-link" href="runtime/">seq (Sequence)</a></li>
+      <li><a class="doc-link" href="ajs-llm-prompt/">AJS LLM System Prompt</a></li>
+      <li><a class="doc-link" href="index/">Store Module</a></li>
+      <li><a class="doc-link" href="patterns/">AJS Patterns</a></li>
+      <li><a class="doc-link" href="interface/">Store Interface</a></li>
+      <li><a class="doc-link" href="memory/">In-Memory Store</a></li>
+      <li><a class="doc-link" href="indexeddb/">IndexedDB Store</a></li>
+      <li><a class="doc-link" href="ajs-lean-spec/">A Lean 4 specification of the AJS VM</a></li>
+      <li><a class="doc-link" href="CONTEXT/">The AJS VM: Technical Context</a></li>
+      <li><a class="doc-link" href="DOCS-AJS/">The AJS Language</a></li>
+      <li><a class="doc-link" href="ajs-atoms/">Atom Reference</a></li>
+      <li><a class="doc-link" href="mlx-setup/">Local models with MLX</a></li>
+      <li><a class="doc-link" href="lm-studio-setup/">Running a local model (LM Studio)</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-typescript-good-bad-ugly" aria-label="TypeScript: The Good, the Bad, and the Ugly"></button><a class="doc-link" href="typescript-good-bad-ugly/">TypeScript: The Good, the Bad, and the Ugly</a></div>
+    <ul id="tosi-nav-typescript-good-bad-ugly">
+      <li><a class="doc-link" href="tjs-vs-typescript/">TJS vs TypeScript vs JavaScript</a></li>
+      <li><a class="doc-link" href="generic-dts-design/">Generic .d.ts Emission: Design Notes</a></li>
+      <li><a class="doc-link" href="postmortem-ts-emitter/">Post-mortem: we spent nearly eight months testing TypeScript's compiler</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-TJS-FOR-TS" aria-label="TJS for TypeScript Programmers"></button><a class="doc-link" href="TJS-FOR-TS/">TJS for TypeScript Programmers</a></div>
+    <ul id="tosi-nav-TJS-FOR-TS">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-examples" aria-label="TypeScript Examples"></button><a class="doc-link" href="ts-examples/">TypeScript Examples</a></div>
+      <ul id="tosi-nav-ts-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-intro" aria-label="Introduction"></button><a class="doc-link" href="ts-intro/">Introduction</a></div>
+        <ul id="tosi-nav-ts-intro">
+          <li><a class="doc-link" href="ts-hello-typescript/">Hello TypeScript</a></li>
+          <li><a class="doc-link" href="ts-multiple-functions/">Multiple Functions</a></li>
+          <li><a class="doc-link" href="ts-type-transformation/">Type Transformation</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-validation" aria-label="Validation"></button><a class="doc-link" href="ts-validation/">Validation</a></div>
+        <ul id="tosi-nav-ts-validation">
+          <li><a class="doc-link" href="ts-runtime-validation/">Runtime Validation</a></li>
+          <li><a class="doc-link" href="ts-object-validation/">Object Validation</a></li>
+          <li><a class="doc-link" href="ts-optional-parameters/">Optional Parameters</a></li>
+          <li><a class="doc-link" href="ts-embedded-tests/">Embedded Tests</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-patterns" aria-label="Patterns"></button><a class="doc-link" href="ts-patterns/">Patterns</a></div>
+        <ul id="tosi-nav-ts-patterns">
+          <li><a class="doc-link" href="ts-array-operations/">Arrays: Checking Every Element</a></li>
+          <li><a class="doc-link" href="ts-nested-objects/">Nested Objects</a></li>
+          <li><a class="doc-link" href="ts-union-types/">Union Types</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-advanced" aria-label="Advanced"></button><a class="doc-link" href="ts-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-ts-advanced">
+          <li><a class="doc-link" href="ts-generic-functions/">Generic Functions</a></li>
+          <li><a class="doc-link" href="ts-async-functions/">Async Functions</a></li>
+          <li><a class="doc-link" href="ts-classes/">Classes</a></li>
+          <li><a class="doc-link" href="ts-the-full-picture/">The Full Picture: an order handler end to end</a></li>
+        </ul></li>
+      </ul></li>
+      <li><a class="doc-link" href="ts-converting-a-project/">Converting a TypeScript Project</a></li>
+      <li><a class="doc-link" href="ts-json-boundary/">Validating JSON at the Boundary</a></li>
+      <li><a class="doc-link" href="ts-publishing-a-library/">Publishing a TJS Library to TypeScript</a></li>
+      <li><a class="doc-link" href="ts-from-zod/">Replacing Zod, io-ts and Ajv</a></li>
+      <li><a class="doc-link" href="ts-build-and-tooling/">Build, CI and Editors</a></li>
+      <li><a class="doc-link" href="going-back/">Going Back</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-the-tjs-language" aria-label="The TJS Language"></button><a class="doc-link" href="the-tjs-language/">The TJS Language</a></div>
+    <ul id="tosi-nav-the-tjs-language">
+      <li><a class="doc-link" href="why-tjs/">Why TJS</a></li>
+      <li><a class="doc-link" href="declarations/">Declarations</a></li>
+      <li><a class="doc-link" href="dictionary-defaults/">Dictionary Defaults</a></li>
+      <li><a class="doc-link" href="type-identity/">Type identity: who answers "does this value satisfy this type?"</a></li>
+      <li><a class="doc-link" href="runtime-fusion/">Runtime fusion: what may be shared between TJS modules, and what may not</a></li>
+      <li><a class="doc-link" href="type-system-north-star/">North star: JSON-Schema + predicates as the single source of truth for types</a></li>
+      <li><a class="doc-link" href="shared-runtime/">One runtime for many TJS libraries (proposed spike, after 1.0)</a></li>
+      <li><a class="doc-link" href="predicate-source-format/">The $predicate Source Format</a></li>
+      <li><a class="doc-link" href="function-predicate-design/">FunctionPredicate: Design Notes</a></li>
+      <li><a class="doc-link" href="case-study-switch/">Case study: fixing switch</a></li>
+      <li><a class="doc-link" href="types-by-example/">Types by Example</a></li>
+      <li><a class="doc-link" href="parser-primitives/">Small parsers for the TJS preprocessor</a></li>
+      <li><a class="doc-link" href="ambient-contracts/">Ambient Contracts — probe reality, derive verified predicate contracts</a></li>
+      <li><a class="doc-link" href="native-engine-integration/">Native Engine Integration: TJS in V8 or JavaScriptCore</a></li>
+      <li><a class="doc-link" href="classes-and-dispatch/">Classes and Dispatch</a></li>
+      <li><a class="doc-link" href="safety-markers/">Safety and Validation</a></li>
+      <li><a class="doc-link" href="defaults/">Dictionary Defaults</a></li>
+      <li><a class="doc-link" href="equality/">Equality and the Footguns TJS Removes</a></li>
+      <li><a class="doc-link" href="errors-as-values/">Errors as Values</a></li>
+      <li><a class="doc-link" href="testing/">Testing</a></li>
+      <li><a class="doc-link" href="modules-and-imports/">Modules and Imports</a></li>
+      <li><a class="doc-link" href="inline-wasm/">Inline WebAssembly</a></li>
+      <li><a class="doc-link" href="runtime-configuration/">The Runtime</a></li>
+      <li><a class="doc-link" href="TJS-SYNTAX/">TJS Syntax Reference</a></li>
+      <li><a class="doc-link" href="PRINCIPLES/">Design Principles &amp; Invariants</a></li>
+    </ul></li>
+    <li><a class="doc-link" href="for-programmers/">For Programmers</a></li>
+    <li><a class="doc-link" href="CHANGELOG/">Changelog</a></li>
+    <li><a class="doc-link" href="PLAN/">TJS Roadmap</a></li>
+    <li><a class="doc-link" href="ASSUMPTIONS/">Assumptions ledger</a></li>
+    <li><a class="doc-link" href="MANIFESTO-BUILDER/">Applied Laziness: The "Zero-Infrastructure" Stack</a></li>
+    <li><a class="doc-link" href="MANIFESTO-ENTERPRISE/">Governance: Safe Execution of Untrusted Logic</a></li>
+    <li><a class="doc-link" href="benchmarks/">TJS Benchmarks</a></li>
+  </ul>
+  </nav>
+
+  </tosi-doc-system>
+  <script type="module" src="hydrate-4tnhr4z5.js"></script>
+</body>
+</html>

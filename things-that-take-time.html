@@ -1,0 +1,767 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script>
+    document.documentElement.classList.add('tosi-js')
+    document.addEventListener('click', function (e) {
+      if (customElements.get('tosi-doc-system')) return
+      var b = e.target.closest && e.target.closest('.doc-nav .nav-toggle')
+      if (!b) return
+      var open = b.closest('.nav-branch').classList.toggle('-open')
+      b.setAttribute('aria-expanded', String(open))
+    })
+    try {
+      var p = JSON.parse(localStorage.getItem('tosi-doc-system-prefs') || '{}')
+      var t = p.theme || 'system'
+      if (t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches))
+        document.documentElement.classList.add('darkmode')
+      if (p.highContrast) document.documentElement.classList.add('high-contrast')
+      if (p.style && /^[a-z-]+$/.test(p.style))
+        document.documentElement.classList.add('tosi-style-' + p.style)
+    } catch (e) {}
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="doc-system.css?v=5c6405a5c87c" data-tosi-doc-system />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Aleo:ital,wght@0,100..900;1,100..900&amp;family=Spline+Sans+Mono:ital,wght@0,300..700;1,300..700&amp;display=swap" />
+  <title>Things That Take Time — tjs-lang</title>
+  <meta name="description" content="So far, every line of your programs has run as soon as the line before it finished. Even the buttons in Responding to the Reader worked that way: a click…" />
+  <link rel="canonical" href="https://tjs.tosijs.net/things-that-take-time/" />
+  <link rel="alternate" type="text/markdown" href="index.md" title="Things That Take Time — tjs-lang (markdown)" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="tjs-lang" />
+  <meta property="og:title" content="Things That Take Time — tjs-lang" />
+  <meta property="og:description" content="So far, every line of your programs has run as soon as the line before it finished. Even the buttons in Responding to the Reader worked that way: a click…" />
+  <meta property="og:url" content="https://tjs.tosijs.net/things-that-take-time/" />
+  <meta property="og:image" content="https://tjs.tosijs.net/tjs-lang-512.png" />
+  <meta property="og:image:width" content="512" />
+  <meta property="og:image:height" content="512" />
+  <meta property="og:image:alt" content="Things That Take Time — tjs-lang" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:image" content="https://tjs.tosijs.net/tjs-lang-512.png" />
+  <meta name="twitter:image:alt" content="Things That Take Time — tjs-lang" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Things That Take Time","description":"So far, every line of your programs has run as soon as the line before it finished. Even the buttons in Responding to the Reader worked that way: a click…","url":"https://tjs.tosijs.net/things-that-take-time/","inLanguage":"en","image":"https://tjs.tosijs.net/tjs-lang-512.png","dateModified":"2026-11-10T18:21:36+02:00","author":{"@type":"Person","name":"Tonio Loewald"},"isPartOf":{"@type":"WebSite","name":"tjs-lang","url":"https://tjs.tosijs.net/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Learn to Program","item":"https://tjs.tosijs.net/learn-to-program/"},{"@type":"ListItem","position":2,"name":"Things That Take Time","item":"https://tjs.tosijs.net/things-that-take-time/"}]}</script>
+  <link rel="icon" href="favicon.svg" />
+<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+<meta name="theme-color" content="#3ea9f5" />
+<style>.logo-mark{border-radius:6px;box-shadow:0 0 0 2px #fff}</style><script>globalThis.__TJS_LOCAL_BASE="/tjs/"</script><script>globalThis.__TOSI_EXAMPLE_POLICY="opt-in"</script><script>globalThis.__TOSI_DIALECTS=["ajs"]</script><script>globalThis.__TOSI_IMPORT_RESOLVER={"prefix":"/lib/","workerUrl":"/import-resolver-worker.js","reloadOnFirstInstall":false}</script>
+</head>
+<body>
+  <tosi-doc-system docs="docs.json?v=c6ba1fae5700" config="{&quot;projectName&quot;:&quot;tjs-lang&quot;,&quot;projectLinks&quot;:{&quot;github&quot;:&quot;https://github.com/tonioloewald/tjs-lang&quot;,&quot;npm&quot;:&quot;https://www.npmjs.com/package/tjs-lang&quot;},&quot;logo&quot;:&quot;/favicon.svg&quot;,&quot;bookVolumes&quot;:&quot;/epub-volumes.json&quot;,&quot;ebooks&quot;:[{&quot;title&quot;:&quot;tjs-lang&quot;,&quot;url&quot;:&quot;/tjs-lang.epub&quot;},{&quot;title&quot;:&quot;AJS and Safe Eval&quot;,&quot;url&quot;:&quot;/tjs-lang-ajs.epub&quot;},{&quot;title&quot;:&quot;The TJS Programming Language&quot;,&quot;url&quot;:&quot;/tjs-lang-language.epub&quot;},{&quot;title&quot;:&quot;TypeScript: The Good, the Bad, and the Ugly&quot;,&quot;url&quot;:&quot;/tjs-lang-ts.epub&quot;}]}">
+  <article class="doc-content" data-doc="things-that-take-time.md">
+<!--{"parent": "learn-to-program.md", "order": 11}-->
+<!-- TODO review --><h1 id="things-that-take-time">Things That Take Time</h1>
+<p>So far, every line of your programs has run as soon as the line before it finished. Even the
+buttons in Responding to the Reader worked that way: a click ran a handler, and the handler
+ran straight through. Real programs also have to wait. A kitchen timer waits for minutes to
+pass. A weather app waits for another computer, somewhere else in the world, to send it the
+forecast.</p>
+<p>This chapter is about programs that wait: timers, a way of writing &quot;do this, wait, then do
+that&quot; in order, and asking another computer for information.</p>
+<h2 id="later-not-now">Later, not now</h2>
+<p><code>setTimeout</code> asks for a function to be run later. You give it the function and how long to
+wait, in <strong>milliseconds</strong> (thousandths of a second, so 2000 is two seconds):</p>
+<pre data-example-mode="inline" data-example-options="{&quot;view&quot;:&quot;console&quot;}"><code class="language-tjs">console.log(&#39;Putting the kettle on.&#39;)
+
+setTimeout(() =&gt; console.log(&#39;The kettle has boiled.&#39;), 2000)
+
+console.log(&#39;Getting out a cup.&#39;)
+</code></pre>
+<p><code>() =&gt; console.log(…)</code> is a function with no name, written with an arrow, as in Responding
+to the Reader. It is handed to <code>setTimeout</code>, not called.</p>
+<p>Look at the order the lines appear in. The program does not stop at <code>setTimeout</code> and wait
+two seconds. It hands the function over to be run later, carries on at once, and gets out
+the cup. Two seconds after that, the kettle boils.</p>
+<p>This is the same idea as an event handler. A button&#39;s <code>onClick</code> is a function that runs when
+the reader clicks; the function you give <code>setTimeout</code> is one that runs when the time is up.
+In both cases you are writing code now that will run later, and the program does not wait
+for it.</p>
+<p>Here is a timer on the page. It shows its message with a model: as in Responding to the
+Reader, a model is an object made with <code>tosi</code>, and when one of its parts changes, the page
+changes to match.</p>
+<pre data-example-mode="inline" data-example-options="{&quot;view&quot;:&quot;code&quot;}"><code class="language-tjs">import { elements, tosi } from &#39;tosijs&#39;
+
+const { reminder } = tosi({ reminder: { message: &#39;No reminder set.&#39;, count: 0 } })
+
+function remindLater() {
+  reminder.message = &#39;Waiting…&#39;
+  setTimeout(() =&gt; {
+    reminder.count = reminder.count + 1
+    reminder.message = `Reminder ${reminder.count}: time to stand up and stretch!`
+  }, 3000)
+}
+
+const { div, button } = elements
+
+preview.append(
+  div(reminder.message),
+  button({ onClick: remindLater }, &#39;Remind me in 3 seconds&#39;)
+)
+</code></pre>
+<p>The button is given <code>remindLater</code> itself, with no <code>( )</code> after it: as in Responding to the
+Reader, the button needs a function to call later, not the answer of calling it now. Each
+click sets a new reminder. Click three times quickly and you get three reminders, each
+arriving three seconds after its own click: the count goes 1, 2, 3. Nothing stops a second
+reminder being set while the first is still waiting. Sometimes that is what you want; the
+next example shows how to prevent it when it is not.</p>
+<h2 id="a-countdown">A countdown</h2>
+<p><code>setInterval</code> is the repeating version: it runs a function again and again, with a pause
+between each run, until you tell it to stop. A countdown needs that, and it needs a rule for
+what happens on each tick. As in Responding to the Reader, write the rule as a function with
+an example and a test, before there is any timer:</p>
+<pre data-example-mode="inline" data-example-options="{&quot;view&quot;:&quot;code&quot;}"><code class="language-tjs">import { elements, tosi } from &#39;tosijs&#39;
+
+function tick(seconds: 10): 9 {
+  if (seconds &gt; 0) {
+    return seconds - 1
+  }
+  return 0
+}
+
+const { countdown } = tosi({ countdown: { seconds: 10, running: false } })
+
+let timer = null
+
+function start() {
+  if (countdown.running) {
+    return
+  }
+  countdown.seconds = 10
+  countdown.running = true
+  timer = setInterval(() =&gt; {
+    countdown.seconds = tick(countdown.seconds)
+    if (countdown.seconds == 0) {
+      clearInterval(timer)
+      countdown.running = false
+    }
+  }, 1000)
+}
+
+const { div, button, strong } = elements
+
+preview.append(
+  div({ style: { fontSize: &#39;3em&#39; } }, strong(countdown.seconds)),
+  button({ onClick: start }, &#39;Start&#39;)
+)
+
+test &#39;tick counts down, and stops at zero&#39; {
+  expect(tick(3)).toBe(2)
+  expect(tick(1)).toBe(0)
+  expect(tick(0)).toBe(0)
+}
+</code></pre>
+<ul>
+<li><code>let timer = null</code> makes the name before there is a timer to put in it. <code>null</code> means
+&quot;nothing yet&quot;. It is <code>let</code>, not <code>const</code>, because a timer is put into it later. It is
+outside <code>start</code>, so the function inside <code>setInterval</code> can still find it, every second,
+long after <code>start</code> has finished.</li>
+<li><code>setInterval(…, 1000)</code> runs its function once a second. It gives back a <strong>timer id</strong>, a
+value that stands for this particular timer. The program keeps it in <code>timer</code>.</li>
+<li><code>clearInterval(timer)</code> stops the timer that id stands for. Without it, the function would
+go on running every second, for as long as the page is open.</li>
+<li><code>running</code> remembers whether a countdown is already going. Without that check, a second
+click on <strong>Start</strong> would start a second timer, and the number would fall twice a second.
+Try it: delete the three lines starting <code>if (countdown.running)</code>, and click <strong>Start</strong> twice.</li>
+</ul>
+<p>That experiment shows something else too. At zero, only one of the two timers stops. The
+second click put the second timer&#39;s id into <code>timer</code>, so the first id was lost, and
+<code>clearInterval(timer)</code> stops only the second timer. The first goes on running <code>tick(0)</code> every
+second, and nothing can stop it, because a timer whose id is lost can never be stopped.
+Reload the page to clear it.</p>
+<p>The timer&#39;s function is two lines: it asks <code>tick</code> for the next number, and stops at zero.
+The rule itself is in <code>tick</code>, where a test can check it without waiting ten seconds.</p>
+<p>One thing to know about timers in these examples: if you change an example while one of its
+timers is running, the old timer does not stop. It goes on changing the model, and the page
+can look as if two countdowns are fighting. Let the countdown finish, or reload the page.</p>
+<h2 id="waiting-in-order">Waiting in order</h2>
+<p>Timers are enough for one thing happening later. They get awkward for a sequence: boil an
+egg for three minutes, then make toast for two, then serve. With only <code>setTimeout</code>, each
+step goes inside the function of the step before, and the code drifts further to the right
+with every step:</p>
+<pre><code class="language-javascript" data-highlighted>breakfast<span class="token punctuation">.</span>step <span class="token operator">=</span> <span class="token string">'Boiling an egg…'</span>
+<span class="token function">setTimeout</span><span class="token punctuation">(</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token operator">=></span> <span class="token punctuation">{</span>
+  breakfast<span class="token punctuation">.</span>step <span class="token operator">=</span> <span class="token string">'Making toast…'</span>
+  <span class="token function">setTimeout</span><span class="token punctuation">(</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token operator">=></span> <span class="token punctuation">{</span>
+    breakfast<span class="token punctuation">.</span>step <span class="token operator">=</span> <span class="token string">'Breakfast is ready.'</span>
+  <span class="token punctuation">}</span><span class="token punctuation">,</span> <span class="token number">2000</span><span class="token punctuation">)</span>
+<span class="token punctuation">}</span><span class="token punctuation">,</span> <span class="token number">3000</span><span class="token punctuation">)</span>
+</code></pre>
+<p>Two steps are already hard to read: the 2000 belongs to the toast, but it sits far below it,
+and the 3000 for the egg comes last of all. Every new step adds another level.</p>
+<p>TJS, like JavaScript, has a better way to write it: an <strong>async function</strong>, in which you can
+<strong>await</strong> a wait. First, a small function that waits:</p>
+<!-- tjs-doc: fragment -->
+<pre data-example-mode="static"><code class="language-tjs" data-highlighted><span class="token keyword">function</span> <span class="token function">wait</span><span class="token punctuation">(</span><span class="token parameter"><span class="token literal-property property">ms</span><span class="token operator">:</span> <span class="token number">1000</span></span><span class="token punctuation">)</span> <span class="token punctuation">{</span>
+  <span class="token keyword">return</span> <span class="token keyword">new</span> <span class="token class-name">Promise</span><span class="token punctuation">(</span><span class="token punctuation">(</span><span class="token parameter">resolve</span><span class="token punctuation">)</span> <span class="token operator">=></span> <span class="token function">setTimeout</span><span class="token punctuation">(</span>resolve<span class="token punctuation">,</span> ms<span class="token punctuation">)</span><span class="token punctuation">)</span>
+<span class="token punctuation">}</span>
+</code></pre>
+<p><code>wait(3000)</code> gives back a <strong>promise</strong>: a value that stands for something that has not
+happened yet. It is like the ticket you get at a busy counter. The ticket is not your
+sandwich, but it is a promise that a sandwich is coming, and you can wait for it. This
+promise is kept when the timer goes off, three seconds later. You do not need to follow
+every part of that line yet; it is a recipe, and you can copy it as it is.</p>
+<p>Now the breakfast:</p>
+<pre data-example-mode="inline" data-example-options="{&quot;view&quot;:&quot;code&quot;}"><code class="language-tjs">import { elements, tosi } from &#39;tosijs&#39;
+
+function wait(ms: 1000) {
+  return new Promise((resolve) =&gt; setTimeout(resolve, ms))
+}
+
+const { breakfast } = tosi({ breakfast: { step: &#39;Press the button to start.&#39; } })
+
+async function makeBreakfast() {
+  breakfast.step = &#39;Boiling an egg…&#39;
+  await wait(3000)
+  breakfast.step = &#39;Making toast…&#39;
+  await wait(2000)
+  breakfast.step = &#39;Breakfast is ready.&#39;
+}
+
+const { div, button } = elements
+
+preview.append(
+  div(breakfast.step),
+  button({ onClick: makeBreakfast }, &#39;Make breakfast&#39;)
+)
+</code></pre>
+<ul>
+<li><code>async</code> in front of <code>function</code> says that this function can wait.</li>
+<li><code>await wait(3000)</code> pauses <code>makeBreakfast</code> until the promise is kept, then carries on with
+the next line. The steps read from top to bottom, in the order they happen.</li>
+</ul>
+<p>Compare it with the <code>setTimeout</code> version above: the same steps, the same waits, and each wait
+sits next to the step it belongs to.</p>
+<p>While <code>makeBreakfast</code> is paused, the rest of the page is not. The browser goes on responding
+to the reader, and other examples on this page go on working. Only <code>makeBreakfast</code> waits.
+<code>await</code> is what makes that possible: it hands control back to the page while it waits. A
+program that waited without it, by going round a loop until the time was up, would keep the
+page busy the whole time, and the page would freeze.</p>
+<p>You can see that the page keeps working: press <strong>Make breakfast</strong>, and press it again while
+the egg is boiling. Now two breakfasts are being made at once, and their messages tangle:
+the first says &quot;Breakfast is ready.&quot; while the second is still making toast. This is the
+same problem as clicking <strong>Start</strong> twice on the countdown, and the same <code>running</code> check would
+fix it.</p>
+<p><code>await</code> can only be used inside an <code>async</code> function, or at the top level of an example,
+outside every function, as the next examples do.</p>
+<h2 id="an-answer-that-takes-time">An answer that takes time</h2>
+<p>An async function can give back an answer, with <code>return</code>, like any function. The answer
+arrives when the function finishes, so you <code>await</code> it:</p>
+<pre data-example-mode="inline" data-example-options="{&quot;view&quot;:&quot;console&quot;}"><code class="language-tjs">function wait(ms: 1000) {
+  return new Promise((resolve) =&gt; setTimeout(resolve, ms))
+}
+
+async function slowDouble(n: 0) {
+  await wait(1000)
+  return n * 2
+}
+
+console.log(&#39;Asking…&#39;)
+const answer = await slowDouble(21)
+console.log(&#39;The answer is&#39;, answer)
+
+test &#39;slowDouble doubles, eventually&#39; {
+  expect(await slowDouble(21)).toBe(42)
+  expect(await slowDouble(0)).toBe(0)
+}
+</code></pre>
+<p>The test uses <code>await</code> too. A test can wait for an answer in the same way as the rest of the
+program, and it is checked when the answer arrives.</p>
+<p>Notice that <code>slowDouble</code> has no worked example of its answer, no <code>: 42</code> after the
+parentheses. TJS checks a worked example by calling the function and comparing the answer
+straight away, and at that moment an async function&#39;s answer has not arrived, so the example
+cannot be checked. If you write one anyway, TJS does not complain, even when it is wrong, so
+leave it off and write a test that awaits the answer. <code>wait</code> has no worked example for the
+same reason: what it gives back is a promise.</p>
+<h3 id="a-common-mistake-using-the-ticket-as-if-it-were-the-sandwich">A common mistake: using the ticket as if it were the sandwich</h3>
+<p>What if you forget the <code>await</code>?</p>
+<pre data-example-mode="inline" data-example-options="{&quot;view&quot;:&quot;console&quot;}"><code class="language-tjs">function wait(ms: 1000) {
+  return new Promise((resolve) =&gt; setTimeout(resolve, ms))
+}
+
+async function slowDouble(n: 0) {
+  await wait(1000)
+  return n * 2
+}
+
+const ticket = slowDouble(21)
+console.log(`Without await: ${ticket}`)
+console.log(&#39;Without await, plus one:&#39;, ticket + 1)
+console.log(&#39;With await:&#39;, await ticket)
+</code></pre>
+<p>Calling an async function always gives back a promise, at once, before the answer exists.
+Without <code>await</code>, that promise is what you get: shown as text it is <code>[object Promise]</code>, and
+&quot;adding one&quot; to it glues <code>1</code> onto that text. If a page ever shows <code>[object Promise]</code>, or
+something that should be a number is nonsense, look for a missing <code>await</code>.</p>
+<p>The last line shows that the ticket was good all along. <code>await ticket</code> waits for the promise
+and gives back the answer, 42.</p>
+<h3 id="mistakes-arrive-later-too">Mistakes arrive later too</h3>
+<p>A typed async function checks what it is given, as every TJS function does, and when the
+value is wrong it gives back an error instead of an answer (When Things Go Wrong). The check
+happens as soon as the function is called, before any waiting, so a wrong value is refused
+at once, without the one-second wait. But like everything an async function gives back, the error comes wrapped in a
+promise. You only see it once you <code>await</code>: without the <code>await</code>, <code>slowDouble(&#39;ten&#39;)</code> is a
+promise, and asking whether a promise is an error says no.</p>
+<pre data-example-mode="inline" data-example-options="{&quot;view&quot;:&quot;console&quot;}"><code class="language-tjs">function wait(ms: 1000) {
+  return new Promise((resolve) =&gt; setTimeout(resolve, ms))
+}
+
+async function slowDouble(n: 0) {
+  await wait(1000)
+  return n * 2
+}
+
+const result = await slowDouble(&#39;ten&#39;)
+
+if (result instanceof Error) {
+  console.log(&#39;Something went wrong:&#39;, result.message)
+} else {
+  console.log(&#39;The answer is&#39;, result)
+}
+
+test &#39;a wrong value arrives as an error&#39; {
+  const wrong = await slowDouble(&#39;ten&#39;)
+  expect(wrong instanceof Error).toBe(true)
+  expect(wrong.received).toBe(&#39;ten&#39;)
+}
+</code></pre>
+<p><code>received</code>, as in When Things Go Wrong, is the value that was refused.</p>
+<p>So the habit from When Things Go Wrong carries over unchanged: await the result, then check
+it with <code>instanceof Error</code> before you use it.</p>
+<h2 id="asking-another-computer">Asking another computer</h2>
+<p>A web page can ask another computer for information with <code>fetch</code>. You give it an address,
+and it gives back a promise of the reply. The reply takes time to arrive, from a few
+hundredths of a second to many seconds, which is why everything in this chapter so far has
+been leading here.</p>
+<p>Many services answer in <strong>JSON</strong>, a way of writing data that looks almost exactly like the
+objects in Things with Parts. This example asks <a href="https://open-meteo.com">Open-Meteo</a>, a free
+weather service, for the temperature in Berlin right now. Many services only answer pages
+on their own website, or ask for a key first; Open-Meteo answers any web page, which is why
+this book uses it. (Asking a service that does not answer your page looks like the &quot;could
+not be reached&quot; failure described below.)</p>
+<p>Its reply looks like this, with a few parts left out:</p>
+<pre><code class="language-json" data-highlighted><span class="token punctuation">{</span>
+  <span class="token property">"latitude"</span><span class="token operator">:</span> <span class="token number">52.52</span><span class="token punctuation">,</span>
+  <span class="token property">"longitude"</span><span class="token operator">:</span> <span class="token number">13.42</span><span class="token punctuation">,</span>
+  <span class="token property">"current_units"</span><span class="token operator">:</span> <span class="token punctuation">{</span> <span class="token property">"time"</span><span class="token operator">:</span> <span class="token string">"iso8601"</span><span class="token punctuation">,</span> <span class="token property">"temperature_2m"</span><span class="token operator">:</span> <span class="token string">"°C"</span> <span class="token punctuation">}</span><span class="token punctuation">,</span>
+  <span class="token property">"current"</span><span class="token operator">:</span> <span class="token punctuation">{</span> <span class="token property">"time"</span><span class="token operator">:</span> <span class="token string">"2026-11-10T15:45"</span><span class="token punctuation">,</span> <span class="token property">"temperature_2m"</span><span class="token operator">:</span> <span class="token number">4.0</span> <span class="token punctuation">}</span>
+<span class="token punctuation">}</span>
+</code></pre>
+<p>The reply is an object with parts, and the part called <code>current</code> is an object too. Inside
+it, <code>temperature_2m</code> is the temperature 2 metres above the ground, in °C. So once the reply is
+turned into an object called <code>data</code>, the temperature is at <code>data.current.temperature_2m</code>.</p>
+<p>One more new thing before the example: <code>fetch</code> can fail by <strong>throwing</strong> an error, as the
+mistakes that stop the program do (When Things Go Wrong), but this time something can be done
+about it. <code>try { … } catch { … }</code> is the part that deals with it, and it is explained just
+after the example, under &quot;Throwing, and catching&quot;.</p>
+<pre data-example-mode="inline" data-example-options="{&quot;view&quot;:&quot;code&quot;}"><code class="language-tjs">import { elements, tosi } from &#39;tosijs&#39;
+
+async function currentTemperature(latitude: 52.52, longitude: 13.41) {
+  const address =
+    &#39;https://api.open-meteo.com/v1/forecast&#39; +
+    `?latitude=${latitude}&amp;longitude=${longitude}&amp;current=temperature_2m`
+  try {
+    const response = await fetch(address)
+    if (!response.ok) {
+      return Error(`the weather service answered ${response.status}`)
+    }
+    const data = await response.json()
+    return data.current.temperature_2m
+  } catch {
+    return Error(&#39;the weather service could not be reached&#39;)
+  }
+}
+
+function weatherReport(celsius: 21.5): &#39;It is 21.5 °C in Berlin right now.&#39; {
+  return `It is ${celsius} °C in Berlin right now.`
+}
+
+const { berlin } = tosi({ berlin: { report: &#39;Press the button to ask.&#39; } })
+
+async function ask() {
+  berlin.report = &#39;Asking…&#39;
+  const celsius = await currentTemperature(52.52, 13.41)
+  if (celsius instanceof Error) {
+    berlin.report = `Sorry, ${celsius.message}. Try again in a minute.`
+  } else {
+    berlin.report = weatherReport(celsius)
+  }
+}
+
+const { div, button } = elements
+
+preview.append(
+  div(berlin.report),
+  button({ onClick: ask }, &#39;How warm is Berlin?&#39;)
+)
+
+test &#39;the report reads well&#39; {
+  expect(weatherReport(-3)).toBe(&#39;It is -3 °C in Berlin right now.&#39;)
+}
+</code></pre>
+<p>There are two waits in <code>currentTemperature</code>. <code>await fetch(address)</code> waits for the reply to
+start arriving; <code>await response.json()</code> waits for the rest of it, and turns the JSON into an
+object: the one shown above.</p>
+<p>The address carries the question. After the <code>?</code>, an address can hold named values, each
+written <code>name=value</code>, with <code>&amp;</code> between them. Here there are three: the latitude, the
+longitude, and <code>current=temperature_2m</code>, which says what we want to know. The address is
+built from the latitude and longitude, so it works for anywhere: Paris is
+48.85 and 2.35. One of the exercises below asks you to add a second city.</p>
+<h3 id="when-the-other-computer-does-not-answer">When the other computer does not answer</h3>
+<p>Asking another computer can fail in ways your own program never does. The network can be
+down, the service can be busy, the address can be wrong. A program that talks to the network
+has to expect that, and <code>currentTemperature</code> turns every such failure into an error value,
+so that <code>ask</code> only has to check for one thing:</p>
+<ul>
+<li><code>response.ok</code> is true when the service answered and was happy with the question. When it
+is false, <code>response.status</code> is a number saying why (404 means &quot;no such address&quot;). The
+function gives back an <code>Error</code> with that number in it.</li>
+<li>When there is no reply at all, <code>fetch</code> does not give back an error value: it throws one.
+The <code>catch</code> block turns that into an <code>Error</code> value, like the rest of the function.</li>
+</ul>
+<h3 id="throwing-and-catching">Throwing, and catching</h3>
+<p>A thrown error stops the function right there: the lines after it do not run. It keeps going
+up through every function that called it, stopping each one, until something catches it.
+<code>try { … } catch { … }</code> is what catches it: if anything inside the <code>try</code> block throws, the
+program jumps to the <code>catch</code> block and carries on from there.</p>
+<p><code>JSON.parse</code>, which turns JSON text into an object, throws when the text is not JSON, so it
+makes a small example:</p>
+<pre data-example-mode="inline" data-example-options="{&quot;view&quot;:&quot;console&quot;}"><code class="language-tjs">console.log(&#39;Before.&#39;)
+
+try {
+  JSON.parse(&#39;{ this is not JSON&#39;)
+  console.log(&#39;This line never runs.&#39;)
+} catch {
+  console.log(&#39;Caught it: that was not JSON.&#39;)
+}
+
+console.log(&#39;After.&#39;)
+</code></pre>
+<p>The line after <code>JSON.parse</code> never runs, because the throw jumps straight to <code>catch</code>. Then the
+program carries on after the whole <code>try … catch</code>. To see the difference, delete everything
+from <code>try {</code> to the last <code>}</code> except the <code>JSON.parse</code> line: now the example stops at
+<code>JSON.parse</code> and shows its message, and &quot;After.&quot; never appears.</p>
+<p>Try the failures on purpose, in the weather example. Change <code>api.open-meteo.com</code> to
+<code>api.open-meteo.co</code> (a computer that does not exist) and press the button: after a moment,
+which can be a few seconds, the page says &quot;Sorry, the weather service could not be reached.
+Try again in a minute.&quot; Then put it back, and change <code>forecast</code> to <code>forcast</code> (an address the
+service does not have): now it says &quot;Sorry, the weather service answered 404. Try again in a minute.&quot;</p>
+<p>You have met thrown errors before. The mistakes that stop the program, in When Things Go
+Wrong, such as <code>… is not defined</code>, are thrown errors too. Until now there was nothing to do
+about them but fix the typo. <code>fetch</code> is different: it throws because of the world, not
+because of a mistake in your code, so it is worth catching. A good place for <code>try</code> is
+exactly here, around the code that talks to the network, turning a throw into an error value
+that the rest of your program already knows how to check.</p>
+<h3 id="testing-the-parts-that-wait">Testing the parts that wait</h3>
+<p>The test above checks <code>weatherReport</code>, not <code>currentTemperature</code>. A test that called the real
+service would fail whenever the network did, and it would ask Berlin for the weather every
+time the page is opened. The temperature changes, too, so there is no answer it could expect.
+Instead, keep the network call small, and put everything that can be worked out without the
+network into a function like <code>weatherReport</code>, with examples and tests.</p>
+<p>The test gives <code>weatherReport</code> a whole number, -3, although its example is 21.5. That is
+fine: a number with a decimal point as the example accepts any number, whole or not
+(Functions), and temperatures can be either.</p>
+<h2 id="try-it">Try it</h2>
+<p><strong>A stopwatch.</strong> Make a model with <code>seconds</code> and <code>running</code>, and three buttons:</p>
+<ul>
+<li><strong>Start</strong> starts a timer that adds one to <code>seconds</code> every second. Starting a stopwatch that
+is already running should do nothing (remember the countdown).</li>
+<li><strong>Stop</strong> stops the timer, with <code>clearInterval</code>, and leaves the time showing.</li>
+<li><strong>Reset</strong> sets <code>seconds</code> back to 0. Decide what it should do while the stopwatch is
+running, and make it do that.</li>
+</ul>
+<p>Write the rule for the display first, with an example and a test: a function <code>showTime</code> that
+turns seconds into minutes and seconds, so that <code>showTime(75)</code> is <code>&#39;1:15&#39;</code> and <code>showTime(5)</code>
+is <code>&#39;0:05&#39;</code>. <code>Math.floor(75 / 60)</code> is the whole minutes, and <code>75 % 60</code> is the seconds left
+over. The <code>0</code> in <code>&#39;0:05&#39;</code> is a decision (Decisions): add it when the seconds are less than 10.</p>
+<p><strong>A random saying.</strong> <code>https://api.github.com/zen</code> answers with a short, random saying about
+programming, a different one each time. It answers in plain text, not JSON, so read it with
+<code>await response.text()</code> instead of <code>response.json()</code>. Make a button that fetches one and
+shows it. GitHub allows only about sixty of these requests an hour from each computer; when
+you go over, <code>response.ok</code> is false and <code>response.status</code> is 403 (sometimes 429). Make the page show a
+friendly message instead of the saying when that happens, or when the network is down, and
+try it by changing the address.</p>
+<p>More to try:</p>
+<ul>
+<li>Add Paris (48.85, 2.35) to the weather example, as a second button. Give <code>weatherReport</code> a
+second parameter for the city&#39;s name, and update its example and test first.</li>
+<li>Make the countdown start from a number the reader types (Numbers from a text box, in
+Responding to the Reader, shows how). What should happen if they type <code>abc</code>?</li>
+<li>Use <code>await wait(…)</code> to make a traffic light (Responding to the Reader) that changes by
+itself: red for three seconds, green for three, amber for one, and round again, until a
+<strong>Stop</strong> button is pressed. A <code>while</code> loop from Repetition can do the going round, as long
+as it awaits inside: <code>while (lights.running)</code> with an <code>await</code> in it pauses on each turn,
+and the page keeps working while it waits. Without the <code>await</code>, the loop would never let
+the page do anything else, and the page would freeze.</li>
+</ul>
+<p>Work them here:</p>
+<pre data-example-mode="inline" data-example-options="{&quot;view&quot;:&quot;code&quot;}"><code class="language-tjs">// Your code here. Show results with preview.append(…), check them with a
+// test block, then press the refresh button (or ⌘S / Ctrl+S) to run it.
+</code></pre>
+
+<p class="doc-continue"><a href="a-calculator/" rel="next"><tosi-localized>Continue</tosi-localized>: A Calculator <span aria-hidden="true">→</span></a></p>
+  </article>
+  <nav class="doc-nav" aria-label="Documentation">
+  <ul>
+    <li><a class="doc-link" href="./">TJS Platform</a></li>
+    <li class="nav-branch -open"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="true" aria-controls="tosi-nav-learn-to-program" aria-label="Learn to Program"></button><a class="doc-link" href="learn-to-program/">Learn to Program</a></div>
+    <ul id="tosi-nav-learn-to-program">
+      <li><a class="doc-link" href="how-this-book-works/">How This Book Works</a></li>
+      <li><a class="doc-link" href="hello-screen/">Hello, Screen</a></li>
+      <li><a class="doc-link" href="values-and-names/">Values and Names</a></li>
+      <li><a class="doc-link" href="functions/">Functions</a></li>
+      <li><a class="doc-link" href="checking-your-work/">Checking Your Work</a></li>
+      <li><a class="doc-link" href="decisions/">Decisions</a></li>
+      <li><a class="doc-link" href="repetition/">Repetition</a></li>
+      <li><a class="doc-link" href="lists/">Lists</a></li>
+      <li><a class="doc-link" href="things-with-parts/">Things with Parts</a></li>
+      <li><a class="doc-link" href="responding-to-the-reader/">Responding to the Reader</a></li>
+      <li><a class="doc-link" href="when-things-go-wrong/">When Things Go Wrong</a></li>
+      <li><a class="doc-link current" href="things-that-take-time/" aria-current="page">Things That Take Time</a></li>
+      <li><a class="doc-link" href="a-calculator/">A Calculator</a></li>
+      <li><a class="doc-link" href="recursion/">Recursion</a></li>
+      <li><a class="doc-link" href="time-and-events/">Time and Events</a></li>
+      <li><a class="doc-link" href="tetris/">Tetris</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs" aria-label="TJS: Typed JavaScript"></button><a class="doc-link" href="tjs/">TJS: Typed JavaScript</a></div>
+    <ul id="tosi-nav-tjs">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-examples" aria-label="TJS Interactive Examples"></button><a class="doc-link" href="tjs-examples/">TJS Interactive Examples</a></div>
+      <ul id="tosi-nav-tjs-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-featured" aria-label="Featured"></button><a class="doc-link" href="tjs-featured/">Featured</a></div>
+        <ul id="tosi-nav-tjs-featured">
+          <li><a class="doc-link" href="wasm-starfield/">Starfield</a></li>
+          <li><a class="doc-link" href="tjs-grammar-demo/">TJS Grammar Reference</a></li>
+          <li><a class="doc-link" href="wasm-vector-search/">Vector Search Benchmark</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-basics" aria-label="Basics"></button><a class="doc-link" href="tjs-basics/">Basics</a></div>
+        <ul id="tosi-nav-tjs-basics">
+          <li><a class="doc-link" href="hello-tjs/">Hello TJS</a></li>
+          <li><a class="doc-link" href="required-vs-optional/">Required vs Optional</a></li>
+          <li><a class="doc-link" href="object-types/">Object Types</a></li>
+          <li><a class="doc-link" href="array-types/">Array Types</a></li>
+          <li><a class="doc-link" href="given-dispatch/">Control Flow: given</a></li>
+          <li><a class="doc-link" href="dictionary-defaults-example/">Dictionary Defaults</a></li>
+          <li><a class="doc-link" href="const-and-bang/">const! and Bang Access</a></li>
+          <li><a class="doc-link" href="honest-equality/">Honest Equality</a></li>
+          <li><a class="doc-link" href="polymorphic-functions/">Polymorphic Functions</a></li>
+          <li><a class="doc-link" href="js-footgun-fixes/">JS Footgun Fixes</a></li>
+          <li><a class="doc-link" href="polymorphic-constructors/">Polymorphic Constructors</a></li>
+          <li><a class="doc-link" href="safety-validation/">Safety &amp; Validation</a></li>
+          <li><a class="doc-link" href="better-classes/">Better Classes</a></li>
+          <li><a class="doc-link" href="local-extensions/">Local Class Extensions</a></li>
+          <li><a class="doc-link" href="safer-code/">What .tjs Refuses</a></li>
+          <li><a class="doc-link" href="built-in-types/">Built-in Types and Dates</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-patterns" aria-label="Patterns"></button><a class="doc-link" href="tjs-patterns/">Patterns</a></div>
+        <ul id="tosi-nav-tjs-patterns">
+          <li><a class="doc-link" href="running-tjs/">Running TJS: Files, the CLI and Bundlers</a></li>
+          <li><a class="doc-link" href="higher-order-functions/">Higher-Order Functions</a></li>
+          <li><a class="doc-link" href="async-functions/">Async Functions</a></li>
+          <li><a class="doc-link" href="error-handling/">Error Handling</a></li>
+          <li><a class="doc-link" href="error-history/">Flight Recorder</a></li>
+          <li><a class="doc-link" href="schema-validation/">Types at Runtime</a></li>
+          <li><a class="doc-link" href="date-formatting-with-import/">Date Formatting (with import)</a></li>
+          <li><a class="doc-link" href="local-module-imports/">Local Module Imports</a></li>
+          <li><a class="doc-link" href="lodash-utilities-with-import/">Lodash Utilities (with import)</a></li>
+          <li><a class="doc-link" href="wasm-basics/">Inline WASM</a></li>
+          <li><a class="doc-link" href="wasm-simd/">WASM SIMD</a></li>
+          <li><a class="doc-link" href="wasm-memory/">WASM Memory</a></li>
+          <li><a class="doc-link" href="wasm-functions/">WASM Functions (reusable kernels)</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-advanced" aria-label="Advanced"></button><a class="doc-link" href="tjs-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-tjs-advanced">
+          <li><a class="doc-link" href="the-universal-endpoint/">The Universal Endpoint</a></li>
+          <li><a class="doc-link" href="inline-tests-test-private-functions/">Inline Tests: Test Private Functions</a></li>
+          <li><a class="doc-link" href="predicate-types/">Predicate Types</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-fullstack" aria-label="Full Stack"></button><a class="doc-link" href="tjs-fullstack/">Full Stack</a></div>
+        <ul id="tosi-nav-tjs-fullstack">
+          <li><a class="doc-link" href="full-stack-demo-user-service/">Full-Stack Demo: User Service</a></li>
+          <li><a class="doc-link" href="full-stack-demo-client-app/">Full-Stack Demo: Client App</a></li>
+          <li><a class="doc-link" href="full-stack-demo-todo-api/">Full-Stack Demo: Todo API</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-unbundled" aria-label="Unbundled"></button><a class="doc-link" href="tjs-unbundled/">Unbundled</a></div>
+        <ul id="tosi-nav-tjs-unbundled">
+          <li><a class="doc-link" href="react-todo-comparison/">React Todo (Comparison)</a></li>
+          <li><a class="doc-link" href="tosijs-todo/">tosijs Todo App</a></li>
+          <li><a class="doc-link" href="cdn-hints/">CDN Hints (overriding the default)</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-wasmlib" aria-label="WASM Libraries"></button><a class="doc-link" href="tjs-wasmlib/">WASM Libraries</a></div>
+        <ul id="tosi-nav-tjs-wasmlib">
+          <li><a class="doc-link" href="wasm-library-author/">WASM Library: SIMD Linalg</a></li>
+          <li><a class="doc-link" href="wasm-library-consumer/">Using a WASM Library</a></li>
+        </ul></li>
+      </ul></li>
+      <li><a class="doc-link" href="DOCS-TJS/">TJS: Typed JavaScript</a></li>
+      <li><a class="doc-link" href="TJS-FOR-JS/">TJS for JavaScript Programmers</a></li>
+      <li><a class="doc-link" href="footguns/">JS Footguns That TJS Quietly Fixes</a></li>
+      <li><a class="doc-link" href="DOCS-WASM/">WASM in TJS</a></li>
+      <li><a class="doc-link" href="WASM-QUICKSTART/">WASM Quick Start</a></li>
+      <li><a class="doc-link" href="playground-imports/">Import Resolver</a></li>
+      <li><a class="doc-link" href="tosijs-schema/">Context: Working with tosijs-schema</a></li>
+      <li><a class="doc-link" href="performance/">TJS Performance Guide</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs" aria-label="AJS: Code That Travels to Data"></button><a class="doc-link" href="ajs/">AJS: Code That Travels to Data</a></div>
+    <ul id="tosi-nav-ajs">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-writing-agents" aria-label="Writing Agents"></button><a class="doc-link" href="writing-agents/">Writing Agents</a></div>
+      <ul id="tosi-nav-writing-agents">
+        <li><a class="doc-link" href="ajs-first-agent/">A First Agent</a></li>
+        <li><a class="doc-link" href="ajs-values/">Values and Expressions</a></li>
+        <li><a class="doc-link" href="ajs-calling-atoms/">Calling Atoms</a></li>
+        <li><a class="doc-link" href="ajs-control-flow/">Decisions, Loops and Helpers</a></li>
+        <li><a class="doc-link" href="ajs-errors/">When Things Fail</a></li>
+        <li><a class="doc-link" href="ajs-contracts/">Contracts</a></li>
+        <li><a class="doc-link" href="ajs-limits/">Limits</a></li>
+      </ul></li>
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-examples" aria-label="AJS Examples"></button><a class="doc-link" href="ajs-examples/">AJS Examples</a></div>
+      <ul id="tosi-nav-ajs-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-featured" aria-label="Start Here: Two AJS Examples"></button><a class="doc-link" href="ajs-featured/">Start Here: Two AJS Examples</a></div>
+        <ul id="tosi-nav-ajs-featured">
+          <li><a class="doc-link" href="llm-api-data/">LLM + API Data</a></li>
+          <li><a class="doc-link" href="fuel-limits/">Fuel Limits</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-basics" aria-label="Basics"></button><a class="doc-link" href="ajs-basics/">Basics</a></div>
+        <ul id="tosi-nav-ajs-basics">
+          <li><a class="doc-link" href="hello-world/">Hello World</a></li>
+          <li><a class="doc-link" href="math-operations/">Math Operations</a></li>
+          <li><a class="doc-link" href="conditional-logic/">Conditional Logic</a></li>
+          <li><a class="doc-link" href="loop-filter/">Loop &amp; Filter</a></li>
+          <li><a class="doc-link" href="string-processing/">String Processing</a></li>
+          <li><a class="doc-link" href="json-processing/">JSON Processing</a></li>
+          <li><a class="doc-link" href="ajs-error-handling/">Error Handling</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-api" aria-label="Agents that call APIs"></button><a class="doc-link" href="ajs-api/">Agents that call APIs</a></div>
+        <ul id="tosi-nav-ajs-api">
+          <li><a class="doc-link" href="weather-api/">Weather API</a></li>
+          <li><a class="doc-link" href="itunes-search/">iTunes Search</a></li>
+          <li><a class="doc-link" href="github-repos/">GitHub Repos</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-llm" aria-label="LLMs"></button><a class="doc-link" href="ajs-llm/">LLMs</a></div>
+        <ul id="tosi-nav-ajs-llm">
+          <li><a class="doc-link" href="llm-chat/">LLM Chat</a></li>
+          <li><a class="doc-link" href="llm-summarizer/">LLM Summarizer</a></li>
+          <li><a class="doc-link" href="llm-structured-output/">LLM Structured Output</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-advanced" aria-label="Advanced"></button><a class="doc-link" href="ajs-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-ajs-advanced">
+          <li><a class="doc-link" href="llm-with-tool/">LLM with Tool</a></li>
+          <li><a class="doc-link" href="multi-agent-pipeline/">Multi-Agent Pipeline</a></li>
+          <li><a class="doc-link" href="vision-ocr/">Vision: OCR</a></li>
+          <li><a class="doc-link" href="vision-classification/">Vision: Classification</a></li>
+          <li><a class="doc-link" href="llm-code-solver/">LLM Code Solver</a></li>
+          <li><a class="doc-link" href="llm-code-generator/">LLM Code Generator</a></li>
+        </ul></li>
+      </ul></li>
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-embedding-the-vm" aria-label="Embedding the VM"></button><a class="doc-link" href="embedding-the-vm/">Embedding the VM</a></div>
+      <ul id="tosi-nav-embedding-the-vm">
+        <li><a class="doc-link" href="ajs-host/">Embedding the AJS VM</a></li>
+        <li><a class="doc-link" href="ajs-capabilities/">Capabilities and Custom Atoms</a></li>
+        <li><a class="doc-link" href="safe-eval/">Safe Eval</a></li>
+        <li><a class="doc-link" href="ajs-sandbox/">The Sandbox</a></li>
+      </ul></li>
+      <li><a class="doc-link" href="vm-budgets/">VM budgets: fuel, memory and boundary limits</a></li>
+      <li><a class="doc-link" href="ajs-native-vm/">AJS Native VM (Rust → wasm): the planned 1.0 VM</a></li>
+      <li><a class="doc-link" href="pattern/">Pattern: the planned replacement for regex in AJS</a></li>
+      <li><a class="doc-link" href="universal-endpoint/">The universal endpoint: isomorphic atoms, one security model</a></li>
+      <li><a class="doc-link" href="runtime/">seq (Sequence)</a></li>
+      <li><a class="doc-link" href="ajs-llm-prompt/">AJS LLM System Prompt</a></li>
+      <li><a class="doc-link" href="index/">Store Module</a></li>
+      <li><a class="doc-link" href="patterns/">AJS Patterns</a></li>
+      <li><a class="doc-link" href="interface/">Store Interface</a></li>
+      <li><a class="doc-link" href="memory/">In-Memory Store</a></li>
+      <li><a class="doc-link" href="indexeddb/">IndexedDB Store</a></li>
+      <li><a class="doc-link" href="ajs-lean-spec/">A Lean 4 specification of the AJS VM</a></li>
+      <li><a class="doc-link" href="CONTEXT/">The AJS VM: Technical Context</a></li>
+      <li><a class="doc-link" href="DOCS-AJS/">The AJS Language</a></li>
+      <li><a class="doc-link" href="ajs-atoms/">Atom Reference</a></li>
+      <li><a class="doc-link" href="mlx-setup/">Local models with MLX</a></li>
+      <li><a class="doc-link" href="lm-studio-setup/">Running a local model (LM Studio)</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-typescript-good-bad-ugly" aria-label="TypeScript: The Good, the Bad, and the Ugly"></button><a class="doc-link" href="typescript-good-bad-ugly/">TypeScript: The Good, the Bad, and the Ugly</a></div>
+    <ul id="tosi-nav-typescript-good-bad-ugly">
+      <li><a class="doc-link" href="tjs-vs-typescript/">TJS vs TypeScript vs JavaScript</a></li>
+      <li><a class="doc-link" href="generic-dts-design/">Generic .d.ts Emission: Design Notes</a></li>
+      <li><a class="doc-link" href="postmortem-ts-emitter/">Post-mortem: we spent nearly eight months testing TypeScript's compiler</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-TJS-FOR-TS" aria-label="TJS for TypeScript Programmers"></button><a class="doc-link" href="TJS-FOR-TS/">TJS for TypeScript Programmers</a></div>
+    <ul id="tosi-nav-TJS-FOR-TS">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-examples" aria-label="TypeScript Examples"></button><a class="doc-link" href="ts-examples/">TypeScript Examples</a></div>
+      <ul id="tosi-nav-ts-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-intro" aria-label="Introduction"></button><a class="doc-link" href="ts-intro/">Introduction</a></div>
+        <ul id="tosi-nav-ts-intro">
+          <li><a class="doc-link" href="ts-hello-typescript/">Hello TypeScript</a></li>
+          <li><a class="doc-link" href="ts-multiple-functions/">Multiple Functions</a></li>
+          <li><a class="doc-link" href="ts-type-transformation/">Type Transformation</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-validation" aria-label="Validation"></button><a class="doc-link" href="ts-validation/">Validation</a></div>
+        <ul id="tosi-nav-ts-validation">
+          <li><a class="doc-link" href="ts-runtime-validation/">Runtime Validation</a></li>
+          <li><a class="doc-link" href="ts-object-validation/">Object Validation</a></li>
+          <li><a class="doc-link" href="ts-optional-parameters/">Optional Parameters</a></li>
+          <li><a class="doc-link" href="ts-embedded-tests/">Embedded Tests</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-patterns" aria-label="Patterns"></button><a class="doc-link" href="ts-patterns/">Patterns</a></div>
+        <ul id="tosi-nav-ts-patterns">
+          <li><a class="doc-link" href="ts-array-operations/">Arrays: Checking Every Element</a></li>
+          <li><a class="doc-link" href="ts-nested-objects/">Nested Objects</a></li>
+          <li><a class="doc-link" href="ts-union-types/">Union Types</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-advanced" aria-label="Advanced"></button><a class="doc-link" href="ts-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-ts-advanced">
+          <li><a class="doc-link" href="ts-generic-functions/">Generic Functions</a></li>
+          <li><a class="doc-link" href="ts-async-functions/">Async Functions</a></li>
+          <li><a class="doc-link" href="ts-classes/">Classes</a></li>
+          <li><a class="doc-link" href="ts-the-full-picture/">The Full Picture: an order handler end to end</a></li>
+        </ul></li>
+      </ul></li>
+      <li><a class="doc-link" href="ts-converting-a-project/">Converting a TypeScript Project</a></li>
+      <li><a class="doc-link" href="ts-json-boundary/">Validating JSON at the Boundary</a></li>
+      <li><a class="doc-link" href="ts-publishing-a-library/">Publishing a TJS Library to TypeScript</a></li>
+      <li><a class="doc-link" href="ts-from-zod/">Replacing Zod, io-ts and Ajv</a></li>
+      <li><a class="doc-link" href="ts-build-and-tooling/">Build, CI and Editors</a></li>
+      <li><a class="doc-link" href="going-back/">Going Back</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-the-tjs-language" aria-label="The TJS Language"></button><a class="doc-link" href="the-tjs-language/">The TJS Language</a></div>
+    <ul id="tosi-nav-the-tjs-language">
+      <li><a class="doc-link" href="why-tjs/">Why TJS</a></li>
+      <li><a class="doc-link" href="declarations/">Declarations</a></li>
+      <li><a class="doc-link" href="dictionary-defaults/">Dictionary Defaults</a></li>
+      <li><a class="doc-link" href="type-identity/">Type identity: who answers "does this value satisfy this type?"</a></li>
+      <li><a class="doc-link" href="runtime-fusion/">Runtime fusion: what may be shared between TJS modules, and what may not</a></li>
+      <li><a class="doc-link" href="type-system-north-star/">North star: JSON-Schema + predicates as the single source of truth for types</a></li>
+      <li><a class="doc-link" href="shared-runtime/">One runtime for many TJS libraries (proposed spike, after 1.0)</a></li>
+      <li><a class="doc-link" href="predicate-source-format/">The $predicate Source Format</a></li>
+      <li><a class="doc-link" href="function-predicate-design/">FunctionPredicate: Design Notes</a></li>
+      <li><a class="doc-link" href="case-study-switch/">Case study: fixing switch</a></li>
+      <li><a class="doc-link" href="types-by-example/">Types by Example</a></li>
+      <li><a class="doc-link" href="parser-primitives/">Small parsers for the TJS preprocessor</a></li>
+      <li><a class="doc-link" href="ambient-contracts/">Ambient Contracts — probe reality, derive verified predicate contracts</a></li>
+      <li><a class="doc-link" href="native-engine-integration/">Native Engine Integration: TJS in V8 or JavaScriptCore</a></li>
+      <li><a class="doc-link" href="classes-and-dispatch/">Classes and Dispatch</a></li>
+      <li><a class="doc-link" href="safety-markers/">Safety and Validation</a></li>
+      <li><a class="doc-link" href="defaults/">Dictionary Defaults</a></li>
+      <li><a class="doc-link" href="equality/">Equality and the Footguns TJS Removes</a></li>
+      <li><a class="doc-link" href="errors-as-values/">Errors as Values</a></li>
+      <li><a class="doc-link" href="testing/">Testing</a></li>
+      <li><a class="doc-link" href="modules-and-imports/">Modules and Imports</a></li>
+      <li><a class="doc-link" href="inline-wasm/">Inline WebAssembly</a></li>
+      <li><a class="doc-link" href="runtime-configuration/">The Runtime</a></li>
+      <li><a class="doc-link" href="TJS-SYNTAX/">TJS Syntax Reference</a></li>
+      <li><a class="doc-link" href="PRINCIPLES/">Design Principles &amp; Invariants</a></li>
+    </ul></li>
+    <li><a class="doc-link" href="for-programmers/">For Programmers</a></li>
+    <li><a class="doc-link" href="CHANGELOG/">Changelog</a></li>
+    <li><a class="doc-link" href="PLAN/">TJS Roadmap</a></li>
+    <li><a class="doc-link" href="ASSUMPTIONS/">Assumptions ledger</a></li>
+    <li><a class="doc-link" href="MANIFESTO-BUILDER/">Applied Laziness: The "Zero-Infrastructure" Stack</a></li>
+    <li><a class="doc-link" href="MANIFESTO-ENTERPRISE/">Governance: Safe Execution of Untrusted Logic</a></li>
+    <li><a class="doc-link" href="benchmarks/">TJS Benchmarks</a></li>
+  </ul>
+  </nav>
+
+  </tosi-doc-system>
+  <script type="module" src="hydrate-4tnhr4z5.js"></script>
+</body>
+</html>

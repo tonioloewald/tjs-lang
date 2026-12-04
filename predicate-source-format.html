@@ -1,0 +1,814 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script>
+    document.documentElement.classList.add('tosi-js')
+    document.addEventListener('click', function (e) {
+      if (customElements.get('tosi-doc-system')) return
+      var b = e.target.closest && e.target.closest('.doc-nav .nav-toggle')
+      if (!b) return
+      var open = b.closest('.nav-branch').classList.toggle('-open')
+      b.setAttribute('aria-expanded', String(open))
+    })
+    try {
+      var p = JSON.parse(localStorage.getItem('tosi-doc-system-prefs') || '{}')
+      var t = p.theme || 'system'
+      if (t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches))
+        document.documentElement.classList.add('darkmode')
+      if (p.highContrast) document.documentElement.classList.add('high-contrast')
+      if (p.style && /^[a-z-]+$/.test(p.style))
+        document.documentElement.classList.add('tosi-style-' + p.style)
+    } catch (e) {}
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="doc-system.css?v=5c6405a5c87c" data-tosi-doc-system />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Aleo:ital,wght@0,100..900;1,100..900&amp;family=Spline+Sans+Mono:ital,wght@0,300..700;1,300..700&amp;display=swap" />
+  <title>The $predicate Source Format — tjs-lang</title>
+  <meta name="description" content="$predicate is a JSON Schema keyword for the checks JSON Schema cannot express: a grammar for a string, a rule that relates two fields, a recursive shape." />
+  <link rel="canonical" href="https://tjs.tosijs.net/predicate-source-format/" />
+  <link rel="alternate" type="text/markdown" href="index.md" title="The $predicate Source Format — tjs-lang (markdown)" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="tjs-lang" />
+  <meta property="og:title" content="The $predicate Source Format — tjs-lang" />
+  <meta property="og:description" content="$predicate is a JSON Schema keyword for the checks JSON Schema cannot express: a grammar for a string, a rule that relates two fields, a recursive shape." />
+  <meta property="og:url" content="https://tjs.tosijs.net/predicate-source-format/" />
+  <meta property="og:image" content="https://tjs.tosijs.net/tjs-lang-512.png" />
+  <meta property="og:image:width" content="512" />
+  <meta property="og:image:height" content="512" />
+  <meta property="og:image:alt" content="The $predicate Source Format — tjs-lang" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:image" content="https://tjs.tosijs.net/tjs-lang-512.png" />
+  <meta name="twitter:image:alt" content="The $predicate Source Format — tjs-lang" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"The $predicate Source Format","description":"$predicate is a JSON Schema keyword for the checks JSON Schema cannot express: a grammar for a string, a rule that relates two fields, a recursive shape.","url":"https://tjs.tosijs.net/predicate-source-format/","inLanguage":"en","image":"https://tjs.tosijs.net/tjs-lang-512.png","dateModified":"2026-12-04T01:42:00+02:00","author":{"@type":"Person","name":"Tonio Loewald"},"isPartOf":{"@type":"WebSite","name":"tjs-lang","url":"https://tjs.tosijs.net/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"The TJS Language","item":"https://tjs.tosijs.net/the-tjs-language/"},{"@type":"ListItem","position":2,"name":"The $predicate Source Format","item":"https://tjs.tosijs.net/predicate-source-format/"}]}</script>
+  <link rel="icon" href="favicon.svg" />
+<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+<meta name="theme-color" content="#3ea9f5" />
+<style>.logo-mark{border-radius:6px;box-shadow:0 0 0 2px #fff}</style><script>globalThis.__TJS_LOCAL_BASE="/tjs/"</script><script>globalThis.__TOSI_EXAMPLE_POLICY="opt-in"</script><script>globalThis.__TOSI_DIALECTS=["ajs"]</script><script>globalThis.__TOSI_IMPORT_RESOLVER={"prefix":"/lib/","workerUrl":"/import-resolver-worker.js","reloadOnFirstInstall":false}</script>
+</head>
+<body>
+  <tosi-doc-system docs="docs.json?v=c6ba1fae5700" config="{&quot;projectName&quot;:&quot;tjs-lang&quot;,&quot;projectLinks&quot;:{&quot;github&quot;:&quot;https://github.com/tonioloewald/tjs-lang&quot;,&quot;npm&quot;:&quot;https://www.npmjs.com/package/tjs-lang&quot;},&quot;logo&quot;:&quot;/favicon.svg&quot;,&quot;bookVolumes&quot;:&quot;/epub-volumes.json&quot;,&quot;ebooks&quot;:[{&quot;title&quot;:&quot;tjs-lang&quot;,&quot;url&quot;:&quot;/tjs-lang.epub&quot;},{&quot;title&quot;:&quot;AJS and Safe Eval&quot;,&quot;url&quot;:&quot;/tjs-lang-ajs.epub&quot;},{&quot;title&quot;:&quot;The TJS Programming Language&quot;,&quot;url&quot;:&quot;/tjs-lang-language.epub&quot;},{&quot;title&quot;:&quot;TypeScript: The Good, the Bad, and the Ugly&quot;,&quot;url&quot;:&quot;/tjs-lang-ts.epub&quot;}]}">
+  <article class="doc-content" data-doc="predicate-source-format.md">
+<!--{"parent": "the-tjs-language.md", "order": 8.5, "book": ["default"]}-->
+<!-- TODO review --><h1 id="the-predicate-source-format">The <code>$predicate</code> Source Format</h1>
+<p><code>$predicate</code> is a JSON Schema keyword for the checks JSON Schema cannot express: a grammar
+for a string, a rule that relates two fields, a recursive shape. Its value is the source code
+of a function, as a string, so the check travels with the schema. A validator that does not
+know the keyword ignores it and checks only the structure. A validator that does know it runs
+the function.</p>
+<p>This page specifies that string. It is the canonical format: tosijs-schema treats the source
+as opaque and leaves its format to whichever evaluator is registered, and tjs-lang&#39;s
+<code>createPredicateEvaluator</code> is that evaluator. The page covers what a source looks like, what
+the body may do, how regular expressions run, what a host must do before a source runs, and
+what every API does when it cannot run one. Every example on this page is run by
+<code>src/lang/predicate-source-format.test.ts</code>; the <code>// →</code> comments are the results it checks.</p>
+<h2 id="summary">Summary</h2>
+<p>A <code>$predicate</code> is JavaScript source in one of two forms:</p>
+<ul>
+<li><strong>A single arrow function</strong>, which is the entry: <code>(cart) =&gt; cart.length &gt;= 3</code>.</li>
+<li><strong>A cluster</strong> of function declarations, optionally with constant declarations beside them.
+The <strong>last</strong> function declared is the entry. The others are helpers it can call by name.</li>
+</ul>
+<p>The entry is called with one argument, the value at the schema node, and accepts the value by
+returning <code>true</code>. The body must be pure and synchronous: its answer depends only on its
+argument and the source&#39;s constants, it has no effects, and it always finishes. A host runs a
+source only after registering it as trusted.</p>
+<h2 id="the-grammar">The grammar</h2>
+<p>The source is parsed as an ECMAScript <strong>script</strong> (the latest edition), not a module, so it
+cannot contain <code>import</code> or <code>export</code>.</p>
+<pre><code class="language-text" data-highlighted>source   :=  arrow  |  cluster
+arrow    :=  ArrowFunction  ';'*                  -- the whole source; the arrow is the entry
+cluster  :=  ( FunctionDeclaration
+             | VariableDeclaration
+             | ';' )*                              -- at least one FunctionDeclaration
+entry    :=  the arrow  |  the LAST FunctionDeclaration of the cluster
+</code></pre>
+<p>Comments may appear anywhere.</p>
+<p><strong>The arrow form.</strong> The source is exactly one arrow function, with an expression body or a
+block body. It cannot be <code>async</code>. When it is compiled, the arrow is bound to the name
+<code>$predicate</code> (or <code>$predicate1</code>, <code>$predicate2</code>, … if the source already uses that name), and
+that name is the <code>entry</code> that <code>verifyPredicate</code> reports and that appears in diagnostics. The
+arrow cannot call itself, because it has no name it can see. Write a cluster when you need
+recursion or helpers.</p>
+<p><strong>The cluster form.</strong> Three kinds of statement may appear at the top level:</p>
+<ul>
+<li><strong>Function declarations</strong> are the predicates. They cannot be <code>async</code> or generators. Any of
+them may call any other by name, including itself. The last one declared is the entry, even
+if an earlier one is called more.</li>
+<li><strong>Variable declarations</strong> (<code>var</code>, <code>let</code> or <code>const</code>) hold constant data the functions read,
+such as a keyword table. Their initializers are verified like a function body. A binding
+that is assigned anywhere in the source cannot be read by a predicate, whatever keyword
+declared it.</li>
+<li><strong>Empty statements</strong> (stray semicolons).</li>
+</ul>
+<p>Anything else at the top level is refused, because it would run when the source is
+compiled, and nothing would have checked it: an expression statement, an <code>if</code>, a <code>class</code>, and
+also an arrow written after the functions. The last of these deserves a note: an arrow after
+helper functions is not the entry, and before 0.14.1 it was silently ignored while the last
+helper became the entry. It is now refused with a message that says to declare the entry as
+<code>function name(value) { … }</code>.</p>
+<p><strong>The entry.</strong> Called as <code>entry(value)</code>. Declare one parameter. A second parameter receives
+<code>undefined</code>, and a default value applies as usual. Return <code>true</code> to accept. What a non-boolean
+return does depends on the API (see <a href="#failing-closed-api-by-api">Failing closed</a>), so return a
+real boolean.</p>
+<h2 id="what-the-body-may-do">What the body may do</h2>
+<p>Ordinary expression code is allowed: operators, local <code>const</code>/<code>let</code>/<code>var</code>, destructuring,
+default and rest parameters, template literals, optional chaining (<code>?.</code>, <code>??</code>), <code>if</code>/<code>else</code>,
+<code>switch</code>, <code>try</code>/<code>catch</code>, <code>throw</code> (of a value; <code>new Error</code> is refused because <code>new</code> is), nested
+arrow and function expressions, and recursion. A predicate may rebind variables it declared
+itself, such as a local counter, and write properties of an object or array literal it created
+(<code>const o = {}; o.k = v</code>), but no other object.</p>
+<p><strong>Names.</strong> Every name a predicate uses is one it declares (a parameter, a local, a function or
+constant of the source), a name the host vouches for (<code>knownPredicates</code>, and <code>constants</code>, below),
+or a pure built-in: <code>undefined</code>, <code>NaN</code>, <code>Infinity</code>, the pure globals and namespaces listed under
+<strong>Calls</strong>, and the standard constructors on the right of <code>instanceof</code> (<code>v instanceof Map</code>). Any
+other name is refused, whether it is called, read or passed (0.14.2; before, a name was checked
+only against the effectful list, so <code>[[&#39;x&#39;]].map(Bun.spawnSync)</code> verified). <code>Math</code> and <code>JSON</code>
+are used only as <code>Math.max(…)</code>, <code>JSON.parse(…)</code>; <code>Object</code>, <code>Array</code>, <code>String</code>, <code>Number</code> and
+<code>Boolean</code> may also be passed as the callback of a pure method (<code>[v].map(String)</code>), but not held
+as a value, which would hand over their statics through a name the checks do not follow.</p>
+<p><strong><code>constants</code></strong> is a <code>Set</code> of names, for a compiler that places the verified output beside the
+bindings those names refer to. It is how a TJS <code>Type</code> predicate reads a module constant: a TJS
+predicate is verified on its own, so to the verifier the module&#39;s bindings are names it did not
+declare. TJS vouches for a top-level <code>const</code>, declared once, holding a flat JSON literal (strings,
+numbers, booleans, <code>null</code>, or a flat array or object of them; not a call such as
+<code>Object.freeze([…])</code>, not a regex, nothing nested), and only for a <code>Type</code> or <code>Generic</code> declared at
+the top level, where the name cannot mean another binding. The verified guard reads its OWN copy
+of that literal, bound around it, not the module&#39;s binding, so nothing the module (or a module
+that imports the constant) does to it changes what the predicate reads (0.14.2). So that the copy
+does not silently differ from what the author sees, a constant the module visibly changes or hands
+on (an alias, an argument) is not vouched for, and the warning names the line; reads such as
+<code>NAMES.x</code>, <code>NAMES[k]</code>, <code>k in NAMES</code>, <code>for (… of NAMES)</code> and <code>[...NAMES]</code> keep the vouch. A
+<code>$predicate</code> source has no such binding to read: it declares its constants itself
+(<code>const LIMIT = 5</code>), and <code>compilePredicate</code> refuses <code>constants</code>, because its output runs in its
+own scope, where a vouched name would read a host global.</p>
+<p>These are refused, with a diagnostic naming the line and column:</p>
+<table>
+<thead>
+<tr>
+<th>Refused</th>
+<th>Why</th>
+<th>Write instead</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>for</code>, <code>for…in</code>, <code>for…of</code>, <code>while</code>, <code>do…while</code></td>
+<td>fuel is charged per function call, so a loop would be unbounded work</td>
+<td>recursion, or <code>every</code> / <code>some</code> / <code>map</code> / <code>filter</code> / <code>reduce</code> with a callback</td>
+</tr>
+<tr>
+<td><code>async</code> functions, <code>await</code>, generators, <code>yield</code></td>
+<td>the result must be a boolean now, not a Promise or an iterator</td>
+<td></td>
+</tr>
+<tr>
+<td><code>new</code>, and classes</td>
+<td>construction is not a pure operation, and a class body runs code (static blocks, field initializers)</td>
+<td>a literal, or a pure global such as <code>Array(n)</code></td>
+</tr>
+<tr>
+<td><code>this</code>, <code>arguments</code>, <code>new.target</code>, <code>super</code></td>
+<td>they read the calling context: an arrow sees the <code>this</code> and <code>arguments</code> of the code that compiled it</td>
+<td>name your parameters</td>
+</tr>
+<tr>
+<td><code>import()</code>, <code>with</code>, <code>debugger</code></td>
+<td><code>import()</code> loads a module and runs it; <code>with</code> makes every name dynamic, so nothing inside can be checked</td>
+<td></td>
+</tr>
+<tr>
+<td>assigning to, <code>++</code>/<code>--</code> on, or <code>delete</code> of anything not declared inside the predicate (a global, a module binding, a property of either, or a property of a call&#39;s result), including through destructuring (<code>[count] = [1]</code>)</td>
+<td>a side effect</td>
+<td>a local copy</td>
+</tr>
+<tr>
+<td>writing a property of anything but an object or array literal the predicate created: its argument (<code>v.seen = true</code>), a local holding an outside object (<code>const p = Object.getPrototypeOf({}); p.x = 1</code>), a local that was rebound, or a property of a property (<code>o.t.x = 1</code>)</td>
+<td>it changes the caller&#39;s value, a constant, or a host object</td>
+<td><code>const o = { ...v }; o.seen = true</code></td>
+</tr>
+<tr>
+<td>a name the source does not declare that is not a pure built-in (<code>Bun</code>, <code>Reflect</code>, <code>Deno</code>, <code>RegExp</code>, a host&#39;s own globals)</td>
+<td>it reaches whatever the host put there</td>
+<td>declare it in the source (<code>const LIMIT = 5</code>)</td>
+</tr>
+<tr>
+<td><code>Math.random</code>, or an <code>Object</code> static that changes its argument, used as a value (<code>[0].map(Math.random)</code>, <code>[T].map(Object.freeze)</code>, <code>const { assign } = Object</code>), and a namespace member chosen at run time (<code>Object[k]</code>)</td>
+<td>the method it is passed to calls it all the same</td>
+<td>call it directly, where the call rules apply</td>
+</tr>
+<tr>
+<td>a <code>thisArg</code> (<code>[1].map(f, x)</code>, <code>Array.from(xs, f, x)</code>)</td>
+<td>a predicate has no <code>this</code>, and a builtin passed as the callback can read it: <code>[1].map(Array.of, C)</code> constructs <code>new C(1)</code></td>
+<td></td>
+</tr>
+<tr>
+<td>reading a module binding that is assigned anywhere in the source</td>
+<td>the answer would depend on when it is asked</td>
+<td>a <code>const</code> that nothing writes</td>
+</tr>
+<tr>
+<td>reading <code>constructor</code>, <code>__proto__</code> or <code>prototype</code>, by <code>.</code>, by <code>[&#39;…&#39;]</code> or by destructuring</td>
+<td>they reach the host&#39;s constructors: <code>[].constructor.constructor</code> is <code>Function</code></td>
+<td><code>Array.isArray</code>, <code>typeof</code>, <code>Object.getPrototypeOf(v) === Object.getPrototypeOf({})</code></td>
+</tr>
+<tr>
+<td>naming an effectful global or atom (the list below) as a value, not only calling it: <code>[v].map(eval)</code>, <code>globalThis.x</code></td>
+<td>the value is the effect, wherever it is passed</td>
+<td>(the right side of <code>instanceof</code> is allowed: <code>v instanceof Date</code>)</td>
+</tr>
+<tr>
+<td>a call outside the lists below, including a tagged template whose tag is not on them</td>
+<td>it could do anything</td>
+<td></td>
+</tr>
+<tr>
+<td>the names <code>__fuel</code> and <code>__rx</code></td>
+<td>the compiled form uses them for its meter and its regex engine</td>
+<td></td>
+</tr>
+<tr>
+<td>any other syntax</td>
+<td>the verifier lists every kind of syntax node as analyzed or refused, and refuses one it does not know rather than certifying it unread</td>
+<td></td>
+</tr>
+</tbody></table>
+<p><strong>Calls.</strong> A call is allowed when its callee is one of these. A tagged template,
+<code>tag`…`</code>, calls <code>tag</code> with the template&#39;s strings array, so its tag follows the same rules:
+<code>String.raw`…`</code> is allowed, <code> Math.random</code> `` is not.</p>
+<ul>
+<li>A function declared in the same source, or a name the host passes in <code>knownPredicates</code>.</li>
+<li>A pure global: <code>parseInt</code>, <code>parseFloat</code>, <code>isNaN</code>, <code>isFinite</code>, <code>encodeURIComponent</code>,
+<code>decodeURIComponent</code>, <code>String</code>, <code>Number</code>, <code>Boolean</code>, <code>Array</code>, <code>Object</code>. Also <code>Eq</code>, <code>NotEq</code>,
+<code>Is</code>, <code>IsNot</code> and <code>TypeOf</code>, which TJS writes for <code>==</code>, <code>!=</code> and <code>typeof</code> when a predicate
+comes from a <code>.tjs</code> file.</li>
+<li>A static method of <code>Math</code>, <code>JSON</code>, <code>Object</code>, <code>Array</code>, <code>String</code> or <code>Number</code>, except
+<code>Math.random</code> and the ones that change an argument: <code>Object.assign</code> (allowed onto an object or
+array literal, as in <code>Object.assign({}, v)</code>), <code>Object.defineProperty</code>,
+<code>Object.defineProperties</code>, <code>Object.setPrototypeOf</code>, <code>Object.freeze</code>, <code>Object.seal</code> and
+<code>Object.preventExtensions</code>.</li>
+<li>A method called by one of these names, whatever the receiver. Strings: <code>startsWith</code>,
+<code>endsWith</code>, <code>includes</code>, <code>indexOf</code>, <code>lastIndexOf</code>, <code>slice</code>, <code>substring</code>, <code>substr</code>,
+<code>toLowerCase</code>, <code>toUpperCase</code>, <code>trim</code>, <code>trimStart</code>, <code>trimEnd</code>, <code>split</code>, <code>replace</code>,
+<code>replaceAll</code>, <code>match</code>, <code>matchAll</code>, <code>charAt</code>, <code>charCodeAt</code>, <code>codePointAt</code>, <code>padStart</code>,
+<code>padEnd</code>, <code>repeat</code>, <code>concat</code>, <code>at</code>, <code>normalize</code>, <code>search</code>, <code>localeCompare</code>. Arrays: <code>every</code>,
+<code>some</code>, <code>map</code>, <code>filter</code>, <code>reduce</code>, <code>reduceRight</code>, <code>find</code>, <code>findIndex</code>, <code>findLast</code>,
+<code>findLastIndex</code>, <code>flat</code>, <code>flatMap</code>, <code>join</code>, <code>keys</code>, <code>entries</code>, <code>values</code>, <code>forEach</code>. Regular
+expressions: <code>test</code>, <code>exec</code>. Any value: <code>toFixed</code>, <code>toPrecision</code>, <code>toString</code>, <code>valueOf</code>,
+<code>hasOwnProperty</code>.</li>
+</ul>
+<p>Everything else is refused: effectful globals (<code>fetch</code>, <code>XMLHttpRequest</code>, <code>WebSocket</code>, <code>Date</code>,
+<code>console</code>, <code>setTimeout</code>, <code>setInterval</code>, <code>requestAnimationFrame</code>, <code>queueMicrotask</code>,
+<code>localStorage</code>, <code>sessionStorage</code>, <code>indexedDB</code>, <code>document</code>, <code>window</code>, <code>globalThis</code>, <code>self</code>,
+<code>process</code>, <code>require</code>, <code>eval</code>, <code>Function</code>, <code>crypto</code>, <code>performance</code>, <code>navigator</code>), any name the
+host marks effectful (<code>effectfulFromAtoms</code> adds every VM atom tagged <code>effects: &#39;io&#39;</code>; the
+built-in list is always included), <code>import()</code>, unknown names, mutating methods such as <code>push</code>,
+and call shapes the verifier does not analyze: a computed callee (<code>obj[name]()</code>), a call of a
+call (<code>f()()</code>), or <code>(0, f)()</code>. An effectful name is refused wherever it appears as a value, not
+only when it is called, unless the source declares that name itself (a parameter called
+<code>document</code> is the caller&#39;s document, not the global).</p>
+<p>The checks work on names and syntax, not on values. Every name is declared or listed, and every
+write lands on an object the predicate created, so a predicate reaches no NAME the host did not
+put in its source or hand it (0.14.2). That is not the same as reaching nothing: property reads
+other than <code>constructor</code>, <code>__proto__</code> and <code>prototype</code> are not checked. A function the VALUE
+carries can be passed to a pure method as a callback and called (JSON data carries none), and a
+key built at run time reaches what <code>constructor</code> names:
+<code>const k = [&#39;constr&#39;, &#39;uctor&#39;].join(&#39;&#39;); ({})[k][k]</code> verifies, and is <code>Function</code>. That is
+enough to catch an author&#39;s mistakes, and it is not enough to contain an author who is trying to
+get out, which is why only registered sources run (see <a href="#trust">Trust</a>).
+<code>src/lang/predicate-source-format.test.ts</code> pins that route as documented and not refused, so it
+fails, and this paragraph has to change, the day it is closed.</p>
+<h2 id="regular-expressions">Regular expressions</h2>
+<p>A regex literal in a predicate runs on tjs-lang&#39;s own regex engine (the one the AJS VM uses),
+never on the host&#39;s. Its work is linear in the size of the input times the size of the
+pattern, and every step is charged to the predicate&#39;s fuel, so a pathological input either
+gets an answer or runs out of fuel. It cannot hang. <code>/^(a+)+$/</code> against five thousand <code>a</code>s and
+a <code>!</code> answers <code>false</code> in milliseconds.</p>
+<ul>
+<li><strong>Flags</strong>: <code>g</code>, <code>i</code>, <code>m</code>, <code>s</code>, <code>u</code> and <code>y</code>. The <code>d</code> and <code>v</code> flags are refused.</li>
+<li><strong>Refused at verification</strong>: backreferences (<code>\1</code>), lookahead and lookbehind (<code>(?=</code>,
+<code>(?!</code>, <code>(?&lt;=</code>, <code>(?&lt;!</code>), and Unicode property escapes (<code>\p{…}</code>). Named groups are fine.</li>
+<li><strong><code>match</code>, <code>matchAll</code> and <code>search</code></strong> compile their argument as a pattern, so the argument
+must be a regex literal, a string literal (compiled on the same engine), or a <code>const</code>
+declared once in the source as a regex literal. Any other argument could be a string that
+the host&#39;s engine would compile, so it is refused. (<code>replace</code>, <code>replaceAll</code> and <code>split</code>
+treat a string argument as plain text, so they take any argument.)</li>
+<li><code>RegExp(…)</code> and <code>new RegExp(…)</code> are refused: <code>RegExp</code> is not a pure global, and <code>new</code> is
+refused anyway.</li>
+</ul>
+<p>One exception: a <code>Type</code> predicate that TJS compiles into standalone output
+(<code>emitVerifiedPredicate</code>) cannot carry the engine with it, so a regex literal there is not
+certified. See <a href="/predicate-types/">Predicate Types</a>.</p>
+<h2 id="fuel">Fuel</h2>
+<p>Each top-level call gets a fresh budget, 1,000,000 by default (the <code>fuel</code> option on every
+API). Every function entry costs one unit, callbacks included, and the regex engine charges
+0.01 per step. A call that runs out throws <code>PredicateFuelExhausted</code> from the direct APIs and
+counts as a refusal in the evaluator; a stack overflow counts the same way.</p>
+<h2 id="trust">Trust</h2>
+<p>A verified predicate is compiled to native JavaScript, and a check of the source&#39;s syntax
+cannot make native JavaScript safe against an author who is trying to escape. So the
+<code>$predicate</code> paths run a source only if the host trusts it:</p>
+<ul>
+<li><code>createPredicateEvaluator()</code>, and so tosijs-schema&#39;s <code>validate</code> once <code>tjs-lang/schema</code> has
+installed it (importing <code>tjs-lang/schema</code> installs it);</li>
+<li><code>compilePredicateSchema</code> and <code>validatePredicateSchema</code>.</li>
+</ul>
+<p>There are two ways to trust a source:</p>
+<ul>
+<li><strong><code>trustPredicate(source)</code></strong> registers that exact string: whitespace and comments count. It
+returns the string, so a schema can register and use it in one expression:
+<code>{ $predicate: trustPredicate(&#39;(n) =&gt; n % 2 === 0&#39;) }</code>. The registry is global and shared by
+every tjs-lang bundle on the page (<code>tjs-lang/css</code> registers its own sources when imported),
+and it is exported from both <code>tjs-lang/lang</code> and <code>tjs-lang/schema</code>.</li>
+<li><strong><code>trustAllPredicates: true</code></strong>, an option of <code>createPredicateEvaluator</code>,
+<code>compilePredicateSchema</code> and <code>validatePredicateSchema</code>, trusts every source. Use it only
+when no source that evaluator sees can come from data.</li>
+</ul>
+<p>Never call <code>trustPredicate</code> on a source that arrived as data: in a request, a file, a database
+row, or the schema you are about to validate with. Trust what your own code contains.</p>
+<p>The direct APIs, <code>verifyPredicate</code>, <code>compilePredicate</code>, <code>emitVerifiedPredicate</code>, <code>suggest</code> and
+<code>canonicalizePredicate</code>, do not consult the registry. They are for source you wrote.</p>
+<h2 id="failing-closed-api-by-api">Failing closed, API by API</h2>
+<table>
+<thead>
+<tr>
+<th>API</th>
+<th>source not trusted</th>
+<th>source not verifiable</th>
+<th>throws or runs out of fuel on a value</th>
+<th>returns a non-boolean</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>createPredicateEvaluator()</code>, and tosijs-schema&#39;s <code>validate</code> through it</td>
+<td><code>false</code>, reported once</td>
+<td><code>false</code>, reported once</td>
+<td><code>false</code></td>
+<td><code>false</code>: only <code>true</code> passes</td>
+</tr>
+<tr>
+<td><code>compilePredicateSchema</code>, <code>validatePredicateSchema</code></td>
+<td>throws when the schema is compiled</td>
+<td>throws when the schema is compiled</td>
+<td>a validation error at that path, saying it ran out of fuel or threw; the validator call does not throw</td>
+<td>a validation error: only <code>true</code> passes</td>
+</tr>
+<tr>
+<td><code>compilePredicate</code></td>
+<td>not checked</td>
+<td>throws</td>
+<td>throws</td>
+<td>returned unchanged</td>
+</tr>
+<tr>
+<td><code>emitVerifiedPredicate</code></td>
+<td>not checked</td>
+<td><code>{ safe: false, diagnostics }</code></td>
+<td>the emitted guard returns <code>false</code> when fuel or stack runs out; other errors propagate</td>
+<td>coerced with <code>!!</code></td>
+</tr>
+</tbody></table>
+<p>&quot;Reported once&quot; means the evaluator calls its <code>onUnsafe(source, error)</code> option for each
+failing source the first time it sees it, or <code>console.warn</code> if <code>onUnsafe</code> was not given. The
+evaluator never throws.</p>
+<p>tosijs-schema adds two rules of its own. It runs a <code>$predicate</code> only on a value that already
+matched the node&#39;s structural keywords, so a predicate never sees <code>null</code> or <code>undefined</code> unless
+<code>type</code> admits them. And with no evaluator registered, <code>validate</code> ignores <code>$predicate</code>, while
+its contract gate refuses writes to a contracted schema that carries one.</p>
+<h2 id="worked-examples">Worked examples</h2>
+<p><strong>The arrow form, through tosijs-schema.</strong> This is the example tosijs-schema&#39;s own
+documentation uses.</p>
+<pre><code class="language-js" data-highlighted><span class="token keyword">import</span> <span class="token punctuation">{</span> validate<span class="token punctuation">,</span> trustPredicate <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'tjs-lang/schema'</span>
+
+<span class="token keyword">const</span> Cart <span class="token operator">=</span> <span class="token punctuation">{</span>
+  <span class="token literal-property property">type</span><span class="token operator">:</span> <span class="token string">'array'</span><span class="token punctuation">,</span>
+  <span class="token literal-property property">$predicate</span><span class="token operator">:</span> <span class="token function">trustPredicate</span><span class="token punctuation">(</span><span class="token string">'(cart) => cart.length >= 3'</span><span class="token punctuation">)</span><span class="token punctuation">,</span>
+<span class="token punctuation">}</span>
+<span class="token function">validate</span><span class="token punctuation">(</span><span class="token punctuation">[</span><span class="token number">1</span><span class="token punctuation">,</span> <span class="token number">2</span><span class="token punctuation">,</span> <span class="token number">3</span><span class="token punctuation">]</span><span class="token punctuation">,</span> Cart<span class="token punctuation">)</span> <span class="token comment">// → true</span>
+<span class="token function">validate</span><span class="token punctuation">(</span><span class="token punctuation">[</span><span class="token number">1</span><span class="token punctuation">,</span> <span class="token number">2</span><span class="token punctuation">]</span><span class="token punctuation">,</span> Cart<span class="token punctuation">)</span> <span class="token comment">// → false</span>
+<span class="token function">validate</span><span class="token punctuation">(</span><span class="token string">'abc'</span><span class="token punctuation">,</span> Cart<span class="token punctuation">)</span> <span class="token comment">// → false</span>
+</code></pre>
+<p><strong>A cluster with constant data and a helper.</strong> <code>isOrder</code> is the entry because it is declared
+last. <code>isLine</code> is a helper it passes to <code>every</code>.</p>
+<pre><code class="language-js" data-highlighted><span class="token keyword">import</span> <span class="token punctuation">{</span> createPredicateEvaluator<span class="token punctuation">,</span> trustPredicate <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'tjs-lang/lang'</span>
+
+<span class="token keyword">const</span> <span class="token constant">ORDER</span> <span class="token operator">=</span> <span class="token function">trustPredicate</span><span class="token punctuation">(</span><span class="token template-string"><span class="token template-punctuation string">`</span><span class="token string">
+const SIZES = ['S', 'M', 'L', 'XL']
+
+function isLine(line) {
+  return SIZES.includes(line.size) &amp;&amp; Number.isInteger(line.qty) &amp;&amp; line.qty > 0
+}
+
+function isOrder(order) {
+  return Array.isArray(order.lines) &amp;&amp; order.lines.length > 0 &amp;&amp; order.lines.every(isLine)
+}
+</span><span class="token template-punctuation string">`</span></span><span class="token punctuation">)</span>
+<span class="token keyword">const</span> evaluate <span class="token operator">=</span> <span class="token function">createPredicateEvaluator</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+<span class="token function">evaluate</span><span class="token punctuation">(</span><span class="token constant">ORDER</span><span class="token punctuation">,</span> <span class="token punctuation">{</span> <span class="token literal-property property">lines</span><span class="token operator">:</span> <span class="token punctuation">[</span><span class="token punctuation">{</span> <span class="token literal-property property">size</span><span class="token operator">:</span> <span class="token string">'M'</span><span class="token punctuation">,</span> <span class="token literal-property property">qty</span><span class="token operator">:</span> <span class="token number">2</span> <span class="token punctuation">}</span><span class="token punctuation">]</span> <span class="token punctuation">}</span><span class="token punctuation">)</span> <span class="token comment">// → true</span>
+<span class="token function">evaluate</span><span class="token punctuation">(</span><span class="token constant">ORDER</span><span class="token punctuation">,</span> <span class="token punctuation">{</span> <span class="token literal-property property">lines</span><span class="token operator">:</span> <span class="token punctuation">[</span><span class="token punctuation">{</span> <span class="token literal-property property">size</span><span class="token operator">:</span> <span class="token string">'XXL'</span><span class="token punctuation">,</span> <span class="token literal-property property">qty</span><span class="token operator">:</span> <span class="token number">2</span> <span class="token punctuation">}</span><span class="token punctuation">]</span> <span class="token punctuation">}</span><span class="token punctuation">)</span> <span class="token comment">// → false</span>
+<span class="token function">evaluate</span><span class="token punctuation">(</span><span class="token constant">ORDER</span><span class="token punctuation">,</span> <span class="token punctuation">{</span> <span class="token literal-property property">lines</span><span class="token operator">:</span> <span class="token punctuation">[</span><span class="token punctuation">]</span> <span class="token punctuation">}</span><span class="token punctuation">)</span> <span class="token comment">// → false</span>
+</code></pre>
+<p><strong>A regular expression</strong>, run on the linear engine:</p>
+<pre><code class="language-js" data-highlighted><span class="token keyword">import</span> <span class="token punctuation">{</span> createPredicateEvaluator<span class="token punctuation">,</span> trustPredicate <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'tjs-lang/lang'</span>
+
+<span class="token keyword">const</span> <span class="token constant">SKU</span> <span class="token operator">=</span> <span class="token function">trustPredicate</span><span class="token punctuation">(</span><span class="token string">'(s) => /^[A-Z]{3}-[0-9]{4}$/.test(s)'</span><span class="token punctuation">)</span>
+<span class="token keyword">const</span> evaluate <span class="token operator">=</span> <span class="token function">createPredicateEvaluator</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+<span class="token function">evaluate</span><span class="token punctuation">(</span><span class="token constant">SKU</span><span class="token punctuation">,</span> <span class="token string">'ABC-1234'</span><span class="token punctuation">)</span> <span class="token comment">// → true</span>
+<span class="token function">evaluate</span><span class="token punctuation">(</span><span class="token constant">SKU</span><span class="token punctuation">,</span> <span class="token string">'abc-1234'</span><span class="token punctuation">)</span> <span class="token comment">// → false</span>
+</code></pre>
+<p><strong>Checking a source before you ship it.</strong> <code>verifyPredicate</code> reports what is wrong and where,
+and names the entry:</p>
+<pre><code class="language-js" data-highlighted><span class="token keyword">import</span> <span class="token punctuation">{</span> verifyPredicate <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'tjs-lang/lang'</span>
+
+<span class="token function">verifyPredicate</span><span class="token punctuation">(</span><span class="token string">'(cart) => cart.length >= 3'</span><span class="token punctuation">)</span><span class="token punctuation">.</span>safe <span class="token comment">// → true</span>
+<span class="token function">verifyPredicate</span><span class="token punctuation">(</span><span class="token string">'function a(n) { return n > 0 }\nfunction b(n) { return a(n) &amp;&amp; n &lt; 10 }'</span><span class="token punctuation">)</span><span class="token punctuation">.</span>entry <span class="token comment">// → 'b'</span>
+
+<span class="token keyword">const</span> loop <span class="token operator">=</span> <span class="token function">verifyPredicate</span><span class="token punctuation">(</span><span class="token string">'(xs) => { for (const x of xs) if (x &lt; 0) return false; return true }'</span><span class="token punctuation">)</span>
+loop<span class="token punctuation">.</span>safe <span class="token comment">// → false</span>
+loop<span class="token punctuation">.</span>diagnostics<span class="token punctuation">[</span><span class="token number">0</span><span class="token punctuation">]</span><span class="token punctuation">.</span>message<span class="token punctuation">.</span><span class="token function">startsWith</span><span class="token punctuation">(</span><span class="token string">'loops are not allowed'</span><span class="token punctuation">)</span> <span class="token comment">// → true</span>
+
+<span class="token keyword">const</span> clock <span class="token operator">=</span> <span class="token function">verifyPredicate</span><span class="token punctuation">(</span><span class="token string">'const now = Date.now()\nfunction fresh(t) { return t > now }'</span><span class="token punctuation">)</span>
+clock<span class="token punctuation">.</span>diagnostics<span class="token punctuation">[</span><span class="token number">0</span><span class="token punctuation">]</span><span class="token punctuation">.</span>message <span class="token comment">// → "'Date.now' is effectful"</span>
+
+<span class="token keyword">const</span> mixed <span class="token operator">=</span> <span class="token function">verifyPredicate</span><span class="token punctuation">(</span><span class="token string">'function isEven(n) { return n % 2 === 0 }\n(xs) => xs.every(isEven)'</span><span class="token punctuation">)</span>
+mixed<span class="token punctuation">.</span>diagnostics<span class="token punctuation">[</span><span class="token number">0</span><span class="token punctuation">]</span><span class="token punctuation">.</span>message<span class="token punctuation">.</span><span class="token function">includes</span><span class="token punctuation">(</span><span class="token string">'function name(value)'</span><span class="token punctuation">)</span> <span class="token comment">// → true</span>
+
+<span class="token comment">// A tag is a callee, and the calling context is not the predicate's.</span>
+<span class="token function">verifyPredicate</span><span class="token punctuation">(</span><span class="token string">'(v) => Math.random`` > v'</span><span class="token punctuation">)</span><span class="token punctuation">.</span>diagnostics<span class="token punctuation">[</span><span class="token number">0</span><span class="token punctuation">]</span><span class="token punctuation">.</span>message <span class="token comment">// → "'Math.random' is nondeterministic"</span>
+<span class="token function">verifyPredicate</span><span class="token punctuation">(</span><span class="token string">'(v) => arguments.length > 1'</span><span class="token punctuation">)</span><span class="token punctuation">.</span>safe <span class="token comment">// → false</span>
+<span class="token function">verifyPredicate</span><span class="token punctuation">(</span><span class="token string">'(v) => [].constructor === v'</span><span class="token punctuation">)</span><span class="token punctuation">.</span>diagnostics<span class="token punctuation">[</span><span class="token number">0</span><span class="token punctuation">]</span><span class="token punctuation">.</span>message<span class="token punctuation">.</span><span class="token function">startsWith</span><span class="token punctuation">(</span><span class="token string">"'constructor' cannot be read"</span><span class="token punctuation">)</span> <span class="token comment">// → true</span>
+<span class="token function">verifyPredicate</span><span class="token punctuation">(</span><span class="token string">'(v) => Object.getPrototypeOf(v) === Object.getPrototypeOf({})'</span><span class="token punctuation">)</span><span class="token punctuation">.</span>safe <span class="token comment">// → true</span>
+</code></pre>
+<p><strong>Failing closed in the evaluator.</strong> Every refusal is <code>false</code>, and the reason goes to
+<code>onUnsafe</code>:</p>
+<pre><code class="language-js" data-highlighted><span class="token keyword">import</span> <span class="token punctuation">{</span> createPredicateEvaluator<span class="token punctuation">,</span> trustPredicate <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'tjs-lang/lang'</span>
+
+<span class="token keyword">const</span> reasons <span class="token operator">=</span> <span class="token punctuation">[</span><span class="token punctuation">]</span>
+<span class="token keyword">const</span> evaluate <span class="token operator">=</span> <span class="token function">createPredicateEvaluator</span><span class="token punctuation">(</span><span class="token punctuation">{</span>
+  <span class="token function-variable function">onUnsafe</span><span class="token operator">:</span> <span class="token punctuation">(</span><span class="token parameter">source<span class="token punctuation">,</span> error</span><span class="token punctuation">)</span> <span class="token operator">=></span> reasons<span class="token punctuation">.</span><span class="token function">push</span><span class="token punctuation">(</span>error<span class="token punctuation">.</span>message<span class="token punctuation">)</span><span class="token punctuation">,</span>
+<span class="token punctuation">}</span><span class="token punctuation">)</span>
+
+<span class="token comment">// Not registered: refused without being compiled.</span>
+<span class="token function">evaluate</span><span class="token punctuation">(</span><span class="token string">'(n) => n > 100'</span><span class="token punctuation">,</span> <span class="token number">500</span><span class="token punctuation">)</span> <span class="token comment">// → false</span>
+reasons<span class="token punctuation">[</span><span class="token number">0</span><span class="token punctuation">]</span><span class="token punctuation">.</span><span class="token function">startsWith</span><span class="token punctuation">(</span><span class="token string">'untrusted $predicate source'</span><span class="token punctuation">)</span> <span class="token comment">// → true</span>
+
+<span class="token comment">// Registered, but not verifiable.</span>
+<span class="token keyword">const</span> <span class="token constant">SUM</span> <span class="token operator">=</span> <span class="token function">trustPredicate</span><span class="token punctuation">(</span><span class="token string">'(xs) => { let t = 0; for (const x of xs) t += x; return t > 0 }'</span><span class="token punctuation">)</span>
+<span class="token function">evaluate</span><span class="token punctuation">(</span><span class="token constant">SUM</span><span class="token punctuation">,</span> <span class="token punctuation">[</span><span class="token number">1</span><span class="token punctuation">,</span> <span class="token number">2</span><span class="token punctuation">]</span><span class="token punctuation">)</span> <span class="token comment">// → false</span>
+reasons<span class="token punctuation">[</span><span class="token number">1</span><span class="token punctuation">]</span><span class="token punctuation">.</span><span class="token function">includes</span><span class="token punctuation">(</span><span class="token string">'loops are not allowed'</span><span class="token punctuation">)</span> <span class="token comment">// → true</span>
+
+<span class="token comment">// Verifiable, but this input exhausts a small budget.</span>
+<span class="token keyword">const</span> <span class="token constant">ALL</span> <span class="token operator">=</span> <span class="token function">trustPredicate</span><span class="token punctuation">(</span><span class="token string">'(xs) => xs.every((x) => x >= 0)'</span><span class="token punctuation">)</span>
+<span class="token keyword">const</span> tight <span class="token operator">=</span> <span class="token function">createPredicateEvaluator</span><span class="token punctuation">(</span><span class="token punctuation">{</span> <span class="token literal-property property">fuel</span><span class="token operator">:</span> <span class="token number">100</span> <span class="token punctuation">}</span><span class="token punctuation">)</span>
+<span class="token function">tight</span><span class="token punctuation">(</span><span class="token constant">ALL</span><span class="token punctuation">,</span> Array<span class="token punctuation">.</span><span class="token function">from</span><span class="token punctuation">(</span><span class="token punctuation">{</span> <span class="token literal-property property">length</span><span class="token operator">:</span> <span class="token number">1000</span> <span class="token punctuation">}</span><span class="token punctuation">,</span> <span class="token punctuation">(</span><span class="token parameter">_<span class="token punctuation">,</span> i</span><span class="token punctuation">)</span> <span class="token operator">=></span> i<span class="token punctuation">)</span><span class="token punctuation">)</span> <span class="token comment">// → false</span>
+<span class="token function">evaluate</span><span class="token punctuation">(</span><span class="token constant">ALL</span><span class="token punctuation">,</span> <span class="token punctuation">[</span><span class="token number">1</span><span class="token punctuation">,</span> <span class="token number">2</span><span class="token punctuation">,</span> <span class="token number">3</span><span class="token punctuation">]</span><span class="token punctuation">)</span> <span class="token comment">// → true</span>
+
+<span class="token comment">// Only `true` passes.</span>
+<span class="token function">evaluate</span><span class="token punctuation">(</span><span class="token function">trustPredicate</span><span class="token punctuation">(</span><span class="token string">'(s) => s.length'</span><span class="token punctuation">)</span><span class="token punctuation">,</span> <span class="token string">'abc'</span><span class="token punctuation">)</span> <span class="token comment">// → false</span>
+</code></pre>
+<p><strong>Failing closed in <code>compilePredicateSchema</code>.</strong> It refuses an untrusted or unverifiable source
+when the schema is compiled, not on the first value. On a value, only <code>true</code> passes, and a
+predicate that throws or runs out of fuel fails that value with a validation error:</p>
+<pre><code class="language-js" data-highlighted><span class="token keyword">import</span> <span class="token punctuation">{</span> compilePredicateSchema<span class="token punctuation">,</span> trustPredicate <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'tjs-lang/lang'</span>
+
+<span class="token keyword">const</span> Even <span class="token operator">=</span> <span class="token punctuation">{</span> <span class="token literal-property property">type</span><span class="token operator">:</span> <span class="token string">'integer'</span><span class="token punctuation">,</span> <span class="token literal-property property">$predicate</span><span class="token operator">:</span> <span class="token function">trustPredicate</span><span class="token punctuation">(</span><span class="token string">'(n) => n % 2 === 0'</span><span class="token punctuation">)</span> <span class="token punctuation">}</span>
+<span class="token keyword">const</span> check <span class="token operator">=</span> <span class="token function">compilePredicateSchema</span><span class="token punctuation">(</span>Even<span class="token punctuation">)</span>
+<span class="token function">check</span><span class="token punctuation">(</span><span class="token number">4</span><span class="token punctuation">)</span><span class="token punctuation">.</span>valid <span class="token comment">// → true</span>
+<span class="token function">check</span><span class="token punctuation">(</span><span class="token number">3</span><span class="token punctuation">)</span><span class="token punctuation">.</span>errors<span class="token punctuation">[</span><span class="token number">0</span><span class="token punctuation">]</span><span class="token punctuation">.</span>message <span class="token comment">// → 'failed predicate at /'</span>
+<span class="token function">check</span><span class="token punctuation">(</span><span class="token number">2.5</span><span class="token punctuation">)</span><span class="token punctuation">.</span>errors<span class="token punctuation">[</span><span class="token number">0</span><span class="token punctuation">]</span><span class="token punctuation">.</span>message <span class="token comment">// → 'expected integer, got number'</span>
+
+<span class="token keyword">let</span> refused <span class="token operator">=</span> <span class="token string">''</span>
+<span class="token keyword">try</span> <span class="token punctuation">{</span> <span class="token function">compilePredicateSchema</span><span class="token punctuation">(</span><span class="token punctuation">{</span> <span class="token literal-property property">$predicate</span><span class="token operator">:</span> <span class="token string">'(n) => n > 1000'</span> <span class="token punctuation">}</span><span class="token punctuation">)</span> <span class="token punctuation">}</span> <span class="token keyword">catch</span> <span class="token punctuation">(</span>e<span class="token punctuation">)</span> <span class="token punctuation">{</span> refused <span class="token operator">=</span> e<span class="token punctuation">.</span>message <span class="token punctuation">}</span>
+refused<span class="token punctuation">.</span><span class="token function">startsWith</span><span class="token punctuation">(</span><span class="token string">'untrusted $predicate source'</span><span class="token punctuation">)</span> <span class="token comment">// → true</span>
+
+<span class="token comment">// A truthy result is not `true`.</span>
+<span class="token function">compilePredicateSchema</span><span class="token punctuation">(</span><span class="token punctuation">{</span> <span class="token literal-property property">$predicate</span><span class="token operator">:</span> <span class="token function">trustPredicate</span><span class="token punctuation">(</span><span class="token string">'(s) => s.length'</span><span class="token punctuation">)</span> <span class="token punctuation">}</span><span class="token punctuation">)</span><span class="token punctuation">(</span><span class="token string">'abc'</span><span class="token punctuation">)</span><span class="token punctuation">.</span>valid <span class="token comment">// → false</span>
+
+<span class="token comment">// Running out of fuel is an error in the result, not a throw.</span>
+<span class="token keyword">const</span> AllPositive <span class="token operator">=</span> <span class="token punctuation">{</span> <span class="token literal-property property">$predicate</span><span class="token operator">:</span> <span class="token function">trustPredicate</span><span class="token punctuation">(</span><span class="token string">'(xs) => xs.every((x) => x >= 0)'</span><span class="token punctuation">)</span> <span class="token punctuation">}</span>
+<span class="token keyword">const</span> tight <span class="token operator">=</span> <span class="token function">compilePredicateSchema</span><span class="token punctuation">(</span>AllPositive<span class="token punctuation">,</span> <span class="token punctuation">{</span> <span class="token literal-property property">fuel</span><span class="token operator">:</span> <span class="token number">100</span> <span class="token punctuation">}</span><span class="token punctuation">)</span>
+<span class="token function">tight</span><span class="token punctuation">(</span>Array<span class="token punctuation">.</span><span class="token function">from</span><span class="token punctuation">(</span><span class="token punctuation">{</span> <span class="token literal-property property">length</span><span class="token operator">:</span> <span class="token number">1000</span> <span class="token punctuation">}</span><span class="token punctuation">,</span> <span class="token punctuation">(</span><span class="token parameter">_<span class="token punctuation">,</span> i</span><span class="token punctuation">)</span> <span class="token operator">=></span> i<span class="token punctuation">)</span><span class="token punctuation">)</span><span class="token punctuation">.</span>errors<span class="token punctuation">[</span><span class="token number">0</span><span class="token punctuation">]</span><span class="token punctuation">.</span>message <span class="token comment">// → 'failed predicate at / (it ran out of fuel)'</span>
+</code></pre>
+<h2 id="for-other-evaluators">For other evaluators</h2>
+<p>An evaluator that follows this page accepts the same strings as tjs-lang&#39;s: parse the source
+as a script, find the entry by the two rules above, call it with the value, and accept only
+<code>true</code>. An evaluator that simply runs the source (a test stand-in built on <code>new Function</code>, for
+example) accepts more than this page allows, so check a schema with <code>verifyPredicate</code> before
+you publish it.</p>
+<p>Two predicates that differ only in formatting, comments or the names of their parameters and
+locals have the same canonical form, which makes a usable cache key:</p>
+<pre><code class="language-js" data-highlighted><span class="token keyword">import</span> <span class="token punctuation">{</span> predicateKey <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'tjs-lang/lang'</span>
+
+<span class="token function">predicateKey</span><span class="token punctuation">(</span><span class="token string">'(cart) => cart.length >= 3'</span><span class="token punctuation">)</span> <span class="token operator">===</span> <span class="token function">predicateKey</span><span class="token punctuation">(</span><span class="token string">'(items) => items.length >= 3'</span><span class="token punctuation">)</span> <span class="token comment">// → true</span>
+<span class="token function">predicateKey</span><span class="token punctuation">(</span><span class="token string">'(cart) => cart.length >= 3'</span><span class="token punctuation">)</span> <span class="token operator">===</span> <span class="token function">predicateKey</span><span class="token punctuation">(</span><span class="token string">'(cart) => cart.length >= 4'</span><span class="token punctuation">)</span> <span class="token comment">// → false</span>
+</code></pre>
+<p>The key is the SHA-256 of <code>canonicalizePredicate(source).canonical</code>, as 64 hex digits, so two
+different predicates do not share one (before 0.14.2 it was a 32-bit hash that an offline
+search could collide). It identifies a predicate and vouches for nothing: a canonical predicate
+that reaches a store through the AJS VM (<code>storeQueryWhere</code>) is the agent&#39;s data, so the store
+must not trust the <code>key</code> it was sent, and recomputes it from a <code>canonical</code> it recognizes: see
+<a href="/ajs-capabilities/#store">Capabilities</a>.</p>
+<p>Where this is going: running untrusted predicates on the AJS VM, which would lift the trust
+requirement, and carrying predicates as a serialized AST rather than source. See the
+<a href="/type-system-north-star/">type-system north star</a>.</p>
+<h2 id="changes">Changes</h2>
+<ul>
+<li><strong>0.14.2</strong>: <code>predicateKey</code> and <code>canonicalizePredicate(…).key</code> are the SHA-256 of the canonical
+text (64 hex digits). Before, they were a 32-bit FNV-1a, which an offline search could
+collide. A store that saved keys must recompute them.</li>
+<li><strong>0.14.2</strong>: every name a predicate uses must be declared in the source, vouched for by the
+host (<code>knownPredicates</code>, <code>constants</code>), or a pure built-in. Before, a name was checked only
+against the effectful list, so <code>(v) =&gt; [[&#39;x&#39;]].map(Bun.spawnSync).length &gt; 0</code> verified and ran
+<code>Bun.spawnSync</code> on data (GHSA-q4jm-6mqc-w3g2). A property write must land on an object or array
+literal the predicate created: changing its argument, or an outside object through a local,
+is refused. <code>Math.random</code> and the <code>Object</code> statics that change their argument are refused as
+values, not only as calls; <code>Math</code> and <code>JSON</code> are refused as values; and a <code>thisArg</code> is refused.
+<code>constants</code> must be a <code>Set</code> of names, and <code>compilePredicate</code> refuses it. <code>v instanceof Date</code>
+and <code>v instanceof Function</code> compile and answer; before, they verified and then threw on every
+call.</li>
+<li><strong>0.14.1</strong>: the arrow form is accepted. Top-level statements other than declarations are
+refused, and top-level initializers are verified (before, only function declarations were
+checked, so <code>const t = Math.random()</code> beside them passed). <code>async</code> functions and generators
+are refused even without <code>await</code>.</li>
+<li><strong>0.14.1</strong>: the verifier is an allowlist of syntax: every kind of node is analyzed or
+refused, and an unknown one is refused. Before, a construct nobody had listed was certified:
+a tagged template skipped the call check (<code> Math.random</code> <code>, </code> console.log<code>x</code> <code>and</code>[].constructor.constructor<code>…</code> ``, which ran host code, all verified), and so did <code>import()</code>,
+<code>this</code>, <code>arguments</code>, <code>new.target</code>, classes, <code>with</code> and <code>debugger</code>. Reading <code>constructor</code>,
+<code>__proto__</code> or <code>prototype</code> is refused, an effectful name is refused as a value as well as a
+callee (<code>[v].map(eval)</code>), writes through destructuring, through a call&#39;s result and by
+<code>delete</code> are checked, and the <code>Object</code> statics that change an argument are refused. A host&#39;s
+own <code>effectful</code> set now adds to the built-in list instead of replacing it.</li>
+<li><strong>0.14.1</strong>: a cluster&#39;s constant declarations are part of its canonical form. Before, they
+were left out, so <code>const MIN = 18</code> and <code>const MIN = 21</code> beside the same function had the same
+canonical text and key. A cluster without constants keeps its canonical form and key.</li>
+<li><strong>0.14.1</strong>: <code>compilePredicateSchema</code> and <code>validatePredicateSchema</code> pass a value only when the
+predicate returns <code>true</code>, and a predicate that throws or runs out of fuel fails the value
+instead of throwing out of the validator. Before, any truthy result passed.</li>
+<li><strong>0.14.0</strong>: the <code>$predicate</code> paths run only trusted sources.</li>
+</ul>
+
+  </article>
+  <nav class="doc-nav" aria-label="Documentation">
+  <ul>
+    <li><a class="doc-link" href="./">TJS Platform</a></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-learn-to-program" aria-label="Learn to Program"></button><a class="doc-link" href="learn-to-program/">Learn to Program</a></div>
+    <ul id="tosi-nav-learn-to-program">
+      <li><a class="doc-link" href="how-this-book-works/">How This Book Works</a></li>
+      <li><a class="doc-link" href="hello-screen/">Hello, Screen</a></li>
+      <li><a class="doc-link" href="values-and-names/">Values and Names</a></li>
+      <li><a class="doc-link" href="functions/">Functions</a></li>
+      <li><a class="doc-link" href="checking-your-work/">Checking Your Work</a></li>
+      <li><a class="doc-link" href="decisions/">Decisions</a></li>
+      <li><a class="doc-link" href="repetition/">Repetition</a></li>
+      <li><a class="doc-link" href="lists/">Lists</a></li>
+      <li><a class="doc-link" href="things-with-parts/">Things with Parts</a></li>
+      <li><a class="doc-link" href="responding-to-the-reader/">Responding to the Reader</a></li>
+      <li><a class="doc-link" href="when-things-go-wrong/">When Things Go Wrong</a></li>
+      <li><a class="doc-link" href="things-that-take-time/">Things That Take Time</a></li>
+      <li><a class="doc-link" href="a-calculator/">A Calculator</a></li>
+      <li><a class="doc-link" href="recursion/">Recursion</a></li>
+      <li><a class="doc-link" href="time-and-events/">Time and Events</a></li>
+      <li><a class="doc-link" href="tetris/">Tetris</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs" aria-label="TJS: Typed JavaScript"></button><a class="doc-link" href="tjs/">TJS: Typed JavaScript</a></div>
+    <ul id="tosi-nav-tjs">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-examples" aria-label="TJS Interactive Examples"></button><a class="doc-link" href="tjs-examples/">TJS Interactive Examples</a></div>
+      <ul id="tosi-nav-tjs-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-featured" aria-label="Featured"></button><a class="doc-link" href="tjs-featured/">Featured</a></div>
+        <ul id="tosi-nav-tjs-featured">
+          <li><a class="doc-link" href="wasm-starfield/">Starfield</a></li>
+          <li><a class="doc-link" href="tjs-grammar-demo/">TJS Grammar Reference</a></li>
+          <li><a class="doc-link" href="wasm-vector-search/">Vector Search Benchmark</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-basics" aria-label="Basics"></button><a class="doc-link" href="tjs-basics/">Basics</a></div>
+        <ul id="tosi-nav-tjs-basics">
+          <li><a class="doc-link" href="hello-tjs/">Hello TJS</a></li>
+          <li><a class="doc-link" href="required-vs-optional/">Required vs Optional</a></li>
+          <li><a class="doc-link" href="object-types/">Object Types</a></li>
+          <li><a class="doc-link" href="array-types/">Array Types</a></li>
+          <li><a class="doc-link" href="given-dispatch/">Control Flow: given</a></li>
+          <li><a class="doc-link" href="dictionary-defaults-example/">Dictionary Defaults</a></li>
+          <li><a class="doc-link" href="const-and-bang/">const! and Bang Access</a></li>
+          <li><a class="doc-link" href="honest-equality/">Honest Equality</a></li>
+          <li><a class="doc-link" href="polymorphic-functions/">Polymorphic Functions</a></li>
+          <li><a class="doc-link" href="js-footgun-fixes/">JS Footgun Fixes</a></li>
+          <li><a class="doc-link" href="polymorphic-constructors/">Polymorphic Constructors</a></li>
+          <li><a class="doc-link" href="safety-validation/">Safety &amp; Validation</a></li>
+          <li><a class="doc-link" href="better-classes/">Better Classes</a></li>
+          <li><a class="doc-link" href="local-extensions/">Local Class Extensions</a></li>
+          <li><a class="doc-link" href="safer-code/">What .tjs Refuses</a></li>
+          <li><a class="doc-link" href="built-in-types/">Built-in Types and Dates</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-patterns" aria-label="Patterns"></button><a class="doc-link" href="tjs-patterns/">Patterns</a></div>
+        <ul id="tosi-nav-tjs-patterns">
+          <li><a class="doc-link" href="running-tjs/">Running TJS: Files, the CLI and Bundlers</a></li>
+          <li><a class="doc-link" href="higher-order-functions/">Higher-Order Functions</a></li>
+          <li><a class="doc-link" href="async-functions/">Async Functions</a></li>
+          <li><a class="doc-link" href="error-handling/">Error Handling</a></li>
+          <li><a class="doc-link" href="error-history/">Flight Recorder</a></li>
+          <li><a class="doc-link" href="schema-validation/">Types at Runtime</a></li>
+          <li><a class="doc-link" href="date-formatting-with-import/">Date Formatting (with import)</a></li>
+          <li><a class="doc-link" href="local-module-imports/">Local Module Imports</a></li>
+          <li><a class="doc-link" href="lodash-utilities-with-import/">Lodash Utilities (with import)</a></li>
+          <li><a class="doc-link" href="wasm-basics/">Inline WASM</a></li>
+          <li><a class="doc-link" href="wasm-simd/">WASM SIMD</a></li>
+          <li><a class="doc-link" href="wasm-memory/">WASM Memory</a></li>
+          <li><a class="doc-link" href="wasm-functions/">WASM Functions (reusable kernels)</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-advanced" aria-label="Advanced"></button><a class="doc-link" href="tjs-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-tjs-advanced">
+          <li><a class="doc-link" href="the-universal-endpoint/">The Universal Endpoint</a></li>
+          <li><a class="doc-link" href="inline-tests-test-private-functions/">Inline Tests: Test Private Functions</a></li>
+          <li><a class="doc-link" href="predicate-types/">Predicate Types</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-fullstack" aria-label="Full Stack"></button><a class="doc-link" href="tjs-fullstack/">Full Stack</a></div>
+        <ul id="tosi-nav-tjs-fullstack">
+          <li><a class="doc-link" href="full-stack-demo-user-service/">Full-Stack Demo: User Service</a></li>
+          <li><a class="doc-link" href="full-stack-demo-client-app/">Full-Stack Demo: Client App</a></li>
+          <li><a class="doc-link" href="full-stack-demo-todo-api/">Full-Stack Demo: Todo API</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-unbundled" aria-label="Unbundled"></button><a class="doc-link" href="tjs-unbundled/">Unbundled</a></div>
+        <ul id="tosi-nav-tjs-unbundled">
+          <li><a class="doc-link" href="react-todo-comparison/">React Todo (Comparison)</a></li>
+          <li><a class="doc-link" href="tosijs-todo/">tosijs Todo App</a></li>
+          <li><a class="doc-link" href="cdn-hints/">CDN Hints (overriding the default)</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-wasmlib" aria-label="WASM Libraries"></button><a class="doc-link" href="tjs-wasmlib/">WASM Libraries</a></div>
+        <ul id="tosi-nav-tjs-wasmlib">
+          <li><a class="doc-link" href="wasm-library-author/">WASM Library: SIMD Linalg</a></li>
+          <li><a class="doc-link" href="wasm-library-consumer/">Using a WASM Library</a></li>
+        </ul></li>
+      </ul></li>
+      <li><a class="doc-link" href="DOCS-TJS/">TJS: Typed JavaScript</a></li>
+      <li><a class="doc-link" href="TJS-FOR-JS/">TJS for JavaScript Programmers</a></li>
+      <li><a class="doc-link" href="footguns/">JS Footguns That TJS Quietly Fixes</a></li>
+      <li><a class="doc-link" href="DOCS-WASM/">WASM in TJS</a></li>
+      <li><a class="doc-link" href="WASM-QUICKSTART/">WASM Quick Start</a></li>
+      <li><a class="doc-link" href="playground-imports/">Import Resolver</a></li>
+      <li><a class="doc-link" href="tosijs-schema/">Context: Working with tosijs-schema</a></li>
+      <li><a class="doc-link" href="performance/">TJS Performance Guide</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs" aria-label="AJS: Code That Travels to Data"></button><a class="doc-link" href="ajs/">AJS: Code That Travels to Data</a></div>
+    <ul id="tosi-nav-ajs">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-writing-agents" aria-label="Writing Agents"></button><a class="doc-link" href="writing-agents/">Writing Agents</a></div>
+      <ul id="tosi-nav-writing-agents">
+        <li><a class="doc-link" href="ajs-first-agent/">A First Agent</a></li>
+        <li><a class="doc-link" href="ajs-values/">Values and Expressions</a></li>
+        <li><a class="doc-link" href="ajs-calling-atoms/">Calling Atoms</a></li>
+        <li><a class="doc-link" href="ajs-control-flow/">Decisions, Loops and Helpers</a></li>
+        <li><a class="doc-link" href="ajs-errors/">When Things Fail</a></li>
+        <li><a class="doc-link" href="ajs-contracts/">Contracts</a></li>
+        <li><a class="doc-link" href="ajs-limits/">Limits</a></li>
+      </ul></li>
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-examples" aria-label="AJS Examples"></button><a class="doc-link" href="ajs-examples/">AJS Examples</a></div>
+      <ul id="tosi-nav-ajs-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-featured" aria-label="Start Here: Two AJS Examples"></button><a class="doc-link" href="ajs-featured/">Start Here: Two AJS Examples</a></div>
+        <ul id="tosi-nav-ajs-featured">
+          <li><a class="doc-link" href="llm-api-data/">LLM + API Data</a></li>
+          <li><a class="doc-link" href="fuel-limits/">Fuel Limits</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-basics" aria-label="Basics"></button><a class="doc-link" href="ajs-basics/">Basics</a></div>
+        <ul id="tosi-nav-ajs-basics">
+          <li><a class="doc-link" href="hello-world/">Hello World</a></li>
+          <li><a class="doc-link" href="math-operations/">Math Operations</a></li>
+          <li><a class="doc-link" href="conditional-logic/">Conditional Logic</a></li>
+          <li><a class="doc-link" href="loop-filter/">Loop &amp; Filter</a></li>
+          <li><a class="doc-link" href="string-processing/">String Processing</a></li>
+          <li><a class="doc-link" href="json-processing/">JSON Processing</a></li>
+          <li><a class="doc-link" href="ajs-error-handling/">Error Handling</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-api" aria-label="Agents that call APIs"></button><a class="doc-link" href="ajs-api/">Agents that call APIs</a></div>
+        <ul id="tosi-nav-ajs-api">
+          <li><a class="doc-link" href="weather-api/">Weather API</a></li>
+          <li><a class="doc-link" href="itunes-search/">iTunes Search</a></li>
+          <li><a class="doc-link" href="github-repos/">GitHub Repos</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-llm" aria-label="LLMs"></button><a class="doc-link" href="ajs-llm/">LLMs</a></div>
+        <ul id="tosi-nav-ajs-llm">
+          <li><a class="doc-link" href="llm-chat/">LLM Chat</a></li>
+          <li><a class="doc-link" href="llm-summarizer/">LLM Summarizer</a></li>
+          <li><a class="doc-link" href="llm-structured-output/">LLM Structured Output</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-advanced" aria-label="Advanced"></button><a class="doc-link" href="ajs-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-ajs-advanced">
+          <li><a class="doc-link" href="llm-with-tool/">LLM with Tool</a></li>
+          <li><a class="doc-link" href="multi-agent-pipeline/">Multi-Agent Pipeline</a></li>
+          <li><a class="doc-link" href="vision-ocr/">Vision: OCR</a></li>
+          <li><a class="doc-link" href="vision-classification/">Vision: Classification</a></li>
+          <li><a class="doc-link" href="llm-code-solver/">LLM Code Solver</a></li>
+          <li><a class="doc-link" href="llm-code-generator/">LLM Code Generator</a></li>
+        </ul></li>
+      </ul></li>
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-embedding-the-vm" aria-label="Embedding the VM"></button><a class="doc-link" href="embedding-the-vm/">Embedding the VM</a></div>
+      <ul id="tosi-nav-embedding-the-vm">
+        <li><a class="doc-link" href="ajs-host/">Embedding the AJS VM</a></li>
+        <li><a class="doc-link" href="ajs-capabilities/">Capabilities and Custom Atoms</a></li>
+        <li><a class="doc-link" href="safe-eval/">Safe Eval</a></li>
+        <li><a class="doc-link" href="ajs-sandbox/">The Sandbox</a></li>
+      </ul></li>
+      <li><a class="doc-link" href="vm-budgets/">VM budgets: fuel, memory and boundary limits</a></li>
+      <li><a class="doc-link" href="ajs-native-vm/">AJS Native VM (Rust → wasm): the planned 1.0 VM</a></li>
+      <li><a class="doc-link" href="pattern/">Pattern: the planned replacement for regex in AJS</a></li>
+      <li><a class="doc-link" href="universal-endpoint/">The universal endpoint: isomorphic atoms, one security model</a></li>
+      <li><a class="doc-link" href="runtime/">seq (Sequence)</a></li>
+      <li><a class="doc-link" href="ajs-llm-prompt/">AJS LLM System Prompt</a></li>
+      <li><a class="doc-link" href="index/">Store Module</a></li>
+      <li><a class="doc-link" href="patterns/">AJS Patterns</a></li>
+      <li><a class="doc-link" href="interface/">Store Interface</a></li>
+      <li><a class="doc-link" href="memory/">In-Memory Store</a></li>
+      <li><a class="doc-link" href="indexeddb/">IndexedDB Store</a></li>
+      <li><a class="doc-link" href="ajs-lean-spec/">A Lean 4 specification of the AJS VM</a></li>
+      <li><a class="doc-link" href="CONTEXT/">The AJS VM: Technical Context</a></li>
+      <li><a class="doc-link" href="DOCS-AJS/">The AJS Language</a></li>
+      <li><a class="doc-link" href="ajs-atoms/">Atom Reference</a></li>
+      <li><a class="doc-link" href="mlx-setup/">Local models with MLX</a></li>
+      <li><a class="doc-link" href="lm-studio-setup/">Running a local model (LM Studio)</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-typescript-good-bad-ugly" aria-label="TypeScript: The Good, the Bad, and the Ugly"></button><a class="doc-link" href="typescript-good-bad-ugly/">TypeScript: The Good, the Bad, and the Ugly</a></div>
+    <ul id="tosi-nav-typescript-good-bad-ugly">
+      <li><a class="doc-link" href="tjs-vs-typescript/">TJS vs TypeScript vs JavaScript</a></li>
+      <li><a class="doc-link" href="generic-dts-design/">Generic .d.ts Emission: Design Notes</a></li>
+      <li><a class="doc-link" href="postmortem-ts-emitter/">Post-mortem: we spent nearly eight months testing TypeScript's compiler</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-TJS-FOR-TS" aria-label="TJS for TypeScript Programmers"></button><a class="doc-link" href="TJS-FOR-TS/">TJS for TypeScript Programmers</a></div>
+    <ul id="tosi-nav-TJS-FOR-TS">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-examples" aria-label="TypeScript Examples"></button><a class="doc-link" href="ts-examples/">TypeScript Examples</a></div>
+      <ul id="tosi-nav-ts-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-intro" aria-label="Introduction"></button><a class="doc-link" href="ts-intro/">Introduction</a></div>
+        <ul id="tosi-nav-ts-intro">
+          <li><a class="doc-link" href="ts-hello-typescript/">Hello TypeScript</a></li>
+          <li><a class="doc-link" href="ts-multiple-functions/">Multiple Functions</a></li>
+          <li><a class="doc-link" href="ts-type-transformation/">Type Transformation</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-validation" aria-label="Validation"></button><a class="doc-link" href="ts-validation/">Validation</a></div>
+        <ul id="tosi-nav-ts-validation">
+          <li><a class="doc-link" href="ts-runtime-validation/">Runtime Validation</a></li>
+          <li><a class="doc-link" href="ts-object-validation/">Object Validation</a></li>
+          <li><a class="doc-link" href="ts-optional-parameters/">Optional Parameters</a></li>
+          <li><a class="doc-link" href="ts-embedded-tests/">Embedded Tests</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-patterns" aria-label="Patterns"></button><a class="doc-link" href="ts-patterns/">Patterns</a></div>
+        <ul id="tosi-nav-ts-patterns">
+          <li><a class="doc-link" href="ts-array-operations/">Arrays: Checking Every Element</a></li>
+          <li><a class="doc-link" href="ts-nested-objects/">Nested Objects</a></li>
+          <li><a class="doc-link" href="ts-union-types/">Union Types</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-advanced" aria-label="Advanced"></button><a class="doc-link" href="ts-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-ts-advanced">
+          <li><a class="doc-link" href="ts-generic-functions/">Generic Functions</a></li>
+          <li><a class="doc-link" href="ts-async-functions/">Async Functions</a></li>
+          <li><a class="doc-link" href="ts-classes/">Classes</a></li>
+          <li><a class="doc-link" href="ts-the-full-picture/">The Full Picture: an order handler end to end</a></li>
+        </ul></li>
+      </ul></li>
+      <li><a class="doc-link" href="ts-converting-a-project/">Converting a TypeScript Project</a></li>
+      <li><a class="doc-link" href="ts-json-boundary/">Validating JSON at the Boundary</a></li>
+      <li><a class="doc-link" href="ts-publishing-a-library/">Publishing a TJS Library to TypeScript</a></li>
+      <li><a class="doc-link" href="ts-from-zod/">Replacing Zod, io-ts and Ajv</a></li>
+      <li><a class="doc-link" href="ts-build-and-tooling/">Build, CI and Editors</a></li>
+      <li><a class="doc-link" href="going-back/">Going Back</a></li>
+    </ul></li>
+    <li class="nav-branch -open"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="true" aria-controls="tosi-nav-the-tjs-language" aria-label="The TJS Language"></button><a class="doc-link" href="the-tjs-language/">The TJS Language</a></div>
+    <ul id="tosi-nav-the-tjs-language">
+      <li><a class="doc-link" href="why-tjs/">Why TJS</a></li>
+      <li><a class="doc-link" href="declarations/">Declarations</a></li>
+      <li><a class="doc-link" href="dictionary-defaults/">Dictionary Defaults</a></li>
+      <li><a class="doc-link" href="type-identity/">Type identity: who answers "does this value satisfy this type?"</a></li>
+      <li><a class="doc-link" href="runtime-fusion/">Runtime fusion: what may be shared between TJS modules, and what may not</a></li>
+      <li><a class="doc-link" href="type-system-north-star/">North star: JSON-Schema + predicates as the single source of truth for types</a></li>
+      <li><a class="doc-link" href="shared-runtime/">One runtime for many TJS libraries (proposed spike, after 1.0)</a></li>
+      <li><a class="doc-link current" href="predicate-source-format/" aria-current="page">The $predicate Source Format</a></li>
+      <li><a class="doc-link" href="function-predicate-design/">FunctionPredicate: Design Notes</a></li>
+      <li><a class="doc-link" href="case-study-switch/">Case study: fixing switch</a></li>
+      <li><a class="doc-link" href="types-by-example/">Types by Example</a></li>
+      <li><a class="doc-link" href="parser-primitives/">Small parsers for the TJS preprocessor</a></li>
+      <li><a class="doc-link" href="ambient-contracts/">Ambient Contracts — probe reality, derive verified predicate contracts</a></li>
+      <li><a class="doc-link" href="native-engine-integration/">Native Engine Integration: TJS in V8 or JavaScriptCore</a></li>
+      <li><a class="doc-link" href="classes-and-dispatch/">Classes and Dispatch</a></li>
+      <li><a class="doc-link" href="safety-markers/">Safety and Validation</a></li>
+      <li><a class="doc-link" href="defaults/">Dictionary Defaults</a></li>
+      <li><a class="doc-link" href="equality/">Equality and the Footguns TJS Removes</a></li>
+      <li><a class="doc-link" href="errors-as-values/">Errors as Values</a></li>
+      <li><a class="doc-link" href="testing/">Testing</a></li>
+      <li><a class="doc-link" href="modules-and-imports/">Modules and Imports</a></li>
+      <li><a class="doc-link" href="inline-wasm/">Inline WebAssembly</a></li>
+      <li><a class="doc-link" href="runtime-configuration/">The Runtime</a></li>
+      <li><a class="doc-link" href="TJS-SYNTAX/">TJS Syntax Reference</a></li>
+      <li><a class="doc-link" href="PRINCIPLES/">Design Principles &amp; Invariants</a></li>
+    </ul></li>
+    <li><a class="doc-link" href="for-programmers/">For Programmers</a></li>
+    <li><a class="doc-link" href="CHANGELOG/">Changelog</a></li>
+    <li><a class="doc-link" href="PLAN/">TJS Roadmap</a></li>
+    <li><a class="doc-link" href="ASSUMPTIONS/">Assumptions ledger</a></li>
+    <li><a class="doc-link" href="MANIFESTO-BUILDER/">Applied Laziness: The "Zero-Infrastructure" Stack</a></li>
+    <li><a class="doc-link" href="MANIFESTO-ENTERPRISE/">Governance: Safe Execution of Untrusted Logic</a></li>
+    <li><a class="doc-link" href="benchmarks/">TJS Benchmarks</a></li>
+  </ul>
+  </nav>
+
+  </tosi-doc-system>
+  <script type="module" src="hydrate-4tnhr4z5.js"></script>
+</body>
+</html>

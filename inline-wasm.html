@@ -1,0 +1,1120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script>
+    document.documentElement.classList.add('tosi-js')
+    document.addEventListener('click', function (e) {
+      if (customElements.get('tosi-doc-system')) return
+      var b = e.target.closest && e.target.closest('.doc-nav .nav-toggle')
+      if (!b) return
+      var open = b.closest('.nav-branch').classList.toggle('-open')
+      b.setAttribute('aria-expanded', String(open))
+    })
+    try {
+      var p = JSON.parse(localStorage.getItem('tosi-doc-system-prefs') || '{}')
+      var t = p.theme || 'system'
+      if (t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches))
+        document.documentElement.classList.add('darkmode')
+      if (p.highContrast) document.documentElement.classList.add('high-contrast')
+      if (p.style && /^[a-z-]+$/.test(p.style))
+        document.documentElement.classList.add('tosi-style-' + p.style)
+    } catch (e) {}
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="doc-system.css?v=5c6405a5c87c" data-tosi-doc-system />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Aleo:ital,wght@0,100..900;1,100..900&amp;family=Spline+Sans+Mono:ital,wght@0,300..700;1,300..700&amp;display=swap" />
+  <title>Inline WebAssembly — tjs-lang</title>
+  <meta name="description" content="WebAssembly (WASM) is a compact instruction format that browsers, Node and Bun compile to machine code and run beside JavaScript." />
+  <link rel="canonical" href="https://tjs.tosijs.net/inline-wasm/" />
+  <link rel="alternate" type="text/markdown" href="index.md" title="Inline WebAssembly — tjs-lang (markdown)" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="tjs-lang" />
+  <meta property="og:title" content="Inline WebAssembly — tjs-lang" />
+  <meta property="og:description" content="WebAssembly (WASM) is a compact instruction format that browsers, Node and Bun compile to machine code and run beside JavaScript." />
+  <meta property="og:url" content="https://tjs.tosijs.net/inline-wasm/" />
+  <meta property="og:image" content="https://tjs.tosijs.net/tjs-lang-512.png" />
+  <meta property="og:image:width" content="512" />
+  <meta property="og:image:height" content="512" />
+  <meta property="og:image:alt" content="Inline WebAssembly — tjs-lang" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:image" content="https://tjs.tosijs.net/tjs-lang-512.png" />
+  <meta name="twitter:image:alt" content="Inline WebAssembly — tjs-lang" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Inline WebAssembly","description":"WebAssembly (WASM) is a compact instruction format that browsers, Node and Bun compile to machine code and run beside JavaScript.","url":"https://tjs.tosijs.net/inline-wasm/","inLanguage":"en","image":"https://tjs.tosijs.net/tjs-lang-512.png","dateModified":"2026-12-03T08:37:55+02:00","author":{"@type":"Person","name":"Tonio Loewald"},"isPartOf":{"@type":"WebSite","name":"tjs-lang","url":"https://tjs.tosijs.net/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"The TJS Language","item":"https://tjs.tosijs.net/the-tjs-language/"},{"@type":"ListItem","position":2,"name":"Inline WebAssembly","item":"https://tjs.tosijs.net/inline-wasm/"}]}</script>
+  <link rel="icon" href="favicon.svg" />
+<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+<meta name="theme-color" content="#3ea9f5" />
+<style>.logo-mark{border-radius:6px;box-shadow:0 0 0 2px #fff}</style><script>globalThis.__TJS_LOCAL_BASE="/tjs/"</script><script>globalThis.__TOSI_EXAMPLE_POLICY="opt-in"</script><script>globalThis.__TOSI_DIALECTS=["ajs"]</script><script>globalThis.__TOSI_IMPORT_RESOLVER={"prefix":"/lib/","workerUrl":"/import-resolver-worker.js","reloadOnFirstInstall":false}</script>
+</head>
+<body>
+  <tosi-doc-system docs="docs.json?v=c6ba1fae5700" config="{&quot;projectName&quot;:&quot;tjs-lang&quot;,&quot;projectLinks&quot;:{&quot;github&quot;:&quot;https://github.com/tonioloewald/tjs-lang&quot;,&quot;npm&quot;:&quot;https://www.npmjs.com/package/tjs-lang&quot;},&quot;logo&quot;:&quot;/favicon.svg&quot;,&quot;bookVolumes&quot;:&quot;/epub-volumes.json&quot;,&quot;ebooks&quot;:[{&quot;title&quot;:&quot;tjs-lang&quot;,&quot;url&quot;:&quot;/tjs-lang.epub&quot;},{&quot;title&quot;:&quot;AJS and Safe Eval&quot;,&quot;url&quot;:&quot;/tjs-lang-ajs.epub&quot;},{&quot;title&quot;:&quot;The TJS Programming Language&quot;,&quot;url&quot;:&quot;/tjs-lang-language.epub&quot;},{&quot;title&quot;:&quot;TypeScript: The Good, the Bad, and the Ugly&quot;,&quot;url&quot;:&quot;/tjs-lang-ts.epub&quot;}]}">
+  <article class="doc-content" data-doc="inline-wasm.md">
+<!--{"parent": "the-tjs-language.md", "order": 90}-->
+<!-- TODO review --><h1 id="inline-webassembly">Inline WebAssembly</h1>
+<p>WebAssembly (WASM) is a compact instruction format that browsers, Node and Bun compile to
+machine code and run beside JavaScript. It works only on numbers and on arrays of numbers.
+In return, a tight numeric loop runs close to native speed, and with SIMD it can handle four
+floats per instruction.</p>
+<p>Using it from plain JavaScript usually means a second language (C, Rust or WAT), a separate
+toolchain, a <code>.wasm</code> file to ship and load asynchronously, and hand-written code to move data
+between JavaScript and WASM memory. TJS removes all of that. You write a small, typed subset of
+JavaScript inside <code>wasm { }</code>, and the transpiler compiles it to WebAssembly and embeds the
+bytes in the emitted <code>.js</code> file. There is no extra file and no extra build step.</p>
+<p>This chapter goes from one <code>wasm { }</code> block to a library of composed SIMD kernels. The
+reference, with the full subset and the type tables, is <a href="/DOCS-WASM/">WASM in TJS</a>.</p>
+<h2 id="when-wasm-is-worth-it">When WASM is worth it</h2>
+<p>WASM pays off on <strong>tight numeric loops over typed arrays</strong>: dot products, vector math,
+image filters, particle updates, audio buffers, hashes. It does not help with strings,
+objects, or code that spends its time calling other code. A block cannot touch those at all.</p>
+<p>Calling into WASM is cheap but not free, and an array that does not already live in WASM
+memory is copied in and out on every call. A kernel that does one multiply per float can come
+out slower than the JavaScript loop it replaced; the <a href="/wasm-simd/">WASM SIMD</a> page shows such a
+case with dated measurements. So measure first. Reach for WASM when a profiler names a numeric
+loop, and measure again afterwards. The <a href="/wasm-vector-search/">Vector Search Benchmark</a> runs a
+WASM-against-JavaScript comparison on your own machine.</p>
+<h2 id="a-wasm---block">A <code>wasm { }</code> block</h2>
+<p>Here is a function that doubles every element of a <code>Float32Array</code> in place:</p>
+<pre data-example-mode="inline"><code class="language-tjs">function double(arr: Float32Array, len: 0) {
+  wasm {
+    for (let i = 0; i &lt; len; i++) {
+      arr[i] *= 2.0
+    }
+  }
+  return arr
+}
+
+console.log(double(new Float32Array([1, 2, 3]), 3).join())  // 2,4,6
+
+// len is checked: it must be an integer
+console.log(isMonadicError(double(new Float32Array([1, 2]), 1.5)))  // true
+</code></pre>
+<p>Everything outside <code>wasm { }</code> is ordinary TJS. The block itself is compiled to WebAssembly
+when the file is transpiled.</p>
+<p><strong>Free variables become the block&#39;s parameters.</strong> The block uses <code>arr</code> and <code>len</code>, which belong
+to the enclosing function. The transpiler finds them and passes them into the WASM function
+on each call. You never declare the block&#39;s inputs.</p>
+<p><strong><code>arr: Float32Array</code> names a type.</strong> Everywhere else in a TJS signature the colon value is an
+example, but there is no literal for a typed array, so the annotation names the type. The
+block needs it: it is what tells the compiler that <code>arr</code> is an array in memory and <code>arr[i]</code>
+is an element read, not a number.</p>
+<p>TJS has no runtime check for typed-array names, so this parameter is unchecked, and
+transpiling the file prints a warning that says so:</p>
+<pre><code class="language-text" data-highlighted>'arr: Float32Array' could not be resolved to a runtime type, so it is unchecked (best effort).
+</code></pre>
+<p>There are two usual responses to that warning:</p>
+<ul>
+<li><strong>Leave it.</strong> <code>len</code> is still checked on every call, as the example shows, and the warning
+stays.</li>
+<li><strong>Mark the function <code>!</code></strong>, as in <code>function double(! arr: Float32Array, len: 0)</code>. The <code>!</code> at
+the start of the parameter list turns off argument checks for the <strong>whole function</strong>, so
+the warning goes away and so does the check on <code>len</code>. Kernels called in a hot loop with
+known inputs usually take this option, because checking each argument can cost more than
+the WASM saves. <a href="/safety-markers/">Safety and Validation</a> explains <code>!</code> in general.</li>
+</ul>
+<p>The rest of the warning suggests a third choice, which checks <code>arr</code> itself: declare a <code>Type</code>
+with that exact name, <code>Type Float32Array { predicate(v) { return v instanceof globalThis.Float32Array } }</code>. The block still compiles, because it goes by the name, and a
+plain array passed as <code>arr</code> becomes an error value. The catch is that the <code>Type</code> replaces the
+global <code>Float32Array</code> throughout the file, so <code>new Float32Array(…)</code> there stops working
+(<code>function is not a constructor</code>) and has to be written <code>new globalThis.Float32Array(…)</code>. A
+<code>Type</code> with any other name will not do: <code>arr: MyFloats</code> stops the block from compiling
+(<code>arr is not a typed array parameter</code>).</p>
+<p>Without that check, pass a real typed array; what happens otherwise is under
+<a href="#types-and-memory">Types and memory</a>.</p>
+<h3 id="fallback---and-returning-a-value"><code>fallback { }</code> and returning a value</h3>
+<p>A block can produce a value: write <code>return</code> inside it, and <code>return wasm { … }</code> in the
+function. It can also carry a <code>fallback { }</code>, a JavaScript version of the same computation:</p>
+<pre data-example-mode="inline"><code class="language-tjs">function mean(! xs: Float32Array, len: 0):! 0.0 {
+  return wasm {
+    let sum = 0.0
+    for (let i = 0; i &lt; len; i++) {
+      sum += xs[i]
+    }
+    return sum / len
+  } fallback {
+    return xs.subarray(0, len).reduce((total, x) =&gt; total + x, 0) / len
+  }
+}
+
+console.log(mean(new Float32Array([1, 2, 3, 4, 5]), 5))  // 3
+</code></pre>
+<p>The fallback runs instead of the block in three cases:</p>
+<ul>
+<li>the runtime cannot run WebAssembly at all;</li>
+<li>the WASM module is still loading (on a browser&#39;s main thread, for a large module);</li>
+<li>you switched WASM off with <code>globalThis.__tjs_wasm_enabled = false</code> to compare the two paths.</li>
+</ul>
+<p><a href="#when-wasm-is-unavailable-or-not-ready">When WASM is unavailable or not ready</a> covers all
+three. <code>fallback</code> is optional: without one, the block&#39;s own body runs as JavaScript in those
+cases, which is what happened in <code>double</code>. Write one when the JavaScript version is better as
+different code, such as <code>mean</code>&#39;s <code>reduce</code>, which a block cannot call. A fallback should compute
+the same thing as the block: this one sums only the first <code>len</code> elements, as the block does.</p>
+<p><code>:! 0.0</code> declares a number return without a worked example. A plain <code>: 0.0</code> would be a
+worked example that TJS tests by calling the function (<a href="/testing/">Testing</a>), but <code>xs</code> has no
+example value to call <code>mean</code> with, so that test could never run. <code>:!</code> says what is meant: the
+result is a number, and nothing more.</p>
+<h3 id="what-a-block-may-contain">What a block may contain</h3>
+<p>A block is a small, typed subset of JavaScript:</p>
+<ul>
+<li>numeric <code>let</code> and <code>const</code>, assignment, and the compound assignments (<code>+=</code>, <code>*=</code> and so on);</li>
+<li><code>for</code> loops (nested), <code>if</code> and <code>else</code>;</li>
+<li>arithmetic and comparisons;</li>
+<li>typed-array element reads and writes;</li>
+<li>the <code>f32x4_*</code> <a href="#simd">SIMD</a> intrinsics;</li>
+<li>the math functions that are single WASM instructions: <code>Math.sqrt</code>, <code>Math.abs</code>, <code>Math.floor</code>,
+<code>Math.ceil</code>, <code>Math.trunc</code>, <code>Math.min</code> and <code>Math.max</code>;</li>
+<li>calls to a <a href="#wasm-function-declarations"><code>wasm function</code></a> declared in the same file. That is
+how several blocks share one kernel.</li>
+</ul>
+<p>It may not contain <code>while</code> (use <code>for</code>), <code>break</code> or <code>continue</code>, <code>&amp;&amp;</code> or <code>||</code> (nest the <code>if</code>s),
+calls to anything else, closures, objects, strings, <code>try</code>/<code>catch</code>, or anything that
+allocates. A block cannot read <code>arr.length</code>, which is why the examples pass the length as its
+own parameter.</p>
+<p><code>Math.sin</code>, <code>Math.exp</code>, <code>Math.pow</code> and their relatives have no WASM instruction. Using one
+would mean calling back out to JavaScript, which TJS does not do yet, so they are refused. So
+is <code>Math.round</code>, with a different message (<code>Unknown Math method: round</code>). The usual
+substitute is <code>Math.floor(x + 0.5)</code>, which, like <code>Math.round</code>, rounds halves up.</p>
+<p><strong>A block that cannot compile is a compile error.</strong> The transpile stops and names the
+construct:</p>
+<pre><code class="language-text" data-highlighted>A `wasm` block (line 2) did not compile: Math.sin requires JS import (not yet implemented).
+</code></pre>
+<p>&quot;JS import&quot; is the call back out to JavaScript that the paragraph above describes. Writing
+<code>wasm { }</code> is a request for WASM, so TJS does not quietly ship it as JavaScript. <code>fallback</code> is
+for a runtime that cannot run WASM, not for code the compiler cannot compile.</p>
+<h2 id="wasm-function-declarations"><code>wasm function</code> declarations</h2>
+<p>A block belongs to one function. When you want a kernel you can call from anywhere in the
+file, or export to other files, declare a <code>wasm function</code> at module scope:</p>
+<pre data-example-mode="inline"><code class="language-tjs">wasm function sq(x: f64): f64 {
+  return x * x
+}
+
+// One wasm function can call another in the same file
+wasm function hypot(a: f64, b: f64): f64 {
+  return Math.sqrt(sq(a) + sq(b))
+}
+
+// Sum the first n floats of xs
+wasm function total(xs: Float32Array, n: i32): f64 {
+  let acc = 0.0
+  for (let i = 0; i &lt; n; i++) {
+    acc += xs[i]
+  }
+  return acc
+}
+
+console.log(hypot(3, 4))                                 // 5
+console.log(total(new Float32Array([1, 2, 3, 4.5]), 4))  // 10.5
+console.log(typeof hypot)                                // function
+</code></pre>
+<p>Every <code>wasm function</code> in a file is compiled into one WebAssembly module, together with the
+file&#39;s <code>wasm { }</code> blocks. In each declaration&#39;s place the transpiler leaves an ordinary
+JavaScript function of the same name that forwards to the WASM export, so callers cannot tell
+it from any other function. <code>hypot</code>&#39;s call to <code>sq</code> is a WASM-to-WASM call, with no JavaScript
+in between.</p>
+<h3 id="parameters-are-type-names-never-examples">Parameters are type names, never examples</h3>
+<p>In a <code>wasm function</code>, every parameter is a type name. The types are:</p>
+<table>
+<thead>
+<tr>
+<th>Name</th>
+<th>Type</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>i32</code>, or <code>int</code></td>
+<td>A 32-bit integer</td>
+</tr>
+<tr>
+<td><code>f64</code>, or <code>number</code></td>
+<td>A 64-bit float, the same thing as a JavaScript number</td>
+</tr>
+<tr>
+<td><code>f32</code></td>
+<td>A 32-bit float, what each element of a <code>Float32Array</code> holds</td>
+</tr>
+<tr>
+<td><code>Float32Array</code>, <code>Float64Array</code>, <code>Int32Array</code>, <code>Uint8Array</code></td>
+<td>A typed array in WASM memory</td>
+</tr>
+</tbody></table>
+<p><a href="/DOCS-WASM/#parameter-types">WASM in TJS</a> has the full table.</p>
+<blockquote>
+<p><strong><code>n: 0</code> is not an integer here.</strong> Anything that is not a type name, an example such as
+<code>n: 0</code> or <code>name: &#39;hello&#39;</code> included, is compiled as <code>f64</code> without a warning, and so is a
+misspelling such as <code>n: I32</code>. The habit the rest of TJS teaches is exactly the one that
+goes wrong.</p>
+</blockquote>
+<p>What goes wrong is usually found later. A loop <code>for (let i = 0; i &lt; n; i++)</code> still works with
+an <code>f64</code> <code>n</code>, but a fractional count is no longer refused, and the first integer operation
+fails to compile:</p>
+<!-- tjs-doc: expect-error -->
+<pre data-example-mode="static"><code class="language-tjs" data-highlighted>wasm <span class="token keyword">function</span> <span class="token function">tail</span><span class="token punctuation">(</span><span class="token parameter"><span class="token literal-property property">n</span><span class="token operator">:</span> <span class="token number">0</span></span><span class="token punctuation">)</span><span class="token operator">:</span> f64 <span class="token punctuation">{</span>
+  <span class="token keyword">return</span> n <span class="token operator">%</span> <span class="token number">4</span>
+<span class="token punctuation">}</span>
+</code></pre>
+<pre><code class="language-text" data-highlighted>`wasm function tail` (line 1) did not compile: `%` needs integer (i32) operands in WASM, and these are f64.
+</code></pre>
+<p>Write <code>n: i32</code>.</p>
+<h3 id="what-else-to-know">What else to know</h3>
+<p>The rest of the rules are short:</p>
+<ul>
+<li><strong>No argument checks.</strong> WebAssembly converts each argument to its declared type: a fraction
+passed to an <code>i32</code> is truncated (see <a href="#numbers-in-wasm">Numbers in WASM</a>), and an <code>f32</code>
+is rounded to single precision.</li>
+<li><strong>Return <code>f64</code> or nothing.</strong> A function with no return annotation returns nothing, which is
+the shape for kernels that write into an output array. <code>: i32</code> and <code>: f32</code> are accepted
+and ignored: the function returns whatever its <code>return</code> expression computes, as an ordinary
+JavaScript number. <code>return x</code> in a function declared <code>: i32</code> returns <code>2.7</code> for <code>x = 2.7</code>.</li>
+<li><strong>Calls stay inside WASM.</strong> A <code>wasm function</code> can call the math intrinsics, the <code>f32x4_*</code>
+intrinsics and other <code>wasm function</code>s in the same module, and nothing else: no host
+functions, no logging, no callbacks. A call to an ordinary function is refused by name:
+<code>&#39;log&#39; cannot be called from WASM: it is not a WASM intrinsic or another \</code>wasm function``.</li>
+<li><strong>Only parameters come in.</strong> A <code>wasm function</code> cannot read module-level variables:
+<code>return x * K</code> with a top-level <code>const K = 3</code> stops with <code>Unknown identifier: K</code>. Pass the
+value as a parameter.</li>
+<li><strong>Exporting.</strong> <code>export wasm function</code> exports the wrapper like any other function. That is
+how a WASM library is written; see <a href="#libraries-and-composition">Libraries and composition</a>.</li>
+</ul>
+<h2 id="types-and-memory">Types and memory</h2>
+<h3 id="javascript-allocates-every-byte">JavaScript allocates every byte</h3>
+<p>WASM code can read and write only its own linear memory: one flat block of bytes, separate
+from the JavaScript heap. The rule that keeps this simple:</p>
+<blockquote>
+<p><strong>JavaScript allocates every byte. WASM never allocates.</strong></p>
+</blockquote>
+<p>Neither a block nor a <code>wasm function</code> can create an array. A kernel that produces many values
+takes an output array, and the caller provides it. Numbers pass straight through as
+parameters. An array reaches WASM memory in one of two ways:</p>
+<ul>
+<li><strong>An ordinary typed array is copied.</strong> The wrapper copies it into WASM memory before the
+call and copies it back afterwards, so the kernel&#39;s writes reach your array.</li>
+<li><strong>A <code>wasmBuffer()</code> array is not copied.</strong> <code>wasmBuffer(Float32Array, n)</code> allocates the array
+inside WASM memory. It is an ordinary <code>Float32Array</code> in every other respect, and JavaScript
+and WASM read and write the same bytes.</li>
+</ul>
+<p>A copy is not an error, so nothing throws and every test passes. That is why the runtime writes
+it down in the flight recorder (<a href="/errors-as-values/">Errors as Values</a>): the first time a
+kernel is handed a typed array outside WASM memory, it records a <code>notice</code> with
+<code>source: &#39;wasm&#39;</code>, naming the kernel&#39;s parameter that received it. Read these entries from
+<code>globalThis.__tjs</code>, not a bare <code>__tjs</code>: the WASM loader records into the page-wide runtime,
+and inside a <code>.tjs</code> file, a bare <code>__tjs</code> is that file&#39;s own runtime, which keeps only the
+file&#39;s own records.</p>
+<pre data-example-mode="inline"><code class="language-tjs">// Writes input[i] * factor into output[i]. It allocates nothing:
+// the caller owns both arrays.
+wasm function scaleInto(input: Float32Array, output: Float32Array, n: i32, factor: f64) {
+  for (let i = 0; i &lt; n; i++) {
+    output[i] = input[i] * factor
+  }
+}
+
+globalThis.__tjs.clearRecords()
+
+// 1. Ordinary typed arrays: copied into wasm memory and back on every call.
+const plainIn = new Float32Array([1, 2, 3, 4])
+const plainOut = new Float32Array(4)
+scaleInto(plainIn, plainOut, 4, 10)
+scaleInto(plainIn, plainOut, 4, 10)
+console.log(&#39;plain:&#39;, plainOut.join(&#39;, &#39;))
+
+// 2. wasmBuffer arrays live in wasm memory: nothing is copied.
+//    Allocate them once and reuse them; this memory is never freed.
+const bufIn = wasmBuffer(Float32Array, 4)
+const bufOut = wasmBuffer(Float32Array, 4)
+bufIn.set([1, 2, 3, 4])
+for (const factor of [10, 100]) {
+  scaleInto(bufIn, bufOut, 4, factor)
+  console.log(`x${factor}:`, bufOut.join(&#39;, &#39;))
+}
+
+// 3. The runtime noticed the copies, once, not once per call.
+for (const r of globalThis.__tjs.records({ source: &#39;wasm&#39; })) {
+  console.log(`[${r.severity}] copied &#39;${r.data.param}&#39; (${r.data.bytes} bytes)`)
+}
+</code></pre>
+<p>It prints the lines below. The last one names <code>scaleInto</code>&#39;s parameter <code>input</code>, which received
+<code>plainIn</code>. It names only the first array copied, so <code>plainOut</code>, also copied, is not listed:</p>
+<pre><code class="language-text" data-highlighted>plain: 10, 20, 30, 40
+x10: 10, 20, 30, 40
+x100: 100, 200, 300, 400
+[notice] copied 'input' (16 bytes)
+</code></pre>
+<p>Both paths give the same answer. The difference is what each call does: the plain arrays are
+copied in and out every time, and the <code>wasmBuffer</code> arrays are not. The runtime records once
+per kernel, never once per call, so the notice costs nothing in a hot loop.</p>
+<h3 id="what-a-copy-costs">What a copy costs</h3>
+<p>This example times one read-only kernel over 100,000 floats, once with an ordinary
+<code>Float32Array</code> and once with a <code>wasmBuffer</code> array. The kernel does the same work both times, so
+the difference is the copy:</p>
+<pre data-example-mode="inline"><code class="language-tjs">function sum(! arr: Float32Array, len: 0):! 0.0 {
+  return wasm {
+    let total = 0.0
+    for (let i = 0; i &lt; len; i++) total += arr[i]
+    return total
+  }
+}
+
+// Repeat for at least 50ms and divide: one fast call is too short to time
+function timePerCall(fn) {
+  let calls = 0
+  const start = performance.now()
+  do { fn(); calls++ } while (performance.now() - start &lt; 50)
+  return (performance.now() - start) / calls
+}
+
+const SIZE = 100000
+const plain = new Float32Array(SIZE)
+const shared = wasmBuffer(Float32Array, SIZE)
+for (let i = 0; i &lt; SIZE; i++) plain[i] = shared[i] = i % 10
+
+console.log(sum(plain, SIZE), sum(shared, SIZE))  // 450000 450000
+const copiedUs = timePerCall(() =&gt; sum(plain, SIZE)) * 1000
+const sharedUs = timePerCall(() =&gt; sum(shared, SIZE)) * 1000
+console.log(`copied: ${copiedUs.toFixed(0)}µs  wasmBuffer: ${sharedUs.toFixed(0)}µs per call`)
+</code></pre>
+<p>On an Apple M5 Max under Bun (November 2026) it printed <code>copied: 100µs  wasmBuffer: 65µs per call</code>: the copy added half as much again as the work itself. Your numbers will differ, but the
+cause will not. The copied version moves 400KB in and 400KB out on every call, and it copies
+back even though <code>sum</code> changed nothing. For a small array called rarely, the copy is the
+simpler choice. For a large array or a hot call, use <code>wasmBuffer</code>.</p>
+<h3 id="allocate-once-reuse-forever">Allocate once, reuse forever</h3>
+<p><code>wasmBuffer</code> is a <strong>bump allocator with no free</strong>. It hands out the next slice of WASM memory
+and never takes one back. That is deliberate: nobody has to decide who owns a buffer or when it
+dies. The price is that calling <code>wasmBuffer</code> inside a loop, or once per request, uses up
+memory that never returns.</p>
+<p>So allocate working buffers once, when the module loads, and refill them. That is why kernels
+take an <strong>output parameter</strong> instead of returning an array: <code>scaleInto</code> writes into <code>bufOut</code>,
+and the loop above reuses the same two buffers for every factor.</p>
+<p>A few more rules:</p>
+<ul>
+<li><strong>The memory is finite.</strong> All the WASM in one file shares one 64MB memory, which does not
+grow. Allocating past the end with <code>wasmBuffer</code> throws a <code>RangeError</code>. A kernel that indexes
+past the end of an array is not checked at all: it reads or writes whatever comes next.</li>
+<li><strong>Only typed arrays can be shared.</strong> A plain array such as <code>[1, 2, 3]</code> has no bytes to
+share, and it is not detected either. The kernel receives a meaningless address (usually 0)
+and reads or writes whatever is there, which may be one of your <code>wasmBuffer</code> arrays. Always
+pass typed arrays.</li>
+</ul>
+<h3 id="one-memory-per-file">One memory per file</h3>
+<p>Each file that contains WASM has its own memory, and loading the file points the global
+<code>wasmBuffer</code> at it. So <code>wasmBuffer</code> allocates in the memory of the <strong>most recently loaded</strong>
+file with WASM in it. JavaScript modules load their imports first, which gives a simple rule:</p>
+<ul>
+<li>In a file with WASM of its own, <code>wasmBuffer</code> allocates in that file&#39;s memory.</li>
+<li>In a file without any, it allocates in the memory of the last WASM file it imported (or
+that was imported before it).</li>
+</ul>
+<p>A buffer from one file&#39;s memory still works with another file&#39;s kernel, but it is copied, and
+the flight recorder says so. Here <code>app.tjs</code> has a kernel of its own and also calls one from
+<code>vec.tjs</code>:</p>
+<pre data-example-mode="static"><code class="language-tjs" data-highlighted><span class="token comment">// app.tjs</span>
+<span class="token keyword">import</span> <span class="token punctuation">{</span> libSum <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'./vec.tjs'</span>
+
+wasm <span class="token keyword">function</span> <span class="token function">appSum</span><span class="token punctuation">(</span><span class="token parameter"><span class="token literal-property property">a</span><span class="token operator">:</span> Float32Array<span class="token punctuation">,</span> <span class="token literal-property property">n</span><span class="token operator">:</span> i32</span><span class="token punctuation">)</span><span class="token operator">:</span> f64 <span class="token punctuation">{</span>
+  <span class="token keyword">let</span> acc <span class="token operator">=</span> <span class="token number">0.0</span>
+  <span class="token keyword">for</span> <span class="token punctuation">(</span><span class="token keyword">let</span> i <span class="token operator">=</span> <span class="token number">0</span><span class="token punctuation">;</span> i <span class="token operator">&lt;</span> n<span class="token punctuation">;</span> i<span class="token operator">++</span><span class="token punctuation">)</span> acc <span class="token operator">+=</span> a<span class="token punctuation">[</span>i<span class="token punctuation">]</span>
+  <span class="token keyword">return</span> acc
+<span class="token punctuation">}</span>
+
+<span class="token keyword">const</span> mine <span class="token operator">=</span> <span class="token function">wasmBuffer</span><span class="token punctuation">(</span>Float32Array<span class="token punctuation">,</span> <span class="token number">4</span><span class="token punctuation">)</span>   <span class="token comment">// app.tjs's memory: it loaded last</span>
+mine<span class="token punctuation">.</span><span class="token function">set</span><span class="token punctuation">(</span><span class="token punctuation">[</span><span class="token number">1</span><span class="token punctuation">,</span> <span class="token number">2</span><span class="token punctuation">,</span> <span class="token number">3</span><span class="token punctuation">,</span> <span class="token number">4</span><span class="token punctuation">]</span><span class="token punctuation">)</span>
+console<span class="token punctuation">.</span><span class="token function">log</span><span class="token punctuation">(</span><span class="token function">appSum</span><span class="token punctuation">(</span>mine<span class="token punctuation">,</span> <span class="token number">4</span><span class="token punctuation">)</span><span class="token punctuation">)</span>   <span class="token comment">// 10, zero-copy</span>
+console<span class="token punctuation">.</span><span class="token function">log</span><span class="token punctuation">(</span><span class="token function">libSum</span><span class="token punctuation">(</span>mine<span class="token punctuation">,</span> <span class="token number">4</span><span class="token punctuation">)</span><span class="token punctuation">)</span>   <span class="token comment">// 10, but copied into vec.tjs's memory</span>
+</code></pre>
+<p>There is no supported way to ask for a particular file&#39;s memory. When the hot path calls a
+library&#39;s kernels, either keep your own file free of WASM (then <code>wasmBuffer</code> lands in the
+library&#39;s memory, as in the <a href="#ready-made-kernels"><code>tjs-lang/linalg</code></a>
+example), or <a href="#the-composed-form">compose</a> the library into your file, so that there is only
+one module and one memory.</p>
+<h3 id="numbers-in-wasm">Numbers in WASM</h3>
+<p>A WASM block has no JavaScript numbers. Its variables have one of two types: <code>f64</code>, a 64-bit
+float, the same thing as a JavaScript number; and <code>i32</code>, a 32-bit integer. The third type,
+<code>f32</code>, appears only as storage: in a <code>Float32Array</code>, and as a <code>wasm function</code> parameter.</p>
+<ul>
+<li><strong>A block&#39;s captured numbers are always <code>f64</code></strong>, whatever the TJS example (<code>0</code>, <code>0.0</code>). So
+they start out identical to the values the <code>fallback</code> sees.</li>
+<li><strong>A <code>let</code> or <code>const</code> takes the type of its initializer.</strong> <code>let i = 0</code> is an <code>i32</code>, which
+suits loop counters and offsets; <code>let sum = 0.0</code> is an <code>f64</code>. Arithmetic that mixes the two
+gives <code>f64</code>.</li>
+<li><strong>Assigning an <code>f64</code> to an <code>i32</code> variable truncates it</strong> toward zero: with <code>let k = 0</code>,
+<code>k = 2.7</code> makes <code>k</code> 2, and <code>k = -2.7</code> makes it -2. A value outside the 32-bit range, or
+<code>NaN</code>, is a WebAssembly trap: the call throws a <code>WebAssembly.RuntimeError</code>. This is the way
+to get an integer from a captured number. <code>Math.trunc</code> will not do it: it returns an <code>f64</code>.</li>
+<li><strong>An <code>i32</code> wraps on overflow.</strong> Start an accumulator at <code>0.0</code> or <code>1.0</code>, not <code>0</code> or <code>1</code>.</li>
+<li><strong>Typed-array elements are stored at their own precision.</strong> A <code>Float32Array</code> element is
+read as the nearest <code>f64</code> to the <code>f32</code> stored there, so <code>0.1</code> comes back as
+<code>0.10000000149011612</code>, exactly as JavaScript reads it from the same array. A write rounds
+back to <code>f32</code>.</li>
+<li><strong><code>/</code> is JavaScript&#39;s division</strong>, even between two <code>i32</code> values: <code>7 / 2</code> is <code>3.5</code>. For integer
+division write <code>Math.trunc(a / b)</code>.</li>
+<li><strong><code>%</code> and the bitwise operators need <code>i32</code> operands.</strong> WASM has no float remainder, so
+<code>x % 2</code> on a captured number is a compile error. Assign it to an <code>i32</code> <code>let</code> first.</li>
+<li><strong>Comparisons are WASM&#39;s numeric comparisons.</strong> TJS&#39;s <code>==</code> adds rules for <code>null</code>, <code>undefined</code>
+and boxed values, none of which can exist in a block, so for numbers the answers are the
+same.</li>
+</ul>
+<p>Those rules mean a block can give a different answer from its <code>fallback</code>: an <code>i32</code> that wraps
+where the JavaScript number would not, or a value rounded to <code>f32</code> when it is stored. To check
+that yours agree, run both paths with <code>globalThis.__tjs_wasm_enabled = false</code>
+(<a href="#comparing-the-two-paths">Comparing the two paths</a>).</p>
+<p>For integer algorithms (hashes, checksums, random-number generators, packed pixels), use a
+<code>wasm function</code> with <code>i32</code> parameters. Its arithmetic is WebAssembly&#39;s, which is the point:</p>
+<pre data-example-mode="inline"><code class="language-tjs">// An inline block: captured numbers are f64, so it agrees with JavaScript.
+function factorial(! n: 0):! 0 {
+  return wasm {
+    let result = 1.0          // 1.0 makes an f64; `let result = 1` would be an i32
+    for (let i = 2; i &lt;= n; i++) {
+      result *= i
+    }
+    return result
+  }
+}
+
+// wasm functions with i32 parameters: 32-bit integer arithmetic.
+wasm function add32(a: i32, b: i32): f64 {
+  return a + b
+}
+
+wasm function div(a: i32, b: i32): f64 {
+  return a / b
+}
+
+wasm function rem(a: i32, b: i32): f64 {
+  return a % b                // % needs i32 operands
+}
+
+console.log(factorial(13))       // 6227020800
+console.log(add32(2e9, 2e9))     // -294967296: wrapped at 32 bits
+console.log(add32(2.9, 0))       // 2: the fraction is dropped at the call
+console.log(div(7, 2))           // 3.5: `/` is always float division
+console.log(rem(-7, 2))          // -1
+</code></pre>
+<p>With <code>let result = 1</code>, <code>factorial(13)</code> would wrap and return 1932053504. <code>add32</code> returns an
+<code>i32</code> sum, which wraps first and is then converted to an ordinary number on the way out. A
+remainder by zero in an <code>i32</code> function is a WebAssembly trap: <code>rem(7, 0)</code> throws a
+<code>WebAssembly.RuntimeError</code> instead of returning <code>NaN</code>.
+<a href="/DOCS-WASM/#numbers-what-is-f64-and-what-is-i32">WASM in TJS</a> has the full table of <code>i32</code>
+behaviour.</p>
+<h2 id="simd">SIMD</h2>
+<p>SIMD (single instruction, multiple data) does the same operation on several values at once.
+In TJS, an <code>f32x4</code> value holds four 32-bit floats, called <strong>lanes</strong>, and the <code>f32x4_*</code>
+intrinsics compile to single SIMD instructions:</p>
+<table>
+<thead>
+<tr>
+<th>Intrinsic</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>f32x4_splat(x)</code></td>
+<td>A vector with <code>x</code> in all four lanes</td>
+</tr>
+<tr>
+<td><code>f32x4_load(arr, byteOffset)</code></td>
+<td>Reads four floats from <code>arr</code>, starting <code>byteOffset</code> bytes in</td>
+</tr>
+<tr>
+<td><code>f32x4_store(arr, byteOffset, v)</code></td>
+<td>Writes the four lanes of <code>v</code> into <code>arr</code></td>
+</tr>
+<tr>
+<td><code>f32x4_add(a, b)</code>, <code>f32x4_mul(a, b)</code></td>
+<td>Lane-by-lane arithmetic</td>
+</tr>
+<tr>
+<td><code>f32x4_extract_lane(v, n)</code></td>
+<td>Lane <code>n</code> (0 to 3) of <code>v</code>, as a number</td>
+</tr>
+</tbody></table>
+<p>A dot product is the classic example. It multiplies four pairs at a time into four running
+sums, then adds the four sums together. (The kernel is called <code>simdDot</code> rather than <code>dot</code> for a
+reason given under <a href="#libraries-and-composition">Libraries and composition</a>.)</p>
+<pre data-example-mode="inline"><code class="language-tjs">wasm function simdDot(a: Float32Array, b: Float32Array, n: i32): f64 {
+  // Four lanes of partial sums, all starting at 0.0
+  let acc = f32x4_splat(0.0)
+  // The largest multiple of 4 that fits in n
+  let whole = n - n % 4
+  for (let i = 0; i &lt; whole; i += 4) {
+    let off = i * 4                       // a BYTE offset: 4 bytes per float
+    let va = f32x4_load(a, off)           // a[i] .. a[i + 3]
+    let vb = f32x4_load(b, off)
+    acc = f32x4_add(acc, f32x4_mul(va, vb))
+  }
+  // Add the four partial sums together
+  let sum = f32x4_extract_lane(acc, 0) + f32x4_extract_lane(acc, 1)
+    + f32x4_extract_lane(acc, 2) + f32x4_extract_lane(acc, 3)
+  // The tail: the last n % 4 elements, one at a time
+  for (let i = whole; i &lt; n; i++) {
+    sum += a[i] * b[i]
+  }
+  return sum
+}
+
+const N = 10 // not a multiple of 4, on purpose
+const a = wasmBuffer(Float32Array, N)
+const b = wasmBuffer(Float32Array, N)
+for (let i = 0; i &lt; N; i++) {
+  a[i] = i + 1   // 1, 2, ..., 10
+  b[i] = 2
+}
+
+let expected = 0
+for (let i = 0; i &lt; N; i++) expected += a[i] * b[i]
+
+console.log(&#39;wasm:&#39;, simdDot(a, b, N))   // 110
+console.log(&#39;js:  &#39;, expected)           // 110
+
+test &#39;simdDot matches the scalar sum, tail included&#39; {
+  const got = simdDot(a, b, N)
+  // Equal to within rounding: SIMD adds in a different order
+  expect(Math.abs(got - expected) &lt;= 1e-6 * Math.abs(expected)).toBe(true)
+}
+</code></pre>
+<p>The test block is worth copying into your own kernels. A SIMD loop with a wrong offset
+compiles cleanly and returns plausible wrong numbers; a test against a plain loop catches it.
+(<a href="/testing/">Testing</a> covers test blocks.) Compare with a tolerance, as the test does. With
+these small whole numbers the two results happen to be identical, but the SIMD loop adds four
+<code>f32</code> partial sums in a different order from the scalar loop, so with real data the last few
+bits differ, and an exact <code>toBe(expected)</code> would fail a correct kernel.</p>
+<p>Three things to get right in every SIMD loop:</p>
+<ul>
+<li><strong>Offsets are bytes, indexes are elements.</strong> <code>f32x4_load</code> and <code>f32x4_store</code> take a byte
+offset, and a float is 4 bytes, so element <code>i</code> is at <code>i * 4</code>. A wrong offset does not fail;
+it reads the wrong floats.</li>
+<li><strong>Handle the tail.</strong> A loop that steps by 4 has nothing to do with the last <code>n % 4</code> elements.
+<code>simdDot</code> finishes them in a scalar loop, which needs <code>n % 4</code>, which needs an <code>i32</code>: one
+reason to write kernels as <code>wasm function</code>s. The other choice is to pad arrays with zeros to
+a multiple of 4, which changes neither a sum nor a dot product. What you must not do is loop
+past the end: nothing checks the length, and with a <code>wasmBuffer</code> array the extra loads and
+stores read and write whatever was allocated next.</li>
+<li><strong>A lane index is a literal.</strong> <code>f32x4_extract_lane(acc, 0)</code> compiles; a variable lane does
+not, because the lane is encoded in the instruction. The error does not say that, so
+recognise it: <code>f32x4_extract_lane: lane must be 0-3, got undefined.</code></li>
+</ul>
+<p>Beyond these, there are <code>f32x4_sub</code>, <code>f32x4_div</code>, <code>f32x4_neg</code>, <code>f32x4_sqrt</code>, <code>f32x4_min</code>,
+<code>f32x4_max</code> and <code>f32x4_replace_lane</code>, plus comparisons that produce lane masks and
+<code>f32x4_select</code> to blend by mask, which lets SIMD code make per-lane decisions without
+branches. All of these are listed in <a href="/DOCS-WASM/#simd-intrinsics">WASM in TJS</a>, and
+<a href="/wasm-simd/">WASM SIMD</a> works through clamping and masking. Only <code>f32x4</code> exists today: there
+are no integer or <code>f64x2</code> lane types.</p>
+<p>SIMD loads expect a <code>Float32Array</code>. Another typed array compiles, but <code>f32x4_load</code> reads its
+bytes as floats without converting them, so the results are wrong.</p>
+<p>TJS requires the WebAssembly SIMD baseline, which every current browser, Node and Bun support.
+On an engine without it, a module that uses SIMD fails to instantiate, and is handled like any
+other refused module (next section).</p>
+<h2 id="when-wasm-is-unavailable-or-not-ready">When WASM is unavailable or not ready</h2>
+<h3 id="readiness">Readiness</h3>
+<p>A file&#39;s WASM module is compiled and instantiated <strong>synchronously</strong> when the file loads, so
+the first call already runs in WASM. There is one exception. On a browser&#39;s main thread, the
+engine refuses to compile a module over 4KB synchronously, so TJS compiles it asynchronously,
+and every <code>wasm { }</code> block runs its <code>fallback</code> until the module is ready.</p>
+<p><code>wasmReady()</code>, from <code>tjs-lang/runtime</code>, returns a promise that resolves once every module on
+the page has instantiated, at once if they already have. You do not need to work out whether
+your modules are over 4KB: in browser code, await it once, at the top level of your entry
+module, after its imports and before anything calls a kernel:</p>
+<pre><code class="language-javascript" data-highlighted><span class="token comment">// main.js (or main.tjs), loaded with &lt;script type="module"></span>
+<span class="token keyword">import</span> <span class="token punctuation">{</span> wasmReady <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'tjs-lang/runtime'</span>
+<span class="token keyword">import</span> <span class="token punctuation">{</span> startApp <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'./app.js'</span>
+
+<span class="token keyword">await</span> <span class="token function">wasmReady</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+<span class="token function">startApp</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+</code></pre>
+<p><code>wasmStatus()</code>, from the same module, says whether each module instantiated, and why not when it
+did not. DOCS-WASM, &quot;The runtime API&quot;, has the details.</p>
+<h3 id="no-webassembly-at-all">No WebAssembly at all</h3>
+<p>Some runtimes cannot run WASM: iOS Lockdown Mode removes <code>WebAssembly</code> entirely, and an engine
+under memory pressure can refuse to compile. Then every <code>wasm { }</code> block in the file runs its
+<code>fallback</code> (or its own body as JavaScript), and the runtime records one <code>warning</code> in
+<code>globalThis.__tjs.records({ source: &#39;wasm&#39; })</code> saying so. <code>wasmBuffer</code> returns an ordinary
+typed array in that case, so code written with it still runs, no faster than plain JavaScript.</p>
+<h3 id="a-wasm-function-has-no-fallback">A <code>wasm function</code> has no fallback</h3>
+<p>A <code>wasm function</code> is WASM only. Its JavaScript wrapper calls the WASM export directly, so when
+the export does not exist, the call throws a <code>TypeError</code>:</p>
+<pre><code class="language-text" data-highlighted>TypeError: globalThis.__tjs_wasm_1q2w3e_sq is not a function
+</code></pre>
+<p>That happens in a runtime with no <code>WebAssembly</code>, after a refused instantiation, and on a
+browser main thread when a large module is called before <code>wasmReady()</code> resolves.</p>
+<p>If your code must run everywhere, give the kernel a fallback by calling it from a <code>wasm { }</code>
+block. The block calls the <code>wasm function</code> inside WASM, and when WASM is not available the
+block&#39;s <code>fallback</code> runs instead:</p>
+<pre data-example-mode="inline"><code class="language-tjs">wasm function sq(x: f64): f64 {
+  return x * x
+}
+
+// sq, with a JavaScript path for runtimes that cannot run it
+function square(! x: 0.0):! 0.0 {
+  return wasm { return sq(x) } fallback { return x * x }
+}
+
+console.log(square(3))                    // 9, in WASM
+globalThis.__tjs_wasm_enabled = false     // pretend WASM is unavailable
+console.log(square(4))                    // 16, from the fallback
+delete globalThis.__tjs_wasm_enabled
+</code></pre>
+<h3 id="comparing-the-two-paths">Comparing the two paths</h3>
+<p><code>globalThis.__tjs_wasm_enabled = false</code> forces every block to run its <code>fallback</code>, even when the
+WASM is loaded. Use it to check that the two paths agree, or to benchmark one against the
+other. Delete it, or set it back to <code>true</code>, to switch WASM on again. It affects only blocks; a
+<code>wasm function</code> has no other path to switch to. In your own modules, call
+<code>setWasmEnabled(false)</code> and <code>setWasmEnabled(true)</code> from <code>tjs-lang/runtime</code> instead: they set
+the same switch, whose name is internal and may change. The examples on this page set the
+global directly, which still works.</p>
+<pre data-example-mode="inline"><code class="language-tjs">function mean(! xs: Float32Array, len: 0):! 0.0 {
+  return wasm {
+    let sum = 0.0
+    for (let i = 0; i &lt; len; i++) {
+      sum += xs[i]
+    }
+    return sum / len
+  } fallback {
+    return xs.subarray(0, len).reduce((total, x) =&gt; total + x, 0) / len
+  }
+}
+
+const xs = new Float32Array([1, 2, 3, 4, 5, 99])   // the 99 is past len
+const inWasm = mean(xs, 5)
+
+globalThis.__tjs_wasm_enabled = false   // every block runs its fallback
+const inFallback = mean(xs, 5)
+delete globalThis.__tjs_wasm_enabled    // back to wasm
+
+console.log(inWasm, inFallback, inWasm === inFallback)  // 3 3 true
+</code></pre>
+<h2 id="libraries-and-composition">Libraries and composition</h2>
+<p>A WASM library is a <code>.tjs</code> file of <code>export wasm function</code> declarations, and nothing more:</p>
+<pre data-example-mode="static"><code class="language-tjs" data-highlighted><span class="token comment">// vec.tjs: the library</span>
+<span class="token keyword">export</span> wasm <span class="token keyword">function</span> <span class="token function">vecDot</span><span class="token punctuation">(</span><span class="token parameter"><span class="token literal-property property">a</span><span class="token operator">:</span> Float32Array<span class="token punctuation">,</span> <span class="token literal-property property">b</span><span class="token operator">:</span> Float32Array<span class="token punctuation">,</span> <span class="token literal-property property">n</span><span class="token operator">:</span> i32</span><span class="token punctuation">)</span><span class="token operator">:</span> f64 <span class="token punctuation">{</span>
+  <span class="token keyword">let</span> acc <span class="token operator">=</span> <span class="token number">0.0</span>
+  <span class="token keyword">for</span> <span class="token punctuation">(</span><span class="token keyword">let</span> i <span class="token operator">=</span> <span class="token number">0</span><span class="token punctuation">;</span> i <span class="token operator">&lt;</span> n<span class="token punctuation">;</span> i<span class="token operator">++</span><span class="token punctuation">)</span> <span class="token punctuation">{</span>
+    acc <span class="token operator">+=</span> a<span class="token punctuation">[</span>i<span class="token punctuation">]</span> <span class="token operator">*</span> b<span class="token punctuation">[</span>i<span class="token punctuation">]</span>
+  <span class="token punctuation">}</span>
+  <span class="token keyword">return</span> acc
+<span class="token punctuation">}</span>
+</code></pre>
+<p>The same source can be consumed in two ways: as an ordinary import (the boundary form), or
+compiled into the consumer&#39;s own WASM module (the composed form). These examples are two
+files, so they cannot run in the page.</p>
+<h3 id="the-boundary-form">The boundary form</h3>
+<p>Without anything special, the import is an ordinary import
+(<a href="/modules-and-imports/">Modules and Imports</a>). The library&#39;s transpiled <code>.js</code> carries its own
+embedded WASM and wrappers, and each call into <code>vecDot</code> crosses from JavaScript into WASM:</p>
+<pre data-example-mode="static"><code class="language-tjs" data-highlighted><span class="token comment">// app.tjs: calls the library from ordinary code</span>
+<span class="token keyword">import</span> <span class="token punctuation">{</span> vecDot <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'./vec.tjs'</span>
+
+<span class="token keyword">const</span> v <span class="token operator">=</span> <span class="token function">wasmBuffer</span><span class="token punctuation">(</span>Float32Array<span class="token punctuation">,</span> <span class="token number">4</span><span class="token punctuation">)</span>   <span class="token comment">// vec.tjs's memory: app.tjs has no WASM</span>
+v<span class="token punctuation">.</span><span class="token function">set</span><span class="token punctuation">(</span><span class="token punctuation">[</span><span class="token number">1</span><span class="token punctuation">,</span> <span class="token number">2</span><span class="token punctuation">,</span> <span class="token number">2</span><span class="token punctuation">,</span> <span class="token number">4</span><span class="token punctuation">]</span><span class="token punctuation">)</span>
+console<span class="token punctuation">.</span><span class="token function">log</span><span class="token punctuation">(</span><span class="token function">vecDot</span><span class="token punctuation">(</span>v<span class="token punctuation">,</span> v<span class="token punctuation">,</span> <span class="token number">4</span><span class="token punctuation">)</span><span class="token punctuation">)</span>  <span class="token comment">// 25</span>
+</code></pre>
+<p>That works whether the caller is plain JavaScript or TJS, as long as the call is made from
+ordinary code, not from inside a <code>wasm { }</code> block or a <code>wasm function</code>. The crossing is cheap;
+it matters for very small kernels called in a tight JavaScript loop, and then the fix is to
+move the loop into WASM, which is what composition is for.</p>
+<p>To run the pair with Bun, preload the TJS plugin, which transpiles each <code>.tjs</code> file as it is
+imported: <code>bun --preload tjs-lang/bun-plugin app.tjs</code>, or put
+<code>preload = [&quot;tjs-lang/bun-plugin&quot;]</code> in <code>bunfig.toml</code>. <code>tjs run app.tjs</code> runs it too, with no
+preload: it loads the <code>.tjs</code> files a program imports through the same plugin.</p>
+<h3 id="the-composed-form">The composed form</h3>
+<p>Now suppose <code>app.tjs</code> wants a kernel of its own that calls the library&#39;s kernel from inside
+WASM:</p>
+<!-- tjs-doc: fragment -->
+<pre data-example-mode="static"><code class="language-tjs" data-highlighted><span class="token comment">// app.tjs: a consumer with a kernel of its own</span>
+<span class="token keyword">import</span> <span class="token punctuation">{</span> vecDot <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'./vec.tjs'</span>
+
+wasm <span class="token keyword">function</span> <span class="token function">norm</span><span class="token punctuation">(</span><span class="token parameter"><span class="token literal-property property">a</span><span class="token operator">:</span> Float32Array<span class="token punctuation">,</span> <span class="token literal-property property">n</span><span class="token operator">:</span> i32</span><span class="token punctuation">)</span><span class="token operator">:</span> f64 <span class="token punctuation">{</span>
+  <span class="token keyword">return</span> Math<span class="token punctuation">.</span><span class="token function">sqrt</span><span class="token punctuation">(</span><span class="token function">vecDot</span><span class="token punctuation">(</span>a<span class="token punctuation">,</span> a<span class="token punctuation">,</span> n<span class="token punctuation">)</span><span class="token punctuation">)</span>   <span class="token comment">// a call from WASM into the library's WASM</span>
+<span class="token punctuation">}</span>
+
+<span class="token keyword">const</span> v <span class="token operator">=</span> <span class="token function">wasmBuffer</span><span class="token punctuation">(</span>Float32Array<span class="token punctuation">,</span> <span class="token number">4</span><span class="token punctuation">)</span>
+v<span class="token punctuation">.</span><span class="token function">set</span><span class="token punctuation">(</span><span class="token punctuation">[</span><span class="token number">1</span><span class="token punctuation">,</span> <span class="token number">2</span><span class="token punctuation">,</span> <span class="token number">2</span><span class="token punctuation">,</span> <span class="token number">4</span><span class="token punctuation">]</span><span class="token punctuation">)</span>
+console<span class="token punctuation">.</span><span class="token function">log</span><span class="token punctuation">(</span><span class="token function">norm</span><span class="token punctuation">(</span>v<span class="token punctuation">,</span> <span class="token number">4</span><span class="token punctuation">)</span><span class="token punctuation">)</span>       <span class="token comment">// 5</span>
+console<span class="token punctuation">.</span><span class="token function">log</span><span class="token punctuation">(</span><span class="token function">vecDot</span><span class="token punctuation">(</span>v<span class="token punctuation">,</span> v<span class="token punctuation">,</span> <span class="token number">4</span><span class="token punctuation">)</span><span class="token punctuation">)</span>  <span class="token comment">// 25</span>
+</code></pre>
+<p>In the boundary form this does not compile: <code>norm</code>&#39;s call to the imported <code>vecDot</code> is a call
+WASM cannot make (<code>&#39;vecDot&#39; cannot be called from WASM</code>). It needs composition, in which the
+transpiler reads <code>vec.tjs</code> and compiles <code>vecDot</code> into <code>app.tjs</code>&#39;s own WASM module. The import
+disappears from the output, the consumer ships one module with one memory, and <code>norm</code>&#39;s call
+to <code>vecDot</code> is a WASM-to-WASM call.</p>
+<p>Composition needs a <code>ModuleLoader</code>: an object that tells the transpiler where imported files
+live, so that it can read their source at transpile time. <code>tjs run</code>, <code>tjs emit</code>, <code>tjs check</code>,
+<code>tjs test</code>, the Bun plugin and the Bun.build plugin pass one for any file that mentions
+<code>wasm</code>, so with those it simply works:</p>
+<pre><code class="language-bash" data-highlighted>tjs emit app.tjs <span class="token parameter variable">-o</span> app.js   <span class="token comment"># one file, vecDot compiled in, no import left</span>
+</code></pre>
+<p>From the API, pass the loader yourself:</p>
+<pre><code class="language-javascript" data-highlighted><span class="token comment">// build.js</span>
+<span class="token keyword">import</span> <span class="token punctuation">{</span> readFileSync<span class="token punctuation">,</span> writeFileSync <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'node:fs'</span>
+<span class="token keyword">import</span> <span class="token punctuation">{</span> tjs<span class="token punctuation">,</span> ModuleLoader <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'tjs-lang'</span>
+
+<span class="token keyword">const</span> dir <span class="token operator">=</span> <span class="token string">'/path/to/project'</span>
+<span class="token keyword">const</span> appPath <span class="token operator">=</span> <span class="token template-string"><span class="token template-punctuation string">`</span><span class="token interpolation"><span class="token interpolation-punctuation punctuation">${</span>dir<span class="token interpolation-punctuation punctuation">}</span></span><span class="token string">/app.tjs</span><span class="token template-punctuation string">`</span></span>
+<span class="token keyword">const</span> result <span class="token operator">=</span> <span class="token function">tjs</span><span class="token punctuation">(</span><span class="token function">readFileSync</span><span class="token punctuation">(</span>appPath<span class="token punctuation">,</span> <span class="token string">'utf8'</span><span class="token punctuation">)</span><span class="token punctuation">,</span> <span class="token punctuation">{</span>
+  <span class="token literal-property property">moduleLoader</span><span class="token operator">:</span> <span class="token keyword">new</span> <span class="token class-name">ModuleLoader</span><span class="token punctuation">(</span><span class="token punctuation">{</span> <span class="token literal-property property">baseDir</span><span class="token operator">:</span> dir <span class="token punctuation">}</span><span class="token punctuation">)</span><span class="token punctuation">,</span>
+  <span class="token literal-property property">filename</span><span class="token operator">:</span> appPath<span class="token punctuation">,</span>
+<span class="token punctuation">}</span><span class="token punctuation">)</span>
+<span class="token function">writeFileSync</span><span class="token punctuation">(</span><span class="token template-string"><span class="token template-punctuation string">`</span><span class="token interpolation"><span class="token interpolation-punctuation punctuation">${</span>dir<span class="token interpolation-punctuation punctuation">}</span></span><span class="token string">/app.js</span><span class="token template-punctuation string">`</span></span><span class="token punctuation">,</span> result<span class="token punctuation">.</span>code<span class="token punctuation">)</span>   <span class="token comment">// one file, no imports left</span>
+</code></pre>
+<p><code>app.js</code> then runs on its own in Node, Bun or a browser. Without a loader (the API with none
+passed) you get the boundary form, and a <code>wasm function</code> that calls an imported kernel does
+not compile.</p>
+<h3 id="shipping-a-library">Shipping a library</h3>
+<p>A published library usually ships its transpiled <code>.js</code> for everyone, and can ship its <code>.tjs</code>
+source as well. The two serve different consumers:</p>
+<ul>
+<li><strong>The <code>.js</code></strong> is the boundary form. Any JavaScript or TJS consumer imports it as usual.</li>
+<li><strong>The <code>.tjs</code> source</strong> is what a composing build reads. The <code>ModuleLoader</code> finds a source
+file by relative or absolute path, and for a package name it looks in <code>node_modules</code> for
+<code>&lt;name&gt;.tjs</code> or <code>&lt;name&gt;/index.tjs</code> (also <code>.ts</code> and <code>.js</code>), plus any directories you list in
+its <code>bareSpecifierRoots</code> option. It does not read <code>package.json</code>, so <code>exports</code>, <code>main</code> and
+conditions such as <code>&quot;bun&quot;</code> do not lead it to the source. A source kept at <code>src/index.tjs</code>
+is found only if the consumer adds that directory to <code>bareSpecifierRoots</code>, or imports the
+file by path.</li>
+</ul>
+<p>An <code>exports</code> condition such as <code>&quot;bun&quot;: &quot;./src/index.tjs&quot;</code> still has a use: with the Bun plugin
+preloaded, Bun imports the source and transpiles it on load. That is the boundary form, the
+same as importing the <code>.js</code>; it does not compose.</p>
+<p>One current limit to design around: <strong>each <code>.js</code> dependency carries its own copy</strong> of the
+kernels it embeds, so two libraries that both bundle the same kernels ship two copies.
+(Kernel names are not global: two files may each declare a <code>wasm function</code> of the same name,
+and each keeps its own.)</p>
+<p>The <a href="/wasm-library-author/">WASM Library: SIMD Linalg</a> and
+<a href="/wasm-library-consumer/">Using a WASM Library</a> examples build and consume a library end to
+end.</p>
+<h2 id="ready-made-kernels">Ready-made kernels</h2>
+<p>Before you write a vector kernel, check <code>tjs-lang/linalg</code>. It ships four SIMD <code>f32x4</code> kernels,
+written as <code>export wasm function</code>s (its source, <code>src/linalg/index.tjs</code>, reads like this
+chapter):</p>
+<table>
+<thead>
+<tr>
+<th>Kernel</th>
+<th>Returns</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>dot(a, b, n)</code></td>
+<td>The dot product of <code>a[0..n)</code> and <code>b[0..n)</code></td>
+</tr>
+<tr>
+<td><code>norm_sq(a, n)</code></td>
+<td>The squared length of <code>a[0..n)</code>; take <code>Math.sqrt</code> for the length</td>
+</tr>
+<tr>
+<td><code>dot_at(corpus, startIdx, query, n)</code></td>
+<td>The dot product of <code>query[0..n)</code> with <code>corpus[startIdx..startIdx+n)</code></td>
+</tr>
+<tr>
+<td><code>norm_sq_at(arr, startIdx, n)</code></td>
+<td>The squared length of <code>arr[startIdx..startIdx+n)</code></td>
+</tr>
+</tbody></table>
+<p><code>n</code>, and <code>startIdx</code> for the <code>_at</code> variants, must be multiples of 4; pad shorter vectors with
+zeros. The kernels have no tail loop: they step four floats at a time until they reach <code>n</code>, so
+with <code>n = 6</code> they also count elements 6 and 7. Past the end of your array those belong to
+whatever was allocated next, and the answer is silently wrong. <code>startIdx</code> counts elements, not
+bytes.</p>
+<p>The <code>_at</code> variants exist so that many vectors can be packed into one <code>wasmBuffer</code>, allocated
+once, instead of one buffer per vector. Here is cosine similarity against three packed rows (it
+imports a package, so it does not run in the page). This file has no WASM of its own, so its
+<code>wasmBuffer</code> arrays live in linalg&#39;s memory and are passed without copying:</p>
+<pre><code class="language-javascript" data-highlighted><span class="token keyword">import</span> <span class="token punctuation">{</span> dot<span class="token punctuation">,</span> norm_sq<span class="token punctuation">,</span> dot_at<span class="token punctuation">,</span> norm_sq_at <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'tjs-lang/linalg'</span>
+
+<span class="token keyword">const</span> <span class="token constant">DIM</span> <span class="token operator">=</span> <span class="token number">4</span>
+<span class="token keyword">const</span> query <span class="token operator">=</span> <span class="token function">wasmBuffer</span><span class="token punctuation">(</span>Float32Array<span class="token punctuation">,</span> <span class="token constant">DIM</span><span class="token punctuation">)</span>
+query<span class="token punctuation">.</span><span class="token function">set</span><span class="token punctuation">(</span><span class="token punctuation">[</span><span class="token number">1</span><span class="token punctuation">,</span> <span class="token number">2</span><span class="token punctuation">,</span> <span class="token number">3</span><span class="token punctuation">,</span> <span class="token number">4</span><span class="token punctuation">]</span><span class="token punctuation">)</span>
+
+<span class="token comment">// Three rows packed into one buffer: row r starts at element r * DIM</span>
+<span class="token keyword">const</span> rows <span class="token operator">=</span> <span class="token function">wasmBuffer</span><span class="token punctuation">(</span>Float32Array<span class="token punctuation">,</span> <span class="token number">3</span> <span class="token operator">*</span> <span class="token constant">DIM</span><span class="token punctuation">)</span>
+rows<span class="token punctuation">.</span><span class="token function">set</span><span class="token punctuation">(</span><span class="token punctuation">[</span>
+  <span class="token number">1</span><span class="token punctuation">,</span> <span class="token number">2</span><span class="token punctuation">,</span> <span class="token number">3</span><span class="token punctuation">,</span> <span class="token number">4</span><span class="token punctuation">,</span>       <span class="token comment">// the query itself</span>
+  <span class="token operator">-</span><span class="token number">1</span><span class="token punctuation">,</span> <span class="token operator">-</span><span class="token number">2</span><span class="token punctuation">,</span> <span class="token operator">-</span><span class="token number">3</span><span class="token punctuation">,</span> <span class="token operator">-</span><span class="token number">4</span><span class="token punctuation">,</span>   <span class="token comment">// the opposite direction</span>
+  <span class="token number">4</span><span class="token punctuation">,</span> <span class="token number">3</span><span class="token punctuation">,</span> <span class="token number">2</span><span class="token punctuation">,</span> <span class="token number">1</span><span class="token punctuation">,</span>       <span class="token comment">// somewhere in between</span>
+<span class="token punctuation">]</span><span class="token punctuation">)</span>
+
+<span class="token keyword">const</span> qLenSq <span class="token operator">=</span> <span class="token function">norm_sq</span><span class="token punctuation">(</span>query<span class="token punctuation">,</span> <span class="token constant">DIM</span><span class="token punctuation">)</span>
+<span class="token keyword">for</span> <span class="token punctuation">(</span><span class="token keyword">let</span> r <span class="token operator">=</span> <span class="token number">0</span><span class="token punctuation">;</span> r <span class="token operator">&lt;</span> <span class="token number">3</span><span class="token punctuation">;</span> r<span class="token operator">++</span><span class="token punctuation">)</span> <span class="token punctuation">{</span>
+  <span class="token keyword">const</span> start <span class="token operator">=</span> r <span class="token operator">*</span> <span class="token constant">DIM</span>
+  <span class="token comment">// One square root per row: sqrt(|q|² × |row|²) = |q| × |row|</span>
+  <span class="token keyword">const</span> cos <span class="token operator">=</span> <span class="token function">dot_at</span><span class="token punctuation">(</span>rows<span class="token punctuation">,</span> start<span class="token punctuation">,</span> query<span class="token punctuation">,</span> <span class="token constant">DIM</span><span class="token punctuation">)</span> <span class="token operator">/</span>
+    Math<span class="token punctuation">.</span><span class="token function">sqrt</span><span class="token punctuation">(</span>qLenSq <span class="token operator">*</span> <span class="token function">norm_sq_at</span><span class="token punctuation">(</span>rows<span class="token punctuation">,</span> start<span class="token punctuation">,</span> <span class="token constant">DIM</span><span class="token punctuation">)</span><span class="token punctuation">)</span>
+  console<span class="token punctuation">.</span><span class="token function">log</span><span class="token punctuation">(</span><span class="token template-string"><span class="token template-punctuation string">`</span><span class="token string">row </span><span class="token interpolation"><span class="token interpolation-punctuation punctuation">${</span>r<span class="token interpolation-punctuation punctuation">}</span></span><span class="token string">: </span><span class="token interpolation"><span class="token interpolation-punctuation punctuation">${</span>cos<span class="token punctuation">.</span><span class="token function">toFixed</span><span class="token punctuation">(</span><span class="token number">3</span><span class="token punctuation">)</span><span class="token interpolation-punctuation punctuation">}</span></span><span class="token template-punctuation string">`</span></span><span class="token punctuation">)</span>   <span class="token comment">// 1.000, -1.000, 0.667</span>
+<span class="token punctuation">}</span>
+console<span class="token punctuation">.</span><span class="token function">log</span><span class="token punctuation">(</span><span class="token string">'dot(query, query):'</span><span class="token punctuation">,</span> <span class="token function">dot</span><span class="token punctuation">(</span>query<span class="token punctuation">,</span> query<span class="token punctuation">,</span> <span class="token constant">DIM</span><span class="token punctuation">)</span><span class="token punctuation">)</span>  <span class="token comment">// 30</span>
+</code></pre>
+<p><code>norm_sq</code> returns the squared length so that you pay for square roots only where you need
+them. Cosine similarity takes one per row, <code>dot / sqrt(|a|² × |b|²)</code>, instead of one per
+length. Comparing distances needs none at all: if <code>|a|² &lt; |b|²</code> then <code>|a| &lt; |b|</code>.</p>
+<h2 id="go-further">Go further</h2>
+<p>Two larger examples put all of this together:</p>
+<ul>
+<li><a href="/wasm-starfield/">Starfield</a>: an animated starfield whose particles live in <code>wasmBuffer</code>
+arrays and move with SIMD.</li>
+<li><a href="/wasm-vector-search/">Vector Search Benchmark</a>: a nearest-neighbour search over a packed
+corpus with the whole loop in one SIMD kernel, timed against JavaScript on your machine.</li>
+</ul>
+<p><a href="/DOCS-WASM/">WASM in TJS</a> is the reference for everything in this chapter: the supported
+subset, the parameter and number tables, the intrinsics and the current limits.</p>
+
+  </article>
+  <nav class="doc-nav" aria-label="Documentation">
+  <ul>
+    <li><a class="doc-link" href="./">TJS Platform</a></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-learn-to-program" aria-label="Learn to Program"></button><a class="doc-link" href="learn-to-program/">Learn to Program</a></div>
+    <ul id="tosi-nav-learn-to-program">
+      <li><a class="doc-link" href="how-this-book-works/">How This Book Works</a></li>
+      <li><a class="doc-link" href="hello-screen/">Hello, Screen</a></li>
+      <li><a class="doc-link" href="values-and-names/">Values and Names</a></li>
+      <li><a class="doc-link" href="functions/">Functions</a></li>
+      <li><a class="doc-link" href="checking-your-work/">Checking Your Work</a></li>
+      <li><a class="doc-link" href="decisions/">Decisions</a></li>
+      <li><a class="doc-link" href="repetition/">Repetition</a></li>
+      <li><a class="doc-link" href="lists/">Lists</a></li>
+      <li><a class="doc-link" href="things-with-parts/">Things with Parts</a></li>
+      <li><a class="doc-link" href="responding-to-the-reader/">Responding to the Reader</a></li>
+      <li><a class="doc-link" href="when-things-go-wrong/">When Things Go Wrong</a></li>
+      <li><a class="doc-link" href="things-that-take-time/">Things That Take Time</a></li>
+      <li><a class="doc-link" href="a-calculator/">A Calculator</a></li>
+      <li><a class="doc-link" href="recursion/">Recursion</a></li>
+      <li><a class="doc-link" href="time-and-events/">Time and Events</a></li>
+      <li><a class="doc-link" href="tetris/">Tetris</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs" aria-label="TJS: Typed JavaScript"></button><a class="doc-link" href="tjs/">TJS: Typed JavaScript</a></div>
+    <ul id="tosi-nav-tjs">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-examples" aria-label="TJS Interactive Examples"></button><a class="doc-link" href="tjs-examples/">TJS Interactive Examples</a></div>
+      <ul id="tosi-nav-tjs-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-featured" aria-label="Featured"></button><a class="doc-link" href="tjs-featured/">Featured</a></div>
+        <ul id="tosi-nav-tjs-featured">
+          <li><a class="doc-link" href="wasm-starfield/">Starfield</a></li>
+          <li><a class="doc-link" href="tjs-grammar-demo/">TJS Grammar Reference</a></li>
+          <li><a class="doc-link" href="wasm-vector-search/">Vector Search Benchmark</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-basics" aria-label="Basics"></button><a class="doc-link" href="tjs-basics/">Basics</a></div>
+        <ul id="tosi-nav-tjs-basics">
+          <li><a class="doc-link" href="hello-tjs/">Hello TJS</a></li>
+          <li><a class="doc-link" href="required-vs-optional/">Required vs Optional</a></li>
+          <li><a class="doc-link" href="object-types/">Object Types</a></li>
+          <li><a class="doc-link" href="array-types/">Array Types</a></li>
+          <li><a class="doc-link" href="given-dispatch/">Control Flow: given</a></li>
+          <li><a class="doc-link" href="dictionary-defaults-example/">Dictionary Defaults</a></li>
+          <li><a class="doc-link" href="const-and-bang/">const! and Bang Access</a></li>
+          <li><a class="doc-link" href="honest-equality/">Honest Equality</a></li>
+          <li><a class="doc-link" href="polymorphic-functions/">Polymorphic Functions</a></li>
+          <li><a class="doc-link" href="js-footgun-fixes/">JS Footgun Fixes</a></li>
+          <li><a class="doc-link" href="polymorphic-constructors/">Polymorphic Constructors</a></li>
+          <li><a class="doc-link" href="safety-validation/">Safety &amp; Validation</a></li>
+          <li><a class="doc-link" href="better-classes/">Better Classes</a></li>
+          <li><a class="doc-link" href="local-extensions/">Local Class Extensions</a></li>
+          <li><a class="doc-link" href="safer-code/">What .tjs Refuses</a></li>
+          <li><a class="doc-link" href="built-in-types/">Built-in Types and Dates</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-patterns" aria-label="Patterns"></button><a class="doc-link" href="tjs-patterns/">Patterns</a></div>
+        <ul id="tosi-nav-tjs-patterns">
+          <li><a class="doc-link" href="running-tjs/">Running TJS: Files, the CLI and Bundlers</a></li>
+          <li><a class="doc-link" href="higher-order-functions/">Higher-Order Functions</a></li>
+          <li><a class="doc-link" href="async-functions/">Async Functions</a></li>
+          <li><a class="doc-link" href="error-handling/">Error Handling</a></li>
+          <li><a class="doc-link" href="error-history/">Flight Recorder</a></li>
+          <li><a class="doc-link" href="schema-validation/">Types at Runtime</a></li>
+          <li><a class="doc-link" href="date-formatting-with-import/">Date Formatting (with import)</a></li>
+          <li><a class="doc-link" href="local-module-imports/">Local Module Imports</a></li>
+          <li><a class="doc-link" href="lodash-utilities-with-import/">Lodash Utilities (with import)</a></li>
+          <li><a class="doc-link" href="wasm-basics/">Inline WASM</a></li>
+          <li><a class="doc-link" href="wasm-simd/">WASM SIMD</a></li>
+          <li><a class="doc-link" href="wasm-memory/">WASM Memory</a></li>
+          <li><a class="doc-link" href="wasm-functions/">WASM Functions (reusable kernels)</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-advanced" aria-label="Advanced"></button><a class="doc-link" href="tjs-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-tjs-advanced">
+          <li><a class="doc-link" href="the-universal-endpoint/">The Universal Endpoint</a></li>
+          <li><a class="doc-link" href="inline-tests-test-private-functions/">Inline Tests: Test Private Functions</a></li>
+          <li><a class="doc-link" href="predicate-types/">Predicate Types</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-fullstack" aria-label="Full Stack"></button><a class="doc-link" href="tjs-fullstack/">Full Stack</a></div>
+        <ul id="tosi-nav-tjs-fullstack">
+          <li><a class="doc-link" href="full-stack-demo-user-service/">Full-Stack Demo: User Service</a></li>
+          <li><a class="doc-link" href="full-stack-demo-client-app/">Full-Stack Demo: Client App</a></li>
+          <li><a class="doc-link" href="full-stack-demo-todo-api/">Full-Stack Demo: Todo API</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-unbundled" aria-label="Unbundled"></button><a class="doc-link" href="tjs-unbundled/">Unbundled</a></div>
+        <ul id="tosi-nav-tjs-unbundled">
+          <li><a class="doc-link" href="react-todo-comparison/">React Todo (Comparison)</a></li>
+          <li><a class="doc-link" href="tosijs-todo/">tosijs Todo App</a></li>
+          <li><a class="doc-link" href="cdn-hints/">CDN Hints (overriding the default)</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-wasmlib" aria-label="WASM Libraries"></button><a class="doc-link" href="tjs-wasmlib/">WASM Libraries</a></div>
+        <ul id="tosi-nav-tjs-wasmlib">
+          <li><a class="doc-link" href="wasm-library-author/">WASM Library: SIMD Linalg</a></li>
+          <li><a class="doc-link" href="wasm-library-consumer/">Using a WASM Library</a></li>
+        </ul></li>
+      </ul></li>
+      <li><a class="doc-link" href="DOCS-TJS/">TJS: Typed JavaScript</a></li>
+      <li><a class="doc-link" href="TJS-FOR-JS/">TJS for JavaScript Programmers</a></li>
+      <li><a class="doc-link" href="footguns/">JS Footguns That TJS Quietly Fixes</a></li>
+      <li><a class="doc-link" href="DOCS-WASM/">WASM in TJS</a></li>
+      <li><a class="doc-link" href="WASM-QUICKSTART/">WASM Quick Start</a></li>
+      <li><a class="doc-link" href="playground-imports/">Import Resolver</a></li>
+      <li><a class="doc-link" href="tosijs-schema/">Context: Working with tosijs-schema</a></li>
+      <li><a class="doc-link" href="performance/">TJS Performance Guide</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs" aria-label="AJS: Code That Travels to Data"></button><a class="doc-link" href="ajs/">AJS: Code That Travels to Data</a></div>
+    <ul id="tosi-nav-ajs">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-writing-agents" aria-label="Writing Agents"></button><a class="doc-link" href="writing-agents/">Writing Agents</a></div>
+      <ul id="tosi-nav-writing-agents">
+        <li><a class="doc-link" href="ajs-first-agent/">A First Agent</a></li>
+        <li><a class="doc-link" href="ajs-values/">Values and Expressions</a></li>
+        <li><a class="doc-link" href="ajs-calling-atoms/">Calling Atoms</a></li>
+        <li><a class="doc-link" href="ajs-control-flow/">Decisions, Loops and Helpers</a></li>
+        <li><a class="doc-link" href="ajs-errors/">When Things Fail</a></li>
+        <li><a class="doc-link" href="ajs-contracts/">Contracts</a></li>
+        <li><a class="doc-link" href="ajs-limits/">Limits</a></li>
+      </ul></li>
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-examples" aria-label="AJS Examples"></button><a class="doc-link" href="ajs-examples/">AJS Examples</a></div>
+      <ul id="tosi-nav-ajs-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-featured" aria-label="Start Here: Two AJS Examples"></button><a class="doc-link" href="ajs-featured/">Start Here: Two AJS Examples</a></div>
+        <ul id="tosi-nav-ajs-featured">
+          <li><a class="doc-link" href="llm-api-data/">LLM + API Data</a></li>
+          <li><a class="doc-link" href="fuel-limits/">Fuel Limits</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-basics" aria-label="Basics"></button><a class="doc-link" href="ajs-basics/">Basics</a></div>
+        <ul id="tosi-nav-ajs-basics">
+          <li><a class="doc-link" href="hello-world/">Hello World</a></li>
+          <li><a class="doc-link" href="math-operations/">Math Operations</a></li>
+          <li><a class="doc-link" href="conditional-logic/">Conditional Logic</a></li>
+          <li><a class="doc-link" href="loop-filter/">Loop &amp; Filter</a></li>
+          <li><a class="doc-link" href="string-processing/">String Processing</a></li>
+          <li><a class="doc-link" href="json-processing/">JSON Processing</a></li>
+          <li><a class="doc-link" href="ajs-error-handling/">Error Handling</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-api" aria-label="Agents that call APIs"></button><a class="doc-link" href="ajs-api/">Agents that call APIs</a></div>
+        <ul id="tosi-nav-ajs-api">
+          <li><a class="doc-link" href="weather-api/">Weather API</a></li>
+          <li><a class="doc-link" href="itunes-search/">iTunes Search</a></li>
+          <li><a class="doc-link" href="github-repos/">GitHub Repos</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-llm" aria-label="LLMs"></button><a class="doc-link" href="ajs-llm/">LLMs</a></div>
+        <ul id="tosi-nav-ajs-llm">
+          <li><a class="doc-link" href="llm-chat/">LLM Chat</a></li>
+          <li><a class="doc-link" href="llm-summarizer/">LLM Summarizer</a></li>
+          <li><a class="doc-link" href="llm-structured-output/">LLM Structured Output</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-advanced" aria-label="Advanced"></button><a class="doc-link" href="ajs-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-ajs-advanced">
+          <li><a class="doc-link" href="llm-with-tool/">LLM with Tool</a></li>
+          <li><a class="doc-link" href="multi-agent-pipeline/">Multi-Agent Pipeline</a></li>
+          <li><a class="doc-link" href="vision-ocr/">Vision: OCR</a></li>
+          <li><a class="doc-link" href="vision-classification/">Vision: Classification</a></li>
+          <li><a class="doc-link" href="llm-code-solver/">LLM Code Solver</a></li>
+          <li><a class="doc-link" href="llm-code-generator/">LLM Code Generator</a></li>
+        </ul></li>
+      </ul></li>
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-embedding-the-vm" aria-label="Embedding the VM"></button><a class="doc-link" href="embedding-the-vm/">Embedding the VM</a></div>
+      <ul id="tosi-nav-embedding-the-vm">
+        <li><a class="doc-link" href="ajs-host/">Embedding the AJS VM</a></li>
+        <li><a class="doc-link" href="ajs-capabilities/">Capabilities and Custom Atoms</a></li>
+        <li><a class="doc-link" href="safe-eval/">Safe Eval</a></li>
+        <li><a class="doc-link" href="ajs-sandbox/">The Sandbox</a></li>
+      </ul></li>
+      <li><a class="doc-link" href="vm-budgets/">VM budgets: fuel, memory and boundary limits</a></li>
+      <li><a class="doc-link" href="ajs-native-vm/">AJS Native VM (Rust → wasm): the planned 1.0 VM</a></li>
+      <li><a class="doc-link" href="pattern/">Pattern: the planned replacement for regex in AJS</a></li>
+      <li><a class="doc-link" href="universal-endpoint/">The universal endpoint: isomorphic atoms, one security model</a></li>
+      <li><a class="doc-link" href="runtime/">seq (Sequence)</a></li>
+      <li><a class="doc-link" href="ajs-llm-prompt/">AJS LLM System Prompt</a></li>
+      <li><a class="doc-link" href="index/">Store Module</a></li>
+      <li><a class="doc-link" href="patterns/">AJS Patterns</a></li>
+      <li><a class="doc-link" href="interface/">Store Interface</a></li>
+      <li><a class="doc-link" href="memory/">In-Memory Store</a></li>
+      <li><a class="doc-link" href="indexeddb/">IndexedDB Store</a></li>
+      <li><a class="doc-link" href="ajs-lean-spec/">A Lean 4 specification of the AJS VM</a></li>
+      <li><a class="doc-link" href="CONTEXT/">The AJS VM: Technical Context</a></li>
+      <li><a class="doc-link" href="DOCS-AJS/">The AJS Language</a></li>
+      <li><a class="doc-link" href="ajs-atoms/">Atom Reference</a></li>
+      <li><a class="doc-link" href="mlx-setup/">Local models with MLX</a></li>
+      <li><a class="doc-link" href="lm-studio-setup/">Running a local model (LM Studio)</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-typescript-good-bad-ugly" aria-label="TypeScript: The Good, the Bad, and the Ugly"></button><a class="doc-link" href="typescript-good-bad-ugly/">TypeScript: The Good, the Bad, and the Ugly</a></div>
+    <ul id="tosi-nav-typescript-good-bad-ugly">
+      <li><a class="doc-link" href="tjs-vs-typescript/">TJS vs TypeScript vs JavaScript</a></li>
+      <li><a class="doc-link" href="generic-dts-design/">Generic .d.ts Emission: Design Notes</a></li>
+      <li><a class="doc-link" href="postmortem-ts-emitter/">Post-mortem: we spent nearly eight months testing TypeScript's compiler</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-TJS-FOR-TS" aria-label="TJS for TypeScript Programmers"></button><a class="doc-link" href="TJS-FOR-TS/">TJS for TypeScript Programmers</a></div>
+    <ul id="tosi-nav-TJS-FOR-TS">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-examples" aria-label="TypeScript Examples"></button><a class="doc-link" href="ts-examples/">TypeScript Examples</a></div>
+      <ul id="tosi-nav-ts-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-intro" aria-label="Introduction"></button><a class="doc-link" href="ts-intro/">Introduction</a></div>
+        <ul id="tosi-nav-ts-intro">
+          <li><a class="doc-link" href="ts-hello-typescript/">Hello TypeScript</a></li>
+          <li><a class="doc-link" href="ts-multiple-functions/">Multiple Functions</a></li>
+          <li><a class="doc-link" href="ts-type-transformation/">Type Transformation</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-validation" aria-label="Validation"></button><a class="doc-link" href="ts-validation/">Validation</a></div>
+        <ul id="tosi-nav-ts-validation">
+          <li><a class="doc-link" href="ts-runtime-validation/">Runtime Validation</a></li>
+          <li><a class="doc-link" href="ts-object-validation/">Object Validation</a></li>
+          <li><a class="doc-link" href="ts-optional-parameters/">Optional Parameters</a></li>
+          <li><a class="doc-link" href="ts-embedded-tests/">Embedded Tests</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-patterns" aria-label="Patterns"></button><a class="doc-link" href="ts-patterns/">Patterns</a></div>
+        <ul id="tosi-nav-ts-patterns">
+          <li><a class="doc-link" href="ts-array-operations/">Arrays: Checking Every Element</a></li>
+          <li><a class="doc-link" href="ts-nested-objects/">Nested Objects</a></li>
+          <li><a class="doc-link" href="ts-union-types/">Union Types</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-advanced" aria-label="Advanced"></button><a class="doc-link" href="ts-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-ts-advanced">
+          <li><a class="doc-link" href="ts-generic-functions/">Generic Functions</a></li>
+          <li><a class="doc-link" href="ts-async-functions/">Async Functions</a></li>
+          <li><a class="doc-link" href="ts-classes/">Classes</a></li>
+          <li><a class="doc-link" href="ts-the-full-picture/">The Full Picture: an order handler end to end</a></li>
+        </ul></li>
+      </ul></li>
+      <li><a class="doc-link" href="ts-converting-a-project/">Converting a TypeScript Project</a></li>
+      <li><a class="doc-link" href="ts-json-boundary/">Validating JSON at the Boundary</a></li>
+      <li><a class="doc-link" href="ts-publishing-a-library/">Publishing a TJS Library to TypeScript</a></li>
+      <li><a class="doc-link" href="ts-from-zod/">Replacing Zod, io-ts and Ajv</a></li>
+      <li><a class="doc-link" href="ts-build-and-tooling/">Build, CI and Editors</a></li>
+      <li><a class="doc-link" href="going-back/">Going Back</a></li>
+    </ul></li>
+    <li class="nav-branch -open"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="true" aria-controls="tosi-nav-the-tjs-language" aria-label="The TJS Language"></button><a class="doc-link" href="the-tjs-language/">The TJS Language</a></div>
+    <ul id="tosi-nav-the-tjs-language">
+      <li><a class="doc-link" href="why-tjs/">Why TJS</a></li>
+      <li><a class="doc-link" href="declarations/">Declarations</a></li>
+      <li><a class="doc-link" href="dictionary-defaults/">Dictionary Defaults</a></li>
+      <li><a class="doc-link" href="type-identity/">Type identity: who answers "does this value satisfy this type?"</a></li>
+      <li><a class="doc-link" href="runtime-fusion/">Runtime fusion: what may be shared between TJS modules, and what may not</a></li>
+      <li><a class="doc-link" href="type-system-north-star/">North star: JSON-Schema + predicates as the single source of truth for types</a></li>
+      <li><a class="doc-link" href="shared-runtime/">One runtime for many TJS libraries (proposed spike, after 1.0)</a></li>
+      <li><a class="doc-link" href="predicate-source-format/">The $predicate Source Format</a></li>
+      <li><a class="doc-link" href="function-predicate-design/">FunctionPredicate: Design Notes</a></li>
+      <li><a class="doc-link" href="case-study-switch/">Case study: fixing switch</a></li>
+      <li><a class="doc-link" href="types-by-example/">Types by Example</a></li>
+      <li><a class="doc-link" href="parser-primitives/">Small parsers for the TJS preprocessor</a></li>
+      <li><a class="doc-link" href="ambient-contracts/">Ambient Contracts — probe reality, derive verified predicate contracts</a></li>
+      <li><a class="doc-link" href="native-engine-integration/">Native Engine Integration: TJS in V8 or JavaScriptCore</a></li>
+      <li><a class="doc-link" href="classes-and-dispatch/">Classes and Dispatch</a></li>
+      <li><a class="doc-link" href="safety-markers/">Safety and Validation</a></li>
+      <li><a class="doc-link" href="defaults/">Dictionary Defaults</a></li>
+      <li><a class="doc-link" href="equality/">Equality and the Footguns TJS Removes</a></li>
+      <li><a class="doc-link" href="errors-as-values/">Errors as Values</a></li>
+      <li><a class="doc-link" href="testing/">Testing</a></li>
+      <li><a class="doc-link" href="modules-and-imports/">Modules and Imports</a></li>
+      <li><a class="doc-link current" href="inline-wasm/" aria-current="page">Inline WebAssembly</a></li>
+      <li><a class="doc-link" href="runtime-configuration/">The Runtime</a></li>
+      <li><a class="doc-link" href="TJS-SYNTAX/">TJS Syntax Reference</a></li>
+      <li><a class="doc-link" href="PRINCIPLES/">Design Principles &amp; Invariants</a></li>
+    </ul></li>
+    <li><a class="doc-link" href="for-programmers/">For Programmers</a></li>
+    <li><a class="doc-link" href="CHANGELOG/">Changelog</a></li>
+    <li><a class="doc-link" href="PLAN/">TJS Roadmap</a></li>
+    <li><a class="doc-link" href="ASSUMPTIONS/">Assumptions ledger</a></li>
+    <li><a class="doc-link" href="MANIFESTO-BUILDER/">Applied Laziness: The "Zero-Infrastructure" Stack</a></li>
+    <li><a class="doc-link" href="MANIFESTO-ENTERPRISE/">Governance: Safe Execution of Untrusted Logic</a></li>
+    <li><a class="doc-link" href="benchmarks/">TJS Benchmarks</a></li>
+  </ul>
+  </nav>
+
+  </tosi-doc-system>
+  <script type="module" src="hydrate-4tnhr4z5.js"></script>
+</body>
+</html>

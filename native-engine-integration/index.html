@@ -1,0 +1,548 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script>
+    document.documentElement.classList.add('tosi-js')
+    document.addEventListener('click', function (e) {
+      if (customElements.get('tosi-doc-system')) return
+      var b = e.target.closest && e.target.closest('.doc-nav .nav-toggle')
+      if (!b) return
+      var open = b.closest('.nav-branch').classList.toggle('-open')
+      b.setAttribute('aria-expanded', String(open))
+    })
+    try {
+      var p = JSON.parse(localStorage.getItem('tosi-doc-system-prefs') || '{}')
+      var t = p.theme || 'system'
+      if (t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches))
+        document.documentElement.classList.add('darkmode')
+      if (p.highContrast) document.documentElement.classList.add('high-contrast')
+      if (p.style && /^[a-z-]+$/.test(p.style))
+        document.documentElement.classList.add('tosi-style-' + p.style)
+    } catch (e) {}
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="../doc-system.css?v=5c6405a5c87c" data-tosi-doc-system />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Aleo:ital,wght@0,100..900;1,100..900&amp;family=Spline+Sans+Mono:ital,wght@0,300..700;1,300..700&amp;display=swap" />
+  <title>Native Engine Integration: TJS in V8 or JavaScriptCore — tjs-lang</title>
+  <meta name="description" content="_Status: speculative design exploration (no engine work exists). Nothing on this page describes shipped behaviour except the &quot;Today&quot; paragraphs, which…" />
+  <link rel="canonical" href="https://tjs.tosijs.net/native-engine-integration/" />
+  <link rel="alternate" type="text/markdown" href="index.md" title="Native Engine Integration: TJS in V8 or JavaScriptCore — tjs-lang (markdown)" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="tjs-lang" />
+  <meta property="og:title" content="Native Engine Integration: TJS in V8 or JavaScriptCore — tjs-lang" />
+  <meta property="og:description" content="_Status: speculative design exploration (no engine work exists). Nothing on this page describes shipped behaviour except the &quot;Today&quot; paragraphs, which…" />
+  <meta property="og:url" content="https://tjs.tosijs.net/native-engine-integration/" />
+  <meta property="og:image" content="https://tjs.tosijs.net/tjs-lang-512.png" />
+  <meta property="og:image:width" content="512" />
+  <meta property="og:image:height" content="512" />
+  <meta property="og:image:alt" content="Native Engine Integration: TJS in V8 or JavaScriptCore — tjs-lang" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:image" content="https://tjs.tosijs.net/tjs-lang-512.png" />
+  <meta name="twitter:image:alt" content="Native Engine Integration: TJS in V8 or JavaScriptCore — tjs-lang" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Native Engine Integration: TJS in V8 or JavaScriptCore","description":"_Status: speculative design exploration (no engine work exists). Nothing on this page describes shipped behaviour except the \"Today\" paragraphs, which…","url":"https://tjs.tosijs.net/native-engine-integration/","inLanguage":"en","image":"https://tjs.tosijs.net/tjs-lang-512.png","dateModified":"2026-11-14T03:46:36+02:00","author":{"@type":"Person","name":"Tonio Loewald"},"isPartOf":{"@type":"WebSite","name":"tjs-lang","url":"https://tjs.tosijs.net/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"The TJS Language","item":"https://tjs.tosijs.net/the-tjs-language/"},{"@type":"ListItem","position":2,"name":"Native Engine Integration: TJS in V8 or JavaScriptCore","item":"https://tjs.tosijs.net/native-engine-integration/"}]}</script>
+  <link rel="icon" href="../favicon.svg" />
+<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+<meta name="theme-color" content="#3ea9f5" />
+<style>.logo-mark{border-radius:6px;box-shadow:0 0 0 2px #fff}</style><script>globalThis.__TJS_LOCAL_BASE="/tjs/"</script><script>globalThis.__TOSI_EXAMPLE_POLICY="opt-in"</script><script>globalThis.__TOSI_DIALECTS=["ajs"]</script><script>globalThis.__TOSI_IMPORT_RESOLVER={"prefix":"/lib/","workerUrl":"/import-resolver-worker.js","reloadOnFirstInstall":false}</script>
+</head>
+<body>
+  <tosi-doc-system docs="../docs.json?v=c6ba1fae5700" config="{&quot;projectName&quot;:&quot;tjs-lang&quot;,&quot;projectLinks&quot;:{&quot;github&quot;:&quot;https://github.com/tonioloewald/tjs-lang&quot;,&quot;npm&quot;:&quot;https://www.npmjs.com/package/tjs-lang&quot;},&quot;logo&quot;:&quot;/favicon.svg&quot;,&quot;bookVolumes&quot;:&quot;/epub-volumes.json&quot;,&quot;ebooks&quot;:[{&quot;title&quot;:&quot;tjs-lang&quot;,&quot;url&quot;:&quot;/tjs-lang.epub&quot;},{&quot;title&quot;:&quot;AJS and Safe Eval&quot;,&quot;url&quot;:&quot;/tjs-lang-ajs.epub&quot;},{&quot;title&quot;:&quot;The TJS Programming Language&quot;,&quot;url&quot;:&quot;/tjs-lang-language.epub&quot;},{&quot;title&quot;:&quot;TypeScript: The Good, the Bad, and the Ugly&quot;,&quot;url&quot;:&quot;/tjs-lang-ts.epub&quot;}]}">
+  <article class="doc-content" data-doc="native-engine-integration.md">
+<!--{"parent": "the-tjs-language.md", "order": 13, "book": ["default"]}-->
+<!-- TODO review --><h1 id="native-engine-integration-tjs-in-v8-or-javascriptcore">Native Engine Integration: TJS in V8 or JavaScriptCore</h1>
+<p><em>Status: speculative design exploration (no engine work exists). Nothing on this page
+describes shipped behaviour except the &quot;Today&quot; paragraphs, which describe what the
+transpiler does now. It is written for readers curious about JavaScript engine internals;
+you do not need any of it to use TJS.</em></p>
+<hr>
+<h2 id="why-native">Why Native?</h2>
+<p>TJS transpiles to standard JavaScript. This works, but it means:</p>
+<ul>
+<li>Type checks are ordinary user code the JIT can&#39;t reason about</li>
+<li>Every validated function calls into a call-stack ring buffer (<code>__tjs.pushStack</code>, and <code>__tjs.popStack</code>)</li>
+<li>Structural comparison (<code>Is()</code>) is a recursive JS function call</li>
+<li>Inline <code>test</code> blocks run via <code>new Function()</code> at transpile time</li>
+<li>The source is parsed twice (TJS parse → emit JS → engine&#39;s JS parse)</li>
+</ul>
+<p>Native engine support would turn TJS&#39;s type examples into <strong>information the JIT can use
+directly</strong>, the same way it already uses hidden classes (the engine&#39;s internal record of
+an object&#39;s property layout) and speculative type profiling, but with declared types
+instead of observed ones.</p>
+<hr>
+<h2 id="the-big-wins">The Big Wins</h2>
+<h3 id="1-function-boundary-validation">1. Function Boundary Validation</h3>
+<p><strong>Today:</strong> TJS emits <code>typeof</code> checks, <code>Number.isInteger()</code> calls and object shape
+validation as inline JS. The JIT treats these as generic user code.</p>
+<p>For this source, where <code>a: 0</code> is an example value (not a TypeScript literal type): it makes
+<code>a</code> a required integer. The return <code>: 0</code> is an example result too, and it is tested (see
+section 4):</p>
+<pre><code class="language-tjs" data-highlighted><span class="token keyword">function</span> <span class="token function">add</span><span class="token punctuation">(</span><span class="token parameter"><span class="token literal-property property">a</span><span class="token operator">:</span> <span class="token number">0</span><span class="token punctuation">,</span> <span class="token literal-property property">b</span><span class="token operator">:</span> <span class="token number">0</span></span><span class="token punctuation">)</span><span class="token operator">:</span> <span class="token number">0</span> <span class="token punctuation">{</span>
+  <span class="token keyword">return</span> a <span class="token operator">+</span> b
+<span class="token punctuation">}</span>
+</code></pre>
+<p><code>tjs emit</code> produces this function (captured 2026-11-06; the full output also carries a
+per-file inline runtime above it and an <code>add.__tjs</code> metadata object below it):</p>
+<pre><code class="language-javascript" data-highlighted><span class="token keyword">function</span> <span class="token function">add</span><span class="token punctuation">(</span><span class="token parameter">a<span class="token punctuation">,</span>b</span><span class="token punctuation">)</span> <span class="token punctuation">{</span>
+  __tjs<span class="token punctuation">.</span><span class="token function">pushStack</span><span class="token punctuation">(</span><span class="token string">'add.tjs:1:add'</span><span class="token punctuation">)</span><span class="token punctuation">;</span>
+  <span class="token keyword">const</span> __cv_a <span class="token operator">=</span> __tjs_rt<span class="token punctuation">.</span><span class="token function">__tv</span><span class="token punctuation">(</span>a<span class="token punctuation">)</span><span class="token punctuation">;</span>
+  <span class="token keyword">if</span> <span class="token punctuation">(</span><span class="token punctuation">(</span><span class="token keyword">typeof</span> __cv_a <span class="token operator">!==</span> <span class="token string">'number'</span> <span class="token operator">||</span> <span class="token operator">!</span>Number<span class="token punctuation">.</span><span class="token function">isInteger</span><span class="token punctuation">(</span>__cv_a<span class="token punctuation">)</span><span class="token punctuation">)</span><span class="token punctuation">)</span> <span class="token punctuation">{</span> <span class="token keyword">return</span> __tjs<span class="token punctuation">.</span><span class="token function">typeError</span><span class="token punctuation">(</span><span class="token string">'add.tjs:1:add.a'</span><span class="token punctuation">,</span> <span class="token string">'integer'</span><span class="token punctuation">,</span> __cv_a<span class="token punctuation">)</span><span class="token punctuation">;</span> <span class="token punctuation">}</span>
+  <span class="token keyword">const</span> __cv_b <span class="token operator">=</span> __tjs_rt<span class="token punctuation">.</span><span class="token function">__tv</span><span class="token punctuation">(</span>b<span class="token punctuation">)</span><span class="token punctuation">;</span>
+  <span class="token keyword">if</span> <span class="token punctuation">(</span><span class="token punctuation">(</span><span class="token keyword">typeof</span> __cv_b <span class="token operator">!==</span> <span class="token string">'number'</span> <span class="token operator">||</span> <span class="token operator">!</span>Number<span class="token punctuation">.</span><span class="token function">isInteger</span><span class="token punctuation">(</span>__cv_b<span class="token punctuation">)</span><span class="token punctuation">)</span><span class="token punctuation">)</span> <span class="token punctuation">{</span> <span class="token keyword">return</span> __tjs<span class="token punctuation">.</span><span class="token function">typeError</span><span class="token punctuation">(</span><span class="token string">'add.tjs:1:add.b'</span><span class="token punctuation">,</span> <span class="token string">'integer'</span><span class="token punctuation">,</span> __cv_b<span class="token punctuation">)</span><span class="token punctuation">;</span> <span class="token punctuation">}</span>
+
+  <span class="token keyword">return</span> a <span class="token operator">+</span> b
+
+  __tjs<span class="token punctuation">.</span><span class="token function">popStack</span><span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token punctuation">;</span>
+<span class="token punctuation">}</span>
+</code></pre>
+<p><code>__tjs</code> and <code>__tjs_rt</code> are the TJS runtime (shared and per-file); <code>__tjs_rt.__tv</code> unwraps a
+tosijs reactive proxy to its value before the check. The trailing <code>popStack()</code> sits after
+the <code>return</code>, so it is never reached: with the per-file inline runtime each call leaves
+its name in the 64-slot ring, and a later error&#39;s call stack lists frames that already
+returned. (The shared runtime records only with <code>configure({ callStacks: true })</code>.) That
+is an emitter defect, not intended behaviour; native stack tracking would not have it.</p>
+<p>The cost of these checks is measured in <a href="../benchmarks.md">benchmarks.md</a> (generated
+2026-08-19): on the simple-arithmetic benchmark the validated (&quot;safe&quot;) version took about
+1.5x as long as the unvalidated baseline, and the unsafe version (<code>function add(! a: 0, b: 0)</code>, where the leading <code>!</code> turns the function&#39;s checks off) about 1.0x. A
+three-function chain took 2.0x, because each function re-validates.</p>
+<p><strong>Native:</strong> Type checks become bytecode-level guards, the mechanism the JIT already uses
+for speculative optimization:</p>
+<ul>
+<li>The guard still runs, because plain JS callers can pass anything. But everything after it can be compiled for integers from the first call, from the declaration rather than from observing 1000 calls. <strong>No warmup period.</strong></li>
+<li>Integer checks use the engine&#39;s internal small-integer (Smi) representation directly, not <code>typeof</code> plus <code>Number.isInteger()</code>.</li>
+<li>Stack tracking disappears: the engine has its own call stack.</li>
+<li>The monadic error return path could be a deopt trap (a bail-out from optimized code to a slower path) rather than a function call, or the engine could build the <code>MonadicError</code> directly without the <code>typeError()</code> indirection.</li>
+</ul>
+<h3 id="2-cross-function-type-propagation">2. Cross-Function Type Propagation</h3>
+<p><strong>Today:</strong> Each function validates its own inputs. A leading <code>!</code> turns off all of a
+function&#39;s checks, but that is a manual decision about which checks are redundant.</p>
+<p><strong>Native:</strong> The engine can <strong>propagate types across call boundaries</strong>:</p>
+<pre><code class="language-tjs" data-highlighted><span class="token keyword">function</span> <span class="token function">add</span><span class="token punctuation">(</span><span class="token parameter"><span class="token literal-property property">a</span><span class="token operator">:</span> <span class="token number">0</span><span class="token punctuation">,</span> <span class="token literal-property property">b</span><span class="token operator">:</span> <span class="token number">0</span></span><span class="token punctuation">)</span><span class="token operator">:</span> <span class="token number">0</span> <span class="token punctuation">{</span>
+  <span class="token keyword">return</span> a <span class="token operator">+</span> b
+<span class="token punctuation">}</span>
+
+<span class="token keyword">function</span> <span class="token function">calc</span><span class="token punctuation">(</span><span class="token parameter"><span class="token literal-property property">a</span><span class="token operator">:</span> <span class="token number">0</span><span class="token punctuation">,</span> <span class="token literal-property property">b</span><span class="token operator">:</span> <span class="token number">0</span></span><span class="token punctuation">)</span><span class="token operator">:</span> <span class="token number">0</span> <span class="token punctuation">{</span>
+  <span class="token keyword">return</span> <span class="token function">add</span><span class="token punctuation">(</span>a<span class="token punctuation">,</span> b<span class="token punctuation">)</span> <span class="token comment">// a and b already passed calc's integer guards</span>
+<span class="token punctuation">}</span>
+</code></pre>
+<p><code>calc</code> passes its own already-checked parameters straight to <code>add</code>, so the engine can prove
+that <code>add</code>&#39;s guards are satisfied on this call and <strong>skip them</strong>.</p>
+<p>A source-level transpiler cannot do this in general, because any caller (including plain
+JS) may call <code>add</code>. The engine can keep two entry points: a guarded one for unknown callers
+and an unguarded one it calls directly when it has proved the arguments&#39; types. That turns
+per-function overhead into per-call-chain overhead: the outermost typed function pays, and
+calls whose argument types are proven skip their guards.</p>
+<p>The call counts in this table are illustrative, not measured. The transpiled checks cannot
+be eliminated by today&#39;s JIT because a failed check returns a value, which is observable
+control flow:</p>
+<table>
+<thead>
+<tr>
+<th>Scenario</th>
+<th>Current (transpiled)</th>
+<th>Native engine</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>First call</td>
+<td>Interpreted, runs typeof checks</td>
+<td>JIT with declared types, no warmup</td>
+</tr>
+<tr>
+<td>Warmup (100-1000 calls)</td>
+<td>JIT profiles, still runs typeof checks</td>
+<td>Already optimized</td>
+</tr>
+<tr>
+<td>Hot (10000+ calls)</td>
+<td>JIT may inline typeof but can&#39;t eliminate</td>
+<td>Guards are internal, may be elided</td>
+</tr>
+<tr>
+<td>Cross-function calls</td>
+<td>Each function re-validates independently</td>
+<td>Types propagate, redundant guards skipped</td>
+</tr>
+</tbody></table>
+<h3 id="3-structural-equality-as-engine-primitive">3. Structural Equality as Engine Primitive</h3>
+<p><strong>Today:</strong> Deep comparison is the <code>Is()</code> / <code>IsNot()</code> function, which recursively walks both
+values. (<code>==</code> in native TJS is not structural: it is <code>===</code> with boxed primitives such as
+<code>new Boolean(false)</code> unwrapped, and <code>null == undefined</code>.) Every <code>Is()</code> call pays function
+call overhead plus property enumeration.</p>
+<p><strong>Native:</strong> The engine has internal knowledge that source-level code doesn&#39;t:</p>
+<ul>
+<li><strong>Hidden class comparison:</strong> If two objects have the same hidden class (same properties in the same order, all primitive values), the engine can compare the stored values directly, close to a byte comparison (<code>memcmp</code>) of the value slots. The comparison stays O(n) in the number of slots, but loses the per-property lookup and call overhead.</li>
+<li><strong>Reference equality fast path:</strong> <code>Is()</code> returns early on identical references, but only after probing both sides for a custom-equality hook and unwrapping boxed primitives. Natively the identity check could come first and skip the call.</li>
+<li><strong>Immutable value interning:</strong> For small objects and arrays that are structurally identical and that the engine can prove are never mutated (frozen, for example), it could intern them (as it does for short strings), making the comparison a pointer check.</li>
+<li><strong>The custom-equality hook as engine trap:</strong> an object can define its own equality with a <code>[Symbol.for(&#39;tjs.equals&#39;)](other) { … }</code> method, which <code>Is()</code> consults before comparing structurally. The engine could recognize it the way it recognizes <code>Symbol.toPrimitive</code>, without the generic property lookup.</li>
+</ul>
+<h3 id="4-inline-tests-as-compilation-assertions">4. Inline Tests as Compilation Assertions</h3>
+<p><strong>Today:</strong> TJS runs <code>test</code> blocks and signature examples at transpile time, executing the
+compiled code via <code>new Function()</code>. The results are reported separately from the emitted
+code.</p>
+<p><strong>Native:</strong> Tests become part of the compilation contract:</p>
+<ul>
+<li><strong>Fail before bytecode:</strong> If a function&#39;s test fails, the engine can refuse to compile it, catching the bug before any user code runs. Running tests on every load would work against the performance case, so this belongs in development or at build/install time, with production loading cached results (next bullet).</li>
+<li><strong>Cached test results:</strong> The engine can key results to source hashes and skip re-running tests for unchanged functions across page loads and process restarts.</li>
+<li><strong>Test results as type hints:</strong> A return example is both the declared result type and a test: <code>function add(a: 2, b: 3): 5</code> runs <code>add(2, 3)</code> and expects exactly <code>5</code>. One passing example proves nothing about other inputs, but it is a hint the JIT could speculate on in callers.</li>
+<li><strong>Assertion-based narrowing:</strong> Tests that assert properties of return values (<code>expect(typeof result.name).toBe(&#39;string&#39;)</code>) give the JIT shape information about the returned object.</li>
+</ul>
+<h3 id="5-wasm-blocks">5. WASM Blocks</h3>
+<p><strong>Today:</strong> a TJS function can contain an inline WebAssembly body, a <code>wasm {}</code> block, with
+its ordinary JS body as the fallback (<a href="../DOCS-WASM.md">DOCS-WASM.md</a>). The blocks are
+compiled at transpile time into one module per file,
+embedded as base64 in the JS output. At load the output decodes it and instantiates it
+synchronously (<code>new WebAssembly.Module</code>), falling back to async
+<code>WebAssembly.instantiate</code> where synchronous compilation is refused (a browser main
+thread with a module over 4KB). Each block keeps its JS fallback if WebAssembly is
+unavailable.</p>
+<p><strong>Native:</strong> The engine could compile WASM blocks in the same pipeline as the JS: no
+base64 encoding and decoding, and no async path. It could also inline across the JS/WASM
+boundary for small functions.</p>
+<hr>
+<h2 id="which-engine">Which Engine?</h2>
+<h3 id="javascriptcore-webkitbun-more-practical">JavaScriptCore (WebKit/Bun): more practical</h3>
+<ul>
+<li><strong>Bun is built on JavaScriptCore</strong>, and Bun&#39;s team maintains patches against it</li>
+<li><strong>JSC&#39;s B3/Air backend</strong> (its lowest optimizing tiers) looks, in our judgment, easier than V8&#39;s optimizing compiler to extend with new type guard primitives</li>
+<li><strong>Slower release cadence</strong> than V8, so a fork is easier to maintain</li>
+</ul>
+<p>In either engine, TJS syntax could be implemented as <strong>desugaring in the parser</strong>
+(rewriting it into equivalent standard AST nodes), keeping changes out of the rest of the
+engine.</p>
+<h3 id="v8-chromenodedeno-more-impact">V8 (Chrome/Node/Deno): more impact</h3>
+<ul>
+<li><strong>Most deployed engine</strong> (Chrome, Node, Deno, Electron)</li>
+<li>Its parser is heavily optimized (lazy parsing, preparsing, parallel compilation), so changes are higher risk</li>
+<li>V8 releases about every four weeks, so maintaining a fork is more work</li>
+</ul>
+<p><strong>Suggested starting point:</strong> JSC via Bun. tjs-lang is developed on Bun and already ships
+a Bun plugin for importing <code>.tjs</code> files (the plugin runs the transpiler; it is not engine
+work), so Bun is the natural first host.</p>
+<p>A native engine would be an accelerator, not a replacement. Browsers, Node and any
+unpatched Bun would still run transpiled output, so the transpiler stays the portable path,
+and native behaviour would have to match it exactly (checked by differential tests against
+transpiled output).</p>
+<hr>
+<h2 id="scope-of-jsc-changes">Scope of JSC Changes</h2>
+<p>These lists cover the main constructs, not every one; <a href="../TJS-SYNTAX.md">TJS-SYNTAX.md</a>
+is the full reference.</p>
+<h3 id="lexer--contextual-keywords">Lexer / contextual keywords</h3>
+<p>TJS syntax would be enabled only for <code>.tjs</code> modules; plain <code>.js</code> parses exactly as today,
+so <code>test</code>, <code>given</code> and the rest stay ordinary identifiers there.</p>
+<ul>
+<li><code>:</code> in parameter and return position (already a valid token; needs context-sensitive handling), plus the <code>:!</code> / <code>:?</code> return markers and <code>!</code> / <code>?</code> parameter markers</li>
+<li><code>Type</code>, <code>Generic</code>, <code>FunctionPredicate</code>, <code>Union</code>, <code>Enum</code> as contextual keywords</li>
+<li><code>extend</code>, <code>given</code>, <code>test</code>, <code>wasm</code> as contextual keywords</li>
+<li><code>const!</code> (compile-time immutability)</li>
+<li><code>TjsStrict</code> / <code>TjsCompat</code> dialect directives (which language a file is)</li>
+</ul>
+<h3 id="parser">Parser</h3>
+<ul>
+<li>Desugar <code>:</code> params to validated parameters (as the transpiler does today)</li>
+<li>Record <code>:</code> return examples as metadata and signature tests</li>
+<li>Desugar <code>Type</code>/<code>Generic</code>/<code>Union</code>/<code>Enum</code> declarations to <code>const</code> plus runtime calls</li>
+<li>Desugar <code>extend</code> blocks (local methods on existing classes, no prototype changes) to <code>.call()</code> rewriting</li>
+<li>Desugar <code>given</code> to <code>switch</code> with explicit breaks</li>
+<li>Desugar <code>wasm {}</code> blocks (or hand them to a WASM compiler)</li>
+<li>Desugar polymorphic functions (several same-name declarations) to a dispatcher plus variants</li>
+</ul>
+<h3 id="bytecode-compiler">Bytecode Compiler</h3>
+<ul>
+<li>Emit type guard bytecodes at function entry instead of <code>typeof</code> check sequences</li>
+<li>Attach type metadata to function objects (replacing the <code>.__tjs</code> property assignment)</li>
+<li>Emit TJS equality bytecodes for <code>==</code> / <code>!=</code> (every <code>.tjs</code> file uses TJS equality)</li>
+</ul>
+<h3 id="jit-dfgftl-jscs-optimizing-tiers">JIT (DFG/FTL, JSC&#39;s optimizing tiers)</h3>
+<ul>
+<li>Use declared types as initial type assumptions (skip profiling warmup)</li>
+<li>Propagate types across call boundaries</li>
+<li>Speed up <code>Is()</code> using hidden class information</li>
+</ul>
+<h3 id="what-stays-untouched">What Stays Untouched</h3>
+<ul>
+<li>Garbage collector</li>
+<li>Object model / hidden classes</li>
+<li>Module loader (TJS keeps ES module semantics)</li>
+<li>Most built-in functions</li>
+<li>Debugger protocol</li>
+</ul>
+<hr>
+<h2 id="a-possible-rollout">A Possible Rollout</h2>
+<p>Each phase would be useful on its own:</p>
+<ol>
+<li><strong>Parser only.</strong> Extend JSC&#39;s parser to understand TJS syntax, desugaring to the same JS the transpiler produces today. No runtime changes. Benefit: one parse, and errors that point at the <code>.tjs</code> source directly, where transpiled output needs source maps to do that.</li>
+<li><strong>Type guards.</strong> Replace the emitted <code>typeof</code> checks with bytecode-level guards. Benefit: warmup-free optimization and cross-function type propagation.</li>
+<li><strong>Structural equality.</strong> Implement <code>Is()</code> / <code>IsNot()</code> as engine primitives using hidden class information.</li>
+<li><strong>Inline tests.</strong> Run tests inside the compilation pipeline. Benefit: compile-time verification, and test results as type hints for the JIT.</li>
+</ol>
+<p>WASM blocks are left out: they already compile at transpile time, so folding them into the
+engine pipeline only saves the base64 step and can wait until the phases above exist.</p>
+<p>Nothing here is scheduled.</p>
+
+  </article>
+  <nav class="doc-nav" aria-label="Documentation">
+  <ul>
+    <li><a class="doc-link" href="../">TJS Platform</a></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-learn-to-program" aria-label="Learn to Program"></button><a class="doc-link" href="../learn-to-program/">Learn to Program</a></div>
+    <ul id="tosi-nav-learn-to-program">
+      <li><a class="doc-link" href="../how-this-book-works/">How This Book Works</a></li>
+      <li><a class="doc-link" href="../hello-screen/">Hello, Screen</a></li>
+      <li><a class="doc-link" href="../values-and-names/">Values and Names</a></li>
+      <li><a class="doc-link" href="../functions/">Functions</a></li>
+      <li><a class="doc-link" href="../checking-your-work/">Checking Your Work</a></li>
+      <li><a class="doc-link" href="../decisions/">Decisions</a></li>
+      <li><a class="doc-link" href="../repetition/">Repetition</a></li>
+      <li><a class="doc-link" href="../lists/">Lists</a></li>
+      <li><a class="doc-link" href="../things-with-parts/">Things with Parts</a></li>
+      <li><a class="doc-link" href="../responding-to-the-reader/">Responding to the Reader</a></li>
+      <li><a class="doc-link" href="../when-things-go-wrong/">When Things Go Wrong</a></li>
+      <li><a class="doc-link" href="../things-that-take-time/">Things That Take Time</a></li>
+      <li><a class="doc-link" href="../a-calculator/">A Calculator</a></li>
+      <li><a class="doc-link" href="../recursion/">Recursion</a></li>
+      <li><a class="doc-link" href="../time-and-events/">Time and Events</a></li>
+      <li><a class="doc-link" href="../tetris/">Tetris</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs" aria-label="TJS: Typed JavaScript"></button><a class="doc-link" href="../tjs/">TJS: Typed JavaScript</a></div>
+    <ul id="tosi-nav-tjs">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-examples" aria-label="TJS Interactive Examples"></button><a class="doc-link" href="../tjs-examples/">TJS Interactive Examples</a></div>
+      <ul id="tosi-nav-tjs-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-featured" aria-label="Featured"></button><a class="doc-link" href="../tjs-featured/">Featured</a></div>
+        <ul id="tosi-nav-tjs-featured">
+          <li><a class="doc-link" href="../wasm-starfield/">Starfield</a></li>
+          <li><a class="doc-link" href="../tjs-grammar-demo/">TJS Grammar Reference</a></li>
+          <li><a class="doc-link" href="../wasm-vector-search/">Vector Search Benchmark</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-basics" aria-label="Basics"></button><a class="doc-link" href="../tjs-basics/">Basics</a></div>
+        <ul id="tosi-nav-tjs-basics">
+          <li><a class="doc-link" href="../hello-tjs/">Hello TJS</a></li>
+          <li><a class="doc-link" href="../required-vs-optional/">Required vs Optional</a></li>
+          <li><a class="doc-link" href="../object-types/">Object Types</a></li>
+          <li><a class="doc-link" href="../array-types/">Array Types</a></li>
+          <li><a class="doc-link" href="../given-dispatch/">Control Flow: given</a></li>
+          <li><a class="doc-link" href="../dictionary-defaults-example/">Dictionary Defaults</a></li>
+          <li><a class="doc-link" href="../const-and-bang/">const! and Bang Access</a></li>
+          <li><a class="doc-link" href="../honest-equality/">Honest Equality</a></li>
+          <li><a class="doc-link" href="../polymorphic-functions/">Polymorphic Functions</a></li>
+          <li><a class="doc-link" href="../js-footgun-fixes/">JS Footgun Fixes</a></li>
+          <li><a class="doc-link" href="../polymorphic-constructors/">Polymorphic Constructors</a></li>
+          <li><a class="doc-link" href="../safety-validation/">Safety &amp; Validation</a></li>
+          <li><a class="doc-link" href="../better-classes/">Better Classes</a></li>
+          <li><a class="doc-link" href="../local-extensions/">Local Class Extensions</a></li>
+          <li><a class="doc-link" href="../safer-code/">What .tjs Refuses</a></li>
+          <li><a class="doc-link" href="../built-in-types/">Built-in Types and Dates</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-patterns" aria-label="Patterns"></button><a class="doc-link" href="../tjs-patterns/">Patterns</a></div>
+        <ul id="tosi-nav-tjs-patterns">
+          <li><a class="doc-link" href="../running-tjs/">Running TJS: Files, the CLI and Bundlers</a></li>
+          <li><a class="doc-link" href="../higher-order-functions/">Higher-Order Functions</a></li>
+          <li><a class="doc-link" href="../async-functions/">Async Functions</a></li>
+          <li><a class="doc-link" href="../error-handling/">Error Handling</a></li>
+          <li><a class="doc-link" href="../error-history/">Flight Recorder</a></li>
+          <li><a class="doc-link" href="../schema-validation/">Types at Runtime</a></li>
+          <li><a class="doc-link" href="../date-formatting-with-import/">Date Formatting (with import)</a></li>
+          <li><a class="doc-link" href="../local-module-imports/">Local Module Imports</a></li>
+          <li><a class="doc-link" href="../lodash-utilities-with-import/">Lodash Utilities (with import)</a></li>
+          <li><a class="doc-link" href="../wasm-basics/">Inline WASM</a></li>
+          <li><a class="doc-link" href="../wasm-simd/">WASM SIMD</a></li>
+          <li><a class="doc-link" href="../wasm-memory/">WASM Memory</a></li>
+          <li><a class="doc-link" href="../wasm-functions/">WASM Functions (reusable kernels)</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-advanced" aria-label="Advanced"></button><a class="doc-link" href="../tjs-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-tjs-advanced">
+          <li><a class="doc-link" href="../the-universal-endpoint/">The Universal Endpoint</a></li>
+          <li><a class="doc-link" href="../inline-tests-test-private-functions/">Inline Tests: Test Private Functions</a></li>
+          <li><a class="doc-link" href="../predicate-types/">Predicate Types</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-fullstack" aria-label="Full Stack"></button><a class="doc-link" href="../tjs-fullstack/">Full Stack</a></div>
+        <ul id="tosi-nav-tjs-fullstack">
+          <li><a class="doc-link" href="../full-stack-demo-user-service/">Full-Stack Demo: User Service</a></li>
+          <li><a class="doc-link" href="../full-stack-demo-client-app/">Full-Stack Demo: Client App</a></li>
+          <li><a class="doc-link" href="../full-stack-demo-todo-api/">Full-Stack Demo: Todo API</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-unbundled" aria-label="Unbundled"></button><a class="doc-link" href="../tjs-unbundled/">Unbundled</a></div>
+        <ul id="tosi-nav-tjs-unbundled">
+          <li><a class="doc-link" href="../react-todo-comparison/">React Todo (Comparison)</a></li>
+          <li><a class="doc-link" href="../tosijs-todo/">tosijs Todo App</a></li>
+          <li><a class="doc-link" href="../cdn-hints/">CDN Hints (overriding the default)</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-wasmlib" aria-label="WASM Libraries"></button><a class="doc-link" href="../tjs-wasmlib/">WASM Libraries</a></div>
+        <ul id="tosi-nav-tjs-wasmlib">
+          <li><a class="doc-link" href="../wasm-library-author/">WASM Library: SIMD Linalg</a></li>
+          <li><a class="doc-link" href="../wasm-library-consumer/">Using a WASM Library</a></li>
+        </ul></li>
+      </ul></li>
+      <li><a class="doc-link" href="../DOCS-TJS/">TJS: Typed JavaScript</a></li>
+      <li><a class="doc-link" href="../TJS-FOR-JS/">TJS for JavaScript Programmers</a></li>
+      <li><a class="doc-link" href="../footguns/">JS Footguns That TJS Quietly Fixes</a></li>
+      <li><a class="doc-link" href="../DOCS-WASM/">WASM in TJS</a></li>
+      <li><a class="doc-link" href="../WASM-QUICKSTART/">WASM Quick Start</a></li>
+      <li><a class="doc-link" href="../playground-imports/">Import Resolver</a></li>
+      <li><a class="doc-link" href="../tosijs-schema/">Context: Working with tosijs-schema</a></li>
+      <li><a class="doc-link" href="../performance/">TJS Performance Guide</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs" aria-label="AJS: Code That Travels to Data"></button><a class="doc-link" href="../ajs/">AJS: Code That Travels to Data</a></div>
+    <ul id="tosi-nav-ajs">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-writing-agents" aria-label="Writing Agents"></button><a class="doc-link" href="../writing-agents/">Writing Agents</a></div>
+      <ul id="tosi-nav-writing-agents">
+        <li><a class="doc-link" href="../ajs-first-agent/">A First Agent</a></li>
+        <li><a class="doc-link" href="../ajs-values/">Values and Expressions</a></li>
+        <li><a class="doc-link" href="../ajs-calling-atoms/">Calling Atoms</a></li>
+        <li><a class="doc-link" href="../ajs-control-flow/">Decisions, Loops and Helpers</a></li>
+        <li><a class="doc-link" href="../ajs-errors/">When Things Fail</a></li>
+        <li><a class="doc-link" href="../ajs-contracts/">Contracts</a></li>
+        <li><a class="doc-link" href="../ajs-limits/">Limits</a></li>
+      </ul></li>
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-examples" aria-label="AJS Examples"></button><a class="doc-link" href="../ajs-examples/">AJS Examples</a></div>
+      <ul id="tosi-nav-ajs-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-featured" aria-label="Start Here: Two AJS Examples"></button><a class="doc-link" href="../ajs-featured/">Start Here: Two AJS Examples</a></div>
+        <ul id="tosi-nav-ajs-featured">
+          <li><a class="doc-link" href="../llm-api-data/">LLM + API Data</a></li>
+          <li><a class="doc-link" href="../fuel-limits/">Fuel Limits</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-basics" aria-label="Basics"></button><a class="doc-link" href="../ajs-basics/">Basics</a></div>
+        <ul id="tosi-nav-ajs-basics">
+          <li><a class="doc-link" href="../hello-world/">Hello World</a></li>
+          <li><a class="doc-link" href="../math-operations/">Math Operations</a></li>
+          <li><a class="doc-link" href="../conditional-logic/">Conditional Logic</a></li>
+          <li><a class="doc-link" href="../loop-filter/">Loop &amp; Filter</a></li>
+          <li><a class="doc-link" href="../string-processing/">String Processing</a></li>
+          <li><a class="doc-link" href="../json-processing/">JSON Processing</a></li>
+          <li><a class="doc-link" href="../ajs-error-handling/">Error Handling</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-api" aria-label="Agents that call APIs"></button><a class="doc-link" href="../ajs-api/">Agents that call APIs</a></div>
+        <ul id="tosi-nav-ajs-api">
+          <li><a class="doc-link" href="../weather-api/">Weather API</a></li>
+          <li><a class="doc-link" href="../itunes-search/">iTunes Search</a></li>
+          <li><a class="doc-link" href="../github-repos/">GitHub Repos</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-llm" aria-label="LLMs"></button><a class="doc-link" href="../ajs-llm/">LLMs</a></div>
+        <ul id="tosi-nav-ajs-llm">
+          <li><a class="doc-link" href="../llm-chat/">LLM Chat</a></li>
+          <li><a class="doc-link" href="../llm-summarizer/">LLM Summarizer</a></li>
+          <li><a class="doc-link" href="../llm-structured-output/">LLM Structured Output</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-advanced" aria-label="Advanced"></button><a class="doc-link" href="../ajs-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-ajs-advanced">
+          <li><a class="doc-link" href="../llm-with-tool/">LLM with Tool</a></li>
+          <li><a class="doc-link" href="../multi-agent-pipeline/">Multi-Agent Pipeline</a></li>
+          <li><a class="doc-link" href="../vision-ocr/">Vision: OCR</a></li>
+          <li><a class="doc-link" href="../vision-classification/">Vision: Classification</a></li>
+          <li><a class="doc-link" href="../llm-code-solver/">LLM Code Solver</a></li>
+          <li><a class="doc-link" href="../llm-code-generator/">LLM Code Generator</a></li>
+        </ul></li>
+      </ul></li>
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-embedding-the-vm" aria-label="Embedding the VM"></button><a class="doc-link" href="../embedding-the-vm/">Embedding the VM</a></div>
+      <ul id="tosi-nav-embedding-the-vm">
+        <li><a class="doc-link" href="../ajs-host/">Embedding the AJS VM</a></li>
+        <li><a class="doc-link" href="../ajs-capabilities/">Capabilities and Custom Atoms</a></li>
+        <li><a class="doc-link" href="../safe-eval/">Safe Eval</a></li>
+        <li><a class="doc-link" href="../ajs-sandbox/">The Sandbox</a></li>
+      </ul></li>
+      <li><a class="doc-link" href="../vm-budgets/">VM budgets: fuel, memory and boundary limits</a></li>
+      <li><a class="doc-link" href="../ajs-native-vm/">AJS Native VM (Rust → wasm): the planned 1.0 VM</a></li>
+      <li><a class="doc-link" href="../pattern/">Pattern: the planned replacement for regex in AJS</a></li>
+      <li><a class="doc-link" href="../universal-endpoint/">The universal endpoint: isomorphic atoms, one security model</a></li>
+      <li><a class="doc-link" href="../runtime/">seq (Sequence)</a></li>
+      <li><a class="doc-link" href="../ajs-llm-prompt/">AJS LLM System Prompt</a></li>
+      <li><a class="doc-link" href="../index/">Store Module</a></li>
+      <li><a class="doc-link" href="../patterns/">AJS Patterns</a></li>
+      <li><a class="doc-link" href="../interface/">Store Interface</a></li>
+      <li><a class="doc-link" href="../memory/">In-Memory Store</a></li>
+      <li><a class="doc-link" href="../indexeddb/">IndexedDB Store</a></li>
+      <li><a class="doc-link" href="../ajs-lean-spec/">A Lean 4 specification of the AJS VM</a></li>
+      <li><a class="doc-link" href="../CONTEXT/">The AJS VM: Technical Context</a></li>
+      <li><a class="doc-link" href="../DOCS-AJS/">The AJS Language</a></li>
+      <li><a class="doc-link" href="../ajs-atoms/">Atom Reference</a></li>
+      <li><a class="doc-link" href="../mlx-setup/">Local models with MLX</a></li>
+      <li><a class="doc-link" href="../lm-studio-setup/">Running a local model (LM Studio)</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-typescript-good-bad-ugly" aria-label="TypeScript: The Good, the Bad, and the Ugly"></button><a class="doc-link" href="../typescript-good-bad-ugly/">TypeScript: The Good, the Bad, and the Ugly</a></div>
+    <ul id="tosi-nav-typescript-good-bad-ugly">
+      <li><a class="doc-link" href="../tjs-vs-typescript/">TJS vs TypeScript vs JavaScript</a></li>
+      <li><a class="doc-link" href="../generic-dts-design/">Generic .d.ts Emission: Design Notes</a></li>
+      <li><a class="doc-link" href="../postmortem-ts-emitter/">Post-mortem: we spent nearly eight months testing TypeScript's compiler</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-TJS-FOR-TS" aria-label="TJS for TypeScript Programmers"></button><a class="doc-link" href="../TJS-FOR-TS/">TJS for TypeScript Programmers</a></div>
+    <ul id="tosi-nav-TJS-FOR-TS">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-examples" aria-label="TypeScript Examples"></button><a class="doc-link" href="../ts-examples/">TypeScript Examples</a></div>
+      <ul id="tosi-nav-ts-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-intro" aria-label="Introduction"></button><a class="doc-link" href="../ts-intro/">Introduction</a></div>
+        <ul id="tosi-nav-ts-intro">
+          <li><a class="doc-link" href="../ts-hello-typescript/">Hello TypeScript</a></li>
+          <li><a class="doc-link" href="../ts-multiple-functions/">Multiple Functions</a></li>
+          <li><a class="doc-link" href="../ts-type-transformation/">Type Transformation</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-validation" aria-label="Validation"></button><a class="doc-link" href="../ts-validation/">Validation</a></div>
+        <ul id="tosi-nav-ts-validation">
+          <li><a class="doc-link" href="../ts-runtime-validation/">Runtime Validation</a></li>
+          <li><a class="doc-link" href="../ts-object-validation/">Object Validation</a></li>
+          <li><a class="doc-link" href="../ts-optional-parameters/">Optional Parameters</a></li>
+          <li><a class="doc-link" href="../ts-embedded-tests/">Embedded Tests</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-patterns" aria-label="Patterns"></button><a class="doc-link" href="../ts-patterns/">Patterns</a></div>
+        <ul id="tosi-nav-ts-patterns">
+          <li><a class="doc-link" href="../ts-array-operations/">Arrays: Checking Every Element</a></li>
+          <li><a class="doc-link" href="../ts-nested-objects/">Nested Objects</a></li>
+          <li><a class="doc-link" href="../ts-union-types/">Union Types</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-advanced" aria-label="Advanced"></button><a class="doc-link" href="../ts-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-ts-advanced">
+          <li><a class="doc-link" href="../ts-generic-functions/">Generic Functions</a></li>
+          <li><a class="doc-link" href="../ts-async-functions/">Async Functions</a></li>
+          <li><a class="doc-link" href="../ts-classes/">Classes</a></li>
+          <li><a class="doc-link" href="../ts-the-full-picture/">The Full Picture: an order handler end to end</a></li>
+        </ul></li>
+      </ul></li>
+      <li><a class="doc-link" href="../ts-converting-a-project/">Converting a TypeScript Project</a></li>
+      <li><a class="doc-link" href="../ts-json-boundary/">Validating JSON at the Boundary</a></li>
+      <li><a class="doc-link" href="../ts-publishing-a-library/">Publishing a TJS Library to TypeScript</a></li>
+      <li><a class="doc-link" href="../ts-from-zod/">Replacing Zod, io-ts and Ajv</a></li>
+      <li><a class="doc-link" href="../ts-build-and-tooling/">Build, CI and Editors</a></li>
+      <li><a class="doc-link" href="../going-back/">Going Back</a></li>
+    </ul></li>
+    <li class="nav-branch -open"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="true" aria-controls="tosi-nav-the-tjs-language" aria-label="The TJS Language"></button><a class="doc-link" href="../the-tjs-language/">The TJS Language</a></div>
+    <ul id="tosi-nav-the-tjs-language">
+      <li><a class="doc-link" href="../why-tjs/">Why TJS</a></li>
+      <li><a class="doc-link" href="../declarations/">Declarations</a></li>
+      <li><a class="doc-link" href="../dictionary-defaults/">Dictionary Defaults</a></li>
+      <li><a class="doc-link" href="../type-identity/">Type identity: who answers "does this value satisfy this type?"</a></li>
+      <li><a class="doc-link" href="../runtime-fusion/">Runtime fusion: what may be shared between TJS modules, and what may not</a></li>
+      <li><a class="doc-link" href="../type-system-north-star/">North star: JSON-Schema + predicates as the single source of truth for types</a></li>
+      <li><a class="doc-link" href="../shared-runtime/">One runtime for many TJS libraries (proposed spike, after 1.0)</a></li>
+      <li><a class="doc-link" href="../predicate-source-format/">The $predicate Source Format</a></li>
+      <li><a class="doc-link" href="../function-predicate-design/">FunctionPredicate: Design Notes</a></li>
+      <li><a class="doc-link" href="../case-study-switch/">Case study: fixing switch</a></li>
+      <li><a class="doc-link" href="../types-by-example/">Types by Example</a></li>
+      <li><a class="doc-link" href="../parser-primitives/">Small parsers for the TJS preprocessor</a></li>
+      <li><a class="doc-link" href="../ambient-contracts/">Ambient Contracts — probe reality, derive verified predicate contracts</a></li>
+      <li><a class="doc-link current" href="../native-engine-integration/" aria-current="page">Native Engine Integration: TJS in V8 or JavaScriptCore</a></li>
+      <li><a class="doc-link" href="../classes-and-dispatch/">Classes and Dispatch</a></li>
+      <li><a class="doc-link" href="../safety-markers/">Safety and Validation</a></li>
+      <li><a class="doc-link" href="../defaults/">Dictionary Defaults</a></li>
+      <li><a class="doc-link" href="../equality/">Equality and the Footguns TJS Removes</a></li>
+      <li><a class="doc-link" href="../errors-as-values/">Errors as Values</a></li>
+      <li><a class="doc-link" href="../testing/">Testing</a></li>
+      <li><a class="doc-link" href="../modules-and-imports/">Modules and Imports</a></li>
+      <li><a class="doc-link" href="../inline-wasm/">Inline WebAssembly</a></li>
+      <li><a class="doc-link" href="../runtime-configuration/">The Runtime</a></li>
+      <li><a class="doc-link" href="../TJS-SYNTAX/">TJS Syntax Reference</a></li>
+      <li><a class="doc-link" href="../PRINCIPLES/">Design Principles &amp; Invariants</a></li>
+    </ul></li>
+    <li><a class="doc-link" href="../for-programmers/">For Programmers</a></li>
+    <li><a class="doc-link" href="../CHANGELOG/">Changelog</a></li>
+    <li><a class="doc-link" href="../PLAN/">TJS Roadmap</a></li>
+    <li><a class="doc-link" href="../ASSUMPTIONS/">Assumptions ledger</a></li>
+    <li><a class="doc-link" href="../MANIFESTO-BUILDER/">Applied Laziness: The "Zero-Infrastructure" Stack</a></li>
+    <li><a class="doc-link" href="../MANIFESTO-ENTERPRISE/">Governance: Safe Execution of Untrusted Logic</a></li>
+    <li><a class="doc-link" href="../benchmarks/">TJS Benchmarks</a></li>
+  </ul>
+  </nav>
+
+  </tosi-doc-system>
+  <script type="module" src="../hydrate-4tnhr4z5.js"></script>
+</body>
+</html>

@@ -1,0 +1,582 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script>
+    document.documentElement.classList.add('tosi-js')
+    document.addEventListener('click', function (e) {
+      if (customElements.get('tosi-doc-system')) return
+      var b = e.target.closest && e.target.closest('.doc-nav .nav-toggle')
+      if (!b) return
+      var open = b.closest('.nav-branch').classList.toggle('-open')
+      b.setAttribute('aria-expanded', String(open))
+    })
+    try {
+      var p = JSON.parse(localStorage.getItem('tosi-doc-system-prefs') || '{}')
+      var t = p.theme || 'system'
+      if (t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches))
+        document.documentElement.classList.add('darkmode')
+      if (p.highContrast) document.documentElement.classList.add('high-contrast')
+      if (p.style && /^[a-z-]+$/.test(p.style))
+        document.documentElement.classList.add('tosi-style-' + p.style)
+    } catch (e) {}
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="doc-system.css?v=5c6405a5c87c" data-tosi-doc-system />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Aleo:ital,wght@0,100..900;1,100..900&amp;family=Spline+Sans+Mono:ital,wght@0,300..700;1,300..700&amp;display=swap" />
+  <title>Local models with MLX — tjs-lang</title>
+  <meta name="description" content="An AJS agent never talks to a model directly. It calls an atom (llmPredict, llmPredictBattery, storeVectorize), and the atom calls a capability the host…" />
+  <link rel="canonical" href="https://tjs.tosijs.net/mlx-setup/" />
+  <link rel="alternate" type="text/markdown" href="index.md" title="Local models with MLX — tjs-lang (markdown)" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="tjs-lang" />
+  <meta property="og:title" content="Local models with MLX — tjs-lang" />
+  <meta property="og:description" content="An AJS agent never talks to a model directly. It calls an atom (llmPredict, llmPredictBattery, storeVectorize), and the atom calls a capability the host…" />
+  <meta property="og:url" content="https://tjs.tosijs.net/mlx-setup/" />
+  <meta property="og:image" content="https://tjs.tosijs.net/tjs-lang-512.png" />
+  <meta property="og:image:width" content="512" />
+  <meta property="og:image:height" content="512" />
+  <meta property="og:image:alt" content="Local models with MLX — tjs-lang" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:image" content="https://tjs.tosijs.net/tjs-lang-512.png" />
+  <meta name="twitter:image:alt" content="Local models with MLX — tjs-lang" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Local models with MLX","description":"An AJS agent never talks to a model directly. It calls an atom (llmPredict, llmPredictBattery, storeVectorize), and the atom calls a capability the host…","url":"https://tjs.tosijs.net/mlx-setup/","inLanguage":"en","image":"https://tjs.tosijs.net/tjs-lang-512.png","dateModified":"2026-11-14T03:46:36+02:00","author":{"@type":"Person","name":"Tonio Loewald"},"isPartOf":{"@type":"WebSite","name":"tjs-lang","url":"https://tjs.tosijs.net/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"AJS: Code That Travels to Data","item":"https://tjs.tosijs.net/ajs/"},{"@type":"ListItem","position":2,"name":"Local models with MLX","item":"https://tjs.tosijs.net/mlx-setup/"}]}</script>
+  <link rel="icon" href="favicon.svg" />
+<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+<meta name="theme-color" content="#3ea9f5" />
+<style>.logo-mark{border-radius:6px;box-shadow:0 0 0 2px #fff}</style><script>globalThis.__TJS_LOCAL_BASE="/tjs/"</script><script>globalThis.__TOSI_EXAMPLE_POLICY="opt-in"</script><script>globalThis.__TOSI_DIALECTS=["ajs"]</script><script>globalThis.__TOSI_IMPORT_RESOLVER={"prefix":"/lib/","workerUrl":"/import-resolver-worker.js","reloadOnFirstInstall":false}</script>
+</head>
+<body>
+  <tosi-doc-system docs="docs.json?v=c6ba1fae5700" config="{&quot;projectName&quot;:&quot;tjs-lang&quot;,&quot;projectLinks&quot;:{&quot;github&quot;:&quot;https://github.com/tonioloewald/tjs-lang&quot;,&quot;npm&quot;:&quot;https://www.npmjs.com/package/tjs-lang&quot;},&quot;logo&quot;:&quot;/favicon.svg&quot;,&quot;bookVolumes&quot;:&quot;/epub-volumes.json&quot;,&quot;ebooks&quot;:[{&quot;title&quot;:&quot;tjs-lang&quot;,&quot;url&quot;:&quot;/tjs-lang.epub&quot;},{&quot;title&quot;:&quot;AJS and Safe Eval&quot;,&quot;url&quot;:&quot;/tjs-lang-ajs.epub&quot;},{&quot;title&quot;:&quot;The TJS Programming Language&quot;,&quot;url&quot;:&quot;/tjs-lang-language.epub&quot;},{&quot;title&quot;:&quot;TypeScript: The Good, the Bad, and the Ugly&quot;,&quot;url&quot;:&quot;/tjs-lang-ts.epub&quot;}]}">
+  <article class="doc-content" data-doc="mlx-setup.md">
+<!--{"parent": "ajs.md", "order": 30}-->
+<!-- TODO review --><h1 id="local-models-with-mlx">Local models with MLX</h1>
+<p>An AJS agent never talks to a model directly. It calls an atom (<code>llmPredict</code>,
+<code>llmPredictBattery</code>, <code>storeVectorize</code>), and the atom calls a capability the host passed to
+<code>vm.run</code>. This chapter sets up a local model server on Apple silicon so those capabilities have
+something real behind them.</p>
+<p>A local model is useful while you build a host or write agents: calls cost nothing, the prompts
+and data never leave your machine, and it works offline. It is also what tjs-lang&#39;s own live
+LLM tests run against.</p>
+<p>The capabilities come from the <strong>batteries</strong> (<code>tjs-lang/batteries</code>, re-exported from
+<code>tjs-lang</code>): an optional module that supplies ready-made LLM, embedding and store capabilities
+(<code>getBatteries()</code>) plus the atoms that read them (<code>batteryAtoms</code>), so a host does not have to
+write its own. The batteries speak plain OpenAI-compatible HTTP to a local server, so which
+server is a configuration choice, not a code change. The intended local backend is <strong>MLX</strong>
+(Apple-silicon native, open source), served by <code>mlx-omni-server</code>. LM Studio works too and is
+covered in <a href="mlx-setup/lm-studio-setup.md">LM Studio setup</a>; use it for vision models and on machines that
+are not Apple silicon.</p>
+<p>The batteries send no API key (no <code>Authorization</code> header), so they cannot talk to a hosted API
+that needs one. To use a hosted model, pass your own <code>llmBattery</code> or <code>llm</code> capability object to
+<code>vm.run</code> instead; the atoms only care that it has the methods they call (see
+<a href="#the-core-llmpredict-atom">The core <code>llmPredict</code> atom</a> for the shape).</p>
+<h2 id="setup">Setup</h2>
+<p>Use <code>mlx-omni-server</code>: the batteries need both chat and embeddings, and it serves both behind
+one OpenAI-compatible API on one port (10240 by default). Verified on macOS 26.5, Apple silicon.</p>
+<p>Run the server in one terminal and leave it running; it stays in the foreground.</p>
+<pre><code class="language-bash" data-highlighted><span class="token comment"># 1. Install. uv manages its own Python, so the system python3 (often Xcode's 3.9,</span>
+<span class="token comment">#    too old for MLX) is neither used nor modified.</span>
+brew <span class="token function">install</span> uv
+uv tool <span class="token function">install</span> mlx-omni-server
+
+<span class="token comment"># 2. Put the server and its `hf` download tool on the PATH. uv installs the server</span>
+<span class="token comment">#    binary in ~/.local/bin, and `hf` only inside the tool's own environment.</span>
+<span class="token builtin class-name">export</span> <span class="token assign-left variable"><span class="token environment constant">PATH</span></span><span class="token operator">=</span><span class="token string">"<span class="token environment constant">$HOME</span>/.local/share/uv/tools/mlx-omni-server/bin:<span class="token environment constant">$HOME</span>/.local/bin:<span class="token environment constant">$PATH</span>"</span>
+
+<span class="token comment"># 3. Download the models first. The server will not fetch them (see gotcha 2).</span>
+hf download mlx-community/Qwen2.5-1.5B-Instruct-4bit   <span class="token comment"># chat,  ~840MB</span>
+hf download mlx-community/bge-small-en-v1.5-bf16       <span class="token comment"># embed, ~65MB</span>
+
+<span class="token comment"># 4. Run the server.</span>
+mlx-omni-server <span class="token parameter variable">--port</span> <span class="token number">10240</span>
+</code></pre>
+<p>Then, in a second terminal (the one that will run your host), point the batteries at the
+server and name both models:</p>
+<pre><code class="language-bash" data-highlighted><span class="token builtin class-name">export</span> <span class="token assign-left variable">TJS_LLM_BASE_URL</span><span class="token operator">=</span>http://localhost:10240/v1
+<span class="token builtin class-name">export</span> <span class="token assign-left variable">TJS_LLM_MODEL</span><span class="token operator">=</span>mlx-community/Qwen2.5-1.5B-Instruct-4bit
+<span class="token builtin class-name">export</span> <span class="token assign-left variable">TJS_EMBEDDING_MODEL</span><span class="token operator">=</span>mlx-community/bge-small-en-v1.5-bf16
+</code></pre>
+<p>The two models above are small enough to run on any Apple-silicon laptop. Any MLX chat or
+embedding model from the <code>mlx-community</code> organisation on Hugging Face can replace them; the
+model id you export is the Hugging Face repo id you downloaded.</p>
+<p>Check the server from the second terminal before involving tjs-lang:</p>
+<pre><code class="language-bash" data-highlighted><span class="token function">curl</span> <span class="token parameter variable">-s</span> http://localhost:10240/v1/chat/completions <span class="token punctuation">\</span>
+  <span class="token parameter variable">-H</span> <span class="token string">'Content-Type: application/json'</span> <span class="token punctuation">\</span>
+  <span class="token parameter variable">-d</span> <span class="token string">'{"model":"mlx-community/Qwen2.5-1.5B-Instruct-4bit",
+       "messages":[{"role":"user","content":"Say hi"}],"max_tokens":10}'</span>
+</code></pre>
+<p>A JSON reply with <code>choices[0].message.content</code> means the server and the model work. The first
+request for a model loads it, so it can take several seconds.</p>
+<h3 id="the-environment-variables">The environment variables</h3>
+<p>The batteries read the first three once, when <code>tjs-lang/batteries</code> is first imported, so set
+them before the host process starts.</p>
+<table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>TJS_LLM_BASE_URL</code></td>
+<td><code>http://localhost:1234/v1</code></td>
+<td>the server&#39;s <code>/v1</code> URL (the default is LM Studio&#39;s port)</td>
+</tr>
+<tr>
+<td><code>TJS_LLM_MODEL</code></td>
+<td>none</td>
+<td>chat model id</td>
+</tr>
+<tr>
+<td><code>TJS_EMBEDDING_MODEL</code></td>
+<td>none</td>
+<td>embedding model id</td>
+</tr>
+<tr>
+<td><code>TJS_CACHE_DIR</code></td>
+<td>OS cache directory</td>
+<td>where the model-audit cache is written</td>
+</tr>
+</tbody></table>
+<p>At startup the batteries run a <strong>model audit</strong>: they ask the server&#39;s <code>/v1/models</code> which models
+it has, probe each one, and pick a chat model and an embedding model. The result is cached on
+disk for 24 hours. When <strong>both</strong> <code>TJS_LLM_MODEL</code> and <code>TJS_EMBEDDING_MODEL</code> are set, the
+batteries use them as given and skip the audit. When only one is set, they audit and add the
+named one to whatever the audit found.</p>
+<p>On <code>mlx-omni-server</code> the audit finds nothing (gotcha 1), so <strong>set both</strong>. With only one set, the
+other kind of call fails: with only <code>TJS_LLM_MODEL</code>, every embed fails with
+<code>No embedding model available.</code>; with only <code>TJS_EMBEDDING_MODEL</code>, every chat call fails with
+<code>No LLM available.</code></p>
+<p><code>TJS_VISION_MODEL</code> also exists, but <code>getBatteries()</code> does not read it; only the vision tests
+and the playground do, and vision does not work on MLX today (see the last section).</p>
+<h2 id="two-gotchas">Two gotchas</h2>
+<p><strong>1. <code>/v1/models</code> returns an empty list, so you must name your models.</strong></p>
+<p><em>Symptom:</em> the server answers the <code>curl</code> check, but every chat call from an agent fails with
+<code>No LLM available.</code> and every embed with <code>No embedding model available.</code> At startup the console
+shows three warnings: <code>⚠️ No embedding model found.</code>, <code>⚠️ No LLM found.</code> and
+<code>⚠️ No LLM with structured output support found.</code>, each followed by
+<code>(set TJS_LLM_MODEL / TJS_EMBEDDING_MODEL if your server does not list models)</code>.</p>
+<p><em>Cause:</em> LM Studio lists the models it has loaded, which is what the audit reads.
+<code>mlx-omni-server</code> loads a model on demand from the id in each request, so it has nothing to
+list and returns <code>{&quot;object&quot;:&quot;list&quot;,&quot;data&quot;:[]}</code>. Filed upstream as
+<a href="https://github.com/madroidmaq/mlx-omni-server/issues/130">mlx-omni-server#130</a>.</p>
+<p><em>Fix:</em> set both <code>TJS_LLM_MODEL</code> and <code>TJS_EMBEDDING_MODEL</code>, then restart the host.</p>
+<p>The same <code>No LLM available.</code> appears when no server is listening at <code>TJS_LLM_BASE_URL</code> at all,
+because the audit finds no models there either (the console then also shows
+<code>❌ Failed to connect to the local LLM server</code>). With both models named there is no audit, so a
+missing server shows up at the first call instead, as
+<code>No local LLM server reachable at http://localhost:10240/v1. Start your backend (MLX: mlx-omni-server, or LM Studio) or set TJS_LLM_BASE_URL.</code>
+Either way, run the <code>curl</code> check above first.</p>
+<p><strong>2. The server does not download models; it serves what is cached.</strong> It loads models with
+Hugging Face&#39;s <code>local_files_only=True</code>, so a model id you have not downloaded fails with
+&quot;outgoing traffic has been disabled&quot;, even on a working connection. Download it with
+<code>hf download &lt;id&gt;</code> (setup step 3; <code>hf</code> is on the <code>PATH</code> only after step 2).</p>
+<p>One environment-specific failure: if <code>pyenv</code> is on your <code>PATH</code> without a usable <code>python</code> shim,
+the server dies at startup with <code>Failed to inspect Python interpreter … pyenv: python: command not found</code>. Put a real Python first on the <code>PATH</code>. The <code>export</code> in setup step 2 does this, since
+the tool&#39;s own environment comes first.</p>
+<h2 id="wiring-it-into-a-vm">Wiring it into a VM</h2>
+<p>None of the code in this section runs on this site: it needs a model server on your machine.</p>
+<p><code>getBatteries()</code> (from <code>tjs-lang</code>) runs the audit, or takes the named models, and returns the
+capabilities the battery atoms read. The audit runs once per process: later calls return the
+same capabilities without asking the server again, so restart the host after you change the
+environment variables or start the server.</p>
+<table>
+<thead>
+<tr>
+<th>Capability key</th>
+<th>Read by</th>
+<th>Contains</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>llmBattery</code></td>
+<td><code>llmPredictBattery</code>, <code>llmVision</code></td>
+<td><code>predict</code> and <code>embed</code></td>
+</tr>
+<tr>
+<td><code>vector</code></td>
+<td><code>storeVectorize</code></td>
+<td><code>embed</code> only</td>
+</tr>
+<tr>
+<td><code>store</code></td>
+<td><code>storeCreateCollection</code>, <code>storeVectorAdd</code>, <code>storeSearch</code>, <code>storeGet</code>, <code>storeSet</code></td>
+<td>a key-value and vector store</td>
+</tr>
+</tbody></table>
+<p>The store is held in memory and is not persisted: its contents are gone when the host process
+exits. It has nothing to do with the model server; <code>getBatteries()</code> returns it whatever server
+you use.</p>
+<p><code>llmBattery</code> and <code>vector</code> are present even when no model was found. Each call then fails at
+run time with the errors in gotcha 1. They are missing (<code>null</code> and <code>undefined</code>) only when local
+endpoints are disabled, on an HTTPS page (see <a href="#browser-hosts">Browser hosts</a>); a battery atom
+then fails with <code>Capability &#39;llmBattery&#39; missing or invalid.</code>, or for <code>storeVectorize</code>,
+<code>Capability &#39;vector&#39; missing. Ensure vector battery is loaded.</code></p>
+<p>All of these failures are ordinary atom errors. Without a <code>try</code>, the run ends with the message
+in <code>run.error</code>. With one, the agent catches it: in AJS the caught value is the message string.</p>
+<p>The battery atoms are not in the core VM; register them with <code>new AgentVM(batteryAtoms)</code>. This
+host runs an agent that asks the chat model a question, then embeds the answer.
+<code>llmPredictBattery</code> returns an OpenAI-style chat message, so the text is in <code>.content</code>:</p>
+<pre><code class="language-javascript" data-highlighted><span class="token keyword">import</span> <span class="token punctuation">{</span> AgentVM<span class="token punctuation">,</span> batteryAtoms<span class="token punctuation">,</span> getBatteries<span class="token punctuation">,</span> transpile <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'tjs-lang'</span>
+
+<span class="token comment">// The agent, as AJS source text.</span>
+<span class="token keyword">const</span> source <span class="token operator">=</span> <span class="token template-string"><span class="token template-punctuation string">`</span><span class="token string">
+function askAndEmbed({ question = 'What is a sandbox, in one sentence?' }) {
+  let reply = llmPredictBattery({
+    system: 'Answer in one short sentence.',
+    user: question,
+  })
+  let vector = storeVectorize({ text: reply.content })
+  return { answer: reply.content, dimensions: vector.length }
+}
+</span><span class="token template-punctuation string">`</span></span>
+
+<span class="token keyword">const</span> vm <span class="token operator">=</span> <span class="token keyword">new</span> <span class="token class-name">AgentVM</span><span class="token punctuation">(</span>batteryAtoms<span class="token punctuation">)</span>
+<span class="token keyword">const</span> batteries <span class="token operator">=</span> <span class="token keyword">await</span> <span class="token function">getBatteries</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+<span class="token keyword">const</span> <span class="token punctuation">{</span> ast <span class="token punctuation">}</span> <span class="token operator">=</span> <span class="token function">transpile</span><span class="token punctuation">(</span>source<span class="token punctuation">,</span> <span class="token punctuation">{</span> <span class="token literal-property property">atoms</span><span class="token operator">:</span> vm<span class="token punctuation">.</span>atoms <span class="token punctuation">}</span><span class="token punctuation">)</span>
+<span class="token keyword">const</span> run <span class="token operator">=</span> <span class="token keyword">await</span> vm<span class="token punctuation">.</span><span class="token function">run</span><span class="token punctuation">(</span>ast<span class="token punctuation">,</span> <span class="token punctuation">{</span><span class="token punctuation">}</span><span class="token punctuation">,</span> <span class="token punctuation">{</span> <span class="token literal-property property">fuel</span><span class="token operator">:</span> <span class="token number">500</span><span class="token punctuation">,</span> <span class="token literal-property property">capabilities</span><span class="token operator">:</span> batteries <span class="token punctuation">}</span><span class="token punctuation">)</span>
+console<span class="token punctuation">.</span><span class="token function">log</span><span class="token punctuation">(</span>run<span class="token punctuation">.</span>error <span class="token operator">?</span> run<span class="token punctuation">.</span>error<span class="token punctuation">.</span>message <span class="token operator">:</span> run<span class="token punctuation">.</span>result<span class="token punctuation">)</span>
+<span class="token comment">// { answer: 'A sandbox is …', dimensions: 384 }</span>
+</code></pre>
+<p><code>bge-small-en-v1.5</code> produces 384-dimensional vectors; the answer text varies from run to run.</p>
+<p>Passing <code>{ atoms: vm.atoms }</code> lets the transpiler check calls to atoms that are not in the core
+set against their declared inputs. Without it, <code>storeVectorize({ txt: reply.content })</code>
+transpiles cleanly and fails only at run time, with
+<code>&#39;storeVectorize&#39;: its input does not have the shape the atom declares</code>. With it, the
+transpiler refuses the source and names the fix:
+<code>&#39;storeVectorize&#39; has no input &#39;txt&#39;. It takes storeVectorize({ text, model }).</code></p>
+<p><strong>Fuel and time.</strong> Fuel counts work, not waiting: <code>llmPredictBattery</code> costs 100 fuel and
+<code>storeVectorize</code> 20, however long the model takes, so 500 leaves room for the rest of the
+agent. Time is limited separately. Each model call has its own timeout (120 seconds for
+<code>llmPredictBattery</code>, <code>llmPredict</code> and <code>llmVision</code>; 60 seconds for <code>storeVectorize</code>), and a run
+with no <code>timeoutMs</code> gets twice the slowest registered atom&#39;s timeout, 240 seconds here. That is
+enough for the first call, which loads the model. Pass a <code>timeoutMs</code> only to lower that limit,
+and leave room for the model load if you do.</p>
+<h3 id="the-core-llmpredict-atom">The core <code>llmPredict</code> atom</h3>
+<p>There are two LLM atoms because they read different capabilities. <code>llmPredictBattery</code> reads
+<code>llmBattery</code>, takes <code>{ system, user }</code> and returns the whole chat message. The core atom
+<code>llmPredict({ prompt })</code> reads <code>llm</code>, a capability any host can supply, and returns a string.
+Use <code>llmPredictBattery</code> with the batteries; use <code>llmPredict</code> when the agent must run on hosts
+that supply only <code>llm</code>.</p>
+<p><code>llm.predict(prompt, options)</code> must return a <strong>string</strong>. <code>getBatteries()</code> does not supply
+<code>llm</code>, so adapt the battery in the host. The battery&#39;s own method is
+<code>llmBattery.predict(system, user)</code>: a system prompt and the user text, returning the chat
+message.</p>
+<pre><code class="language-javascript" data-highlighted><span class="token keyword">const</span> <span class="token punctuation">{</span> llmBattery<span class="token punctuation">,</span> <span class="token operator">...</span>rest <span class="token punctuation">}</span> <span class="token operator">=</span> <span class="token keyword">await</span> <span class="token function">getBatteries</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+<span class="token keyword">const</span> llm <span class="token operator">=</span> llmBattery <span class="token operator">&amp;&amp;</span> <span class="token punctuation">{</span>
+  <span class="token keyword">async</span> <span class="token function">predict</span><span class="token punctuation">(</span><span class="token parameter">prompt</span><span class="token punctuation">)</span> <span class="token punctuation">{</span>
+    <span class="token keyword">const</span> message <span class="token operator">=</span> <span class="token keyword">await</span> llmBattery<span class="token punctuation">.</span><span class="token function">predict</span><span class="token punctuation">(</span><span class="token string">'You are a concise assistant.'</span><span class="token punctuation">,</span> prompt<span class="token punctuation">)</span>
+    <span class="token keyword">return</span> message<span class="token punctuation">.</span>content <span class="token operator">??</span> <span class="token string">''</span>
+  <span class="token punctuation">}</span><span class="token punctuation">,</span>
+<span class="token punctuation">}</span>
+
+<span class="token keyword">const</span> <span class="token punctuation">{</span> ast <span class="token punctuation">}</span> <span class="token operator">=</span> <span class="token function">transpile</span><span class="token punctuation">(</span><span class="token template-string"><span class="token template-punctuation string">`</span><span class="token string">
+function summarize({ text = 'AJS agents run in a fuel-metered sandbox.' }) {
+  let summary = llmPredict({ prompt: 'Summarize in five words: ' + text })
+  return { summary }
+}
+</span><span class="token template-punctuation string">`</span></span><span class="token punctuation">)</span>
+<span class="token keyword">const</span> run <span class="token operator">=</span> <span class="token keyword">await</span> vm<span class="token punctuation">.</span><span class="token function">run</span><span class="token punctuation">(</span>ast<span class="token punctuation">,</span> <span class="token punctuation">{</span><span class="token punctuation">}</span><span class="token punctuation">,</span> <span class="token punctuation">{</span>
+  <span class="token literal-property property">fuel</span><span class="token operator">:</span> <span class="token number">500</span><span class="token punctuation">,</span>
+  <span class="token literal-property property">capabilities</span><span class="token operator">:</span> <span class="token punctuation">{</span> <span class="token operator">...</span>rest<span class="token punctuation">,</span> llmBattery<span class="token punctuation">,</span> llm <span class="token punctuation">}</span><span class="token punctuation">,</span>
+<span class="token punctuation">}</span><span class="token punctuation">)</span>
+</code></pre>
+<p>The agent gets the model&#39;s text back as a string. An adapter that returns the whole message
+object instead fails the atom&#39;s output check (<code>Output validation failed for &#39;llmPredict&#39;</code>).</p>
+<h3 id="browser-hosts">Browser hosts</h3>
+<p>A host running in a web page cannot use <code>getBatteries()</code> with <code>mlx-omni-server</code> as it stands.
+Environment variables are not readable in a browser, so the batteries use the default base URL
+(LM Studio&#39;s port, 1234) and cannot name models, and this server lists none. On an HTTPS page
+the batteries also skip local endpoints entirely, because the browser would block an HTTPS page
+calling a plain-HTTP server. For a browser host, use LM Studio as described in
+<a href="mlx-setup/lm-studio-setup.md#browser-hosts">LM Studio setup</a>, or pass your own capability object. Either
+way, a page calling <code>localhost:10240</code> needs CORS, which <code>mlx-omni-server</code> has off by default:
+start it with <code>--cors-allow-origins=&quot;*&quot;</code> (or the page&#39;s origin).</p>
+<h2 id="running-the-live-llm-tests">Running the live LLM tests</h2>
+<p>This section is for contributors working in the tjs-lang repository; the published package has
+no test scripts.</p>
+<pre><code class="language-bash" data-highlighted>bun run test:llm      <span class="token comment"># live smoke: audit (or named models), one predict, one embed</span>
+</code></pre>
+<p>This is the &quot;our client still works against a real server&quot; test. The HTTP client itself is
+tested without any server (<code>src/batteries/llm-transport.test.ts</code>, an in-process fixture), so
+<code>bun run test:fast</code> needs no MLX install.</p>
+<p><code>bun run test:grok</code> (which measures how often a small model writes valid AJS, and never fails
+the build) can also target this server. Set <code>GROK_MODEL</code> and <code>TJS_LLM_MODEL</code> to the same MLX
+model id: the test runs only if its model is in the batteries&#39; model list, which on this server
+holds only the named models. The default, <code>google/gemma-4-e2b</code>, is an LM Studio id.</p>
+<h2 id="vision-use-lm-studio-for-now">Vision: use LM Studio for now</h2>
+<p>No MLX vision model has worked with these batteries yet. <code>mlx-omni-server</code> rejects the standard
+OpenAI <code>image_url</code> content block
+(<a href="https://github.com/madroidmaq/mlx-omni-server/issues/128">mlx-omni-server#128</a>) and routes only
+the <code>gemma4</code> architecture to its vision backend
+(<a href="https://github.com/madroidmaq/mlx-omni-server/issues/129">#129</a>). The one gemma-4 build tried,
+<code>mlx-community/gemma-4-e2b-it-4bit</code>, failed to load its weights on both <code>mlx-omni-server</code> and
+<code>mlx-openai-server</code>. Run <code>llmVision</code> against LM Studio.</p>
+
+  </article>
+  <nav class="doc-nav" aria-label="Documentation">
+  <ul>
+    <li><a class="doc-link" href="./">TJS Platform</a></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-learn-to-program" aria-label="Learn to Program"></button><a class="doc-link" href="learn-to-program/">Learn to Program</a></div>
+    <ul id="tosi-nav-learn-to-program">
+      <li><a class="doc-link" href="how-this-book-works/">How This Book Works</a></li>
+      <li><a class="doc-link" href="hello-screen/">Hello, Screen</a></li>
+      <li><a class="doc-link" href="values-and-names/">Values and Names</a></li>
+      <li><a class="doc-link" href="functions/">Functions</a></li>
+      <li><a class="doc-link" href="checking-your-work/">Checking Your Work</a></li>
+      <li><a class="doc-link" href="decisions/">Decisions</a></li>
+      <li><a class="doc-link" href="repetition/">Repetition</a></li>
+      <li><a class="doc-link" href="lists/">Lists</a></li>
+      <li><a class="doc-link" href="things-with-parts/">Things with Parts</a></li>
+      <li><a class="doc-link" href="responding-to-the-reader/">Responding to the Reader</a></li>
+      <li><a class="doc-link" href="when-things-go-wrong/">When Things Go Wrong</a></li>
+      <li><a class="doc-link" href="things-that-take-time/">Things That Take Time</a></li>
+      <li><a class="doc-link" href="a-calculator/">A Calculator</a></li>
+      <li><a class="doc-link" href="recursion/">Recursion</a></li>
+      <li><a class="doc-link" href="time-and-events/">Time and Events</a></li>
+      <li><a class="doc-link" href="tetris/">Tetris</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs" aria-label="TJS: Typed JavaScript"></button><a class="doc-link" href="tjs/">TJS: Typed JavaScript</a></div>
+    <ul id="tosi-nav-tjs">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-examples" aria-label="TJS Interactive Examples"></button><a class="doc-link" href="tjs-examples/">TJS Interactive Examples</a></div>
+      <ul id="tosi-nav-tjs-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-featured" aria-label="Featured"></button><a class="doc-link" href="tjs-featured/">Featured</a></div>
+        <ul id="tosi-nav-tjs-featured">
+          <li><a class="doc-link" href="wasm-starfield/">Starfield</a></li>
+          <li><a class="doc-link" href="tjs-grammar-demo/">TJS Grammar Reference</a></li>
+          <li><a class="doc-link" href="wasm-vector-search/">Vector Search Benchmark</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-basics" aria-label="Basics"></button><a class="doc-link" href="tjs-basics/">Basics</a></div>
+        <ul id="tosi-nav-tjs-basics">
+          <li><a class="doc-link" href="hello-tjs/">Hello TJS</a></li>
+          <li><a class="doc-link" href="required-vs-optional/">Required vs Optional</a></li>
+          <li><a class="doc-link" href="object-types/">Object Types</a></li>
+          <li><a class="doc-link" href="array-types/">Array Types</a></li>
+          <li><a class="doc-link" href="given-dispatch/">Control Flow: given</a></li>
+          <li><a class="doc-link" href="dictionary-defaults-example/">Dictionary Defaults</a></li>
+          <li><a class="doc-link" href="const-and-bang/">const! and Bang Access</a></li>
+          <li><a class="doc-link" href="honest-equality/">Honest Equality</a></li>
+          <li><a class="doc-link" href="polymorphic-functions/">Polymorphic Functions</a></li>
+          <li><a class="doc-link" href="js-footgun-fixes/">JS Footgun Fixes</a></li>
+          <li><a class="doc-link" href="polymorphic-constructors/">Polymorphic Constructors</a></li>
+          <li><a class="doc-link" href="safety-validation/">Safety &amp; Validation</a></li>
+          <li><a class="doc-link" href="better-classes/">Better Classes</a></li>
+          <li><a class="doc-link" href="local-extensions/">Local Class Extensions</a></li>
+          <li><a class="doc-link" href="safer-code/">What .tjs Refuses</a></li>
+          <li><a class="doc-link" href="built-in-types/">Built-in Types and Dates</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-patterns" aria-label="Patterns"></button><a class="doc-link" href="tjs-patterns/">Patterns</a></div>
+        <ul id="tosi-nav-tjs-patterns">
+          <li><a class="doc-link" href="running-tjs/">Running TJS: Files, the CLI and Bundlers</a></li>
+          <li><a class="doc-link" href="higher-order-functions/">Higher-Order Functions</a></li>
+          <li><a class="doc-link" href="async-functions/">Async Functions</a></li>
+          <li><a class="doc-link" href="error-handling/">Error Handling</a></li>
+          <li><a class="doc-link" href="error-history/">Flight Recorder</a></li>
+          <li><a class="doc-link" href="schema-validation/">Types at Runtime</a></li>
+          <li><a class="doc-link" href="date-formatting-with-import/">Date Formatting (with import)</a></li>
+          <li><a class="doc-link" href="local-module-imports/">Local Module Imports</a></li>
+          <li><a class="doc-link" href="lodash-utilities-with-import/">Lodash Utilities (with import)</a></li>
+          <li><a class="doc-link" href="wasm-basics/">Inline WASM</a></li>
+          <li><a class="doc-link" href="wasm-simd/">WASM SIMD</a></li>
+          <li><a class="doc-link" href="wasm-memory/">WASM Memory</a></li>
+          <li><a class="doc-link" href="wasm-functions/">WASM Functions (reusable kernels)</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-advanced" aria-label="Advanced"></button><a class="doc-link" href="tjs-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-tjs-advanced">
+          <li><a class="doc-link" href="the-universal-endpoint/">The Universal Endpoint</a></li>
+          <li><a class="doc-link" href="inline-tests-test-private-functions/">Inline Tests: Test Private Functions</a></li>
+          <li><a class="doc-link" href="predicate-types/">Predicate Types</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-fullstack" aria-label="Full Stack"></button><a class="doc-link" href="tjs-fullstack/">Full Stack</a></div>
+        <ul id="tosi-nav-tjs-fullstack">
+          <li><a class="doc-link" href="full-stack-demo-user-service/">Full-Stack Demo: User Service</a></li>
+          <li><a class="doc-link" href="full-stack-demo-client-app/">Full-Stack Demo: Client App</a></li>
+          <li><a class="doc-link" href="full-stack-demo-todo-api/">Full-Stack Demo: Todo API</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-unbundled" aria-label="Unbundled"></button><a class="doc-link" href="tjs-unbundled/">Unbundled</a></div>
+        <ul id="tosi-nav-tjs-unbundled">
+          <li><a class="doc-link" href="react-todo-comparison/">React Todo (Comparison)</a></li>
+          <li><a class="doc-link" href="tosijs-todo/">tosijs Todo App</a></li>
+          <li><a class="doc-link" href="cdn-hints/">CDN Hints (overriding the default)</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-wasmlib" aria-label="WASM Libraries"></button><a class="doc-link" href="tjs-wasmlib/">WASM Libraries</a></div>
+        <ul id="tosi-nav-tjs-wasmlib">
+          <li><a class="doc-link" href="wasm-library-author/">WASM Library: SIMD Linalg</a></li>
+          <li><a class="doc-link" href="wasm-library-consumer/">Using a WASM Library</a></li>
+        </ul></li>
+      </ul></li>
+      <li><a class="doc-link" href="DOCS-TJS/">TJS: Typed JavaScript</a></li>
+      <li><a class="doc-link" href="TJS-FOR-JS/">TJS for JavaScript Programmers</a></li>
+      <li><a class="doc-link" href="footguns/">JS Footguns That TJS Quietly Fixes</a></li>
+      <li><a class="doc-link" href="DOCS-WASM/">WASM in TJS</a></li>
+      <li><a class="doc-link" href="WASM-QUICKSTART/">WASM Quick Start</a></li>
+      <li><a class="doc-link" href="playground-imports/">Import Resolver</a></li>
+      <li><a class="doc-link" href="tosijs-schema/">Context: Working with tosijs-schema</a></li>
+      <li><a class="doc-link" href="performance/">TJS Performance Guide</a></li>
+    </ul></li>
+    <li class="nav-branch -open"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="true" aria-controls="tosi-nav-ajs" aria-label="AJS: Code That Travels to Data"></button><a class="doc-link" href="ajs/">AJS: Code That Travels to Data</a></div>
+    <ul id="tosi-nav-ajs">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-writing-agents" aria-label="Writing Agents"></button><a class="doc-link" href="writing-agents/">Writing Agents</a></div>
+      <ul id="tosi-nav-writing-agents">
+        <li><a class="doc-link" href="ajs-first-agent/">A First Agent</a></li>
+        <li><a class="doc-link" href="ajs-values/">Values and Expressions</a></li>
+        <li><a class="doc-link" href="ajs-calling-atoms/">Calling Atoms</a></li>
+        <li><a class="doc-link" href="ajs-control-flow/">Decisions, Loops and Helpers</a></li>
+        <li><a class="doc-link" href="ajs-errors/">When Things Fail</a></li>
+        <li><a class="doc-link" href="ajs-contracts/">Contracts</a></li>
+        <li><a class="doc-link" href="ajs-limits/">Limits</a></li>
+      </ul></li>
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-examples" aria-label="AJS Examples"></button><a class="doc-link" href="ajs-examples/">AJS Examples</a></div>
+      <ul id="tosi-nav-ajs-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-featured" aria-label="Start Here: Two AJS Examples"></button><a class="doc-link" href="ajs-featured/">Start Here: Two AJS Examples</a></div>
+        <ul id="tosi-nav-ajs-featured">
+          <li><a class="doc-link" href="llm-api-data/">LLM + API Data</a></li>
+          <li><a class="doc-link" href="fuel-limits/">Fuel Limits</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-basics" aria-label="Basics"></button><a class="doc-link" href="ajs-basics/">Basics</a></div>
+        <ul id="tosi-nav-ajs-basics">
+          <li><a class="doc-link" href="hello-world/">Hello World</a></li>
+          <li><a class="doc-link" href="math-operations/">Math Operations</a></li>
+          <li><a class="doc-link" href="conditional-logic/">Conditional Logic</a></li>
+          <li><a class="doc-link" href="loop-filter/">Loop &amp; Filter</a></li>
+          <li><a class="doc-link" href="string-processing/">String Processing</a></li>
+          <li><a class="doc-link" href="json-processing/">JSON Processing</a></li>
+          <li><a class="doc-link" href="ajs-error-handling/">Error Handling</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-api" aria-label="Agents that call APIs"></button><a class="doc-link" href="ajs-api/">Agents that call APIs</a></div>
+        <ul id="tosi-nav-ajs-api">
+          <li><a class="doc-link" href="weather-api/">Weather API</a></li>
+          <li><a class="doc-link" href="itunes-search/">iTunes Search</a></li>
+          <li><a class="doc-link" href="github-repos/">GitHub Repos</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-llm" aria-label="LLMs"></button><a class="doc-link" href="ajs-llm/">LLMs</a></div>
+        <ul id="tosi-nav-ajs-llm">
+          <li><a class="doc-link" href="llm-chat/">LLM Chat</a></li>
+          <li><a class="doc-link" href="llm-summarizer/">LLM Summarizer</a></li>
+          <li><a class="doc-link" href="llm-structured-output/">LLM Structured Output</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-advanced" aria-label="Advanced"></button><a class="doc-link" href="ajs-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-ajs-advanced">
+          <li><a class="doc-link" href="llm-with-tool/">LLM with Tool</a></li>
+          <li><a class="doc-link" href="multi-agent-pipeline/">Multi-Agent Pipeline</a></li>
+          <li><a class="doc-link" href="vision-ocr/">Vision: OCR</a></li>
+          <li><a class="doc-link" href="vision-classification/">Vision: Classification</a></li>
+          <li><a class="doc-link" href="llm-code-solver/">LLM Code Solver</a></li>
+          <li><a class="doc-link" href="llm-code-generator/">LLM Code Generator</a></li>
+        </ul></li>
+      </ul></li>
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-embedding-the-vm" aria-label="Embedding the VM"></button><a class="doc-link" href="embedding-the-vm/">Embedding the VM</a></div>
+      <ul id="tosi-nav-embedding-the-vm">
+        <li><a class="doc-link" href="ajs-host/">Embedding the AJS VM</a></li>
+        <li><a class="doc-link" href="ajs-capabilities/">Capabilities and Custom Atoms</a></li>
+        <li><a class="doc-link" href="safe-eval/">Safe Eval</a></li>
+        <li><a class="doc-link" href="ajs-sandbox/">The Sandbox</a></li>
+      </ul></li>
+      <li><a class="doc-link" href="vm-budgets/">VM budgets: fuel, memory and boundary limits</a></li>
+      <li><a class="doc-link" href="ajs-native-vm/">AJS Native VM (Rust → wasm): the planned 1.0 VM</a></li>
+      <li><a class="doc-link" href="pattern/">Pattern: the planned replacement for regex in AJS</a></li>
+      <li><a class="doc-link" href="universal-endpoint/">The universal endpoint: isomorphic atoms, one security model</a></li>
+      <li><a class="doc-link" href="runtime/">seq (Sequence)</a></li>
+      <li><a class="doc-link" href="ajs-llm-prompt/">AJS LLM System Prompt</a></li>
+      <li><a class="doc-link" href="index/">Store Module</a></li>
+      <li><a class="doc-link" href="patterns/">AJS Patterns</a></li>
+      <li><a class="doc-link" href="interface/">Store Interface</a></li>
+      <li><a class="doc-link" href="memory/">In-Memory Store</a></li>
+      <li><a class="doc-link" href="indexeddb/">IndexedDB Store</a></li>
+      <li><a class="doc-link" href="ajs-lean-spec/">A Lean 4 specification of the AJS VM</a></li>
+      <li><a class="doc-link" href="CONTEXT/">The AJS VM: Technical Context</a></li>
+      <li><a class="doc-link" href="DOCS-AJS/">The AJS Language</a></li>
+      <li><a class="doc-link" href="ajs-atoms/">Atom Reference</a></li>
+      <li><a class="doc-link current" href="mlx-setup/" aria-current="page">Local models with MLX</a></li>
+      <li><a class="doc-link" href="lm-studio-setup/">Running a local model (LM Studio)</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-typescript-good-bad-ugly" aria-label="TypeScript: The Good, the Bad, and the Ugly"></button><a class="doc-link" href="typescript-good-bad-ugly/">TypeScript: The Good, the Bad, and the Ugly</a></div>
+    <ul id="tosi-nav-typescript-good-bad-ugly">
+      <li><a class="doc-link" href="tjs-vs-typescript/">TJS vs TypeScript vs JavaScript</a></li>
+      <li><a class="doc-link" href="generic-dts-design/">Generic .d.ts Emission: Design Notes</a></li>
+      <li><a class="doc-link" href="postmortem-ts-emitter/">Post-mortem: we spent nearly eight months testing TypeScript's compiler</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-TJS-FOR-TS" aria-label="TJS for TypeScript Programmers"></button><a class="doc-link" href="TJS-FOR-TS/">TJS for TypeScript Programmers</a></div>
+    <ul id="tosi-nav-TJS-FOR-TS">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-examples" aria-label="TypeScript Examples"></button><a class="doc-link" href="ts-examples/">TypeScript Examples</a></div>
+      <ul id="tosi-nav-ts-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-intro" aria-label="Introduction"></button><a class="doc-link" href="ts-intro/">Introduction</a></div>
+        <ul id="tosi-nav-ts-intro">
+          <li><a class="doc-link" href="ts-hello-typescript/">Hello TypeScript</a></li>
+          <li><a class="doc-link" href="ts-multiple-functions/">Multiple Functions</a></li>
+          <li><a class="doc-link" href="ts-type-transformation/">Type Transformation</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-validation" aria-label="Validation"></button><a class="doc-link" href="ts-validation/">Validation</a></div>
+        <ul id="tosi-nav-ts-validation">
+          <li><a class="doc-link" href="ts-runtime-validation/">Runtime Validation</a></li>
+          <li><a class="doc-link" href="ts-object-validation/">Object Validation</a></li>
+          <li><a class="doc-link" href="ts-optional-parameters/">Optional Parameters</a></li>
+          <li><a class="doc-link" href="ts-embedded-tests/">Embedded Tests</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-patterns" aria-label="Patterns"></button><a class="doc-link" href="ts-patterns/">Patterns</a></div>
+        <ul id="tosi-nav-ts-patterns">
+          <li><a class="doc-link" href="ts-array-operations/">Arrays: Checking Every Element</a></li>
+          <li><a class="doc-link" href="ts-nested-objects/">Nested Objects</a></li>
+          <li><a class="doc-link" href="ts-union-types/">Union Types</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-advanced" aria-label="Advanced"></button><a class="doc-link" href="ts-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-ts-advanced">
+          <li><a class="doc-link" href="ts-generic-functions/">Generic Functions</a></li>
+          <li><a class="doc-link" href="ts-async-functions/">Async Functions</a></li>
+          <li><a class="doc-link" href="ts-classes/">Classes</a></li>
+          <li><a class="doc-link" href="ts-the-full-picture/">The Full Picture: an order handler end to end</a></li>
+        </ul></li>
+      </ul></li>
+      <li><a class="doc-link" href="ts-converting-a-project/">Converting a TypeScript Project</a></li>
+      <li><a class="doc-link" href="ts-json-boundary/">Validating JSON at the Boundary</a></li>
+      <li><a class="doc-link" href="ts-publishing-a-library/">Publishing a TJS Library to TypeScript</a></li>
+      <li><a class="doc-link" href="ts-from-zod/">Replacing Zod, io-ts and Ajv</a></li>
+      <li><a class="doc-link" href="ts-build-and-tooling/">Build, CI and Editors</a></li>
+      <li><a class="doc-link" href="going-back/">Going Back</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-the-tjs-language" aria-label="The TJS Language"></button><a class="doc-link" href="the-tjs-language/">The TJS Language</a></div>
+    <ul id="tosi-nav-the-tjs-language">
+      <li><a class="doc-link" href="why-tjs/">Why TJS</a></li>
+      <li><a class="doc-link" href="declarations/">Declarations</a></li>
+      <li><a class="doc-link" href="dictionary-defaults/">Dictionary Defaults</a></li>
+      <li><a class="doc-link" href="type-identity/">Type identity: who answers "does this value satisfy this type?"</a></li>
+      <li><a class="doc-link" href="runtime-fusion/">Runtime fusion: what may be shared between TJS modules, and what may not</a></li>
+      <li><a class="doc-link" href="type-system-north-star/">North star: JSON-Schema + predicates as the single source of truth for types</a></li>
+      <li><a class="doc-link" href="shared-runtime/">One runtime for many TJS libraries (proposed spike, after 1.0)</a></li>
+      <li><a class="doc-link" href="predicate-source-format/">The $predicate Source Format</a></li>
+      <li><a class="doc-link" href="function-predicate-design/">FunctionPredicate: Design Notes</a></li>
+      <li><a class="doc-link" href="case-study-switch/">Case study: fixing switch</a></li>
+      <li><a class="doc-link" href="types-by-example/">Types by Example</a></li>
+      <li><a class="doc-link" href="parser-primitives/">Small parsers for the TJS preprocessor</a></li>
+      <li><a class="doc-link" href="ambient-contracts/">Ambient Contracts — probe reality, derive verified predicate contracts</a></li>
+      <li><a class="doc-link" href="native-engine-integration/">Native Engine Integration: TJS in V8 or JavaScriptCore</a></li>
+      <li><a class="doc-link" href="classes-and-dispatch/">Classes and Dispatch</a></li>
+      <li><a class="doc-link" href="safety-markers/">Safety and Validation</a></li>
+      <li><a class="doc-link" href="defaults/">Dictionary Defaults</a></li>
+      <li><a class="doc-link" href="equality/">Equality and the Footguns TJS Removes</a></li>
+      <li><a class="doc-link" href="errors-as-values/">Errors as Values</a></li>
+      <li><a class="doc-link" href="testing/">Testing</a></li>
+      <li><a class="doc-link" href="modules-and-imports/">Modules and Imports</a></li>
+      <li><a class="doc-link" href="inline-wasm/">Inline WebAssembly</a></li>
+      <li><a class="doc-link" href="runtime-configuration/">The Runtime</a></li>
+      <li><a class="doc-link" href="TJS-SYNTAX/">TJS Syntax Reference</a></li>
+      <li><a class="doc-link" href="PRINCIPLES/">Design Principles &amp; Invariants</a></li>
+    </ul></li>
+    <li><a class="doc-link" href="for-programmers/">For Programmers</a></li>
+    <li><a class="doc-link" href="CHANGELOG/">Changelog</a></li>
+    <li><a class="doc-link" href="PLAN/">TJS Roadmap</a></li>
+    <li><a class="doc-link" href="ASSUMPTIONS/">Assumptions ledger</a></li>
+    <li><a class="doc-link" href="MANIFESTO-BUILDER/">Applied Laziness: The "Zero-Infrastructure" Stack</a></li>
+    <li><a class="doc-link" href="MANIFESTO-ENTERPRISE/">Governance: Safe Execution of Untrusted Logic</a></li>
+    <li><a class="doc-link" href="benchmarks/">TJS Benchmarks</a></li>
+  </ul>
+  </nav>
+
+  </tosi-doc-system>
+  <script type="module" src="hydrate-4tnhr4z5.js"></script>
+</body>
+</html>

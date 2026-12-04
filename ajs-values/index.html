@@ -1,0 +1,848 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script>
+    document.documentElement.classList.add('tosi-js')
+    document.addEventListener('click', function (e) {
+      if (customElements.get('tosi-doc-system')) return
+      var b = e.target.closest && e.target.closest('.doc-nav .nav-toggle')
+      if (!b) return
+      var open = b.closest('.nav-branch').classList.toggle('-open')
+      b.setAttribute('aria-expanded', String(open))
+    })
+    try {
+      var p = JSON.parse(localStorage.getItem('tosi-doc-system-prefs') || '{}')
+      var t = p.theme || 'system'
+      if (t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches))
+        document.documentElement.classList.add('darkmode')
+      if (p.highContrast) document.documentElement.classList.add('high-contrast')
+      if (p.style && /^[a-z-]+$/.test(p.style))
+        document.documentElement.classList.add('tosi-style-' + p.style)
+    } catch (e) {}
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="../doc-system.css?v=5c6405a5c87c" data-tosi-doc-system />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Aleo:ital,wght@0,100..900;1,100..900&amp;family=Spline+Sans+Mono:ital,wght@0,300..700;1,300..700&amp;display=swap" />
+  <title>Values and Expressions — tjs-lang</title>
+  <meta name="description" content="AJS is a JavaScript subset. At the level of a single expression it reads like the JavaScript you know: let and const, arithmetic, comparisons, template…" />
+  <link rel="canonical" href="https://tjs.tosijs.net/ajs-values/" />
+  <link rel="alternate" type="text/markdown" href="index.md" title="Values and Expressions — tjs-lang (markdown)" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="tjs-lang" />
+  <meta property="og:title" content="Values and Expressions — tjs-lang" />
+  <meta property="og:description" content="AJS is a JavaScript subset. At the level of a single expression it reads like the JavaScript you know: let and const, arithmetic, comparisons, template…" />
+  <meta property="og:url" content="https://tjs.tosijs.net/ajs-values/" />
+  <meta property="og:image" content="https://tjs.tosijs.net/tjs-lang-512.png" />
+  <meta property="og:image:width" content="512" />
+  <meta property="og:image:height" content="512" />
+  <meta property="og:image:alt" content="Values and Expressions — tjs-lang" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:image" content="https://tjs.tosijs.net/tjs-lang-512.png" />
+  <meta name="twitter:image:alt" content="Values and Expressions — tjs-lang" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Values and Expressions","description":"AJS is a JavaScript subset. At the level of a single expression it reads like the JavaScript you know: let and const, arithmetic, comparisons, template…","url":"https://tjs.tosijs.net/ajs-values/","inLanguage":"en","image":"https://tjs.tosijs.net/tjs-lang-512.png","dateModified":"2026-11-14T10:16:59+02:00","author":{"@type":"Person","name":"Tonio Loewald"},"isPartOf":{"@type":"WebSite","name":"tjs-lang","url":"https://tjs.tosijs.net/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"AJS: Code That Travels to Data","item":"https://tjs.tosijs.net/ajs/"},{"@type":"ListItem","position":2,"name":"Writing Agents","item":"https://tjs.tosijs.net/writing-agents/"},{"@type":"ListItem","position":3,"name":"Values and Expressions","item":"https://tjs.tosijs.net/ajs-values/"}]}</script>
+  <link rel="icon" href="../favicon.svg" />
+<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+<meta name="theme-color" content="#3ea9f5" />
+<style>.logo-mark{border-radius:6px;box-shadow:0 0 0 2px #fff}</style><script>globalThis.__TJS_LOCAL_BASE="/tjs/"</script><script>globalThis.__TOSI_EXAMPLE_POLICY="opt-in"</script><script>globalThis.__TOSI_DIALECTS=["ajs"]</script><script>globalThis.__TOSI_IMPORT_RESOLVER={"prefix":"/lib/","workerUrl":"/import-resolver-worker.js","reloadOnFirstInstall":false}</script>
+</head>
+<body>
+  <tosi-doc-system docs="../docs.json?v=c6ba1fae5700" config="{&quot;projectName&quot;:&quot;tjs-lang&quot;,&quot;projectLinks&quot;:{&quot;github&quot;:&quot;https://github.com/tonioloewald/tjs-lang&quot;,&quot;npm&quot;:&quot;https://www.npmjs.com/package/tjs-lang&quot;},&quot;logo&quot;:&quot;/favicon.svg&quot;,&quot;bookVolumes&quot;:&quot;/epub-volumes.json&quot;,&quot;ebooks&quot;:[{&quot;title&quot;:&quot;tjs-lang&quot;,&quot;url&quot;:&quot;/tjs-lang.epub&quot;},{&quot;title&quot;:&quot;AJS and Safe Eval&quot;,&quot;url&quot;:&quot;/tjs-lang-ajs.epub&quot;},{&quot;title&quot;:&quot;The TJS Programming Language&quot;,&quot;url&quot;:&quot;/tjs-lang-language.epub&quot;},{&quot;title&quot;:&quot;TypeScript: The Good, the Bad, and the Ugly&quot;,&quot;url&quot;:&quot;/tjs-lang-ts.epub&quot;}]}">
+  <article class="doc-content" data-doc="ajs-values.md">
+<!--{"parent": "writing-agents.md", "order": 2}-->
+<!-- TODO review --><h1 id="values-and-expressions">Values and Expressions</h1>
+<p>AJS is a JavaScript subset. At the level of a single expression it reads like the JavaScript you
+know: <code>let</code> and <code>const</code>, arithmetic, comparisons, template strings, <code>trim</code> and <code>slice</code> and
+<code>push</code>. This chapter covers what a value can be, how variables and assignment work, and which
+operators, methods and builtins exist.</p>
+<p>Three differences from JavaScript matter most, and each has its own section:</p>
+<ul>
+<li><strong>An object or array is never converted to a primitive behind your back.</strong> <code>&#39;tags: &#39; + tags</code>
+is an error, not <code>&#39;tags: a,b&#39;</code>. See <a href="#no-hidden-conversions">No hidden conversions</a>.</li>
+<li><strong>You cannot write into an object or array.</strong> <code>o.a = 1</code> and <code>xs[0] = v</code> are refused; you
+build a new value instead. See <a href="#assignment-writes-a-variable-never-a-member">Assignment</a>.</li>
+<li><strong>Reading a member never throws.</strong> <code>user.address.city</code> with no address gives <code>undefined</code>. See
+<a href="#member-access-is-null-safe">Member access is null-safe</a>.</li>
+</ul>
+<p>Smaller differences (no <code>new</code>, a closed list of methods, a 1-based month) are flagged where they
+come up, and the <a href="#refused-and-what-to-write-instead">last table</a> collects them.</p>
+<p>Every runnable example is a small agent. It takes no input (or uses the defaults it declares)
+and returns an object, so running it shows you the values. Snippets in a plain <code>javascript</code>
+block are fragments, usually code AJS refuses; they are there to read, not to run.</p>
+<p><strong>Refused</strong> in this chapter always says when: <strong>at transpile time</strong> means the agent never
+starts and the error points at the line; <strong>when the line runs</strong> means the agent starts and fails
+at that line, as an ordinary error a <code>try</code> can catch (<a href="/ajs-errors/">When Things Fail</a>).</p>
+<h2 id="values-are-data">Values are data</h2>
+<p>A value in AJS is data: a number, a string, a boolean, <code>null</code> or <code>undefined</code>, an array, or a
+plain object. Sets and dates are data too.</p>
+<pre data-example-mode="inline"><code class="language-ajs">function values() {
+  const count = 3
+  const price = 2.5
+  const name = &#39;Ada&#39;
+  const active = true
+  const nothing = null
+  const tags = [&#39;new&#39;, &#39;sale&#39;]
+  const item = { name, price, tags }
+  const unique = Set([&#39;a&#39;, &#39;b&#39;, &#39;a&#39;])
+  const when = Date(&#39;2024-01-15T10:00:00Z&#39;)
+  return { count, price, name, active, nothing, tags, item, unique, when }
+}
+</code></pre>
+<p><code>unique</code> comes back as <code>[&#39;a&#39;, &#39;b&#39;]</code>: a set <strong>is</strong> an array of its items. <code>when</code> comes back as a
+plain object of UTC fields, starting <code>{ value: &#39;2024-01-15T10:00:00.000Z&#39;, timestamp: 1705312800000, year: 2024, month: 1, … }</code>. While the agent runs, the VM remembers that these
+values are a set and a date and gives them methods; see <a href="#set">Set</a> and <a href="#date">Date</a> below.</p>
+<p>Two details about the empty values:</p>
+<ul>
+<li>A <code>let x</code> with no value starts as <code>null</code>, not <code>undefined</code> as in JavaScript.</li>
+<li>A result field whose value is <code>undefined</code> is <strong>left out</strong> of what the host receives, as
+<code>JSON.stringify</code> would leave it out; an <code>undefined</code> inside an array becomes <code>null</code>.</li>
+</ul>
+<p>A function or a namespace is never a value. You call it; you cannot hold it. Each of these is
+refused at transpile time:</p>
+<pre><code class="language-javascript" data-highlighted><span class="token keyword">const</span> m <span class="token operator">=</span> Math              <span class="token comment">// a builtin namespace is not a value</span>
+<span class="token keyword">const</span> f <span class="token operator">=</span> text<span class="token punctuation">.</span>trim         <span class="token comment">// 'trim' is a method: call it, text.trim()</span>
+items<span class="token punctuation">.</span><span class="token function">map</span><span class="token punctuation">(</span>parseInt<span class="token punctuation">)</span>         <span class="token comment">// pass an arrow: items.map((x) => parseInt(x))</span>
+</code></pre>
+<p>The last one fails with <code>Method &#39;map&#39; is not available in AsyncJS</code>, which reads as if <code>map</code> did
+not exist. It does; the message means &quot;pass an arrow, not a function name&quot;.</p>
+<p>The reason for the rule: everything an agent holds can be copied, printed and counted against
+the run&#39;s budgets, and a function can be none of those. (Every run has a budget for work,
+called fuel, and one for memory; the VM charges each operation against them before doing it.
+<a href="/ajs-first-agent/#running-it-from-a-host">Your First Agent</a> introduced fuel, and
+<a href="/ajs-limits/">Limits</a> covers the budgets.)</p>
+<h2 id="no-hidden-conversions">No hidden conversions</h2>
+<p>This is the main difference from JavaScript. In JavaScript, <code>&#39;tags: &#39; + tags</code> with an array
+quietly calls the array&#39;s <code>toString</code> and gives <code>&#39;tags: a,b&#39;</code>. In AJS the same line is an error.
+So are these:</p>
+<pre><code class="language-javascript" data-highlighted><span class="token string">'tags: '</span> <span class="token operator">+</span> tags      <span class="token comment">// '+' needs a string, number, boolean or null, not an array</span>
+<span class="token template-string"><span class="token template-punctuation string">`</span><span class="token string">tags: </span><span class="token interpolation"><span class="token interpolation-punctuation punctuation">${</span>tags<span class="token interpolation-punctuation punctuation">}</span></span><span class="token template-punctuation string">`</span></span>      <span class="token comment">// the same error, also naming '+'</span>
+tags <span class="token operator">&lt;</span> <span class="token number">5</span>             <span class="token comment">// '&lt;' needs a string, number, boolean or null, not an array</span>
+obj<span class="token punctuation">[</span>tags<span class="token punctuation">]</span>            <span class="token comment">// a computed key needs a string, number, boolean or null, not an array</span>
+Math<span class="token punctuation">.</span><span class="token function">max</span><span class="token punctuation">(</span>tags<span class="token punctuation">)</span>       <span class="token comment">// max()'s argument 1 must be a number</span>
+</code></pre>
+<p>Operators, template interpolation, computed keys and most method arguments take primitives. An
+object or array where a primitive belongs is an error, not a silent conversion.</p>
+<p>Primitives still mix as they do in JavaScript: <code>&#39;item &#39; + 7</code> is <code>&#39;item 7&#39;</code>, <code>&#39;5&#39; + 1</code> is <code>&#39;51&#39;</code>,
+<code>&#39;5&#39; &lt; 6</code> is true and <code>true + 1</code> is 2. So does <code>undefined</code>: <code>&#39;Hi &#39; + user.nmae</code>, where the
+field is missing, gives <code>&#39;Hi undefined&#39;</code>, in a template too. The rule is narrow on purpose: AJS
+never turns an object or array into a primitive.</p>
+<p>The reason: turning an array or object into a string is an allocation whose size depends on the
+data, and an implicit one happens where the VM cannot charge for it before it is made. Rather
+than guess, AJS refuses, and you write the conversion yourself, where it is visible and paid for.</p>
+<p>The fix is to say which string you mean:</p>
+<pre data-example-mode="inline"><code class="language-ajs">function explicit({ tags = [&#39;a&#39;, &#39;b&#39;], scores = [3, 9, 4], order = { id: 7, total: 12 } }) {
+  return {
+    joined: &#39;tags: &#39; + tags.join(&#39;,&#39;), // &#39;tags: a,b&#39;
+    listed: `tags: ${tags.join(&#39;, &#39;)}`, // &#39;tags: a, b&#39;
+    json: &#39;order &#39; + JSON.stringify(order), // &#39;order {&quot;id&quot;:7,&quot;total&quot;:12}&#39;
+    count: &#39;tags: &#39; + tags.length, // &#39;tags: 2&#39;
+    biggest: Math.max(scores[0], scores[1], scores[2]), // 9
+  }
+}
+</code></pre>
+<p><code>Math.max</code> takes numbers, so pass it numbers. For the largest item of an array of any length,
+<code>reduce</code> does the job; it is covered in <a href="/ajs-control-flow/">Decisions, Loops and Helpers</a>.</p>
+<p>Two things to know about the error when you hit it:</p>
+<ul>
+<li><strong>It is refused when the line runs, not at transpile time.</strong> The transpiler does not know
+that <code>tags</code> holds an array. If nothing catches the error, the run ends and the host receives
+it as the run&#39;s <code>error</code>.</li>
+<li><strong>The message names <code>&#39;+&#39;</code> even for a template string.</strong> <code>`tags: ${tags}`</code> fails with
+<code>&#39;+&#39; needs a string, number, boolean or null, not an array</code>, because a template is built by
+concatenation. If you see a <code>&#39;+&#39;</code> error on a line with no plus sign, look for an interpolated
+array or object.</li>
+</ul>
+<h2 id="variables">Variables</h2>
+<p>Declare a variable with <code>let</code> (it may be reassigned) or <code>const</code> (it may not). A name must be
+declared before it is read, and variables are block-scoped, as in modern JavaScript:</p>
+<pre data-example-mode="inline"><code class="language-ajs">function counters() {
+  let total = 10
+  total += 5
+  total *= 2
+  total -= 6
+  let visits = 0
+  visits++
+  visits++
+  let note = &#39;outer&#39;
+  if (total &gt; 20) {
+    let note = &#39;inner&#39; // a different variable, alive only inside these braces
+    total = total + 1
+  }
+  return { total, visits, note }
+}
+</code></pre>
+<p>This returns <code>{ total: 25, visits: 2, note: &#39;outer&#39; }</code>. The <code>total = total + 1</code> inside the <code>if</code>
+writes the outer <code>total</code>; the inner <code>let note</code> is a new variable that disappears at the closing
+brace.</p>
+<p>Reading a name that was never declared is refused at transpile time, and the error names it, so
+a misspelled name you <strong>read</strong> is caught before anything runs:</p>
+<pre><code class="language-javascript" data-highlighted><span class="token keyword">let</span> count <span class="token operator">=</span> <span class="token number">0</span>
+<span class="token keyword">return</span> <span class="token punctuation">{</span> <span class="token literal-property property">n</span><span class="token operator">:</span> cuont <span class="token punctuation">}</span>
+<span class="token comment">// 'cuont' is not defined. Declare it with let or const, or take it as a parameter.</span>
+</code></pre>
+<p>A misspelled name you <strong>assign to</strong> is refused the same way. <code>totl = 5</code>, meant for <code>total</code>, would
+otherwise create a new variable <code>totl</code> and leave <code>total</code> unchanged:</p>
+<pre><code class="language-javascript" data-highlighted><span class="token keyword">let</span> total <span class="token operator">=</span> <span class="token number">0</span>
+totl <span class="token operator">=</span> <span class="token number">5</span>
+<span class="token comment">// 'totl' is not declared, so assigning to it would create a new variable silently.</span>
+<span class="token comment">// Declare it with let (let totl = …), or check the spelling.</span>
+</code></pre>
+<p>Reassigning a <code>const</code> is refused when the line runs, with <code>Cannot reassign const variable &#39;c&#39;</code>,
+and a <code>try</code> can catch it. The transpiler could see this one too; today it leaves it to the VM.</p>
+<p>Give a variable one kind of value for its whole life: a count stays a number, a label stays a
+string. Nothing enforces this; it is advice, because a variable that changes kind is hard to
+read. When you need a value of another kind, declare another variable.</p>
+<h3 id="assignment-writes-a-variable-never-a-member">Assignment writes a variable, never a member</h3>
+<blockquote>
+<p><strong>Works differently, silently: <code>Object.assign</code>.</strong> In JavaScript, <code>Object.assign(user, extra)</code>
+changes <code>user</code>. In AJS it <strong>returns a new object and leaves <code>user</code> alone</strong>, and nothing warns
+you. When you mean to change <code>user</code>, assign the result: <code>user = Object.assign(user, extra)</code>
+(with <code>let user</code>), or <code>user = { ...user, ...extra }</code>.</p>
+</blockquote>
+<p>Every compound operator works (<code>+=</code>, <code>-=</code>, <code>*=</code>, <code>/=</code>, <code>%=</code>, <code>**=</code>, <code>??=</code>, <code>||=</code>, <code>&amp;&amp;=</code>), and so
+do <code>++</code> and <code>--</code> as statements of their own. <code>++</code> used as a value, as in <code>let y = x++</code>, is
+refused at transpile time. Split it into two lines in the order you mean: <code>let y = x</code> then
+<code>x++</code> for <code>y = x++</code> (y gets the old value), or <code>x++</code> then <code>let y = x</code> for <code>y = ++x</code> (y gets the
+new one).</p>
+<p>What you cannot do is write into an object or array. <code>o.a = 1</code> and <code>xs[0] = v</code> are refused at
+transpile time with <code>Only simple variable assignment is supported</code>. Build a new value instead:
+spread for an object, <code>with</code> to replace one item of an array, or a method that changes the array
+in place, such as <code>push</code>:</p>
+<pre data-example-mode="inline"><code class="language-ajs">function update() {
+  let user = { name: &#39;Ada&#39;, role: &#39;user&#39; }
+  const promoted = { ...user, role: &#39;admin&#39; }
+  let scores = [3, 5, 8]
+  scores = scores.with(0, 4) // replace item 0
+  const tags = [&#39;a&#39;]
+  tags.push(&#39;b&#39;) // in place
+  const more = [...tags, &#39;c&#39;]
+  const merged = Object.assign(user, { team: &#39;core&#39; })
+  return { user, promoted, scores, tags, more, merged }
+}
+</code></pre>
+<p>This returns <code>user: { name: &#39;Ada&#39;, role: &#39;user&#39; }</code>, <code>promoted: { name: &#39;Ada&#39;, role: &#39;admin&#39; }</code>,
+<code>scores: [4, 5, 8]</code>, <code>tags: [&#39;a&#39;, &#39;b&#39;]</code>, <code>more: [&#39;a&#39;, &#39;b&#39;, &#39;c&#39;]</code> and <code>merged: { name: &#39;Ada&#39;, role: &#39;user&#39;, team: &#39;core&#39; }</code>. Note that <code>user</code> is unchanged: that is the <code>Object.assign</code>
+difference above.</p>
+<p><strong>Which methods change their array?</strong> The same ones as in JavaScript: <code>push</code>, <code>pop</code>, <code>shift</code>,
+<code>unshift</code>, <code>splice</code>, <code>sort</code>, <code>reverse</code>, <code>fill</code> and <code>copyWithin</code> change the array they are called
+on, even through a <code>const</code>. <code>const</code> stops you assigning the name, not changing the array, as in
+JavaScript. The others, including <code>with</code>, <code>toSorted</code>, <code>toReversed</code>, <code>toSpliced</code>, <code>slice</code> and
+<code>concat</code>, return a new array and leave the original alone. The one exception to &quot;as in
+JavaScript&quot; is <code>Object.assign</code>.</p>
+<h2 id="operators">Operators</h2>
+<p>Arithmetic and comparison work as in JavaScript on numbers, strings and booleans:</p>
+<pre data-example-mode="inline"><code class="language-ajs">function arithmetic({ a = 7, b = 2 }) {
+  return {
+    sum: a + b, // 9
+    quotient: a / b, // 3.5
+    remainder: a % b, // 1
+    power: a ** b, // 49
+    bigger: a &gt; b, // true
+    joined: &#39;item &#39; + a, // &#39;item 7&#39;
+    alphabetical: &#39;apple&#39; &lt; &#39;banana&#39;, // true
+  }
+}
+</code></pre>
+<h3 id="equality">Equality</h3>
+<p><code>==</code> is <code>===</code>, with two exceptions: <code>null == undefined</code> is true, and <code>NaN == NaN</code> is true. <code>===</code>
+and <code>!==</code> are JavaScript&#39;s own, with no exceptions: <code>null === undefined</code> and <code>NaN === NaN</code> are
+both false. Neither operator ever coerces (<code>&#39;1&#39; == 1</code> is false), and objects and arrays compare
+by identity, not by contents:</p>
+<pre data-example-mode="inline"><code class="language-ajs">function equality() {
+  const a = { id: 1 }
+  const b = a
+  return {
+    noCoercion: &#39;1&#39; == 1, // false
+    nullish: null == undefined, // true
+    nan: NaN == NaN, // true
+    sameObject: a == b, // true: the same object
+    notStructural: [1, 2] == [1, 2], // false: two distinct arrays
+    sameContents: JSON.stringify(a) == JSON.stringify({ id: 1 }), // true
+  }
+}
+</code></pre>
+<p>To compare contents, compare the fields you care about (<code>a.id == c.id</code>), or compare
+<code>JSON.stringify</code> of both sides when their keys are in the same order. Use <code>==</code> unless you need to
+tell <code>null</code> from <code>undefined</code>.</p>
+<h3 id="logical-operators-and-the-ternary">Logical operators and the ternary</h3>
+<p><code>&amp;&amp;</code>, <code>||</code>, <code>??</code> and <code>cond ? x : y</code> behave as in JavaScript. Notice the difference between <code>||</code>
+and <code>??</code> on an empty string:</p>
+<pre data-example-mode="inline"><code class="language-ajs">function logic({ name = &#39;&#39;, count = 0 }) {
+  return {
+    orFallback: name || &#39;anonymous&#39;, // &#39;anonymous&#39;: &#39;&#39; is falsy
+    nullishFallback: name ?? &#39;anonymous&#39;, // &#39;&#39;: only null and undefined fall through
+    zeroKept: count ?? 10, // 0
+    status: count &gt; 0 ? &#39;some&#39; : &#39;none&#39;, // &#39;none&#39;
+    both: count &gt; 0 &amp;&amp; name != &#39;&#39;, // false
+  }
+}
+</code></pre>
+<p>Use <code>??</code> for &quot;a default when missing&quot; and <code>||</code> only when every falsy value (<code>&#39;&#39;</code>, <code>0</code>, <code>false</code>)
+should be replaced.</p>
+<h2 id="member-access-is-null-safe">Member access is null-safe</h2>
+<p>Agents work on data from outside: API responses, model output, stored records. A field is often
+missing, and a crash on the first absent one would turn every agent into a pile of checks. So
+every member read behaves like optional chaining: reading a property of <code>null</code> or <code>undefined</code>
+gives <code>undefined</code> instead of throwing.</p>
+<pre data-example-mode="inline"><code class="language-ajs">function lookup({ user = { name: &#39;Ada&#39;, address: null }, key = &#39;name&#39; }) {
+  const city = user.address.city // user.address is null: city is undefined
+  const value = user[key] // computed access with a variable
+  const initial = user.name[0] // an index into a string
+  return { city, value, initial }
+}
+</code></pre>
+<p>This returns <code>{ value: &#39;Ada&#39;, initial: &#39;A&#39; }</code>. There is no <code>city</code> in the result: it was
+<code>undefined</code>, and an <code>undefined</code> field is left out.</p>
+<p>The cost is real: a typo such as <code>user.nmae</code> also reads as <code>undefined</code> instead of failing, and
+<code>&#39;Hi &#39; + user.nmae</code> quietly gives <code>&#39;Hi undefined&#39;</code>. Use names carefully, and let the agent&#39;s
+declared inputs and result catch some of these at the edges; see <a href="/ajs-contracts/">Contracts</a>.</p>
+<p>Computed access, <code>items[i]</code> or <code>user[key]</code>, works with literals and variables alike. The key must
+be a primitive; an <code>undefined</code> key is read as the key <code>&#39;undefined&#39;</code>, as in JavaScript. <code>?.</code> is
+accepted, but adds nothing: every read is already null-safe.</p>
+<h2 id="template-strings">Template strings</h2>
+<p>Template strings work as in JavaScript, as long as every interpolated value is a primitive:</p>
+<pre data-example-mode="inline"><code class="language-ajs">function templates({ name = &#39;Ada&#39;, count = 3, done = false }) {
+  const line = `${name} has ${count} items`
+  const flag = `done: ${done}`
+  const asText = `${count}` // the way to turn a number into a string
+  return { line, flag, asText }
+}
+</code></pre>
+<p>This returns <code>{ line: &#39;Ada has 3 items&#39;, flag: &#39;done: false&#39;, asText: &#39;3&#39; }</code>.</p>
+<h2 id="methods">Methods</h2>
+<p>Strings, numbers, arrays and objects have a <strong>closed</strong> list of methods: the ones in the
+<a href="/DOCS-AJS/#methods">Methods table</a>. Anything not on the list is refused, and the error names the
+method. <code>text.matchAll(/a/g)</code> is refused because <code>matchAll</code> is not on the list.</p>
+<pre data-example-mode="inline"><code class="language-ajs">function methods({ text = &#39;  Hello World  &#39;, nums = [3, 1, 2] }) {
+  const clean = text.trim()
+  const words = clean.split(&#39; &#39;)
+  const shout = clean.toUpperCase()
+  const padded = &#39;7&#39;.padStart(3, &#39;0&#39;)
+  const sorted = nums.toSorted() // a new array; nums is unchanged
+  const has = nums.includes(2)
+  const firstTwo = nums.slice(0, 2)
+  const labels = [&#39;b&#39;, &#39;a&#39;, &#39;c&#39;]
+  labels.sort() // in place
+  const backwards = labels.toReversed()
+  return { clean, words, shout, padded, nums, sorted, has, firstTwo, labels, backwards }
+}
+</code></pre>
+<p>This returns <code>clean: &#39;Hello World&#39;</code>, <code>words: [&#39;Hello&#39;, &#39;World&#39;]</code>, <code>shout: &#39;HELLO WORLD&#39;</code>,
+<code>padded: &#39;007&#39;</code>, <code>nums: [3, 1, 2]</code>, <code>sorted: [1, 2, 3]</code>, <code>has: true</code>, <code>firstTwo: [3, 1]</code>,
+<code>labels: [&#39;a&#39;, &#39;b&#39;, &#39;c&#39;]</code> and <code>backwards: [&#39;c&#39;, &#39;b&#39;, &#39;a&#39;]</code>.</p>
+<p><strong>Sorting has two traps.</strong> First, <code>sort()</code> and <code>toSorted()</code> compare items <strong>as text</strong>, exactly
+as JavaScript&#39;s default sort does, so <code>[10, 9, 1]</code> sorts to <code>[1, 10, 9]</code>. The <code>[3, 1, 2]</code> above
+only looks numeric because every item has one digit. Second, there is no comparator:
+<code>xs.toSorted((a, b) =&gt; a - b)</code> is refused at transpile time with the unhelpful
+<code>Unsupported expression type in condition: ArrowFunctionExpression</code>. So sorting strings, and
+reversing with <code>toReversed()</code> for descending order, works. Sorting numbers by value, or objects
+by a field (an array of objects is refused when the line runs), has no built-in way today; it
+takes a loop, written with the tools in <a href="/ajs-control-flow/">Decisions, Loops and Helpers</a>.</p>
+<p>Two rules apply to every call. Both are checked when the line runs:</p>
+<ul>
+<li><strong>Exactly the arguments the method takes, with exactly the types it reads.</strong>
+<code>&#39;x&#39;.repeat(&#39;3&#39;)</code> is an error (<code>repeat()&#39;s argument 1 must be a number</code>), and so is
+<code>text.slice(0, 1, 2)</code> (<code>slice() takes at most 2 argument(s)</code>). JavaScript would have
+converted the <code>&#39;3&#39;</code> or ignored the extra argument.</li>
+<li><strong>Arguments are primitives, unless the method stores, searches for or copies the argument
+itself.</strong> <code>xs.includes(item)</code>, <code>xs.indexOf(item)</code>, <code>xs.push(item)</code>, <code>xs.with(0, item)</code>,
+<code>xs.concat(other)</code> and <code>Object.keys(obj)</code> take objects and arrays, because the object is the
+thing they work with. <code>&#39;abc&#39;.includes([&#39;a&#39;])</code> is an error: a string search needs a string.</li>
+</ul>
+<p>Why the list is closed: every method on it has a declared bound on what one call may allocate,
+so the VM can charge the run&#39;s budget for the call before it runs. A method with no such bound
+is not on the list.</p>
+<p><code>map</code>, <code>filter</code>, <code>find</code> and <code>reduce</code> take a callback, and they have rules of their own. They
+belong to <a href="/ajs-control-flow/">Decisions, Loops and Helpers</a>.</p>
+<p><a href="/string-processing/">String Processing</a> has more string examples.</p>
+<h2 id="builtins">Builtins</h2>
+<p>Expressions have a fixed set of builtins. Like methods, they are called, never held.</p>
+<h3 id="math-json-and-the-statics">Math, JSON and the statics</h3>
+<pre data-example-mode="inline"><code class="language-ajs">function builtins() {
+  return {
+    floor: Math.floor(3.7), // 3
+    biggest: Math.max(4, 9, 2), // 9
+    root: Math.sqrt(16), // 4
+    parsed: JSON.parse(&#39;{&quot;a&quot;: 1}&#39;), // { a: 1 }
+    text: JSON.stringify({ a: [1, 2] }), // &#39;{&quot;a&quot;:[1,2]}&#39;
+    isList: Array.isArray([1, 2]), // true
+    keys: Object.keys({ a: 1, b: 2 }), // [&#39;a&#39;, &#39;b&#39;]
+    pairs: Object.fromEntries([[&#39;x&#39;, 1]]), // { x: 1 }
+    letter: String.fromCharCode(65), // &#39;A&#39;
+    int: parseInt(&#39;42px&#39;), // 42
+    float: parseFloat(&#39;3.5&#39;), // 3.5
+    query: encodeURIComponent(&#39;a b&amp;c&#39;), // &#39;a%20b%26c&#39;
+  }
+}
+</code></pre>
+<p>All of JavaScript&#39;s <code>Math</code> is there, including <code>Math.random()</code>, which reads a random source the
+host grants; see <a href="#time-and-randomness">time and randomness</a> below. <code>parseInt</code>, <code>parseFloat</code> and
+<code>encodeURIComponent</code> are plain functions, and <code>Number.parseInt</code> and <code>Number.parseFloat</code> work
+too. <code>JSON.parse</code> on text that is not JSON is refused when the line runs, as an ordinary
+catchable error. The full list of statics on <code>Array</code>, <code>Object</code>, <code>String</code> and <code>Number</code> is under
+<a href="/DOCS-AJS/#expression-builtins">Expression Builtins</a>; <a href="/math-operations/">Math Operations</a> and
+<a href="/json-processing/">JSON Processing</a> are worked examples.</p>
+<p><strong><code>String(n)</code> and <code>Number(s)</code> do not exist.</strong> To turn a number into a string, write
+<code>`${n}`</code>; to read a number from a string, write <code>parseFloat(s)</code> or <code>parseInt(s)</code>. <code>Set</code> and
+<code>Date</code> can be called like this because AJS defines them as its own builtins; <code>String</code> and
+<code>Number</code> are only namespaces for their statics (<code>String.fromCharCode</code>, <code>Number.isInteger</code>).</p>
+<p><code>let s = String(n)</code> is refused at transpile time with a confusing message:
+<code>&#39;String&#39; takes named arguments</code>. The transpiler treats a call to a name it does not know as a
+call to an <strong>atom</strong>, an operation the host provides (the <a href="/ajs-calling-atoms/">next chapter</a>
+covers them), and atoms take named arguments. Read it as &quot;<code>String</code> is not available&quot;.</p>
+<h3 id="set">Set</h3>
+<p><code>Set(items)</code> makes a set of unique items. Write it without <code>new</code>; AJS has no <code>new</code>, and
+<code>new Set(xs)</code> is refused at transpile time.</p>
+<pre data-example-mode="inline"><code class="language-ajs">function sets() {
+  const tags = Set([&#39;a&#39;, &#39;b&#39;, &#39;b&#39;]) // [&#39;a&#39;, &#39;b&#39;]
+  tags.add(&#39;c&#39;) // in place
+  tags.remove(&#39;a&#39;) // remove, not delete
+  const stored = JSON.parse(JSON.stringify(tags)) // back to a plain array
+  const again = Set(stored)
+  return {
+    tags, // [&#39;b&#39;, &#39;c&#39;]
+    has: tags.has(&#39;b&#39;), // true
+    size: tags.size, // 2
+    first: tags[0], // &#39;b&#39;
+    diff: tags.diff([&#39;b&#39;]), // [&#39;c&#39;]: diff, not difference
+    union: tags.union([&#39;d&#39;]), // [&#39;b&#39;, &#39;c&#39;, &#39;d&#39;]
+    asArray: tags.toArray().join(&#39;+&#39;), // &#39;b+c&#39;
+    againHas: again.has(&#39;c&#39;), // true
+  }
+}
+</code></pre>
+<p>A set is not JavaScript&#39;s <code>Set</code>. It is an array of its items that the VM marks as a set for the
+rest of the run, and the marked array gets set methods instead of array methods:</p>
+<ul>
+<li><strong>What still works as on an array:</strong> <code>length</code>, reading by index (<code>tags[0]</code>), <code>map</code>, <code>filter</code>,
+<code>find</code> and <code>reduce</code>, and <code>Array.isArray</code> (true).</li>
+<li><strong>Set methods:</strong> <code>add</code>, <code>remove</code>, <code>clear</code>, <code>has</code>, <code>size</code>, <code>union</code>, <code>intersection</code>, <code>diff</code> and
+<code>toArray</code>. The names are AJS&#39;s own, so <code>remove</code> and <code>diff</code>, not JavaScript&#39;s <code>delete</code> and
+<code>difference</code>. The rest are under <a href="/DOCS-AJS/#set">Set</a>.</li>
+<li><strong>Array methods are not there.</strong> <code>push</code>, <code>slice</code>, <code>join</code> and the rest fail when the line runs,
+with <code>&#39;push&#39; is not a function</code>. Call <code>toArray()</code> to get a plain array when you need one.</li>
+</ul>
+<p>The JavaScript names fail in different ways, so the messages are worth recognising.
+<code>tags.delete(&#39;a&#39;)</code> is refused at transpile time with <code>Method &#39;delete&#39; is not available in AsyncJS</code>. <code>tags.difference([&#39;b&#39;])</code> is refused when the line runs with <code>Security Error: method &#39;difference&#39; is not callable in AsyncJS</code>; despite the wording, that only means the method is not
+on the list.</p>
+<p><code>JSON.stringify</code>, a store or a capability sees a set as a plain array. After a round trip through
+any of them it is a plain array again, without set methods; call <code>Set(x)</code> on it to get them back.</p>
+<h3 id="date">Date</h3>
+<p>A date is made by calling <code>Date</code> without <code>new</code> (<code>new Date(s)</code> is refused at transpile time):</p>
+<ul>
+<li><code>Date(text)</code> from an ISO string. Text that does not parse is refused when the line runs, with
+<code>Invalid date: &#39;nope&#39; does not parse</code>, and a <code>try</code> can catch it.</li>
+<li><code>Date(ms)</code> from a number of milliseconds since 1970.</li>
+<li><code>Date(stored)</code> from a date that went through JSON, a store or a capability (see below).</li>
+<li><code>Date()</code> with no argument: now, read from the clock the host grants. <code>Date.now()</code> is now as a
+number of milliseconds. See <a href="#time-and-randomness">time and randomness</a>.</li>
+</ul>
+<pre data-example-mode="inline"><code class="language-ajs">function dates() {
+  const d = Date(&#39;2024-01-15T10:00:00Z&#39;)
+  const later = d.add({ days: 10 }) // a new date; d is unchanged
+  const stored = JSON.parse(JSON.stringify({ d })).d // what a store would give back
+  const restored = Date(stored)
+  return {
+    year: d.year, // 2024
+    month: d.month, // 1: January is 1, not 0
+    day: d.day, // 15, the day of the month
+    weekday: d.dayOfWeek, // 1: Monday (Sunday is 0)
+    hours: d.hours, // 10, in UTC
+    iso: later.value, // &#39;2024-01-25T10:00:00.000Z&#39;
+    days: later.diff(d, &#39;days&#39;), // 10
+    formatted: later.format(&#39;YYYY-MM-DD&#39;), // &#39;2024-01-25&#39;
+    sameMoment: restored.timestamp == d.timestamp, // true
+  }
+}
+</code></pre>
+<p>What to know about a date:</p>
+<ul>
+<li><strong>It is a data object</strong> with the fields <code>value</code> (the ISO string), <code>timestamp</code> (milliseconds),
+<code>year</code>, <code>month</code>, <code>day</code>, <code>hours</code>, <code>minutes</code>, <code>seconds</code> and <code>dayOfWeek</code>.</li>
+<li><strong>Every field is in UTC</strong>, so an agent gives the same answer on every host.</li>
+<li><strong><code>month</code> runs from 1 to 12</strong>, unlike JavaScript&#39;s 0 to 11. <code>dayOfWeek</code> runs from 0 (Sunday)
+to 6, as in JavaScript. <code>day</code> is the day of the month.</li>
+<li><strong>You cannot change a field.</strong> <code>add</code> makes a new date.</li>
+<li><strong>After JSON, a store or a capability, a date is a plain object.</strong> <code>Date(stored)</code> turns it
+back into one with methods.</li>
+</ul>
+<p>The rest of the API (<code>isBefore</code>, <code>format</code> keywords) is under <a href="/DOCS-AJS/#date">Date</a>.</p>
+<h3 id="time-and-randomness">Time and randomness</h3>
+<p>An agent has no clock and no random number generator of its own. <code>Date()</code> with no argument,
+<code>Date.now()</code>, <code>Math.random()</code>, and the <code>random()</code> and <code>uuid()</code> atoms read a clock and a random
+source the host grants, as it grants <code>fetch</code>, and without them those calls are refused. The
+examples on this site run with the real ones. A host can also grant a fixed clock or a seeded
+random source, so the same run gives the same answer every time; see
+<a href="/ajs-sandbox/#time-and-randomness-are-capabilities">The Sandbox</a>.</p>
+<p>In logic you want to check or replay, you often do not need them at all: use fixed dates like the
+ones above, and when the answer depends on the time, take &quot;now&quot; as an argument from the caller.</p>
+<h3 id="regular-expressions">Regular expressions</h3>
+<p>A regex literal is a value: you can write it inline or keep it in a variable
+(<code>const dash = /-/</code>). It works as a search pattern in <code>replace</code>, <code>replaceAll</code>, <code>split</code>, <code>match</code>
+and <code>search</code>, with the flags <code>g</code>, <code>i</code>, <code>m</code>, <code>s</code>, <code>u</code> and <code>y</code>:</p>
+<ul>
+<li><code>&#39;a-b c&#39;.split(/[- ]/)</code> gives <code>[&#39;a&#39;, &#39;b&#39;, &#39;c&#39;]</code>.</li>
+<li><code>&#39;aba&#39;.replace(/a/g, &#39;x&#39;)</code> gives <code>&#39;xbx&#39;</code>.</li>
+</ul>
+<p>A regex has no methods of its own: <code>re.test(text)</code> is refused when the line runs. Write
+<code>text.search(re) != -1</code> instead. The VM&#39;s regex engine supports no backreferences and no
+lookaround; a pattern using them is refused at transpile time. The details are under
+<a href="/DOCS-AJS/#regular-expressions">Regular expressions</a>.</p>
+<p>Use regex today where a plain string method will not do. It is deprecated in AJS in favour of
+<a href="/pattern/">Pattern</a>, which will replace it but is not in the VM yet.</p>
+<h3 id="schema">Schema</h3>
+<p><code>Schema</code> builds JSON schemas, and like everything else in an agent, a schema is data. It belongs
+to <a href="/ajs-contracts/">Contracts</a>.</p>
+<h2 id="refused-and-what-to-write-instead">Refused, and what to write instead</h2>
+<p>The constructs from this chapter that AJS refuses, and the one that silently differs:</p>
+<table>
+<thead>
+<tr>
+<th>Instead of</th>
+<th>Write</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>const m = Math</code>, <code>const f = text.trim</code></td>
+<td>call it: <code>Math.max(a, b)</code>, <code>text.trim()</code></td>
+</tr>
+<tr>
+<td><code>items.map(parseInt)</code></td>
+<td><code>items.map((x) =&gt; parseInt(x))</code></td>
+</tr>
+<tr>
+<td><code>let y = x++</code></td>
+<td><code>let y = x</code>, then <code>x++</code></td>
+</tr>
+<tr>
+<td><code>let y = ++x</code></td>
+<td><code>x++</code>, then <code>let y = x</code></td>
+</tr>
+<tr>
+<td><code>o.a = 1</code></td>
+<td><code>o = { ...o, a: 1 }</code></td>
+</tr>
+<tr>
+<td><code>xs[0] = v</code></td>
+<td><code>xs = xs.with(0, v)</code></td>
+</tr>
+<tr>
+<td><code>Object.assign(o, extra)</code> to change <code>o</code> (runs, but leaves <code>o</code> alone)</td>
+<td><code>o = Object.assign(o, extra)</code> or <code>o = { ...o, ...extra }</code></td>
+</tr>
+<tr>
+<td><code>&#39;tags: &#39; + tags</code>, <code>`${tags}`</code></td>
+<td><code>tags.join(&#39;,&#39;)</code></td>
+</tr>
+<tr>
+<td><code>&#39;order &#39; + order</code></td>
+<td><code>JSON.stringify(order)</code></td>
+</tr>
+<tr>
+<td><code>arr &lt; 5</code>, <code>obj[arr]</code></td>
+<td>compare or index with a primitive (<code>arr.length &lt; 5</code>)</td>
+</tr>
+<tr>
+<td><code>Math.max(arr)</code></td>
+<td><code>Math.max(a, b)</code> with numbers, or <code>reduce</code> over the array</td>
+</tr>
+<tr>
+<td><code>xs.sort((a, b) =&gt; a - b)</code></td>
+<td><code>sort()</code> for text; a loop for numbers or fields</td>
+</tr>
+<tr>
+<td><code>&#39;x&#39;.repeat(&#39;3&#39;)</code>, <code>text.slice(0, 1, 2)</code></td>
+<td>the exact arguments: <code>&#39;x&#39;.repeat(3)</code>, <code>text.slice(0, 1)</code></td>
+</tr>
+<tr>
+<td><code>String(n)</code>, <code>Number(s)</code></td>
+<td><code>`${n}`</code>, <code>parseFloat(s)</code></td>
+</tr>
+<tr>
+<td><code>new Set(xs)</code>, <code>new Date(s)</code></td>
+<td><code>Set(xs)</code>, <code>Date(s)</code></td>
+</tr>
+<tr>
+<td><code>tags.delete(x)</code>, <code>tags.difference(ys)</code>, <code>tags.push(x)</code> on a set</td>
+<td><code>tags.remove(x)</code>, <code>tags.diff(ys)</code>, <code>tags.add(x)</code></td>
+</tr>
+<tr>
+<td><code>re.test(text)</code></td>
+<td><code>text.search(re) != -1</code></td>
+</tr>
+<tr>
+<td><code>[1, 2] == [1, 2]</code> to compare contents</td>
+<td>compare fields, or <code>JSON.stringify</code> both sides</td>
+</tr>
+</tbody></table>
+<p>The full list for the language is the <a href="/DOCS-AJS/#whats-forbidden">What&#39;s Forbidden</a> table, and
+<a href="/patterns/#what-to-write-instead">What to Write Instead</a> collects the rewrites. The next chapter
+calls atoms: the operations, such as fetching a URL or asking a model, that reach outside the
+agent.</p>
+
+  </article>
+  <nav class="doc-nav" aria-label="Documentation">
+  <ul>
+    <li><a class="doc-link" href="../">TJS Platform</a></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-learn-to-program" aria-label="Learn to Program"></button><a class="doc-link" href="../learn-to-program/">Learn to Program</a></div>
+    <ul id="tosi-nav-learn-to-program">
+      <li><a class="doc-link" href="../how-this-book-works/">How This Book Works</a></li>
+      <li><a class="doc-link" href="../hello-screen/">Hello, Screen</a></li>
+      <li><a class="doc-link" href="../values-and-names/">Values and Names</a></li>
+      <li><a class="doc-link" href="../functions/">Functions</a></li>
+      <li><a class="doc-link" href="../checking-your-work/">Checking Your Work</a></li>
+      <li><a class="doc-link" href="../decisions/">Decisions</a></li>
+      <li><a class="doc-link" href="../repetition/">Repetition</a></li>
+      <li><a class="doc-link" href="../lists/">Lists</a></li>
+      <li><a class="doc-link" href="../things-with-parts/">Things with Parts</a></li>
+      <li><a class="doc-link" href="../responding-to-the-reader/">Responding to the Reader</a></li>
+      <li><a class="doc-link" href="../when-things-go-wrong/">When Things Go Wrong</a></li>
+      <li><a class="doc-link" href="../things-that-take-time/">Things That Take Time</a></li>
+      <li><a class="doc-link" href="../a-calculator/">A Calculator</a></li>
+      <li><a class="doc-link" href="../recursion/">Recursion</a></li>
+      <li><a class="doc-link" href="../time-and-events/">Time and Events</a></li>
+      <li><a class="doc-link" href="../tetris/">Tetris</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs" aria-label="TJS: Typed JavaScript"></button><a class="doc-link" href="../tjs/">TJS: Typed JavaScript</a></div>
+    <ul id="tosi-nav-tjs">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-examples" aria-label="TJS Interactive Examples"></button><a class="doc-link" href="../tjs-examples/">TJS Interactive Examples</a></div>
+      <ul id="tosi-nav-tjs-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-featured" aria-label="Featured"></button><a class="doc-link" href="../tjs-featured/">Featured</a></div>
+        <ul id="tosi-nav-tjs-featured">
+          <li><a class="doc-link" href="../wasm-starfield/">Starfield</a></li>
+          <li><a class="doc-link" href="../tjs-grammar-demo/">TJS Grammar Reference</a></li>
+          <li><a class="doc-link" href="../wasm-vector-search/">Vector Search Benchmark</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-basics" aria-label="Basics"></button><a class="doc-link" href="../tjs-basics/">Basics</a></div>
+        <ul id="tosi-nav-tjs-basics">
+          <li><a class="doc-link" href="../hello-tjs/">Hello TJS</a></li>
+          <li><a class="doc-link" href="../required-vs-optional/">Required vs Optional</a></li>
+          <li><a class="doc-link" href="../object-types/">Object Types</a></li>
+          <li><a class="doc-link" href="../array-types/">Array Types</a></li>
+          <li><a class="doc-link" href="../given-dispatch/">Control Flow: given</a></li>
+          <li><a class="doc-link" href="../dictionary-defaults-example/">Dictionary Defaults</a></li>
+          <li><a class="doc-link" href="../const-and-bang/">const! and Bang Access</a></li>
+          <li><a class="doc-link" href="../honest-equality/">Honest Equality</a></li>
+          <li><a class="doc-link" href="../polymorphic-functions/">Polymorphic Functions</a></li>
+          <li><a class="doc-link" href="../js-footgun-fixes/">JS Footgun Fixes</a></li>
+          <li><a class="doc-link" href="../polymorphic-constructors/">Polymorphic Constructors</a></li>
+          <li><a class="doc-link" href="../safety-validation/">Safety &amp; Validation</a></li>
+          <li><a class="doc-link" href="../better-classes/">Better Classes</a></li>
+          <li><a class="doc-link" href="../local-extensions/">Local Class Extensions</a></li>
+          <li><a class="doc-link" href="../safer-code/">What .tjs Refuses</a></li>
+          <li><a class="doc-link" href="../built-in-types/">Built-in Types and Dates</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-patterns" aria-label="Patterns"></button><a class="doc-link" href="../tjs-patterns/">Patterns</a></div>
+        <ul id="tosi-nav-tjs-patterns">
+          <li><a class="doc-link" href="../running-tjs/">Running TJS: Files, the CLI and Bundlers</a></li>
+          <li><a class="doc-link" href="../higher-order-functions/">Higher-Order Functions</a></li>
+          <li><a class="doc-link" href="../async-functions/">Async Functions</a></li>
+          <li><a class="doc-link" href="../error-handling/">Error Handling</a></li>
+          <li><a class="doc-link" href="../error-history/">Flight Recorder</a></li>
+          <li><a class="doc-link" href="../schema-validation/">Types at Runtime</a></li>
+          <li><a class="doc-link" href="../date-formatting-with-import/">Date Formatting (with import)</a></li>
+          <li><a class="doc-link" href="../local-module-imports/">Local Module Imports</a></li>
+          <li><a class="doc-link" href="../lodash-utilities-with-import/">Lodash Utilities (with import)</a></li>
+          <li><a class="doc-link" href="../wasm-basics/">Inline WASM</a></li>
+          <li><a class="doc-link" href="../wasm-simd/">WASM SIMD</a></li>
+          <li><a class="doc-link" href="../wasm-memory/">WASM Memory</a></li>
+          <li><a class="doc-link" href="../wasm-functions/">WASM Functions (reusable kernels)</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-advanced" aria-label="Advanced"></button><a class="doc-link" href="../tjs-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-tjs-advanced">
+          <li><a class="doc-link" href="../the-universal-endpoint/">The Universal Endpoint</a></li>
+          <li><a class="doc-link" href="../inline-tests-test-private-functions/">Inline Tests: Test Private Functions</a></li>
+          <li><a class="doc-link" href="../predicate-types/">Predicate Types</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-fullstack" aria-label="Full Stack"></button><a class="doc-link" href="../tjs-fullstack/">Full Stack</a></div>
+        <ul id="tosi-nav-tjs-fullstack">
+          <li><a class="doc-link" href="../full-stack-demo-user-service/">Full-Stack Demo: User Service</a></li>
+          <li><a class="doc-link" href="../full-stack-demo-client-app/">Full-Stack Demo: Client App</a></li>
+          <li><a class="doc-link" href="../full-stack-demo-todo-api/">Full-Stack Demo: Todo API</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-unbundled" aria-label="Unbundled"></button><a class="doc-link" href="../tjs-unbundled/">Unbundled</a></div>
+        <ul id="tosi-nav-tjs-unbundled">
+          <li><a class="doc-link" href="../react-todo-comparison/">React Todo (Comparison)</a></li>
+          <li><a class="doc-link" href="../tosijs-todo/">tosijs Todo App</a></li>
+          <li><a class="doc-link" href="../cdn-hints/">CDN Hints (overriding the default)</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-wasmlib" aria-label="WASM Libraries"></button><a class="doc-link" href="../tjs-wasmlib/">WASM Libraries</a></div>
+        <ul id="tosi-nav-tjs-wasmlib">
+          <li><a class="doc-link" href="../wasm-library-author/">WASM Library: SIMD Linalg</a></li>
+          <li><a class="doc-link" href="../wasm-library-consumer/">Using a WASM Library</a></li>
+        </ul></li>
+      </ul></li>
+      <li><a class="doc-link" href="../DOCS-TJS/">TJS: Typed JavaScript</a></li>
+      <li><a class="doc-link" href="../TJS-FOR-JS/">TJS for JavaScript Programmers</a></li>
+      <li><a class="doc-link" href="../footguns/">JS Footguns That TJS Quietly Fixes</a></li>
+      <li><a class="doc-link" href="../DOCS-WASM/">WASM in TJS</a></li>
+      <li><a class="doc-link" href="../WASM-QUICKSTART/">WASM Quick Start</a></li>
+      <li><a class="doc-link" href="../playground-imports/">Import Resolver</a></li>
+      <li><a class="doc-link" href="../tosijs-schema/">Context: Working with tosijs-schema</a></li>
+      <li><a class="doc-link" href="../performance/">TJS Performance Guide</a></li>
+    </ul></li>
+    <li class="nav-branch -open"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="true" aria-controls="tosi-nav-ajs" aria-label="AJS: Code That Travels to Data"></button><a class="doc-link" href="../ajs/">AJS: Code That Travels to Data</a></div>
+    <ul id="tosi-nav-ajs">
+      <li class="nav-branch -open"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="true" aria-controls="tosi-nav-writing-agents" aria-label="Writing Agents"></button><a class="doc-link" href="../writing-agents/">Writing Agents</a></div>
+      <ul id="tosi-nav-writing-agents">
+        <li><a class="doc-link" href="../ajs-first-agent/">A First Agent</a></li>
+        <li><a class="doc-link current" href="../ajs-values/" aria-current="page">Values and Expressions</a></li>
+        <li><a class="doc-link" href="../ajs-calling-atoms/">Calling Atoms</a></li>
+        <li><a class="doc-link" href="../ajs-control-flow/">Decisions, Loops and Helpers</a></li>
+        <li><a class="doc-link" href="../ajs-errors/">When Things Fail</a></li>
+        <li><a class="doc-link" href="../ajs-contracts/">Contracts</a></li>
+        <li><a class="doc-link" href="../ajs-limits/">Limits</a></li>
+      </ul></li>
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-examples" aria-label="AJS Examples"></button><a class="doc-link" href="../ajs-examples/">AJS Examples</a></div>
+      <ul id="tosi-nav-ajs-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-featured" aria-label="Start Here: Two AJS Examples"></button><a class="doc-link" href="../ajs-featured/">Start Here: Two AJS Examples</a></div>
+        <ul id="tosi-nav-ajs-featured">
+          <li><a class="doc-link" href="../llm-api-data/">LLM + API Data</a></li>
+          <li><a class="doc-link" href="../fuel-limits/">Fuel Limits</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-basics" aria-label="Basics"></button><a class="doc-link" href="../ajs-basics/">Basics</a></div>
+        <ul id="tosi-nav-ajs-basics">
+          <li><a class="doc-link" href="../hello-world/">Hello World</a></li>
+          <li><a class="doc-link" href="../math-operations/">Math Operations</a></li>
+          <li><a class="doc-link" href="../conditional-logic/">Conditional Logic</a></li>
+          <li><a class="doc-link" href="../loop-filter/">Loop &amp; Filter</a></li>
+          <li><a class="doc-link" href="../string-processing/">String Processing</a></li>
+          <li><a class="doc-link" href="../json-processing/">JSON Processing</a></li>
+          <li><a class="doc-link" href="../ajs-error-handling/">Error Handling</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-api" aria-label="Agents that call APIs"></button><a class="doc-link" href="../ajs-api/">Agents that call APIs</a></div>
+        <ul id="tosi-nav-ajs-api">
+          <li><a class="doc-link" href="../weather-api/">Weather API</a></li>
+          <li><a class="doc-link" href="../itunes-search/">iTunes Search</a></li>
+          <li><a class="doc-link" href="../github-repos/">GitHub Repos</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-llm" aria-label="LLMs"></button><a class="doc-link" href="../ajs-llm/">LLMs</a></div>
+        <ul id="tosi-nav-ajs-llm">
+          <li><a class="doc-link" href="../llm-chat/">LLM Chat</a></li>
+          <li><a class="doc-link" href="../llm-summarizer/">LLM Summarizer</a></li>
+          <li><a class="doc-link" href="../llm-structured-output/">LLM Structured Output</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-advanced" aria-label="Advanced"></button><a class="doc-link" href="../ajs-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-ajs-advanced">
+          <li><a class="doc-link" href="../llm-with-tool/">LLM with Tool</a></li>
+          <li><a class="doc-link" href="../multi-agent-pipeline/">Multi-Agent Pipeline</a></li>
+          <li><a class="doc-link" href="../vision-ocr/">Vision: OCR</a></li>
+          <li><a class="doc-link" href="../vision-classification/">Vision: Classification</a></li>
+          <li><a class="doc-link" href="../llm-code-solver/">LLM Code Solver</a></li>
+          <li><a class="doc-link" href="../llm-code-generator/">LLM Code Generator</a></li>
+        </ul></li>
+      </ul></li>
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-embedding-the-vm" aria-label="Embedding the VM"></button><a class="doc-link" href="../embedding-the-vm/">Embedding the VM</a></div>
+      <ul id="tosi-nav-embedding-the-vm">
+        <li><a class="doc-link" href="../ajs-host/">Embedding the AJS VM</a></li>
+        <li><a class="doc-link" href="../ajs-capabilities/">Capabilities and Custom Atoms</a></li>
+        <li><a class="doc-link" href="../safe-eval/">Safe Eval</a></li>
+        <li><a class="doc-link" href="../ajs-sandbox/">The Sandbox</a></li>
+      </ul></li>
+      <li><a class="doc-link" href="../vm-budgets/">VM budgets: fuel, memory and boundary limits</a></li>
+      <li><a class="doc-link" href="../ajs-native-vm/">AJS Native VM (Rust → wasm): the planned 1.0 VM</a></li>
+      <li><a class="doc-link" href="../pattern/">Pattern: the planned replacement for regex in AJS</a></li>
+      <li><a class="doc-link" href="../universal-endpoint/">The universal endpoint: isomorphic atoms, one security model</a></li>
+      <li><a class="doc-link" href="../runtime/">seq (Sequence)</a></li>
+      <li><a class="doc-link" href="../ajs-llm-prompt/">AJS LLM System Prompt</a></li>
+      <li><a class="doc-link" href="../index/">Store Module</a></li>
+      <li><a class="doc-link" href="../patterns/">AJS Patterns</a></li>
+      <li><a class="doc-link" href="../interface/">Store Interface</a></li>
+      <li><a class="doc-link" href="../memory/">In-Memory Store</a></li>
+      <li><a class="doc-link" href="../indexeddb/">IndexedDB Store</a></li>
+      <li><a class="doc-link" href="../ajs-lean-spec/">A Lean 4 specification of the AJS VM</a></li>
+      <li><a class="doc-link" href="../CONTEXT/">The AJS VM: Technical Context</a></li>
+      <li><a class="doc-link" href="../DOCS-AJS/">The AJS Language</a></li>
+      <li><a class="doc-link" href="../ajs-atoms/">Atom Reference</a></li>
+      <li><a class="doc-link" href="../mlx-setup/">Local models with MLX</a></li>
+      <li><a class="doc-link" href="../lm-studio-setup/">Running a local model (LM Studio)</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-typescript-good-bad-ugly" aria-label="TypeScript: The Good, the Bad, and the Ugly"></button><a class="doc-link" href="../typescript-good-bad-ugly/">TypeScript: The Good, the Bad, and the Ugly</a></div>
+    <ul id="tosi-nav-typescript-good-bad-ugly">
+      <li><a class="doc-link" href="../tjs-vs-typescript/">TJS vs TypeScript vs JavaScript</a></li>
+      <li><a class="doc-link" href="../generic-dts-design/">Generic .d.ts Emission: Design Notes</a></li>
+      <li><a class="doc-link" href="../postmortem-ts-emitter/">Post-mortem: we spent nearly eight months testing TypeScript's compiler</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-TJS-FOR-TS" aria-label="TJS for TypeScript Programmers"></button><a class="doc-link" href="../TJS-FOR-TS/">TJS for TypeScript Programmers</a></div>
+    <ul id="tosi-nav-TJS-FOR-TS">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-examples" aria-label="TypeScript Examples"></button><a class="doc-link" href="../ts-examples/">TypeScript Examples</a></div>
+      <ul id="tosi-nav-ts-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-intro" aria-label="Introduction"></button><a class="doc-link" href="../ts-intro/">Introduction</a></div>
+        <ul id="tosi-nav-ts-intro">
+          <li><a class="doc-link" href="../ts-hello-typescript/">Hello TypeScript</a></li>
+          <li><a class="doc-link" href="../ts-multiple-functions/">Multiple Functions</a></li>
+          <li><a class="doc-link" href="../ts-type-transformation/">Type Transformation</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-validation" aria-label="Validation"></button><a class="doc-link" href="../ts-validation/">Validation</a></div>
+        <ul id="tosi-nav-ts-validation">
+          <li><a class="doc-link" href="../ts-runtime-validation/">Runtime Validation</a></li>
+          <li><a class="doc-link" href="../ts-object-validation/">Object Validation</a></li>
+          <li><a class="doc-link" href="../ts-optional-parameters/">Optional Parameters</a></li>
+          <li><a class="doc-link" href="../ts-embedded-tests/">Embedded Tests</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-patterns" aria-label="Patterns"></button><a class="doc-link" href="../ts-patterns/">Patterns</a></div>
+        <ul id="tosi-nav-ts-patterns">
+          <li><a class="doc-link" href="../ts-array-operations/">Arrays: Checking Every Element</a></li>
+          <li><a class="doc-link" href="../ts-nested-objects/">Nested Objects</a></li>
+          <li><a class="doc-link" href="../ts-union-types/">Union Types</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-advanced" aria-label="Advanced"></button><a class="doc-link" href="../ts-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-ts-advanced">
+          <li><a class="doc-link" href="../ts-generic-functions/">Generic Functions</a></li>
+          <li><a class="doc-link" href="../ts-async-functions/">Async Functions</a></li>
+          <li><a class="doc-link" href="../ts-classes/">Classes</a></li>
+          <li><a class="doc-link" href="../ts-the-full-picture/">The Full Picture: an order handler end to end</a></li>
+        </ul></li>
+      </ul></li>
+      <li><a class="doc-link" href="../ts-converting-a-project/">Converting a TypeScript Project</a></li>
+      <li><a class="doc-link" href="../ts-json-boundary/">Validating JSON at the Boundary</a></li>
+      <li><a class="doc-link" href="../ts-publishing-a-library/">Publishing a TJS Library to TypeScript</a></li>
+      <li><a class="doc-link" href="../ts-from-zod/">Replacing Zod, io-ts and Ajv</a></li>
+      <li><a class="doc-link" href="../ts-build-and-tooling/">Build, CI and Editors</a></li>
+      <li><a class="doc-link" href="../going-back/">Going Back</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-the-tjs-language" aria-label="The TJS Language"></button><a class="doc-link" href="../the-tjs-language/">The TJS Language</a></div>
+    <ul id="tosi-nav-the-tjs-language">
+      <li><a class="doc-link" href="../why-tjs/">Why TJS</a></li>
+      <li><a class="doc-link" href="../declarations/">Declarations</a></li>
+      <li><a class="doc-link" href="../dictionary-defaults/">Dictionary Defaults</a></li>
+      <li><a class="doc-link" href="../type-identity/">Type identity: who answers "does this value satisfy this type?"</a></li>
+      <li><a class="doc-link" href="../runtime-fusion/">Runtime fusion: what may be shared between TJS modules, and what may not</a></li>
+      <li><a class="doc-link" href="../type-system-north-star/">North star: JSON-Schema + predicates as the single source of truth for types</a></li>
+      <li><a class="doc-link" href="../shared-runtime/">One runtime for many TJS libraries (proposed spike, after 1.0)</a></li>
+      <li><a class="doc-link" href="../predicate-source-format/">The $predicate Source Format</a></li>
+      <li><a class="doc-link" href="../function-predicate-design/">FunctionPredicate: Design Notes</a></li>
+      <li><a class="doc-link" href="../case-study-switch/">Case study: fixing switch</a></li>
+      <li><a class="doc-link" href="../types-by-example/">Types by Example</a></li>
+      <li><a class="doc-link" href="../parser-primitives/">Small parsers for the TJS preprocessor</a></li>
+      <li><a class="doc-link" href="../ambient-contracts/">Ambient Contracts — probe reality, derive verified predicate contracts</a></li>
+      <li><a class="doc-link" href="../native-engine-integration/">Native Engine Integration: TJS in V8 or JavaScriptCore</a></li>
+      <li><a class="doc-link" href="../classes-and-dispatch/">Classes and Dispatch</a></li>
+      <li><a class="doc-link" href="../safety-markers/">Safety and Validation</a></li>
+      <li><a class="doc-link" href="../defaults/">Dictionary Defaults</a></li>
+      <li><a class="doc-link" href="../equality/">Equality and the Footguns TJS Removes</a></li>
+      <li><a class="doc-link" href="../errors-as-values/">Errors as Values</a></li>
+      <li><a class="doc-link" href="../testing/">Testing</a></li>
+      <li><a class="doc-link" href="../modules-and-imports/">Modules and Imports</a></li>
+      <li><a class="doc-link" href="../inline-wasm/">Inline WebAssembly</a></li>
+      <li><a class="doc-link" href="../runtime-configuration/">The Runtime</a></li>
+      <li><a class="doc-link" href="../TJS-SYNTAX/">TJS Syntax Reference</a></li>
+      <li><a class="doc-link" href="../PRINCIPLES/">Design Principles &amp; Invariants</a></li>
+    </ul></li>
+    <li><a class="doc-link" href="../for-programmers/">For Programmers</a></li>
+    <li><a class="doc-link" href="../CHANGELOG/">Changelog</a></li>
+    <li><a class="doc-link" href="../PLAN/">TJS Roadmap</a></li>
+    <li><a class="doc-link" href="../ASSUMPTIONS/">Assumptions ledger</a></li>
+    <li><a class="doc-link" href="../MANIFESTO-BUILDER/">Applied Laziness: The "Zero-Infrastructure" Stack</a></li>
+    <li><a class="doc-link" href="../MANIFESTO-ENTERPRISE/">Governance: Safe Execution of Untrusted Logic</a></li>
+    <li><a class="doc-link" href="../benchmarks/">TJS Benchmarks</a></li>
+  </ul>
+  </nav>
+
+  </tosi-doc-system>
+  <script type="module" src="../hydrate-4tnhr4z5.js"></script>
+</body>
+</html>

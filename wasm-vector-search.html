@@ -1,0 +1,732 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script>
+    document.documentElement.classList.add('tosi-js')
+    document.addEventListener('click', function (e) {
+      if (customElements.get('tosi-doc-system')) return
+      var b = e.target.closest && e.target.closest('.doc-nav .nav-toggle')
+      if (!b) return
+      var open = b.closest('.nav-branch').classList.toggle('-open')
+      b.setAttribute('aria-expanded', String(open))
+    })
+    try {
+      var p = JSON.parse(localStorage.getItem('tosi-doc-system-prefs') || '{}')
+      var t = p.theme || 'system'
+      if (t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches))
+        document.documentElement.classList.add('darkmode')
+      if (p.highContrast) document.documentElement.classList.add('high-contrast')
+      if (p.style && /^[a-z-]+$/.test(p.style))
+        document.documentElement.classList.add('tosi-style-' + p.style)
+    } catch (e) {}
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="doc-system.css?v=5c6405a5c87c" data-tosi-doc-system />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Aleo:ital,wght@0,100..900;1,100..900&amp;family=Spline+Sans+Mono:ital,wght@0,300..700;1,300..700&amp;display=swap" />
+  <title>Vector Search Benchmark — tjs-lang</title>
+  <meta name="description" content="WASM SIMD vs scalar JavaScript cosine similarity" />
+  <link rel="canonical" href="https://tjs.tosijs.net/wasm-vector-search/" />
+  <link rel="alternate" type="text/markdown" href="index.md" title="Vector Search Benchmark — tjs-lang (markdown)" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="tjs-lang" />
+  <meta property="og:title" content="Vector Search Benchmark — tjs-lang" />
+  <meta property="og:description" content="WASM SIMD vs scalar JavaScript cosine similarity" />
+  <meta property="og:url" content="https://tjs.tosijs.net/wasm-vector-search/" />
+  <meta property="og:image" content="https://tjs.tosijs.net/tjs-lang-512.png" />
+  <meta property="og:image:width" content="512" />
+  <meta property="og:image:height" content="512" />
+  <meta property="og:image:alt" content="Vector Search Benchmark — tjs-lang" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:image" content="https://tjs.tosijs.net/tjs-lang-512.png" />
+  <meta name="twitter:image:alt" content="Vector Search Benchmark — tjs-lang" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Vector Search Benchmark","description":"WASM SIMD vs scalar JavaScript cosine similarity","url":"https://tjs.tosijs.net/wasm-vector-search/","inLanguage":"en","image":"https://tjs.tosijs.net/tjs-lang-512.png","dateModified":"2026-11-04T09:16:24+02:00","author":{"@type":"Person","name":"Tonio Loewald"},"isPartOf":{"@type":"WebSite","name":"tjs-lang","url":"https://tjs.tosijs.net/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"TJS: Typed JavaScript","item":"https://tjs.tosijs.net/tjs/"},{"@type":"ListItem","position":2,"name":"TJS Interactive Examples","item":"https://tjs.tosijs.net/tjs-examples/"},{"@type":"ListItem","position":3,"name":"Featured","item":"https://tjs.tosijs.net/tjs-featured/"},{"@type":"ListItem","position":4,"name":"Vector Search Benchmark","item":"https://tjs.tosijs.net/wasm-vector-search/"}]}</script>
+  <link rel="icon" href="favicon.svg" />
+<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+<meta name="theme-color" content="#3ea9f5" />
+<style>.logo-mark{border-radius:6px;box-shadow:0 0 0 2px #fff}</style><script>globalThis.__TJS_LOCAL_BASE="/tjs/"</script><script>globalThis.__TOSI_EXAMPLE_POLICY="opt-in"</script><script>globalThis.__TOSI_DIALECTS=["ajs"]</script><script>globalThis.__TOSI_IMPORT_RESOLVER={"prefix":"/lib/","workerUrl":"/import-resolver-worker.js","reloadOnFirstInstall":false}</script>
+</head>
+<body>
+  <tosi-doc-system docs="docs.json?v=c6ba1fae5700" config="{&quot;projectName&quot;:&quot;tjs-lang&quot;,&quot;projectLinks&quot;:{&quot;github&quot;:&quot;https://github.com/tonioloewald/tjs-lang&quot;,&quot;npm&quot;:&quot;https://www.npmjs.com/package/tjs-lang&quot;},&quot;logo&quot;:&quot;/favicon.svg&quot;,&quot;bookVolumes&quot;:&quot;/epub-volumes.json&quot;,&quot;ebooks&quot;:[{&quot;title&quot;:&quot;tjs-lang&quot;,&quot;url&quot;:&quot;/tjs-lang.epub&quot;},{&quot;title&quot;:&quot;AJS and Safe Eval&quot;,&quot;url&quot;:&quot;/tjs-lang-ajs.epub&quot;},{&quot;title&quot;:&quot;The TJS Programming Language&quot;,&quot;url&quot;:&quot;/tjs-lang-language.epub&quot;},{&quot;title&quot;:&quot;TypeScript: The Good, the Bad, and the Ugly&quot;,&quot;url&quot;:&quot;/tjs-lang-ts.epub&quot;}]}">
+  <article class="doc-content" data-doc="wasm-vector-search.md">
+<!--{"section": "tjs", "type": "example", "group": "featured", "order": 2, "parent": "tjs-featured.md"}--><h1 id="vector-search-benchmark">Vector Search Benchmark</h1>
+<blockquote>
+<p>New to WASM in TJS? Start with the <strong><a href="https://github.com/tonioloewald/tjs-lang/blob/main/docs/WASM-QUICKSTART.md">WASM Quick Start</a></strong>.</p>
+</blockquote>
+<p>WASM SIMD vs scalar JavaScript cosine similarity</p>
+<pre data-example-mode="inline"><code class="language-tjs">/#
+# WASM SIMD Vector Search Benchmark
+
+Compares **WASM SIMD** (f32x4) cosine similarity against **scalar JavaScript**
+for vector search workloads. This is the core operation behind semantic search,
+RAG pipelines, and embedding-based retrieval.
+
+The corpus is packed into a single `wasmBuffer` — zero-copy shared memory
+between JS and WASM. The SIMD search kernel processes 4 vector dimensions
+per instruction and loops over the entire corpus in one WASM call.
+
+Click **Run Benchmark** to generate random vectors and measure throughput.
+
+**Cross-file equivalent:** today this example computes `dot`, `magA`, and `magB`
+inline inside one `wasm {}` block. The same workload can also be expressed by
+importing `tjs-lang/linalg` and using `dot` + `norm_sq` from a JS outer loop —
+proven correct in `src/linalg/vector-search.bench.test.ts` (same `bestIdx`
+across configs, composed-not-imported module shape verified).
+
+**The honest perf tradeoff:** in the composed form the outer loop is JS, so
+each corpus row costs 2 JS↔wasm boundary crossings (`dot` + `norm_sq`). The
+inline form does the whole workload in one wasm call. So composed runs
+roughly 1.5–10× slower for fine-grained kernel usage, even though the wasm
+module shape is identical. For maximum throughput on hot inner loops, keep
+this example&#39;s inline form; for modularity / reuse / correctness, the
+imported form works fine. A `cosine_search` kernel in `tjs-lang/linalg` would
+combine both wins — that&#39;s the natural next step. See
+[`wasm-library-plan.md`](https://github.com/tonioloewald/tjs-lang/blob/main/wasm-library-plan.md)
+§ &quot;Canonical end-to-end demo&quot; for the full story.
+#/
+
+// SIMD corpus search — single WASM call over entire corpus
+// corpus is a flat Float32Array of count*dim elements
+// Returns the index of the most similar vector
+function simdSearch(corpus: Float32Array, query: Float32Array, count: 0, dim: 0) {
+  return wasm {
+    let bestIdx = 0
+    let bestScore = -1.0
+
+    for (let v = 0; v &lt; count; v++) {
+      let dotAcc = f32x4_splat(0.0)
+      let magAAcc = f32x4_splat(0.0)
+      let magBAcc = f32x4_splat(0.0)
+
+      for (let j = 0; j &lt; dim; j += 4) {
+        let qOff = j * 4
+        let cOff = (v * dim + j) * 4
+        let a = f32x4_load(query, qOff)
+        let b = f32x4_load(corpus, cOff)
+        dotAcc = f32x4_add(dotAcc, f32x4_mul(a, b))
+        magAAcc = f32x4_add(magAAcc, f32x4_mul(a, a))
+        magBAcc = f32x4_add(magBAcc, f32x4_mul(b, b))
+      }
+
+      let dot = f32x4_extract_lane(dotAcc, 0) + f32x4_extract_lane(dotAcc, 1)
+              + f32x4_extract_lane(dotAcc, 2) + f32x4_extract_lane(dotAcc, 3)
+      let magA = f32x4_extract_lane(magAAcc, 0) + f32x4_extract_lane(magAAcc, 1)
+               + f32x4_extract_lane(magAAcc, 2) + f32x4_extract_lane(magAAcc, 3)
+      let magB = f32x4_extract_lane(magBAcc, 0) + f32x4_extract_lane(magBAcc, 1)
+               + f32x4_extract_lane(magBAcc, 2) + f32x4_extract_lane(magBAcc, 3)
+
+      let mA = Math.sqrt(magA)
+      let mB = Math.sqrt(magB)
+      if (mA &gt; 0.000001) {
+        if (mB &gt; 0.000001) {
+          let score = dot / (mA * mB)
+          if (score &gt; bestScore) {
+            bestScore = score
+            bestIdx = v
+          }
+        }
+      }
+    }
+    return bestIdx
+  } fallback {
+    let bestIdx = 0
+    let bestScore = -1
+    for (let v = 0; v &lt; count; v++) {
+      let dot = 0, magA = 0, magB = 0
+      for (let j = 0; j &lt; dim; j++) {
+        let ci = v * dim + j
+        dot += query[j] * corpus[ci]
+        magA += query[j] * query[j]
+        magB += corpus[ci] * corpus[ci]
+      }
+      magA = Math.sqrt(magA)
+      magB = Math.sqrt(magB)
+      if (magA &gt; 0 &amp;&amp; magB &gt; 0) {
+        let score = dot / (magA * magB)
+        if (score &gt; bestScore) { bestScore = score; bestIdx = v }
+      }
+    }
+    return bestIdx
+  }
+}
+
+// Scalar JS search (baseline)
+function jsSearch(corpus, query, count, dim) {
+  let bestIdx = 0, bestScore = -1
+  for (let v = 0; v &lt; count; v++) {
+    let dot = 0, magA = 0, magB = 0
+    for (let j = 0; j &lt; dim; j++) {
+      const ci = v * dim + j
+      dot += query[j] * corpus[ci]
+      magA += query[j] * query[j]
+      magB += corpus[ci] * corpus[ci]
+    }
+    magA = Math.sqrt(magA)
+    magB = Math.sqrt(magB)
+    if (magA &gt; 0 &amp;&amp; magB &gt; 0) {
+      const score = dot / (magA * magB)
+      if (score &gt; bestScore) { bestScore = score; bestIdx = v }
+    }
+  }
+  return bestIdx
+}
+
+// UI setup
+// Render into the example&#39;s own box: the doc site gives an example a `preview` element (its
+// page IS the doc page); the old playground ran each example in a page of its own.
+const stage = typeof preview === &#39;undefined&#39; ? document.body : preview
+if (stage !== document.body) stage.style.cssText += &#39;;position:relative;height:520px&#39;
+const container = document.createElement(&#39;div&#39;)
+container.style.cssText = &#39;font-family:monospace;color:#c0d8ff;background:#0a0a14;padding:24px;position:absolute;inset:0;overflow:auto&#39;
+stage.appendChild(container)
+
+const title = document.createElement(&#39;h2&#39;)
+title.textContent = &#39;Vector Search: WASM SIMD vs JS Scalar&#39;
+title.style.cssText = &#39;margin:0 0 4px 0;font-size:18px&#39;
+container.appendChild(title)
+
+const subtitle = document.createElement(&#39;div&#39;)
+subtitle.textContent = &#39;Cosine similarity over Float32Array embeddings (wasmBuffer = zero-copy)&#39;
+subtitle.style.cssText = &#39;color:#6090c0;font-size:12px;margin-bottom:16px&#39;
+container.appendChild(subtitle)
+
+const btn = document.createElement(&#39;button&#39;)
+btn.textContent = &#39;Run Benchmark&#39;
+btn.style.cssText = &#39;background:#2060a0;color:#fff;border:none;padding:8px 20px;font:bold 14px monospace;cursor:pointer;margin-bottom:16px&#39;
+container.appendChild(btn)
+
+const status = document.createElement(&#39;div&#39;)
+status.style.cssText = &#39;color:#6090c0;margin-bottom:12px;font-size:13px&#39;
+container.appendChild(status)
+
+const table = document.createElement(&#39;table&#39;)
+table.style.cssText = &#39;border-collapse:collapse;width:100%;max-width:700px&#39;
+container.appendChild(table)
+
+const configs = [
+  { dim: 128, count: 10000, label: &#39;10K x 128d&#39; },
+  { dim: 256, count: 10000, label: &#39;10K x 256d&#39; },
+  { dim: 512, count: 10000, label: &#39;10K x 512d&#39; },
+  { dim: 128, count: 50000, label: &#39;50K x 128d&#39; },
+]
+
+// Pre-allocate max-sized buffers once (bump allocator never frees)
+// Largest config: 50K x 128d = 6.4M floats = 25.6MB
+const MAX_CORPUS = 50000 * 128
+const MAX_DIM = 512
+const corpus = wasmBuffer(Float32Array, MAX_CORPUS)
+const query = wasmBuffer(Float32Array, MAX_DIM)
+
+function renderTable(results) {
+  const cellStyle = &#39;padding:8px 12px;border-bottom:1px solid #1a2a3a;text-align:right&#39;
+  const headerStyle = cellStyle + &#39;;color:#6090c0;text-align:right;font-weight:bold&#39;
+  const labelStyle = cellStyle + &#39;;text-align:left;color:#c0d8ff&#39;
+
+  let html = &#39;&lt;tr&gt;&#39;
+  html += `&lt;th style=&quot;${headerStyle};text-align:left&quot;&gt;Config&lt;/th&gt;`
+  html += `&lt;th style=&quot;${headerStyle}&quot;&gt;SIMD (ms)&lt;/th&gt;`
+  html += `&lt;th style=&quot;${headerStyle}&quot;&gt;JS (ms)&lt;/th&gt;`
+  html += `&lt;th style=&quot;${headerStyle}&quot;&gt;Speedup&lt;/th&gt;`
+  html += `&lt;th style=&quot;${headerStyle}&quot;&gt;Match&lt;/th&gt;`
+  html += &#39;&lt;/tr&gt;&#39;
+
+  for (const r of results) {
+    const color = r.speedup &gt;= 1 ? &#39;#40d080&#39; : &#39;#d04040&#39;
+    html += &#39;&lt;tr&gt;&#39;
+    html += `&lt;td style=&quot;${labelStyle}&quot;&gt;${r.label}&lt;/td&gt;`
+    html += `&lt;td style=&quot;${cellStyle};color:#80b0e0&quot;&gt;${r.simdTime.toFixed(1)}&lt;/td&gt;`
+    html += `&lt;td style=&quot;${cellStyle};color:#e0a060&quot;&gt;${r.jsTime.toFixed(1)}&lt;/td&gt;`
+    html += `&lt;td style=&quot;${cellStyle};color:${color};font-weight:bold&quot;&gt;${r.speedup.toFixed(2)}x&lt;/td&gt;`
+    html += `&lt;td style=&quot;${cellStyle};color:${r.match ? &#39;#40d080&#39; : &#39;#d04040&#39;}&quot;&gt;${r.match ? &#39;yes&#39; : &#39;no&#39;}&lt;/td&gt;`
+    html += &#39;&lt;/tr&gt;&#39;
+  }
+
+  if (results.length === configs.length) {
+    const avg = results.reduce((s, r) =&gt; s + r.speedup, 0) / results.length
+    const color = avg &gt;= 1 ? &#39;#40d080&#39; : &#39;#d04040&#39;
+    html += &#39;&lt;tr&gt;&#39;
+    html += `&lt;td style=&quot;${labelStyle};font-weight:bold&quot;&gt;Average&lt;/td&gt;`
+    html += `&lt;td style=&quot;${cellStyle}&quot;&gt;&lt;/td&gt;&lt;td style=&quot;${cellStyle}&quot;&gt;&lt;/td&gt;`
+    html += `&lt;td style=&quot;${cellStyle};color:${color};font-weight:bold&quot;&gt;${avg.toFixed(2)}x&lt;/td&gt;`
+    html += `&lt;td style=&quot;${cellStyle}&quot;&gt;&lt;/td&gt;`
+    html += &#39;&lt;/tr&gt;&#39;
+  }
+
+  table.innerHTML = html
+}
+
+// Measure per-call time robustly: run until at least minMs of wall-clock has
+// elapsed, then divide by the iteration count. A single sub-millisecond pass
+// can&#39;t be timed where performance.now() is coarse (Firefox clamps to ~1ms),
+// which would make a fast SIMD result read as 0ms and the speedup Infinity.
+function timePerOp(fn, minMs = 25) {
+  let iters = 0
+  let result
+  const start = performance.now()
+  do {
+    result = fn()
+    iters++
+  } while (performance.now() - start &lt; minMs)
+  return { perOp: (performance.now() - start) / iters, result }
+}
+
+async function runConfig(cfg) {
+  const size = cfg.count * cfg.dim
+
+  // Also create regular JS arrays for the scalar baseline
+  const jsCorpus = new Float32Array(size)
+  const jsQuery = new Float32Array(cfg.dim)
+
+  // Fill pre-allocated wasmBuffer corpus + JS copy with same random data
+  for (let i = 0; i &lt; size; i++) {
+    const v = Math.random() * 2 - 1
+    corpus[i] = v
+    jsCorpus[i] = v
+  }
+  for (let i = 0; i &lt; cfg.dim; i++) {
+    const v = Math.random() * 2 - 1
+    query[i] = v
+    jsQuery[i] = v
+  }
+
+  // Warm up (ensures WASM JIT is hot before timing)
+  for (let w = 0; w &lt; 3; w++) {
+    simdSearch(corpus, query, Math.min(500, cfg.count), cfg.dim)
+    jsSearch(jsCorpus, jsQuery, Math.min(500, cfg.count), cfg.dim)
+  }
+
+  // Time SIMD (pre-allocated wasmBuffer — zero copy) and JS, each averaged over
+  // enough iterations to exceed coarse timer resolution (see timePerOp above).
+  const simd = timePerOp(() =&gt; simdSearch(corpus, query, cfg.count, cfg.dim))
+  const js = timePerOp(() =&gt; jsSearch(jsCorpus, jsQuery, cfg.count, cfg.dim))
+
+  return {
+    label: cfg.label,
+    simdTime: simd.perOp,
+    jsTime: js.perOp,
+    speedup: simd.perOp &gt; 0 ? js.perOp / simd.perOp : Infinity,
+    match: simd.result === js.result,
+  }
+}
+
+let running = false
+
+btn.addEventListener(&#39;click&#39;, async () =&gt; {
+  if (running) return
+  running = true
+  btn.textContent = &#39;Running...&#39;
+  btn.style.background = &#39;#334&#39;
+  const results = []
+
+  for (let i = 0; i &lt; configs.length; i++) {
+    status.textContent = `Running ${configs[i].label}...`
+    await new Promise(r =&gt; setTimeout(r, 50))
+    results.push(await runConfig(configs[i]))
+    renderTable(results)
+  }
+
+  status.textContent = &#39;Done.&#39;
+  btn.textContent = &#39;Run Benchmark&#39;
+  btn.style.background = &#39;#2060a0&#39;
+  running = false
+})
+
+status.textContent = &#39;Click &quot;Run Benchmark&quot; to start.&#39;
+</code></pre>
+<!-- TODO review -->
+<h2 id="what-the-benchmark-measures">What the benchmark measures</h2>
+<p>Vector search answers one question: of all the vectors in a corpus, which points most nearly
+the same way as the query? The usual measure is <strong>cosine similarity</strong>, the dot product of the
+two vectors divided by the product of their lengths. Every embedding search, from semantic
+search to RAG, spends nearly all its time computing that, row after row.</p>
+<p><code>simdSearch</code> and <code>jsSearch</code> compute exactly the same thing and must agree on the winner; the
+<strong>match</strong> column checks it on every run. The difference is how:</p>
+<ul>
+<li><strong>One WASM call for the whole corpus.</strong> The loop over rows is inside the <code>wasm { }</code> block,
+so a search of 50,000 vectors crosses from JavaScript into WebAssembly once, not 50,000
+times.</li>
+<li><strong>Four dimensions per instruction.</strong> The inner loop loads four floats of the query and four
+of the row, and keeps three running sums (the dot product and both squared lengths) in
+three <code>f32x4</code> registers.</li>
+<li><strong>The corpus is packed into one <code>wasmBuffer</code>.</strong> Row <code>v</code> starts at element <code>v * dim</code>, so the
+kernel reaches any row by arithmetic, and nothing is copied per call. The buffers are sized
+for the largest configuration and allocated once, because <code>wasmBuffer</code> never frees.</li>
+<li><strong>The timing is honest.</strong> Each search runs repeatedly for at least 25ms and the total is
+divided, after a warm-up, so neither a coarse browser clock nor a cold JIT decides the
+result.</li>
+</ul>
+<p>The speed-up you see depends on your machine and browser, and it grows with <code>dim</code>, where more
+of the time is spent in the SIMD inner loop.</p>
+<!-- TODO review -->
+<h2 id="the-kernel-on-its-own">The kernel on its own</h2>
+<p>Here is the same idea small enough to read and check by eye: four 4-dimensional rows, and
+three queries whose nearest row is obvious. It also makes one improvement the benchmark
+leaves out: the query&#39;s length is the same for every row, so it is computed once, before the
+loop.</p>
+<pre data-example-mode="inline"><code class="language-tjs">// The search kernel on its own: which of `count` packed vectors is most like `query`?
+function nearest(! corpus: Float32Array, query: Float32Array, count: 0, dim: 0):! 0 {
+  return wasm {
+    // The query&#39;s length is the same for every row: compute it once
+    let qAcc = f32x4_splat(0.0)
+    for (let j = 0; j &lt; dim; j += 4) {
+      let q = f32x4_load(query, j * 4)
+      qAcc = f32x4_add(qAcc, f32x4_mul(q, q))
+    }
+    let qLen = Math.sqrt(f32x4_extract_lane(qAcc, 0) + f32x4_extract_lane(qAcc, 1)
+      + f32x4_extract_lane(qAcc, 2) + f32x4_extract_lane(qAcc, 3))
+
+    let bestIdx = -1
+    let bestScore = -2.0
+    for (let v = 0; v &lt; count; v++) {
+      let dotAcc = f32x4_splat(0.0)
+      let lenAcc = f32x4_splat(0.0)
+      for (let j = 0; j &lt; dim; j += 4) {
+        let q = f32x4_load(query, j * 4)
+        let c = f32x4_load(corpus, (v * dim + j) * 4)
+        dotAcc = f32x4_add(dotAcc, f32x4_mul(q, c))
+        lenAcc = f32x4_add(lenAcc, f32x4_mul(c, c))
+      }
+      let dot = f32x4_extract_lane(dotAcc, 0) + f32x4_extract_lane(dotAcc, 1)
+        + f32x4_extract_lane(dotAcc, 2) + f32x4_extract_lane(dotAcc, 3)
+      let cLen = Math.sqrt(f32x4_extract_lane(lenAcc, 0) + f32x4_extract_lane(lenAcc, 1)
+        + f32x4_extract_lane(lenAcc, 2) + f32x4_extract_lane(lenAcc, 3))
+      if (qLen * cLen &gt; 0.0) {
+        let score = dot / (qLen * cLen)
+        if (score &gt; bestScore) {
+          bestScore = score
+          bestIdx = v
+        }
+      }
+    }
+    return bestIdx
+  }
+}
+
+// Four 4-dimensional vectors, packed row after row into one buffer
+const rows = [
+  [1, 0, 0, 0],
+  [0, 1, 0, 0],
+  [0.7, 0.7, 0, 0],
+  [0, 0, 0, 0],
+]
+const DIM = 4
+const corpus = wasmBuffer(Float32Array, rows.length * DIM)
+rows.forEach((row, v) =&gt; row.forEach((x, j) =&gt; (corpus[v * DIM + j] = x)))
+
+const query = wasmBuffer(Float32Array, DIM)
+for (const [label, q] of [[&#39;east&#39;, [1, 0.1, 0, 0]], [&#39;north&#39;, [0.1, 1, 0, 0]], [&#39;north-east&#39;, [1, 1, 0, 0]]]) {
+  q.forEach((x, j) =&gt; (query[j] = x))
+  console.log(`${label} is nearest to row`, nearest(corpus, query, rows.length, DIM))
+}
+</code></pre>
+<p>The zero row never wins: its length is 0, so its score would divide by zero, and the kernel
+skips it. <code>nearest</code> returns <code>-1</code> if no row has a usable length at all.</p>
+<!-- TODO review -->
+<h2 id="inline-block-or-library-calls">Inline block or library calls?</h2>
+<p>The same search can be written with <code>dot</code> and <code>norm_sq</code> from <code>tjs-lang/linalg</code>, with the loop
+over rows in JavaScript:</p>
+<pre data-example-mode="static"><code class="language-tjs" data-highlighted><span class="token keyword">import</span> <span class="token punctuation">{</span> dot_at<span class="token punctuation">,</span> norm_sq<span class="token punctuation">,</span> norm_sq_at <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'tjs-lang/linalg'</span>
+
+<span class="token keyword">function</span> <span class="token function">search</span><span class="token punctuation">(</span><span class="token parameter"><span class="token operator">!</span> corpus<span class="token operator">:</span> Float32Array<span class="token punctuation">,</span> <span class="token literal-property property">query</span><span class="token operator">:</span> Float32Array<span class="token punctuation">,</span> <span class="token literal-property property">count</span><span class="token operator">:</span> <span class="token number">0</span><span class="token punctuation">,</span> <span class="token literal-property property">dim</span><span class="token operator">:</span> <span class="token number">0</span></span><span class="token punctuation">)</span> <span class="token punctuation">{</span>
+  <span class="token keyword">const</span> qLen <span class="token operator">=</span> Math<span class="token punctuation">.</span><span class="token function">sqrt</span><span class="token punctuation">(</span><span class="token function">norm_sq</span><span class="token punctuation">(</span>query<span class="token punctuation">,</span> dim<span class="token punctuation">)</span><span class="token punctuation">)</span>
+  <span class="token keyword">let</span> bestIdx <span class="token operator">=</span> <span class="token operator">-</span><span class="token number">1</span>
+  <span class="token keyword">let</span> bestScore <span class="token operator">=</span> <span class="token operator">-</span><span class="token number">2</span>
+  <span class="token keyword">for</span> <span class="token punctuation">(</span><span class="token keyword">let</span> v <span class="token operator">=</span> <span class="token number">0</span><span class="token punctuation">;</span> v <span class="token operator">&lt;</span> count<span class="token punctuation">;</span> v<span class="token operator">++</span><span class="token punctuation">)</span> <span class="token punctuation">{</span>
+    <span class="token keyword">const</span> cLen <span class="token operator">=</span> Math<span class="token punctuation">.</span><span class="token function">sqrt</span><span class="token punctuation">(</span><span class="token function">norm_sq_at</span><span class="token punctuation">(</span>corpus<span class="token punctuation">,</span> v <span class="token operator">*</span> dim<span class="token punctuation">,</span> dim<span class="token punctuation">)</span><span class="token punctuation">)</span>
+    <span class="token keyword">if</span> <span class="token punctuation">(</span>qLen <span class="token operator">*</span> cLen <span class="token operator">></span> <span class="token number">0</span><span class="token punctuation">)</span> <span class="token punctuation">{</span>
+      <span class="token keyword">const</span> score <span class="token operator">=</span> <span class="token function">dot_at</span><span class="token punctuation">(</span>corpus<span class="token punctuation">,</span> v <span class="token operator">*</span> dim<span class="token punctuation">,</span> query<span class="token punctuation">,</span> dim<span class="token punctuation">)</span> <span class="token operator">/</span> <span class="token punctuation">(</span>qLen <span class="token operator">*</span> cLen<span class="token punctuation">)</span>
+      <span class="token keyword">if</span> <span class="token punctuation">(</span>score <span class="token operator">></span> bestScore<span class="token punctuation">)</span> <span class="token punctuation">{</span>
+        bestScore <span class="token operator">=</span> score
+        bestIdx <span class="token operator">=</span> v
+      <span class="token punctuation">}</span>
+    <span class="token punctuation">}</span>
+  <span class="token punctuation">}</span>
+  <span class="token keyword">return</span> bestIdx
+<span class="token punctuation">}</span>
+</code></pre>
+<p>That version is shorter and reuses tested kernels, but every row now costs two calls from
+JavaScript into WebAssembly, and for small <code>dim</code> those crossings dominate: the
+repository&#39;s benchmark measures it at roughly 1.5 to 10 times
+slower than the single inline block. Prefer the library for clarity and reuse, and
+move the loop into one kernel when the search itself is the hot path.</p>
+<!-- TODO review -->
+<h2 id="limits">Limits</h2>
+<ul>
+<li><strong><code>dim</code> must be a multiple of 4.</strong> Pad embeddings with zeros, which change neither dot
+products nor lengths.</li>
+<li><strong>This is exhaustive search.</strong> It compares the query with every row, which is exact and
+simple and fine up to hundreds of thousands of vectors. Beyond that, approximate indexes
+(such as HNSW) trade exactness for speed.</li>
+<li><strong>Memory is finite.</strong> The largest configuration uses 25.6MB of the file&#39;s 64MB of WASM
+memory, and that memory is never returned.</li>
+<li><strong>In <code>simdSearch</code>, <code>corpus: Float32Array</code> is not checked at the call.</strong> TJS cannot turn <code>Float32Array</code> into a
+runtime type, so the transpiler warns that the annotation is unchecked; the integer <code>count</code>
+and <code>dim</code> are checked.</li>
+</ul>
+
+  </article>
+  <nav class="doc-nav" aria-label="Documentation">
+  <ul>
+    <li><a class="doc-link" href="./">TJS Platform</a></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-learn-to-program" aria-label="Learn to Program"></button><a class="doc-link" href="learn-to-program/">Learn to Program</a></div>
+    <ul id="tosi-nav-learn-to-program">
+      <li><a class="doc-link" href="how-this-book-works/">How This Book Works</a></li>
+      <li><a class="doc-link" href="hello-screen/">Hello, Screen</a></li>
+      <li><a class="doc-link" href="values-and-names/">Values and Names</a></li>
+      <li><a class="doc-link" href="functions/">Functions</a></li>
+      <li><a class="doc-link" href="checking-your-work/">Checking Your Work</a></li>
+      <li><a class="doc-link" href="decisions/">Decisions</a></li>
+      <li><a class="doc-link" href="repetition/">Repetition</a></li>
+      <li><a class="doc-link" href="lists/">Lists</a></li>
+      <li><a class="doc-link" href="things-with-parts/">Things with Parts</a></li>
+      <li><a class="doc-link" href="responding-to-the-reader/">Responding to the Reader</a></li>
+      <li><a class="doc-link" href="when-things-go-wrong/">When Things Go Wrong</a></li>
+      <li><a class="doc-link" href="things-that-take-time/">Things That Take Time</a></li>
+      <li><a class="doc-link" href="a-calculator/">A Calculator</a></li>
+      <li><a class="doc-link" href="recursion/">Recursion</a></li>
+      <li><a class="doc-link" href="time-and-events/">Time and Events</a></li>
+      <li><a class="doc-link" href="tetris/">Tetris</a></li>
+    </ul></li>
+    <li class="nav-branch -open"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="true" aria-controls="tosi-nav-tjs" aria-label="TJS: Typed JavaScript"></button><a class="doc-link" href="tjs/">TJS: Typed JavaScript</a></div>
+    <ul id="tosi-nav-tjs">
+      <li class="nav-branch -open"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="true" aria-controls="tosi-nav-tjs-examples" aria-label="TJS Interactive Examples"></button><a class="doc-link" href="tjs-examples/">TJS Interactive Examples</a></div>
+      <ul id="tosi-nav-tjs-examples">
+        <li class="nav-branch -open"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="true" aria-controls="tosi-nav-tjs-featured" aria-label="Featured"></button><a class="doc-link" href="tjs-featured/">Featured</a></div>
+        <ul id="tosi-nav-tjs-featured">
+          <li><a class="doc-link" href="wasm-starfield/">Starfield</a></li>
+          <li><a class="doc-link" href="tjs-grammar-demo/">TJS Grammar Reference</a></li>
+          <li><a class="doc-link current" href="wasm-vector-search/" aria-current="page">Vector Search Benchmark</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-basics" aria-label="Basics"></button><a class="doc-link" href="tjs-basics/">Basics</a></div>
+        <ul id="tosi-nav-tjs-basics">
+          <li><a class="doc-link" href="hello-tjs/">Hello TJS</a></li>
+          <li><a class="doc-link" href="required-vs-optional/">Required vs Optional</a></li>
+          <li><a class="doc-link" href="object-types/">Object Types</a></li>
+          <li><a class="doc-link" href="array-types/">Array Types</a></li>
+          <li><a class="doc-link" href="given-dispatch/">Control Flow: given</a></li>
+          <li><a class="doc-link" href="dictionary-defaults-example/">Dictionary Defaults</a></li>
+          <li><a class="doc-link" href="const-and-bang/">const! and Bang Access</a></li>
+          <li><a class="doc-link" href="honest-equality/">Honest Equality</a></li>
+          <li><a class="doc-link" href="polymorphic-functions/">Polymorphic Functions</a></li>
+          <li><a class="doc-link" href="js-footgun-fixes/">JS Footgun Fixes</a></li>
+          <li><a class="doc-link" href="polymorphic-constructors/">Polymorphic Constructors</a></li>
+          <li><a class="doc-link" href="safety-validation/">Safety &amp; Validation</a></li>
+          <li><a class="doc-link" href="better-classes/">Better Classes</a></li>
+          <li><a class="doc-link" href="local-extensions/">Local Class Extensions</a></li>
+          <li><a class="doc-link" href="safer-code/">What .tjs Refuses</a></li>
+          <li><a class="doc-link" href="built-in-types/">Built-in Types and Dates</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-patterns" aria-label="Patterns"></button><a class="doc-link" href="tjs-patterns/">Patterns</a></div>
+        <ul id="tosi-nav-tjs-patterns">
+          <li><a class="doc-link" href="running-tjs/">Running TJS: Files, the CLI and Bundlers</a></li>
+          <li><a class="doc-link" href="higher-order-functions/">Higher-Order Functions</a></li>
+          <li><a class="doc-link" href="async-functions/">Async Functions</a></li>
+          <li><a class="doc-link" href="error-handling/">Error Handling</a></li>
+          <li><a class="doc-link" href="error-history/">Flight Recorder</a></li>
+          <li><a class="doc-link" href="schema-validation/">Types at Runtime</a></li>
+          <li><a class="doc-link" href="date-formatting-with-import/">Date Formatting (with import)</a></li>
+          <li><a class="doc-link" href="local-module-imports/">Local Module Imports</a></li>
+          <li><a class="doc-link" href="lodash-utilities-with-import/">Lodash Utilities (with import)</a></li>
+          <li><a class="doc-link" href="wasm-basics/">Inline WASM</a></li>
+          <li><a class="doc-link" href="wasm-simd/">WASM SIMD</a></li>
+          <li><a class="doc-link" href="wasm-memory/">WASM Memory</a></li>
+          <li><a class="doc-link" href="wasm-functions/">WASM Functions (reusable kernels)</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-advanced" aria-label="Advanced"></button><a class="doc-link" href="tjs-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-tjs-advanced">
+          <li><a class="doc-link" href="the-universal-endpoint/">The Universal Endpoint</a></li>
+          <li><a class="doc-link" href="inline-tests-test-private-functions/">Inline Tests: Test Private Functions</a></li>
+          <li><a class="doc-link" href="predicate-types/">Predicate Types</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-fullstack" aria-label="Full Stack"></button><a class="doc-link" href="tjs-fullstack/">Full Stack</a></div>
+        <ul id="tosi-nav-tjs-fullstack">
+          <li><a class="doc-link" href="full-stack-demo-user-service/">Full-Stack Demo: User Service</a></li>
+          <li><a class="doc-link" href="full-stack-demo-client-app/">Full-Stack Demo: Client App</a></li>
+          <li><a class="doc-link" href="full-stack-demo-todo-api/">Full-Stack Demo: Todo API</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-unbundled" aria-label="Unbundled"></button><a class="doc-link" href="tjs-unbundled/">Unbundled</a></div>
+        <ul id="tosi-nav-tjs-unbundled">
+          <li><a class="doc-link" href="react-todo-comparison/">React Todo (Comparison)</a></li>
+          <li><a class="doc-link" href="tosijs-todo/">tosijs Todo App</a></li>
+          <li><a class="doc-link" href="cdn-hints/">CDN Hints (overriding the default)</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-wasmlib" aria-label="WASM Libraries"></button><a class="doc-link" href="tjs-wasmlib/">WASM Libraries</a></div>
+        <ul id="tosi-nav-tjs-wasmlib">
+          <li><a class="doc-link" href="wasm-library-author/">WASM Library: SIMD Linalg</a></li>
+          <li><a class="doc-link" href="wasm-library-consumer/">Using a WASM Library</a></li>
+        </ul></li>
+      </ul></li>
+      <li><a class="doc-link" href="DOCS-TJS/">TJS: Typed JavaScript</a></li>
+      <li><a class="doc-link" href="TJS-FOR-JS/">TJS for JavaScript Programmers</a></li>
+      <li><a class="doc-link" href="footguns/">JS Footguns That TJS Quietly Fixes</a></li>
+      <li><a class="doc-link" href="DOCS-WASM/">WASM in TJS</a></li>
+      <li><a class="doc-link" href="WASM-QUICKSTART/">WASM Quick Start</a></li>
+      <li><a class="doc-link" href="playground-imports/">Import Resolver</a></li>
+      <li><a class="doc-link" href="tosijs-schema/">Context: Working with tosijs-schema</a></li>
+      <li><a class="doc-link" href="performance/">TJS Performance Guide</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs" aria-label="AJS: Code That Travels to Data"></button><a class="doc-link" href="ajs/">AJS: Code That Travels to Data</a></div>
+    <ul id="tosi-nav-ajs">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-writing-agents" aria-label="Writing Agents"></button><a class="doc-link" href="writing-agents/">Writing Agents</a></div>
+      <ul id="tosi-nav-writing-agents">
+        <li><a class="doc-link" href="ajs-first-agent/">A First Agent</a></li>
+        <li><a class="doc-link" href="ajs-values/">Values and Expressions</a></li>
+        <li><a class="doc-link" href="ajs-calling-atoms/">Calling Atoms</a></li>
+        <li><a class="doc-link" href="ajs-control-flow/">Decisions, Loops and Helpers</a></li>
+        <li><a class="doc-link" href="ajs-errors/">When Things Fail</a></li>
+        <li><a class="doc-link" href="ajs-contracts/">Contracts</a></li>
+        <li><a class="doc-link" href="ajs-limits/">Limits</a></li>
+      </ul></li>
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-examples" aria-label="AJS Examples"></button><a class="doc-link" href="ajs-examples/">AJS Examples</a></div>
+      <ul id="tosi-nav-ajs-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-featured" aria-label="Start Here: Two AJS Examples"></button><a class="doc-link" href="ajs-featured/">Start Here: Two AJS Examples</a></div>
+        <ul id="tosi-nav-ajs-featured">
+          <li><a class="doc-link" href="llm-api-data/">LLM + API Data</a></li>
+          <li><a class="doc-link" href="fuel-limits/">Fuel Limits</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-basics" aria-label="Basics"></button><a class="doc-link" href="ajs-basics/">Basics</a></div>
+        <ul id="tosi-nav-ajs-basics">
+          <li><a class="doc-link" href="hello-world/">Hello World</a></li>
+          <li><a class="doc-link" href="math-operations/">Math Operations</a></li>
+          <li><a class="doc-link" href="conditional-logic/">Conditional Logic</a></li>
+          <li><a class="doc-link" href="loop-filter/">Loop &amp; Filter</a></li>
+          <li><a class="doc-link" href="string-processing/">String Processing</a></li>
+          <li><a class="doc-link" href="json-processing/">JSON Processing</a></li>
+          <li><a class="doc-link" href="ajs-error-handling/">Error Handling</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-api" aria-label="Agents that call APIs"></button><a class="doc-link" href="ajs-api/">Agents that call APIs</a></div>
+        <ul id="tosi-nav-ajs-api">
+          <li><a class="doc-link" href="weather-api/">Weather API</a></li>
+          <li><a class="doc-link" href="itunes-search/">iTunes Search</a></li>
+          <li><a class="doc-link" href="github-repos/">GitHub Repos</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-llm" aria-label="LLMs"></button><a class="doc-link" href="ajs-llm/">LLMs</a></div>
+        <ul id="tosi-nav-ajs-llm">
+          <li><a class="doc-link" href="llm-chat/">LLM Chat</a></li>
+          <li><a class="doc-link" href="llm-summarizer/">LLM Summarizer</a></li>
+          <li><a class="doc-link" href="llm-structured-output/">LLM Structured Output</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-advanced" aria-label="Advanced"></button><a class="doc-link" href="ajs-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-ajs-advanced">
+          <li><a class="doc-link" href="llm-with-tool/">LLM with Tool</a></li>
+          <li><a class="doc-link" href="multi-agent-pipeline/">Multi-Agent Pipeline</a></li>
+          <li><a class="doc-link" href="vision-ocr/">Vision: OCR</a></li>
+          <li><a class="doc-link" href="vision-classification/">Vision: Classification</a></li>
+          <li><a class="doc-link" href="llm-code-solver/">LLM Code Solver</a></li>
+          <li><a class="doc-link" href="llm-code-generator/">LLM Code Generator</a></li>
+        </ul></li>
+      </ul></li>
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-embedding-the-vm" aria-label="Embedding the VM"></button><a class="doc-link" href="embedding-the-vm/">Embedding the VM</a></div>
+      <ul id="tosi-nav-embedding-the-vm">
+        <li><a class="doc-link" href="ajs-host/">Embedding the AJS VM</a></li>
+        <li><a class="doc-link" href="ajs-capabilities/">Capabilities and Custom Atoms</a></li>
+        <li><a class="doc-link" href="safe-eval/">Safe Eval</a></li>
+        <li><a class="doc-link" href="ajs-sandbox/">The Sandbox</a></li>
+      </ul></li>
+      <li><a class="doc-link" href="vm-budgets/">VM budgets: fuel, memory and boundary limits</a></li>
+      <li><a class="doc-link" href="ajs-native-vm/">AJS Native VM (Rust → wasm): the planned 1.0 VM</a></li>
+      <li><a class="doc-link" href="pattern/">Pattern: the planned replacement for regex in AJS</a></li>
+      <li><a class="doc-link" href="universal-endpoint/">The universal endpoint: isomorphic atoms, one security model</a></li>
+      <li><a class="doc-link" href="runtime/">seq (Sequence)</a></li>
+      <li><a class="doc-link" href="ajs-llm-prompt/">AJS LLM System Prompt</a></li>
+      <li><a class="doc-link" href="index/">Store Module</a></li>
+      <li><a class="doc-link" href="patterns/">AJS Patterns</a></li>
+      <li><a class="doc-link" href="interface/">Store Interface</a></li>
+      <li><a class="doc-link" href="memory/">In-Memory Store</a></li>
+      <li><a class="doc-link" href="indexeddb/">IndexedDB Store</a></li>
+      <li><a class="doc-link" href="ajs-lean-spec/">A Lean 4 specification of the AJS VM</a></li>
+      <li><a class="doc-link" href="CONTEXT/">The AJS VM: Technical Context</a></li>
+      <li><a class="doc-link" href="DOCS-AJS/">The AJS Language</a></li>
+      <li><a class="doc-link" href="ajs-atoms/">Atom Reference</a></li>
+      <li><a class="doc-link" href="mlx-setup/">Local models with MLX</a></li>
+      <li><a class="doc-link" href="lm-studio-setup/">Running a local model (LM Studio)</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-typescript-good-bad-ugly" aria-label="TypeScript: The Good, the Bad, and the Ugly"></button><a class="doc-link" href="typescript-good-bad-ugly/">TypeScript: The Good, the Bad, and the Ugly</a></div>
+    <ul id="tosi-nav-typescript-good-bad-ugly">
+      <li><a class="doc-link" href="tjs-vs-typescript/">TJS vs TypeScript vs JavaScript</a></li>
+      <li><a class="doc-link" href="generic-dts-design/">Generic .d.ts Emission: Design Notes</a></li>
+      <li><a class="doc-link" href="postmortem-ts-emitter/">Post-mortem: we spent nearly eight months testing TypeScript's compiler</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-TJS-FOR-TS" aria-label="TJS for TypeScript Programmers"></button><a class="doc-link" href="TJS-FOR-TS/">TJS for TypeScript Programmers</a></div>
+    <ul id="tosi-nav-TJS-FOR-TS">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-examples" aria-label="TypeScript Examples"></button><a class="doc-link" href="ts-examples/">TypeScript Examples</a></div>
+      <ul id="tosi-nav-ts-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-intro" aria-label="Introduction"></button><a class="doc-link" href="ts-intro/">Introduction</a></div>
+        <ul id="tosi-nav-ts-intro">
+          <li><a class="doc-link" href="ts-hello-typescript/">Hello TypeScript</a></li>
+          <li><a class="doc-link" href="ts-multiple-functions/">Multiple Functions</a></li>
+          <li><a class="doc-link" href="ts-type-transformation/">Type Transformation</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-validation" aria-label="Validation"></button><a class="doc-link" href="ts-validation/">Validation</a></div>
+        <ul id="tosi-nav-ts-validation">
+          <li><a class="doc-link" href="ts-runtime-validation/">Runtime Validation</a></li>
+          <li><a class="doc-link" href="ts-object-validation/">Object Validation</a></li>
+          <li><a class="doc-link" href="ts-optional-parameters/">Optional Parameters</a></li>
+          <li><a class="doc-link" href="ts-embedded-tests/">Embedded Tests</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-patterns" aria-label="Patterns"></button><a class="doc-link" href="ts-patterns/">Patterns</a></div>
+        <ul id="tosi-nav-ts-patterns">
+          <li><a class="doc-link" href="ts-array-operations/">Arrays: Checking Every Element</a></li>
+          <li><a class="doc-link" href="ts-nested-objects/">Nested Objects</a></li>
+          <li><a class="doc-link" href="ts-union-types/">Union Types</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-advanced" aria-label="Advanced"></button><a class="doc-link" href="ts-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-ts-advanced">
+          <li><a class="doc-link" href="ts-generic-functions/">Generic Functions</a></li>
+          <li><a class="doc-link" href="ts-async-functions/">Async Functions</a></li>
+          <li><a class="doc-link" href="ts-classes/">Classes</a></li>
+          <li><a class="doc-link" href="ts-the-full-picture/">The Full Picture: an order handler end to end</a></li>
+        </ul></li>
+      </ul></li>
+      <li><a class="doc-link" href="ts-converting-a-project/">Converting a TypeScript Project</a></li>
+      <li><a class="doc-link" href="ts-json-boundary/">Validating JSON at the Boundary</a></li>
+      <li><a class="doc-link" href="ts-publishing-a-library/">Publishing a TJS Library to TypeScript</a></li>
+      <li><a class="doc-link" href="ts-from-zod/">Replacing Zod, io-ts and Ajv</a></li>
+      <li><a class="doc-link" href="ts-build-and-tooling/">Build, CI and Editors</a></li>
+      <li><a class="doc-link" href="going-back/">Going Back</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-the-tjs-language" aria-label="The TJS Language"></button><a class="doc-link" href="the-tjs-language/">The TJS Language</a></div>
+    <ul id="tosi-nav-the-tjs-language">
+      <li><a class="doc-link" href="why-tjs/">Why TJS</a></li>
+      <li><a class="doc-link" href="declarations/">Declarations</a></li>
+      <li><a class="doc-link" href="dictionary-defaults/">Dictionary Defaults</a></li>
+      <li><a class="doc-link" href="type-identity/">Type identity: who answers "does this value satisfy this type?"</a></li>
+      <li><a class="doc-link" href="runtime-fusion/">Runtime fusion: what may be shared between TJS modules, and what may not</a></li>
+      <li><a class="doc-link" href="type-system-north-star/">North star: JSON-Schema + predicates as the single source of truth for types</a></li>
+      <li><a class="doc-link" href="shared-runtime/">One runtime for many TJS libraries (proposed spike, after 1.0)</a></li>
+      <li><a class="doc-link" href="predicate-source-format/">The $predicate Source Format</a></li>
+      <li><a class="doc-link" href="function-predicate-design/">FunctionPredicate: Design Notes</a></li>
+      <li><a class="doc-link" href="case-study-switch/">Case study: fixing switch</a></li>
+      <li><a class="doc-link" href="types-by-example/">Types by Example</a></li>
+      <li><a class="doc-link" href="parser-primitives/">Small parsers for the TJS preprocessor</a></li>
+      <li><a class="doc-link" href="ambient-contracts/">Ambient Contracts — probe reality, derive verified predicate contracts</a></li>
+      <li><a class="doc-link" href="native-engine-integration/">Native Engine Integration: TJS in V8 or JavaScriptCore</a></li>
+      <li><a class="doc-link" href="classes-and-dispatch/">Classes and Dispatch</a></li>
+      <li><a class="doc-link" href="safety-markers/">Safety and Validation</a></li>
+      <li><a class="doc-link" href="defaults/">Dictionary Defaults</a></li>
+      <li><a class="doc-link" href="equality/">Equality and the Footguns TJS Removes</a></li>
+      <li><a class="doc-link" href="errors-as-values/">Errors as Values</a></li>
+      <li><a class="doc-link" href="testing/">Testing</a></li>
+      <li><a class="doc-link" href="modules-and-imports/">Modules and Imports</a></li>
+      <li><a class="doc-link" href="inline-wasm/">Inline WebAssembly</a></li>
+      <li><a class="doc-link" href="runtime-configuration/">The Runtime</a></li>
+      <li><a class="doc-link" href="TJS-SYNTAX/">TJS Syntax Reference</a></li>
+      <li><a class="doc-link" href="PRINCIPLES/">Design Principles &amp; Invariants</a></li>
+    </ul></li>
+    <li><a class="doc-link" href="for-programmers/">For Programmers</a></li>
+    <li><a class="doc-link" href="CHANGELOG/">Changelog</a></li>
+    <li><a class="doc-link" href="PLAN/">TJS Roadmap</a></li>
+    <li><a class="doc-link" href="ASSUMPTIONS/">Assumptions ledger</a></li>
+    <li><a class="doc-link" href="MANIFESTO-BUILDER/">Applied Laziness: The "Zero-Infrastructure" Stack</a></li>
+    <li><a class="doc-link" href="MANIFESTO-ENTERPRISE/">Governance: Safe Execution of Untrusted Logic</a></li>
+    <li><a class="doc-link" href="benchmarks/">TJS Benchmarks</a></li>
+  </ul>
+  </nav>
+
+  </tosi-doc-system>
+  <script type="module" src="hydrate-4tnhr4z5.js"></script>
+</body>
+</html>

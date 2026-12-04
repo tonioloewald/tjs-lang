@@ -1,0 +1,600 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script>
+    document.documentElement.classList.add('tosi-js')
+    document.addEventListener('click', function (e) {
+      if (customElements.get('tosi-doc-system')) return
+      var b = e.target.closest && e.target.closest('.doc-nav .nav-toggle')
+      if (!b) return
+      var open = b.closest('.nav-branch').classList.toggle('-open')
+      b.setAttribute('aria-expanded', String(open))
+    })
+    try {
+      var p = JSON.parse(localStorage.getItem('tosi-doc-system-prefs') || '{}')
+      var t = p.theme || 'system'
+      if (t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches))
+        document.documentElement.classList.add('darkmode')
+      if (p.highContrast) document.documentElement.classList.add('high-contrast')
+      if (p.style && /^[a-z-]+$/.test(p.style))
+        document.documentElement.classList.add('tosi-style-' + p.style)
+    } catch (e) {}
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="doc-system.css?v=5c6405a5c87c" data-tosi-doc-system />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Aleo:ital,wght@0,100..900;1,100..900&amp;family=Spline+Sans+Mono:ital,wght@0,300..700;1,300..700&amp;display=swap" />
+  <title>Import Resolver — tjs-lang</title>
+  <meta name="description" content="Tjs-lang/import-resolver lets code running in a browser write import { debounce } from &#39;lodash-es&#39; with no bundler and no node_modules." />
+  <link rel="canonical" href="https://tjs.tosijs.net/playground-imports/" />
+  <link rel="alternate" type="text/markdown" href="index.md" title="Import Resolver — tjs-lang (markdown)" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="tjs-lang" />
+  <meta property="og:title" content="Import Resolver — tjs-lang" />
+  <meta property="og:description" content="Tjs-lang/import-resolver lets code running in a browser write import { debounce } from &#39;lodash-es&#39; with no bundler and no node_modules." />
+  <meta property="og:url" content="https://tjs.tosijs.net/playground-imports/" />
+  <meta property="og:image" content="https://tjs.tosijs.net/tjs-lang-512.png" />
+  <meta property="og:image:width" content="512" />
+  <meta property="og:image:height" content="512" />
+  <meta property="og:image:alt" content="Import Resolver — tjs-lang" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:image" content="https://tjs.tosijs.net/tjs-lang-512.png" />
+  <meta name="twitter:image:alt" content="Import Resolver — tjs-lang" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Import Resolver","description":"Tjs-lang/import-resolver lets code running in a browser write import { debounce } from 'lodash-es' with no bundler and no node_modules.","url":"https://tjs.tosijs.net/playground-imports/","inLanguage":"en","image":"https://tjs.tosijs.net/tjs-lang-512.png","dateModified":"2026-11-14T12:33:46+02:00","author":{"@type":"Person","name":"Tonio Loewald"},"isPartOf":{"@type":"WebSite","name":"tjs-lang","url":"https://tjs.tosijs.net/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"TJS: Typed JavaScript","item":"https://tjs.tosijs.net/tjs/"},{"@type":"ListItem","position":2,"name":"Import Resolver","item":"https://tjs.tosijs.net/playground-imports/"}]}</script>
+  <link rel="icon" href="favicon.svg" />
+<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+<meta name="theme-color" content="#3ea9f5" />
+<style>.logo-mark{border-radius:6px;box-shadow:0 0 0 2px #fff}</style><script>globalThis.__TJS_LOCAL_BASE="/tjs/"</script><script>globalThis.__TOSI_EXAMPLE_POLICY="opt-in"</script><script>globalThis.__TOSI_DIALECTS=["ajs"]</script><script>globalThis.__TOSI_IMPORT_RESOLVER={"prefix":"/lib/","workerUrl":"/import-resolver-worker.js","reloadOnFirstInstall":false}</script>
+</head>
+<body>
+  <tosi-doc-system docs="docs.json?v=c6ba1fae5700" config="{&quot;projectName&quot;:&quot;tjs-lang&quot;,&quot;projectLinks&quot;:{&quot;github&quot;:&quot;https://github.com/tonioloewald/tjs-lang&quot;,&quot;npm&quot;:&quot;https://www.npmjs.com/package/tjs-lang&quot;},&quot;logo&quot;:&quot;/favicon.svg&quot;,&quot;bookVolumes&quot;:&quot;/epub-volumes.json&quot;,&quot;ebooks&quot;:[{&quot;title&quot;:&quot;tjs-lang&quot;,&quot;url&quot;:&quot;/tjs-lang.epub&quot;},{&quot;title&quot;:&quot;AJS and Safe Eval&quot;,&quot;url&quot;:&quot;/tjs-lang-ajs.epub&quot;},{&quot;title&quot;:&quot;The TJS Programming Language&quot;,&quot;url&quot;:&quot;/tjs-lang-language.epub&quot;},{&quot;title&quot;:&quot;TypeScript: The Good, the Bad, and the Ugly&quot;,&quot;url&quot;:&quot;/tjs-lang-ts.epub&quot;}]}">
+  <article class="doc-content" data-doc="playground-imports.md">
+<!--{"section": "tjs", "type": "docs", "group": "docs", "order": 8, "parent": "tjs.md"}-->
+<!-- TODO review --><h1 id="import-resolver">Import Resolver</h1>
+<p><code>tjs-lang/import-resolver</code> lets code running in a browser write
+<code>import { debounce } from &#39;lodash-es&#39;</code> with no bundler and no
+<code>node_modules</code>. You rewrite the bare specifier to a path on your own
+origin, and a service worker you host fetches the package from a CDN,
+caches it, and serves it back.</p>
+<p>It is meant for doc sites, playgrounds and live examples: places that
+run code someone typed. It executes whatever the CDN returns, so do not
+install it on an origin where running unvetted npm code is unacceptable.</p>
+<h2 id="setup">Setup</h2>
+<p>There are two pieces: a service worker script, and a client module.</p>
+<p><strong>1. Copy the worker to your site root.</strong> It ships as a plain file,
+<code>node_modules/tjs-lang/dist/import-resolver-worker.js</code> (package export
+<code>tjs-lang/import-resolver/worker</code>). A service worker must be served from
+the origin it controls, so it cannot load from a CDN; copy it next to
+your <code>index.html</code>, the way you would a favicon.</p>
+<pre><code class="language-bash" data-highlighted><span class="token function">cp</span> node_modules/tjs-lang/dist/import-resolver-worker.js public/
+</code></pre>
+<p><strong>2. Register it early in startup, then rewrite code before you run it.</strong></p>
+<pre><code class="language-javascript" data-highlighted><span class="token keyword">import</span> <span class="token punctuation">{</span>
+  registerImportResolver<span class="token punctuation">,</span>
+  rewriteImports<span class="token punctuation">,</span>
+<span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'tjs-lang/import-resolver'</span>
+
+<span class="token comment">// Resolves true once the worker controls this page.</span>
+<span class="token keyword">const</span> ready <span class="token operator">=</span> <span class="token keyword">await</span> <span class="token function">registerImportResolver</span><span class="token punctuation">(</span><span class="token punctuation">{</span>
+  <span class="token literal-property property">prefix</span><span class="token operator">:</span> <span class="token string">'/lib/'</span><span class="token punctuation">,</span>
+  <span class="token literal-property property">workerUrl</span><span class="token operator">:</span> <span class="token string">'/import-resolver-worker.js'</span><span class="token punctuation">,</span>
+  <span class="token literal-property property">scope</span><span class="token operator">:</span> <span class="token string">'/'</span><span class="token punctuation">,</span>
+<span class="token punctuation">}</span><span class="token punctuation">)</span>
+
+<span class="token keyword">if</span> <span class="token punctuation">(</span>ready<span class="token punctuation">)</span> <span class="token punctuation">{</span>
+  <span class="token keyword">const</span> source <span class="token operator">=</span> <span class="token template-string"><span class="token template-punctuation string">`</span><span class="token string">
+    import { debounce } from 'lodash-es'
+    export const save = debounce(() => console.log('saved'), 200)
+  </span><span class="token template-punctuation string">`</span></span>
+  <span class="token comment">// import { debounce } from '/lib/lodash-es'</span>
+  <span class="token keyword">const</span> runnable <span class="token operator">=</span> <span class="token function">rewriteImports</span><span class="token punctuation">(</span>source<span class="token punctuation">,</span> <span class="token string">'/lib/'</span><span class="token punctuation">)</span>
+  <span class="token keyword">const</span> url <span class="token operator">=</span> <span class="token constant">URL</span><span class="token punctuation">.</span><span class="token function">createObjectURL</span><span class="token punctuation">(</span>
+    <span class="token keyword">new</span> <span class="token class-name">Blob</span><span class="token punctuation">(</span><span class="token punctuation">[</span>runnable<span class="token punctuation">]</span><span class="token punctuation">,</span> <span class="token punctuation">{</span> <span class="token literal-property property">type</span><span class="token operator">:</span> <span class="token string">'text/javascript'</span> <span class="token punctuation">}</span><span class="token punctuation">)</span>
+  <span class="token punctuation">)</span>
+  <span class="token keyword">const</span> <span class="token punctuation">{</span> save <span class="token punctuation">}</span> <span class="token operator">=</span> <span class="token keyword">await</span> <span class="token keyword">import</span><span class="token punctuation">(</span>url<span class="token punctuation">)</span>
+  <span class="token function">save</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+<span class="token punctuation">}</span>
+</code></pre>
+<p>The browser now requests <code>/lib/lodash-es</code>; the worker intercepts that
+request and answers it with
+<code>https://cdn.jsdelivr.net/npm/lodash-es@latest/+esm</code>.</p>
+<h3 id="what-registerimportresolver-does">What <code>registerImportResolver</code> does</h3>
+<p>It registers the worker and returns a promise of a boolean.</p>
+<p>On the very first visit no service worker controls the page yet, so
+nothing would be intercepted. By default the function reloads the page
+and returns <code>false</code>; after the reload it returns <code>true</code>. It also returns
+<code>false</code> (and logs) when the browser has no service workers or the
+registration throws.</p>
+<table>
+<thead>
+<tr>
+<th>Option</th>
+<th>Default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>prefix</code></td>
+<td><code>&#39;/tfs/&#39;</code></td>
+<td>The same-origin path bare imports are rewritten to, and that the worker intercepts.</td>
+</tr>
+<tr>
+<td><code>workerUrl</code></td>
+<td><code>&#39;/import-resolver-worker.js&#39;</code></td>
+<td>Where you serve the worker file.</td>
+</tr>
+<tr>
+<td><code>scope</code></td>
+<td><code>&#39;/&#39;</code></td>
+<td>The service-worker scope. The page doing the importing must be inside it.</td>
+</tr>
+<tr>
+<td><code>reloadOnFirstInstall</code></td>
+<td><code>true</code></td>
+<td>Reload on first install so the worker takes control. Pass <code>false</code> to handle first load yourself.</td>
+</tr>
+<tr>
+<td><code>defaultCdn</code></td>
+<td><code>&#39;jsdelivr&#39;</code></td>
+<td><code>&#39;jsdelivr&#39;</code> or <code>&#39;esmsh&#39;</code>. Any other value falls back to jsDelivr.</td>
+</tr>
+<tr>
+<td><code>esmShPackages</code></td>
+<td><code>[&#39;react&#39;, &#39;react-dom&#39;]</code></td>
+<td>Packages always routed to esm.sh (see below). <code>[]</code> for none.</td>
+</tr>
+<tr>
+<td><code>cacheName</code></td>
+<td><code>&#39;tfs-v4&#39;</code></td>
+<td>Name of the Cache API cache. Change it to start from an empty cache.</td>
+</tr>
+</tbody></table>
+<p>The last four are the resolver config. They reach the worker as a query
+string on the registered script URL, for example
+<code>/import-resolver-worker.js?prefix=%2Flib%2F&amp;cdn=jsdelivr&amp;esmsh=react%2Creact-dom&amp;cache=tfs-v4</code>.
+The browser keeps that URL across worker restarts, and the client and the
+worker read the same config, so they cannot disagree about the prefix.
+Pass the same <code>prefix</code> to <code>rewriteImports</code> that you passed here.</p>
+<p>Serving the worker from a subdirectory while using <code>scope: &#39;/&#39;</code> also
+needs a <code>Service-Worker-Allowed: /</code> response header on the worker file.
+From the site root nothing extra is needed.</p>
+<h2 id="how-a-specifier-is-routed">How a specifier is routed</h2>
+<p>The worker takes the path after the prefix, splits it into package name,
+version and subpath, and picks a CDN URL:</p>
+<table>
+<thead>
+<tr>
+<th>You write</th>
+<th>Worker fetches</th>
+<th>Why</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>&#39;tosijs&#39;</code></td>
+<td><code>https://cdn.jsdelivr.net/npm/tosijs@latest/+esm</code></td>
+<td>Default CDN; no version means <code>@latest</code></td>
+</tr>
+<tr>
+<td><code>&#39;tosijs@1.6.1/utils&#39;</code></td>
+<td><code>https://cdn.jsdelivr.net/npm/tosijs@1.6.1/utils/+esm</code></td>
+<td>Version and subpath are kept</td>
+</tr>
+<tr>
+<td><code>&#39;@scope/pkg@1/sub&#39;</code></td>
+<td><code>https://cdn.jsdelivr.net/npm/@scope/pkg@1/sub/+esm</code></td>
+<td>Scoped packages work the same way</td>
+</tr>
+<tr>
+<td><code>&#39;react@18&#39;</code></td>
+<td><code>https://esm.sh/react@18</code></td>
+<td>On the esm.sh allowlist</td>
+</tr>
+<tr>
+<td><code>&#39;react-dom/client&#39;</code></td>
+<td><code>https://esm.sh/react-dom/client</code></td>
+<td>On the allowlist; no version is added</td>
+</tr>
+<tr>
+<td><code>&#39;jsdelivr/tosijs@1.6.1&#39;</code></td>
+<td><code>https://cdn.jsdelivr.net/npm/tosijs@1.6.1/+esm</code></td>
+<td><code>jsdelivr/</code> hint</td>
+</tr>
+<tr>
+<td><code>&#39;esmsh/preact@10&#39;</code></td>
+<td><code>https://esm.sh/preact@10</code></td>
+<td><code>esmsh/</code> hint</td>
+</tr>
+<tr>
+<td><code>&#39;unpkg/preact&#39;</code></td>
+<td><code>https://unpkg.com/preact?module</code></td>
+<td><code>unpkg/</code> hint</td>
+</tr>
+<tr>
+<td><code>&#39;github/user/repo@v1.2/dist/index.js&#39;</code></td>
+<td><code>https://esm.sh/gh/user/repo@v1.2/dist/index.js</code></td>
+<td><code>github/</code> hint, via esm.sh</td>
+</tr>
+<tr>
+<td><code>&#39;https://example.com/mod.js&#39;</code></td>
+<td>not intercepted</td>
+<td>Full URLs are left alone</td>
+</tr>
+<tr>
+<td><code>&#39;./util.js&#39;</code>, <code>&#39;/shared/util.js&#39;</code></td>
+<td>not intercepted</td>
+<td>Relative and absolute paths are left alone</td>
+</tr>
+</tbody></table>
+<p><strong>The default CDN</strong> is jsDelivr&#39;s <code>/+esm</code> endpoint, which returns one
+self-contained ES module per package with its dependencies bundled in.
+That works for ESM and CommonJS packages alike. With
+<code>defaultCdn: &#39;esmsh&#39;</code> the default becomes <code>https://esm.sh/&lt;name&gt;[@version]&lt;subpath&gt;</code>.</p>
+<p><strong>The esm.sh allowlist</strong> exists because bundling dependencies in breaks
+packages that must be a single shared instance. If <code>react-dom</code> carries
+its own copy of React, hooks fail with
+<code>Cannot read properties of null (reading &#39;useState&#39;)</code>. esm.sh imports
+shared dependencies by URL instead, so every module gets the same
+React. Packages in <code>esmShPackages</code> always go to esm.sh, whatever
+<code>defaultCdn</code> says.</p>
+<p><strong>CDN hints</strong> override routing for one import. The first path segment
+names the CDN and the rest is passed to it unchanged, version included.
+The hint is spelled <code>esmsh</code>, not <code>esm</code>, because <code>esm</code> is a real npm
+package. A hint with nothing after it is just a package name:
+<code>import &#39;jsdelivr&#39;</code> fetches the npm package called <code>jsdelivr</code>.</p>
+<p><strong>Full URLs</strong> (<code>http://</code> or <code>https://</code>) are not rewritten, so the browser
+fetches them directly and the worker never sees them. That suits a module
+that is already valid ESM on some host. A raw GitHub file does not
+qualify if it is CommonJS or has bare imports of its own; use the
+<code>github/</code> hint for those.</p>
+<p><strong>Modules a CDN module imports</strong> are fixed up too. CDN bundles import
+their own dependencies by root-relative path (<code>&quot;/npm/acorn@8.18.0/+esm&quot;</code>,
+<code>&quot;/react@18/...&quot;</code>). Served from your origin those would point at your
+server, so the worker rewrites them to absolute URLs on the CDN the
+module came from before caching it. The rewrite skips paths that only
+appear inside strings or comments.</p>
+<h2 id="rewriting-source-yourself">Rewriting source yourself</h2>
+<p><code>rewriteImports(source, prefix)</code> returns <code>source</code> with each bare
+specifier in a static <code>import</code> or <code>export ... from</code> replaced by
+<code>&lt;prefix&gt;&lt;specifier&gt;</code>. The prefix defaults to <code>&#39;/tfs/&#39;</code>.</p>
+<pre><code class="language-javascript" data-highlighted><span class="token keyword">import</span> <span class="token punctuation">{</span> rewriteImports <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'tjs-lang/import-resolver'</span>
+
+<span class="token function">rewriteImports</span><span class="token punctuation">(</span>
+  <span class="token template-string"><span class="token template-punctuation string">`</span><span class="token string">import { tosi } from 'tosijs'
+import './local.js'
+export * from 'lodash-es'</span><span class="token template-punctuation string">`</span></span><span class="token punctuation">,</span>
+  <span class="token string">'/lib/'</span>
+<span class="token punctuation">)</span>
+<span class="token comment">// import { tosi } from '/lib/tosijs'</span>
+<span class="token comment">// import './local.js'</span>
+<span class="token comment">// export * from '/lib/lodash-es'</span>
+</code></pre>
+<p><code>extractImports(source)</code> returns the distinct bare specifiers it would
+touch, which is handy for preloading. (It differs in one way: it does not
+skip <code>http://</code> and <code>https://</code> specifiers.)</p>
+<p>The routing functions are exported as well, so a server or a test can
+compute the same URL the worker would:</p>
+<pre><code class="language-javascript" data-highlighted><span class="token keyword">import</span> <span class="token punctuation">{</span> parseTfsPath<span class="token punctuation">,</span> buildCdnUrl <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'tjs-lang/import-resolver'</span>
+
+<span class="token keyword">const</span> <span class="token punctuation">{</span> name<span class="token punctuation">,</span> version<span class="token punctuation">,</span> subpath <span class="token punctuation">}</span> <span class="token operator">=</span> <span class="token function">parseTfsPath</span><span class="token punctuation">(</span><span class="token string">'tosijs@1.6.1/utils'</span><span class="token punctuation">)</span>
+<span class="token function">buildCdnUrl</span><span class="token punctuation">(</span>name<span class="token punctuation">,</span> version<span class="token punctuation">,</span> subpath<span class="token punctuation">)</span>
+<span class="token comment">// https://cdn.jsdelivr.net/npm/tosijs@1.6.1/utils/+esm</span>
+</code></pre>
+<p><code>buildCdnUrl</code> takes an optional fourth argument, a full config, and uses
+<code>DEFAULT_CONFIG</code> otherwise. Also exported: <code>serializeConfig</code> and
+<code>parseConfig</code> (the query-string codec), <code>DEFAULT_CONFIG</code>, <code>JSDELIVR</code>,
+<code>ESM_SH</code>, <code>CDN_HINTS</code>, <code>rewriteCdnBody</code> and <code>rewriteEsmShBody</code> (the
+response-body rewrite described above), and <code>handleResolverFetch</code>, the
+worker&#39;s request handler, for building your own worker on the same
+pipeline.</p>
+<h2 id="caching-and-debugging">Caching and debugging</h2>
+<p>The worker stores each module in a Cache API cache named by <code>cacheName</code>,
+keyed by the CDN URL. A cached module is served without touching the
+network, and nothing expires. In particular an unversioned import is
+pinned to whatever <code>@latest</code> was on first fetch, until you clear the
+cache. Pin versions when that matters.</p>
+<p>Two reserved paths under the prefix help (shown with <code>prefix: &#39;/lib/&#39;</code>;
+open them in a tab on your site):</p>
+<ul>
+<li><code>/lib/__status</code> returns JSON: the cache name, the config, and the path
+of every cached URL.</li>
+<li><code>/lib/__clear</code> deletes the cache.</li>
+</ul>
+<p>Every module response carries <code>X-TFS-Cache: hit</code> or <code>miss</code>, and
+<code>X-TFS-Source</code> with the CDN URL it came from, so the Network panel shows
+where a module was resolved. A specifier the worker cannot parse gets a
+400, a CDN error a 404 (<code>package not found: &lt;url&gt;</code>), and a network
+failure a 502.</p>
+<p>Changing <code>cacheName</code> changes the worker URL, so the browser installs it
+again. On activation the worker deletes only earlier versions of its own
+cache: the same name with an older trailing number (<code>tfs-v3</code> when the
+current one is <code>tfs-v4</code>). Your site&#39;s other Cache API data is left alone.
+A <code>cacheName</code> with no trailing number has no earlier versions to delete.</p>
+<h2 id="limits">Limits</h2>
+<ul>
+<li><strong>What is rewritten.</strong> <code>rewriteImports</code> finds specifiers after <code>from</code>,
+after a side-effect <code>import</code>, and inside a dynamic <code>import(&#39;…&#39;)</code>, minified
+or not, whatever the import clause contains. Text inside a string or a
+comment is never rewritten. Specifiers that are relative, absolute or
+carry a scheme (<code>https:</code>, <code>data:</code>, <code>node:</code> …) are left as they are.</li>
+<li><strong>No Node built-ins.</strong> <code>import fs from &#39;node:fs&#39;</code> is left alone, and a
+browser cannot load it: there is no shim.</li>
+<li><strong>Query strings are dropped.</strong> The worker routes on the request path,
+so <code>&#39;esmsh/react?dev&#39;</code> loses <code>?dev</code>.</li>
+<li><strong>The page must be controlled.</strong> Until the worker controls the page,
+requests to the prefix go to your server and most likely 404. That is
+why first install reloads by default.</li>
+<li><strong>Packages must exist on the CDN as browser ESM.</strong> jsDelivr&#39;s <code>/+esm</code>
+covers most of npm; packages that depend on Node APIs still fail at run
+time.</li>
+</ul>
+<p>The tjs playground runs its own worker (<code>demo/src/tfs-worker.ts</code>) built on
+the same pipeline, with an extra <code>/iframe/</code> protocol for its sandboxed
+preview. That protocol is not part of this export, and the playground is
+being retired onto this doc site.</p>
+
+  </article>
+  <nav class="doc-nav" aria-label="Documentation">
+  <ul>
+    <li><a class="doc-link" href="./">TJS Platform</a></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-learn-to-program" aria-label="Learn to Program"></button><a class="doc-link" href="learn-to-program/">Learn to Program</a></div>
+    <ul id="tosi-nav-learn-to-program">
+      <li><a class="doc-link" href="how-this-book-works/">How This Book Works</a></li>
+      <li><a class="doc-link" href="hello-screen/">Hello, Screen</a></li>
+      <li><a class="doc-link" href="values-and-names/">Values and Names</a></li>
+      <li><a class="doc-link" href="functions/">Functions</a></li>
+      <li><a class="doc-link" href="checking-your-work/">Checking Your Work</a></li>
+      <li><a class="doc-link" href="decisions/">Decisions</a></li>
+      <li><a class="doc-link" href="repetition/">Repetition</a></li>
+      <li><a class="doc-link" href="lists/">Lists</a></li>
+      <li><a class="doc-link" href="things-with-parts/">Things with Parts</a></li>
+      <li><a class="doc-link" href="responding-to-the-reader/">Responding to the Reader</a></li>
+      <li><a class="doc-link" href="when-things-go-wrong/">When Things Go Wrong</a></li>
+      <li><a class="doc-link" href="things-that-take-time/">Things That Take Time</a></li>
+      <li><a class="doc-link" href="a-calculator/">A Calculator</a></li>
+      <li><a class="doc-link" href="recursion/">Recursion</a></li>
+      <li><a class="doc-link" href="time-and-events/">Time and Events</a></li>
+      <li><a class="doc-link" href="tetris/">Tetris</a></li>
+    </ul></li>
+    <li class="nav-branch -open"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="true" aria-controls="tosi-nav-tjs" aria-label="TJS: Typed JavaScript"></button><a class="doc-link" href="tjs/">TJS: Typed JavaScript</a></div>
+    <ul id="tosi-nav-tjs">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-examples" aria-label="TJS Interactive Examples"></button><a class="doc-link" href="tjs-examples/">TJS Interactive Examples</a></div>
+      <ul id="tosi-nav-tjs-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-featured" aria-label="Featured"></button><a class="doc-link" href="tjs-featured/">Featured</a></div>
+        <ul id="tosi-nav-tjs-featured">
+          <li><a class="doc-link" href="wasm-starfield/">Starfield</a></li>
+          <li><a class="doc-link" href="tjs-grammar-demo/">TJS Grammar Reference</a></li>
+          <li><a class="doc-link" href="wasm-vector-search/">Vector Search Benchmark</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-basics" aria-label="Basics"></button><a class="doc-link" href="tjs-basics/">Basics</a></div>
+        <ul id="tosi-nav-tjs-basics">
+          <li><a class="doc-link" href="hello-tjs/">Hello TJS</a></li>
+          <li><a class="doc-link" href="required-vs-optional/">Required vs Optional</a></li>
+          <li><a class="doc-link" href="object-types/">Object Types</a></li>
+          <li><a class="doc-link" href="array-types/">Array Types</a></li>
+          <li><a class="doc-link" href="given-dispatch/">Control Flow: given</a></li>
+          <li><a class="doc-link" href="dictionary-defaults-example/">Dictionary Defaults</a></li>
+          <li><a class="doc-link" href="const-and-bang/">const! and Bang Access</a></li>
+          <li><a class="doc-link" href="honest-equality/">Honest Equality</a></li>
+          <li><a class="doc-link" href="polymorphic-functions/">Polymorphic Functions</a></li>
+          <li><a class="doc-link" href="js-footgun-fixes/">JS Footgun Fixes</a></li>
+          <li><a class="doc-link" href="polymorphic-constructors/">Polymorphic Constructors</a></li>
+          <li><a class="doc-link" href="safety-validation/">Safety &amp; Validation</a></li>
+          <li><a class="doc-link" href="better-classes/">Better Classes</a></li>
+          <li><a class="doc-link" href="local-extensions/">Local Class Extensions</a></li>
+          <li><a class="doc-link" href="safer-code/">What .tjs Refuses</a></li>
+          <li><a class="doc-link" href="built-in-types/">Built-in Types and Dates</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-patterns" aria-label="Patterns"></button><a class="doc-link" href="tjs-patterns/">Patterns</a></div>
+        <ul id="tosi-nav-tjs-patterns">
+          <li><a class="doc-link" href="running-tjs/">Running TJS: Files, the CLI and Bundlers</a></li>
+          <li><a class="doc-link" href="higher-order-functions/">Higher-Order Functions</a></li>
+          <li><a class="doc-link" href="async-functions/">Async Functions</a></li>
+          <li><a class="doc-link" href="error-handling/">Error Handling</a></li>
+          <li><a class="doc-link" href="error-history/">Flight Recorder</a></li>
+          <li><a class="doc-link" href="schema-validation/">Types at Runtime</a></li>
+          <li><a class="doc-link" href="date-formatting-with-import/">Date Formatting (with import)</a></li>
+          <li><a class="doc-link" href="local-module-imports/">Local Module Imports</a></li>
+          <li><a class="doc-link" href="lodash-utilities-with-import/">Lodash Utilities (with import)</a></li>
+          <li><a class="doc-link" href="wasm-basics/">Inline WASM</a></li>
+          <li><a class="doc-link" href="wasm-simd/">WASM SIMD</a></li>
+          <li><a class="doc-link" href="wasm-memory/">WASM Memory</a></li>
+          <li><a class="doc-link" href="wasm-functions/">WASM Functions (reusable kernels)</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-advanced" aria-label="Advanced"></button><a class="doc-link" href="tjs-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-tjs-advanced">
+          <li><a class="doc-link" href="the-universal-endpoint/">The Universal Endpoint</a></li>
+          <li><a class="doc-link" href="inline-tests-test-private-functions/">Inline Tests: Test Private Functions</a></li>
+          <li><a class="doc-link" href="predicate-types/">Predicate Types</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-fullstack" aria-label="Full Stack"></button><a class="doc-link" href="tjs-fullstack/">Full Stack</a></div>
+        <ul id="tosi-nav-tjs-fullstack">
+          <li><a class="doc-link" href="full-stack-demo-user-service/">Full-Stack Demo: User Service</a></li>
+          <li><a class="doc-link" href="full-stack-demo-client-app/">Full-Stack Demo: Client App</a></li>
+          <li><a class="doc-link" href="full-stack-demo-todo-api/">Full-Stack Demo: Todo API</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-unbundled" aria-label="Unbundled"></button><a class="doc-link" href="tjs-unbundled/">Unbundled</a></div>
+        <ul id="tosi-nav-tjs-unbundled">
+          <li><a class="doc-link" href="react-todo-comparison/">React Todo (Comparison)</a></li>
+          <li><a class="doc-link" href="tosijs-todo/">tosijs Todo App</a></li>
+          <li><a class="doc-link" href="cdn-hints/">CDN Hints (overriding the default)</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-wasmlib" aria-label="WASM Libraries"></button><a class="doc-link" href="tjs-wasmlib/">WASM Libraries</a></div>
+        <ul id="tosi-nav-tjs-wasmlib">
+          <li><a class="doc-link" href="wasm-library-author/">WASM Library: SIMD Linalg</a></li>
+          <li><a class="doc-link" href="wasm-library-consumer/">Using a WASM Library</a></li>
+        </ul></li>
+      </ul></li>
+      <li><a class="doc-link" href="DOCS-TJS/">TJS: Typed JavaScript</a></li>
+      <li><a class="doc-link" href="TJS-FOR-JS/">TJS for JavaScript Programmers</a></li>
+      <li><a class="doc-link" href="footguns/">JS Footguns That TJS Quietly Fixes</a></li>
+      <li><a class="doc-link" href="DOCS-WASM/">WASM in TJS</a></li>
+      <li><a class="doc-link" href="WASM-QUICKSTART/">WASM Quick Start</a></li>
+      <li><a class="doc-link current" href="playground-imports/" aria-current="page">Import Resolver</a></li>
+      <li><a class="doc-link" href="tosijs-schema/">Context: Working with tosijs-schema</a></li>
+      <li><a class="doc-link" href="performance/">TJS Performance Guide</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs" aria-label="AJS: Code That Travels to Data"></button><a class="doc-link" href="ajs/">AJS: Code That Travels to Data</a></div>
+    <ul id="tosi-nav-ajs">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-writing-agents" aria-label="Writing Agents"></button><a class="doc-link" href="writing-agents/">Writing Agents</a></div>
+      <ul id="tosi-nav-writing-agents">
+        <li><a class="doc-link" href="ajs-first-agent/">A First Agent</a></li>
+        <li><a class="doc-link" href="ajs-values/">Values and Expressions</a></li>
+        <li><a class="doc-link" href="ajs-calling-atoms/">Calling Atoms</a></li>
+        <li><a class="doc-link" href="ajs-control-flow/">Decisions, Loops and Helpers</a></li>
+        <li><a class="doc-link" href="ajs-errors/">When Things Fail</a></li>
+        <li><a class="doc-link" href="ajs-contracts/">Contracts</a></li>
+        <li><a class="doc-link" href="ajs-limits/">Limits</a></li>
+      </ul></li>
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-examples" aria-label="AJS Examples"></button><a class="doc-link" href="ajs-examples/">AJS Examples</a></div>
+      <ul id="tosi-nav-ajs-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-featured" aria-label="Start Here: Two AJS Examples"></button><a class="doc-link" href="ajs-featured/">Start Here: Two AJS Examples</a></div>
+        <ul id="tosi-nav-ajs-featured">
+          <li><a class="doc-link" href="llm-api-data/">LLM + API Data</a></li>
+          <li><a class="doc-link" href="fuel-limits/">Fuel Limits</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-basics" aria-label="Basics"></button><a class="doc-link" href="ajs-basics/">Basics</a></div>
+        <ul id="tosi-nav-ajs-basics">
+          <li><a class="doc-link" href="hello-world/">Hello World</a></li>
+          <li><a class="doc-link" href="math-operations/">Math Operations</a></li>
+          <li><a class="doc-link" href="conditional-logic/">Conditional Logic</a></li>
+          <li><a class="doc-link" href="loop-filter/">Loop &amp; Filter</a></li>
+          <li><a class="doc-link" href="string-processing/">String Processing</a></li>
+          <li><a class="doc-link" href="json-processing/">JSON Processing</a></li>
+          <li><a class="doc-link" href="ajs-error-handling/">Error Handling</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-api" aria-label="Agents that call APIs"></button><a class="doc-link" href="ajs-api/">Agents that call APIs</a></div>
+        <ul id="tosi-nav-ajs-api">
+          <li><a class="doc-link" href="weather-api/">Weather API</a></li>
+          <li><a class="doc-link" href="itunes-search/">iTunes Search</a></li>
+          <li><a class="doc-link" href="github-repos/">GitHub Repos</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-llm" aria-label="LLMs"></button><a class="doc-link" href="ajs-llm/">LLMs</a></div>
+        <ul id="tosi-nav-ajs-llm">
+          <li><a class="doc-link" href="llm-chat/">LLM Chat</a></li>
+          <li><a class="doc-link" href="llm-summarizer/">LLM Summarizer</a></li>
+          <li><a class="doc-link" href="llm-structured-output/">LLM Structured Output</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-advanced" aria-label="Advanced"></button><a class="doc-link" href="ajs-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-ajs-advanced">
+          <li><a class="doc-link" href="llm-with-tool/">LLM with Tool</a></li>
+          <li><a class="doc-link" href="multi-agent-pipeline/">Multi-Agent Pipeline</a></li>
+          <li><a class="doc-link" href="vision-ocr/">Vision: OCR</a></li>
+          <li><a class="doc-link" href="vision-classification/">Vision: Classification</a></li>
+          <li><a class="doc-link" href="llm-code-solver/">LLM Code Solver</a></li>
+          <li><a class="doc-link" href="llm-code-generator/">LLM Code Generator</a></li>
+        </ul></li>
+      </ul></li>
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-embedding-the-vm" aria-label="Embedding the VM"></button><a class="doc-link" href="embedding-the-vm/">Embedding the VM</a></div>
+      <ul id="tosi-nav-embedding-the-vm">
+        <li><a class="doc-link" href="ajs-host/">Embedding the AJS VM</a></li>
+        <li><a class="doc-link" href="ajs-capabilities/">Capabilities and Custom Atoms</a></li>
+        <li><a class="doc-link" href="safe-eval/">Safe Eval</a></li>
+        <li><a class="doc-link" href="ajs-sandbox/">The Sandbox</a></li>
+      </ul></li>
+      <li><a class="doc-link" href="vm-budgets/">VM budgets: fuel, memory and boundary limits</a></li>
+      <li><a class="doc-link" href="ajs-native-vm/">AJS Native VM (Rust → wasm): the planned 1.0 VM</a></li>
+      <li><a class="doc-link" href="pattern/">Pattern: the planned replacement for regex in AJS</a></li>
+      <li><a class="doc-link" href="universal-endpoint/">The universal endpoint: isomorphic atoms, one security model</a></li>
+      <li><a class="doc-link" href="runtime/">seq (Sequence)</a></li>
+      <li><a class="doc-link" href="ajs-llm-prompt/">AJS LLM System Prompt</a></li>
+      <li><a class="doc-link" href="index/">Store Module</a></li>
+      <li><a class="doc-link" href="patterns/">AJS Patterns</a></li>
+      <li><a class="doc-link" href="interface/">Store Interface</a></li>
+      <li><a class="doc-link" href="memory/">In-Memory Store</a></li>
+      <li><a class="doc-link" href="indexeddb/">IndexedDB Store</a></li>
+      <li><a class="doc-link" href="ajs-lean-spec/">A Lean 4 specification of the AJS VM</a></li>
+      <li><a class="doc-link" href="CONTEXT/">The AJS VM: Technical Context</a></li>
+      <li><a class="doc-link" href="DOCS-AJS/">The AJS Language</a></li>
+      <li><a class="doc-link" href="ajs-atoms/">Atom Reference</a></li>
+      <li><a class="doc-link" href="mlx-setup/">Local models with MLX</a></li>
+      <li><a class="doc-link" href="lm-studio-setup/">Running a local model (LM Studio)</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-typescript-good-bad-ugly" aria-label="TypeScript: The Good, the Bad, and the Ugly"></button><a class="doc-link" href="typescript-good-bad-ugly/">TypeScript: The Good, the Bad, and the Ugly</a></div>
+    <ul id="tosi-nav-typescript-good-bad-ugly">
+      <li><a class="doc-link" href="tjs-vs-typescript/">TJS vs TypeScript vs JavaScript</a></li>
+      <li><a class="doc-link" href="generic-dts-design/">Generic .d.ts Emission: Design Notes</a></li>
+      <li><a class="doc-link" href="postmortem-ts-emitter/">Post-mortem: we spent nearly eight months testing TypeScript's compiler</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-TJS-FOR-TS" aria-label="TJS for TypeScript Programmers"></button><a class="doc-link" href="TJS-FOR-TS/">TJS for TypeScript Programmers</a></div>
+    <ul id="tosi-nav-TJS-FOR-TS">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-examples" aria-label="TypeScript Examples"></button><a class="doc-link" href="ts-examples/">TypeScript Examples</a></div>
+      <ul id="tosi-nav-ts-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-intro" aria-label="Introduction"></button><a class="doc-link" href="ts-intro/">Introduction</a></div>
+        <ul id="tosi-nav-ts-intro">
+          <li><a class="doc-link" href="ts-hello-typescript/">Hello TypeScript</a></li>
+          <li><a class="doc-link" href="ts-multiple-functions/">Multiple Functions</a></li>
+          <li><a class="doc-link" href="ts-type-transformation/">Type Transformation</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-validation" aria-label="Validation"></button><a class="doc-link" href="ts-validation/">Validation</a></div>
+        <ul id="tosi-nav-ts-validation">
+          <li><a class="doc-link" href="ts-runtime-validation/">Runtime Validation</a></li>
+          <li><a class="doc-link" href="ts-object-validation/">Object Validation</a></li>
+          <li><a class="doc-link" href="ts-optional-parameters/">Optional Parameters</a></li>
+          <li><a class="doc-link" href="ts-embedded-tests/">Embedded Tests</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-patterns" aria-label="Patterns"></button><a class="doc-link" href="ts-patterns/">Patterns</a></div>
+        <ul id="tosi-nav-ts-patterns">
+          <li><a class="doc-link" href="ts-array-operations/">Arrays: Checking Every Element</a></li>
+          <li><a class="doc-link" href="ts-nested-objects/">Nested Objects</a></li>
+          <li><a class="doc-link" href="ts-union-types/">Union Types</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-advanced" aria-label="Advanced"></button><a class="doc-link" href="ts-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-ts-advanced">
+          <li><a class="doc-link" href="ts-generic-functions/">Generic Functions</a></li>
+          <li><a class="doc-link" href="ts-async-functions/">Async Functions</a></li>
+          <li><a class="doc-link" href="ts-classes/">Classes</a></li>
+          <li><a class="doc-link" href="ts-the-full-picture/">The Full Picture: an order handler end to end</a></li>
+        </ul></li>
+      </ul></li>
+      <li><a class="doc-link" href="ts-converting-a-project/">Converting a TypeScript Project</a></li>
+      <li><a class="doc-link" href="ts-json-boundary/">Validating JSON at the Boundary</a></li>
+      <li><a class="doc-link" href="ts-publishing-a-library/">Publishing a TJS Library to TypeScript</a></li>
+      <li><a class="doc-link" href="ts-from-zod/">Replacing Zod, io-ts and Ajv</a></li>
+      <li><a class="doc-link" href="ts-build-and-tooling/">Build, CI and Editors</a></li>
+      <li><a class="doc-link" href="going-back/">Going Back</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-the-tjs-language" aria-label="The TJS Language"></button><a class="doc-link" href="the-tjs-language/">The TJS Language</a></div>
+    <ul id="tosi-nav-the-tjs-language">
+      <li><a class="doc-link" href="why-tjs/">Why TJS</a></li>
+      <li><a class="doc-link" href="declarations/">Declarations</a></li>
+      <li><a class="doc-link" href="dictionary-defaults/">Dictionary Defaults</a></li>
+      <li><a class="doc-link" href="type-identity/">Type identity: who answers "does this value satisfy this type?"</a></li>
+      <li><a class="doc-link" href="runtime-fusion/">Runtime fusion: what may be shared between TJS modules, and what may not</a></li>
+      <li><a class="doc-link" href="type-system-north-star/">North star: JSON-Schema + predicates as the single source of truth for types</a></li>
+      <li><a class="doc-link" href="shared-runtime/">One runtime for many TJS libraries (proposed spike, after 1.0)</a></li>
+      <li><a class="doc-link" href="predicate-source-format/">The $predicate Source Format</a></li>
+      <li><a class="doc-link" href="function-predicate-design/">FunctionPredicate: Design Notes</a></li>
+      <li><a class="doc-link" href="case-study-switch/">Case study: fixing switch</a></li>
+      <li><a class="doc-link" href="types-by-example/">Types by Example</a></li>
+      <li><a class="doc-link" href="parser-primitives/">Small parsers for the TJS preprocessor</a></li>
+      <li><a class="doc-link" href="ambient-contracts/">Ambient Contracts — probe reality, derive verified predicate contracts</a></li>
+      <li><a class="doc-link" href="native-engine-integration/">Native Engine Integration: TJS in V8 or JavaScriptCore</a></li>
+      <li><a class="doc-link" href="classes-and-dispatch/">Classes and Dispatch</a></li>
+      <li><a class="doc-link" href="safety-markers/">Safety and Validation</a></li>
+      <li><a class="doc-link" href="defaults/">Dictionary Defaults</a></li>
+      <li><a class="doc-link" href="equality/">Equality and the Footguns TJS Removes</a></li>
+      <li><a class="doc-link" href="errors-as-values/">Errors as Values</a></li>
+      <li><a class="doc-link" href="testing/">Testing</a></li>
+      <li><a class="doc-link" href="modules-and-imports/">Modules and Imports</a></li>
+      <li><a class="doc-link" href="inline-wasm/">Inline WebAssembly</a></li>
+      <li><a class="doc-link" href="runtime-configuration/">The Runtime</a></li>
+      <li><a class="doc-link" href="TJS-SYNTAX/">TJS Syntax Reference</a></li>
+      <li><a class="doc-link" href="PRINCIPLES/">Design Principles &amp; Invariants</a></li>
+    </ul></li>
+    <li><a class="doc-link" href="for-programmers/">For Programmers</a></li>
+    <li><a class="doc-link" href="CHANGELOG/">Changelog</a></li>
+    <li><a class="doc-link" href="PLAN/">TJS Roadmap</a></li>
+    <li><a class="doc-link" href="ASSUMPTIONS/">Assumptions ledger</a></li>
+    <li><a class="doc-link" href="MANIFESTO-BUILDER/">Applied Laziness: The "Zero-Infrastructure" Stack</a></li>
+    <li><a class="doc-link" href="MANIFESTO-ENTERPRISE/">Governance: Safe Execution of Untrusted Logic</a></li>
+    <li><a class="doc-link" href="benchmarks/">TJS Benchmarks</a></li>
+  </ul>
+  </nav>
+
+  </tosi-doc-system>
+  <script type="module" src="hydrate-4tnhr4z5.js"></script>
+</body>
+</html>

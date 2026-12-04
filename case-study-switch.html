@@ -1,0 +1,729 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script>
+    document.documentElement.classList.add('tosi-js')
+    document.addEventListener('click', function (e) {
+      if (customElements.get('tosi-doc-system')) return
+      var b = e.target.closest && e.target.closest('.doc-nav .nav-toggle')
+      if (!b) return
+      var open = b.closest('.nav-branch').classList.toggle('-open')
+      b.setAttribute('aria-expanded', String(open))
+    })
+    try {
+      var p = JSON.parse(localStorage.getItem('tosi-doc-system-prefs') || '{}')
+      var t = p.theme || 'system'
+      if (t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches))
+        document.documentElement.classList.add('darkmode')
+      if (p.highContrast) document.documentElement.classList.add('high-contrast')
+      if (p.style && /^[a-z-]+$/.test(p.style))
+        document.documentElement.classList.add('tosi-style-' + p.style)
+    } catch (e) {}
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="doc-system.css?v=5c6405a5c87c" data-tosi-doc-system />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Aleo:ital,wght@0,100..900;1,100..900&amp;family=Spline+Sans+Mono:ital,wght@0,300..700;1,300..700&amp;display=swap" />
+  <title>Case study: fixing switch — tjs-lang</title>
+  <meta name="description" content="A record of one language decision, start to unfinished, including the measurements that misled us and the ones that held." />
+  <link rel="canonical" href="https://tjs.tosijs.net/case-study-switch/" />
+  <link rel="alternate" type="text/markdown" href="index.md" title="Case study: fixing switch — tjs-lang (markdown)" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="tjs-lang" />
+  <meta property="og:title" content="Case study: fixing switch — tjs-lang" />
+  <meta property="og:description" content="A record of one language decision, start to unfinished, including the measurements that misled us and the ones that held." />
+  <meta property="og:url" content="https://tjs.tosijs.net/case-study-switch/" />
+  <meta property="og:image" content="https://tjs.tosijs.net/tjs-lang-512.png" />
+  <meta property="og:image:width" content="512" />
+  <meta property="og:image:height" content="512" />
+  <meta property="og:image:alt" content="Case study: fixing switch — tjs-lang" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:image" content="https://tjs.tosijs.net/tjs-lang-512.png" />
+  <meta name="twitter:image:alt" content="Case study: fixing switch — tjs-lang" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Case study: fixing switch","description":"A record of one language decision, start to unfinished, including the measurements that misled us and the ones that held.","url":"https://tjs.tosijs.net/case-study-switch/","inLanguage":"en","image":"https://tjs.tosijs.net/tjs-lang-512.png","dateModified":"2026-11-14T03:46:36+02:00","author":{"@type":"Person","name":"Tonio Loewald"},"isPartOf":{"@type":"WebSite","name":"tjs-lang","url":"https://tjs.tosijs.net/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"The TJS Language","item":"https://tjs.tosijs.net/the-tjs-language/"},{"@type":"ListItem","position":2,"name":"Case study: fixing switch","item":"https://tjs.tosijs.net/case-study-switch/"}]}</script>
+  <link rel="icon" href="favicon.svg" />
+<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+<meta name="theme-color" content="#3ea9f5" />
+<style>.logo-mark{border-radius:6px;box-shadow:0 0 0 2px #fff}</style><script>globalThis.__TJS_LOCAL_BASE="/tjs/"</script><script>globalThis.__TOSI_EXAMPLE_POLICY="opt-in"</script><script>globalThis.__TOSI_DIALECTS=["ajs"]</script><script>globalThis.__TOSI_IMPORT_RESOLVER={"prefix":"/lib/","workerUrl":"/import-resolver-worker.js","reloadOnFirstInstall":false}</script>
+</head>
+<body>
+  <tosi-doc-system docs="docs.json?v=c6ba1fae5700" config="{&quot;projectName&quot;:&quot;tjs-lang&quot;,&quot;projectLinks&quot;:{&quot;github&quot;:&quot;https://github.com/tonioloewald/tjs-lang&quot;,&quot;npm&quot;:&quot;https://www.npmjs.com/package/tjs-lang&quot;},&quot;logo&quot;:&quot;/favicon.svg&quot;,&quot;bookVolumes&quot;:&quot;/epub-volumes.json&quot;,&quot;ebooks&quot;:[{&quot;title&quot;:&quot;tjs-lang&quot;,&quot;url&quot;:&quot;/tjs-lang.epub&quot;},{&quot;title&quot;:&quot;AJS and Safe Eval&quot;,&quot;url&quot;:&quot;/tjs-lang-ajs.epub&quot;},{&quot;title&quot;:&quot;The TJS Programming Language&quot;,&quot;url&quot;:&quot;/tjs-lang-language.epub&quot;},{&quot;title&quot;:&quot;TypeScript: The Good, the Bad, and the Ugly&quot;,&quot;url&quot;:&quot;/tjs-lang-ts.epub&quot;}]}">
+  <article class="doc-content" data-doc="case-study-switch.md">
+<!--{"parent": "the-tjs-language.md", "order": 10, "book": ["default"]}-->
+<!-- TODO review --><h1 id="case-study-fixing-switch">Case study: fixing <code>switch</code></h1>
+<p>A record of one language decision, start to unfinished, including the measurements that
+misled us and the ones that held. Written down because the <em>process</em> turned out to be more
+interesting than the conclusion, and because several of the wrong turns are the kind nobody
+writes up.</p>
+<p>Outcome: <strong><code>given</code> shipped, <code>switch</code> reverted to C semantics with a warning, and existing
+code is upgraded automatically where that is provably safe.</strong> The keyword was chosen on
+structural argument, because the measurement that appeared to rank the candidates turned out
+to be noise — which is the most useful thing in this document.</p>
+<p><code>given</code> is TJS&#39;s replacement for <code>switch</code>. Each arm can list several values, no arm runs into
+the next, and values compare the way TJS&#39;s <code>==</code> does:</p>
+<pre><code class="language-tjs" data-highlighted><span class="token keyword">function</span> <span class="token function">shape</span><span class="token punctuation">(</span>kind<span class="token operator">:</span> <span class="token string">'circle'</span><span class="token punctuation">)</span><span class="token operator">:</span> <span class="token string">'round'</span> <span class="token punctuation">{</span>
+  given kind <span class="token punctuation">{</span>
+    <span class="token string">'circle'</span><span class="token punctuation">,</span> <span class="token string">'ellipse'</span> <span class="token punctuation">{</span> <span class="token keyword">return</span> <span class="token string">'round'</span> <span class="token punctuation">}</span>
+    <span class="token string">'square'</span> <span class="token punctuation">{</span> <span class="token keyword">return</span> <span class="token string">'square'</span> <span class="token punctuation">}</span>
+  <span class="token punctuation">}</span> <span class="token keyword">else</span> <span class="token punctuation">{</span>
+    <span class="token keyword">return</span> <span class="token string">'unknown'</span>
+  <span class="token punctuation">}</span>
+<span class="token punctuation">}</span>
+
+console<span class="token punctuation">.</span><span class="token function">log</span><span class="token punctuation">(</span><span class="token function">shape</span><span class="token punctuation">(</span><span class="token string">'ellipse'</span><span class="token punctuation">)</span><span class="token punctuation">,</span> <span class="token function">shape</span><span class="token punctuation">(</span><span class="token string">'square'</span><span class="token punctuation">)</span><span class="token punctuation">,</span> <span class="token function">shape</span><span class="token punctuation">(</span><span class="token string">'blob'</span><span class="token punctuation">)</span><span class="token punctuation">)</span>
+<span class="token comment">// round square unknown</span>
+</code></pre>
+<p>This page is a design record: why the construct exists and why it looks the way it does. For
+how to use it, see <a href="/given-dispatch/">Control Flow: given</a>.</p>
+<p>Much of the evidence below comes from asking an AI language model what a program returns.
+Models now read and write a large share of code, and they are a cheap stand-in for a reader
+meeting TJS for the first time, so &quot;can a model read this correctly?&quot; was the test. The
+model-reading test turned out not to separate the keyword candidates, so the keyword was
+chosen on design grounds (collision risk and meaning) instead.</p>
+<hr>
+<h2 id="1-the-defect">1. The defect</h2>
+<p><code>switch</code> in JavaScript is C&#39;s, and it carries four problems that have nothing to do with each
+other except a common origin:</p>
+<ol>
+<li><code>case</code> compares with <code>===</code>. In TJS, <code>==</code> is a comparison without the footguns (no type
+coercion, <code>null</code> equals <code>undefined</code>; see <a href="/honest-equality/">Honest Equality</a>), so
+<code>switch</code> silently disagrees with the rest of the file: <code>case null:</code> does not match
+<code>undefined</code>, though <code>undefined == null</code> is true.</li>
+<li>Multiple values sharing one block is only expressible <strong>as</strong> fallthrough.</li>
+<li>Fallthrough is the <strong>default</strong>, so correctness requires <code>break</code> on every arm.</li>
+<li>All arms share <strong>one scope</strong>, so <code>let</code> leaks and <code>const</code> collides.</li>
+</ol>
+<pre><code class="language-javascript" data-highlighted><span class="token keyword">switch</span> <span class="token punctuation">(</span>x<span class="token punctuation">)</span> <span class="token punctuation">{</span>
+  <span class="token keyword">case</span> <span class="token string">'a'</span><span class="token operator">:</span>            <span class="token comment">// problem 2: 'a' reaches the shared block only by falling through</span>
+  <span class="token keyword">case</span> <span class="token string">'b'</span><span class="token operator">:</span>
+    <span class="token keyword">const</span> n <span class="token operator">=</span> <span class="token number">1</span>
+    <span class="token function">log</span><span class="token punctuation">(</span>n<span class="token punctuation">)</span>             <span class="token comment">// problem 3: no break, so 'a' and 'b' also run the next arm</span>
+  <span class="token keyword">case</span> <span class="token string">'c'</span><span class="token operator">:</span>
+    <span class="token keyword">const</span> n <span class="token operator">=</span> <span class="token number">2</span>        <span class="token comment">// problem 4: SyntaxError, `n` is already declared in this scope</span>
+    <span class="token keyword">break</span>
+<span class="token punctuation">}</span>
+</code></pre>
+<p>Two of these ship as errors in <code>eslint:recommended</code> (<code>no-fallthrough</code>, <code>no-case-declarations</code>).
+The ecosystem decided the defaults were wrong long ago and has been hand-patching ever since,
+because the language cannot change. That is the observation the whole project rests on: <em>a
+pattern that needs a heavy-handed lint rule is a language defect, not a user error.</em></p>
+<h2 id="2-what-we-built-first--and-later-reversed">2. What we built first — and later reversed</h2>
+<p>Swift&#39;s answer is to end every arm on its own (an implicit <code>break</code>). That one decision fixes
+problems 2, 3 and 4 together: arms can list several values, fallthrough becomes something you
+ask for, and each arm gets its own scope. For problem 1, compare with <code>Eq</code>, the function
+behind TJS&#39;s <code>==</code>.</p>
+<p>That shipped (<a href="https://github.com/tonioloewald/tjs-lang/issues/43">#43</a>) — multi-value <code>case &#39;a&#39;, &#39;b&#39;:</code>, opt-in <code>fallthrough</code>, per-arm scope, and
+the switched-on value compared the same way <code>==</code> compares. It also needed <code>Exactly(…)</code>
+underneath. In TJS a colon value is an example that widens to its type, so a field written
+<code>kind: &#39;circle&#39;</code> means &quot;any string&quot;, and two types that differ only in that field (a
+<code>Circle</code> and a <code>Rect</code>) looked identical when the switch dispatched on them. <code>Exactly(&#39;circle&#39;)</code>
+keeps the literal.</p>
+<p>Three implementation traps, each worth remembering:</p>
+<ul>
+<li><strong>Rewriting to an if-chain is wrong.</strong> <code>break</code> inside a <code>switch</code> breaks the switch; inside
+an <code>if</code> it breaks the enclosing <em>loop</em>. That rewrite silently changes control flow.</li>
+<li><strong>Per-arm scope cannot be added after parsing.</strong> A switch body is one block scope in JS,
+so two <code>const</code>s with the same name are a syntax error, and the parser (acorn) is right to
+reject them. Each arm has to be wrapped in braces in the source text before it is parsed.</li>
+<li><strong>Fixing the runtime changed nothing that ships.</strong> Each compiled file carries its own small
+copy of the runtime, so a fix to the main runtime&#39;s <code>Type()</code> did not reach compiled code
+until the copy (its <code>__match</code> helper) learned the same rule.</li>
+</ul>
+<p>All of this made <code>switch</code> mean something different in a <code>.tjs</code> file than in a <code>.js</code> one.
+Section 3 shows why that was a problem; section 4 is where it was reversed.</p>
+<h2 id="3-the-measurement-that-changed-the-plan">3. The measurement that changed the plan</h2>
+<p>We showed a model a short <code>switch</code>, varied only the file extension, and asked what <code>f(&#39;a&#39;)</code>
+returned. Without <code>break</code>, JavaScript&#39;s arms fall through and the answer is <code>1,2</code>; under the
+reworked TJS <code>switch</code> they did not, and the answer is <code>1</code>. &quot;Correct&quot; means the answer the
+file&#39;s own rules give: <code>1,2</code> for the <code>.js</code> file without <code>break</code>, <code>1</code> for the <code>.tjs</code> one. Each
+condition was asked five times. The probe is <code>experiments/agent-legibility/switch-probe.ts</code>;
+the numbers below are from qwen3.8-27b, a 27-billion-parameter model (the full series is in
+<code>switch-probe-results.md</code> beside it):</p>
+<table>
+<thead>
+<tr>
+<th>condition</th>
+<th>correct</th>
+<th><strong>wrong</strong></th>
+</tr>
+</thead>
+<tbody><tr>
+<td>explicit <code>break</code>, as <code>.js</code></td>
+<td>5/5</td>
+<td>0</td>
+</tr>
+<tr>
+<td>no <code>break</code>, as <code>.js</code></td>
+<td>5/5</td>
+<td>0</td>
+</tr>
+<tr>
+<td>no <code>break</code>, as <strong><code>.tjs</code></strong></td>
+<td><strong>0/5</strong></td>
+<td><strong>5</strong></td>
+</tr>
+</tbody></table>
+<p>Not &quot;poorly&quot; — the <strong>worst possible result</strong>, and not from uncertainty: both controls are
+100%. Shown identical text as <code>.tjs</code>, it applied C fallthrough five times out of five,
+confidently.</p>
+<p>Its own reasoning, verbatim: <em>&quot;…maybe has &#39;case&#39; with comma to group multiple cases? There is
+a language &#39;TJS&#39;…&quot;</em> The model has no prior knowledge of the extension. The <code>.tjs</code> extension
+is the only thing that tells a reader this file follows TJS rules: it is an <em>out-of-band</em> marker, outside the
+code itself. It is what lets TJS change <code>==</code> for a whole file, which an in-code directive
+like <code>&quot;use strict&quot;</code> never could, and it carries <strong>nothing</strong> to a reader.</p>
+<p>A one-line comment in the file stating the rule (that arms do not fall through) took the 27B
+model to 5/5. A much smaller model (gemma-4-e4b, about 4 billion parameters) was unmoved by
+anything in the file: it scored 0/5 on every TJS condition, comment or not. So the
+affordance has to be in the code, and even there it only reaches a reader capable of acting
+on it.</p>
+<h2 id="4-the-reframe-if-it-behaves-differently-it-should-look-different">4. The reframe: if it behaves differently, it should look different</h2>
+<p>The comment fixes the file that carries it. It does not reach the places where only a few lines
+of the file are visible: a snippet in chat, a diff, a stack trace, a search result. <a href="https://github.com/tonioloewald/tjs-lang/issues/48">#48</a>
+proposed the alternative: <strong>stop changing what <code>switch</code> means, and give the fixed construct a
+different name.</strong></p>
+<p>Then a stronger form of the idea — change the <em>shape</em> too, not just the word:</p>
+<pre><code class="language-text" data-highlighted>given x {
+  'a', 'b' { … }
+} else { … }
+</code></pre>
+<p>No <code>case</code>. No colons. No implicit blocks. <code>else</code> for the remaining arm. Every difference
+visible.</p>
+<p>Measured on qwen3.8-27b, five samples each. The keyword was not yet decided, and in this run
+it was <code>match</code>; sections 7 and 8 are how it became <code>given</code>. &quot;NEW syntax&quot; is the brace-and-comma
+form above, every condition is a <code>.tjs</code> file, and &quot;no-answer&quot; means the model did not commit
+to a return value:</p>
+<table>
+<thead>
+<tr>
+<th>condition</th>
+<th>correct</th>
+<th><strong>wrong</strong></th>
+<th>no-answer</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>switch</code>, C syntax</td>
+<td>0/5</td>
+<td><strong>5</strong></td>
+<td>0</td>
+</tr>
+<tr>
+<td><code>switch</code>, NEW syntax</td>
+<td>0/5</td>
+<td>0</td>
+<td><strong>5</strong></td>
+</tr>
+<tr>
+<td>new keyword, NEW syntax</td>
+<td>4/5</td>
+<td>0</td>
+<td>1</td>
+</tr>
+</tbody></table>
+<p><strong>Two findings, and the second was a surprise.</strong> Changing the shape eliminated every
+confident wrong answer — 5 to 0 — which is the failure mode that ships bugs. But keeping the
+<em>name</em> while changing the shape produced five <strong>no-answers</strong>: the model cannot reconcile &quot;this
+is <code>switch</code>&quot; with &quot;this does not look like <code>switch</code>&quot;, and stalls. The keyword and the shape
+have to move together.</p>
+<h2 id="5-syntax-details-that-earned-themselves">5. Syntax details that earned themselves</h2>
+<p>These were worked out while the keyword was <code>match</code>; they apply unchanged to <code>given</code>.</p>
+<p><strong>No parentheses.</strong> This is already valid JavaScript:</p>
+<pre><code class="language-javascript" data-highlighted><span class="token function">match</span> <span class="token punctuation">(</span><span class="token parameter">x</span><span class="token punctuation">)</span>
+<span class="token punctuation">{</span> … <span class="token punctuation">}</span>
+</code></pre>
+<p>JavaScript inserts a semicolon at the line break, so it reads as a call, <code>match(x);</code>,
+followed by an ordinary block. Without parentheses, <code>match x {</code> is never valid JavaScript, so
+the transpiler can tell the construct apart from ordinary code. The choice that looked like
+taste is what makes detection possible.</p>
+<p><strong>Detection is the hard part.</strong> Detection means the transpiler finding the construct in source
+text, and it is hard because no candidate keyword is reserved: any of them can also be a
+variable, a property or a word in a string. A first prototype mangled
+<code>const match = 1; if (y) { … }</code> into <code>switch (= 1; if (y))</code>. It was fixed by requiring the
+value after the keyword to look like an expression (no <code>;</code>, no leading operator) and by
+skipping declarations (<code>const given = …</code>) and property access (<code>obj.given</code>). The
+false-positive shapes we found, including the keyword inside a string literal, are now left
+untouched.</p>
+<p>The fallback block is <code>else</code>; section 9 says why.</p>
+<h2 id="6-rewriting-existing-code-which-is-the-actual-job">6. Rewriting existing code, which is the actual job</h2>
+<p>Adding a better alternative is not fixing the language. <code>switchToGiven</code> rewrites a C <code>switch</code>
+<strong>only where it provably means the same thing</strong>: every non-empty arm leaves
+(<code>return</code>/<code>throw</code>/<code>break</code>/<code>continue</code>), so implicit-versus-explicit break is unobservable.
+Stacked empty arms become multi-value; trailing <code>break</code> is dropped as dead code; <code>default</code>
+becomes <code>else</code>. Where an arm genuinely runs into the next, the switch is <strong>not</strong> rewritten,
+and a note naming its line says why. A converter that is occasionally wrong is worse than one
+that is honest.</p>
+<p>Two terms matter here. <strong>Conversion</strong> (<code>fromTS</code>) turns a TypeScript file into TJS that still
+behaves like JavaScript; its output carries a <code>/* tjs &lt;- source */</code> comment, which means &quot;JS
+semantics&quot;. <strong>Graduation</strong> removes that comment, which turns on every TJS rule. The rewrite
+runs at graduation, not conversion, and the distinction is load-bearing: <code>given</code> is lowered
+only for native TJS, so emitting it at conversion time would produce files that do not parse.
+That is exactly the shape of <a href="https://github.com/tonioloewald/tjs-lang/issues/37">#37</a>, where dropping <code>new</code> at conversion time shipped modules
+that could not be imported. Graduation strips the annotation, applies both rewrites, then
+checks that the result still compiles as native TJS, returning the input unchanged (and
+saying why) if it does not. It is one function, <code>graduate.ts</code>.</p>
+<p>On our own source: <strong>44 switches upgraded across 19 files, 0 declined</strong>, which is consistent
+with <code>no-fallthrough</code> being an error in our lint. The dogfood check, which converts and then
+graduates each of our own source files, went from 104 of 105 files to all <strong>105</strong>.</p>
+<h3 id="three-defects-the-rewrite-found-none-of-them-in-the-rewrite">Three defects the rewrite found, none of them in the rewrite</h3>
+<p>Worth recording because all three were <strong>silent</strong>, and two predate this work entirely:</p>
+<ol>
+<li><strong>It deleted every comment.</strong> Arm text is sliced from the first statement to the last, so
+anything sitting <em>between</em> arms simply vanished — including a twenty-line rationale block in
+our own converter. Every test stayed green, because no test asserted that comments survive.
+The comments are usually the part of a file you cannot reconstruct; a converter that drops
+them is worse than one that declines.</li>
+<li><strong><code>given</code> did not nest.</strong> Lowering slices an arm&#39;s body as <em>text</em> rather than re-scanning
+it, so one pass reached only the outermost construct and the inner one arrived at the parser
+as <code>given b {</code>, which is not JavaScript. The transform now runs to a fixpoint. This shipped
+with <code>given</code> and no test had nested one.</li>
+<li><strong>The JS-semantics check was blind to string literals.</strong> The annotation that means &quot;JS
+semantics&quot; was detected by scanning <strong>raw</strong> source text, so any file that merely <em>mentioned</em> <code>/* tjs &lt;- … */</code> in a string was
+read as TS-originated and silently lost the entire language — <code>==</code> stopped being <code>Eq</code>,
+dictionary defaults went atomic, <code>given</code> never lowered. <code>from-ts.ts</code> emits that annotation
+from a template, so <strong>the converter&#39;s own source was the first casualty</strong>, and had been for
+as long as the check existed.</li>
+</ol>
+<p>The pattern is the same one this whole document keeps running into: the failures that matter
+here do not throw. They produce plausible output. The third is the most common defect in this
+codebase, a pass that misreads code merely <em>mentioning</em> what it scans for, appearing in the one
+place nobody had thought to look: the check that decides <em>which language the file is written
+in</em>.</p>
+<h2 id="7-the-keyword-and-how-the-data-failed-us">7. The keyword, and how the data failed us</h2>
+<p>Candidates measured cold (no explanation or cheat sheet), same program, only the word
+varying. The <code>match</code> row is the same run as section 4&#39;s last row. These tables, and the
+re-run below, are in <code>experiments/agent-legibility/FINDINGS.md</code> (the &quot;<code>match</code> vs <code>switch</code>&quot; and
+&quot;Keyword candidates&quot; sections, 2026-08-29):</p>
+<table>
+<thead>
+<tr>
+<th>keyword</th>
+<th>correct</th>
+<th><strong>wrong</strong></th>
+<th>no-answer</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>match</code></td>
+<td>4/5</td>
+<td>0</td>
+<td>1</td>
+</tr>
+<tr>
+<td><code>when</code></td>
+<td>3/5</td>
+<td>0</td>
+<td>2</td>
+</tr>
+<tr>
+<td><code>given</code></td>
+<td>1/5</td>
+<td>0</td>
+<td>4</td>
+</tr>
+</tbody></table>
+<p>That looked like a ranking, and it was written up as one. <strong>Then the identical <code>given</code>
+condition was re-run and scored 4/5.</strong> A swing of three in a sample of five, same model, same prompt.</p>
+<p>So the ranking was noise. What the re-run establishes is a property of the <em>instrument</em>:</p>
+<blockquote>
+<p><strong>Correctness is stable; willingness to commit is not.</strong> Every new keyword produced zero
+wrong answers in every run. The thing that varied wildly was whether the model answered at
+all.</p>
+</blockquote>
+<p>This matters beyond the keyword, because it means a probe scored on &quot;correct out of N&quot;
+silently mixes a stable signal with a noisy one. The two should be read separately, and the
+no-answer column is the one that needs a much larger N.</p>
+<p><strong>What survives.</strong> The bare <code>.tjs</code> <code>switch</code> scored 0/5 in every run, on both models, and on
+the 27B model every condition that used the new shape gave zero wrong answers, whatever the
+keyword. Only the first finding below was also checked on the 4B model:</p>
+<ul>
+<li>the C shape in <code>.tjs</code> produces <strong>confident wrong answers</strong>, reliably;</li>
+<li><strong>any</strong> new shape produces <strong>zero</strong> wrong answers, reliably;</li>
+<li>an inline comment stating the rule takes comprehension to 5/5, on a model large enough to
+use it.</li>
+</ul>
+<p><strong>What does not survive:</strong> any ranking among <code>match</code> / <code>when</code> / <code>given</code>.</p>
+<h2 id="8-where-that-leaves-the-decision">8. Where that leaves the decision</h2>
+<p>The measurement does not choose the keyword, so the structural arguments do. Both favour
+<code>given</code>:</p>
+<p><strong>Collision risk</strong>, counted in our own source on 2026-08-29:</p>
+<table>
+<thead>
+<tr>
+<th>keyword</th>
+<th>occurrences</th>
+<th>as a <strong>method call</strong></th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>match</code></td>
+<td>417</td>
+<td><strong>33</strong> (<code>.match(…)</code>)</td>
+</tr>
+<tr>
+<td><code>when</code></td>
+<td>423</td>
+<td>0</td>
+</tr>
+<tr>
+<td><code>given</code></td>
+<td>21</td>
+<td>0</td>
+</tr>
+</tbody></table>
+<p>None are reserved, so detection must exclude every one of those other uses, which is why
+<code>when</code>&#39;s 423 still count against it. <code>match</code> is worst, in the dangerous way: a method call is
+the shape most easily mistaken for the construct.</p>
+<p><strong>Semantics.</strong> This construct compares <strong>values</strong> with <code>Eq</code>. It does not destructure, bind, or
+guard. <code>match</code> names what Rust, Python and Scala do — <em>pattern matching</em> — so it over-promises
+to precisely the reader whose prior it was meant to recruit. <code>given x</code> reads in English as
+&quot;given this value, these are the cases&quot;, which is what the code does.</p>
+<p>There are also advantages a comprehension probe structurally cannot see: a rarer word is
+easier to search for, and documentation about <code>given</code> is not competing with a decade of
+<code>String.prototype.match</code> results. A cold-reading probe measures recognition, not
+findability — and recognition is the one thing a novel keyword is guaranteed to lose at.</p>
+<p>That is worth stating carefully rather than as a rationalisation. The risk of reasoning this
+way is obvious: it can excuse any result. The check is that the argument was made <em>before</em>
+the re-run collapsed the ranking (in <code>FINDINGS.md</code> the collision and semantics arguments
+precede the retraction), and that the ranking collapsed on its own evidence rather than
+being argued away.</p>
+<h2 id="9-the-fallback-block-a-measurement-that-legitimately-abstains">9. The fallback block: a measurement that legitimately abstains</h2>
+<p>Three spellings, same program, asking what an unmatched value returns. This was a one-off
+run, recorded only in the message of commit <code>1906d626</code>:</p>
+<table>
+<thead>
+<tr>
+<th>spelling</th>
+<th>correct</th>
+<th>wrong</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>given x { … } else { … }</code></td>
+<td>5/5</td>
+<td>0</td>
+</tr>
+<tr>
+<td><code>given x { … default { … } }</code></td>
+<td>5/5</td>
+<td>0</td>
+</tr>
+<tr>
+<td><code>given x { … } otherwise { … }</code></td>
+<td>5/5</td>
+<td>0</td>
+</tr>
+</tbody></table>
+<p><strong>All three, perfectly.</strong> Unlike the keyword ranking this is not noise — it is a real
+negative result, and the reason is structural: the fallback block&#39;s meaning is carried by its
+POSITION, not its name. A reader who has understood the arms understands the leftover block
+whatever it is called.</p>
+<p>So the choice is design, and the argument that decides it is the same one that drove the
+rename:</p>
+<ul>
+<li><strong><code>default</code> re-imports the prior we just escaped.</strong> A reader who sees <code>default</code> inside
+<code>given</code> has been handed a piece of <code>switch</code>, and may reasonably reach for the rest of it —
+<code>case</code>, <code>break</code>, fallthrough. Renaming to shed a prior and then keeping one of its keywords
+gives back part of what the rename bought.</li>
+<li><strong><code>otherwise</code> is not a reserved word</strong>, so it carries the same collision problem <code>given</code>
+does, for no gain over a word that is.</li>
+<li><strong><code>else</code> is reserved, and already means exactly this.</strong> It parallels <code>if</code>/<code>else</code>, which
+every JavaScript reader knows, and it sits outside the arm list where it visually separates
+&quot;the cases&quot; from &quot;everything else&quot;.</li>
+</ul>
+<p><code>else</code> it is. Worth recording that this was decided on argument with the measurement
+explicitly abstaining, rather than the measurement being ignored.</p>
+<h2 id="10-where-it-landed-and-what-is-still-open">10. Where it landed, and what is still open</h2>
+<p><strong>Decided and shipped.</strong> <code>given</code> is the construct; <code>else</code> is the fallback; <code>switch</code> keeps C
+semantics exactly and gets a warning pointing at the replacement, so nothing silently changes
+meaning. Existing code is upgraded at graduation where that is provably safe.</p>
+<p><strong>Still open</strong> (as of 2026-11-06):</p>
+<ul>
+<li><strong>Re-measure with a cheat sheet.</strong> The no-answer mode is exactly what guidance fixes: in an
+earlier experiment, a small model writing AJS succeeded 0% of the time with no guidance and
+67% with a short cheat sheet (<code>FINDINGS.md</code>, &quot;Guidance A/B&quot;). and cold reading is the worst case for a
+novel word and the best case for a familiar one. The keyword ranking should be re-taken under
+those conditions, with a much larger N on the no-answer column specifically.</li>
+<li><strong><code>else if (cond) { }</code>, considered and not taken.</strong> If <code>else</code> reads as <code>if</code>/<code>else</code>, that is
+the obvious next step. It would mix value dispatch with condition dispatch in one construct,
+which is a bigger change than it looks, and nothing needs it today.</li>
+</ul>
+<h2 id="11-what-generalises">11. What generalises</h2>
+<p>Three things, none of them about <code>switch</code>:</p>
+<ol>
+<li><strong>A pattern that needs a heavy-handed lint rule is a language defect.</strong> That is what
+started this, and it held up.</li>
+<li><strong>Correctness is stable; willingness to commit is not.</strong> A probe scored &quot;correct out of N&quot;
+silently mixes a stable signal with a noisy one. Read the columns separately, and treat a
+ranking built on the noisy one as unmeasured until it replicates. We wrote one up as a
+finding before it did.</li>
+<li><strong>If it behaves differently, it should look different.</strong> The out-of-band signal — the file
+extension — carries nothing to a reader. This is the single most transferable result here,
+and it applies to every remaining place TJS changes a JavaScript meaning in place.</li>
+</ol>
+
+  </article>
+  <nav class="doc-nav" aria-label="Documentation">
+  <ul>
+    <li><a class="doc-link" href="./">TJS Platform</a></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-learn-to-program" aria-label="Learn to Program"></button><a class="doc-link" href="learn-to-program/">Learn to Program</a></div>
+    <ul id="tosi-nav-learn-to-program">
+      <li><a class="doc-link" href="how-this-book-works/">How This Book Works</a></li>
+      <li><a class="doc-link" href="hello-screen/">Hello, Screen</a></li>
+      <li><a class="doc-link" href="values-and-names/">Values and Names</a></li>
+      <li><a class="doc-link" href="functions/">Functions</a></li>
+      <li><a class="doc-link" href="checking-your-work/">Checking Your Work</a></li>
+      <li><a class="doc-link" href="decisions/">Decisions</a></li>
+      <li><a class="doc-link" href="repetition/">Repetition</a></li>
+      <li><a class="doc-link" href="lists/">Lists</a></li>
+      <li><a class="doc-link" href="things-with-parts/">Things with Parts</a></li>
+      <li><a class="doc-link" href="responding-to-the-reader/">Responding to the Reader</a></li>
+      <li><a class="doc-link" href="when-things-go-wrong/">When Things Go Wrong</a></li>
+      <li><a class="doc-link" href="things-that-take-time/">Things That Take Time</a></li>
+      <li><a class="doc-link" href="a-calculator/">A Calculator</a></li>
+      <li><a class="doc-link" href="recursion/">Recursion</a></li>
+      <li><a class="doc-link" href="time-and-events/">Time and Events</a></li>
+      <li><a class="doc-link" href="tetris/">Tetris</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs" aria-label="TJS: Typed JavaScript"></button><a class="doc-link" href="tjs/">TJS: Typed JavaScript</a></div>
+    <ul id="tosi-nav-tjs">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-examples" aria-label="TJS Interactive Examples"></button><a class="doc-link" href="tjs-examples/">TJS Interactive Examples</a></div>
+      <ul id="tosi-nav-tjs-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-featured" aria-label="Featured"></button><a class="doc-link" href="tjs-featured/">Featured</a></div>
+        <ul id="tosi-nav-tjs-featured">
+          <li><a class="doc-link" href="wasm-starfield/">Starfield</a></li>
+          <li><a class="doc-link" href="tjs-grammar-demo/">TJS Grammar Reference</a></li>
+          <li><a class="doc-link" href="wasm-vector-search/">Vector Search Benchmark</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-basics" aria-label="Basics"></button><a class="doc-link" href="tjs-basics/">Basics</a></div>
+        <ul id="tosi-nav-tjs-basics">
+          <li><a class="doc-link" href="hello-tjs/">Hello TJS</a></li>
+          <li><a class="doc-link" href="required-vs-optional/">Required vs Optional</a></li>
+          <li><a class="doc-link" href="object-types/">Object Types</a></li>
+          <li><a class="doc-link" href="array-types/">Array Types</a></li>
+          <li><a class="doc-link" href="given-dispatch/">Control Flow: given</a></li>
+          <li><a class="doc-link" href="dictionary-defaults-example/">Dictionary Defaults</a></li>
+          <li><a class="doc-link" href="const-and-bang/">const! and Bang Access</a></li>
+          <li><a class="doc-link" href="honest-equality/">Honest Equality</a></li>
+          <li><a class="doc-link" href="polymorphic-functions/">Polymorphic Functions</a></li>
+          <li><a class="doc-link" href="js-footgun-fixes/">JS Footgun Fixes</a></li>
+          <li><a class="doc-link" href="polymorphic-constructors/">Polymorphic Constructors</a></li>
+          <li><a class="doc-link" href="safety-validation/">Safety &amp; Validation</a></li>
+          <li><a class="doc-link" href="better-classes/">Better Classes</a></li>
+          <li><a class="doc-link" href="local-extensions/">Local Class Extensions</a></li>
+          <li><a class="doc-link" href="safer-code/">What .tjs Refuses</a></li>
+          <li><a class="doc-link" href="built-in-types/">Built-in Types and Dates</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-patterns" aria-label="Patterns"></button><a class="doc-link" href="tjs-patterns/">Patterns</a></div>
+        <ul id="tosi-nav-tjs-patterns">
+          <li><a class="doc-link" href="running-tjs/">Running TJS: Files, the CLI and Bundlers</a></li>
+          <li><a class="doc-link" href="higher-order-functions/">Higher-Order Functions</a></li>
+          <li><a class="doc-link" href="async-functions/">Async Functions</a></li>
+          <li><a class="doc-link" href="error-handling/">Error Handling</a></li>
+          <li><a class="doc-link" href="error-history/">Flight Recorder</a></li>
+          <li><a class="doc-link" href="schema-validation/">Types at Runtime</a></li>
+          <li><a class="doc-link" href="date-formatting-with-import/">Date Formatting (with import)</a></li>
+          <li><a class="doc-link" href="local-module-imports/">Local Module Imports</a></li>
+          <li><a class="doc-link" href="lodash-utilities-with-import/">Lodash Utilities (with import)</a></li>
+          <li><a class="doc-link" href="wasm-basics/">Inline WASM</a></li>
+          <li><a class="doc-link" href="wasm-simd/">WASM SIMD</a></li>
+          <li><a class="doc-link" href="wasm-memory/">WASM Memory</a></li>
+          <li><a class="doc-link" href="wasm-functions/">WASM Functions (reusable kernels)</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-advanced" aria-label="Advanced"></button><a class="doc-link" href="tjs-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-tjs-advanced">
+          <li><a class="doc-link" href="the-universal-endpoint/">The Universal Endpoint</a></li>
+          <li><a class="doc-link" href="inline-tests-test-private-functions/">Inline Tests: Test Private Functions</a></li>
+          <li><a class="doc-link" href="predicate-types/">Predicate Types</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-fullstack" aria-label="Full Stack"></button><a class="doc-link" href="tjs-fullstack/">Full Stack</a></div>
+        <ul id="tosi-nav-tjs-fullstack">
+          <li><a class="doc-link" href="full-stack-demo-user-service/">Full-Stack Demo: User Service</a></li>
+          <li><a class="doc-link" href="full-stack-demo-client-app/">Full-Stack Demo: Client App</a></li>
+          <li><a class="doc-link" href="full-stack-demo-todo-api/">Full-Stack Demo: Todo API</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-unbundled" aria-label="Unbundled"></button><a class="doc-link" href="tjs-unbundled/">Unbundled</a></div>
+        <ul id="tosi-nav-tjs-unbundled">
+          <li><a class="doc-link" href="react-todo-comparison/">React Todo (Comparison)</a></li>
+          <li><a class="doc-link" href="tosijs-todo/">tosijs Todo App</a></li>
+          <li><a class="doc-link" href="cdn-hints/">CDN Hints (overriding the default)</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-wasmlib" aria-label="WASM Libraries"></button><a class="doc-link" href="tjs-wasmlib/">WASM Libraries</a></div>
+        <ul id="tosi-nav-tjs-wasmlib">
+          <li><a class="doc-link" href="wasm-library-author/">WASM Library: SIMD Linalg</a></li>
+          <li><a class="doc-link" href="wasm-library-consumer/">Using a WASM Library</a></li>
+        </ul></li>
+      </ul></li>
+      <li><a class="doc-link" href="DOCS-TJS/">TJS: Typed JavaScript</a></li>
+      <li><a class="doc-link" href="TJS-FOR-JS/">TJS for JavaScript Programmers</a></li>
+      <li><a class="doc-link" href="footguns/">JS Footguns That TJS Quietly Fixes</a></li>
+      <li><a class="doc-link" href="DOCS-WASM/">WASM in TJS</a></li>
+      <li><a class="doc-link" href="WASM-QUICKSTART/">WASM Quick Start</a></li>
+      <li><a class="doc-link" href="playground-imports/">Import Resolver</a></li>
+      <li><a class="doc-link" href="tosijs-schema/">Context: Working with tosijs-schema</a></li>
+      <li><a class="doc-link" href="performance/">TJS Performance Guide</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs" aria-label="AJS: Code That Travels to Data"></button><a class="doc-link" href="ajs/">AJS: Code That Travels to Data</a></div>
+    <ul id="tosi-nav-ajs">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-writing-agents" aria-label="Writing Agents"></button><a class="doc-link" href="writing-agents/">Writing Agents</a></div>
+      <ul id="tosi-nav-writing-agents">
+        <li><a class="doc-link" href="ajs-first-agent/">A First Agent</a></li>
+        <li><a class="doc-link" href="ajs-values/">Values and Expressions</a></li>
+        <li><a class="doc-link" href="ajs-calling-atoms/">Calling Atoms</a></li>
+        <li><a class="doc-link" href="ajs-control-flow/">Decisions, Loops and Helpers</a></li>
+        <li><a class="doc-link" href="ajs-errors/">When Things Fail</a></li>
+        <li><a class="doc-link" href="ajs-contracts/">Contracts</a></li>
+        <li><a class="doc-link" href="ajs-limits/">Limits</a></li>
+      </ul></li>
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-examples" aria-label="AJS Examples"></button><a class="doc-link" href="ajs-examples/">AJS Examples</a></div>
+      <ul id="tosi-nav-ajs-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-featured" aria-label="Start Here: Two AJS Examples"></button><a class="doc-link" href="ajs-featured/">Start Here: Two AJS Examples</a></div>
+        <ul id="tosi-nav-ajs-featured">
+          <li><a class="doc-link" href="llm-api-data/">LLM + API Data</a></li>
+          <li><a class="doc-link" href="fuel-limits/">Fuel Limits</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-basics" aria-label="Basics"></button><a class="doc-link" href="ajs-basics/">Basics</a></div>
+        <ul id="tosi-nav-ajs-basics">
+          <li><a class="doc-link" href="hello-world/">Hello World</a></li>
+          <li><a class="doc-link" href="math-operations/">Math Operations</a></li>
+          <li><a class="doc-link" href="conditional-logic/">Conditional Logic</a></li>
+          <li><a class="doc-link" href="loop-filter/">Loop &amp; Filter</a></li>
+          <li><a class="doc-link" href="string-processing/">String Processing</a></li>
+          <li><a class="doc-link" href="json-processing/">JSON Processing</a></li>
+          <li><a class="doc-link" href="ajs-error-handling/">Error Handling</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-api" aria-label="Agents that call APIs"></button><a class="doc-link" href="ajs-api/">Agents that call APIs</a></div>
+        <ul id="tosi-nav-ajs-api">
+          <li><a class="doc-link" href="weather-api/">Weather API</a></li>
+          <li><a class="doc-link" href="itunes-search/">iTunes Search</a></li>
+          <li><a class="doc-link" href="github-repos/">GitHub Repos</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-llm" aria-label="LLMs"></button><a class="doc-link" href="ajs-llm/">LLMs</a></div>
+        <ul id="tosi-nav-ajs-llm">
+          <li><a class="doc-link" href="llm-chat/">LLM Chat</a></li>
+          <li><a class="doc-link" href="llm-summarizer/">LLM Summarizer</a></li>
+          <li><a class="doc-link" href="llm-structured-output/">LLM Structured Output</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-advanced" aria-label="Advanced"></button><a class="doc-link" href="ajs-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-ajs-advanced">
+          <li><a class="doc-link" href="llm-with-tool/">LLM with Tool</a></li>
+          <li><a class="doc-link" href="multi-agent-pipeline/">Multi-Agent Pipeline</a></li>
+          <li><a class="doc-link" href="vision-ocr/">Vision: OCR</a></li>
+          <li><a class="doc-link" href="vision-classification/">Vision: Classification</a></li>
+          <li><a class="doc-link" href="llm-code-solver/">LLM Code Solver</a></li>
+          <li><a class="doc-link" href="llm-code-generator/">LLM Code Generator</a></li>
+        </ul></li>
+      </ul></li>
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-embedding-the-vm" aria-label="Embedding the VM"></button><a class="doc-link" href="embedding-the-vm/">Embedding the VM</a></div>
+      <ul id="tosi-nav-embedding-the-vm">
+        <li><a class="doc-link" href="ajs-host/">Embedding the AJS VM</a></li>
+        <li><a class="doc-link" href="ajs-capabilities/">Capabilities and Custom Atoms</a></li>
+        <li><a class="doc-link" href="safe-eval/">Safe Eval</a></li>
+        <li><a class="doc-link" href="ajs-sandbox/">The Sandbox</a></li>
+      </ul></li>
+      <li><a class="doc-link" href="vm-budgets/">VM budgets: fuel, memory and boundary limits</a></li>
+      <li><a class="doc-link" href="ajs-native-vm/">AJS Native VM (Rust → wasm): the planned 1.0 VM</a></li>
+      <li><a class="doc-link" href="pattern/">Pattern: the planned replacement for regex in AJS</a></li>
+      <li><a class="doc-link" href="universal-endpoint/">The universal endpoint: isomorphic atoms, one security model</a></li>
+      <li><a class="doc-link" href="runtime/">seq (Sequence)</a></li>
+      <li><a class="doc-link" href="ajs-llm-prompt/">AJS LLM System Prompt</a></li>
+      <li><a class="doc-link" href="index/">Store Module</a></li>
+      <li><a class="doc-link" href="patterns/">AJS Patterns</a></li>
+      <li><a class="doc-link" href="interface/">Store Interface</a></li>
+      <li><a class="doc-link" href="memory/">In-Memory Store</a></li>
+      <li><a class="doc-link" href="indexeddb/">IndexedDB Store</a></li>
+      <li><a class="doc-link" href="ajs-lean-spec/">A Lean 4 specification of the AJS VM</a></li>
+      <li><a class="doc-link" href="CONTEXT/">The AJS VM: Technical Context</a></li>
+      <li><a class="doc-link" href="DOCS-AJS/">The AJS Language</a></li>
+      <li><a class="doc-link" href="ajs-atoms/">Atom Reference</a></li>
+      <li><a class="doc-link" href="mlx-setup/">Local models with MLX</a></li>
+      <li><a class="doc-link" href="lm-studio-setup/">Running a local model (LM Studio)</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-typescript-good-bad-ugly" aria-label="TypeScript: The Good, the Bad, and the Ugly"></button><a class="doc-link" href="typescript-good-bad-ugly/">TypeScript: The Good, the Bad, and the Ugly</a></div>
+    <ul id="tosi-nav-typescript-good-bad-ugly">
+      <li><a class="doc-link" href="tjs-vs-typescript/">TJS vs TypeScript vs JavaScript</a></li>
+      <li><a class="doc-link" href="generic-dts-design/">Generic .d.ts Emission: Design Notes</a></li>
+      <li><a class="doc-link" href="postmortem-ts-emitter/">Post-mortem: we spent nearly eight months testing TypeScript's compiler</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-TJS-FOR-TS" aria-label="TJS for TypeScript Programmers"></button><a class="doc-link" href="TJS-FOR-TS/">TJS for TypeScript Programmers</a></div>
+    <ul id="tosi-nav-TJS-FOR-TS">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-examples" aria-label="TypeScript Examples"></button><a class="doc-link" href="ts-examples/">TypeScript Examples</a></div>
+      <ul id="tosi-nav-ts-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-intro" aria-label="Introduction"></button><a class="doc-link" href="ts-intro/">Introduction</a></div>
+        <ul id="tosi-nav-ts-intro">
+          <li><a class="doc-link" href="ts-hello-typescript/">Hello TypeScript</a></li>
+          <li><a class="doc-link" href="ts-multiple-functions/">Multiple Functions</a></li>
+          <li><a class="doc-link" href="ts-type-transformation/">Type Transformation</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-validation" aria-label="Validation"></button><a class="doc-link" href="ts-validation/">Validation</a></div>
+        <ul id="tosi-nav-ts-validation">
+          <li><a class="doc-link" href="ts-runtime-validation/">Runtime Validation</a></li>
+          <li><a class="doc-link" href="ts-object-validation/">Object Validation</a></li>
+          <li><a class="doc-link" href="ts-optional-parameters/">Optional Parameters</a></li>
+          <li><a class="doc-link" href="ts-embedded-tests/">Embedded Tests</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-patterns" aria-label="Patterns"></button><a class="doc-link" href="ts-patterns/">Patterns</a></div>
+        <ul id="tosi-nav-ts-patterns">
+          <li><a class="doc-link" href="ts-array-operations/">Arrays: Checking Every Element</a></li>
+          <li><a class="doc-link" href="ts-nested-objects/">Nested Objects</a></li>
+          <li><a class="doc-link" href="ts-union-types/">Union Types</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-advanced" aria-label="Advanced"></button><a class="doc-link" href="ts-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-ts-advanced">
+          <li><a class="doc-link" href="ts-generic-functions/">Generic Functions</a></li>
+          <li><a class="doc-link" href="ts-async-functions/">Async Functions</a></li>
+          <li><a class="doc-link" href="ts-classes/">Classes</a></li>
+          <li><a class="doc-link" href="ts-the-full-picture/">The Full Picture: an order handler end to end</a></li>
+        </ul></li>
+      </ul></li>
+      <li><a class="doc-link" href="ts-converting-a-project/">Converting a TypeScript Project</a></li>
+      <li><a class="doc-link" href="ts-json-boundary/">Validating JSON at the Boundary</a></li>
+      <li><a class="doc-link" href="ts-publishing-a-library/">Publishing a TJS Library to TypeScript</a></li>
+      <li><a class="doc-link" href="ts-from-zod/">Replacing Zod, io-ts and Ajv</a></li>
+      <li><a class="doc-link" href="ts-build-and-tooling/">Build, CI and Editors</a></li>
+      <li><a class="doc-link" href="going-back/">Going Back</a></li>
+    </ul></li>
+    <li class="nav-branch -open"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="true" aria-controls="tosi-nav-the-tjs-language" aria-label="The TJS Language"></button><a class="doc-link" href="the-tjs-language/">The TJS Language</a></div>
+    <ul id="tosi-nav-the-tjs-language">
+      <li><a class="doc-link" href="why-tjs/">Why TJS</a></li>
+      <li><a class="doc-link" href="declarations/">Declarations</a></li>
+      <li><a class="doc-link" href="dictionary-defaults/">Dictionary Defaults</a></li>
+      <li><a class="doc-link" href="type-identity/">Type identity: who answers "does this value satisfy this type?"</a></li>
+      <li><a class="doc-link" href="runtime-fusion/">Runtime fusion: what may be shared between TJS modules, and what may not</a></li>
+      <li><a class="doc-link" href="type-system-north-star/">North star: JSON-Schema + predicates as the single source of truth for types</a></li>
+      <li><a class="doc-link" href="shared-runtime/">One runtime for many TJS libraries (proposed spike, after 1.0)</a></li>
+      <li><a class="doc-link" href="predicate-source-format/">The $predicate Source Format</a></li>
+      <li><a class="doc-link" href="function-predicate-design/">FunctionPredicate: Design Notes</a></li>
+      <li><a class="doc-link current" href="case-study-switch/" aria-current="page">Case study: fixing switch</a></li>
+      <li><a class="doc-link" href="types-by-example/">Types by Example</a></li>
+      <li><a class="doc-link" href="parser-primitives/">Small parsers for the TJS preprocessor</a></li>
+      <li><a class="doc-link" href="ambient-contracts/">Ambient Contracts — probe reality, derive verified predicate contracts</a></li>
+      <li><a class="doc-link" href="native-engine-integration/">Native Engine Integration: TJS in V8 or JavaScriptCore</a></li>
+      <li><a class="doc-link" href="classes-and-dispatch/">Classes and Dispatch</a></li>
+      <li><a class="doc-link" href="safety-markers/">Safety and Validation</a></li>
+      <li><a class="doc-link" href="defaults/">Dictionary Defaults</a></li>
+      <li><a class="doc-link" href="equality/">Equality and the Footguns TJS Removes</a></li>
+      <li><a class="doc-link" href="errors-as-values/">Errors as Values</a></li>
+      <li><a class="doc-link" href="testing/">Testing</a></li>
+      <li><a class="doc-link" href="modules-and-imports/">Modules and Imports</a></li>
+      <li><a class="doc-link" href="inline-wasm/">Inline WebAssembly</a></li>
+      <li><a class="doc-link" href="runtime-configuration/">The Runtime</a></li>
+      <li><a class="doc-link" href="TJS-SYNTAX/">TJS Syntax Reference</a></li>
+      <li><a class="doc-link" href="PRINCIPLES/">Design Principles &amp; Invariants</a></li>
+    </ul></li>
+    <li><a class="doc-link" href="for-programmers/">For Programmers</a></li>
+    <li><a class="doc-link" href="CHANGELOG/">Changelog</a></li>
+    <li><a class="doc-link" href="PLAN/">TJS Roadmap</a></li>
+    <li><a class="doc-link" href="ASSUMPTIONS/">Assumptions ledger</a></li>
+    <li><a class="doc-link" href="MANIFESTO-BUILDER/">Applied Laziness: The "Zero-Infrastructure" Stack</a></li>
+    <li><a class="doc-link" href="MANIFESTO-ENTERPRISE/">Governance: Safe Execution of Untrusted Logic</a></li>
+    <li><a class="doc-link" href="benchmarks/">TJS Benchmarks</a></li>
+  </ul>
+  </nav>
+
+  </tosi-doc-system>
+  <script type="module" src="hydrate-4tnhr4z5.js"></script>
+</body>
+</html>

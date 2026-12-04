@@ -1,0 +1,941 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script>
+    document.documentElement.classList.add('tosi-js')
+    document.addEventListener('click', function (e) {
+      if (customElements.get('tosi-doc-system')) return
+      var b = e.target.closest && e.target.closest('.doc-nav .nav-toggle')
+      if (!b) return
+      var open = b.closest('.nav-branch').classList.toggle('-open')
+      b.setAttribute('aria-expanded', String(open))
+    })
+    try {
+      var p = JSON.parse(localStorage.getItem('tosi-doc-system-prefs') || '{}')
+      var t = p.theme || 'system'
+      if (t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches))
+        document.documentElement.classList.add('darkmode')
+      if (p.highContrast) document.documentElement.classList.add('high-contrast')
+      if (p.style && /^[a-z-]+$/.test(p.style))
+        document.documentElement.classList.add('tosi-style-' + p.style)
+    } catch (e) {}
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="doc-system.css?v=5c6405a5c87c" data-tosi-doc-system />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Aleo:ital,wght@0,100..900;1,100..900&amp;family=Spline+Sans+Mono:ital,wght@0,300..700;1,300..700&amp;display=swap" />
+  <title>Types by Example — tjs-lang</title>
+  <meta name="description" content="In TJS, a value you write where a type would go becomes the check. age: 0 means &quot;an integer, for example 0&quot;, and a call that passes &#39;old&#39; is refused." />
+  <link rel="canonical" href="https://tjs.tosijs.net/types-by-example/" />
+  <link rel="alternate" type="text/markdown" href="index.md" title="Types by Example — tjs-lang (markdown)" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="tjs-lang" />
+  <meta property="og:title" content="Types by Example — tjs-lang" />
+  <meta property="og:description" content="In TJS, a value you write where a type would go becomes the check. age: 0 means &quot;an integer, for example 0&quot;, and a call that passes &#39;old&#39; is refused." />
+  <meta property="og:url" content="https://tjs.tosijs.net/types-by-example/" />
+  <meta property="og:image" content="https://tjs.tosijs.net/tjs-lang-512.png" />
+  <meta property="og:image:width" content="512" />
+  <meta property="og:image:height" content="512" />
+  <meta property="og:image:alt" content="Types by Example — tjs-lang" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:image" content="https://tjs.tosijs.net/tjs-lang-512.png" />
+  <meta name="twitter:image:alt" content="Types by Example — tjs-lang" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Types by Example","description":"In TJS, a value you write where a type would go becomes the check. age: 0 means \"an integer, for example 0\", and a call that passes 'old' is refused.","url":"https://tjs.tosijs.net/types-by-example/","inLanguage":"en","image":"https://tjs.tosijs.net/tjs-lang-512.png","dateModified":"2026-12-04T01:42:00+02:00","author":{"@type":"Person","name":"Tonio Loewald"},"isPartOf":{"@type":"WebSite","name":"tjs-lang","url":"https://tjs.tosijs.net/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"The TJS Language","item":"https://tjs.tosijs.net/the-tjs-language/"},{"@type":"ListItem","position":2,"name":"Types by Example","item":"https://tjs.tosijs.net/types-by-example/"}]}</script>
+  <link rel="icon" href="favicon.svg" />
+<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+<meta name="theme-color" content="#3ea9f5" />
+<style>.logo-mark{border-radius:6px;box-shadow:0 0 0 2px #fff}</style><script>globalThis.__TJS_LOCAL_BASE="/tjs/"</script><script>globalThis.__TOSI_EXAMPLE_POLICY="opt-in"</script><script>globalThis.__TOSI_DIALECTS=["ajs"]</script><script>globalThis.__TOSI_IMPORT_RESOLVER={"prefix":"/lib/","workerUrl":"/import-resolver-worker.js","reloadOnFirstInstall":false}</script>
+</head>
+<body>
+  <tosi-doc-system docs="docs.json?v=c6ba1fae5700" config="{&quot;projectName&quot;:&quot;tjs-lang&quot;,&quot;projectLinks&quot;:{&quot;github&quot;:&quot;https://github.com/tonioloewald/tjs-lang&quot;,&quot;npm&quot;:&quot;https://www.npmjs.com/package/tjs-lang&quot;},&quot;logo&quot;:&quot;/favicon.svg&quot;,&quot;bookVolumes&quot;:&quot;/epub-volumes.json&quot;,&quot;ebooks&quot;:[{&quot;title&quot;:&quot;tjs-lang&quot;,&quot;url&quot;:&quot;/tjs-lang.epub&quot;},{&quot;title&quot;:&quot;AJS and Safe Eval&quot;,&quot;url&quot;:&quot;/tjs-lang-ajs.epub&quot;},{&quot;title&quot;:&quot;The TJS Programming Language&quot;,&quot;url&quot;:&quot;/tjs-lang-language.epub&quot;},{&quot;title&quot;:&quot;TypeScript: The Good, the Bad, and the Ugly&quot;,&quot;url&quot;:&quot;/tjs-lang-ts.epub&quot;}]}">
+  <article class="doc-content" data-doc="types-by-example.md">
+<!--{"parent": "the-tjs-language.md", "order": 10}-->
+<!-- TODO review --><h1 id="types-by-example">Types by Example</h1>
+<p>In TJS, a value you write where a type would go becomes the check. <code>age: 0</code> means &quot;an
+integer, for example 0&quot;, and a call that passes <code>&#39;old&#39;</code> is refused. This chapter shows that
+rule at work on every kind of example, then shows that a declared type is an ordinary value
+your own code can read: its description, its example, its JSON Schema.</p>
+<p>Examples are not the only source of checks. Type names such as <code>int</code> and predicates (a
+function that says yes or no) also make checks, and both appear below. The declaration forms
+themselves (<code>Type</code> with a block, predicates, <code>Enum</code>, <code>Union</code>, <code>Generic</code>, <code>FunctionPredicate</code>)
+are taught in <a href="/declarations/">Declarations</a>. If you have not read it yet, the block form
+<code>Type X { example: ... }</code> is all you need for this chapter.</p>
+<h2 id="why-examples">Why examples</h2>
+<p>In TypeScript, a type annotation is gone by the time the code runs. <code>age: number</code> cannot stop
+<code>createUser(&#39;Ada&#39;, -1)</code> arriving from a form or an API. So projects add a schema library and
+describe the same shape a second time, once for the compiler and once for the runtime, and
+then keep the two in step by hand.</p>
+<p>TJS writes the shape once, as an example, and keeps it:</p>
+<pre data-example-mode="inline"><code class="language-tjs">function createUser(name: &#39;anonymous&#39;, age: +0) {
+  return { name, age }
+}
+
+console.log(createUser(&#39;Ada&#39;, 36))   // { name: &#39;Ada&#39;, age: 36 }
+
+const refused = createUser(&#39;Ada&#39;, -1)
+console.log(isMonadicError(refused)) // true
+console.log(refused.message)
+// Expected non-negative-integer for &#39;…createUser.age&#39;, got number
+</code></pre>
+<p><code>name: &#39;anonymous&#39;</code> says &quot;a string, for example <code>&#39;anonymous&#39;</code>&quot;. <code>age: +0</code> says &quot;a
+non-negative integer, for example 0&quot;. Those examples are the documentation (a reader sees a
+real value), the check (<code>-1</code> is refused), and data for tools: editor autocomplete, and the
+JSON Schema export shown in <a href="#what-a-type-gives-you-besides-the-check">What a type gives you</a>.</p>
+<p>A refused call does not throw and does not run the body. It returns an error value, which
+<code>isMonadicError</code> recognises; <a href="/errors-as-values/">Errors as Values</a> explains why. The path in
+the message starts with the file name and line, shortened to <code>…</code> on this page.</p>
+<h2 id="how-each-kind-of-example-becomes-a-check">How each kind of example becomes a check</h2>
+<p>The transpiler reads an example&#39;s <strong>source text</strong>, not only its value. That is why TJS can
+tell things apart that JavaScript cannot: <code>0.0 === 0</code> is true, so a library that only
+received the value could never know whether you meant &quot;any number&quot; or &quot;an integer&quot;. TJS
+sees the <code>.0</code> you typed.</p>
+<table>
+<thead>
+<tr>
+<th>Example</th>
+<th>Accepts</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>&#39;Alice&#39;</code>, <code>&#39;&#39;</code></td>
+<td>any string</td>
+</tr>
+<tr>
+<td><code>true</code>, <code>false</code></td>
+<td>any boolean</td>
+</tr>
+<tr>
+<td><code>null</code></td>
+<td>only <code>null</code></td>
+</tr>
+<tr>
+<td><code>42</code>, <code>0</code>, <code>-1</code></td>
+<td>any integer</td>
+</tr>
+<tr>
+<td><code>3.14</code>, <code>0.0</code></td>
+<td>any number, integers included</td>
+</tr>
+<tr>
+<td><code>+0</code></td>
+<td>any non-negative integer</td>
+</tr>
+<tr>
+<td><code>{ name: &#39;&#39;, age: 0 }</code></td>
+<td>an object with every shown member; extra keys allowed</td>
+</tr>
+<tr>
+<td><code>[0]</code></td>
+<td>an array whose every element is an integer</td>
+</tr>
+<tr>
+<td><code>[]</code></td>
+<td>any array; elements unchecked</td>
+</tr>
+<tr>
+<td><code>&#39;S&#39; | &#39;M&#39; | &#39;L&#39;</code></td>
+<td>exactly those values</td>
+</tr>
+<tr>
+<td><code>0 | &#39;&#39;</code></td>
+<td>any integer or any string</td>
+</tr>
+<tr>
+<td><code>&#39;&#39; | undefined</code></td>
+<td>a string, or absent</td>
+</tr>
+<tr>
+<td><code>0 | null</code></td>
+<td>an integer, or <code>null</code></td>
+</tr>
+</tbody></table>
+<p>The same rules apply wherever an example appears: a parameter, a member of an object
+example, an array element, a return value, or a <code>Type</code>&#39;s example. The sections below run
+each row.</p>
+<h3 id="strings-booleans-and-null">Strings, booleans and null</h3>
+<p>A string or boolean example stands for its whole type. <code>null</code> stands only for itself:</p>
+<pre data-example-mode="inline"><code class="language-tjs">function greet(name: &#39;Alice&#39;) { return `Hello, ${name}` }
+function flag(on: true) { return on }
+function nothing(x: null) { return x }
+
+console.log(greet(&#39;Bob&#39;))                       // Hello, Bob
+console.log(flag(false))                        // false: true is an example of a boolean
+console.log(isMonadicError(flag(&#39;yes&#39;)))        // true
+console.log(nothing(null))                      // null
+console.log(isMonadicError(nothing(undefined))) // true: null is not undefined
+</code></pre>
+<h3 id="numbers">Numbers</h3>
+<p>JavaScript has one number type. TJS reads three from how the example is written:</p>
+<pre data-example-mode="inline"><code class="language-tjs">function repeat(count: 3) { return &#39;x&#39;.repeat(count) }   // an integer
+function scale(rate: 1.5) { return rate * 2 }            // any number
+function at(index: +0) { return [&#39;a&#39;, &#39;b&#39;, &#39;c&#39;][index] } // a non-negative integer
+
+console.log(repeat(2))                      // xx
+console.log(isMonadicError(repeat(2.5)))    // true
+console.log(scale(4))                       // 8: an integer is a number too
+console.log(at(2))                          // c
+console.log(isMonadicError(at(-1)))         // true
+console.log(isMonadicError(at(1.5)))        // true
+
+console.log(0.0 === 0)  // true: as values they are the same, which is why TJS reads source
+</code></pre>
+<p>Pick the example for the general case. <code>rate: 2</code> would forbid <code>1.5</code>; if a value can ever be
+fractional, write its example with a decimal point.</p>
+<p>The rules at the edges:</p>
+<ul>
+<li>A minus sign does not narrow anything. <code>-1</code> means any integer and <code>-1.5</code> any number; there
+is no example for &quot;negative only&quot;.</li>
+<li>A number example (<code>1.5</code>) accepts <code>NaN</code>, <code>Infinity</code> and <code>-Infinity</code>, because they are of
+type <code>number</code>. An integer example refuses all three.</li>
+<li>An integer example accepts any whole number, including ones beyond
+<code>Number.MAX_SAFE_INTEGER</code>, where JavaScript can no longer count exactly.</li>
+<li><code>+</code> works on integers only. Do not write <code>+1.5</code>: today it is read as a non-negative
+integer, and refuses <code>1.5</code> itself. For &quot;a number, never negative&quot;, use a <code>Type</code> with a
+predicate (<a href="/declarations/">Declarations</a>).</li>
+</ul>
+<h3 id="return-examples">Return examples</h3>
+<p>A return position takes an example too, after the parameter list. There it means more than
+a type. During transpilation (by <code>tjs check</code>, a build, or the playground), TJS calls the
+function with its parameter examples and compares the result with the return example, by
+value. That built-in test is the function&#39;s <strong>signature test</strong>:</p>
+<pre data-example-mode="inline"><code class="language-tjs">function add(a: 2, b: 3): 5 { return a + b }   // add(2, 3) runs, and must be 5
+
+function makeUser(name: &#39;Ada&#39;):! { name: &#39;&#39;, age: 0 } {
+  return { name, age: 36 }
+}
+
+console.log(add(10, 20))                 // 30: the return example is not a limit
+console.log(makeUser(&#39;Grace&#39;).name)      // Grace
+console.log(isMonadicError(add(2, &#39;x&#39;))) // true: the parameters are still checked
+</code></pre>
+<p>A parameter example says only what type the argument has; <code>a: 2</code> accepts <code>10</code>. A return
+example is a <strong>worked example</strong>: <code>add(2, 3)</code> must actually produce <code>5</code>. Get the arithmetic
+wrong and the file does not transpile:</p>
+<pre><code class="language-text" data-highlighted>function scaled(n: 2): 0 { return n * 10 }
+
+✗ Transpile-time test failures:
+  Function signature example is inconsistent:
+    Expected 0 at 'scaled', got 20
+</code></pre>
+<p>When you mean only the type of the result, write <code>:!</code> instead of <code>:</code>. Nothing runs, so it
+suits functions with side effects and results that would be awkward to write out, like
+<code>makeUser</code> above. <code>:?</code> runs the signature test and also checks every result at runtime.
+<a href="/testing/">Testing</a> covers signature tests in full, including the ones that cannot run.</p>
+<h3 id="type-names">Type names</h3>
+<p>Sometimes there is no natural example, or you would rather say the type outright. Each
+numeric example has a name, and TypeScript&#39;s own names work as runtime checks too:</p>
+<pre data-example-mode="inline"><code class="language-tjs">function mix(count: int, rate: float, index: unsigned) {
+  return count * rate + index
+}
+function row(s: string, n: number, b: boolean, either: string | number) {
+  return [s, n, b, either]
+}
+
+console.log(mix(2, 0.5, 3))                        // 4
+console.log(isMonadicError(mix(2.5, 0.5, 3)))      // true: count is an int
+console.log(isMonadicError(mix(2, 0.5, -3)))       // true: index is unsigned
+console.log(row(&#39;a&#39;, 1.5, true, 7))                // [ &#39;a&#39;, 1.5, true, 7 ]
+console.log(isMonadicError(row(1, 1, true, 7)))    // true
+console.log(isMonadicError(row(&#39;a&#39;, 1, true, {}))) // true
+</code></pre>
+<p><code>int</code> means the same as <code>42</code>, <code>float</code> and <code>number</code> the same as <code>3.14</code>, <code>unsigned</code> the same as
+<code>+0</code>, and <code>string</code> the same as <code>&#39;&#39;</code>. <code>any</code> and <code>unknown</code> accept anything, because that is what
+they mean. Unions of names (<code>string | number</code>) and the array suffix (<code>number[]</code>, <code>string[]</code>)
+work. Other TypeScript forms do not: generics such as <code>Record&lt;string, number&gt;</code>,
+<code>Array&lt;number&gt;</code> or <code>Promise&lt;T&gt;</code> are syntax errors, as are <code>any[]</code> and <code>unknown[]</code>, and <code>Date</code>
+is not a type name TJS knows. The full list is in <a href="/TJS-SYNTAX/#type-names">Type names</a>.</p>
+<p>A name TJS cannot resolve does not stop the file. The parameter accepts anything, and
+<code>tjs check</code> warns, roughly:</p>
+<pre><code class="language-text" data-highlighted>⚠ 'x: Foo' could not be resolved to a runtime type, so it is unchecked (best effort). For
+  real runtime safety give an example (x: 3), a sound type (x: number), or a predicate:
+    Type Foo { predicate(v) { return typeof v === 'object' &amp;&amp; v !== null } }
+</code></pre>
+<p>The last line suggests a <code>Type</code> with a predicate, a form taught in
+<a href="/declarations/">Declarations</a>. A name you declared yourself with <code>Type</code> resolves, of course;
+that is the subject of <a href="#naming-a-shape">Naming a shape</a> below.</p>
+<h3 id="objects">Objects</h3>
+<p>An object example is a shape. Every member it shows is required and checked by its own
+example, and a value may carry members the example does not mention:</p>
+<pre data-example-mode="inline"><code class="language-tjs">function label(item: { name: &#39;box&#39;, size: { w: 0, h: 0 } }) {
+  return `${item.name} ${item.size.w}x${item.size.h}`
+}
+
+console.log(label({ name: &#39;crate&#39;, size: { w: 3, h: 4 } }))              // crate 3x4
+console.log(label({ name: &#39;crate&#39;, size: { w: 3, h: 4 }, colour: &#39;red&#39; })) // extras are fine
+console.log(label({ name: &#39;crate&#39; }).message)
+// Expected object for &#39;…label.item.size&#39;, got undefined
+console.log(label({ name: &#39;crate&#39;, size: { w: 3.5, h: 4 } }).message)
+// Expected integer for &#39;…label.item.size.w&#39;, got number
+</code></pre>
+<p>The error names the exact member that failed. A shape says what must be there, not what
+must not; TJS does not invent exact object types that TypeScript does not have. A type&#39;s
+<code>strip</code> method (below) removes top-level keys its example does not name.</p>
+<p><a href="/object-types/">Object Types</a> has more worked examples.</p>
+<h3 id="arrays">Arrays</h3>
+<p>An array example gives the element type, and every element is checked. One sample element
+is enough:</p>
+<pre data-example-mode="inline"><code class="language-tjs">function total(prices: [0.0]) { return prices.reduce((a, b) =&gt; a + b, 0) }
+function count(xs: number[]) { return xs.length }   // rewritten to [0.0]
+function tags(xs: [&#39;&#39;, 0]) { return xs.length }      // each element: a string or an integer
+function rows(grid: [[0]]) { return grid.length }    // an array of arrays of integers
+function anyList(xs: []) { return xs.length }        // any array at all
+
+console.log(total([9.99, 5]))                    // 14.99
+console.log(total([]))                           // 0: an empty array has nothing to fail
+console.log(total([1, &#39;2&#39;]).message)
+// Expected number for &#39;…total.prices[1]&#39;, got string
+console.log(count([1.5, 2]))                     // 2
+console.log(tags([1, &#39;a&#39;, 2, &#39;b&#39;]))              // 4: any order, any length
+console.log(isMonadicError(tags([true])))        // true
+console.log(isMonadicError(rows([[1], [2.5]])))  // true: the inner elements are checked
+console.log(anyList([1, &#39;a&#39;, null]))             // 3
+console.log(isMonadicError(anyList(&#39;abc&#39;)))      // true: it must still be an array
+</code></pre>
+<p><code>number[]</code> is the TypeScript spelling, kept so pasted code works; it means <code>[0.0]</code>, any
+numbers, and <code>int[]</code> means <code>[0]</code>. An empty example <code>[]</code> checks only that the value is an
+array.</p>
+<p>A mixed example such as <code>[&#39;&#39;, 0]</code> is <strong>not a tuple</strong>: it does not mean &quot;a string, then an
+integer&quot;. It means every element is one of those types. There is no example for a tuple; to
+require one, declare a <code>Type</code> with a predicate that checks the length and each position.
+<a href="/array-types/">Array Types</a> covers rest parameters and more.</p>
+<h3 id="unions-optional-and-nullable-values">Unions, optional and nullable values</h3>
+<p><code>|</code> combines examples. What it means depends on what it combines:</p>
+<ul>
+<li>a union is a <strong>closed set</strong> only when every member is a literal of the same type:
+<code>&#39;S&#39; | &#39;M&#39; | &#39;L&#39;</code> accepts those three strings and nothing else, and <code>0 | 1</code> only 0 and 1;</li>
+<li>otherwise it is a <strong>union of types</strong>: <code>0 | &#39;&#39;</code> accepts any integer or any string, because
+a set needs every member to be the same type;</li>
+<li><code>| undefined</code> makes a member <strong>optional</strong>, and <code>| null</code> makes it <strong>nullable</strong>. Neither
+counts as a member of a set: <code>&#39;S&#39; | &#39;M&#39; | undefined</code> is <code>&#39;S&#39;</code>, <code>&#39;M&#39;</code>, or absent. A set
+needs two literals, so <code>&#39;S&#39; | undefined</code> is any string, or absent: one literal is an
+example, as it is everywhere else.</li>
+</ul>
+<pre data-example-mode="inline"><code class="language-tjs">function order(item: {
+  size: &#39;S&#39; | &#39;M&#39; | &#39;L&#39;,
+  qty: 0 | &#39;&#39;,
+  note: &#39;&#39; | undefined,
+  coupon: 0 | null,
+}) {
+  return item.size
+}
+
+console.log(order({ size: &#39;M&#39;, qty: 2, coupon: null }))         // M: note may be absent
+console.log(order({ size: &#39;L&#39;, qty: &#39;two&#39;, note: &#39;gift&#39;, coupon: 7 }))  // L
+console.log(isMonadicError(order({ size: &#39;XL&#39;, qty: 2, coupon: null })))   // true
+console.log(isMonadicError(order({ size: &#39;M&#39;, qty: 2 })))                  // true: coupon is required
+console.log(isMonadicError(order({ size: &#39;M&#39;, qty: 2, coupon: null, note: null }))) // true
+</code></pre>
+<p><code>coupon: 0 | null</code> must be present, but may be <code>null</code>. <code>note: &#39;&#39; | undefined</code> may be left
+out, but <code>null</code> is not <code>undefined</code>, so <code>note: null</code> is refused. Set membership compares values
+with TJS&#39;s <code>==</code> (<a href="/equality/">Equality</a>), so the source spelling of a number does not survive
+into a set: <code>0 | 1</code> and <code>+0 | +1</code> are the same set.</p>
+<p>A single literal is not a set. <code>&#39;S&#39;</code> on its own means &quot;any string&quot;, like every string
+example. To accept exactly one value, write a <code>Type</code> with a predicate
+(<a href="/declarations/">Declarations</a>).</p>
+<p>To combine a closed set with another type, name the set first. <code>Size | 0</code> accepts <code>&#39;S&#39;</code>,
+<code>&#39;M&#39;</code>, <code>&#39;L&#39;</code> or any integer:</p>
+<pre data-example-mode="inline"><code class="language-tjs">Type Size = &#39;S&#39; | &#39;M&#39; | &#39;L&#39;
+
+function pick(x: Size | 0) { return x }
+
+console.log(pick(&#39;M&#39;), pick(12))           // M 12
+console.log(isMonadicError(pick(&#39;XL&#39;)))    // true
+console.log(isMonadicError(pick(1.5)))     // true
+</code></pre>
+<p>Written inline, as <code>&#39;S&#39; | &#39;M&#39; | 0</code>, a mixed union currently means different things depending
+on the order of its members (<code>0 | &#39;S&#39; | &#39;M&#39;</code> accepts any string), so do not rely on it.</p>
+<p><code>| undefined</code> works on a parameter too: <code>function f(x: &#39;&#39; | undefined)</code> can be called as
+<code>f()</code>. A parameter can also be made optional with a default, <code>name = &#39;world&#39;</code>, which TJS
+spells <code>name?: &#39;&#39;</code> as well. Unlike TypeScript&#39;s <code>?</code>, that does not leave <code>name</code> undefined: it
+defaults it to the example, so <code>name?: &#39;&#39;</code> means the same as <code>name = &#39;&#39;</code>.
+<a href="/defaults/">Dictionary Defaults</a> has the rules for defaults.</p>
+<h2 id="naming-a-shape">Naming a shape</h2>
+<p>Writing <code>{ x: 0.0, y: 0.0 }</code> in five signatures works until one copy changes. A <code>Type</code> gives
+the example a name, and a declared name can stand wherever an example can:</p>
+<pre data-example-mode="inline"><code class="language-tjs">Type Point {
+  description: &#39;a point on the plane&#39;
+  example: { x: 0.0, y: 0.0 }
+}
+
+function dist(a: Point, b: Point) {
+  return Math.hypot(b.x - a.x, b.y - a.y)
+}
+
+console.log(dist({ x: 0, y: 0 }, { x: 3, y: 4 }))         // 5
+console.log(isMonadicError(dist({ x: 0 }, { x: 3, y: 4 }))) // true
+console.log(Point({ x: 1, y: 2 }), Point({ x: 1 }))       // true false
+</code></pre>
+<p>Note the difference in the last line. A <strong>type called on a value returns a boolean</strong>: <code>true</code>
+or <code>false</code>, nothing else. A <strong>function with a typed parameter returns an error value</strong> when
+the argument fails, as <code>dist</code> does.</p>
+<p><a href="/declarations/">Declarations</a> teaches the block form, predicates and the other declarations.
+What it leaves out is the one-line alias, for when a type is only an example:</p>
+<pre data-example-mode="inline"><code class="language-tjs">Type Price = 0.0
+Type Quantity &#39;how many, never negative&#39; = +0
+Type Nickname = &#39;&#39; | undefined
+Type Size = &#39;S&#39; | &#39;M&#39; | &#39;L&#39;
+
+console.log(Price(9.99), Price(&#39;9.99&#39;))     // true false
+console.log(Quantity(3), Quantity(-1))      // true false
+console.log(Quantity.description)           // how many, never negative
+console.log(Nickname(undefined), Nickname(7)) // true false
+console.log(Size(&#39;M&#39;), Size(&#39;XL&#39;))          // true false
+</code></pre>
+<p><code>Type Name = example</code> is the one-liner to use. An optional string after the name is the
+description. The value after <code>=</code> can be anything an example can be, unions included. (Without
+the <code>=</code>, a string after the name is the example, not a description; the
+<a href="/TJS-SYNTAX/#declarations">reference</a> has that older form.)</p>
+<h2 id="types-that-refer-to-types">Types that refer to types</h2>
+<p>A shape is often made of other shapes. A falling piece in a game is a list of cells, and a
+cell is a row and a column. Write the inner type&#39;s name inside the outer type&#39;s example:</p>
+<pre data-example-mode="inline"><code class="language-tjs">Type Piece {
+  description: &#39;a falling piece: the cells it covers&#39;
+  example: { colour: &#39;purple&#39;, cells: [Cell] }
+}
+
+Type Cell {
+  description: &#39;a row and a column on the board&#39;
+  example: { row: 0, column: 0 }
+}
+
+console.log(Piece({ colour: &#39;cyan&#39;, cells: [{ row: 0, column: 1 }, { row: 1, column: 1 }] }))
+// true
+console.log(Piece({ colour: &#39;cyan&#39;, cells: [{ row: 0, column: &#39;b&#39; }] }))
+// false: every cell is checked against Cell
+console.log(Piece({ colour: &#39;cyan&#39;, cells: [] }))
+// true: an empty list has no cells to fail
+
+function cellCount(p: Piece) { return p.cells.length }
+console.log(cellCount({ colour: &#39;red&#39;, cells: [{ row: 2, column: 3 }] }))  // 1
+</code></pre>
+<p><code>Piece</code> mentions <code>Cell</code> before <code>Cell</code> is declared, and that is fine. A bare name in an
+example is a <strong>lazy reference</strong>: it is looked up when a value is checked, not when the type is
+declared, so declaration order does not matter.</p>
+<p>A reference works inside a parameter&#39;s example too:</p>
+<pre data-example-mode="inline"><code class="language-tjs">Type Cell { example: { row: 0, column: 0 } }
+
+function place(p: { at: Cell }) { return p.at.row }
+function count(cells: [Cell]) { return cells.length }
+
+console.log(place({ at: { row: 3, column: 4 } }))                 // 3
+console.log(isMonadicError(place({ at: { row: 3, column: &#39;x&#39; } }))) // true
+console.log(isMonadicError(count([{ row: 1 }])))                   // true: column is missing
+</code></pre>
+<h3 id="cellexample-means-the-type"><code>Cell.example</code> means the type</h3>
+<p>Many people reach for <code>Cell.example</code>, meaning &quot;an example of a cell&quot;. Inside an example, TJS
+reads it that way: <code>X.example</code> is a reference to the type <code>X</code>. In ordinary code, outside an
+example, <code>Cell.example</code> is <code>undefined</code>; a type has no property by that name. (The <code>example:</code>
+line in a declaration is where you write the example; it does not become a property.)</p>
+<p><code>Cell.default</code> is different: it is the example <em>value</em>, a plain <code>{ row: 0, column: 0 }</code>. As
+an example it describes the same shape, but it carries only the shape. Anything else the
+type knows, such as a predicate, is lost. Here <code>Cell</code> also requires the cell to be on a
+10-by-20 board:</p>
+<pre data-example-mode="inline"><code class="language-tjs">Type Cell {
+  example: { row: 0, column: 0 }
+  predicate(c) { return c.row &lt; 20 &amp;&amp; c.column &lt; 10 }
+}
+
+Type ByType { example: { at: Cell.example } }
+Type ByValue { example: { at: Cell.default } }
+
+const offBoard = { at: { row: 50, column: 0 } }
+console.log(ByType(offBoard))   // false: Cell&#39;s predicate ran
+console.log(ByValue(offBoard))  // true: only the shape was checked
+console.log(ByValue({ at: { row: &#39;x&#39;, column: 0 } }))  // false: the shape still counts
+</code></pre>
+<p>Refer to the type (<code>Cell</code> or <code>Cell.example</code>) when you mean the type.</p>
+<h3 id="references-and-expressions-in-a-types-example">References and expressions in a type&#39;s example</h3>
+<p>An example in a <code>Type</code> can hold more than literals. The rule:</p>
+<ul>
+<li><strong>Names and dotted paths are references</strong>, read each time a value is checked: <code>Cell</code>,
+<code>Cell.example</code>, <code>shapes.Cell</code>, <code>Math.PI</code>. If what they read is a type, the value is checked
+against that type. Otherwise the value read becomes the example.</li>
+<li><strong>Anything else is an expression</strong>, evaluated once, when the type is declared: a call such
+as <code>Math.round(1.0)</code>, or a computed member such as <code>sizes[0]</code>. Its result becomes the
+example.</li>
+</ul>
+<p>Either way, when the example comes from a value rather than from text, the source rules no
+longer apply, because there is no source left to read. <code>Math.PI</code> is a fractional number, so
+it means &quot;any number&quot;. <code>Math.round(1.0)</code> returns <code>1</code>, so it means &quot;integer&quot;, whatever the
+<code>.0</code> inside the call suggests:</p>
+<pre data-example-mode="inline"><code class="language-tjs">Type Cell { example: { row: 0, column: 0 } }
+const shapes = { Cell }
+
+Type Mixed {
+  example: {
+    at: shapes.Cell,          // a reference to a type
+    angle: Math.PI,           // a reference to a number: any number
+    n: Math.round(1.0),       // a call, evaluated: 1, an integer
+  }
+}
+
+const ok = { at: { row: 1, column: 2 }, angle: 0.5, n: 2 }
+console.log(Mixed(ok))                                    // true
+console.log(Mixed({ ...ok, at: { row: &#39;x&#39;, column: 0 } })) // false: checked against shapes.Cell
+console.log(Mixed({ ...ok, n: 1.5 }))                      // false: the example is the value 1
+</code></pre>
+<p>A <strong>parameter&#39;s</strong> example is narrower: it must be a literal, a type name, a declared type, or
+an object or array built from those. A call or a dotted path in a parameter example is not
+evaluated; see the gotchas below for what happens instead. Put the expression in a <code>Type</code> and
+use its name in the signature.</p>
+<h3 id="a-reference-that-reads-undefined-is-unchecked">A reference that reads <code>undefined</code> is unchecked</h3>
+<p>A misspelt name does not crash the module, because TJS accepts any JavaScript and an
+unreadable example has to degrade somehow. The member goes <strong>unchecked</strong>, and the runtime
+records a warning.</p>
+<p>The runtime is available as <code>globalThis.__tjs</code>. Its <code>records()</code> method returns the flight
+recorder: a list of everything the runtime noticed while the page ran, such as type errors
+and warnings (<a href="/runtime-configuration/">Runtime Configuration</a> covers it). Filter it for the
+warning about this type:</p>
+<pre data-example-mode="inline"><code class="language-tjs">Type Board { example: { cells: [Celll] } }   // a typo: there is no Celll
+
+console.log(Board({ cells: [&#39;anything&#39;] }))  // true: the elements are unchecked
+
+const warnings = globalThis.__tjs
+  .records({ severity: &#39;warning&#39; })
+  .filter((r) =&gt; r.message.includes(&#39;Celll&#39;))
+console.log(warnings[0].message)
+// A Type example names &#39;Celll&#39;, which is not defined (or is undefined) where the type is
+// checked, so that member is UNCHECKED.
+</code></pre>
+<p>It is a warning, not an error, so nothing fails loudly. Check the recorder (or your tests)
+when a type seems to accept too much.</p>
+<p><code>tjs check</code> reports it too: a name that the file never declares or imports, and that is not a
+global, gets a warning when the file transpiles. That check cannot see everything. A
+reference in a <code>Type</code> example is read only when a value is checked, so a name the file
+declares but that is still <code>undefined</code> by then (assigned later, or conditionally) passes the
+check and shows up only in the recorder.</p>
+<h3 id="recursive-types">Recursive types</h3>
+<p>Because references are lazy, a type can mention itself. A tree is a value and a list of
+trees:</p>
+<pre data-example-mode="inline"><code class="language-tjs">Type Tree {
+  example: { value: 0, kids: [Tree] }
+}
+
+const ok = { value: 1, kids: [{ value: 2, kids: [] }, { value: 3, kids: [{ value: 4, kids: [] }] }] }
+const bad = { value: 1, kids: [{ value: 2, kids: [{ value: &#39;x&#39;, kids: [] }] }] }
+
+console.log(Tree(ok))   // true
+console.log(Tree(bad))  // false: the check reaches the grandchild
+</code></pre>
+<p>What TJS refuses is a type made of nothing but itself. <code>Type T = T</code> would accept every value,
+so it is a syntax error: &quot;<code>T</code> is defined only in terms of itself&quot;.</p>
+<p>For a larger example of types referring to one another, see the <a href="/tetris/">Tetris</a> capstone
+in Part I, whose pieces, cells and board are a small family of shapes.</p>
+<h2 id="what-a-type-gives-you-besides-the-check">What a type gives you besides the check</h2>
+<p>A declared type is a value, and the facts in its declaration are properties you can read.</p>
+<pre data-example-mode="inline"><code class="language-tjs">Type Order {
+  description: &#39;one line of an order&#39;
+  example: {
+    sku: &#39;A-1&#39;,
+    qty: +0,
+    price: 0.0,
+    size: &#39;S&#39; | &#39;M&#39; | &#39;L&#39;,
+    note: &#39;&#39; | undefined,
+  }
+}
+
+console.log(Order.check === Order)  // true: one function under two names
+console.log(Order.description)      // one line of an order
+console.log(Order.default)
+// { sku: &#39;A-1&#39;, qty: 0, price: 0, size: &#39;S&#39;, note: &#39;&#39; }
+</code></pre>
+<ul>
+<li><strong><code>.check</code></strong> is the type itself under another name. It exists for code that expects a
+validator object with a <code>check(value)</code> method, such as a table of validators keyed by field
+name, or code written against the <code>Type</code> objects that the <code>tjs-lang</code> library builds.</li>
+<li><strong><code>.description</code></strong> is the description you wrote, or the type&#39;s name if you wrote none.</li>
+<li><strong><code>.default</code></strong> is the example as a value. A union contributes its first member, so <code>size</code>
+is <code>&#39;S&#39;</code>. A member that names another type takes that type&#39;s default, and each read
+returns a fresh value. A type that refers to itself stops at the cycle: the reference is
+dropped from a list and skipped in a union, so <code>Node { kids: [Node], next: Node | null }</code>
+defaults to <code>{ kids: [], next: null }</code>.</li>
+</ul>
+<h3 id="tojsonschema"><code>toJSONSchema()</code></h3>
+<p>Tools that have never heard of TJS (an API gateway, a form library, a model&#39;s structured
+output) understand JSON Schema. Every type writes itself out as one, and the source rules
+survive into it:</p>
+<pre data-example-mode="inline"><code class="language-tjs">Type Order {
+  example: {
+    sku: &#39;A-1&#39;,
+    qty: +0,
+    price: 0.0,
+    size: &#39;S&#39; | &#39;M&#39; | &#39;L&#39;,
+    note: &#39;&#39; | undefined,
+  }
+}
+
+console.log(JSON.stringify(Order.toJSONSchema(), null, 2))
+</code></pre>
+<p>The output, abridged:</p>
+<pre><code class="language-text" data-highlighted>{
+  "type": "object",
+  "properties": {
+    "sku":   { "type": "string" },
+    "qty":   { "type": "integer", "minimum": 0 },
+    "price": { "type": "number" },
+    "size":  { "type": "string", "enum": ["S", "M", "L"] },
+    "note":  { "anyOf": [{ "type": "string" }, { "type": "null", "x-tjs-undefined": true }] }
+  },
+  "required": ["sku", "qty", "price", "size"],
+  "additionalProperties": false
+}
+</code></pre>
+<p><code>+0</code> became an integer with <code>minimum: 0</code>, <code>0.0</code> became <code>number</code>, the closed set became a
+typed <code>enum</code>, and the optional <code>note</code> was left out of <code>required</code>. Its second branch is how
+tosijs-schema spells <code>undefined</code>, so <code>{ note: undefined }</code> passes as it does at run time; a
+lenient validator that only knows standard JSON Schema reads it as <code>null</code>. Ajv 8 in its default
+strict mode refuses the unknown keyword instead: register it with
+<code>ajv.addKeyword(&#39;x-tjs-undefined&#39;)</code>, or pass <code>strict: false</code>. The last line,
+<code>additionalProperties: false</code>, disagrees with the check; see the gotchas below.</p>
+<h3 id="stripvalue"><code>strip(value)</code></h3>
+<p><code>strip</code> returns a copy without the <strong>top-level</strong> keys the example does not name. It does not
+reach into nested objects, and it does not validate:</p>
+<pre data-example-mode="inline"><code class="language-tjs">Type Account {
+  example: { name: &#39;&#39;, profile: { bio: &#39;&#39; } }
+}
+
+const body = { name: &#39;Ada&#39;, isAdmin: true, profile: { bio: &#39;hi&#39;, password: &#39;x&#39; } }
+console.log(Account.strip(body))
+// { name: &#39;Ada&#39;, profile: { bio: &#39;hi&#39;, password: &#39;x&#39; } }
+
+const partial = Account.strip({ isAdmin: true })
+console.log(partial, Account(partial))  // {} false
+</code></pre>
+<p><code>isAdmin</code> went, but <code>password</code>, inside the nested <code>profile</code>, stayed. And a value missing
+<code>name</code> comes out still missing it, so check before or after stripping when the shape matters.</p>
+<p>Because <code>strip</code> is shallow, it is not on its own a way to keep secrets out of a response. To
+strip a nested object, give it a type of its own and strip each level:</p>
+<pre data-example-mode="inline"><code class="language-tjs">Type Profile { example: { bio: &#39;&#39; } }
+Type Account { example: { name: &#39;&#39;, profile: Profile } }
+
+const body = { name: &#39;Ada&#39;, isAdmin: true, profile: { bio: &#39;hi&#39;, password: &#39;x&#39; } }
+const clean = { ...Account.strip(body), profile: Profile.strip(body.profile) }
+
+console.log(clean)           // { name: &#39;Ada&#39;, profile: { bio: &#39;hi&#39; } }
+console.log(Account(clean))  // true
+</code></pre>
+<h3 id="a-functions-signature-as-data">A function&#39;s signature as data</h3>
+<p>Functions keep their signatures too. Every TJS function carries a <code>__tjs</code> property, a
+description of its parameters and return type built from the same examples. (This is the
+function&#39;s own metadata, unrelated to the runtime at <code>globalThis.__tjs</code> used above.)</p>
+<pre data-example-mode="inline"><code class="language-tjs">Type Point { example: { x: 0.0, y: 0.0 } }
+
+function moveBy(p: Point, dx: 0.0, dy = 0.0) {
+  return { x: p.x + dx, y: p.y + dy }
+}
+
+console.log(JSON.stringify(moveBy.__tjs.params.dx))
+// {&quot;type&quot;:{&quot;kind&quot;:&quot;number&quot;},&quot;required&quot;:true,&quot;default&quot;:null}
+console.log(JSON.stringify(moveBy.__tjs.params.dy))
+// {&quot;type&quot;:{&quot;kind&quot;:&quot;number&quot;},&quot;required&quot;:false,&quot;default&quot;:0}
+console.log(JSON.stringify(moveBy.__tjs.params.p.type))
+// {&quot;kind&quot;:&quot;declared&quot;,&quot;typeName&quot;:&quot;Point&quot;}
+</code></pre>
+<p>The toolchain turns that into JSON Schema for a whole function with
+<code>functionMetaToJSONSchema</code>, which is exported by <code>tjs-lang/lang</code>. It is a library import, so
+this is code for a module of your own rather than a live example:</p>
+<pre><code class="language-javascript" data-highlighted><span class="token keyword">import</span> <span class="token punctuation">{</span> functionMetaToJSONSchema <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'tjs-lang/lang'</span>
+
+<span class="token keyword">const</span> <span class="token punctuation">{</span> input <span class="token punctuation">}</span> <span class="token operator">=</span> <span class="token function">functionMetaToJSONSchema</span><span class="token punctuation">(</span>moveBy<span class="token punctuation">.</span>__tjs<span class="token punctuation">)</span>
+<span class="token comment">// { type: 'object',</span>
+<span class="token comment">//   properties: { p: {}, dx: { type: 'number' }, dy: { type: 'number' } },</span>
+<span class="token comment">//   required: ['p', 'dx'] }</span>
+</code></pre>
+<p>Notice <code>p: {}</code>. A parameter written as a declared name is exported as &quot;anything&quot;, because
+the metadata records only the name <code>Point</code>, not its shape. If the schema is going to a tool
+that enforces it, write that parameter&#39;s shape inline or merge in <code>Point.toJSONSchema()</code>
+yourself. <a href="/schema-validation/">Types at Runtime</a> walks through every kind of descriptor
+<code>__tjs</code> can hold.</p>
+<h2 id="gotchas">Gotchas</h2>
+<p><strong>An example is a value, so pick a representative one.</strong> <code>email: &#39;user@example.com&#39;</code> makes
+the parameter a string. It does not make it an email address; <code>&#39;hello&#39;</code> passes. When a rule
+matters beyond the type, declare a <code>Type</code> with a predicate. <a href="/declarations/">Declarations</a>
+builds an <code>Email</code> type that way, and <a href="/predicate-types/">Predicate Types</a> goes further.</p>
+<p><strong>The exported schema rejects extra keys the check accepts.</strong> <code>Order({ ...line, gift: true })</code>
+is <code>true</code>, but <code>Order.toJSONSchema()</code> says <code>additionalProperties: false</code>, on nested objects
+too, so a JSON Schema validator given that schema refuses the same value. Types declared in a
+<code>.tjs</code> file currently write <code>additionalProperties: false</code>. Before handing the schema to a
+strict validator, set <code>additionalProperties</code> to <code>true</code> on every object in it;
+<a href="/schema-validation/">Types at Runtime</a> shows a function that does it.</p>
+<p><strong>A declared name supplies no example, so there is no signature test.</strong> The signature test
+calls the function with its parameter examples, and <code>Point</code> is a type, not an example value.
+So <code>function g(p: Point): 0 { return 1 }</code> transpiles even though <code>1</code> is not <code>0</code>: the return
+example is never compared with anything. Write a test block instead; see <a href="/testing/">Testing</a>.</p>
+<p><strong>A call or dotted path in a parameter example is unchecked.</strong> Written in a parameter,
+<code>n: Math.round(1.0)</code> or <code>n: limits.max</code> is not evaluated, so the parameter accepts anything,
+and <code>tjs check</code> warns that it is unchecked. Put the expression in a <code>Type</code> and use the type&#39;s
+name.</p>
+<p><strong>A typed default is not a dictionary.</strong> A plain object default, <code>p = { x: 1, y: 2 }</code>, is a
+<em>dictionary default</em>: a partial argument is merged with it, so missing members are filled in.
+The TypeScript-style typed default, <code>p: Point = { x: 1, y: 2 }</code>, is different. It makes <code>p</code>
+optional, but a value passed for it must be a whole <code>Point</code>; nothing is filled in. Both are
+taught in <a href="/defaults/">Dictionary Defaults</a>.</p>
+<p><strong>Choosing an overload by type is a different feature.</strong> Several functions with one name,
+picked by their arguments&#39; types, are covered in <a href="/classes-and-dispatch/">Classes and Dispatch</a>.</p>
+
+  </article>
+  <nav class="doc-nav" aria-label="Documentation">
+  <ul>
+    <li><a class="doc-link" href="./">TJS Platform</a></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-learn-to-program" aria-label="Learn to Program"></button><a class="doc-link" href="learn-to-program/">Learn to Program</a></div>
+    <ul id="tosi-nav-learn-to-program">
+      <li><a class="doc-link" href="how-this-book-works/">How This Book Works</a></li>
+      <li><a class="doc-link" href="hello-screen/">Hello, Screen</a></li>
+      <li><a class="doc-link" href="values-and-names/">Values and Names</a></li>
+      <li><a class="doc-link" href="functions/">Functions</a></li>
+      <li><a class="doc-link" href="checking-your-work/">Checking Your Work</a></li>
+      <li><a class="doc-link" href="decisions/">Decisions</a></li>
+      <li><a class="doc-link" href="repetition/">Repetition</a></li>
+      <li><a class="doc-link" href="lists/">Lists</a></li>
+      <li><a class="doc-link" href="things-with-parts/">Things with Parts</a></li>
+      <li><a class="doc-link" href="responding-to-the-reader/">Responding to the Reader</a></li>
+      <li><a class="doc-link" href="when-things-go-wrong/">When Things Go Wrong</a></li>
+      <li><a class="doc-link" href="things-that-take-time/">Things That Take Time</a></li>
+      <li><a class="doc-link" href="a-calculator/">A Calculator</a></li>
+      <li><a class="doc-link" href="recursion/">Recursion</a></li>
+      <li><a class="doc-link" href="time-and-events/">Time and Events</a></li>
+      <li><a class="doc-link" href="tetris/">Tetris</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs" aria-label="TJS: Typed JavaScript"></button><a class="doc-link" href="tjs/">TJS: Typed JavaScript</a></div>
+    <ul id="tosi-nav-tjs">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-examples" aria-label="TJS Interactive Examples"></button><a class="doc-link" href="tjs-examples/">TJS Interactive Examples</a></div>
+      <ul id="tosi-nav-tjs-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-featured" aria-label="Featured"></button><a class="doc-link" href="tjs-featured/">Featured</a></div>
+        <ul id="tosi-nav-tjs-featured">
+          <li><a class="doc-link" href="wasm-starfield/">Starfield</a></li>
+          <li><a class="doc-link" href="tjs-grammar-demo/">TJS Grammar Reference</a></li>
+          <li><a class="doc-link" href="wasm-vector-search/">Vector Search Benchmark</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-basics" aria-label="Basics"></button><a class="doc-link" href="tjs-basics/">Basics</a></div>
+        <ul id="tosi-nav-tjs-basics">
+          <li><a class="doc-link" href="hello-tjs/">Hello TJS</a></li>
+          <li><a class="doc-link" href="required-vs-optional/">Required vs Optional</a></li>
+          <li><a class="doc-link" href="object-types/">Object Types</a></li>
+          <li><a class="doc-link" href="array-types/">Array Types</a></li>
+          <li><a class="doc-link" href="given-dispatch/">Control Flow: given</a></li>
+          <li><a class="doc-link" href="dictionary-defaults-example/">Dictionary Defaults</a></li>
+          <li><a class="doc-link" href="const-and-bang/">const! and Bang Access</a></li>
+          <li><a class="doc-link" href="honest-equality/">Honest Equality</a></li>
+          <li><a class="doc-link" href="polymorphic-functions/">Polymorphic Functions</a></li>
+          <li><a class="doc-link" href="js-footgun-fixes/">JS Footgun Fixes</a></li>
+          <li><a class="doc-link" href="polymorphic-constructors/">Polymorphic Constructors</a></li>
+          <li><a class="doc-link" href="safety-validation/">Safety &amp; Validation</a></li>
+          <li><a class="doc-link" href="better-classes/">Better Classes</a></li>
+          <li><a class="doc-link" href="local-extensions/">Local Class Extensions</a></li>
+          <li><a class="doc-link" href="safer-code/">What .tjs Refuses</a></li>
+          <li><a class="doc-link" href="built-in-types/">Built-in Types and Dates</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-patterns" aria-label="Patterns"></button><a class="doc-link" href="tjs-patterns/">Patterns</a></div>
+        <ul id="tosi-nav-tjs-patterns">
+          <li><a class="doc-link" href="running-tjs/">Running TJS: Files, the CLI and Bundlers</a></li>
+          <li><a class="doc-link" href="higher-order-functions/">Higher-Order Functions</a></li>
+          <li><a class="doc-link" href="async-functions/">Async Functions</a></li>
+          <li><a class="doc-link" href="error-handling/">Error Handling</a></li>
+          <li><a class="doc-link" href="error-history/">Flight Recorder</a></li>
+          <li><a class="doc-link" href="schema-validation/">Types at Runtime</a></li>
+          <li><a class="doc-link" href="date-formatting-with-import/">Date Formatting (with import)</a></li>
+          <li><a class="doc-link" href="local-module-imports/">Local Module Imports</a></li>
+          <li><a class="doc-link" href="lodash-utilities-with-import/">Lodash Utilities (with import)</a></li>
+          <li><a class="doc-link" href="wasm-basics/">Inline WASM</a></li>
+          <li><a class="doc-link" href="wasm-simd/">WASM SIMD</a></li>
+          <li><a class="doc-link" href="wasm-memory/">WASM Memory</a></li>
+          <li><a class="doc-link" href="wasm-functions/">WASM Functions (reusable kernels)</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-advanced" aria-label="Advanced"></button><a class="doc-link" href="tjs-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-tjs-advanced">
+          <li><a class="doc-link" href="the-universal-endpoint/">The Universal Endpoint</a></li>
+          <li><a class="doc-link" href="inline-tests-test-private-functions/">Inline Tests: Test Private Functions</a></li>
+          <li><a class="doc-link" href="predicate-types/">Predicate Types</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-fullstack" aria-label="Full Stack"></button><a class="doc-link" href="tjs-fullstack/">Full Stack</a></div>
+        <ul id="tosi-nav-tjs-fullstack">
+          <li><a class="doc-link" href="full-stack-demo-user-service/">Full-Stack Demo: User Service</a></li>
+          <li><a class="doc-link" href="full-stack-demo-client-app/">Full-Stack Demo: Client App</a></li>
+          <li><a class="doc-link" href="full-stack-demo-todo-api/">Full-Stack Demo: Todo API</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-unbundled" aria-label="Unbundled"></button><a class="doc-link" href="tjs-unbundled/">Unbundled</a></div>
+        <ul id="tosi-nav-tjs-unbundled">
+          <li><a class="doc-link" href="react-todo-comparison/">React Todo (Comparison)</a></li>
+          <li><a class="doc-link" href="tosijs-todo/">tosijs Todo App</a></li>
+          <li><a class="doc-link" href="cdn-hints/">CDN Hints (overriding the default)</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-wasmlib" aria-label="WASM Libraries"></button><a class="doc-link" href="tjs-wasmlib/">WASM Libraries</a></div>
+        <ul id="tosi-nav-tjs-wasmlib">
+          <li><a class="doc-link" href="wasm-library-author/">WASM Library: SIMD Linalg</a></li>
+          <li><a class="doc-link" href="wasm-library-consumer/">Using a WASM Library</a></li>
+        </ul></li>
+      </ul></li>
+      <li><a class="doc-link" href="DOCS-TJS/">TJS: Typed JavaScript</a></li>
+      <li><a class="doc-link" href="TJS-FOR-JS/">TJS for JavaScript Programmers</a></li>
+      <li><a class="doc-link" href="footguns/">JS Footguns That TJS Quietly Fixes</a></li>
+      <li><a class="doc-link" href="DOCS-WASM/">WASM in TJS</a></li>
+      <li><a class="doc-link" href="WASM-QUICKSTART/">WASM Quick Start</a></li>
+      <li><a class="doc-link" href="playground-imports/">Import Resolver</a></li>
+      <li><a class="doc-link" href="tosijs-schema/">Context: Working with tosijs-schema</a></li>
+      <li><a class="doc-link" href="performance/">TJS Performance Guide</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs" aria-label="AJS: Code That Travels to Data"></button><a class="doc-link" href="ajs/">AJS: Code That Travels to Data</a></div>
+    <ul id="tosi-nav-ajs">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-writing-agents" aria-label="Writing Agents"></button><a class="doc-link" href="writing-agents/">Writing Agents</a></div>
+      <ul id="tosi-nav-writing-agents">
+        <li><a class="doc-link" href="ajs-first-agent/">A First Agent</a></li>
+        <li><a class="doc-link" href="ajs-values/">Values and Expressions</a></li>
+        <li><a class="doc-link" href="ajs-calling-atoms/">Calling Atoms</a></li>
+        <li><a class="doc-link" href="ajs-control-flow/">Decisions, Loops and Helpers</a></li>
+        <li><a class="doc-link" href="ajs-errors/">When Things Fail</a></li>
+        <li><a class="doc-link" href="ajs-contracts/">Contracts</a></li>
+        <li><a class="doc-link" href="ajs-limits/">Limits</a></li>
+      </ul></li>
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-examples" aria-label="AJS Examples"></button><a class="doc-link" href="ajs-examples/">AJS Examples</a></div>
+      <ul id="tosi-nav-ajs-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-featured" aria-label="Start Here: Two AJS Examples"></button><a class="doc-link" href="ajs-featured/">Start Here: Two AJS Examples</a></div>
+        <ul id="tosi-nav-ajs-featured">
+          <li><a class="doc-link" href="llm-api-data/">LLM + API Data</a></li>
+          <li><a class="doc-link" href="fuel-limits/">Fuel Limits</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-basics" aria-label="Basics"></button><a class="doc-link" href="ajs-basics/">Basics</a></div>
+        <ul id="tosi-nav-ajs-basics">
+          <li><a class="doc-link" href="hello-world/">Hello World</a></li>
+          <li><a class="doc-link" href="math-operations/">Math Operations</a></li>
+          <li><a class="doc-link" href="conditional-logic/">Conditional Logic</a></li>
+          <li><a class="doc-link" href="loop-filter/">Loop &amp; Filter</a></li>
+          <li><a class="doc-link" href="string-processing/">String Processing</a></li>
+          <li><a class="doc-link" href="json-processing/">JSON Processing</a></li>
+          <li><a class="doc-link" href="ajs-error-handling/">Error Handling</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-api" aria-label="Agents that call APIs"></button><a class="doc-link" href="ajs-api/">Agents that call APIs</a></div>
+        <ul id="tosi-nav-ajs-api">
+          <li><a class="doc-link" href="weather-api/">Weather API</a></li>
+          <li><a class="doc-link" href="itunes-search/">iTunes Search</a></li>
+          <li><a class="doc-link" href="github-repos/">GitHub Repos</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-llm" aria-label="LLMs"></button><a class="doc-link" href="ajs-llm/">LLMs</a></div>
+        <ul id="tosi-nav-ajs-llm">
+          <li><a class="doc-link" href="llm-chat/">LLM Chat</a></li>
+          <li><a class="doc-link" href="llm-summarizer/">LLM Summarizer</a></li>
+          <li><a class="doc-link" href="llm-structured-output/">LLM Structured Output</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-advanced" aria-label="Advanced"></button><a class="doc-link" href="ajs-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-ajs-advanced">
+          <li><a class="doc-link" href="llm-with-tool/">LLM with Tool</a></li>
+          <li><a class="doc-link" href="multi-agent-pipeline/">Multi-Agent Pipeline</a></li>
+          <li><a class="doc-link" href="vision-ocr/">Vision: OCR</a></li>
+          <li><a class="doc-link" href="vision-classification/">Vision: Classification</a></li>
+          <li><a class="doc-link" href="llm-code-solver/">LLM Code Solver</a></li>
+          <li><a class="doc-link" href="llm-code-generator/">LLM Code Generator</a></li>
+        </ul></li>
+      </ul></li>
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-embedding-the-vm" aria-label="Embedding the VM"></button><a class="doc-link" href="embedding-the-vm/">Embedding the VM</a></div>
+      <ul id="tosi-nav-embedding-the-vm">
+        <li><a class="doc-link" href="ajs-host/">Embedding the AJS VM</a></li>
+        <li><a class="doc-link" href="ajs-capabilities/">Capabilities and Custom Atoms</a></li>
+        <li><a class="doc-link" href="safe-eval/">Safe Eval</a></li>
+        <li><a class="doc-link" href="ajs-sandbox/">The Sandbox</a></li>
+      </ul></li>
+      <li><a class="doc-link" href="vm-budgets/">VM budgets: fuel, memory and boundary limits</a></li>
+      <li><a class="doc-link" href="ajs-native-vm/">AJS Native VM (Rust → wasm): the planned 1.0 VM</a></li>
+      <li><a class="doc-link" href="pattern/">Pattern: the planned replacement for regex in AJS</a></li>
+      <li><a class="doc-link" href="universal-endpoint/">The universal endpoint: isomorphic atoms, one security model</a></li>
+      <li><a class="doc-link" href="runtime/">seq (Sequence)</a></li>
+      <li><a class="doc-link" href="ajs-llm-prompt/">AJS LLM System Prompt</a></li>
+      <li><a class="doc-link" href="index/">Store Module</a></li>
+      <li><a class="doc-link" href="patterns/">AJS Patterns</a></li>
+      <li><a class="doc-link" href="interface/">Store Interface</a></li>
+      <li><a class="doc-link" href="memory/">In-Memory Store</a></li>
+      <li><a class="doc-link" href="indexeddb/">IndexedDB Store</a></li>
+      <li><a class="doc-link" href="ajs-lean-spec/">A Lean 4 specification of the AJS VM</a></li>
+      <li><a class="doc-link" href="CONTEXT/">The AJS VM: Technical Context</a></li>
+      <li><a class="doc-link" href="DOCS-AJS/">The AJS Language</a></li>
+      <li><a class="doc-link" href="ajs-atoms/">Atom Reference</a></li>
+      <li><a class="doc-link" href="mlx-setup/">Local models with MLX</a></li>
+      <li><a class="doc-link" href="lm-studio-setup/">Running a local model (LM Studio)</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-typescript-good-bad-ugly" aria-label="TypeScript: The Good, the Bad, and the Ugly"></button><a class="doc-link" href="typescript-good-bad-ugly/">TypeScript: The Good, the Bad, and the Ugly</a></div>
+    <ul id="tosi-nav-typescript-good-bad-ugly">
+      <li><a class="doc-link" href="tjs-vs-typescript/">TJS vs TypeScript vs JavaScript</a></li>
+      <li><a class="doc-link" href="generic-dts-design/">Generic .d.ts Emission: Design Notes</a></li>
+      <li><a class="doc-link" href="postmortem-ts-emitter/">Post-mortem: we spent nearly eight months testing TypeScript's compiler</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-TJS-FOR-TS" aria-label="TJS for TypeScript Programmers"></button><a class="doc-link" href="TJS-FOR-TS/">TJS for TypeScript Programmers</a></div>
+    <ul id="tosi-nav-TJS-FOR-TS">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-examples" aria-label="TypeScript Examples"></button><a class="doc-link" href="ts-examples/">TypeScript Examples</a></div>
+      <ul id="tosi-nav-ts-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-intro" aria-label="Introduction"></button><a class="doc-link" href="ts-intro/">Introduction</a></div>
+        <ul id="tosi-nav-ts-intro">
+          <li><a class="doc-link" href="ts-hello-typescript/">Hello TypeScript</a></li>
+          <li><a class="doc-link" href="ts-multiple-functions/">Multiple Functions</a></li>
+          <li><a class="doc-link" href="ts-type-transformation/">Type Transformation</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-validation" aria-label="Validation"></button><a class="doc-link" href="ts-validation/">Validation</a></div>
+        <ul id="tosi-nav-ts-validation">
+          <li><a class="doc-link" href="ts-runtime-validation/">Runtime Validation</a></li>
+          <li><a class="doc-link" href="ts-object-validation/">Object Validation</a></li>
+          <li><a class="doc-link" href="ts-optional-parameters/">Optional Parameters</a></li>
+          <li><a class="doc-link" href="ts-embedded-tests/">Embedded Tests</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-patterns" aria-label="Patterns"></button><a class="doc-link" href="ts-patterns/">Patterns</a></div>
+        <ul id="tosi-nav-ts-patterns">
+          <li><a class="doc-link" href="ts-array-operations/">Arrays: Checking Every Element</a></li>
+          <li><a class="doc-link" href="ts-nested-objects/">Nested Objects</a></li>
+          <li><a class="doc-link" href="ts-union-types/">Union Types</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-advanced" aria-label="Advanced"></button><a class="doc-link" href="ts-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-ts-advanced">
+          <li><a class="doc-link" href="ts-generic-functions/">Generic Functions</a></li>
+          <li><a class="doc-link" href="ts-async-functions/">Async Functions</a></li>
+          <li><a class="doc-link" href="ts-classes/">Classes</a></li>
+          <li><a class="doc-link" href="ts-the-full-picture/">The Full Picture: an order handler end to end</a></li>
+        </ul></li>
+      </ul></li>
+      <li><a class="doc-link" href="ts-converting-a-project/">Converting a TypeScript Project</a></li>
+      <li><a class="doc-link" href="ts-json-boundary/">Validating JSON at the Boundary</a></li>
+      <li><a class="doc-link" href="ts-publishing-a-library/">Publishing a TJS Library to TypeScript</a></li>
+      <li><a class="doc-link" href="ts-from-zod/">Replacing Zod, io-ts and Ajv</a></li>
+      <li><a class="doc-link" href="ts-build-and-tooling/">Build, CI and Editors</a></li>
+      <li><a class="doc-link" href="going-back/">Going Back</a></li>
+    </ul></li>
+    <li class="nav-branch -open"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="true" aria-controls="tosi-nav-the-tjs-language" aria-label="The TJS Language"></button><a class="doc-link" href="the-tjs-language/">The TJS Language</a></div>
+    <ul id="tosi-nav-the-tjs-language">
+      <li><a class="doc-link" href="why-tjs/">Why TJS</a></li>
+      <li><a class="doc-link" href="declarations/">Declarations</a></li>
+      <li><a class="doc-link" href="dictionary-defaults/">Dictionary Defaults</a></li>
+      <li><a class="doc-link" href="type-identity/">Type identity: who answers "does this value satisfy this type?"</a></li>
+      <li><a class="doc-link" href="runtime-fusion/">Runtime fusion: what may be shared between TJS modules, and what may not</a></li>
+      <li><a class="doc-link" href="type-system-north-star/">North star: JSON-Schema + predicates as the single source of truth for types</a></li>
+      <li><a class="doc-link" href="shared-runtime/">One runtime for many TJS libraries (proposed spike, after 1.0)</a></li>
+      <li><a class="doc-link" href="predicate-source-format/">The $predicate Source Format</a></li>
+      <li><a class="doc-link" href="function-predicate-design/">FunctionPredicate: Design Notes</a></li>
+      <li><a class="doc-link" href="case-study-switch/">Case study: fixing switch</a></li>
+      <li><a class="doc-link current" href="types-by-example/" aria-current="page">Types by Example</a></li>
+      <li><a class="doc-link" href="parser-primitives/">Small parsers for the TJS preprocessor</a></li>
+      <li><a class="doc-link" href="ambient-contracts/">Ambient Contracts — probe reality, derive verified predicate contracts</a></li>
+      <li><a class="doc-link" href="native-engine-integration/">Native Engine Integration: TJS in V8 or JavaScriptCore</a></li>
+      <li><a class="doc-link" href="classes-and-dispatch/">Classes and Dispatch</a></li>
+      <li><a class="doc-link" href="safety-markers/">Safety and Validation</a></li>
+      <li><a class="doc-link" href="defaults/">Dictionary Defaults</a></li>
+      <li><a class="doc-link" href="equality/">Equality and the Footguns TJS Removes</a></li>
+      <li><a class="doc-link" href="errors-as-values/">Errors as Values</a></li>
+      <li><a class="doc-link" href="testing/">Testing</a></li>
+      <li><a class="doc-link" href="modules-and-imports/">Modules and Imports</a></li>
+      <li><a class="doc-link" href="inline-wasm/">Inline WebAssembly</a></li>
+      <li><a class="doc-link" href="runtime-configuration/">The Runtime</a></li>
+      <li><a class="doc-link" href="TJS-SYNTAX/">TJS Syntax Reference</a></li>
+      <li><a class="doc-link" href="PRINCIPLES/">Design Principles &amp; Invariants</a></li>
+    </ul></li>
+    <li><a class="doc-link" href="for-programmers/">For Programmers</a></li>
+    <li><a class="doc-link" href="CHANGELOG/">Changelog</a></li>
+    <li><a class="doc-link" href="PLAN/">TJS Roadmap</a></li>
+    <li><a class="doc-link" href="ASSUMPTIONS/">Assumptions ledger</a></li>
+    <li><a class="doc-link" href="MANIFESTO-BUILDER/">Applied Laziness: The "Zero-Infrastructure" Stack</a></li>
+    <li><a class="doc-link" href="MANIFESTO-ENTERPRISE/">Governance: Safe Execution of Untrusted Logic</a></li>
+    <li><a class="doc-link" href="benchmarks/">TJS Benchmarks</a></li>
+  </ul>
+  </nav>
+
+  </tosi-doc-system>
+  <script type="module" src="hydrate-4tnhr4z5.js"></script>
+</body>
+</html>

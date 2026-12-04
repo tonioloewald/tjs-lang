@@ -1,0 +1,1056 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script>
+    document.documentElement.classList.add('tosi-js')
+    document.addEventListener('click', function (e) {
+      if (customElements.get('tosi-doc-system')) return
+      var b = e.target.closest && e.target.closest('.doc-nav .nav-toggle')
+      if (!b) return
+      var open = b.closest('.nav-branch').classList.toggle('-open')
+      b.setAttribute('aria-expanded', String(open))
+    })
+    try {
+      var p = JSON.parse(localStorage.getItem('tosi-doc-system-prefs') || '{}')
+      var t = p.theme || 'system'
+      if (t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches))
+        document.documentElement.classList.add('darkmode')
+      if (p.highContrast) document.documentElement.classList.add('high-contrast')
+      if (p.style && /^[a-z-]+$/.test(p.style))
+        document.documentElement.classList.add('tosi-style-' + p.style)
+    } catch (e) {}
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="doc-system.css?v=5c6405a5c87c" data-tosi-doc-system />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Aleo:ital,wght@0,100..900;1,100..900&amp;family=Spline+Sans+Mono:ital,wght@0,300..700;1,300..700&amp;display=swap" />
+  <title>Built-in Types and Dates — tjs-lang</title>
+  <meta name="description" content="The tjs-lang package ships ready-made types for values that come up in almost every program: email addresses, URLs, UUIDs, positive integers, non-empty…" />
+  <link rel="canonical" href="https://tjs.tosijs.net/built-in-types/" />
+  <link rel="alternate" type="text/markdown" href="index.md" title="Built-in Types and Dates — tjs-lang (markdown)" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="tjs-lang" />
+  <meta property="og:title" content="Built-in Types and Dates — tjs-lang" />
+  <meta property="og:description" content="The tjs-lang package ships ready-made types for values that come up in almost every program: email addresses, URLs, UUIDs, positive integers, non-empty…" />
+  <meta property="og:url" content="https://tjs.tosijs.net/built-in-types/" />
+  <meta property="og:image" content="https://tjs.tosijs.net/tjs-lang-512.png" />
+  <meta property="og:image:width" content="512" />
+  <meta property="og:image:height" content="512" />
+  <meta property="og:image:alt" content="Built-in Types and Dates — tjs-lang" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:image" content="https://tjs.tosijs.net/tjs-lang-512.png" />
+  <meta name="twitter:image:alt" content="Built-in Types and Dates — tjs-lang" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Built-in Types and Dates","description":"The tjs-lang package ships ready-made types for values that come up in almost every program: email addresses, URLs, UUIDs, positive integers, non-empty…","url":"https://tjs.tosijs.net/built-in-types/","inLanguage":"en","image":"https://tjs.tosijs.net/tjs-lang-512.png","dateModified":"2026-12-03T00:06:28+02:00","author":{"@type":"Person","name":"Tonio Loewald"},"isPartOf":{"@type":"WebSite","name":"tjs-lang","url":"https://tjs.tosijs.net/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"TJS: Typed JavaScript","item":"https://tjs.tosijs.net/tjs/"},{"@type":"ListItem","position":2,"name":"TJS Interactive Examples","item":"https://tjs.tosijs.net/tjs-examples/"},{"@type":"ListItem","position":3,"name":"Basics","item":"https://tjs.tosijs.net/tjs-basics/"},{"@type":"ListItem","position":4,"name":"Built-in Types and Dates","item":"https://tjs.tosijs.net/built-in-types/"}]}</script>
+  <link rel="icon" href="favicon.svg" />
+<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+<meta name="theme-color" content="#3ea9f5" />
+<style>.logo-mark{border-radius:6px;box-shadow:0 0 0 2px #fff}</style><script>globalThis.__TJS_LOCAL_BASE="/tjs/"</script><script>globalThis.__TOSI_EXAMPLE_POLICY="opt-in"</script><script>globalThis.__TOSI_DIALECTS=["ajs"]</script><script>globalThis.__TOSI_IMPORT_RESOLVER={"prefix":"/lib/","workerUrl":"/import-resolver-worker.js","reloadOnFirstInstall":false}</script>
+</head>
+<body>
+  <tosi-doc-system docs="docs.json?v=c6ba1fae5700" config="{&quot;projectName&quot;:&quot;tjs-lang&quot;,&quot;projectLinks&quot;:{&quot;github&quot;:&quot;https://github.com/tonioloewald/tjs-lang&quot;,&quot;npm&quot;:&quot;https://www.npmjs.com/package/tjs-lang&quot;},&quot;logo&quot;:&quot;/favicon.svg&quot;,&quot;bookVolumes&quot;:&quot;/epub-volumes.json&quot;,&quot;ebooks&quot;:[{&quot;title&quot;:&quot;tjs-lang&quot;,&quot;url&quot;:&quot;/tjs-lang.epub&quot;},{&quot;title&quot;:&quot;AJS and Safe Eval&quot;,&quot;url&quot;:&quot;/tjs-lang-ajs.epub&quot;},{&quot;title&quot;:&quot;The TJS Programming Language&quot;,&quot;url&quot;:&quot;/tjs-lang-language.epub&quot;},{&quot;title&quot;:&quot;TypeScript: The Good, the Bad, and the Ugly&quot;,&quot;url&quot;:&quot;/tjs-lang-ts.epub&quot;}]}">
+  <article class="doc-content" data-doc="built-in-types.md">
+<!--{"section": "tjs", "type": "example", "group": "basics", "order": 23, "parent": "tjs-basics.md"}-->
+<!-- TODO review --><h1 id="built-in-types-and-dates">Built-in Types and Dates</h1>
+<p>The <code>tjs-lang</code> package ships ready-made types for values that come up in almost every
+program: email addresses, URLs, UUIDs, positive integers, non-empty strings, and dates. It
+also ships two modules of functions for working with dates without a <code>Date</code> object. This
+chapter covers all of them, and ends with a small date pipeline you can copy.</p>
+<p>None of them is part of the language. A <code>.tjs</code> file sees them only after it imports them,
+and they all come from the package <code>&#39;tjs-lang&#39;</code>:</p>
+<table>
+<thead>
+<tr>
+<th>Import</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>TEmail</code>, <code>TUrl</code>, <code>TUuid</code>, <code>TNonEmptyString</code></td>
+<td>types for strings</td>
+</tr>
+<tr>
+<td><code>TInteger</code>, <code>TPositiveInt</code></td>
+<td>types for numbers</td>
+</tr>
+<tr>
+<td><code>TimestampType</code>, <code>TimestampISO</code>, <code>LegalDateType</code></td>
+<td>types for dates and times</td>
+</tr>
+<tr>
+<td><code>Nullable</code>, <code>Optional</code>, <code>TPair</code>, <code>TRecord</code>, <code>TArray</code>, <code>Union</code></td>
+<td>functions that build a new type from other types (<code>Union</code> is also a declaration form; see below)</td>
+</tr>
+<tr>
+<td><code>Timestamp</code>, <code>LegalDate</code></td>
+<td>modules of date functions (<code>Timestamp.now()</code>, <code>LegalDate.addMonths(…)</code>, …)</td>
+</tr>
+</tbody></table>
+<h3 id="reading-the-examples">Reading the examples</h3>
+<p>Three things hold for every example on this page.</p>
+<ul>
+<li><strong>A bad argument is answered, not thrown.</strong> When an argument fails its parameter type,
+the function does not run; it returns an error value, a <code>MonadicError</code>, whose <code>.message</code>
+says what was expected. <a href="/error-handling/">Error Handling</a> covers these values.
+<code>isMonadicError(x)</code> tells you whether <code>x</code> is one. It, <code>test</code> and <code>expect</code> are available
+in every <code>.tjs</code> file without an import.</li>
+<li><strong>The printed messages leave out the location.</strong> A real message also names the file and
+line (<code>&#39;invite.tjs:3:invite.email&#39;</code>); the output shown here keeps only the function and
+parameter, because the location differs between this page and your machine.</li>
+<li><strong>The checks are in <code>test</code> blocks, not signature examples.</strong> When TJS transpiles a file,
+it calls each function with the example values in its signature and compares the result
+with the return example. On this page that happens before the imports have loaded, so a
+function that uses an imported type or module gets an <em>inconclusive</em> check (the
+<a href="/date-formatting-with-import/">Date Formatting</a> chapter explains this); the <code>test</code> blocks
+run later, with the imports loaded. From the command line, <code>tjs check</code> and <code>tjs test</code> load
+the imports first (<code>tjs-lang</code> is installed in any project that uses TJS), so both run there.
+Where an import cannot be loaded, a test of a <code>Type</code> built from imported types can pass
+without checking anything, because the unloaded types accept every value.</li>
+</ul>
+<h2 id="a-built-in-type-as-a-parameter-type">A built-in type as a parameter type</h2>
+<p>Import a type and write its name after the colon, where you would otherwise write an
+example value:</p>
+<pre data-example-mode="inline"><code class="language-tjs">import { TEmail, TPositiveInt } from &#39;tjs-lang&#39;
+
+function invite(email: TEmail, seats: TPositiveInt) {
+  return `${seats} seat(s) for ${email}`
+}
+
+console.log(invite(&#39;ada@example.com&#39;, 3))
+console.log(invite(&#39;ada.example.com&#39;, 3).message)
+console.log(invite(&#39;ada@example.com&#39;, 0).message)
+
+// A type is also a function you can call yourself
+console.log(TEmail(&#39;ada@example.com&#39;))
+console.log(TPositiveInt(0))
+
+test &#39;the parameter types are checked on every call&#39; {
+  expect(invite(&#39;ada@example.com&#39;, 3)).toBe(&#39;3 seat(s) for ada@example.com&#39;)
+  expect(isMonadicError(invite(&#39;ada.example.com&#39;, 3))).toBe(true)
+  expect(isMonadicError(invite(&#39;ada@example.com&#39;, 0))).toBe(true)
+  expect(isMonadicError(invite(&#39;ada@example.com&#39;, 1.5))).toBe(true)
+}
+
+test &#39;a built-in type answers true, or the reason it failed&#39; {
+  expect(TEmail(&#39;ada@example.com&#39;)).toBe(true)
+  expect(TPositiveInt(0)).toBe(&#39;0 is not positive&#39;)
+}
+</code></pre>
+<p>It prints:</p>
+<pre><code class="language-text" data-highlighted>3 seat(s) for ada@example.com
+Expected TEmail for 'invite.email', got string
+Expected TPositiveInt for 'invite.seats', got number
+true
+0 is not positive
+</code></pre>
+<h3 id="what-to-notice">What to notice</h3>
+<ul>
+<li><strong>The check happens at the call</strong>, as for any TJS parameter. A bad argument does not
+reach the body: <code>invite</code> returns a <code>MonadicError</code> naming the parameter instead.</li>
+<li><strong>The error says what was expected, not why it failed.</strong> <code>got string</code> names the kind of
+JavaScript value that arrived: <code>&#39;ada.example.com&#39;</code> is a string, just not an email. To
+find out why a value fails, call the type yourself, as the last two lines do.</li>
+<li><strong>There is no example value.</strong> <code>email: TEmail</code> names a type, so TJS has nothing to call
+<code>invite</code> with when it transpiles the file. The <code>test</code> blocks do that job instead.</li>
+<li><strong>The string and number types answer <code>true</code> or a reason string</strong>, never <code>false</code>.
+<code>TPositiveInt(0)</code> is <code>&#39;0 is not positive&#39;</code>. A non-empty string is truthy, so
+<code>if (TPositiveInt(n))</code> accepts everything; compare the result with <code>=== true</code>. (The date
+types, and every type the combinators below build, answer <code>true</code> or <code>false</code>. <code>=== true</code>
+is right for all of them.)</li>
+</ul>
+<h2 id="the-string-and-number-types">The string and number types</h2>
+<p>Each of these is a function from a value to <code>true</code> or a reason string:</p>
+<pre data-example-mode="inline"><code class="language-tjs">import { TEmail, TUrl, TUuid, TNonEmptyString, TInteger, TPositiveInt } from &#39;tjs-lang&#39;
+
+function subscribe(email: TEmail) { return `subscribed ${email}` }
+function fetchFeed(url: TUrl) { return `fetching ${url}` }
+function findOrder(id: TUuid) { return `order ${id}` }
+function rename(title: TNonEmptyString) { return `renamed to ${title}` }
+function moveBy(steps: TInteger) { return `moved ${steps}` }
+function reserve(seats: TPositiveInt) { return `reserved ${seats}` }
+
+console.log(subscribe(&#39;ada@example.com&#39;))
+console.log(fetchFeed(&#39;https://example.com/feed.xml&#39;))
+console.log(findOrder(&#39;123e4567-e89b-12d3-a456-426614174000&#39;))
+console.log(rename(&#39;Q3 report&#39;))
+console.log(moveBy(-2))
+console.log(reserve(4))
+
+// Why a value fails: call the type directly
+console.log(TEmail(&#39;ada@example&#39;))
+console.log(TUrl(&#39;example.com/feed.xml&#39;))
+console.log(TUuid(&#39;123e4567e89b12d3a456426614174000&#39;))
+console.log(TNonEmptyString(&#39;&#39;))
+console.log(TInteger(2.5))
+console.log(TPositiveInt(0))
+
+test &#39;each type accepts its values and refuses others&#39; {
+  expect(isMonadicError(subscribe(&#39;ada lovelace@example.com&#39;))).toBe(true)
+  expect(isMonadicError(fetchFeed(&#39;not a url&#39;))).toBe(true)
+  expect(isMonadicError(findOrder(&#39;order-17&#39;))).toBe(true)
+  expect(isMonadicError(rename(&#39;&#39;))).toBe(true)
+  expect(isMonadicError(moveBy(0.5))).toBe(true)
+  expect(isMonadicError(reserve(-1))).toBe(true)
+}
+
+test &#39;the edges, as they really are&#39; {
+  expect(TUrl(&#39;mailto:ada@example.com&#39;)).toBe(true)
+  expect(TUuid(&#39;123E4567-E89B-12D3-A456-426614174000&#39;)).toBe(true)
+  expect(TNonEmptyString(&#39;   &#39;)).toBe(true)
+  expect(TInteger(0)).toBe(true)
+  expect(TPositiveInt(0)).toBe(&#39;0 is not positive&#39;)
+}
+</code></pre>
+<p>It prints:</p>
+<pre><code class="language-text" data-highlighted>subscribed ada@example.com
+fetching https://example.com/feed.xml
+order 123e4567-e89b-12d3-a456-426614174000
+renamed to Q3 report
+moved -2
+reserved 4
+"ada@example" is not a valid email
+"example.com/feed.xml" is not a valid URL
+"123e4567e89b12d3a456426614174000" is not a valid UUID
+string is empty
+2.5 is not an integer
+0 is not positive
+</code></pre>
+<p>What each one accepts:</p>
+<table>
+<thead>
+<tr>
+<th>Type</th>
+<th>Accepts</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>TEmail</code></td>
+<td>a string of the form <code>something@something.something</code> with no spaces. It checks the shape, not that the address exists.</td>
+</tr>
+<tr>
+<td><code>TUrl</code></td>
+<td>any string the platform&#39;s <code>URL</code> parser accepts. That needs a scheme (<code>https:</code>, <code>mailto:</code>, …), so <code>example.com</code> fails.</td>
+</tr>
+<tr>
+<td><code>TUuid</code></td>
+<td>8-4-4-4-12 hexadecimal digits with hyphens, in either case and of any version</td>
+</tr>
+<tr>
+<td><code>TNonEmptyString</code></td>
+<td>any string with at least one character. <code>&#39;   &#39;</code> passes; trim first if blanks should not.</td>
+</tr>
+<tr>
+<td><code>TInteger</code></td>
+<td>a number with no fractional part, negative and zero included</td>
+</tr>
+<tr>
+<td><code>TPositiveInt</code></td>
+<td>an integer greater than zero. <code>0</code> fails.</td>
+</tr>
+</tbody></table>
+<p><code>TString</code>, <code>TNumber</code> and <code>TBoolean</code> are exported too, but in a <code>.tjs</code> signature an example
+says the same thing more briefly: <code>name: &#39;&#39;</code>, <code>price: 0.0</code>, <code>active: false</code>. Likewise
+<code>count: 0</code> is an integer and <code>count: +0</code> a non-negative integer (see
+<a href="/TJS-SYNTAX/">the syntax reference</a>). No example value means &quot;greater than zero&quot;, though:
+<code>+0</code> allows <code>0</code>, and <code>TPositiveInt</code> refuses it. Reach for <code>TPositiveInt</code> when zero is not
+allowed, and for <code>TInteger</code> when you want the type to have a name or are checking a value
+outside a signature.</p>
+<h2 id="building-types-from-other-types">Building types from other types</h2>
+<p><code>Nullable</code>, <code>Optional</code>, <code>TPair</code> and <code>TRecord</code> take types and return a new type. To use the
+result as a parameter type, give it a name: a <code>Type</code> declaration (introduced in
+<a href="/declarations/">Declarations</a>) whose <code>example</code> is the call, as below, or a top-level
+<code>const</code>, as in <code>const MaybeEmail = Nullable(TEmail)</code>. The compiler cannot know what a call
+returns, so a parameter named after a <code>const</code> (<code>p: MaybeEmail</code>) is checked when the program
+runs, by the value&#39;s own check. If the value turns out not to be a type, the parameter is
+not checked.</p>
+<pre data-example-mode="inline"><code class="language-tjs">import { TEmail, TString, TNumber, TInteger, TPair, TRecord, Nullable, Optional } from &#39;tjs-lang&#39;
+
+Type ManagerEmail { example: Nullable(TEmail) }     // an email, or null
+Type ReplyTo { example: Optional(TEmail) }          // an email, null, or undefined
+Type Entry { example: TPair(TString, TNumber) }     // [&#39;apples&#39;, 3]
+Type Scores { example: TRecord(TInteger) }          // { ada: 3, alan: 5 }
+
+function assign(manager: ManagerEmail) {
+  return manager == null ? &#39;unassigned&#39; : `managed by ${manager}`
+}
+function reply(to: ReplyTo) {
+  return to == null ? &#39;no reply address&#39; : `reply to ${to}`
+}
+function addLine(entry: Entry) {
+  return `${entry[1]} x ${entry[0]}`
+}
+function best(scores: Scores) {
+  return Object.keys(scores).reduce((a, b) =&gt; (scores[a] &gt;= scores[b] ? a : b))
+}
+
+console.log(assign(null), &#39;|&#39;, assign(&#39;grace@example.com&#39;))
+console.log(reply(undefined), &#39;|&#39;, reply(&#39;alan@example.com&#39;))
+console.log(addLine([&#39;apples&#39;, 3]))
+console.log(best({ ada: 3, alan: 5, grace: 4 }))
+
+test &#39;Nullable allows null; Optional also allows undefined&#39; {
+  expect(assign(null)).toBe(&#39;unassigned&#39;)
+  expect(isMonadicError(assign(undefined))).toBe(true)
+  expect(reply(undefined)).toBe(&#39;no reply address&#39;)
+  expect(isMonadicError(assign(&#39;grace&#39;))).toBe(true)
+}
+
+test &#39;TPair checks both slots; TRecord checks every value&#39; {
+  expect(isMonadicError(addLine([3, &#39;apples&#39;]))).toBe(true)
+  expect(isMonadicError(addLine([&#39;apples&#39;, 3, &#39;extra&#39;]))).toBe(true)
+  expect(isMonadicError(best({ ada: 3, alan: &#39;five&#39; }))).toBe(true)
+  expect(isMonadicError(best([3, 5]))).toBe(true)
+}
+</code></pre>
+<p>It prints:</p>
+<pre><code class="language-text" data-highlighted>unassigned | managed by grace@example.com
+no reply address | reply to alan@example.com
+3 x apples
+alan
+</code></pre>
+<p><code>Nullable</code> allows <code>null</code> and refuses <code>undefined</code>. The type check tells the two apart even
+though TJS&#39;s <code>==</code> treats them as equal, which is why <code>assign</code> can still test
+<code>manager == null</code>. <code>TRecord</code> checks every value of a plain object, and refuses an array.</p>
+<p><code>TArray(T)</code> (an array whose every item is a <code>T</code>) and <code>Union(A, B, …)</code> (any one of several
+types) work the same way. (<code>Union</code> is also a declaration form,
+<code>Union Direction &#39;a direction&#39; &#39;north&#39; | &#39;south&#39;</code>, for a named set of values or types; see
+<a href="/declarations/">Declarations</a>.) The arguments may be built-in types, types you declared, or
+example values, and an example value means what it always means: <code>TPair(&#39;&#39;, 0.0)</code> is the
+same type as <code>TPair(TString, TNumber)</code>, while <code>TPair(&#39;&#39;, 0)</code> accepts only an integer in its
+second slot.</p>
+<p>Built-in types also work inside a <code>Type</code> example&#39;s object. That is how you describe data
+that arrives from outside your program, as JSON from an API or a file, before any of your
+code touches it (the pipeline at the end of this page does this):</p>
+<pre data-example-mode="inline"><code class="language-tjs">import { TEmail, TUrl } from &#39;tjs-lang&#39;
+
+Type Profile {
+  example: {
+    name: &#39;Ada&#39;,
+    email: TEmail,
+    homepage: TUrl | undefined,   // may be left out
+  }
+}
+
+console.log(Profile({ name: &#39;Ada&#39;, email: &#39;ada@example.com&#39; }))
+console.log(Profile({ name: &#39;Ada&#39;, email: &#39;ada&#39; }))
+console.log(Profile({ name: &#39;Ada&#39;, email: &#39;ada@example.com&#39;, homepage: &#39;ada.dev&#39; }))
+</code></pre>
+<p>It prints:</p>
+<pre><code class="language-text" data-highlighted>true
+false
+false
+</code></pre>
+<p>The second has no valid email, the third no valid URL. A type you declare answers <code>true</code> or
+<code>false</code>, never a reason string. (This example has no <code>test</code> block on purpose: from the
+command line, a test of <code>Profile</code> would run before <code>TEmail</code> and <code>TUrl</code> are loaded, and pass
+or fail for reasons that have nothing to do with the data.)</p>
+<h2 id="dates-two-values-and-three-types">Dates: two values and three types</h2>
+<p>A <code>.tjs</code> file refuses <code>new Date(…)</code>. A <code>Date</code> is a mutable object (<code>d.setMonth(…)</code> changes
+it for everyone holding it), and it mixes a moment with a calendar date and the zone of
+whatever machine runs the code; <a href="/safer-code/">What <code>.tjs</code> Refuses</a> has the details.
+<code>Date.now()</code> is allowed, because it returns a plain number. In place of the object are two
+plain values:</p>
+<ul>
+<li>A <strong>Timestamp</strong> is a moment: a number of milliseconds since 1970-01-01 UTC, the number
+<code>Date.now()</code> returns. Use it for &quot;when did this happen&quot;.</li>
+<li>A <strong>LegalDate</strong> is a calendar date with no time and no zone: a <code>&#39;YYYY-MM-DD&#39;</code> string. Use
+it for birthdays, due dates and contract dates.</li>
+</ul>
+<p>Each has a module of functions to work with it (<code>Timestamp</code>, <code>LegalDate</code>), and there are
+three types to check a parameter with:</p>
+<table>
+<thead>
+<tr>
+<th>Type</th>
+<th>Accepts</th>
+<th>Example value</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>TimestampType</code></td>
+<td>a finite number (milliseconds since 1970 UTC)</td>
+<td><code>1705311000000</code></td>
+</tr>
+<tr>
+<td><code>TimestampISO</code></td>
+<td>an ISO 8601 date-and-time string, the readable form of a Timestamp</td>
+<td><code>&#39;2024-01-15T09:30:00.000Z&#39;</code></td>
+</tr>
+<tr>
+<td><code>LegalDateType</code></td>
+<td>a <code>&#39;YYYY-MM-DD&#39;</code> string</td>
+<td><code>&#39;2024-01-15&#39;</code></td>
+</tr>
+</tbody></table>
+<p>Note the names. <code>Timestamp</code> and <code>LegalDate</code> are the modules; the types are <code>TimestampType</code>
+and <code>LegalDateType</code>. Mixing them up fails silently: <code>t: Timestamp</code> compiles with no warning
+and accepts any value, because the module is not a type and has nothing to check with.
+Write <code>t: TimestampType</code> and <code>d: LegalDateType</code>.</p>
+<pre data-example-mode="inline"><code class="language-tjs">import { Timestamp, LegalDate, TimestampType, TimestampISO, LegalDateType } from &#39;tjs-lang&#39;
+
+function hoursBetween(start: TimestampType, end: TimestampType) {
+  return Timestamp.diffHours(end, start)
+}
+function received(at: TimestampISO) {
+  return Timestamp.parse(at)
+}
+function dueAfter(issued: LegalDateType, days: 30) {
+  return LegalDate.addDays(issued, days)
+}
+
+const start = Timestamp.from(2024, 3, 10, 14, 0) // months count from 1: 3 is March
+const end = Timestamp.addHours(start, 36)
+
+console.log(start, Timestamp.iso(start))
+console.log(hoursBetween(start, end))
+console.log(received(&#39;2024-01-15T09:30:00Z&#39;))
+console.log(dueAfter(&#39;2024-01-15&#39;, 30))
+
+console.log(hoursBetween(&#39;2024-03-10&#39;, end).message)
+console.log(received(&#39;2024-01-15&#39;).message)
+console.log(dueAfter(&#39;15/01/2024&#39;, 30).message)
+
+test &#39;the date types&#39; {
+  expect(TimestampType(Timestamp.now())).toBe(true)
+  expect(TimestampType(NaN)).toBe(false)
+  expect(TimestampISO(&#39;2024-01-15T09:30:00.000Z&#39;)).toBe(true)
+  expect(TimestampISO(&#39;2024-01-15&#39;)).toBe(false)
+  expect(LegalDateType(&#39;2024-01-15&#39;)).toBe(true)
+  expect(LegalDateType(&#39;2024-1-15&#39;)).toBe(false)
+}
+</code></pre>
+<p>It prints:</p>
+<pre><code class="language-text" data-highlighted>1710079200000 2024-03-10T14:00:00.000Z
+36
+1705311000000
+2024-02-14
+Expected TimestampType for 'hoursBetween.start', got string
+Expected TimestampISO for 'received.at', got string
+Expected LegalDateType for 'dueAfter.issued', got string
+</code></pre>
+<p><code>TimestampISO</code> exists for values that arrive as text (from JSON, an API, a form). Inside
+your program, turn it into a Timestamp with <code>Timestamp.parse</code> and work with the number.</p>
+<p>Two functions in the tables below throw rather than return an error: <code>Timestamp.parse</code> on
+text that is not a date, and <code>LegalDate.from</code> (and <code>LegalDate.parse</code>) on a day that does not
+exist. They are for values you have already checked, such as an argument that passed
+<code>TimestampISO</code>. For text you have not checked, use <code>tryParse</code>, which returns <code>null</code> instead.</p>
+<h3 id="the-timestamp-module">The <code>Timestamp</code> module</h3>
+<p>Every function takes Timestamps (numbers) and returns a new value; nothing is changed in
+place. All of them work in UTC unless they take a time zone.</p>
+<table>
+<thead>
+<tr>
+<th>Group</th>
+<th>Functions</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>make</td>
+<td><code>now()</code>, <code>from(year, month, day, hour?, minute?, second?, ms?)</code> (month 1–12), <code>parse(text)</code> (throws on bad text), <code>tryParse(text)</code> (returns <code>null</code>)</td>
+</tr>
+<tr>
+<td>add</td>
+<td><code>addMilliseconds</code>, <code>addSeconds</code>, <code>addMinutes</code>, <code>addHours</code>, <code>addDays</code>, <code>addWeeks</code>, <code>addMonths</code>, <code>addYears</code></td>
+</tr>
+<tr>
+<td>difference</td>
+<td><code>diff(a, b)</code> (milliseconds), <code>diffSeconds</code>, <code>diffMinutes</code>, <code>diffHours</code>, <code>diffDays</code>: all <code>a - b</code>, rounded down</td>
+</tr>
+<tr>
+<td>read a part</td>
+<td><code>year</code>, <code>month</code> (1–12), <code>day</code>, <code>hour</code>, <code>minute</code>, <code>second</code>, <code>millisecond</code>, <code>dayOfWeek</code> (1 = Monday, 7 = Sunday)</td>
+</tr>
+<tr>
+<td>boundaries</td>
+<td><code>startOfDay</code>, <code>endOfDay</code>, <code>startOfMonth</code>, <code>endOfMonth</code>, <code>startOfYear</code>, <code>endOfYear</code></td>
+</tr>
+<tr>
+<td>compare</td>
+<td><code>isBefore</code>, <code>isAfter</code>, <code>isEqual</code>, <code>min</code>, <code>max</code> (or just <code>&lt;</code>, <code>&gt;</code>, <code>==</code>: they are numbers)</td>
+</tr>
+<tr>
+<td>display</td>
+<td><code>iso(ts)</code>, <code>toDate(ts)</code> (the UTC <code>&#39;YYYY-MM-DD&#39;</code>), <code>format(ts, zone?)</code>, <code>formatDate(ts, zone?)</code>, <code>formatTime(ts, zone?)</code>, <code>toLocal(ts, zone?, options?)</code></td>
+</tr>
+<tr>
+<td>check</td>
+<td><code>isValid(v)</code>, <code>isValidISO(text)</code></td>
+</tr>
+</tbody></table>
+<pre data-example-mode="inline"><code class="language-tjs">import { Timestamp } from &#39;tjs-lang&#39;
+
+const launch = Timestamp.parse(&#39;2024-01-31T23:30:00Z&#39;)
+
+console.log(Timestamp.iso(Timestamp.addMonths(launch, 1)))  // clamps to the end of February
+console.log(Timestamp.iso(Timestamp.startOfMonth(launch)))
+console.log(Timestamp.iso(Timestamp.endOfDay(launch)))
+console.log(Timestamp.dayOfWeek(launch), Timestamp.hour(launch))
+console.log(Timestamp.toDate(launch))
+
+// The same moment, displayed in two zones (the wording follows your locale)
+console.log(Timestamp.format(launch, &#39;UTC&#39;))
+console.log(Timestamp.format(launch, &#39;Asia/Tokyo&#39;))
+
+test &#39;Timestamp arithmetic&#39; {
+  expect(Timestamp.iso(Timestamp.addMonths(launch, 1))).toBe(&#39;2024-02-29T23:30:00.000Z&#39;)
+  expect(Timestamp.diffDays(Timestamp.addDays(launch, 10), launch)).toBe(10)
+  expect(Timestamp.dayOfWeek(launch)).toBe(3)
+  expect(Timestamp.tryParse(&#39;next Tuesday&#39;)).toBe(null)
+}
+</code></pre>
+<p>The first five lines print:</p>
+<pre><code class="language-text" data-highlighted>2024-02-29T23:30:00.000Z
+2024-01-01T00:00:00.000Z
+2024-01-31T23:59:59.999Z
+3 23
+2024-01-31
+</code></pre>
+<p>The last two show the same moment as 31 January in UTC and as 1 February in Tokyo. In an
+English (US) locale they read something like <code>Jan 31, 2024 at 11:30:00 PM</code> and
+<code>Feb 1, 2024 at 08:30:00 AM</code>; the exact punctuation depends on the browser.
+The formatting functions use the locale of whatever runs the code, so their output differs
+between machines. So does anything that reads the clock (<code>now()</code>, <code>today()</code>) and, as the
+trip-ups below explain, <code>parse</code> given a time with no zone.</p>
+<h3 id="the-legaldate-module">The <code>LegalDate</code> module</h3>
+<p>Every function takes and returns <code>&#39;YYYY-MM-DD&#39;</code> strings (or numbers, for the parts). A
+LegalDate has no time and no zone, so the 15th is the 15th everywhere. Only &quot;what is the
+date today&quot; depends on a zone, which is why there are both <code>today()</code> and <code>todayIn(zone)</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Group</th>
+<th>Functions</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>make</td>
+<td><code>today()</code> (in UTC), <code>todayIn(zone)</code>, <code>from(year, month, day)</code> (throws on a date that does not exist), <code>parse(text)</code>, <code>tryParse(text)</code></td>
+</tr>
+<tr>
+<td>add</td>
+<td><code>addDays</code>, <code>addWeeks</code>, <code>addMonths</code>, <code>addYears</code> (month and year arithmetic clamp to the end of a short month)</td>
+</tr>
+<tr>
+<td>difference</td>
+<td><code>diff(a, b)</code> (days), <code>diffMonths(a, b)</code>, <code>diffYears(a, b)</code></td>
+</tr>
+<tr>
+<td>read a part</td>
+<td><code>year</code>, <code>month</code>, <code>day</code>, <code>dayOfWeek</code> (1 = Monday), <code>weekOfYear</code> (ISO week), <code>dayOfYear</code>, <code>quarter</code></td>
+</tr>
+<tr>
+<td>calendar</td>
+<td><code>isLeapYear(year)</code>, <code>daysInMonth(year, month)</code>, <code>daysInYear(year)</code></td>
+</tr>
+<tr>
+<td>boundaries</td>
+<td><code>startOfWeek</code>, <code>endOfWeek</code> (Monday to Sunday), <code>startOfMonth</code>, <code>endOfMonth</code>, <code>startOfQuarter</code>, <code>endOfQuarter</code>, <code>startOfYear</code>, <code>endOfYear</code></td>
+</tr>
+<tr>
+<td>compare</td>
+<td><code>isBefore</code>, <code>isAfter</code>, <code>isEqual</code>, <code>isBetween(date, start, end)</code>, <code>min</code>, <code>max</code></td>
+</tr>
+<tr>
+<td>convert</td>
+<td><code>toTimestamp(date)</code> (midnight UTC), <code>toTimestampISO(date)</code>, <code>toUnix(date)</code> (seconds), <code>fromUnix(seconds)</code></td>
+</tr>
+<tr>
+<td>display</td>
+<td><code>format(date, options?)</code>, <code>formatLong(date)</code>, <code>formatShort(date)</code></td>
+</tr>
+<tr>
+<td>check</td>
+<td><code>isValid(text)</code>: the right shape <strong>and</strong> a day that exists</td>
+</tr>
+</tbody></table>
+<pre data-example-mode="inline"><code class="language-tjs">import { LegalDate } from &#39;tjs-lang&#39;
+
+const signed = &#39;2024-02-29&#39;
+
+console.log(LegalDate.addYears(signed, 1))          // no 29 February in 2025
+console.log(LegalDate.endOfQuarter(signed), LegalDate.quarter(signed))
+console.log(LegalDate.startOfWeek(signed), LegalDate.dayOfWeek(signed))
+console.log(LegalDate.weekOfYear(&#39;2024-12-30&#39;))     // ISO week 1 of 2025
+console.log(LegalDate.diff(&#39;2024-12-25&#39;, signed))   // days
+console.log(LegalDate.isValid(&#39;2024-02-30&#39;), LegalDate.tryParse(&#39;2024-02-30&#39;))
+console.log(LegalDate.toTimestamp(signed))
+
+test &#39;LegalDate arithmetic&#39; {
+  expect(LegalDate.addMonths(&#39;2024-01-31&#39;, 1)).toBe(&#39;2024-02-29&#39;)
+  expect(LegalDate.addYears(&#39;2024-02-29&#39;, 1)).toBe(&#39;2025-02-28&#39;)
+  expect(LegalDate.isBetween(&#39;2024-03-01&#39;, &#39;2024-01-01&#39;, &#39;2024-12-31&#39;)).toBe(true)
+  expect(LegalDate.daysInMonth(2023, 2)).toBe(28)
+  expect(LegalDate.isValid(&#39;2023-02-29&#39;)).toBe(false)
+}
+</code></pre>
+<p>It prints:</p>
+<pre><code class="language-text" data-highlighted>2025-02-28
+2024-03-31 1
+2024-02-26 4
+1
+300
+false null
+1709164800000
+</code></pre>
+<h3 id="when-a-library-needs-a-date-legacydate">When a library needs a <code>Date</code>: <code>LegacyDate</code></h3>
+<p>Some code you call wants a real <code>Date</code>: <code>Intl.DateTimeFormat</code>, a charting library, an older
+API. <code>LegacyDate(…)</code> makes one. It needs no import, because the compiler provides it in
+every <code>.tjs</code> file as a function that calls <code>new Date(…)</code>. Make the <code>Date</code> at the call, hand
+it over, and come back to a Timestamp with <code>.getTime()</code>:</p>
+<pre data-example-mode="inline"><code class="language-tjs">import { Timestamp } from &#39;tjs-lang&#39;
+
+const paid = Timestamp.parse(&#39;2024-01-15T09:30:00Z&#39;)
+
+const asDate = LegacyDate(paid)
+const label = new Intl.DateTimeFormat(&#39;en-GB&#39;, { dateStyle: &#39;long&#39;, timeZone: &#39;UTC&#39; })
+console.log(label.format(asDate))
+
+console.log(asDate.getTime() == paid)
+
+test &#39;a Date goes out and a Timestamp comes back&#39; {
+  expect(LegacyDate(paid).getTime()).toBe(paid)
+}
+</code></pre>
+<p>It prints:</p>
+<pre><code class="language-text" data-highlighted>15 January 2024
+true
+</code></pre>
+<p>Keep the <code>Date</code> at the edge, as here, rather than passing it around: the reasons <code>.tjs</code>
+refuses <code>new Date</code> apply to a <code>LegacyDate</code> just as much.</p>
+<h2 id="a-date-pipeline">A date pipeline</h2>
+<p>Here is a small program of the kind dates usually appear in. Subscriptions arrive as JSON,
+with the email to notify, the plan, the date the subscription started and the moment of the
+last payment. For each one we want the next renewal date, how many days away it is, and
+whether the last payment is overdue.</p>
+<p>The <code>test</code> blocks run here, on the page, and from the command line in your own project,
+where <code>tjs check</code> loads the imports first (see <a href="#reading-the-examples">Reading the examples</a>).</p>
+<pre data-example-mode="inline"><code class="language-tjs">import { Timestamp, LegalDate, TEmail, LegalDateType, TimestampISO, TimestampType } from &#39;tjs-lang&#39;
+
+Type Subscription {
+  example: {
+    email: TEmail,
+    plan: &#39;monthly&#39; | &#39;yearly&#39;,
+    started: LegalDateType,
+    lastPaid: TimestampISO,
+  }
+}
+
+const WEEKDAYS = [&#39;Mon&#39;, &#39;Tue&#39;, &#39;Wed&#39;, &#39;Thu&#39;, &#39;Fri&#39;, &#39;Sat&#39;, &#39;Sun&#39;]
+
+// The first renewal on or after `today`. Each candidate is counted from the start
+// date, so a subscription started on the 31st renews on the last day of short months
+// and on the 31st again when there is one. `plan` must be exactly one of the two.
+function nextRenewal(started: LegalDateType, plan: &#39;monthly&#39; | &#39;yearly&#39;, today: LegalDateType) {
+  if (!LegalDate.isValid(started)) {
+    return Error(`${started} is not a date`)
+  }
+  const step = plan == &#39;monthly&#39; ? 1 : 12
+  let n = 1
+  while (LegalDate.isBefore(LegalDate.addMonths(started, n * step), today)) {
+    n += 1
+  }
+  return LegalDate.addMonths(started, n * step)
+}
+
+function renewalNotice(sub: Subscription, today: LegalDateType, now: TimestampType) {
+  const renews = nextRenewal(sub.started, sub.plan, today)
+  if (renews instanceof Error) {
+    return renews
+  }
+  const days = LegalDate.diff(renews, today)
+  const paidHoursAgo = Timestamp.diffHours(now, Timestamp.parse(sub.lastPaid))
+  const limit = (sub.plan == &#39;monthly&#39; ? 31 : 366) * 24
+  return {
+    to: sub.email,
+    renews: `${WEEKDAYS[LegalDate.dayOfWeek(renews) - 1]} ${renews}`,
+    inDays: days,
+    overdue: paidHoursAgo &gt; limit,
+  }
+}
+
+const incoming = JSON.parse(`[
+  { &quot;email&quot;: &quot;ada@example.com&quot;, &quot;plan&quot;: &quot;monthly&quot;, &quot;started&quot;: &quot;2024-01-31&quot;, &quot;lastPaid&quot;: &quot;2024-03-29T08:00:00Z&quot; },
+  { &quot;email&quot;: &quot;alan@example.com&quot;, &quot;plan&quot;: &quot;yearly&quot;, &quot;started&quot;: &quot;2023-04-02&quot;, &quot;lastPaid&quot;: &quot;2023-04-02T10:15:00Z&quot; },
+  { &quot;email&quot;: &quot;grace&quot;, &quot;plan&quot;: &quot;monthly&quot;, &quot;started&quot;: &quot;2024-02-10&quot;, &quot;lastPaid&quot;: &quot;2024-03-10T12:00:00Z&quot; },
+  { &quot;email&quot;: &quot;kay@example.com&quot;, &quot;plan&quot;: &quot;monthly&quot;, &quot;started&quot;: &quot;2024-02-30&quot;, &quot;lastPaid&quot;: &quot;2024-03-01T12:00:00Z&quot; }
+]`)
+
+// The clock is read once, at the edge. Everything above takes the date as an argument.
+const today = &#39;2024-04-10&#39;                 // in a real program: LegalDate.today()
+const now = Timestamp.parse(&#39;2024-04-10T09:00:00Z&#39;) // in a real program: Timestamp.now()
+
+for (const sub of incoming) {
+  const notice = renewalNotice(sub, today, now)
+  console.log(notice instanceof Error ? `skipped ${sub.email}` : JSON.stringify(notice))
+}
+
+// Why the last two were skipped
+console.log(TEmail(incoming[2].email))
+console.log(LegalDate.isValid(incoming[3].started))
+
+test &#39;a subscription started on the 31st keeps its day where it can&#39; {
+  expect(nextRenewal(&#39;2024-01-31&#39;, &#39;monthly&#39;, &#39;2024-02-10&#39;)).toBe(&#39;2024-02-29&#39;)
+  expect(nextRenewal(&#39;2024-01-31&#39;, &#39;monthly&#39;, &#39;2024-03-01&#39;)).toBe(&#39;2024-03-31&#39;)
+  expect(nextRenewal(&#39;2024-01-31&#39;, &#39;monthly&#39;, &#39;2024-04-10&#39;)).toBe(&#39;2024-04-30&#39;)
+}
+
+test &#39;a plan is monthly or yearly, nothing else&#39; {
+  expect(isMonadicError(nextRenewal(&#39;2024-01-31&#39;, &#39;quarterly&#39;, &#39;2024-02-10&#39;))).toBe(true)
+}
+
+test &#39;yearly renewals and overdue payments&#39; {
+  const alan = renewalNotice(incoming[1], today, now)
+  expect(alan.renews).toBe(&#39;Wed 2025-04-02&#39;)
+  expect(alan.inDays).toBe(357)
+  expect(alan.overdue).toBe(true)
+  expect(renewalNotice(incoming[0], today, now).overdue).toBe(false)
+}
+
+test &#39;bad records are refused, not processed&#39; {
+  expect(isMonadicError(renewalNotice(incoming[2], today, now))).toBe(true)
+  expect(renewalNotice(incoming[3], today, now) instanceof Error).toBe(true)
+}
+</code></pre>
+<p>It prints:</p>
+<pre><code class="language-text" data-highlighted>{"to":"ada@example.com","renews":"Tue 2024-04-30","inDays":20,"overdue":false}
+{"to":"alan@example.com","renews":"Wed 2025-04-02","inDays":357,"overdue":true}
+skipped grace
+skipped kay@example.com
+"grace" is not a valid email
+false
+</code></pre>
+<h3 id="what-to-notice-1">What to notice</h3>
+<ul>
+<li><strong>Each kind of time has its own value.</strong> <code>started</code> is a calendar date, so it is a
+<code>LegalDate</code> string and month arithmetic happens on the calendar. <code>lastPaid</code> is a moment,
+so it arrives as an ISO string, is turned into a Timestamp with <code>Timestamp.parse</code>, and
+the gap is measured in hours. The code makes no <code>Date</code> object, so the file needs no
+<code>TjsCompat</code> (the first-line marker that gives a file JavaScript&#39;s rules, <code>Date</code> included;
+see <a href="/date-formatting-with-import/">Date Formatting</a>).</li>
+<li><strong>The clock is read in one place.</strong> <code>nextRenewal</code> and <code>renewalNotice</code> take <code>today</code> and
+<code>now</code> as arguments, so the same input always gives the same answer, and the tests can
+name exact dates. A real program passes <code>LegalDate.today()</code> and <code>Timestamp.now()</code> at the
+call, once.</li>
+<li><strong>Renewals are counted from the start date.</strong> <code>LegalDate.addMonths(started, n)</code> for
+<code>n = 1, 2, 3</code> gives 29 February, 31 March and 30 April. Adding one month to the previous
+renewal instead would drift: 31 January, 29 February, 29 March, 29 April.</li>
+<li><strong>The record is checked once, at the boundary.</strong> <code>Subscription</code> is declared from the
+built-in types, so a record with a bad email is refused before any date arithmetic runs.
+The error names the type, not the member (<code>Expected Subscription for &#39;renewalNotice.sub&#39;, got object</code>); call <code>TEmail(sub.email)</code> yourself, as the last lines
+do, when you want to tell the user which field is wrong.</li>
+<li><strong><code>&#39;monthly&#39; | &#39;yearly&#39;</code> is a set of two values.</strong> A union of example strings does not
+widen to &quot;any string&quot;: on the parameter and inside <code>Subscription</code>, <code>&#39;quarterly&#39;</code> is
+refused.</li>
+<li><strong><code>LegalDateType</code> is not the whole check.</strong> Whether it accepts <code>&#39;2024-02-30&#39;</code> depends on
+the browser (see below); <code>LegalDate.isValid</code> is what reliably knows February has no 30th.
+So <code>nextRenewal</code> checks too, and returns an <code>Error</code> of its own. <code>Error(…)</code> without <code>new</code>
+is ordinary JavaScript, and <code>.tjs</code> returns errors rather than throwing them. Either way the
+record is skipped: a <code>MonadicError</code> is an <code>Error</code>, so <code>instanceof Error</code> catches the type
+error and this one alike. That is why the loop prints the email rather than the message,
+which differs between browsers for this record.</li>
+</ul>
+<h2 id="things-that-trip-people-up">Things that trip people up</h2>
+<ul>
+<li><strong><code>t: Timestamp</code> checks nothing, and says nothing.</strong> <code>Timestamp</code> is the module of
+functions, not the type, so a parameter annotated with it accepts any value, with no
+warning. Write <code>t: TimestampType</code> (and <code>d: LegalDateType</code>, not <code>d: LegalDate</code>).</li>
+<li><strong><code>LegalDateType</code> checks the shape; the calendar is up to the browser.</strong> It requires
+<code>&#39;YYYY-MM-DD&#39;</code> and then asks the platform&#39;s own date parser, which in Chrome, Safari, Node
+and Bun rolls <code>&#39;2024-02-30&#39;</code> and <code>&#39;2023-02-29&#39;</code> over to March and so accepts them. Other
+engines may refuse them. <code>LegalDate.isValid</code> checks that the day exists, the same way
+everywhere, and <code>LegalDate.from</code> and <code>LegalDate.parse</code> throw on one that does not.</li>
+<li><strong>A string or number type&#39;s failure is a string, and strings are truthy.</strong>
+<code>if (TEmail(x))</code> is true for every <code>x</code>. Compare with <code>=== true</code>.</li>
+<li><strong><code>p: TEmail | null</code> on a parameter currently checks only <code>TEmail</code></strong>, so <code>null</code> is
+refused. Declare <code>Type MaybeEmail { example: Nullable(TEmail) }</code> and use that. Inside a
+<code>Type</code> example, <code>TEmail | null</code> works as written.</li>
+<li><strong>A combinator named by a <code>const</code> is checked when the program runs.</strong> For
+<code>p: MaybeEmail</code> where <code>const MaybeEmail = Nullable(TEmail)</code>, the compiler cannot know what
+the call returns, so the value&#39;s own check runs at each call (see
+<a href="#building-types-from-other-types">Building types from other types</a>). A <code>Type</code>
+declaration also documents the type and puts it in the generated <code>.d.ts</code>.</li>
+<li><strong><code>Optional(T)</code> in an object example does not make the member optional.</strong> It allows the
+value <code>undefined</code>, but the key must still be there. To let a caller leave a member out,
+write <code>T | undefined</code>, as <code>Profile</code> does with <code>homepage</code>.</li>
+<li><strong>A time without a zone is local time.</strong> <code>TimestampISO</code> accepts <code>&#39;2024-01-15T09:30&#39;</code>, and
+<code>Timestamp.parse</code> reads it as 9:30 where the code runs, so the Timestamp differs between
+machines. Data you store or send should carry its zone (<code>Z</code> or <code>+01:00</code>).</li>
+<li><strong><code>LegalDate.today()</code> is today in UTC.</strong> In the evening in America it is already
+tomorrow in UTC. Use <code>LegalDate.todayIn(&#39;America/New_York&#39;)</code> (or the user&#39;s zone) for a
+date the user sees.</li>
+<li><strong><code>diffMonths</code> and <code>diffYears</code> count calendar boundaries.</strong>
+<code>LegalDate.diffMonths(&#39;2024-03-01&#39;, &#39;2024-02-29&#39;)</code> is <code>1</code>, though only a day has passed.
+For elapsed time, use <code>LegalDate.diff</code> (days). The <code>Timestamp.diff…</code> functions round down,
+so a gap of minus an hour and a half is <code>-2</code> hours.</li>
+<li><strong>On this page, signature examples cannot see imports.</strong> A function whose signature or
+body uses an imported type or module has an <em>inconclusive</em> signature example here; the
+command line loads the imports first, so there it is checked (see
+<a href="#reading-the-examples">Reading the examples</a>). Where an import cannot be loaded, a test of
+a <code>Type</code> built from imported types is worse: it can pass while checking nothing.</li>
+</ul>
+
+  </article>
+  <nav class="doc-nav" aria-label="Documentation">
+  <ul>
+    <li><a class="doc-link" href="./">TJS Platform</a></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-learn-to-program" aria-label="Learn to Program"></button><a class="doc-link" href="learn-to-program/">Learn to Program</a></div>
+    <ul id="tosi-nav-learn-to-program">
+      <li><a class="doc-link" href="how-this-book-works/">How This Book Works</a></li>
+      <li><a class="doc-link" href="hello-screen/">Hello, Screen</a></li>
+      <li><a class="doc-link" href="values-and-names/">Values and Names</a></li>
+      <li><a class="doc-link" href="functions/">Functions</a></li>
+      <li><a class="doc-link" href="checking-your-work/">Checking Your Work</a></li>
+      <li><a class="doc-link" href="decisions/">Decisions</a></li>
+      <li><a class="doc-link" href="repetition/">Repetition</a></li>
+      <li><a class="doc-link" href="lists/">Lists</a></li>
+      <li><a class="doc-link" href="things-with-parts/">Things with Parts</a></li>
+      <li><a class="doc-link" href="responding-to-the-reader/">Responding to the Reader</a></li>
+      <li><a class="doc-link" href="when-things-go-wrong/">When Things Go Wrong</a></li>
+      <li><a class="doc-link" href="things-that-take-time/">Things That Take Time</a></li>
+      <li><a class="doc-link" href="a-calculator/">A Calculator</a></li>
+      <li><a class="doc-link" href="recursion/">Recursion</a></li>
+      <li><a class="doc-link" href="time-and-events/">Time and Events</a></li>
+      <li><a class="doc-link" href="tetris/">Tetris</a></li>
+    </ul></li>
+    <li class="nav-branch -open"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="true" aria-controls="tosi-nav-tjs" aria-label="TJS: Typed JavaScript"></button><a class="doc-link" href="tjs/">TJS: Typed JavaScript</a></div>
+    <ul id="tosi-nav-tjs">
+      <li class="nav-branch -open"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="true" aria-controls="tosi-nav-tjs-examples" aria-label="TJS Interactive Examples"></button><a class="doc-link" href="tjs-examples/">TJS Interactive Examples</a></div>
+      <ul id="tosi-nav-tjs-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-featured" aria-label="Featured"></button><a class="doc-link" href="tjs-featured/">Featured</a></div>
+        <ul id="tosi-nav-tjs-featured">
+          <li><a class="doc-link" href="wasm-starfield/">Starfield</a></li>
+          <li><a class="doc-link" href="tjs-grammar-demo/">TJS Grammar Reference</a></li>
+          <li><a class="doc-link" href="wasm-vector-search/">Vector Search Benchmark</a></li>
+        </ul></li>
+        <li class="nav-branch -open"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="true" aria-controls="tosi-nav-tjs-basics" aria-label="Basics"></button><a class="doc-link" href="tjs-basics/">Basics</a></div>
+        <ul id="tosi-nav-tjs-basics">
+          <li><a class="doc-link" href="hello-tjs/">Hello TJS</a></li>
+          <li><a class="doc-link" href="required-vs-optional/">Required vs Optional</a></li>
+          <li><a class="doc-link" href="object-types/">Object Types</a></li>
+          <li><a class="doc-link" href="array-types/">Array Types</a></li>
+          <li><a class="doc-link" href="given-dispatch/">Control Flow: given</a></li>
+          <li><a class="doc-link" href="dictionary-defaults-example/">Dictionary Defaults</a></li>
+          <li><a class="doc-link" href="const-and-bang/">const! and Bang Access</a></li>
+          <li><a class="doc-link" href="honest-equality/">Honest Equality</a></li>
+          <li><a class="doc-link" href="polymorphic-functions/">Polymorphic Functions</a></li>
+          <li><a class="doc-link" href="js-footgun-fixes/">JS Footgun Fixes</a></li>
+          <li><a class="doc-link" href="polymorphic-constructors/">Polymorphic Constructors</a></li>
+          <li><a class="doc-link" href="safety-validation/">Safety &amp; Validation</a></li>
+          <li><a class="doc-link" href="better-classes/">Better Classes</a></li>
+          <li><a class="doc-link" href="local-extensions/">Local Class Extensions</a></li>
+          <li><a class="doc-link" href="safer-code/">What .tjs Refuses</a></li>
+          <li><a class="doc-link current" href="built-in-types/" aria-current="page">Built-in Types and Dates</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-patterns" aria-label="Patterns"></button><a class="doc-link" href="tjs-patterns/">Patterns</a></div>
+        <ul id="tosi-nav-tjs-patterns">
+          <li><a class="doc-link" href="running-tjs/">Running TJS: Files, the CLI and Bundlers</a></li>
+          <li><a class="doc-link" href="higher-order-functions/">Higher-Order Functions</a></li>
+          <li><a class="doc-link" href="async-functions/">Async Functions</a></li>
+          <li><a class="doc-link" href="error-handling/">Error Handling</a></li>
+          <li><a class="doc-link" href="error-history/">Flight Recorder</a></li>
+          <li><a class="doc-link" href="schema-validation/">Types at Runtime</a></li>
+          <li><a class="doc-link" href="date-formatting-with-import/">Date Formatting (with import)</a></li>
+          <li><a class="doc-link" href="local-module-imports/">Local Module Imports</a></li>
+          <li><a class="doc-link" href="lodash-utilities-with-import/">Lodash Utilities (with import)</a></li>
+          <li><a class="doc-link" href="wasm-basics/">Inline WASM</a></li>
+          <li><a class="doc-link" href="wasm-simd/">WASM SIMD</a></li>
+          <li><a class="doc-link" href="wasm-memory/">WASM Memory</a></li>
+          <li><a class="doc-link" href="wasm-functions/">WASM Functions (reusable kernels)</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-advanced" aria-label="Advanced"></button><a class="doc-link" href="tjs-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-tjs-advanced">
+          <li><a class="doc-link" href="the-universal-endpoint/">The Universal Endpoint</a></li>
+          <li><a class="doc-link" href="inline-tests-test-private-functions/">Inline Tests: Test Private Functions</a></li>
+          <li><a class="doc-link" href="predicate-types/">Predicate Types</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-fullstack" aria-label="Full Stack"></button><a class="doc-link" href="tjs-fullstack/">Full Stack</a></div>
+        <ul id="tosi-nav-tjs-fullstack">
+          <li><a class="doc-link" href="full-stack-demo-user-service/">Full-Stack Demo: User Service</a></li>
+          <li><a class="doc-link" href="full-stack-demo-client-app/">Full-Stack Demo: Client App</a></li>
+          <li><a class="doc-link" href="full-stack-demo-todo-api/">Full-Stack Demo: Todo API</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-unbundled" aria-label="Unbundled"></button><a class="doc-link" href="tjs-unbundled/">Unbundled</a></div>
+        <ul id="tosi-nav-tjs-unbundled">
+          <li><a class="doc-link" href="react-todo-comparison/">React Todo (Comparison)</a></li>
+          <li><a class="doc-link" href="tosijs-todo/">tosijs Todo App</a></li>
+          <li><a class="doc-link" href="cdn-hints/">CDN Hints (overriding the default)</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-wasmlib" aria-label="WASM Libraries"></button><a class="doc-link" href="tjs-wasmlib/">WASM Libraries</a></div>
+        <ul id="tosi-nav-tjs-wasmlib">
+          <li><a class="doc-link" href="wasm-library-author/">WASM Library: SIMD Linalg</a></li>
+          <li><a class="doc-link" href="wasm-library-consumer/">Using a WASM Library</a></li>
+        </ul></li>
+      </ul></li>
+      <li><a class="doc-link" href="DOCS-TJS/">TJS: Typed JavaScript</a></li>
+      <li><a class="doc-link" href="TJS-FOR-JS/">TJS for JavaScript Programmers</a></li>
+      <li><a class="doc-link" href="footguns/">JS Footguns That TJS Quietly Fixes</a></li>
+      <li><a class="doc-link" href="DOCS-WASM/">WASM in TJS</a></li>
+      <li><a class="doc-link" href="WASM-QUICKSTART/">WASM Quick Start</a></li>
+      <li><a class="doc-link" href="playground-imports/">Import Resolver</a></li>
+      <li><a class="doc-link" href="tosijs-schema/">Context: Working with tosijs-schema</a></li>
+      <li><a class="doc-link" href="performance/">TJS Performance Guide</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs" aria-label="AJS: Code That Travels to Data"></button><a class="doc-link" href="ajs/">AJS: Code That Travels to Data</a></div>
+    <ul id="tosi-nav-ajs">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-writing-agents" aria-label="Writing Agents"></button><a class="doc-link" href="writing-agents/">Writing Agents</a></div>
+      <ul id="tosi-nav-writing-agents">
+        <li><a class="doc-link" href="ajs-first-agent/">A First Agent</a></li>
+        <li><a class="doc-link" href="ajs-values/">Values and Expressions</a></li>
+        <li><a class="doc-link" href="ajs-calling-atoms/">Calling Atoms</a></li>
+        <li><a class="doc-link" href="ajs-control-flow/">Decisions, Loops and Helpers</a></li>
+        <li><a class="doc-link" href="ajs-errors/">When Things Fail</a></li>
+        <li><a class="doc-link" href="ajs-contracts/">Contracts</a></li>
+        <li><a class="doc-link" href="ajs-limits/">Limits</a></li>
+      </ul></li>
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-examples" aria-label="AJS Examples"></button><a class="doc-link" href="ajs-examples/">AJS Examples</a></div>
+      <ul id="tosi-nav-ajs-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-featured" aria-label="Start Here: Two AJS Examples"></button><a class="doc-link" href="ajs-featured/">Start Here: Two AJS Examples</a></div>
+        <ul id="tosi-nav-ajs-featured">
+          <li><a class="doc-link" href="llm-api-data/">LLM + API Data</a></li>
+          <li><a class="doc-link" href="fuel-limits/">Fuel Limits</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-basics" aria-label="Basics"></button><a class="doc-link" href="ajs-basics/">Basics</a></div>
+        <ul id="tosi-nav-ajs-basics">
+          <li><a class="doc-link" href="hello-world/">Hello World</a></li>
+          <li><a class="doc-link" href="math-operations/">Math Operations</a></li>
+          <li><a class="doc-link" href="conditional-logic/">Conditional Logic</a></li>
+          <li><a class="doc-link" href="loop-filter/">Loop &amp; Filter</a></li>
+          <li><a class="doc-link" href="string-processing/">String Processing</a></li>
+          <li><a class="doc-link" href="json-processing/">JSON Processing</a></li>
+          <li><a class="doc-link" href="ajs-error-handling/">Error Handling</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-api" aria-label="Agents that call APIs"></button><a class="doc-link" href="ajs-api/">Agents that call APIs</a></div>
+        <ul id="tosi-nav-ajs-api">
+          <li><a class="doc-link" href="weather-api/">Weather API</a></li>
+          <li><a class="doc-link" href="itunes-search/">iTunes Search</a></li>
+          <li><a class="doc-link" href="github-repos/">GitHub Repos</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-llm" aria-label="LLMs"></button><a class="doc-link" href="ajs-llm/">LLMs</a></div>
+        <ul id="tosi-nav-ajs-llm">
+          <li><a class="doc-link" href="llm-chat/">LLM Chat</a></li>
+          <li><a class="doc-link" href="llm-summarizer/">LLM Summarizer</a></li>
+          <li><a class="doc-link" href="llm-structured-output/">LLM Structured Output</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-advanced" aria-label="Advanced"></button><a class="doc-link" href="ajs-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-ajs-advanced">
+          <li><a class="doc-link" href="llm-with-tool/">LLM with Tool</a></li>
+          <li><a class="doc-link" href="multi-agent-pipeline/">Multi-Agent Pipeline</a></li>
+          <li><a class="doc-link" href="vision-ocr/">Vision: OCR</a></li>
+          <li><a class="doc-link" href="vision-classification/">Vision: Classification</a></li>
+          <li><a class="doc-link" href="llm-code-solver/">LLM Code Solver</a></li>
+          <li><a class="doc-link" href="llm-code-generator/">LLM Code Generator</a></li>
+        </ul></li>
+      </ul></li>
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-embedding-the-vm" aria-label="Embedding the VM"></button><a class="doc-link" href="embedding-the-vm/">Embedding the VM</a></div>
+      <ul id="tosi-nav-embedding-the-vm">
+        <li><a class="doc-link" href="ajs-host/">Embedding the AJS VM</a></li>
+        <li><a class="doc-link" href="ajs-capabilities/">Capabilities and Custom Atoms</a></li>
+        <li><a class="doc-link" href="safe-eval/">Safe Eval</a></li>
+        <li><a class="doc-link" href="ajs-sandbox/">The Sandbox</a></li>
+      </ul></li>
+      <li><a class="doc-link" href="vm-budgets/">VM budgets: fuel, memory and boundary limits</a></li>
+      <li><a class="doc-link" href="ajs-native-vm/">AJS Native VM (Rust → wasm): the planned 1.0 VM</a></li>
+      <li><a class="doc-link" href="pattern/">Pattern: the planned replacement for regex in AJS</a></li>
+      <li><a class="doc-link" href="universal-endpoint/">The universal endpoint: isomorphic atoms, one security model</a></li>
+      <li><a class="doc-link" href="runtime/">seq (Sequence)</a></li>
+      <li><a class="doc-link" href="ajs-llm-prompt/">AJS LLM System Prompt</a></li>
+      <li><a class="doc-link" href="index/">Store Module</a></li>
+      <li><a class="doc-link" href="patterns/">AJS Patterns</a></li>
+      <li><a class="doc-link" href="interface/">Store Interface</a></li>
+      <li><a class="doc-link" href="memory/">In-Memory Store</a></li>
+      <li><a class="doc-link" href="indexeddb/">IndexedDB Store</a></li>
+      <li><a class="doc-link" href="ajs-lean-spec/">A Lean 4 specification of the AJS VM</a></li>
+      <li><a class="doc-link" href="CONTEXT/">The AJS VM: Technical Context</a></li>
+      <li><a class="doc-link" href="DOCS-AJS/">The AJS Language</a></li>
+      <li><a class="doc-link" href="ajs-atoms/">Atom Reference</a></li>
+      <li><a class="doc-link" href="mlx-setup/">Local models with MLX</a></li>
+      <li><a class="doc-link" href="lm-studio-setup/">Running a local model (LM Studio)</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-typescript-good-bad-ugly" aria-label="TypeScript: The Good, the Bad, and the Ugly"></button><a class="doc-link" href="typescript-good-bad-ugly/">TypeScript: The Good, the Bad, and the Ugly</a></div>
+    <ul id="tosi-nav-typescript-good-bad-ugly">
+      <li><a class="doc-link" href="tjs-vs-typescript/">TJS vs TypeScript vs JavaScript</a></li>
+      <li><a class="doc-link" href="generic-dts-design/">Generic .d.ts Emission: Design Notes</a></li>
+      <li><a class="doc-link" href="postmortem-ts-emitter/">Post-mortem: we spent nearly eight months testing TypeScript's compiler</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-TJS-FOR-TS" aria-label="TJS for TypeScript Programmers"></button><a class="doc-link" href="TJS-FOR-TS/">TJS for TypeScript Programmers</a></div>
+    <ul id="tosi-nav-TJS-FOR-TS">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-examples" aria-label="TypeScript Examples"></button><a class="doc-link" href="ts-examples/">TypeScript Examples</a></div>
+      <ul id="tosi-nav-ts-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-intro" aria-label="Introduction"></button><a class="doc-link" href="ts-intro/">Introduction</a></div>
+        <ul id="tosi-nav-ts-intro">
+          <li><a class="doc-link" href="ts-hello-typescript/">Hello TypeScript</a></li>
+          <li><a class="doc-link" href="ts-multiple-functions/">Multiple Functions</a></li>
+          <li><a class="doc-link" href="ts-type-transformation/">Type Transformation</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-validation" aria-label="Validation"></button><a class="doc-link" href="ts-validation/">Validation</a></div>
+        <ul id="tosi-nav-ts-validation">
+          <li><a class="doc-link" href="ts-runtime-validation/">Runtime Validation</a></li>
+          <li><a class="doc-link" href="ts-object-validation/">Object Validation</a></li>
+          <li><a class="doc-link" href="ts-optional-parameters/">Optional Parameters</a></li>
+          <li><a class="doc-link" href="ts-embedded-tests/">Embedded Tests</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-patterns" aria-label="Patterns"></button><a class="doc-link" href="ts-patterns/">Patterns</a></div>
+        <ul id="tosi-nav-ts-patterns">
+          <li><a class="doc-link" href="ts-array-operations/">Arrays: Checking Every Element</a></li>
+          <li><a class="doc-link" href="ts-nested-objects/">Nested Objects</a></li>
+          <li><a class="doc-link" href="ts-union-types/">Union Types</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-advanced" aria-label="Advanced"></button><a class="doc-link" href="ts-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-ts-advanced">
+          <li><a class="doc-link" href="ts-generic-functions/">Generic Functions</a></li>
+          <li><a class="doc-link" href="ts-async-functions/">Async Functions</a></li>
+          <li><a class="doc-link" href="ts-classes/">Classes</a></li>
+          <li><a class="doc-link" href="ts-the-full-picture/">The Full Picture: an order handler end to end</a></li>
+        </ul></li>
+      </ul></li>
+      <li><a class="doc-link" href="ts-converting-a-project/">Converting a TypeScript Project</a></li>
+      <li><a class="doc-link" href="ts-json-boundary/">Validating JSON at the Boundary</a></li>
+      <li><a class="doc-link" href="ts-publishing-a-library/">Publishing a TJS Library to TypeScript</a></li>
+      <li><a class="doc-link" href="ts-from-zod/">Replacing Zod, io-ts and Ajv</a></li>
+      <li><a class="doc-link" href="ts-build-and-tooling/">Build, CI and Editors</a></li>
+      <li><a class="doc-link" href="going-back/">Going Back</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-the-tjs-language" aria-label="The TJS Language"></button><a class="doc-link" href="the-tjs-language/">The TJS Language</a></div>
+    <ul id="tosi-nav-the-tjs-language">
+      <li><a class="doc-link" href="why-tjs/">Why TJS</a></li>
+      <li><a class="doc-link" href="declarations/">Declarations</a></li>
+      <li><a class="doc-link" href="dictionary-defaults/">Dictionary Defaults</a></li>
+      <li><a class="doc-link" href="type-identity/">Type identity: who answers "does this value satisfy this type?"</a></li>
+      <li><a class="doc-link" href="runtime-fusion/">Runtime fusion: what may be shared between TJS modules, and what may not</a></li>
+      <li><a class="doc-link" href="type-system-north-star/">North star: JSON-Schema + predicates as the single source of truth for types</a></li>
+      <li><a class="doc-link" href="shared-runtime/">One runtime for many TJS libraries (proposed spike, after 1.0)</a></li>
+      <li><a class="doc-link" href="predicate-source-format/">The $predicate Source Format</a></li>
+      <li><a class="doc-link" href="function-predicate-design/">FunctionPredicate: Design Notes</a></li>
+      <li><a class="doc-link" href="case-study-switch/">Case study: fixing switch</a></li>
+      <li><a class="doc-link" href="types-by-example/">Types by Example</a></li>
+      <li><a class="doc-link" href="parser-primitives/">Small parsers for the TJS preprocessor</a></li>
+      <li><a class="doc-link" href="ambient-contracts/">Ambient Contracts — probe reality, derive verified predicate contracts</a></li>
+      <li><a class="doc-link" href="native-engine-integration/">Native Engine Integration: TJS in V8 or JavaScriptCore</a></li>
+      <li><a class="doc-link" href="classes-and-dispatch/">Classes and Dispatch</a></li>
+      <li><a class="doc-link" href="safety-markers/">Safety and Validation</a></li>
+      <li><a class="doc-link" href="defaults/">Dictionary Defaults</a></li>
+      <li><a class="doc-link" href="equality/">Equality and the Footguns TJS Removes</a></li>
+      <li><a class="doc-link" href="errors-as-values/">Errors as Values</a></li>
+      <li><a class="doc-link" href="testing/">Testing</a></li>
+      <li><a class="doc-link" href="modules-and-imports/">Modules and Imports</a></li>
+      <li><a class="doc-link" href="inline-wasm/">Inline WebAssembly</a></li>
+      <li><a class="doc-link" href="runtime-configuration/">The Runtime</a></li>
+      <li><a class="doc-link" href="TJS-SYNTAX/">TJS Syntax Reference</a></li>
+      <li><a class="doc-link" href="PRINCIPLES/">Design Principles &amp; Invariants</a></li>
+    </ul></li>
+    <li><a class="doc-link" href="for-programmers/">For Programmers</a></li>
+    <li><a class="doc-link" href="CHANGELOG/">Changelog</a></li>
+    <li><a class="doc-link" href="PLAN/">TJS Roadmap</a></li>
+    <li><a class="doc-link" href="ASSUMPTIONS/">Assumptions ledger</a></li>
+    <li><a class="doc-link" href="MANIFESTO-BUILDER/">Applied Laziness: The "Zero-Infrastructure" Stack</a></li>
+    <li><a class="doc-link" href="MANIFESTO-ENTERPRISE/">Governance: Safe Execution of Untrusted Logic</a></li>
+    <li><a class="doc-link" href="benchmarks/">TJS Benchmarks</a></li>
+  </ul>
+  </nav>
+
+  </tosi-doc-system>
+  <script type="module" src="hydrate-4tnhr4z5.js"></script>
+</body>
+</html>

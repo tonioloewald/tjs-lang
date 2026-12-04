@@ -1,0 +1,727 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script>
+    document.documentElement.classList.add('tosi-js')
+    document.addEventListener('click', function (e) {
+      if (customElements.get('tosi-doc-system')) return
+      var b = e.target.closest && e.target.closest('.doc-nav .nav-toggle')
+      if (!b) return
+      var open = b.closest('.nav-branch').classList.toggle('-open')
+      b.setAttribute('aria-expanded', String(open))
+    })
+    try {
+      var p = JSON.parse(localStorage.getItem('tosi-doc-system-prefs') || '{}')
+      var t = p.theme || 'system'
+      if (t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches))
+        document.documentElement.classList.add('darkmode')
+      if (p.highContrast) document.documentElement.classList.add('high-contrast')
+      if (p.style && /^[a-z-]+$/.test(p.style))
+        document.documentElement.classList.add('tosi-style-' + p.style)
+    } catch (e) {}
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="../doc-system.css?v=5c6405a5c87c" data-tosi-doc-system />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Aleo:ital,wght@0,100..900;1,100..900&amp;family=Spline+Sans+Mono:ital,wght@0,300..700;1,300..700&amp;display=swap" />
+  <title>Post-mortem: we spent nearly eight months testing TypeScript's compiler — tjs-lang</title>
+  <meta name="description" content="TJS converts TypeScript in two steps: fromTS turns TypeScript into TJS, and tjs turns TJS into JavaScript." />
+  <link rel="canonical" href="https://tjs.tosijs.net/postmortem-ts-emitter/" />
+  <link rel="alternate" type="text/markdown" href="index.md" title="Post-mortem: we spent nearly eight months testing TypeScript&#39;s compiler — tjs-lang (markdown)" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="tjs-lang" />
+  <meta property="og:title" content="Post-mortem: we spent nearly eight months testing TypeScript&#39;s compiler — tjs-lang" />
+  <meta property="og:description" content="TJS converts TypeScript in two steps: fromTS turns TypeScript into TJS, and tjs turns TJS into JavaScript." />
+  <meta property="og:url" content="https://tjs.tosijs.net/postmortem-ts-emitter/" />
+  <meta property="og:image" content="https://tjs.tosijs.net/tjs-lang-512.png" />
+  <meta property="og:image:width" content="512" />
+  <meta property="og:image:height" content="512" />
+  <meta property="og:image:alt" content="Post-mortem: we spent nearly eight months testing TypeScript&#39;s compiler — tjs-lang" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:image" content="https://tjs.tosijs.net/tjs-lang-512.png" />
+  <meta name="twitter:image:alt" content="Post-mortem: we spent nearly eight months testing TypeScript&#39;s compiler — tjs-lang" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Post-mortem: we spent nearly eight months testing TypeScript's compiler","description":"TJS converts TypeScript in two steps: fromTS turns TypeScript into TJS, and tjs turns TJS into JavaScript.","url":"https://tjs.tosijs.net/postmortem-ts-emitter/","inLanguage":"en","image":"https://tjs.tosijs.net/tjs-lang-512.png","dateModified":"2026-11-14T03:46:36+02:00","author":{"@type":"Person","name":"Tonio Loewald"},"isPartOf":{"@type":"WebSite","name":"tjs-lang","url":"https://tjs.tosijs.net/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"TypeScript: The Good, the Bad, and the Ugly","item":"https://tjs.tosijs.net/typescript-good-bad-ugly/"},{"@type":"ListItem","position":2,"name":"Post-mortem: we spent nearly eight months testing TypeScript's compiler","item":"https://tjs.tosijs.net/postmortem-ts-emitter/"}]}</script>
+  <link rel="icon" href="../favicon.svg" />
+<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+<meta name="theme-color" content="#3ea9f5" />
+<style>.logo-mark{border-radius:6px;box-shadow:0 0 0 2px #fff}</style><script>globalThis.__TJS_LOCAL_BASE="/tjs/"</script><script>globalThis.__TOSI_EXAMPLE_POLICY="opt-in"</script><script>globalThis.__TOSI_DIALECTS=["ajs"]</script><script>globalThis.__TOSI_IMPORT_RESOLVER={"prefix":"/lib/","workerUrl":"/import-resolver-worker.js","reloadOnFirstInstall":false}</script>
+</head>
+<body>
+  <tosi-doc-system docs="../docs.json?v=c6ba1fae5700" config="{&quot;projectName&quot;:&quot;tjs-lang&quot;,&quot;projectLinks&quot;:{&quot;github&quot;:&quot;https://github.com/tonioloewald/tjs-lang&quot;,&quot;npm&quot;:&quot;https://www.npmjs.com/package/tjs-lang&quot;},&quot;logo&quot;:&quot;/favicon.svg&quot;,&quot;bookVolumes&quot;:&quot;/epub-volumes.json&quot;,&quot;ebooks&quot;:[{&quot;title&quot;:&quot;tjs-lang&quot;,&quot;url&quot;:&quot;/tjs-lang.epub&quot;},{&quot;title&quot;:&quot;AJS and Safe Eval&quot;,&quot;url&quot;:&quot;/tjs-lang-ajs.epub&quot;},{&quot;title&quot;:&quot;The TJS Programming Language&quot;,&quot;url&quot;:&quot;/tjs-lang-language.epub&quot;},{&quot;title&quot;:&quot;TypeScript: The Good, the Bad, and the Ugly&quot;,&quot;url&quot;:&quot;/tjs-lang-ts.epub&quot;}]}">
+  <article class="doc-content" data-doc="postmortem-ts-emitter.md">
+<!--{"section": "home", "order": 3, "navTitle": "Post-mortem: the borrowed emitter", "parent": "typescript-good-bad-ugly.md", "book": ["default"]}-->
+<!-- TODO review --><h1 id="post-mortem-we-spent-nearly-eight-months-testing-typescripts-compiler">Post-mortem: we spent nearly eight months testing TypeScript&#39;s compiler</h1>
+<p>TJS converts TypeScript in two steps: <code>fromTS</code> turns TypeScript into TJS, and <code>tjs</code> turns TJS
+into JavaScript. This project checks that pipeline with several test suites it calls
+<strong>lanes</strong>. Three of them were cited as evidence that the converter works:</p>
+<ul>
+<li>the <strong>compat lane</strong>, which converts real TypeScript projects (zod, effect, ts-pattern and
+others) and runs each project&#39;s own test suite on the result;</li>
+<li>the <strong>Bootstrap Canary</strong> (<code>src/use-cases/bootstrap.test.ts</code>, whose last section is titled
+&quot;True self-hosting&quot;), which converts the toolchain&#39;s own TypeScript source and runs it;</li>
+<li>the <strong>dogfood ratchet</strong>, which converts this repository&#39;s whole source tree.</li>
+</ul>
+<p>For most of the project&#39;s life, the compat lane, described as <strong>&quot;the most honest evidence the
+converter works that this repo has&quot;</strong>, was in the main evidence that <code>tsc</code> works. So was the
+Bootstrap Canary. Neither was lying; both were pointed at the wrong program.</p>
+<p>Nothing was broken in a way anyone could see. That is the point of writing it down.</p>
+<blockquote>
+<p><strong>Why a TypeScript evaluator should read this.</strong> The compatibility figures this project now
+quotes for zod, effect, ts-pattern and the rest measure TJS&#39;s own converter, and this page is
+the record of how we know that. Until 2026-08-29 the JavaScript in those runs came from
+TypeScript&#39;s compiler, so the numbers of that time said little about TJS. If you are deciding
+whether to trust a converter with your codebase, how its evidence failed and was repaired
+tells you more than the evidence alone.</p>
+</blockquote>
+<p>§1–§7 are the analysis. §8–§10 are a dated log of the repair and what was measured afterwards;
+the current figures are in §10.</p>
+<hr>
+<h2 id="1-what-happened">1. What happened</h2>
+<p><code>fromTS</code> had two branches:</p>
+<pre><code class="language-ts" data-highlighted><span class="token keyword">if</span> <span class="token punctuation">(</span>emitTJS<span class="token punctuation">)</span> <span class="token punctuation">{</span> tjsFunctions<span class="token punctuation">.</span><span class="token function">push</span><span class="token punctuation">(</span><span class="token function">transformFunctionToTJS</span><span class="token punctuation">(</span><span class="token operator">...</span><span class="token punctuation">)</span><span class="token punctuation">)</span> <span class="token punctuation">}</span>   <span class="token comment">// TS -> TJS</span>
+<span class="token keyword">else</span>         <span class="token punctuation">{</span> metadata<span class="token punctuation">[</span>funcName<span class="token punctuation">]</span> <span class="token operator">=</span> <span class="token function">extractFunctionMetadata</span><span class="token punctuation">(</span><span class="token operator">...</span><span class="token punctuation">)</span> <span class="token punctuation">}</span> <span class="token comment">// TS -> JS, via tsc</span>
+</code></pre>
+<p>The <code>else</code> side (call it the <strong>tsc branch</strong>) produced JavaScript with <strong><code>ts.transpileModule</code></strong>
+— TypeScript&#39;s own emitter, sitting beside ours — and stapled <code>fn.__tjs = {…}</code> onto the result.</p>
+<p>Two JavaScript emitters is a maintenance smell. That was the small half. The large half is
+that <strong>two of the three lanes we cited as evidence called the tsc branch</strong>: the compat lane
+and the Bootstrap Canary. Only the dogfood ratchet ran TS → TJS → JS through our own code.</p>
+<h2 id="2-timeline">2. Timeline</h2>
+<table>
+<thead>
+<tr>
+<th>event</th>
+<th>date</th>
+<th>time since the first commit</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>ts.transpileModule</code> enters the JS output path</td>
+<td>2026-01-09, <code>from-ts.ts</code>&#39;s first commit</td>
+<td>—</td>
+</tr>
+<tr>
+<td>compat lane created, <code>--full</code> (the real path) defaulting <strong>off</strong></td>
+<td>2026-03-30</td>
+<td>2.7 months later</td>
+</tr>
+<tr>
+<td>dogfood ratchet created — the first honest end-to-end lane</td>
+<td>2026-08-01</td>
+<td>6.7 months later</td>
+</tr>
+<tr>
+<td>a runner for all six compat scripts (<code>compat-all.ts</code>) added</td>
+<td>2026-08-28</td>
+<td>7.6 months later</td>
+</tr>
+<tr>
+<td>found and fixed (one path to JavaScript)</td>
+<td>2026-08-29</td>
+<td><strong>7.6 months</strong></td>
+</tr>
+</tbody></table>
+<p>Without <code>--full</code>, each compat script asked <code>fromTS</code> for JavaScript directly, which meant the
+tsc branch. With it, the script composed <code>fromTS</code> → <code>tjs</code>. The flag defaulted off from the
+compat lane&#39;s first commit, and nothing ever passed it: when <code>compat-all.ts</code> arrived it
+spawned every script with no arguments, and three of the six scripts never had the flag at
+all.</p>
+<h2 id="3-why-it-survived">3. Why it survived</h2>
+<p><strong>Because the tsc branch was load-bearing.</strong> It was the only side that collected type
+metadata — the TJS side returned no <code>types</code> at all. So anything that wanted types <em>and</em> a
+transpile was forced through TypeScript&#39;s emitter. Deleting it was impossible without first
+noticing that the two branches were not two renderings of one analysis but <strong>two separate
+programs that never both ran.</strong></p>
+<p>That is the generalizable shape: <em>a redundant path that has one capability the good path
+lacks is not redundant. It is a dependency.</em></p>
+<p><strong>And a comment said otherwise.</strong> The Bootstrap Canary read:</p>
+<pre><code class="language-ts" data-highlighted><span class="token comment">// Transpile with TJS</span>
+<span class="token keyword">const</span> result <span class="token operator">=</span> <span class="token function">fromTS</span><span class="token punctuation">(</span>source<span class="token punctuation">)</span>
+</code></pre>
+<p>That <code>fromTS</code> call, with no options, took the tsc branch, so the line under the comment ran
+<code>ts.transpileModule</code>.</p>
+<h2 id="4-what-it-cost">4. What it cost</h2>
+<p>Forcing every lane onto our own emitter turned 52 tests red. Those 52 collapsed to <strong>four</strong>
+defects, all previously invisible. Two more turned up a day later, once zod could be measured
+at all; §8.2 lists all six.</p>
+<p>In TJS a colon value is an <strong>example</strong>, not a type: <code>a: 0</code> means &quot;an integer, for example 0&quot;,
+and <code>0.0</code> is the example for a float. A return written <code>:!</code> is a type-only example: it is not
+run as a test. That is the syntax the converter emits, and the syntax these defects are about:</p>
+<ul>
+<li><strong>TJS could not parse an annotated generator</strong> (<code>function* f():! 0.0</code>) — the function matcher
+did not admit the <code>*</code>, and once it did, the <code>*</code> was dropped while rebuilding the header, so
+every <code>yield</code> became a reserved word.</li>
+<li><strong>TJS could not parse a destructured parameter with an inline type</strong>
+(<code>function f({ a, b }: { a: 0, b: 0 })</code>) — it matched as one pattern, so the colon-shorthand
+rewrite ran <em>inside the type</em>.</li>
+<li><strong>An optional parameter converted to a required one.</strong> <code>excited?: boolean</code> became
+<code>excited: boolean | undefined</code>, which preserves the type but is required — and the emitted
+<code>__tjs</code> said <code>required: true</code> while <code>fromTS</code>&#39;s own metadata said <code>required: false</code>.</li>
+<li><strong>Interface members of unresolvable type emitted <code>any</code>.</strong> A default for an optional object
+parameter must be made of literal values (TJS builds the merge of defaults from the
+declaration, so a default it cannot copy as data is a compile error), and <code>any</code> is not one.
+Such a parameter was therefore rejected at <strong>graduation</strong>, the step that turns a converted
+file into native TJS by removing its JS-semantics annotation.</li>
+</ul>
+<p><strong>The converter was producing TJS that TJS could not read</strong>, and no lane could see it, because
+the lane that exercised the converter&#39;s output never fed it to our parser.</p>
+<p>Re-running the compat lane on the real path found <strong>15 files that failed to transpile across
+five real codebases</strong> (zod could not be measured yet), in two classes: declaration-merging
+name collisions, and TS overloads our polymorphic dispatch reads as ambiguous. The old
+numbers — ts-pattern 453/453 upstream tests passed, kysely 303/303 files transpiled, effect
+363/363 files transpiled — measured <code>tsc</code>. (§8.3 is a different and wider measurement: every
+file of six projects, zod included.)</p>
+<h2 id="5-why-the-gap-stayed-small">5. Why the gap stayed small</h2>
+<p>Despite nearly eight months unseen, only six defects (§8.2) had piled up between what the lanes
+measured and what was true. Two things kept the gap small:</p>
+<ol>
+<li><strong>Only half the pipeline had a bypass.</strong> TS → TJS was never shortcut — the CLI <code>convert</code> and
+the playground always used it. Only TJS → JS had the shortcut.</li>
+<li><strong>The dogfood ratchet applied real pressure</strong> for its four weeks of life, driving our whole
+source through TS → TJS → JS. A ratchet here is a minimum pass count that may only go up;
+its floor, the number of this repo&#39;s source files that must convert, compile and graduate,
+rose from 95 to 106.</li>
+</ol>
+<p>But the sharp version, in files containing the shape (as counted on 2026-08-30; the
+generator figure for our own source was an estimate, not an exact count):</p>
+<pre><code class="language-text" data-highlighted>                                    our source   compat corpora
+destructured param w/ inline type        0             6
+annotated generators                    ~2             1
+</code></pre>
+<p><strong>The honest lane had a narrow corpus; the broad corpus was on the dishonest lane.</strong> The
+dogfood ratchet could never have found the destructuring bug — our own code does not contain
+the shape. radash and effect do. Coverage and honesty were inversely distributed, which is
+worse than either gap alone and invisible from inside either one.</p>
+<h2 id="6-lessons">6. Lessons</h2>
+<p>Ordered by how transferable they are.</p>
+<ol>
+<li><strong>Name the program under test.</strong> A lane that runs someone else&#39;s implementation measures
+theirs. &quot;Does the converter work?&quot; and &quot;does <code>tsc</code> work?&quot; have different answers and looked
+identical for nearly eight months.</li>
+<li><strong>A redundant path with a unique capability is a dependency.</strong> The tsc branch survived
+because it was the only source of type metadata. Look for what the &quot;obsolete&quot; path can do
+that the good one cannot; that is what is keeping it alive.</li>
+<li><strong>The default is the only configuration that matters.</strong> <code>--full</code> existed, worked, and was
+never once passed. An option that must be remembered will be forgotten; make the honest
+path the only path.</li>
+<li><strong>A comment is not a control.</strong> <code>// Transpile with TJS</code> sat directly above a call to <code>tsc</code>
+and was read by everyone who touched that file.</li>
+<li><strong>Green that cannot go red is not a signal.</strong> Even after the fix, <code>compat-all</code> printed
+<code>5 passed, 0 failed</code> while superstruct ran <em>zero</em> tests and ts-pattern failed on source that
+never transpiled. The scripts exit 0 regardless. Before quoting a number, check what would
+have to happen for it to fall.</li>
+<li><strong>Ask what the honest lane&#39;s corpus contains.</strong> Full marks on a corpus that lacks the shape
+is not evidence about the shape.</li>
+<li><strong>When you cannot tell a converter defect from a language defect, you will blame the
+language.</strong> During the fix, the agent doing it (an AI coding assistant) claimed a language
+bug three times — &quot;optional object parameters are not writable in TJS&quot;. The spec,
+<code>docs/dictionary-defaults.md</code>, had settled it a month earlier: whether a parameter is
+required belongs to the parameter, not its members, so <code>(opts: {…})</code> is required and
+<code>(opts = {…})</code> is optional with every member defaulted. The language was correct every
+time; every failure was the converter emitting something the spec already forbade. <em>Read
+the spec before diagnosing, not after someone points at it.</em></li>
+</ol>
+<h2 id="7-what-now-enforces-this">7. What now enforces this</h2>
+<ul>
+<li><strong><code>src/no-ts-emitter.test.ts</code></strong> — <code>fromTS</code> must refuse to emit JavaScript (with a control
+proving the composed path works), and only <code>from-ts.ts</code> may call <code>ts.transpileModule</code> at all.
+The remaining call sites, where <code>tsc</code> still strips types from function <em>bodies</em>, are a
+<strong>ratchet that may only go down</strong>: the count may not exceed a ceiling (currently 1), and a
+promote-check fails when the count drops below the ceiling, so the ceiling has to be
+lowered with it. That dependency is real, and shrinking it to zero means writing our own
+TypeScript statement stripper.</li>
+<li><strong>One path.</strong> <code>fromTS</code> does TS → TJS; <code>tjs</code> does TJS → JS; callers compose them, so the route
+is visible at the call site. <code>emitTJS: false</code> throws and names the replacement.</li>
+<li><strong>All six compat scripts</strong> run the real path, with no flag to get it wrong.</li>
+<li>The Bootstrap Canary genuinely self-hosts, and its comment is true.</li>
+</ul>
+<p>What a caller writes now:</p>
+<pre><code class="language-javascript" data-highlighted><span class="token keyword">import</span> <span class="token punctuation">{</span> fromTS <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'tjs-lang/lang/from-ts'</span>
+<span class="token keyword">import</span> <span class="token punctuation">{</span> tjs <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'tjs-lang/lang'</span>
+
+<span class="token keyword">const</span> ts <span class="token operator">=</span> <span class="token string">'function add(a: number, b: number): number { return a + b }'</span>
+<span class="token keyword">const</span> tjsSource <span class="token operator">=</span> <span class="token function">fromTS</span><span class="token punctuation">(</span>ts<span class="token punctuation">)</span><span class="token punctuation">.</span>code
+<span class="token comment">// /* tjs &lt;- input.ts */</span>
+<span class="token comment">// …</span>
+<span class="token comment">// function add(a: number, b: number):! number { … }</span>
+<span class="token keyword">const</span> js <span class="token operator">=</span> <span class="token function">tjs</span><span class="token punctuation">(</span>tjsSource<span class="token punctuation">)</span><span class="token punctuation">.</span>code
+
+<span class="token function">fromTS</span><span class="token punctuation">(</span>ts<span class="token punctuation">,</span> <span class="token punctuation">{</span> <span class="token literal-property property">emitTJS</span><span class="token operator">:</span> <span class="token boolean">false</span> <span class="token punctuation">}</span><span class="token punctuation">)</span>
+<span class="token comment">// throws: fromTS no longer emits JavaScript — it emits TJS. Compose the two steps: …</span>
+</code></pre>
+<p>The conversion changes less than it looks. TJS accepts bare type names such as <code>number</code>, so
+the parameters survive as written. The return becomes <code>:! number</code>, a type-only example,
+because a TypeScript return type is not a worked example to test. And the
+<code>/* tjs &lt;- input.ts */</code> header marks the file as converted, which means it keeps JavaScript
+semantics: no input validation unless you opt in (<code>/* @tjs TjsStrict */</code>) or graduate it.</p>
+<h2 id="8-remediation">8. Remediation</h2>
+<p>Recorded as it happened, because &quot;we fixed it&quot; is the part that rots first.</p>
+<h3 id="81-the-pipeline-had-multiplied-not-just-drifted">8.1 The pipeline had multiplied, not just drifted</h3>
+<p>The regression was not only wrong, it was <strong>more work to be more wrong</strong>. Three duplicated
+paths, each a place for the two halves to disagree:</p>
+<table>
+<thead>
+<tr>
+<th>duplicate</th>
+<th>resolution</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>two JavaScript emitters (<code>ts.transpileModule</code> beside ours)</td>
+<td>deleted; <code>fromTS</code> does TS → TJS, <code>tjs</code> does TJS → JS, callers compose</td>
+</tr>
+<tr>
+<td>two metadata stories (only the tsc branch returned <code>types</code>)</td>
+<td>metadata extraction is unconditional; the TJS path returns <code>types</code> and <code>classes</code></td>
+</tr>
+<tr>
+<td>two model-selection implementations (<code>demo/src/capabilities.ts</code> beside the batteries&#39; audit)</td>
+<td><strong>still duplicated</strong> — see §9</td>
+</tr>
+</tbody></table>
+<p>The principle that keeps falling out: <em>we do not convert TS to JS. We convert TS to TJS.</em>
+Everything downstream of that is one path. The browser entry (<code>browser-from-ts.ts</code>) needed no
+change — it delegates to <code>fromTS</code>, so it inherited TS → TJS and can no longer emit JS even by
+accident. The TS playground (<code>demo/src/ts-playground.ts</code>) already composed correctly.</p>
+<h3 id="82-what-the-honest-lanes-then-found">8.2 What the honest lanes then found</h3>
+<p>Each of these is the same shape — <strong>valid input the converter produces and the language could
+not read</strong> — and each was invisible while <code>tsc</code> did the emitting. The first four are the
+defects behind the 52 red tests in §4; the last two appeared on 2026-08-30, once zod could be
+measured.</p>
+<table>
+<thead>
+<tr>
+<th>defect</th>
+<th>found by</th>
+<th>why it hid</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>annotated generators (<code>function* f():! 0.0</code>) unparseable</td>
+<td>the 52 red tests</td>
+<td>our parser never saw converter output</td>
+</tr>
+<tr>
+<td>destructured param with an inline type unparseable</td>
+<td>the 52 red tests</td>
+<td>ditto</td>
+</tr>
+<tr>
+<td>optional param converted to a <em>required</em> one</td>
+<td>the 52 red tests</td>
+<td>metadata came from the extractor, JS came from tsc — they never had to agree</td>
+</tr>
+<tr>
+<td>interface members of unresolvable type emitted <code>any</code></td>
+<td>the 52 red tests</td>
+<td>rejected only at graduation, which nothing ran</td>
+</tr>
+<tr>
+<td><code>$</code> rejected in every declaration name</td>
+<td>the corpus probe (§8.3)</td>
+<td>zod names its internals <code>$ZodType</code>; the whole target was unmeasurable</td>
+</tr>
+<tr>
+<td>interface + const of the same name collided</td>
+<td>the corpus probe (§8.3)</td>
+<td>the guard existed for type <em>aliases</em> and was never applied to interfaces</td>
+</tr>
+</tbody></table>
+<p>The last two are worth separating: they are not new rules, they are <strong>existing rules that were
+never applied to the neighbouring case</strong>. Look for the sibling site.</p>
+<h3 id="83-the-corpus-measured-honestly">8.3 The corpus, measured honestly</h3>
+<p>The first honest measurement, from 2026-08-30: files that convert <strong>and</strong> parse, across six
+real TypeScript projects. This probe did not cover whole trees. Four projects show exactly 150
+files and the total is 634, against 1973 files in the full scan of §10, so it was sampled (most
+likely capped at 150 files per project; the probe itself was not committed) and 89% is a figure
+over that sample.</p>
+<table>
+<thead>
+<tr>
+<th>project</th>
+<th>files that convert and parse</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>effect</td>
+<td>97/150 (65%)</td>
+</tr>
+<tr>
+<td>kysely</td>
+<td>148/150 (99%)</td>
+</tr>
+<tr>
+<td>radash</td>
+<td>8/10 (80%)</td>
+</tr>
+<tr>
+<td>superstruct</td>
+<td>150/150 (100%)</td>
+</tr>
+<tr>
+<td>ts-pattern</td>
+<td>22/24 (92%)</td>
+</tr>
+<tr>
+<td><strong>zod</strong></td>
+<td><strong>138/150 (92%)</strong> — previously unmeasurable</td>
+</tr>
+<tr>
+<td><strong>total</strong></td>
+<td><strong>563/634 (89%)</strong></td>
+</tr>
+</tbody></table>
+<p>That leaves 71 failing files. The causes recorded at the time account for 70 of them: 57
+parse, 10 ambiguous-overload, 3 already-declared. The record does not give a cause for the
+71st. <code>effect</code> is the laggard, dominated by <code>class X extends Schema.Class&lt;X&gt;(&quot;X&quot;)({…})</code> — a
+class extending a call expression with type arguments.</p>
+<p><strong>Do not compare these to the old numbers.</strong> ts-pattern 453/453 counted upstream tests passed
+and kysely 303/303 counted files transpiled, and both measured <code>tsc</code>. This table counts files
+that our converter turns into JavaScript that parses. 89% is the first figure this project has
+published about its own converter. §10 records where it went next.</p>
+<h3 id="84-a-probe-that-failed-open-again">8.4 A probe that failed open, again</h3>
+<p>The first version of the corpus probe printed <code>0/0 files (100%)</code> for every target — its <code>find</code>
+excluded <code>*test*</code>, which matched the <code>.compat-tests</code> directory itself. It read as a clean pass.
+Fixed by making an empty file list print <code>NO FILES — probe broken, not a pass</code>. That makes three
+measurements on this page that failed silently in the passing direction, after <code>--full</code>
+defaulting off (§2) and <code>compat-all</code> reporting <code>5 passed</code> while superstruct ran zero tests
+(lesson 5). Assume it of every new probe until shown otherwise.</p>
+<h2 id="9-still-open">9. Still open</h2>
+<p>Updated 2026-11-06. Each item as it was left in §8, and where it stands now.</p>
+<ul>
+<li><strong>The lane verdict (lesson 5).</strong> <em>Closed.</em> <code>scripts/compat-all.ts</code> runs every compat
+script, prints a table, and exits non-zero if any target fails. An unmet prerequisite
+(zod needs <code>pnpm</code>) is reported as a skip, not a failure, because it says nothing about the
+converter. Each script also fails when its own transpile step fails, and the vitest-based
+scripts fail on a suite that did not load, not only on failed tests.</li>
+<li><strong>The two compat failure classes, and <code>superstruct src/utils.ts:188</code></strong> (a one-off
+<code>Unexpected token</code> parse failure in the compat lane, never diagnosed at the time). <em>Closed.</em>
+The per-file scan reached 1973/1973 on 2026-09-02 (§10).</li>
+<li><strong>The <code>ts.transpileModule</code> body-stripper ratchet, down to zero.</strong> <em>Open.</em> One call site
+remains, inside the TS → TJS step, where <code>tsc</code> strips type annotations from function
+bodies. <code>src/no-ts-emitter.test.ts</code> holds it at a ceiling of 1. Reaching zero needs our own
+TypeScript statement stripper.</li>
+<li><strong>Two model-selection implementations</strong> (§8.1). <em>Partly open.</em> The demo&#39;s vision probe now
+uses the batteries&#39; shared <code>checkVision</code>; its chat-model resolution in
+<code>demo/src/capabilities.ts</code> is still its own.</li>
+</ul>
+<h2 id="10-since-then">10. Since then</h2>
+<p>Recorded so the figures in §8.3 are not read as current. Both lanes below run before every
+release, as part of the suite <code>bun run release:ready</code> runs locally and attests; they do not
+run on every commit or in CI. The figures are the last full runs as of their dates.</p>
+<p><strong>Every file converts and parses.</strong> <code>bun run test:compat-scan</code> (<code>scripts/compat-scan.ts</code>) runs
+every non-test, non-declaration <code>.ts</code> source file in the six cloned projects (skipping
+<code>tests/</code>, <code>dist/</code> and <code>node_modules/</code>) through TS → TJS → JS and checks that the result
+parses. It is a ratchet in both directions: a file that newly fails is a regression, and a
+file on its known-failure list that starts passing must be removed from the list. On
+2026-09-02 it reached 1973/1973 files across the whole corpus and the known-failure list
+became empty. Files over 400KB are skipped and named in the output, because the preprocessor
+is quadratic in file size and hangs on them rather than failing. A skip that reads as a pass
+is the failure this page is about, so the scan says so.</p>
+<p><strong>The projects&#39; own test suites pass on the converted code.</strong> <code>bun run test:compat</code> clones each
+project, converts it with <code>fromTS</code> and <code>tjs</code>, and runs that project&#39;s test suite against the
+result. The last full run, on 2026-09-25:</p>
+<table>
+<thead>
+<tr>
+<th>project</th>
+<th>result</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>zod</td>
+<td>1959/1959 upstream tests, its first real run</td>
+</tr>
+<tr>
+<td>ts-pattern</td>
+<td>453/453 upstream tests</td>
+</tr>
+<tr>
+<td>superstruct</td>
+<td>225/225 upstream tests</td>
+</tr>
+<tr>
+<td>radash</td>
+<td>340/340 upstream tests; 47 tests excluded: radash&#39;s own suite has broken fake timers under the vitest shim, and the harness subtracts only failures with that error message</td>
+</tr>
+<tr>
+<td>effect</td>
+<td>transpiles only: every source file converts; the lane does not run effect&#39;s tests (that needs <code>--test</code> and <code>pnpm</code>), and the run did not record a file count</td>
+</tr>
+<tr>
+<td>kysely</td>
+<td>transpiles only: 395/395 files; its tests need a database and are not run</td>
+</tr>
+</tbody></table>
+<p>Two of these deserve a note. zod&#39;s first &quot;pass&quot; was not one: 105 of its suites failed to load,
+and a suite that cannot load has no failed tests, so the harness counted it as green. That is
+lesson 5 again, and it is why every vitest harness now fails on a failed suite. And
+ts-pattern 453/453 is the same number §4 dismissed. Then it measured <code>tsc</code>; now it measures
+our converter.</p>
+
+  </article>
+  <nav class="doc-nav" aria-label="Documentation">
+  <ul>
+    <li><a class="doc-link" href="../">TJS Platform</a></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-learn-to-program" aria-label="Learn to Program"></button><a class="doc-link" href="../learn-to-program/">Learn to Program</a></div>
+    <ul id="tosi-nav-learn-to-program">
+      <li><a class="doc-link" href="../how-this-book-works/">How This Book Works</a></li>
+      <li><a class="doc-link" href="../hello-screen/">Hello, Screen</a></li>
+      <li><a class="doc-link" href="../values-and-names/">Values and Names</a></li>
+      <li><a class="doc-link" href="../functions/">Functions</a></li>
+      <li><a class="doc-link" href="../checking-your-work/">Checking Your Work</a></li>
+      <li><a class="doc-link" href="../decisions/">Decisions</a></li>
+      <li><a class="doc-link" href="../repetition/">Repetition</a></li>
+      <li><a class="doc-link" href="../lists/">Lists</a></li>
+      <li><a class="doc-link" href="../things-with-parts/">Things with Parts</a></li>
+      <li><a class="doc-link" href="../responding-to-the-reader/">Responding to the Reader</a></li>
+      <li><a class="doc-link" href="../when-things-go-wrong/">When Things Go Wrong</a></li>
+      <li><a class="doc-link" href="../things-that-take-time/">Things That Take Time</a></li>
+      <li><a class="doc-link" href="../a-calculator/">A Calculator</a></li>
+      <li><a class="doc-link" href="../recursion/">Recursion</a></li>
+      <li><a class="doc-link" href="../time-and-events/">Time and Events</a></li>
+      <li><a class="doc-link" href="../tetris/">Tetris</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs" aria-label="TJS: Typed JavaScript"></button><a class="doc-link" href="../tjs/">TJS: Typed JavaScript</a></div>
+    <ul id="tosi-nav-tjs">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-examples" aria-label="TJS Interactive Examples"></button><a class="doc-link" href="../tjs-examples/">TJS Interactive Examples</a></div>
+      <ul id="tosi-nav-tjs-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-featured" aria-label="Featured"></button><a class="doc-link" href="../tjs-featured/">Featured</a></div>
+        <ul id="tosi-nav-tjs-featured">
+          <li><a class="doc-link" href="../wasm-starfield/">Starfield</a></li>
+          <li><a class="doc-link" href="../tjs-grammar-demo/">TJS Grammar Reference</a></li>
+          <li><a class="doc-link" href="../wasm-vector-search/">Vector Search Benchmark</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-basics" aria-label="Basics"></button><a class="doc-link" href="../tjs-basics/">Basics</a></div>
+        <ul id="tosi-nav-tjs-basics">
+          <li><a class="doc-link" href="../hello-tjs/">Hello TJS</a></li>
+          <li><a class="doc-link" href="../required-vs-optional/">Required vs Optional</a></li>
+          <li><a class="doc-link" href="../object-types/">Object Types</a></li>
+          <li><a class="doc-link" href="../array-types/">Array Types</a></li>
+          <li><a class="doc-link" href="../given-dispatch/">Control Flow: given</a></li>
+          <li><a class="doc-link" href="../dictionary-defaults-example/">Dictionary Defaults</a></li>
+          <li><a class="doc-link" href="../const-and-bang/">const! and Bang Access</a></li>
+          <li><a class="doc-link" href="../honest-equality/">Honest Equality</a></li>
+          <li><a class="doc-link" href="../polymorphic-functions/">Polymorphic Functions</a></li>
+          <li><a class="doc-link" href="../js-footgun-fixes/">JS Footgun Fixes</a></li>
+          <li><a class="doc-link" href="../polymorphic-constructors/">Polymorphic Constructors</a></li>
+          <li><a class="doc-link" href="../safety-validation/">Safety &amp; Validation</a></li>
+          <li><a class="doc-link" href="../better-classes/">Better Classes</a></li>
+          <li><a class="doc-link" href="../local-extensions/">Local Class Extensions</a></li>
+          <li><a class="doc-link" href="../safer-code/">What .tjs Refuses</a></li>
+          <li><a class="doc-link" href="../built-in-types/">Built-in Types and Dates</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-patterns" aria-label="Patterns"></button><a class="doc-link" href="../tjs-patterns/">Patterns</a></div>
+        <ul id="tosi-nav-tjs-patterns">
+          <li><a class="doc-link" href="../running-tjs/">Running TJS: Files, the CLI and Bundlers</a></li>
+          <li><a class="doc-link" href="../higher-order-functions/">Higher-Order Functions</a></li>
+          <li><a class="doc-link" href="../async-functions/">Async Functions</a></li>
+          <li><a class="doc-link" href="../error-handling/">Error Handling</a></li>
+          <li><a class="doc-link" href="../error-history/">Flight Recorder</a></li>
+          <li><a class="doc-link" href="../schema-validation/">Types at Runtime</a></li>
+          <li><a class="doc-link" href="../date-formatting-with-import/">Date Formatting (with import)</a></li>
+          <li><a class="doc-link" href="../local-module-imports/">Local Module Imports</a></li>
+          <li><a class="doc-link" href="../lodash-utilities-with-import/">Lodash Utilities (with import)</a></li>
+          <li><a class="doc-link" href="../wasm-basics/">Inline WASM</a></li>
+          <li><a class="doc-link" href="../wasm-simd/">WASM SIMD</a></li>
+          <li><a class="doc-link" href="../wasm-memory/">WASM Memory</a></li>
+          <li><a class="doc-link" href="../wasm-functions/">WASM Functions (reusable kernels)</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-advanced" aria-label="Advanced"></button><a class="doc-link" href="../tjs-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-tjs-advanced">
+          <li><a class="doc-link" href="../the-universal-endpoint/">The Universal Endpoint</a></li>
+          <li><a class="doc-link" href="../inline-tests-test-private-functions/">Inline Tests: Test Private Functions</a></li>
+          <li><a class="doc-link" href="../predicate-types/">Predicate Types</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-fullstack" aria-label="Full Stack"></button><a class="doc-link" href="../tjs-fullstack/">Full Stack</a></div>
+        <ul id="tosi-nav-tjs-fullstack">
+          <li><a class="doc-link" href="../full-stack-demo-user-service/">Full-Stack Demo: User Service</a></li>
+          <li><a class="doc-link" href="../full-stack-demo-client-app/">Full-Stack Demo: Client App</a></li>
+          <li><a class="doc-link" href="../full-stack-demo-todo-api/">Full-Stack Demo: Todo API</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-unbundled" aria-label="Unbundled"></button><a class="doc-link" href="../tjs-unbundled/">Unbundled</a></div>
+        <ul id="tosi-nav-tjs-unbundled">
+          <li><a class="doc-link" href="../react-todo-comparison/">React Todo (Comparison)</a></li>
+          <li><a class="doc-link" href="../tosijs-todo/">tosijs Todo App</a></li>
+          <li><a class="doc-link" href="../cdn-hints/">CDN Hints (overriding the default)</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-wasmlib" aria-label="WASM Libraries"></button><a class="doc-link" href="../tjs-wasmlib/">WASM Libraries</a></div>
+        <ul id="tosi-nav-tjs-wasmlib">
+          <li><a class="doc-link" href="../wasm-library-author/">WASM Library: SIMD Linalg</a></li>
+          <li><a class="doc-link" href="../wasm-library-consumer/">Using a WASM Library</a></li>
+        </ul></li>
+      </ul></li>
+      <li><a class="doc-link" href="../DOCS-TJS/">TJS: Typed JavaScript</a></li>
+      <li><a class="doc-link" href="../TJS-FOR-JS/">TJS for JavaScript Programmers</a></li>
+      <li><a class="doc-link" href="../footguns/">JS Footguns That TJS Quietly Fixes</a></li>
+      <li><a class="doc-link" href="../DOCS-WASM/">WASM in TJS</a></li>
+      <li><a class="doc-link" href="../WASM-QUICKSTART/">WASM Quick Start</a></li>
+      <li><a class="doc-link" href="../playground-imports/">Import Resolver</a></li>
+      <li><a class="doc-link" href="../tosijs-schema/">Context: Working with tosijs-schema</a></li>
+      <li><a class="doc-link" href="../performance/">TJS Performance Guide</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs" aria-label="AJS: Code That Travels to Data"></button><a class="doc-link" href="../ajs/">AJS: Code That Travels to Data</a></div>
+    <ul id="tosi-nav-ajs">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-writing-agents" aria-label="Writing Agents"></button><a class="doc-link" href="../writing-agents/">Writing Agents</a></div>
+      <ul id="tosi-nav-writing-agents">
+        <li><a class="doc-link" href="../ajs-first-agent/">A First Agent</a></li>
+        <li><a class="doc-link" href="../ajs-values/">Values and Expressions</a></li>
+        <li><a class="doc-link" href="../ajs-calling-atoms/">Calling Atoms</a></li>
+        <li><a class="doc-link" href="../ajs-control-flow/">Decisions, Loops and Helpers</a></li>
+        <li><a class="doc-link" href="../ajs-errors/">When Things Fail</a></li>
+        <li><a class="doc-link" href="../ajs-contracts/">Contracts</a></li>
+        <li><a class="doc-link" href="../ajs-limits/">Limits</a></li>
+      </ul></li>
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-examples" aria-label="AJS Examples"></button><a class="doc-link" href="../ajs-examples/">AJS Examples</a></div>
+      <ul id="tosi-nav-ajs-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-featured" aria-label="Start Here: Two AJS Examples"></button><a class="doc-link" href="../ajs-featured/">Start Here: Two AJS Examples</a></div>
+        <ul id="tosi-nav-ajs-featured">
+          <li><a class="doc-link" href="../llm-api-data/">LLM + API Data</a></li>
+          <li><a class="doc-link" href="../fuel-limits/">Fuel Limits</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-basics" aria-label="Basics"></button><a class="doc-link" href="../ajs-basics/">Basics</a></div>
+        <ul id="tosi-nav-ajs-basics">
+          <li><a class="doc-link" href="../hello-world/">Hello World</a></li>
+          <li><a class="doc-link" href="../math-operations/">Math Operations</a></li>
+          <li><a class="doc-link" href="../conditional-logic/">Conditional Logic</a></li>
+          <li><a class="doc-link" href="../loop-filter/">Loop &amp; Filter</a></li>
+          <li><a class="doc-link" href="../string-processing/">String Processing</a></li>
+          <li><a class="doc-link" href="../json-processing/">JSON Processing</a></li>
+          <li><a class="doc-link" href="../ajs-error-handling/">Error Handling</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-api" aria-label="Agents that call APIs"></button><a class="doc-link" href="../ajs-api/">Agents that call APIs</a></div>
+        <ul id="tosi-nav-ajs-api">
+          <li><a class="doc-link" href="../weather-api/">Weather API</a></li>
+          <li><a class="doc-link" href="../itunes-search/">iTunes Search</a></li>
+          <li><a class="doc-link" href="../github-repos/">GitHub Repos</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-llm" aria-label="LLMs"></button><a class="doc-link" href="../ajs-llm/">LLMs</a></div>
+        <ul id="tosi-nav-ajs-llm">
+          <li><a class="doc-link" href="../llm-chat/">LLM Chat</a></li>
+          <li><a class="doc-link" href="../llm-summarizer/">LLM Summarizer</a></li>
+          <li><a class="doc-link" href="../llm-structured-output/">LLM Structured Output</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-advanced" aria-label="Advanced"></button><a class="doc-link" href="../ajs-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-ajs-advanced">
+          <li><a class="doc-link" href="../llm-with-tool/">LLM with Tool</a></li>
+          <li><a class="doc-link" href="../multi-agent-pipeline/">Multi-Agent Pipeline</a></li>
+          <li><a class="doc-link" href="../vision-ocr/">Vision: OCR</a></li>
+          <li><a class="doc-link" href="../vision-classification/">Vision: Classification</a></li>
+          <li><a class="doc-link" href="../llm-code-solver/">LLM Code Solver</a></li>
+          <li><a class="doc-link" href="../llm-code-generator/">LLM Code Generator</a></li>
+        </ul></li>
+      </ul></li>
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-embedding-the-vm" aria-label="Embedding the VM"></button><a class="doc-link" href="../embedding-the-vm/">Embedding the VM</a></div>
+      <ul id="tosi-nav-embedding-the-vm">
+        <li><a class="doc-link" href="../ajs-host/">Embedding the AJS VM</a></li>
+        <li><a class="doc-link" href="../ajs-capabilities/">Capabilities and Custom Atoms</a></li>
+        <li><a class="doc-link" href="../safe-eval/">Safe Eval</a></li>
+        <li><a class="doc-link" href="../ajs-sandbox/">The Sandbox</a></li>
+      </ul></li>
+      <li><a class="doc-link" href="../vm-budgets/">VM budgets: fuel, memory and boundary limits</a></li>
+      <li><a class="doc-link" href="../ajs-native-vm/">AJS Native VM (Rust → wasm): the planned 1.0 VM</a></li>
+      <li><a class="doc-link" href="../pattern/">Pattern: the planned replacement for regex in AJS</a></li>
+      <li><a class="doc-link" href="../universal-endpoint/">The universal endpoint: isomorphic atoms, one security model</a></li>
+      <li><a class="doc-link" href="../runtime/">seq (Sequence)</a></li>
+      <li><a class="doc-link" href="../ajs-llm-prompt/">AJS LLM System Prompt</a></li>
+      <li><a class="doc-link" href="../index/">Store Module</a></li>
+      <li><a class="doc-link" href="../patterns/">AJS Patterns</a></li>
+      <li><a class="doc-link" href="../interface/">Store Interface</a></li>
+      <li><a class="doc-link" href="../memory/">In-Memory Store</a></li>
+      <li><a class="doc-link" href="../indexeddb/">IndexedDB Store</a></li>
+      <li><a class="doc-link" href="../ajs-lean-spec/">A Lean 4 specification of the AJS VM</a></li>
+      <li><a class="doc-link" href="../CONTEXT/">The AJS VM: Technical Context</a></li>
+      <li><a class="doc-link" href="../DOCS-AJS/">The AJS Language</a></li>
+      <li><a class="doc-link" href="../ajs-atoms/">Atom Reference</a></li>
+      <li><a class="doc-link" href="../mlx-setup/">Local models with MLX</a></li>
+      <li><a class="doc-link" href="../lm-studio-setup/">Running a local model (LM Studio)</a></li>
+    </ul></li>
+    <li class="nav-branch -open"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="true" aria-controls="tosi-nav-typescript-good-bad-ugly" aria-label="TypeScript: The Good, the Bad, and the Ugly"></button><a class="doc-link" href="../typescript-good-bad-ugly/">TypeScript: The Good, the Bad, and the Ugly</a></div>
+    <ul id="tosi-nav-typescript-good-bad-ugly">
+      <li><a class="doc-link" href="../tjs-vs-typescript/">TJS vs TypeScript vs JavaScript</a></li>
+      <li><a class="doc-link" href="../generic-dts-design/">Generic .d.ts Emission: Design Notes</a></li>
+      <li><a class="doc-link current" href="../postmortem-ts-emitter/" aria-current="page">Post-mortem: we spent nearly eight months testing TypeScript's compiler</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-TJS-FOR-TS" aria-label="TJS for TypeScript Programmers"></button><a class="doc-link" href="../TJS-FOR-TS/">TJS for TypeScript Programmers</a></div>
+    <ul id="tosi-nav-TJS-FOR-TS">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-examples" aria-label="TypeScript Examples"></button><a class="doc-link" href="../ts-examples/">TypeScript Examples</a></div>
+      <ul id="tosi-nav-ts-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-intro" aria-label="Introduction"></button><a class="doc-link" href="../ts-intro/">Introduction</a></div>
+        <ul id="tosi-nav-ts-intro">
+          <li><a class="doc-link" href="../ts-hello-typescript/">Hello TypeScript</a></li>
+          <li><a class="doc-link" href="../ts-multiple-functions/">Multiple Functions</a></li>
+          <li><a class="doc-link" href="../ts-type-transformation/">Type Transformation</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-validation" aria-label="Validation"></button><a class="doc-link" href="../ts-validation/">Validation</a></div>
+        <ul id="tosi-nav-ts-validation">
+          <li><a class="doc-link" href="../ts-runtime-validation/">Runtime Validation</a></li>
+          <li><a class="doc-link" href="../ts-object-validation/">Object Validation</a></li>
+          <li><a class="doc-link" href="../ts-optional-parameters/">Optional Parameters</a></li>
+          <li><a class="doc-link" href="../ts-embedded-tests/">Embedded Tests</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-patterns" aria-label="Patterns"></button><a class="doc-link" href="../ts-patterns/">Patterns</a></div>
+        <ul id="tosi-nav-ts-patterns">
+          <li><a class="doc-link" href="../ts-array-operations/">Arrays: Checking Every Element</a></li>
+          <li><a class="doc-link" href="../ts-nested-objects/">Nested Objects</a></li>
+          <li><a class="doc-link" href="../ts-union-types/">Union Types</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-advanced" aria-label="Advanced"></button><a class="doc-link" href="../ts-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-ts-advanced">
+          <li><a class="doc-link" href="../ts-generic-functions/">Generic Functions</a></li>
+          <li><a class="doc-link" href="../ts-async-functions/">Async Functions</a></li>
+          <li><a class="doc-link" href="../ts-classes/">Classes</a></li>
+          <li><a class="doc-link" href="../ts-the-full-picture/">The Full Picture: an order handler end to end</a></li>
+        </ul></li>
+      </ul></li>
+      <li><a class="doc-link" href="../ts-converting-a-project/">Converting a TypeScript Project</a></li>
+      <li><a class="doc-link" href="../ts-json-boundary/">Validating JSON at the Boundary</a></li>
+      <li><a class="doc-link" href="../ts-publishing-a-library/">Publishing a TJS Library to TypeScript</a></li>
+      <li><a class="doc-link" href="../ts-from-zod/">Replacing Zod, io-ts and Ajv</a></li>
+      <li><a class="doc-link" href="../ts-build-and-tooling/">Build, CI and Editors</a></li>
+      <li><a class="doc-link" href="../going-back/">Going Back</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-the-tjs-language" aria-label="The TJS Language"></button><a class="doc-link" href="../the-tjs-language/">The TJS Language</a></div>
+    <ul id="tosi-nav-the-tjs-language">
+      <li><a class="doc-link" href="../why-tjs/">Why TJS</a></li>
+      <li><a class="doc-link" href="../declarations/">Declarations</a></li>
+      <li><a class="doc-link" href="../dictionary-defaults/">Dictionary Defaults</a></li>
+      <li><a class="doc-link" href="../type-identity/">Type identity: who answers "does this value satisfy this type?"</a></li>
+      <li><a class="doc-link" href="../runtime-fusion/">Runtime fusion: what may be shared between TJS modules, and what may not</a></li>
+      <li><a class="doc-link" href="../type-system-north-star/">North star: JSON-Schema + predicates as the single source of truth for types</a></li>
+      <li><a class="doc-link" href="../shared-runtime/">One runtime for many TJS libraries (proposed spike, after 1.0)</a></li>
+      <li><a class="doc-link" href="../predicate-source-format/">The $predicate Source Format</a></li>
+      <li><a class="doc-link" href="../function-predicate-design/">FunctionPredicate: Design Notes</a></li>
+      <li><a class="doc-link" href="../case-study-switch/">Case study: fixing switch</a></li>
+      <li><a class="doc-link" href="../types-by-example/">Types by Example</a></li>
+      <li><a class="doc-link" href="../parser-primitives/">Small parsers for the TJS preprocessor</a></li>
+      <li><a class="doc-link" href="../ambient-contracts/">Ambient Contracts — probe reality, derive verified predicate contracts</a></li>
+      <li><a class="doc-link" href="../native-engine-integration/">Native Engine Integration: TJS in V8 or JavaScriptCore</a></li>
+      <li><a class="doc-link" href="../classes-and-dispatch/">Classes and Dispatch</a></li>
+      <li><a class="doc-link" href="../safety-markers/">Safety and Validation</a></li>
+      <li><a class="doc-link" href="../defaults/">Dictionary Defaults</a></li>
+      <li><a class="doc-link" href="../equality/">Equality and the Footguns TJS Removes</a></li>
+      <li><a class="doc-link" href="../errors-as-values/">Errors as Values</a></li>
+      <li><a class="doc-link" href="../testing/">Testing</a></li>
+      <li><a class="doc-link" href="../modules-and-imports/">Modules and Imports</a></li>
+      <li><a class="doc-link" href="../inline-wasm/">Inline WebAssembly</a></li>
+      <li><a class="doc-link" href="../runtime-configuration/">The Runtime</a></li>
+      <li><a class="doc-link" href="../TJS-SYNTAX/">TJS Syntax Reference</a></li>
+      <li><a class="doc-link" href="../PRINCIPLES/">Design Principles &amp; Invariants</a></li>
+    </ul></li>
+    <li><a class="doc-link" href="../for-programmers/">For Programmers</a></li>
+    <li><a class="doc-link" href="../CHANGELOG/">Changelog</a></li>
+    <li><a class="doc-link" href="../PLAN/">TJS Roadmap</a></li>
+    <li><a class="doc-link" href="../ASSUMPTIONS/">Assumptions ledger</a></li>
+    <li><a class="doc-link" href="../MANIFESTO-BUILDER/">Applied Laziness: The "Zero-Infrastructure" Stack</a></li>
+    <li><a class="doc-link" href="../MANIFESTO-ENTERPRISE/">Governance: Safe Execution of Untrusted Logic</a></li>
+    <li><a class="doc-link" href="../benchmarks/">TJS Benchmarks</a></li>
+  </ul>
+  </nav>
+
+  </tosi-doc-system>
+  <script type="module" src="../hydrate-4tnhr4z5.js"></script>
+</body>
+</html>

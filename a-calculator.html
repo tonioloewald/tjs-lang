@@ -1,0 +1,814 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script>
+    document.documentElement.classList.add('tosi-js')
+    document.addEventListener('click', function (e) {
+      if (customElements.get('tosi-doc-system')) return
+      var b = e.target.closest && e.target.closest('.doc-nav .nav-toggle')
+      if (!b) return
+      var open = b.closest('.nav-branch').classList.toggle('-open')
+      b.setAttribute('aria-expanded', String(open))
+    })
+    try {
+      var p = JSON.parse(localStorage.getItem('tosi-doc-system-prefs') || '{}')
+      var t = p.theme || 'system'
+      if (t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches))
+        document.documentElement.classList.add('darkmode')
+      if (p.highContrast) document.documentElement.classList.add('high-contrast')
+      if (p.style && /^[a-z-]+$/.test(p.style))
+        document.documentElement.classList.add('tosi-style-' + p.style)
+    } catch (e) {}
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="doc-system.css?v=5c6405a5c87c" data-tosi-doc-system />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Aleo:ital,wght@0,100..900;1,100..900&amp;family=Spline+Sans+Mono:ital,wght@0,300..700;1,300..700&amp;display=swap" />
+  <title>A Calculator — tjs-lang</title>
+  <meta name="description" content="Time to build something real: a pocket calculator, with buttons you press and a display that answers." />
+  <link rel="canonical" href="https://tjs.tosijs.net/a-calculator/" />
+  <link rel="alternate" type="text/markdown" href="index.md" title="A Calculator — tjs-lang (markdown)" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="tjs-lang" />
+  <meta property="og:title" content="A Calculator — tjs-lang" />
+  <meta property="og:description" content="Time to build something real: a pocket calculator, with buttons you press and a display that answers." />
+  <meta property="og:url" content="https://tjs.tosijs.net/a-calculator/" />
+  <meta property="og:image" content="https://tjs.tosijs.net/tjs-lang-512.png" />
+  <meta property="og:image:width" content="512" />
+  <meta property="og:image:height" content="512" />
+  <meta property="og:image:alt" content="A Calculator — tjs-lang" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:image" content="https://tjs.tosijs.net/tjs-lang-512.png" />
+  <meta name="twitter:image:alt" content="A Calculator — tjs-lang" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"A Calculator","description":"Time to build something real: a pocket calculator, with buttons you press and a display that answers.","url":"https://tjs.tosijs.net/a-calculator/","inLanguage":"en","image":"https://tjs.tosijs.net/tjs-lang-512.png","dateModified":"2026-11-11T10:45:48+02:00","author":{"@type":"Person","name":"Tonio Loewald"},"isPartOf":{"@type":"WebSite","name":"tjs-lang","url":"https://tjs.tosijs.net/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Learn to Program","item":"https://tjs.tosijs.net/learn-to-program/"},{"@type":"ListItem","position":2,"name":"A Calculator","item":"https://tjs.tosijs.net/a-calculator/"}]}</script>
+  <link rel="icon" href="favicon.svg" />
+<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+<meta name="theme-color" content="#3ea9f5" />
+<style>.logo-mark{border-radius:6px;box-shadow:0 0 0 2px #fff}</style><script>globalThis.__TJS_LOCAL_BASE="/tjs/"</script><script>globalThis.__TOSI_EXAMPLE_POLICY="opt-in"</script><script>globalThis.__TOSI_DIALECTS=["ajs"]</script><script>globalThis.__TOSI_IMPORT_RESOLVER={"prefix":"/lib/","workerUrl":"/import-resolver-worker.js","reloadOnFirstInstall":false}</script>
+</head>
+<body>
+  <tosi-doc-system docs="docs.json?v=c6ba1fae5700" config="{&quot;projectName&quot;:&quot;tjs-lang&quot;,&quot;projectLinks&quot;:{&quot;github&quot;:&quot;https://github.com/tonioloewald/tjs-lang&quot;,&quot;npm&quot;:&quot;https://www.npmjs.com/package/tjs-lang&quot;},&quot;logo&quot;:&quot;/favicon.svg&quot;,&quot;bookVolumes&quot;:&quot;/epub-volumes.json&quot;,&quot;ebooks&quot;:[{&quot;title&quot;:&quot;tjs-lang&quot;,&quot;url&quot;:&quot;/tjs-lang.epub&quot;},{&quot;title&quot;:&quot;AJS and Safe Eval&quot;,&quot;url&quot;:&quot;/tjs-lang-ajs.epub&quot;},{&quot;title&quot;:&quot;The TJS Programming Language&quot;,&quot;url&quot;:&quot;/tjs-lang-language.epub&quot;},{&quot;title&quot;:&quot;TypeScript: The Good, the Bad, and the Ugly&quot;,&quot;url&quot;:&quot;/tjs-lang-ts.epub&quot;}]}">
+  <article class="doc-content" data-doc="a-calculator.md">
+<!--{"parent": "learn-to-program.md", "order": 12}-->
+<!-- TODO review --><h1 id="a-calculator">A Calculator</h1>
+<p>Time to build something real: a pocket calculator, with buttons you press and a display that
+answers. It uses nearly everything in the book so far: names, functions, tests, decisions,
+loops, things with parts, a model on the page, and errors. It is small enough to understand
+completely, and once it works you will think of keys to add.</p>
+<h2 id="how-a-calculator-thinks">How a calculator thinks</h2>
+<p>A simple calculator keeps four facts:</p>
+<ul>
+<li><strong>X</strong>, the number on the display: what you are typing, or the latest answer.</li>
+<li><strong>Y</strong>, the number it is holding on to while you type the next one.</li>
+<li><strong>op</strong>, the operation waiting to happen: <code>+</code>, <code>-</code>, <code>×</code> or <code>÷</code>, or nothing.</li>
+<li><strong>fresh</strong>, true or false: does the next digit start a new number, or go on the end of the
+one on the display? It is the fact people forget, and without it the calculator cannot work.</li>
+</ul>
+<p>Press <code>1</code>, <code>2</code>: X is 12. Press <code>+</code>: the calculator moves 12 into Y, remembers <code>+</code>, sets fresh
+to true, and waits. Press <code>3</code>: because fresh is true, the 3 starts a new number, so X is 3, not
+123, and fresh becomes false. Press <code>=</code>: it works out Y + X, and X becomes 15.</p>
+<p>Notice that this section has no code in it. Deciding what a program has to <strong>remember</strong> is
+the most important step in writing it, and it is easier to get right in sentences than in
+code. Try it with a real calculator, or the one on your phone: press keys, and after each one
+say what X, Y, op and fresh are. If you can always say, the plan is complete. Everything below
+is that plan, written out for the computer.</p>
+<h2 id="the-brain">The brain</h2>
+<p>The calculator&#39;s brain is <code>press</code>, which takes the calculator and a key, and updates it. It
+has a helper, <code>calculate</code>, that does the arithmetic, and the tests use a third function, <code>run</code>,
+that presses a whole row of keys. None of them knows anything about buttons or screens, so they
+are easy to test.</p>
+<p>The keys <code>×</code>, <code>÷</code> and, later, <code>√</code> and <code>±</code> are not on most keyboards. When you write a test that
+uses one, copy it from this page and paste it in.</p>
+<p>As in every chapter, you can change the code and press ⌘S (Ctrl+S on Windows and Linux) to run
+it again. Test results turn green or red, as in Checking Your Work.</p>
+<pre data-example-mode="inline" data-example-options="{&quot;view&quot;:&quot;code&quot;}"><code class="language-tjs">function calculate(op: &#39;+&#39;, y: 0.0, x: 0.0) {
+  given op {
+    &#39;+&#39; { return y + x }
+    &#39;-&#39; { return y - x }
+    &#39;×&#39; { return y * x }
+    &#39;÷&#39; { return y / x }
+  } else {
+    return x
+  }
+}
+
+function press(calculator: { x: 0.0, y: 0.0, op: &#39;&#39;, fresh: true }, key: &#39;7&#39;) {
+  given key {
+    &#39;C&#39; {
+      calculator.x = 0
+      calculator.y = 0
+      calculator.op = &#39;&#39;
+      calculator.fresh = true
+    }
+    &#39;+&#39;, &#39;-&#39;, &#39;×&#39;, &#39;÷&#39; {
+      if (calculator.op &amp;&amp; !calculator.fresh) {
+        calculator.x = calculate(calculator.op, calculator.y, calculator.x)
+      }
+      calculator.y = calculator.x
+      calculator.op = key
+      calculator.fresh = true
+    }
+    &#39;=&#39; {
+      if (calculator.op) {
+        calculator.x = calculate(calculator.op, calculator.y, calculator.x)
+        calculator.op = &#39;&#39;
+        calculator.fresh = true
+      }
+    }
+  } else {
+    const digit = Number(key)
+    if (calculator.fresh) {
+      calculator.x = digit
+      calculator.fresh = false
+    } else {
+      calculator.x = calculator.x * 10 + digit
+    }
+  }
+}
+
+function run(keys: &#39;12+3=&#39;) {
+  const calculator = { x: 0, y: 0, op: &#39;&#39;, fresh: true }
+  for (const key of keys) {
+    press(calculator, key)
+  }
+  return calculator.x
+}
+
+preview.append(`12 + 3 = ${run(&#39;12+3=&#39;)}`)
+
+test &#39;typing a number&#39; {
+  expect(run(&#39;123&#39;)).toBe(123)
+}
+
+test &#39;one operation&#39; {
+  expect(run(&#39;12+3=&#39;)).toBe(15)
+  expect(run(&#39;7×6=&#39;)).toBe(42)
+  expect(run(&#39;1÷4=&#39;)).toBe(0.25)
+  expect(run(&#39;3-5=&#39;)).toBe(-2)
+}
+
+test &#39;each operator finishes the one before&#39; {
+  expect(run(&#39;2+3×4=&#39;)).toBe(20)
+}
+
+test &#39;clear starts over&#39; {
+  expect(run(&#39;12+3C5=&#39;)).toBe(5)
+}
+
+test &#39;press changes the calculator it is given&#39; {
+  const mine = { x: 0, y: 0, op: &#39;&#39;, fresh: true }
+  press(mine, &#39;5&#39;)
+  press(mine, &#39;2&#39;)
+  expect(mine.x).toBe(52)
+}
+
+test &#39;a calculator with the wrong parts is refused&#39; {
+  const wrong = press({ x: &#39;12&#39;, y: 0, op: &#39;&#39;, fresh: true }, &#39;3&#39;)
+  expect(wrong instanceof Error).toBe(true)
+  expect(wrong.message).toContain(&#39;press.calculator.x&#39;)
+  const missing = press({ x: 12, y: 0, op: &#39;&#39; }, &#39;3&#39;)
+  expect(missing instanceof Error).toBe(true)
+  expect(missing.message).toContain(&#39;press.calculator.fresh&#39;)
+}
+</code></pre>
+<ul>
+<li><code>calculate</code> does the arithmetic for an operation, with <code>given</code> (from Decisions). An <code>op</code> it
+does not know gives back X unchanged.</li>
+<li><code>press</code> changes the calculator for one key: <code>C</code> clears, an operator moves X into Y (first
+finishing any operation already waiting), <code>=</code> finishes the waiting one, and anything else is a
+digit. One arm of <code>given</code> can list several keys, separated by commas, as in Decisions: the
+<code>&#39;+&#39;, &#39;-&#39;, &#39;×&#39;, &#39;÷&#39;</code> arm handles all four operators.</li>
+<li><code>if (calculator.op)</code> asks whether an operation is waiting. An empty string <code>&#39;&#39;</code> counts as
+no, and any other string counts as yes. <code>calculator.op &amp;&amp; !calculator.fresh</code> uses <code>&amp;&amp;</code> (and)
+and <code>!</code> (not) from Decisions: an operation is waiting, and a number has been typed since.</li>
+<li><code>Number(key)</code> turns the text <code>&#39;7&#39;</code> into the number 7. A digit either starts a new number or,
+as <code>x * 10 + digit</code>, adds a digit to the end: 12 becomes 123.</li>
+<li><code>run</code> presses a whole row of keys, which is what the tests use. <code>for … of</code> on a string goes
+through its characters one at a time.</li>
+</ul>
+<p><code>press</code> gives nothing back. It changes the object it is given. When <code>run</code> calls
+<code>press(calculator, key)</code>, <code>press</code> does not get a copy: <code>run</code> and <code>press</code> are looking at the
+same object. So after the loop, <code>run</code> reads <code>calculator.x</code> and finds the answer <code>press</code> put
+there. The test &#39;press changes the calculator it is given&#39; shows the same thing with an object
+called <code>mine</code>: after pressing <code>5</code> and <code>2</code>, <code>mine.x</code> is 52.</p>
+<p><code>2+3×4=</code> gives 20, not 14: like a pocket calculator, it works each operation out when the next
+one is pressed. The test says so, so nobody &quot;fixes&quot; it by accident.</p>
+<h2 id="the-example-on-press">The example on <code>press</code></h2>
+<p>Look at the first line of <code>press</code> again:</p>
+<!-- tjs-doc: fragment -->
+<pre data-example-mode="static"><code class="language-tjs" data-highlighted><span class="token keyword">function</span> <span class="token function">press</span><span class="token punctuation">(</span>calculator<span class="token operator">:</span> <span class="token punctuation">{</span> <span class="token literal-property property">x</span><span class="token operator">:</span> <span class="token number">0.0</span><span class="token punctuation">,</span> <span class="token literal-property property">y</span><span class="token operator">:</span> <span class="token number">0.0</span><span class="token punctuation">,</span> <span class="token literal-property property">op</span><span class="token operator">:</span> <span class="token string">''</span><span class="token punctuation">,</span> <span class="token literal-property property">fresh</span><span class="token operator">:</span> <span class="token boolean">true</span> <span class="token punctuation">}</span><span class="token punctuation">,</span> <span class="token literal-property property">key</span><span class="token operator">:</span> <span class="token string">'7'</span><span class="token punctuation">)</span> <span class="token punctuation">{</span>
+</code></pre>
+<p>The example for <code>calculator</code> is a list of the calculator&#39;s facts: two numbers, a string and a
+true-or-false. It is the plan from the top of this chapter, written where TJS can check it.
+<code>0.0</code> means &quot;any number, decimals allowed&quot;, so the whole number 0 that <code>run</code> starts with fits
+it, and so does 0.25.</p>
+<p>Hand <code>press</code> an object that is missing <code>fresh</code>, or one where <code>x</code> is the text <code>&#39;12&#39;</code> instead of
+the number 12, and the call is refused: <code>press</code> gives back an error, as in When Things Go
+Wrong, whose message includes the part that was wrong (<code>press.calculator.x</code>,
+<code>press.calculator.fresh</code>). The last test in the brain example does exactly that.</p>
+<p>When you add a fact (the decimal-point exercise needs one), add it to the example too. From
+then on, every call to <code>press</code> with a calculator that lacks the new fact is refused. TJS does
+not list the places that build one; you find them when they are used. In <code>run</code>, the tests go
+red. On the finished calculator below, a refused press simply does nothing, because the button
+ignores what <code>press</code> gives back, so a button that has stopped working is the sign to look for.</p>
+<h2 id="adding-a-key-test-first">Adding a key, test first</h2>
+<p>New keys are easy, because each is one more case in <code>press</code>. Here is what one looks like. A
+square root works on X straight away, without waiting for <code>=</code>:</p>
+<!-- tjs-doc: fragment -->
+<pre data-example-mode="static"><code class="language-tjs" data-highlighted><span class="token comment">// in press, beside the other cases:</span>
+<span class="token string">'√'</span> <span class="token punctuation">{</span>
+  calculator<span class="token punctuation">.</span>x <span class="token operator">=</span> Math<span class="token punctuation">.</span><span class="token function">sqrt</span><span class="token punctuation">(</span>calculator<span class="token punctuation">.</span>x<span class="token punctuation">)</span>
+  calculator<span class="token punctuation">.</span>fresh <span class="token operator">=</span> <span class="token boolean">true</span>
+<span class="token punctuation">}</span>
+</code></pre>
+<p>It sets <code>fresh</code>, because after <code>√</code> the display shows an answer, and the next digit should
+start a new number. You don&#39;t need to type this one in: the finished calculator below has it.</p>
+<p>Here is the whole method, worked through for one more key: <strong>±</strong>, which changes the sign of
+X, so that <code>5</code> becomes <code>-5</code>.</p>
+<p><strong>1. Write the test.</strong> Before touching <code>press</code>, say what the new key should do. In the brain
+example above, add a check to the tests:</p>
+<!-- tjs-doc: fragment -->
+<pre data-example-mode="static"><code class="language-tjs" data-highlighted>test <span class="token string">'plus-minus'</span> <span class="token punctuation">{</span>
+  <span class="token function">expect</span><span class="token punctuation">(</span><span class="token function">run</span><span class="token punctuation">(</span><span class="token string">'5±'</span><span class="token punctuation">)</span><span class="token punctuation">)</span><span class="token punctuation">.</span><span class="token function">toBe</span><span class="token punctuation">(</span><span class="token operator">-</span><span class="token number">5</span><span class="token punctuation">)</span>
+<span class="token punctuation">}</span>
+</code></pre>
+<p><strong>2. Watch it fail, and read why.</strong> Run it, and the new test turns red. You might expect a
+message saying <code>±</code> is an unknown key. Instead it reads something like:</p>
+<pre><code class="language-text" data-highlighted>'plus-minus' — Expected -5 but got NaN
+</code></pre>
+<p>NaN means &quot;not a number&quot;. <code>press</code> has no case for <code>±</code>, so the key
+falls through to the <code>else</code> branch, which treats every key it does not recognise as a digit.
+<code>Number(&#39;±&#39;)</code> is NaN, and <code>5 * 10 + NaN</code> is NaN. The failing test has already taught you
+something about the program: unknown keys are not refused, they quietly turn the display into
+nonsense. (One of the exercises fixes that.) The example on <code>press</code> does not catch the NaN
+either, because JavaScript counts NaN as a number; more on that below.</p>
+<p><strong>3. Make it pass.</strong> Add the smallest case that does the job:</p>
+<!-- tjs-doc: fragment -->
+<pre data-example-mode="static"><code class="language-tjs" data-highlighted><span class="token string">'±'</span> <span class="token punctuation">{</span>
+  calculator<span class="token punctuation">.</span>x <span class="token operator">=</span> <span class="token operator">-</span>calculator<span class="token punctuation">.</span>x
+<span class="token punctuation">}</span>
+</code></pre>
+<p>Unlike <code>√</code>, it does not set <code>fresh</code>: on a pocket calculator you can press ± halfway through
+typing a number.</p>
+<p><strong>4. Run every test, not just the new one.</strong> A new case can break an old one. Press ⌘S and
+check that every test is green, not only &#39;plus-minus&#39;. If they are, the key is done, and the
+brain example now has one new case, <code>±</code>, and one new test.</p>
+<h2 id="the-finished-calculator">The finished calculator</h2>
+<p>Now give it a face. The calculator becomes a tosijs model, as in Responding to the Reader: an
+object the page watches, so whatever shows it updates when it changes. The display shows
+<code>calculator.x</code>, and every button calls <code>press</code>.</p>
+<p>Compared with the brain above, what is new is:</p>
+<ul>
+<li>the <code>√</code> and <code>±</code> cases in <code>press</code> (marked <code>// new</code>),</li>
+<li><code>: 15</code> on the first line of <code>run</code>,</li>
+<li>everything after <code>run</code>: the model, the keys and the face.</li>
+</ul>
+<pre data-example-mode="inline" data-example-options="{&quot;view&quot;:&quot;code&quot;}"><code class="language-tjs">import { elements, tosi } from &#39;tosijs&#39;
+
+function calculate(op: &#39;+&#39;, y: 0.0, x: 0.0) {
+  given op {
+    &#39;+&#39; { return y + x }
+    &#39;-&#39; { return y - x }
+    &#39;×&#39; { return y * x }
+    &#39;÷&#39; { return y / x }
+  } else {
+    return x
+  }
+}
+
+function press(calculator: { x: 0.0, y: 0.0, op: &#39;&#39;, fresh: true }, key: &#39;7&#39;) {
+  given key {
+    &#39;C&#39; {
+      calculator.x = 0
+      calculator.y = 0
+      calculator.op = &#39;&#39;
+      calculator.fresh = true
+    }
+    &#39;+&#39;, &#39;-&#39;, &#39;×&#39;, &#39;÷&#39; {
+      if (calculator.op &amp;&amp; !calculator.fresh) {
+        calculator.x = calculate(calculator.op, calculator.y, calculator.x)
+      }
+      calculator.y = calculator.x
+      calculator.op = key
+      calculator.fresh = true
+    }
+    &#39;=&#39; {
+      if (calculator.op) {
+        calculator.x = calculate(calculator.op, calculator.y, calculator.x)
+        calculator.op = &#39;&#39;
+        calculator.fresh = true
+      }
+    }
+    &#39;√&#39; { // new
+      calculator.x = Math.sqrt(calculator.x)
+      calculator.fresh = true
+    }
+    &#39;±&#39; { // new
+      calculator.x = -calculator.x
+    }
+  } else {
+    const digit = Number(key)
+    if (calculator.fresh) {
+      calculator.x = digit
+      calculator.fresh = false
+    } else {
+      calculator.x = calculator.x * 10 + digit
+    }
+  }
+}
+
+function run(keys: &#39;12+3=&#39;): 15 {
+  const calculator = { x: 0, y: 0, op: &#39;&#39;, fresh: true }
+  for (const key of keys) {
+    press(calculator, key)
+  }
+  return calculator.x
+}
+
+const { calculator } = tosi({
+  calculator: { x: 0, y: 0, op: &#39;&#39;, fresh: true },
+})
+
+const { div, button } = elements
+
+const keys = [
+  &#39;C&#39;, &#39;±&#39;, &#39;√&#39;, &#39;÷&#39;,
+  &#39;7&#39;, &#39;8&#39;, &#39;9&#39;, &#39;×&#39;,
+  &#39;4&#39;, &#39;5&#39;, &#39;6&#39;, &#39;-&#39;,
+  &#39;1&#39;, &#39;2&#39;, &#39;3&#39;, &#39;+&#39;,
+  &#39;0&#39;, &#39;=&#39;,
+]
+
+preview.append(
+  div(
+    { style: { fontSize: &#39;2em&#39;, textAlign: &#39;right&#39;, padding: &#39;0.25em&#39;, background: &#39;#eee&#39; } },
+    calculator.x
+  ),
+  div(
+    { style: { fontSize: &#39;0.8em&#39;, color: &#39;gray&#39; } },
+    &#39;Y: &#39;,
+    calculator.y,
+    &#39;   op: &#39;,
+    calculator.op
+  ),
+  div(
+    { style: { display: &#39;grid&#39;, gridTemplateColumns: &#39;repeat(4, 3em)&#39;, gap: &#39;4px&#39; } },
+    ...keys.map((key) =&gt; button({ onClick: () =&gt; press(calculator, key) }, key))
+  )
+)
+
+test &#39;the old keys still work&#39; {
+  expect(run(&#39;123&#39;)).toBe(123)
+  expect(run(&#39;1÷4=&#39;)).toBe(0.25)
+  expect(run(&#39;2+3×4=&#39;)).toBe(20)
+  expect(run(&#39;12+3C5=&#39;)).toBe(5)
+}
+
+test &#39;square root&#39; {
+  expect(run(&#39;16√&#39;)).toBe(4)
+  expect(run(&#39;9√+1=&#39;)).toBe(4)
+}
+
+test &#39;plus-minus&#39; {
+  expect(run(&#39;5±&#39;)).toBe(-5)
+  expect(run(&#39;5±±&#39;)).toBe(5)
+  expect(run(&#39;3±+8=&#39;)).toBe(5)
+}
+</code></pre>
+<p>The face uses only things from Responding to the Reader: <code>import</code> brings in <code>elements</code> and
+<code>tosi</code>, <code>const { … } =</code> takes named parts out of an object, <code>keys.map((key) =&gt; button(…))</code>
+makes one button per key, <code>...</code> spreads that list of buttons into the <code>div</code>, and
+<code>onClick: () =&gt; press(calculator, key)</code> is the function each button runs when clicked. The
+<code>style</code> objects set how things look, as CSS does.</p>
+<p>Press <code>1</code>, <code>2</code>, <code>+</code>, <code>3</code>, <code>=</code> and watch the small line under the display: Y takes the 12 when
+you press <code>+</code>, op shows the <code>+</code> that is waiting, and op clears when <code>=</code> finishes the sum (Y
+keeps the last number it held until something replaces it). That is the calculator&#39;s whole
+mind, on screen.</p>
+<p>The buttons never touch the display. <code>press</code> changes the model, and everything showing it
+follows. And this is the same <code>press</code> the tests check: it does not care whether it is given a
+plain object from <code>run</code> or a model on a page.</p>
+<p><code>run</code> now has a signature example, <code>run(keys: &#39;12+3=&#39;): 15</code>. The brain&#39;s first version did
+not have one yet. The <code>: 15</code> after the parentheses is a worked example of the answer (Checking
+Your Work): TJS calls <code>run(&#39;12+3=&#39;)</code> and checks that it really gives 15. That check runs along
+with the tests every time the example runs, and turns red like a test if the answer is wrong,
+so the most basic sum stays checked even if you delete every test.</p>
+<h2 id="when-the-answer-makes-no-sense">When the answer makes no sense</h2>
+<p>Press <code>1 ÷ 0 =</code> on the face. The display says <code>Infinity</code>. That is JavaScript&#39;s answer for
+dividing by zero, and it is not wrong, exactly, but it is not what a pocket calculator says
+either, and pressing <code>+ 1 =</code> afterwards gives Infinity again. Now press <code>C</code>, then
+<code>0 ÷ 0 =</code>: the display says <code>NaN</code>, the same &quot;not a number&quot; the unknown <code>±</code> key produced
+before it had a case. Most calculators show <code>Error</code> for both, and wait for <code>C</code>.</p>
+<p>Notice that the example on <code>press</code> did not stop either of them. Infinity and NaN are,
+strangely, numbers as far as JavaScript is concerned, so they pass the <code>0.0</code> check. The
+example checks what <strong>kind</strong> of value X is; whether that value makes sense is up to you.</p>
+<p>So should <code>1 ÷ 0</code> show Infinity, NaN or <code>Error</code>? None of them is right until you decide. That is a large part of programming: the
+computer does exactly what the program says, and the program has to say something about every
+case, including the ones nobody thought of. When you find one, write down what should happen
+as a test, then make the program agree. The last exercise below does that for <code>1 ÷ 0</code>.</p>
+<h2 id="try-it">Try it</h2>
+<p>The workbench at the end of this section is the calculator again, cut down to digits, the four
+operations, <code>=</code> and <code>C</code>. Add keys to it, test first each time, and add a button for each to
+<code>keys</code>. Make each key a single character, because <code>run</code> types its keys one character at a time.</p>
+<p>Start with the two keys it is missing:</p>
+<ul>
+<li><strong>√</strong> (square root): <code>run(&#39;16√&#39;)</code> is 4. Write the test, add the case to <code>press</code>, add the
+button. Then compare yours with the <code>√</code> case in &quot;The finished calculator&quot; above. Did you
+remember <code>fresh</code>? (What happens if you type a digit straight after <code>√</code> without it?)</li>
+<li><strong>±</strong> (change sign): <code>run(&#39;5±&#39;)</code> is -5, and <code>run(&#39;5±±&#39;)</code> is 5. Again, compare when it works.</li>
+</ul>
+<p>Then try these:</p>
+<ul>
+<li><strong>n!</strong> (factorial) multiplies X by every whole number below it: <code>run(&#39;5!&#39;)</code> is 120. You wrote
+this kind of loop in Repetition. There is another way to write it, a function that calls
+itself, and it is where the next chapter, <a href="/recursion/">Recursion</a>, begins: it might be
+interesting to read before you write the loop, or after.</li>
+<li><strong>Power</strong>: the key is <code>&#39;^&#39;</code>, and <code>run(&#39;2^10=&#39;)</code> is 1024, the first number raised to the
+power of the second (calculators often label it xʸ). It is an operator like <code>+</code>, so it
+belongs in <code>calculate</code> (<code>**</code> is the power operator) and in the operator arm of <code>press</code>.</li>
+<li><strong>.</strong> (decimal point), the hardest: typing <code>1</code>, <code>.</code>, <code>5</code> should give 1.5. Hint: remember how
+many digits have come after the point, as a new fact in the calculator. Add it in the example
+on <code>press</code>, in <code>run</code>, in the <code>tosi({ calculator: … })</code> line, and in the <code>C</code> case, which has to
+put it back to its starting value. Nothing checks that last one for you: forget it, and the
+next number after <code>C</code> still counts digits after the point.</li>
+</ul>
+<p>And some bugs to find, each starting with a test:</p>
+<ul>
+<li>What should <code>5±3</code> give? On a pocket calculator, typing 3 after -5 makes -53. Write that
+test. It fails: what does it give, and why? (Work out <code>x * 10 + digit</code> by hand for x = -5.)</li>
+<li>Make <code>press</code> ignore keys it does not know, instead of turning them into NaN. Test that
+<code>run(&#39;12?3&#39;)</code> is 123.</li>
+</ul>
+<p>And a larger one: make <code>1 ÷ 0 =</code> show an error, in steps.</p>
+<ol>
+<li><strong>The test.</strong> Write down what should happen: <code>run(&#39;1÷0=&#39;)</code> gives back an error.
+<code>expect(run(&#39;1÷0=&#39;) instanceof Error).toBe(true)</code> says so.</li>
+<li><strong>The error.</strong> In <code>calculate</code>, when the operation is <code>÷</code> and X is 0, give back
+<code>Error(&#39;cannot divide by zero&#39;)</code>, as <code>divide</code> did in When Things Go Wrong. The new test
+passes.</li>
+<li><strong>The refusal.</strong> The <code>=</code> that made the error works: it stores the error in X. The next key
+is the problem. X is now an error, not a number, and the example on <code>press</code> says X must be a
+number, so that press is refused. On the face the button does nothing, because it ignores
+what <code>press</code> gives back. A test shows it: make a calculator, press <code>1</code>, <code>÷</code>, <code>0</code>, <code>=</code> on it,
+then check that <code>press(it, &#39;+&#39;) instanceof Error</code> is true. That refusal is TJS keeping your
+plan.</li>
+<li><strong>The fix.</strong> In <code>press</code>, check the answer with <code>instanceof Error</code> before storing it. Keep
+the message as a new fact, <code>error: &#39;&#39;</code> (added everywhere a calculator is built, as with the
+decimal point), show it on the display when it is set, and let only <code>C</code> clear it.</li>
+<li><strong>The decisions.</strong> Decide what every other key should do while the error is showing, and
+test those decisions too.</li>
+</ol>
+<p>Work them here. This is the workbench: the finished calculator without <code>√</code> and <code>±</code>.</p>
+<pre data-example-mode="inline" data-example-options="{&quot;view&quot;:&quot;code&quot;}"><code class="language-tjs">import { elements, tosi } from &#39;tosijs&#39;
+
+function calculate(op: &#39;+&#39;, y: 0.0, x: 0.0) {
+  given op {
+    &#39;+&#39; { return y + x }
+    &#39;-&#39; { return y - x }
+    &#39;×&#39; { return y * x }
+    &#39;÷&#39; { return y / x }
+  } else {
+    return x
+  }
+}
+
+function press(calculator: { x: 0.0, y: 0.0, op: &#39;&#39;, fresh: true }, key: &#39;7&#39;) {
+  given key {
+    &#39;C&#39; {
+      calculator.x = 0
+      calculator.y = 0
+      calculator.op = &#39;&#39;
+      calculator.fresh = true
+    }
+    &#39;+&#39;, &#39;-&#39;, &#39;×&#39;, &#39;÷&#39; {
+      if (calculator.op &amp;&amp; !calculator.fresh) {
+        calculator.x = calculate(calculator.op, calculator.y, calculator.x)
+      }
+      calculator.y = calculator.x
+      calculator.op = key
+      calculator.fresh = true
+    }
+    &#39;=&#39; {
+      if (calculator.op) {
+        calculator.x = calculate(calculator.op, calculator.y, calculator.x)
+        calculator.op = &#39;&#39;
+        calculator.fresh = true
+      }
+    }
+  } else {
+    const digit = Number(key)
+    if (calculator.fresh) {
+      calculator.x = digit
+      calculator.fresh = false
+    } else {
+      calculator.x = calculator.x * 10 + digit
+    }
+  }
+}
+
+function run(keys: &#39;12+3=&#39;): 15 {
+  const calculator = { x: 0, y: 0, op: &#39;&#39;, fresh: true }
+  for (const key of keys) {
+    press(calculator, key)
+  }
+  return calculator.x
+}
+
+const { calculator } = tosi({
+  calculator: { x: 0, y: 0, op: &#39;&#39;, fresh: true },
+})
+
+const { div, button } = elements
+
+const keys = [
+  &#39;7&#39;, &#39;8&#39;, &#39;9&#39;, &#39;÷&#39;,
+  &#39;4&#39;, &#39;5&#39;, &#39;6&#39;, &#39;×&#39;,
+  &#39;1&#39;, &#39;2&#39;, &#39;3&#39;, &#39;-&#39;,
+  &#39;0&#39;, &#39;C&#39;, &#39;=&#39;, &#39;+&#39;,
+]
+
+preview.append(
+  div(
+    { style: { fontSize: &#39;2em&#39;, textAlign: &#39;right&#39;, padding: &#39;0.25em&#39;, background: &#39;#eee&#39; } },
+    calculator.x
+  ),
+  div(
+    { style: { display: &#39;grid&#39;, gridTemplateColumns: &#39;repeat(4, 3em)&#39;, gap: &#39;4px&#39; } },
+    ...keys.map((key) =&gt; button({ onClick: () =&gt; press(calculator, key) }, key))
+  )
+)
+
+test &#39;the four operations&#39; {
+  expect(run(&#39;123&#39;)).toBe(123)
+  expect(run(&#39;1÷4=&#39;)).toBe(0.25)
+  expect(run(&#39;2+3×4=&#39;)).toBe(20)
+  expect(run(&#39;12+3C5=&#39;)).toBe(5)
+}
+</code></pre>
+
+<p class="doc-continue"><a href="recursion/" rel="next"><tosi-localized>Continue</tosi-localized>: Recursion <span aria-hidden="true">→</span></a></p>
+  </article>
+  <nav class="doc-nav" aria-label="Documentation">
+  <ul>
+    <li><a class="doc-link" href="./">TJS Platform</a></li>
+    <li class="nav-branch -open"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="true" aria-controls="tosi-nav-learn-to-program" aria-label="Learn to Program"></button><a class="doc-link" href="learn-to-program/">Learn to Program</a></div>
+    <ul id="tosi-nav-learn-to-program">
+      <li><a class="doc-link" href="how-this-book-works/">How This Book Works</a></li>
+      <li><a class="doc-link" href="hello-screen/">Hello, Screen</a></li>
+      <li><a class="doc-link" href="values-and-names/">Values and Names</a></li>
+      <li><a class="doc-link" href="functions/">Functions</a></li>
+      <li><a class="doc-link" href="checking-your-work/">Checking Your Work</a></li>
+      <li><a class="doc-link" href="decisions/">Decisions</a></li>
+      <li><a class="doc-link" href="repetition/">Repetition</a></li>
+      <li><a class="doc-link" href="lists/">Lists</a></li>
+      <li><a class="doc-link" href="things-with-parts/">Things with Parts</a></li>
+      <li><a class="doc-link" href="responding-to-the-reader/">Responding to the Reader</a></li>
+      <li><a class="doc-link" href="when-things-go-wrong/">When Things Go Wrong</a></li>
+      <li><a class="doc-link" href="things-that-take-time/">Things That Take Time</a></li>
+      <li><a class="doc-link current" href="a-calculator/" aria-current="page">A Calculator</a></li>
+      <li><a class="doc-link" href="recursion/">Recursion</a></li>
+      <li><a class="doc-link" href="time-and-events/">Time and Events</a></li>
+      <li><a class="doc-link" href="tetris/">Tetris</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs" aria-label="TJS: Typed JavaScript"></button><a class="doc-link" href="tjs/">TJS: Typed JavaScript</a></div>
+    <ul id="tosi-nav-tjs">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-examples" aria-label="TJS Interactive Examples"></button><a class="doc-link" href="tjs-examples/">TJS Interactive Examples</a></div>
+      <ul id="tosi-nav-tjs-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-featured" aria-label="Featured"></button><a class="doc-link" href="tjs-featured/">Featured</a></div>
+        <ul id="tosi-nav-tjs-featured">
+          <li><a class="doc-link" href="wasm-starfield/">Starfield</a></li>
+          <li><a class="doc-link" href="tjs-grammar-demo/">TJS Grammar Reference</a></li>
+          <li><a class="doc-link" href="wasm-vector-search/">Vector Search Benchmark</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-basics" aria-label="Basics"></button><a class="doc-link" href="tjs-basics/">Basics</a></div>
+        <ul id="tosi-nav-tjs-basics">
+          <li><a class="doc-link" href="hello-tjs/">Hello TJS</a></li>
+          <li><a class="doc-link" href="required-vs-optional/">Required vs Optional</a></li>
+          <li><a class="doc-link" href="object-types/">Object Types</a></li>
+          <li><a class="doc-link" href="array-types/">Array Types</a></li>
+          <li><a class="doc-link" href="given-dispatch/">Control Flow: given</a></li>
+          <li><a class="doc-link" href="dictionary-defaults-example/">Dictionary Defaults</a></li>
+          <li><a class="doc-link" href="const-and-bang/">const! and Bang Access</a></li>
+          <li><a class="doc-link" href="honest-equality/">Honest Equality</a></li>
+          <li><a class="doc-link" href="polymorphic-functions/">Polymorphic Functions</a></li>
+          <li><a class="doc-link" href="js-footgun-fixes/">JS Footgun Fixes</a></li>
+          <li><a class="doc-link" href="polymorphic-constructors/">Polymorphic Constructors</a></li>
+          <li><a class="doc-link" href="safety-validation/">Safety &amp; Validation</a></li>
+          <li><a class="doc-link" href="better-classes/">Better Classes</a></li>
+          <li><a class="doc-link" href="local-extensions/">Local Class Extensions</a></li>
+          <li><a class="doc-link" href="safer-code/">What .tjs Refuses</a></li>
+          <li><a class="doc-link" href="built-in-types/">Built-in Types and Dates</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-patterns" aria-label="Patterns"></button><a class="doc-link" href="tjs-patterns/">Patterns</a></div>
+        <ul id="tosi-nav-tjs-patterns">
+          <li><a class="doc-link" href="running-tjs/">Running TJS: Files, the CLI and Bundlers</a></li>
+          <li><a class="doc-link" href="higher-order-functions/">Higher-Order Functions</a></li>
+          <li><a class="doc-link" href="async-functions/">Async Functions</a></li>
+          <li><a class="doc-link" href="error-handling/">Error Handling</a></li>
+          <li><a class="doc-link" href="error-history/">Flight Recorder</a></li>
+          <li><a class="doc-link" href="schema-validation/">Types at Runtime</a></li>
+          <li><a class="doc-link" href="date-formatting-with-import/">Date Formatting (with import)</a></li>
+          <li><a class="doc-link" href="local-module-imports/">Local Module Imports</a></li>
+          <li><a class="doc-link" href="lodash-utilities-with-import/">Lodash Utilities (with import)</a></li>
+          <li><a class="doc-link" href="wasm-basics/">Inline WASM</a></li>
+          <li><a class="doc-link" href="wasm-simd/">WASM SIMD</a></li>
+          <li><a class="doc-link" href="wasm-memory/">WASM Memory</a></li>
+          <li><a class="doc-link" href="wasm-functions/">WASM Functions (reusable kernels)</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-advanced" aria-label="Advanced"></button><a class="doc-link" href="tjs-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-tjs-advanced">
+          <li><a class="doc-link" href="the-universal-endpoint/">The Universal Endpoint</a></li>
+          <li><a class="doc-link" href="inline-tests-test-private-functions/">Inline Tests: Test Private Functions</a></li>
+          <li><a class="doc-link" href="predicate-types/">Predicate Types</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-fullstack" aria-label="Full Stack"></button><a class="doc-link" href="tjs-fullstack/">Full Stack</a></div>
+        <ul id="tosi-nav-tjs-fullstack">
+          <li><a class="doc-link" href="full-stack-demo-user-service/">Full-Stack Demo: User Service</a></li>
+          <li><a class="doc-link" href="full-stack-demo-client-app/">Full-Stack Demo: Client App</a></li>
+          <li><a class="doc-link" href="full-stack-demo-todo-api/">Full-Stack Demo: Todo API</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-unbundled" aria-label="Unbundled"></button><a class="doc-link" href="tjs-unbundled/">Unbundled</a></div>
+        <ul id="tosi-nav-tjs-unbundled">
+          <li><a class="doc-link" href="react-todo-comparison/">React Todo (Comparison)</a></li>
+          <li><a class="doc-link" href="tosijs-todo/">tosijs Todo App</a></li>
+          <li><a class="doc-link" href="cdn-hints/">CDN Hints (overriding the default)</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-wasmlib" aria-label="WASM Libraries"></button><a class="doc-link" href="tjs-wasmlib/">WASM Libraries</a></div>
+        <ul id="tosi-nav-tjs-wasmlib">
+          <li><a class="doc-link" href="wasm-library-author/">WASM Library: SIMD Linalg</a></li>
+          <li><a class="doc-link" href="wasm-library-consumer/">Using a WASM Library</a></li>
+        </ul></li>
+      </ul></li>
+      <li><a class="doc-link" href="DOCS-TJS/">TJS: Typed JavaScript</a></li>
+      <li><a class="doc-link" href="TJS-FOR-JS/">TJS for JavaScript Programmers</a></li>
+      <li><a class="doc-link" href="footguns/">JS Footguns That TJS Quietly Fixes</a></li>
+      <li><a class="doc-link" href="DOCS-WASM/">WASM in TJS</a></li>
+      <li><a class="doc-link" href="WASM-QUICKSTART/">WASM Quick Start</a></li>
+      <li><a class="doc-link" href="playground-imports/">Import Resolver</a></li>
+      <li><a class="doc-link" href="tosijs-schema/">Context: Working with tosijs-schema</a></li>
+      <li><a class="doc-link" href="performance/">TJS Performance Guide</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs" aria-label="AJS: Code That Travels to Data"></button><a class="doc-link" href="ajs/">AJS: Code That Travels to Data</a></div>
+    <ul id="tosi-nav-ajs">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-writing-agents" aria-label="Writing Agents"></button><a class="doc-link" href="writing-agents/">Writing Agents</a></div>
+      <ul id="tosi-nav-writing-agents">
+        <li><a class="doc-link" href="ajs-first-agent/">A First Agent</a></li>
+        <li><a class="doc-link" href="ajs-values/">Values and Expressions</a></li>
+        <li><a class="doc-link" href="ajs-calling-atoms/">Calling Atoms</a></li>
+        <li><a class="doc-link" href="ajs-control-flow/">Decisions, Loops and Helpers</a></li>
+        <li><a class="doc-link" href="ajs-errors/">When Things Fail</a></li>
+        <li><a class="doc-link" href="ajs-contracts/">Contracts</a></li>
+        <li><a class="doc-link" href="ajs-limits/">Limits</a></li>
+      </ul></li>
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-examples" aria-label="AJS Examples"></button><a class="doc-link" href="ajs-examples/">AJS Examples</a></div>
+      <ul id="tosi-nav-ajs-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-featured" aria-label="Start Here: Two AJS Examples"></button><a class="doc-link" href="ajs-featured/">Start Here: Two AJS Examples</a></div>
+        <ul id="tosi-nav-ajs-featured">
+          <li><a class="doc-link" href="llm-api-data/">LLM + API Data</a></li>
+          <li><a class="doc-link" href="fuel-limits/">Fuel Limits</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-basics" aria-label="Basics"></button><a class="doc-link" href="ajs-basics/">Basics</a></div>
+        <ul id="tosi-nav-ajs-basics">
+          <li><a class="doc-link" href="hello-world/">Hello World</a></li>
+          <li><a class="doc-link" href="math-operations/">Math Operations</a></li>
+          <li><a class="doc-link" href="conditional-logic/">Conditional Logic</a></li>
+          <li><a class="doc-link" href="loop-filter/">Loop &amp; Filter</a></li>
+          <li><a class="doc-link" href="string-processing/">String Processing</a></li>
+          <li><a class="doc-link" href="json-processing/">JSON Processing</a></li>
+          <li><a class="doc-link" href="ajs-error-handling/">Error Handling</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-api" aria-label="Agents that call APIs"></button><a class="doc-link" href="ajs-api/">Agents that call APIs</a></div>
+        <ul id="tosi-nav-ajs-api">
+          <li><a class="doc-link" href="weather-api/">Weather API</a></li>
+          <li><a class="doc-link" href="itunes-search/">iTunes Search</a></li>
+          <li><a class="doc-link" href="github-repos/">GitHub Repos</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-llm" aria-label="LLMs"></button><a class="doc-link" href="ajs-llm/">LLMs</a></div>
+        <ul id="tosi-nav-ajs-llm">
+          <li><a class="doc-link" href="llm-chat/">LLM Chat</a></li>
+          <li><a class="doc-link" href="llm-summarizer/">LLM Summarizer</a></li>
+          <li><a class="doc-link" href="llm-structured-output/">LLM Structured Output</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-advanced" aria-label="Advanced"></button><a class="doc-link" href="ajs-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-ajs-advanced">
+          <li><a class="doc-link" href="llm-with-tool/">LLM with Tool</a></li>
+          <li><a class="doc-link" href="multi-agent-pipeline/">Multi-Agent Pipeline</a></li>
+          <li><a class="doc-link" href="vision-ocr/">Vision: OCR</a></li>
+          <li><a class="doc-link" href="vision-classification/">Vision: Classification</a></li>
+          <li><a class="doc-link" href="llm-code-solver/">LLM Code Solver</a></li>
+          <li><a class="doc-link" href="llm-code-generator/">LLM Code Generator</a></li>
+        </ul></li>
+      </ul></li>
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-embedding-the-vm" aria-label="Embedding the VM"></button><a class="doc-link" href="embedding-the-vm/">Embedding the VM</a></div>
+      <ul id="tosi-nav-embedding-the-vm">
+        <li><a class="doc-link" href="ajs-host/">Embedding the AJS VM</a></li>
+        <li><a class="doc-link" href="ajs-capabilities/">Capabilities and Custom Atoms</a></li>
+        <li><a class="doc-link" href="safe-eval/">Safe Eval</a></li>
+        <li><a class="doc-link" href="ajs-sandbox/">The Sandbox</a></li>
+      </ul></li>
+      <li><a class="doc-link" href="vm-budgets/">VM budgets: fuel, memory and boundary limits</a></li>
+      <li><a class="doc-link" href="ajs-native-vm/">AJS Native VM (Rust → wasm): the planned 1.0 VM</a></li>
+      <li><a class="doc-link" href="pattern/">Pattern: the planned replacement for regex in AJS</a></li>
+      <li><a class="doc-link" href="universal-endpoint/">The universal endpoint: isomorphic atoms, one security model</a></li>
+      <li><a class="doc-link" href="runtime/">seq (Sequence)</a></li>
+      <li><a class="doc-link" href="ajs-llm-prompt/">AJS LLM System Prompt</a></li>
+      <li><a class="doc-link" href="index/">Store Module</a></li>
+      <li><a class="doc-link" href="patterns/">AJS Patterns</a></li>
+      <li><a class="doc-link" href="interface/">Store Interface</a></li>
+      <li><a class="doc-link" href="memory/">In-Memory Store</a></li>
+      <li><a class="doc-link" href="indexeddb/">IndexedDB Store</a></li>
+      <li><a class="doc-link" href="ajs-lean-spec/">A Lean 4 specification of the AJS VM</a></li>
+      <li><a class="doc-link" href="CONTEXT/">The AJS VM: Technical Context</a></li>
+      <li><a class="doc-link" href="DOCS-AJS/">The AJS Language</a></li>
+      <li><a class="doc-link" href="ajs-atoms/">Atom Reference</a></li>
+      <li><a class="doc-link" href="mlx-setup/">Local models with MLX</a></li>
+      <li><a class="doc-link" href="lm-studio-setup/">Running a local model (LM Studio)</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-typescript-good-bad-ugly" aria-label="TypeScript: The Good, the Bad, and the Ugly"></button><a class="doc-link" href="typescript-good-bad-ugly/">TypeScript: The Good, the Bad, and the Ugly</a></div>
+    <ul id="tosi-nav-typescript-good-bad-ugly">
+      <li><a class="doc-link" href="tjs-vs-typescript/">TJS vs TypeScript vs JavaScript</a></li>
+      <li><a class="doc-link" href="generic-dts-design/">Generic .d.ts Emission: Design Notes</a></li>
+      <li><a class="doc-link" href="postmortem-ts-emitter/">Post-mortem: we spent nearly eight months testing TypeScript's compiler</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-TJS-FOR-TS" aria-label="TJS for TypeScript Programmers"></button><a class="doc-link" href="TJS-FOR-TS/">TJS for TypeScript Programmers</a></div>
+    <ul id="tosi-nav-TJS-FOR-TS">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-examples" aria-label="TypeScript Examples"></button><a class="doc-link" href="ts-examples/">TypeScript Examples</a></div>
+      <ul id="tosi-nav-ts-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-intro" aria-label="Introduction"></button><a class="doc-link" href="ts-intro/">Introduction</a></div>
+        <ul id="tosi-nav-ts-intro">
+          <li><a class="doc-link" href="ts-hello-typescript/">Hello TypeScript</a></li>
+          <li><a class="doc-link" href="ts-multiple-functions/">Multiple Functions</a></li>
+          <li><a class="doc-link" href="ts-type-transformation/">Type Transformation</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-validation" aria-label="Validation"></button><a class="doc-link" href="ts-validation/">Validation</a></div>
+        <ul id="tosi-nav-ts-validation">
+          <li><a class="doc-link" href="ts-runtime-validation/">Runtime Validation</a></li>
+          <li><a class="doc-link" href="ts-object-validation/">Object Validation</a></li>
+          <li><a class="doc-link" href="ts-optional-parameters/">Optional Parameters</a></li>
+          <li><a class="doc-link" href="ts-embedded-tests/">Embedded Tests</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-patterns" aria-label="Patterns"></button><a class="doc-link" href="ts-patterns/">Patterns</a></div>
+        <ul id="tosi-nav-ts-patterns">
+          <li><a class="doc-link" href="ts-array-operations/">Arrays: Checking Every Element</a></li>
+          <li><a class="doc-link" href="ts-nested-objects/">Nested Objects</a></li>
+          <li><a class="doc-link" href="ts-union-types/">Union Types</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-advanced" aria-label="Advanced"></button><a class="doc-link" href="ts-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-ts-advanced">
+          <li><a class="doc-link" href="ts-generic-functions/">Generic Functions</a></li>
+          <li><a class="doc-link" href="ts-async-functions/">Async Functions</a></li>
+          <li><a class="doc-link" href="ts-classes/">Classes</a></li>
+          <li><a class="doc-link" href="ts-the-full-picture/">The Full Picture: an order handler end to end</a></li>
+        </ul></li>
+      </ul></li>
+      <li><a class="doc-link" href="ts-converting-a-project/">Converting a TypeScript Project</a></li>
+      <li><a class="doc-link" href="ts-json-boundary/">Validating JSON at the Boundary</a></li>
+      <li><a class="doc-link" href="ts-publishing-a-library/">Publishing a TJS Library to TypeScript</a></li>
+      <li><a class="doc-link" href="ts-from-zod/">Replacing Zod, io-ts and Ajv</a></li>
+      <li><a class="doc-link" href="ts-build-and-tooling/">Build, CI and Editors</a></li>
+      <li><a class="doc-link" href="going-back/">Going Back</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-the-tjs-language" aria-label="The TJS Language"></button><a class="doc-link" href="the-tjs-language/">The TJS Language</a></div>
+    <ul id="tosi-nav-the-tjs-language">
+      <li><a class="doc-link" href="why-tjs/">Why TJS</a></li>
+      <li><a class="doc-link" href="declarations/">Declarations</a></li>
+      <li><a class="doc-link" href="dictionary-defaults/">Dictionary Defaults</a></li>
+      <li><a class="doc-link" href="type-identity/">Type identity: who answers "does this value satisfy this type?"</a></li>
+      <li><a class="doc-link" href="runtime-fusion/">Runtime fusion: what may be shared between TJS modules, and what may not</a></li>
+      <li><a class="doc-link" href="type-system-north-star/">North star: JSON-Schema + predicates as the single source of truth for types</a></li>
+      <li><a class="doc-link" href="shared-runtime/">One runtime for many TJS libraries (proposed spike, after 1.0)</a></li>
+      <li><a class="doc-link" href="predicate-source-format/">The $predicate Source Format</a></li>
+      <li><a class="doc-link" href="function-predicate-design/">FunctionPredicate: Design Notes</a></li>
+      <li><a class="doc-link" href="case-study-switch/">Case study: fixing switch</a></li>
+      <li><a class="doc-link" href="types-by-example/">Types by Example</a></li>
+      <li><a class="doc-link" href="parser-primitives/">Small parsers for the TJS preprocessor</a></li>
+      <li><a class="doc-link" href="ambient-contracts/">Ambient Contracts — probe reality, derive verified predicate contracts</a></li>
+      <li><a class="doc-link" href="native-engine-integration/">Native Engine Integration: TJS in V8 or JavaScriptCore</a></li>
+      <li><a class="doc-link" href="classes-and-dispatch/">Classes and Dispatch</a></li>
+      <li><a class="doc-link" href="safety-markers/">Safety and Validation</a></li>
+      <li><a class="doc-link" href="defaults/">Dictionary Defaults</a></li>
+      <li><a class="doc-link" href="equality/">Equality and the Footguns TJS Removes</a></li>
+      <li><a class="doc-link" href="errors-as-values/">Errors as Values</a></li>
+      <li><a class="doc-link" href="testing/">Testing</a></li>
+      <li><a class="doc-link" href="modules-and-imports/">Modules and Imports</a></li>
+      <li><a class="doc-link" href="inline-wasm/">Inline WebAssembly</a></li>
+      <li><a class="doc-link" href="runtime-configuration/">The Runtime</a></li>
+      <li><a class="doc-link" href="TJS-SYNTAX/">TJS Syntax Reference</a></li>
+      <li><a class="doc-link" href="PRINCIPLES/">Design Principles &amp; Invariants</a></li>
+    </ul></li>
+    <li><a class="doc-link" href="for-programmers/">For Programmers</a></li>
+    <li><a class="doc-link" href="CHANGELOG/">Changelog</a></li>
+    <li><a class="doc-link" href="PLAN/">TJS Roadmap</a></li>
+    <li><a class="doc-link" href="ASSUMPTIONS/">Assumptions ledger</a></li>
+    <li><a class="doc-link" href="MANIFESTO-BUILDER/">Applied Laziness: The "Zero-Infrastructure" Stack</a></li>
+    <li><a class="doc-link" href="MANIFESTO-ENTERPRISE/">Governance: Safe Execution of Untrusted Logic</a></li>
+    <li><a class="doc-link" href="benchmarks/">TJS Benchmarks</a></li>
+  </ul>
+  </nav>
+
+  </tosi-doc-system>
+  <script type="module" src="hydrate-4tnhr4z5.js"></script>
+</body>
+</html>

@@ -1,0 +1,757 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script>
+    document.documentElement.classList.add('tosi-js')
+    document.addEventListener('click', function (e) {
+      if (customElements.get('tosi-doc-system')) return
+      var b = e.target.closest && e.target.closest('.doc-nav .nav-toggle')
+      if (!b) return
+      var open = b.closest('.nav-branch').classList.toggle('-open')
+      b.setAttribute('aria-expanded', String(open))
+    })
+    try {
+      var p = JSON.parse(localStorage.getItem('tosi-doc-system-prefs') || '{}')
+      var t = p.theme || 'system'
+      if (t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches))
+        document.documentElement.classList.add('darkmode')
+      if (p.highContrast) document.documentElement.classList.add('high-contrast')
+      if (p.style && /^[a-z-]+$/.test(p.style))
+        document.documentElement.classList.add('tosi-style-' + p.style)
+    } catch (e) {}
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="../doc-system.css?v=5c6405a5c87c" data-tosi-doc-system />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Aleo:ital,wght@0,100..900;1,100..900&amp;family=Spline+Sans+Mono:ital,wght@0,300..700;1,300..700&amp;display=swap" />
+  <title>Limits — tjs-lang</title>
+  <meta name="description" content="Every run is bounded. The host that runs your agent gives it a budget of work, a deadline, a ceiling on memory, and caps on how often it may call certain…" />
+  <link rel="canonical" href="https://tjs.tosijs.net/ajs-limits/" />
+  <link rel="alternate" type="text/markdown" href="index.md" title="Limits — tjs-lang (markdown)" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="tjs-lang" />
+  <meta property="og:title" content="Limits — tjs-lang" />
+  <meta property="og:description" content="Every run is bounded. The host that runs your agent gives it a budget of work, a deadline, a ceiling on memory, and caps on how often it may call certain…" />
+  <meta property="og:url" content="https://tjs.tosijs.net/ajs-limits/" />
+  <meta property="og:image" content="https://tjs.tosijs.net/tjs-lang-512.png" />
+  <meta property="og:image:width" content="512" />
+  <meta property="og:image:height" content="512" />
+  <meta property="og:image:alt" content="Limits — tjs-lang" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:image" content="https://tjs.tosijs.net/tjs-lang-512.png" />
+  <meta name="twitter:image:alt" content="Limits — tjs-lang" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Limits","description":"Every run is bounded. The host that runs your agent gives it a budget of work, a deadline, a ceiling on memory, and caps on how often it may call certain…","url":"https://tjs.tosijs.net/ajs-limits/","inLanguage":"en","image":"https://tjs.tosijs.net/tjs-lang-512.png","dateModified":"2026-11-14T12:06:15+02:00","author":{"@type":"Person","name":"Tonio Loewald"},"isPartOf":{"@type":"WebSite","name":"tjs-lang","url":"https://tjs.tosijs.net/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"AJS: Code That Travels to Data","item":"https://tjs.tosijs.net/ajs/"},{"@type":"ListItem","position":2,"name":"Writing Agents","item":"https://tjs.tosijs.net/writing-agents/"},{"@type":"ListItem","position":3,"name":"Limits","item":"https://tjs.tosijs.net/ajs-limits/"}]}</script>
+  <link rel="icon" href="../favicon.svg" />
+<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+<meta name="theme-color" content="#3ea9f5" />
+<style>.logo-mark{border-radius:6px;box-shadow:0 0 0 2px #fff}</style><script>globalThis.__TJS_LOCAL_BASE="/tjs/"</script><script>globalThis.__TOSI_EXAMPLE_POLICY="opt-in"</script><script>globalThis.__TOSI_DIALECTS=["ajs"]</script><script>globalThis.__TOSI_IMPORT_RESOLVER={"prefix":"/lib/","workerUrl":"/import-resolver-worker.js","reloadOnFirstInstall":false}</script>
+</head>
+<body>
+  <tosi-doc-system docs="../docs.json?v=c6ba1fae5700" config="{&quot;projectName&quot;:&quot;tjs-lang&quot;,&quot;projectLinks&quot;:{&quot;github&quot;:&quot;https://github.com/tonioloewald/tjs-lang&quot;,&quot;npm&quot;:&quot;https://www.npmjs.com/package/tjs-lang&quot;},&quot;logo&quot;:&quot;/favicon.svg&quot;,&quot;bookVolumes&quot;:&quot;/epub-volumes.json&quot;,&quot;ebooks&quot;:[{&quot;title&quot;:&quot;tjs-lang&quot;,&quot;url&quot;:&quot;/tjs-lang.epub&quot;},{&quot;title&quot;:&quot;AJS and Safe Eval&quot;,&quot;url&quot;:&quot;/tjs-lang-ajs.epub&quot;},{&quot;title&quot;:&quot;The TJS Programming Language&quot;,&quot;url&quot;:&quot;/tjs-lang-language.epub&quot;},{&quot;title&quot;:&quot;TypeScript: The Good, the Bad, and the Ugly&quot;,&quot;url&quot;:&quot;/tjs-lang-ts.epub&quot;}]}">
+  <article class="doc-content" data-doc="ajs-limits.md">
+<!--{"parent": "writing-agents.md", "order": 7}-->
+<!-- TODO review --><h1 id="limits">Limits</h1>
+<p>Every run is bounded. The host that runs your agent gives it a budget of work, a deadline, a
+ceiling on memory, and caps on how often it may call certain atoms and how large a value may
+cross to the outside world. This chapter is the author&#39;s view of those limits: what each one
+measures, what running out looks like from inside the agent, and how to write agents that stay
+within them.</p>
+<p>Setting the limits is the host&#39;s job; the option table is in
+<a href="/ajs-host/#run-options">Run options</a>. How the VM keeps them true is in
+<a href="/vm-budgets/">VM budgets</a>.</p>
+<h2 id="why-every-run-has-limits">Why every run has limits</h2>
+<p>An agent often comes from someone you do not fully trust: a user, another service, a model
+that wrote it a moment ago. The host has to be able to run it knowing two things: it will stop,
+and it will not take the host down with it.</p>
+<p>No program can tell in general whether another program will stop (the halting problem). AJS
+does not try. It sidesteps the question by giving each run a budget of work, called <strong>fuel</strong>.
+Every step spends some, and when the fuel is gone the run ends. A program that would loop
+forever simply runs out.</p>
+<p>This agent counts to whatever <code>limit</code> it is given. You may have met it in the
+<a href="/fuel-limits/">Fuel Limits</a> example. The JSON after the fence name sets this live example&#39;s
+run: <code>fuel</code> is its budget and <code>args</code> are the arguments it is called with. Here it is asked to
+count to 1,000 on a budget of 100:</p>
+<pre data-example-mode="inline" data-example-options="{&quot;fuel&quot;:100,&quot;args&quot;:{&quot;limit&quot;:1000}}"><code class="language-ajs">function countTo({ limit = 1000000 }) {
+  let counter = 0
+  let i = 0
+  while (i &lt; limit) {
+    counter = counter + 1
+    i = i + 1
+  }
+  return { counter }
+}
+</code></pre>
+<p>The run ends with <code>Out of Fuel</code> after spending its 100 units. Nothing hangs and nothing is
+thrown: the failure is a value the host receives. A failed run looks like this:</p>
+<pre><code class="language-text" data-highlighted>{ error: { message: 'Out of Fuel', op: 'varAssign' }, fuelUsed: 100 }
+</code></pre>
+<p><code>message</code> says what went wrong. <code>op</code> is the VM&#39;s internal name for the step that was running
+when it happened (here <code>varAssign</code>, an assignment). It never appears in your source; it is
+there to help diagnose a failure, and an agent does not set or read it.
+<a href="/ajs-errors/#what-the-host-sees">What the host sees</a> has the full shape.</p>
+<p>Change <code>fuel</code> to 1000 and run it again. It returns <code>{ counter: 1000 }</code> and uses about 493 units.</p>
+<h2 id="fuel-is-the-work-budget">Fuel is the work budget</h2>
+<p>If the host does not say otherwise, a run gets <strong>1,000 units</strong> of fuel, and every example in
+this chapter sets <code>fuel</code> explicitly. (This site would otherwise give an example 10,000.)</p>
+<p>What things cost:</p>
+<table>
+<thead>
+<tr>
+<th>Work</th>
+<th>Fuel</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>An expression node (a name, <code>+</code>, <code>.</code>, …)</td>
+<td>0.01</td>
+</tr>
+<tr>
+<td>A variable write (<code>let x = …</code>, <code>x = …</code>)</td>
+<td>0.1</td>
+</tr>
+<tr>
+<td>A control step (<code>if</code>, <code>while</code>, a block)</td>
+<td>0.1</td>
+</tr>
+<tr>
+<td>Most atoms</td>
+<td>1</td>
+</tr>
+<tr>
+<td><code>httpFetch</code></td>
+<td>5</td>
+</tr>
+<tr>
+<td>Core store calls (<code>storeGet</code>, <code>storeSet</code>, <code>storeQuery</code>)</td>
+<td>5</td>
+</tr>
+<tr>
+<td><code>llmPredict</code></td>
+<td>100</td>
+</tr>
+<tr>
+<td>Allocating memory</td>
+<td>1 per 20,000 bytes</td>
+</tr>
+<tr>
+<td>Copying in the run&#39;s arguments</td>
+<td>1 per 8,000 bytes</td>
+</tr>
+</tbody></table>
+<p>Copying arguments costs more per byte than allocating, because the copy also visits every value
+in them, and that walk is charged node by node. Other work that grows with its input is charged
+in proportion too: building a string, running a regex, validating against a schema. The full
+list is <a href="/DOCS-AJS/#what-a-run-costs">What a run costs</a>, and every atom&#39;s cost is in the Fuel
+column of the <a href="/ajs-atoms/#how-to-read-the-tables">Atom Reference</a>.</p>
+<p>Two figures are worth keeping in your head. One pass of a small <code>while</code> loop like <code>countTo</code>&#39;s
+costs about half a unit. That figure is measured (see <a href="#measuring">Measuring</a>) rather than added
+up from the table, which lists the main charges but not every one. So 1,000 units buy about
+2,000 such passes. And a model call costs 100, so 1,000 units buy fewer than ten of them, with
+nothing left over for anything else.</p>
+<h3 id="running-out">Running out</h3>
+<p>Running out of fuel <strong>ends the run</strong>, even inside a <code>try</code>. Nothing after it runs: no <code>catch</code>,
+no later step.</p>
+<pre data-example-mode="inline" data-example-options="{&quot;fuel&quot;:1000}"><code class="language-ajs">function stubborn({ limit = 1000000 }) {
+  let i = 0
+  try {
+    while (i &lt; limit) {
+      i = i + 1
+    }
+  } catch (err) {
+    return { caught: err, reached: i }
+  }
+  return { reached: i }
+}
+</code></pre>
+<p>The <code>catch</code> never runs. The run ends with <code>Out of Fuel</code>, and its <code>op</code> is <code>catch</code>, because the
+loop was running inside the <code>try</code>/<code>catch</code> statement. <code>op</code> names whatever step happened to be
+running; it is not necessarily the step at fault.</p>
+<p>An agent cannot catch its budget and carry on, because then the budget would not be a limit.
+<a href="/ajs-errors/#the-rule">When Things Fail</a> explains which failures end a run and why.</p>
+<h2 id="measuring">Measuring</h2>
+<p>An agent cannot read its remaining fuel, and cannot raise it. What you can do is measure.
+Every run reports <code>fuelUsed</code>, and this site shows it beside each result. Run <code>countTo</code> above
+with a few limits and the pattern is plain: <code>limit: 1000</code> uses about 493 units and
+<code>limit: 2000</code> about 985, so each pass costs about 0.49 and the rest of the agent less than one
+unit.</p>
+<p>That is how a budget is sized: run the agent on typical arguments, read <code>fuelUsed</code>, and allow
+headroom for the inputs that make it work harder. If you write agents for someone else&#39;s host,
+tell them what your agent uses on realistic input. <a href="/ajs-host/#run-options">Run options</a>
+describes the host&#39;s side.</p>
+<h2 id="time">Time</h2>
+<p>Fuel measures work, not time. A second limit, the run&#39;s <strong>timeout</strong>, measures wall-clock time.
+Unless the host sets one, a run gets twice the timeout of the slowest atom the host has
+registered, and never less than 60 seconds. With only the core atoms that is 240 seconds,
+because <code>llmPredict</code> may take up to 120.</p>
+<p>When the deadline passes, the run ends with <code>Execution timeout after …ms</code>, and its <code>op</code> is
+<code>vm.run</code>. Like running out of fuel, a timeout cannot be caught. It stops a loop that is only
+computing, too.</p>
+<p>In practice the host sets a timeout and quotas, so the next two examples are short host programs
+that show how. You do not need to write one: read the agent inside it, and the output. (The live
+examples on this site can set them too, within caps that keep a reader&#39;s browser responsive:
+<code>timeoutMs</code> up to 10 seconds, <code>maxHeapBytes</code> up to 64MB, and <code>quotas</code>.) Here the host gives <code>countTo</code> an enormous
+fuel budget and a 200 ms deadline, and the deadline ends it:</p>
+<pre><code class="language-javascript" data-highlighted><span class="token keyword">import</span> <span class="token punctuation">{</span> transpile <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'tjs-lang/lang'</span>
+<span class="token keyword">import</span> <span class="token punctuation">{</span> AgentVM <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'tjs-lang/vm-ast'</span>
+
+<span class="token keyword">const</span> vm <span class="token operator">=</span> <span class="token keyword">new</span> <span class="token class-name">AgentVM</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+<span class="token keyword">const</span> <span class="token punctuation">{</span> ast <span class="token punctuation">}</span> <span class="token operator">=</span> <span class="token function">transpile</span><span class="token punctuation">(</span><span class="token template-string"><span class="token template-punctuation string">`</span><span class="token string">function countTo({ limit = 1000000 }) {
+  let counter = 0
+  let i = 0
+  while (i &lt; limit) {
+    counter = counter + 1
+    i = i + 1
+  }
+  return { counter }
+}</span><span class="token template-punctuation string">`</span></span><span class="token punctuation">)</span>
+
+<span class="token keyword">const</span> run <span class="token operator">=</span> <span class="token keyword">await</span> vm<span class="token punctuation">.</span><span class="token function">run</span><span class="token punctuation">(</span>ast<span class="token punctuation">,</span> <span class="token punctuation">{</span> <span class="token literal-property property">limit</span><span class="token operator">:</span> <span class="token number">1e12</span> <span class="token punctuation">}</span><span class="token punctuation">,</span> <span class="token punctuation">{</span> <span class="token literal-property property">fuel</span><span class="token operator">:</span> <span class="token number">1e12</span><span class="token punctuation">,</span> <span class="token literal-property property">timeoutMs</span><span class="token operator">:</span> <span class="token number">200</span> <span class="token punctuation">}</span><span class="token punctuation">)</span>
+console<span class="token punctuation">.</span><span class="token function">log</span><span class="token punctuation">(</span>run<span class="token punctuation">.</span>error<span class="token punctuation">.</span>message<span class="token punctuation">)</span> <span class="token comment">// Execution timeout after 200ms. …</span>
+console<span class="token punctuation">.</span><span class="token function">log</span><span class="token punctuation">(</span>run<span class="token punctuation">.</span>error<span class="token punctuation">.</span>op<span class="token punctuation">)</span> <span class="token comment">// vm.run</span>
+</code></pre>
+<p>Each atom call also has a timeout of its own: one second for most core atoms, 30 seconds for
+<code>httpFetch</code>, 120 for <code>llmPredict</code>. Control steps such as <code>while</code> have none, so only the run&#39;s
+timeout bounds a loop. When one call takes too long, that call fails with a message such as
+<code>Atom &#39;httpFetch&#39; timed out</code>, and <strong>that failure is catchable</strong>. A slow server is the world&#39;s
+doing, so the agent may try another source or report the problem.</p>
+<p>Waiting costs time, not fuel. A fetch that takes a second costs the same 5 units as one that
+takes a millisecond; only the timeout bounds the wait. There is no way to sleep in an agent:
+an agent that wants to wait for something has to ask a capability that does the waiting.</p>
+<h2 id="memory">Memory</h2>
+<p>Fuel bounds how much work a run does over its whole life. It does not bound how much the agent
+holds at any one moment, so a third limit does: the <strong>live-heap ceiling</strong>, 64 MiB unless the
+host sets another.</p>
+<p>Two facts make the figures below add up. A string costs about two bytes per character. And the
+VM&#39;s messages report binary megabytes (MiB, 1,048,576 bytes), so 70 million bytes shows as
+about 67 MiB.</p>
+<p>The VM works out the size of a large value before building it. Ask for a string of a hundred
+million characters and it is refused before the string exists:</p>
+<pre data-example-mode="inline" data-example-options="{&quot;fuel&quot;:1000}"><code class="language-ajs">function huge({ size = 100000000 }) {
+  try {
+    const s = &#39;x&#39;.repeat(size)
+    return { length: s.length }
+  } catch (err) {
+    return { refused: err }
+  }
+}
+</code></pre>
+<p>It returns <code>{ refused: &#39;Heap limit exceeded: guest state holds ~191MB, limit 64MB. Fuel bounds total work; this bounds peak memory. Raise it with the maxHeapBytes run option if the workload genuinely needs it.&#39; }</code>, having spent about one unit of fuel. A hundred million characters is
+200 million bytes, about 191 MiB, which is the figure in the message.</p>
+<p>Inside an agent, a caught error is just its message, as a string: there is no <code>err.message</code>.
+<a href="/ajs-errors/#what-catch-err-receives">What <code>catch (err)</code> receives</a> explains why. Without the
+<code>try</code>, the run ends with the same message and its <code>op</code> is <code>expr.repeat</code>.</p>
+<p>The heap refusal is <strong>catchable</strong>, as the example shows, and that is deliberate. The check runs
+before anything is built, so nothing was allocated and nothing was wasted: the agent can safely
+fall back to a smaller piece of work. (Try <code>size = 1000</code> to see it succeed.) Fuel and the
+deadline are different: they measure work already done, so they always end the run.</p>
+<p>The ceiling counts what is <strong>live</strong>, not what was ever allocated. This agent builds a
+5-million-character string (10 million bytes) ten times, 100 million bytes in all, but holds
+only one at a time, because each new string replaces the last:</p>
+<pre data-example-mode="inline" data-example-options="{&quot;fuel&quot;:10000}"><code class="language-ajs">function churn({ rounds = 10 }) {
+  let s = &#39;&#39;
+  let i = 0
+  while (i &lt; rounds) {
+    s = &#39;x&#39;.repeat(5000000)
+    i = i + 1
+  }
+  return { rounds, length: s.length }
+}
+</code></pre>
+<p>It returns <code>{ rounds: 10, length: 5000000 }</code>. The memory is not free in fuel: allocating 100
+million bytes costs about 5,000 units, which is why this example sets 10,000. Now keep every
+string instead:</p>
+<pre data-example-mode="inline" data-example-options="{&quot;fuel&quot;:10000}"><code class="language-ajs">function hoard({ rounds = 10 }) {
+  let kept = []
+  let i = 0
+  while (i &lt; rounds) {
+    kept.push(&#39;x&#39;.repeat(5000000))
+    i = i + 1
+  }
+  return { rounds, kept: kept.length }
+}
+</code></pre>
+<p>Seven strings are 70 million bytes, about 67 MiB, past the 64 MiB ceiling. So the run ends with
+<code>Heap limit exceeded: guest state holds ~67MB, limit 64MB. …</code> (its <code>op</code> is <code>expr.push</code>), after
+about 3,500 units of fuel. The same allocations, held instead of replaced, hit a different
+limit.</p>
+<h3 id="shared-structure">Shared structure</h3>
+<p>Size is not only bytes. An array can hold the same value many times over, and holding it costs
+one pointer per slot. Printing it (with <code>join</code> or <code>JSON.stringify</code>) writes out every copy, so it
+is charged for every copy. This agent nests one ten-character string ten ways, <code>depth</code> times
+over:</p>
+<pre data-example-mode="inline" data-example-options="{&quot;fuel&quot;:1000,&quot;args&quot;:{&quot;depth&quot;:4}}"><code class="language-ajs">function wide({ depth = 4 }) {
+  let t = [&#39;xxxxxxxxxx&#39;]
+  let i = 0
+  while (i &lt; depth) {
+    t = [t, t, t, t, t, t, t, t, t, t]
+    i = i + 1
+  }
+  const text = JSON.stringify(t)
+  return { printed: text.length }
+}
+</code></pre>
+<p>It returns <code>{ printed: 152221 }</code> and uses about 43 units, nearly all of it on the print:
+building the structure costs about three. Set <code>depth</code> to 5 and the print is ten times longer
+and costs about 400 units. Set it to 6 and the run ends with <code>Out of Fuel</code>, though holding the
+structure still costs under five.</p>
+<h2 id="quotas">Quotas</h2>
+<p>Fuel prices every model call at 100 units, whatever it costs in money or tokens. A budget can
+say &quot;about this much work&quot;; it cannot say &quot;at most three model calls&quot;. A <strong>quota</strong> can. The host
+caps how many times an atom may run in one run, for example <code>{ llmPredict: 3 }</code>; an atom with no
+quota is unlimited.</p>
+<p><a href="/ajs-calling-atoms/#quotas">Calling Atoms</a> introduced quotas. What matters here is that a quota
+refusal is <strong>catchable</strong>: the refused call does not happen, and the agent gets an error it can
+handle. Here the host allows <code>uuid</code> twice and the agent calls it three times:</p>
+<pre><code class="language-javascript" data-highlighted><span class="token keyword">import</span> <span class="token punctuation">{</span> transpile <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'tjs-lang/lang'</span>
+<span class="token keyword">import</span> <span class="token punctuation">{</span> AgentVM <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'tjs-lang/vm-ast'</span>
+
+<span class="token keyword">const</span> vm <span class="token operator">=</span> <span class="token keyword">new</span> <span class="token class-name">AgentVM</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+<span class="token keyword">const</span> <span class="token punctuation">{</span> ast <span class="token punctuation">}</span> <span class="token operator">=</span> <span class="token function">transpile</span><span class="token punctuation">(</span><span class="token template-string"><span class="token template-punctuation string">`</span><span class="token string">function ids() {
+  let a = uuid()
+  let b = uuid()
+  let c = 'none'
+  try {
+    c = uuid()
+  } catch (err) {
+    c = err
+  }
+  return { a, b, c }
+}</span><span class="token template-punctuation string">`</span></span><span class="token punctuation">)</span>
+
+<span class="token keyword">const</span> run <span class="token operator">=</span> <span class="token keyword">await</span> vm<span class="token punctuation">.</span><span class="token function">run</span><span class="token punctuation">(</span>ast<span class="token punctuation">,</span> <span class="token punctuation">{</span><span class="token punctuation">}</span><span class="token punctuation">,</span> <span class="token punctuation">{</span> <span class="token literal-property property">fuel</span><span class="token operator">:</span> <span class="token number">1000</span><span class="token punctuation">,</span> <span class="token literal-property property">quotas</span><span class="token operator">:</span> <span class="token punctuation">{</span> <span class="token literal-property property">uuid</span><span class="token operator">:</span> <span class="token number">2</span> <span class="token punctuation">}</span> <span class="token punctuation">}</span><span class="token punctuation">)</span>
+console<span class="token punctuation">.</span><span class="token function">log</span><span class="token punctuation">(</span>run<span class="token punctuation">.</span>result<span class="token punctuation">.</span>c<span class="token punctuation">)</span> <span class="token comment">// Quota exceeded for 'uuid': 2 calls allowed</span>
+</code></pre>
+<p><code>a</code> and <code>b</code> are UUIDs; <code>c</code> is the refusal. An agent cannot read its quota, so plan for the
+refusal: make few calls, and decide what to return when the allowance is spent.</p>
+<h2 id="size-at-the-boundary">Size at the boundary</h2>
+<p>Some atoms, such as <code>httpFetch</code> and <code>storeSet</code>, hand values to the host&#39;s <strong>capabilities</strong>: the
+fetch function, the store. Every value crossing between the agent and a capability is copied,
+and that crossing is the <strong>capability boundary</strong>. The VM&#39;s error messages call the copying
+layer the <strong>membrane</strong>. One value may be at most 4 MiB (4,194,304 bytes) unless the host sets
+another limit. Which way the value is going decides what happens when it is too large.</p>
+<p>The rule, from <a href="/ajs-errors/#the-rule">When Things Fail</a>, is one question: could a correct host,
+answering with ordinary JSON data, have produced this? If so, the failure is the world&#39;s and the
+agent may catch it. If not, it is a bug, and the run ends.</p>
+<ul>
+<li><strong>Coming in, too large</strong>: catchable. A server can send back too much, so it is the world&#39;s
+doing, and the agent&#39;s <code>catch</code> receives <code>Capability boundary rejected the return of &#39;httpFetch&#39;: the value exceeds the 4194304-byte membrane budget</code>. The copy is charged by the
+size of the answer, about one unit per 20,000 bytes, whether it is accepted or refused. A
+6 MB answer costs about 300 units even though the agent never gets it, so retrying in a loop
+burns fuel fast.</li>
+<li><strong>Coming in, not plain data</strong>: the run ends. If a host&#39;s capability hands back something JSON
+cannot express, such as a <code>Map</code>, the message is <code>Capability boundary rejected the return of &#39;…&#39;: … only plain data (and Date) crosses …</code>. That is the host&#39;s bug, not the agent&#39;s.</li>
+<li><strong>Going out, too large</strong>: the run ends. JSON can carry a big value, but no correct agent
+needs to send one past the limit it was given, so the agent built a value it cannot use.</li>
+</ul>
+<p>This agent tries to store a 3-million-character string, about 6 MB:</p>
+<pre data-example-mode="inline" data-example-options="{&quot;fuel&quot;:1000}"><code class="language-ajs">function save({ length = 3000000 }) {
+  const big = &#39;x&#39;.repeat(length)
+  try {
+    storeSet({ key: &#39;big&#39;, value: big })
+  } catch (err) {
+    return { caught: err }
+  }
+  return { saved: true }
+}
+</code></pre>
+<p>The <code>catch</code> never runs. The run ends with <code>&#39;storeSet&#39;: the value exceeds the 4194304-byte membrane budget</code>, and its <code>op</code> is <code>storeSet</code>. Set <code>length = 1000</code> and it returns
+<code>{ saved: true }</code>.</p>
+<h3 id="arguments">Arguments</h3>
+<p>A run&#39;s arguments cross the same boundary on the way in, before the first step. They are capped
+at 4 MiB, and copying them costs one unit of fuel per 8,000 bytes. Arguments the budget cannot
+pay for end the run as <code>Out of Fuel</code>, with <code>op</code> <code>vm.run</code>, before the agent runs at all. This is
+another host program, because the arguments are the host&#39;s to send:</p>
+<pre><code class="language-javascript" data-highlighted><span class="token keyword">import</span> <span class="token punctuation">{</span> transpile <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'tjs-lang/lang'</span>
+<span class="token keyword">import</span> <span class="token punctuation">{</span> AgentVM <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'tjs-lang/vm-ast'</span>
+
+<span class="token keyword">const</span> vm <span class="token operator">=</span> <span class="token keyword">new</span> <span class="token class-name">AgentVM</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+<span class="token keyword">const</span> <span class="token punctuation">{</span> ast <span class="token punctuation">}</span> <span class="token operator">=</span> <span class="token function">transpile</span><span class="token punctuation">(</span><span class="token template-string"><span class="token template-punctuation string">`</span><span class="token string">function len({ text = '' }) {
+  return { n: text.length }
+}</span><span class="token template-punctuation string">`</span></span><span class="token punctuation">)</span>
+<span class="token keyword">const</span> text <span class="token operator">=</span> <span class="token string">'x'</span><span class="token punctuation">.</span><span class="token function">repeat</span><span class="token punctuation">(</span><span class="token number">100000</span><span class="token punctuation">)</span> <span class="token comment">// about 200,000 bytes</span>
+
+<span class="token keyword">const</span> poor <span class="token operator">=</span> <span class="token keyword">await</span> vm<span class="token punctuation">.</span><span class="token function">run</span><span class="token punctuation">(</span>ast<span class="token punctuation">,</span> <span class="token punctuation">{</span> text <span class="token punctuation">}</span><span class="token punctuation">,</span> <span class="token punctuation">{</span> <span class="token literal-property property">fuel</span><span class="token operator">:</span> <span class="token number">10</span> <span class="token punctuation">}</span><span class="token punctuation">)</span>
+console<span class="token punctuation">.</span><span class="token function">log</span><span class="token punctuation">(</span>poor<span class="token punctuation">.</span>error<span class="token punctuation">.</span>message<span class="token punctuation">,</span> poor<span class="token punctuation">.</span>error<span class="token punctuation">.</span>op<span class="token punctuation">)</span> <span class="token comment">// Out of Fuel vm.run</span>
+
+<span class="token keyword">const</span> ok <span class="token operator">=</span> <span class="token keyword">await</span> vm<span class="token punctuation">.</span><span class="token function">run</span><span class="token punctuation">(</span>ast<span class="token punctuation">,</span> <span class="token punctuation">{</span> text <span class="token punctuation">}</span><span class="token punctuation">,</span> <span class="token punctuation">{</span> <span class="token literal-property property">fuel</span><span class="token operator">:</span> <span class="token number">1000</span> <span class="token punctuation">}</span><span class="token punctuation">)</span>
+console<span class="token punctuation">.</span><span class="token function">log</span><span class="token punctuation">(</span>ok<span class="token punctuation">.</span>result<span class="token punctuation">,</span> ok<span class="token punctuation">.</span>fuelUsed<span class="token punctuation">)</span> <span class="token comment">// { n: 100000 } about 26</span>
+</code></pre>
+<p>Arguments over the 4 MiB cap are refused with <code>Capability boundary rejected the run arguments: …</code>.
+Either way the agent never starts, so there is nothing for it to catch.</p>
+<h2 id="the-limits-at-a-glance">The limits at a glance</h2>
+<p>The host can change every default here.</p>
+<table>
+<thead>
+<tr>
+<th>Limit</th>
+<th>Default</th>
+<th>Message begins</th>
+<th>In the agent</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Fuel</td>
+<td>1,000</td>
+<td><code>Out of Fuel</code></td>
+<td>ends the run</td>
+</tr>
+<tr>
+<td>Run timeout</td>
+<td>2 × slowest atom, ≥ 60 s</td>
+<td><code>Execution timeout</code></td>
+<td>ends the run</td>
+</tr>
+<tr>
+<td>One atom&#39;s timeout</td>
+<td>1 s; fetch 30 s; model 120 s</td>
+<td><code>Atom &#39;…&#39; timed out</code></td>
+<td>catchable</td>
+</tr>
+<tr>
+<td>Live heap</td>
+<td>64 MiB</td>
+<td><code>Heap limit exceeded</code></td>
+<td>catchable</td>
+</tr>
+<tr>
+<td>Quotas</td>
+<td>none</td>
+<td><code>Quota exceeded</code></td>
+<td>catchable</td>
+</tr>
+<tr>
+<td>Answer too large</td>
+<td>4 MiB</td>
+<td><code>Capability boundary rejected</code></td>
+<td>catchable</td>
+</tr>
+<tr>
+<td>Answer not plain data</td>
+<td>none</td>
+<td><code>Capability boundary rejected</code></td>
+<td>ends the run</td>
+</tr>
+<tr>
+<td>Value sent too large</td>
+<td>4 MiB</td>
+<td><code>&#39;…&#39;: the value exceeds</code></td>
+<td>ends the run</td>
+</tr>
+<tr>
+<td>Arguments</td>
+<td>4 MiB; 1 fuel per 8,000 B</td>
+<td><code>Capability boundary</code> or <code>Out of Fuel</code></td>
+<td>never starts</td>
+</tr>
+</tbody></table>
+<p><a href="/vm-budgets/#when-a-budget-refuses">When a budget refuses</a> is the host-facing version of this
+table.</p>
+<h2 id="writing-within-budget">Writing within budget</h2>
+<p>Most agents never come near a limit. The ones that do usually make the same few mistakes.</p>
+<p><strong>Bound every loop with a number the agent owns.</strong> A <code>while</code> whose condition depends only on an
+argument or an API&#39;s answer runs as long as that data says. <code>countTo</code> is the counterexample:
+its <code>limit</code> comes from the caller, which is how the Time section made it run forever. Add a
+constant the agent sets itself, <code>const MAX = 10000; while (i &lt; limit &amp;&amp; i &lt; MAX)</code>, or clamp the
+argument first, <code>const n = Math.min(limit, 10000)</code>.</p>
+<p><strong>Cap lists before you loop over them.</strong> A list that arrives as an argument or from an API can be
+any length. Take a slice first, and say how much was left out:</p>
+<pre data-example-mode="inline" data-example-options="{&quot;fuel&quot;:1000}"><code class="language-ajs">function totalPrice({ items = [{ price: 3 }, { price: 4 }, { price: 5 }], max = 2 }) {
+  const MAX = 100
+  const batch = items.slice(0, Math.min(max, MAX))
+  let total = 0
+  let i = 0
+  while (i &lt; batch.length) {
+    total = total + batch[i].price
+    i = i + 1
+  }
+  return { total, counted: batch.length, skipped: items.length - batch.length }
+}
+</code></pre>
+<p>It returns <code>{ total: 7, counted: 2, skipped: 1 }</code>. The caller may ask for fewer items with
+<code>max</code>, but the agent sets the upper bound: whatever the caller sends, the loop runs at most 100
+times.</p>
+<p><strong>Store expensive results.</strong> If the same work recurs across runs, keep its result with
+<code>storeSet</code> and look it up with <code>storeGet</code> first. Each store call costs 5 units, so this pays
+only for work that costs more than that, and only when the host&#39;s store persists between runs.
+<a href="/patterns/#fuel-budgeting">Fuel Budgeting</a> shows the pattern.</p>
+<p><strong>Do not print deep shared structures.</strong> See <a href="#shared-structure">Shared structure</a> above.</p>
+<p><strong>Make fewer model calls.</strong> At 100 units each, model calls dominate most agents&#39; budgets, and a
+quota may cap them anyway. Ask for everything you need in one call (a structured answer with
+several fields) rather than one call per field.</p>
+<p><strong>Degrade; do not dodge.</strong> When a catchable refusal arrives, doing less is fine: return a
+partial result with a flag saying so, as <code>totalPrice</code> reports <code>skipped</code>, or answer from the
+store when the model&#39;s quota is spent. What hides the agent&#39;s real cost is repeating the
+refused operation, such as catching a heap refusal and asking for the same string again, or
+chunking work to slip under a cap, such as storing a 6 MB value as two 3 MB keys. If an agent
+genuinely needs more fuel, time or memory, the right fix is for the host to raise the budget for
+that agent.</p>
+<h2 id="next">Next</h2>
+<p>That completes Part I. Part II, <a href="/embedding-the-vm/">Embedding the VM</a>, is the other side of
+every limit in this chapter: the host that sets them.</p>
+
+  </article>
+  <nav class="doc-nav" aria-label="Documentation">
+  <ul>
+    <li><a class="doc-link" href="../">TJS Platform</a></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-learn-to-program" aria-label="Learn to Program"></button><a class="doc-link" href="../learn-to-program/">Learn to Program</a></div>
+    <ul id="tosi-nav-learn-to-program">
+      <li><a class="doc-link" href="../how-this-book-works/">How This Book Works</a></li>
+      <li><a class="doc-link" href="../hello-screen/">Hello, Screen</a></li>
+      <li><a class="doc-link" href="../values-and-names/">Values and Names</a></li>
+      <li><a class="doc-link" href="../functions/">Functions</a></li>
+      <li><a class="doc-link" href="../checking-your-work/">Checking Your Work</a></li>
+      <li><a class="doc-link" href="../decisions/">Decisions</a></li>
+      <li><a class="doc-link" href="../repetition/">Repetition</a></li>
+      <li><a class="doc-link" href="../lists/">Lists</a></li>
+      <li><a class="doc-link" href="../things-with-parts/">Things with Parts</a></li>
+      <li><a class="doc-link" href="../responding-to-the-reader/">Responding to the Reader</a></li>
+      <li><a class="doc-link" href="../when-things-go-wrong/">When Things Go Wrong</a></li>
+      <li><a class="doc-link" href="../things-that-take-time/">Things That Take Time</a></li>
+      <li><a class="doc-link" href="../a-calculator/">A Calculator</a></li>
+      <li><a class="doc-link" href="../recursion/">Recursion</a></li>
+      <li><a class="doc-link" href="../time-and-events/">Time and Events</a></li>
+      <li><a class="doc-link" href="../tetris/">Tetris</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs" aria-label="TJS: Typed JavaScript"></button><a class="doc-link" href="../tjs/">TJS: Typed JavaScript</a></div>
+    <ul id="tosi-nav-tjs">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-examples" aria-label="TJS Interactive Examples"></button><a class="doc-link" href="../tjs-examples/">TJS Interactive Examples</a></div>
+      <ul id="tosi-nav-tjs-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-featured" aria-label="Featured"></button><a class="doc-link" href="../tjs-featured/">Featured</a></div>
+        <ul id="tosi-nav-tjs-featured">
+          <li><a class="doc-link" href="../wasm-starfield/">Starfield</a></li>
+          <li><a class="doc-link" href="../tjs-grammar-demo/">TJS Grammar Reference</a></li>
+          <li><a class="doc-link" href="../wasm-vector-search/">Vector Search Benchmark</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-basics" aria-label="Basics"></button><a class="doc-link" href="../tjs-basics/">Basics</a></div>
+        <ul id="tosi-nav-tjs-basics">
+          <li><a class="doc-link" href="../hello-tjs/">Hello TJS</a></li>
+          <li><a class="doc-link" href="../required-vs-optional/">Required vs Optional</a></li>
+          <li><a class="doc-link" href="../object-types/">Object Types</a></li>
+          <li><a class="doc-link" href="../array-types/">Array Types</a></li>
+          <li><a class="doc-link" href="../given-dispatch/">Control Flow: given</a></li>
+          <li><a class="doc-link" href="../dictionary-defaults-example/">Dictionary Defaults</a></li>
+          <li><a class="doc-link" href="../const-and-bang/">const! and Bang Access</a></li>
+          <li><a class="doc-link" href="../honest-equality/">Honest Equality</a></li>
+          <li><a class="doc-link" href="../polymorphic-functions/">Polymorphic Functions</a></li>
+          <li><a class="doc-link" href="../js-footgun-fixes/">JS Footgun Fixes</a></li>
+          <li><a class="doc-link" href="../polymorphic-constructors/">Polymorphic Constructors</a></li>
+          <li><a class="doc-link" href="../safety-validation/">Safety &amp; Validation</a></li>
+          <li><a class="doc-link" href="../better-classes/">Better Classes</a></li>
+          <li><a class="doc-link" href="../local-extensions/">Local Class Extensions</a></li>
+          <li><a class="doc-link" href="../safer-code/">What .tjs Refuses</a></li>
+          <li><a class="doc-link" href="../built-in-types/">Built-in Types and Dates</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-patterns" aria-label="Patterns"></button><a class="doc-link" href="../tjs-patterns/">Patterns</a></div>
+        <ul id="tosi-nav-tjs-patterns">
+          <li><a class="doc-link" href="../running-tjs/">Running TJS: Files, the CLI and Bundlers</a></li>
+          <li><a class="doc-link" href="../higher-order-functions/">Higher-Order Functions</a></li>
+          <li><a class="doc-link" href="../async-functions/">Async Functions</a></li>
+          <li><a class="doc-link" href="../error-handling/">Error Handling</a></li>
+          <li><a class="doc-link" href="../error-history/">Flight Recorder</a></li>
+          <li><a class="doc-link" href="../schema-validation/">Types at Runtime</a></li>
+          <li><a class="doc-link" href="../date-formatting-with-import/">Date Formatting (with import)</a></li>
+          <li><a class="doc-link" href="../local-module-imports/">Local Module Imports</a></li>
+          <li><a class="doc-link" href="../lodash-utilities-with-import/">Lodash Utilities (with import)</a></li>
+          <li><a class="doc-link" href="../wasm-basics/">Inline WASM</a></li>
+          <li><a class="doc-link" href="../wasm-simd/">WASM SIMD</a></li>
+          <li><a class="doc-link" href="../wasm-memory/">WASM Memory</a></li>
+          <li><a class="doc-link" href="../wasm-functions/">WASM Functions (reusable kernels)</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-advanced" aria-label="Advanced"></button><a class="doc-link" href="../tjs-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-tjs-advanced">
+          <li><a class="doc-link" href="../the-universal-endpoint/">The Universal Endpoint</a></li>
+          <li><a class="doc-link" href="../inline-tests-test-private-functions/">Inline Tests: Test Private Functions</a></li>
+          <li><a class="doc-link" href="../predicate-types/">Predicate Types</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-fullstack" aria-label="Full Stack"></button><a class="doc-link" href="../tjs-fullstack/">Full Stack</a></div>
+        <ul id="tosi-nav-tjs-fullstack">
+          <li><a class="doc-link" href="../full-stack-demo-user-service/">Full-Stack Demo: User Service</a></li>
+          <li><a class="doc-link" href="../full-stack-demo-client-app/">Full-Stack Demo: Client App</a></li>
+          <li><a class="doc-link" href="../full-stack-demo-todo-api/">Full-Stack Demo: Todo API</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-unbundled" aria-label="Unbundled"></button><a class="doc-link" href="../tjs-unbundled/">Unbundled</a></div>
+        <ul id="tosi-nav-tjs-unbundled">
+          <li><a class="doc-link" href="../react-todo-comparison/">React Todo (Comparison)</a></li>
+          <li><a class="doc-link" href="../tosijs-todo/">tosijs Todo App</a></li>
+          <li><a class="doc-link" href="../cdn-hints/">CDN Hints (overriding the default)</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-wasmlib" aria-label="WASM Libraries"></button><a class="doc-link" href="../tjs-wasmlib/">WASM Libraries</a></div>
+        <ul id="tosi-nav-tjs-wasmlib">
+          <li><a class="doc-link" href="../wasm-library-author/">WASM Library: SIMD Linalg</a></li>
+          <li><a class="doc-link" href="../wasm-library-consumer/">Using a WASM Library</a></li>
+        </ul></li>
+      </ul></li>
+      <li><a class="doc-link" href="../DOCS-TJS/">TJS: Typed JavaScript</a></li>
+      <li><a class="doc-link" href="../TJS-FOR-JS/">TJS for JavaScript Programmers</a></li>
+      <li><a class="doc-link" href="../footguns/">JS Footguns That TJS Quietly Fixes</a></li>
+      <li><a class="doc-link" href="../DOCS-WASM/">WASM in TJS</a></li>
+      <li><a class="doc-link" href="../WASM-QUICKSTART/">WASM Quick Start</a></li>
+      <li><a class="doc-link" href="../playground-imports/">Import Resolver</a></li>
+      <li><a class="doc-link" href="../tosijs-schema/">Context: Working with tosijs-schema</a></li>
+      <li><a class="doc-link" href="../performance/">TJS Performance Guide</a></li>
+    </ul></li>
+    <li class="nav-branch -open"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="true" aria-controls="tosi-nav-ajs" aria-label="AJS: Code That Travels to Data"></button><a class="doc-link" href="../ajs/">AJS: Code That Travels to Data</a></div>
+    <ul id="tosi-nav-ajs">
+      <li class="nav-branch -open"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="true" aria-controls="tosi-nav-writing-agents" aria-label="Writing Agents"></button><a class="doc-link" href="../writing-agents/">Writing Agents</a></div>
+      <ul id="tosi-nav-writing-agents">
+        <li><a class="doc-link" href="../ajs-first-agent/">A First Agent</a></li>
+        <li><a class="doc-link" href="../ajs-values/">Values and Expressions</a></li>
+        <li><a class="doc-link" href="../ajs-calling-atoms/">Calling Atoms</a></li>
+        <li><a class="doc-link" href="../ajs-control-flow/">Decisions, Loops and Helpers</a></li>
+        <li><a class="doc-link" href="../ajs-errors/">When Things Fail</a></li>
+        <li><a class="doc-link" href="../ajs-contracts/">Contracts</a></li>
+        <li><a class="doc-link current" href="../ajs-limits/" aria-current="page">Limits</a></li>
+      </ul></li>
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-examples" aria-label="AJS Examples"></button><a class="doc-link" href="../ajs-examples/">AJS Examples</a></div>
+      <ul id="tosi-nav-ajs-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-featured" aria-label="Start Here: Two AJS Examples"></button><a class="doc-link" href="../ajs-featured/">Start Here: Two AJS Examples</a></div>
+        <ul id="tosi-nav-ajs-featured">
+          <li><a class="doc-link" href="../llm-api-data/">LLM + API Data</a></li>
+          <li><a class="doc-link" href="../fuel-limits/">Fuel Limits</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-basics" aria-label="Basics"></button><a class="doc-link" href="../ajs-basics/">Basics</a></div>
+        <ul id="tosi-nav-ajs-basics">
+          <li><a class="doc-link" href="../hello-world/">Hello World</a></li>
+          <li><a class="doc-link" href="../math-operations/">Math Operations</a></li>
+          <li><a class="doc-link" href="../conditional-logic/">Conditional Logic</a></li>
+          <li><a class="doc-link" href="../loop-filter/">Loop &amp; Filter</a></li>
+          <li><a class="doc-link" href="../string-processing/">String Processing</a></li>
+          <li><a class="doc-link" href="../json-processing/">JSON Processing</a></li>
+          <li><a class="doc-link" href="../ajs-error-handling/">Error Handling</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-api" aria-label="Agents that call APIs"></button><a class="doc-link" href="../ajs-api/">Agents that call APIs</a></div>
+        <ul id="tosi-nav-ajs-api">
+          <li><a class="doc-link" href="../weather-api/">Weather API</a></li>
+          <li><a class="doc-link" href="../itunes-search/">iTunes Search</a></li>
+          <li><a class="doc-link" href="../github-repos/">GitHub Repos</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-llm" aria-label="LLMs"></button><a class="doc-link" href="../ajs-llm/">LLMs</a></div>
+        <ul id="tosi-nav-ajs-llm">
+          <li><a class="doc-link" href="../llm-chat/">LLM Chat</a></li>
+          <li><a class="doc-link" href="../llm-summarizer/">LLM Summarizer</a></li>
+          <li><a class="doc-link" href="../llm-structured-output/">LLM Structured Output</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-advanced" aria-label="Advanced"></button><a class="doc-link" href="../ajs-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-ajs-advanced">
+          <li><a class="doc-link" href="../llm-with-tool/">LLM with Tool</a></li>
+          <li><a class="doc-link" href="../multi-agent-pipeline/">Multi-Agent Pipeline</a></li>
+          <li><a class="doc-link" href="../vision-ocr/">Vision: OCR</a></li>
+          <li><a class="doc-link" href="../vision-classification/">Vision: Classification</a></li>
+          <li><a class="doc-link" href="../llm-code-solver/">LLM Code Solver</a></li>
+          <li><a class="doc-link" href="../llm-code-generator/">LLM Code Generator</a></li>
+        </ul></li>
+      </ul></li>
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-embedding-the-vm" aria-label="Embedding the VM"></button><a class="doc-link" href="../embedding-the-vm/">Embedding the VM</a></div>
+      <ul id="tosi-nav-embedding-the-vm">
+        <li><a class="doc-link" href="../ajs-host/">Embedding the AJS VM</a></li>
+        <li><a class="doc-link" href="../ajs-capabilities/">Capabilities and Custom Atoms</a></li>
+        <li><a class="doc-link" href="../safe-eval/">Safe Eval</a></li>
+        <li><a class="doc-link" href="../ajs-sandbox/">The Sandbox</a></li>
+      </ul></li>
+      <li><a class="doc-link" href="../vm-budgets/">VM budgets: fuel, memory and boundary limits</a></li>
+      <li><a class="doc-link" href="../ajs-native-vm/">AJS Native VM (Rust → wasm): the planned 1.0 VM</a></li>
+      <li><a class="doc-link" href="../pattern/">Pattern: the planned replacement for regex in AJS</a></li>
+      <li><a class="doc-link" href="../universal-endpoint/">The universal endpoint: isomorphic atoms, one security model</a></li>
+      <li><a class="doc-link" href="../runtime/">seq (Sequence)</a></li>
+      <li><a class="doc-link" href="../ajs-llm-prompt/">AJS LLM System Prompt</a></li>
+      <li><a class="doc-link" href="../index/">Store Module</a></li>
+      <li><a class="doc-link" href="../patterns/">AJS Patterns</a></li>
+      <li><a class="doc-link" href="../interface/">Store Interface</a></li>
+      <li><a class="doc-link" href="../memory/">In-Memory Store</a></li>
+      <li><a class="doc-link" href="../indexeddb/">IndexedDB Store</a></li>
+      <li><a class="doc-link" href="../ajs-lean-spec/">A Lean 4 specification of the AJS VM</a></li>
+      <li><a class="doc-link" href="../CONTEXT/">The AJS VM: Technical Context</a></li>
+      <li><a class="doc-link" href="../DOCS-AJS/">The AJS Language</a></li>
+      <li><a class="doc-link" href="../ajs-atoms/">Atom Reference</a></li>
+      <li><a class="doc-link" href="../mlx-setup/">Local models with MLX</a></li>
+      <li><a class="doc-link" href="../lm-studio-setup/">Running a local model (LM Studio)</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-typescript-good-bad-ugly" aria-label="TypeScript: The Good, the Bad, and the Ugly"></button><a class="doc-link" href="../typescript-good-bad-ugly/">TypeScript: The Good, the Bad, and the Ugly</a></div>
+    <ul id="tosi-nav-typescript-good-bad-ugly">
+      <li><a class="doc-link" href="../tjs-vs-typescript/">TJS vs TypeScript vs JavaScript</a></li>
+      <li><a class="doc-link" href="../generic-dts-design/">Generic .d.ts Emission: Design Notes</a></li>
+      <li><a class="doc-link" href="../postmortem-ts-emitter/">Post-mortem: we spent nearly eight months testing TypeScript's compiler</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-TJS-FOR-TS" aria-label="TJS for TypeScript Programmers"></button><a class="doc-link" href="../TJS-FOR-TS/">TJS for TypeScript Programmers</a></div>
+    <ul id="tosi-nav-TJS-FOR-TS">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-examples" aria-label="TypeScript Examples"></button><a class="doc-link" href="../ts-examples/">TypeScript Examples</a></div>
+      <ul id="tosi-nav-ts-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-intro" aria-label="Introduction"></button><a class="doc-link" href="../ts-intro/">Introduction</a></div>
+        <ul id="tosi-nav-ts-intro">
+          <li><a class="doc-link" href="../ts-hello-typescript/">Hello TypeScript</a></li>
+          <li><a class="doc-link" href="../ts-multiple-functions/">Multiple Functions</a></li>
+          <li><a class="doc-link" href="../ts-type-transformation/">Type Transformation</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-validation" aria-label="Validation"></button><a class="doc-link" href="../ts-validation/">Validation</a></div>
+        <ul id="tosi-nav-ts-validation">
+          <li><a class="doc-link" href="../ts-runtime-validation/">Runtime Validation</a></li>
+          <li><a class="doc-link" href="../ts-object-validation/">Object Validation</a></li>
+          <li><a class="doc-link" href="../ts-optional-parameters/">Optional Parameters</a></li>
+          <li><a class="doc-link" href="../ts-embedded-tests/">Embedded Tests</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-patterns" aria-label="Patterns"></button><a class="doc-link" href="../ts-patterns/">Patterns</a></div>
+        <ul id="tosi-nav-ts-patterns">
+          <li><a class="doc-link" href="../ts-array-operations/">Arrays: Checking Every Element</a></li>
+          <li><a class="doc-link" href="../ts-nested-objects/">Nested Objects</a></li>
+          <li><a class="doc-link" href="../ts-union-types/">Union Types</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-advanced" aria-label="Advanced"></button><a class="doc-link" href="../ts-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-ts-advanced">
+          <li><a class="doc-link" href="../ts-generic-functions/">Generic Functions</a></li>
+          <li><a class="doc-link" href="../ts-async-functions/">Async Functions</a></li>
+          <li><a class="doc-link" href="../ts-classes/">Classes</a></li>
+          <li><a class="doc-link" href="../ts-the-full-picture/">The Full Picture: an order handler end to end</a></li>
+        </ul></li>
+      </ul></li>
+      <li><a class="doc-link" href="../ts-converting-a-project/">Converting a TypeScript Project</a></li>
+      <li><a class="doc-link" href="../ts-json-boundary/">Validating JSON at the Boundary</a></li>
+      <li><a class="doc-link" href="../ts-publishing-a-library/">Publishing a TJS Library to TypeScript</a></li>
+      <li><a class="doc-link" href="../ts-from-zod/">Replacing Zod, io-ts and Ajv</a></li>
+      <li><a class="doc-link" href="../ts-build-and-tooling/">Build, CI and Editors</a></li>
+      <li><a class="doc-link" href="../going-back/">Going Back</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-the-tjs-language" aria-label="The TJS Language"></button><a class="doc-link" href="../the-tjs-language/">The TJS Language</a></div>
+    <ul id="tosi-nav-the-tjs-language">
+      <li><a class="doc-link" href="../why-tjs/">Why TJS</a></li>
+      <li><a class="doc-link" href="../declarations/">Declarations</a></li>
+      <li><a class="doc-link" href="../dictionary-defaults/">Dictionary Defaults</a></li>
+      <li><a class="doc-link" href="../type-identity/">Type identity: who answers "does this value satisfy this type?"</a></li>
+      <li><a class="doc-link" href="../runtime-fusion/">Runtime fusion: what may be shared between TJS modules, and what may not</a></li>
+      <li><a class="doc-link" href="../type-system-north-star/">North star: JSON-Schema + predicates as the single source of truth for types</a></li>
+      <li><a class="doc-link" href="../shared-runtime/">One runtime for many TJS libraries (proposed spike, after 1.0)</a></li>
+      <li><a class="doc-link" href="../predicate-source-format/">The $predicate Source Format</a></li>
+      <li><a class="doc-link" href="../function-predicate-design/">FunctionPredicate: Design Notes</a></li>
+      <li><a class="doc-link" href="../case-study-switch/">Case study: fixing switch</a></li>
+      <li><a class="doc-link" href="../types-by-example/">Types by Example</a></li>
+      <li><a class="doc-link" href="../parser-primitives/">Small parsers for the TJS preprocessor</a></li>
+      <li><a class="doc-link" href="../ambient-contracts/">Ambient Contracts — probe reality, derive verified predicate contracts</a></li>
+      <li><a class="doc-link" href="../native-engine-integration/">Native Engine Integration: TJS in V8 or JavaScriptCore</a></li>
+      <li><a class="doc-link" href="../classes-and-dispatch/">Classes and Dispatch</a></li>
+      <li><a class="doc-link" href="../safety-markers/">Safety and Validation</a></li>
+      <li><a class="doc-link" href="../defaults/">Dictionary Defaults</a></li>
+      <li><a class="doc-link" href="../equality/">Equality and the Footguns TJS Removes</a></li>
+      <li><a class="doc-link" href="../errors-as-values/">Errors as Values</a></li>
+      <li><a class="doc-link" href="../testing/">Testing</a></li>
+      <li><a class="doc-link" href="../modules-and-imports/">Modules and Imports</a></li>
+      <li><a class="doc-link" href="../inline-wasm/">Inline WebAssembly</a></li>
+      <li><a class="doc-link" href="../runtime-configuration/">The Runtime</a></li>
+      <li><a class="doc-link" href="../TJS-SYNTAX/">TJS Syntax Reference</a></li>
+      <li><a class="doc-link" href="../PRINCIPLES/">Design Principles &amp; Invariants</a></li>
+    </ul></li>
+    <li><a class="doc-link" href="../for-programmers/">For Programmers</a></li>
+    <li><a class="doc-link" href="../CHANGELOG/">Changelog</a></li>
+    <li><a class="doc-link" href="../PLAN/">TJS Roadmap</a></li>
+    <li><a class="doc-link" href="../ASSUMPTIONS/">Assumptions ledger</a></li>
+    <li><a class="doc-link" href="../MANIFESTO-BUILDER/">Applied Laziness: The "Zero-Infrastructure" Stack</a></li>
+    <li><a class="doc-link" href="../MANIFESTO-ENTERPRISE/">Governance: Safe Execution of Untrusted Logic</a></li>
+    <li><a class="doc-link" href="../benchmarks/">TJS Benchmarks</a></li>
+  </ul>
+  </nav>
+
+  </tosi-doc-system>
+  <script type="module" src="../hydrate-4tnhr4z5.js"></script>
+</body>
+</html>

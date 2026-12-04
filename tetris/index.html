@@ -1,0 +1,2337 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script>
+    document.documentElement.classList.add('tosi-js')
+    document.addEventListener('click', function (e) {
+      if (customElements.get('tosi-doc-system')) return
+      var b = e.target.closest && e.target.closest('.doc-nav .nav-toggle')
+      if (!b) return
+      var open = b.closest('.nav-branch').classList.toggle('-open')
+      b.setAttribute('aria-expanded', String(open))
+    })
+    try {
+      var p = JSON.parse(localStorage.getItem('tosi-doc-system-prefs') || '{}')
+      var t = p.theme || 'system'
+      if (t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches))
+        document.documentElement.classList.add('darkmode')
+      if (p.highContrast) document.documentElement.classList.add('high-contrast')
+      if (p.style && /^[a-z-]+$/.test(p.style))
+        document.documentElement.classList.add('tosi-style-' + p.style)
+    } catch (e) {}
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="../doc-system.css?v=5c6405a5c87c" data-tosi-doc-system />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Aleo:ital,wght@0,100..900;1,100..900&amp;family=Spline+Sans+Mono:ital,wght@0,300..700;1,300..700&amp;display=swap" />
+  <title>Tetris — tjs-lang</title>
+  <meta name="description" content="The last project in this part is a game: Tetris. Shapes made of four squares fall into a well, one at a time." />
+  <link rel="canonical" href="https://tjs.tosijs.net/tetris/" />
+  <link rel="alternate" type="text/markdown" href="index.md" title="Tetris — tjs-lang (markdown)" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="tjs-lang" />
+  <meta property="og:title" content="Tetris — tjs-lang" />
+  <meta property="og:description" content="The last project in this part is a game: Tetris. Shapes made of four squares fall into a well, one at a time." />
+  <meta property="og:url" content="https://tjs.tosijs.net/tetris/" />
+  <meta property="og:image" content="https://tjs.tosijs.net/tjs-lang-512.png" />
+  <meta property="og:image:width" content="512" />
+  <meta property="og:image:height" content="512" />
+  <meta property="og:image:alt" content="Tetris — tjs-lang" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:image" content="https://tjs.tosijs.net/tjs-lang-512.png" />
+  <meta name="twitter:image:alt" content="Tetris — tjs-lang" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Tetris","description":"The last project in this part is a game: Tetris. Shapes made of four squares fall into a well, one at a time.","url":"https://tjs.tosijs.net/tetris/","inLanguage":"en","image":"https://tjs.tosijs.net/tjs-lang-512.png","dateModified":"2026-11-11T10:45:48+02:00","author":{"@type":"Person","name":"Tonio Loewald"},"isPartOf":{"@type":"WebSite","name":"tjs-lang","url":"https://tjs.tosijs.net/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Learn to Program","item":"https://tjs.tosijs.net/learn-to-program/"},{"@type":"ListItem","position":2,"name":"Tetris","item":"https://tjs.tosijs.net/tetris/"}]}</script>
+  <link rel="icon" href="../favicon.svg" />
+<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+<meta name="theme-color" content="#3ea9f5" />
+<style>.logo-mark{border-radius:6px;box-shadow:0 0 0 2px #fff}</style><script>globalThis.__TJS_LOCAL_BASE="/tjs/"</script><script>globalThis.__TOSI_EXAMPLE_POLICY="opt-in"</script><script>globalThis.__TOSI_DIALECTS=["ajs"]</script><script>globalThis.__TOSI_IMPORT_RESOLVER={"prefix":"/lib/","workerUrl":"/import-resolver-worker.js","reloadOnFirstInstall":false}</script>
+</head>
+<body>
+  <tosi-doc-system docs="../docs.json?v=c6ba1fae5700" config="{&quot;projectName&quot;:&quot;tjs-lang&quot;,&quot;projectLinks&quot;:{&quot;github&quot;:&quot;https://github.com/tonioloewald/tjs-lang&quot;,&quot;npm&quot;:&quot;https://www.npmjs.com/package/tjs-lang&quot;},&quot;logo&quot;:&quot;/favicon.svg&quot;,&quot;bookVolumes&quot;:&quot;/epub-volumes.json&quot;,&quot;ebooks&quot;:[{&quot;title&quot;:&quot;tjs-lang&quot;,&quot;url&quot;:&quot;/tjs-lang.epub&quot;},{&quot;title&quot;:&quot;AJS and Safe Eval&quot;,&quot;url&quot;:&quot;/tjs-lang-ajs.epub&quot;},{&quot;title&quot;:&quot;The TJS Programming Language&quot;,&quot;url&quot;:&quot;/tjs-lang-language.epub&quot;},{&quot;title&quot;:&quot;TypeScript: The Good, the Bad, and the Ugly&quot;,&quot;url&quot;:&quot;/tjs-lang-ts.epub&quot;}]}">
+  <article class="doc-content" data-doc="tetris.md">
+<!--{"parent": "learn-to-program.md", "order": 15}-->
+<!-- TODO review --><h1 id="tetris">Tetris</h1>
+<p>The last project in this part is a game: Tetris. Shapes made of four squares fall into a well,
+one at a time. You slide each one left or right and turn it as it falls. When it lands, it
+stays where it is, and the next shape appears at the top. A row with no gaps in it disappears,
+everything above it moves down, and you score points. The game ends when there is no room
+for the next shape to appear.</p>
+<p>It is a bigger program than <a href="/a-calculator/">A Calculator</a>, and it uses nearly every chapter
+in this part: lists of lists for the well, objects for the shapes, loops inside loops to draw
+them, decisions to say what may move where, tests for every rule, and, last of all, a clock
+and the keyboard from <a href="/time-and-events/">Time and Events</a>.</p>
+<h2 id="what-the-game-remembers">What the game remembers</h2>
+<p>Before any code, decide what the game has to remember, as the calculator chapter did. Tetris
+needs five facts:</p>
+<ul>
+<li><strong>the board</strong>: the well, as a grid of squares. Each square is empty or filled with a
+colour, left there by a shape that landed.</li>
+<li><strong>the piece</strong>: the shape that is falling now.</li>
+<li><strong>its place</strong>: which row and column of the board the piece is at.</li>
+<li><strong>the score</strong>.</li>
+<li><strong>over</strong>: true or false, has the game ended?</li>
+</ul>
+<p>Notice that the falling piece is not part of the board. It moves on top of the board, and only
+when it lands is it written into it. Keeping the two apart makes every rule simpler: &quot;can the
+piece go here?&quot; means &quot;are those squares of the board empty?&quot;, and the piece never gets in its
+own way.</p>
+<p>Everything below is built in steps, and every step is a live example that runs and tests what
+it adds. A live example cannot use code from another example, so each one carries the
+functions from the steps before it, unchanged, and adds its own after them. When an example
+looks long, the new part is at the end, immediately above the tests.</p>
+<p>The game rules are all plain functions that take plain data (a board, a piece, a place) and
+give back an answer. None of them knows about the screen, the clock or the keyboard. That is
+the lesson of Responding to the Reader&#39;s &quot;Keep the rules out of the buttons&quot;, made bigger: the
+tests can check every rule without a page, and the part that does touch the page stays so thin
+there is little in it to get wrong.</p>
+<h2 id="the-board-as-data">The board as data</h2>
+<p>A board is a grid: 20 rows, each 10 squares across. You already know how to keep a row, a list
+of values (from <a href="/lists/">Lists</a>). A board is a list of rows: a <strong>list of lists</strong>, which you
+met in <a href="/recursion/">Recursion</a> (Lists inside lists). Here every row is the same length, so
+plain loops are enough, no recursion needed. Each square
+holds a string, <code>&#39;&#39;</code> for empty or a colour name, such as <code>&#39;orange&#39;</code>, for a square that is
+filled.</p>
+<p>To make an empty board, use loops inside loops, as <code>grid</code> did in <a href="/repetition/">Repetition</a>
+(Loops inside loops): the outer loop makes the rows, and for each row, the inner loop fills it
+with empty squares.</p>
+<pre data-example-mode="inline" data-example-options="{&quot;view&quot;:&quot;code&quot;}"><code class="language-tjs">import { elements } from &#39;tosijs&#39;
+
+const { pre } = elements
+
+function emptyBoard(rows: 20, columns: 10) {
+  const board = []
+  for (let row = 0; row &lt; rows; row++) {
+    const cells = []
+    for (let column = 0; column &lt; columns; column++) {
+      cells.push(&#39;&#39;)
+    }
+    board.push(cells)
+  }
+  return board
+}
+
+function boardText(board: [[&#39;&#39;]]) {
+  let text = &#39;&#39;
+  for (const row of board) {
+    for (const cell of row) {
+      text = text + (cell == &#39;&#39; ? &#39;. &#39; : &#39;# &#39;)
+    }
+    text = text + &#39;\n&#39;
+  }
+  return text
+}
+
+const board = emptyBoard(20, 10)
+board[19][0] = &#39;orange&#39;
+board[19][1] = &#39;orange&#39;
+board[18][0] = &#39;orange&#39;
+
+preview.append(pre(boardText(board)))
+
+test &#39;an empty board&#39; {
+  expect(emptyBoard(2, 3)).toEqual([[&#39;&#39;, &#39;&#39;, &#39;&#39;], [&#39;&#39;, &#39;&#39;, &#39;&#39;]])
+  expect(emptyBoard(20, 10).length).toBe(20)
+  expect(emptyBoard(20, 10)[0].length).toBe(10)
+  expect(emptyBoard(0, 10)).toEqual([])
+}
+
+test &#39;changing one square changes only that square&#39; {
+  const small = emptyBoard(2, 3)
+  small[1][2] = &#39;red&#39;
+  expect(small).toEqual([[&#39;&#39;, &#39;&#39;, &#39;&#39;], [&#39;&#39;, &#39;&#39;, &#39;red&#39;]])
+}
+
+test &#39;a board as text&#39; {
+  const small = emptyBoard(2, 3)
+  small[1][0] = &#39;red&#39;
+  expect(boardText(small)).toBe(&#39;. . . \n# . . \n&#39;)
+}
+</code></pre>
+<ul>
+<li>Rows are counted from the top, starting at 0, and columns from the left, starting at 0, as
+lists always count. So the bottom row is row 19 and the right-hand column is column 9.</li>
+<li><code>board[19][0]</code> reads from left to right, like <code>book.author.name</code> in Things with Parts:
+take the board, then its row 19, then square 0 of that row.</li>
+<li><code>board: [[&#39;&#39;]]</code> is an example of a list of lists of strings. <code>[&#39;&#39;]</code> meant a list of strings,
+so <code>[[&#39;&#39;]]</code> means a list whose items are lists of strings. TJS checks every square: hand
+<code>boardText</code> a board with a number in it and the call is refused.</li>
+<li><code>boardText</code> turns a board into text so it can be seen before there is any drawing: a dot for
+an empty square, a <code>#</code> for a filled one. It is the inner and outer loop again, going through
+a board that already exists rather than making one.</li>
+</ul>
+<p>Change the three <code>orange</code> lines to put an L shape somewhere else on the board.</p>
+<h3 id="a-common-mistake-one-row-many-names">A common mistake: one row, many names</h3>
+<p>Why does <code>emptyBoard</code> make <code>cells</code> <strong>inside</strong> the outer loop? Here is what happens if a board&#39;s
+rows are all the same list:</p>
+<pre data-example-mode="inline" data-example-options="{&quot;view&quot;:&quot;code&quot;}"><code class="language-tjs">const row = [&#39;&#39;, &#39;&#39;, &#39;&#39;]
+const shared = [row, row]
+
+shared[0][1] = &#39;red&#39;
+
+preview.append(`row 0: [${shared[0]}], row 1: [${shared[1]}]`)
+
+test &#39;two names for one row&#39; {
+  expect(shared[1][1]).toBe(&#39;red&#39;)
+  expect(shared[0] == shared[1]).toBe(true)
+}
+</code></pre>
+<p>Filling a square in row 0 fills the same square in row 1. <code>shared</code> is not two rows; it is one
+row, listed twice. This is Same parts, different objects from Things with Parts: putting <code>row</code>
+into a list does not copy it, it gives the same list another place to be found. In
+<code>emptyBoard</code>, <code>const cells = []</code> runs again every round of the outer loop, so every row is a new
+list of its own. Move that line above the outer loop, and the test &#39;changing one square changes
+only that square&#39; turns red: the <code>&#39;red&#39;</code> appears in both rows.</p>
+<h2 id="drawing-the-board">Drawing the board</h2>
+<p>Text is enough to test with, but a game should look like one. Each square becomes a coloured
+<code>rect</code> (a rectangle), drawn with <code>svg</code>, as the polygons were in Repetition (Shapes from a rule,
+A honeycomb). A rectangle needs a position, <code>x</code> across and <code>y</code> down, and a <code>width</code> and
+<code>height</code>.</p>
+<pre data-example-mode="inline" data-example-options="{&quot;view&quot;:&quot;code&quot;}"><code class="language-tjs">import { svgElements } from &#39;tosijs&#39;
+
+const { svg, rect } = svgElements
+
+function emptyBoard(rows: 20, columns: 10) {
+  const board = []
+  for (let row = 0; row &lt; rows; row++) {
+    const cells = []
+    for (let column = 0; column &lt; columns; column++) {
+      cells.push(&#39;&#39;)
+    }
+    board.push(cells)
+  }
+  return board
+}
+
+const squareSize = 16 // pixels across each square
+
+function colourOf(cell: &#39;&#39;) {
+  return cell == &#39;&#39; ? &#39;gainsboro&#39; : cell
+}
+
+function square(row: 0, column: 0, colour: &#39;red&#39;) {
+  return rect({
+    x: column * squareSize,
+    y: row * squareSize,
+    width: squareSize,
+    height: squareSize,
+    fill: colour,
+    stroke: &#39;white&#39;,
+  })
+}
+
+function drawBoard(board: [[&#39;&#39;]]) {
+  const drawing = svg({
+    width: board[0].length * squareSize,
+    height: board.length * squareSize,
+  })
+  for (let row = 0; row &lt; board.length; row++) {
+    for (let column = 0; column &lt; board[row].length; column++) {
+      drawing.append(square(row, column, colourOf(board[row][column])))
+    }
+  }
+  return drawing
+}
+
+const board = emptyBoard(20, 10)
+board[19][0] = &#39;orange&#39;
+board[19][1] = &#39;orange&#39;
+board[18][0] = &#39;orange&#39;
+board[19][5] = &#39;cyan&#39;
+board[19][6] = &#39;cyan&#39;
+board[19][7] = &#39;cyan&#39;
+board[19][8] = &#39;cyan&#39;
+
+preview.append(drawBoard(board))
+
+test &#39;the colour of a square&#39; {
+  expect(colourOf(&#39;&#39;)).toBe(&#39;gainsboro&#39;)
+  expect(colourOf(&#39;orange&#39;)).toBe(&#39;orange&#39;)
+}
+</code></pre>
+<ul>
+<li><code>square</code> puts a square at a row and column. Moving one column right moves it <code>squareSize</code>
+pixels across, so column 3 is at <code>x</code> 48. Row works the same way, downwards.</li>
+<li><code>colourOf</code> decides the colour (with <code>? :</code> from <a href="/decisions/">Decisions</a>): an empty square is
+pale grey (<code>gainsboro</code> is a colour name, like <code>teal</code>), and a filled one is the colour it
+holds.</li>
+<li><code>drawBoard</code> is the honeycomb&#39;s two loops: down the rows, across the columns, one square
+each. The size of the drawing comes from the board itself, so a board of any size draws.</li>
+</ul>
+<p><code>drawBoard</code> depends on the board and nothing else. Give it the same board and you get the same
+picture; change the board and draw it again, and the picture changes. The game will work
+exactly that way: change the facts, then draw them.</p>
+<p>Try <code>squareSize = 30</code>, or change <code>&#39;gainsboro&#39;</code> to <code>&#39;black&#39;</code> for a night-time well.</p>
+<h2 id="a-piece-as-data">A piece as data</h2>
+<p>There are seven pieces, named after the letters they look like: I, O, T, S, Z, J and L. Each
+one is easiest to describe as a small picture, so the program writes it that way: a grid of
+text in which <code>X</code> is a square of the piece and <code>.</code> is empty.</p>
+<p>The rules need something else: a list of the piece&#39;s squares, each with a <code>row</code> and a
+<code>column</code>, counted inside the little grid. <code>cellsOf</code> turns the picture into that list, with
+loops inside loops once more. It reads each line of the picture one letter at a time:
+<code>grid[row][column]</code> works on a list of strings as it does on a list of lists, because a string
+can be read by position with square brackets, as a list can (<code>&#39;.X.&#39;[1]</code> is <code>&#39;X&#39;</code>).</p>
+<pre data-example-mode="inline" data-example-options="{&quot;view&quot;:&quot;code&quot;}"><code class="language-tjs">import { svgElements } from &#39;tosijs&#39;
+
+const { svg, rect } = svgElements
+
+function emptyBoard(rows: 20, columns: 10) {
+  const board = []
+  for (let row = 0; row &lt; rows; row++) {
+    const cells = []
+    for (let column = 0; column &lt; columns; column++) {
+      cells.push(&#39;&#39;)
+    }
+    board.push(cells)
+  }
+  return board
+}
+
+const squareSize = 16 // pixels across each square
+
+function colourOf(cell: &#39;&#39;) {
+  return cell == &#39;&#39; ? &#39;gainsboro&#39; : cell
+}
+
+function square(row: 0, column: 0, colour: &#39;red&#39;) {
+  return rect({
+    x: column * squareSize,
+    y: row * squareSize,
+    width: squareSize,
+    height: squareSize,
+    fill: colour,
+    stroke: &#39;white&#39;,
+  })
+}
+
+function drawBoard(board: [[&#39;&#39;]]) {
+  const drawing = svg({
+    width: board[0].length * squareSize,
+    height: board.length * squareSize,
+  })
+  for (let row = 0; row &lt; board.length; row++) {
+    for (let column = 0; column &lt; board[row].length; column++) {
+      drawing.append(square(row, column, colourOf(board[row][column])))
+    }
+  }
+  return drawing
+}
+
+// New in this step:
+
+const shapes = {
+  I: { colour: &#39;cyan&#39;, grid: [&#39;....&#39;, &#39;XXXX&#39;, &#39;....&#39;, &#39;....&#39;] },
+  O: { colour: &#39;gold&#39;, grid: [&#39;XX&#39;, &#39;XX&#39;] },
+  T: { colour: &#39;purple&#39;, grid: [&#39;.X.&#39;, &#39;XXX&#39;, &#39;...&#39;] },
+  S: { colour: &#39;green&#39;, grid: [&#39;.XX&#39;, &#39;XX.&#39;, &#39;...&#39;] },
+  Z: { colour: &#39;red&#39;, grid: [&#39;XX.&#39;, &#39;.XX&#39;, &#39;...&#39;] },
+  J: { colour: &#39;blue&#39;, grid: [&#39;X..&#39;, &#39;XXX&#39;, &#39;...&#39;] },
+  L: { colour: &#39;orange&#39;, grid: [&#39;..X&#39;, &#39;XXX&#39;, &#39;...&#39;] },
+}
+
+Type Piece {
+  description: &#39;a shape: its colour, the size of its square grid, and its squares&#39;
+  example: { name: &#39;T&#39;, colour: &#39;purple&#39;, size: 3, cells: [{ row: 0, column: 0 }] }
+}
+
+Type Place {
+  description: &#39;a row and a column on the board&#39;
+  example: { row: 0, column: 0 }
+}
+
+function cellsOf(grid: [&#39;&#39;]) {
+  const cells = []
+  for (let row = 0; row &lt; grid.length; row++) {
+    for (let column = 0; column &lt; grid[row].length; column++) {
+      if (grid[row][column] == &#39;X&#39;) {
+        cells.push({ row, column })
+      }
+    }
+  }
+  return cells
+}
+
+function makePiece(name: &#39;T&#39;) {
+  const shape = shapes[name]
+  return {
+    name,
+    colour: shape.colour,
+    size: shape.grid.length,
+    cells: cellsOf(shape.grid),
+  }
+}
+
+function picture(piece: Piece) {
+  const grid = emptyBoard(piece.size, piece.size)
+  for (const cell of piece.cells) {
+    grid[cell.row][cell.column] = &#39;X&#39;
+  }
+  const lines = []
+  for (const row of grid) {
+    let line = &#39;&#39;
+    for (const cell of row) {
+      line = line + (cell == &#39;&#39; ? &#39;.&#39; : &#39;X&#39;)
+    }
+    lines.push(line)
+  }
+  return lines
+}
+
+function drawGame(board: [[&#39;&#39;]], piece: Piece, place: Place) {
+  const drawing = drawBoard(board)
+  for (const cell of piece.cells) {
+    drawing.append(
+      square(place.row + cell.row, place.column + cell.column, piece.colour)
+    )
+  }
+  return drawing
+}
+
+for (const name of Object.keys(shapes)) {
+  const piece = makePiece(name)
+  const board = emptyBoard(piece.size, piece.size)
+  preview.append(drawGame(board, piece, { row: 0, column: 0 }), &#39; &#39;)
+}
+
+test &#39;a picture becomes a list of squares&#39; {
+  expect(cellsOf([&#39;.X.&#39;, &#39;XXX&#39;, &#39;...&#39;])).toEqual([
+    { row: 0, column: 1 },
+    { row: 1, column: 0 },
+    { row: 1, column: 1 },
+    { row: 1, column: 2 },
+  ])
+}
+
+test &#39;every piece has four squares, and draws back as its picture&#39; {
+  for (const name of Object.keys(shapes)) {
+    const piece = makePiece(name)
+    expect(piece.cells.length).toBe(4)
+    expect(picture(piece)).toEqual(shapes[name].grid)
+  }
+}
+
+test &#39;a piece knows its name, colour and size&#39; {
+  const t = makePiece(&#39;T&#39;)
+  expect(t.name).toBe(&#39;T&#39;)
+  expect(t.colour).toBe(&#39;purple&#39;)
+  expect(t.size).toBe(3)
+  expect(makePiece(&#39;I&#39;).size).toBe(4)
+}
+
+test &#39;a piece with a missing part is refused&#39; {
+  expect(picture({ name: &#39;T&#39;, colour: &#39;purple&#39;, cells: [] }) instanceof Error).toBe(true)
+}
+</code></pre>
+<ul>
+<li><code>shapes</code> is an object whose parts are named by letter, and <code>shapes[name]</code> finds one by a
+name held in a value, as in Things with Parts (Parts named by a value). Each shape has a
+<code>colour</code> and its <code>grid</code>. Every grid is square (as many lines as letters across), which
+matters when turning a piece, two steps on.</li>
+<li><code>makePiece(&#39;T&#39;)</code> builds the piece the rules use: its <code>name</code>, its <code>colour</code>, the <code>size</code> of its
+grid, and its <code>cells</code>. <code>{ row, column }</code> is short for <code>{ row: row, column: column }</code>, as in
+Things with Parts (Functions that make objects).</li>
+<li><code>picture</code> goes the other way, from a piece to its picture. The tests use it: a list of
+strings such as <code>[&#39;.X.&#39;, &#39;XXX&#39;, &#39;...&#39;]</code> is much easier to check by eye than a list of eight
+numbers. The second test checks all seven pieces with one loop.</li>
+<li><code>Type Piece</code> and <code>Type Place</code> name the two shapes of data the rules pass around, as <code>Point</code>
+did in Things with Parts. Each function that takes a piece says <code>piece: Piece</code>, and TJS
+checks every call: the last test hands <code>picture</code> a piece with no <code>size</code>, and it is refused.</li>
+<li><code>drawGame</code> draws the board, then the piece&#39;s squares on top of it, each moved by the place.
+The piece is drawn over the board, not written into it, as the plan said. Here each
+piece is drawn on a little board of its own, the size of its grid.</li>
+</ul>
+<p>Change a grid in <code>shapes</code> (give the T a fifth square, say) and run it. The picture changes, and
+the test &#39;every piece has four squares&#39; says which piece broke the rule.</p>
+<h2 id="moving-and-colliding">Moving and colliding</h2>
+<p>The most important rule in the game is one question: can this piece be at this place? Every
+move asks it. Sliding left asks it about the place one column to the left; falling asks it
+about the place one row down; turning asks it about the turned piece. If the answer is no, the
+move does not happen.</p>
+<p>A piece fits if every one of its squares is on the board and empty. A loop goes through the
+squares, and the first one that fails is enough to say no, so the function gives back <code>false</code>
+at once, the way <code>break</code> stopped the search in Repetition (Stopping early with <code>break</code>):</p>
+<pre data-example-mode="inline" data-example-options="{&quot;view&quot;:&quot;code&quot;}"><code class="language-tjs">import { elements, svgElements } from &#39;tosijs&#39;
+
+const { div } = elements
+const { svg, rect } = svgElements
+
+function emptyBoard(rows: 20, columns: 10) {
+  const board = []
+  for (let row = 0; row &lt; rows; row++) {
+    const cells = []
+    for (let column = 0; column &lt; columns; column++) {
+      cells.push(&#39;&#39;)
+    }
+    board.push(cells)
+  }
+  return board
+}
+
+const squareSize = 16 // pixels across each square
+
+function colourOf(cell: &#39;&#39;) {
+  return cell == &#39;&#39; ? &#39;gainsboro&#39; : cell
+}
+
+function square(row: 0, column: 0, colour: &#39;red&#39;) {
+  return rect({
+    x: column * squareSize,
+    y: row * squareSize,
+    width: squareSize,
+    height: squareSize,
+    fill: colour,
+    stroke: &#39;white&#39;,
+  })
+}
+
+function drawBoard(board: [[&#39;&#39;]]) {
+  const drawing = svg({
+    width: board[0].length * squareSize,
+    height: board.length * squareSize,
+  })
+  for (let row = 0; row &lt; board.length; row++) {
+    for (let column = 0; column &lt; board[row].length; column++) {
+      drawing.append(square(row, column, colourOf(board[row][column])))
+    }
+  }
+  return drawing
+}
+
+const shapes = {
+  I: { colour: &#39;cyan&#39;, grid: [&#39;....&#39;, &#39;XXXX&#39;, &#39;....&#39;, &#39;....&#39;] },
+  O: { colour: &#39;gold&#39;, grid: [&#39;XX&#39;, &#39;XX&#39;] },
+  T: { colour: &#39;purple&#39;, grid: [&#39;.X.&#39;, &#39;XXX&#39;, &#39;...&#39;] },
+  S: { colour: &#39;green&#39;, grid: [&#39;.XX&#39;, &#39;XX.&#39;, &#39;...&#39;] },
+  Z: { colour: &#39;red&#39;, grid: [&#39;XX.&#39;, &#39;.XX&#39;, &#39;...&#39;] },
+  J: { colour: &#39;blue&#39;, grid: [&#39;X..&#39;, &#39;XXX&#39;, &#39;...&#39;] },
+  L: { colour: &#39;orange&#39;, grid: [&#39;..X&#39;, &#39;XXX&#39;, &#39;...&#39;] },
+}
+
+Type Piece {
+  description: &#39;a shape: its colour, the size of its square grid, and its squares&#39;
+  example: { name: &#39;T&#39;, colour: &#39;purple&#39;, size: 3, cells: [{ row: 0, column: 0 }] }
+}
+
+Type Place {
+  description: &#39;a row and a column on the board&#39;
+  example: { row: 0, column: 0 }
+}
+
+function cellsOf(grid: [&#39;&#39;]) {
+  const cells = []
+  for (let row = 0; row &lt; grid.length; row++) {
+    for (let column = 0; column &lt; grid[row].length; column++) {
+      if (grid[row][column] == &#39;X&#39;) {
+        cells.push({ row, column })
+      }
+    }
+  }
+  return cells
+}
+
+function makePiece(name: &#39;T&#39;) {
+  const shape = shapes[name]
+  return {
+    name,
+    colour: shape.colour,
+    size: shape.grid.length,
+    cells: cellsOf(shape.grid),
+  }
+}
+
+function drawGame(board: [[&#39;&#39;]], piece: Piece, place: Place) {
+  const drawing = drawBoard(board)
+  for (const cell of piece.cells) {
+    drawing.append(
+      square(place.row + cell.row, place.column + cell.column, piece.colour)
+    )
+  }
+  return drawing
+}
+
+// New in this step:
+
+function fits(board: [[&#39;&#39;]], piece: Piece, place: Place) {
+  for (const cell of piece.cells) {
+    const row = place.row + cell.row
+    const column = place.column + cell.column
+    if (row &lt; 0 || row &gt;= board.length) {
+      return false // above the top, or below the floor
+    }
+    if (column &lt; 0 || column &gt;= board[0].length) {
+      return false // through a wall
+    }
+    if (board[row][column] != &#39;&#39;) {
+      return false // the square is already filled
+    }
+  }
+  return true
+}
+
+const board = emptyBoard(20, 10)
+board[19][3] = &#39;blue&#39;
+board[19][4] = &#39;blue&#39;
+board[19][5] = &#39;blue&#39;
+board[18][5] = &#39;blue&#39;
+
+const piece = makePiece(&#39;T&#39;)
+const place = { row: 16, column: 3 }
+
+preview.append(
+  div(`Does the T fit at row ${place.row}, column ${place.column}? ${fits(board, piece, place)}`),
+  drawGame(board, piece, place)
+)
+
+test &#39;a piece fits in open space&#39; {
+  const t = makePiece(&#39;T&#39;)
+  expect(fits(emptyBoard(20, 10), t, { row: 0, column: 0 })).toBe(true)
+  expect(fits(emptyBoard(20, 10), t, { row: 10, column: 4 })).toBe(true)
+}
+
+test &#39;the walls&#39; {
+  const board = emptyBoard(20, 10)
+  const t = makePiece(&#39;T&#39;)
+  expect(fits(board, t, { row: 0, column: 0 })).toBe(true)
+  expect(fits(board, t, { row: 0, column: -1 })).toBe(false)
+  expect(fits(board, t, { row: 0, column: 7 })).toBe(true)
+  expect(fits(board, t, { row: 0, column: 8 })).toBe(false)
+}
+
+test &#39;the floor&#39; {
+  const board = emptyBoard(20, 10)
+  const t = makePiece(&#39;T&#39;)
+  expect(fits(board, t, { row: 18, column: 0 })).toBe(true)
+  expect(fits(board, t, { row: 19, column: 0 })).toBe(false)
+}
+
+test &#39;other blocks&#39; {
+  const board = emptyBoard(20, 10)
+  board[5][1] = &#39;red&#39;
+  const t = makePiece(&#39;T&#39;)
+  expect(fits(board, t, { row: 4, column: 0 })).toBe(false)
+  expect(fits(board, t, { row: 5, column: 0 })).toBe(false)
+  expect(fits(board, t, { row: 6, column: 0 })).toBe(true)
+  expect(fits(board, t, { row: 4, column: 2 })).toBe(true)
+}
+</code></pre>
+<p>Each <code>if</code> is one way to fail, with <code>||</code> (or) joining the two edges of each kind: a row above
+the top or below the floor, a column through the left or the right wall. A square of the board
+that is not <code>&#39;&#39;</code> is already filled. Only a piece that gets past every check, for every square,
+reaches <code>return true</code>.</p>
+<p>The tests are built from the edges, as Checking Your Work recommends (Test the edges). The T is
+3 squares wide, so at column 7 its right-hand square is in column 9, the last one, and fits; at
+column 8 it would need a column 10, and does not. Each pair of checks stands on either side of
+a boundary, so a rule that is off by one fails one of them.</p>
+<p>In the example, the T at row 16 sits right above the blue blocks. Change <code>place</code> to row 17 and
+the answer is <code>false</code>: the T&#39;s right-hand square would be where a blue one already is. The drawing shows the
+piece anyway, overlapping, because drawing only draws; deciding is the job of <code>fits</code>.</p>
+<h2 id="turning-a-piece">Turning a piece</h2>
+<p>Turning a piece a quarter turn clockwise changes where its squares are in its little grid.
+Picture a sheet of squared paper turned to the right: the top row becomes the right-hand
+column, and the left-hand column becomes the top row. For each square, that is:</p>
+<ul>
+<li>its new <strong>row</strong> is its old <strong>column</strong>, and</li>
+<li>its new <strong>column</strong> is <code>size - 1 - row</code>: row 0, the top, goes to the last column, and the
+bottom row goes to column 0.</li>
+</ul>
+<p>Here is the T worked through, with <code>size</code> 3:</p>
+<table>
+<thead>
+<tr>
+<th>square</th>
+<th>old row, column</th>
+<th>new row</th>
+<th>new column</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>top</td>
+<td>0, 1</td>
+<td>1</td>
+<td>3 - 1 - 0 = 2</td>
+</tr>
+<tr>
+<td>left</td>
+<td>1, 0</td>
+<td>0</td>
+<td>3 - 1 - 1 = 1</td>
+</tr>
+<tr>
+<td>middle</td>
+<td>1, 1</td>
+<td>1</td>
+<td>3 - 1 - 1 = 1</td>
+</tr>
+<tr>
+<td>right</td>
+<td>1, 2</td>
+<td>2</td>
+<td>3 - 1 - 1 = 1</td>
+</tr>
+</tbody></table>
+<p>The T pointing up becomes a T pointing right: <code>[&#39;.X.&#39;, &#39;.XX&#39;, &#39;.X.&#39;]</code>. <code>rotate</code> does that to
+every square, with one loop, and gives back a new piece; the piece it was given is left alone.</p>
+<p>Turning can fail like any move. A long I standing upright against the right wall has no room
+to lie down. <code>turn</code> asks <code>fits</code> about the turned piece, and gives back either the turned piece
+or, when it does not fit, the piece unchanged:</p>
+<pre data-example-mode="inline" data-example-options="{&quot;view&quot;:&quot;code&quot;}"><code class="language-tjs">import { elements, svgElements } from &#39;tosijs&#39;
+
+const { div } = elements
+const { svg, rect } = svgElements
+
+function emptyBoard(rows: 20, columns: 10) {
+  const board = []
+  for (let row = 0; row &lt; rows; row++) {
+    const cells = []
+    for (let column = 0; column &lt; columns; column++) {
+      cells.push(&#39;&#39;)
+    }
+    board.push(cells)
+  }
+  return board
+}
+
+const squareSize = 16 // pixels across each square
+
+function colourOf(cell: &#39;&#39;) {
+  return cell == &#39;&#39; ? &#39;gainsboro&#39; : cell
+}
+
+function square(row: 0, column: 0, colour: &#39;red&#39;) {
+  return rect({
+    x: column * squareSize,
+    y: row * squareSize,
+    width: squareSize,
+    height: squareSize,
+    fill: colour,
+    stroke: &#39;white&#39;,
+  })
+}
+
+function drawBoard(board: [[&#39;&#39;]]) {
+  const drawing = svg({
+    width: board[0].length * squareSize,
+    height: board.length * squareSize,
+  })
+  for (let row = 0; row &lt; board.length; row++) {
+    for (let column = 0; column &lt; board[row].length; column++) {
+      drawing.append(square(row, column, colourOf(board[row][column])))
+    }
+  }
+  return drawing
+}
+
+const shapes = {
+  I: { colour: &#39;cyan&#39;, grid: [&#39;....&#39;, &#39;XXXX&#39;, &#39;....&#39;, &#39;....&#39;] },
+  O: { colour: &#39;gold&#39;, grid: [&#39;XX&#39;, &#39;XX&#39;] },
+  T: { colour: &#39;purple&#39;, grid: [&#39;.X.&#39;, &#39;XXX&#39;, &#39;...&#39;] },
+  S: { colour: &#39;green&#39;, grid: [&#39;.XX&#39;, &#39;XX.&#39;, &#39;...&#39;] },
+  Z: { colour: &#39;red&#39;, grid: [&#39;XX.&#39;, &#39;.XX&#39;, &#39;...&#39;] },
+  J: { colour: &#39;blue&#39;, grid: [&#39;X..&#39;, &#39;XXX&#39;, &#39;...&#39;] },
+  L: { colour: &#39;orange&#39;, grid: [&#39;..X&#39;, &#39;XXX&#39;, &#39;...&#39;] },
+}
+
+Type Piece {
+  description: &#39;a shape: its colour, the size of its square grid, and its squares&#39;
+  example: { name: &#39;T&#39;, colour: &#39;purple&#39;, size: 3, cells: [{ row: 0, column: 0 }] }
+}
+
+Type Place {
+  description: &#39;a row and a column on the board&#39;
+  example: { row: 0, column: 0 }
+}
+
+function cellsOf(grid: [&#39;&#39;]) {
+  const cells = []
+  for (let row = 0; row &lt; grid.length; row++) {
+    for (let column = 0; column &lt; grid[row].length; column++) {
+      if (grid[row][column] == &#39;X&#39;) {
+        cells.push({ row, column })
+      }
+    }
+  }
+  return cells
+}
+
+function makePiece(name: &#39;T&#39;) {
+  const shape = shapes[name]
+  return {
+    name,
+    colour: shape.colour,
+    size: shape.grid.length,
+    cells: cellsOf(shape.grid),
+  }
+}
+
+function picture(piece: Piece) {
+  const grid = emptyBoard(piece.size, piece.size)
+  for (const cell of piece.cells) {
+    grid[cell.row][cell.column] = &#39;X&#39;
+  }
+  const lines = []
+  for (const row of grid) {
+    let line = &#39;&#39;
+    for (const cell of row) {
+      line = line + (cell == &#39;&#39; ? &#39;.&#39; : &#39;X&#39;)
+    }
+    lines.push(line)
+  }
+  return lines
+}
+
+function drawGame(board: [[&#39;&#39;]], piece: Piece, place: Place) {
+  const drawing = drawBoard(board)
+  for (const cell of piece.cells) {
+    drawing.append(
+      square(place.row + cell.row, place.column + cell.column, piece.colour)
+    )
+  }
+  return drawing
+}
+
+function fits(board: [[&#39;&#39;]], piece: Piece, place: Place) {
+  for (const cell of piece.cells) {
+    const row = place.row + cell.row
+    const column = place.column + cell.column
+    if (row &lt; 0 || row &gt;= board.length) {
+      return false // above the top, or below the floor
+    }
+    if (column &lt; 0 || column &gt;= board[0].length) {
+      return false // through a wall
+    }
+    if (board[row][column] != &#39;&#39;) {
+      return false // the square is already filled
+    }
+  }
+  return true
+}
+
+// New in this step:
+
+function rotate(piece: Piece) {
+  const cells = []
+  for (const cell of piece.cells) {
+    cells.push({ row: cell.column, column: piece.size - 1 - cell.row })
+  }
+  return { name: piece.name, colour: piece.colour, size: piece.size, cells }
+}
+
+function turn(board: [[&#39;&#39;]], piece: Piece, place: Place) {
+  const turned = rotate(piece)
+  return fits(board, turned, place) ? turned : piece
+}
+
+let t = makePiece(&#39;T&#39;)
+for (let turns = 0; turns &lt; 4; turns++) {
+  preview.append(drawGame(emptyBoard(3, 3), t, { row: 0, column: 0 }), &#39; &#39;)
+  t = rotate(t)
+}
+
+const board = emptyBoard(6, 10)
+const upright = rotate(makePiece(&#39;I&#39;))
+const place = { row: 1, column: 7 }
+const after = turn(board, upright, place)
+
+preview.append(
+  div(`Against the wall, the I ${after == upright ? &#39;cannot&#39; : &#39;can&#39;} turn.`),
+  drawGame(board, after, place)
+)
+
+test &#39;turning the T&#39; {
+  const t = makePiece(&#39;T&#39;)
+  expect(picture(rotate(t))).toEqual([&#39;.X.&#39;, &#39;.XX&#39;, &#39;.X.&#39;])
+  expect(picture(rotate(rotate(t)))).toEqual([&#39;...&#39;, &#39;XXX&#39;, &#39;.X.&#39;])
+  expect(picture(rotate(rotate(rotate(t))))).toEqual([&#39;.X.&#39;, &#39;XX.&#39;, &#39;.X.&#39;])
+}
+
+test &#39;four turns bring a piece back&#39; {
+  for (const name of Object.keys(shapes)) {
+    const piece = makePiece(name)
+    expect(rotate(rotate(rotate(rotate(piece))))).toEqual(piece)
+  }
+}
+
+test &#39;the O looks the same after a turn&#39; {
+  expect(picture(rotate(makePiece(&#39;O&#39;)))).toEqual([&#39;XX&#39;, &#39;XX&#39;])
+}
+
+test &#39;rotate leaves the piece it was given alone&#39; {
+  const t = makePiece(&#39;T&#39;)
+  rotate(t)
+  expect(picture(t)).toEqual([&#39;.X.&#39;, &#39;XXX&#39;, &#39;...&#39;])
+}
+
+test &#39;a turn that does not fit is refused&#39; {
+  const board = emptyBoard(20, 10)
+  const upright = rotate(makePiece(&#39;I&#39;))
+  expect(picture(upright)).toEqual([&#39;..X.&#39;, &#39;..X.&#39;, &#39;..X.&#39;, &#39;..X.&#39;])
+  expect(turn(board, upright, { row: 0, column: 7 })).toEqual(upright)
+  expect(picture(turn(board, upright, { row: 0, column: 3 }))).toEqual([
+    &#39;....&#39;,
+    &#39;....&#39;,
+    &#39;XXXX&#39;,
+    &#39;....&#39;,
+  ])
+}
+
+test &#39;a turn into another block is refused&#39; {
+  const board = emptyBoard(20, 10)
+  board[2][4] = &#39;red&#39;
+  const t = makePiece(&#39;T&#39;)
+  expect(turn(board, t, { row: 0, column: 3 })).toEqual(t)
+}
+</code></pre>
+<p>The four Ts in the preview are one piece, drawn after each turn: <code>t = rotate(t)</code> replaces it
+with its turned copy every round, which is why <code>t</code> is a <code>let</code>. The test &#39;four turns bring a
+piece back&#39; checks the rule for all seven pieces at once: four quarter turns are a whole turn,
+so every square must end where it started.</p>
+<p>That test is not enough on its own. Make a mistake in <code>rotate</code>: change <code>piece.size - 1 - cell.row</code>
+to <code>piece.size - cell.row</code>, without the <code>- 1</code>. &#39;four turns bring a piece back&#39; still passes,
+because the mistake moves each square one column too far right on every turn and undoes itself
+by the fourth. &#39;turning the T&#39; fails, and its message shows the T sliding out of its grid:
+<code>[&#39;..X&#39;, &#39;..XX&#39;, &#39;..X&#39;]</code>. A test that checks a real answer catches what a test of a round trip
+cannot, which is Checking Your Work&#39;s question, Does your test catch anything?, again.</p>
+<p>In the second picture the I is pressed against the right wall, upright in column 9. Lying down
+would need columns 7 to 10, and there is no column 10, so <code>turn</code> gives back the upright piece
+and the preview says it cannot turn. Change the place to column 5 and it lies down.</p>
+<p><code>turn</code> uses the same question every move uses, <code>fits</code>. Nothing about turning needed a new rule
+for walls, the floor or other blocks: it got all three for free.</p>
+<h2 id="landing-a-piece">Landing a piece</h2>
+<p>When a piece cannot fall any further, it lands: its squares are written into the board, in its
+colour, and from then on they are part of the well. <code>land</code> gives back a new board with the
+piece copied in, rather than changing the board it was given:</p>
+<pre data-example-mode="inline" data-example-options="{&quot;view&quot;:&quot;code&quot;}"><code class="language-tjs">import { svgElements } from &#39;tosijs&#39;
+
+const { svg, rect } = svgElements
+
+function emptyBoard(rows: 20, columns: 10) {
+  const board = []
+  for (let row = 0; row &lt; rows; row++) {
+    const cells = []
+    for (let column = 0; column &lt; columns; column++) {
+      cells.push(&#39;&#39;)
+    }
+    board.push(cells)
+  }
+  return board
+}
+
+const squareSize = 16 // pixels across each square
+
+function colourOf(cell: &#39;&#39;) {
+  return cell == &#39;&#39; ? &#39;gainsboro&#39; : cell
+}
+
+function square(row: 0, column: 0, colour: &#39;red&#39;) {
+  return rect({
+    x: column * squareSize,
+    y: row * squareSize,
+    width: squareSize,
+    height: squareSize,
+    fill: colour,
+    stroke: &#39;white&#39;,
+  })
+}
+
+function drawBoard(board: [[&#39;&#39;]]) {
+  const drawing = svg({
+    width: board[0].length * squareSize,
+    height: board.length * squareSize,
+  })
+  for (let row = 0; row &lt; board.length; row++) {
+    for (let column = 0; column &lt; board[row].length; column++) {
+      drawing.append(square(row, column, colourOf(board[row][column])))
+    }
+  }
+  return drawing
+}
+
+const shapes = {
+  I: { colour: &#39;cyan&#39;, grid: [&#39;....&#39;, &#39;XXXX&#39;, &#39;....&#39;, &#39;....&#39;] },
+  O: { colour: &#39;gold&#39;, grid: [&#39;XX&#39;, &#39;XX&#39;] },
+  T: { colour: &#39;purple&#39;, grid: [&#39;.X.&#39;, &#39;XXX&#39;, &#39;...&#39;] },
+  S: { colour: &#39;green&#39;, grid: [&#39;.XX&#39;, &#39;XX.&#39;, &#39;...&#39;] },
+  Z: { colour: &#39;red&#39;, grid: [&#39;XX.&#39;, &#39;.XX&#39;, &#39;...&#39;] },
+  J: { colour: &#39;blue&#39;, grid: [&#39;X..&#39;, &#39;XXX&#39;, &#39;...&#39;] },
+  L: { colour: &#39;orange&#39;, grid: [&#39;..X&#39;, &#39;XXX&#39;, &#39;...&#39;] },
+}
+
+Type Piece {
+  description: &#39;a shape: its colour, the size of its square grid, and its squares&#39;
+  example: { name: &#39;T&#39;, colour: &#39;purple&#39;, size: 3, cells: [{ row: 0, column: 0 }] }
+}
+
+Type Place {
+  description: &#39;a row and a column on the board&#39;
+  example: { row: 0, column: 0 }
+}
+
+function cellsOf(grid: [&#39;&#39;]) {
+  const cells = []
+  for (let row = 0; row &lt; grid.length; row++) {
+    for (let column = 0; column &lt; grid[row].length; column++) {
+      if (grid[row][column] == &#39;X&#39;) {
+        cells.push({ row, column })
+      }
+    }
+  }
+  return cells
+}
+
+function makePiece(name: &#39;T&#39;) {
+  const shape = shapes[name]
+  return {
+    name,
+    colour: shape.colour,
+    size: shape.grid.length,
+    cells: cellsOf(shape.grid),
+  }
+}
+
+function fits(board: [[&#39;&#39;]], piece: Piece, place: Place) {
+  for (const cell of piece.cells) {
+    const row = place.row + cell.row
+    const column = place.column + cell.column
+    if (row &lt; 0 || row &gt;= board.length) {
+      return false // above the top, or below the floor
+    }
+    if (column &lt; 0 || column &gt;= board[0].length) {
+      return false // through a wall
+    }
+    if (board[row][column] != &#39;&#39;) {
+      return false // the square is already filled
+    }
+  }
+  return true
+}
+
+function rotate(piece: Piece) {
+  const cells = []
+  for (const cell of piece.cells) {
+    cells.push({ row: cell.column, column: piece.size - 1 - cell.row })
+  }
+  return { name: piece.name, colour: piece.colour, size: piece.size, cells }
+}
+
+// New in this step:
+
+function land(board: [[&#39;&#39;]], piece: Piece, place: Place) {
+  const landed = board.map((row) =&gt; [...row])
+  for (const cell of piece.cells) {
+    landed[place.row + cell.row][place.column + cell.column] = piece.colour
+  }
+  return landed
+}
+
+function lowest(board: [[&#39;&#39;]], piece: Piece, place: Place) {
+  let row = place.row
+  while (fits(board, piece, { row: row + 1, column: place.column })) {
+    row = row + 1
+  }
+  return { row, column: place.column }
+}
+
+function dropAndLand(board: [[&#39;&#39;]], piece: Piece, column: 0) {
+  return land(board, piece, lowest(board, piece, { row: 0, column }))
+}
+
+let board = emptyBoard(20, 10)
+board = dropAndLand(board, makePiece(&#39;O&#39;), 0)
+board = dropAndLand(board, makePiece(&#39;T&#39;), 1)
+board = dropAndLand(board, makePiece(&#39;L&#39;), 6)
+board = dropAndLand(board, rotate(makePiece(&#39;I&#39;)), 7)
+
+preview.append(drawBoard(board))
+
+test &#39;landing writes the piece into a copy of the board&#39; {
+  const board = emptyBoard(4, 4)
+  const landed = land(board, makePiece(&#39;O&#39;), { row: 2, column: 1 })
+  expect(landed[2]).toEqual([&#39;&#39;, &#39;gold&#39;, &#39;gold&#39;, &#39;&#39;])
+  expect(landed[3]).toEqual([&#39;&#39;, &#39;gold&#39;, &#39;gold&#39;, &#39;&#39;])
+  expect(board[3]).toEqual([&#39;&#39;, &#39;&#39;, &#39;&#39;, &#39;&#39;])
+}
+
+test &#39;a piece falls to the floor&#39; {
+  const board = emptyBoard(20, 10)
+  expect(lowest(board, makePiece(&#39;O&#39;), { row: 0, column: 4 })).toEqual({ row: 18, column: 4 })
+  expect(lowest(board, makePiece(&#39;T&#39;), { row: 0, column: 4 })).toEqual({ row: 18, column: 4 })
+}
+
+test &#39;a piece falls onto other blocks&#39; {
+  const board = dropAndLand(emptyBoard(20, 10), makePiece(&#39;O&#39;), 0)
+  expect(board[19][0]).toBe(&#39;gold&#39;)
+  expect(lowest(board, makePiece(&#39;O&#39;), { row: 0, column: 0 })).toEqual({ row: 16, column: 0 })
+  expect(lowest(board, makePiece(&#39;O&#39;), { row: 0, column: 2 })).toEqual({ row: 18, column: 2 })
+}
+</code></pre>
+<ul>
+<li><code>board.map((row) =&gt; [...row])</code> copies the board: <code>map</code> makes a new list of rows, and
+<code>[...row]</code> (from Lists, Putting a list in order) makes each row a new list of its own. Copying
+only the outer list would not be enough, for the reason in &quot;One row, many names&quot;: the new
+board would share its rows with the old one, and writing a colour into one would write it
+into both. The first test checks the old board is still empty.</li>
+<li><code>lowest</code> is the piece falling, all at once: while the row below still fits, go down one. It
+is a <code>while</code> loop, as in Repetition (<code>while</code>: until something changes), because nobody
+knows in advance how far a piece will fall. The loop always ends, because the floor stops it.</li>
+<li><code>dropAndLand</code> puts the two together, so the example can build a board by dropping pieces into
+columns: a piece starts at row 0 of a column, falls as far as it can, and lands.</li>
+</ul>
+<p>Why a copy, when the calculator&#39;s <code>press</code> changed the calculator it was given? Because a test
+can then compare the board before and after, and because a board that is never changed in
+place can be shared safely. <code>land</code> makes the new board; the program decides when to replace
+the old one with it, in one assignment: <code>board = dropAndLand(…)</code>. That is why <code>board</code> is a
+<code>let</code> here.</p>
+<p>Change the columns the four pieces are dropped into, or add a fifth line, and watch the well
+fill up.</p>
+<h2 id="finished-rows">Finished rows</h2>
+<p>A row with no empty square in it is finished. <code>isFull</code> asks a question of every square in a
+row: the first empty one is enough to say no, and only a row that gets through the whole loop
+is full. It is the same shape as <code>fits</code>, a loop that can stop at the first failure.</p>
+<p><code>clearRows</code> keeps the rows that are not full, with <code>filter</code> from Lists, and counts how many it
+removed. The rows that are left are fewer than the board needs, so it puts that many new empty
+rows on top. That is what makes everything above a cleared row move down: nothing moves at
+all; there are fewer rows below it.</p>
+<p>Points reward clearing several rows at once: 100 for one row, 300 for two, 500 for three, and
+800 for four, which is called a Tetris.</p>
+<pre data-example-mode="inline" data-example-options="{&quot;view&quot;:&quot;code&quot;}"><code class="language-tjs">import { elements, svgElements } from &#39;tosijs&#39;
+
+const { div } = elements
+const { svg, rect } = svgElements
+
+function emptyBoard(rows: 20, columns: 10) {
+  const board = []
+  for (let row = 0; row &lt; rows; row++) {
+    const cells = []
+    for (let column = 0; column &lt; columns; column++) {
+      cells.push(&#39;&#39;)
+    }
+    board.push(cells)
+  }
+  return board
+}
+
+const squareSize = 16 // pixels across each square
+
+function colourOf(cell: &#39;&#39;) {
+  return cell == &#39;&#39; ? &#39;gainsboro&#39; : cell
+}
+
+function square(row: 0, column: 0, colour: &#39;red&#39;) {
+  return rect({
+    x: column * squareSize,
+    y: row * squareSize,
+    width: squareSize,
+    height: squareSize,
+    fill: colour,
+    stroke: &#39;white&#39;,
+  })
+}
+
+function drawBoard(board: [[&#39;&#39;]]) {
+  const drawing = svg({
+    width: board[0].length * squareSize,
+    height: board.length * squareSize,
+  })
+  for (let row = 0; row &lt; board.length; row++) {
+    for (let column = 0; column &lt; board[row].length; column++) {
+      drawing.append(square(row, column, colourOf(board[row][column])))
+    }
+  }
+  return drawing
+}
+
+const shapes = {
+  I: { colour: &#39;cyan&#39;, grid: [&#39;....&#39;, &#39;XXXX&#39;, &#39;....&#39;, &#39;....&#39;] },
+  O: { colour: &#39;gold&#39;, grid: [&#39;XX&#39;, &#39;XX&#39;] },
+  T: { colour: &#39;purple&#39;, grid: [&#39;.X.&#39;, &#39;XXX&#39;, &#39;...&#39;] },
+  S: { colour: &#39;green&#39;, grid: [&#39;.XX&#39;, &#39;XX.&#39;, &#39;...&#39;] },
+  Z: { colour: &#39;red&#39;, grid: [&#39;XX.&#39;, &#39;.XX&#39;, &#39;...&#39;] },
+  J: { colour: &#39;blue&#39;, grid: [&#39;X..&#39;, &#39;XXX&#39;, &#39;...&#39;] },
+  L: { colour: &#39;orange&#39;, grid: [&#39;..X&#39;, &#39;XXX&#39;, &#39;...&#39;] },
+}
+
+Type Piece {
+  description: &#39;a shape: its colour, the size of its square grid, and its squares&#39;
+  example: { name: &#39;T&#39;, colour: &#39;purple&#39;, size: 3, cells: [{ row: 0, column: 0 }] }
+}
+
+Type Place {
+  description: &#39;a row and a column on the board&#39;
+  example: { row: 0, column: 0 }
+}
+
+function cellsOf(grid: [&#39;&#39;]) {
+  const cells = []
+  for (let row = 0; row &lt; grid.length; row++) {
+    for (let column = 0; column &lt; grid[row].length; column++) {
+      if (grid[row][column] == &#39;X&#39;) {
+        cells.push({ row, column })
+      }
+    }
+  }
+  return cells
+}
+
+function makePiece(name: &#39;T&#39;) {
+  const shape = shapes[name]
+  return {
+    name,
+    colour: shape.colour,
+    size: shape.grid.length,
+    cells: cellsOf(shape.grid),
+  }
+}
+
+function fits(board: [[&#39;&#39;]], piece: Piece, place: Place) {
+  for (const cell of piece.cells) {
+    const row = place.row + cell.row
+    const column = place.column + cell.column
+    if (row &lt; 0 || row &gt;= board.length) {
+      return false // above the top, or below the floor
+    }
+    if (column &lt; 0 || column &gt;= board[0].length) {
+      return false // through a wall
+    }
+    if (board[row][column] != &#39;&#39;) {
+      return false // the square is already filled
+    }
+  }
+  return true
+}
+
+function rotate(piece: Piece) {
+  const cells = []
+  for (const cell of piece.cells) {
+    cells.push({ row: cell.column, column: piece.size - 1 - cell.row })
+  }
+  return { name: piece.name, colour: piece.colour, size: piece.size, cells }
+}
+
+function land(board: [[&#39;&#39;]], piece: Piece, place: Place) {
+  const landed = board.map((row) =&gt; [...row])
+  for (const cell of piece.cells) {
+    landed[place.row + cell.row][place.column + cell.column] = piece.colour
+  }
+  return landed
+}
+
+function lowest(board: [[&#39;&#39;]], piece: Piece, place: Place) {
+  let row = place.row
+  while (fits(board, piece, { row: row + 1, column: place.column })) {
+    row = row + 1
+  }
+  return { row, column: place.column }
+}
+
+function dropAndLand(board: [[&#39;&#39;]], piece: Piece, column: 0) {
+  return land(board, piece, lowest(board, piece, { row: 0, column }))
+}
+
+// New in this step:
+
+function isFull(row: [&#39;&#39;]) {
+  for (const cell of row) {
+    if (cell == &#39;&#39;) {
+      return false
+    }
+  }
+  return true
+}
+
+function clearRows(board: [[&#39;&#39;]]) {
+  const kept = board.filter((row) =&gt; !isFull(row))
+  const cleared = board.length - kept.length
+  const fresh = emptyBoard(cleared, board[0].length)
+  return { board: [...fresh, ...kept], cleared }
+}
+
+function points(cleared: 0) {
+  return [0, 100, 300, 500, 800][cleared]
+}
+
+// Four nearly full rows: two Os finish the top one, leaving a gap down the right for an I.
+let board = emptyBoard(20, 10)
+for (let row = 16; row &lt; 20; row++) {
+  for (let column = 0; column &lt; 9; column++) {
+    board[row][column] = row == 16 &amp;&amp; column &gt; 4 ? &#39;&#39; : &#39;blue&#39;
+  }
+}
+board = dropAndLand(board, makePiece(&#39;O&#39;), 5)
+board = dropAndLand(board, makePiece(&#39;O&#39;), 7)
+const before = dropAndLand(board, rotate(makePiece(&#39;I&#39;)), 7)
+const after = clearRows(before)
+
+preview.append(
+  div(`Rows cleared: ${after.cleared}, for ${points(after.cleared)} points.`),
+  drawBoard(before),
+  &#39; &#39;,
+  drawBoard(after.board)
+)
+
+test &#39;a row is full only when every square is filled&#39; {
+  expect(isFull([&#39;red&#39;, &#39;blue&#39;, &#39;gold&#39;])).toBe(true)
+  expect(isFull([&#39;red&#39;, &#39;&#39;, &#39;gold&#39;])).toBe(false)
+  expect(isFull([&#39;&#39;, &#39;blue&#39;, &#39;gold&#39;])).toBe(false)
+  expect(isFull([&#39;red&#39;, &#39;blue&#39;, &#39;&#39;])).toBe(false)
+}
+
+mock {
+  const full = [&#39;x&#39;, &#39;x&#39;, &#39;x&#39;]
+  const gap = [&#39;x&#39;, &#39;&#39;, &#39;x&#39;]
+  const empty = [&#39;&#39;, &#39;&#39;, &#39;&#39;]
+}
+
+test &#39;no full rows: nothing changes&#39; {
+  expect(clearRows([empty, gap, gap])).toEqual({ board: [empty, gap, gap], cleared: 0 })
+}
+
+test &#39;one full row&#39; {
+  expect(clearRows([empty, gap, full])).toEqual({ board: [empty, empty, gap], cleared: 1 })
+}
+
+test &#39;two full rows, with a row between them&#39; {
+  const result = clearRows([full, gap, full])
+  expect(result.cleared).toBe(2)
+  expect(result.board).toEqual([empty, empty, gap])
+}
+
+test &#39;four full rows at once&#39; {
+  const result = clearRows([gap, full, full, full, full])
+  expect(result.cleared).toBe(4)
+  expect(result.board).toEqual([empty, empty, empty, empty, gap])
+}
+
+test &#39;the board keeps its size&#39; {
+  expect(clearRows([full, full, gap]).board.length).toBe(3)
+}
+
+test &#39;points&#39; {
+  expect(points(0)).toBe(0)
+  expect(points(1)).toBe(100)
+  expect(points(2)).toBe(300)
+  expect(points(4)).toBe(800)
+}
+</code></pre>
+<ul>
+<li><code>!isFull(row)</code> uses <code>!</code> (not) from Decisions, so <code>filter</code> keeps the rows that are <strong>not</strong>
+full.</li>
+<li><code>[...fresh, ...kept]</code> makes one new list from two: the <code>...</code> spreads out the items of each,
+as <code>[...numbers]</code> did in Lists, and the square brackets around them collect them, the empty
+rows first, then the kept ones.</li>
+<li><code>points</code> looks the score up in a list by position: <code>[0, 100, 300, 500, 800][cleared]</code> is item
+<code>cleared</code> of that list, so two rows score item 2, 300.</li>
+<li><code>clearRows</code> gives back two answers, the new board and how many rows went, in one object, as
+<code>stats</code> did in Things with Parts (Functions that make objects).</li>
+</ul>
+<p>The <code>mock</code> block (it holds setup for the tests, so the three sample rows are written once) makes
+three tiny rows, each three squares wide. A rule that works for rows of three works for rows
+of ten, and a board of five three-square rows is one you can read in a test at a glance.</p>
+<p>&#39;two full rows, with a row between them&#39; is the test most worth having. A first attempt at
+<code>clearRows</code> often goes down the board removing rows one at a time, and gets confused when two
+rows next to each other, or one apart, are both full. Keeping the rows that are not full, all
+at once, cannot get confused that way.</p>
+<p>The preview shows the board before the I lands and after the rows clear: four full rows, all
+gone, and the four gold squares that stood on top of them have moved down to the bottom row.</p>
+<h2 id="one-turn-of-the-game">One turn of the game</h2>
+<p>The rules are all there. What is left is one more set of functions to say what happens on each
+tick of the clock and each press of a key, and they put the five facts from the start of the
+chapter into one object, the <strong>game</strong>. As with the calculator, these functions change the
+object they are given rather than making a new one, because the game is the one thing that
+lasts from the first piece to the last.</p>
+<ul>
+<li><code>newGame(piece)</code> makes a game with an empty board and the first piece at the top.</li>
+<li><code>move(game, down, across)</code> moves the piece if it fits there, and says whether it did.</li>
+<li><code>fall(game, next)</code> is one tick of the clock: the piece moves down one row if it can. If it
+cannot, it lands, the full rows are cleared and scored, and <code>next</code> becomes the new piece at
+the top. If the new piece does not fit there, the game is over.</li>
+<li><code>steer(game, key)</code> is one key press: left, right and down move the piece, and up turns it.</li>
+</ul>
+<p><code>fall</code> does not choose the next piece; whoever calls it does. On the clock, that will be a
+random piece. In the tests it is whatever piece the test needs. A rule that picked its own
+random piece could not be tested, because nobody could say what it should do.</p>
+<pre data-example-mode="inline" data-example-options="{&quot;view&quot;:&quot;code&quot;}"><code class="language-tjs">import { elements, svgElements } from &#39;tosijs&#39;
+
+const { div } = elements
+const { svg, rect } = svgElements
+
+function emptyBoard(rows: 20, columns: 10) {
+  const board = []
+  for (let row = 0; row &lt; rows; row++) {
+    const cells = []
+    for (let column = 0; column &lt; columns; column++) {
+      cells.push(&#39;&#39;)
+    }
+    board.push(cells)
+  }
+  return board
+}
+
+const squareSize = 16 // pixels across each square
+
+function colourOf(cell: &#39;&#39;) {
+  return cell == &#39;&#39; ? &#39;gainsboro&#39; : cell
+}
+
+function square(row: 0, column: 0, colour: &#39;red&#39;) {
+  return rect({
+    x: column * squareSize,
+    y: row * squareSize,
+    width: squareSize,
+    height: squareSize,
+    fill: colour,
+    stroke: &#39;white&#39;,
+  })
+}
+
+function drawBoard(board: [[&#39;&#39;]]) {
+  const drawing = svg({
+    width: board[0].length * squareSize,
+    height: board.length * squareSize,
+  })
+  for (let row = 0; row &lt; board.length; row++) {
+    for (let column = 0; column &lt; board[row].length; column++) {
+      drawing.append(square(row, column, colourOf(board[row][column])))
+    }
+  }
+  return drawing
+}
+
+const shapes = {
+  I: { colour: &#39;cyan&#39;, grid: [&#39;....&#39;, &#39;XXXX&#39;, &#39;....&#39;, &#39;....&#39;] },
+  O: { colour: &#39;gold&#39;, grid: [&#39;XX&#39;, &#39;XX&#39;] },
+  T: { colour: &#39;purple&#39;, grid: [&#39;.X.&#39;, &#39;XXX&#39;, &#39;...&#39;] },
+  S: { colour: &#39;green&#39;, grid: [&#39;.XX&#39;, &#39;XX.&#39;, &#39;...&#39;] },
+  Z: { colour: &#39;red&#39;, grid: [&#39;XX.&#39;, &#39;.XX&#39;, &#39;...&#39;] },
+  J: { colour: &#39;blue&#39;, grid: [&#39;X..&#39;, &#39;XXX&#39;, &#39;...&#39;] },
+  L: { colour: &#39;orange&#39;, grid: [&#39;..X&#39;, &#39;XXX&#39;, &#39;...&#39;] },
+}
+
+Type Piece {
+  description: &#39;a shape: its colour, the size of its square grid, and its squares&#39;
+  example: { name: &#39;T&#39;, colour: &#39;purple&#39;, size: 3, cells: [{ row: 0, column: 0 }] }
+}
+
+Type Place {
+  description: &#39;a row and a column on the board&#39;
+  example: { row: 0, column: 0 }
+}
+
+function cellsOf(grid: [&#39;&#39;]) {
+  const cells = []
+  for (let row = 0; row &lt; grid.length; row++) {
+    for (let column = 0; column &lt; grid[row].length; column++) {
+      if (grid[row][column] == &#39;X&#39;) {
+        cells.push({ row, column })
+      }
+    }
+  }
+  return cells
+}
+
+function makePiece(name: &#39;T&#39;) {
+  const shape = shapes[name]
+  return {
+    name,
+    colour: shape.colour,
+    size: shape.grid.length,
+    cells: cellsOf(shape.grid),
+  }
+}
+
+function drawGame(board: [[&#39;&#39;]], piece: Piece, place: Place) {
+  const drawing = drawBoard(board)
+  for (const cell of piece.cells) {
+    drawing.append(
+      square(place.row + cell.row, place.column + cell.column, piece.colour)
+    )
+  }
+  return drawing
+}
+
+function fits(board: [[&#39;&#39;]], piece: Piece, place: Place) {
+  for (const cell of piece.cells) {
+    const row = place.row + cell.row
+    const column = place.column + cell.column
+    if (row &lt; 0 || row &gt;= board.length) {
+      return false // above the top, or below the floor
+    }
+    if (column &lt; 0 || column &gt;= board[0].length) {
+      return false // through a wall
+    }
+    if (board[row][column] != &#39;&#39;) {
+      return false // the square is already filled
+    }
+  }
+  return true
+}
+
+function rotate(piece: Piece) {
+  const cells = []
+  for (const cell of piece.cells) {
+    cells.push({ row: cell.column, column: piece.size - 1 - cell.row })
+  }
+  return { name: piece.name, colour: piece.colour, size: piece.size, cells }
+}
+
+function turn(board: [[&#39;&#39;]], piece: Piece, place: Place) {
+  const turned = rotate(piece)
+  return fits(board, turned, place) ? turned : piece
+}
+
+function land(board: [[&#39;&#39;]], piece: Piece, place: Place) {
+  const landed = board.map((row) =&gt; [...row])
+  for (const cell of piece.cells) {
+    landed[place.row + cell.row][place.column + cell.column] = piece.colour
+  }
+  return landed
+}
+
+function isFull(row: [&#39;&#39;]) {
+  for (const cell of row) {
+    if (cell == &#39;&#39;) {
+      return false
+    }
+  }
+  return true
+}
+
+function clearRows(board: [[&#39;&#39;]]) {
+  const kept = board.filter((row) =&gt; !isFull(row))
+  const cleared = board.length - kept.length
+  const fresh = emptyBoard(cleared, board[0].length)
+  return { board: [...fresh, ...kept], cleared }
+}
+
+function points(cleared: 0) {
+  return [0, 100, 300, 500, 800][cleared]
+}
+
+// New in this step:
+
+Type Game {
+  description: &#39;everything the game remembers&#39;
+  example: {
+    board: [[&#39;&#39;]],
+    piece: { name: &#39;T&#39;, colour: &#39;purple&#39;, size: 3, cells: [{ row: 0, column: 0 }] },
+    place: { row: 0, column: 0 },
+    score: 0,
+    over: false,
+  }
+}
+
+function startPlace(board: [[&#39;&#39;]], piece: Piece) {
+  return { row: 0, column: Math.floor((board[0].length - piece.size) / 2) }
+}
+
+function newGame(piece: Piece) {
+  const board = emptyBoard(20, 10)
+  return { board, piece, place: startPlace(board, piece), score: 0, over: false }
+}
+
+function move(game: Game, down: 0, across: 0) {
+  const place = { row: game.place.row + down, column: game.place.column + across }
+  if (fits(game.board, game.piece, place)) {
+    game.place = place
+    return true
+  }
+  return false
+}
+
+function fall(game: Game, next: Piece) {
+  if (game.over) {
+    return
+  }
+  if (move(game, 1, 0)) {
+    return // it fell one row, and that is all
+  }
+  const result = clearRows(land(game.board, game.piece, game.place))
+  game.board = result.board
+  game.score = game.score + points(result.cleared)
+  game.piece = next
+  game.place = startPlace(game.board, next)
+  if (!fits(game.board, next, game.place)) {
+    game.over = true
+  }
+}
+
+function steer(game: Game, key: &#39;ArrowLeft&#39;) {
+  if (game.over) {
+    return
+  }
+  given key {
+    &#39;ArrowLeft&#39; { move(game, 0, -1) }
+    &#39;ArrowRight&#39; { move(game, 0, 1) }
+    &#39;ArrowDown&#39; { move(game, 1, 0) }
+    &#39;ArrowUp&#39; { game.piece = turn(game.board, game.piece, game.place) }
+  }
+}
+
+// A few moves, played by the program instead of a person:
+const game = newGame(makePiece(&#39;T&#39;))
+steer(game, &#39;ArrowUp&#39;)
+steer(game, &#39;ArrowLeft&#39;)
+steer(game, &#39;ArrowLeft&#39;)
+for (let tick = 0; tick &lt; 40; tick++) {
+  fall(game, makePiece(&#39;L&#39;))
+}
+
+preview.append(
+  div(`Score: ${game.score}. Over: ${game.over}.`),
+  drawGame(game.board, game.piece, game.place)
+)
+
+test &#39;a new game puts the piece at the top, in the middle&#39; {
+  const game = newGame(makePiece(&#39;T&#39;))
+  expect(game.place).toEqual({ row: 0, column: 3 })
+  expect(newGame(makePiece(&#39;O&#39;)).place).toEqual({ row: 0, column: 4 })
+  expect(game.score).toBe(0)
+  expect(game.over).toBe(false)
+}
+
+test &#39;a tick moves the piece down one row&#39; {
+  const game = newGame(makePiece(&#39;T&#39;))
+  fall(game, makePiece(&#39;O&#39;))
+  expect(game.place).toEqual({ row: 1, column: 3 })
+  expect(game.piece.name).toBe(&#39;T&#39;)
+}
+
+test &#39;a piece that cannot fall lands, and the next one appears&#39; {
+  const game = newGame(makePiece(&#39;O&#39;))
+  game.place = { row: 18, column: 0 }
+  fall(game, makePiece(&#39;T&#39;))
+  expect(game.board[19][0]).toBe(&#39;gold&#39;)
+  expect(game.piece.name).toBe(&#39;T&#39;)
+  expect(game.place).toEqual({ row: 0, column: 3 })
+}
+
+test &#39;landing that fills a row scores&#39; {
+  const game = newGame(makePiece(&#39;I&#39;))
+  for (let column = 0; column &lt; 6; column++) {
+    game.board[19][column] = &#39;blue&#39;
+  }
+  game.place = { row: 18, column: 6 } // the I lies in row 1 of its grid: row 19
+  fall(game, makePiece(&#39;O&#39;))
+  expect(game.score).toBe(100)
+  expect(game.board[19]).toEqual([&#39;&#39;, &#39;&#39;, &#39;&#39;, &#39;&#39;, &#39;&#39;, &#39;&#39;, &#39;&#39;, &#39;&#39;, &#39;&#39;, &#39;&#39;])
+}
+
+test &#39;the keys&#39; {
+  const game = newGame(makePiece(&#39;T&#39;))
+  steer(game, &#39;ArrowLeft&#39;)
+  expect(game.place.column).toBe(2)
+  steer(game, &#39;ArrowRight&#39;)
+  steer(game, &#39;ArrowRight&#39;)
+  expect(game.place.column).toBe(4)
+  steer(game, &#39;ArrowDown&#39;)
+  expect(game.place.row).toBe(1)
+  steer(game, &#39;ArrowUp&#39;)
+  expect(game.piece.cells).toEqual(rotate(makePiece(&#39;T&#39;)).cells)
+  steer(game, &#39;Enter&#39;)
+  expect(game.place).toEqual({ row: 1, column: 4 })
+}
+
+test &#39;a wall stops the piece&#39; {
+  const game = newGame(makePiece(&#39;T&#39;))
+  for (let presses = 0; presses &lt; 10; presses++) {
+    steer(game, &#39;ArrowLeft&#39;)
+  }
+  expect(game.place.column).toBe(0)
+}
+
+test &#39;the game is over when a new piece has no room&#39; {
+  const game = newGame(makePiece(&#39;O&#39;))
+  game.board[1][4] = &#39;red&#39;
+  game.place = { row: 18, column: 0 }
+  fall(game, makePiece(&#39;O&#39;))
+  expect(game.over).toBe(true)
+  fall(game, makePiece(&#39;O&#39;))
+  steer(game, &#39;ArrowLeft&#39;)
+  expect(game.place).toEqual({ row: 0, column: 4 })
+}
+
+test &#39;a game with a missing part is refused&#39; {
+  expect(fall({ board: [[&#39;&#39;]], score: 0, over: false }, makePiece(&#39;O&#39;)) instanceof Error).toBe(true)
+}
+</code></pre>
+<ul>
+<li><code>startPlace</code> puts a piece in the middle of the top row. A 3-wide piece on a 10-wide board
+starts at column <code>Math.floor(7 / 2)</code>, which is 3, so it covers columns 3, 4 and 5.
+(<code>Math.floor</code> rounds down, as in Functions.)</li>
+<li><code>move</code> builds the place the piece would go to, asks <code>fits</code>, and only then changes the game.
+A move that does not fit changes nothing, which is how a wall stops a piece: the test &#39;a wall
+stops the piece&#39; presses left ten times, and the piece stops at column 0.</li>
+<li><code>fall</code> has two <code>return</code>s near the top, each ending the turn early: a game that is over does
+nothing, and a piece that moved down has done all it needs to. Only a piece that could not
+move gets past them, to land.</li>
+<li><code>steer</code> uses <code>given</code> from Decisions to choose by key. A key it does not list, such as
+<code>&#39;Enter&#39;</code>, matches no arm, so nothing happens.</li>
+<li><code>Type Game</code> is the plan from the start of the chapter, written where TJS can check it, as
+the example on <code>press</code> was in A Calculator. The last test hands <code>fall</code> a game with no piece
+and no place, and it is refused.</li>
+</ul>
+<p>The key names, <code>&#39;ArrowLeft&#39;</code> and the rest, are what the browser calls the arrow keys. They are
+plain strings here, so the tests can press keys without a keyboard. The next step connects
+them to a real one.</p>
+<p>The preview shows a short game played by the program: the T turned and moved two columns left,
+then forty ticks of the clock. The T falls to the floor and lands. An L appears at the top,
+falls, and lands on the T&#39;s right-hand corner, leaving a gap under it that nothing can reach
+now, and the next L is on its way down. Change the moves, or the pieces, and see where they
+end up. Notice that the program played a game with no clock and no keys, in a handful of lines.
+That is what keeping the rules apart from the wiring buys.</p>
+<h2 id="the-game-loop">The game loop</h2>
+<p>Now the game can be played. Everything new here is wiring, and each piece of it comes from
+Time and Events:</p>
+<ul>
+<li><strong>The clock</strong> (A clock that ticks). <code>setInterval</code> calls <code>onTick</code> every 500 milliseconds,
+twice a second, and <code>onTick</code> calls <code>fall</code> with a random next piece. <code>clearInterval</code> stops it.</li>
+<li><strong>The keys</strong> (Keys that steer). A <code>keydown</code> listener on the whole page calls <code>steer</code> with
+<code>event.key</code>. <code>event.preventDefault()</code> stops the arrow keys doing what they normally do,
+scrolling the page (Keeping the page still), but only for the four keys the game uses, so
+every other key still works.</li>
+<li><strong>One state</strong> (One state, two sources of change). The clock and the keys both change the same
+<code>game</code>, and after either one, <code>show</code> draws the whole game again from it, the way <code>drawBoard</code>
+was meant to be used. Neither the clock nor the keys draws anything itself.</li>
+<li><strong>Start, pause and game over</strong> (Starting, pausing and stopping). Nothing runs until <strong>Start</strong>
+is pressed. Start does nothing if the game is already running, so pressing it twice cannot
+make two clocks. <code>stop</code> stops the clock and removes the key listener, and both <strong>Pause</strong> and
+game over use it. After game over, Start begins a new game.</li>
+</ul>
+<pre data-example-mode="inline" data-example-options="{&quot;view&quot;:&quot;code&quot;}"><code class="language-tjs">import { elements, svgElements, tosi } from &#39;tosijs&#39;
+
+const { div, button, strong } = elements
+const { svg, rect } = svgElements
+
+function emptyBoard(rows: 20, columns: 10) {
+  const board = []
+  for (let row = 0; row &lt; rows; row++) {
+    const cells = []
+    for (let column = 0; column &lt; columns; column++) {
+      cells.push(&#39;&#39;)
+    }
+    board.push(cells)
+  }
+  return board
+}
+
+const squareSize = 16 // pixels across each square
+
+function colourOf(cell: &#39;&#39;) {
+  return cell == &#39;&#39; ? &#39;gainsboro&#39; : cell
+}
+
+function square(row: 0, column: 0, colour: &#39;red&#39;) {
+  return rect({
+    x: column * squareSize,
+    y: row * squareSize,
+    width: squareSize,
+    height: squareSize,
+    fill: colour,
+    stroke: &#39;white&#39;,
+  })
+}
+
+function drawBoard(board: [[&#39;&#39;]]) {
+  const drawing = svg({
+    width: board[0].length * squareSize,
+    height: board.length * squareSize,
+  })
+  for (let row = 0; row &lt; board.length; row++) {
+    for (let column = 0; column &lt; board[row].length; column++) {
+      drawing.append(square(row, column, colourOf(board[row][column])))
+    }
+  }
+  return drawing
+}
+
+const shapes = {
+  I: { colour: &#39;cyan&#39;, grid: [&#39;....&#39;, &#39;XXXX&#39;, &#39;....&#39;, &#39;....&#39;] },
+  O: { colour: &#39;gold&#39;, grid: [&#39;XX&#39;, &#39;XX&#39;] },
+  T: { colour: &#39;purple&#39;, grid: [&#39;.X.&#39;, &#39;XXX&#39;, &#39;...&#39;] },
+  S: { colour: &#39;green&#39;, grid: [&#39;.XX&#39;, &#39;XX.&#39;, &#39;...&#39;] },
+  Z: { colour: &#39;red&#39;, grid: [&#39;XX.&#39;, &#39;.XX&#39;, &#39;...&#39;] },
+  J: { colour: &#39;blue&#39;, grid: [&#39;X..&#39;, &#39;XXX&#39;, &#39;...&#39;] },
+  L: { colour: &#39;orange&#39;, grid: [&#39;..X&#39;, &#39;XXX&#39;, &#39;...&#39;] },
+}
+
+Type Piece {
+  description: &#39;a shape: its colour, the size of its square grid, and its squares&#39;
+  example: { name: &#39;T&#39;, colour: &#39;purple&#39;, size: 3, cells: [{ row: 0, column: 0 }] }
+}
+
+Type Place {
+  description: &#39;a row and a column on the board&#39;
+  example: { row: 0, column: 0 }
+}
+
+function cellsOf(grid: [&#39;&#39;]) {
+  const cells = []
+  for (let row = 0; row &lt; grid.length; row++) {
+    for (let column = 0; column &lt; grid[row].length; column++) {
+      if (grid[row][column] == &#39;X&#39;) {
+        cells.push({ row, column })
+      }
+    }
+  }
+  return cells
+}
+
+function makePiece(name: &#39;T&#39;) {
+  const shape = shapes[name]
+  return {
+    name,
+    colour: shape.colour,
+    size: shape.grid.length,
+    cells: cellsOf(shape.grid),
+  }
+}
+
+function drawGame(board: [[&#39;&#39;]], piece: Piece, place: Place) {
+  const drawing = drawBoard(board)
+  for (const cell of piece.cells) {
+    drawing.append(
+      square(place.row + cell.row, place.column + cell.column, piece.colour)
+    )
+  }
+  return drawing
+}
+
+function fits(board: [[&#39;&#39;]], piece: Piece, place: Place) {
+  for (const cell of piece.cells) {
+    const row = place.row + cell.row
+    const column = place.column + cell.column
+    if (row &lt; 0 || row &gt;= board.length) {
+      return false // above the top, or below the floor
+    }
+    if (column &lt; 0 || column &gt;= board[0].length) {
+      return false // through a wall
+    }
+    if (board[row][column] != &#39;&#39;) {
+      return false // the square is already filled
+    }
+  }
+  return true
+}
+
+function rotate(piece: Piece) {
+  const cells = []
+  for (const cell of piece.cells) {
+    cells.push({ row: cell.column, column: piece.size - 1 - cell.row })
+  }
+  return { name: piece.name, colour: piece.colour, size: piece.size, cells }
+}
+
+function turn(board: [[&#39;&#39;]], piece: Piece, place: Place) {
+  const turned = rotate(piece)
+  return fits(board, turned, place) ? turned : piece
+}
+
+function land(board: [[&#39;&#39;]], piece: Piece, place: Place) {
+  const landed = board.map((row) =&gt; [...row])
+  for (const cell of piece.cells) {
+    landed[place.row + cell.row][place.column + cell.column] = piece.colour
+  }
+  return landed
+}
+
+function isFull(row: [&#39;&#39;]) {
+  for (const cell of row) {
+    if (cell == &#39;&#39;) {
+      return false
+    }
+  }
+  return true
+}
+
+function clearRows(board: [[&#39;&#39;]]) {
+  const kept = board.filter((row) =&gt; !isFull(row))
+  const cleared = board.length - kept.length
+  const fresh = emptyBoard(cleared, board[0].length)
+  return { board: [...fresh, ...kept], cleared }
+}
+
+function points(cleared: 0) {
+  return [0, 100, 300, 500, 800][cleared]
+}
+
+Type Game {
+  description: &#39;everything the game remembers&#39;
+  example: {
+    board: [[&#39;&#39;]],
+    piece: { name: &#39;T&#39;, colour: &#39;purple&#39;, size: 3, cells: [{ row: 0, column: 0 }] },
+    place: { row: 0, column: 0 },
+    score: 0,
+    over: false,
+  }
+}
+
+function startPlace(board: [[&#39;&#39;]], piece: Piece) {
+  return { row: 0, column: Math.floor((board[0].length - piece.size) / 2) }
+}
+
+function newGame(piece: Piece) {
+  const board = emptyBoard(20, 10)
+  return { board, piece, place: startPlace(board, piece), score: 0, over: false }
+}
+
+function move(game: Game, down: 0, across: 0) {
+  const place = { row: game.place.row + down, column: game.place.column + across }
+  if (fits(game.board, game.piece, place)) {
+    game.place = place
+    return true
+  }
+  return false
+}
+
+function fall(game: Game, next: Piece) {
+  if (game.over) {
+    return
+  }
+  if (move(game, 1, 0)) {
+    return // it fell one row, and that is all
+  }
+  const result = clearRows(land(game.board, game.piece, game.place))
+  game.board = result.board
+  game.score = game.score + points(result.cleared)
+  game.piece = next
+  game.place = startPlace(game.board, next)
+  if (!fits(game.board, next, game.place)) {
+    game.over = true
+  }
+}
+
+function steer(game: Game, key: &#39;ArrowLeft&#39;) {
+  if (game.over) {
+    return
+  }
+  given key {
+    &#39;ArrowLeft&#39; { move(game, 0, -1) }
+    &#39;ArrowRight&#39; { move(game, 0, 1) }
+    &#39;ArrowDown&#39; { move(game, 1, 0) }
+    &#39;ArrowUp&#39; { game.piece = turn(game.board, game.piece, game.place) }
+  }
+}
+
+// New in this step:
+
+function randomPiece() {
+  const names = Object.keys(shapes)
+  return makePiece(names[Math.floor(Math.random() * names.length)])
+}
+
+const { status } = tosi({ status: { score: 0, message: &#39;Press Start to play.&#39; } })
+
+let game = newGame(randomPiece())
+let timer = null
+
+const screen = div()
+screen.append(drawGame(game.board, game.piece, game.place))
+
+function show() {
+  screen.replaceChildren(drawGame(game.board, game.piece, game.place))
+  status.score = game.score
+}
+
+const gameKeys = [&#39;ArrowLeft&#39;, &#39;ArrowRight&#39;, &#39;ArrowDown&#39;, &#39;ArrowUp&#39;]
+
+function onKey(event) {
+  if (gameKeys.includes(event.key)) {
+    event.preventDefault()
+    steer(game, event.key)
+    show()
+  }
+}
+
+function stop(message: &#39;&#39;) {
+  clearInterval(timer)
+  timer = null
+  document.removeEventListener(&#39;keydown&#39;, onKey)
+  status.message = message
+}
+
+function onTick() {
+  fall(game, randomPiece())
+  show()
+  if (game.over) {
+    stop(&#39;Game over. Press Start to play again.&#39;)
+  }
+}
+
+function start() {
+  if (timer != null) {
+    return // already running
+  }
+  if (game.over) {
+    game = newGame(randomPiece())
+    show()
+  }
+  status.message = &#39;Left and right move, up turns, down drops faster.&#39;
+  timer = setInterval(onTick, 500)
+  document.addEventListener(&#39;keydown&#39;, onKey)
+}
+
+function pause() {
+  if (timer != null) {
+    stop(&#39;Paused. Press Start to carry on.&#39;)
+  }
+}
+
+preview.append(
+  div(&#39;Score: &#39;, strong(status.score), &#39;. &#39;, status.message),
+  div(button({ onClick: start }, &#39;Start&#39;), &#39; &#39;, button({ onClick: pause }, &#39;Pause&#39;)),
+  screen
+)
+
+test &#39;a random piece is one of the seven&#39; {
+  for (let tries = 0; tries &lt; 20; tries++) {
+    const piece = randomPiece()
+    expect(Object.keys(shapes)).toContain(piece.name)
+    expect(piece.cells.length).toBe(4)
+  }
+}
+
+test &#39;the rules still hold&#39; {
+  const game = newGame(makePiece(&#39;I&#39;))
+  for (let column = 0; column &lt; 6; column++) {
+    game.board[19][column] = &#39;blue&#39;
+  }
+  steer(game, &#39;ArrowRight&#39;)
+  steer(game, &#39;ArrowRight&#39;)
+  steer(game, &#39;ArrowRight&#39;)
+  for (let tick = 0; tick &lt; 19; tick++) {
+    fall(game, makePiece(&#39;O&#39;))
+  }
+  expect(game.score).toBe(100)
+  expect(game.piece.name).toBe(&#39;O&#39;)
+  expect(game.over).toBe(false)
+}
+</code></pre>
+<p>Press <strong>Start</strong>, then use the arrow keys. Each piece falls, lands and is replaced; fill a row
+and watch it go, and the score go up.</p>
+<ul>
+<li><code>randomPiece</code> picks one of the seven names at random, the way <code>rollDie</code> rolled a die in
+Functions, and makes that piece. It is the only part of the game that is not the same every
+time, and it lives out here with the wiring, not in the rules.</li>
+<li><code>status</code> is a tosijs model, as in Responding to the Reader, holding what the line above the
+board says: the score and a message. Changing <code>status.score</code> or <code>status.message</code> changes the
+page by itself.</li>
+<li>The board is not a model. <code>show</code> draws a new picture of the whole game and puts it in
+<code>screen</code> with <code>replaceChildren</code>, which empties an element and puts the new contents in, in one
+step. Drawing all 200 squares again on every tick and every key press sounds like a lot of
+work, but it is far less than a computer can do in the blink of an eye, and it means the
+picture can never disagree with the game.</li>
+<li><code>let game</code>, <code>let timer</code> and <code>screen</code> are outside every function, so the clock, the keys and
+the buttons all find the same ones. <code>game</code> is a <code>let</code> because Start replaces it with a new
+game after game over.</li>
+<li><code>timer</code> is <code>null</code> whenever the game is not running, which is how <code>start</code> and <code>pause</code> know
+whether it is: <code>stop</code> puts it back to <code>null</code> every time.</li>
+</ul>
+<p>Every function in this step is a few lines, and none of them contains a rule of the game. The
+test &#39;the rules still hold&#39; plays the first piece of a game to the end with no clock and no
+keys, so if the game ever misbehaves, start by asking whether the rules or the wiring are to
+blame: a test can answer the first question in a moment.</p>
+<p>Two things to know while you play. While the game runs, the arrow keys belong to it, all over
+the page, even in the code editor; press <strong>Pause</strong> before you change the code. And if you change
+the example while a game is running, the old game&#39;s clock and keys carry on, as the countdown&#39;s
+timer did in Things That Take Time. Pause first, or reload the page.</p>
+<h2 id="try-it">Try it</h2>
+<p>Work at the last example, the whole game. For each change, write the rule as a function with a
+test first, as in A Calculator, then wire it in.</p>
+<ul>
+<li><strong>Hard drop.</strong> Make the space bar drop the piece straight to the bottom. <code>event.key</code> is <code>&#39; &#39;</code>
+(a space) for the space bar. Bring <code>lowest</code> back from Landing a piece, add a <code>&#39; &#39;</code> arm to
+<code>steer</code> that moves the piece to <code>lowest(…)</code>, and add <code>&#39; &#39;</code> to <code>gameKeys</code>. Test that after a
+hard drop on an empty board, an O is at row 18.</li>
+<li><strong>Ghost piece.</strong> Many versions show where the piece would land, as a pale outline at the
+bottom. In <code>drawGame</code>, before drawing the piece, draw its squares again at
+<code>lowest(board, piece, place)</code>, in <code>&#39;silver&#39;</code>.</li>
+<li><strong>Show the next piece.</strong> Give the game a sixth fact, <code>next</code>, a piece. <code>fall</code> takes its new
+piece from <code>game.next</code> and puts the piece it is given into <code>game.next</code> instead. Draw the next
+piece beside the board on a little board of its own, as the seven pieces were drawn in A piece
+as data. Remember to add <code>next</code> to <code>Type Game</code> and to <code>newGame</code>.</li>
+<li><strong>Levels.</strong> Count the rows cleared (another fact, <code>lines</code>), and every ten lines make the clock
+faster: 500 milliseconds at first, 450 after ten lines, and so on. Write
+<code>delay(lines: 0)</code> and test it first. A running interval cannot change its speed, so when the
+level changes, <code>clearInterval</code> the old timer and start a new one.</li>
+<li><strong>High score.</strong> Keep the best score so far in <code>status</code>, beside the score, and update it at
+game over. It should survive Start, which makes a new game; why does it, when the score does
+not?</li>
+<li><strong>Turning the other way.</strong> Make <code>z</code> turn the piece anticlockwise. Three quarter turns
+clockwise are one quarter turn the other way, so you need no new rule for squares: only a new
+arm in <code>steer</code>. Then test that <code>z</code> followed by up leaves a piece as it was.</li>
+<li><strong>A gentler wall.</strong> When a turn does not fit, real Tetris tries the turned piece one column
+to the left, then one to the right, before refusing. Add that to <code>turn</code>, and change the test
+&#39;a turn that does not fit is refused&#39; to say what should happen now.</li>
+<li><strong>Recursion.</strong> <code>lowest</code> is a loop. Write it again the way <a href="/recursion/">Recursion</a> would: if
+the piece does not fit one row down, the lowest place is where it is; otherwise it is the
+lowest place from one row down. Do the tests from Landing a piece still pass?</li>
+</ul>
+<p>Work them here:</p>
+<pre data-example-mode="inline" data-example-options="{&quot;view&quot;:&quot;code&quot;}"><code class="language-tjs">// Your code here. Show results with preview.append(…), check them with a
+// test block, then press the refresh button (or ⌘S / Ctrl+S) to run it.
+</code></pre>
+
+  </article>
+  <nav class="doc-nav" aria-label="Documentation">
+  <ul>
+    <li><a class="doc-link" href="../">TJS Platform</a></li>
+    <li class="nav-branch -open"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="true" aria-controls="tosi-nav-learn-to-program" aria-label="Learn to Program"></button><a class="doc-link" href="../learn-to-program/">Learn to Program</a></div>
+    <ul id="tosi-nav-learn-to-program">
+      <li><a class="doc-link" href="../how-this-book-works/">How This Book Works</a></li>
+      <li><a class="doc-link" href="../hello-screen/">Hello, Screen</a></li>
+      <li><a class="doc-link" href="../values-and-names/">Values and Names</a></li>
+      <li><a class="doc-link" href="../functions/">Functions</a></li>
+      <li><a class="doc-link" href="../checking-your-work/">Checking Your Work</a></li>
+      <li><a class="doc-link" href="../decisions/">Decisions</a></li>
+      <li><a class="doc-link" href="../repetition/">Repetition</a></li>
+      <li><a class="doc-link" href="../lists/">Lists</a></li>
+      <li><a class="doc-link" href="../things-with-parts/">Things with Parts</a></li>
+      <li><a class="doc-link" href="../responding-to-the-reader/">Responding to the Reader</a></li>
+      <li><a class="doc-link" href="../when-things-go-wrong/">When Things Go Wrong</a></li>
+      <li><a class="doc-link" href="../things-that-take-time/">Things That Take Time</a></li>
+      <li><a class="doc-link" href="../a-calculator/">A Calculator</a></li>
+      <li><a class="doc-link" href="../recursion/">Recursion</a></li>
+      <li><a class="doc-link" href="../time-and-events/">Time and Events</a></li>
+      <li><a class="doc-link current" href="../tetris/" aria-current="page">Tetris</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs" aria-label="TJS: Typed JavaScript"></button><a class="doc-link" href="../tjs/">TJS: Typed JavaScript</a></div>
+    <ul id="tosi-nav-tjs">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-examples" aria-label="TJS Interactive Examples"></button><a class="doc-link" href="../tjs-examples/">TJS Interactive Examples</a></div>
+      <ul id="tosi-nav-tjs-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-featured" aria-label="Featured"></button><a class="doc-link" href="../tjs-featured/">Featured</a></div>
+        <ul id="tosi-nav-tjs-featured">
+          <li><a class="doc-link" href="../wasm-starfield/">Starfield</a></li>
+          <li><a class="doc-link" href="../tjs-grammar-demo/">TJS Grammar Reference</a></li>
+          <li><a class="doc-link" href="../wasm-vector-search/">Vector Search Benchmark</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-basics" aria-label="Basics"></button><a class="doc-link" href="../tjs-basics/">Basics</a></div>
+        <ul id="tosi-nav-tjs-basics">
+          <li><a class="doc-link" href="../hello-tjs/">Hello TJS</a></li>
+          <li><a class="doc-link" href="../required-vs-optional/">Required vs Optional</a></li>
+          <li><a class="doc-link" href="../object-types/">Object Types</a></li>
+          <li><a class="doc-link" href="../array-types/">Array Types</a></li>
+          <li><a class="doc-link" href="../given-dispatch/">Control Flow: given</a></li>
+          <li><a class="doc-link" href="../dictionary-defaults-example/">Dictionary Defaults</a></li>
+          <li><a class="doc-link" href="../const-and-bang/">const! and Bang Access</a></li>
+          <li><a class="doc-link" href="../honest-equality/">Honest Equality</a></li>
+          <li><a class="doc-link" href="../polymorphic-functions/">Polymorphic Functions</a></li>
+          <li><a class="doc-link" href="../js-footgun-fixes/">JS Footgun Fixes</a></li>
+          <li><a class="doc-link" href="../polymorphic-constructors/">Polymorphic Constructors</a></li>
+          <li><a class="doc-link" href="../safety-validation/">Safety &amp; Validation</a></li>
+          <li><a class="doc-link" href="../better-classes/">Better Classes</a></li>
+          <li><a class="doc-link" href="../local-extensions/">Local Class Extensions</a></li>
+          <li><a class="doc-link" href="../safer-code/">What .tjs Refuses</a></li>
+          <li><a class="doc-link" href="../built-in-types/">Built-in Types and Dates</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-patterns" aria-label="Patterns"></button><a class="doc-link" href="../tjs-patterns/">Patterns</a></div>
+        <ul id="tosi-nav-tjs-patterns">
+          <li><a class="doc-link" href="../running-tjs/">Running TJS: Files, the CLI and Bundlers</a></li>
+          <li><a class="doc-link" href="../higher-order-functions/">Higher-Order Functions</a></li>
+          <li><a class="doc-link" href="../async-functions/">Async Functions</a></li>
+          <li><a class="doc-link" href="../error-handling/">Error Handling</a></li>
+          <li><a class="doc-link" href="../error-history/">Flight Recorder</a></li>
+          <li><a class="doc-link" href="../schema-validation/">Types at Runtime</a></li>
+          <li><a class="doc-link" href="../date-formatting-with-import/">Date Formatting (with import)</a></li>
+          <li><a class="doc-link" href="../local-module-imports/">Local Module Imports</a></li>
+          <li><a class="doc-link" href="../lodash-utilities-with-import/">Lodash Utilities (with import)</a></li>
+          <li><a class="doc-link" href="../wasm-basics/">Inline WASM</a></li>
+          <li><a class="doc-link" href="../wasm-simd/">WASM SIMD</a></li>
+          <li><a class="doc-link" href="../wasm-memory/">WASM Memory</a></li>
+          <li><a class="doc-link" href="../wasm-functions/">WASM Functions (reusable kernels)</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-advanced" aria-label="Advanced"></button><a class="doc-link" href="../tjs-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-tjs-advanced">
+          <li><a class="doc-link" href="../the-universal-endpoint/">The Universal Endpoint</a></li>
+          <li><a class="doc-link" href="../inline-tests-test-private-functions/">Inline Tests: Test Private Functions</a></li>
+          <li><a class="doc-link" href="../predicate-types/">Predicate Types</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-fullstack" aria-label="Full Stack"></button><a class="doc-link" href="../tjs-fullstack/">Full Stack</a></div>
+        <ul id="tosi-nav-tjs-fullstack">
+          <li><a class="doc-link" href="../full-stack-demo-user-service/">Full-Stack Demo: User Service</a></li>
+          <li><a class="doc-link" href="../full-stack-demo-client-app/">Full-Stack Demo: Client App</a></li>
+          <li><a class="doc-link" href="../full-stack-demo-todo-api/">Full-Stack Demo: Todo API</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-unbundled" aria-label="Unbundled"></button><a class="doc-link" href="../tjs-unbundled/">Unbundled</a></div>
+        <ul id="tosi-nav-tjs-unbundled">
+          <li><a class="doc-link" href="../react-todo-comparison/">React Todo (Comparison)</a></li>
+          <li><a class="doc-link" href="../tosijs-todo/">tosijs Todo App</a></li>
+          <li><a class="doc-link" href="../cdn-hints/">CDN Hints (overriding the default)</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-wasmlib" aria-label="WASM Libraries"></button><a class="doc-link" href="../tjs-wasmlib/">WASM Libraries</a></div>
+        <ul id="tosi-nav-tjs-wasmlib">
+          <li><a class="doc-link" href="../wasm-library-author/">WASM Library: SIMD Linalg</a></li>
+          <li><a class="doc-link" href="../wasm-library-consumer/">Using a WASM Library</a></li>
+        </ul></li>
+      </ul></li>
+      <li><a class="doc-link" href="../DOCS-TJS/">TJS: Typed JavaScript</a></li>
+      <li><a class="doc-link" href="../TJS-FOR-JS/">TJS for JavaScript Programmers</a></li>
+      <li><a class="doc-link" href="../footguns/">JS Footguns That TJS Quietly Fixes</a></li>
+      <li><a class="doc-link" href="../DOCS-WASM/">WASM in TJS</a></li>
+      <li><a class="doc-link" href="../WASM-QUICKSTART/">WASM Quick Start</a></li>
+      <li><a class="doc-link" href="../playground-imports/">Import Resolver</a></li>
+      <li><a class="doc-link" href="../tosijs-schema/">Context: Working with tosijs-schema</a></li>
+      <li><a class="doc-link" href="../performance/">TJS Performance Guide</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs" aria-label="AJS: Code That Travels to Data"></button><a class="doc-link" href="../ajs/">AJS: Code That Travels to Data</a></div>
+    <ul id="tosi-nav-ajs">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-writing-agents" aria-label="Writing Agents"></button><a class="doc-link" href="../writing-agents/">Writing Agents</a></div>
+      <ul id="tosi-nav-writing-agents">
+        <li><a class="doc-link" href="../ajs-first-agent/">A First Agent</a></li>
+        <li><a class="doc-link" href="../ajs-values/">Values and Expressions</a></li>
+        <li><a class="doc-link" href="../ajs-calling-atoms/">Calling Atoms</a></li>
+        <li><a class="doc-link" href="../ajs-control-flow/">Decisions, Loops and Helpers</a></li>
+        <li><a class="doc-link" href="../ajs-errors/">When Things Fail</a></li>
+        <li><a class="doc-link" href="../ajs-contracts/">Contracts</a></li>
+        <li><a class="doc-link" href="../ajs-limits/">Limits</a></li>
+      </ul></li>
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-examples" aria-label="AJS Examples"></button><a class="doc-link" href="../ajs-examples/">AJS Examples</a></div>
+      <ul id="tosi-nav-ajs-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-featured" aria-label="Start Here: Two AJS Examples"></button><a class="doc-link" href="../ajs-featured/">Start Here: Two AJS Examples</a></div>
+        <ul id="tosi-nav-ajs-featured">
+          <li><a class="doc-link" href="../llm-api-data/">LLM + API Data</a></li>
+          <li><a class="doc-link" href="../fuel-limits/">Fuel Limits</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-basics" aria-label="Basics"></button><a class="doc-link" href="../ajs-basics/">Basics</a></div>
+        <ul id="tosi-nav-ajs-basics">
+          <li><a class="doc-link" href="../hello-world/">Hello World</a></li>
+          <li><a class="doc-link" href="../math-operations/">Math Operations</a></li>
+          <li><a class="doc-link" href="../conditional-logic/">Conditional Logic</a></li>
+          <li><a class="doc-link" href="../loop-filter/">Loop &amp; Filter</a></li>
+          <li><a class="doc-link" href="../string-processing/">String Processing</a></li>
+          <li><a class="doc-link" href="../json-processing/">JSON Processing</a></li>
+          <li><a class="doc-link" href="../ajs-error-handling/">Error Handling</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-api" aria-label="Agents that call APIs"></button><a class="doc-link" href="../ajs-api/">Agents that call APIs</a></div>
+        <ul id="tosi-nav-ajs-api">
+          <li><a class="doc-link" href="../weather-api/">Weather API</a></li>
+          <li><a class="doc-link" href="../itunes-search/">iTunes Search</a></li>
+          <li><a class="doc-link" href="../github-repos/">GitHub Repos</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-llm" aria-label="LLMs"></button><a class="doc-link" href="../ajs-llm/">LLMs</a></div>
+        <ul id="tosi-nav-ajs-llm">
+          <li><a class="doc-link" href="../llm-chat/">LLM Chat</a></li>
+          <li><a class="doc-link" href="../llm-summarizer/">LLM Summarizer</a></li>
+          <li><a class="doc-link" href="../llm-structured-output/">LLM Structured Output</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-advanced" aria-label="Advanced"></button><a class="doc-link" href="../ajs-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-ajs-advanced">
+          <li><a class="doc-link" href="../llm-with-tool/">LLM with Tool</a></li>
+          <li><a class="doc-link" href="../multi-agent-pipeline/">Multi-Agent Pipeline</a></li>
+          <li><a class="doc-link" href="../vision-ocr/">Vision: OCR</a></li>
+          <li><a class="doc-link" href="../vision-classification/">Vision: Classification</a></li>
+          <li><a class="doc-link" href="../llm-code-solver/">LLM Code Solver</a></li>
+          <li><a class="doc-link" href="../llm-code-generator/">LLM Code Generator</a></li>
+        </ul></li>
+      </ul></li>
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-embedding-the-vm" aria-label="Embedding the VM"></button><a class="doc-link" href="../embedding-the-vm/">Embedding the VM</a></div>
+      <ul id="tosi-nav-embedding-the-vm">
+        <li><a class="doc-link" href="../ajs-host/">Embedding the AJS VM</a></li>
+        <li><a class="doc-link" href="../ajs-capabilities/">Capabilities and Custom Atoms</a></li>
+        <li><a class="doc-link" href="../safe-eval/">Safe Eval</a></li>
+        <li><a class="doc-link" href="../ajs-sandbox/">The Sandbox</a></li>
+      </ul></li>
+      <li><a class="doc-link" href="../vm-budgets/">VM budgets: fuel, memory and boundary limits</a></li>
+      <li><a class="doc-link" href="../ajs-native-vm/">AJS Native VM (Rust → wasm): the planned 1.0 VM</a></li>
+      <li><a class="doc-link" href="../pattern/">Pattern: the planned replacement for regex in AJS</a></li>
+      <li><a class="doc-link" href="../universal-endpoint/">The universal endpoint: isomorphic atoms, one security model</a></li>
+      <li><a class="doc-link" href="../runtime/">seq (Sequence)</a></li>
+      <li><a class="doc-link" href="../ajs-llm-prompt/">AJS LLM System Prompt</a></li>
+      <li><a class="doc-link" href="../index/">Store Module</a></li>
+      <li><a class="doc-link" href="../patterns/">AJS Patterns</a></li>
+      <li><a class="doc-link" href="../interface/">Store Interface</a></li>
+      <li><a class="doc-link" href="../memory/">In-Memory Store</a></li>
+      <li><a class="doc-link" href="../indexeddb/">IndexedDB Store</a></li>
+      <li><a class="doc-link" href="../ajs-lean-spec/">A Lean 4 specification of the AJS VM</a></li>
+      <li><a class="doc-link" href="../CONTEXT/">The AJS VM: Technical Context</a></li>
+      <li><a class="doc-link" href="../DOCS-AJS/">The AJS Language</a></li>
+      <li><a class="doc-link" href="../ajs-atoms/">Atom Reference</a></li>
+      <li><a class="doc-link" href="../mlx-setup/">Local models with MLX</a></li>
+      <li><a class="doc-link" href="../lm-studio-setup/">Running a local model (LM Studio)</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-typescript-good-bad-ugly" aria-label="TypeScript: The Good, the Bad, and the Ugly"></button><a class="doc-link" href="../typescript-good-bad-ugly/">TypeScript: The Good, the Bad, and the Ugly</a></div>
+    <ul id="tosi-nav-typescript-good-bad-ugly">
+      <li><a class="doc-link" href="../tjs-vs-typescript/">TJS vs TypeScript vs JavaScript</a></li>
+      <li><a class="doc-link" href="../generic-dts-design/">Generic .d.ts Emission: Design Notes</a></li>
+      <li><a class="doc-link" href="../postmortem-ts-emitter/">Post-mortem: we spent nearly eight months testing TypeScript's compiler</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-TJS-FOR-TS" aria-label="TJS for TypeScript Programmers"></button><a class="doc-link" href="../TJS-FOR-TS/">TJS for TypeScript Programmers</a></div>
+    <ul id="tosi-nav-TJS-FOR-TS">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-examples" aria-label="TypeScript Examples"></button><a class="doc-link" href="../ts-examples/">TypeScript Examples</a></div>
+      <ul id="tosi-nav-ts-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-intro" aria-label="Introduction"></button><a class="doc-link" href="../ts-intro/">Introduction</a></div>
+        <ul id="tosi-nav-ts-intro">
+          <li><a class="doc-link" href="../ts-hello-typescript/">Hello TypeScript</a></li>
+          <li><a class="doc-link" href="../ts-multiple-functions/">Multiple Functions</a></li>
+          <li><a class="doc-link" href="../ts-type-transformation/">Type Transformation</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-validation" aria-label="Validation"></button><a class="doc-link" href="../ts-validation/">Validation</a></div>
+        <ul id="tosi-nav-ts-validation">
+          <li><a class="doc-link" href="../ts-runtime-validation/">Runtime Validation</a></li>
+          <li><a class="doc-link" href="../ts-object-validation/">Object Validation</a></li>
+          <li><a class="doc-link" href="../ts-optional-parameters/">Optional Parameters</a></li>
+          <li><a class="doc-link" href="../ts-embedded-tests/">Embedded Tests</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-patterns" aria-label="Patterns"></button><a class="doc-link" href="../ts-patterns/">Patterns</a></div>
+        <ul id="tosi-nav-ts-patterns">
+          <li><a class="doc-link" href="../ts-array-operations/">Arrays: Checking Every Element</a></li>
+          <li><a class="doc-link" href="../ts-nested-objects/">Nested Objects</a></li>
+          <li><a class="doc-link" href="../ts-union-types/">Union Types</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-advanced" aria-label="Advanced"></button><a class="doc-link" href="../ts-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-ts-advanced">
+          <li><a class="doc-link" href="../ts-generic-functions/">Generic Functions</a></li>
+          <li><a class="doc-link" href="../ts-async-functions/">Async Functions</a></li>
+          <li><a class="doc-link" href="../ts-classes/">Classes</a></li>
+          <li><a class="doc-link" href="../ts-the-full-picture/">The Full Picture: an order handler end to end</a></li>
+        </ul></li>
+      </ul></li>
+      <li><a class="doc-link" href="../ts-converting-a-project/">Converting a TypeScript Project</a></li>
+      <li><a class="doc-link" href="../ts-json-boundary/">Validating JSON at the Boundary</a></li>
+      <li><a class="doc-link" href="../ts-publishing-a-library/">Publishing a TJS Library to TypeScript</a></li>
+      <li><a class="doc-link" href="../ts-from-zod/">Replacing Zod, io-ts and Ajv</a></li>
+      <li><a class="doc-link" href="../ts-build-and-tooling/">Build, CI and Editors</a></li>
+      <li><a class="doc-link" href="../going-back/">Going Back</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-the-tjs-language" aria-label="The TJS Language"></button><a class="doc-link" href="../the-tjs-language/">The TJS Language</a></div>
+    <ul id="tosi-nav-the-tjs-language">
+      <li><a class="doc-link" href="../why-tjs/">Why TJS</a></li>
+      <li><a class="doc-link" href="../declarations/">Declarations</a></li>
+      <li><a class="doc-link" href="../dictionary-defaults/">Dictionary Defaults</a></li>
+      <li><a class="doc-link" href="../type-identity/">Type identity: who answers "does this value satisfy this type?"</a></li>
+      <li><a class="doc-link" href="../runtime-fusion/">Runtime fusion: what may be shared between TJS modules, and what may not</a></li>
+      <li><a class="doc-link" href="../type-system-north-star/">North star: JSON-Schema + predicates as the single source of truth for types</a></li>
+      <li><a class="doc-link" href="../shared-runtime/">One runtime for many TJS libraries (proposed spike, after 1.0)</a></li>
+      <li><a class="doc-link" href="../predicate-source-format/">The $predicate Source Format</a></li>
+      <li><a class="doc-link" href="../function-predicate-design/">FunctionPredicate: Design Notes</a></li>
+      <li><a class="doc-link" href="../case-study-switch/">Case study: fixing switch</a></li>
+      <li><a class="doc-link" href="../types-by-example/">Types by Example</a></li>
+      <li><a class="doc-link" href="../parser-primitives/">Small parsers for the TJS preprocessor</a></li>
+      <li><a class="doc-link" href="../ambient-contracts/">Ambient Contracts — probe reality, derive verified predicate contracts</a></li>
+      <li><a class="doc-link" href="../native-engine-integration/">Native Engine Integration: TJS in V8 or JavaScriptCore</a></li>
+      <li><a class="doc-link" href="../classes-and-dispatch/">Classes and Dispatch</a></li>
+      <li><a class="doc-link" href="../safety-markers/">Safety and Validation</a></li>
+      <li><a class="doc-link" href="../defaults/">Dictionary Defaults</a></li>
+      <li><a class="doc-link" href="../equality/">Equality and the Footguns TJS Removes</a></li>
+      <li><a class="doc-link" href="../errors-as-values/">Errors as Values</a></li>
+      <li><a class="doc-link" href="../testing/">Testing</a></li>
+      <li><a class="doc-link" href="../modules-and-imports/">Modules and Imports</a></li>
+      <li><a class="doc-link" href="../inline-wasm/">Inline WebAssembly</a></li>
+      <li><a class="doc-link" href="../runtime-configuration/">The Runtime</a></li>
+      <li><a class="doc-link" href="../TJS-SYNTAX/">TJS Syntax Reference</a></li>
+      <li><a class="doc-link" href="../PRINCIPLES/">Design Principles &amp; Invariants</a></li>
+    </ul></li>
+    <li><a class="doc-link" href="../for-programmers/">For Programmers</a></li>
+    <li><a class="doc-link" href="../CHANGELOG/">Changelog</a></li>
+    <li><a class="doc-link" href="../PLAN/">TJS Roadmap</a></li>
+    <li><a class="doc-link" href="../ASSUMPTIONS/">Assumptions ledger</a></li>
+    <li><a class="doc-link" href="../MANIFESTO-BUILDER/">Applied Laziness: The "Zero-Infrastructure" Stack</a></li>
+    <li><a class="doc-link" href="../MANIFESTO-ENTERPRISE/">Governance: Safe Execution of Untrusted Logic</a></li>
+    <li><a class="doc-link" href="../benchmarks/">TJS Benchmarks</a></li>
+  </ul>
+  </nav>
+
+  </tosi-doc-system>
+  <script type="module" src="../hydrate-4tnhr4z5.js"></script>
+</body>
+</html>

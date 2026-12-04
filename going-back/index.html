@@ -1,0 +1,934 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script>
+    document.documentElement.classList.add('tosi-js')
+    document.addEventListener('click', function (e) {
+      if (customElements.get('tosi-doc-system')) return
+      var b = e.target.closest && e.target.closest('.doc-nav .nav-toggle')
+      if (!b) return
+      var open = b.closest('.nav-branch').classList.toggle('-open')
+      b.setAttribute('aria-expanded', String(open))
+    })
+    try {
+      var p = JSON.parse(localStorage.getItem('tosi-doc-system-prefs') || '{}')
+      var t = p.theme || 'system'
+      if (t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches))
+        document.documentElement.classList.add('darkmode')
+      if (p.highContrast) document.documentElement.classList.add('high-contrast')
+      if (p.style && /^[a-z-]+$/.test(p.style))
+        document.documentElement.classList.add('tosi-style-' + p.style)
+    } catch (e) {}
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="../doc-system.css?v=5c6405a5c87c" data-tosi-doc-system />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Aleo:ital,wght@0,100..900;1,100..900&amp;family=Spline+Sans+Mono:ital,wght@0,300..700;1,300..700&amp;display=swap" />
+  <title>Going Back — tjs-lang</title>
+  <meta name="description" content="Leaving TJS: tjs emit gives you standalone JavaScript and .d.ts files. This chapter covers what you keep, what you lose, why the exit is cheap for most…" />
+  <link rel="canonical" href="https://tjs.tosijs.net/going-back/" />
+  <link rel="alternate" type="text/markdown" href="index.md" title="Going Back — tjs-lang (markdown)" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="tjs-lang" />
+  <meta property="og:title" content="Going Back — tjs-lang" />
+  <meta property="og:description" content="Leaving TJS: tjs emit gives you standalone JavaScript and .d.ts files. This chapter covers what you keep, what you lose, why the exit is cheap for most…" />
+  <meta property="og:url" content="https://tjs.tosijs.net/going-back/" />
+  <meta property="og:image" content="https://tjs.tosijs.net/tjs-lang-512.png" />
+  <meta property="og:image:width" content="512" />
+  <meta property="og:image:height" content="512" />
+  <meta property="og:image:alt" content="Going Back — tjs-lang" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:image" content="https://tjs.tosijs.net/tjs-lang-512.png" />
+  <meta name="twitter:image:alt" content="Going Back — tjs-lang" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Going Back","description":"Leaving TJS: tjs emit gives you standalone JavaScript and .d.ts files. This chapter covers what you keep, what you lose, why the exit is cheap for most…","url":"https://tjs.tosijs.net/going-back/","inLanguage":"en","image":"https://tjs.tosijs.net/tjs-lang-512.png","dateModified":"2026-12-02T23:27:19+02:00","author":{"@type":"Person","name":"Tonio Loewald"},"isPartOf":{"@type":"WebSite","name":"tjs-lang","url":"https://tjs.tosijs.net/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"TJS for TypeScript Programmers","item":"https://tjs.tosijs.net/TJS-FOR-TS/"},{"@type":"ListItem","position":2,"name":"Going Back","item":"https://tjs.tosijs.net/going-back/"}]}</script>
+  <link rel="icon" href="../favicon.svg" />
+<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+<meta name="theme-color" content="#3ea9f5" />
+<style>.logo-mark{border-radius:6px;box-shadow:0 0 0 2px #fff}</style><script>globalThis.__TJS_LOCAL_BASE="/tjs/"</script><script>globalThis.__TOSI_EXAMPLE_POLICY="opt-in"</script><script>globalThis.__TOSI_DIALECTS=["ajs"]</script><script>globalThis.__TOSI_IMPORT_RESOLVER={"prefix":"/lib/","workerUrl":"/import-resolver-worker.js","reloadOnFirstInstall":false}</script>
+</head>
+<body>
+  <tosi-doc-system docs="../docs.json?v=c6ba1fae5700" config="{&quot;projectName&quot;:&quot;tjs-lang&quot;,&quot;projectLinks&quot;:{&quot;github&quot;:&quot;https://github.com/tonioloewald/tjs-lang&quot;,&quot;npm&quot;:&quot;https://www.npmjs.com/package/tjs-lang&quot;},&quot;logo&quot;:&quot;/favicon.svg&quot;,&quot;bookVolumes&quot;:&quot;/epub-volumes.json&quot;,&quot;ebooks&quot;:[{&quot;title&quot;:&quot;tjs-lang&quot;,&quot;url&quot;:&quot;/tjs-lang.epub&quot;},{&quot;title&quot;:&quot;AJS and Safe Eval&quot;,&quot;url&quot;:&quot;/tjs-lang-ajs.epub&quot;},{&quot;title&quot;:&quot;The TJS Programming Language&quot;,&quot;url&quot;:&quot;/tjs-lang-language.epub&quot;},{&quot;title&quot;:&quot;TypeScript: The Good, the Bad, and the Ugly&quot;,&quot;url&quot;:&quot;/tjs-lang-ts.epub&quot;}]}">
+  <article class="doc-content" data-doc="going-back.md">
+<!--{"parent": "TJS-FOR-TS.md", "order": 7, "placement": {"language": {"parent": "for-programmers.md", "order": 40}}}-->
+<!-- TODO review --><h1 id="going-back">Going Back</h1>
+<p>Leaving TJS: <code>tjs emit</code> gives you standalone JavaScript and <code>.d.ts</code> files. This chapter
+covers what you keep, what you lose, why the exit is cheap for most files, and what it costs
+for idiomatic native TJS.</p>
+<h2 id="the-disposal-tax">The disposal tax</h2>
+<p>When a team evaluates a tool, it asks how hard the tool is to get in. That is the
+<strong>adoption cost</strong>. The question almost nobody asks is how hard it is to get out: a hundred
+files and three years later, when the team has changed, or the project was abandoned, or
+the tool did not work out. That is the <strong>disposal cost</strong>, or <strong>disposal tax</strong>. (The term
+comes from an essay in the
+<a href="https://github.com/tonioloewald/tosijs-coding-practices">tosijs coding practices</a>; this
+section paraphrases it.)</p>
+<p>The disposal tax is not &quot;can I <code>git checkout</code> the file I converted this morning&quot;. Reverting
+a morning&#39;s work is free with any tool. The tax is what you pay when you leave after the
+tool has shaped years of code, and that bill tends to arrive when nobody has budget for it.</p>
+<p>TypeScript&#39;s disposal tax is close to zero, and that may be the main reason it beat
+CoffeeScript, Flow and Dart. The usual way to say it is &quot;strip the annotations and you have
+JavaScript&quot;, but that is only true of the <strong>erasable subset</strong>. <code>enum</code>, parameter properties
+(<code>constructor(private x: number)</code>), <code>namespace</code> and decorators (especially with
+<code>emitDecoratorMetadata</code>) compile to runtime code rather than disappearing. TypeScript&#39;s
+<code>--erasableSyntaxOnly</code> flag and Node&#39;s built-in type stripping exist to keep you inside the
+subset you can leave from. What erasure costs you while you stay is covered in
+<a href="/typescript-good-bad-ugly/#types-are-erased">Types are erased</a>, a section of the opening
+chapter of the TypeScript book; this chapter is about what leaving costs.</p>
+<p>The corollary is uncomfortable. <strong>Value and lock-in are usually the same feature.</strong>
+Anything a tool gives you that the thing it replaces cannot express is, by definition,
+something that cannot come back with you when you leave. A feature-free adoption costs
+nothing to undo and is worth nothing. So judge a tool by its <strong>value net of disposal
+tax</strong>, and TJS is no exception.</p>
+<h2 id="what-leaving-costs-depends-on-how-far-in-you-went">What leaving costs depends on how far in you went</h2>
+<p>A TypeScript project can use TJS at several depths. The
+<a href="/typescript-good-bad-ugly/#four-states-of-a-file">four states of a file</a> are defined in
+the TypeScript book; in short:</p>
+<ul>
+<li><strong>Calling TJS from TypeScript.</strong> Your files stay <code>.ts</code>. You import tjs-lang as a library
+(<code>Eval</code>, <code>SafeFunction</code>, AJS agents, the builder), as in
+<a href="/TJS-FOR-TS/#part-1-using-tjs-from-typescript">Part 1</a> of TJS for TypeScript Programmers.</li>
+<li><strong><code>TjsStrict</code>.</strong> A <code>.ts</code> file whose first line is <code>/* @tjs TjsStrict */</code>. To <code>tsc</code> that is
+an ordinary comment. To the converter (<code>tjs convert</code>, or <code>fromTS</code> from code, which turns
+TypeScript into TJS) it means &quot;make this full TJS&quot;, so every parameter is checked in the
+converted output.</li>
+<li><strong>Converted.</strong> The converter&#39;s output: a <code>.tjs</code> file that starts with a comment such as
+<code>/* tjs &lt;- price.ts */</code>. That comment says the file keeps JavaScript&#39;s semantics, so its
+parameters are not checked and <code>==</code> still coerces.</li>
+<li><strong>Native (graduated).</strong> A <code>.tjs</code> file without that comment, so TJS&#39;s own rules apply.
+Graduation is the step that removes the comment from a converted file; a file you wrote
+in TJS, or a <code>.js</code> file you renamed to <code>.tjs</code>, is native from the start.</li>
+</ul>
+<p>A converted file can be in one of two workflows: you keep editing the <code>.ts</code> and run the
+converter as a build step, or you committed the converted <code>.tjs</code> and edit that. The cost of
+leaving looks like this:</p>
+<table>
+<thead>
+<tr>
+<th>How far in you went</th>
+<th>How you leave</th>
+<th>What it costs</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Calling tjs-lang from TypeScript</td>
+<td>Remove the dependency</td>
+<td>The call sites</td>
+</tr>
+<tr>
+<td><code>TjsStrict</code></td>
+<td>Delete the comment, or stop running the converter. <code>tsc</code> already treats the comment as an ordinary comment</td>
+<td>Only the runtime checks, and any code that came to rely on them</td>
+</tr>
+<tr>
+<td>Converted, with the <code>.ts</code> as your source and conversion as a build step</td>
+<td>Stop converting</td>
+<td>Nothing</td>
+</tr>
+<tr>
+<td>Converted, with the converted <code>.tjs</code> as your source</td>
+<td>Compile it to JavaScript (see the callout below)</td>
+<td>The type annotations, which compile away, plus the <a href="/ts-converting-a-project/#the-named-escapes">named escapes</a>, the only place TJS semantics remain</td>
+</tr>
+<tr>
+<td>Native <code>.tjs</code></td>
+<td><code>tjs emit</code></td>
+<td>The rest of this chapter</td>
+</tr>
+</tbody></table>
+<p>The named escapes are calls such as <code>DangerousLegacyEquals(a, b)</code>, which the converter
+writes where JavaScript&#39;s behaviour has to survive. TJS&#39;s own <code>==</code> does not coerce types
+(<code>&#39;5&#39; == 5</code> is <code>false</code>) but keeps <code>null == undefined</code> as <code>true</code>; <code>DangerousLegacyEquals(a, b)</code> is JavaScript&#39;s coercing <code>a == b</code>, spelled long so you can find it.</p>
+<blockquote>
+<p><strong>Compile converted files with the API, not <code>tjs emit</code>.</strong> Today <code>tjs emit</code> ignores the
+<code>/* tjs &lt;- … */</code> comment and compiles every <code>.tjs</code> file as native TJS, so a converted file
+comes out with parameter checks it never had and <code>==</code> rewritten to TJS&#39;s meaning. The API
+reads the comment: <code>tjs(source).code</code>, from <code>tjs-lang/lang</code>, keeps JavaScript&#39;s semantics,
+with no checks and <code>DangerousLegacyEquals(a, b)</code> still meaning <code>a == b</code>. Use it for
+converted files until the CLI is fixed.</p>
+</blockquote>
+<p>If you came from JavaScript and kept your files as <code>.js</code> (or compiled them with
+<code>dialect: &#39;js&#39;</code>, the transpiler option that compiles a file with plain-JavaScript
+semantics), and used no TJS features, there is nothing to leave: that code is JavaScript,
+as <a href="/TJS-FOR-JS/#what-stays-the-same">TJS for JavaScript Programmers</a> says.</p>
+<p>The rest of the chapter is about native TJS, which is the case with a real bill.</p>
+<h2 id="the-exit-in-one-command">The exit in one command</h2>
+<p>Here is a small native project. <code>cart.tjs</code> has a declared <code>Type</code>, a function with an <code>==</code>
+null check and a <code>//</code> comment, a function whose return annotation is a tested signature
+example, and a <code>test</code> block:</p>
+<pre data-example-mode="inline"><code class="language-tjs">/*#
+Cart arithmetic: totals with tax.
+*/
+
+export Type Item {
+  description: &#39;a line in a cart&#39;
+  example: { name: &#39;pen&#39;, price: 1.5 }
+}
+
+/** The sum of price × qty, plus tax. */
+export function total(items: [Item], taxRate = 0.1):! 0.0 {
+  let sum = 0
+  for (const item of items) {
+    // a missing quantity counts as one
+    const qty = item.qty == null ? 1 : item.qty
+    sum += item.price * qty
+  }
+  return sum * (1 + taxRate)
+}
+
+export function greet(name: &#39;Ada&#39;): &#39;Hello, Ada&#39; {
+  return `Hello, ${name}`
+}
+
+test &#39;total adds tax&#39; {
+  expect(total([{ name: &#39;pen&#39;, price: 10, qty: 2 }], 0.5)).toBe(30)
+  expect(total([{ name: &#39;cap&#39;, price: 4 }], 0)).toBe(4)
+}
+</code></pre>
+<p><code>Type Item { … }</code> declares a named type: <code>description</code> is documentation and <code>example</code> is
+the shape to check against. <code>[Item]</code> means an array of <code>Item</code>. A type checks the fields its
+example names and lets extra fields through, so <code>qty</code> is allowed, optional and unchecked.
+(See <a href="/types-by-example/">Types by Example</a> for the rules.)</p>
+<p><code>total</code>&#39;s <code>:!</code> marks its return example as type-only (any float), so it is not run as a
+test. <code>greet</code>&#39;s plain <code>: &#39;Hello, Ada&#39;</code> is a test: <code>greet(&#39;Ada&#39;)</code> must return exactly that.</p>
+<p><code>main.tjs</code> uses it. It imports a sibling file, so it does not run on this page:</p>
+<pre data-example-mode="static"><code class="language-tjs" data-highlighted><span class="token keyword">import</span> <span class="token punctuation">{</span> total<span class="token punctuation">,</span> greet <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'./cart.tjs'</span>
+
+console<span class="token punctuation">.</span><span class="token function">log</span><span class="token punctuation">(</span><span class="token function">greet</span><span class="token punctuation">(</span><span class="token string">'Grace'</span><span class="token punctuation">)</span><span class="token punctuation">)</span>
+console<span class="token punctuation">.</span><span class="token function">log</span><span class="token punctuation">(</span><span class="token function">total</span><span class="token punctuation">(</span><span class="token punctuation">[</span><span class="token punctuation">{</span> <span class="token literal-property property">name</span><span class="token operator">:</span> <span class="token string">'pen'</span><span class="token punctuation">,</span> <span class="token literal-property property">price</span><span class="token operator">:</span> <span class="token number">2</span><span class="token punctuation">,</span> <span class="token literal-property property">qty</span><span class="token operator">:</span> <span class="token number">3</span> <span class="token punctuation">}</span><span class="token punctuation">,</span> <span class="token punctuation">{</span> <span class="token literal-property property">name</span><span class="token operator">:</span> <span class="token string">'cap'</span><span class="token punctuation">,</span> <span class="token literal-property property">price</span><span class="token operator">:</span> <span class="token number">1</span> <span class="token punctuation">}</span><span class="token punctuation">]</span><span class="token punctuation">,</span> <span class="token number">0</span><span class="token punctuation">)</span><span class="token punctuation">)</span>
+console<span class="token punctuation">.</span><span class="token function">log</span><span class="token punctuation">(</span><span class="token function">total</span><span class="token punctuation">(</span><span class="token string">'nope'</span><span class="token punctuation">)</span><span class="token punctuation">.</span>message<span class="token punctuation">)</span>
+</code></pre>
+<p>A call with a bad argument returns a <code>MonadicError</code> value instead of throwing, so the last
+line prints the reason. <a href="/errors-as-values/">Errors as Values</a> explains why.</p>
+<p>The <code>tjs</code> command comes with the <code>tjs-lang</code> package (<code>bun add -d tjs-lang</code>, then run it as
+<code>bunx tjs</code>). It is a Bun script, so it needs <a href="https://bun.sh">Bun</a> even when your project
+runs on Node; <a href="/ts-converting-a-project/#install">Converting a TypeScript Project</a> has the
+details. Emit the whole tree:</p>
+<pre><code class="language-bash" data-highlighted>tjs emit <span class="token parameter variable">--dts</span> src/ <span class="token parameter variable">-o</span> out/
+</code></pre>
+<pre><code class="language-text" data-highlighted>✓ src/main.tjs -> out/main.js
+  out/main.d.ts
+  📄 out/main.md
+  ✓ 2 tests passed
+✓ src/cart.tjs -> out/cart.js
+  out/cart.d.ts
+  📄 out/cart.md
+
+src/: 2 emitted, 0 failed, 0 skipped
+</code></pre>
+<p>For each <code>.tjs</code> file this writes a <code>.js</code>, a <code>.d.ts</code> and a <code>.md</code>. The <code>.md</code> (marked <code>📄</code>) is
+documentation generated from the signatures and doc comments. For a file with no
+declarations, like <code>main.tjs</code>, the <code>.d.ts</code> and <code>.md</code> are empty.</p>
+<p>The CLI prints a file&#39;s test results on the line before that file&#39;s own <code>-&gt;</code> line, so
+<code>2 tests passed</code> belongs to <code>cart.tjs</code>: its <code>test</code> block and <code>greet</code>&#39;s signature example ran
+before anything was written.</p>
+<p>Copy <code>out/</code> to a machine with Node and nothing else, and run it:</p>
+<pre><code class="language-bash" data-highlighted><span class="token function">node</span> out/main.js
+</code></pre>
+<pre><code class="language-text" data-highlighted>Hello, Grace
+7
+Expected array of Item for 'cart.tjs:11:total.items', got string
+</code></pre>
+<p>No <code>tjs-lang</code> package is installed. Each emitted file that needs runtime support carries
+the part it uses, in a block named <code>__tjs_rt</code> at its top. Just after it, the file defines a
+local <code>__tjs</code>: the shared runtime if one is installed (<code>globalThis.__tjs</code>), otherwise the
+functions from that inline block. That is what the <code>__tjs.typeError(…)</code> and
+<code>__tjs.toBool(…)</code> calls in the emitted code below refer to. Here <code>cart.js</code> is 8,477 bytes,
+about 5.9 KB of which is that block. <code>main.js</code> carries none, because it has no functions,
+conditions or types of its own. Bun is needed once, to run <code>tjs emit</code>; the output needs
+nothing. Tests pin this, because it broke once: in August 2026 a change made declared types
+reject every value when no full runtime was loaded, and it was fixed the same day.</p>
+<p>The flags, the <code>.tjs</code> → <code>.js</code> import rewrite, the tests that run before anything is
+written, and <code>--jfdi</code> are covered in
+<a href="/ts-publishing-a-library/#building-tjs-emit---dts">Publishing a TJS Library</a> and
+<a href="/ts-build-and-tooling/#other-toolchains-precompile-with-tjs-emit">Build, CI and Editors</a>.</p>
+<h2 id="what-you-keep">What you keep</h2>
+<p><strong>The behaviour, exactly.</strong> The emitted JavaScript is the program the <code>.tjs</code> file
+described, not a weakened copy of it. Parameter checks still run, a bad call still returns a
+<code>MonadicError</code> instead of throwing (the third line above), and <code>==</code> keeps its TJS meaning.
+Reading only, trimmed:</p>
+<!-- tjs-doc: fragment --><pre><code class="language-javascript" data-highlighted><span class="token keyword">export</span> <span class="token keyword">function</span> <span class="token function">total</span><span class="token punctuation">(</span><span class="token parameter">items<span class="token punctuation">,</span> taxRate <span class="token operator">=</span> <span class="token number">0.1</span></span><span class="token punctuation">)</span> <span class="token punctuation">{</span>
+  __tjs<span class="token punctuation">.</span><span class="token function">pushStack</span><span class="token punctuation">(</span><span class="token string">'cart.tjs:11:total'</span><span class="token punctuation">)</span><span class="token punctuation">;</span>
+  <span class="token keyword">const</span> __cv_items <span class="token operator">=</span> __tjs_rt<span class="token punctuation">.</span><span class="token function">__tv</span><span class="token punctuation">(</span>items<span class="token punctuation">)</span><span class="token punctuation">;</span>
+  <span class="token keyword">if</span> <span class="token punctuation">(</span><span class="token punctuation">(</span><span class="token operator">!</span>Array<span class="token punctuation">.</span><span class="token function">isArray</span><span class="token punctuation">(</span>__cv_items<span class="token punctuation">)</span> <span class="token operator">||</span> … <span class="token punctuation">)</span><span class="token punctuation">)</span> <span class="token punctuation">{</span> <span class="token keyword">return</span> __tjs<span class="token punctuation">.</span><span class="token function">typeError</span><span class="token punctuation">(</span>…<span class="token punctuation">)</span> <span class="token punctuation">}</span>
+  …
+    <span class="token keyword">const</span> qty <span class="token operator">=</span> __tjs<span class="token punctuation">.</span><span class="token function">toBool</span><span class="token punctuation">(</span>__tjs_rt<span class="token punctuation">.</span><span class="token function">Eq</span><span class="token punctuation">(</span>item<span class="token punctuation">.</span>qty<span class="token punctuation">,</span> <span class="token keyword">null</span><span class="token punctuation">)</span><span class="token punctuation">)</span><span class="token operator">?</span><span class="token punctuation">(</span><span class="token number">1</span><span class="token punctuation">)</span><span class="token operator">:</span><span class="token punctuation">(</span>item<span class="token punctuation">.</span>qty<span class="token punctuation">)</span>
+</code></pre>
+<p>Modules emitted separately still share one <code>MonadicError</code> class, so <code>instanceof</code> works
+across them; <a href="/runtime-fusion/">Runtime fusion</a> explains how.</p>
+<p><strong>Your logic, as written, wrapped in checks.</strong> Statements stay in order and keep your names;
+the additions are the checks at the top of each function and the rewrites listed under
+<a href="#readability">Readability</a> below.</p>
+<p><strong>Block and doc comments.</strong> TJS has two doc-comment forms, and both survive: <code>/*# … */</code>
+(markdown, TJS&#39;s own) and <code>/** … */</code> (JSDoc). Ordinary <code>/* … */</code> blocks survive too. Reading
+only:</p>
+<!-- tjs-doc: fragment --><pre><code class="language-javascript" data-highlighted><span class="token comment">/*#
+Cart arithmetic: totals with tax.
+*/</span>
+…
+<span class="token comment">/** The sum of price × qty, plus tax. */</span>
+<span class="token keyword">export</span> <span class="token keyword">function</span> <span class="token function">total</span><span class="token punctuation">(</span><span class="token parameter">items<span class="token punctuation">,</span> taxRate <span class="token operator">=</span> <span class="token number">0.1</span></span><span class="token punctuation">)</span> <span class="token punctuation">{</span>
+</code></pre>
+<p><strong><code>fn.__tjs</code> metadata.</strong> Every checked function still carries its signature as plain data.
+Reading only:</p>
+<!-- tjs-doc: fragment --><pre><code class="language-javascript" data-highlighted>total<span class="token punctuation">.</span>__tjs <span class="token operator">=</span> <span class="token punctuation">{</span>
+  <span class="token string-property property">"params"</span><span class="token operator">:</span> <span class="token punctuation">{</span>
+    <span class="token string-property property">"items"</span><span class="token operator">:</span> <span class="token punctuation">{</span> <span class="token string-property property">"type"</span><span class="token operator">:</span> <span class="token punctuation">{</span> <span class="token string-property property">"kind"</span><span class="token operator">:</span> <span class="token string">"array"</span><span class="token punctuation">,</span> <span class="token string-property property">"items"</span><span class="token operator">:</span> <span class="token punctuation">{</span> <span class="token string-property property">"kind"</span><span class="token operator">:</span> <span class="token string">"declared"</span><span class="token punctuation">,</span> <span class="token string-property property">"typeName"</span><span class="token operator">:</span> <span class="token string">"Item"</span> <span class="token punctuation">}</span> <span class="token punctuation">}</span><span class="token punctuation">,</span> … <span class="token punctuation">}</span><span class="token punctuation">,</span>
+    <span class="token string-property property">"taxRate"</span><span class="token operator">:</span> <span class="token punctuation">{</span> <span class="token string-property property">"type"</span><span class="token operator">:</span> <span class="token punctuation">{</span> <span class="token string-property property">"kind"</span><span class="token operator">:</span> <span class="token string">"number"</span> <span class="token punctuation">}</span><span class="token punctuation">,</span> <span class="token string-property property">"required"</span><span class="token operator">:</span> <span class="token boolean">false</span><span class="token punctuation">,</span> <span class="token string-property property">"default"</span><span class="token operator">:</span> <span class="token number">0.1</span> <span class="token punctuation">}</span>
+  <span class="token punctuation">}</span><span class="token punctuation">,</span>
+  …
+  <span class="token string-property property">"source"</span><span class="token operator">:</span> <span class="token string">"cart.tjs:11"</span>
+<span class="token punctuation">}</span>
+</code></pre>
+<p><code>functionMetaToJSONSchema(total.__tjs)</code> from tjs-lang turns it into JSON Schema, and your
+own code can read it to generate documentation or forms. Nothing in the emitted code reads
+it, so once nothing of yours does either, you can delete the <code>__tjs = { … }</code> assignments.</p>
+<p><strong>Your types as JSON Schema</strong>, if you export them before you go. <code>toJSONSchema()</code> lives in
+the full runtime, not in the inline block an emitted file carries, so run it through
+<code>tjs run</code> while TJS is still installed, from a two-line file beside <code>cart.tjs</code> that imports
+the type:</p>
+<pre><code class="language-bash" data-highlighted><span class="token builtin class-name">printf</span> <span class="token string">'%s\n'</span> <span class="token string">"import { Item } from './cart.tjs'"</span> <span class="token punctuation">\</span>
+  <span class="token string">'console.log(JSON.stringify(Item.toJSONSchema(), null, 2))'</span> <span class="token operator">></span> src/item-schema.tjs
+tjs run src/item-schema.tjs <span class="token operator">></span> item.schema.json
+</code></pre>
+<p>The schema says <code>&quot;additionalProperties&quot;: false</code>, which is stricter than the check: it
+rejects the <code>qty</code> field that <code>Item</code> accepts. Open it before you hand it to a strict
+validator; see the gotchas in <a href="/types-by-example/#gotchas">Types by Example</a> and
+<a href="/ts-json-boundary/">Validating JSON at the Boundary</a>.</p>
+<p><strong>TypeScript types for your consumers</strong>, through the <code>.d.ts</code>. Reading only:</p>
+<pre><code class="language-typescript" data-highlighted><span class="token keyword">export</span> <span class="token keyword">declare</span> <span class="token keyword">function</span> <span class="token function">total</span><span class="token punctuation">(</span>items<span class="token operator">:</span> Item<span class="token punctuation">[</span><span class="token punctuation">]</span><span class="token punctuation">,</span> taxRate<span class="token operator">?</span><span class="token operator">:</span> <span class="token builtin">number</span><span class="token punctuation">)</span><span class="token operator">:</span> <span class="token builtin">number</span><span class="token punctuation">;</span>
+<span class="token keyword">export</span> <span class="token keyword">declare</span> <span class="token keyword">function</span> <span class="token function">greet</span><span class="token punctuation">(</span>name<span class="token operator">:</span> <span class="token builtin">string</span><span class="token punctuation">)</span><span class="token operator">:</span> <span class="token builtin">string</span><span class="token punctuation">;</span>
+<span class="token keyword">export</span> <span class="token keyword">type</span> <span class="token class-name">Item</span> <span class="token operator">=</span> <span class="token punctuation">{</span> name<span class="token operator">:</span> <span class="token builtin">string</span><span class="token punctuation">;</span> price<span class="token operator">:</span> <span class="token builtin">number</span> <span class="token punctuation">}</span><span class="token punctuation">;</span>
+<span class="token keyword">export</span> <span class="token keyword">declare</span> <span class="token keyword">const</span> Item<span class="token operator">:</span> <span class="token punctuation">{</span> <span class="token function">check</span><span class="token punctuation">(</span>value<span class="token operator">:</span> <span class="token builtin">any</span><span class="token punctuation">)</span><span class="token operator">:</span> <span class="token builtin">boolean</span><span class="token punctuation">;</span> <span class="token keyword">default</span><span class="token operator">:</span> <span class="token punctuation">{</span> name<span class="token operator">:</span> <span class="token builtin">string</span><span class="token punctuation">;</span> price<span class="token operator">:</span> <span class="token builtin">number</span> <span class="token punctuation">}</span><span class="token punctuation">;</span> <span class="token punctuation">(</span>value<span class="token operator">:</span> <span class="token builtin">any</span><span class="token punctuation">)</span><span class="token operator">:</span> <span class="token builtin">boolean</span><span class="token punctuation">;</span> <span class="token punctuation">}</span><span class="token punctuation">;</span>
+</code></pre>
+<p><strong>The generated documentation</strong>: <code>cart.md</code> lists each function&#39;s signature, examples
+included, with the doc comments above it.</p>
+<h2 id="what-you-lose">What you lose</h2>
+<h3 id="your--comments">Your <code>//</code> comments</h3>
+<p>Your line comments are removed, at top level and inside function bodies, and each becomes a
+blank line. (The emitter adds a few <code>//</code> comments of its own, in polymorphic dispatchers, so
+a search of the output can still find some.) Compare the loop above with its source.
+Reading only:</p>
+<!-- tjs-doc: fragment --><pre><code class="language-javascript" data-highlighted>  <span class="token keyword">for</span> <span class="token punctuation">(</span><span class="token keyword">const</span> item <span class="token keyword">of</span> items<span class="token punctuation">)</span> <span class="token punctuation">{</span>
+
+    <span class="token keyword">const</span> qty <span class="token operator">=</span> __tjs<span class="token punctuation">.</span><span class="token function">toBool</span><span class="token punctuation">(</span>__tjs_rt<span class="token punctuation">.</span><span class="token function">Eq</span><span class="token punctuation">(</span>item<span class="token punctuation">.</span>qty<span class="token punctuation">,</span> <span class="token keyword">null</span><span class="token punctuation">)</span><span class="token punctuation">)</span><span class="token operator">?</span><span class="token punctuation">(</span><span class="token number">1</span><span class="token punctuation">)</span><span class="token operator">:</span><span class="token punctuation">(</span>item<span class="token punctuation">.</span>qty<span class="token punctuation">)</span>
+</code></pre>
+<p><code>// a missing quantity counts as one</code> is gone. If a comment matters, make it a
+<code>/* … */</code> block before you leave.</p>
+<h3 id="your-tests">Your tests</h3>
+<p><code>test</code> blocks and signature examples run during <code>tjs emit</code> and are then removed. A
+signature example survives only as its type in <code>__tjs</code> and as text in the generated <code>.md</code>:
+<code>greet</code>&#39;s <code>&#39;Ada&#39;</code> and <code>&#39;Hello, Ada&#39;</code> appear nowhere in <code>cart.js</code>. Leaving TJS means leaving
+its test runner, so port the tests first (step 1 of the plan below).</p>
+<h3 id="readability">Readability</h3>
+<p>The program survives. The source you would want to keep editing does not. Four TJS
+constructs feature here; a TypeScript reader has probably not met them:</p>
+<ul>
+<li>A <strong>dictionary default</strong>, <code>place(args = { x: 0, y: 0 })</code>, fills in each missing member
+and checks the ones given (<a href="/defaults/">Dictionary Defaults</a>).</li>
+<li>A <strong>polymorphic function</strong> is several declarations with one name, dispatched by argument
+count and type (<a href="/classes-and-dispatch/#polymorphic-functions">Polymorphic functions</a>).</li>
+<li><strong><code>given</code></strong> is TJS&#39;s <code>switch</code>: several values per arm and no fallthrough
+(<a href="/TJS-SYNTAX/#control-flow-given"><code>given</code></a>).</li>
+<li><strong><code>extend</code></strong> adds methods to a built-in type for one file, without touching its prototype
+(<a href="/TJS-SYNTAX/#extend-local-class-extensions"><code>extend</code></a>).</li>
+</ul>
+<p>In the emitted files:</p>
+<ul>
+<li>Every file that has checks starts with several KB of runtime on a few very long lines.
+Collapsed, it reads <code>const __tjs_rt = (() =&gt; { … })();</code> followed by a few lines of
+aliases.</li>
+<li>Each checked function opens with a prologue of <code>__cv_*</code> locals and type tests.</li>
+<li><code>if (x == null)</code> becomes <code>__tjs.toBool(__tjs_rt.Eq(x, null))</code>, and every condition is
+wrapped in <code>__tjs.toBool(…)</code>, even one that uses <code>===</code>.</li>
+<li><code>a || b</code> and <code>a &amp;&amp; b</code> become small arrow-function wrappers around <code>__tjs.toBool</code>:
+<code>return a || b</code> comes out as
+<code>return ((__tjs__t)=&gt;__tjs.toBool(__tjs__t)?__tjs__t:(b))(a)</code>.</li>
+<li>A dictionary default expands into a dozen lines of merging code.</li>
+<li>A polymorphic function becomes <code>area$1</code>, <code>area$2</code> and a dispatcher.</li>
+<li><code>given</code> becomes a C <code>switch</code> over <code>__tjs.swKey(x)</code>.</li>
+<li>An <code>extend</code> method becomes <code>__ext_String.shout.call(&#39;hi&#39;)</code>.</li>
+</ul>
+<p><code>shapes.tjs</code> uses the four constructs:</p>
+<pre data-example-mode="inline"><code class="language-tjs">export function area(radius: 3.14) { return Math.PI * radius * radius }
+export function area(w: 0.0, h: 0.0) { return w * h }
+
+export function describe(kind: &#39;cat&#39;) {
+  given kind {
+    &#39;cat&#39;, &#39;dog&#39; { return &#39;pet&#39; }
+  } else {
+    return &#39;wild&#39;
+  }
+}
+
+export function place(args = { x: 0, y: 0 }) {
+  return args
+}
+
+extend String {
+  shout() { return this.toUpperCase() + &#39;!&#39; }
+}
+
+export const hi = &#39;hi&#39;.shout()
+
+test &#39;shapes&#39; {
+  expect(area(3, 4)).toBe(12)
+  expect(describe(&#39;dog&#39;)).toBe(&#39;pet&#39;)
+  expect(place({ x: 5 })).toEqual({ x: 5, y: 0 })
+  expect(hi).toBe(&#39;HI!&#39;)
+}
+</code></pre>
+<p>What <code>shapes.js</code> looks like, reading only, trimmed (574 bytes of source become 8,934):</p>
+<!-- tjs-doc: fragment --><pre><code class="language-javascript" data-highlighted><span class="token keyword">function</span> <span class="token function">area$1</span><span class="token punctuation">(</span><span class="token parameter">radius</span><span class="token punctuation">)</span> <span class="token punctuation">{</span> … <span class="token punctuation">}</span>
+<span class="token keyword">function</span> <span class="token function">area$2</span><span class="token punctuation">(</span><span class="token parameter">w<span class="token punctuation">,</span>h</span><span class="token punctuation">)</span> <span class="token punctuation">{</span> … <span class="token punctuation">}</span>
+
+<span class="token keyword">export</span> <span class="token keyword">function</span> <span class="token function">describe</span><span class="token punctuation">(</span><span class="token parameter">kind</span><span class="token punctuation">)</span> <span class="token punctuation">{</span>
+  …
+  <span class="token keyword">switch</span> <span class="token punctuation">(</span>__tjs<span class="token punctuation">.</span><span class="token function">swKey</span><span class="token punctuation">(</span>kind<span class="token punctuation">)</span><span class="token punctuation">)</span> <span class="token punctuation">{</span>
+<span class="token keyword">case</span> <span class="token string">'cat'</span><span class="token operator">:</span> <span class="token keyword">case</span> <span class="token string">'dog'</span><span class="token operator">:</span> <span class="token punctuation">{</span>  <span class="token keyword">return</span> <span class="token string">'pet'</span>
+<span class="token keyword">break</span> <span class="token punctuation">}</span>
+<span class="token keyword">default</span><span class="token operator">:</span> <span class="token punctuation">{</span>
+    <span class="token keyword">return</span> <span class="token string">'wild'</span>
+   <span class="token punctuation">}</span>
+<span class="token punctuation">}</span>
+  …
+<span class="token punctuation">}</span>
+
+<span class="token keyword">export</span> <span class="token keyword">function</span> <span class="token function">place</span><span class="token punctuation">(</span><span class="token parameter">args <span class="token operator">=</span> <span class="token punctuation">{</span> <span class="token literal-property property">x</span><span class="token operator">:</span> <span class="token number">0</span><span class="token punctuation">,</span> <span class="token literal-property property">y</span><span class="token operator">:</span> <span class="token number">0</span> <span class="token punctuation">}</span></span><span class="token punctuation">)</span> <span class="token punctuation">{</span>
+  …
+  <span class="token keyword">for</span> <span class="token punctuation">(</span><span class="token keyword">const</span> __dd0k <span class="token keyword">in</span> args<span class="token punctuation">)</span> <span class="token punctuation">{</span> <span class="token keyword">if</span> <span class="token punctuation">(</span><span class="token class-name">Object</span><span class="token punctuation">.</span>prototype<span class="token punctuation">.</span><span class="token function">hasOwnProperty</span><span class="token punctuation">.</span><span class="token function">call</span><span class="token punctuation">(</span>args<span class="token punctuation">,</span> __dd0k<span class="token punctuation">)</span><span class="token punctuation">)</span> <span class="token punctuation">{</span> … <span class="token punctuation">}</span> <span class="token punctuation">}</span>
+  <span class="token keyword">let</span> __dd0f <span class="token operator">=</span> <span class="token number">0</span><span class="token punctuation">;</span>
+  <span class="token keyword">let</span> __dd0c <span class="token operator">=</span> <span class="token boolean">false</span><span class="token punctuation">;</span>
+  <span class="token keyword">let</span> __dd1 <span class="token operator">=</span> args<span class="token punctuation">.</span>x<span class="token punctuation">;</span>
+  <span class="token keyword">if</span> <span class="token punctuation">(</span>__dd1 <span class="token operator">===</span> <span class="token keyword">undefined</span><span class="token punctuation">)</span> <span class="token punctuation">{</span> __dd1 <span class="token operator">=</span> <span class="token number">0</span><span class="token punctuation">;</span> __dd0f<span class="token operator">++</span><span class="token punctuation">;</span> __dd0c <span class="token operator">=</span> <span class="token boolean">true</span><span class="token punctuation">;</span> <span class="token punctuation">}</span>
+  <span class="token keyword">else</span> <span class="token keyword">if</span> <span class="token punctuation">(</span><span class="token punctuation">(</span><span class="token keyword">typeof</span> __dd1 <span class="token operator">!==</span> <span class="token string">'number'</span> <span class="token operator">||</span> <span class="token operator">!</span>Number<span class="token punctuation">.</span><span class="token function">isInteger</span><span class="token punctuation">(</span>__dd1<span class="token punctuation">)</span><span class="token punctuation">)</span><span class="token punctuation">)</span> <span class="token keyword">return</span> __tjs<span class="token punctuation">.</span><span class="token function">typeError</span><span class="token punctuation">(</span>…<span class="token punctuation">)</span><span class="token punctuation">;</span>
+  …
+  <span class="token keyword">if</span> <span class="token punctuation">(</span>__dd0f <span class="token operator">></span> <span class="token number">0</span> <span class="token operator">||</span> __dd0c<span class="token punctuation">)</span> <span class="token punctuation">{</span>
+    args <span class="token operator">=</span> <span class="token punctuation">{</span> <span class="token operator">...</span>args<span class="token punctuation">,</span> <span class="token literal-property property">x</span><span class="token operator">:</span> __dd1<span class="token punctuation">,</span> <span class="token literal-property property">y</span><span class="token operator">:</span> __dd2 <span class="token punctuation">}</span><span class="token punctuation">;</span>
+  <span class="token punctuation">}</span>
+  <span class="token keyword">return</span> args
+  …
+<span class="token punctuation">}</span>
+
+<span class="token keyword">const</span> __ext_String <span class="token operator">=</span> <span class="token punctuation">{</span>
+  <span class="token function-variable function">shout</span><span class="token operator">:</span> <span class="token keyword">function</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token punctuation">{</span> <span class="token keyword">return</span> <span class="token keyword">this</span><span class="token punctuation">.</span><span class="token function">toUpperCase</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token operator">+</span> <span class="token string">'!'</span> <span class="token punctuation">}</span>
+<span class="token punctuation">}</span>
+…
+<span class="token keyword">export</span> <span class="token keyword">const</span> hi <span class="token operator">=</span> __ext_String<span class="token punctuation">.</span><span class="token function">shout</span><span class="token punctuation">.</span><span class="token function">call</span><span class="token punctuation">(</span><span class="token string">'hi'</span><span class="token punctuation">)</span>
+
+<span class="token keyword">export</span> <span class="token keyword">function</span> <span class="token function">area</span><span class="token punctuation">(</span><span class="token parameter"><span class="token operator">...</span>__args</span><span class="token punctuation">)</span> <span class="token punctuation">{</span>
+  <span class="token keyword">if</span> <span class="token punctuation">(</span>__tjs<span class="token punctuation">.</span><span class="token function">toBool</span><span class="token punctuation">(</span><span class="token punctuation">(</span><span class="token punctuation">(</span><span class="token parameter">__tjs__t</span><span class="token punctuation">)</span><span class="token operator">=></span>__tjs<span class="token punctuation">.</span><span class="token function">toBool</span><span class="token punctuation">(</span>__tjs__t<span class="token punctuation">)</span><span class="token operator">?</span><span class="token punctuation">(</span><span class="token keyword">typeof</span> __tjs_rt<span class="token punctuation">.</span><span class="token function">__tv</span><span class="token punctuation">(</span>__args<span class="token punctuation">[</span><span class="token number">0</span><span class="token punctuation">]</span><span class="token punctuation">)</span> <span class="token operator">===</span> <span class="token string">'number'</span><span class="token punctuation">)</span><span class="token operator">:</span>__tjs__t<span class="token punctuation">)</span><span class="token punctuation">(</span>__args<span class="token punctuation">.</span>length <span class="token operator">===</span> <span class="token number">1</span><span class="token punctuation">)</span><span class="token punctuation">)</span><span class="token punctuation">)</span> <span class="token keyword">return</span> <span class="token function">area$1</span><span class="token punctuation">(</span>__args<span class="token punctuation">[</span><span class="token number">0</span><span class="token punctuation">]</span><span class="token punctuation">)</span>
+  …
+<span class="token punctuation">}</span>
+</code></pre>
+<p>It all still runs: under Node, <code>area(3, 4)</code> is <code>12</code>, <code>describe(&#39;dog&#39;)</code> is <code>&#39;pet&#39;</code>,
+<code>place({ x: 5 })</code> is <code>{ x: 5, y: 0 }</code> and <code>hi</code> is <code>&#39;HI!&#39;</code>.</p>
+<h3 id="wasm-blocks-and-predicates"><code>wasm</code> blocks and predicates</h3>
+<p>A <code>wasm { }</code> block (<a href="/inline-wasm/">Inline WASM</a>) is compiled when the file is transpiled.
+The emitted file carries the WebAssembly as base64 bytes, a loader, and your <code>fallback { }</code>
+code as the JavaScript path. The source inside <code>wasm { }</code> does not appear in the output at
+all. A 10-line <code>double(arr, len)</code> emits as 10,449 bytes and still runs under Node, but after
+you leave, the fallback is the only version of that loop you can read or edit. Keep the
+<code>wasm { }</code> source in your history, or port it to the WASM toolchain you move to.</p>
+<p>A <strong>predicate</strong> is a function that a <code>Type</code> runs on top of its example check:</p>
+<pre data-example-mode="inline"><code class="language-tjs">export Type Even {
+  example: 2
+  predicate(x) { return x % 2 === 0 }
+}
+
+export function half(n: Even):! 0 {
+  return n / 2
+}
+
+console.log(half(10))
+console.log(half(3).message)
+</code></pre>
+<p>That prints <code>5</code>, then <code>Expected Even for &#39;even.tjs:6:half.n&#39;, got number</code> (on this page the
+file name differs). The predicate body survives emission as ordinary JavaScript, wrapped in
+a fuel counter and the <code>Type</code> machinery, so the rule itself comes out with you. What does not
+come out is any TypeScript form of it: see the next section.</p>
+<h3 id="precision-in-the-dts">Precision in the <code>.d.ts</code></h3>
+<p>The declarations are wider than the contract the code enforces. For <code>shapes.tjs</code>, reading
+only:</p>
+<pre><code class="language-typescript" data-highlighted><span class="token keyword">export</span> <span class="token keyword">declare</span> <span class="token keyword">function</span> <span class="token function">describe</span><span class="token punctuation">(</span>kind<span class="token operator">:</span> <span class="token builtin">string</span><span class="token punctuation">)</span><span class="token operator">:</span> <span class="token builtin">any</span><span class="token punctuation">;</span>
+<span class="token keyword">export</span> <span class="token keyword">declare</span> <span class="token keyword">function</span> <span class="token function">place</span><span class="token punctuation">(</span>args<span class="token operator">?</span><span class="token operator">:</span> <span class="token punctuation">{</span> x<span class="token operator">?</span><span class="token operator">:</span> <span class="token builtin">number</span><span class="token punctuation">;</span> y<span class="token operator">?</span><span class="token operator">:</span> <span class="token builtin">number</span> <span class="token punctuation">}</span><span class="token punctuation">)</span><span class="token operator">:</span> <span class="token builtin">any</span><span class="token punctuation">;</span>
+<span class="token keyword">export</span> <span class="token keyword">declare</span> <span class="token keyword">function</span> <span class="token function">area</span><span class="token punctuation">(</span>__args<span class="token operator">:</span> <span class="token builtin">any</span><span class="token punctuation">[</span><span class="token punctuation">]</span><span class="token punctuation">)</span><span class="token operator">:</span> <span class="token builtin">any</span><span class="token punctuation">;</span>
+<span class="token keyword">export</span> <span class="token keyword">declare</span> <span class="token keyword">const</span> hi<span class="token operator">:</span> <span class="token builtin">string</span><span class="token punctuation">;</span>
+</code></pre>
+<ul>
+<li><strong>Error returns are not in the declared type.</strong> <code>total</code> is declared to return <code>number</code>,
+but <code>total(&#39;nope&#39;)</code> returns a <code>MonadicError</code>. A TypeScript caller that does not check the
+result gets the error as if it were a number.</li>
+<li><strong>A function with no return example is declared <code>any</code></strong>, which is why <code>describe</code> and
+<code>place</code> return <code>any</code>. Give the function a return example (<code>:! &#39;&#39;</code>) and the declaration
+gets a type.</li>
+<li><strong>A <code>Type</code> that is not exported is not exported from the <code>.d.ts</code></strong> either, so consumers
+cannot name it. That is why <code>cart.tjs</code> writes <code>export Type Item</code>.</li>
+<li><strong>Integer and float both become <code>number</code>.</strong> The example <code>0</code> means integer and <code>0.0</code> means
+float; <code>place</code> checks that <code>x</code> is an integer, and the declaration does not say so.</li>
+<li><strong>A predicate has no TypeScript form</strong>: <code>Even</code> above is declared <code>type Even = number</code>.</li>
+<li><strong>A <code>Type</code>&#39;s description does not become JSDoc</strong>: <code>Item</code>&#39;s <code>&#39;a line in a cart&#39;</code> is not in
+<code>cart.d.ts</code>.</li>
+<li><strong>A polymorphic function is declared <code>area(__args: any[])</code></strong>, though the JavaScript takes
+a rest parameter, <code>area(...__args)</code>. TypeScript callers cannot call it at all: <code>area(1)</code>
+fails with TS2345 (<code>Argument of type &#39;number&#39; is not assignable to parameter of type &#39;any[]&#39;</code>) and <code>area(3, 4)</code> with TS2554.</li>
+</ul>
+<p><a href="/ts-publishing-a-library/#current-gaps">Publishing a TJS Library</a> lists the other known
+gaps.</p>
+<h3 id="typescript-does-not-come-back">TypeScript does not come back</h3>
+<p>There is no TJS → TypeScript emitter. Going back to TypeScript means one of two things:</p>
+<ul>
+<li>Keep the JavaScript and its <code>.d.ts</code>, and consume them as they are, or check the
+JavaScript with <code>allowJs</code> and <code>checkJs</code>.</li>
+<li>Port the code to TypeScript by hand, using the <code>.d.ts</code> as a guide.</li>
+</ul>
+<p>If the project was converted from TypeScript, the pre-conversion <code>.ts</code> files are in your git
+history. They stop matching your code the moment you graduate, and every change after that
+widens the gap.</p>
+<h2 id="two-ways-out">Two ways out</h2>
+<p>There are two ways to turn native <code>.tjs</code> into JavaScript, and they produce different
+programs:</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th><code>tjs emit</code> (or <code>tjs(source).code</code>)</th>
+<th><code>tjs(source, { dialect: &#39;js&#39; }).code</code></th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Meaning</td>
+<td>TJS semantics, exactly</td>
+<td>JavaScript semantics</td>
+</tr>
+<tr>
+<td>Parameter checks</td>
+<td>Kept, with their runtime</td>
+<td>Dropped</td>
+</tr>
+<tr>
+<td><code>==</code>, <code>typeof null</code>, boxed truthiness</td>
+<td>TJS&#39;s meaning</td>
+<td>JavaScript&#39;s meaning</td>
+</tr>
+<tr>
+<td>Bodies</td>
+<td>Rewritten (prologues, <code>toBool</code>, <code>Eq</code>)</td>
+<td>As written</td>
+</tr>
+<tr>
+<td>TJS-only syntax (<code>given</code>, <code>extend</code>, polymorphic functions)</td>
+<td>Compiled</td>
+<td>Refused: <code>shapes.tjs</code> fails with <code>Unexpected token</code></td>
+</tr>
+<tr>
+<td>Tests</td>
+<td>Run first, then removed</td>
+<td>Not run; removed</td>
+</tr>
+<tr>
+<td>How</td>
+<td>One CLI command</td>
+<td>The API (no CLI flag), from a script</td>
+</tr>
+</tbody></table>
+<p>On <code>cart.tjs</code>, the <code>dialect: &#39;js&#39;</code> route writes <code>total</code> exactly as written, minus the <code>//</code>
+comment, plus its <code>__tjs</code> metadata. <code>Item</code> still compiles to a <code>Type</code>, which brings a
+1.7 KB runtime block; a file with no <code>Type</code> comes out with no runtime block at all.</p>
+<p>There is no CLI flag for it, so loop over the tree yourself. This script uses the public
+<code>tjs-lang/lang</code> entry point:</p>
+<pre><code class="language-javascript" data-highlighted><span class="token comment">// exit.mjs: compile every .tjs under one directory to plain JavaScript in another.</span>
+<span class="token comment">// Run it with Bun: bun exit.mjs src/ plain/</span>
+<span class="token keyword">import</span> <span class="token punctuation">{</span> tjs <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'tjs-lang/lang'</span>
+<span class="token keyword">import</span> <span class="token punctuation">{</span> readdirSync<span class="token punctuation">,</span> readFileSync<span class="token punctuation">,</span> writeFileSync<span class="token punctuation">,</span> mkdirSync <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'node:fs'</span>
+<span class="token keyword">import</span> <span class="token punctuation">{</span> join<span class="token punctuation">,</span> dirname<span class="token punctuation">,</span> basename <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'node:path'</span>
+
+<span class="token keyword">const</span> <span class="token punctuation">[</span>from<span class="token punctuation">,</span> to<span class="token punctuation">]</span> <span class="token operator">=</span> process<span class="token punctuation">.</span>argv<span class="token punctuation">.</span><span class="token function">slice</span><span class="token punctuation">(</span><span class="token number">2</span><span class="token punctuation">)</span>
+<span class="token keyword">for</span> <span class="token punctuation">(</span><span class="token keyword">const</span> file <span class="token keyword">of</span> <span class="token function">readdirSync</span><span class="token punctuation">(</span>from<span class="token punctuation">,</span> <span class="token punctuation">{</span> <span class="token literal-property property">recursive</span><span class="token operator">:</span> <span class="token boolean">true</span> <span class="token punctuation">}</span><span class="token punctuation">)</span><span class="token punctuation">)</span> <span class="token punctuation">{</span>
+  <span class="token keyword">if</span> <span class="token punctuation">(</span><span class="token operator">!</span>file<span class="token punctuation">.</span><span class="token function">endsWith</span><span class="token punctuation">(</span><span class="token string">'.tjs'</span><span class="token punctuation">)</span><span class="token punctuation">)</span> <span class="token keyword">continue</span>
+  <span class="token keyword">const</span> source <span class="token operator">=</span> <span class="token function">readFileSync</span><span class="token punctuation">(</span><span class="token function">join</span><span class="token punctuation">(</span>from<span class="token punctuation">,</span> file<span class="token punctuation">)</span><span class="token punctuation">,</span> <span class="token string">'utf8'</span><span class="token punctuation">)</span>
+  <span class="token keyword">const</span> <span class="token punctuation">{</span> code <span class="token punctuation">}</span> <span class="token operator">=</span> <span class="token function">tjs</span><span class="token punctuation">(</span>source<span class="token punctuation">,</span> <span class="token punctuation">{</span> <span class="token literal-property property">dialect</span><span class="token operator">:</span> <span class="token string">'js'</span><span class="token punctuation">,</span> <span class="token literal-property property">filename</span><span class="token operator">:</span> <span class="token function">basename</span><span class="token punctuation">(</span>file<span class="token punctuation">)</span> <span class="token punctuation">}</span><span class="token punctuation">)</span>
+  <span class="token keyword">const</span> out <span class="token operator">=</span> <span class="token function">join</span><span class="token punctuation">(</span>to<span class="token punctuation">,</span> file<span class="token punctuation">.</span><span class="token function">replace</span><span class="token punctuation">(</span><span class="token regex"><span class="token regex-delimiter">/</span><span class="token regex-source language-regex">\.tjs$</span><span class="token regex-delimiter">/</span></span><span class="token punctuation">,</span> <span class="token string">'.js'</span><span class="token punctuation">)</span><span class="token punctuation">)</span>
+  <span class="token function">mkdirSync</span><span class="token punctuation">(</span><span class="token function">dirname</span><span class="token punctuation">(</span>out<span class="token punctuation">)</span><span class="token punctuation">,</span> <span class="token punctuation">{</span> <span class="token literal-property property">recursive</span><span class="token operator">:</span> <span class="token boolean">true</span> <span class="token punctuation">}</span><span class="token punctuation">)</span>
+  <span class="token comment">// point relative imports at the emitted files: './cart.tjs' -> './cart.js'</span>
+  <span class="token function">writeFileSync</span><span class="token punctuation">(</span>out<span class="token punctuation">,</span> code<span class="token punctuation">.</span><span class="token function">replace</span><span class="token punctuation">(</span><span class="token regex"><span class="token regex-delimiter">/</span><span class="token regex-source language-regex">(['"]\.\.?\/[^'"]*)\.tjs(['"])</span><span class="token regex-delimiter">/</span><span class="token regex-flags">g</span></span><span class="token punctuation">,</span> <span class="token string">'$1.js$2'</span><span class="token punctuation">)</span><span class="token punctuation">)</span>
+<span class="token punctuation">}</span>
+</code></pre>
+<p>Run over the cart project, <code>node plain/main.js</code> prints <code>Hello, Grace</code>, <code>7</code> and then
+<code>undefined</code>: <code>total(&#39;nope&#39;)</code> is no longer checked, so it loops over the characters of
+<code>&#39;nope&#39;</code>, returns <code>NaN</code>, and <code>NaN.message</code> is <code>undefined</code>. That is the trade: plainer
+source, and the program now does what JavaScript would do.</p>
+<p>Which to use depends on what you are leaving with:</p>
+<ul>
+<li><strong>To keep shipping the same program</strong> (a build artifact, an archived release), use
+<code>tjs emit</code>. The output is long, but it behaves exactly as before.</li>
+<li><strong>To get source you will keep editing</strong>, use <code>dialect: &#39;js&#39;</code>, after the plan below has
+removed everything that depends on TJS semantics. This is the recommended route for
+leaving for good: committed <code>tjs emit</code> output is not code anyone wants to maintain.</li>
+</ul>
+<h2 id="an-exit-plan-lower-the-tax-before-you-pay-it">An exit plan: lower the tax before you pay it</h2>
+<p>You can pay most of the tax gradually, while TJS can still test each step. This is the
+<a href="/ts-converting-a-project/">migration ladder</a> run in reverse, and it uses the same tools.</p>
+<ol>
+<li><p><strong>Port the <code>test</code> blocks</strong> to the test runner you are moving to, and run them against
+the emitted <code>.js</code>. It is the <a href="/ts-build-and-tooling/#a-ci-recipe">convert-then-test recipe</a>
+turned around: there, your own suite proves the converted code still behaves; here, it
+proves the emitted code does. Once it passes, the TJS tests are redundant.</p>
+</li>
+<li><p><strong>Replace the TJS-only constructs</strong>, in the <code>.tjs</code> source, one at a time, with the checks
+still running:</p>
+<ul>
+<li>a polymorphic function with one function that branches;</li>
+<li><code>extend</code> with an ordinary function;</li>
+<li>a dictionary default with a parameter that has no default and an explicit merge in the
+body (<code>return { x: 0, y: 0, ...args }</code>), which also drops the member checks;</li>
+<li><code>given</code> with <code>switch</code>. TJS keeps <code>switch</code>&#39;s JavaScript semantics and warns on every
+one, suggesting <code>given</code>; the warning is advice, not an error, and you can ignore it
+while you leave. One difference matters: <code>given</code> compares the way TJS <code>==</code> does
+(boxed values unwrapped, <code>null</code> equal to <code>undefined</code>), and <code>switch</code> uses <code>===</code>, so an
+arm that relied on the looser match stops matching. The tests from step 1 catch it.</li>
+</ul>
+</li>
+<li><p><strong>Drop the checks you do not want to keep.</strong> Remove a parameter&#39;s example (<code>items</code>
+instead of <code>items: [Item]</code>), or mark the whole function unsafe with <code>!</code> as its first
+parameter token (<code>function total(! items: [Item], taxRate = 0.1)</code>), which skips its
+input validation (<a href="/safety-markers/">Safety Markers</a>). Either way the prologue goes. The
+native output still wraps conditions and <code>||</code>/<code>&amp;&amp;</code> in <code>__tjs.toBool</code> and still carries a
+small runtime block for them, so this step shortens <code>tjs emit</code> output without making it
+plain; only the <code>dialect: &#39;js&#39;</code> route does that.</p>
+</li>
+<li><p><strong>Decide about each semantic difference.</strong> Native TJS changes four things JavaScript
+does, and the <code>dialect: &#39;js&#39;</code> route changes them back
+(<a href="/equality/">Equality and the Footguns TJS Removes</a> has the detail):</p>
+<ul>
+<li><code>==</code> and <code>!=</code> do not coerce (<code>&#39;5&#39; == 5</code> is <code>false</code>), unwrap boxed primitives, and
+treat <code>NaN == NaN</code> as <code>true</code>. Write <code>===</code>, or an explicit
+<code>x === null || x === undefined</code>, wherever the TJS meaning must survive.</li>
+<li><code>typeof null</code> is <code>&#39;null&#39;</code>, not <code>&#39;object&#39;</code>. Code that tests <code>typeof x === &#39;null&#39;</code> needs
+an explicit <code>x === null</code>. (<code>LegacyTypeOf(x)</code> is JavaScript&#39;s <code>typeof</code>.)</li>
+<li>A boxed <code>false</code> (<code>new Boolean(false)</code>) is falsy. In JavaScript it is truthy. Unwrap
+boxed values with <code>.valueOf()</code> where your code might receive them.</li>
+</ul>
+<p>In a converted project, <code>grep -n Legacy</code> lists the escapes, each a place that depends on
+the JavaScript behaviour.</p>
+</li>
+<li><p><strong>Compile one last time and commit the result as your new source</strong>, by the route chosen
+in <a href="#two-ways-out">Two ways out</a>: the <code>exit.mjs</code> script for source you will keep
+editing, or <code>tjs emit</code> to keep the checks and their runtime. After steps 2 to 4, the
+<code>dialect: &#39;js&#39;</code> route no longer changes what your code means beyond dropping the checks.</p>
+</li>
+</ol>
+<p>The point is the timing. Each step is small, runs under tests, and can be done in a quiet
+week, rather than all at once on the day you have no budget for it.</p>
+<h2 id="why-the-tax-stays-low-and-where-it-does-not">Why the tax stays low, and where it does not</h2>
+<p>Several design choices keep leaving TJS cheap:</p>
+<ul>
+<li><strong>Output is standalone.</strong> Emitted JavaScript has no runtime dependency: each file carries
+the part of the runtime it uses. <code>tjs emit</code> deliberately does not offer a shared runtime
+to published libraries, which would tie them to an exact tjs-lang version; see
+<a href="/shared-runtime/">Shared runtime</a>.</li>
+<li><strong>TJS ⊇ JS.</strong> The JavaScript in a <code>.tjs</code> file means what it meant in JavaScript, except
+where TJS deliberately changes the meaning (<code>==</code>, <code>typeof null</code>, truthiness of boxed
+values; step 4 above). See <a href="/PRINCIPLES/">Design Principles &amp; Invariants</a>.</li>
+<li><strong>Types are JavaScript values.</strong> An example or a predicate is ordinary code, not a second,
+type-level language, so there is no conditional or mapped type to translate on the way out.</li>
+<li><strong>Some language design is decided on disposal-tax grounds.</strong> TJS used to have a separate
+<code>Generic</code> keyword for types with parameters, so a TypeScript <code>type</code> could become either of
+two TJS declarations. On 2026-08-06 <code>Generic</code> became an alias of <code>Type</code>, so the two
+correspond one to one and a hand port back is mechanical; the
+<a href="/ASSUMPTIONS/">assumptions ledger</a> records the decision.</li>
+<li><strong>The escapes are greppable.</strong> <code>DangerousLegacyEquals</code>, <code>LegacyDefault</code> and the rest are
+long names so you can find every one.</li>
+<li><strong><code>.d.ts</code> emission exists</strong>, so TypeScript consumers are not stranded when you leave.</li>
+</ul>
+<p>Now the other side of it. The more idiomatic your TJS (<code>given</code>, polymorphic functions,
+<code>extend</code>, dictionary defaults, predicates, <code>wasm</code> blocks), the higher your tax, because each
+of those is something JavaScript and TypeScript cannot say. That is not a defect. It is the
+rule that value and lock-in are the same feature, applied to TJS. The useful question is not
+whether a construct locks you in, but whether it is worth more than leaving it would cost:
+its value net of disposal tax.</p>
+<h2 id="checklist">Checklist</h2>
+<ul>
+<li>Know which state each file is in: calling TJS from TypeScript, <code>TjsStrict</code>, converted, or
+native.</li>
+<li>For converted <code>.tjs</code> files, compile with <code>tjs(source).code</code>, not <code>tjs emit</code>, until the CLI
+honours the conversion comment.</li>
+<li>Port <code>test</code> blocks to your target test runner and run them against the emitted <code>.js</code>.</li>
+<li>Turn every <code>//</code> comment you want to keep into a <code>/* … */</code> block.</li>
+<li>Export your types as JSON Schema with <code>tjs run</code> while TJS is still installed, if you want
+them.</li>
+<li>Keep the source of any <code>wasm { }</code> block; the output carries only bytes and the fallback.</li>
+<li>Replace polymorphic functions, <code>given</code>, <code>extend</code> and dictionary defaults with plain
+JavaScript while TJS can still check the change.</li>
+<li>Drop the parameter checks you do not want to keep, by removing examples or with <code>!</code>.</li>
+<li>Settle <code>==</code>, <code>typeof null</code> and boxed truthiness wherever the TJS meaning must survive.</li>
+<li>Choose the route: <code>tjs emit</code> to keep the program exactly, <code>dialect: &#39;js&#39;</code> for source you
+will keep editing.</li>
+<li>Run your suite and your app on the output with no tjs-lang installed, then commit it.</li>
+</ul>
+
+  </article>
+  <nav class="doc-nav" aria-label="Documentation">
+  <ul>
+    <li><a class="doc-link" href="../">TJS Platform</a></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-learn-to-program" aria-label="Learn to Program"></button><a class="doc-link" href="../learn-to-program/">Learn to Program</a></div>
+    <ul id="tosi-nav-learn-to-program">
+      <li><a class="doc-link" href="../how-this-book-works/">How This Book Works</a></li>
+      <li><a class="doc-link" href="../hello-screen/">Hello, Screen</a></li>
+      <li><a class="doc-link" href="../values-and-names/">Values and Names</a></li>
+      <li><a class="doc-link" href="../functions/">Functions</a></li>
+      <li><a class="doc-link" href="../checking-your-work/">Checking Your Work</a></li>
+      <li><a class="doc-link" href="../decisions/">Decisions</a></li>
+      <li><a class="doc-link" href="../repetition/">Repetition</a></li>
+      <li><a class="doc-link" href="../lists/">Lists</a></li>
+      <li><a class="doc-link" href="../things-with-parts/">Things with Parts</a></li>
+      <li><a class="doc-link" href="../responding-to-the-reader/">Responding to the Reader</a></li>
+      <li><a class="doc-link" href="../when-things-go-wrong/">When Things Go Wrong</a></li>
+      <li><a class="doc-link" href="../things-that-take-time/">Things That Take Time</a></li>
+      <li><a class="doc-link" href="../a-calculator/">A Calculator</a></li>
+      <li><a class="doc-link" href="../recursion/">Recursion</a></li>
+      <li><a class="doc-link" href="../time-and-events/">Time and Events</a></li>
+      <li><a class="doc-link" href="../tetris/">Tetris</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs" aria-label="TJS: Typed JavaScript"></button><a class="doc-link" href="../tjs/">TJS: Typed JavaScript</a></div>
+    <ul id="tosi-nav-tjs">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-examples" aria-label="TJS Interactive Examples"></button><a class="doc-link" href="../tjs-examples/">TJS Interactive Examples</a></div>
+      <ul id="tosi-nav-tjs-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-featured" aria-label="Featured"></button><a class="doc-link" href="../tjs-featured/">Featured</a></div>
+        <ul id="tosi-nav-tjs-featured">
+          <li><a class="doc-link" href="../wasm-starfield/">Starfield</a></li>
+          <li><a class="doc-link" href="../tjs-grammar-demo/">TJS Grammar Reference</a></li>
+          <li><a class="doc-link" href="../wasm-vector-search/">Vector Search Benchmark</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-basics" aria-label="Basics"></button><a class="doc-link" href="../tjs-basics/">Basics</a></div>
+        <ul id="tosi-nav-tjs-basics">
+          <li><a class="doc-link" href="../hello-tjs/">Hello TJS</a></li>
+          <li><a class="doc-link" href="../required-vs-optional/">Required vs Optional</a></li>
+          <li><a class="doc-link" href="../object-types/">Object Types</a></li>
+          <li><a class="doc-link" href="../array-types/">Array Types</a></li>
+          <li><a class="doc-link" href="../given-dispatch/">Control Flow: given</a></li>
+          <li><a class="doc-link" href="../dictionary-defaults-example/">Dictionary Defaults</a></li>
+          <li><a class="doc-link" href="../const-and-bang/">const! and Bang Access</a></li>
+          <li><a class="doc-link" href="../honest-equality/">Honest Equality</a></li>
+          <li><a class="doc-link" href="../polymorphic-functions/">Polymorphic Functions</a></li>
+          <li><a class="doc-link" href="../js-footgun-fixes/">JS Footgun Fixes</a></li>
+          <li><a class="doc-link" href="../polymorphic-constructors/">Polymorphic Constructors</a></li>
+          <li><a class="doc-link" href="../safety-validation/">Safety &amp; Validation</a></li>
+          <li><a class="doc-link" href="../better-classes/">Better Classes</a></li>
+          <li><a class="doc-link" href="../local-extensions/">Local Class Extensions</a></li>
+          <li><a class="doc-link" href="../safer-code/">What .tjs Refuses</a></li>
+          <li><a class="doc-link" href="../built-in-types/">Built-in Types and Dates</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-patterns" aria-label="Patterns"></button><a class="doc-link" href="../tjs-patterns/">Patterns</a></div>
+        <ul id="tosi-nav-tjs-patterns">
+          <li><a class="doc-link" href="../running-tjs/">Running TJS: Files, the CLI and Bundlers</a></li>
+          <li><a class="doc-link" href="../higher-order-functions/">Higher-Order Functions</a></li>
+          <li><a class="doc-link" href="../async-functions/">Async Functions</a></li>
+          <li><a class="doc-link" href="../error-handling/">Error Handling</a></li>
+          <li><a class="doc-link" href="../error-history/">Flight Recorder</a></li>
+          <li><a class="doc-link" href="../schema-validation/">Types at Runtime</a></li>
+          <li><a class="doc-link" href="../date-formatting-with-import/">Date Formatting (with import)</a></li>
+          <li><a class="doc-link" href="../local-module-imports/">Local Module Imports</a></li>
+          <li><a class="doc-link" href="../lodash-utilities-with-import/">Lodash Utilities (with import)</a></li>
+          <li><a class="doc-link" href="../wasm-basics/">Inline WASM</a></li>
+          <li><a class="doc-link" href="../wasm-simd/">WASM SIMD</a></li>
+          <li><a class="doc-link" href="../wasm-memory/">WASM Memory</a></li>
+          <li><a class="doc-link" href="../wasm-functions/">WASM Functions (reusable kernels)</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-advanced" aria-label="Advanced"></button><a class="doc-link" href="../tjs-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-tjs-advanced">
+          <li><a class="doc-link" href="../the-universal-endpoint/">The Universal Endpoint</a></li>
+          <li><a class="doc-link" href="../inline-tests-test-private-functions/">Inline Tests: Test Private Functions</a></li>
+          <li><a class="doc-link" href="../predicate-types/">Predicate Types</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-fullstack" aria-label="Full Stack"></button><a class="doc-link" href="../tjs-fullstack/">Full Stack</a></div>
+        <ul id="tosi-nav-tjs-fullstack">
+          <li><a class="doc-link" href="../full-stack-demo-user-service/">Full-Stack Demo: User Service</a></li>
+          <li><a class="doc-link" href="../full-stack-demo-client-app/">Full-Stack Demo: Client App</a></li>
+          <li><a class="doc-link" href="../full-stack-demo-todo-api/">Full-Stack Demo: Todo API</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-unbundled" aria-label="Unbundled"></button><a class="doc-link" href="../tjs-unbundled/">Unbundled</a></div>
+        <ul id="tosi-nav-tjs-unbundled">
+          <li><a class="doc-link" href="../react-todo-comparison/">React Todo (Comparison)</a></li>
+          <li><a class="doc-link" href="../tosijs-todo/">tosijs Todo App</a></li>
+          <li><a class="doc-link" href="../cdn-hints/">CDN Hints (overriding the default)</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-wasmlib" aria-label="WASM Libraries"></button><a class="doc-link" href="../tjs-wasmlib/">WASM Libraries</a></div>
+        <ul id="tosi-nav-tjs-wasmlib">
+          <li><a class="doc-link" href="../wasm-library-author/">WASM Library: SIMD Linalg</a></li>
+          <li><a class="doc-link" href="../wasm-library-consumer/">Using a WASM Library</a></li>
+        </ul></li>
+      </ul></li>
+      <li><a class="doc-link" href="../DOCS-TJS/">TJS: Typed JavaScript</a></li>
+      <li><a class="doc-link" href="../TJS-FOR-JS/">TJS for JavaScript Programmers</a></li>
+      <li><a class="doc-link" href="../footguns/">JS Footguns That TJS Quietly Fixes</a></li>
+      <li><a class="doc-link" href="../DOCS-WASM/">WASM in TJS</a></li>
+      <li><a class="doc-link" href="../WASM-QUICKSTART/">WASM Quick Start</a></li>
+      <li><a class="doc-link" href="../playground-imports/">Import Resolver</a></li>
+      <li><a class="doc-link" href="../tosijs-schema/">Context: Working with tosijs-schema</a></li>
+      <li><a class="doc-link" href="../performance/">TJS Performance Guide</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs" aria-label="AJS: Code That Travels to Data"></button><a class="doc-link" href="../ajs/">AJS: Code That Travels to Data</a></div>
+    <ul id="tosi-nav-ajs">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-writing-agents" aria-label="Writing Agents"></button><a class="doc-link" href="../writing-agents/">Writing Agents</a></div>
+      <ul id="tosi-nav-writing-agents">
+        <li><a class="doc-link" href="../ajs-first-agent/">A First Agent</a></li>
+        <li><a class="doc-link" href="../ajs-values/">Values and Expressions</a></li>
+        <li><a class="doc-link" href="../ajs-calling-atoms/">Calling Atoms</a></li>
+        <li><a class="doc-link" href="../ajs-control-flow/">Decisions, Loops and Helpers</a></li>
+        <li><a class="doc-link" href="../ajs-errors/">When Things Fail</a></li>
+        <li><a class="doc-link" href="../ajs-contracts/">Contracts</a></li>
+        <li><a class="doc-link" href="../ajs-limits/">Limits</a></li>
+      </ul></li>
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-examples" aria-label="AJS Examples"></button><a class="doc-link" href="../ajs-examples/">AJS Examples</a></div>
+      <ul id="tosi-nav-ajs-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-featured" aria-label="Start Here: Two AJS Examples"></button><a class="doc-link" href="../ajs-featured/">Start Here: Two AJS Examples</a></div>
+        <ul id="tosi-nav-ajs-featured">
+          <li><a class="doc-link" href="../llm-api-data/">LLM + API Data</a></li>
+          <li><a class="doc-link" href="../fuel-limits/">Fuel Limits</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-basics" aria-label="Basics"></button><a class="doc-link" href="../ajs-basics/">Basics</a></div>
+        <ul id="tosi-nav-ajs-basics">
+          <li><a class="doc-link" href="../hello-world/">Hello World</a></li>
+          <li><a class="doc-link" href="../math-operations/">Math Operations</a></li>
+          <li><a class="doc-link" href="../conditional-logic/">Conditional Logic</a></li>
+          <li><a class="doc-link" href="../loop-filter/">Loop &amp; Filter</a></li>
+          <li><a class="doc-link" href="../string-processing/">String Processing</a></li>
+          <li><a class="doc-link" href="../json-processing/">JSON Processing</a></li>
+          <li><a class="doc-link" href="../ajs-error-handling/">Error Handling</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-api" aria-label="Agents that call APIs"></button><a class="doc-link" href="../ajs-api/">Agents that call APIs</a></div>
+        <ul id="tosi-nav-ajs-api">
+          <li><a class="doc-link" href="../weather-api/">Weather API</a></li>
+          <li><a class="doc-link" href="../itunes-search/">iTunes Search</a></li>
+          <li><a class="doc-link" href="../github-repos/">GitHub Repos</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-llm" aria-label="LLMs"></button><a class="doc-link" href="../ajs-llm/">LLMs</a></div>
+        <ul id="tosi-nav-ajs-llm">
+          <li><a class="doc-link" href="../llm-chat/">LLM Chat</a></li>
+          <li><a class="doc-link" href="../llm-summarizer/">LLM Summarizer</a></li>
+          <li><a class="doc-link" href="../llm-structured-output/">LLM Structured Output</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-advanced" aria-label="Advanced"></button><a class="doc-link" href="../ajs-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-ajs-advanced">
+          <li><a class="doc-link" href="../llm-with-tool/">LLM with Tool</a></li>
+          <li><a class="doc-link" href="../multi-agent-pipeline/">Multi-Agent Pipeline</a></li>
+          <li><a class="doc-link" href="../vision-ocr/">Vision: OCR</a></li>
+          <li><a class="doc-link" href="../vision-classification/">Vision: Classification</a></li>
+          <li><a class="doc-link" href="../llm-code-solver/">LLM Code Solver</a></li>
+          <li><a class="doc-link" href="../llm-code-generator/">LLM Code Generator</a></li>
+        </ul></li>
+      </ul></li>
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-embedding-the-vm" aria-label="Embedding the VM"></button><a class="doc-link" href="../embedding-the-vm/">Embedding the VM</a></div>
+      <ul id="tosi-nav-embedding-the-vm">
+        <li><a class="doc-link" href="../ajs-host/">Embedding the AJS VM</a></li>
+        <li><a class="doc-link" href="../ajs-capabilities/">Capabilities and Custom Atoms</a></li>
+        <li><a class="doc-link" href="../safe-eval/">Safe Eval</a></li>
+        <li><a class="doc-link" href="../ajs-sandbox/">The Sandbox</a></li>
+      </ul></li>
+      <li><a class="doc-link" href="../vm-budgets/">VM budgets: fuel, memory and boundary limits</a></li>
+      <li><a class="doc-link" href="../ajs-native-vm/">AJS Native VM (Rust → wasm): the planned 1.0 VM</a></li>
+      <li><a class="doc-link" href="../pattern/">Pattern: the planned replacement for regex in AJS</a></li>
+      <li><a class="doc-link" href="../universal-endpoint/">The universal endpoint: isomorphic atoms, one security model</a></li>
+      <li><a class="doc-link" href="../runtime/">seq (Sequence)</a></li>
+      <li><a class="doc-link" href="../ajs-llm-prompt/">AJS LLM System Prompt</a></li>
+      <li><a class="doc-link" href="../index/">Store Module</a></li>
+      <li><a class="doc-link" href="../patterns/">AJS Patterns</a></li>
+      <li><a class="doc-link" href="../interface/">Store Interface</a></li>
+      <li><a class="doc-link" href="../memory/">In-Memory Store</a></li>
+      <li><a class="doc-link" href="../indexeddb/">IndexedDB Store</a></li>
+      <li><a class="doc-link" href="../ajs-lean-spec/">A Lean 4 specification of the AJS VM</a></li>
+      <li><a class="doc-link" href="../CONTEXT/">The AJS VM: Technical Context</a></li>
+      <li><a class="doc-link" href="../DOCS-AJS/">The AJS Language</a></li>
+      <li><a class="doc-link" href="../ajs-atoms/">Atom Reference</a></li>
+      <li><a class="doc-link" href="../mlx-setup/">Local models with MLX</a></li>
+      <li><a class="doc-link" href="../lm-studio-setup/">Running a local model (LM Studio)</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-typescript-good-bad-ugly" aria-label="TypeScript: The Good, the Bad, and the Ugly"></button><a class="doc-link" href="../typescript-good-bad-ugly/">TypeScript: The Good, the Bad, and the Ugly</a></div>
+    <ul id="tosi-nav-typescript-good-bad-ugly">
+      <li><a class="doc-link" href="../tjs-vs-typescript/">TJS vs TypeScript vs JavaScript</a></li>
+      <li><a class="doc-link" href="../generic-dts-design/">Generic .d.ts Emission: Design Notes</a></li>
+      <li><a class="doc-link" href="../postmortem-ts-emitter/">Post-mortem: we spent nearly eight months testing TypeScript's compiler</a></li>
+    </ul></li>
+    <li class="nav-branch -open"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="true" aria-controls="tosi-nav-TJS-FOR-TS" aria-label="TJS for TypeScript Programmers"></button><a class="doc-link" href="../TJS-FOR-TS/">TJS for TypeScript Programmers</a></div>
+    <ul id="tosi-nav-TJS-FOR-TS">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-examples" aria-label="TypeScript Examples"></button><a class="doc-link" href="../ts-examples/">TypeScript Examples</a></div>
+      <ul id="tosi-nav-ts-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-intro" aria-label="Introduction"></button><a class="doc-link" href="../ts-intro/">Introduction</a></div>
+        <ul id="tosi-nav-ts-intro">
+          <li><a class="doc-link" href="../ts-hello-typescript/">Hello TypeScript</a></li>
+          <li><a class="doc-link" href="../ts-multiple-functions/">Multiple Functions</a></li>
+          <li><a class="doc-link" href="../ts-type-transformation/">Type Transformation</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-validation" aria-label="Validation"></button><a class="doc-link" href="../ts-validation/">Validation</a></div>
+        <ul id="tosi-nav-ts-validation">
+          <li><a class="doc-link" href="../ts-runtime-validation/">Runtime Validation</a></li>
+          <li><a class="doc-link" href="../ts-object-validation/">Object Validation</a></li>
+          <li><a class="doc-link" href="../ts-optional-parameters/">Optional Parameters</a></li>
+          <li><a class="doc-link" href="../ts-embedded-tests/">Embedded Tests</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-patterns" aria-label="Patterns"></button><a class="doc-link" href="../ts-patterns/">Patterns</a></div>
+        <ul id="tosi-nav-ts-patterns">
+          <li><a class="doc-link" href="../ts-array-operations/">Arrays: Checking Every Element</a></li>
+          <li><a class="doc-link" href="../ts-nested-objects/">Nested Objects</a></li>
+          <li><a class="doc-link" href="../ts-union-types/">Union Types</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-advanced" aria-label="Advanced"></button><a class="doc-link" href="../ts-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-ts-advanced">
+          <li><a class="doc-link" href="../ts-generic-functions/">Generic Functions</a></li>
+          <li><a class="doc-link" href="../ts-async-functions/">Async Functions</a></li>
+          <li><a class="doc-link" href="../ts-classes/">Classes</a></li>
+          <li><a class="doc-link" href="../ts-the-full-picture/">The Full Picture: an order handler end to end</a></li>
+        </ul></li>
+      </ul></li>
+      <li><a class="doc-link" href="../ts-converting-a-project/">Converting a TypeScript Project</a></li>
+      <li><a class="doc-link" href="../ts-json-boundary/">Validating JSON at the Boundary</a></li>
+      <li><a class="doc-link" href="../ts-publishing-a-library/">Publishing a TJS Library to TypeScript</a></li>
+      <li><a class="doc-link" href="../ts-from-zod/">Replacing Zod, io-ts and Ajv</a></li>
+      <li><a class="doc-link" href="../ts-build-and-tooling/">Build, CI and Editors</a></li>
+      <li><a class="doc-link current" href="../going-back/" aria-current="page">Going Back</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-the-tjs-language" aria-label="The TJS Language"></button><a class="doc-link" href="../the-tjs-language/">The TJS Language</a></div>
+    <ul id="tosi-nav-the-tjs-language">
+      <li><a class="doc-link" href="../why-tjs/">Why TJS</a></li>
+      <li><a class="doc-link" href="../declarations/">Declarations</a></li>
+      <li><a class="doc-link" href="../dictionary-defaults/">Dictionary Defaults</a></li>
+      <li><a class="doc-link" href="../type-identity/">Type identity: who answers "does this value satisfy this type?"</a></li>
+      <li><a class="doc-link" href="../runtime-fusion/">Runtime fusion: what may be shared between TJS modules, and what may not</a></li>
+      <li><a class="doc-link" href="../type-system-north-star/">North star: JSON-Schema + predicates as the single source of truth for types</a></li>
+      <li><a class="doc-link" href="../shared-runtime/">One runtime for many TJS libraries (proposed spike, after 1.0)</a></li>
+      <li><a class="doc-link" href="../predicate-source-format/">The $predicate Source Format</a></li>
+      <li><a class="doc-link" href="../function-predicate-design/">FunctionPredicate: Design Notes</a></li>
+      <li><a class="doc-link" href="../case-study-switch/">Case study: fixing switch</a></li>
+      <li><a class="doc-link" href="../types-by-example/">Types by Example</a></li>
+      <li><a class="doc-link" href="../parser-primitives/">Small parsers for the TJS preprocessor</a></li>
+      <li><a class="doc-link" href="../ambient-contracts/">Ambient Contracts — probe reality, derive verified predicate contracts</a></li>
+      <li><a class="doc-link" href="../native-engine-integration/">Native Engine Integration: TJS in V8 or JavaScriptCore</a></li>
+      <li><a class="doc-link" href="../classes-and-dispatch/">Classes and Dispatch</a></li>
+      <li><a class="doc-link" href="../safety-markers/">Safety and Validation</a></li>
+      <li><a class="doc-link" href="../defaults/">Dictionary Defaults</a></li>
+      <li><a class="doc-link" href="../equality/">Equality and the Footguns TJS Removes</a></li>
+      <li><a class="doc-link" href="../errors-as-values/">Errors as Values</a></li>
+      <li><a class="doc-link" href="../testing/">Testing</a></li>
+      <li><a class="doc-link" href="../modules-and-imports/">Modules and Imports</a></li>
+      <li><a class="doc-link" href="../inline-wasm/">Inline WebAssembly</a></li>
+      <li><a class="doc-link" href="../runtime-configuration/">The Runtime</a></li>
+      <li><a class="doc-link" href="../TJS-SYNTAX/">TJS Syntax Reference</a></li>
+      <li><a class="doc-link" href="../PRINCIPLES/">Design Principles &amp; Invariants</a></li>
+    </ul></li>
+    <li><a class="doc-link" href="../for-programmers/">For Programmers</a></li>
+    <li><a class="doc-link" href="../CHANGELOG/">Changelog</a></li>
+    <li><a class="doc-link" href="../PLAN/">TJS Roadmap</a></li>
+    <li><a class="doc-link" href="../ASSUMPTIONS/">Assumptions ledger</a></li>
+    <li><a class="doc-link" href="../MANIFESTO-BUILDER/">Applied Laziness: The "Zero-Infrastructure" Stack</a></li>
+    <li><a class="doc-link" href="../MANIFESTO-ENTERPRISE/">Governance: Safe Execution of Untrusted Logic</a></li>
+    <li><a class="doc-link" href="../benchmarks/">TJS Benchmarks</a></li>
+  </ul>
+  </nav>
+
+  </tosi-doc-system>
+  <script type="module" src="../hydrate-4tnhr4z5.js"></script>
+</body>
+</html>

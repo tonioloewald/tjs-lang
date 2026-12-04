@@ -1,0 +1,684 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script>
+    document.documentElement.classList.add('tosi-js')
+    document.addEventListener('click', function (e) {
+      if (customElements.get('tosi-doc-system')) return
+      var b = e.target.closest && e.target.closest('.doc-nav .nav-toggle')
+      if (!b) return
+      var open = b.closest('.nav-branch').classList.toggle('-open')
+      b.setAttribute('aria-expanded', String(open))
+    })
+    try {
+      var p = JSON.parse(localStorage.getItem('tosi-doc-system-prefs') || '{}')
+      var t = p.theme || 'system'
+      if (t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches))
+        document.documentElement.classList.add('darkmode')
+      if (p.highContrast) document.documentElement.classList.add('high-contrast')
+      if (p.style && /^[a-z-]+$/.test(p.style))
+        document.documentElement.classList.add('tosi-style-' + p.style)
+    } catch (e) {}
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="../doc-system.css?v=5c6405a5c87c" data-tosi-doc-system />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Aleo:ital,wght@0,100..900;1,100..900&amp;family=Spline+Sans+Mono:ital,wght@0,300..700;1,300..700&amp;display=swap" />
+  <title>When Things Go Wrong — tjs-lang</title>
+  <meta name="description" content="Every program goes wrong sometimes, and every programmer spends a good part of their time finding out why." />
+  <link rel="canonical" href="https://tjs.tosijs.net/when-things-go-wrong/" />
+  <link rel="alternate" type="text/markdown" href="index.md" title="When Things Go Wrong — tjs-lang (markdown)" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="tjs-lang" />
+  <meta property="og:title" content="When Things Go Wrong — tjs-lang" />
+  <meta property="og:description" content="Every program goes wrong sometimes, and every programmer spends a good part of their time finding out why." />
+  <meta property="og:url" content="https://tjs.tosijs.net/when-things-go-wrong/" />
+  <meta property="og:image" content="https://tjs.tosijs.net/tjs-lang-512.png" />
+  <meta property="og:image:width" content="512" />
+  <meta property="og:image:height" content="512" />
+  <meta property="og:image:alt" content="When Things Go Wrong — tjs-lang" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:image" content="https://tjs.tosijs.net/tjs-lang-512.png" />
+  <meta name="twitter:image:alt" content="When Things Go Wrong — tjs-lang" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"When Things Go Wrong","description":"Every program goes wrong sometimes, and every programmer spends a good part of their time finding out why.","url":"https://tjs.tosijs.net/when-things-go-wrong/","inLanguage":"en","image":"https://tjs.tosijs.net/tjs-lang-512.png","dateModified":"2026-11-10T18:21:36+02:00","author":{"@type":"Person","name":"Tonio Loewald"},"isPartOf":{"@type":"WebSite","name":"tjs-lang","url":"https://tjs.tosijs.net/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Learn to Program","item":"https://tjs.tosijs.net/learn-to-program/"},{"@type":"ListItem","position":2,"name":"When Things Go Wrong","item":"https://tjs.tosijs.net/when-things-go-wrong/"}]}</script>
+  <link rel="icon" href="../favicon.svg" />
+<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+<meta name="theme-color" content="#3ea9f5" />
+<style>.logo-mark{border-radius:6px;box-shadow:0 0 0 2px #fff}</style><script>globalThis.__TJS_LOCAL_BASE="/tjs/"</script><script>globalThis.__TOSI_EXAMPLE_POLICY="opt-in"</script><script>globalThis.__TOSI_DIALECTS=["ajs"]</script><script>globalThis.__TOSI_IMPORT_RESOLVER={"prefix":"/lib/","workerUrl":"/import-resolver-worker.js","reloadOnFirstInstall":false}</script>
+</head>
+<body>
+  <tosi-doc-system docs="../docs.json?v=c6ba1fae5700" config="{&quot;projectName&quot;:&quot;tjs-lang&quot;,&quot;projectLinks&quot;:{&quot;github&quot;:&quot;https://github.com/tonioloewald/tjs-lang&quot;,&quot;npm&quot;:&quot;https://www.npmjs.com/package/tjs-lang&quot;},&quot;logo&quot;:&quot;/favicon.svg&quot;,&quot;bookVolumes&quot;:&quot;/epub-volumes.json&quot;,&quot;ebooks&quot;:[{&quot;title&quot;:&quot;tjs-lang&quot;,&quot;url&quot;:&quot;/tjs-lang.epub&quot;},{&quot;title&quot;:&quot;AJS and Safe Eval&quot;,&quot;url&quot;:&quot;/tjs-lang-ajs.epub&quot;},{&quot;title&quot;:&quot;The TJS Programming Language&quot;,&quot;url&quot;:&quot;/tjs-lang-language.epub&quot;},{&quot;title&quot;:&quot;TypeScript: The Good, the Bad, and the Ugly&quot;,&quot;url&quot;:&quot;/tjs-lang-ts.epub&quot;}]}">
+  <article class="doc-content" data-doc="when-things-go-wrong.md">
+<!--{"parent": "learn-to-program.md", "order": 10}-->
+<!-- TODO review --><h1 id="when-things-go-wrong">When Things Go Wrong</h1>
+<p>Every program goes wrong sometimes, and every programmer spends a good part of their time
+finding out why. A mistake in a program is called a <strong>bug</strong>, and finding and fixing one is
+<strong>debugging</strong>. Writing bugs is not a sign that you are bad at programming. Experienced
+programmers write them all day; what makes them experienced is that they find them quickly,
+because they know where to look and what the computer is telling them.</p>
+<p>This chapter is about where to look: the ways a TJS program goes wrong, how to read what it
+tells you, how to handle mistakes on purpose, and a method for finding the ones nothing tells
+you about.</p>
+<h2 id="three-kinds-of-wrong">Three kinds of wrong</h2>
+<ol>
+<li><strong>The program does not make sense</strong>, so it cannot run: a missing brace, a word in a place
+where it cannot go. Any example on this page shows an error with a line number instead of
+running. You can edit the code in every example, so try it: delete the last <code>}</code> in one,
+read the message, then put the brace back. The line number is where the computer
+<em>noticed</em> the problem, which can be after the real mistake, so look at that line and the
+ones above it. A few mistakes of this kind, such as a misspelled name, are only noticed
+when the line that has them runs; they are near the end of the field guide below.</li>
+<li><strong>The program runs, and a value is not what it should be</strong>: a word where a number belongs,
+a list with something missing. TJS notices these, and most of this chapter is about them.</li>
+<li><strong>The program runs, nothing complains, and the answer is wrong.</strong> A tip calculator meant
+to work out 15% gives 51%; an average comes out a little too high. Nothing in the computer
+can know that 51% is not what you meant. Only a test can, which is why you have been
+writing them since Checking Your Work. The end of this chapter is about finding these.</li>
+</ol>
+<h2 id="errors-are-values">Errors are values</h2>
+<p>When a function is called with the wrong kind of value, TJS does not stop the program. The call
+gives back an <strong>error</strong>, a value that describes what went wrong:</p>
+<pre data-example-mode="inline" data-example-options="{&quot;view&quot;:&quot;code&quot;}"><code class="language-tjs">function double(n: 0) {
+  return n * 2
+}
+
+const result = double(&#39;ten&#39;)
+preview.append(result.message)
+
+test &#39;a wrong value gives back an error&#39; {
+  expect(result instanceof Error).toBe(true)
+  expect(result.message).toContain(&#39;Expected integer&#39;)
+  expect(result.message).toContain(&#39;double.n&#39;)
+  expect(result.message).toContain(&#39;got string&#39;)
+  expect(result.received).toBe(&#39;ten&#39;)
+}
+</code></pre>
+<p>The example shows this message:</p>
+<blockquote>
+<p>Expected integer for &#39;&lt;source&gt;:1:double.n&#39;, got string</p>
+</blockquote>
+<p>TJS has its own words for kinds of value: a piece of text is a <strong>string</strong>, and a whole number
+is an <strong>integer</strong>. Read the message from left to right. It says what was <strong>expected</strong> (an
+integer), <strong>where</strong> (the part in quotes), and what <strong>arrived</strong> (a string).</p>
+<p>The part in quotes is the address of the mistake, in three pieces separated by colons: where
+the code lives (<code>&lt;source&gt;</code> means this example&#39;s own code), the line where the function is
+written (line 1), and then the function&#39;s name and its parameter (<code>double.n</code>). Almost every
+mistake you meet will be a wrong value for some parameter, and the address takes you straight
+to it.</p>
+<p>An error has two parts you will use. <code>result.message</code> is the sentence you just read.
+<code>result.received</code> is the value that was refused: here, <code>&#39;ten&#39;</code>. When you are not sure what a
+function was given, <code>received</code> tells you.</p>
+<h2 id="a-field-guide-to-messages">A field guide to messages</h2>
+<p>Here are the messages you will see most often. Try each call at the console&#39;s prompt and
+compare what it says with the list below the example:</p>
+<pre data-example-mode="inline" data-example-options="{&quot;view&quot;:&quot;console&quot;}"><code class="language-tjs">function double(n: 0) {
+  return n * 2
+}
+
+function area(rect: { width: 0, height: 0 }) {
+  return rect.width * rect.height
+}
+
+function total(prices: [0.0]) {
+  let sum = 0
+  for (const price of prices) {
+    sum = sum + price
+  }
+  return sum
+}
+
+console.log(&#39;Try: double(2.5)   double()   area({ width: 3 })   total([1, &quot;two&quot;, 3])&#39;)
+
+test &#39;the messages in the field guide&#39; {
+  expect(double(2.5).message).toContain(&#39;got number&#39;)
+  expect(double().message).toContain(&#39;got undefined&#39;)
+  expect(area({ width: 3 }).message).toContain(&#39;area.rect.height&#39;)
+  expect(area({ width: 3 }).received).toEqual({ width: 3 })
+  expect(total([1, &#39;two&#39;, 3]).message).toContain(&#39;total.prices[1]&#39;)
+  expect(total([1, &#39;two&#39;, 3]).received).toEqual([1, &#39;two&#39;, 3])
+}
+</code></pre>
+<ul>
+<li><code>double(2.5)</code>: <strong>Expected integer for &#39;&lt;source&gt;:1:double.n&#39;, got number.</strong> Right kind
+of thing, wrong variety: 2.5 is a number, but not a whole one. Remember from Functions that
+the example <code>0</code> means whole numbers and <code>0.0</code> means any number. Either the caller should
+round it, or the function should take any number (<code>n: 0.0</code>).</li>
+<li><code>double()</code>: <strong>got undefined.</strong> Something was not given at all. Look for a call with too few
+values, or a name that was never set.</li>
+<li><code>area({ width: 3 })</code>: the address ends in <strong><code>area.rect.height</code></strong>. A part is missing, or
+misspelled. The path, read left to right, is the way into the value: the parameter <code>rect</code>,
+then its part <code>height</code>. Here <code>received</code> is the whole rectangle, <code>{ width: 3 }</code>, not the
+missing part: the mistake is that it was not a whole rectangle.</li>
+<li><code>total([1, &quot;two&quot;, 3])</code>: the address ends in <strong><code>total.prices[1]</code></strong>. One item in a list is
+wrong, and <code>[1]</code> says which: the second (lists count from 0, as in Lists). Here too
+<code>received</code> is the whole list, <code>[1, &quot;two&quot;, 3]</code>; the <code>[1]</code> in the message tells you which item
+to look at.</li>
+</ul>
+<h3 id="mistakes-that-stop-the-program">Mistakes that stop the program</h3>
+<p>Two messages are different. They come from the first kind of wrong, a program that does not
+make sense, noticed only when the line runs. These are the exception to &quot;TJS does not stop
+the program&quot;: there is no sensible value to give back, so the example stops and shows the
+message instead of a result.</p>
+<ul>
+<li><strong><code>… is not defined</code></strong> (in some browsers, <strong><code>Can&#39;t find variable</code></strong>): a name that does not
+exist. Nearly always a typo, <code>doubel(3)</code> for <code>double(3)</code>, or a name used outside the
+function it was made in (see Functions).</li>
+<li><strong><code>… is not a function</code></strong>: you put <code>( )</code> after something that is not a function, such as
+<code>preview.apend(…)</code> for <code>preview.append(…)</code>. The part before the <code>(</code> is misspelled, or is
+not what you think it is.</li>
+</ul>
+<p>Type <code>doubel(3)</code> at the console prompt above. At the prompt, the message appears in the
+console and the example carries on. To see an example stop, change <code>preview.append</code> to
+<code>preview.apend</code> in the code of the next example and run it, then change it back.</p>
+<h2 id="errors-pass-along">Errors pass along</h2>
+<p>A function whose parameters have examples, like <code>double(n: 0)</code>, checks every value it is
+given. The errors those checks make are TJS&#39;s own errors. If you hand one of them to another
+such function, it does not try to work with it: it gives the same error straight back. So the
+first mistake travels to the end, unchanged:</p>
+<pre data-example-mode="inline" data-example-options="{&quot;view&quot;:&quot;code&quot;}"><code class="language-tjs">function double(n: 0) {
+  return n * 2
+}
+
+const first = double(&#39;ten&#39;)
+const later = double(double(first))
+
+preview.append(later.message)
+
+test &#39;the first error reaches the end, unchanged&#39; {
+  expect(later).toBe(first)
+  expect(later.received).toBe(&#39;ten&#39;)
+}
+</code></pre>
+<p><code>later</code> is not a similar error: it is the very same one. That is what <code>toBe</code> checks. For an
+object, <code>toBe</code> asks &quot;is this the very same thing?&quot;, like <code>==</code> in Things with Parts, while
+<code>toEqual</code> asks &quot;does it have the same parts?&quot;. Nothing crashed, and the message is about the
+real mistake, <code>&#39;ten&#39;</code>, not about anything that happened after it. That is the point: in a long
+chain of steps, you see where it started.</p>
+<h2 id="checking-for-an-error">Checking for an error</h2>
+<p>When an error might come back, check for it before using the result, and decide what to show
+instead:</p>
+<pre data-example-mode="inline" data-example-options="{&quot;view&quot;:&quot;code&quot;}"><code class="language-tjs">function double(n: 0) {
+  return n * 2
+}
+
+function describe(value: 0.0) {
+  const result = double(value)
+  if (result instanceof Error) {
+    return &#39;That is not a whole number.&#39;
+  }
+  return `Double is ${result}.`
+}
+
+preview.append(describe(21), &#39; &#39;, describe(2.5))
+
+test &#39;describe handles both&#39; {
+  expect(describe(21)).toBe(&#39;Double is 42.&#39;)
+  expect(describe(2.5)).toBe(&#39;That is not a whole number.&#39;)
+}
+</code></pre>
+<p><code>describe</code> takes any number (<code>0.0</code>), so its own parameter check lets 2.5 through. <code>double</code>
+takes only whole numbers (<code>0</code>), so its parameter check refuses 2.5 and gives back an error.
+The <code>if</code> in <code>describe</code> sees that error and shows a sentence instead. <code>instanceof Error</code> asks
+&quot;is this an error?&quot;, the same check as in Checking Your Work.</p>
+<h2 id="making-your-own-errors">Making your own errors</h2>
+<p>Some mistakes are not about the kind of value but about what it means: dividing by zero, a date
+in the future, an empty name. Your function can report those too, by giving back an <code>Error</code> with
+a message of your own:</p>
+<pre data-example-mode="inline" data-example-options="{&quot;view&quot;:&quot;code&quot;}"><code class="language-tjs">function divide(a: 0.0, b: 0.0) {
+  if (b == 0) {
+    return Error(&#39;cannot divide by zero&#39;)
+  }
+  return a / b
+}
+
+const answer = divide(1, 0)
+preview.append(answer instanceof Error ? answer.message : `${answer}`)
+
+test &#39;divide reports its own mistake&#39; {
+  expect(divide(6, 3)).toBe(2)
+  expect(divide(1, 0) instanceof Error).toBe(true)
+  expect(divide(1, 0).message).toBe(&#39;cannot divide by zero&#39;)
+}
+</code></pre>
+<p>The line that shows the answer uses <code>? :</code> from Decisions: if <code>answer</code> is an error, show its
+message; otherwise show the answer.</p>
+<p>Whoever calls <code>divide</code> checks for the error, as in the last section. A good message says what
+went wrong in words the reader can act on: &quot;cannot divide by zero&quot;, not &quot;error 7&quot;.</p>
+<p>There is one difference between your errors and the ones TJS makes. Only TJS&#39;s own errors pass
+along by themselves; that is a rule to remember. Hand one of yours to a function that wants a
+number, and it is refused like any other wrong value. Your <code>Error</code> is an object, a thing with
+parts, so the new error says &quot;got object&quot;. Your error is not lost, though. The refusal keeps it
+as <code>received</code>:</p>
+<pre data-example-mode="inline" data-example-options="{&quot;view&quot;:&quot;code&quot;}"><code class="language-tjs">function divide(a: 0.0, b: 0.0) {
+  if (b == 0) {
+    return Error(&#39;cannot divide by zero&#39;)
+  }
+  return a / b
+}
+
+function double(n: 0) {
+  return n * 2
+}
+
+const mine = divide(1, 0)
+const refused = double(mine)
+
+preview.append(`${refused.message}, and inside it: ${refused.received.message}`)
+
+test &#39;your own error is refused, and kept as received&#39; {
+  expect(refused instanceof Error).toBe(true)
+  expect(refused == mine).toBe(false) // not the same error
+  expect(refused.message).toContain(&#39;got object&#39;)
+  expect(refused.received).toBe(mine)
+  expect(refused.received.message).toBe(&#39;cannot divide by zero&#39;)
+}
+</code></pre>
+<p>So the first mistake can still be found: it is one step in, at <code>refused.received</code>. Usually it
+is clearer to check for your error where it is made, as <code>describe</code> did, than to let it reach a
+function that will refuse it.</p>
+<h2 id="errors-nobody-looked-at">Errors nobody looked at</h2>
+<p>Because errors are values, it is possible to get one and ignore it. The program carries on,
+the error is never shown, and something later is quietly missing. TJS guards against this by
+keeping a notebook: every time one of its checks refuses a value, it writes the error down,
+whether or not anyone looks at the error that was given back. You read the notebook through
+<code>__tjs</code>, TJS&#39;s own toolbox, which every example can use without setting anything up.</p>
+<pre data-example-mode="inline" data-example-options="{&quot;view&quot;:&quot;code&quot;}"><code class="language-tjs">function double(n: 0) {
+  return n * 2
+}
+
+__tjs.clearErrors()
+
+double(4)
+double(&#39;four&#39;) // the answer is ignored: nobody sees the error
+double(4.5) // and again
+
+const missed = __tjs.errors()
+
+preview.append(`${missed.length} refused calls. The first: ${missed[0].message}`)
+
+test &#39;refused calls are remembered even when ignored&#39; {
+  expect(missed.length).toBe(2)
+  expect(missed[0].received).toBe(&#39;four&#39;)
+}
+</code></pre>
+<p><code>__tjs.clearErrors()</code> empties the notebook, so you only see what happens after it.
+<code>__tjs.errors()</code> gives back the list of written-down errors, oldest first and newest last.
+When a program misbehaves and you cannot see why, look here first: a refused call you never
+checked is a very common cause. At any example&#39;s console, type <code>__tjs.errors()</code> to see them.</p>
+<p>The notebook keeps TJS&#39;s refusals only. An <code>Error</code> your own function gives back, like
+<code>divide</code>&#39;s, is not in it until something refuses it. And an error that passes along is noted
+once, where it started, not again at every step.</p>
+<h2 id="looking-inside-a-program">Looking inside a program</h2>
+<p>When a program gives a wrong answer and there is no error, look at what it is doing.
+<code>console.log</code> prints any values you give it, separated by spaces, as the program runs. This
+<code>average</code> has a bug: the average of 2, 4 and 9 should be 5, and it is not.</p>
+<pre data-example-mode="inline" data-example-options="{&quot;view&quot;:&quot;console&quot;}"><code class="language-tjs">function average(numbers: [0.0]) {
+  let total = numbers[0]
+  for (const n of numbers) {
+    total = total + n
+    console.log(&#39;after&#39;, n, &#39;the total is&#39;, total)
+  }
+  return total / numbers.length
+}
+
+console.log(&#39;average:&#39;, average([2, 4, 9]))
+</code></pre>
+<p>Each line shows the program&#39;s state at one moment. The first line already says &quot;after 2 the
+total is 4&quot;, where it should be 2. When a line stops matching what you expected, the mistake
+is in the step that made it, or just before it. Here nothing came before the first round but
+the starting value: <code>total</code> started at the first number, so that number is added twice.
+Change <code>numbers[0]</code> to <code>0</code> and the lines read 2, 6 and 15, and the average is 5.</p>
+<p>When you have found a mistake, write a test that would have caught it, then fix it: the test
+makes sure it stays fixed.</p>
+<h2 id="a-method-for-finding-bugs">A method for finding bugs</h2>
+<p>When an answer is wrong and you do not know why, guessing and changing things at random is
+the slow way. This is the fast way:</p>
+<ol>
+<li><strong>Make it happen on purpose.</strong> Find the smallest call that gives the wrong answer. A bug
+you can reproduce is half fixed.</li>
+<li><strong>Write it down as a failing test.</strong> Say what the answer should be. Now the computer will
+tell you when you have fixed it, and will keep telling you if it ever comes back.</li>
+<li><strong>Look inside.</strong> Use <code>console.log</code>, the console prompt, or <code>__tjs.errors()</code> to see the
+values as the program runs. Find the first step where a value is not what you expected.
+The bug is at that step, or just before it.</li>
+<li><strong>Fix that, and only that.</strong> Then run every test, not only the new one.</li>
+</ol>
+<p>Here is a bug that shows the whole method. This function is meant to give back the last item
+in a list:</p>
+<pre data-example-mode="inline" data-example-options="{&quot;view&quot;:&quot;console&quot;}"><code class="language-tjs">function lastItem(items: [&#39;&#39;]) {
+  return items[items.length]
+}
+
+console.log(&#39;the last item is&#39;, lastItem([&#39;a&#39;, &#39;b&#39;, &#39;c&#39;]))
+</code></pre>
+<p>Follow the steps in that example:</p>
+<ol>
+<li><p><code>lastItem([&#39;a&#39;, &#39;b&#39;, &#39;c&#39;])</code> should be <code>&#39;c&#39;</code>, and the console shows <code>undefined</code>.</p>
+</li>
+<li><p>Add a test to the example&#39;s code and run it, and watch it fail:</p>
+<pre><code class="language-text" data-highlighted>test 'the last item' {
+  expect(lastItem(['a', 'b', 'c'])).toBe('c')
+}
+</code></pre>
+</li>
+<li><p>At the console prompt, ask for <code>[&#39;a&#39;, &#39;b&#39;, &#39;c&#39;].length</code>. It is 3. And
+<code>[&#39;a&#39;, &#39;b&#39;, &#39;c&#39;][3]</code>? <code>undefined</code>: the items are numbered 0, 1 and 2, so there is no
+item 3. The last item is at <code>length - 1</code>.</p>
+</li>
+<li><p>Fix that one line, and run the tests again:</p>
+</li>
+</ol>
+<pre data-example-mode="inline" data-example-options="{&quot;view&quot;:&quot;code&quot;}"><code class="language-tjs">function lastItem(items: [&#39;&#39;]) {
+  return items[items.length - 1]
+}
+
+preview.append(lastItem([&#39;a&#39;, &#39;b&#39;, &#39;c&#39;]))
+
+test &#39;the last item&#39; {
+  expect(lastItem([&#39;a&#39;, &#39;b&#39;, &#39;c&#39;])).toBe(&#39;c&#39;)
+  expect(lastItem([&#39;only&#39;])).toBe(&#39;only&#39;)
+}
+</code></pre>
+<p>This is the off-by-one mistake from Repetition (counting one too far or one too few), made with
+a position instead of a loop. The tests check the edges, where off-by-one mistakes live: the
+last item, and a list whose first item is also its last.</p>
+<h2 id="try-it">Try it</h2>
+<p><code>average([])</code> (the fixed one) divides 0 by 0 and gives <code>NaN</code>, which means &quot;not a number&quot;.
+Change <code>average</code> so that an empty list gives back an <code>Error</code> saying so, and write the tests
+first: one for a normal list, one for a list of one number, and one for the empty list.</p>
+<p>More to try:</p>
+<ul>
+<li><code>lastItem([])</code> gives <code>undefined</code>. Decide what it should give instead (an <code>Error</code>, perhaps),
+write the test, and make it pass.</li>
+<li>Write <code>safeDouble(n: 0.0)</code> that calls <code>double</code>, and gives back the answer if there is one,
+or the string <code>&#39;not a whole number&#39;</code> if <code>double</code> gave back an error. Test both. Then check
+with <code>__tjs.errors()</code> that the refusal was still written down, even though <code>safeDouble</code>
+handled it and nobody saw the error.</li>
+<li>This function is meant to count the vowels in a word, but <code>countVowels(&#39;banana&#39;)</code> gives 0.
+Find the bug with the method above. (Hint: put a <code>console.log</code> inside the loop. How many
+times does it print?)</li>
+</ul>
+<pre data-example-mode="inline" data-example-options="{&quot;view&quot;:&quot;console&quot;}"><code class="language-tjs">function countVowels(word: &#39;&#39;) {
+  let count = 0
+  for (const letter of word) {
+    if (&#39;aeiou&#39;.includes(letter)) {
+      count = count + 1
+    }
+    return count
+  }
+}
+
+console.log(&#39;vowels in banana:&#39;, countVowels(&#39;banana&#39;))
+</code></pre>
+<p>Work them here:</p>
+<pre data-example-mode="inline" data-example-options="{&quot;view&quot;:&quot;code&quot;}"><code class="language-tjs">// Your code here. Show results with preview.append(…), check them with a
+// test block, then press the refresh button (or ⌘S / Ctrl+S) to run it.
+</code></pre>
+
+<p class="doc-continue"><a href="../things-that-take-time/" rel="next"><tosi-localized>Continue</tosi-localized>: Things That Take Time <span aria-hidden="true">→</span></a></p>
+  </article>
+  <nav class="doc-nav" aria-label="Documentation">
+  <ul>
+    <li><a class="doc-link" href="../">TJS Platform</a></li>
+    <li class="nav-branch -open"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="true" aria-controls="tosi-nav-learn-to-program" aria-label="Learn to Program"></button><a class="doc-link" href="../learn-to-program/">Learn to Program</a></div>
+    <ul id="tosi-nav-learn-to-program">
+      <li><a class="doc-link" href="../how-this-book-works/">How This Book Works</a></li>
+      <li><a class="doc-link" href="../hello-screen/">Hello, Screen</a></li>
+      <li><a class="doc-link" href="../values-and-names/">Values and Names</a></li>
+      <li><a class="doc-link" href="../functions/">Functions</a></li>
+      <li><a class="doc-link" href="../checking-your-work/">Checking Your Work</a></li>
+      <li><a class="doc-link" href="../decisions/">Decisions</a></li>
+      <li><a class="doc-link" href="../repetition/">Repetition</a></li>
+      <li><a class="doc-link" href="../lists/">Lists</a></li>
+      <li><a class="doc-link" href="../things-with-parts/">Things with Parts</a></li>
+      <li><a class="doc-link" href="../responding-to-the-reader/">Responding to the Reader</a></li>
+      <li><a class="doc-link current" href="../when-things-go-wrong/" aria-current="page">When Things Go Wrong</a></li>
+      <li><a class="doc-link" href="../things-that-take-time/">Things That Take Time</a></li>
+      <li><a class="doc-link" href="../a-calculator/">A Calculator</a></li>
+      <li><a class="doc-link" href="../recursion/">Recursion</a></li>
+      <li><a class="doc-link" href="../time-and-events/">Time and Events</a></li>
+      <li><a class="doc-link" href="../tetris/">Tetris</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs" aria-label="TJS: Typed JavaScript"></button><a class="doc-link" href="../tjs/">TJS: Typed JavaScript</a></div>
+    <ul id="tosi-nav-tjs">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-examples" aria-label="TJS Interactive Examples"></button><a class="doc-link" href="../tjs-examples/">TJS Interactive Examples</a></div>
+      <ul id="tosi-nav-tjs-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-featured" aria-label="Featured"></button><a class="doc-link" href="../tjs-featured/">Featured</a></div>
+        <ul id="tosi-nav-tjs-featured">
+          <li><a class="doc-link" href="../wasm-starfield/">Starfield</a></li>
+          <li><a class="doc-link" href="../tjs-grammar-demo/">TJS Grammar Reference</a></li>
+          <li><a class="doc-link" href="../wasm-vector-search/">Vector Search Benchmark</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-basics" aria-label="Basics"></button><a class="doc-link" href="../tjs-basics/">Basics</a></div>
+        <ul id="tosi-nav-tjs-basics">
+          <li><a class="doc-link" href="../hello-tjs/">Hello TJS</a></li>
+          <li><a class="doc-link" href="../required-vs-optional/">Required vs Optional</a></li>
+          <li><a class="doc-link" href="../object-types/">Object Types</a></li>
+          <li><a class="doc-link" href="../array-types/">Array Types</a></li>
+          <li><a class="doc-link" href="../given-dispatch/">Control Flow: given</a></li>
+          <li><a class="doc-link" href="../dictionary-defaults-example/">Dictionary Defaults</a></li>
+          <li><a class="doc-link" href="../const-and-bang/">const! and Bang Access</a></li>
+          <li><a class="doc-link" href="../honest-equality/">Honest Equality</a></li>
+          <li><a class="doc-link" href="../polymorphic-functions/">Polymorphic Functions</a></li>
+          <li><a class="doc-link" href="../js-footgun-fixes/">JS Footgun Fixes</a></li>
+          <li><a class="doc-link" href="../polymorphic-constructors/">Polymorphic Constructors</a></li>
+          <li><a class="doc-link" href="../safety-validation/">Safety &amp; Validation</a></li>
+          <li><a class="doc-link" href="../better-classes/">Better Classes</a></li>
+          <li><a class="doc-link" href="../local-extensions/">Local Class Extensions</a></li>
+          <li><a class="doc-link" href="../safer-code/">What .tjs Refuses</a></li>
+          <li><a class="doc-link" href="../built-in-types/">Built-in Types and Dates</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-patterns" aria-label="Patterns"></button><a class="doc-link" href="../tjs-patterns/">Patterns</a></div>
+        <ul id="tosi-nav-tjs-patterns">
+          <li><a class="doc-link" href="../running-tjs/">Running TJS: Files, the CLI and Bundlers</a></li>
+          <li><a class="doc-link" href="../higher-order-functions/">Higher-Order Functions</a></li>
+          <li><a class="doc-link" href="../async-functions/">Async Functions</a></li>
+          <li><a class="doc-link" href="../error-handling/">Error Handling</a></li>
+          <li><a class="doc-link" href="../error-history/">Flight Recorder</a></li>
+          <li><a class="doc-link" href="../schema-validation/">Types at Runtime</a></li>
+          <li><a class="doc-link" href="../date-formatting-with-import/">Date Formatting (with import)</a></li>
+          <li><a class="doc-link" href="../local-module-imports/">Local Module Imports</a></li>
+          <li><a class="doc-link" href="../lodash-utilities-with-import/">Lodash Utilities (with import)</a></li>
+          <li><a class="doc-link" href="../wasm-basics/">Inline WASM</a></li>
+          <li><a class="doc-link" href="../wasm-simd/">WASM SIMD</a></li>
+          <li><a class="doc-link" href="../wasm-memory/">WASM Memory</a></li>
+          <li><a class="doc-link" href="../wasm-functions/">WASM Functions (reusable kernels)</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-advanced" aria-label="Advanced"></button><a class="doc-link" href="../tjs-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-tjs-advanced">
+          <li><a class="doc-link" href="../the-universal-endpoint/">The Universal Endpoint</a></li>
+          <li><a class="doc-link" href="../inline-tests-test-private-functions/">Inline Tests: Test Private Functions</a></li>
+          <li><a class="doc-link" href="../predicate-types/">Predicate Types</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-fullstack" aria-label="Full Stack"></button><a class="doc-link" href="../tjs-fullstack/">Full Stack</a></div>
+        <ul id="tosi-nav-tjs-fullstack">
+          <li><a class="doc-link" href="../full-stack-demo-user-service/">Full-Stack Demo: User Service</a></li>
+          <li><a class="doc-link" href="../full-stack-demo-client-app/">Full-Stack Demo: Client App</a></li>
+          <li><a class="doc-link" href="../full-stack-demo-todo-api/">Full-Stack Demo: Todo API</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-unbundled" aria-label="Unbundled"></button><a class="doc-link" href="../tjs-unbundled/">Unbundled</a></div>
+        <ul id="tosi-nav-tjs-unbundled">
+          <li><a class="doc-link" href="../react-todo-comparison/">React Todo (Comparison)</a></li>
+          <li><a class="doc-link" href="../tosijs-todo/">tosijs Todo App</a></li>
+          <li><a class="doc-link" href="../cdn-hints/">CDN Hints (overriding the default)</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-wasmlib" aria-label="WASM Libraries"></button><a class="doc-link" href="../tjs-wasmlib/">WASM Libraries</a></div>
+        <ul id="tosi-nav-tjs-wasmlib">
+          <li><a class="doc-link" href="../wasm-library-author/">WASM Library: SIMD Linalg</a></li>
+          <li><a class="doc-link" href="../wasm-library-consumer/">Using a WASM Library</a></li>
+        </ul></li>
+      </ul></li>
+      <li><a class="doc-link" href="../DOCS-TJS/">TJS: Typed JavaScript</a></li>
+      <li><a class="doc-link" href="../TJS-FOR-JS/">TJS for JavaScript Programmers</a></li>
+      <li><a class="doc-link" href="../footguns/">JS Footguns That TJS Quietly Fixes</a></li>
+      <li><a class="doc-link" href="../DOCS-WASM/">WASM in TJS</a></li>
+      <li><a class="doc-link" href="../WASM-QUICKSTART/">WASM Quick Start</a></li>
+      <li><a class="doc-link" href="../playground-imports/">Import Resolver</a></li>
+      <li><a class="doc-link" href="../tosijs-schema/">Context: Working with tosijs-schema</a></li>
+      <li><a class="doc-link" href="../performance/">TJS Performance Guide</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs" aria-label="AJS: Code That Travels to Data"></button><a class="doc-link" href="../ajs/">AJS: Code That Travels to Data</a></div>
+    <ul id="tosi-nav-ajs">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-writing-agents" aria-label="Writing Agents"></button><a class="doc-link" href="../writing-agents/">Writing Agents</a></div>
+      <ul id="tosi-nav-writing-agents">
+        <li><a class="doc-link" href="../ajs-first-agent/">A First Agent</a></li>
+        <li><a class="doc-link" href="../ajs-values/">Values and Expressions</a></li>
+        <li><a class="doc-link" href="../ajs-calling-atoms/">Calling Atoms</a></li>
+        <li><a class="doc-link" href="../ajs-control-flow/">Decisions, Loops and Helpers</a></li>
+        <li><a class="doc-link" href="../ajs-errors/">When Things Fail</a></li>
+        <li><a class="doc-link" href="../ajs-contracts/">Contracts</a></li>
+        <li><a class="doc-link" href="../ajs-limits/">Limits</a></li>
+      </ul></li>
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-examples" aria-label="AJS Examples"></button><a class="doc-link" href="../ajs-examples/">AJS Examples</a></div>
+      <ul id="tosi-nav-ajs-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-featured" aria-label="Start Here: Two AJS Examples"></button><a class="doc-link" href="../ajs-featured/">Start Here: Two AJS Examples</a></div>
+        <ul id="tosi-nav-ajs-featured">
+          <li><a class="doc-link" href="../llm-api-data/">LLM + API Data</a></li>
+          <li><a class="doc-link" href="../fuel-limits/">Fuel Limits</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-basics" aria-label="Basics"></button><a class="doc-link" href="../ajs-basics/">Basics</a></div>
+        <ul id="tosi-nav-ajs-basics">
+          <li><a class="doc-link" href="../hello-world/">Hello World</a></li>
+          <li><a class="doc-link" href="../math-operations/">Math Operations</a></li>
+          <li><a class="doc-link" href="../conditional-logic/">Conditional Logic</a></li>
+          <li><a class="doc-link" href="../loop-filter/">Loop &amp; Filter</a></li>
+          <li><a class="doc-link" href="../string-processing/">String Processing</a></li>
+          <li><a class="doc-link" href="../json-processing/">JSON Processing</a></li>
+          <li><a class="doc-link" href="../ajs-error-handling/">Error Handling</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-api" aria-label="Agents that call APIs"></button><a class="doc-link" href="../ajs-api/">Agents that call APIs</a></div>
+        <ul id="tosi-nav-ajs-api">
+          <li><a class="doc-link" href="../weather-api/">Weather API</a></li>
+          <li><a class="doc-link" href="../itunes-search/">iTunes Search</a></li>
+          <li><a class="doc-link" href="../github-repos/">GitHub Repos</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-llm" aria-label="LLMs"></button><a class="doc-link" href="../ajs-llm/">LLMs</a></div>
+        <ul id="tosi-nav-ajs-llm">
+          <li><a class="doc-link" href="../llm-chat/">LLM Chat</a></li>
+          <li><a class="doc-link" href="../llm-summarizer/">LLM Summarizer</a></li>
+          <li><a class="doc-link" href="../llm-structured-output/">LLM Structured Output</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-advanced" aria-label="Advanced"></button><a class="doc-link" href="../ajs-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-ajs-advanced">
+          <li><a class="doc-link" href="../llm-with-tool/">LLM with Tool</a></li>
+          <li><a class="doc-link" href="../multi-agent-pipeline/">Multi-Agent Pipeline</a></li>
+          <li><a class="doc-link" href="../vision-ocr/">Vision: OCR</a></li>
+          <li><a class="doc-link" href="../vision-classification/">Vision: Classification</a></li>
+          <li><a class="doc-link" href="../llm-code-solver/">LLM Code Solver</a></li>
+          <li><a class="doc-link" href="../llm-code-generator/">LLM Code Generator</a></li>
+        </ul></li>
+      </ul></li>
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-embedding-the-vm" aria-label="Embedding the VM"></button><a class="doc-link" href="../embedding-the-vm/">Embedding the VM</a></div>
+      <ul id="tosi-nav-embedding-the-vm">
+        <li><a class="doc-link" href="../ajs-host/">Embedding the AJS VM</a></li>
+        <li><a class="doc-link" href="../ajs-capabilities/">Capabilities and Custom Atoms</a></li>
+        <li><a class="doc-link" href="../safe-eval/">Safe Eval</a></li>
+        <li><a class="doc-link" href="../ajs-sandbox/">The Sandbox</a></li>
+      </ul></li>
+      <li><a class="doc-link" href="../vm-budgets/">VM budgets: fuel, memory and boundary limits</a></li>
+      <li><a class="doc-link" href="../ajs-native-vm/">AJS Native VM (Rust → wasm): the planned 1.0 VM</a></li>
+      <li><a class="doc-link" href="../pattern/">Pattern: the planned replacement for regex in AJS</a></li>
+      <li><a class="doc-link" href="../universal-endpoint/">The universal endpoint: isomorphic atoms, one security model</a></li>
+      <li><a class="doc-link" href="../runtime/">seq (Sequence)</a></li>
+      <li><a class="doc-link" href="../ajs-llm-prompt/">AJS LLM System Prompt</a></li>
+      <li><a class="doc-link" href="../index/">Store Module</a></li>
+      <li><a class="doc-link" href="../patterns/">AJS Patterns</a></li>
+      <li><a class="doc-link" href="../interface/">Store Interface</a></li>
+      <li><a class="doc-link" href="../memory/">In-Memory Store</a></li>
+      <li><a class="doc-link" href="../indexeddb/">IndexedDB Store</a></li>
+      <li><a class="doc-link" href="../ajs-lean-spec/">A Lean 4 specification of the AJS VM</a></li>
+      <li><a class="doc-link" href="../CONTEXT/">The AJS VM: Technical Context</a></li>
+      <li><a class="doc-link" href="../DOCS-AJS/">The AJS Language</a></li>
+      <li><a class="doc-link" href="../ajs-atoms/">Atom Reference</a></li>
+      <li><a class="doc-link" href="../mlx-setup/">Local models with MLX</a></li>
+      <li><a class="doc-link" href="../lm-studio-setup/">Running a local model (LM Studio)</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-typescript-good-bad-ugly" aria-label="TypeScript: The Good, the Bad, and the Ugly"></button><a class="doc-link" href="../typescript-good-bad-ugly/">TypeScript: The Good, the Bad, and the Ugly</a></div>
+    <ul id="tosi-nav-typescript-good-bad-ugly">
+      <li><a class="doc-link" href="../tjs-vs-typescript/">TJS vs TypeScript vs JavaScript</a></li>
+      <li><a class="doc-link" href="../generic-dts-design/">Generic .d.ts Emission: Design Notes</a></li>
+      <li><a class="doc-link" href="../postmortem-ts-emitter/">Post-mortem: we spent nearly eight months testing TypeScript's compiler</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-TJS-FOR-TS" aria-label="TJS for TypeScript Programmers"></button><a class="doc-link" href="../TJS-FOR-TS/">TJS for TypeScript Programmers</a></div>
+    <ul id="tosi-nav-TJS-FOR-TS">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-examples" aria-label="TypeScript Examples"></button><a class="doc-link" href="../ts-examples/">TypeScript Examples</a></div>
+      <ul id="tosi-nav-ts-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-intro" aria-label="Introduction"></button><a class="doc-link" href="../ts-intro/">Introduction</a></div>
+        <ul id="tosi-nav-ts-intro">
+          <li><a class="doc-link" href="../ts-hello-typescript/">Hello TypeScript</a></li>
+          <li><a class="doc-link" href="../ts-multiple-functions/">Multiple Functions</a></li>
+          <li><a class="doc-link" href="../ts-type-transformation/">Type Transformation</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-validation" aria-label="Validation"></button><a class="doc-link" href="../ts-validation/">Validation</a></div>
+        <ul id="tosi-nav-ts-validation">
+          <li><a class="doc-link" href="../ts-runtime-validation/">Runtime Validation</a></li>
+          <li><a class="doc-link" href="../ts-object-validation/">Object Validation</a></li>
+          <li><a class="doc-link" href="../ts-optional-parameters/">Optional Parameters</a></li>
+          <li><a class="doc-link" href="../ts-embedded-tests/">Embedded Tests</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-patterns" aria-label="Patterns"></button><a class="doc-link" href="../ts-patterns/">Patterns</a></div>
+        <ul id="tosi-nav-ts-patterns">
+          <li><a class="doc-link" href="../ts-array-operations/">Arrays: Checking Every Element</a></li>
+          <li><a class="doc-link" href="../ts-nested-objects/">Nested Objects</a></li>
+          <li><a class="doc-link" href="../ts-union-types/">Union Types</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-advanced" aria-label="Advanced"></button><a class="doc-link" href="../ts-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-ts-advanced">
+          <li><a class="doc-link" href="../ts-generic-functions/">Generic Functions</a></li>
+          <li><a class="doc-link" href="../ts-async-functions/">Async Functions</a></li>
+          <li><a class="doc-link" href="../ts-classes/">Classes</a></li>
+          <li><a class="doc-link" href="../ts-the-full-picture/">The Full Picture: an order handler end to end</a></li>
+        </ul></li>
+      </ul></li>
+      <li><a class="doc-link" href="../ts-converting-a-project/">Converting a TypeScript Project</a></li>
+      <li><a class="doc-link" href="../ts-json-boundary/">Validating JSON at the Boundary</a></li>
+      <li><a class="doc-link" href="../ts-publishing-a-library/">Publishing a TJS Library to TypeScript</a></li>
+      <li><a class="doc-link" href="../ts-from-zod/">Replacing Zod, io-ts and Ajv</a></li>
+      <li><a class="doc-link" href="../ts-build-and-tooling/">Build, CI and Editors</a></li>
+      <li><a class="doc-link" href="../going-back/">Going Back</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-the-tjs-language" aria-label="The TJS Language"></button><a class="doc-link" href="../the-tjs-language/">The TJS Language</a></div>
+    <ul id="tosi-nav-the-tjs-language">
+      <li><a class="doc-link" href="../why-tjs/">Why TJS</a></li>
+      <li><a class="doc-link" href="../declarations/">Declarations</a></li>
+      <li><a class="doc-link" href="../dictionary-defaults/">Dictionary Defaults</a></li>
+      <li><a class="doc-link" href="../type-identity/">Type identity: who answers "does this value satisfy this type?"</a></li>
+      <li><a class="doc-link" href="../runtime-fusion/">Runtime fusion: what may be shared between TJS modules, and what may not</a></li>
+      <li><a class="doc-link" href="../type-system-north-star/">North star: JSON-Schema + predicates as the single source of truth for types</a></li>
+      <li><a class="doc-link" href="../shared-runtime/">One runtime for many TJS libraries (proposed spike, after 1.0)</a></li>
+      <li><a class="doc-link" href="../predicate-source-format/">The $predicate Source Format</a></li>
+      <li><a class="doc-link" href="../function-predicate-design/">FunctionPredicate: Design Notes</a></li>
+      <li><a class="doc-link" href="../case-study-switch/">Case study: fixing switch</a></li>
+      <li><a class="doc-link" href="../types-by-example/">Types by Example</a></li>
+      <li><a class="doc-link" href="../parser-primitives/">Small parsers for the TJS preprocessor</a></li>
+      <li><a class="doc-link" href="../ambient-contracts/">Ambient Contracts — probe reality, derive verified predicate contracts</a></li>
+      <li><a class="doc-link" href="../native-engine-integration/">Native Engine Integration: TJS in V8 or JavaScriptCore</a></li>
+      <li><a class="doc-link" href="../classes-and-dispatch/">Classes and Dispatch</a></li>
+      <li><a class="doc-link" href="../safety-markers/">Safety and Validation</a></li>
+      <li><a class="doc-link" href="../defaults/">Dictionary Defaults</a></li>
+      <li><a class="doc-link" href="../equality/">Equality and the Footguns TJS Removes</a></li>
+      <li><a class="doc-link" href="../errors-as-values/">Errors as Values</a></li>
+      <li><a class="doc-link" href="../testing/">Testing</a></li>
+      <li><a class="doc-link" href="../modules-and-imports/">Modules and Imports</a></li>
+      <li><a class="doc-link" href="../inline-wasm/">Inline WebAssembly</a></li>
+      <li><a class="doc-link" href="../runtime-configuration/">The Runtime</a></li>
+      <li><a class="doc-link" href="../TJS-SYNTAX/">TJS Syntax Reference</a></li>
+      <li><a class="doc-link" href="../PRINCIPLES/">Design Principles &amp; Invariants</a></li>
+    </ul></li>
+    <li><a class="doc-link" href="../for-programmers/">For Programmers</a></li>
+    <li><a class="doc-link" href="../CHANGELOG/">Changelog</a></li>
+    <li><a class="doc-link" href="../PLAN/">TJS Roadmap</a></li>
+    <li><a class="doc-link" href="../ASSUMPTIONS/">Assumptions ledger</a></li>
+    <li><a class="doc-link" href="../MANIFESTO-BUILDER/">Applied Laziness: The "Zero-Infrastructure" Stack</a></li>
+    <li><a class="doc-link" href="../MANIFESTO-ENTERPRISE/">Governance: Safe Execution of Untrusted Logic</a></li>
+    <li><a class="doc-link" href="../benchmarks/">TJS Benchmarks</a></li>
+  </ul>
+  </nav>
+
+  </tosi-doc-system>
+  <script type="module" src="../hydrate-4tnhr4z5.js"></script>
+</body>
+</html>

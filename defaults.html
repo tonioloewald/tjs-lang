@@ -1,0 +1,706 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script>
+    document.documentElement.classList.add('tosi-js')
+    document.addEventListener('click', function (e) {
+      if (customElements.get('tosi-doc-system')) return
+      var b = e.target.closest && e.target.closest('.doc-nav .nav-toggle')
+      if (!b) return
+      var open = b.closest('.nav-branch').classList.toggle('-open')
+      b.setAttribute('aria-expanded', String(open))
+    })
+    try {
+      var p = JSON.parse(localStorage.getItem('tosi-doc-system-prefs') || '{}')
+      var t = p.theme || 'system'
+      if (t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches))
+        document.documentElement.classList.add('darkmode')
+      if (p.highContrast) document.documentElement.classList.add('high-contrast')
+      if (p.style && /^[a-z-]+$/.test(p.style))
+        document.documentElement.classList.add('tosi-style-' + p.style)
+    } catch (e) {}
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="doc-system.css?v=5c6405a5c87c" data-tosi-doc-system />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Aleo:ital,wght@0,100..900;1,100..900&amp;family=Spline+Sans+Mono:ital,wght@0,300..700;1,300..700&amp;display=swap" />
+  <title>Dictionary Defaults — tjs-lang</title>
+  <meta name="description" content="If you write JavaScript, you have written a function that takes an options object, given it a default, and then watched a caller lose most of that default…" />
+  <link rel="canonical" href="https://tjs.tosijs.net/defaults/" />
+  <link rel="alternate" type="text/markdown" href="index.md" title="Dictionary Defaults — tjs-lang (markdown)" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="tjs-lang" />
+  <meta property="og:title" content="Dictionary Defaults — tjs-lang" />
+  <meta property="og:description" content="If you write JavaScript, you have written a function that takes an options object, given it a default, and then watched a caller lose most of that default…" />
+  <meta property="og:url" content="https://tjs.tosijs.net/defaults/" />
+  <meta property="og:image" content="https://tjs.tosijs.net/tjs-lang-512.png" />
+  <meta property="og:image:width" content="512" />
+  <meta property="og:image:height" content="512" />
+  <meta property="og:image:alt" content="Dictionary Defaults — tjs-lang" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:image" content="https://tjs.tosijs.net/tjs-lang-512.png" />
+  <meta name="twitter:image:alt" content="Dictionary Defaults — tjs-lang" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Dictionary Defaults","description":"If you write JavaScript, you have written a function that takes an options object, given it a default, and then watched a caller lose most of that default…","url":"https://tjs.tosijs.net/defaults/","inLanguage":"en","image":"https://tjs.tosijs.net/tjs-lang-512.png","dateModified":"2026-11-14T11:51:23+02:00","author":{"@type":"Person","name":"Tonio Loewald"},"isPartOf":{"@type":"WebSite","name":"tjs-lang","url":"https://tjs.tosijs.net/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"The TJS Language","item":"https://tjs.tosijs.net/the-tjs-language/"},{"@type":"ListItem","position":2,"name":"Dictionary Defaults","item":"https://tjs.tosijs.net/defaults/"}]}</script>
+  <link rel="icon" href="favicon.svg" />
+<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+<meta name="theme-color" content="#3ea9f5" />
+<style>.logo-mark{border-radius:6px;box-shadow:0 0 0 2px #fff}</style><script>globalThis.__TJS_LOCAL_BASE="/tjs/"</script><script>globalThis.__TOSI_EXAMPLE_POLICY="opt-in"</script><script>globalThis.__TOSI_DIALECTS=["ajs"]</script><script>globalThis.__TOSI_IMPORT_RESOLVER={"prefix":"/lib/","workerUrl":"/import-resolver-worker.js","reloadOnFirstInstall":false}</script>
+</head>
+<body>
+  <tosi-doc-system docs="docs.json?v=c6ba1fae5700" config="{&quot;projectName&quot;:&quot;tjs-lang&quot;,&quot;projectLinks&quot;:{&quot;github&quot;:&quot;https://github.com/tonioloewald/tjs-lang&quot;,&quot;npm&quot;:&quot;https://www.npmjs.com/package/tjs-lang&quot;},&quot;logo&quot;:&quot;/favicon.svg&quot;,&quot;bookVolumes&quot;:&quot;/epub-volumes.json&quot;,&quot;ebooks&quot;:[{&quot;title&quot;:&quot;tjs-lang&quot;,&quot;url&quot;:&quot;/tjs-lang.epub&quot;},{&quot;title&quot;:&quot;AJS and Safe Eval&quot;,&quot;url&quot;:&quot;/tjs-lang-ajs.epub&quot;},{&quot;title&quot;:&quot;The TJS Programming Language&quot;,&quot;url&quot;:&quot;/tjs-lang-language.epub&quot;},{&quot;title&quot;:&quot;TypeScript: The Good, the Bad, and the Ugly&quot;,&quot;url&quot;:&quot;/tjs-lang-ts.epub&quot;}]}">
+  <article class="doc-content" data-doc="defaults.md">
+<!--{"parent": "the-tjs-language.md", "order": 40}-->
+<!-- TODO review --><h1 id="dictionary-defaults">Dictionary Defaults</h1>
+<p>If you write JavaScript, you have written a function that takes an options object, given it
+a default, and then watched a caller lose most of that default by passing one key. This
+chapter shows what TJS does with the same signature, and the rules that govern it.</p>
+<h2 id="the-problem-and-the-fix">The problem, and the fix</h2>
+<p>A JavaScript parameter default is all or nothing:</p>
+<pre><code class="language-javascript" data-highlighted><span class="token keyword">function</span> <span class="token function">connect</span><span class="token punctuation">(</span>opts <span class="token operator">=</span> <span class="token punctuation">{</span> <span class="token literal-property property">host</span><span class="token operator">:</span> <span class="token string">'localhost'</span><span class="token punctuation">,</span> <span class="token literal-property property">port</span><span class="token operator">:</span> <span class="token number">80</span> <span class="token punctuation">}</span><span class="token punctuation">)</span> <span class="token punctuation">{</span> <span class="token keyword">return</span> opts <span class="token punctuation">}</span>
+
+<span class="token function">connect</span><span class="token punctuation">(</span><span class="token punctuation">)</span>                <span class="token comment">// { host: 'localhost', port: 80 }</span>
+<span class="token function">connect</span><span class="token punctuation">(</span><span class="token punctuation">{</span> <span class="token literal-property property">port</span><span class="token operator">:</span> <span class="token number">8080</span> <span class="token punctuation">}</span><span class="token punctuation">)</span>  <span class="token comment">// { port: 8080 }: host is gone</span>
+</code></pre>
+<p>Passing any object replaces the whole default, so real code merges by hand, in the body,
+where the signature can no longer tell a reader which options exist.</p>
+<p>Put exactly the same function in a <code>.tjs</code> file and the partial argument is completed from
+the default:</p>
+<pre data-example-mode="inline"><code class="language-tjs">function connect(opts = { host: &#39;localhost&#39;, port: 80 }) {
+  return opts
+}
+
+console.log(JSON.stringify(connect()))
+// {&quot;host&quot;:&quot;localhost&quot;,&quot;port&quot;:80}
+console.log(JSON.stringify(connect({ port: 8080 })))
+// {&quot;port&quot;:8080,&quot;host&quot;:&quot;localhost&quot;}
+</code></pre>
+<p>The result keeps the caller&#39;s keys first, in the caller&#39;s order, and appends the filled-in
+members after them. Key order carries no meaning.</p>
+<p>An object literal used as a parameter default is a <strong>dictionary</strong>: each member is its own
+default. Browser options objects already behave this way (<code>addEventListener(type, fn, { once: true })</code> keeps the defaults for <code>capture</code> and <code>passive</code>); TJS gives your own
+functions the same behaviour, with no new syntax.</p>
+<h3 id="which-functions-get-it">Which functions get it</h3>
+<p>Function declarations, function expressions, arrow functions, and class constructors and
+methods (static ones included) all get dictionary defaults, and a function can have more
+than one dictionary parameter:</p>
+<pre data-example-mode="inline"><code class="language-tjs">const viaArrow = (opts = { a: 1, b: 2 }) =&gt; opts
+
+class Box {
+  constructor(opts = { w: 1, h: 1 }) {
+    this.size = opts
+  }
+}
+
+function both(x = { a: 1, b: 2 }, y = { c: 3, d: 4 }) {
+  return [x, y]
+}
+
+console.log(JSON.stringify(viaArrow({ a: 5 })))       // {&quot;a&quot;:5,&quot;b&quot;:2}
+console.log(JSON.stringify(Box({ w: 3 }).size))       // {&quot;w&quot;:3,&quot;h&quot;:1}
+console.log(JSON.stringify(both({ a: 9 }, { d: 9 })))
+// [{&quot;a&quot;:9,&quot;b&quot;:2},{&quot;d&quot;:9,&quot;c&quot;:3}]
+</code></pre>
+<p>(A TJS class is called without <code>new</code>; see <a href="/classes-and-dispatch/">Classes and Dispatch</a>.)</p>
+<p>A method written inside an object literal (<code>{ m(opts = { … }) { … } }</code>, or a property holding a
+function with a block body) gets dictionary defaults too. One holding an expression-bodied arrow
+(<code>{ m: (opts = { … }) =&gt; opts }</code>) keeps JavaScript&#39;s all-or-nothing default: give it braces.</p>
+<h3 id="what-about-destructuring">What about destructuring?</h3>
+<p>The idiom JavaScript developers already reach for is destructuring with per-name defaults.
+It works in TJS too, and the names are checked against their defaults:</p>
+<pre data-example-mode="inline"><code class="language-tjs">function point({ x = 0, y = 0 } = {}) {
+  return JSON.stringify({ x, y })
+}
+
+console.log(point({ x: 5 }))                   // {&quot;x&quot;:5,&quot;y&quot;:0}
+console.log(point())                           // {&quot;x&quot;:0,&quot;y&quot;:0}
+console.log(isMonadicError(point({ x: &#39;a&#39; }))) // true: x takes an integer
+</code></pre>
+<p>The difference is what your function gets. Destructuring gives you separate variables and
+drops the object, so extra keys cannot be forwarded and nested objects are not completed
+unless you destructure them too. The defaults also live in the destructuring pattern rather
+than in an object you can read as a whole. A dictionary default keeps one object, merged at
+every depth.</p>
+<p>Destructuring with an object default, <code>({ a, b } = { a: 1, b: 2 })</code>, is neither. It keeps
+JavaScript&#39;s all-or-nothing default, and its names are not checked at all:</p>
+<pre data-example-mode="inline"><code class="language-tjs">function d({ a, b } = { a: 1, b: 2 }) {
+  return JSON.stringify({ a, b })
+}
+
+console.log(d())            // {&quot;a&quot;:1,&quot;b&quot;:2}
+console.log(d({ a: 5 }))    // {&quot;a&quot;:5}: b is undefined, not 2
+console.log(d({ a: &#39;x&#39; }))  // {&quot;a&quot;:&quot;x&quot;}: not refused
+</code></pre>
+<p>For per-member defaults, write <code>opts = { a: 1, b: 2 }</code> and destructure in the body.</p>
+<h2 id="the-rules">The rules</h2>
+<h3 id="absent-members-take-their-default">Absent members take their default</h3>
+<p>A member the caller leaves out, or passes as <code>undefined</code>, gets its default. Calling with no
+argument at all, or with <code>undefined</code>, gives you the whole default:</p>
+<pre data-example-mode="inline"><code class="language-tjs">function place(args = { x: 0, y: 0 }) {
+  return args
+}
+
+console.log(JSON.stringify(place({ x: 5 })))          // {&quot;x&quot;:5,&quot;y&quot;:0}
+console.log(JSON.stringify(place({ x: undefined })))  // {&quot;x&quot;:0,&quot;y&quot;:0}
+console.log(JSON.stringify(place()))                  // {&quot;x&quot;:0,&quot;y&quot;:0}
+console.log(JSON.stringify(place(undefined)))         // {&quot;x&quot;:0,&quot;y&quot;:0}
+</code></pre>
+<p>Falsy values are values: <code>0</code>, <code>&#39;&#39;</code> and <code>false</code> each replace the default, as long as they
+match its type. Only <code>undefined</code> means &quot;not given&quot;.</p>
+<h3 id="nested-objects-merge-too">Nested objects merge too</h3>
+<p>An object inside the default is a dictionary in its own right, so a caller who passes part
+of it, or an empty one, gets the rest filled in:</p>
+<pre data-example-mode="inline"><code class="language-tjs">function render(opts = { inner: { b: &#39;&#39; }, margin: { top: 0, left: 0 } }) {
+  return opts
+}
+
+console.log(JSON.stringify(render({ inner: {} })))
+// {&quot;inner&quot;:{&quot;b&quot;:&quot;&quot;},&quot;margin&quot;:{&quot;top&quot;:0,&quot;left&quot;:0}}
+console.log(JSON.stringify(render({ margin: { top: 3 } })))
+// {&quot;margin&quot;:{&quot;top&quot;:3,&quot;left&quot;:0},&quot;inner&quot;:{&quot;b&quot;:&quot;&quot;}}
+</code></pre>
+<p>With a one-level spread (<code>{ ...defaults, ...opts }</code>), the second call would lose <code>left</code>.</p>
+<h3 id="members-are-checked-against-their-defaults">Members are checked against their defaults</h3>
+<p>Each default is also an <strong>example</strong> of its member&#39;s type, read by the same rules as every
+other example in TJS (see <a href="/types-by-example/">Types by Example</a>). <code>x: 0</code> means &quot;an
+integer, defaulting to 0&quot;, so a string is refused, and so is <code>1.5</code>. Write <code>x: 0.0</code> for a
+member that takes any number.</p>
+<p>A refused call does not throw, and it does not run the body: it returns an error value.
+<code>isMonadicError(x)</code> tells you whether you got one; in a <code>.tjs</code> file it is available
+everywhere without an import.</p>
+<pre data-example-mode="inline"><code class="language-tjs">function place(args = { x: 0, y: 0 }) {
+  return args
+}
+
+const bad = place({ x: &#39;s&#39; })
+console.log(isMonadicError(bad))  // true
+console.log(bad.message)
+// Expected integer for &#39;…place.args.x&#39;, got string
+console.log(isMonadicError(place({ x: 1.5 })))  // true: 0 is an integer example
+</code></pre>
+<p>The message names the exact member, starting with the file and line (shown here as <code>…</code>).
+<a href="/errors-as-values/">Errors as Values</a> covers what to do with an error value.</p>
+<h3 id="defaults-must-be-literals">Defaults must be literals</h3>
+<p>The merge code is written when the file is compiled, with the default&#39;s values copied into
+it, so every member of a dictionary default must be a literal. That means a number
+(negative ones included), a quoted string, <code>true</code> or <code>false</code>, <code>null</code>, or an object or array
+literal built from those. Anything else is a compile error: a function call
+(<code>{ at: Date.now() }</code>), a named constant (<code>{ timeout: DEFAULT_TIMEOUT }</code>), and even a
+backtick string with no substitutions.</p>
+<p>To compute a value on each call, give the member the default <code>undefined</code> and fill it in the
+body:</p>
+<pre data-example-mode="inline"><code class="language-tjs">function roll(opts = { seed: undefined, sides: 6 }) {
+  const seed = opts.seed ?? Math.random()
+  return typeof seed
+}
+
+console.log(roll())                  // number: a fresh value on each call
+console.log(roll({ seed: &#39;abc&#39; }))   // string: an undefined default checks nothing
+</code></pre>
+<p>As the second call shows, a member whose default is <code>undefined</code> has no example to check
+against, so it accepts anything (see <a href="#a-null-default-accepts-anything">A <code>null</code> default accepts anything</a>).
+Check it yourself in the body if it matters.</p>
+<h3 id="extra-keys-pass-through">Extra keys pass through</h3>
+<p>A key the default does not mention is kept, unchecked, in the object your function
+receives:</p>
+<pre data-example-mode="inline"><code class="language-tjs">function sized(opts = { w: 100, h: 100 }) {
+  return opts
+}
+
+console.log(JSON.stringify(sized({ w: 5, color: &#39;red&#39; })))
+// {&quot;w&quot;:5,&quot;color&quot;:&quot;red&quot;,&quot;h&quot;:100}
+</code></pre>
+<p>This is so a caller can forward its own options, or hand one object to two functions,
+without losing data. A dictionary default is therefore not a sanitiser: if you need exactly
+the declared keys, pick them out yourself.</p>
+<p>The cost is that a misspelled option is accepted silently. <code>sized({ widht: 5 })</code> keeps
+<code>w: 100</code>, carries <code>widht</code> along, and nothing fails at runtime. The next section shows how to
+catch that before it runs.</p>
+<h3 id="a-complete-argument-is-not-copied">A complete argument is not copied</h3>
+<p>If the caller&#39;s object already has every declared member, and every member checks, your
+function receives <strong>that object</strong>. Extra keys do not change this. If any member is missing,
+at any depth, the function receives a new, merged object and the caller&#39;s object is left
+alone:</p>
+<pre data-example-mode="inline"><code class="language-tjs">function sized(opts = { w: 100, h: 100 }) {
+  return opts
+}
+
+const full = { w: 1, h: 2, color: &#39;red&#39; }
+console.log(sized(full) === full)    // true: the same object, no copy
+
+const part = { w: 1 }
+console.log(sized(part) === part)    // false: a new object
+console.log(JSON.stringify(part))    // {&quot;w&quot;:1}: the caller&#39;s object is unchanged
+</code></pre>
+<p>Supplying everything therefore costs nothing beyond the check. The consequence to keep in
+mind: if your function modifies <code>opts</code>, it modifies the caller&#39;s object when the caller
+passed a complete one (as in plain JavaScript), and does not when the caller passed a
+partial one. Copy <code>opts</code> first if you need to change it.</p>
+<h2 id="catching-misspelled-options">Catching misspelled options</h2>
+<p>A lint rule, <code>dict-default-excess-key</code>, flags a key that is not a member of the dictionary,
+written in an object literal at the call. It has two limits. It sees only calls to a
+function declared in the same source, and only literal payloads: an object built elsewhere
+and passed in a variable, or one containing a spread (<code>{ ...base, retryz: 9 }</code>), is not
+checked.</p>
+<p><code>tjs check</code> reports it as a warning (an error under <code>TjsStrict</code>). The live examples on this site
+do not show lint warnings; from code, call the <code>lint</code> function from <code>tjs-lang/lang</code>:</p>
+<pre><code class="language-javascript" data-highlighted><span class="token keyword">import</span> <span class="token punctuation">{</span> lint <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'tjs-lang/lang'</span>
+
+<span class="token keyword">const</span> source <span class="token operator">=</span> <span class="token template-string"><span class="token template-punctuation string">`</span><span class="token string">function connect(opts = { retries: 3 }) {
+  return opts.retries
+}
+connect({ retryz: 9 })</span><span class="token template-punctuation string">`</span></span>
+
+<span class="token keyword">for</span> <span class="token punctuation">(</span><span class="token keyword">const</span> d <span class="token keyword">of</span> <span class="token function">lint</span><span class="token punctuation">(</span>source<span class="token punctuation">)</span><span class="token punctuation">.</span>diagnostics<span class="token punctuation">)</span> <span class="token punctuation">{</span>
+  console<span class="token punctuation">.</span><span class="token function">log</span><span class="token punctuation">(</span><span class="token template-string"><span class="token template-punctuation string">`</span><span class="token interpolation"><span class="token interpolation-punctuation punctuation">${</span>d<span class="token punctuation">.</span>line<span class="token interpolation-punctuation punctuation">}</span></span><span class="token string">:</span><span class="token interpolation"><span class="token interpolation-punctuation punctuation">${</span>d<span class="token punctuation">.</span>column<span class="token interpolation-punctuation punctuation">}</span></span><span class="token string"> </span><span class="token interpolation"><span class="token interpolation-punctuation punctuation">${</span>d<span class="token punctuation">.</span>rule<span class="token interpolation-punctuation punctuation">}</span></span><span class="token string">: </span><span class="token interpolation"><span class="token interpolation-punctuation punctuation">${</span>d<span class="token punctuation">.</span>message<span class="token interpolation-punctuation punctuation">}</span></span><span class="token template-punctuation string">`</span></span><span class="token punctuation">)</span>
+<span class="token punctuation">}</span>
+<span class="token comment">// prints one line (wrapped here):</span>
+<span class="token comment">// 4:10 dict-default-excess-key: 'retryz' is not a member of connect's dictionary</span>
+<span class="token comment">// parameter — check the spelling (it is passed through, so it will have no effect)</span>
+</code></pre>
+<p><code>line</code> counts from 1 and <code>column</code> from 0, so <code>4:10</code> is the <code>r</code> of <code>retryz</code> on the fourth
+line.</p>
+<h2 id="required-or-defaulted">Required or defaulted</h2>
+<p>Three signatures put an object in a parameter, and only <code>=</code> with a plain object literal is a
+dictionary. The difference shows as soon as a caller passes part of an object:</p>
+<table>
+<thead>
+<tr>
+<th>Declaration</th>
+<th>The argument</th>
+<th>Its members</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>opts = { a: 0, b: &#39;&#39; }</code></td>
+<td>optional</td>
+<td>each optional, filled from the default, checked</td>
+</tr>
+<tr>
+<td><code>opts: { a: 0, b: &#39;&#39; }</code></td>
+<td>required</td>
+<td>each required and checked; nothing is merged</td>
+</tr>
+<tr>
+<td><code>p: Point = { x: 1, y: 2 }</code></td>
+<td>optional</td>
+<td>if passed, must be a whole <code>Point</code></td>
+</tr>
+</tbody></table>
+<p>A colon makes the object a <strong>shape</strong>, the same as any other colon example: the members it
+shows are examples of what must be there. Extra keys are kept, as with a dictionary, but
+nothing is filled in at any depth, so a nested object must be complete too.</p>
+<p>A typed default (<code>name: Type = value</code>) is an optional parameter of that type, and the
+default is used only when the argument is absent. <code>Type</code> gives a shape a name; it is taught
+in <a href="/types-by-example/#naming-a-shape">Types by Example</a>.</p>
+<pre data-example-mode="inline"><code class="language-tjs">// `=` with an object literal: a dictionary
+function merged(opts = { a: 0, b: &#39;&#39; }) {
+  return JSON.stringify(opts)
+}
+
+// `:` with an object literal: a required shape
+function shaped(opts: { a: 0, b: &#39;&#39; }) {
+  return JSON.stringify(opts)
+}
+
+// A type plus a default: optional, but all or nothing
+Type Point {
+  example: { x: 0, y: 0 }
+}
+function at(p: Point = { x: 1, y: 2 }) {
+  return JSON.stringify(p)
+}
+
+console.log(merged({ a: 1 }))               // {&quot;a&quot;:1,&quot;b&quot;:&quot;&quot;}
+console.log(shaped({ a: 1, b: &#39;hi&#39; }))      // {&quot;a&quot;:1,&quot;b&quot;:&quot;hi&quot;}
+console.log(shaped({ a: 1, b: &#39;x&#39;, c: 2 })) // {&quot;a&quot;:1,&quot;b&quot;:&quot;x&quot;,&quot;c&quot;:2}: extras kept
+console.log(shaped({ a: 1 }).message)
+// Expected string for &#39;…shaped.opts.b&#39;, got undefined
+console.log(at())                           // {&quot;x&quot;:1,&quot;y&quot;:2}
+console.log(at({ x: 5 }).message)
+// Expected Point for &#39;…at.p&#39;, got object
+</code></pre>
+<p>There is no marker for &quot;a required member inside a dictionary&quot;: if the caller must supply
+it, it is not a default. Put the required values in their own parameters, ahead of the
+options, the way <code>addEventListener(type, listener, options)</code> does:</p>
+<pre data-example-mode="inline"><code class="language-tjs">function fetchUser(id: 0, opts = { verbose: false, retries: 3 }) {
+  return `user ${id}, verbose=${opts.verbose}, retries=${opts.retries}`
+}
+
+console.log(fetchUser(7))                     // user 7, verbose=false, retries=3
+console.log(fetchUser(7, { verbose: true }))  // user 7, verbose=true, retries=3
+console.log(isMonadicError(fetchUser()))      // true: id is required
+</code></pre>
+<h2 id="opting-out">Opting out</h2>
+<p>Sometimes an object really is one value, a point or a range, and a partial one should
+replace the default rather than be completed from it. Wrap that one default in
+<code>LegacyDefault</code> (available in every <code>.tjs</code> file without an import) to get JavaScript&#39;s
+all-or-nothing behaviour back.</p>
+<p><code>LegacyDefault</code> turns off the merge and the member checks together. What remains is a check
+that the argument, if passed, is an object. A <code>!</code> at the start of the parameter list also
+keeps the atomic default, but it turns off every check in the function, for every parameter
+(see <a href="/safety-markers/">Safety and Validation</a>):</p>
+<pre data-example-mode="inline"><code class="language-tjs">function legacy(range = LegacyDefault({ from: 0, to: 10 })) {
+  return JSON.stringify(range)
+}
+
+function unchecked(! range = { from: 0, to: 10 }) {
+  return JSON.stringify(range)
+}
+
+console.log(legacy())                      // {&quot;from&quot;:0,&quot;to&quot;:10}
+console.log(legacy({ to: 5 }))             // {&quot;to&quot;:5}: replaced, not merged
+console.log(legacy({ to: &#39;five&#39; }))        // {&quot;to&quot;:&quot;five&quot;}: members are not checked
+console.log(isMonadicError(legacy(&#39;ten&#39;))) // true: it must still be an object
+console.log(unchecked({ to: &#39;five&#39; }))     // {&quot;to&quot;:&quot;five&quot;}
+console.log(unchecked(&#39;ten&#39;))              // &quot;ten&quot;: nothing is checked
+</code></pre>
+<p>If you want the members checked as well, use a typed default instead
+(<code>range: Range = { from: 0, to: 10 }</code>, from the table above): still all or nothing, but a
+passed object must be a whole <code>Range</code>.</p>
+<h3 id="where-object-defaults-stay-atomic">Where object defaults stay atomic</h3>
+<p>Dictionary defaults are a rule of <code>.tjs</code> files. Wherever source must keep its JavaScript
+meaning, an object default stays all or nothing:</p>
+<ul>
+<li><strong>A <code>.js</code> file</strong>, or source compiled with <code>tjs(source, { dialect: &#39;js&#39; })</code>, which tells
+the compiler to treat it as plain JavaScript.</li>
+<li><strong>A <code>.tjs</code> file marked <code>TjsCompat</code></strong>, the marker a converted file carries to keep
+JavaScript semantics while you migrate it.</li>
+<li><strong>TypeScript converted with <code>fromTS</code></strong>, the TypeScript converter. It writes
+<code>LegacyDefault({ … })</code> for you, so the file keeps its behaviour when it later becomes
+native TJS (see <a href="/ts-converting-a-project/">Converting a project</a>).</li>
+<li><strong>AJS, the agent language</strong>, which does not merge either. It treats an object default
+like a required shape once the argument is passed: absent means the default, and a passed
+object must have every member.</li>
+</ul>
+<p>The <code>.tjs</code> extension is what opts you in to a small set of rules that change what familiar
+JavaScript means. This is one; TJS&#39;s <code>==</code> (see <a href="/equality/">Equality</a>) is another, and the
+literal-only rule above refuses some JavaScript defaults outright. Code without the
+extension keeps its JavaScript meaning. The invariant and its exceptions are in
+<a href="/PRINCIPLES/">Design Principles &amp; Invariants</a>.</p>
+<h2 id="gotchas">Gotchas</h2>
+<h3 id="a-null-default-accepts-anything">A <code>null</code> default accepts anything</h3>
+<p>A member whose default is <code>null</code> (or <code>undefined</code>) has no example to check against, so it
+accepts any value. That is how you declare an option with no natural default:</p>
+<pre data-example-mode="inline"><code class="language-tjs">function open(opts = { parent: null, retries: 3 }) {
+  return opts
+}
+
+console.log(JSON.stringify(open()))                  // {&quot;parent&quot;:null,&quot;retries&quot;:3}
+console.log(JSON.stringify(open({ parent: &#39;root&#39; })))
+// {&quot;parent&quot;:&quot;root&quot;,&quot;retries&quot;:3}
+console.log(JSON.stringify(open({ parent: 42 })))    // {&quot;parent&quot;:42,&quot;retries&quot;:3}
+</code></pre>
+<p>The reverse does not hold. Passing <code>null</code> for a member whose default is not <code>null</code>, or for
+the whole argument, is an error: <code>null</code> is a value, not an absence, and quietly replacing it
+with a default would hide a caller&#39;s bug.</p>
+<h3 id="prototype-keys-are-refused">Prototype keys are refused</h3>
+<p>A merge is exactly where prototype pollution happens, so <code>__proto__</code>, <code>constructor</code> and
+<code>prototype</code> are refused as keys of the incoming object and of every nested object the merge
+walks into. <code>JSON.parse</code> creates <code>__proto__</code> as an ordinary own key, which is what an
+attacker sends:</p>
+<pre data-example-mode="inline"><code class="language-tjs">function place(args = { x: 0, y: 0 }) {
+  return args
+}
+
+const hostile = JSON.parse(&#39;{&quot;x&quot;:1,&quot;__proto__&quot;:{&quot;polluted&quot;:true}}&#39;)
+const result = place(hostile)
+console.log(isMonadicError(result))  // true
+console.log(result.message)
+// Expected safe key for &#39;…place.args.__proto__&#39;, got string
+console.log({}.polluted)             // undefined: nothing was polluted
+console.log(isMonadicError(place({ x: 1, constructor: 2 })))  // true
+</code></pre>
+<p>The message reads &quot;got string&quot; because what failed the check is the key itself, a string,
+not the value under it.</p>
+<p>The merge walks only into members the default declares as objects. The value of a
+<code>null</code>-default member, and anything under an extra key, is passed through unread, so a
+<code>constructor</code> key there is not refused (and an option of that name is only possible there).
+Treat such values as untrusted, the same as in plain JavaScript.</p>
+<h3 id="arrays-are-replaced-not-merged">Arrays are replaced, not merged</h3>
+<p>An array in a default is a single value. A caller&#39;s array replaces it whole, never index
+by index, and an empty array is a perfectly good value:</p>
+<pre data-example-mode="inline"><code class="language-tjs">function tag(opts = { tags: [&#39;draft&#39;, &#39;new&#39;], n: 0 }) {
+  return opts
+}
+
+console.log(JSON.stringify(tag({ n: 1 })))         // {&quot;n&quot;:1,&quot;tags&quot;:[&quot;draft&quot;,&quot;new&quot;]}
+console.log(JSON.stringify(tag({ tags: [&#39;x&#39;] })))  // {&quot;tags&quot;:[&quot;x&quot;],&quot;n&quot;:0}
+console.log(JSON.stringify(tag({ tags: [] })))     // {&quot;tags&quot;:[],&quot;n&quot;:0}
+console.log(isMonadicError(tag({ tags: [42] })))   // true: the items are strings
+</code></pre>
+<p>The elements are checked as with any array example: each element must match one of the
+types in the default. A mixed default such as <code>[&#39;&#39;, 0]</code> accepts strings and integers in any
+order, and an empty default, <code>tags: []</code>, gives no element type, so it accepts an array of
+anything.</p>
+<h2 id="why-it-works-this-way">Why it works this way</h2>
+<p>The alternatives TJS considered, why merge-on-partial won, and where TJS departs from
+WebIDL dictionaries (WebIDL strips extra keys; TJS does not) are in the design record,
+<a href="/dictionary-defaults/">Dictionary Defaults: the design record</a>. The complete syntax is in
+the <a href="/TJS-SYNTAX/#object-shapes-and-dictionary-defaults">TJS Syntax Reference</a>.</p>
+
+  </article>
+  <nav class="doc-nav" aria-label="Documentation">
+  <ul>
+    <li><a class="doc-link" href="./">TJS Platform</a></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-learn-to-program" aria-label="Learn to Program"></button><a class="doc-link" href="learn-to-program/">Learn to Program</a></div>
+    <ul id="tosi-nav-learn-to-program">
+      <li><a class="doc-link" href="how-this-book-works/">How This Book Works</a></li>
+      <li><a class="doc-link" href="hello-screen/">Hello, Screen</a></li>
+      <li><a class="doc-link" href="values-and-names/">Values and Names</a></li>
+      <li><a class="doc-link" href="functions/">Functions</a></li>
+      <li><a class="doc-link" href="checking-your-work/">Checking Your Work</a></li>
+      <li><a class="doc-link" href="decisions/">Decisions</a></li>
+      <li><a class="doc-link" href="repetition/">Repetition</a></li>
+      <li><a class="doc-link" href="lists/">Lists</a></li>
+      <li><a class="doc-link" href="things-with-parts/">Things with Parts</a></li>
+      <li><a class="doc-link" href="responding-to-the-reader/">Responding to the Reader</a></li>
+      <li><a class="doc-link" href="when-things-go-wrong/">When Things Go Wrong</a></li>
+      <li><a class="doc-link" href="things-that-take-time/">Things That Take Time</a></li>
+      <li><a class="doc-link" href="a-calculator/">A Calculator</a></li>
+      <li><a class="doc-link" href="recursion/">Recursion</a></li>
+      <li><a class="doc-link" href="time-and-events/">Time and Events</a></li>
+      <li><a class="doc-link" href="tetris/">Tetris</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs" aria-label="TJS: Typed JavaScript"></button><a class="doc-link" href="tjs/">TJS: Typed JavaScript</a></div>
+    <ul id="tosi-nav-tjs">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-examples" aria-label="TJS Interactive Examples"></button><a class="doc-link" href="tjs-examples/">TJS Interactive Examples</a></div>
+      <ul id="tosi-nav-tjs-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-featured" aria-label="Featured"></button><a class="doc-link" href="tjs-featured/">Featured</a></div>
+        <ul id="tosi-nav-tjs-featured">
+          <li><a class="doc-link" href="wasm-starfield/">Starfield</a></li>
+          <li><a class="doc-link" href="tjs-grammar-demo/">TJS Grammar Reference</a></li>
+          <li><a class="doc-link" href="wasm-vector-search/">Vector Search Benchmark</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-basics" aria-label="Basics"></button><a class="doc-link" href="tjs-basics/">Basics</a></div>
+        <ul id="tosi-nav-tjs-basics">
+          <li><a class="doc-link" href="hello-tjs/">Hello TJS</a></li>
+          <li><a class="doc-link" href="required-vs-optional/">Required vs Optional</a></li>
+          <li><a class="doc-link" href="object-types/">Object Types</a></li>
+          <li><a class="doc-link" href="array-types/">Array Types</a></li>
+          <li><a class="doc-link" href="given-dispatch/">Control Flow: given</a></li>
+          <li><a class="doc-link" href="dictionary-defaults-example/">Dictionary Defaults</a></li>
+          <li><a class="doc-link" href="const-and-bang/">const! and Bang Access</a></li>
+          <li><a class="doc-link" href="honest-equality/">Honest Equality</a></li>
+          <li><a class="doc-link" href="polymorphic-functions/">Polymorphic Functions</a></li>
+          <li><a class="doc-link" href="js-footgun-fixes/">JS Footgun Fixes</a></li>
+          <li><a class="doc-link" href="polymorphic-constructors/">Polymorphic Constructors</a></li>
+          <li><a class="doc-link" href="safety-validation/">Safety &amp; Validation</a></li>
+          <li><a class="doc-link" href="better-classes/">Better Classes</a></li>
+          <li><a class="doc-link" href="local-extensions/">Local Class Extensions</a></li>
+          <li><a class="doc-link" href="safer-code/">What .tjs Refuses</a></li>
+          <li><a class="doc-link" href="built-in-types/">Built-in Types and Dates</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-patterns" aria-label="Patterns"></button><a class="doc-link" href="tjs-patterns/">Patterns</a></div>
+        <ul id="tosi-nav-tjs-patterns">
+          <li><a class="doc-link" href="running-tjs/">Running TJS: Files, the CLI and Bundlers</a></li>
+          <li><a class="doc-link" href="higher-order-functions/">Higher-Order Functions</a></li>
+          <li><a class="doc-link" href="async-functions/">Async Functions</a></li>
+          <li><a class="doc-link" href="error-handling/">Error Handling</a></li>
+          <li><a class="doc-link" href="error-history/">Flight Recorder</a></li>
+          <li><a class="doc-link" href="schema-validation/">Types at Runtime</a></li>
+          <li><a class="doc-link" href="date-formatting-with-import/">Date Formatting (with import)</a></li>
+          <li><a class="doc-link" href="local-module-imports/">Local Module Imports</a></li>
+          <li><a class="doc-link" href="lodash-utilities-with-import/">Lodash Utilities (with import)</a></li>
+          <li><a class="doc-link" href="wasm-basics/">Inline WASM</a></li>
+          <li><a class="doc-link" href="wasm-simd/">WASM SIMD</a></li>
+          <li><a class="doc-link" href="wasm-memory/">WASM Memory</a></li>
+          <li><a class="doc-link" href="wasm-functions/">WASM Functions (reusable kernels)</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-advanced" aria-label="Advanced"></button><a class="doc-link" href="tjs-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-tjs-advanced">
+          <li><a class="doc-link" href="the-universal-endpoint/">The Universal Endpoint</a></li>
+          <li><a class="doc-link" href="inline-tests-test-private-functions/">Inline Tests: Test Private Functions</a></li>
+          <li><a class="doc-link" href="predicate-types/">Predicate Types</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-fullstack" aria-label="Full Stack"></button><a class="doc-link" href="tjs-fullstack/">Full Stack</a></div>
+        <ul id="tosi-nav-tjs-fullstack">
+          <li><a class="doc-link" href="full-stack-demo-user-service/">Full-Stack Demo: User Service</a></li>
+          <li><a class="doc-link" href="full-stack-demo-client-app/">Full-Stack Demo: Client App</a></li>
+          <li><a class="doc-link" href="full-stack-demo-todo-api/">Full-Stack Demo: Todo API</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-unbundled" aria-label="Unbundled"></button><a class="doc-link" href="tjs-unbundled/">Unbundled</a></div>
+        <ul id="tosi-nav-tjs-unbundled">
+          <li><a class="doc-link" href="react-todo-comparison/">React Todo (Comparison)</a></li>
+          <li><a class="doc-link" href="tosijs-todo/">tosijs Todo App</a></li>
+          <li><a class="doc-link" href="cdn-hints/">CDN Hints (overriding the default)</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-wasmlib" aria-label="WASM Libraries"></button><a class="doc-link" href="tjs-wasmlib/">WASM Libraries</a></div>
+        <ul id="tosi-nav-tjs-wasmlib">
+          <li><a class="doc-link" href="wasm-library-author/">WASM Library: SIMD Linalg</a></li>
+          <li><a class="doc-link" href="wasm-library-consumer/">Using a WASM Library</a></li>
+        </ul></li>
+      </ul></li>
+      <li><a class="doc-link" href="DOCS-TJS/">TJS: Typed JavaScript</a></li>
+      <li><a class="doc-link" href="TJS-FOR-JS/">TJS for JavaScript Programmers</a></li>
+      <li><a class="doc-link" href="footguns/">JS Footguns That TJS Quietly Fixes</a></li>
+      <li><a class="doc-link" href="DOCS-WASM/">WASM in TJS</a></li>
+      <li><a class="doc-link" href="WASM-QUICKSTART/">WASM Quick Start</a></li>
+      <li><a class="doc-link" href="playground-imports/">Import Resolver</a></li>
+      <li><a class="doc-link" href="tosijs-schema/">Context: Working with tosijs-schema</a></li>
+      <li><a class="doc-link" href="performance/">TJS Performance Guide</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs" aria-label="AJS: Code That Travels to Data"></button><a class="doc-link" href="ajs/">AJS: Code That Travels to Data</a></div>
+    <ul id="tosi-nav-ajs">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-writing-agents" aria-label="Writing Agents"></button><a class="doc-link" href="writing-agents/">Writing Agents</a></div>
+      <ul id="tosi-nav-writing-agents">
+        <li><a class="doc-link" href="ajs-first-agent/">A First Agent</a></li>
+        <li><a class="doc-link" href="ajs-values/">Values and Expressions</a></li>
+        <li><a class="doc-link" href="ajs-calling-atoms/">Calling Atoms</a></li>
+        <li><a class="doc-link" href="ajs-control-flow/">Decisions, Loops and Helpers</a></li>
+        <li><a class="doc-link" href="ajs-errors/">When Things Fail</a></li>
+        <li><a class="doc-link" href="ajs-contracts/">Contracts</a></li>
+        <li><a class="doc-link" href="ajs-limits/">Limits</a></li>
+      </ul></li>
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-examples" aria-label="AJS Examples"></button><a class="doc-link" href="ajs-examples/">AJS Examples</a></div>
+      <ul id="tosi-nav-ajs-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-featured" aria-label="Start Here: Two AJS Examples"></button><a class="doc-link" href="ajs-featured/">Start Here: Two AJS Examples</a></div>
+        <ul id="tosi-nav-ajs-featured">
+          <li><a class="doc-link" href="llm-api-data/">LLM + API Data</a></li>
+          <li><a class="doc-link" href="fuel-limits/">Fuel Limits</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-basics" aria-label="Basics"></button><a class="doc-link" href="ajs-basics/">Basics</a></div>
+        <ul id="tosi-nav-ajs-basics">
+          <li><a class="doc-link" href="hello-world/">Hello World</a></li>
+          <li><a class="doc-link" href="math-operations/">Math Operations</a></li>
+          <li><a class="doc-link" href="conditional-logic/">Conditional Logic</a></li>
+          <li><a class="doc-link" href="loop-filter/">Loop &amp; Filter</a></li>
+          <li><a class="doc-link" href="string-processing/">String Processing</a></li>
+          <li><a class="doc-link" href="json-processing/">JSON Processing</a></li>
+          <li><a class="doc-link" href="ajs-error-handling/">Error Handling</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-api" aria-label="Agents that call APIs"></button><a class="doc-link" href="ajs-api/">Agents that call APIs</a></div>
+        <ul id="tosi-nav-ajs-api">
+          <li><a class="doc-link" href="weather-api/">Weather API</a></li>
+          <li><a class="doc-link" href="itunes-search/">iTunes Search</a></li>
+          <li><a class="doc-link" href="github-repos/">GitHub Repos</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-llm" aria-label="LLMs"></button><a class="doc-link" href="ajs-llm/">LLMs</a></div>
+        <ul id="tosi-nav-ajs-llm">
+          <li><a class="doc-link" href="llm-chat/">LLM Chat</a></li>
+          <li><a class="doc-link" href="llm-summarizer/">LLM Summarizer</a></li>
+          <li><a class="doc-link" href="llm-structured-output/">LLM Structured Output</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-advanced" aria-label="Advanced"></button><a class="doc-link" href="ajs-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-ajs-advanced">
+          <li><a class="doc-link" href="llm-with-tool/">LLM with Tool</a></li>
+          <li><a class="doc-link" href="multi-agent-pipeline/">Multi-Agent Pipeline</a></li>
+          <li><a class="doc-link" href="vision-ocr/">Vision: OCR</a></li>
+          <li><a class="doc-link" href="vision-classification/">Vision: Classification</a></li>
+          <li><a class="doc-link" href="llm-code-solver/">LLM Code Solver</a></li>
+          <li><a class="doc-link" href="llm-code-generator/">LLM Code Generator</a></li>
+        </ul></li>
+      </ul></li>
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-embedding-the-vm" aria-label="Embedding the VM"></button><a class="doc-link" href="embedding-the-vm/">Embedding the VM</a></div>
+      <ul id="tosi-nav-embedding-the-vm">
+        <li><a class="doc-link" href="ajs-host/">Embedding the AJS VM</a></li>
+        <li><a class="doc-link" href="ajs-capabilities/">Capabilities and Custom Atoms</a></li>
+        <li><a class="doc-link" href="safe-eval/">Safe Eval</a></li>
+        <li><a class="doc-link" href="ajs-sandbox/">The Sandbox</a></li>
+      </ul></li>
+      <li><a class="doc-link" href="vm-budgets/">VM budgets: fuel, memory and boundary limits</a></li>
+      <li><a class="doc-link" href="ajs-native-vm/">AJS Native VM (Rust → wasm): the planned 1.0 VM</a></li>
+      <li><a class="doc-link" href="pattern/">Pattern: the planned replacement for regex in AJS</a></li>
+      <li><a class="doc-link" href="universal-endpoint/">The universal endpoint: isomorphic atoms, one security model</a></li>
+      <li><a class="doc-link" href="runtime/">seq (Sequence)</a></li>
+      <li><a class="doc-link" href="ajs-llm-prompt/">AJS LLM System Prompt</a></li>
+      <li><a class="doc-link" href="index/">Store Module</a></li>
+      <li><a class="doc-link" href="patterns/">AJS Patterns</a></li>
+      <li><a class="doc-link" href="interface/">Store Interface</a></li>
+      <li><a class="doc-link" href="memory/">In-Memory Store</a></li>
+      <li><a class="doc-link" href="indexeddb/">IndexedDB Store</a></li>
+      <li><a class="doc-link" href="ajs-lean-spec/">A Lean 4 specification of the AJS VM</a></li>
+      <li><a class="doc-link" href="CONTEXT/">The AJS VM: Technical Context</a></li>
+      <li><a class="doc-link" href="DOCS-AJS/">The AJS Language</a></li>
+      <li><a class="doc-link" href="ajs-atoms/">Atom Reference</a></li>
+      <li><a class="doc-link" href="mlx-setup/">Local models with MLX</a></li>
+      <li><a class="doc-link" href="lm-studio-setup/">Running a local model (LM Studio)</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-typescript-good-bad-ugly" aria-label="TypeScript: The Good, the Bad, and the Ugly"></button><a class="doc-link" href="typescript-good-bad-ugly/">TypeScript: The Good, the Bad, and the Ugly</a></div>
+    <ul id="tosi-nav-typescript-good-bad-ugly">
+      <li><a class="doc-link" href="tjs-vs-typescript/">TJS vs TypeScript vs JavaScript</a></li>
+      <li><a class="doc-link" href="generic-dts-design/">Generic .d.ts Emission: Design Notes</a></li>
+      <li><a class="doc-link" href="postmortem-ts-emitter/">Post-mortem: we spent nearly eight months testing TypeScript's compiler</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-TJS-FOR-TS" aria-label="TJS for TypeScript Programmers"></button><a class="doc-link" href="TJS-FOR-TS/">TJS for TypeScript Programmers</a></div>
+    <ul id="tosi-nav-TJS-FOR-TS">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-examples" aria-label="TypeScript Examples"></button><a class="doc-link" href="ts-examples/">TypeScript Examples</a></div>
+      <ul id="tosi-nav-ts-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-intro" aria-label="Introduction"></button><a class="doc-link" href="ts-intro/">Introduction</a></div>
+        <ul id="tosi-nav-ts-intro">
+          <li><a class="doc-link" href="ts-hello-typescript/">Hello TypeScript</a></li>
+          <li><a class="doc-link" href="ts-multiple-functions/">Multiple Functions</a></li>
+          <li><a class="doc-link" href="ts-type-transformation/">Type Transformation</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-validation" aria-label="Validation"></button><a class="doc-link" href="ts-validation/">Validation</a></div>
+        <ul id="tosi-nav-ts-validation">
+          <li><a class="doc-link" href="ts-runtime-validation/">Runtime Validation</a></li>
+          <li><a class="doc-link" href="ts-object-validation/">Object Validation</a></li>
+          <li><a class="doc-link" href="ts-optional-parameters/">Optional Parameters</a></li>
+          <li><a class="doc-link" href="ts-embedded-tests/">Embedded Tests</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-patterns" aria-label="Patterns"></button><a class="doc-link" href="ts-patterns/">Patterns</a></div>
+        <ul id="tosi-nav-ts-patterns">
+          <li><a class="doc-link" href="ts-array-operations/">Arrays: Checking Every Element</a></li>
+          <li><a class="doc-link" href="ts-nested-objects/">Nested Objects</a></li>
+          <li><a class="doc-link" href="ts-union-types/">Union Types</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-advanced" aria-label="Advanced"></button><a class="doc-link" href="ts-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-ts-advanced">
+          <li><a class="doc-link" href="ts-generic-functions/">Generic Functions</a></li>
+          <li><a class="doc-link" href="ts-async-functions/">Async Functions</a></li>
+          <li><a class="doc-link" href="ts-classes/">Classes</a></li>
+          <li><a class="doc-link" href="ts-the-full-picture/">The Full Picture: an order handler end to end</a></li>
+        </ul></li>
+      </ul></li>
+      <li><a class="doc-link" href="ts-converting-a-project/">Converting a TypeScript Project</a></li>
+      <li><a class="doc-link" href="ts-json-boundary/">Validating JSON at the Boundary</a></li>
+      <li><a class="doc-link" href="ts-publishing-a-library/">Publishing a TJS Library to TypeScript</a></li>
+      <li><a class="doc-link" href="ts-from-zod/">Replacing Zod, io-ts and Ajv</a></li>
+      <li><a class="doc-link" href="ts-build-and-tooling/">Build, CI and Editors</a></li>
+      <li><a class="doc-link" href="going-back/">Going Back</a></li>
+    </ul></li>
+    <li class="nav-branch -open"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="true" aria-controls="tosi-nav-the-tjs-language" aria-label="The TJS Language"></button><a class="doc-link" href="the-tjs-language/">The TJS Language</a></div>
+    <ul id="tosi-nav-the-tjs-language">
+      <li><a class="doc-link" href="why-tjs/">Why TJS</a></li>
+      <li><a class="doc-link" href="declarations/">Declarations</a></li>
+      <li><a class="doc-link" href="dictionary-defaults/">Dictionary Defaults</a></li>
+      <li><a class="doc-link" href="type-identity/">Type identity: who answers "does this value satisfy this type?"</a></li>
+      <li><a class="doc-link" href="runtime-fusion/">Runtime fusion: what may be shared between TJS modules, and what may not</a></li>
+      <li><a class="doc-link" href="type-system-north-star/">North star: JSON-Schema + predicates as the single source of truth for types</a></li>
+      <li><a class="doc-link" href="shared-runtime/">One runtime for many TJS libraries (proposed spike, after 1.0)</a></li>
+      <li><a class="doc-link" href="predicate-source-format/">The $predicate Source Format</a></li>
+      <li><a class="doc-link" href="function-predicate-design/">FunctionPredicate: Design Notes</a></li>
+      <li><a class="doc-link" href="case-study-switch/">Case study: fixing switch</a></li>
+      <li><a class="doc-link" href="types-by-example/">Types by Example</a></li>
+      <li><a class="doc-link" href="parser-primitives/">Small parsers for the TJS preprocessor</a></li>
+      <li><a class="doc-link" href="ambient-contracts/">Ambient Contracts — probe reality, derive verified predicate contracts</a></li>
+      <li><a class="doc-link" href="native-engine-integration/">Native Engine Integration: TJS in V8 or JavaScriptCore</a></li>
+      <li><a class="doc-link" href="classes-and-dispatch/">Classes and Dispatch</a></li>
+      <li><a class="doc-link" href="safety-markers/">Safety and Validation</a></li>
+      <li><a class="doc-link current" href="defaults/" aria-current="page">Dictionary Defaults</a></li>
+      <li><a class="doc-link" href="equality/">Equality and the Footguns TJS Removes</a></li>
+      <li><a class="doc-link" href="errors-as-values/">Errors as Values</a></li>
+      <li><a class="doc-link" href="testing/">Testing</a></li>
+      <li><a class="doc-link" href="modules-and-imports/">Modules and Imports</a></li>
+      <li><a class="doc-link" href="inline-wasm/">Inline WebAssembly</a></li>
+      <li><a class="doc-link" href="runtime-configuration/">The Runtime</a></li>
+      <li><a class="doc-link" href="TJS-SYNTAX/">TJS Syntax Reference</a></li>
+      <li><a class="doc-link" href="PRINCIPLES/">Design Principles &amp; Invariants</a></li>
+    </ul></li>
+    <li><a class="doc-link" href="for-programmers/">For Programmers</a></li>
+    <li><a class="doc-link" href="CHANGELOG/">Changelog</a></li>
+    <li><a class="doc-link" href="PLAN/">TJS Roadmap</a></li>
+    <li><a class="doc-link" href="ASSUMPTIONS/">Assumptions ledger</a></li>
+    <li><a class="doc-link" href="MANIFESTO-BUILDER/">Applied Laziness: The "Zero-Infrastructure" Stack</a></li>
+    <li><a class="doc-link" href="MANIFESTO-ENTERPRISE/">Governance: Safe Execution of Untrusted Logic</a></li>
+    <li><a class="doc-link" href="benchmarks/">TJS Benchmarks</a></li>
+  </ul>
+  </nav>
+
+  </tosi-doc-system>
+  <script type="module" src="hydrate-4tnhr4z5.js"></script>
+</body>
+</html>

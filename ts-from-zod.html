@@ -1,0 +1,951 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script>
+    document.documentElement.classList.add('tosi-js')
+    document.addEventListener('click', function (e) {
+      if (customElements.get('tosi-doc-system')) return
+      var b = e.target.closest && e.target.closest('.doc-nav .nav-toggle')
+      if (!b) return
+      var open = b.closest('.nav-branch').classList.toggle('-open')
+      b.setAttribute('aria-expanded', String(open))
+    })
+    try {
+      var p = JSON.parse(localStorage.getItem('tosi-doc-system-prefs') || '{}')
+      var t = p.theme || 'system'
+      if (t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches))
+        document.documentElement.classList.add('darkmode')
+      if (p.highContrast) document.documentElement.classList.add('high-contrast')
+      if (p.style && /^[a-z-]+$/.test(p.style))
+        document.documentElement.classList.add('tosi-style-' + p.style)
+    } catch (e) {}
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="doc-system.css?v=5c6405a5c87c" data-tosi-doc-system />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Aleo:ital,wght@0,100..900;1,100..900&amp;family=Spline+Sans+Mono:ital,wght@0,300..700;1,300..700&amp;display=swap" />
+  <title>Replacing Zod, io-ts and Ajv — tjs-lang</title>
+  <meta name="description" content="A TypeScript codebase that takes input from the outside world usually has two type systems. The interface tells the compiler what a User is." />
+  <link rel="canonical" href="https://tjs.tosijs.net/ts-from-zod/" />
+  <link rel="alternate" type="text/markdown" href="index.md" title="Replacing Zod, io-ts and Ajv — tjs-lang (markdown)" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="tjs-lang" />
+  <meta property="og:title" content="Replacing Zod, io-ts and Ajv — tjs-lang" />
+  <meta property="og:description" content="A TypeScript codebase that takes input from the outside world usually has two type systems. The interface tells the compiler what a User is." />
+  <meta property="og:url" content="https://tjs.tosijs.net/ts-from-zod/" />
+  <meta property="og:image" content="https://tjs.tosijs.net/tjs-lang-512.png" />
+  <meta property="og:image:width" content="512" />
+  <meta property="og:image:height" content="512" />
+  <meta property="og:image:alt" content="Replacing Zod, io-ts and Ajv — tjs-lang" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:image" content="https://tjs.tosijs.net/tjs-lang-512.png" />
+  <meta name="twitter:image:alt" content="Replacing Zod, io-ts and Ajv — tjs-lang" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Replacing Zod, io-ts and Ajv","description":"A TypeScript codebase that takes input from the outside world usually has two type systems. The interface tells the compiler what a User is.","url":"https://tjs.tosijs.net/ts-from-zod/","inLanguage":"en","image":"https://tjs.tosijs.net/tjs-lang-512.png","dateModified":"2026-12-04T01:10:27+02:00","author":{"@type":"Person","name":"Tonio Loewald"},"isPartOf":{"@type":"WebSite","name":"tjs-lang","url":"https://tjs.tosijs.net/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"TJS for TypeScript Programmers","item":"https://tjs.tosijs.net/TJS-FOR-TS/"},{"@type":"ListItem","position":2,"name":"Replacing Zod, io-ts and Ajv","item":"https://tjs.tosijs.net/ts-from-zod/"}]}</script>
+  <link rel="icon" href="favicon.svg" />
+<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+<meta name="theme-color" content="#3ea9f5" />
+<style>.logo-mark{border-radius:6px;box-shadow:0 0 0 2px #fff}</style><script>globalThis.__TJS_LOCAL_BASE="/tjs/"</script><script>globalThis.__TOSI_EXAMPLE_POLICY="opt-in"</script><script>globalThis.__TOSI_DIALECTS=["ajs"]</script><script>globalThis.__TOSI_IMPORT_RESOLVER={"prefix":"/lib/","workerUrl":"/import-resolver-worker.js","reloadOnFirstInstall":false}</script>
+</head>
+<body>
+  <tosi-doc-system docs="docs.json?v=c6ba1fae5700" config="{&quot;projectName&quot;:&quot;tjs-lang&quot;,&quot;projectLinks&quot;:{&quot;github&quot;:&quot;https://github.com/tonioloewald/tjs-lang&quot;,&quot;npm&quot;:&quot;https://www.npmjs.com/package/tjs-lang&quot;},&quot;logo&quot;:&quot;/favicon.svg&quot;,&quot;bookVolumes&quot;:&quot;/epub-volumes.json&quot;,&quot;ebooks&quot;:[{&quot;title&quot;:&quot;tjs-lang&quot;,&quot;url&quot;:&quot;/tjs-lang.epub&quot;},{&quot;title&quot;:&quot;AJS and Safe Eval&quot;,&quot;url&quot;:&quot;/tjs-lang-ajs.epub&quot;},{&quot;title&quot;:&quot;The TJS Programming Language&quot;,&quot;url&quot;:&quot;/tjs-lang-language.epub&quot;},{&quot;title&quot;:&quot;TypeScript: The Good, the Bad, and the Ugly&quot;,&quot;url&quot;:&quot;/tjs-lang-ts.epub&quot;}]}">
+  <article class="doc-content" data-doc="ts-from-zod.md">
+<!--{"parent": "TJS-FOR-TS.md", "order": 5}-->
+<!-- TODO review --><h1 id="replacing-zod-io-ts-and-ajv">Replacing Zod, io-ts and Ajv</h1>
+<p>A TypeScript codebase that takes input from the outside world usually has two type systems.
+The interface tells the compiler what a <code>User</code> is. A Zod schema (or io-ts codec, or Ajv
+JSON Schema) tells the runtime, because the compiler&#39;s version is gone by the time the
+request arrives. <code>z.infer</code> exists to stop the two drifting apart.</p>
+<p>In TJS the type is an example of the data, and the example survives to run time. There is
+one declaration, and it is the one that checks. This chapter shows the replacement piece by
+piece, says what Zod still does better, and ends with a recipe for converting an API handler.</p>
+<p>If your schemas started life as TypeScript interfaces, read
+<a href="/ts-json-boundary/">Validating JSON at the Boundary</a> first. Code converted from TypeScript
+keeps JavaScript semantics and does not check its inputs unless you opt in with
+<code>TjsStrict</code>; that chapter covers it. This chapter is about native TJS: code written as
+<code>.tjs</code>, where every function checks its parameters.</p>
+<h2 id="one-schema-side-by-side">One schema, side by side</h2>
+<p>Here is a typical Zod schema:</p>
+<pre><code class="language-typescript" data-highlighted><span class="token keyword">import</span> <span class="token punctuation">{</span> z <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'zod'</span>
+
+<span class="token keyword">const</span> Address <span class="token operator">=</span> z<span class="token punctuation">.</span><span class="token function">object</span><span class="token punctuation">(</span><span class="token punctuation">{</span> city<span class="token operator">:</span> z<span class="token punctuation">.</span><span class="token function">string</span><span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token punctuation">,</span> zip<span class="token operator">:</span> z<span class="token punctuation">.</span><span class="token function">string</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token punctuation">}</span><span class="token punctuation">)</span>
+
+<span class="token keyword">const</span> User <span class="token operator">=</span> z<span class="token punctuation">.</span><span class="token function">object</span><span class="token punctuation">(</span><span class="token punctuation">{</span>
+  id<span class="token operator">:</span> z<span class="token punctuation">.</span><span class="token function">string</span><span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token punctuation">,</span>
+  name<span class="token operator">:</span> z<span class="token punctuation">.</span><span class="token function">string</span><span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token punctuation">,</span>
+  age<span class="token operator">:</span> z<span class="token punctuation">.</span><span class="token function">number</span><span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token punctuation">.</span><span class="token function">int</span><span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token punctuation">.</span><span class="token function">nonnegative</span><span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token punctuation">,</span>
+  email<span class="token operator">:</span> z<span class="token punctuation">.</span><span class="token function">string</span><span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token punctuation">.</span><span class="token function">optional</span><span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token punctuation">,</span>
+  nickname<span class="token operator">:</span> z<span class="token punctuation">.</span><span class="token function">string</span><span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token punctuation">.</span><span class="token function">nullable</span><span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token punctuation">,</span>
+  role<span class="token operator">:</span> z<span class="token punctuation">.</span><span class="token function">enum</span><span class="token punctuation">(</span><span class="token punctuation">[</span><span class="token string">'admin'</span><span class="token punctuation">,</span> <span class="token string">'member'</span><span class="token punctuation">]</span><span class="token punctuation">)</span><span class="token punctuation">,</span>
+  tags<span class="token operator">:</span> z<span class="token punctuation">.</span><span class="token function">array</span><span class="token punctuation">(</span>z<span class="token punctuation">.</span><span class="token function">string</span><span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token punctuation">)</span><span class="token punctuation">,</span>
+  address<span class="token operator">:</span> Address<span class="token punctuation">,</span>
+<span class="token punctuation">}</span><span class="token punctuation">)</span>
+
+<span class="token keyword">type</span> <span class="token class-name">User</span> <span class="token operator">=</span> z<span class="token punctuation">.</span>infer<span class="token operator">&lt;</span><span class="token keyword">typeof</span> User<span class="token operator">></span>
+</code></pre>
+<p>And the same type in TJS:</p>
+<pre data-example-mode="inline"><code class="language-tjs">Type Address {
+  example: { city: &#39;Springfield&#39;, zip: &#39;12345&#39; }
+}
+
+Type User {
+  description: &#39;a user as the API sends it&#39;
+  example: {
+    id: &#39;u-1&#39;,
+    name: &#39;Ada&#39;,
+    age: +0,
+    email: &#39;&#39; | undefined,
+    nickname: &#39;&#39; | null,
+    role: &#39;admin&#39; | &#39;member&#39;,
+    tags: [&#39;&#39;],
+    address: Address,
+  }
+}
+
+const ada = {
+  id: &#39;u-1&#39;,
+  name: &#39;Ada&#39;,
+  age: 36,
+  nickname: null,
+  role: &#39;admin&#39;,
+  tags: [&#39;math&#39;],
+  address: { city: &#39;London&#39;, zip: &#39;W1&#39; },
+}
+
+console.log(User.check(ada))                              // true
+console.log(User.check({ ...ada, email: &#39;ada@example.com&#39; })) // true: optional, present
+console.log(User.check({ ...ada, age: -1 }))              // false: +0 is non-negative
+console.log(User.check({ ...ada, age: &#39;36&#39; }))            // false: no coercion
+console.log(User.check({ ...ada, nickname: undefined }))  // false: nullable is not optional
+console.log(User.check({ ...ada, role: &#39;root&#39; }))         // false: closed set
+console.log(User.check({ ...ada, address: { city: &#39;London&#39; } })) // false: nested
+</code></pre>
+<p>The <code>example</code> describes the data; it is not an object you could log. Inside it, <code>|</code> builds a
+union and a name such as <code>Address</code> refers to another <code>Type</code>. Both are TJS type syntax, not
+JavaScript expressions (in plain JavaScript <code>&#39;admin&#39; | &#39;member&#39;</code> would be a bitwise OR).</p>
+<p>Read the example member by member. The values are examples, not constraints: <code>&#39;Ada&#39;</code> means
+&quot;a string&quot;, not &quot;the string Ada&quot;. What carries meaning is the kind of value you chose:</p>
+<ul>
+<li><code>age: +0</code> is a non-negative integer. The <code>+</code> says &quot;non-negative&quot;; <code>0</code> without it would
+allow <code>-1</code>, and <code>0.0</code> would allow <code>36.5</code>. The digit is only an example: <code>+1</code> admits <code>0</code> too.</li>
+<li><code>email: &#39;&#39; | undefined</code> may be absent. If present it must be a string.</li>
+<li><code>nickname: &#39;&#39; | null</code> must be present, and may be <code>null</code>. Like Zod, nullable and optional
+are different things.</li>
+<li><code>role: &#39;admin&#39; | &#39;member&#39;</code> is a closed set. The rule for strings is: a lone string literal
+widens to &quot;a string&quot;; a union made only of string literals is the set of exactly those
+values; a union with any other member (<code>undefined</code>, <code>null</code>, a <code>Type</code>) keeps each member&#39;s
+ordinary meaning. So <code>&#39;&#39; | &#39;x&#39;</code> is the set {<code>&#39;&#39;</code>, <code>&#39;x&#39;</code>}, while <code>&#39;&#39; | null</code> (and
+<code>&#39;admin&#39; | null</code>) mean &quot;a string, or null&quot;. For a single exact string, such as a tag, see
+<code>Union Circle</code> below.</li>
+<li><code>tags: [&#39;&#39;]</code> is an array of strings, and <code>address: Address</code> refers to another <code>Type</code>.</li>
+<li>A <code>Type</code>&#39;s <code>description</code> is optional. It names the type in errors and in generated docs.</li>
+</ul>
+<p>There is no <code>z.infer</code> line because there is nothing to infer from. <code>User</code> is already the
+type: you write <code>function save(user: User)</code> and the parameter is checked against it.</p>
+<h2 id="the-map">The map</h2>
+<p>A reference table: the rest of the chapter works through its rows, so come back to it when
+you convert your own schemas. <code>&#39;&#39;</code> stands for &quot;your example&quot;; it is only the string case.</p>
+<table>
+<thead>
+<tr>
+<th>Zod</th>
+<th>TJS</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>z.object({ … })</code></td>
+<td><code>Type User { example: { … } }</code></td>
+</tr>
+<tr>
+<td><code>z.string()</code>, <code>z.boolean()</code></td>
+<td>an example value: <code>&#39;&#39;</code> or <code>&#39;Ada&#39;</code>, <code>false</code></td>
+</tr>
+<tr>
+<td><code>z.number()</code></td>
+<td>a float example: <code>0.0</code>, <code>9.99</code></td>
+</tr>
+<tr>
+<td><code>z.number().int()</code></td>
+<td>an integer example: <code>0</code>, <code>42</code></td>
+</tr>
+<tr>
+<td><code>z.number().int().nonnegative()</code></td>
+<td><code>+0</code></td>
+</tr>
+<tr>
+<td><code>z.array(Item)</code></td>
+<td><code>[Item]</code></td>
+</tr>
+<tr>
+<td><code>z.unknown()</code></td>
+<td><code>any</code> (a bare type name; <code>string</code>, <code>number</code>, <code>boolean</code> also work)</td>
+</tr>
+<tr>
+<td><code>.optional()</code></td>
+<td><code>&lt;example&gt; | undefined</code>, e.g. <code>&#39;&#39; | undefined</code>, <code>0 | undefined</code></td>
+</tr>
+<tr>
+<td><code>.nullable()</code></td>
+<td><code>&lt;example&gt; | null</code></td>
+</tr>
+<tr>
+<td><code>.nullish()</code></td>
+<td><code>&lt;example&gt; | null | undefined</code></td>
+</tr>
+<tr>
+<td><code>z.enum([&#39;a&#39;, &#39;b&#39;])</code></td>
+<td><code>&#39;a&#39; | &#39;b&#39;</code> inline, or <code>Union Name &#39;description&#39; &#39;a&#39; | &#39;b&#39;</code></td>
+</tr>
+<tr>
+<td><code>z.nativeEnum(E)</code></td>
+<td><code>Enum Name &#39;description&#39; { … }</code></td>
+</tr>
+<tr>
+<td><code>z.literal(&#39;circle&#39;)</code></td>
+<td>a one-member <code>Union Circle &#39;description&#39; &#39;circle&#39;</code>, or <code>Exactly(&#39;circle&#39;)</code></td>
+</tr>
+<tr>
+<td><code>z.discriminatedUnion(…)</code></td>
+<td>one <code>Type</code> per variant, named together by <code>Union Name &#39;d&#39; { A, B }</code> (see below)</td>
+</tr>
+<tr>
+<td><code>.refine(fn)</code>, <code>.superRefine(fn)</code></td>
+<td><code>predicate(x) { … }</code> in the <code>Type</code></td>
+</tr>
+<tr>
+<td><code>.default(v)</code></td>
+<td>a dictionary default on the parameter: <code>(query = { page: 1 })</code></td>
+</tr>
+<tr>
+<td><code>z.infer&lt;typeof User&gt;</code></td>
+<td>not needed: <code>User</code> is the type</td>
+</tr>
+<tr>
+<td><code>.parse(v)</code> (throws, strips)</td>
+<td>a gate function <code>f(user: User)</code> (returns a <code>MonadicError</code>; keeps extra keys)</td>
+</tr>
+<tr>
+<td><code>.safeParse(v).success</code></td>
+<td><code>User.check(v)</code> (returns a boolean)</td>
+</tr>
+<tr>
+<td><code>.strip()</code> (Zod&#39;s default on parse)</td>
+<td><code>User.strip(v)</code> (top level only)</td>
+</tr>
+<tr>
+<td><code>zodToJsonSchema(User)</code></td>
+<td><code>User.toJSONSchema()</code></td>
+</tr>
+<tr>
+<td>a schema per handler, for OpenAPI</td>
+<td><code>functionMetaToJSONSchema(fn.__tjs)</code> (inline shapes only today)</td>
+</tr>
+<tr>
+<td>a schema-builder API</td>
+<td><code>tjs-lang/schema</code> (tosijs-schema, with <code>$predicate</code>)</td>
+</tr>
+<tr>
+<td><code>z.record</code>, <code>z.tuple</code>, <code>z.date</code></td>
+<td>no equivalent; see &quot;What Zod still does better&quot;</td>
+</tr>
+</tbody></table>
+<p>For io-ts, a codec&#39;s <code>decode</code> is a gate or <code>check</code>; its <code>encode</code> has no equivalent (TJS does
+not transform values). For Ajv, which already works in JSON Schema, <code>validate(value, schema)</code>
+from <code>tjs-lang/schema</code> replaces <code>ajv.compile(schema)(value)</code> for the keywords tosijs-schema
+supports (no <code>$ref</code> or <code>allOf</code>); move the schema into a <code>Type</code> when it describes data your
+own code handles.</p>
+<h2 id="parse-and-safeparse-a-gate-or-check"><code>.parse</code> and <code>.safeParse</code>: a gate, or <code>check</code></h2>
+<p>Zod&#39;s <code>.parse</code> throws on bad input; <code>.safeParse</code> returns a result object. TJS has two
+equivalents, and neither throws.</p>
+<p><code>User.check(value)</code> (or <code>User(value)</code>; a <code>Type</code> is callable) returns <code>true</code> or <code>false</code>. Use
+it where you only need the answer.</p>
+<p>For <code>.parse</code>, write a <strong>gate</strong>: a function whose parameter is the type. A function in TJS
+checks its parameters on every call, so a mismatched value never reaches the body. The call
+returns a <code>MonadicError</code> instead, and the caller decides what to do with it. <code>MonadicError</code>
+is an <code>Error</code> subclass with <code>message</code>, <code>path</code> (where the check failed), <code>expected</code> and
+<code>actual</code>; it and <code>isMonadicError</code> are available in every TJS file with no import.</p>
+<pre data-example-mode="inline"><code class="language-tjs">Type Order {
+  example: { id: &#39;A-1&#39;, qty: +0, price: 9.99 }
+}
+
+// The gate: it returns the value, or a MonadicError if the value does not match.
+function parseOrder(order: Order) {
+  return order
+}
+
+for (const body of [&#39;{&quot;id&quot;: &quot;A-1&quot;, &quot;qty&quot;: 2, &quot;price&quot;: 9.99}&#39;, &#39;{&quot;id&quot;: &quot;A-2&quot;, &quot;qty&quot;: &quot;2&quot;, &quot;price&quot;: 9.99}&#39;]) {
+  const order = parseOrder(JSON.parse(body))
+  if (isMonadicError(order)) {
+    console.log(&#39;invalid:&#39;, order.message)
+  } else {
+    console.log(&#39;ok:&#39;, order.qty * order.price)
+  }
+}
+// ok: 19.98
+// invalid: Expected Order for &#39;…parseOrder.order&#39;, got object
+</code></pre>
+<p>(The real message begins with the file and line where <code>parseOrder</code> is declared; it is
+shortened to <code>…</code> here and below.)</p>
+<p>The error is a value, not an exception. That matters in a handler: there is no <code>try</code> around
+the validation, and an error you forget to check is still recorded by the runtime&#39;s
+<a href="/error-history/">Flight Recorder</a>. (<code>__tjs</code> is the TJS runtime, a global, and
+<code>__tjs.errors()</code> lists recent type errors. Every TJS function also carries its signature
+metadata as <code>fn.__tjs</code>, which the JSON Schema section uses.)</p>
+<p>Unlike <code>.parse</code>, the gate does not strip unknown keys: the body receives the object as it
+arrived, extra keys included. The <code>.strip()</code> section below covers what to do about that.</p>
+<p>In practice the gate is rarely an identity function. It is the function that does the work,
+with the type on its parameter. The recipe at the end of this chapter is built that way.</p>
+<h2 id="refine-a-predicate"><code>.refine</code>: a predicate</h2>
+<p>A refinement is a rule the shape cannot express: a string that must be a slug, two fields
+that must agree. In TJS that is a <code>predicate</code> in the <code>Type</code>. It runs only after the value has
+matched the example&#39;s shape, so the predicate can assume the shape is right:</p>
+<pre data-example-mode="inline"><code class="language-tjs">Type Slug {
+  description: &#39;lowercase letters and digits, in words joined by hyphens&#39;
+  example: &#39;hello-world&#39;
+  predicate(x) {
+    return x.length &gt; 0 &amp;&amp; x.length &lt;= 64 &amp;&amp;
+      x.split(&#39;-&#39;).every(w =&gt; w.length &gt; 0 &amp;&amp;
+        w.split(&#39;&#39;).every(c =&gt; &#39;abcdefghijklmnopqrstuvwxyz0123456789&#39;.includes(c)))
+  }
+}
+
+Type PasswordChange {
+  example: { password: &#39;correct horse&#39;, confirm: &#39;correct horse&#39; }
+  predicate(x) {
+    return x.password.length &gt;= 8 &amp;&amp; x.password == x.confirm
+  }
+}
+
+console.log(Slug.check(&#39;hello-world&#39;))   // true
+console.log(Slug.check(&#39;Hello World&#39;))   // false
+console.log(Slug.check(&#39;a--b&#39;))          // false
+console.log(Slug.check(&#39;a_b!&#39;))          // false
+console.log(Slug.check(42))              // false: not a string, so the predicate never runs
+
+console.log(PasswordChange.check({ password: &#39;correct horse&#39;, confirm: &#39;correct horse&#39; })) // true
+console.log(PasswordChange.check({ password: &#39;correct horse&#39;, confirm: &#39;correct house&#39; })) // false
+console.log(PasswordChange.check({ password: &#39;short&#39;, confirm: &#39;short&#39; }))                 // false
+</code></pre>
+<p>A predicate written in the pure style (no loops, no <code>await</code>, no IO, no regex; iterate with
+<code>every</code>, <code>some</code> and <code>map</code>) is verified when it is transpiled and compiled to a fuel-bounded
+guard. Fuel is a step budget, so evaluation always stops: a hostile input cannot make the
+check hang. Both predicates above are verified. That is why <code>Slug</code> tests characters with
+<code>includes</code> instead of a regex: a native regex match is one call the budget cannot see inside.
+A predicate that is not in the pure style still runs, but it is not bounded, and the
+transpiler prints a warning that says so and names the construct that stopped verification.
+See <a href="/predicate-types/">Predicate Types</a>.</p>
+<h2 id="zenum-znativeenum-zliteral"><code>z.enum</code>, <code>z.nativeEnum</code>, <code>z.literal</code></h2>
+<p>A literal union written inline (<code>role: &#39;admin&#39; | &#39;member&#39;</code>) is a closed set with no name.
+When you want a name, or the list of values at run time, declare it:</p>
+<pre data-example-mode="inline"><code class="language-tjs">Union Role &#39;what a user may do&#39; &#39;admin&#39; | &#39;member&#39; | &#39;guest&#39;
+
+Enum Plan &#39;billing plan&#39; {
+  Free = &#39;free&#39;
+  Pro = &#39;pro&#39;
+}
+
+Union Circle &#39;the circle tag&#39; &#39;circle&#39;
+
+function grant(role: Role, plan: Plan) {
+  return `${role} on ${Plan.names[plan]}`
+}
+
+console.log(Plan.Pro)                              // pro
+console.log(grant(&#39;admin&#39;, Plan.Pro))              // admin on Pro
+console.log(grant(&#39;admin&#39;, &#39;pro&#39;))                 // admin on Pro
+console.log(isMonadicError(grant(&#39;root&#39;, &#39;pro&#39;)))  // true
+console.log(Role.values)                           // [ &quot;admin&quot;, &quot;member&quot;, &quot;guest&quot; ]
+console.log(Plan.values)                           // [ &quot;free&quot;, &quot;pro&quot; ]
+console.log(Circle.check(&#39;circle&#39;), Circle.check(&#39;square&#39;))  // true false
+</code></pre>
+<p>The quoted string after the name is the declaration&#39;s description, shown in errors and in
+generated docs; <code>Union</code> and <code>Enum</code> take it in that position. An <code>Enum</code> body lists one
+<code>Name = value</code> member per line, with no commas.</p>
+<p><code>Union</code> is the <code>z.enum</code> equivalent. <code>Enum</code> adds member names and reverse lookup
+(<code>Plan.names[&#39;pro&#39;]</code> is <code>&#39;Pro&#39;</code>), which is what <code>z.nativeEnum</code> gives you over a TypeScript
+<code>enum</code>. A member reads as its value (<code>Plan.Pro</code> is <code>&#39;pro&#39;</code>), so a caller may pass either
+<code>Plan.Pro</code> or the raw string, which is what arrives in JSON anyway. A one-member <code>Union</code> is
+<code>z.literal</code>.</p>
+<p>One trap: a string inside a <code>Type</code> example is an example, so <code>kind: &#39;circle&#39;</code> means &quot;a
+string&quot;, not &quot;the string circle&quot;. For a literal tag, use the one-member union:
+<code>example: { kind: Circle, radius: 1.0 }</code>. <code>Exactly(&#39;circle&#39;)</code> written inline does the same
+check (it is what <a href="/tjs-for-ts/">TJS for TypeScript Programmers</a> uses in its section on
+discriminated unions), but today it comes out as <code>{}</code> in JSON Schema, while the one-member
+<code>Union</code> comes out as <code>{&quot;type&quot;:&quot;string&quot;,&quot;enum&quot;:[&quot;circle&quot;]}</code>. If the schema leaves your process, use the
+<code>Union</code>.</p>
+<p>For <code>z.discriminatedUnion</code>, declare one <code>Type</code> per variant with its own tag and name the set
+with a <code>Union</code> of those Types (<code>Union Shape &#39;a shape&#39; { Circle, Rect }</code>), which accepts any
+one variant and refuses everything else. To branch on the variant, write a same-name function
+per variant; the call dispatches to the variant the value matches, and a value that matches
+none is an error. That section of TJS for TypeScript Programmers shows both.</p>
+<h2 id="default-dictionary-defaults"><code>.default</code>: dictionary defaults</h2>
+<p>Zod fills in missing fields during <code>.parse</code>. TJS does the same for a parameter whose default
+is an object literal: a partial argument is merged with the default, member by member, and
+each member is checked against its default&#39;s type:</p>
+<pre data-example-mode="inline"><code class="language-tjs">Union Sort &#39;sort order&#39; &#39;asc&#39; | &#39;desc&#39;
+
+function listUsers(query = { page: 1, limit: 20, sort: &#39;asc&#39; }) {
+  if (!Sort.check(query.sort)) {
+    return new MonadicError(`sort must be one of: ${Sort.values.join(&#39;, &#39;)}`)
+  }
+  return query
+}
+
+console.log(JSON.stringify(listUsers()))              // {&quot;page&quot;:1,&quot;limit&quot;:20,&quot;sort&quot;:&quot;asc&quot;}
+console.log(JSON.stringify(listUsers({ page: 3 })))   // {&quot;page&quot;:3,&quot;limit&quot;:20,&quot;sort&quot;:&quot;asc&quot;}
+console.log(listUsers({ page: &#39;3&#39; }).message)         // Expected integer for &#39;…listUsers.query.page&#39;, got string
+console.log(listUsers({ sort: &#39;up&#39; }).message)        // sort must be one of: asc, desc
+console.log(JSON.stringify(listUsers({ page: 2, q: &#39;ada&#39; }))) // {&quot;page&quot;:2,&quot;q&quot;:&quot;ada&quot;,&quot;limit&quot;:20,&quot;sort&quot;:&quot;asc&quot;}
+</code></pre>
+<p>The members of a dictionary default must be plain literals, because a default is a value,
+not a type. Writing <code>sort: &#39;asc&#39; | &#39;desc&#39;</code> there is refused when the file is transpiled. To
+get <code>z.enum([&#39;asc&#39;, &#39;desc&#39;]).default(&#39;asc&#39;)</code>, default the member to a plain <code>&#39;asc&#39;</code> and check
+it against a <code>Union</code> in the body, as above. Extra keys pass through, like <code>q</code> in the last
+line.</p>
+<p>A <code>Type</code> does not fill in missing members. It has a <code>.default</code> property, but that is the
+example value as a whole, not a per-member fill-in. When you want fill-in, use a dictionary
+default on the parameter. See <a href="/dictionary-defaults/">Dictionary Defaults</a> for the full rules.</p>
+<h2 id="strip-and-extra-keys"><code>.strip()</code> and extra keys</h2>
+<p><code>User.check</code> lets extra keys through, like a TypeScript interface. Zod&#39;s <code>.parse</code> strips
+them by default. When extra keys could do harm (an <code>isAdmin</code> flag written straight into a
+database row is the classic case), call <code>strip</code> before you store. It returns a new object
+holding only the keys the example names:</p>
+<pre data-example-mode="inline"><code class="language-tjs">import { validate } from &#39;tjs-lang/schema&#39;
+
+Type Address {
+  example: { city: &#39;Springfield&#39; }
+}
+
+Type Profile {
+  example: { name: &#39;Ada&#39;, bio: &#39;&#39; | undefined, address: Address }
+}
+
+const incoming = { name: &#39;Ada&#39;, isAdmin: true, address: { city: &#39;London&#39;, isAdmin: true } }
+
+console.log(Profile.check(incoming))                     // true: extra keys pass
+console.log(validate(incoming, Profile.toJSONSchema()))  // false: the schema is closed
+console.log(JSON.stringify(Profile.strip(incoming)))
+// {&quot;name&quot;:&quot;Ada&quot;,&quot;address&quot;:{&quot;city&quot;:&quot;London&quot;,&quot;isAdmin&quot;:true}}
+console.log(JSON.stringify({ ...Profile.strip(incoming), address: Address.strip(incoming.address) }))
+// {&quot;name&quot;:&quot;Ada&quot;,&quot;address&quot;:{&quot;city&quot;:&quot;London&quot;}}
+</code></pre>
+<p>Two things to know before you rely on it:</p>
+<ul>
+<li><strong><code>strip</code> is shallow.</strong> It removes extra keys at the top level only. A nested <code>Type</code>, an
+inline nested object or the elements of an array keep their extra keys, where Zod strips
+at every level. Strip nested members yourself, as in the last line, or build the stored
+row field by field.</li>
+<li><strong><code>check</code> and the type&#39;s JSON Schema disagree about extra keys.</strong> <code>toJSONSchema()</code> sets
+<code>additionalProperties: false</code>, so a payload with extra keys passes <code>Profile.check</code> but
+fails <code>validate(v, Profile.toJSONSchema())</code>, and fails in any other consumer of the
+exported schema (an API gateway, an LLM&#39;s structured output). If the schema leaves your
+process, strip what you send.</li>
+</ul>
+<p>There is no <code>.strict()</code> equivalent on the <code>Type</code> itself. If you need extra keys to be an
+error, validate against the JSON Schema as above, or check for them in a <code>predicate</code>.</p>
+<h2 id="json-schema-out">JSON Schema out</h2>
+<p><code>zodToJsonSchema</code> is a separate package that walks a Zod schema. In TJS a <code>Type</code> produces its
+own JSON Schema, and so does every function, from its signature. One limitation first: a
+parameter typed with a declared <code>Type</code> (<code>function save(user: User)</code>, the usual handler
+shape) comes out as <code>{}</code> in the function&#39;s schema today. Take that member&#39;s schema from
+<code>User.toJSONSchema()</code>.</p>
+<pre data-example-mode="inline"><code class="language-tjs">import { functionMetaToJSONSchema } from &#39;tjs-lang/lang&#39;
+
+Type Profile {
+  example: { name: &#39;Ada&#39;, bio: &#39;&#39; | undefined }
+}
+
+console.log(JSON.stringify(Profile.toJSONSchema()))
+
+function rename(id: &#39;u-1&#39;, name: &#39;Ada&#39;, notify = false): { id: &#39;u-1&#39;, name: &#39;Ada&#39; } {
+  return { id, name }
+}
+
+const { input, output } = functionMetaToJSONSchema(rename.__tjs)
+console.log(JSON.stringify(input))
+console.log(JSON.stringify(output))
+</code></pre>
+<p>It prints:</p>
+<pre><code class="language-text" data-highlighted>{"type":"object","properties":{"name":{"type":"string"},"bio":{"type":"string"}},"required":["name"],"additionalProperties":false}
+{"type":"object","properties":{"id":{"type":"string"},"name":{"type":"string"},"notify":{"type":"boolean"}},"required":["id","name"]}
+{"type":"object","properties":{"id":{"type":"string"},"name":{"type":"string"}},"required":["id","name"],"additionalProperties":false}
+</code></pre>
+<p><code>Profile</code> lists <code>name</code> as required and <code>bio</code> as optional, and closes the object.
+<code>functionMetaToJSONSchema</code> returns <code>{ input, output }</code>: one object schema for the parameters
+(<code>notify</code> is not required because it has a default) and one for the result. That pair is
+what an OpenAPI document, an API gateway or an LLM&#39;s structured-output mode wants.</p>
+<p>The return annotation on <code>rename</code> is a worked example, not only a type: the transpiler calls
+<code>rename(&#39;u-1&#39;, &#39;Ada&#39;)</code> and fails the build if the result is not <code>{ id: &#39;u-1&#39;, name: &#39;Ada&#39; }</code>.
+That is why it matches the parameter examples. When you want the type without the test,
+write <code>:!</code> instead of <code>:</code> (<code>):! { id: &#39;&#39;, name: &#39;&#39; }</code>). See the Return types section of
+<a href="/tjs-for-ts/">TJS for TypeScript Programmers</a>.</p>
+<p>Predicates do not make it into the JSON Schema either. JSON Schema cannot express arbitrary
+code, so a validator fed a <code>Type</code>&#39;s schema checks the shape and nothing more.
+(<code>tjs-lang/schema</code>, below, is the route for carrying a predicate in a schema.)</p>
+<!-- TODO review: measured 2026-11-06: a parameter typed with a named Type is {} in
+functionMetaToJSONSchema; Exactly('x') is {} in toJSONSchema; a `{}` example accepts any
+object at run time but its schema is a closed empty object; Type.strip is shallow. Each may
+be a defect worth a card. --><h2 id="zinfer-for-typescript-callers"><code>z.infer</code> for TypeScript callers</h2>
+<p>Inside TJS you never need it. When TypeScript code consumes a TJS module, export the type and
+emit a declaration file:</p>
+<pre><code class="language-tjs" data-highlighted><span class="token comment">// users.tjs</span>
+<span class="token keyword">export</span> Type User <span class="token punctuation">{</span>
+  <span class="token literal-property property">example</span><span class="token operator">:</span> <span class="token punctuation">{</span> <span class="token literal-property property">id</span><span class="token operator">:</span> <span class="token string">'u-1'</span><span class="token punctuation">,</span> <span class="token literal-property property">email</span><span class="token operator">:</span> <span class="token string">''</span> <span class="token operator">|</span> <span class="token keyword">undefined</span> <span class="token punctuation">}</span>
+<span class="token punctuation">}</span>
+
+<span class="token keyword">export</span> <span class="token keyword">function</span> <span class="token function">save</span><span class="token punctuation">(</span><span class="token parameter"><span class="token literal-property property">user</span><span class="token operator">:</span> User</span><span class="token punctuation">)</span> <span class="token punctuation">{</span>
+  <span class="token keyword">return</span> user<span class="token punctuation">.</span>id
+<span class="token punctuation">}</span>
+</code></pre>
+<p><code>bunx tjs emit --dts -o build/users.js users.tjs</code> writes <code>build/users.js</code> and, beside it,
+<code>build/users.d.ts</code> with <code>export type User = { id: string; email: string | undefined }</code> and a
+declaration for <code>save</code>. The TypeScript side gets its type from the same declaration that
+checks the value.</p>
+<p>Today an optional member is written as <code>email: string | undefined</code>, a required key, rather
+than <code>email?: string</code>. So TypeScript callers must write <code>email: undefined</code> explicitly when
+they have no email; leaving the key out is a TypeScript error, even though TJS accepts it.</p>
+<h2 id="tjs-langschema-when-you-want-a-builder"><code>tjs-lang/schema</code>: when you want a builder</h2>
+<p>Some code is better served by a schema-builder API: schemas assembled at run time, schemas
+shipped as JSON to another service, or a team that wants Zod&#39;s shape of API. <code>tjs-lang/schema</code>
+is tosijs-schema (a small, JSON-Schema-first builder) with one addition: it understands the
+<code>$predicate</code> keyword, so a schema can carry a predicate&#39;s source as data.</p>
+<pre data-example-mode="inline"><code class="language-tjs">import { s, validate, trustPredicate } from &#39;tjs-lang/schema&#39;
+
+const Signup = s.object({
+  email: s.email,
+  age: s.integer.min(13),
+  role: s.enum([&#39;admin&#39;, &#39;member&#39;]),
+  nickname: s.string.optional,
+})
+
+console.log(Signup.validate({ email: &#39;ada@example.com&#39;, age: 36, role: &#39;admin&#39; }))  // true
+console.log(Signup.validate({ email: &#39;ada@example.com&#39;, age: 9, role: &#39;admin&#39; }))   // false
+
+const Slug = {
+  type: &#39;string&#39;,
+  $predicate: trustPredicate(`
+    function isSlug(v) { return /^[a-z0-9]+(-[a-z0-9]+)*$/.test(v) }
+  `),
+}
+console.log(validate(&#39;hello-world&#39;, Slug), validate(&#39;Hello World&#39;, Slug))  // true false
+</code></pre>
+<p>A schema built with <code>s</code> has a <code>.validate</code> method; a plain JSON Schema object, like <code>Slug</code>,
+goes through the free function <code>validate(value, schema)</code>. Note also that most builder terms
+are properties, not calls: <code>s.email</code>, <code>s.integer.min(13)</code>, <code>s.string.optional</code>.</p>
+<p>A <code>$predicate</code> compiles to native JavaScript, so the receiving side runs it only if it
+trusts that exact source. The flow is:</p>
+<ol>
+<li>The schema carries the predicate&#39;s source as a string, so it can travel as JSON.</li>
+<li>The receiving side calls <code>trustPredicate</code> on the same source, taken from its own code,
+never from the payload. (<code>trustPredicate</code> returns its argument, which is why the example
+can register and use the source in one expression.)</li>
+<li>On validation, a <code>$predicate</code> whose source was registered runs. One that was not fails
+closed: validation returns <code>false</code>, with a console warning naming the cause.</li>
+</ol>
+<p>Never pass user-supplied predicate source to <code>trustPredicate</code>. A validator that does not
+know <code>$predicate</code> ignores it and checks the structure, so the same schema still works, more
+loosely, in other tools.</p>
+<p>See <a href="/tosijs-schema/">Working with tosijs-schema</a> for the builder API.</p>
+<h2 id="what-zod-still-does-better">What Zod still does better</h2>
+<p>TJS replaces the part of Zod that answers &quot;is this value the right shape?&quot;. Some of Zod is
+not that, and TJS has no equivalent yet:</p>
+<ul>
+<li><strong>Transforms and coercion.</strong> <code>z.coerce.number()</code>, <code>.transform()</code>, <code>.pipe()</code> and
+<code>z.preprocess()</code> change the value while validating it. TJS never coerces (<code>&#39;2&#39;</code> is not a
+number) and has no transform step. Check first, then convert in ordinary code.</li>
+<li><strong>Custom error messages.</strong> <code>z.string().min(8, &#39;Password too short&#39;)</code> attaches a message to
+a rule. A TJS error message is generated, names the expected type and begins with the
+source file and line. To show users something friendlier, and to avoid sending your
+file layout to API clients, map the error in the gate.</li>
+<li><strong>Error paths into named types.</strong> Zod&#39;s <code>ZodError.issues</code> lists every failing member with
+its path. When a value fails a named <code>Type</code>, the TJS message says which parameter and which
+type (<code>Expected CreateUser for &#39;…createUser.body&#39;, got object</code>), not which member. An
+inline shape or a dictionary default does report the member (<code>…listUsers.query.page</code>), and
+you can call <code>check</code> on the member types yourself when you need to know.</li>
+<li><strong>Every issue at once.</strong> Zod collects all failures; a TJS check stops at the first.</li>
+<li><strong><code>.strict()</code>, <code>.partial()</code>, <code>.pick()</code>, <code>.omit()</code>, <code>.extend()</code>, <code>.brand()</code>.</strong> There are no
+schema combinators. Write the second <code>Type</code> out, or build the schema with
+<code>tjs-lang/schema</code>.</li>
+<li><strong>Records, tuples and dates.</strong> There is no <code>z.record</code> (an object whose values are all of
+one type) and no <code>z.tuple</code>: an array example such as <code>[&#39;&#39;, 0]</code> means &quot;an array of the
+first element&#39;s kind&quot;, so it is an array of strings. TJS refuses <code>new Date()</code> in <code>.tjs</code>
+files, so there is no <code>z.date</code>; carry dates as ISO strings or epoch-millisecond numbers.</li>
+<li><strong>Async refinements.</strong> A Zod refinement may <code>await</code> a database lookup. A TJS predicate must
+be synchronous; do the lookup in the handler.</li>
+<li><strong>Ecosystem.</strong> tRPC, react-hook-form, and many other libraries accept a Zod schema
+directly. They do not accept a TJS <code>Type</code>, though most accept JSON Schema.</li>
+</ul>
+<h2 id="recipe-converting-an-api-handler-module">Recipe: converting an API handler module</h2>
+<p>A typical Zod handler parses the body, catches the error, and then does the work:</p>
+<pre><code class="language-typescript" data-highlighted><span class="token keyword">import</span> <span class="token punctuation">{</span> z <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'zod'</span>
+
+<span class="token keyword">const</span> CreateUser <span class="token operator">=</span> z<span class="token punctuation">.</span><span class="token function">object</span><span class="token punctuation">(</span><span class="token punctuation">{</span>
+  name<span class="token operator">:</span> z<span class="token punctuation">.</span><span class="token function">string</span><span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token punctuation">,</span>
+  email<span class="token operator">:</span> z<span class="token punctuation">.</span><span class="token function">string</span><span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token punctuation">.</span><span class="token function">email</span><span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token punctuation">,</span>
+  role<span class="token operator">:</span> z<span class="token punctuation">.</span><span class="token function">enum</span><span class="token punctuation">(</span><span class="token punctuation">[</span><span class="token string">'admin'</span><span class="token punctuation">,</span> <span class="token string">'member'</span><span class="token punctuation">]</span><span class="token punctuation">)</span><span class="token punctuation">,</span>
+  age<span class="token operator">:</span> z<span class="token punctuation">.</span><span class="token function">number</span><span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token punctuation">.</span><span class="token function">int</span><span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token punctuation">.</span><span class="token function">nonnegative</span><span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token punctuation">.</span><span class="token function">optional</span><span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token punctuation">,</span>
+<span class="token punctuation">}</span><span class="token punctuation">)</span>
+
+<span class="token keyword">const</span> users<span class="token operator">:</span> <span class="token builtin">Array</span><span class="token operator">&lt;</span><span class="token punctuation">{</span> id<span class="token operator">:</span> <span class="token builtin">string</span> <span class="token punctuation">}</span> <span class="token operator">&amp;</span> z<span class="token punctuation">.</span>infer<span class="token operator">&lt;</span><span class="token keyword">typeof</span> CreateUser<span class="token operator">>></span> <span class="token operator">=</span> <span class="token punctuation">[</span><span class="token punctuation">]</span>
+
+<span class="token keyword">export</span> <span class="token keyword">function</span> <span class="token function">handle</span><span class="token punctuation">(</span>raw<span class="token operator">:</span> <span class="token builtin">string</span><span class="token punctuation">)</span> <span class="token punctuation">{</span>
+  <span class="token keyword">let</span> json<span class="token operator">:</span> <span class="token builtin">unknown</span>
+  <span class="token keyword">try</span> <span class="token punctuation">{</span>
+    json <span class="token operator">=</span> <span class="token constant">JSON</span><span class="token punctuation">.</span><span class="token function">parse</span><span class="token punctuation">(</span>raw<span class="token punctuation">)</span>
+  <span class="token punctuation">}</span> <span class="token keyword">catch</span> <span class="token punctuation">{</span>
+    <span class="token keyword">return</span> <span class="token punctuation">{</span> status<span class="token operator">:</span> <span class="token number">400</span><span class="token punctuation">,</span> body<span class="token operator">:</span> <span class="token punctuation">{</span> error<span class="token operator">:</span> <span class="token string">'body is not JSON'</span> <span class="token punctuation">}</span> <span class="token punctuation">}</span>
+  <span class="token punctuation">}</span>
+  <span class="token keyword">const</span> parsed <span class="token operator">=</span> CreateUser<span class="token punctuation">.</span><span class="token function">safeParse</span><span class="token punctuation">(</span>json<span class="token punctuation">)</span>
+  <span class="token keyword">if</span> <span class="token punctuation">(</span><span class="token operator">!</span>parsed<span class="token punctuation">.</span>success<span class="token punctuation">)</span> <span class="token punctuation">{</span>
+    <span class="token keyword">return</span> <span class="token punctuation">{</span> status<span class="token operator">:</span> <span class="token number">422</span><span class="token punctuation">,</span> body<span class="token operator">:</span> <span class="token punctuation">{</span> error<span class="token operator">:</span> parsed<span class="token punctuation">.</span>error<span class="token punctuation">.</span>message <span class="token punctuation">}</span> <span class="token punctuation">}</span>
+  <span class="token punctuation">}</span>
+  <span class="token keyword">const</span> user <span class="token operator">=</span> <span class="token punctuation">{</span> id<span class="token operator">:</span> <span class="token template-string"><span class="token template-punctuation string">`</span><span class="token string">u-</span><span class="token interpolation"><span class="token interpolation-punctuation punctuation">${</span>users<span class="token punctuation">.</span>length <span class="token operator">+</span> <span class="token number">1</span><span class="token interpolation-punctuation punctuation">}</span></span><span class="token template-punctuation string">`</span></span><span class="token punctuation">,</span> <span class="token operator">...</span>parsed<span class="token punctuation">.</span>data <span class="token punctuation">}</span>
+  users<span class="token punctuation">.</span><span class="token function">push</span><span class="token punctuation">(</span>user<span class="token punctuation">)</span>
+  <span class="token keyword">return</span> <span class="token punctuation">{</span> status<span class="token operator">:</span> <span class="token number">201</span><span class="token punctuation">,</span> body<span class="token operator">:</span> user <span class="token punctuation">}</span>
+<span class="token punctuation">}</span>
+</code></pre>
+<p>The TJS version, step by step:</p>
+<ol>
+<li><strong>Turn each <code>z.object</code> into a <code>Type</code>.</strong> Replace each member&#39;s schema with an example
+value of the right kind, using the map above. Pick examples that say what you mean:
+<code>+0</code> for a count, <code>0.0</code> for a price.</li>
+<li><strong>Turn each <code>.refine</code> (and <code>.email()</code>, <code>.url()</code>, and other string formats) into a
+<code>predicate</code></strong>, on a <code>Type</code> of its own if it is used in more than one place. The <code>Email</code>
+below is deliberately minimal (it accepts <code>&#39;@&#39;</code>); for a fuller format check, <code>s.email</code>
+in <code>tjs-lang/schema</code> is an option.</li>
+<li><strong>Turn each <code>z.enum</code> into an inline union or a <code>Union</code>.</strong></li>
+<li><strong>Delete the <code>z.infer</code> lines.</strong> Use the <code>Type</code> name in signatures.</li>
+<li><strong>Move the work into a gate function</strong> whose parameter is the <code>Type</code>. The <code>safeParse</code>
+call and its <code>success</code> check become one <code>isMonadicError</code> check on the result.</li>
+<li><strong>Call <code>strip</code> before storing</strong>, because a TJS check, unlike <code>.parse</code>, keeps extra keys.
+<code>strip</code> is shallow, so strip any nested object members as well.</li>
+<li><strong>Keep <code>JSON.parse</code> in a <code>try</code>.</strong> Malformed JSON is still an exception; only the
+validation stops being one.</li>
+</ol>
+<pre data-example-mode="inline"><code class="language-tjs">Union Role &#39;what a user may do&#39; &#39;admin&#39; | &#39;member&#39;
+
+Type Email {
+  description: &#39;an email address&#39;
+  example: &#39;ada@example.com&#39;
+  predicate(x) { return x.includes(&#39;@&#39;) &amp;&amp; x.length &lt;= 254 }
+}
+
+Type CreateUser {
+  example: { name: &#39;Ada&#39;, email: Email, role: Role, age: +0 | undefined }
+}
+
+const users = []
+
+// The gate. Its parameter is the schema; its body is the handler logic.
+function createUser(body: CreateUser) {
+  const user = { id: `u-${users.length + 1}`, ...CreateUser.strip(body) }
+  users.push(user)
+  return user
+}
+
+// The transport adapter: bytes in, status and body out.
+function handle(raw) {
+  let json
+  try {
+    json = JSON.parse(raw)
+  } catch {
+    return { status: 400, body: { error: &#39;body is not JSON&#39; } }
+  }
+  const user = createUser(json)
+  if (isMonadicError(user)) {
+    return { status: 422, body: { error: user.message } }
+  }
+  return { status: 201, body: user }
+}
+
+const requests = [
+  &#39;{&quot;name&quot;: &quot;Ada&quot;, &quot;email&quot;: &quot;ada@example.com&quot;, &quot;role&quot;: &quot;admin&quot;, &quot;isAdmin&quot;: true}&#39;,
+  &#39;{&quot;name&quot;: &quot;Grace&quot;, &quot;email&quot;: &quot;grace@example.com&quot;, &quot;role&quot;: &quot;member&quot;, &quot;age&quot;: 85}&#39;,
+  &#39;{&quot;name&quot;: &quot;Eve&quot;, &quot;email&quot;: &quot;not-an-email&quot;, &quot;role&quot;: &quot;admin&quot;}&#39;,
+  &#39;{&quot;name&quot;: &quot;Mallory&quot;, &quot;email&quot;: &quot;m@example.com&quot;, &quot;role&quot;: &quot;root&quot;}&#39;,
+  &#39;{&quot;name&quot;: &#39;,
+]
+for (const raw of requests) {
+  const res = handle(raw)
+  console.log(res.status, JSON.stringify(res.body))
+}
+// 201 {&quot;id&quot;:&quot;u-1&quot;,&quot;name&quot;:&quot;Ada&quot;,&quot;email&quot;:&quot;ada@example.com&quot;,&quot;role&quot;:&quot;admin&quot;}
+// 201 {&quot;id&quot;:&quot;u-2&quot;,&quot;name&quot;:&quot;Grace&quot;,&quot;email&quot;:&quot;grace@example.com&quot;,&quot;role&quot;:&quot;member&quot;,&quot;age&quot;:85}
+// 422 {&quot;error&quot;:&quot;Expected CreateUser for &#39;…createUser.body&#39;, got object&quot;}
+// 422 {&quot;error&quot;:&quot;Expected CreateUser for &#39;…createUser.body&#39;, got object&quot;}
+// 400 {&quot;error&quot;:&quot;body is not JSON&quot;}
+</code></pre>
+<p>Ada&#39;s request is accepted and her <code>isAdmin</code> key is dropped by <code>strip</code>. Grace&#39;s optional
+<code>age</code> is kept. Eve fails the <code>Email</code> predicate and Mallory fails the <code>Role</code> set; both get a
+422 whose message names <code>CreateUser</code>, not the member that was wrong (the error-path
+limitation above). The last request is not JSON at all and never reaches the gate.</p>
+<p>Two things changed shape in the conversion. The handler body moved into <code>createUser</code>, so
+the code that depends on a valid <code>CreateUser</code> is the code that declares it. And the module
+has one description of a new user instead of a schema plus an inferred type, so there is
+nothing left to keep in step.</p>
+
+  </article>
+  <nav class="doc-nav" aria-label="Documentation">
+  <ul>
+    <li><a class="doc-link" href="./">TJS Platform</a></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-learn-to-program" aria-label="Learn to Program"></button><a class="doc-link" href="learn-to-program/">Learn to Program</a></div>
+    <ul id="tosi-nav-learn-to-program">
+      <li><a class="doc-link" href="how-this-book-works/">How This Book Works</a></li>
+      <li><a class="doc-link" href="hello-screen/">Hello, Screen</a></li>
+      <li><a class="doc-link" href="values-and-names/">Values and Names</a></li>
+      <li><a class="doc-link" href="functions/">Functions</a></li>
+      <li><a class="doc-link" href="checking-your-work/">Checking Your Work</a></li>
+      <li><a class="doc-link" href="decisions/">Decisions</a></li>
+      <li><a class="doc-link" href="repetition/">Repetition</a></li>
+      <li><a class="doc-link" href="lists/">Lists</a></li>
+      <li><a class="doc-link" href="things-with-parts/">Things with Parts</a></li>
+      <li><a class="doc-link" href="responding-to-the-reader/">Responding to the Reader</a></li>
+      <li><a class="doc-link" href="when-things-go-wrong/">When Things Go Wrong</a></li>
+      <li><a class="doc-link" href="things-that-take-time/">Things That Take Time</a></li>
+      <li><a class="doc-link" href="a-calculator/">A Calculator</a></li>
+      <li><a class="doc-link" href="recursion/">Recursion</a></li>
+      <li><a class="doc-link" href="time-and-events/">Time and Events</a></li>
+      <li><a class="doc-link" href="tetris/">Tetris</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs" aria-label="TJS: Typed JavaScript"></button><a class="doc-link" href="tjs/">TJS: Typed JavaScript</a></div>
+    <ul id="tosi-nav-tjs">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-examples" aria-label="TJS Interactive Examples"></button><a class="doc-link" href="tjs-examples/">TJS Interactive Examples</a></div>
+      <ul id="tosi-nav-tjs-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-featured" aria-label="Featured"></button><a class="doc-link" href="tjs-featured/">Featured</a></div>
+        <ul id="tosi-nav-tjs-featured">
+          <li><a class="doc-link" href="wasm-starfield/">Starfield</a></li>
+          <li><a class="doc-link" href="tjs-grammar-demo/">TJS Grammar Reference</a></li>
+          <li><a class="doc-link" href="wasm-vector-search/">Vector Search Benchmark</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-basics" aria-label="Basics"></button><a class="doc-link" href="tjs-basics/">Basics</a></div>
+        <ul id="tosi-nav-tjs-basics">
+          <li><a class="doc-link" href="hello-tjs/">Hello TJS</a></li>
+          <li><a class="doc-link" href="required-vs-optional/">Required vs Optional</a></li>
+          <li><a class="doc-link" href="object-types/">Object Types</a></li>
+          <li><a class="doc-link" href="array-types/">Array Types</a></li>
+          <li><a class="doc-link" href="given-dispatch/">Control Flow: given</a></li>
+          <li><a class="doc-link" href="dictionary-defaults-example/">Dictionary Defaults</a></li>
+          <li><a class="doc-link" href="const-and-bang/">const! and Bang Access</a></li>
+          <li><a class="doc-link" href="honest-equality/">Honest Equality</a></li>
+          <li><a class="doc-link" href="polymorphic-functions/">Polymorphic Functions</a></li>
+          <li><a class="doc-link" href="js-footgun-fixes/">JS Footgun Fixes</a></li>
+          <li><a class="doc-link" href="polymorphic-constructors/">Polymorphic Constructors</a></li>
+          <li><a class="doc-link" href="safety-validation/">Safety &amp; Validation</a></li>
+          <li><a class="doc-link" href="better-classes/">Better Classes</a></li>
+          <li><a class="doc-link" href="local-extensions/">Local Class Extensions</a></li>
+          <li><a class="doc-link" href="safer-code/">What .tjs Refuses</a></li>
+          <li><a class="doc-link" href="built-in-types/">Built-in Types and Dates</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-patterns" aria-label="Patterns"></button><a class="doc-link" href="tjs-patterns/">Patterns</a></div>
+        <ul id="tosi-nav-tjs-patterns">
+          <li><a class="doc-link" href="running-tjs/">Running TJS: Files, the CLI and Bundlers</a></li>
+          <li><a class="doc-link" href="higher-order-functions/">Higher-Order Functions</a></li>
+          <li><a class="doc-link" href="async-functions/">Async Functions</a></li>
+          <li><a class="doc-link" href="error-handling/">Error Handling</a></li>
+          <li><a class="doc-link" href="error-history/">Flight Recorder</a></li>
+          <li><a class="doc-link" href="schema-validation/">Types at Runtime</a></li>
+          <li><a class="doc-link" href="date-formatting-with-import/">Date Formatting (with import)</a></li>
+          <li><a class="doc-link" href="local-module-imports/">Local Module Imports</a></li>
+          <li><a class="doc-link" href="lodash-utilities-with-import/">Lodash Utilities (with import)</a></li>
+          <li><a class="doc-link" href="wasm-basics/">Inline WASM</a></li>
+          <li><a class="doc-link" href="wasm-simd/">WASM SIMD</a></li>
+          <li><a class="doc-link" href="wasm-memory/">WASM Memory</a></li>
+          <li><a class="doc-link" href="wasm-functions/">WASM Functions (reusable kernels)</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-advanced" aria-label="Advanced"></button><a class="doc-link" href="tjs-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-tjs-advanced">
+          <li><a class="doc-link" href="the-universal-endpoint/">The Universal Endpoint</a></li>
+          <li><a class="doc-link" href="inline-tests-test-private-functions/">Inline Tests: Test Private Functions</a></li>
+          <li><a class="doc-link" href="predicate-types/">Predicate Types</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-fullstack" aria-label="Full Stack"></button><a class="doc-link" href="tjs-fullstack/">Full Stack</a></div>
+        <ul id="tosi-nav-tjs-fullstack">
+          <li><a class="doc-link" href="full-stack-demo-user-service/">Full-Stack Demo: User Service</a></li>
+          <li><a class="doc-link" href="full-stack-demo-client-app/">Full-Stack Demo: Client App</a></li>
+          <li><a class="doc-link" href="full-stack-demo-todo-api/">Full-Stack Demo: Todo API</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-unbundled" aria-label="Unbundled"></button><a class="doc-link" href="tjs-unbundled/">Unbundled</a></div>
+        <ul id="tosi-nav-tjs-unbundled">
+          <li><a class="doc-link" href="react-todo-comparison/">React Todo (Comparison)</a></li>
+          <li><a class="doc-link" href="tosijs-todo/">tosijs Todo App</a></li>
+          <li><a class="doc-link" href="cdn-hints/">CDN Hints (overriding the default)</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-tjs-wasmlib" aria-label="WASM Libraries"></button><a class="doc-link" href="tjs-wasmlib/">WASM Libraries</a></div>
+        <ul id="tosi-nav-tjs-wasmlib">
+          <li><a class="doc-link" href="wasm-library-author/">WASM Library: SIMD Linalg</a></li>
+          <li><a class="doc-link" href="wasm-library-consumer/">Using a WASM Library</a></li>
+        </ul></li>
+      </ul></li>
+      <li><a class="doc-link" href="DOCS-TJS/">TJS: Typed JavaScript</a></li>
+      <li><a class="doc-link" href="TJS-FOR-JS/">TJS for JavaScript Programmers</a></li>
+      <li><a class="doc-link" href="footguns/">JS Footguns That TJS Quietly Fixes</a></li>
+      <li><a class="doc-link" href="DOCS-WASM/">WASM in TJS</a></li>
+      <li><a class="doc-link" href="WASM-QUICKSTART/">WASM Quick Start</a></li>
+      <li><a class="doc-link" href="playground-imports/">Import Resolver</a></li>
+      <li><a class="doc-link" href="tosijs-schema/">Context: Working with tosijs-schema</a></li>
+      <li><a class="doc-link" href="performance/">TJS Performance Guide</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs" aria-label="AJS: Code That Travels to Data"></button><a class="doc-link" href="ajs/">AJS: Code That Travels to Data</a></div>
+    <ul id="tosi-nav-ajs">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-writing-agents" aria-label="Writing Agents"></button><a class="doc-link" href="writing-agents/">Writing Agents</a></div>
+      <ul id="tosi-nav-writing-agents">
+        <li><a class="doc-link" href="ajs-first-agent/">A First Agent</a></li>
+        <li><a class="doc-link" href="ajs-values/">Values and Expressions</a></li>
+        <li><a class="doc-link" href="ajs-calling-atoms/">Calling Atoms</a></li>
+        <li><a class="doc-link" href="ajs-control-flow/">Decisions, Loops and Helpers</a></li>
+        <li><a class="doc-link" href="ajs-errors/">When Things Fail</a></li>
+        <li><a class="doc-link" href="ajs-contracts/">Contracts</a></li>
+        <li><a class="doc-link" href="ajs-limits/">Limits</a></li>
+      </ul></li>
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-examples" aria-label="AJS Examples"></button><a class="doc-link" href="ajs-examples/">AJS Examples</a></div>
+      <ul id="tosi-nav-ajs-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-featured" aria-label="Start Here: Two AJS Examples"></button><a class="doc-link" href="ajs-featured/">Start Here: Two AJS Examples</a></div>
+        <ul id="tosi-nav-ajs-featured">
+          <li><a class="doc-link" href="llm-api-data/">LLM + API Data</a></li>
+          <li><a class="doc-link" href="fuel-limits/">Fuel Limits</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-basics" aria-label="Basics"></button><a class="doc-link" href="ajs-basics/">Basics</a></div>
+        <ul id="tosi-nav-ajs-basics">
+          <li><a class="doc-link" href="hello-world/">Hello World</a></li>
+          <li><a class="doc-link" href="math-operations/">Math Operations</a></li>
+          <li><a class="doc-link" href="conditional-logic/">Conditional Logic</a></li>
+          <li><a class="doc-link" href="loop-filter/">Loop &amp; Filter</a></li>
+          <li><a class="doc-link" href="string-processing/">String Processing</a></li>
+          <li><a class="doc-link" href="json-processing/">JSON Processing</a></li>
+          <li><a class="doc-link" href="ajs-error-handling/">Error Handling</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-api" aria-label="Agents that call APIs"></button><a class="doc-link" href="ajs-api/">Agents that call APIs</a></div>
+        <ul id="tosi-nav-ajs-api">
+          <li><a class="doc-link" href="weather-api/">Weather API</a></li>
+          <li><a class="doc-link" href="itunes-search/">iTunes Search</a></li>
+          <li><a class="doc-link" href="github-repos/">GitHub Repos</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-llm" aria-label="LLMs"></button><a class="doc-link" href="ajs-llm/">LLMs</a></div>
+        <ul id="tosi-nav-ajs-llm">
+          <li><a class="doc-link" href="llm-chat/">LLM Chat</a></li>
+          <li><a class="doc-link" href="llm-summarizer/">LLM Summarizer</a></li>
+          <li><a class="doc-link" href="llm-structured-output/">LLM Structured Output</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ajs-advanced" aria-label="Advanced"></button><a class="doc-link" href="ajs-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-ajs-advanced">
+          <li><a class="doc-link" href="llm-with-tool/">LLM with Tool</a></li>
+          <li><a class="doc-link" href="multi-agent-pipeline/">Multi-Agent Pipeline</a></li>
+          <li><a class="doc-link" href="vision-ocr/">Vision: OCR</a></li>
+          <li><a class="doc-link" href="vision-classification/">Vision: Classification</a></li>
+          <li><a class="doc-link" href="llm-code-solver/">LLM Code Solver</a></li>
+          <li><a class="doc-link" href="llm-code-generator/">LLM Code Generator</a></li>
+        </ul></li>
+      </ul></li>
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-embedding-the-vm" aria-label="Embedding the VM"></button><a class="doc-link" href="embedding-the-vm/">Embedding the VM</a></div>
+      <ul id="tosi-nav-embedding-the-vm">
+        <li><a class="doc-link" href="ajs-host/">Embedding the AJS VM</a></li>
+        <li><a class="doc-link" href="ajs-capabilities/">Capabilities and Custom Atoms</a></li>
+        <li><a class="doc-link" href="safe-eval/">Safe Eval</a></li>
+        <li><a class="doc-link" href="ajs-sandbox/">The Sandbox</a></li>
+      </ul></li>
+      <li><a class="doc-link" href="vm-budgets/">VM budgets: fuel, memory and boundary limits</a></li>
+      <li><a class="doc-link" href="ajs-native-vm/">AJS Native VM (Rust → wasm): the planned 1.0 VM</a></li>
+      <li><a class="doc-link" href="pattern/">Pattern: the planned replacement for regex in AJS</a></li>
+      <li><a class="doc-link" href="universal-endpoint/">The universal endpoint: isomorphic atoms, one security model</a></li>
+      <li><a class="doc-link" href="runtime/">seq (Sequence)</a></li>
+      <li><a class="doc-link" href="ajs-llm-prompt/">AJS LLM System Prompt</a></li>
+      <li><a class="doc-link" href="index/">Store Module</a></li>
+      <li><a class="doc-link" href="patterns/">AJS Patterns</a></li>
+      <li><a class="doc-link" href="interface/">Store Interface</a></li>
+      <li><a class="doc-link" href="memory/">In-Memory Store</a></li>
+      <li><a class="doc-link" href="indexeddb/">IndexedDB Store</a></li>
+      <li><a class="doc-link" href="ajs-lean-spec/">A Lean 4 specification of the AJS VM</a></li>
+      <li><a class="doc-link" href="CONTEXT/">The AJS VM: Technical Context</a></li>
+      <li><a class="doc-link" href="DOCS-AJS/">The AJS Language</a></li>
+      <li><a class="doc-link" href="ajs-atoms/">Atom Reference</a></li>
+      <li><a class="doc-link" href="mlx-setup/">Local models with MLX</a></li>
+      <li><a class="doc-link" href="lm-studio-setup/">Running a local model (LM Studio)</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-typescript-good-bad-ugly" aria-label="TypeScript: The Good, the Bad, and the Ugly"></button><a class="doc-link" href="typescript-good-bad-ugly/">TypeScript: The Good, the Bad, and the Ugly</a></div>
+    <ul id="tosi-nav-typescript-good-bad-ugly">
+      <li><a class="doc-link" href="tjs-vs-typescript/">TJS vs TypeScript vs JavaScript</a></li>
+      <li><a class="doc-link" href="generic-dts-design/">Generic .d.ts Emission: Design Notes</a></li>
+      <li><a class="doc-link" href="postmortem-ts-emitter/">Post-mortem: we spent nearly eight months testing TypeScript's compiler</a></li>
+    </ul></li>
+    <li class="nav-branch -open"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="true" aria-controls="tosi-nav-TJS-FOR-TS" aria-label="TJS for TypeScript Programmers"></button><a class="doc-link" href="TJS-FOR-TS/">TJS for TypeScript Programmers</a></div>
+    <ul id="tosi-nav-TJS-FOR-TS">
+      <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-examples" aria-label="TypeScript Examples"></button><a class="doc-link" href="ts-examples/">TypeScript Examples</a></div>
+      <ul id="tosi-nav-ts-examples">
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-intro" aria-label="Introduction"></button><a class="doc-link" href="ts-intro/">Introduction</a></div>
+        <ul id="tosi-nav-ts-intro">
+          <li><a class="doc-link" href="ts-hello-typescript/">Hello TypeScript</a></li>
+          <li><a class="doc-link" href="ts-multiple-functions/">Multiple Functions</a></li>
+          <li><a class="doc-link" href="ts-type-transformation/">Type Transformation</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-validation" aria-label="Validation"></button><a class="doc-link" href="ts-validation/">Validation</a></div>
+        <ul id="tosi-nav-ts-validation">
+          <li><a class="doc-link" href="ts-runtime-validation/">Runtime Validation</a></li>
+          <li><a class="doc-link" href="ts-object-validation/">Object Validation</a></li>
+          <li><a class="doc-link" href="ts-optional-parameters/">Optional Parameters</a></li>
+          <li><a class="doc-link" href="ts-embedded-tests/">Embedded Tests</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-patterns" aria-label="Patterns"></button><a class="doc-link" href="ts-patterns/">Patterns</a></div>
+        <ul id="tosi-nav-ts-patterns">
+          <li><a class="doc-link" href="ts-array-operations/">Arrays: Checking Every Element</a></li>
+          <li><a class="doc-link" href="ts-nested-objects/">Nested Objects</a></li>
+          <li><a class="doc-link" href="ts-union-types/">Union Types</a></li>
+        </ul></li>
+        <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-ts-advanced" aria-label="Advanced"></button><a class="doc-link" href="ts-advanced/">Advanced</a></div>
+        <ul id="tosi-nav-ts-advanced">
+          <li><a class="doc-link" href="ts-generic-functions/">Generic Functions</a></li>
+          <li><a class="doc-link" href="ts-async-functions/">Async Functions</a></li>
+          <li><a class="doc-link" href="ts-classes/">Classes</a></li>
+          <li><a class="doc-link" href="ts-the-full-picture/">The Full Picture: an order handler end to end</a></li>
+        </ul></li>
+      </ul></li>
+      <li><a class="doc-link" href="ts-converting-a-project/">Converting a TypeScript Project</a></li>
+      <li><a class="doc-link" href="ts-json-boundary/">Validating JSON at the Boundary</a></li>
+      <li><a class="doc-link" href="ts-publishing-a-library/">Publishing a TJS Library to TypeScript</a></li>
+      <li><a class="doc-link current" href="ts-from-zod/" aria-current="page">Replacing Zod, io-ts and Ajv</a></li>
+      <li><a class="doc-link" href="ts-build-and-tooling/">Build, CI and Editors</a></li>
+      <li><a class="doc-link" href="going-back/">Going Back</a></li>
+    </ul></li>
+    <li class="nav-branch"><div class="nav-branch-head"><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="tosi-nav-the-tjs-language" aria-label="The TJS Language"></button><a class="doc-link" href="the-tjs-language/">The TJS Language</a></div>
+    <ul id="tosi-nav-the-tjs-language">
+      <li><a class="doc-link" href="why-tjs/">Why TJS</a></li>
+      <li><a class="doc-link" href="declarations/">Declarations</a></li>
+      <li><a class="doc-link" href="dictionary-defaults/">Dictionary Defaults</a></li>
+      <li><a class="doc-link" href="type-identity/">Type identity: who answers "does this value satisfy this type?"</a></li>
+      <li><a class="doc-link" href="runtime-fusion/">Runtime fusion: what may be shared between TJS modules, and what may not</a></li>
+      <li><a class="doc-link" href="type-system-north-star/">North star: JSON-Schema + predicates as the single source of truth for types</a></li>
+      <li><a class="doc-link" href="shared-runtime/">One runtime for many TJS libraries (proposed spike, after 1.0)</a></li>
+      <li><a class="doc-link" href="predicate-source-format/">The $predicate Source Format</a></li>
+      <li><a class="doc-link" href="function-predicate-design/">FunctionPredicate: Design Notes</a></li>
+      <li><a class="doc-link" href="case-study-switch/">Case study: fixing switch</a></li>
+      <li><a class="doc-link" href="types-by-example/">Types by Example</a></li>
+      <li><a class="doc-link" href="parser-primitives/">Small parsers for the TJS preprocessor</a></li>
+      <li><a class="doc-link" href="ambient-contracts/">Ambient Contracts — probe reality, derive verified predicate contracts</a></li>
+      <li><a class="doc-link" href="native-engine-integration/">Native Engine Integration: TJS in V8 or JavaScriptCore</a></li>
+      <li><a class="doc-link" href="classes-and-dispatch/">Classes and Dispatch</a></li>
+      <li><a class="doc-link" href="safety-markers/">Safety and Validation</a></li>
+      <li><a class="doc-link" href="defaults/">Dictionary Defaults</a></li>
+      <li><a class="doc-link" href="equality/">Equality and the Footguns TJS Removes</a></li>
+      <li><a class="doc-link" href="errors-as-values/">Errors as Values</a></li>
+      <li><a class="doc-link" href="testing/">Testing</a></li>
+      <li><a class="doc-link" href="modules-and-imports/">Modules and Imports</a></li>
+      <li><a class="doc-link" href="inline-wasm/">Inline WebAssembly</a></li>
+      <li><a class="doc-link" href="runtime-configuration/">The Runtime</a></li>
+      <li><a class="doc-link" href="TJS-SYNTAX/">TJS Syntax Reference</a></li>
+      <li><a class="doc-link" href="PRINCIPLES/">Design Principles &amp; Invariants</a></li>
+    </ul></li>
+    <li><a class="doc-link" href="for-programmers/">For Programmers</a></li>
+    <li><a class="doc-link" href="CHANGELOG/">Changelog</a></li>
+    <li><a class="doc-link" href="PLAN/">TJS Roadmap</a></li>
+    <li><a class="doc-link" href="ASSUMPTIONS/">Assumptions ledger</a></li>
+    <li><a class="doc-link" href="MANIFESTO-BUILDER/">Applied Laziness: The "Zero-Infrastructure" Stack</a></li>
+    <li><a class="doc-link" href="MANIFESTO-ENTERPRISE/">Governance: Safe Execution of Untrusted Logic</a></li>
+    <li><a class="doc-link" href="benchmarks/">TJS Benchmarks</a></li>
+  </ul>
+  </nav>
+
+  </tosi-doc-system>
+  <script type="module" src="hydrate-4tnhr4z5.js"></script>
+</body>
+</html>
