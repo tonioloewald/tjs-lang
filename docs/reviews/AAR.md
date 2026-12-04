@@ -3,6 +3,24 @@
 Per release, newest first: facts, not analysis (practice #2552, `releasing.md` step 10 in
 tosijs-coding-practices). The quarterly audit reads these across projects for patterns.
 
+## 0.14.3 — 2026-12-04
+
+- Went well: tosijs-native's lanes ran clean on the candidate, before and after the review fixes
+  (`check` 0 warnings on 12 files, 140 tests, typecheck). The review (always-on tier, majors
+  verified) found four real majors with reproductions, one of them a latent disclosure gap in
+  0.14.2, and each was closed with a test seen red first.
+- Didn't: #4735's `no-undef` reached main accepting names the emitter provided only for a call:
+  its test held the linter's list to the emitter's names, not to when the emitter provides them.
+  The first Tier 0 run reported a test-lane failure that `tail` cut from the output; it did not
+  reproduce alone, and native's lanes had been running at the same time.
+- Surprised: #4719's fix also closed a hole nobody had named (`runTests: false` and the Bun plugin
+  ran comment-embedded test bodies); the security lens found it by measuring published 0.14.2.
+- Friction: an edit script passed `String.replace` a replacement string containing the `$` +
+  backtick pattern, which splices in the text before the match, and doubled `emitters/js.ts`; restored from HEAD and
+  redone with function replacements. The review workflow script again had to be copied out of
+  the virta cache into the scratchpad.
+- Cycle: none. No blocker, and no fix led to a new finding.
+
 ## 0.14.2 — 2026-12-04
 
 - Went well: five planned fixes (#4619, #4620, #4621, #4622, #4639, plus #4667) landed with two

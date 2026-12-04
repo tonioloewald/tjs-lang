@@ -9,6 +9,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.14.3] — 2026-12-04
+
+> **0.14.3 fixes what tosijs-native and this release's review found.** `tjs check` reports a
+> name that is never declared (`no-undef`), which is **BREAKING**: a file using a global it does
+> not declare now warns, so `--max-warnings 0` fails until the global is declared with
+> `/* global NAME */`. Nested destructuring in a JavaScript or converted-TypeScript parameter
+> binds what JavaScript binds, a TJS helper used as a value exists, and `runTests: false` and the
+> Bun plugin run no test body (in 0.14.2 and earlier a comment-embedded test ran twice per
+> transpile with tests off). The transpiler bundles grow about 20 KB (8 KB gzipped), mostly the
+> list of global names `no-undef` checks against. Still a patch: breaking towards correctness
+> (owner, 2026-12-03). Read **Upgrading from 0.14.2** first.
+
+### Upgrading from 0.14.2
+
+- **A build that runs `tjs check --max-warnings 0`**, or a file under `TjsStrict`, fails on a
+  name the file never declares or imports. A global the build or page supplies is declared in
+  the file with `/* global NAME */` (or `/* globals A, B */`); anything else is a typo or a
+  missing import, which used to throw `ReferenceError` on its first run. `typeof X` never warns.
+- **A converted file with a nested destructuring parameter** (`{ b: [c] }`) no longer graduates:
+  `graduate()` refuses and names the parameter. Destructure it in the function body.
+- **Anything that read `tjs-src/` from the npm package**: it is gone. Nothing could import it.
+- **On 0.14.2 or earlier, relying on `runTests: false` or the Bun plugin to keep test bodies out
+  of a build**: upgrade. A `/*test '…' { }*/` body ran on every transpile there.
+
 ### Fixed
 
 - **BREAKING: `tjs check` reports a name that is never declared (`no-undef`)** (#4735, from

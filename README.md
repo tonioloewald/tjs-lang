@@ -194,7 +194,7 @@ the multi-file examples that need it.
 
 ## Bundle Size
 
-The cost of "safe eval"—compare to a 200MB Docker image. **Measured at v0.14.2 (main, 2026-12-04)**; each row is
+The cost of "safe eval"—compare to a 200MB Docker image. **Measured at v0.14.3 (main, 2026-12-04)**; each row is
 a standalone entry point, not an increment (import only what you need):
 
 | Entry point                   | Bundle           | Size   | Gzipped   |
@@ -203,12 +203,12 @@ a standalone entry point, not an increment (import only what you need):
 | `tjs-lang/vm` (VM + transpiler) | tjs-vm.js      | 334 KB | 103 KB |
 | `tjs-lang/eval` (safe eval)   | tjs-eval.js      | 214 KB | 68 KB |
 | `tjs-lang/batteries`          | tjs-batteries.js | 11 KB  | 4 KB      |
-| `tjs-lang/lang` (transpiler)  | tjs-lang.js      | 491 KB | 160 KB    |
-| `tjs-lang` (full, TS support) | index.js         | 642 KB | 210 KB    |
+| `tjs-lang/lang` (transpiler)  | tjs-lang.js      | 511 KB | 168 KB    |
+| `tjs-lang` (full, TS support) | index.js         | 663 KB | 218 KB    |
 | `tjs-lang/runtime` (runtime for emitted code) | tjs-runtime.js | 35 KB | 12 KB |
 | `tjs-lang/schema` (tosijs-schema + `$predicate`) | tjs-schema.js | 52 KB | 16 KB |
 | `tjs-lang/lang/from-ts` (TS converter; needs `typescript`) | tjs-from-ts.js | 50 KB | 16 KB |
-| `tjs-lang/browser` (self-contained, any CDN) | tjs-browser.js | 743 KB | 233 KB |
+| `tjs-lang/browser` (self-contained, any CDN) | tjs-browser.js | 764 KB | 241 KB |
 | `tjs-lang/browser/from-ts` (lazy-loads `typescript`) | tjs-browser-from-ts.js | 51 KB | 17 KB |
 | `tjs-lang/css` (CSS validators) | tjs-css.js | 81 KB | 25 KB |
 | `tjs-lang/linalg` (SIMD kernels) | tjs-linalg.js | 15 KB | 4 KB |
