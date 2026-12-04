@@ -658,8 +658,13 @@ from the tag:
    ~8 minutes of suite, long enough for GitHub to drop git's idle connection, so a green hook
    ended in exit 141 and a second push (#3445). A tag on an UNattested commit still runs the
    full suite.
-5. `gh workflow run publish.yml -f tag=vX.Y.Z`; Tonio approves; the green run IS the
-   "published and verified" statement. Then the functions/ lockfile refresh + deploy.
+5. `gh workflow run publish.yml -f tag=vX.Y.Z`; Tonio approves; a green run whose
+   `verify` job RAN is the "published and verified" statement. Then the functions/ lockfile
+   refresh + deploy. **A green run alone is not that statement**: if nobody approves within
+   60 minutes, the stage step warns and passes, `verify` is skipped, and the run still ends
+   green with nothing published (v0.14.3, run 47407846979; practices #4763). Check
+   `npm view tjs-lang version`. After a late approval, run
+   `gh workflow run publish.yml -f tag=vX.Y.Z -f verify_only=true`.
 
 **The suite runs locally, never in GitHub.** Every test lane but `test:release` (seconds; the
 publish preconditions) and the advisory `test:grok` is attested, so in CI release-doctor accepts
