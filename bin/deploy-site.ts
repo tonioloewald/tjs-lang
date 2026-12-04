@@ -115,7 +115,7 @@ if (!(await buildSite(config))) process.exit(1)
   rmSync(work, { recursive: true, force: true })
 }
 
-if (preview) serveStatic(served, sha)
+if (preview) await serveStatic(served, sha)
 
 /**
  * Local `src="…"` references (img, the logo's lottie, …) in built pages that resolve to
@@ -140,10 +140,29 @@ export function missingAssets(root: string): string[] {
   return [...new Set(out)]
 }
 
-/** GitHub Pages' resolution: a path, else `<path>/index.html`, else `<path>.html`, else 404. */
-function serveStatic(root: string, sha: string) {
+/**
+ * GitHub Pages' resolution: a path, else `<path>/index.html`, else `<path>.html`, else 404.
+ *
+ * Plus the TEST CHECKLIST (#4679, tosijs-ui 1.19+): an agent hands a feature or fix over with
+ * `tosijs-checklist post checks.json`, and every page this preview serves shows the badge and
+ * the panel to answer it. tosijs-ui's dev server does this for itself; this is our own server
+ * (see the header), so it mounts the same handler and marks each page the way that server does,
+ * first in `<head>`. The deployed site carries no mark, so its pages never ask.
+ */
+async function serveStatic(root: string, sha: string) {
+  const { checklistHandler, checklistDirFor } = await import('tosijs-ui/site')
+  const { CHECKLIST_ENDPOINT_SNIPPET } = await import(
+    'tosijs-ui/checklist-client'
+  )
+  const checklist = checklistHandler({
+    // The folder `tosijs-checklist` posts to when run from this repo.
+    dir: checklistDirFor(repo, process.env.DEV_CHECKLIST_DIR),
+    // The server listens on 127.0.0.1, so whoever reaches it is at this machine; the handler
+    // refuses a cross-origin request before asking.
+    admit: () => true,
+  })
   try {
-    startStatic(root)
+    startStatic(root, checklist, CHECKLIST_ENDPOINT_SNIPPET)
   } catch (e: any) {
     if (e?.code !== 'EADDRINUSE') throw e
     console.error(
@@ -156,20 +175,32 @@ function serveStatic(root: string, sha: string) {
   )
 }
 
-function startStatic(root: string) {
+function startStatic(
+  root: string,
+  checklist: (request: Request) => Promise<Response | null>,
+  checklistMark: string
+) {
+  const headers = { 'Cache-Control': 'no-store' }
   Bun.serve({
     port: PREVIEW_PORT,
     hostname: '127.0.0.1',
     async fetch(req: Request) {
+      const answered = await checklist(req)
+      if (answered) return answered
       const path = decodeURIComponent(new URL(req.url).pathname)
       if (path.split('/').includes('..'))
         return new Response('bad path', { status: 400 })
       for (const candidate of [path, `${path}/index.html`, `${path}.html`]) {
         const file = Bun.file(join(root, candidate))
-        if ((await file.exists()) && !candidate.endsWith('/'))
-          return new Response(file, {
-            headers: { 'Cache-Control': 'no-store' },
-          })
+        if (!(await file.exists()) || candidate.endsWith('/')) continue
+        if (!candidate.endsWith('.html')) return new Response(file, { headers })
+        const html = (await file.text()).replace(
+          /<head[^>]*>/i,
+          (head: string) => head + checklistMark
+        )
+        return new Response(html, {
+          headers: { ...headers, 'Content-Type': 'text/html; charset=utf-8' },
+        })
       }
       const notFound = Bun.file(join(root, '404.html'))
       return (await notFound.exists())

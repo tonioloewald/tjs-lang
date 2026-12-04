@@ -231,6 +231,9 @@ bun run preview:site        # The SAME build as deploy:site (a commit, in a work
                             #   http://localhost:8797 and NOT pushed. Test the site here: what
                             #   passes in the preview is what deploys. Pass a ref to preview
                             #   another commit; it needs no remote. SITE_PREVIEW_PORT overrides.
+                            #   Its pages carry the TEST CHECKLIST (tosijs-checklist post/wait;
+                            #   see "Handing Work Over" below): the server mounts tosijs-ui's
+                            #   checklistHandler and marks each page, as the dev server does.
 bun run functions:deploy    # Cloud functions only. WORKS on the global firebase CLI as of
                             #   2026-09-04 (15.28.2) — verified by a real deploy of all five
                             #   functions. This entry used to prescribe
@@ -1193,6 +1196,20 @@ Skip stale-prone precision (exact line counts, file sizes) — they drift silent
 ### Tracking Work
 
 Work is tracked on the **Virta board** since 2026-09-26: https://virta.tosijs.net/host/#?virta.scope=tjs-lang. `virta brief` runs at session start (a SessionStart hook from `virta init`); `virta ls "project:tjs-lang status:ready"`, `virta show #n`, `virta work #n`, `virta review #n "…"`, `virta create "…" --project tjs-lang`. `TODO.md` is a pointer; its 583 items were imported at `dd34dc3`, and older comments across the repo that say "tracked in TODO.md" mean the card imported from that line. **A request to another project in the tosijs ecosystem goes on THAT project's board** (`virta new "…" --project tosijs-ui`, likewise tosijs, tosijs-schema, tosijs-pattern, …): the board is the channel, and each project's agents watch it (Tonio, 2026-11-11; until then such requests went to GitHub issues, which nobody on the other side was watching for). Our side of it is a card here plus the `UPSTREAM.md` entry. **GitHub issues are for a different job** — items filed by CONSUMERS of the package, and findings we owe a repo OUTSIDE the ecosystem (Bun, typescript-eslint, …). That distinction is the whole rule: work inside the ecosystem goes on the boards, and an issue is for someone who is not on them. Every open issue carries a dated disposition; per-release review findings are tracked in `docs/reviews/`, and their deferrals become cards. `UPSTREAM.md` stays a file (the practices' file-don't-fix convention) and each entry also gets a card.
+
+### Handing Work Over: a Test Checklist
+
+Adopted 2026-12-04 (practices rollout #4679). A feature or fix the owner will judge is handed over as a test checklist on the preview, not as a summary in chat. The rule is in `../tosijs-coding-practices/practices/testing.md`, "Hand features and fixes to a person as a test checklist". The steps:
+
+1. Run `bun run preview:site`. Its pages show the badge and serve the endpoints, on this machine only.
+2. Run `bunx tosijs-checklist post checks.json`, then `bunx tosijs-checklist wait --timeout=3600`.
+3. Read `wait`'s own exit code: 0 means every item got 👍, 1 means one got 👎, 2 means it timed out and the items are unverified. Piping it (`| tail`) reports the pipe's 0.
+
+Build the items from the CHANGELOG lines and card promises a person can see, with the page as `url`. Paste `tosijs-checklist status` into the card when you close it.
+
+`post` prints "no dev server is running"; ignore it. It looks only for tosijs-ui's dev server, and the preview serves the list (tosijs-ui #4734).
+
+A compiler or CLI fix with nothing to look at needs no list: say so on the card (#4719 did). The deployed site (`deploy:site`) carries no checklist mark, so its pages never ask.
 
 ### Landing the Plane (Session Completion Checklist)
 
