@@ -138,6 +138,30 @@ to turn a code off for a whole file. And `unsafe` is not a suppression: it is th
 keeping a construct TJS refuses (deprecated in favour of the named escapes such as
 `LegacyDate(x)`), and only the compiler reads it.
 
+#### Names that are never declared: `no-undef`
+
+A name the file never declares or imports is reported, unless some target provides it: the
+browser, a worker, Node or Bun (`document`, `process`, `Bun`), or TJS itself (`Is`,
+`isMonadicError`, `wasmBuffer`, `__tjs`). A misspelt local is caught, with a suggestion:
+
+```text
+⚠ src/cart.tjs: line 4: 'summ' is not defined (did you mean 'sum'?) (no-undef)
+```
+
+A name the BUILD or the PAGE supplies (a Bun `define`, a global a host page sets) is declared
+where it is used, once per file, the way ESLint reads it:
+
+```javascript
+/* global TESTER, API_BASE */
+export function allowed(count: 0):! true {
+  return TESTER || count < 10
+}
+```
+
+That is a declaration, not a suppression: a name the comment does not list is still reported,
+so a flag one build forgot to define fails the check rather than the first run. `typeof X` is
+never reported, since it is how code asks whether a global exists.
+
 #### Machine-readable output: `tjs check --json`
 
 `--json` (or `--format json`) writes [JSON Lines](https://jsonlines.org) to stdout: one record
@@ -205,6 +229,7 @@ its meaning once published. Every **warning** code can be named by `tjs-ignore`.
 | `boxed-constructor` | error | error | `new String/Number/Boolean(x)` is refused; `String(x)` for the value, `Object(x)` for a wrapper. |
 | `internal-error` | error | error | The compiler produced output that does not parse: a compiler bug, not your code. |
 | `no-unused-vars` | lint | warning | A variable or parameter that is never read (exports count as read). |
+| `no-undef` | lint | warning | A name that is never declared or imported and that no target (browser, worker, Node, Bun) provides: a typo, or a global a build or page was meant to supply. Declare it, import it, or name a supplied global in a `/* global NAME */` comment. An error under TjsStrict. |
 | `no-unreachable` | lint | warning | A statement after a `return` in the same block. |
 | `safe-assign-let-needs-type` | lint | warning | `let x` with no value and no colon example (a note when it starts as null or undefined). |
 | `safe-assign-no-nullish` | lint | warning | `null` or `undefined` assigned to a `let` whose example does not allow it. |

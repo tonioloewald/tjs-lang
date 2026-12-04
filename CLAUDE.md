@@ -160,6 +160,14 @@ bun run build:css-properties  # Regenerate src/css/property-names.ts — the CLO
                             #   and date. Re-run when a property ships or a false rejection is
                             #   reported, and review the diff; css-property.test.ts pins the file
                             #   to the script's render(), so never hand-edit it.
+bun run build:globals       # Regenerate src/lang/known-globals.ts — the CLOSED set of global
+                            #   names `no-undef` accepts (#4735): the union of TypeScript's
+                            #   lib.esnext.full (ES + DOM + worker), @types/node and bun-types,
+                            #   VALUES only (`declare var/function/class`, namespaces holding a
+                            #   value; not interfaces, not `NodeJS`, not bun's test globals).
+                            #   Not part of `make`: the inputs move when those packages are
+                            #   upgraded. known-globals.test.ts re-renders it and fails on a
+                            #   difference, so an upgrade that adds a global says so.
 bun run docs:differences    # Regenerate docs/tjs-vs-typescript.md from
                             #   src/lang/differences.ts. Part of `make`. The page is a
                             #   BUILD ARTIFACT — never hand-edit it.
@@ -291,7 +299,8 @@ bun run functions:serve     # Local functions emulator
 - `src/lang/inference.ts` - Type inference from example values
 - `src/lang/example-reader.ts` - THE reader for an example expression (#4578): `readExample` (value to emit, acorn node, `key = value` defaults) and `readExampleAt` (the extent rule). Type, Generic and Union examples, return examples, signature tests and the linter all go through it, so a return example accepts what a Type example accepts. AJS's `extractReturnTypeValue` stays separate on purpose (linear and charged; this reader runs acorn per candidate end), held to the same extent by a differential test
 - `src/lang/json-schema.ts` - JSON Schema generation from TypeDescriptors and example values
-- `src/lang/linter.ts` - Static analysis over the USER's source (0.14.1): scope-correct unused vars, unreachable code, safe-assign (annotated `let`s are checked statically, never at run time), dict-default-excess-key, and `// tjs-ignore <rule>: <reason>` suppression (`LINT_RULES`). `no-explicit-new` is retired: its advice broke code
+- `src/lang/linter.ts` - Static analysis over the USER's source (0.14.1): scope-correct unused vars, undeclared names (`no-undef`, #4735; `/* global NAME */` declares a name the build or page supplies), unreachable code, safe-assign (annotated `let`s are checked statically, never at run time), dict-default-excess-key, and `// tjs-ignore <rule>: <reason>` suppression (`LINT_RULES`). `no-explicit-new` is retired: its advice broke code
+- `src/lang/known-globals.ts` - GENERATED (`bun run build:globals`): the global names `no-undef` accepts. The linter's own list, `TJS_AMBIENT_NAMES` (`Is`, `isMonadicError`, `wasmBuffer`, `__tjs`, …), is held to what the emitter's preamble aliases by `no-undef.test.ts`, both directions
 - `src/lang/source-align.ts` - Aligns the user's source with the preprocessed source token by token, so a lint diagnostic found in generated code is dropped and the rest report the line the user wrote
 - `src/lang/diagnostics.ts` - `DIAGNOSTIC_CODES`: the ONE table of diagnostic codes (compiler warnings, test outcomes, errors, lint rules), and the structured `Diagnostic` (code, severity, the user's 1-based line/column, message, remedy) every warning site builds. `tjs()` returns them as `result.diagnostics`; `result.warnings` is the same list as strings. A new warning gets a code here, and `src/cli/diagnostic-codes.test.ts` fails on a code nothing reaches (unless `reserved`) and on a DOCS-TJS.md table that disagrees (#4585)
 - `src/lang/tjs-ignore.ts` - `// tjs-ignore <code>: <reason>`: any warning code, never an error; bad and stale suppressions are counted warnings. `lint()` judges only its rules; `tjs check` judges every code

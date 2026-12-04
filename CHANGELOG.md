@@ -11,6 +11,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **BREAKING: `tjs check` reports a name that is never declared (`no-undef`)** (#4735, from
+  tosijs-native). It passed `return summ` (for `sum`) and a build flag one build forgot to
+  define, and each threw `ReferenceError` on its first run; the linter's `undefinedVariables`
+  option had been on by default since its first commit and checked nothing. A name is now
+  reported unless the file declares or imports it, some target provides it (the browser, a
+  worker, Node or Bun, from a generated list, `src/lang/known-globals.ts`), or TJS does (`Is`,
+  `isMonadicError`, `wasmBuffer`, `__tjs`), with a suggestion when one is close
+  (`'summ' is not defined (did you mean 'sum'?)`). A warning, so `--max-warnings 0` fails on
+  it, and an error under `TjsStrict`. A global the build or page supplies is declared in the
+  file with `/* global TESTER */`. A file that used one without declaring it now warns;
+  `typeof X` never does.
+
 - **Plain JavaScript with a class named `Latest`, `Contest` or `Unmock` compiles again** (#4719).
   The scan for `test { }` and `mock { }` blocks had no word boundary, so the end of a name
   (`class Latest { … }`) was read as a test block and the class lost its body: `tjs run latest.js`

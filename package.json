@@ -351,6 +351,7 @@
     "build:prelude": "bun scripts/build-prelude.ts",
     "build:regex-folds": "bun scripts/build-regex-folds.ts",
     "build:css-properties": "bun scripts/build-css-properties.ts",
+    "build:globals": "bun scripts/build-globals.ts",
     "test:compat": "bun scripts/compat-all.ts",
     "test:compat-scan": "bun scripts/compat-scan.ts"
   },

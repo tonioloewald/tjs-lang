@@ -217,6 +217,12 @@ export const DIAGNOSTIC_CODES = {
     description:
       'A variable or parameter that is never read (exports count as read).',
   },
+  'no-undef': {
+    kind: 'lint',
+    severity: 'warning',
+    description:
+      'A name that is never declared or imported and that no target (browser, worker, Node, Bun) provides: a typo, or a global a build or page was meant to supply. Declare it, import it, or name a supplied global in a `/* global NAME */` comment. An error under TjsStrict.',
+  },
   'no-unreachable': {
     kind: 'lint',
     severity: 'warning',

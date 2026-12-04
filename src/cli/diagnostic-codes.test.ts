@@ -62,6 +62,7 @@ const CORPUS: Partial<Record<DiagnosticCode, [source: string, at: string]>> = {
     `// tags\n\nexport function tagsOf():! { tags: string[] } {\n  return { tags: [] }\n}\n`,
     'tagsOf',
   ],
+  'no-undef': [`export function total(n: 0) {\n  return n + summ\n}\n`, 'summ'],
   'type-unresolved': [
     `export function f(\n  a: 0,\n  b: NotAType\n) {\n  return [a, b]\n}\n`,
     'b: NotAType',

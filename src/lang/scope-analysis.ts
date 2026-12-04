@@ -85,11 +85,18 @@ export function analyzeScopes(
    * assignment, a `for (x of …)` head), with the binding it resolves to. `x++` is in `refs`.
    */
   targets: Map<Identifier, Binding>
+  /**
+   * Every reference (read or assignment target) that resolves to NO declaration in the program
+   * or in `outer`: a global, or a name that does not exist (#4735). `typeof x` is left out, the
+   * one read of an undeclared name that cannot throw.
+   */
+  unresolved: Identifier[]
 } {
   const bindings: Binding[] = []
   const writes: Array<{ node: AssignmentExpression; binding: Binding }> = []
   const refs = new Map<Identifier, Binding>()
   const targets = new Map<Identifier, Binding>()
+  const unresolved: Identifier[] = []
   /** Per function: the bindings of each parameter position. */
   const paramLists: Binding[][][] = []
 
@@ -285,7 +292,10 @@ export function analyzeScopes(
     switch (t.type) {
       case 'Identifier': {
         const b = resolve(s, t.name)
-        if (!b) return
+        if (!b) {
+          unresolved.push(t)
+          return
+        }
         targets.set(t, b)
         b.written = true
         if (!plain) b.read = true
@@ -405,9 +415,21 @@ export function analyzeScopes(
         if (b) {
           b.read = true
           refs.set(node, b)
-        }
+        } else unresolved.push(node)
         return
       }
+      case 'UnaryExpression':
+        // `typeof x` is how code asks whether a global exists; it never throws.
+        if (node.operator === 'typeof' && node.argument.type === 'Identifier') {
+          const b = resolve(s, node.argument.name)
+          if (b) {
+            b.read = true
+            refs.set(node.argument, b)
+          }
+          return
+        }
+        visit(node.argument, s)
+        return
       case 'MemberExpression':
         visit(node.object, s)
         if (node.computed) visit(node.property, s)
@@ -462,7 +484,7 @@ export function analyzeScopes(
     for (let i = 0; i < last; i++)
       for (const b of groups[i]) b.reportable = false
   }
-  return { bindings, writes, refs, targets }
+  return { bindings, writes, refs, targets, unresolved }
 }
 
 /** Call `fn` on every child node of an ESTree node. */

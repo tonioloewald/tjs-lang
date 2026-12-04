@@ -21,14 +21,103 @@ import { parse } from './parser'
 import * as walk from 'acorn-walk'
 import { FORBIDDEN_KEYS_SET } from '../forbidden-keys'
 import { alignSources } from './source-align'
-import { letExampleAt } from './parser-transforms'
-import { inferTypeFromValue, typeToString } from './inference'
+import { letExampleAt, isWasmIntrinsic } from './parser-transforms'
+import { inferTypeFromValue, typeToString, typeForName } from './inference'
 import { extractFunctionReturnType } from './emitters/js'
 import { readExample } from './example-reader'
 import type { TypeDescriptor } from './types'
-import { maskLiterals, splitTopLevelTrimmed } from '../strip-comments'
+import {
+  maskLiterals,
+  splitTopLevelTrimmed,
+  commentRanges,
+} from '../strip-comments'
 import { applySuppressions } from './tjs-ignore'
 import { analyzeScopes, type Binding } from './scope-analysis'
+import { isKnownGlobal, knownGlobalNames } from './known-globals'
+import { RT_NS } from './rt-namespace'
+
+/**
+ * The names a `.tjs` file may use bare because TJS provides them: the runtime helpers the
+ * emitted preamble aliases into the module (`const Is = __tjs_rt.Is`, `emitters/js.ts`
+ * `rtExports`), the safe-eval names it imports when they are called (`addSafeEvalImports`),
+ * `wasmBuffer`, which the wasm bootstrap installs on `globalThis`, and `__tjs`. `no-undef.test.ts`
+ * derives the first two from `emitters/js.ts` and fails when this list disagrees.
+ */
+export const TJS_AMBIENT_NAMES: ReadonlySet<string> = new Set([
+  'Is',
+  'IsNot',
+  'Eq',
+  'NotEq',
+  'TypeOf',
+  'Type',
+  'Generic',
+  'FunctionPredicate',
+  'Enum',
+  'Union',
+  'Exactly',
+  'tjsEquals',
+  'MonadicError',
+  'isMonadicError',
+  'DangerousLegacyEquals',
+  'DangerousLegacyNot',
+  'LegacyExactly',
+  'LegacyNotExactly',
+  'LegacyDefault',
+  'LegacyDate',
+  'LegacyTypeOf',
+  'Eval',
+  'SafeFunction',
+  'wasmBuffer',
+  // The runtime every emitted file binds (`const __tjs = …`), and the global an installed one
+  // lives at: `__tjs.errors()` is the documented flight recorder.
+  '__tjs',
+])
+
+/**
+ * Helpers the preamble also aliases, for the code the EMITTER writes (`toBool`, `bang`, the
+ * call stack). They are not part of the surface a file is written against, so a bare use in
+ * the user's source is reported like any other undeclared name.
+ */
+export const TJS_INTERNAL_HELPERS: ReadonlySet<string> = new Set([
+  'typeError',
+  'toBool',
+  'bang',
+  'swKey',
+  'checkFnShape',
+  'pushStack',
+  'popStack',
+  'getStack',
+])
+
+/** Names a `/* global a, b:writable *\/` (or `globals`) comment declares, as ESLint reads it. */
+function declaredGlobals(source: string): Set<string> {
+  const names = new Set<string>()
+  for (const [from, to] of commentRanges(source)) {
+    const m = /^\/\*\s*globals?\s([\s\S]*?)\*\/$/.exec(source.slice(from, to))
+    if (!m) continue
+    for (const part of m[1].split(/[\s,]+/)) {
+      const name = part.split(':')[0]
+      if (name) names.add(name)
+    }
+  }
+  return names
+}
+
+/** Edit distance, for "did you mean". */
+function editDistance(a: string, b: string): number {
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j)
+  for (let i = 1; i <= a.length; i++) {
+    const row = [i]
+    for (let j = 1; j <= b.length; j++)
+      row[j] = Math.min(
+        prev[j] + 1,
+        row[j - 1] + 1,
+        prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)
+      )
+    prev = row
+  }
+  return prev[b.length]
+}
 
 export interface LintDiagnostic {
   severity: 'error' | 'warning' | 'info'
@@ -51,6 +140,7 @@ export interface LintResult {
  */
 export const LINT_RULES = [
   'no-unused-vars',
+  'no-undef',
   'no-unreachable',
   'safe-assign-let-needs-type',
   'safe-assign-no-nullish',
@@ -61,7 +151,13 @@ export const LINT_RULES = [
 export interface LintOptions {
   /** Check for unused variables */
   unusedVariables?: boolean
-  /** Check for undefined variables */
+  /**
+   * Report a name that is never declared (`no-undef`, #4735): not a binding in the file, not an
+   * import, not a global some target provides (`known-globals.ts`), not one of TJS's own
+   * ambient names, and not named in a `/* global NAME *\/` comment. On by default; under
+   * `strict` it is an error. (This option existed from the linter's first commit and did
+   * nothing until 0.14.3, so `tjs check` passed `return summ`.)
+   */
   undefinedVariables?: boolean
   /** Check for unreachable code */
   unreachableCode?: boolean
@@ -207,6 +303,110 @@ export function lint(source: string, options: LintOptions = {}): LintResult {
         b.written
           ? `'${b.name}' is assigned but its value is never read`
           : `'${b.name}' is declared but never used`
+      )
+    }
+  }
+
+  // Names that are never declared (#4735). A name the compiler generated (the runtime
+  // namespace, an extension's helper) has no counterpart in the user's source, so `report`
+  // drops it like any other generated anchor.
+  if (opts.undefinedVariables) {
+    const supplied = declaredGlobals(originalSource)
+    // `x: string` becomes the parameter default `x = string`, where the emitter reads the
+    // type name: there, and only there, a type name is not a reference.
+    const typeNames = new Set<any>()
+    const markTypeNames = (fn: any) => {
+      for (const param of fn.params ?? [])
+        walk.full(param, (n: any) => {
+          if (n.type === 'Identifier' && typeForName(n.name)) typeNames.add(n)
+        })
+    }
+    // Where the COMPILER already reports an unresolved name, so one finding gets one code:
+    // a parameter typed by a bare name or a union of names (`b: NotAType`, `s: Circle | Rect`:
+    // `type-unresolved`, `union-member-unresolved`), and a name in a `Type` example, which
+    // lowers to the lazy reference `__tjs_rt.__k('ref', 'Widgit', () => Widgit)`
+    // (`example-ref-undeclared`). Anything else the compiler does not judge, so no-undef does:
+    // a call in a default, a name nested in a parameter's example, a predicate's body.
+    const isTypeExpr = (n: any): boolean =>
+      n.type === 'Identifier' ||
+      n.type === 'Literal' ||
+      (n.type === 'BinaryExpression' &&
+        n.operator === '|' &&
+        isTypeExpr(n.left) &&
+        isTypeExpr(n.right))
+    const markParamTypes = (fn: any) => {
+      for (const param of fn.params ?? [])
+        if (param.type === 'AssignmentPattern' && isTypeExpr(param.right))
+          walk.full(param.right, (n: any) => {
+            if (n.type === 'Identifier') typeNames.add(n)
+          })
+    }
+    walk.simple(program, {
+      FunctionDeclaration(fn: any) {
+        markTypeNames(fn)
+        markParamTypes(fn)
+      },
+      FunctionExpression(fn: any) {
+        markTypeNames(fn)
+        markParamTypes(fn)
+      },
+      ArrowFunctionExpression(fn: any) {
+        markTypeNames(fn)
+        markParamTypes(fn)
+      },
+      CallExpression(call: any) {
+        const c = call.callee
+        if (
+          c.type === 'MemberExpression' &&
+          c.object.type === 'Identifier' &&
+          c.object.name === RT_NS &&
+          c.property.name === '__k' &&
+          call.arguments[0]?.value === 'ref' &&
+          call.arguments[2]?.type === 'ArrowFunctionExpression'
+        )
+          walk.full(call.arguments[2].body, (n: any) => {
+            if (n.type === 'Identifier') typeNames.add(n)
+          })
+      },
+    })
+    let candidates: string[] | undefined
+    const suggestion = (name: string): string | undefined => {
+      candidates ??= [
+        ...new Set([
+          ...scopes.bindings.map((b) => b.name),
+          ...TJS_AMBIENT_NAMES,
+          ...knownGlobalNames(),
+        ]),
+      ]
+      const limit = name.length <= 4 ? 1 : 2
+      let best: string | undefined
+      let bestD = limit + 1
+      for (const c of candidates) {
+        if (Math.abs(c.length - name.length) > limit) continue
+        const d = editDistance(name, c)
+        if (d < bestD) [best, bestD] = [c, d]
+      }
+      return best
+    }
+    for (const id of scopes.unresolved) {
+      const name = id.name
+      if (
+        isKnownGlobal(name) ||
+        TJS_AMBIENT_NAMES.has(name) ||
+        supplied.has(name) ||
+        // Every non-arrow function has its own; at module level nobody writes it.
+        name === 'arguments' ||
+        // `f32x4_add` and friends, inside a `wasm { }` block.
+        isWasmIntrinsic(name) ||
+        typeNames.has(id)
+      )
+        continue
+      const near = suggestion(name)
+      report(
+        id,
+        opts.strict ? 'error' : 'warning',
+        'no-undef',
+        `'${name}' is not defined${near ? ` (did you mean '${near}'?)` : ''}`
       )
     }
   }

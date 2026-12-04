@@ -1022,7 +1022,7 @@ function parseWasmFunctionParams(paramsSource: string): string[] {
 }
 
 /** Check if an identifier is a WASM SIMD intrinsic (not a captured variable) */
-function isWasmIntrinsic(name: string): boolean {
+export function isWasmIntrinsic(name: string): boolean {
   return name.startsWith('f32x4_') || name.startsWith('v128_')
 }
 
