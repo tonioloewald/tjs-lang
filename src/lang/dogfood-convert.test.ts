@@ -285,8 +285,11 @@ const report = (label: string, st: Stage, total: number) => {
  *
  * Raised to 152 on 2026-12-04: `src/lang/test-blocks.ts` and its test (#4719) joined the corpus
  * and graduate. Promoted because the ratchet asked.
+ *
+ * Raised to 154 on 2026-12-04: `src/lang/ambient-names.ts` and `src/preview-loopback-host.test.ts`
+ * (0.14.3 review, M1 and M4) joined the corpus and graduate. Promoted because the ratchet asked.
  */
-const GRADUATION_FLOOR = 152
+const GRADUATION_FLOOR = 154
 
 /** Improve by this much and the test asks for the floor to be raised. */
 const RATCHET_SLACK = 2

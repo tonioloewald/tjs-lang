@@ -124,6 +124,13 @@ export function preprocess(
   declaredTypes: Set<string>
   /** Each `Type`'s example read as a type, by name (#4578). */
   typeExamples: Map<string, TypeDescriptor>
+  /**
+   * Destructured parameter members whose value is a nested pattern (`b: [c]`), kept as
+   * JavaScript's destructuring because the source is JavaScript or converted TypeScript
+   * (#4741). Native TJS reads each one as an example, which is why `graduate()` refuses a
+   * file that has any. Empty for native `.tjs`.
+   */
+  nestedParamPatterns: string[]
 } {
   // A `#!` line is standard ECMAScript (the ES2023 hashbang grammar), and acorn already
   // parses it. Rejecting it made `tjs(src, { dialect: 'js' })` refuse legal JavaScript —
@@ -221,6 +228,8 @@ export function preprocess(
   // Read a nested destructuring pattern in a parameter as JavaScript does (#4741); see
   // `jsPatterns` on transformParenExpressions. `TjsCompat` sets it too, below.
   let jsPatterns = isCompat
+  /** The nested parameter patterns the JavaScript reading kept (`nestedParamPatterns`). */
+  const nestedParamPatterns: string[] = []
   const tjsModes: TjsModes = isCompat
     ? {
         tjsEquals: false,
@@ -550,6 +559,7 @@ export function preprocess(
     unsafeFunctions,
     safeFunctions,
     jsPatterns,
+    nestedPatterns: nestedParamPatterns,
   })
   source = transformedSource
   // Applied types are constructed once, at module top, rather than on every call. They go
@@ -755,6 +765,7 @@ export function preprocess(
     predicates,
     declaredTypes,
     typeExamples,
+    nestedParamPatterns,
   }
 }
 

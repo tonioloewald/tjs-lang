@@ -657,6 +657,58 @@ describe('a TJS example value is parsed, never executed', () => {
     })
   }
 
+  // `runTests: false` ("skip tests entirely") and the Bun plugin's default (`transpileTjsFile`:
+  // the preload, `tjsPlugin`, `tjs run`) run NO test or mock body. In 0.14.2 and earlier both
+  // ran a `/*test '…' { }*/` body twice per transpile: the emitter's two internal `parse()`
+  // calls ran the file's tests themselves (fixed in ff296d32; 0.14.3 review, M3). Only the
+  // default-mode count was pinned, so nothing said zero.
+  const ZERO = '__TJS_ZERO_RUNS__'
+  const bump = `globalThis.${ZERO} = (globalThis.${ZERO} ?? 0) + 1`
+  const blocks: Array<[string, string]> = [
+    ['an embedded test', `/*test 'x' { ${bump} }*/`],
+    ['an embedded bare test', `/*test{ ${bump} }*/`],
+    ['a test block', `test 'x' { ${bump} }`],
+    ['a mock and a test', `mock { ${bump} }\ntest 'y' { ${bump} }`],
+  ]
+  const { transpileTjsFile } =
+    require('../bun-plugin/transpile-file') as typeof import('../bun-plugin/transpile-file')
+  const calls: Array<[string, (src: string) => unknown]> = [
+    ['tjs(src, { runTests: false })', (src) => tjs(src, { runTests: false })],
+    [
+      "tjs(src, { dialect: 'js', runTests: false })",
+      (src) => tjs(src, { dialect: 'js', runTests: false }),
+    ],
+    [
+      'transpileTjsFile (.tjs)',
+      (src) => transpileTjsFile(`${import.meta.dir}/__zero__.tjs`, src),
+    ],
+    [
+      'transpileTjsFile (.js)',
+      (src) => transpileTjsFile(`${import.meta.dir}/__zero__.js`, src),
+    ],
+  ]
+  for (const [call, transpileIt] of calls)
+    for (const [label, block] of blocks)
+      it(`${call}, ${label}: runs nothing`, () => {
+        const g = globalThis as any
+        delete g[ZERO]
+        try {
+          transpileIt(`export function f(a: 1) { return a }\n${block}\n`)
+        } catch {
+          /* refusing the file is a fine outcome; running its tests is not */
+        }
+        expect(g[ZERO]).toBeUndefined()
+        delete g[ZERO]
+      })
+
+  it('the apparatus: by default the embedded test does run, once', () => {
+    const g = globalThis as any
+    delete g[ZERO]
+    tjs(`export function f(a: 1) { return a }\n/*test 'x' { ${bump} }*/\n`)
+    expect(g[ZERO]).toBe(1)
+    delete g[ZERO]
+  })
+
   it('ordinary return defaults still work', () => {
     // The floor. Refusing every example would satisfy all of the above.
     const r = tjs(

@@ -229,6 +229,104 @@ describe('the shipped .tjs files declare every name they use', () => {
     })
 })
 
+/**
+ * Accepting a name is a promise that it exists where it is written (0.14.3 review, M1). The
+ * emitter provided each helper only when it saw a CALL (`Is(`), so `xs.map(TypeOf)`,
+ * `const eq = Is` and `{ [tjsEquals](o) {…} }` passed `tjs check` and threw ReferenceError
+ * on their first run: the class #4735 was filed for. Every name in TJS_AMBIENT_NAMES is used
+ * as a VALUE only, compiled, and run standalone and with an installed runtime.
+ */
+describe('every ambient name exists where a file uses it as a value', () => {
+  const { tjs } = require('./index') as typeof import('./index')
+  const { createRuntime } = require('./runtime') as typeof import('./runtime')
+  const { TJS_AMBIENT_NAMES } = require('./linter') as typeof import('./linter')
+  // Imported from tjs-lang when used (`addSafeEvalImports`), so the module cannot run under
+  // `new Function`; the import is what provides them.
+  const IMPORTED = new Set(['Eval', 'SafeFunction'])
+  // The runtime's own global: bound in every module that has a runtime, and otherwise the
+  // installed one (DOCS-TJS "Flight Recorder"). Standalone with neither, it is absent, as
+  // `document` is absent in Node.
+  const INSTALLED_ONLY = new Set(['__tjs'])
+
+  const compile = (src: string, dialect: 'tjs' | 'js' = 'tjs') =>
+    tjs(src, { runTests: false, dialect }).code
+  const run = (src: string, installed: boolean, dialect: 'tjs' | 'js') => {
+    const g = globalThis as any
+    const prev = g.__tjs
+    g.__tjs = installed ? createRuntime() : undefined
+    try {
+      return new Function(`${compile(src, dialect)}\nreturn f`)()()
+    } finally {
+      g.__tjs = prev
+    }
+  }
+
+  it('the apparatus: an undeclared name does throw', () => {
+    expect(() =>
+      run('function f() { return [NotAnAmbientName] }', false, 'tjs')
+    ).toThrow(ReferenceError)
+  })
+
+  for (const name of TJS_AMBIENT_NAMES) {
+    const src = `function f() { return [${name}] }`
+    if (IMPORTED.has(name)) {
+      it(`${name}: a value use imports it`, () => {
+        expect(compile(src)).toContain(`import { ${name} } from 'tjs-lang'`)
+      })
+      continue
+    }
+    for (const installed of [false, true]) {
+      if (!installed && INSTALLED_ONLY.has(name)) continue
+      for (const dialect of ['tjs', 'js'] as const)
+        it(`${name} (${
+          installed ? 'installed runtime' : 'standalone'
+        }, ${dialect})`, () => {
+          expect(run(src, installed, dialect)[0]).toBeDefined()
+        })
+    }
+  }
+
+  it('the shapes the review reproduced', () => {
+    const cases: Array<[string, (r: any) => void]> = [
+      [
+        `function f() { const o = { [tjsEquals](x) { return true } }; return Is(o, 1) }`,
+        (r) => expect(r).toBe(true),
+      ],
+      [
+        `function f() { return [1, 'a', null].map(TypeOf) }`,
+        (r) => expect(r).toEqual(['number', 'string', 'null']),
+      ],
+      [
+        `function f() { const eq = Is; return eq([1], [1]) }`,
+        (r) => expect(r).toBe(true),
+      ],
+      [
+        `function f() { const w = wasmBuffer; return w(Float32Array, 4).length }`,
+        (r) => expect(r).toBe(4),
+      ],
+    ]
+    for (const [src, check] of cases)
+      for (const installed of [false, true]) check(run(src, installed, 'tjs'))
+  })
+
+  it('a mention in a string, a comment or after a dot provides nothing', () => {
+    const code = compile(
+      `// TypeOf and Is\nexport function f(o) { return [o.Is, 'TypeOf', o?.LegacyDate] }`
+    )
+    expect(code).not.toContain('const TypeOf =')
+    expect(code).not.toContain('const Is =')
+    expect(code).not.toContain('const LegacyDate =')
+  })
+
+  it("the file's own binding of a name wins", () => {
+    const code = compile(`const Is = 3\nexport function f() { return Is }`)
+    expect(code).not.toContain(`const Is = `.repeat(2))
+    expect(new Function(`${code.replace(/export /g, '')}\nreturn f`)()()).toBe(
+      3
+    )
+  })
+})
+
 describe("TJS's ambient names match what the emitter provides", () => {
   const { readFileSync } = require('node:fs') as typeof import('node:fs')
   const { join } = require('node:path') as typeof import('node:path')

@@ -18,7 +18,12 @@
  *    it from `fromTS` would produce a file that does not parse, which is #37's shape again
  *    with a different keyword.
  *
- * 3. **It must still compile.** Conversion (`emitters/from-ts-faithful.ts`) already wrote every
+ * 3. **A nested pattern in a parameter is refused.** Under the annotation `{ b: [c] }` is
+ *    JavaScript's nested destructuring (#4741); in native TJS a destructured member's value is
+ *    its EXAMPLE (#3432). Nothing spells both, so graduation names the parameter and returns
+ *    the input (0.14.3 review, M2: it compiled, and then threw `c is not defined`).
+ *
+ * 4. **It must still compile.** Conversion (`emitters/from-ts-faithful.ts`) already wrote every
  *    JavaScript reliance in a spelling both semantics share (`DangerousLegacyEquals`,
  *    `LegacyTypeOf`, `LegacyDate`, `LegacyDefault`, `5.0`, hoisted `let`), so graduation
  *    preserves behaviour. What remains is what nothing can preserve (`eval`, `new Function`):
@@ -34,6 +39,7 @@
 import { dropRedundantNew } from './declared-classes'
 import { switchToGiven } from './switch-to-given'
 import { tjs } from './core'
+import { preprocess } from './parser'
 
 export interface GraduateResult {
   code: string
@@ -54,6 +60,27 @@ export interface GraduateResult {
 const ANNOTATION = /\/\* tjs <- [^*]*\*\/\n?/
 
 export function graduate(source: string): GraduateResult {
+  let nested: string[] = []
+  try {
+    nested = preprocess(source, {
+      dangerouslySkipTests: true,
+    }).nestedParamPatterns
+  } catch {
+    // A source that does not preprocess has nothing to name here; the compile below refuses it.
+  }
+  if (nested.length > 0)
+    return {
+      code: source,
+      notes: [],
+      upgraded: 0,
+      refused:
+        `nested destructuring in a parameter (${nested
+          .map((p) => `\`${p}\``)
+          .join(
+            ', '
+          )}) binds a value in JavaScript and is the member's example in native ` +
+        `TJS, so graduating would change what it binds. Destructure it in the function body.`,
+    }
   const native = dropRedundantNew(source.replace(ANNOTATION, ''))
   const given = switchToGiven(native)
   // Conversion writes every JavaScript reliance in a spelling both semantics share

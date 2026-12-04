@@ -397,6 +397,13 @@ export function transformParenExpressions(
      * it, so there the construct is refused as before.
      */
     jsPatterns?: boolean
+    /**
+     * Receives each member `jsPatterns` left as a nested pattern (`b: [c]`). `graduate()`
+     * reads it: removing a converted file's annotation turns each one into an example, so it
+     * refuses instead (0.14.3 review, M2). A collector on the `jsPatterns` branch, which AJS
+     * never takes; it changes no output.
+     */
+    nestedPatterns?: string[]
   }
 ): {
   source: string
@@ -2049,6 +2056,7 @@ function processParamString(
     refuseTypedDefaults?: boolean
     refuseSafetyMarkers?: boolean
     jsPatterns?: boolean
+    nestedPatterns?: string[]
   },
   trackRequired: boolean
 ): string {
@@ -2067,6 +2075,7 @@ function processParamString(
     refuseTypedDefaults: ctx.refuseTypedDefaults,
     refuseSafetyMarkers: ctx.refuseSafetyMarkers,
     jsPatterns: ctx.jsPatterns,
+    nestedPatterns: ctx.nestedPatterns,
   }).source
 
   // Now split and process each parameter
@@ -2405,6 +2414,7 @@ function processDestructuredObjectParams(
     unsafeFunctions: Set<string>
     safeFunctions: Set<string>
     jsPatterns?: boolean
+    nestedPatterns?: string[]
   }
 ): string {
   // Split on commas at the top level (respecting nested braces)
@@ -2418,8 +2428,10 @@ function processDestructuredObjectParams(
     // not `b`. Checked FIRST, because the two matches below take any bracketed value for an
     // example literal (#4741).
     const memberValue = /^\w+\s*:\s*([\s\S]+)$/.exec(trimmed)?.[1]
-    if (ctx.jsPatterns && memberValue && isNestedPattern(memberValue))
+    if (ctx.jsPatterns && memberValue && isNestedPattern(memberValue)) {
+      ctx.nestedPatterns?.push(trimmed)
       return part
+    }
 
     // Check for nested destructured object: name: { ... }
     // The inner { ... } is an object literal value, not a destructuring pattern

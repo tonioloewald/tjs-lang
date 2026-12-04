@@ -33,6 +33,7 @@ import {
 } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
+import { isLoopbackHost } from './loopback-host'
 
 const repo = (await $`git rev-parse --show-toplevel`.text()).trim()
 const args = process.argv.slice(2)
@@ -157,9 +158,10 @@ async function serveStatic(root: string, sha: string) {
   const checklist = checklistHandler({
     // The folder `tosijs-checklist` posts to when run from this repo.
     dir: checklistDirFor(repo, process.env.DEV_CHECKLIST_DIR),
-    // The server listens on 127.0.0.1, so whoever reaches it is at this machine; the handler
-    // refuses a cross-origin request before asking.
-    admit: () => true,
+    // Only a loopback Host: listening on 127.0.0.1 does not stop a DNS-rebound page, which the
+    // browser treats as same-origin (see loopback-host.ts). The handler also refuses a
+    // cross-origin request before asking.
+    admit: (request: Request) => isLoopbackHost(request, PREVIEW_PORT),
   })
   try {
     startStatic(root, checklist, CHECKLIST_ENDPOINT_SNIPPET)
@@ -195,7 +197,7 @@ function startStatic(
         if (!(await file.exists()) || candidate.endsWith('/')) continue
         if (!candidate.endsWith('.html')) return new Response(file, { headers })
         const html = (await file.text()).replace(
-          /<head[^>]*>/i,
+          /<head(\s[^>]*)?>/i,
           (head: string) => head + checklistMark
         )
         return new Response(html, {

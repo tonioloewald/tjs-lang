@@ -135,6 +135,7 @@ import { UNWRAP_BOXED_SOURCE, UNWRAP_TOSI_SOURCE } from '../../unwrap-boxed'
 import { LITERAL_SET_SCHEMA_SOURCE } from '../json-schema'
 import { blankDocComments, trimTrailingWhitespace } from '../../strip-comments'
 import { RT_NS, rt } from '../rt-namespace'
+import { TJS_AMBIENT_NAMES } from '../ambient-names'
 import { orInType, orInTypeMessage } from '../type-or'
 import { extractTests, generateTestRunner } from '../tests'
 import {
@@ -3098,10 +3099,26 @@ export function transpileToJS(
     ...tests.map((t) => t.body),
     ...mocks.map((m) => m.body),
   ].join('\n')
+  // The module parsed once, on demand: by ambientReferences when a candidate appears, and
+  // for the alias gate below. `code` is not reassigned between here and there.
+  let userNamesMemo: ReturnType<typeof collectNames> | undefined
+  const userNames = () =>
+    userNamesMemo === undefined
+      ? (userNamesMemo = collectNames(code))
+      : userNamesMemo
+  // Each TJS ambient name the author REFERENCES, called or not (0.14.3 review, M1). The
+  // `needs*` tests below look for a call (`Is(`), which is how the emitter's own output uses
+  // a helper; `xs.map(TypeOf)`, `const eq = Is` and `{ [tjsEquals](o) {…} }` got no
+  // definition while `tjs check` accepted them (TJS_AMBIENT_NAMES is one list for both).
+  const ambient = ambientReferences(code, userNames, [
+    ...tests.map((t) => t.body),
+    ...mocks.map((m) => m.body),
+  ])
   // Use createRuntime() for isolated state per-module
   const needsTypeError = FULL_PRELUDE || code.includes('__tjs.typeError(')
   const needsStack = FULL_PRELUDE || code.includes('__tjs.pushStack(')
-  const needsIsNot = FULL_PRELUDE || helperUse.includes('IsNot(')
+  const needsIsNot =
+    FULL_PRELUDE || helperUse.includes('IsNot(') || ambient.has('IsNot')
   // `IsNot` is implemented AS `!Is(a,b)`, so it needs `Is` emitted — and `'IsNot('` does
   // not contain `'Is('`, so the substring test missed it. An emitted module using `IsNot`
   // without also using `Is` threw `ReferenceError: Is is not defined` on first call, in
@@ -3110,23 +3127,31 @@ export function transpileToJS(
   //
   // Set before the `__ub` gate below, which is keyed on `needsIs` — otherwise `Is` gets
   // emitted referencing an undefined `__ub` and the crash just moves.
-  const needsIs = FULL_PRELUDE || helperUse.includes('Is(') || needsIsNot
-  const needsEq = FULL_PRELUDE || helperUse.includes('Eq(')
-  const needsNotEq = FULL_PRELUDE || helperUse.includes('NotEq(')
+  // `tjsEquals`, the equality hook's key, is defined beside `Is` and exported with it.
+  const needsIs =
+    FULL_PRELUDE ||
+    helperUse.includes('Is(') ||
+    needsIsNot ||
+    ambient.has('Is') ||
+    ambient.has('tjsEquals')
+  const needsEq = FULL_PRELUDE || helperUse.includes('Eq(') || ambient.has('Eq')
+  const needsNotEq =
+    FULL_PRELUDE || helperUse.includes('NotEq(') || ambient.has('NotEq')
   // Legacy equality bridges — emitted only when the author reached for one, which is the
   // point: they are deliberate, greppable escapes back to JavaScript's semantics.
-  const needsLegacyEquals =
-    FULL_PRELUDE || code.includes('DangerousLegacyEquals(')
-  const needsLegacyNot = FULL_PRELUDE || code.includes('DangerousLegacyNot(')
-  const needsLegacyExactly = FULL_PRELUDE || code.includes('LegacyExactly(')
-  const needsLegacyNotExactly =
-    FULL_PRELUDE || code.includes('LegacyNotExactly(')
-  const needsLegacyDefault = FULL_PRELUDE || code.includes('LegacyDefault(')
-  const needsLegacyDate = FULL_PRELUDE || code.includes('LegacyDate(')
+  const legacy = (name: string) =>
+    FULL_PRELUDE || code.includes(name + '(') || ambient.has(name)
+  const needsLegacyEquals = legacy('DangerousLegacyEquals')
+  const needsLegacyNot = legacy('DangerousLegacyNot')
+  const needsLegacyExactly = legacy('LegacyExactly')
+  const needsLegacyNotExactly = legacy('LegacyNotExactly')
+  const needsLegacyDefault = legacy('LegacyDefault')
+  const needsLegacyDate = legacy('LegacyDate')
   // JavaScript's own `typeof` (null is 'object'), written out: what conversion emits where a
   // converted file relies on it, so graduation does not change its meaning (#2040's class).
-  const needsLegacyTypeOf = FULL_PRELUDE || code.includes('LegacyTypeOf(')
-  const needsTypeOf = FULL_PRELUDE || helperUse.includes('TypeOf(')
+  const needsLegacyTypeOf = legacy('LegacyTypeOf')
+  const needsTypeOf =
+    FULL_PRELUDE || helperUse.includes('TypeOf(') || ambient.has('TypeOf')
   // A `set` marker checks membership with `__oneOf` — the language's `==`, exactly as a
   // literal-union parameter does.
   const needsOneOf =
@@ -3135,14 +3160,20 @@ export function transpileToJS(
     code.includes(`${RT_NS}.__k('set'`) ||
     // Enum and Union test membership with it, so they agree with a literal-union parameter
     // about a boxed value (`Object('n')`): parameters unwrapped it, these did not (2026-11-14).
-    /\b(?:Enum|Union)\(/.test(code)
+    /\b(?:Enum|Union)\(/.test(code) ||
+    ambient.has('Enum') ||
+    ambient.has('Union')
   // Type system constructors (from Type/Generic/FunctionPredicate/Enum/Union declarations)
-  const needsType = FULL_PRELUDE || /\bType\(/.test(code)
-  const needsGeneric = FULL_PRELUDE || /\bGeneric\(/.test(code)
+  const needsType = FULL_PRELUDE || /\bType\(/.test(code) || ambient.has('Type')
+  const needsGeneric =
+    FULL_PRELUDE || /\bGeneric\(/.test(code) || ambient.has('Generic')
   const needsFunctionPredicate =
-    FULL_PRELUDE || /\bFunctionPredicate\(/.test(code)
-  const needsEnum = FULL_PRELUDE || /\bEnum\(/.test(code)
-  const needsUnion = FULL_PRELUDE || /\bUnion\(/.test(code)
+    FULL_PRELUDE ||
+    /\bFunctionPredicate\(/.test(code) ||
+    ambient.has('FunctionPredicate')
+  const needsEnum = FULL_PRELUDE || /\bEnum\(/.test(code) || ambient.has('Enum')
+  const needsUnion =
+    FULL_PRELUDE || /\bUnion\(/.test(code) || ambient.has('Union')
   /** The whole `Union` (types, thunks, discriminated) and the `__match` it uses — see checkUnions. */
   const needsUnionFull = needsUnion && (FULL_PRELUDE || unionFull)
   // Example-kind markers (`markExampleKinds`): what a Type example means where its runtime
@@ -3188,7 +3219,10 @@ export function transpileToJS(
   /** `switch` in native .tjs keys its discriminant — see swKey / switch-transform.ts. */
   const needsSwKey = FULL_PRELUDE || code.includes('__tjs.swKey(')
   /** `Exactly(…)` used as a value — a nested discriminant inside a Type example (#45). */
-  const needsExactly = FULL_PRELUDE || /\bExactly\s*\(/.test(code)
+  const needsExactly =
+    FULL_PRELUDE || /\bExactly\s*\(/.test(code) || ambient.has('Exactly')
+  /** `wasmBuffer` named outside a file whose wasm installs it: see WASM_BUFFER_STANDIN. */
+  const needsWasmBuffer = ambient.has('wasmBuffer')
   /**
    * Whether this file emits the `__ac` projection table and its `__proj` reader.
    *
@@ -3253,7 +3287,8 @@ export function transpileToJS(
     needsSwKey ||
     needsOneOf ||
     needsTv ||
-    needsMonadicCore
+    needsMonadicCore ||
+    needsWasmBuffer
 
   let runtimePrelude = ''
   /** `prelude: 'import'`: [the import block, the inline block it stands for], for tests. */
@@ -3920,7 +3955,7 @@ export function transpileToJS(
     // On a parse failure `collectNames` returns null and every alias is emitted, which is
     // exactly what this code did before there was a gate. Output that does not parse is
     // already broken; this is not the pass that should start editing it.
-    const userTopBound = collectNames(code)?.topBound ?? new Set<string>()
+    const userTopBound = userNames()?.topBound ?? new Set<string>()
     const aliased = rtExports.filter(
       (n) => !n.startsWith('__') && !userTopBound.has(n)
     )
@@ -3973,6 +4008,7 @@ export function transpileToJS(
     const preamble =
       rtBlock +
       aliasBlock +
+      (needsWasmBuffer ? WASM_BUFFER_STANDIN : '') +
       // An installed runtime is used only if it speaks this file's ABI (`RUNTIME_ABI`):
       // an older one would silently change what a failed check returns.
       `const __tjs = (globalThis.__tjs?.abi >= ${RUNTIME_ABI} ? globalThis.__tjs.createRuntime?.() : undefined) ?? ${fallbackObj};\n` +
@@ -5774,6 +5810,9 @@ function collectNames(code: string): {
   bound: Set<string>
   called: Set<string>
   topBound: Set<string>
+  /** Every identifier the walk reaches: references and bindings, never a non-computed
+   *  property key or member name, a label, or a string. */
+  referenced: Set<string>
 } | null {
   let program: Program
   try {
@@ -5788,6 +5827,7 @@ function collectNames(code: string): {
 
   const bound = new Set<string>()
   const called = new Set<string>()
+  const referenced = new Set<string>()
 
   const bindPattern = (node: any): void => {
     if (!node) return
@@ -5833,6 +5873,9 @@ function collectNames(code: string): {
         break
       case 'CallExpression':
         if (node.callee?.type === 'Identifier') called.add(node.callee.name)
+        break
+      case 'Identifier':
+        referenced.add(node.name)
         break
     }
   })
@@ -5883,7 +5926,55 @@ function collectNames(code: string): {
   }
   for (const stmt of (program as any).body ?? []) bindTop(stmt)
 
-  return { bound, called, topBound }
+  return { bound, called, topBound, referenced }
+}
+
+/**
+ * `wasmBuffer` for a file that names it without being the file whose wasm installs it
+ * (`globalThis.wasmBuffer`, js-wasm.ts, emitted only where a wasm block uses memory). It
+ * defers to that one at CALL time, so load order does not matter, and otherwise allocates an
+ * ordinary typed array: what the installed one does when wasm memory is unavailable.
+ */
+const WASM_BUFFER_STANDIN =
+  'const wasmBuffer = function (Ctor, len) { const w = globalThis.wasmBuffer; ' +
+  'return typeof w === "function" && w !== wasmBuffer ? w(Ctor, len) : new Ctor(len) };\n'
+
+/**
+ * Matches a TJS ambient name standing as an identifier: not after a word character, a dollar
+ * sign or a dot, and not followed by a word character or a dollar sign. `__tjs` is left out:
+ * the emitter's own output references it, a module with a runtime binds it, and otherwise it
+ * is the installed runtime's global.
+ */
+const AMBIENT_REF = new RegExp(
+  `(?<![\\w$.])(?:${[...TJS_AMBIENT_NAMES]
+    .filter((n) => n !== '__tjs')
+    .join('|')})(?![\\w$])`,
+  'g'
+)
+
+/**
+ * The TJS ambient names (TJS_AMBIENT_NAMES) the module and its test and mock bodies reference.
+ * A regex finds candidates, usually none, so most files are never parsed for this. In the
+ * module the AST decides, so a name in a string or a comment, or one the file binds at top
+ * level, pulls nothing in. Test and mock bodies are fragments: scanned with literals and
+ * comments masked. Over-inclusion (a local binding of the name) costs bytes, never behaviour.
+ */
+function ambientReferences(
+  code: string,
+  names: () => ReturnType<typeof collectNames>,
+  bodies: string[]
+): Set<string> {
+  const out = new Set<string>()
+  const inCode = new Set(code.match(AMBIENT_REF) ?? [])
+  if (inCode.size) {
+    const n = names()
+    for (const name of inCode)
+      if (!n || (n.referenced.has(name) && !n.topBound.has(name))) out.add(name)
+  }
+  for (const body of bodies)
+    for (const name of maskLiterals(body).match(AMBIENT_REF) ?? [])
+      out.add(name)
+  return out
 }
 
 function addSafeEvalImports(code: string): string {
@@ -5895,8 +5986,9 @@ function addSafeEvalImports(code: string): string {
   const names = collectNames(code)
   if (!names) return code
 
+  // Referenced, not only called (0.14.3 review, M1): `const run = Eval` needs it too.
   const needed = CANDIDATES.filter(
-    (n) => names.called.has(n) && !names.bound.has(n)
+    (n) => names.referenced.has(n) && !names.bound.has(n)
   )
   return needed.length
     ? `import { ${needed.join(', ')} } from 'tjs-lang';\n` + code

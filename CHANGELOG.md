@@ -30,6 +30,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `b = [c]`. Legal JavaScript that compiled and then failed at run time. A nested pattern is
   now left as written there. Native `.tjs` is unchanged: a destructured member's value is its
   example (`{ opts: { verbose: false } }`), and `tjs check` reports an undeclared name in one.
+  So `graduate()` now refuses a converted file with such a parameter, naming it, rather than
+  turning the pattern into an example: destructure it in the function body first.
+
+- **A TJS helper used as a value, not called, exists** (0.14.3 review). `xs.map(TypeOf)`,
+  `const eq = Is`, `{ [tjsEquals](other) { … } }` (the documented equality hook) and
+  `const alloc = wasmBuffer` threw `ReferenceError` on their first run, standalone and with a
+  runtime installed: the emitter provided each helper only where it saw a call (`Is(`). Every
+  name `tjs check` accepts as TJS's own now exists wherever a file writes it. `wasmBuffer`
+  outside a file whose wasm installs it defers to the installed one at call time, and otherwise
+  allocates an ordinary typed array.
 
 - **Plain JavaScript with a class named `Latest`, `Contest` or `Unmock` compiles again** (#4719).
   The scan for `test { }` and `mock { }` blocks had no word boundary, so the end of a name
@@ -43,9 +53,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   without `dangerouslySkipTests`) now runs each test after the file's `mock` blocks, as `tjs()`
   does, and no longer runs a `test { … }` written in prose inside a block comment; the
   `/*test '…' { }*/` spelling still runs.
-- **`tjs()` runs a `/*test '…' { }*/` block once.** It ran three times per transpile, twice in an
-  empty scope with the result unread, because the parser re-ran tests that `tjs()` had already
-  extracted.
+- **`runTests: false` and the Bun plugin run no test body; `tjs()` runs a `/*test '…' { }*/`
+  block once** (#4719, 0.14.3 review). In 0.14.2 and earlier (measured on 0.14.2), a
+  comment-embedded `/*test '…' { }*/` block ran twice per transpile even when tests were off:
+  under `tjs(src, { runTests: false })`, documented as "skip tests entirely", and for every
+  `.tjs` file loaded through the Bun preload, `tjsPlugin` or `tjs run`. With tests on it ran three
+  times. The extra runs came from the emitter's internal parses, which ran the file's tests
+  again in an empty scope and discarded the result. Test bodies are the author's own code, but
+  one that does I/O did it on every load. Each now runs once with tests on and never with them
+  off. Upgrade if you rely on `runTests: false` or the plugin to keep test bodies out of a build.
 
 ### Removed
 

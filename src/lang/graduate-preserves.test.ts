@@ -159,6 +159,38 @@ describe('what graduation does not preserve, said out loud', () => {
     expect(graduated.code).toBe(converted)
   })
 
+  // In a converted file `{ b: [c] }` is JavaScript's nested destructuring (#4741); in native
+  // TJS a destructured member's value is its EXAMPLE (#3432). Removing the annotation changed
+  // what the parameter binds, and the graduated file threw `c is not defined` with no note
+  // (0.14.3 review, M2).
+  for (const [what, ts, args, want] of [
+    [
+      'an array pattern in an object',
+      `export function f({ b: [c] }: { b: number[] }): number { return c }`,
+      { b: [2] },
+      2,
+    ],
+    [
+      'an object pattern in an object',
+      `export function f({ b: { c } }: { b: { c: number } }): number { return c }`,
+      { b: { c: 3 } },
+      3,
+    ],
+    [
+      'a nested pattern with a default',
+      `export function f({ b: { c } = { c: 1 } }: { b?: { c: number } }): number { return c }`,
+      {},
+      1,
+    ],
+  ] as const)
+    it(`a nested parameter pattern, ${what}: refused, naming it`, () => {
+      const { converted, graduated } = beforeAndAfter(ts)
+      expect(load(converted)(args)).toBe(want)
+      expect(graduated.refused).toMatch(/nested destructuring/)
+      expect(graduated.refused).toContain('b:')
+      expect(graduated.code).toBe(converted)
+    })
+
   it('boxed-primitive truthiness is the one ACCEPTED change (a boxed false is false)', () => {
     const { converted, graduated } = beforeAndAfter(
       `export function f(b: any): number { return b ? 1 : 0 }`

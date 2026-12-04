@@ -35,43 +35,9 @@ import { applySuppressions } from './tjs-ignore'
 import { analyzeScopes, type Binding } from './scope-analysis'
 import { isKnownGlobal, knownGlobalNames } from './known-globals'
 import { RT_NS } from './rt-namespace'
+import { TJS_AMBIENT_NAMES } from './ambient-names'
 
-/**
- * The names a `.tjs` file may use bare because TJS provides them: the runtime helpers the
- * emitted preamble aliases into the module (`const Is = __tjs_rt.Is`, `emitters/js.ts`
- * `rtExports`), the safe-eval names it imports when they are called (`addSafeEvalImports`),
- * `wasmBuffer`, which the wasm bootstrap installs on `globalThis`, and `__tjs`. `no-undef.test.ts`
- * derives the first two from `emitters/js.ts` and fails when this list disagrees.
- */
-export const TJS_AMBIENT_NAMES: ReadonlySet<string> = new Set([
-  'Is',
-  'IsNot',
-  'Eq',
-  'NotEq',
-  'TypeOf',
-  'Type',
-  'Generic',
-  'FunctionPredicate',
-  'Enum',
-  'Union',
-  'Exactly',
-  'tjsEquals',
-  'MonadicError',
-  'isMonadicError',
-  'DangerousLegacyEquals',
-  'DangerousLegacyNot',
-  'LegacyExactly',
-  'LegacyNotExactly',
-  'LegacyDefault',
-  'LegacyDate',
-  'LegacyTypeOf',
-  'Eval',
-  'SafeFunction',
-  'wasmBuffer',
-  // The runtime every emitted file binds (`const __tjs = …`), and the global an installed one
-  // lives at: `__tjs.errors()` is the documented flight recorder.
-  '__tjs',
-])
+export { TJS_AMBIENT_NAMES }
 
 /**
  * Helpers the preamble also aliases, for the code the EMITTER writes (`toBool`, `bang`, the
