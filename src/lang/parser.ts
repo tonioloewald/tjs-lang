@@ -218,6 +218,9 @@ export function preprocess(
       : options.dialect === 'tjs'
       ? false
       : isFromTS
+  // Read a nested destructuring pattern in a parameter as JavaScript does (#4741); see
+  // `jsPatterns` on transformParenExpressions. `TjsCompat` sets it too, below.
+  let jsPatterns = isCompat
   const tjsModes: TjsModes = isCompat
     ? {
         tjsEquals: false,
@@ -373,6 +376,7 @@ export function preprocess(
       if (!safetyExplicit) moduleSafety = undefined
     } else if (directive === 'TjsCompat') {
       // Disable all TJS modes (JS-compatible)
+      jsPatterns = true
       tjsModes.tjsEquals = false
       tjsModes.tjsClass = false
       tjsModes.tjsDate = false
@@ -545,6 +549,7 @@ export function preprocess(
     hoistedTypeArgs,
     unsafeFunctions,
     safeFunctions,
+    jsPatterns,
   })
   source = transformedSource
   // Applied types are constructed once, at module top, rather than on every call. They go

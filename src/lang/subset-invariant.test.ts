@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'bun:test'
 import { tjs, transpile } from './index'
+import { fromTS } from './emitters/from-ts'
 
 /**
  * Guards the language subset invariants engraved in PRINCIPLES.md:
@@ -242,5 +243,126 @@ wasm
 function g() { return 2 }`
     const r = tjs(js, { dialect: 'js', runTests: false })
     expect(new Function(`${r.code}\nreturn g`)()()).toBe(2)
+  })
+})
+
+/**
+ * Nested destructuring in a parameter binds what JavaScript binds (#4741).
+ *
+ * The rows above check that legal JS COMPILES, which this bug passed: the colon shorthand
+ * rewrote `{ b: [c] }` to the default `{ b = [c] }`, the output parsed, and the function threw
+ * `c is not defined` when called. So these rows call the function and compare the value.
+ *
+ * Three ways in: `dialect: 'js'` (a `.js` file), a `.tjs` source that says `TjsCompat`, and
+ * TypeScript through `fromTS`, whose output carries the conversion annotation.
+ */
+describe('TJS ⊇ JS: nested destructuring in a parameter (#4741)', () => {
+  const call = (code: string, args: string) =>
+    new Function('f', `return f(${args})`)(new Function(`${code}\nreturn f`)())
+  const ROWS: Array<[string, string, string, unknown]> = [
+    [
+      'an array inside an object',
+      'function f({ b: [c] }) { return c }',
+      '{ b: [7] }',
+      7,
+    ],
+    [
+      'an object inside an object',
+      'function f({ b: { c } }) { return c }',
+      '{ b: { c: 7 } }',
+      7,
+    ],
+    [
+      'a rename inside a nested object',
+      'function f({ b: { c: d } }) { return d }',
+      '{ b: { c: 7 } }',
+      7,
+    ],
+    [
+      'two levels deep',
+      'function f({ a: { b: { c } } }) { return c }',
+      '{ a: { b: { c: 7 } } }',
+      7,
+    ],
+    [
+      'a nested pattern with a default',
+      'function f({ b: [c] = [7] }) { return c }',
+      '{}',
+      7,
+    ],
+    [
+      'defaults inside the nested pattern',
+      "function f({ b: { c = 'x', d = [1] } }) { return c + d[0] }",
+      '{ b: {} }',
+      'x1',
+    ],
+    [
+      'a rest element',
+      'function f({ b: [c, ...r] }) { return r.length }',
+      '{ b: [1, 2, 3] }',
+      2,
+    ],
+    ['an arrow', 'const f = ({ b: [c] }) => c', '{ b: [7] }', 7],
+    [
+      'the second parameter',
+      'function f(x, { b: { c } }) { return x + c }',
+      '1, { b: { c: 6 } }',
+      7,
+    ],
+    [
+      'a class method',
+      'class K { m({ b: [c] }) { return c } }\nconst f = (o) => new K().m(o)',
+      '{ b: [7] }',
+      7,
+    ],
+    [
+      'an empty nested pattern binds nothing',
+      'function f({ b: {} }) { return typeof b }',
+      '{ b: {} }',
+      'undefined',
+    ],
+  ]
+  for (const [label, src, args, expected] of ROWS) {
+    it(`dialect js: ${label}`, () => {
+      expect(call(tjs(src, { dialect: 'js' }).code, args)).toEqual(expected)
+    })
+    it(`TjsCompat: ${label}`, () => {
+      expect(call(tjs(`TjsCompat\n${src}`).code, args)).toEqual(expected)
+    })
+  }
+
+  it('an empty nested pattern still requires the member, as in JavaScript', () => {
+    const { code } = tjs('function f({ b: {} }) { return 1 }', {
+      dialect: 'js',
+    })
+    expect(() => call(code, '{}')).toThrow(TypeError)
+  })
+
+  it('TypeScript through fromTS', () => {
+    for (const [ts, args] of [
+      [
+        'function f({ b: [c] }: { b: number[] }): number { return c }',
+        '{ b: [7] }',
+      ],
+      [
+        'function f({ b: { c } }: { b: { c: number } }): number { return c }',
+        '{ b: { c: 7 } }',
+      ],
+      ['const f = ({ b: [c] = [7] }: { b?: number[] }): number => c', '{}'],
+    ]) {
+      const tjsSource = fromTS(ts, { emitTJS: true }).code
+      expect(call(tjs(tjsSource).code, args)).toBe(7)
+    }
+  })
+
+  // The other direction. In native `.tjs` a destructured member's value is its EXAMPLE
+  // (#3432), and that reading must not move: `{ opts: { verbose: false } }` declares a
+  // required member `opts`, so a call without it is refused, not destructured.
+  it('native .tjs keeps reading a member value as its example', () => {
+    const { code } = tjs(
+      "function f({ opts: { verbose: false }, tags: [''] }) { return opts.verbose }"
+    )
+    expect(call(code, "{ opts: { verbose: true }, tags: ['a'] }")).toBe(true)
+    expect(call(code, '{}')).toHaveProperty('expected', 'object')
   })
 })

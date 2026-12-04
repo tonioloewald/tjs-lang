@@ -184,7 +184,6 @@
     "!src/**/*.probe.ts",
     "guides",
     "examples",
-    "tjs-src",
     "editors",
     "bin",
     "tjs-lang.svg",

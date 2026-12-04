@@ -387,6 +387,16 @@ export function transformParenExpressions(
      * the opposite of what the marker documents, with no diagnostic.
      */
     refuseSafetyMarkers?: boolean
+    /**
+     * The source is JavaScript or converted TypeScript (`dialect: 'js'`, the `fromTS`
+     * annotation, `TjsCompat`), so a destructured member whose value is a nested PATTERN
+     * (`{ b: [c] }`, `{ b: { c } = {} }`) is JavaScript's nested destructuring and is left as
+     * written (#4741). Without it the colon shorthand rewrote `b: [c]` to the default
+     * `b = [c]`, and the function threw `c is not defined`. Native `.tjs` reads the value as
+     * the member's EXAMPLE (#3432), where `[Item]` can name a declared Type; AJS does not pass
+     * it, so there the construct is refused as before.
+     */
+    jsPatterns?: boolean
   }
 ): {
   source: string
@@ -2038,6 +2048,7 @@ function processParamString(
     originalSource?: string
     refuseTypedDefaults?: boolean
     refuseSafetyMarkers?: boolean
+    jsPatterns?: boolean
   },
   trackRequired: boolean
 ): string {
@@ -2055,6 +2066,7 @@ function processParamString(
     work: ctx.work,
     refuseTypedDefaults: ctx.refuseTypedDefaults,
     refuseSafetyMarkers: ctx.refuseSafetyMarkers,
+    jsPatterns: ctx.jsPatterns,
   }).source
 
   // Now split and process each parameter
@@ -2354,6 +2366,24 @@ function isDestructuringRename(value: string): boolean {
 }
 
 /**
+ * Is `value`, after `key:` in a destructured parameter, a nested object or array PATTERN by
+ * JavaScript's grammar: `[c]`, `{ c }`, `{ c: d }`, `[c, ...r] = []`, `{}`? Asked of acorn
+ * rather than a scan, so a default holding strings, regexes or arrows is read exactly. A value
+ * only TJS can read (`{ w: 0 }`, `[0]`: a literal is not a binding target) is not a pattern.
+ */
+function isNestedPattern(value: string): boolean {
+  const v = value.trim()
+  if (v[0] !== '{' && v[0] !== '[') return false
+  const probe = `(${v}) => 0`
+  try {
+    const node = parseExpressionAt(probe, 0, { ecmaVersion: 'latest' })
+    return node.type === 'ArrowFunctionExpression' && node.end === probe.length
+  } catch {
+    return false
+  }
+}
+
+/**
  * Process destructured object/array parameters
  *
  * In TJS destructuring patterns:
@@ -2374,6 +2404,7 @@ function processDestructuredObjectParams(
     typeNameOptionals: Set<string>
     unsafeFunctions: Set<string>
     safeFunctions: Set<string>
+    jsPatterns?: boolean
   }
 ): string {
   // Split on commas at the top level (respecting nested braces)
@@ -2382,6 +2413,13 @@ function processDestructuredObjectParams(
   const processed = parts.map((part) => {
     const trimmed = part.trim()
     if (!trimmed) return part
+
+    // In JavaScript, `b: [c]` and `b: { c } = {}` are nested destructuring: they bind `c`,
+    // not `b`. Checked FIRST, because the two matches below take any bracketed value for an
+    // example literal (#4741).
+    const memberValue = /^\w+\s*:\s*([\s\S]+)$/.exec(trimmed)?.[1]
+    if (ctx.jsPatterns && memberValue && isNestedPattern(memberValue))
+      return part
 
     // Check for nested destructured object: name: { ... }
     // The inner { ... } is an object literal value, not a destructuring pattern

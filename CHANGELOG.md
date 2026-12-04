@@ -23,6 +23,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   file with `/* global TESTER */`. A file that used one without declaring it now warns;
   `typeof X` never does.
 
+- **Nested destructuring in a parameter works in JavaScript and converted TypeScript** (#4741).
+  `function f({ b: [c] })`, `({ b: { c } }) => c` and `{ b: [c] = [] }` threw
+  `c is not defined` when called, in a `.js` file, under `TjsCompat`, and in TypeScript
+  converted by `fromTS`: the colon shorthand rewrote the pattern `b: [c]` to the default
+  `b = [c]`. Legal JavaScript that compiled and then failed at run time. A nested pattern is
+  now left as written there. Native `.tjs` is unchanged: a destructured member's value is its
+  example (`{ opts: { verbose: false } }`), and `tjs check` reports an undeclared name in one.
+
 - **Plain JavaScript with a class named `Latest`, `Contest` or `Unmock` compiles again** (#4719).
   The scan for `test { }` and `mock { }` blocks had no word boundary, so the end of a name
   (`class Latest { … }`) was read as a test block and the class lost its body: `tjs run latest.js`
@@ -38,6 +46,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`tjs()` runs a `/*test '…' { }*/` block once.** It ran three times per transpile, twice in an
   empty scope with the result unread, because the parser re-ran tests that `tjs()` had already
   extracted.
+
+### Removed
+
+- **`tjs-src/` is no longer in the npm package** (#4742). Its `runtime.tjs`, an early (v0.7)
+  runtime written in TJS, never declared eight names it uses (`config`, `TJS_VERSION`,
+  `runtime`, …), so it threw on its first call; no `exports` entry reached it. It stays in the
+  repository as input to the `.tjs` diagnostics corpus.
 
 ## [0.14.2] — 2026-12-04
 

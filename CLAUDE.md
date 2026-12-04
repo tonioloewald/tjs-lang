@@ -1143,7 +1143,7 @@ Examples are auto-discovered by `bin/docs.js` (run via `bun run docs`), which wa
 
 ### Additional Directories
 
-- `tjs-src/` — TJS runtime written in TJS itself (self-hosting)
+- `tjs-src/` — an early (v0.7) runtime written in TJS. It does NOT run (it never declares eight names it uses) and is not published (#4742); it stays as input to the `.tjs` diagnostics corpus in `diagnostic-codes.test.ts`
 - `guides/` — Usage patterns, benchmarks, examples (`patterns.md`, `benchmarks.md`, `tjs-examples.md`)
 - `examples/` — Standalone TJS example files (`hello.tjs`, `datetime.tjs`, `generic-demo.tjs`)
 - `editors/` — Syntax highlighting for Monaco, CodeMirror, Ace, VSCode

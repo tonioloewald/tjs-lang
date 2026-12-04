@@ -521,6 +521,13 @@ describe('TJS constructs the AJS path does not accept (ratchet)', () => {
       'unsafe arrow marker',
       'function f(a: 0) { const g = (! x) => x\n return { a } }',
     ],
+    // #4741 reads `{ b: [c] }` as JavaScript's nested destructuring, behind an option
+    // (`jsPatterns`) only the TJS preprocessor passes. AJS does not pass it, so the construct
+    // is still refused here ('c' is not defined).
+    [
+      'nested destructuring in a parameter',
+      'function f({ b: [c] }) { return c }',
+    ],
   ]
 
   it('accepts exactly the known leaks, and nothing more', () => {
