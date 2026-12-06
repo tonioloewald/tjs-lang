@@ -236,8 +236,8 @@ function totals({ prices = [12, 5, 30] }) {
 
 Returns `{ big: [12, 30], doubled: [24, 10, 60], sum: 47, first: 30 }`. A callback method must
 be bound to a variable, as above; `xs.filter(…).length` or `return { big: xs.filter(…) }` is a
-transpile error. The message does not say so: it reads `Unsupported expression type in
-condition: ArrowFunctionExpression`.
+transpile error, and the message shows the rewrite: ``'filter' with a callback is a statement
+in AJS, not part of an expression. Assign it first:``.
 
 **The v1 data atoms** (`push` to `keys`) date from version 1 ASTs and the fluent builder. New
 code should not call them. In AJS source, use the

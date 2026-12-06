@@ -48,9 +48,9 @@ agent returns `evens: [2, 4, 6, 8, 10]`, `scaled: [4, 8, 12, 16, 20]` and `total
 ## When a callback is refused
 
 A chained or embedded callback fails to transpile with
-`Unsupported expression type in condition: ArrowFunctionExpression`. The message says
-"condition" even when there is no `if` or `while` in sight. When you see it, look for a
-callback call that is not the entire right-hand side of a `let`, a `const` or an assignment:
+`'map' with a callback is a statement in AJS, not part of an expression. Assign it first:`,
+followed by the rewrite. It means a callback call that is not the entire right-hand side of a
+`let`, a `const` or an assignment:
 `let n = numbers.map((x) => x).length` sits on its own line and is still refused. Split it in
 two:
 
@@ -75,7 +75,7 @@ so its set of operations is kept small and fully known; the
   matches; the first example below tests for that.
 - **`sort` takes no comparator.** `xs.sort()` sorts in JavaScript's default order, which
   compares items as strings, so `[10, 9, 1, 2]` sorts to `[1, 10, 2, 9]`. Passing a comparator
-  fails with the same `ArrowFunctionExpression` message as a chained callback. There is no
+  is refused with a message that ends `sort takes no comparator`. There is no
   built-in numeric or by-key sort; write the ordering yourself (below), or sort on the host.
 
 `find` in place of `some`:
@@ -173,7 +173,8 @@ for (const x of evens) {
 An arrow function may appear only as the argument of `map`, `filter`, `find` or `reduce`,
 written in place. It cannot be stored in a variable or an object, passed anywhere else, or
 returned: `const isEven = (x) => x % 2 == 0` and `{ f: (x) => x }` are both refused with
-`Unsupported expression in AsyncJS: ArrowFunctionExpression`.
+`A callback (=>) is allowed only as the argument of map, filter, find, reduce, …`, which ends
+by pointing here: to name logic, declare a helper function.
 
 For logic you want to name, declare a helper function before the entry function. Order
 matters: the VM runs the **last** function in the file, and the ones before it are helpers.

@@ -717,7 +717,7 @@ function transformVariableDeclaration(
   for (const declarator of decl.declarations) {
     if (declarator.id.type !== 'Identifier') {
       throw new TranspileError(
-        'Only simple variable names are supported',
+        destructureMessage(declarator.id, declarator.init, `${decl.kind} `),
         getLocation(declarator),
         ctx.source,
         ctx.filename
@@ -781,7 +781,7 @@ function transformVarAsAssignment(
   for (const declarator of decl.declarations) {
     if (declarator.id.type !== 'Identifier')
       throw new TranspileError(
-        'Only simple variable names are supported',
+        destructureMessage(declarator.id, declarator.init, 'var '),
         getLocation(declarator),
         ctx.source,
         ctx.filename
@@ -832,7 +832,11 @@ function transformExpressionStatement(
     const up = expr as any
     if (up.argument.type !== 'Identifier')
       throw new TranspileError(
-        `'${up.operator}' is supported only on a simple variable`,
+        memberWriteMessage(
+          `'${up.operator}' is supported only on a simple variable`,
+          up.argument,
+          `${renderForFix(up.argument)} ${up.operator[0]} 1`
+        ),
         getLocation(expr),
         ctx.source,
         ctx.filename
@@ -910,6 +914,165 @@ function transformExpressionStatement(
 }
 
 /**
+ * A small expression, rendered for a suggested rewrite in an error message. Built from the AST
+ * because `ctx.source` is the user's text while acorn's offsets are the preprocessed text's, so
+ * slicing would quote the wrong characters. Anything not rendered here is `…`.
+ */
+function renderForFix(node: any): string {
+  if (!node) return '…'
+  if (node.type === 'Identifier') return node.name
+  if (node.type === 'Literal')
+    return typeof node.raw === 'string' && node.raw.length <= 40
+      ? node.raw
+      : '…'
+  if (node.type === 'MemberExpression') {
+    const obj = renderForFix(node.object)
+    if (obj === '…') return '…'
+    if (!node.computed && node.property.type === 'Identifier')
+      return `${obj}.${node.property.name}`
+    return `${obj}[${renderForFix(node.property)}]`
+  }
+  if (node.type === 'ArrayExpression' && node.elements.length <= 4) {
+    const items = node.elements.map(renderForFix)
+    return items.includes('…') ? '…' : `[${items.join(', ')}]`
+  }
+  if (node.type === 'CallExpression') {
+    const callee = renderForFix(node.callee)
+    return callee === '…' ? '…' : `${callee}(…)`
+  }
+  return '…'
+}
+
+/**
+ * The new value to build for a member write (`r.b = v`, `r.a.b = v`, `r[k] = v`, `xs[0] = v`):
+ * AJS has no in-place member write, and an author learns the subset from the error, so the error
+ * names the rewrite (#4918). `alt` is the array form, offered when a computed key could be an
+ * index. Undefined unless the target is a chain of plain members rooted at a variable, the last
+ * of which may be computed.
+ */
+function memberWriteFix(
+  left: any,
+  value: string
+): { fix: string; alt?: string } | undefined {
+  const chain: any[] = []
+  let node = left
+  while (node.type === 'MemberExpression') {
+    chain.unshift(node)
+    node = node.object
+  }
+  if (node.type !== 'Identifier') return undefined
+  const plain = (m: any) => !m.computed && m.property.type === 'Identifier'
+  if (!chain.slice(0, -1).every(plain)) return undefined
+  const last = chain[chain.length - 1]
+  const key = last.property
+  // The last segment, as the value built in place of `base`.
+  const objectKey = (k: string) => (base: string) =>
+    `{ ...${base}, ${k}: ${value} }`
+  // \`with\` rather than slice-and-spread: an index past the end is an error the author sees,
+  // where \`xs[i] = v\` in JavaScript would grow the array.
+  const arrayAt = (i: string) => (base: string) =>
+    `${base}.with(${i}, ${value})`
+  let leaf: (base: string) => string
+  let altLeaf: ((base: string) => string) | undefined
+  if (plain(last)) leaf = objectKey(key.name)
+  else if (key.type === 'Literal' && typeof key.value === 'string')
+    leaf = objectKey(
+      /^[A-Za-z_$][\w$]*$/.test(key.value)
+        ? key.value
+        : JSON.stringify(key.value)
+    )
+  else if (
+    key.type === 'Literal' &&
+    Number.isInteger(key.value) &&
+    key.value >= 0
+  )
+    leaf = arrayAt(String(key.value))
+  else {
+    const k = renderForFix(key)
+    leaf = (base) => `{ ...${base}, ...Object.fromEntries([[${k}, ${value}]]) }`
+    altLeaf = arrayAt(k)
+  }
+  const build = (
+    i: number,
+    base: string,
+    end: (b: string) => string
+  ): string => {
+    if (i === chain.length - 1) return end(base)
+    const name = chain[i].property.name
+    return `{ ...${base}, ${name}: ${build(i + 1, `${base}.${name}`, end)} }`
+  }
+  return {
+    fix: `${node.name} = ${build(0, node.name, leaf)}`,
+    alt: altLeaf && `${node.name} = ${build(0, node.name, altLeaf)}`,
+  }
+}
+
+/** The message for a write to a member: what AJS lacks, then the rewrite when there is one. */
+function memberWriteMessage(lead: string, left: any, value: string): string {
+  const found = memberWriteFix(left, value)
+  if (!found)
+    return `${lead}: AJS does not change a member in place. Build a new object or array and assign it to the variable.`
+  return (
+    `${lead}: AJS does not change a member in place. Build a new value and assign it:\n  ${found.fix}` +
+    (found.alt ? `\nor, for an array:\n  ${found.alt}` : '')
+  )
+}
+
+/**
+ * The lines that replace a destructuring pattern: AJS has no destructuring, so each name reads
+ * its member on its own line. `kw` is the declaration keyword (`const `, or '' for an
+ * assignment). Undefined for a pattern with defaults, rest, computed or nested parts.
+ */
+function destructureFix(
+  pattern: any,
+  init: any,
+  kw: string
+): string[] | undefined {
+  // Read through a temporary unless the source is a plain name or member being DECLARED from:
+  // in an assignment (`[a, b] = [b, a]`) the first line would change what the second reads.
+  const rendered = renderForFix(init)
+  const direct =
+    kw !== '' &&
+    rendered !== '…' &&
+    (init?.type === 'Identifier' || init?.type === 'MemberExpression')
+  let from = rendered
+  const lines: string[] = []
+  if (!direct) {
+    lines.push(`const value = ${rendered}`)
+    from = 'value'
+  }
+  if (pattern.type === 'ObjectPattern') {
+    for (const p of pattern.properties) {
+      if (
+        p.type !== 'Property' ||
+        p.computed ||
+        p.key.type !== 'Identifier' ||
+        p.value.type !== 'Identifier'
+      )
+        return undefined
+      lines.push(`${kw}${p.value.name} = ${from}.${p.key.name}`)
+    }
+  } else if (pattern.type === 'ArrayPattern') {
+    if (pattern.elements.some((e: any) => e && e.type !== 'Identifier'))
+      return undefined
+    pattern.elements.forEach((e: any, i: number) => {
+      if (e) lines.push(`${kw}${e.name} = ${from}[${i}]`)
+    })
+  } else return undefined
+  return lines
+}
+
+/** The message for a destructuring pattern, with its line-by-line rewrite when there is one. */
+function destructureMessage(pattern: any, init: any, kw: string): string {
+  const lines = destructureFix(pattern, init, kw)
+  return lines
+    ? `AJS has no destructuring. Read each value on its own line:\n  ${lines.join(
+        '\n  '
+      )}`
+    : `AJS has no destructuring. Read each value on its own line: ${kw}a = obj.a`
+}
+
+/**
  * Transform assignment: `x = value`, and every compound form.
  *
  * Compiles to `varAssign`, which writes to the scope that OWNS `x`. Compiling it to `varSet`
@@ -923,8 +1086,22 @@ function transformAssignment(
   ctx: TransformContext
 ): BaseNode | BaseNode[] {
   if (expr.left.type !== 'Identifier') {
+    const left = expr.left as any
+    const isPattern =
+      left.type === 'ObjectPattern' || left.type === 'ArrayPattern'
+    const op = expr.operator
+    const value =
+      op === '='
+        ? renderForFix(expr.right)
+        : `${renderForFix(left)} ${op.slice(0, -1)} ${renderForFix(expr.right)}`
     throw new TranspileError(
-      'Only simple variable assignment is supported',
+      isPattern
+        ? destructureMessage(left, expr.right, '')
+        : memberWriteMessage(
+            'Only simple variable assignment is supported',
+            left,
+            value
+          ),
       getLocation(expr),
       ctx.source,
       ctx.filename
@@ -1091,8 +1268,19 @@ function transformForOfStatement(
     )
   const decl = (stmt.left as VariableDeclaration).declarations[0]
   if (decl.id.type !== 'Identifier') {
+    const lines = destructureFix(
+      decl.id,
+      { type: 'Identifier', name: 'item' },
+      'const '
+    )
     throw new TranspileError(
-      'Only simple variable names are supported in for...of',
+      lines
+        ? `Only simple variable names are supported in for...of: AJS has no destructuring. ` +
+          `Take the item, then read each value:\n  for (const item of ${renderForFix(
+            stmt.right
+          )}) {\n    ${lines.join('\n    ')}`
+        : 'Only simple variable names are supported in for...of: AJS has no destructuring. ' +
+          'Take the item, then read each value: for (const item of items) { const a = item.a',
       getLocation(stmt.left),
       ctx.source,
       ctx.filename
@@ -1873,6 +2061,18 @@ function ensureHelperTransformed(
 const CALLBACK_METHODS = new Set(['map', 'filter', 'find', 'reduce'])
 
 /**
+ * Where an arrow may appear, for every refusal of one elsewhere: passed to `sort`, held in a
+ * variable or an object. Both expression paths refused these with a bare node type
+ * ("Unsupported expression type in condition: ArrowFunctionExpression" on one of them).
+ */
+const CALLBACK_PLACEMENT =
+  `A callback (=>) is allowed only as the argument of ${[
+    ...CALLBACK_METHODS,
+  ].join(', ')}, as the whole right-hand side of a const or let:\n` +
+  `  const out = xs.map((x) => x * 2)\n` +
+  `sort takes no comparator. A function is not a value: to name logic, declare a helper function.`
+
+/**
  * Handle method calls like arr.map(), str.slice(), etc.
  */
 function transformMethodCall(
@@ -2400,12 +2600,18 @@ function expressionToExprNode(
     }
 
     case 'ArrayExpression': {
+      // The same literal as the value path makes. This path refused a spread
+      // (`{ ...r, xs: [...a, 9] }`, `cond ? [...a] : []`, `f([...a])`) and DROPPED a hole, so
+      // `[1, , 3]` had length 2. A hole is `null`, as JSON writes it and as the value path does.
       const arr = expr as ArrayExpression
+      if (hasSpread(arr)) return expressionToExprNode(desugarSpread(arr), ctx)
       return {
         $expr: 'array',
-        elements: arr.elements
-          .filter((el): el is Expression => el !== null)
-          .map((el) => expressionToExprNode(el, ctx)),
+        elements: arr.elements.map((el) =>
+          el === null
+            ? { $expr: 'literal', value: null }
+            : expressionToExprNode(el as Expression, ctx)
+        ),
       }
     }
 
@@ -2611,9 +2817,16 @@ function expressionToExprNode(
       return node
     }
 
+    // This message said "in condition" for every expression it refused, which the docs swarm
+    // reported five times (2026-11): an arrow passed to `sort`, a spread in `Math.max(...xs)`.
     default:
       throw new TranspileError(
-        `Unsupported expression type in condition: ${expr.type}`,
+        expr.type === 'ArrowFunctionExpression'
+          ? CALLBACK_PLACEMENT
+          : (expr.type as string) === 'SpreadElement'
+          ? `Spread (...) in a call's arguments is not supported in AJS. Pass each value, ` +
+            `or reduce over the array:\n  const top = xs.reduce((m, x) => Math.max(m, x), xs[0])`
+          : `Unsupported expression in AsyncJS: ${expr.type}`,
         getLocation(expr),
         ctx.source,
         ctx.filename
@@ -2791,7 +3004,9 @@ function expressionToValue(expr: Expression, ctx: TransformContext): any {
           ? ' — assign in its own statement, then use the variable'
           : ''
       throw new TranspileError(
-        `Unsupported expression in AsyncJS: ${expr.type}${hint}`,
+        expr.type === 'ArrowFunctionExpression'
+          ? CALLBACK_PLACEMENT
+          : `Unsupported expression in AsyncJS: ${expr.type}${hint}`,
         getLocation(expr),
         ctx.source,
         ctx.filename

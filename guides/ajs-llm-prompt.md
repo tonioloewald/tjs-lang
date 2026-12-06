@@ -340,10 +340,6 @@ loop is to send the message straight back:
 
 **Hints worth adding**, because the message does not say what to do:
 
-- A chained `filter(…).map(…)` or a `sort` comparator both give
-  `Unsupported expression type in condition: ArrowFunctionExpression`. Say "put each array
-  method in its own `let`", or "`sort()` takes no comparator; call `sort()` alone or build the
-  order in a loop".
 - `re.test(s)`: say "use `s.search(re) !== -1`".
 - An atom call inside an expression: say "store the atom's result in a variable first".
 - `await` in a plain function gives `Cannot use keyword 'await' outside an async function`,
@@ -363,16 +359,16 @@ here.
 | `for (let i = 0; i < n; i++)`            | ``Unsupported statement type: ForStatement. AJS has no `for` loops. Use `while` with a counter:``                                      |
 | `for (const k in obj)`                   | ``Unsupported statement type: ForInStatement. AJS has no `for...in`. Get the keys and walk them with `while`:``                        |
 | `switch (x) { … }`                       | ``Unsupported statement type: SwitchStatement. AJS has no `switch`. Use `if`/`else if`:``                                              |
-| `break` / `continue`                     | `Unsupported statement type: BreakStatement` (or `ContinueStatement`)                                                                  |
+| `break` / `continue`                     | ``Unsupported statement type: BreakStatement. AJS has no `break`. End the loop through its own test:`` (likewise `continue`)          |
 | `throw new Error('…')`                   | `'throw' is not supported in AsyncJS. Use Error('message') to trigger error flow`                                                      |
 | `new Date()`                             | `The 'new' keyword is not supported in AsyncJS. Use Date() or Date('2024-01-15') instead - no 'new' needed.`                           |
 | `await` in a plain function              | `Cannot use keyword 'await' outside an async function`                                                                                 |
 | `await` in an `async` function           | `Unsupported expression in AsyncJS: AwaitExpression`                                                                                   |
-| `obj.x = 5` or `arr[0] = 5`              | `Only simple variable assignment is supported`                                                                                         |
-| `let { a } = obj`                        | `Only simple variable names are supported`                                                                                             |
+| `obj.x = 5` or `arr[0] = 5`              | `Only simple variable assignment is supported: AJS does not change a member in place. Build a new value and assign it:` (then `obj = { ...obj, x: 5 }` or `arr = arr.with(0, 5)`) |
+| `let { a } = obj`                        | `AJS has no destructuring. Read each value on its own line:` (then `let a = obj.a`)                                                    |
 | `items.some(…)`                          | `Method 'some' is not available in AsyncJS — use for...of, or map/filter/find/reduce with an arrow function`                           |
-| `a.filter(…).map(…)`                     | `Unsupported expression type in condition: ArrowFunctionExpression`                                                                    |
-| `a.sort((x, y) => x - y)`                | `Unsupported expression type in condition: ArrowFunctionExpression`                                                                    |
+| `a.filter(…).map(…)`                     | ``'filter' with a callback is a statement in AJS, not part of an expression. Assign it first:``                                        |
+| `a.sort((x, y) => x - y)`                | `A callback (=>) is allowed only as the argument of map, filter, find, reduce, …` (ends: `sort takes no comparator`)                  |
 | `/^\d+$/.test(s)`                        | `Method 'test' is not available in AsyncJS`                                                                                            |
 | `llmPredict(question)` (refused)         | `'llmPredict' takes named arguments: write llmPredict({ name: value, … }), not llmPredict(a, b). Positional arguments are for local functions.` |
 | `llmPredict({ system, user })`           | `'llmPredict' has no input 'system'. It takes llmPredict({ prompt, options }).`                                                        |

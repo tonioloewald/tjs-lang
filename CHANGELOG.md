@@ -9,6 +9,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **An AJS array literal in an expression means what JavaScript means.** Inside a call's
+  argument, a ternary branch, or an object built with a spread (`{ ...r, xs: [...a, 9] }`), a
+  spread was refused, with "Unsupported expression type in condition: SpreadElement". A hole was
+  dropped: `[1, , 3]` had length 2, with no error. A spread now works there as it does in a
+  `const`, and a hole is `null`, as JSON writes it. Affected: the dropped hole, every version;
+  the refused spread, 0.13.12 and later. Before 0.13.12 the spread itself was dropped (#52).
+- **An AJS write the language does not have names its rewrite** (#4918, tosijs-native, writing
+  a stored procedure). `r.b = 1` said only "Only simple variable assignment is supported"; it
+  now shows `r = { ...r, b: 1 }`. The same holds for a nested member, a computed key, an index
+  (`xs = xs.with(0, v)`), `+=` and `++` on a member, and destructuring in a declaration, an
+  assignment or a `for...of` (`const a = input.a`, one line per name). An arrow AJS cannot take
+  (a `sort` comparator, or a function held in a variable) says where a callback may go. A spread
+  in a call's arguments says what to write instead. Both used to report "Unsupported expression
+  type in condition", even where there was no condition. Each suggested rewrite is run in a test
+  and compared against what JavaScript computes for the original.
+
 ## [0.14.3] — 2026-12-04
 
 > **0.14.3 fixes what tosijs-native and this release's review found.** `tjs check` reports a

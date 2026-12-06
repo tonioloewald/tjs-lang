@@ -410,9 +410,9 @@ and fail when they run.
 | `__proto__`, `constructor`, `prototype` (_run time_ for reads) | other property names                         |
 | `++` / `--` used as a value                        | `x++` as its own statement, or `x = x + 1`               |
 
-Some messages name the fix ("use for...of, or map/filter/find/reduce"); others are terse, such
-as `Unsupported statement type: BreakStatement` or `Only simple variable assignment is
-supported`. This table is the translation.
+The transpiler's message names the fix too, usually with the rewrite: `r.b = 1` is refused
+with `r = { ...r, b: 1 }`, `xs[0] = v` with `xs = xs.with(0, v)`, and `const { a } = input` with
+`const a = input.a` (#4918). This table puts them in one place.
 
 A name must be declared before it is read or assigned: a parameter, a `let`/`const`/`var`, a
 loop or callback variable, or the `catch` binding. Reading anything else (a typo, a helper or

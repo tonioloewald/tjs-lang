@@ -290,9 +290,10 @@ if (lines.find((l) => l.sku == 'ink') == null) { }                // in a condit
 return { amounts: lines.map((l) => l.unit) }                      // inside an object
 ```
 
-The message for each is `Unsupported expression type in condition: ArrowFunctionExpression`,
-even where there is no condition. It means "this callback call is not standing on its own":
-split the line into two statements, assigning the call first and using the variable after.
+The message for each names the method and shows the rewrite: ``'filter' with a callback is a
+statement in AJS, not part of an expression. Assign it first:``. It means "this callback call is
+not standing on its own": split the line into two statements, assigning the call first and using
+the variable after.
 
 **`filter` and `find` take an expression body.** `(x) => { return x > 1 }` is refused with
 `find callback must be an expression, not a block` (or `filter callback …`). `map` and `reduce`
@@ -341,9 +342,8 @@ function checks({ scores = [72, 88, 95] }) {
 
 It returns `{ anyHigh: true, allPass: true }`. For `findIndex`, use the stop-early loop above.
 
-**`sort` takes no comparator.** `xs.sort((a, b) => a - b)` fails with the same
-`Unsupported expression type in condition: ArrowFunctionExpression` as a chained call, so the
-message will not point you here. `sort()` and `toSorted()` with no argument work, and order
+**`sort` takes no comparator.** `xs.sort((a, b) => a - b)` is refused with a message that
+ends `sort takes no comparator`. `sort()` and `toSorted()` with no argument work, and order
 items as JavaScript's do: as strings, so `[3, 10, 1]` becomes `[1, 10, 3]`. AJS has no way to
 sort numbers numerically or objects by a field. Pass the list in already sorted, or have the
 host provide an atom that sorts. The array methods that take no callback are listed under
