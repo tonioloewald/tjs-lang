@@ -129,6 +129,26 @@ describe('an array spread of something other than an array is refused (review M2
       })
 })
 
+describe('an array spread copies one level, whatever it holds (re-review)', () => {
+  it('a source that shares its sub-arrays (a DAG) spreads like any array', async () => {
+    // 40 levels of [a, a]: 2^40 paths, 41 arrays. The flat bound walked every path and
+    // refused it ("~InfinityMB") though a spread copies only the top level.
+    const { ast } = transpile(`function f() {
+  let a = [1]
+  let i = 0
+  while (i < 40) {
+    a = [a, a]
+    i = i + 1
+  }
+  const b = [...a, 9]
+  return { n: b.length }
+}`)
+    const r = await new AgentVM().run(ast, {}, { fuel: 10_000 })
+    expect(r.error?.message).toBeUndefined()
+    expect(r.result).toEqual({ n: 3 })
+  })
+})
+
 describe('the messages', () => {
   it('a spread in a call\'s arguments is refused with the rewrite, not "in condition"', () => {
     let message = ''

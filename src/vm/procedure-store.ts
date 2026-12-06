@@ -17,6 +17,8 @@
  * method may return a promise.
  */
 
+import { deepFreeze } from './deep-freeze'
+
 /** Token prefix: how `agentRun` and `vm.run` tell a stored procedure from an AST or source. */
 export const PROCEDURE_TOKEN_PREFIX = 'proc_'
 
@@ -32,35 +34,6 @@ export const DEFAULT_MAX_AST_SIZE = 100 * 1024
  * the store as a key (0.14.4 review).
  */
 export const MAX_PROCEDURE_TOKEN = 256
-
-/** Roots `deepFreeze` has frozen all the way down, so a second call is O(1). */
-const DEEP_FROZEN = new WeakSet<object>()
-
-/**
- * Freeze `value` and everything it holds, and return it. A stored AST outlives the run, so any
- * part of it that reached guest scope by reference could carry state into the next run (0.14.4
- * review, B1): frozen, a write to it fails instead. Iterative (an AST can be deep), and it
- * visits shared and cyclic objects once. Freezes a host store's object in place: the VM may
- * not change an AST it runs, and neither may anything that runs it.
- */
-export function deepFreeze<T>(value: T): T {
-  if (value === null || typeof value !== 'object') return value
-  if (DEEP_FROZEN.has(value)) return value
-  const seen = new Set<object>()
-  const stack: object[] = [value]
-  while (stack.length) {
-    const v = stack.pop()!
-    if (seen.has(v) || DEEP_FROZEN.has(v)) continue
-    seen.add(v)
-    Object.freeze(v)
-    for (const key of Object.keys(v)) {
-      const child = (v as any)[key]
-      if (child !== null && typeof child === 'object') stack.push(child)
-    }
-  }
-  DEEP_FROZEN.add(value)
-  return value
-}
 
 /** Is this a procedure token? */
 export function isProcedureToken(value: unknown): value is string {

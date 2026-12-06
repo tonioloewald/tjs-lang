@@ -9,7 +9,7 @@
  * Every row runs the real CLI from the project directory, as a CI job would.
  */
 import { describe, it, expect, beforeAll, afterAll } from 'bun:test'
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
@@ -41,6 +41,21 @@ test 'loud shouts' {
   }
   for (const [name, body] of Object.entries(files))
     writeFileSync(join(dir, name), body)
+  // A package whose exports map has only `import`: CommonJS resolution cannot find it.
+  const pkg = join(dir, 'node_modules', 'esm-only-dom')
+  mkdirSync(pkg, { recursive: true })
+  writeFileSync(
+    join(pkg, 'package.json'),
+    JSON.stringify({
+      name: 'esm-only-dom',
+      type: 'module',
+      exports: { '.': { import: './index.js' } },
+    })
+  )
+  writeFileSync(
+    join(pkg, 'index.js'),
+    `globalThis.HTMLElement ??= class HTMLElement {}\n`
+  )
 })
 afterAll(() => rmSync(dir, { recursive: true, force: true }))
 
@@ -73,6 +88,19 @@ describe('tjs check --preload', () => {
     const r = tjs('check', 'wrong-dom.tjs', '--preload', './dom.js')
     expect(r.out).toContain('got "HI" (signature-example-failed)')
     expect(r.code).toBe(1)
+  })
+
+  it('a package preload resolves as an import does (an ESM-only exports map)', () => {
+    const r = tjs(
+      'check',
+      'uses-dom.tjs',
+      '--max-warnings',
+      '0',
+      '--preload',
+      'esm-only-dom'
+    )
+    expect(r.out).not.toContain('HTMLElement')
+    expect(r.code).toBe(0)
   })
 
   it('a preload that does not resolve is refused, naming it', () => {

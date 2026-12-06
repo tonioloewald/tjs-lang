@@ -58,11 +58,11 @@ import { FORBIDDEN_KEYS_SET } from '../forbidden-keys'
 // GET, which runs a getter or Proxy trap. The VM's equality must run no host code.
 import { unwrapBoxedSlots as unwrapBoxedVM } from '../unwrap-boxed'
 import {
-  deepFreeze,
   isProcedureToken,
   MAX_PROCEDURE_TOKEN,
   type ProcedureStore,
 } from './procedure-store'
+import { deepFreeze, deepFreezeCount } from './deep-freeze'
 
 function eqValue(a: unknown, b: unknown): boolean {
   // Slot reads, not `.valueOf()` — a boxed subclass must not get to run guest-supplied
@@ -670,7 +670,9 @@ function procedureStoreOf(capabilities: unknown, op: string): ProcedureStore {
 export async function resolveProcedureToken(
   capabilities: unknown,
   token: string,
-  op: string
+  op: string,
+  /** Told how many objects the freeze below had to walk, so a guest's caller can charge it. */
+  froze?: (objects: number) => void
 ): Promise<any> {
   // A token is a short id ('proc_' and a UUID from createProcedureStore). A guest's string of
   // any length used to reach the host's store as a key (an 8 MB key, 20 times, for 1634 fuel).
@@ -689,8 +691,13 @@ export async function resolveProcedureToken(
   checkAstVersion(ast, 'resolveProcedureToken')
   // Frozen before it runs, whatever store it came from: a stored AST outlives the run, so a
   // reference to any part of it that reached guest scope would carry state into the next run
-  // (0.14.4 review, B1). createProcedureStore froze it at put; this is O(1) for those.
-  return deepFreeze(ast)
+  // (0.14.4 review, B1). What `get` returns becomes the VM's to run, so freezing it is the
+  // store's contract (ProcedureStore). createProcedureStore froze it at put, so this walks
+  // nothing for those; a store that parses a fresh copy per get is walked per get, and the
+  // caller is told the count to charge.
+  const objects = deepFreezeCount(ast)
+  froze?.(objects)
+  return ast
 }
 
 /** A guest's ttl or maxSize: a positive number, or absent. It can only lower the host's ceiling. */
@@ -2087,7 +2094,11 @@ const itemsOf = (other: unknown): unknown[] =>
   Array.isArray(other) ? other : []
 
 /** A Set's methods, called with `this` = the set (its items array). Mutations keep the index in
- * step; nothing else may mutate a set's array (it is not an array receiver: see `kindOf`). */
+ * step; nothing else may mutate a set's array (it is not an array receiver: see `kindOf`).
+ * Each changes the ARRAY first, then the index: if the array write fails (a frozen array), the
+ * index is untouched. Index-first let a failed `add` grow the native index, which the heap walk
+ * does not measure, past `maxHeapBytes` (0.14.4 re-review, R2), with `has` and `size` out of
+ * step. */
 export const SET_METHODS: Record<
   string,
   (this: unknown[], ...a: any[]) => unknown
@@ -2095,24 +2106,27 @@ export const SET_METHODS: Record<
   add(this: unknown[], item: unknown) {
     const index = SET_INDEX.get(this)!
     if (!index.has(item)) {
-      index.add(item)
       this.push(item)
+      index.add(item)
     }
     return this
   },
   remove(this: unknown[], item: unknown) {
     // SameValueZero, as the index uses (`indexOf(NaN)` is -1, and splice(-1) removed the LAST
     // element — rc.2 seventh re-review B5)
-    if (SET_INDEX.get(this)!.delete(item))
+    const index = SET_INDEX.get(this)!
+    if (index.has(item)) {
       this.splice(
         this.findIndex((x) => x === item || (x !== x && item !== item)),
         1
       )
+      index.delete(item)
+    }
     return this
   },
   clear(this: unknown[]) {
-    SET_INDEX.get(this)!.clear()
     this.length = 0
+    SET_INDEX.get(this)!.clear()
     return this
   },
   has(this: unknown[], item: unknown) {
@@ -2804,7 +2818,13 @@ const SIGS: Record<string, Record<string, Sig>> = {
     // a walk stopped past the headroom refuses (a stopped walk's slot count is not a bound)
     flat: {
       args: ['num?'],
-      bound: (r, _a, ctx) => {
+      bound: (r, a, ctx) => {
+        // Below depth 1 nothing is flattened: a shallow copy, as JavaScript does (depth is
+        // ToIntegerOrInfinity, so NaN and negatives count as 0). An array spread reads its
+        // source through `flat(0)`, and the tree walk refused a shared-subarray source it would
+        // only copy one level of (0.14.4 re-review).
+        if (typeof a[0] === 'number' && !(a[0] >= 1))
+          return shallowBytes(r) + 64
         const t = treeBytes(ctx, r)
         return t.truncated ? Infinity : 16 + t.slots * SLOT_BYTES + 64
       },
@@ -4829,12 +4849,13 @@ function evaluateCallable(node: ExprNode, ctx: RuntimeContext): any {
 
   switch (node.$expr) {
     case 'literal':
-      // Frozen, not handed out: an object in a literal was ONE live value shared by every
-      // evaluation of the AST, so a guest that built its own AST for storeProcedure kept state
-      // across runs and grew host memory past the store's ceilings (0.14.4 review, B1). The
-      // transpiler writes only primitives here, but hand-built v1 ASTs (a persisted format) put
-      // arrays and objects in literals and read them, which still works; a write now fails.
-      return deepFreeze(node.value)
+      // Returned as it is, never frozen or copied here: a literal's value can be the GUEST's own
+      // live value (an AST a guest builds for agentRun's inline route) or the HOST's (a
+      // hand-built AST), and neither is the VM's to change. Freezing it here let a guest freeze
+      // its own Set past the heap ceiling, and re-walked a guest's heap per evaluation unmetered
+      // (0.14.4 re-review, R1 and R2). A STORED AST, the one that outlives the run, is frozen
+      // where it enters and leaves the store (createProcedureStore, resolveProcedureToken).
+      return node.value
 
     case 'ident': {
       // Look up in state first, then args, then builtins.
@@ -7901,11 +7922,17 @@ export const agentRun = defineAtom(
     // Check if this is a procedure token
     if (isProcedureToken(resolvedId)) {
       // Resolve the token to AST and execute directly
+      let froze = 0
       const ast = await resolveProcedureToken(
         ctx.capabilities,
         resolvedId,
-        'agentRun'
+        'agentRun',
+        (n) => (froze = n)
       )
+      // The freeze walked `froze` objects of the host store's fresh copy: charged like a heap
+      // walk, so a guest looping agentRun(token) pays for it (0.14.4 re-review, R1).
+      if (!chargeHeapWalk(ctx, froze, 'agentRun'))
+        throw new AgentError('Out of Fuel', 'agentRun')
 
       // Execute the AST using the seq atom (recursive execution)
       // Create a child context with the input as args
@@ -8723,7 +8750,11 @@ export const releaseProcedure = defineAtom(
   s.boolean,
   async ({ token }, ctx) => {
     const store = procedureStoreOf(ctx.capabilities, 'releaseProcedure')
-    return (await store.delete(resolveValue(token, ctx))) === true
+    const t = resolveValue(token, ctx)
+    // Only a token a store could have issued reaches the store, as for get (0.14.4 re-review):
+    // anything else was never stored, so there is nothing to release.
+    if (!isProcedureToken(t) || t.length > MAX_PROCEDURE_TOKEN) return false
+    return (await store.delete(t)) === true
   },
   { docs: 'Release a stored procedure by token', cost: 0.1 }
 )

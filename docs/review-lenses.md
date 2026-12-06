@@ -144,7 +144,12 @@ one the change was about:
 - **retained bytes** (what outlives the step, and whether the heap walk can see it),
 - **setup cost per source** (compile/verify/transpile work before any run has a budget),
 - **transient → retained moves** (an optimisation that caches per-call state on a long-lived
-  object turns temporary memory into held memory).
+  object turns temporary memory into held memory),
+- **what outlives the RUN** (state at module scope, or in a host object the VM keeps, is shared
+  by every run and every VM in the process: 0.14.4's #4897 was a procedure map any guest wrote),
+- **text built from untrusted input before any budget** (a refusal or error message derived
+  from the source is output amplification: 0.14.4's B2 turned 8 KB of source into a 16 MB
+  message; bound such text by a constant).
 
 The regex engine blocked three review rounds in a row this way (0.14.0-rc.2 rereviews 7–9):
 each fix metered one dimension and the next review found another. Round 8 charged every step;
@@ -232,6 +237,12 @@ now scans the walk's helpers too, casts included.
 with "never run a getter", a rule written against TOCTOU in the capability-return walk. An error
 message is read once and kept, so that threat does not exist there, and the rule erased every
 native error message instead (cumulative review 12).
+
+**A fix that changes a value in place says whose value it is.** 0.14.4's first fix for a stored
+procedure keeping state froze every literal's value as it was evaluated. A literal can hold the
+guest's own live value or a host's object, neither the VM's to change: the freeze let a frozen
+guest Set slip the heap ceiling and re-walked the guest's heap unmetered (re-review R1, R2). Freeze
+or normalise only what the VM owns outright (here, the store's copy).
 
 ## Why "anything you'd like to double-check?" works
 

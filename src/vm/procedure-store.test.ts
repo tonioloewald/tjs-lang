@@ -345,7 +345,7 @@ describe('a stored procedure keeps no state between runs (review B1)', () => {
     expect(JSON.stringify(await procedures.get(token))).toBe(before)
   })
 
-  it('a literal node holding an array cannot be changed, so nothing carries over', async () => {
+  it('a literal node holding an array in a STORED AST cannot be changed (frozen at put)', async () => {
     const procedures = createProcedureStore()
     const token = await store(LITERAL, procedures)
     const before = JSON.stringify(await procedures.get(token))
@@ -417,6 +417,38 @@ describe('a stored procedure keeps no state between runs (review B1)', () => {
     )
     expect(message(r)).toMatch(/a token is at most 256 characters/)
     expect(gets).toBe(0)
+  })
+})
+
+describe('a token that no store could issue never reaches a store (re-review)', () => {
+  it("releaseProcedure does not pass a non-token, or an over-long one, to the store's delete", async () => {
+    let deletes = 0
+    const procedures = {
+      ...createProcedureStore(),
+      delete: () => (deletes++, true),
+    }
+    for (const t of [
+      'not-a-token',
+      'proc_' + 'x'.repeat(MAX_PROCEDURE_TOKEN),
+    ]) {
+      const r = await run(
+        `function f(input: { t: '' }) { const ok = releaseProcedure({ token: input.t })
+    return { ok } }`,
+        { input: { t } },
+        { procedures }
+      )
+      expect(r.result).toEqual({ ok: false })
+    }
+    expect(deletes).toBe(0)
+  })
+
+  it('a store whose put returns an over-long token is refused', async () => {
+    const procedures = {
+      ...createProcedureStore(),
+      put: () => 'proc_' + 'x'.repeat(300),
+    }
+    const r = await run(STORE, { input: { ast: SUB } }, { procedures })
+    expect(message(r)).toMatch(/not a 'proc_' token of at most 256 characters/)
   })
 })
 
