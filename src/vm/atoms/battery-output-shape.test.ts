@@ -514,15 +514,17 @@ describe('cumulative review 4: the outbound membrane (declared shape, deep copy)
         },
       },
     }
-    const tools = [{ type: 'function', function: { name: 'f' } }]
-    await new AgentVM({ llmPredictBattery } as any).run(
+    // A plain array value: the VM copies it into guest scope, so the guest owns a mutable
+    // array. (This row used a literal node, whose array the guest mutated in place; since 0.14.4
+    // a literal's value is frozen, review B1.)
+    const r = await new AgentVM({ llmPredictBattery } as any).run(
       {
         op: 'seq',
         steps: [
           {
             op: 'varSet',
             key: 'tools',
-            value: { $expr: 'literal', value: tools },
+            value: [{ type: 'function', function: { name: 'f' } }],
           },
           {
             op: 'try',
@@ -532,21 +534,47 @@ describe('cumulative review 4: the outbound membrane (declared shape, deep copy)
                 op: 'push',
                 list: 'tools',
                 item: {
-                  $expr: 'literal',
-                  value: { type: 'function', function: { name: 'injected' } },
+                  $expr: 'object',
+                  properties: [
+                    {
+                      key: 'type',
+                      value: { $expr: 'literal', value: 'function' },
+                    },
+                    {
+                      key: 'function',
+                      value: {
+                        $expr: 'object',
+                        properties: [
+                          {
+                            key: 'name',
+                            value: { $expr: 'literal', value: 'injected' },
+                          },
+                        ],
+                      },
+                    },
+                  ],
                 },
               },
             ],
           },
+          {
+            op: 'varSet',
+            key: 'n',
+            value: {
+              $expr: 'member',
+              object: { $expr: 'ident', name: 'tools' },
+              property: 'length',
+            },
+          },
+          { op: 'return', schema: { type: 'object', properties: { n: {} } } },
         ],
       } as any,
       {} as any,
       { fuel: 1e5, capabilities, timeoutOverrides: { llmPredictBattery: 30 } }
     )
     await new Promise((r) => setTimeout(r, 200))
-    // compared with a FRESH literal: the guest's push mutated the array the literal node holds,
-    // and the host received the copy taken before it
+    // The host received the copy taken before the guest's push
     expect(received).toEqual([{ type: 'function', function: { name: 'f' } }])
-    expect(tools.length).toBe(2) // apparatus: the guest really did mutate its own array
+    expect((r.result as any)?.n).toBe(2) // apparatus: the guest really did mutate its own array
   })
 })

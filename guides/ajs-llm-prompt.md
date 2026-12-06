@@ -368,7 +368,7 @@ here.
 | `let { a } = obj`                        | `AJS has no destructuring. Read each value on its own line:` (then `let a = obj.a`)                                                    |
 | `items.some(…)`                          | `Method 'some' is not available in AsyncJS — use for...of, or map/filter/find/reduce with an arrow function`                           |
 | `a.filter(…).map(…)`                     | ``'filter' with a callback is a statement in AJS, not part of an expression. Assign it first:``                                        |
-| `a.sort((x, y) => x - y)`                | `A callback (=>) is allowed only as the argument of map, filter, find, reduce, …` (ends: `sort takes no comparator`)                  |
+| `a.sort((x, y) => x - y)`                | `A callback (=>) is allowed only as the argument of map, filter, find, reduce, …` (it also says `sort takes no comparator`)                  |
 | `/^\d+$/.test(s)`                        | `Method 'test' is not available in AsyncJS`                                                                                            |
 | `llmPredict(question)` (refused)         | `'llmPredict' takes named arguments: write llmPredict({ name: value, … }), not llmPredict(a, b). Positional arguments are for local functions.` |
 | `llmPredict({ system, user })`           | `'llmPredict' has no input 'system'. It takes llmPredict({ prompt, options }).`                                                        |

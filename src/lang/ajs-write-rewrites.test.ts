@@ -205,3 +205,70 @@ describe('a write AJS refuses names a rewrite that runs (#4918)', () => {
     )
   })
 })
+
+/**
+ * 0.14.4 review, B2: a suggestion is built before any budget, on the path a host exposes to
+ * anyone who can submit AJS (Eval, SafeFunction, transpileCode). Unbounded, an 8 KB member chain
+ * made a 16,048,141-character message, and 600 destructured names from a 1000-member chain made
+ * 1.2 MB. Every builder must cost a small constant, whatever the source.
+ */
+describe('a suggested rewrite is bounded, whatever the source (review B2)', () => {
+  const chain = (d: number) => 'a' + '.b'.repeat(d)
+  const names = (k: number) =>
+    Array.from({ length: k }, (_, i) => 'x' + i).join(', ')
+  const WORST: Record<string, string> = {
+    'member write': `function f() { let a = {}\n${chain(
+      4000
+    )} = 1\n return {} }`,
+    '++ on a member': `function f() { let a = {}\n${chain(
+      4000
+    )}++\n return {} }`,
+    '+= on a member': `function f() { let a = {}\n${chain(
+      4000
+    )} += 1\n return {} }`,
+    'object pattern': `function f() { const a = {}\n const { ${names(
+      600
+    )} } = ${chain(1000)}\n return {} }`,
+    'array pattern': `function f() { const a = {}\n const [${names(
+      600
+    )}] = ${chain(1000)}\n return {} }`,
+    'pattern assignment': `function f() { let x0 = 0\n const a = {}\n ;({ ${names(
+      600
+    )} } = ${chain(1000)})\n return {} }`,
+    'for...of pattern': `function f() { const a = {}\n for (const { ${names(
+      600
+    )} } of ${chain(1000)}) {}\n return {} }`,
+    'a long name': `function f() { const x = {}\n const { ${'q'.repeat(
+      8000
+    )} } = x\n return {} }`,
+  }
+  for (const [label, src] of Object.entries(WORST))
+    it(`${label}: ${src.length} bytes of source, a message under 1,000 characters`, () => {
+      expect(src.length).toBeGreaterThan(5000)
+      const t = performance.now()
+      let message = ''
+      try {
+        transpile(src)
+      } catch (e: any) {
+        message = String(e.message)
+      }
+      expect(message).toMatch(
+        /AJS (does not change a member|has no destructuring)/
+      )
+      expect(message.length).toBeLessThan(1000)
+      // Measured about 2-7ms; it was 65-70ms for the chains. A gross regression only.
+      expect(performance.now() - t).toBeLessThan(500)
+    })
+
+  it('a short case still gets its rewrite', () => {
+    let message = ''
+    try {
+      transpile(
+        `function f() { let r = { a: { b: 1 } }\n r.a.b = 2\n return { r } }`
+      )
+    } catch (e: any) {
+      message = String(e.message)
+    }
+    expect(message).toContain('r = { ...r, a: { ...r.a, b: 2 } }')
+  })
+})

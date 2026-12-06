@@ -125,7 +125,7 @@ and the other builtins (`Math.max(a, b)`, `JSON.parse(s)`) take positional argum
 | **Returns**  | The declared output. "nothing" means the atom returns no value; "message" is an OpenAI-style chat message, `{ role, content, tool_calls }`.                                                                                                              |
 | **Fuel**     | The base cost, charged before the atom runs. Work that grows with the input (copying, building strings, a regex, validating against a schema, the steps a loop runs) is charged on top. A host can change the base with `costOverrides: { op: n }`. |
 | **Timeout**  | The per-call wall-clock limit. "none" means the atom has no limit of its own; the run's overall timeout still applies. A host can change it with `timeoutOverrides: { op: ms }`.                                                                        |
-| **Effects**  | `pure`: deterministic, touches no capability, no side effects. `io`: anything else, which includes nondeterministic atoms (`random`, `uuid`) and atoms with a side effect inside the VM (`memoize`, `storeProcedure`, `consoleLog`) as well as those that call a capability. An `io` atom's inputs and result cross the membrane as checked copies, and a verified predicate (a pure function the toolchain certifies) cannot call it. |
+| **Effects**  | `pure`: deterministic, touches no capability, no side effects. `io`: anything else, which includes nondeterministic atoms (`random`, `uuid`) and atoms with a side effect beyond the step (`memoize`, `consoleLog`) as well as those that call a capability (`storeProcedure` calls `procedures`). An `io` atom's inputs and result cross the membrane as checked copies, and a verified predicate (a pure function the toolchain certifies) cannot call it. |
 | **Needs**    | The capability the atom calls. `store.get` means the `store` capability's `get` method; a bare name such as `llmBattery` means the atom uses that capability's methods. "—" means none.                                                                 |
 | **From AJS** | How source reaches the atom. **call**: call it by name. **syntax**: the transpiler emits it for a language construct, and you never name it. **builder**: only a hand-built or fluent-builder (version 1) AST uses it; in source, use the construct the notes name. |
 
@@ -563,7 +563,7 @@ let hits = storeSearch({ collection: 'articles', queryVector: query, k: 3 })
 
 | Atom            | Inputs           | Returns | Fuel | Timeout | Effects | Needs                         | From AJS |
 | --------------- | ---------------- | ------- | ---- | ------- | ------- | ----------------------------- | -------- |
-| `agentRun`      | `agentId, input` | any     | 1    | 1 s     | io      | `agent.run`, for a string ID  | call     |
+| `agentRun`      | `agentId, input` | any     | 1    | 1 s     | io      | `agent.run` for a string ID; `procedures` for a `proc_` token | call     |
 | `transpileCode` | `code`           | any     | 1    | 1 s     | io      | `code.transpile`              | call     |
 | `runCode`       | `code, args?`    | any     | 1    | 1 s     | io      | `code.transpile`              | call     |
 
@@ -647,6 +647,8 @@ const procedures = createProcedureStore({
   maxAstBytes: 100 * 1024, // largest single AST
   maxTtlMs: 60 * 60 * 1000, // longest lifetime
 }) // these are the defaults
+const vm = new AgentVM()
+// `ast` and `args` are your agent and its arguments
 await vm.run(ast, args, { capabilities: { procedures } })
 ```
 
@@ -654,8 +656,12 @@ The ceilings are the host's. An agent's `ttl` and `maxSize` can only lower them:
 lives `maxTtlMs`, and `maxSize: 1e9` is still held to `maxAstBytes`. A store past `maxEntries` or
 `maxBytes` refuses the next `storeProcedure` (expired entries are dropped first). A token belongs
 to the store that issued it: another store, and so another tenant given its own, does not know
-it. A host can implement the `ProcedureStore` interface itself (`put`, `get`, `delete`,
-`sweep`, each of which may return a promise), for instance over Redis.
+it. The VM freezes a stored AST before running it, so no run leaves anything behind in it for the
+next. A host can implement the `ProcedureStore` interface itself (`put`, `get`, `delete`,
+`sweep`, each of which may return a promise), for instance over Redis. These limits are then
+the host store's job: `createProcedureStore` is what applies the options above, so a store of
+your own refuses past its own limits and treats an agent's `ttl` and `maxSize` as lower bounds
+only.
 
 Until 0.14.4 the store was one map for the whole process, written without a capability. The
 agent chose `maxSize` and `ttl`, so neither was a limit, and a token stored by one VM ran in every

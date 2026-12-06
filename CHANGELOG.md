@@ -23,7 +23,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `releaseProcedure`, `clearExpiredProcedures`, `agentRun` with a `proc_…` token, and
   `vm.run(token)` are refused with `Capability 'procedures' missing`. An agent's `ttl` and
   `maxSize` can only lower the store's ceilings, and a token is known only to the store that
-  issued it. A host can implement `ProcedureStore` itself. Removed: the `procedureStore` export.
+  issued it, and the VM freezes a stored AST before running it, so no run leaves state in it for
+  the next (the pre-release review found a guest-built AST could, through an object in a literal
+  node, which the VM now freezes, or an object with its own `constructor` key, which it now
+  copies). A host can implement `ProcedureStore` itself. Removed: the `procedureStore` export and
+  the `StoredProcedure` type (the store's types are `ProcedureStore` and `ProcedurePut`).
   `resolveProcedureToken(capabilities, token, op)` is now async and takes the store's
   capabilities. A host that used stored procedures passes a store. Affected: 0.2.0 to 0.14.3.
 
@@ -39,17 +43,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a DOM when it loads (a web-component library defines its elements at import) failed with
   `HTMLElement is not defined`, so every example using it was inconclusive and
   `--max-warnings 0` failed the file. The preload is imported first, resolved from the working
-  directory, and can install a DOM (happy-dom's `GlobalRegistrator.register()`) or globals.
-  `tjs test` passes it on to `bun test` for files that use `bun:test`.
+  directory as an `import` there would be, and can install a DOM (happy-dom's
+  `GlobalRegistrator.register()`) or globals. `tjs test` passes it on to `bun test` for files that
+  use `bun:test`.
 
 ### Fixed
 
-- **An AJS array literal in an expression means what JavaScript means.** Inside a call's
-  argument, a ternary branch, or an object built with a spread (`{ ...r, xs: [...a, 9] }`), a
-  spread was refused, with "Unsupported expression type in condition: SpreadElement". A hole was
-  dropped: `[1, , 3]` had length 2, with no error. A spread now works there as it does in a
-  `const`, and a hole is `null`, as JSON writes it. Affected: the dropped hole, every version;
-  the refused spread, 0.13.12 and later. Before 0.13.12 the spread itself was dropped (#52).
+- **An AJS array literal means what JavaScript means, or is refused.** Inside a call's argument,
+  a ternary branch, or an object built with a spread (`{ ...r, xs: [...a, 9] }`), a spread was
+  refused, with "Unsupported expression type in condition: SpreadElement", and now works there as
+  it does in a `const`. A hole was dropped there (`[1, , 3]` had length 2) and read `null`
+  elsewhere; it now reads `undefined` everywhere, as in JavaScript. Spreading something that is
+  not an array (`[...s]` with `s` a string, number, object, `null` or `undefined`) made an array
+  of it, where JavaScript throws or, for a string, splits it into characters; it is now refused
+  (the VM's message names `flat`, which a spread source is read through). Affected: the hole,
+  every version; the refused spread, 0.13.12 and later (before 0.13.12 the spread itself was
+  dropped, #52); a non-array spread, every version.
 - **An AJS write the language does not have names its rewrite** (#4918, tosijs-native, writing
   a stored procedure). `r.b = 1` said only "Only simple variable assignment is supported"; it
   now shows `r = { ...r, b: 1 }`. The same holds for a nested member, a computed key, an index
@@ -58,7 +67,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (a `sort` comparator, or a function held in a variable) says where a callback may go. A spread
   in a call's arguments says what to write instead. Both used to report "Unsupported expression
   type in condition", even where there was no condition. Each suggested rewrite is run in a test
-  and compared against what JavaScript computes for the original.
+  and compared against what JavaScript computes for the original. A suggestion is bounded (a
+  short chain, a few names, 400 characters); past that the message is the general one.
 - **A build-time flag folds away** (#4924, tosijs-native). With `define: { SHOTS: 'false' }`,
   `if (SHOTS) { … }` compiled to `if (__tjs.toBool(SHOTS))`, a call no minifier folds, so the
   branch shipped in every build, along with the modules only it used. For a name the file never

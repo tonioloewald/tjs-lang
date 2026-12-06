@@ -254,3 +254,35 @@ describe('`||` is not taught as union syntax (#3148, a compile error since 0.14.
     })
   }
 })
+
+describe('removed VM exports are not taught anywhere (0.14.4, #4897)', () => {
+  // The procedure store became the host's `procedures` capability; the module-level map and its
+  // entry type left the package. CONTEXT.md kept teaching `procedureStore` (and an example that
+  // fails without the capability) after the release that removed it (0.14.4 review, M1).
+  const REMOVED: Record<string, string> = {
+    procedureStore:
+      "capabilities: { procedures: createProcedureStore() }, from 'tjs-lang/vm'",
+    StoredProcedure: 'ProcedureStore / ProcedurePut',
+  }
+  const pattern = new RegExp(`\\b(${Object.keys(REMOVED).join('|')})\\b`)
+  const docs = [
+    ...globSync('*.md', { cwd: ROOT }),
+    ...globSync('docs/**/*.md', { cwd: ROOT }),
+    ...globSync('guides/**/*.md', { cwd: ROOT }),
+    'llms.txt',
+  ]
+    .map((p) => p.replaceAll('\\', '/'))
+    .filter((p) => !HISTORICAL[p] && !p.startsWith('docs/reviews/'))
+
+  it('the pattern catches the removed names (apparatus)', () => {
+    expect('The store is `procedureStore`, a `Map`').toMatch(pattern)
+    expect('createProcedureStore()').not.toMatch(pattern)
+  })
+
+  for (const doc of docs) {
+    it(`${doc} teaches no removed VM export`, () => {
+      const hit = readFileSync(join(ROOT, doc), 'utf8').match(pattern)
+      expect(hit ? `${hit[1]} → ${REMOVED[hit[1]]}` : '').toBe('')
+    })
+  }
+})

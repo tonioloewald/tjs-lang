@@ -207,6 +207,7 @@ function tour({ name = 'Ada', items = [{ name: 'a', qty: 2 }, { name: 'b', qty: 
   }
 
   // Object and array literals, spread. To change a member, build a new object.
+  // An array spread takes an array; anything else (a string included) is refused.
   const defaults = { color: 'red', size }
   const merged = { ...defaults, size: 'medium' }
   const all = [...names, 'z']

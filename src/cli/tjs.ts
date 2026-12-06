@@ -108,9 +108,10 @@ ${wrapList(SUPPRESSIBLE_CODES, 18)}
                   Import a module first, resolved from the working directory:
                   a DOM or globals that the checked files' imports need when
                   they load (a web-component library defines its elements at
-                  import). With happy-dom, a file containing
+                  import). With happy-dom, write dom.ts:
                     import { GlobalRegistrator } from '@happy-dom/global-registrator'
                     GlobalRegistrator.register()
+                  and run tjs check src/ --preload ./dom.ts
 
 emit options:
   -o, --output <path>

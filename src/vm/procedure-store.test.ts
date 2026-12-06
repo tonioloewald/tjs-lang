@@ -12,7 +12,11 @@
 import { describe, it, expect } from 'bun:test'
 import { transpile } from '../lang/index'
 import { AgentVM } from './ast'
-import { createProcedureStore, type ProcedureStore } from './procedure-store'
+import {
+  createProcedureStore,
+  MAX_PROCEDURE_TOKEN,
+  type ProcedureStore,
+} from './procedure-store'
 
 const SUB = transpile(`function add(a: 1, b: 2) { return { sum: a + b } }`).ast
 
@@ -281,5 +285,159 @@ describe('createProcedureStore refuses a bad ceiling where it is built', () => {
     expect(() => createProcedureStore({ [name]: value } as any)).toThrow(
       /must be a positive number/
     )
+  })
+})
+
+/**
+ * 0.14.4 review, B1: a stored AST outlives the run, so nothing in it may reach guest scope by
+ * reference. A guest builds its own AST for storeProcedure, so these rows are HAND-BUILT from
+ * transpile() output with one node changed: the transpiler never writes either shape.
+ */
+describe('a stored procedure keeps no state between runs (review B1)', () => {
+  const PUSH = transpile(`function f() {
+  const o = { c: 1, xs: [] }
+  o.xs.push(1)
+  return { n: o.xs.length }
+}`).ast as any
+  // `{ c: 1, xs: [] }` with its key renamed to `constructor`: resolveValue tested
+  // `val.constructor === Object`, so this object reached the guest uncopied.
+  const CTOR = JSON.parse(
+    JSON.stringify(PUSH).replace('"c":1', '"constructor":1')
+  )
+  // `const xs = []` written as a literal node holding the array.
+  const LITERAL = (() => {
+    const ast = transpile(`function f() {
+  const xs = []
+  xs.push(1)
+  return { n: xs.length }
+}`).ast as any
+    ast.steps[0].value = { $expr: 'literal', value: [] }
+    return ast
+  })()
+
+  const store = async (ast: unknown, procedures: ProcedureStore) => {
+    const r = await run(STORE, { input: { ast } }, { procedures })
+    expect(message(r)).toBe('')
+    return (r.result as any).token as string
+  }
+  const thrice = async (token: string, procedures: ProcedureStore) => {
+    const out: unknown[] = []
+    for (let i = 0; i < 3; i++) {
+      const r = await new AgentVM().run(
+        token,
+        {},
+        { capabilities: { procedures } }
+      )
+      out.push(r.error ? r.error.message : r.result)
+    }
+    return out
+  }
+
+  it('an object with its own constructor key is copied, so every run starts fresh', async () => {
+    const procedures = createProcedureStore()
+    const token = await store(CTOR, procedures)
+    const before = JSON.stringify(await procedures.get(token))
+    expect(await thrice(token, procedures)).toEqual([
+      { n: 1 },
+      { n: 1 },
+      { n: 1 },
+    ])
+    expect(JSON.stringify(await procedures.get(token))).toBe(before)
+  })
+
+  it('a literal node holding an array cannot be changed, so nothing carries over', async () => {
+    const procedures = createProcedureStore()
+    const token = await store(LITERAL, procedures)
+    const before = JSON.stringify(await procedures.get(token))
+    const out = await thrice(token, procedures)
+    // The push is refused every time: the literal's array is frozen.
+    for (const o of out) expect(typeof o).toBe('string')
+    expect(new Set(out).size).toBe(1)
+    expect(JSON.stringify(await procedures.get(token))).toBe(before)
+  })
+
+  it('a literal can still be read (hand-built v1 ASTs do)', async () => {
+    const r = await new AgentVM().run(
+      {
+        op: 'seq',
+        steps: [
+          {
+            op: 'varSet',
+            key: 'n',
+            value: {
+              $expr: 'member',
+              object: { $expr: 'literal', value: [1, 2, 3] },
+              property: 'length',
+            },
+          },
+          { op: 'return', schema: { type: 'object', properties: { n: {} } } },
+        ],
+      } as any,
+      {}
+    )
+    expect(r.result).toEqual({ n: 3 })
+  })
+
+  it('the bytes a stored procedure holds stay what was measured, however often it runs', async () => {
+    const procedures = createProcedureStore()
+    const token = await store(CTOR, procedures)
+    const size = JSON.stringify(await procedures.get(token)).length
+    for (let i = 0; i < 20; i++)
+      await new AgentVM().run(token, {}, { capabilities: { procedures } })
+    expect(JSON.stringify(await procedures.get(token)).length).toBe(size)
+  })
+
+  it('a host store that returns the same object each time gets it frozen, not changed', async () => {
+    const kept = JSON.parse(JSON.stringify(CTOR))
+    const procedures: ProcedureStore = {
+      put: () => 'proc_host',
+      get: (t) => (t === 'proc_host' ? kept : undefined),
+      delete: () => true,
+      sweep: () => 0,
+    }
+    expect(await thrice('proc_host', procedures)).toEqual([
+      { n: 1 },
+      { n: 1 },
+      { n: 1 },
+    ])
+    expect(Object.isFrozen(kept.steps[0].value.xs)).toBe(true)
+  })
+
+  it('a token longer than any store issues never reaches the store', async () => {
+    let gets = 0
+    const procedures = {
+      ...createProcedureStore(),
+      get: () => (gets++, undefined),
+    }
+    const r = await run(
+      `function f(input: { t: '' }) { const out = agentRun({ agentId: input.t, input: {} })
+    return { out } }`,
+      { input: { t: 'proc_' + 'x'.repeat(MAX_PROCEDURE_TOKEN) } },
+      { procedures }
+    )
+    expect(message(r)).toMatch(/a token is at most 256 characters/)
+    expect(gets).toBe(0)
+  })
+})
+
+describe('filling the store is linear (review: put swept every entry)', () => {
+  it('50,000 puts take well under a second and a half', () => {
+    const procedures = createProcedureStore({ maxEntries: 50_000 })
+    const t = performance.now()
+    for (let i = 0; i < 50_000; i++) procedures.put({ i }, { bytes: 10 })
+    // Measured: about 0.1s now; about 4.5s when every put swept (O(N²)).
+    expect(performance.now() - t).toBeLessThan(1500)
+  })
+
+  it('a sweep drops what has expired, once, and keeps the rest', () => {
+    let now = 0
+    const procedures = createProcedureStore({ clock: { now: () => now } })
+    const old = procedures.put({ a: 1 }, { bytes: 10, ttlMs: 10 }) as string
+    const live = procedures.put({ b: 1 }, { bytes: 10, ttlMs: 1000 }) as string
+    now = 11
+    expect(procedures.sweep()).toBe(1)
+    expect(procedures.sweep()).toBe(0)
+    expect(procedures.get(old)).toBeUndefined()
+    expect(procedures.get(live)).toEqual({ b: 1 })
   })
 })

@@ -320,26 +320,32 @@ describe('structure: the boundary set is enumerable, so a new one cannot be miss
     ])
   })
 
-  it('no OTHER function reads `procedureStore` without gating', () => {
+  it('no OTHER function reads the procedure store without gating', () => {
     // The generalisation. Anything that pulls an AST out of the store is a boundary by
-    // definition, so this catches a fourth entry point nobody thought to list above.
+    // definition, so this catches a fourth entry point nobody thought to list above. The store
+    // is the host's `procedures` capability since 0.14.4 (#4897), reached only through
+    // `procedureStoreOf`; this searched for the old module-level `procedureStore.get(` and
+    // matched nothing, so it could not fail (0.14.4 review). It now counts what it finds.
     const src = readFileSync(join(VM_DIR, 'runtime.ts'), 'utf8')
+    const reads: string[] = []
     const ungated: string[] = []
-    const re = /procedureStore\.get\s*\(/g
+    const re = /procedureStoreOf\s*\(/g
     let m: RegExpExecArray | null
     while ((m = re.exec(src))) {
-      // Look at the enclosing ~40 lines for the gate.
       const from = src.lastIndexOf('\n', Math.max(0, m.index - 1200))
       const to = src.indexOf('\n}', m.index)
       const window = src.slice(from, to > 0 ? to : m.index + 1200)
-      if (!/checkAstVersion\s*\(/.test(window))
-        ungated.push(
-          src
-            .slice(from, from + 90)
-            .trim()
-            .split('\n')[0]
-        )
+      // A function that only puts, deletes or sweeps reads no AST.
+      if (!/\.get\s*\(/.test(src.slice(m.index, to > 0 ? to : m.index + 1200)))
+        continue
+      const where = src
+        .slice(from, from + 90)
+        .trim()
+        .split('\n')[0]
+      reads.push(where)
+      if (!/checkAstVersion\s*\(/.test(window)) ungated.push(where)
     }
+    expect(reads.length).toBeGreaterThan(0)
     expect(ungated).toEqual([])
   })
 })

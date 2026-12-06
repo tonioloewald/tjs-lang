@@ -178,8 +178,9 @@ Both VMs also accept a **procedure token** (`proc_…`) in place of an AST. The
 with a lifetime (an hour by default), not a way to persist an AST.
 
 **Choosing the core atoms.** `new AgentVM(atoms, { coreAtoms: 'pure' })` builds a VM with only
-the core atoms that touch no capability: no `httpFetch`, store, LLM, sub-agent, procedure, code,
-`random`, console or cache atom. Your own atoms are added as usual, so a host that supplies its
+the core atoms that touch no capability and have no effect beyond the run: no `httpFetch`,
+store, LLM, sub-agent, procedure, code, `random`, `uuid`, console, `cache`, `memoize` or
+`xmlParse` atom (the list is `EFFECTFUL_CORE_OPS`, exported from `tjs-lang/vm`). Your own atoms are added as usual, so a host that supplies its
 own IO starts there. `coreAtoms: ['seq', 'return', …]` keeps exactly the ones named (it must
 include `seq`). An atom the VM lacks fails when a step reaches it: `Unknown Atom: httpFetch`.
 

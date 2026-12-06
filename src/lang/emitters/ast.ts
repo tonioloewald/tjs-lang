@@ -474,8 +474,8 @@ export function transformFunction(
   return {
     ast: {
       // Format version FIRST, so it is visible in a truncated dump and in a diff.
-      // See src/vm/ast-version.ts: an AST is a persisted artifact (procedureStore holds
-      // them), so data written today is read by code written later.
+      // See src/vm/ast-version.ts: an AST is a persisted artifact (a host's procedure
+      // store holds them), so data written today is read by code written later.
       [AST_VERSION_KEY]: AST_VERSION,
       op: 'seq',
       steps,
@@ -914,30 +914,46 @@ function transformExpressionStatement(
 }
 
 /**
+ * Bounds on a suggested rewrite. A suggestion is built from the source, before any budget, on
+ * the path a host may expose to anyone who can submit AJS (Eval, SafeFunction, transpileCode),
+ * so it must cost a small constant, whatever the source: unbounded, an 8 KB member chain made a
+ * 16 MB message (0.14.4 review, B2). Past a bound the message is the generic one.
+ */
+const FIX_RENDER_CHARS = 60 // one rendered expression
+const FIX_MAX_DEPTH = 6 // members in a chain a rewrite spells out
+const FIX_MAX_LINES = 8 // lines in a destructuring rewrite
+const FIX_MAX_CHARS = 400 // the whole suggestion
+
+/**
  * A small expression, rendered for a suggested rewrite in an error message. Built from the AST
  * because `ctx.source` is the user's text while acorn's offsets are the preprocessed text's, so
- * slicing would quote the wrong characters. Anything not rendered here is `…`.
+ * slicing would quote the wrong characters. Anything not rendered here, or longer than
+ * `FIX_RENDER_CHARS`, is `…`, and so the work done is bounded by that too.
  */
-function renderForFix(node: any): string {
-  if (!node) return '…'
+function renderForFix(node: any, depth = 0): string {
+  if (!node || depth > FIX_MAX_DEPTH) return '…'
+  const out = renderNode(node, depth)
+  return out.length <= FIX_RENDER_CHARS ? out : '…'
+}
+function renderNode(node: any, depth: number): string {
   if (node.type === 'Identifier') return node.name
   if (node.type === 'Literal')
     return typeof node.raw === 'string' && node.raw.length <= 40
       ? node.raw
       : '…'
   if (node.type === 'MemberExpression') {
-    const obj = renderForFix(node.object)
+    const obj = renderForFix(node.object, depth + 1)
     if (obj === '…') return '…'
     if (!node.computed && node.property.type === 'Identifier')
       return `${obj}.${node.property.name}`
-    return `${obj}[${renderForFix(node.property)}]`
+    return `${obj}[${renderForFix(node.property, depth + 1)}]`
   }
   if (node.type === 'ArrayExpression' && node.elements.length <= 4) {
-    const items = node.elements.map(renderForFix)
+    const items = node.elements.map((e: any) => renderForFix(e, depth + 1))
     return items.includes('…') ? '…' : `[${items.join(', ')}]`
   }
   if (node.type === 'CallExpression') {
-    const callee = renderForFix(node.callee)
+    const callee = renderForFix(node.callee, depth + 1)
     return callee === '…' ? '…' : `${callee}(…)`
   }
   return '…'
@@ -957,9 +973,12 @@ function memberWriteFix(
   const chain: any[] = []
   let node = left
   while (node.type === 'MemberExpression') {
-    chain.unshift(node)
+    // Past the bound there is no rewrite to show, so stop walking (B2).
+    if (chain.length >= FIX_MAX_DEPTH) return undefined
+    chain.push(node)
     node = node.object
   }
+  chain.reverse()
   if (node.type !== 'Identifier') return undefined
   const plain = (m: any) => !m.computed && m.property.type === 'Identifier'
   if (!chain.slice(0, -1).every(plain)) return undefined
@@ -1010,7 +1029,7 @@ function memberWriteFix(
 /** The message for a write to a member: what AJS lacks, then the rewrite when there is one. */
 function memberWriteMessage(lead: string, left: any, value: string): string {
   const found = memberWriteFix(left, value)
-  if (!found)
+  if (!found || found.fix.length + (found.alt?.length ?? 0) > FIX_MAX_CHARS)
     return `${lead}: AJS does not change a member in place. Build a new object or array and assign it to the variable.`
   return (
     `${lead}: AJS does not change a member in place. Build a new value and assign it:\n  ${found.fix}` +
@@ -1042,6 +1061,7 @@ function destructureFix(
     from = 'value'
   }
   if (pattern.type === 'ObjectPattern') {
+    if (pattern.properties.length > FIX_MAX_LINES) return undefined
     for (const p of pattern.properties) {
       if (
         p.type !== 'Property' ||
@@ -1053,13 +1073,15 @@ function destructureFix(
       lines.push(`${kw}${p.value.name} = ${from}.${p.key.name}`)
     }
   } else if (pattern.type === 'ArrayPattern') {
+    if (pattern.elements.length > FIX_MAX_LINES) return undefined
     if (pattern.elements.some((e: any) => e && e.type !== 'Identifier'))
       return undefined
     pattern.elements.forEach((e: any, i: number) => {
       if (e) lines.push(`${kw}${e.name} = ${from}[${i}]`)
     })
   } else return undefined
-  return lines
+  // A name can be long; the suggestion may not be (B2).
+  return lines.join('\n').length <= FIX_MAX_CHARS ? lines : undefined
 }
 
 /** The message for a destructuring pattern, with its line-by-line rewrite when there is one. */
@@ -2415,6 +2437,13 @@ function refuseCallbackByName(
  * override, and `{ ...d, a: 1 }` must not. Consecutive non-spread properties are grouped into
  * one literal so the argument list stays short.
  */
+/**
+ * An array hole (`[1, , 3]`): a literal with no value, which reads `undefined` as JavaScript's
+ * hole does, and survives a JSON round trip of the AST (`{"$expr":"literal"}`). `null`, which
+ * 0.14.4's first fix wrote, read as null (0.14.4 review).
+ */
+const HOLE = (): any => ({ $expr: 'literal', value: undefined })
+
 function desugarSpread(expr: ObjectExpression | ArrayExpression): Expression {
   const loc = { start: (expr as any).start, end: (expr as any).end }
   const id = (name: string): any => ({ type: 'Identifier', name, ...loc })
@@ -2438,7 +2467,30 @@ function desugarSpread(expr: ObjectExpression | ArrayExpression): Expression {
   for (const item of items) {
     if (item && item.type === 'SpreadElement') {
       flush()
-      args.push(item.argument)
+      // An ARRAY spread source is read as `source.flat(0)`: a copy of an array, refused for
+      // anything else. `concat` took any value as one item, so `[...'abc']` was `['abc']` and
+      // `[...1]`, `[...null]` and `[...{a:1}]` made arrays where JavaScript throws (0.14.4
+      // review, M2). Refusing a non-array is the subset's side of JavaScript: a string, which
+      // JavaScript would split into characters, is refused rather than kept whole. An object
+      // spread is `Object.assign`, which matches JavaScript for every source.
+      args.push(
+        isObject
+          ? item.argument
+          : {
+              type: 'CallExpression',
+              callee: {
+                type: 'MemberExpression',
+                object: item.argument,
+                property: id('flat'),
+                computed: false,
+                optional: false,
+                ...loc,
+              },
+              arguments: [{ type: 'Literal', value: 0, raw: '0', ...loc }],
+              optional: false,
+              ...loc,
+            }
+      )
     } else {
       group.push(item)
     }
@@ -2602,15 +2654,13 @@ function expressionToExprNode(
     case 'ArrayExpression': {
       // The same literal as the value path makes. This path refused a spread
       // (`{ ...r, xs: [...a, 9] }`, `cond ? [...a] : []`, `f([...a])`) and DROPPED a hole, so
-      // `[1, , 3]` had length 2. A hole is `null`, as JSON writes it and as the value path does.
+      // `[1, , 3]` had length 2. A hole reads `undefined`, as in JavaScript (HOLE).
       const arr = expr as ArrayExpression
       if (hasSpread(arr)) return expressionToExprNode(desugarSpread(arr), ctx)
       return {
         $expr: 'array',
         elements: arr.elements.map((el) =>
-          el === null
-            ? { $expr: 'literal', value: null }
-            : expressionToExprNode(el as Expression, ctx)
+          el === null ? HOLE() : expressionToExprNode(el as Expression, ctx)
         ),
       }
     }
@@ -2935,7 +2985,7 @@ function expressionToValue(expr: Expression, ctx: TransformContext): any {
         // A SpreadElement is truthy, so it used to reach `expressionToValue` and come back
         // `null` — `[...a]` was `[null]`, length 1, the hole presenting as a value (#52).
         if (el && el.type === 'SpreadElement') rejectSpread(el)
-        return el ? expressionToValue(el as Expression, ctx) : null
+        return el ? expressionToValue(el as Expression, ctx) : HOLE()
       })
 
     case 'ObjectExpression': {

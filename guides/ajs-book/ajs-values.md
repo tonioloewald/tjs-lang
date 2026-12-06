@@ -362,7 +362,7 @@ This returns `clean: 'Hello World'`, `words: ['Hello', 'World']`, `shout: 'HELLO
 **Sorting has two traps.** First, `sort()` and `toSorted()` compare items **as text**, exactly
 as JavaScript's default sort does, so `[10, 9, 1]` sorts to `[1, 10, 9]`. The `[3, 1, 2]` above
 only looks numeric because every item has one digit. Second, there is no comparator:
-`xs.toSorted((a, b) => a - b)` is refused at transpile time, with a message that ends
+`xs.toSorted((a, b) => a - b)` is refused at transpile time, with a message that says
 `sort takes no comparator`. So sorting strings, and
 reversing with `toReversed()` for descending order, works. Sorting numbers by value, or objects
 by a field (an array of objects is refused when the line runs), has no built-in way today; it

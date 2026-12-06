@@ -504,10 +504,13 @@ does not fold. Declare the name for `tjs check` with `/* global SHOTS */`.
 
 A module that only that branch imported can still stay in the bundle. Every emitted module
 does some work when it loads (it sets up its runtime and attaches each function's metadata),
-and a bundler keeps any imported module that does, used or not. Declare
-`"sideEffects": false` in your `package.json`, or list the files that do have deliberate
-load-time effects, and the bundler drops a module nothing uses. Emitting modules a bundler
-can drop without being told is tracked as #4936.
+and a bundler keeps any imported module that does, used or not. Tell it which of your files
+really do have effects when they load, and it drops the others when nothing uses them: in
+`package.json`, `"sideEffects": ["./src/elements/*.tjs", "*.css"]`. List every file imported
+only for its effect (a module that defines custom elements or registers something, a
+stylesheet): the bundler is free to drop any file not listed whose exports go unused, so
+`"sideEffects": false` is right only for a project with no such file. Emitting modules a
+bundler can drop without being told is tracked as #4936.
 
 ## What emitted JavaScript looks like
 

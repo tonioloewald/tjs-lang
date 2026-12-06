@@ -18,6 +18,11 @@ import { pathToFileURL } from 'node:url'
 /** The file `spec` names, resolved from `cwd` as an `import` there would be. */
 export function resolvePreload(spec: string, cwd = process.cwd()): string {
   try {
+    // Bun's resolver, with the `import` conditions an `import` uses: `require.resolve` applies
+    // CommonJS conditions, so an ESM-only package did not resolve, and a dual one could load a
+    // second instance (0.14.4 review). The CLI runs on Bun; the fallback is for Node.
+    const bun = (globalThis as any).Bun
+    if (bun?.resolveSync) return bun.resolveSync(spec, cwd)
     return createRequire(join(cwd, 'noop.js')).resolve(spec)
   } catch (error: any) {
     throw new Error(

@@ -75,8 +75,12 @@
  *     (typeof SHOTS === 'boolean' ? SHOTS : __tjs.toBool(SHOTS))
  *
  * which is the same value (`toBool` of a boolean is the boolean) and folds to `false` once
- * `SHOTS` is a literal. Reading an identifier twice runs nothing. Only names the module never
- * declares, because that is what a define is, and declared names would only grow the output.
+ * `SHOTS` is a literal. It reads the name twice. For a binding or a plain global that is
+ * invisible; for an ACCESSOR global (a getter on `globalThis`, such as `window.event`, or one a
+ * DOM shim installs) the getter runs twice, which is observable only if it returns different
+ * values on consecutive reads, which no platform global does (0.14.4 review). Only names the
+ * module never declares, because that is what a define is, and declared names would only grow
+ * the output.
  * Not where the identifier begins a statement (`SHOTS ? a() : b()`): the parenthesis would
  * continue the previous line when it has no semicolon, so that one keeps the plain call.
  *

@@ -1,7 +1,7 @@
 /**
  * The AST carries a format version, and the VM acts on it.
  *
- * An AST is a **persisted artifact** — `procedureStore` holds them, and consumers serialise
+ * An AST is a **persisted artifact** — a host's procedure store holds them, and consumers serialise
  * agents — so data written today is read by code written later. That is the property that
  * makes a version field urgent rather than tidy, and it is why this landed before anything
  * needed it (`docs/ajs-native-vm.md`, "Constraints on 1.0").

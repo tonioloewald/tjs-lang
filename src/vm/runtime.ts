@@ -57,7 +57,12 @@ import { FORBIDDEN_KEYS_SET } from '../forbidden-keys'
 // SLOT reads only (#3531): `unwrapBoxed` also sees through tosijs proxies with a property
 // GET, which runs a getter or Proxy trap. The VM's equality must run no host code.
 import { unwrapBoxedSlots as unwrapBoxedVM } from '../unwrap-boxed'
-import { isProcedureToken, type ProcedureStore } from './procedure-store'
+import {
+  deepFreeze,
+  isProcedureToken,
+  MAX_PROCEDURE_TOKEN,
+  type ProcedureStore,
+} from './procedure-store'
 
 function eqValue(a: unknown, b: unknown): boolean {
   // Slot reads, not `.valueOf()` — a boxed subclass must not get to run guest-supplied
@@ -667,6 +672,12 @@ export async function resolveProcedureToken(
   token: string,
   op: string
 ): Promise<any> {
+  // A token is a short id ('proc_' and a UUID from createProcedureStore). A guest's string of
+  // any length used to reach the host's store as a key (an 8 MB key, 20 times, for 1634 fuel).
+  if (token.length > MAX_PROCEDURE_TOKEN)
+    throw new Error(
+      `Procedure not found: a token is at most ${MAX_PROCEDURE_TOKEN} characters, got ${token.length}`
+    )
   const ast = await procedureStoreOf(capabilities, op).get(token)
   if (ast === undefined || ast === null)
     throw new Error(
@@ -676,7 +687,10 @@ export async function resolveProcedureToken(
   // how `agentRun` receives an AST — it resolves a token and hands the result to `seq`,
   // never passing through `AgentVM.run()`. See checkAstVersion in ./ast-version.
   checkAstVersion(ast, 'resolveProcedureToken')
-  return ast
+  // Frozen before it runs, whatever store it came from: a stored AST outlives the run, so a
+  // reference to any part of it that reached guest scope would carry state into the next run
+  // (0.14.4 review, B1). createProcedureStore froze it at put; this is O(1) for those.
+  return deepFreeze(ast)
 }
 
 /** A guest's ttl or maxSize: a positive number, or absent. It can only lower the host's ceiling. */
@@ -1819,12 +1833,16 @@ export function resolveValue(val: any, ctx: RuntimeContext): any {
     if ((ctx.astVersion ?? AST_VERSION_LEGACY) >= 2) return val
     return resolveName(val, ctx)
   }
-  // Recursively resolve plain object values (but not arrays or special objects)
+  // Recursively resolve plain object values (but not arrays or special objects). Plain by
+  // PROTOTYPE, never by reading `val.constructor`: an object with its own `constructor` key
+  // failed that test and was handed to the guest by reference, so a stored procedure holding
+  // `{ constructor: 1, xs: [] }` kept what the guest pushed across runs (0.14.4 review, B1).
   if (
     val &&
     typeof val === 'object' &&
     !Array.isArray(val) &&
-    val.constructor === Object
+    (Object.getPrototypeOf(val) === Object.prototype ||
+      Object.getPrototypeOf(val) === null)
   ) {
     const result: Record<string, any> = {}
     for (const key of Object.keys(val)) {
@@ -2240,15 +2258,6 @@ export function intrinsicMethod(obj: any, method: string): unknown {
   if (NAMESPACE_OBJECTS.has(obj)) return obj[method]
   if (obj instanceof Date) return (Date.prototype as any)[method]
   return (Object.prototype as any)[method]
-}
-
-/** Deep-freeze plain JSON (the guest Schema constants are shared by every run). */
-function deepFreeze<T>(v: T): T {
-  if (v && typeof v === 'object') {
-    for (const x of Object.values(v)) deepFreeze(x)
-    Object.freeze(v)
-  }
-  return v
 }
 
 /**
@@ -4820,7 +4829,12 @@ function evaluateCallable(node: ExprNode, ctx: RuntimeContext): any {
 
   switch (node.$expr) {
     case 'literal':
-      return node.value
+      // Frozen, not handed out: an object in a literal was ONE live value shared by every
+      // evaluation of the AST, so a guest that built its own AST for storeProcedure kept state
+      // across runs and grew host memory past the store's ceilings (0.14.4 review, B1). The
+      // transpiler writes only primitives here, but hand-built v1 ASTs (a persisted format) put
+      // arrays and objects in literals and read them, which still works; a write now fails.
+      return deepFreeze(node.value)
 
     case 'ident': {
       // Look up in state first, then args, then builtins.
@@ -8690,13 +8704,13 @@ export const storeProcedure = defineAtom(
       ttlMs,
       maxBytes,
     })
-    if (!isProcedureToken(token))
+    if (!isProcedureToken(token) || token.length > MAX_PROCEDURE_TOKEN)
       throw new Error(
         `The procedure store returned ${
           typeof token === 'string'
             ? JSON.stringify(token.slice(0, 40))
             : typeof token
-        }, not a 'proc_' token`
+        }, not a 'proc_' token of at most ${MAX_PROCEDURE_TOKEN} characters`
       )
     return token
   },

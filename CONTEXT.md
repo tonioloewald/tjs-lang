@@ -204,7 +204,7 @@ Some failures come back as the run's `error`, and some throw into the host:
 
 | Comes back as `error`                                        | Throws into the host                                      |
 | ------------------------------------------------------------ | --------------------------------------------------------- |
-| Anything the agent does: a failed atom, `Error(...)`, out of fuel, a timeout | A token that is missing (`Procedure not found`) or expired (`Procedure expired`) |
+| Anything the agent does: a failed atom, `Error(...)`, out of fuel, a timeout | A token passed to `vm.run` with no `procedures` capability, or one its store does not know (`Procedure not found`) |
 | A bad run option (`fuel: -1`)                                | An AST format version this build cannot read              |
 | Arguments the membrane refuses                               | A root that is not a `seq`                                |
 | Arguments that do not match `inputSchema`                    | Source passed to `tjs-lang/vm-ast`                        |
@@ -365,11 +365,17 @@ The `storeProcedure` atom stores an AST and returns a token, a string like
 with `vm.run(token, args)`, or by an agent with `agentRun({ agentId: token, input })`. That lets
 behaviour be passed around as a string, the way a function pointer would be.
 
+The store is a capability the host grants, like `fetch` or `store`. The host makes one with
+`createProcedureStore()` and passes it as `procedures` to every run that may store or run a
+procedure:
+
 ```typescript
 import { transpile } from 'tjs-lang/lang'
-import { AgentVM } from 'tjs-lang/vm-ast'
+import { AgentVM, createProcedureStore } from 'tjs-lang/vm-ast'
 
 const vm = new AgentVM()
+const procedures = createProcedureStore()
+const capabilities = { procedures }
 const double = transpile(`function double({ n: 0 }) { return { n: n * 2 } }`).ast
 
 // An agent that registers a handler and hands back its token.
@@ -388,10 +394,13 @@ const dispatch = transpile(`
     return { answer: out.n }
   }`).ast
 
-const { token } = (await vm.run(register, { handler: double })).result
+const { token } = (await vm.run(register, { handler: double }, { capabilities }))
+  .result
 
-console.log((await vm.run(token, { n: 21 })).result) // { n: 42 }
-console.log((await vm.run(dispatch, { handler: token, value: 5 })).result) // { answer: 10 }
+console.log((await vm.run(token, { n: 21 }, { capabilities })).result) // { n: 42 }
+console.log(
+  (await vm.run(dispatch, { handler: token, value: 5 }, { capabilities })).result
+) // { answer: 10 }
 ```
 
 An AST is plain JSON, so it is a legal run argument: it crosses the membrane like any other
@@ -399,21 +408,31 @@ data.
 
 How the store behaves:
 
-- **It is in memory, per process.** Tokens do not survive a restart and are not shared between
-  processes or machines. The store is `procedureStore`, a `Map` exported from the VM, so a host
-  can inspect it or clear it.
-- **Entries expire.** The default `ttl` is one hour (3,600,000 ms). Running an expired token
-  fails with `Procedure expired`. `releaseProcedure({ token })` deletes one early and returns
-  whether it existed; `clearExpiredProcedures()` sweeps expired entries and returns how many it
-  removed.
-- **Size is capped.** An AST over `maxSize` bytes of JSON is refused; the default is 100 KB, and
-  `storeProcedure({ ast, maxSize })` sets another. The AST's root must have an `op` field (every
-  AST from the transpiler or the builder has one); anything else is refused as `Invalid AST`.
+- **It is the host's.** Without `procedures`, `storeProcedure`, `releaseProcedure`,
+  `clearExpiredProcedures` and `agentRun` with a token are refused with
+  `Capability 'procedures' missing`, and `vm.run(token)` throws. A token is known only to the
+  store that issued it, so a host that keeps tenants apart gives each its own store. Until 0.14.4
+  the store was one map for the whole process, which any agent could fill (a security advisory
+  covers it).
+- **Its limits are the host's.** `createProcedureStore({ maxEntries, maxBytes, maxAstBytes,
+  maxTtlMs })` sets how many procedures it holds (default 1,000), how many bytes in all (10 MB),
+  the largest AST (100 KB of JSON) and the longest lifetime (one hour). An agent's `ttl` and
+  `maxSize` can only lower them. A store past a limit refuses the next `storeProcedure`.
+- **Entries expire.** Running an expired token fails with `Procedure not found`.
+  `releaseProcedure({ token })` deletes one early and returns whether it existed;
+  `clearExpiredProcedures()` sweeps expired entries and returns how many it removed.
+- **A stored AST cannot change.** The store keeps a frozen copy, and the VM freezes whatever a
+  store returns before running it, so no run can leave anything behind in a procedure for the
+  next one. The AST's root must have an `op` field (every AST from the transpiler or the builder
+  has one); anything else is refused as `Invalid AST`.
 - **The format is checked twice:** when the AST is stored and again when the token is run, so an
   AST this build cannot read fails at the door, not later in someone else's run.
 - **A token is a capability to run code, not to gain privileges.** The stored AST runs with the
   capabilities, fuel and quotas of whoever runs the token, never of whoever stored it. Tokens are
-  random, so they cannot be enumerated, but anyone holding one can run it in the same process.
+  random, so they cannot be enumerated.
+- **A host can bring its own store** (Redis, a database) by implementing `ProcedureStore`
+  (`put`, `get`, `delete`, `sweep`, each of which may return a promise). It must enforce its own
+  limits: `ProcedureStoreOptions` are applied by `createProcedureStore` only.
 
 | Atom                     | Base fuel | Notes                                                        |
 | ------------------------ | --------- | ------------------------------------------------------------ |

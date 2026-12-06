@@ -3,8 +3,8 @@
  *
  * ## Why this exists before anything needs it
  *
- * An AST is a **persisted artifact**, not just an intermediate value. `procedureStore` maps
- * `proc_…` tokens to stored ASTs, and any consumer serialising an agent has them on disk or in
+ * An AST is a **persisted artifact**, not just an intermediate value. A host's procedure store
+ * (the `procedures` capability, possibly Redis or a database) maps `proc_…` tokens to stored ASTs, and any consumer serialising an agent has them on disk or in
  * a database. Data written today is read by code written later, which is the property that
  * makes versioning worth doing at all.
  *

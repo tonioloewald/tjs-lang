@@ -75,7 +75,7 @@ so its set of operations is kept small and fully known; the
   matches; the first example below tests for that.
 - **`sort` takes no comparator.** `xs.sort()` sorts in JavaScript's default order, which
   compares items as strings, so `[10, 9, 1, 2]` sorts to `[1, 10, 2, 9]`. Passing a comparator
-  is refused with a message that ends `sort takes no comparator`. There is no
+  is refused with a message that says where a callback may go and that `sort takes no comparator`. There is no
   built-in numeric or by-key sort; write the ordering yourself (below), or sort on the host.
 
 `find` in place of `some`:

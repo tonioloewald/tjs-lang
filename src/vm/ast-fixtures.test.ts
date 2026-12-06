@@ -6,7 +6,7 @@
  *   as a reviewed diff, never slip through as "the tests still pass". Regenerate deliberately:
  *   `UPDATE_AST_FIXTURES=1 bun test src/vm/ast-fixtures.test.ts`, then READ the diff.
  * - `ast-fixtures/v1.json`: hand-written v1 ASTs and the results they must keep producing.
- *   ASTs are persisted (`procedureStore`), so v1's meaning is a promise, not a default.
+ *   ASTs are persisted (a host's `procedures` store), so v1's meaning is a promise, not a default.
  * - `ast-fixtures/v2-0.14.1.json`: v2 ASTs as an EARLIER transpiler wrote them, frozen, with
  *   the results that release's VM gave. When the emitter starts writing a different contract
  *   for a source, the stored AST keeps the one it carries. Never regenerated.

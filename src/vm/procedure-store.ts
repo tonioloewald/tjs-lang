@@ -26,6 +26,42 @@ export const DEFAULT_PROCEDURE_TTL = 60 * 60 * 1000
 /** Default largest AST one procedure may hold, as JSON: 100 KB. */
 export const DEFAULT_MAX_AST_SIZE = 100 * 1024
 
+/**
+ * Longest token the VM hands a store or accepts from one. createProcedureStore's are 41
+ * characters; a host store's own ids have room. A guest's string of any length used to reach
+ * the store as a key (0.14.4 review).
+ */
+export const MAX_PROCEDURE_TOKEN = 256
+
+/** Roots `deepFreeze` has frozen all the way down, so a second call is O(1). */
+const DEEP_FROZEN = new WeakSet<object>()
+
+/**
+ * Freeze `value` and everything it holds, and return it. A stored AST outlives the run, so any
+ * part of it that reached guest scope by reference could carry state into the next run (0.14.4
+ * review, B1): frozen, a write to it fails instead. Iterative (an AST can be deep), and it
+ * visits shared and cyclic objects once. Freezes a host store's object in place: the VM may
+ * not change an AST it runs, and neither may anything that runs it.
+ */
+export function deepFreeze<T>(value: T): T {
+  if (value === null || typeof value !== 'object') return value
+  if (DEEP_FROZEN.has(value)) return value
+  const seen = new Set<object>()
+  const stack: object[] = [value]
+  while (stack.length) {
+    const v = stack.pop()!
+    if (seen.has(v) || DEEP_FROZEN.has(v)) continue
+    seen.add(v)
+    Object.freeze(v)
+    for (const key of Object.keys(v)) {
+      const child = (v as any)[key]
+      if (child !== null && typeof child === 'object') stack.push(child)
+    }
+  }
+  DEEP_FROZEN.add(value)
+  return value
+}
+
 /** Is this a procedure token? */
 export function isProcedureToken(value: unknown): value is string {
   return typeof value === 'string' && value.startsWith(PROCEDURE_TOKEN_PREFIX)
@@ -43,8 +79,12 @@ export interface ProcedurePut {
 
 /**
  * Where stored procedures live: the `procedures` capability. The VM hands `put` a copy of the
- * guest's AST that has crossed the outbound membrane, and version-checks what `get` returns
- * before running it.
+ * guest's AST that has crossed the outbound membrane, and version-checks and deep-freezes what
+ * `get` returns before running it (so a store that returns the same object each time is safe;
+ * one that parses a fresh copy is too). A host's store enforces its own ceilings:
+ * `createProcedureStore` is the one that applies `ProcedureStoreOptions`, and a store of your
+ * own must refuse past its limits and honour `request.ttlMs` and `request.maxBytes` as lower
+ * bounds only.
  */
 export interface ProcedureStore {
   /** Keep `ast`, returning its token (`proc_…`). Throw to refuse: too large, full, bad TTL. */
@@ -118,6 +158,9 @@ export function createProcedureStore(
   const now = options.clock ? () => options.clock!.now() : () => Date.now()
   const entries = new Map<string, Entry>()
   let held = 0
+  // The earliest expiry among the entries: until then nothing has expired, so a sweep (and a
+  // put that would be refused) is O(1). Sweeping on every put made filling the store O(N²).
+  let nextExpiry = Infinity
 
   const drop = (token: string) => {
     const e = entries.get(token)
@@ -128,8 +171,13 @@ export function createProcedureStore(
   }
   const sweep = () => {
     const t = now()
+    if (!(t > nextExpiry)) return 0
     let n = 0
-    for (const [token, e] of entries) if (t > e.expiresAt && drop(token)) n++
+    nextExpiry = Infinity
+    for (const [token, e] of entries)
+      if (t > e.expiresAt) {
+        if (drop(token)) n++
+      } else if (e.expiresAt < nextExpiry) nextExpiry = e.expiresAt
     return n
   }
 
@@ -140,7 +188,8 @@ export function createProcedureStore(
         throw new Error(
           `AST too large: ${bytes} bytes exceeds the limit of ${cap} bytes`
         )
-      sweep()
+      // Expired entries make room only when a ceiling would refuse.
+      if (entries.size >= maxEntries || held + bytes > maxBytes) sweep()
       if (entries.size >= maxEntries)
         throw new Error(
           `The procedure store is full: ${maxEntries} procedures (the host's maxEntries)`
@@ -150,11 +199,10 @@ export function createProcedureStore(
           `The procedure store is full: ${held} of ${maxBytes} bytes held (the host's maxBytes)`
         )
       const token = newToken()
-      entries.set(token, {
-        ast,
-        bytes,
-        expiresAt: now() + Math.min(ttlMs ?? maxTtlMs, maxTtlMs),
-      })
+      const expiresAt = now() + Math.min(ttlMs ?? maxTtlMs, maxTtlMs)
+      // Frozen: what it keeps is the VM's copy, run again and again (B1).
+      entries.set(token, { ast: deepFreeze(ast), bytes, expiresAt })
+      if (expiresAt < nextExpiry) nextExpiry = expiresAt
       held += bytes
       return token
     },

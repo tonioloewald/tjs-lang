@@ -343,7 +343,7 @@ function checks({ scores = [72, 88, 95] }) {
 It returns `{ anyHigh: true, allPass: true }`. For `findIndex`, use the stop-early loop above.
 
 **`sort` takes no comparator.** `xs.sort((a, b) => a - b)` is refused with a message that
-ends `sort takes no comparator`. `sort()` and `toSorted()` with no argument work, and order
+says `sort takes no comparator`. `sort()` and `toSorted()` with no argument work, and order
 items as JavaScript's do: as strings, so `[3, 10, 1]` becomes `[1, 10, 3]`. AJS has no way to
 sort numbers numerically or objects by a field. Pass the list in already sorted, or have the
 host provide an atom that sorts. The array methods that take no callback are listed under

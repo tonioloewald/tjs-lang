@@ -10,7 +10,7 @@
  *
  * Each row is a differential: the expression run as plain JavaScript and run on the VM, put in
  * every position below, must agree. JSON has no holes, so a hole compares as `null`, which is
- * what `JSON.stringify` writes for one.
+ * what `JSON.stringify` writes for one; the rows below read the hole itself.
  */
 import { describe, it, expect } from 'bun:test'
 import { transpile } from './index'
@@ -50,7 +50,8 @@ const ajs = async (body: string) => {
   const { ast } = transpile(`function f(${SIG}) {\n${body}\n}`)
   const r = await new AgentVM().run(ast, { input: structuredClone(INPUT) })
   if (r.error) throw new Error(r.error.message)
-  return r.result
+  // As the JavaScript side is compared: through JSON, where a hole is null.
+  return JSON.parse(JSON.stringify(r.result))
 }
 
 describe('an AJS array literal means what JavaScript means in every position', () => {
@@ -61,6 +62,74 @@ describe('an AJS array literal means what JavaScript means in every position', (
         expect(await ajs(body)).toEqual(js(body))
       })
 
+  it('a hole reads undefined, as in JavaScript, on both paths', async () => {
+    for (const body of [
+      `const xs = [1, , 3]\nreturn { u: xs[1] === undefined, len: xs.length }`,
+      `const xs = input.a.length > 0 ? [1, , 3] : []\nreturn { u: xs[1] === undefined, len: xs.length }`,
+    ])
+      expect(await ajs(body)).toEqual({ u: true, len: 3 })
+  })
+
+  it('a hole survives a JSON round trip of the AST', async () => {
+    const { ast } = transpile(
+      `function f(${SIG}) {\nconst xs = [1, , 3]\nreturn { u: xs[1] === undefined }\n}`
+    )
+    const r = await new AgentVM().run(JSON.parse(JSON.stringify(ast)), {
+      input: structuredClone(INPUT),
+    })
+    expect(r.result).toEqual({ u: true })
+  })
+})
+
+/**
+ * 0.14.4 review, M2: an array spread was `[].concat(…)`, which takes any value as one item, so a
+ * non-array source gave an array where JavaScript throws, and a string stayed whole where
+ * JavaScript splits it. Each source kind, in each position: where JavaScript throws, AJS
+ * refuses; where JavaScript iterates (an array; a string), AJS matches or refuses.
+ */
+describe('an array spread of something other than an array is refused (review M2)', () => {
+  const SOURCES: Array<[string, unknown]> = [
+    ['an array', [1, 2]],
+    ['a string', 'abc'],
+    ['a number', 1],
+    ['an object', { a: 1 }],
+    ['null', null],
+    ['undefined', undefined],
+  ]
+  const run = async (body: string, s: unknown) => {
+    const { ast } = transpile(`function f(input: { o: {} }) {\n${body}\n}`)
+    const r = await new AgentVM().run(ast, { input: { o: { s } } })
+    return r.error
+      ? { refused: r.error.message }
+      : { result: JSON.parse(JSON.stringify(r.result)) }
+  }
+  const native = (body: string, s: unknown) => {
+    try {
+      return {
+        result: JSON.parse(
+          JSON.stringify(new Function('input', body)({ o: { s } }))
+        ),
+      }
+    } catch (e: any) {
+      return { threw: String(e.message) }
+    }
+  }
+  for (const [where, wrap] of Object.entries(POSITIONS))
+    for (const [kind, s] of SOURCES)
+      it(`[...${kind}, 9] as ${where}`, async () => {
+        const body = wrap('[...input.o.s, 9]').replace(
+          'input.a.length > 0',
+          'true'
+        )
+        const want = native(body, s)
+        const got = await run(body, s)
+        if ('threw' in want) expect(got).toHaveProperty('refused')
+        else if (kind === 'a string') expect(got).toHaveProperty('refused')
+        else expect(got).toEqual(want)
+      })
+})
+
+describe('the messages', () => {
   it('a spread in a call\'s arguments is refused with the rewrite, not "in condition"', () => {
     let message = ''
     try {
