@@ -267,7 +267,8 @@ for (const d of lint(source).diagnostics) {
   console.log(`${d.line}:${d.column} ${d.rule}: ${d.message}`)
 }
 // 5:27 dict-default-excess-key: 'retryz' is not a member of connect's dictionary
-//   parameter — check the spelling (it is passed through, so it will have no effect)
+//   parameter — check the spelling: it is passed through unchecked, and a misspelt member
+//   keeps its default
 ```
 
 The rule sees only an object **literal** written at a call to a function declared in the

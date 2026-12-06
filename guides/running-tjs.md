@@ -202,6 +202,24 @@ only alone or before the command (`tjs -v`). After one it exits 2 and asks wheth
 `-V` (`--verbose`), so `tjs check src/ --max-warnings 0 -v` cannot print a version and pass.
 `--help` works before or after the command.
 
+Running the examples means loading the modules a file imports. A module that needs a browser
+when it loads, such as a web-component library that defines its elements at import, fails
+there with `HTMLElement is not defined`, and every example that uses it is reported as unable
+to run. `--preload <module>` imports a module of yours first, resolved from the working
+directory, which can install a DOM (0.14.4):
+
+```typescript
+// dom.ts
+import { GlobalRegistrator } from '@happy-dom/global-registrator'
+GlobalRegistrator.register()
+```
+
+```bash
+tjs check src/ --max-warnings 0 --preload ./dom.ts
+```
+
+`tjs test` takes the same flag, and passes it on to `bun test` for files that use `bun:test`.
+
 ### `tjs run`: executes, does not test
 
 `tjs run` compiles a file and runs it as an ES module, with the full runtime installed.
@@ -464,6 +482,32 @@ The plugin takes two options, both off by default:
 
 Other bundlers (Vite, webpack, esbuild, Rollup) have no TJS plugin. Run `tjs emit` first and
 give them the `.js` output.
+
+### Build-time flags, and modules nothing uses
+
+A flag passed with `define` folds away like it does in JavaScript:
+
+```typescript
+await Bun.build({
+  entrypoints: ['./src/main.tjs'],
+  minify: true,
+  define: { SHOTS: 'false' },
+  plugins: [tjsPlugin()],
+})
+```
+
+With `if (SHOTS) { … }` in `main.tjs`, the branch is not in the bundle. TJS tests truthiness
+with its own rule (a boxed `false` is false), so for a name the file never declares it emits
+`typeof SHOTS === 'boolean' ? SHOTS : …`, which the minifier folds once `SHOTS` is `false`
+(0.14.4; before, the branch shipped in every build). Define flags as booleans: a `0` or `''`
+does not fold. Declare the name for `tjs check` with `/* global SHOTS */`.
+
+A module that only that branch imported can still stay in the bundle. Every emitted module
+does some work when it loads (it sets up its runtime and attaches each function's metadata),
+and a bundler keeps any imported module that does, used or not. Declare
+`"sideEffects": false` in your `package.json`, or list the files that do have deliberate
+load-time effects, and the bundler drops a module nothing uses. Emitting modules a bundler
+can drop without being told is tracked as #4936.
 
 ## What emitted JavaScript looks like
 

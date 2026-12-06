@@ -272,7 +272,8 @@ for (const d of lint(source).diagnostics) {
 }
 // prints one line (wrapped here):
 // 4:10 dict-default-excess-key: 'retryz' is not a member of connect's dictionary
-// parameter — check the spelling (it is passed through, so it will have no effect)
+// parameter — check the spelling: it is passed through unchecked, and a misspelt member
+// keeps its default
 ```
 
 `line` counts from 1 and `column` from 0, so `4:10` is the `r` of `retryz` on the fourth

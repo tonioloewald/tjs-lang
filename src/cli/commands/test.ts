@@ -40,6 +40,8 @@ export interface TestOptions {
   watch?: boolean // --watch
   coverage?: boolean // --coverage
   bail?: number // --bail
+  /** A module already imported (`--preload`, #4920), which `bun test` preloads too */
+  preload?: string
 }
 
 /** Every `.test.tjs` under `dir`. See `findFiles` for the two exclusions it applies. */
@@ -320,6 +322,7 @@ export async function test(
   try {
     // Build bun test command
     const args = ['test', '--preload', pluginPath]
+    if (options.preload) args.push('--preload', options.preload)
 
     if (options.pattern) {
       args.push('--test-name-pattern', options.pattern)

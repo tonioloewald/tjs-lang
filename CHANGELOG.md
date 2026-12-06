@@ -34,6 +34,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   run, for a host that brings its own IO atoms), or a list of names, which must include `seq`. A
   host atom of the same name is added either way. tosijs-platform shadowed every non-pure core
   atom by hand to get this.
+- **`tjs check --preload <module>`, and `tjs test --preload <module>`** (#4920, tosijs-native).
+  To run a file's examples and tests, these commands load what it imports. A module that needs
+  a DOM when it loads (a web-component library defines its elements at import) failed with
+  `HTMLElement is not defined`, so every example using it was inconclusive and
+  `--max-warnings 0` failed the file. The preload is imported first, resolved from the working
+  directory, and can install a DOM (happy-dom's `GlobalRegistrator.register()`) or globals.
+  `tjs test` passes it on to `bun test` for files that use `bun:test`.
 
 ### Fixed
 
@@ -52,6 +59,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   in a call's arguments says what to write instead. Both used to report "Unsupported expression
   type in condition", even where there was no condition. Each suggested rewrite is run in a test
   and compared against what JavaScript computes for the original.
+- **A build-time flag folds away** (#4924, tosijs-native). With `define: { SHOTS: 'false' }`,
+  `if (SHOTS) { … }` compiled to `if (__tjs.toBool(SHOTS))`, a call no minifier folds, so the
+  branch shipped in every build, along with the modules only it used. For a name the file never
+  declares, TJS now emits `typeof SHOTS === 'boolean' ? SHOTS : __tjs.toBool(SHOTS)`, the same
+  value, which folds once `SHOTS` is a boolean literal. A module that only the folded branch
+  imported still stays in the bundle unless the app's `package.json` declares
+  `"sideEffects": false`, because every emitted module does work when it loads; dropping it
+  without that is #4936. Affected: every version.
+- **`dict-default-excess-key` no longer fires on an empty default, and says what happens to the
+  key** (#4919, tosijs-native). `function attrs(map = {})` declares no members, so every key
+  passed to it was flagged, though none can be a misspelling. The message said a passed-through
+  key "will have no effect", which is wrong: the function receives it, and may read it. It now
+  says the key is passed through unchecked and a misspelt member keeps its default. For a
+  free-form map, `LegacyDefault({})` says so outright.
 
 ## [0.14.3] — 2026-12-04
 

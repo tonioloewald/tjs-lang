@@ -76,6 +76,9 @@ export const FLAGS = {
     value: '<pattern>',
     needs: 'a pattern',
   },
+  // A module to import before anything runs: a DOM or globals the checked files' imports
+  // need when they load (#4920).
+  preload: { names: ['--preload'], value: '<module>', needs: 'a module' },
 } as const satisfies Record<string, FlagSpec>
 
 export type FlagName = keyof typeof FLAGS
@@ -97,7 +100,7 @@ export const COMMANDS = {
   check: {
     usage: '<path>...',
     paths: { min: 1, max: Infinity },
-    flags: ['maxWarnings', 'json', 'format', 'verbose'],
+    flags: ['maxWarnings', 'json', 'format', 'verbose', 'preload'],
   },
   run: {
     usage: '<file> [args...]',
@@ -123,7 +126,7 @@ export const COMMANDS = {
   test: {
     usage: '[path]',
     paths: { min: 0, max: 1 },
-    flags: ['testNamePattern'],
+    flags: ['testNamePattern', 'preload'],
   },
   convert: {
     usage: '<path>',

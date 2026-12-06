@@ -65,6 +65,21 @@
  * an object — in the body, where `if (n)` must still be false. (And a tosijs proxy is live:
  * the value it wraps can change after the check.)
  *
+ * ## A build-time flag folds away (#4924)
+ *
+ * A bundler's `define` (`SHOTS: 'false'`) replaces a free identifier AFTER we emit, so
+ * `if (SHOTS)` as `if (__tjs.toBool(SHOTS))` became `if (__tjs.toBool(false))`: a call, which
+ * no minifier folds, so the guarded code shipped in every build, along with every module only
+ * it referenced. A test-context identifier the module never declares is therefore emitted as
+ *
+ *     (typeof SHOTS === 'boolean' ? SHOTS : __tjs.toBool(SHOTS))
+ *
+ * which is the same value (`toBool` of a boolean is the boolean) and folds to `false` once
+ * `SHOTS` is a literal. Reading an identifier twice runs nothing. Only names the module never
+ * declares, because that is what a define is, and declared names would only grow the output.
+ * Not where the identifier begins a statement (`SHOTS ? a() : b()`): the parenthesis would
+ * continue the previous line when it has no semicolon, so that one keeps the plain call.
+ *
  * `??` (nullish coalescing) is not a truthiness test and is never rewritten, only descended.
  * `===` / `!==` (identity) are not touched; `==` / `!=` are rewritten here too when the
  * `equality` option is set, because a text pass got their precedence wrong.
@@ -122,9 +137,93 @@ export interface RewriteOptions {
    * for the differential test, which runs a corpus both ways and demands identical results.
    */
   elide?: boolean
+  /**
+   * Set by `rewriteBoolCoercion` from the program it rewrites, never by a caller: the names
+   * the program declares anywhere, and where each expression statement begins (#4924).
+   */
+  scope?: {
+    declared: ReadonlySet<string>
+    statementStarts: ReadonlySet<number>
+  }
 }
 
 type Ctx = 'value' | 'test'
+
+/** Every name a binding position in `ast` declares, in any scope. */
+function declaredNames(ast: any): Set<string> {
+  const names = new Set<string>()
+  const bind = (p: any): void => {
+    if (!p) return
+    switch (p.type) {
+      case 'Identifier':
+        names.add(p.name)
+        return
+      case 'ObjectPattern':
+        for (const q of p.properties)
+          bind(q.type === 'RestElement' ? q.argument : q.value)
+        return
+      case 'ArrayPattern':
+        for (const q of p.elements) bind(q)
+        return
+      case 'AssignmentPattern':
+        bind(p.left)
+        return
+      case 'RestElement':
+        bind(p.argument)
+    }
+  }
+  const visit = (node: any): void => {
+    if (!node || typeof node.type !== 'string') return
+    switch (node.type) {
+      case 'VariableDeclarator':
+        bind(node.id)
+        break
+      case 'FunctionDeclaration':
+      case 'FunctionExpression':
+      case 'ArrowFunctionExpression':
+        bind(node.id)
+        for (const q of node.params) bind(q)
+        break
+      case 'ClassDeclaration':
+      case 'ClassExpression':
+        bind(node.id)
+        break
+      case 'ImportSpecifier':
+      case 'ImportDefaultSpecifier':
+      case 'ImportNamespaceSpecifier':
+        bind(node.local)
+        break
+      case 'CatchClause':
+        bind(node.param)
+    }
+    for (const child of collectChildren(node)) visit(child)
+  }
+  visit(ast)
+  return names
+}
+
+/** Where each expression statement in `ast` begins. */
+function statementStarts(ast: any): Set<number> {
+  const starts = new Set<number>()
+  const visit = (node: any): void => {
+    if (!node || typeof node.type !== 'string') return
+    if (node.type === 'ExpressionStatement') starts.add(node.start)
+    for (const child of collectChildren(node)) visit(child)
+  }
+  visit(ast)
+  return starts
+}
+
+/** A test-context identifier a define could replace, where the folding form may stand. */
+function foldable(node: any, opts: RewriteOptions): boolean {
+  return (
+    node.type === 'Identifier' &&
+    opts.elide !== false &&
+    !!opts.scope &&
+    !opts.scope.declared.has(node.name) &&
+    !opts.scope.statementStarts.has(node.start)
+  )
+}
 
 function isWasmJs(node: any): boolean {
   return (
@@ -331,6 +430,14 @@ export function rewriteBoolCoercion(
   opts: RewriteOptions = { bool: true }
 ): BoolCoercionPatch[] {
   const patches: BoolCoercionPatch[] = []
+  if (opts.bool !== false)
+    opts = {
+      ...opts,
+      scope: {
+        declared: declaredNames(ast),
+        statementStarts: statementStarts(ast),
+      },
+    }
 
   function visit(node: any, ctx: Ctx, parent: any, o: RewriteOptions): void {
     if (!node || typeof node !== 'object' || typeof node.type !== 'string')
@@ -427,6 +534,8 @@ function gen(
 
   if (ctx === 'test' && ownRewrite(node, ctx, opts)) {
     const text = copy(node, 'value', source, opts)
+    if (foldable(node, opts))
+      return `(typeof ${text} === 'boolean' ? ${text} : __tjs.toBool(${text}))`
     return `__tjs.toBool(${
       node.type === 'SequenceExpression' ? `(${text})` : text
     })`

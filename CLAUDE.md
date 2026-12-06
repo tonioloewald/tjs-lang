@@ -85,6 +85,9 @@ bun src/cli/tjs.ts check <path>... # Type check TJS files, or every .tjs/.js in 
                                    #   --json (or --format json): JSON Lines, one record per
                                    #   diagnostic + a summary; every diagnostic has a code
                                    #   (DOCS-TJS.md "Diagnostic codes") and a line
+                                   #   --preload <module>: imported first (cwd-resolved), e.g.
+                                   #   a happy-dom DOM for imports that need one at load
+                                   #   (#4920); `tjs test` takes it too
 bun src/cli/tjs.ts run <file> [args...]  # Transpile and execute; everything after the
                                    #   file is the program's (process.argv, untouched)
 bun src/cli/tjs.ts types <file>    # Output type metadata as JSON

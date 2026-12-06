@@ -13,6 +13,7 @@ import { types } from './commands/types'
 import { emit } from './commands/emit'
 import { test } from './commands/test'
 import { parseArgs } from './args'
+import { runPreload } from './preload'
 import { SUPPRESSIBLE_CODES } from '../lang/diagnostics'
 import { exitWhenFlushed } from './exit'
 
@@ -103,6 +104,13 @@ ${wrapList(SUPPRESSIBLE_CODES, 18)}
   --verbose, -V   Narrate every function's signature. A single file always
                   does; several paths, or a directory, do not unless asked,
                   because the answer you want from them is "did anything fail?".
+  --preload <module>
+                  Import a module first, resolved from the working directory:
+                  a DOM or globals that the checked files' imports need when
+                  they load (a web-component library defines its elements at
+                  import). With happy-dom, a file containing
+                    import { GlobalRegistrator } from '@happy-dom/global-registrator'
+                    GlobalRegistrator.register()
 
 emit options:
   -o, --output <path>
@@ -125,12 +133,16 @@ convert options:
 test options:
   -t, --test-name-pattern <pattern>
                   Run only the tests whose names match the pattern
+  --preload <module>
+                  As for check; bun test, run for files that use bun:test,
+                  preloads it too
 
 Examples:
   tjs check src/utils.tjs
   tjs check src/ --max-warnings 0
   tjs check src/ --json > diagnostics.jsonl
   tjs check a.tjs b.tjs lib/ --json   # Several paths, one report
+  tjs check src/ --preload ./dom.ts   # Imports need a DOM at load
   tjs run examples/hello.tjs
   tjs run server.tjs --port 3000      # --port 3000 is the program's
   tjs types lib/api.tjs > api-types.json
@@ -170,6 +182,8 @@ async function main() {
     // case does not read, which the parser would accept and the command ignore.
     switch (inv.command) {
       case 'check':
+        // Before anything loads: what the checked files' imports need at load (#4920).
+        if (inv.flags.preload) await runPreload(inv.flags.preload)
         await check(inv.paths, {
           maxWarnings: inv.flags.maxWarnings,
           verbose: inv.flags.verbose,
@@ -198,7 +212,12 @@ async function main() {
         })
         break
       case 'test':
-        await test(inv.paths[0], { pattern: inv.flags.testNamePattern })
+        await test(inv.paths[0], {
+          pattern: inv.flags.testNamePattern,
+          preload: inv.flags.preload
+            ? await runPreload(inv.flags.preload)
+            : undefined,
+        })
         break
       case 'convert': {
         // DYNAMIC, and load-bearing. `convert` reaches `emitters/from-ts`, which statically

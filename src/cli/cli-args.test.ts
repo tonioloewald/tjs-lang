@@ -46,6 +46,8 @@ const TS = write(
   'conv.ts',
   `export function f(n: number): number { return n }\n`
 )
+// A preload that does nothing (`--preload`, #4920): an absolute path resolves from any cwd.
+const PRELOAD = write('preload.js', `globalThis.__tjsPreloaded = true\n`)
 const DIR = join(root, 'dir')
 write('dir/a.tjs', `function a(n: 0) { return n }\n`)
 write('dir/sub/b.tjs', `function b(n: 0) { return n }\n`)
@@ -212,6 +214,8 @@ describe('#4619: an unknown flag is an error, on every command', () => {
                 ? 'json'
                 : flag === 'testNamePattern'
                 ? 'add'
+                : flag === 'preload'
+                ? PRELOAD
                 : flag === 'output'
                 ? join(root, 'out', `${command}-${name.replace(/-/g, '')}.js`)
                 : join(root, 'out', `${command}-docs`)

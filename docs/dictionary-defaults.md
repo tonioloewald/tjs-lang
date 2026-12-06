@@ -181,11 +181,13 @@ sized({ widht: 5 })
 `
 for (const d of lint(source).diagnostics) console.log(d.rule, d.message)
 // dict-default-excess-key 'widht' is not a member of sized's dictionary parameter — check
-// the spelling (it is passed through, so it will have no effect)
+// the spelling: it is passed through unchecked, and a misspelt member keeps its default
 ```
 
 A payload built elsewhere and passed in a variable, or one containing a spread, is not
-checked. `tjs check` runs the rule (a warning, an error under `TjsStrict`); from code, call
+checked. An empty default (`map = {}`) declares no members, so it takes any keys and the
+rule says nothing about them; for a free-form map, `map = LegacyDefault({})` says so
+outright and keeps JavaScript's atomic default. `tjs check` runs the rule (a warning, an error under `TjsStrict`); from code, call
 `lint` from `tjs-lang/lang`.
 
 > **Where TJS diverges from WebIDL**

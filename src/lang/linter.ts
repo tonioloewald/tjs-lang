@@ -747,6 +747,9 @@ function checkExcessKeys(
   ) => void,
   severity: LintDiagnostic['severity'] = 'warning'
 ): void {
+  // An empty default (`map = {}`) declares no members, so it takes any keys: nothing it is
+  // passed can be a misspelling of a member (#4919). The same holds for an empty nested one.
+  if (shape.keys.size === 0) return
   for (const p of argObj.properties) {
     // A spread may legitimately contribute declared keys; skip the whole object
     // rather than false-flag (we can't know statically what the spread adds).
@@ -767,8 +770,10 @@ function checkExcessKeys(
         // being stripped (see docs/dictionary-defaults.md → "Where we diverge from
         // WebIDL"). The WARNING survives the change because its real value was never the
         // stripping: an undeclared key at a call site is usually a TYPO, and a
-        // misspelled option that silently does nothing is the bug either way.
-        `'${key}' is not a member of ${path}'s dictionary parameter — check the spelling (it is passed through, so it will have no effect)`
+        // misspelled option that silently does nothing is the bug either way. The message
+        // says what happens to the key, not that it has "no effect": the function receives
+        // it, and may well read it (#4919).
+        `'${key}' is not a member of ${path}'s dictionary parameter — check the spelling: it is passed through unchecked, and a misspelt member keeps its default`
       )
     } else if (p.value.type === 'ObjectExpression' && shape.nested.has(key)) {
       checkExcessKeys(

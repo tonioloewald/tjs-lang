@@ -327,6 +327,29 @@ place({ x: 1, treshold: 2 })`
       expect(excess(result).length).toBe(1)
     })
 
+    it('an empty default takes any keys, at the top or nested (#4919)', () => {
+      // tosijs-native: `attrs(map = {})` drew a warning for every attribute it was passed.
+      const result = lint(
+        `export function attrs(map = {}) { return Object.keys(map).length }
+export const n = attrs({ 'aria-label': 'Search', title: 'Search' })
+function el(opts = { tag: 'div', attrs: {} }) { return opts }
+el({ tag: 'a', attrs: { href: '#' } })
+el({ tga: 'a' })`
+      )
+      const diags = excess(result)
+      expect(diags.map((d) => d.line)).toEqual([5])
+      expect(diags[0].message).toContain("'tga'")
+    })
+
+    it('says what happens to the key, not that it has no effect (#4919)', () => {
+      const [d] = excess(
+        lint(`function place(args = {x: 0, y: 0}) { return args }
+place({ x: 1, treshold: 2 })`)
+      )
+      expect(d.message).toContain('passed through unchecked')
+      expect(d.message).not.toContain('no effect')
+    })
+
     it('does not flag non-literal arguments', () => {
       const result = lint(
         `function place(args = {x: 0, y: 0}) { return args }
