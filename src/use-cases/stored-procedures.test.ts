@@ -3,25 +3,41 @@
  *
  * Tests for the procedure store functionality:
  * - Store AST, get token
- * - Call by token via vm.run()
+ * - Call by token via runOn(vm, )
  * - Call by token via agentRun
  * - Sub-agent receives and calls token
  * - Expiry handling
  * - Cleanup functions
+ *
+ * The store is the HOST's, passed as `capabilities.procedures` (#4897): every run here goes through
+ * `runOn`, which adds this test's store. Its clock is the test's, so expiry is a step, not a sleep.
  */
 
 import { describe, it, expect, beforeEach } from 'bun:test'
 import { AgentVM, ajs, defineAtom } from '../index'
 import { s } from 'tosijs-schema'
-import { procedureStore, PROCEDURE_TOKEN_PREFIX } from '../vm/runtime'
+import {
+  createProcedureStore,
+  PROCEDURE_TOKEN_PREFIX,
+  type ProcedureStore,
+} from '../vm/runtime'
+
+let now = 0
+let procedures: ProcedureStore
+/** vm.run with this test's procedure store added to whatever capabilities the call passes. */
+const runOn = (vm: AgentVM<any>, ast: any, args: any, opts: any = {}) =>
+  vm.run(ast, args, {
+    ...opts,
+    capabilities: { procedures, ...(opts.capabilities ?? {}) },
+  })
 
 describe('Stored Procedures', () => {
   let vm: AgentVM<object>
 
   beforeEach(() => {
     vm = new AgentVM()
-    // Clear the procedure store before each test
-    procedureStore.clear()
+    now = 1_000_000
+    procedures = createProcedureStore({ clock: { now: () => now } })
   })
 
   describe('storeProcedure', () => {
@@ -39,11 +55,11 @@ describe('Stored Procedures', () => {
         }
       `
 
-      const { result } = await vm.run(storeAgent, { ast: subAgent })
+      const { result } = await runOn(vm, storeAgent, { ast: subAgent })
 
       expect(result.token).toBeDefined()
       expect(result.token.startsWith(PROCEDURE_TOKEN_PREFIX)).toBe(true)
-      expect(procedureStore.has(result.token)).toBe(true)
+      expect(await procedures.get(result.token)).toBeDefined()
     })
 
     it('respects custom TTL', async () => {
@@ -60,11 +76,15 @@ describe('Stored Procedures', () => {
         }
       `
 
-      const { result } = await vm.run(storeAgent, { ast: subAgent, ttl: 5000 })
+      const { result } = await runOn(vm, storeAgent, {
+        ast: subAgent,
+        ttl: 5000,
+      })
 
-      const entry = procedureStore.get(result.token)
-      expect(entry).toBeDefined()
-      expect(entry!.expiresAt - entry!.createdAt).toBe(5000)
+      now += 5000
+      expect(await procedures.get(result.token)).toBeDefined()
+      now += 1
+      expect(await procedures.get(result.token)).toBeUndefined()
     })
 
     it('rejects ASTs that are too large', async () => {
@@ -85,7 +105,7 @@ describe('Stored Procedures', () => {
         }
       `
 
-      const { error } = await vm.run(storeAgent, {
+      const { error } = await runOn(vm, storeAgent, {
         ast: largeAst,
         maxSize: 1000, // 1KB limit
       })
@@ -102,14 +122,14 @@ describe('Stored Procedures', () => {
         }
       `
 
-      const { error } = await vm.run(storeAgent, { ast: { notAnAst: true } })
+      const { error } = await runOn(vm, storeAgent, { ast: { notAnAst: true } })
 
       expect(error).toBeDefined()
       expect(error?.message).toContain('Invalid AST')
     })
   })
 
-  describe('vm.run() with token', () => {
+  describe('runOn(vm, ) with token', () => {
     it('executes a stored procedure by token', async () => {
       const subAgent = ajs`
         function multiply({ x, y }) {
@@ -125,20 +145,20 @@ describe('Stored Procedures', () => {
         }
       `
 
-      const { result: storeResult } = await vm.run(storeAgent, {
+      const { result: storeResult } = await runOn(vm, storeAgent, {
         ast: subAgent,
       })
       const token = storeResult.token
 
       // Call via token
-      const { result } = await vm.run(token, { x: 6, y: 7 })
+      const { result } = await runOn(vm, token, { x: 6, y: 7 })
 
       expect(result).toEqual({ product: 42 })
     })
 
     it('rejects invalid AJS source', async () => {
-      // Now that vm.run() accepts AJS source, invalid source fails transpilation
-      await expect(vm.run('not-valid-ajs', {})).rejects.toThrow(
+      // Now that runOn(vm, ) accepts AJS source, invalid source fails transpilation
+      await expect(runOn(vm, 'not-valid-ajs', {})).rejects.toThrow(
         'AJS transpilation failed'
       )
     })
@@ -158,20 +178,21 @@ describe('Stored Procedures', () => {
         }
       `
 
-      const { result: storeResult } = await vm.run(storeAgent, {
+      const { result: storeResult } = await runOn(vm, storeAgent, {
         ast: subAgent,
       })
       const token = storeResult.token
 
-      // Wait for expiry
-      await new Promise((r) => setTimeout(r, 50))
+      now += 2
 
       // Should fail
-      await expect(vm.run(token, {})).rejects.toThrow('expired')
+      await expect(runOn(vm, token, {})).rejects.toThrow('expired')
     })
 
     it('rejects non-existent tokens', async () => {
-      await expect(vm.run('proc_nonexistent', {})).rejects.toThrow('not found')
+      await expect(runOn(vm, 'proc_nonexistent', {})).rejects.toThrow(
+        'not found'
+      )
     })
   })
 
@@ -191,7 +212,7 @@ describe('Stored Procedures', () => {
         }
       `
 
-      const { result: storeResult } = await vm.run(storeAgent, {
+      const { result: storeResult } = await runOn(vm, storeAgent, {
         ast: subAgent,
       })
       const token = storeResult.token
@@ -204,7 +225,7 @@ describe('Stored Procedures', () => {
         }
       `
 
-      const { result } = await vm.run(callerAgent, { token, name: 'World' })
+      const { result } = await runOn(vm, callerAgent, { token, name: 'World' })
 
       expect(result.greeting).toBe('Hello, World!')
     })
@@ -224,7 +245,7 @@ describe('Stored Procedures', () => {
         }
       `
 
-      const { result: storeResult } = await vm.run(storeAgent, {
+      const { result: storeResult } = await runOn(vm, storeAgent, {
         ast: workerAgent,
       })
       const workerToken = storeResult.token
@@ -241,7 +262,7 @@ describe('Stored Procedures', () => {
         }
       `
 
-      const { result } = await vm.run(orchestratorAgent, {
+      const { result } = await runOn(vm, orchestratorAgent, {
         workerToken,
         values: [1, 2, 3, 4, 5],
       })
@@ -263,7 +284,7 @@ describe('Stored Procedures', () => {
         }
       `
 
-      const { result } = await vm.run(callerAgent, { ast: subAgent, n: 5 })
+      const { result } = await runOn(vm, callerAgent, { ast: subAgent, n: 5 })
 
       expect(result.squared).toBe(25)
     })
@@ -285,10 +306,10 @@ describe('Stored Procedures', () => {
         }
       `
 
-      const { result } = await vm.run(storeAndRelease, { ast: subAgent })
+      const { result } = await runOn(vm, storeAndRelease, { ast: subAgent })
 
       expect(result.released).toBe(true)
-      expect(procedureStore.has(result.token)).toBe(false)
+      expect(await procedures.get(result.token)).toBeUndefined()
     })
 
     it('returns false for non-existent tokens', async () => {
@@ -299,7 +320,7 @@ describe('Stored Procedures', () => {
         }
       `
 
-      const { result } = await vm.run(releaseAgent, {
+      const { result } = await runOn(vm, releaseAgent, {
         token: 'proc_nonexistent',
       })
 
@@ -324,14 +345,11 @@ describe('Stored Procedures', () => {
       `
 
       // Store a few
-      await vm.run(storeAgent, { ast: subAgent })
-      await vm.run(storeAgent, { ast: subAgent })
-      await vm.run(storeAgent, { ast: subAgent })
+      await runOn(vm, storeAgent, { ast: subAgent })
+      await runOn(vm, storeAgent, { ast: subAgent })
+      await runOn(vm, storeAgent, { ast: subAgent })
 
-      expect(procedureStore.size).toBe(3)
-
-      // Wait for expiry
-      await new Promise((r) => setTimeout(r, 50))
+      now += 2
 
       // Clear
       const clearAgent = ajs`
@@ -341,10 +359,10 @@ describe('Stored Procedures', () => {
         }
       `
 
-      const { result } = await vm.run(clearAgent, {})
+      const { result } = await runOn(vm, clearAgent, {})
 
       expect(result.cleared).toBe(3)
-      expect(procedureStore.size).toBe(0)
+      expect(await procedures.sweep()).toBe(0)
     })
 
     it('does not clear non-expired procedures', async () => {
@@ -362,10 +380,8 @@ describe('Stored Procedures', () => {
         }
       `
 
-      await vm.run(storeAgent, { ast: subAgent })
-      await vm.run(storeAgent, { ast: subAgent })
-
-      expect(procedureStore.size).toBe(2)
+      const a = (await runOn(vm, storeAgent, { ast: subAgent })).result.token
+      const b = (await runOn(vm, storeAgent, { ast: subAgent })).result.token
 
       const clearAgent = ajs`
         function clear({}) {
@@ -374,10 +390,11 @@ describe('Stored Procedures', () => {
         }
       `
 
-      const { result } = await vm.run(clearAgent, {})
+      const { result } = await runOn(vm, clearAgent, {})
 
       expect(result.cleared).toBe(0)
-      expect(procedureStore.size).toBe(2)
+      expect(await procedures.get(a)).toBeDefined()
+      expect(await procedures.get(b)).toBeDefined()
     })
   })
 
@@ -408,9 +425,9 @@ describe('Stored Procedures', () => {
         }
       `
 
-      const { result: r1 } = await vm.run(storeAgent, { ast: addAgent })
-      const { result: r2 } = await vm.run(storeAgent, { ast: multiplyAgent })
-      const { result: r3 } = await vm.run(storeAgent, { ast: subtractAgent })
+      const { result: r1 } = await runOn(vm, storeAgent, { ast: addAgent })
+      const { result: r2 } = await runOn(vm, storeAgent, { ast: multiplyAgent })
+      const { result: r3 } = await runOn(vm, storeAgent, { ast: subtractAgent })
 
       // Dispatch table pattern
       const dispatchAgent = ajs`
@@ -424,7 +441,7 @@ describe('Stored Procedures', () => {
         }
       `
 
-      const { result } = await vm.run(dispatchAgent, {
+      const { result } = await runOn(vm, dispatchAgent, {
         ops: [r1.token, r2.token, r3.token],
         a: 10,
         b: 3,
@@ -454,7 +471,6 @@ describe('Stored Procedures', () => {
     it('stored procedure uses caller context, not storer context', async () => {
       // VM with custom secure atom
       const vm = new AgentVM({ secureAction })
-      procedureStore.clear()
 
       // Agent that calls secureAction
       const secureAgent = ajs`
@@ -473,7 +489,8 @@ describe('Stored Procedures', () => {
       `
 
       // Admin stores the procedure
-      const { result: storeResult } = await vm.run(
+      const { result: storeResult } = await runOn(
+        vm,
         storeAgent,
         { ast: secureAgent },
         {
@@ -488,7 +505,8 @@ describe('Stored Procedures', () => {
 
       // Regular user (no admin) tries to call the stored procedure
       // Should FAIL - the procedure doesn't inherit admin's permissions
-      const { error: unprivError } = await vm.run(
+      const { error: unprivError } = await runOn(
+        vm,
         token,
         { action: 'delete-everything' },
         {
@@ -504,7 +522,8 @@ describe('Stored Procedures', () => {
 
       // Admin user calls the same stored procedure
       // Should SUCCEED - using caller's (admin's) context
-      const { result, error } = await vm.run(
+      const { result, error } = await runOn(
+        vm,
         token,
         { action: 'delete-everything' },
         {
@@ -522,7 +541,6 @@ describe('Stored Procedures', () => {
 
     it('agentRun with token uses caller context', async () => {
       const vm = new AgentVM({ secureAction })
-      procedureStore.clear()
 
       // Agent that calls secureAction
       const secureAgent = ajs`
@@ -540,7 +558,7 @@ describe('Stored Procedures', () => {
         }
       `
 
-      const { result: storeResult } = await vm.run(storeAgent, {
+      const { result: storeResult } = await runOn(vm, storeAgent, {
         ast: secureAgent,
       })
       const token = storeResult.token
@@ -554,7 +572,8 @@ describe('Stored Procedures', () => {
       `
 
       // Call without admin permissions - should fail
-      const { error: unprivError } = await vm.run(
+      const { error: unprivError } = await runOn(
+        vm,
         orchestrator,
         { token, action: 'nuke-it' },
         {
@@ -569,7 +588,8 @@ describe('Stored Procedures', () => {
       expect(unprivError?.message).toContain('Admin permission required')
 
       // Call with admin permissions - should succeed
-      const { result, error } = await vm.run(
+      const { result, error } = await runOn(
+        vm,
         orchestrator,
         { token, action: 'nuke-it' },
         {
@@ -589,7 +609,6 @@ describe('Stored Procedures', () => {
       let fetchCallCount = 0
 
       const vm = new AgentVM()
-      procedureStore.clear()
 
       // Agent that tries to fetch
       const fetchAgent = ajs`
@@ -607,7 +626,8 @@ describe('Stored Procedures', () => {
         }
       `
 
-      const { result: storeResult } = await vm.run(
+      const { result: storeResult } = await runOn(
+        vm,
         storeAgent,
         { ast: fetchAgent },
         {
@@ -623,7 +643,8 @@ describe('Stored Procedures', () => {
       const token = storeResult.token
 
       // Call with restricted capabilities (fetch throws)
-      const { error } = await vm.run(
+      const { error } = await runOn(
+        vm,
         token,
         { url: 'https://evil.com' },
         {

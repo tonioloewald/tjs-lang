@@ -561,10 +561,11 @@ Writing atoms and capabilities is in [Capabilities and Custom Atoms](/ajs-capabi
 Two pieces of state outlive a single run. Neither is about custom atoms, and both are hazards
 for any host.
 
-- **The procedure store is process-wide.** The `storeProcedure` atom stores an AST and returns a
-  token (`proc_…`) that a later `agentRun` can call. That token works in any run in the process
-  that holds it, until it expires (an hour by default). If agents in one process must not share
-  procedures, pass `quotas: { storeProcedure: 0 }`.
+- **The procedure store is the one you pass.** The `storeProcedure` atom stores an AST and
+  returns a token (`proc_…`) that a later `agentRun` can call. It needs the `procedures`
+  capability (`createProcedureStore()`), and a token works in any run given that same store until
+  it expires. Give tenants that must not share procedures a store each. Until 0.14.4 there was one
+  store for the whole process, written without a capability, under limits the agent chose.
 - **`quotaUsed` is trusted host state.** A quota counts calls within one run. To hold it across
   nested runs, pass the same `quotaUsed` object to each, but never build it from anything a
   guest or a remote party can write: a nested run believes it.

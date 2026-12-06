@@ -31,7 +31,8 @@ const NO_GUEST_EGRESS: Record<string, string> = {
     'its cache is `ctx.memo`, a Map inside the VM; it calls no capability',
   random: 'calls no capability; reads the host RNG with numbers it validates',
   uuid: 'takes no input and calls no capability',
-  clearExpiredProcedures: 'takes no input; clears a VM-owned map',
+  clearExpiredProcedures:
+    "takes no input; asks the host's procedure store to sweep, handing it nothing",
 }
 
 const SRC = join(import.meta.dir, '..')

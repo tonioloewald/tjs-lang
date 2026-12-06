@@ -11,7 +11,7 @@
  */
 import { describe, it, expect } from 'bun:test'
 import { transpile } from '../lang/core'
-import { AgentVM } from './ast'
+import { AgentVM, createProcedureStore } from './ast'
 
 const vm = new AgentVM()
 const DOUBLE = transpile(
@@ -31,8 +31,10 @@ const BY_TOKEN = transpile(`function parent({ sub = {}, n = 0 }) {
   return { r }
 }`).ast
 
+// The token route needs the host's procedure store (#4897); the inline route ignores it.
+const capabilities = { procedures: createProcedureStore() }
 const run = (parent: any, sub: any, n: unknown) =>
-  vm.run(parent, { sub, n }, { fuel: 1000 })
+  vm.run(parent, { sub, n }, { fuel: 1000, capabilities })
 
 for (const [route, parent] of [
   ['an inline AST', INLINE],
@@ -56,7 +58,11 @@ for (const [route, parent] of [
   }
   return { r }
 }`).ast
-      const bad = await vm.run(loose, { sub: DOUBLE, n: 'x' }, { fuel: 1000 })
+      const bad = await vm.run(
+        loose,
+        { sub: DOUBLE, n: 'x' },
+        { fuel: 1000, capabilities }
+      )
       expect(String(bad.error?.message)).toMatch(/[Ii]nput validation failed/)
       expect(JSON.stringify(bad.result)).not.toContain('xx')
     })

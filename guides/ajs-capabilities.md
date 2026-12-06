@@ -94,6 +94,7 @@ atoms. In the table, `data` means plain data, as defined in
 | `store`      | `{ get, set, query?, queryPredicate?, vectorSearch?, … }`   | `storeGet`, `storeSet`, `storeQuery`, `storeQueryWhere`, `storeVectorSearch`; battery atoms `storeSearch`, `storeCreateCollection`, `storeVectorAdd` | A fresh in-memory store for each run                                                     |
 | `llm`        | `{ predict(prompt, options?) => Promise<string>, embed? }`  | `llmPredict`                                                                                                | `llmPredict` fails: `Capability 'llm.predict' missing`                                   |
 | `agent`      | `{ run(agentId, input) => Promise<data> }`                  | `agentRun`, for an `agentId` that is neither an AST nor a stored procedure token                            | `agentRun` with such an id fails: `Capability 'agent.run' missing`                       |
+| `procedures` | `{ put, get, delete, sweep }` (`createProcedureStore()`)     | `storeProcedure`, `releaseProcedure`, `clearExpiredProcedures`; a `proc_…` token given to `agentRun` or `vm.run` | All of them fail: `Capability 'procedures' missing: …`                          |
 | `code`       | `{ transpile(source) => ast }`                              | `runCode`, `transpileCode`                                                                                  | Both fail: `Capability 'code.transpile' missing. …`                                      |
 | `xml`        | `{ parse(xml) => Promise<data> }`                           | `xmlParse`                                                                                                  | `xmlParse` fails: `Capability 'xml.parse' missing`                                       |
 | `clock`      | `{ now() => number }`, synchronous                          | `Date.now()`, `Date()` with no argument                                                                     | Those calls fail: `Date.now() needs the 'clock' capability: …`                           |
@@ -251,7 +252,8 @@ interface for your own atoms; no core atom calls it.
 
 `agentRun({ agentId, input })` runs a sub-agent. When `agentId` is an AST, or a token returned
 by `storeProcedure` (see [Stored procedures](/ajs-atoms/#stored-procedures)), the sub-agent runs
-inside the current run on the same fuel and needs no capability. Any other `agentId` (a name, a
+inside the current run on the same fuel. An AST needs no capability; a token is resolved through
+the `procedures` capability, the store that issued it. Any other `agentId` (a name, a
 URL) goes to `agent.run(agentId, input)`, which receives copies of both. Return the sub-agent's
 result. If you return the `RunResult` of your own `vm.run` (the `{ result, error, … }` object),
 the atom unwraps it and turns its `error` into an error in the caller.

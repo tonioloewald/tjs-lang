@@ -172,9 +172,16 @@ runtime's log of failures and near-misses, read with `__tjs.records()`). For age
 yourself, the `ajs` tagged template (from `tjs-lang`) returns the AST in one step.
 
 Both VMs also accept a **procedure token** (`proc_…`) in place of an AST. The
-`storeProcedure` atom returns one: it names an AST kept in a store inside the current
-process, and it expires (after an hour by default). It is a handle within one process, not a
-way to store an AST.
+`storeProcedure` atom returns one: it names an AST kept in the procedure store you pass as
+`capabilities: { procedures }` (`createProcedureStore()`), and `vm.run(token, args, { capabilities:
+{ procedures } })` resolves it through that store. Without one, a token is refused. It is a handle
+with a lifetime (an hour by default), not a way to persist an AST.
+
+**Choosing the core atoms.** `new AgentVM(atoms, { coreAtoms: 'pure' })` builds a VM with only
+the core atoms that touch no capability: no `httpFetch`, store, LLM, sub-agent, procedure, code,
+`random`, console or cache atom. Your own atoms are added as usual, so a host that supplies its
+own IO starts there. `coreAtoms: ['seq', 'return', …]` keeps exactly the ones named (it must
+include `seq`). An atom the VM lacks fails when a step reaches it: `Unknown Atom: httpFetch`.
 
 ## Run options
 
@@ -231,7 +238,7 @@ it. When it does fail, the message says how much the agent held:
 
 The VM has no IO of its own. Each run gets the capabilities you pass and nothing else: `fetch`
 for `httpFetch`, `store` for the store atoms, `llm` for `llmPredict`, `agent` for `agentRun`
-with a named agent, and whatever your own atoms read. A missing one is an ordinary failure
+with a named agent, `procedures` for stored procedures, and whatever your own atoms read. A missing one is an ordinary failure
 (`Capability 'llm.predict' missing`). With no `store`, the store atoms use an in-memory store
 that lasts one run, and the result's `warnings` says so.
 

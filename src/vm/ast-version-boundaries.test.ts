@@ -31,9 +31,10 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { AgentVM } from './index'
 import {
-  procedureStore,
+  createProcedureStore,
   resolveProcedureToken,
   PROCEDURE_TOKEN_PREFIX,
+  type ProcedureStore,
 } from './runtime'
 import { AST_VERSION, AST_VERSION_KEY } from './ast-version'
 import ts from 'typescript'
@@ -52,22 +53,18 @@ describe('behaviour: every boundary refuses a format it cannot read', () => {
     expect(message).toContain(`version ${AST_VERSION + 1}`)
   })
 
-  it('resolveProcedureToken() refuses — this is how `agentRun` receives an AST', () => {
-    // Planted directly in the store, which is what a stale or hostile token looks like:
-    // `agentRun` resolves a token and hands the result to `seq`, never touching
-    // `AgentVM.run()`, so a gate only there is a gate this path walks around.
+  it('resolveProcedureToken() refuses — this is how `agentRun` receives an AST', async () => {
+    // Planted in a host's store, which is what a stale or hostile token looks like (the store is
+    // the host's, #4897): `agentRun` resolves a token and hands the result to `seq`, never
+    // touching `AgentVM.run()`, so a gate only there is a gate this path walks around.
     const token = `${PROCEDURE_TOKEN_PREFIX}boundary-test-resolve`
-    procedureStore.set(token, {
-      ast: FUTURE,
-      expiresAt: Date.now() + 60_000,
-    } as any)
-    try {
-      expect(() => resolveProcedureToken(token)).toThrow(
-        /version 2|format version/
-      )
-    } finally {
-      procedureStore.delete(token)
+    const procedures: ProcedureStore = {
+      ...createProcedureStore(),
+      get: (t) => (t === token ? FUTURE : undefined),
     }
+    await expect(
+      resolveProcedureToken({ procedures }, token, 'test')
+    ).rejects.toThrow(/version 2|format version/)
   })
 
   it('storeProcedure refuses at STORAGE, not at some later execution', async () => {
@@ -80,7 +77,8 @@ describe('behaviour: every boundary refuses a format it cannot read', () => {
         op: 'seq',
         steps: [{ op: 'storeProcedure', ast: FUTURE, result: 'tok' }],
       } as any,
-      {}
+      {},
+      { capabilities: { procedures: createProcedureStore() } }
     )
     const reported = JSON.stringify(result.error ?? result.result ?? '')
     expect(reported).toMatch(/format version|version 2/)
@@ -170,7 +168,7 @@ describe('structure: the boundary set is enumerable, so a new one cannot be miss
     },
     {
       file: 'runtime.ts',
-      signature: 'export function resolveProcedureToken(',
+      signature: 'export async function resolveProcedureToken(',
       why: 'a stored AST re-enters here; this is how agentRun receives one',
     },
   ]

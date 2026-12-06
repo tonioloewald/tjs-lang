@@ -678,9 +678,10 @@ named for its last use, but it takes three kinds of value, and which one decides
 sub-agent runs and whose budget it spends:
 
 - **An AST, or a stored procedure token.** The sub-agent runs inside the caller's run, on the
-  same fuel and the same quotas. A token is an AST stored with the `storeProcedure` atom; it is a
-  string (`proc_…`), lives in this process's memory, and expires after an hour unless you pass
-  `ttl`.
+  same fuel and the same quotas. A token is an AST stored with the `storeProcedure` atom in the
+  host's procedure store (the `procedures` capability; without one, storing and running tokens are
+  refused). It is a string (`proc_…`), known only to the store that issued it, and expires after
+  the store's lifetime, an hour by default, or sooner if the agent passes a shorter `ttl`.
 - **Anything else (usually a name).** The VM calls the host's `agent` capability,
   `agent.run(agentId, input)`, and the host decides what to run and with what budget. That is a
   separate run.

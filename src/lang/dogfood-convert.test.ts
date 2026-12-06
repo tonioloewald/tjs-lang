@@ -288,8 +288,11 @@ const report = (label: string, st: Stage, total: number) => {
  *
  * Raised to 154 on 2026-12-04: `src/lang/ambient-names.ts` and `src/preview-loopback-host.test.ts`
  * (0.14.3 review, M1 and M4) joined the corpus and graduate. Promoted because the ratchet asked.
+ *
+ * Raised to 155 on 2026-12-06: `src/vm/procedure-store.ts` (#4897, the procedures capability)
+ * joined the corpus and graduates. Raised by hand: one file is under the ratchet's slack.
  */
-const GRADUATION_FLOOR = 154
+const GRADUATION_FLOOR = 155
 
 /** Improve by this much and the test asks for the floor to be raised. */
 const RATCHET_SLACK = 2

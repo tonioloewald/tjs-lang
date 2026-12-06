@@ -625,30 +625,41 @@ let out = runCode({ code, args: { n: 21 } }) // { d: 42 }
 
 | Atom                     | Inputs                | Returns | Fuel | Timeout | Effects | Needs | From AJS |
 | ------------------------ | --------------------- | ------- | ---- | ------- | ------- | ----- | -------- |
-| `storeProcedure`         | `ast, ttl?, maxSize?` | string  | 1    | 1 s     | io      | —     | call     |
-| `releaseProcedure`       | `token`               | boolean | 0.1  | 1 s     | io      | —     | call     |
-| `clearExpiredProcedures` | none                  | number  | 0.5  | 1 s     | io      | —     | call     |
+| `storeProcedure`         | `ast, ttl?, maxSize?` | string  | 1    | 1 s     | io      | `procedures` | call     |
+| `releaseProcedure`       | `token`               | boolean | 0.1  | 1 s     | io      | `procedures` | call     |
+| `clearExpiredProcedures` | none                  | number  | 0.5  | 1 s     | io      | `procedures` | call     |
 
-`storeProcedure({ ast })` saves an AST and returns a token (`proc_…`) that `agentRun` or the
-host's `vm.run(token, args)` can run later. The token expires after `ttl` milliseconds (default
-one hour), and an AST larger than `maxSize` bytes (default 100KB) is refused. The AST's format
-version (1 or 2, see Terms) is checked when it is stored, so an AST this VM cannot run is refused
-then rather than failing later for whoever runs the token. `releaseProcedure({ token })` deletes
-one and returns whether it existed; `clearExpiredProcedures()` deletes the expired ones and returns
-how many.
+`storeProcedure({ ast })` saves an AST in the host's procedure store and returns a token
+(`proc_…`) that `agentRun` or the host's `vm.run(token, args, { capabilities })` can run later.
+The AST's format version (1 or 2, see Terms) is checked when it is stored, so an AST this VM
+cannot run is refused then rather than failing later for whoever runs the token.
+`releaseProcedure({ token })` deletes one and returns whether it existed;
+`clearExpiredProcedures()` deletes the expired ones and returns how many.
 
-The procedure store belongs to the process, not the run: a token stays valid across runs until it
-expires or is released. For a host running untrusted agents, that has consequences:
+**The store is a capability** (0.14.4, #4897). The host passes one, and without it all three
+atoms, and any token, are refused with `Capability 'procedures' missing`:
 
-- The store is one map shared by every VM in the process. It is not scoped per run or per tenant:
-  any run that holds a token can run it. Tokens are random UUIDs, so they cannot be guessed, but
-  one that leaks to another tenant works there too.
-- An agent needs no capability to store a procedure, and nothing limits how many it stores beyond
-  its fuel and the per-AST size limit. Each stays in memory until it is released, or until it has
-expired and is cleared (by an attempt to run it, or by `clearExpiredProcedures`).
-- A host that does not want agents to store procedures can refuse the atom with
-  `quotas: { storeProcedure: 0 }`, which fails the call with `Quota exceeded for
-  'storeProcedure': 0 calls allowed`.
+```javascript
+import { AgentVM, createProcedureStore } from 'tjs-lang/vm-ast'
+const procedures = createProcedureStore({
+  maxEntries: 1000, // procedures held at once
+  maxBytes: 10 * 1024 * 1024, // bytes held at once, as JSON
+  maxAstBytes: 100 * 1024, // largest single AST
+  maxTtlMs: 60 * 60 * 1000, // longest lifetime
+}) // these are the defaults
+await vm.run(ast, args, { capabilities: { procedures } })
+```
+
+The ceilings are the host's. An agent's `ttl` and `maxSize` can only lower them: `ttl: 1e15`
+lives `maxTtlMs`, and `maxSize: 1e9` is still held to `maxAstBytes`. A store past `maxEntries` or
+`maxBytes` refuses the next `storeProcedure` (expired entries are dropped first). A token belongs
+to the store that issued it: another store, and so another tenant given its own, does not know
+it. A host can implement the `ProcedureStore` interface itself (`put`, `get`, `delete`,
+`sweep`, each of which may return a promise), for instance over Redis.
+
+Until 0.14.4 the store was one map for the whole process, written without a capability. The
+agent chose `maxSize` and `ttl`, so neither was a limit, and a token stored by one VM ran in every
+other. The Security entry in the CHANGELOG has the details.
 
 ```javascript
 // In the agent; `child` is an AST the host passed in the arguments

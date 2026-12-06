@@ -133,7 +133,8 @@ This file is a navigation index for AI agents. It does not contain the docs them
 - `src/cli/warnings.ts` — shared warning formatting for `tjs emit`/`run`/`convert`.
 - `src/cli/check-report.ts` — `tjs check`'s findings for one file as data (diagnostics with codes and lines, suppressions); rendered human or `--json`.
 - `src/vm/runtime.ts` — atom implementations, expression sandboxing, fuel charging, the capability-boundary membrane (builds its own copy: JSON data plus Date) (security-critical).
-- `src/vm/vm.ts` — `AgentVM` class.
+- `src/vm/vm.ts` — `AgentVM` class (`coreAtoms`: `'all'`, `'pure'`, or a list of core atoms).
+- `src/vm/procedure-store.ts` — the `procedures` capability: `ProcedureStore` and `createProcedureStore` (stored procedures live in a store the host passes, with its ceilings).
 - `src/vm/atoms/` — individual atom definitions; `batteries.ts` has LLM/vector/store atoms.
 - `src/builder.ts` — fluent `TypedBuilder` API for constructing AST without source.
 - `src/cli/tjs.ts` — CLI: `check`, `run`, `types`, `emit`, `convert`, `test`.

@@ -3,6 +3,7 @@ import {
   type RunResult,
   type RuntimeContext,
   coreAtoms,
+  EFFECTFUL_CORE_OPS,
   AgentError,
   isProcedureToken,
   resolveProcedureToken,
@@ -118,13 +119,67 @@ function countPaths(value: unknown, limit: number): number {
   return n
 }
 
+export interface AgentVMOptions {
+  /**
+   * Which core atoms this VM has (#4897). A host atom of the same name is added either way.
+   *   - `'all'` (the default): every core atom.
+   *   - `'pure'`: only the core atoms that touch no capability and have no effect outside the
+   *     run (none of `EFFECTFUL_CORE_OPS`: no fetch, store, LLM, sub-agents, procedures, code,
+   *     random, console, cache). A host that brings its own IO atoms starts here.
+   *   - a list of core atom names: exactly those. It must include `seq`, which every program
+   *     runs in.
+   * An atom the VM lacks is refused when a step reaches it: `Unknown Atom: <name>`.
+   */
+  coreAtoms?: 'all' | 'pure' | readonly string[]
+}
+
+/** The core atoms an {@link AgentVMOptions.coreAtoms} choice keeps; refuses a bad one where the VM is built. */
+function chooseCoreAtoms(choice: unknown): Record<string, Atom<any, any>> {
+  const all = coreAtoms as Record<string, Atom<any, any>>
+  if (choice === undefined || choice === 'all') return all
+  const effectful = new Set<string>(EFFECTFUL_CORE_OPS)
+  if (choice === 'pure')
+    return Object.fromEntries(
+      Object.entries(all).filter(([op]) => !effectful.has(op))
+    )
+  if (!Array.isArray(choice))
+    throw new Error(
+      `AgentVM: coreAtoms must be 'all', 'pure' or a list of core atom names, got ${typeof choice}`
+    )
+  const kept: Record<string, Atom<any, any>> = {}
+  for (const op of choice) {
+    if (
+      typeof op !== 'string' ||
+      !Object.prototype.hasOwnProperty.call(all, op)
+    )
+      throw new Error(
+        `AgentVM: coreAtoms names '${String(op)}', which is not a core atom`
+      )
+    kept[op] = all[op]
+  }
+  if (!kept.seq)
+    throw new Error(
+      "AgentVM: coreAtoms must include 'seq': every program runs in one"
+    )
+  return kept
+}
+
 export class AgentVM<M extends Record<string, Atom<any, any>>> {
+  /**
+   * The atoms this VM runs. Typed as every core atom plus the host's; with
+   * {@link AgentVMOptions.coreAtoms} some core atoms are absent at run time.
+   */
   readonly atoms: typeof coreAtoms & M
 
   private _defaultRunTimeout?: number
 
-  constructor(customAtoms: M = {} as M) {
-    this.atoms = { ...coreAtoms, ...customAtoms }
+  constructor(customAtoms: M = {} as M, options: AgentVMOptions = {}) {
+    if (options === null || typeof options !== 'object')
+      throw new Error('AgentVM: options must be an object')
+    this.atoms = {
+      ...chooseCoreAtoms(options.coreAtoms),
+      ...customAtoms,
+    } as typeof coreAtoms & M
     // Every static atom timeout is checked where the VM is BUILT. `defineAtom` checks its own,
     // but an atom object can be written by hand; checking here means a bad one fails at
     // construction — a configuration error, reported where it was made — rather than as a
@@ -253,8 +308,13 @@ export class AgentVM<M extends Record<string, Atom<any, any>>> {
     let ast: BaseNode
     if (typeof astOrToken === 'string') {
       if (isProcedureToken(astOrToken)) {
-        // Procedure token - lookup stored AST
-        ast = resolveProcedureToken(astOrToken) as BaseNode
+        // A procedure token resolves through the HOST's store, passed as a capability (#4897);
+        // with none it is refused. It used to read a process-wide map any guest could write.
+        ast = (await resolveProcedureToken(
+          admitted.capabilities,
+          astOrToken,
+          'vm.run'
+        )) as BaseNode
       } else {
         // AJS source code - transpile to AST
         const transpileImpl = getTranspiler()

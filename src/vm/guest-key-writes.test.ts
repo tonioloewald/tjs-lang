@@ -31,6 +31,10 @@ const ALLOWED: Record<string, string> = {
     "`op` is this atom's registered name, fixed when the HOST defined it",
   'runtime.ts › exec › ctx.quotaUsed[op]':
     "`op` is this atom's registered name, fixed when the HOST defined it",
+  'vm.ts › chooseCoreAtoms › Object.fromEntries':
+    "keys are coreAtoms' own names (filtered from Object.entries(coreAtoms)); the VM's constructor, never a guest",
+  'vm.ts › chooseCoreAtoms › kept[op]':
+    '`op` is a name the HOST listed in `coreAtoms`, refused unless it is an own property of coreAtoms (so never __proto__ or toString)',
   'admission.ts › admitRunOptions › out[name]':
     '`name` iterates RUN_OPTION_KINDS (host), and `out` is null-prototype',
   'runtime.ts › readArrayData › copy[i]':

@@ -9,6 +9,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- **The procedure store is a capability with the host's ceilings, and nothing else (BREAKING)**
+  (#4897, tosijs-platform's 0.7.0 review). `storeProcedure` wrote a module-level map that every
+  VM and run in the process shared, with no capability. The agent chose `maxSize`, so the 100 KB
+  limit was its own, and `ttl`, with no count or total limit. Measured on 0.14.3: with
+  `capabilities: {}`, one run spent 448 fuel to keep 2 MB for 31,746 years, outside
+  `maxHeapBytes` (which measures one run), and a different `AgentVM` ran that AST from its token.
+  Repeated runs grew the host's memory without bound. Now the host passes
+  `capabilities: { procedures: createProcedureStore({ maxEntries, maxBytes, maxAstBytes,
+  maxTtlMs }) }` (from `tjs-lang/vm` or `tjs-lang/vm-ast`). Without it, `storeProcedure`,
+  `releaseProcedure`, `clearExpiredProcedures`, `agentRun` with a `proc_…` token, and
+  `vm.run(token)` are refused with `Capability 'procedures' missing`. An agent's `ttl` and
+  `maxSize` can only lower the store's ceilings, and a token is known only to the store that
+  issued it. A host can implement `ProcedureStore` itself. Removed: the `procedureStore` export.
+  `resolveProcedureToken(capabilities, token, op)` is now async and takes the store's
+  capabilities. A host that used stored procedures passes a store. Affected: 0.2.0 to 0.14.3.
+
+### Added
+
+- **`new AgentVM(atoms, { coreAtoms })`** chooses which core atoms a VM has (#4897):
+  `'all'` (the default), `'pure'` (none that touch a capability or have an effect outside the
+  run, for a host that brings its own IO atoms), or a list of names, which must include `seq`. A
+  host atom of the same name is added either way. tosijs-platform shadowed every non-pure core
+  atom by hand to get this.
+
 ### Fixed
 
 - **An AJS array literal in an expression means what JavaScript means.** Inside a call's

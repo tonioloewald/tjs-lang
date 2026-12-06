@@ -57,6 +57,7 @@ import { FORBIDDEN_KEYS_SET } from '../forbidden-keys'
 // SLOT reads only (#3531): `unwrapBoxed` also sees through tosijs proxies with a property
 // GET, which runs a getter or Proxy trap. The VM's equality must run no host code.
 import { unwrapBoxedSlots as unwrapBoxedVM } from '../unwrap-boxed'
+import { isProcedureToken, type ProcedureStore } from './procedure-store'
 
 function eqValue(a: unknown, b: unknown): boolean {
   // Slot reads, not `.valueOf()` — a boxed subclass must not get to run guest-supplied
@@ -216,6 +217,13 @@ export interface Capabilities {
   agent?: {
     run: (agentId: string, input: any) => Promise<any>
   }
+  /**
+   * Where stored procedures live (#4897): `storeProcedure`, `releaseProcedure`,
+   * `clearExpiredProcedures`, and a `proc_…` token given to `agentRun` or `vm.run`. Without it
+   * all of these are refused. `createProcedureStore()` makes an in-memory one with the host's
+   * ceilings; a token belongs to the store that issued it.
+   */
+  procedures?: ProcedureStore
   xml?: {
     parse: (xml: string) => Promise<any>
   }
@@ -624,70 +632,59 @@ export interface RunResult {
 
 // --- Procedure Store ---
 
+// The store is a capability the host grants (#4897); `./procedure-store` has the in-memory one
+// and the interface a host's own implements.
+export * from './procedure-store'
+
 /**
- * Stored procedure entry with AST and expiry metadata
+ * The host's procedure store, or a refusal naming the capability. A guest with none can neither
+ * store nor resolve a procedure: there is no process-wide fallback, which is what let any guest
+ * keep memory for any VM in the process until 0.14.4.
  */
-export interface StoredProcedure {
-  ast: any
-  createdAt: number
-  expiresAt: number
+function procedureStoreOf(capabilities: unknown, op: string): ProcedureStore {
+  const store = (capabilities as any)?.procedures
+  if (
+    store &&
+    typeof store.put === 'function' &&
+    typeof store.get === 'function' &&
+    typeof store.delete === 'function' &&
+    typeof store.sweep === 'function'
+  )
+    return store
+  throw new Error(
+    `Capability 'procedures' missing: ${op} needs a procedure store. The host passes ` +
+      `capabilities: { procedures: createProcedureStore() } (from 'tjs-lang/vm')`
+  )
 }
 
 /**
- * Module-level procedure store. In production, replace with a proper cache.
- * Default TTL: 1 hour. Max AST size: 100KB.
+ * Resolve a procedure token to its AST, through the host's store.
+ * Throws when there is no store, or the token is unknown to it (never issued, expired, released,
+ * or issued by another store).
  */
-export const procedureStore = new Map<string, StoredProcedure>()
-
-/** Default TTL for stored procedures: 1 hour */
-export const DEFAULT_PROCEDURE_TTL = 60 * 60 * 1000
-
-/** Default max AST size: 100KB */
-export const DEFAULT_MAX_AST_SIZE = 100 * 1024
-
-/** Token prefix for identifying procedure tokens */
-export const PROCEDURE_TOKEN_PREFIX = 'proc_'
-
-/**
- * Check if a string is a procedure token
- */
-export function isProcedureToken(value: any): value is string {
-  return typeof value === 'string' && value.startsWith(PROCEDURE_TOKEN_PREFIX)
-}
-
-/**
- * Resolve a procedure token to its AST.
- * Returns the AST or throws an error if expired/not found.
- */
-export function resolveProcedureToken(token: string): any {
-  const entry = procedureStore.get(token)
-  if (!entry) {
-    throw new Error(`Procedure not found: ${token}`)
-  }
-  if (Date.now() > entry.expiresAt) {
-    procedureStore.delete(token) // Clean up expired entry
-    throw new Error(`Procedure expired: ${token}`)
-  }
+export async function resolveProcedureToken(
+  capabilities: unknown,
+  token: string,
+  op: string
+): Promise<any> {
+  const ast = await procedureStoreOf(capabilities, op).get(token)
+  if (ast === undefined || ast === null)
+    throw new Error(
+      `Procedure not found: ${token} (never stored here, released, or expired)`
+    )
   // BOUNDARY: a stored AST re-enters the system here, so the version gate applies. This is
   // how `agentRun` receives an AST — it resolves a token and hands the result to `seq`,
   // never passing through `AgentVM.run()`. See checkAstVersion in ./ast-version.
-  checkAstVersion(entry.ast, 'resolveProcedureToken')
-  return entry.ast
+  checkAstVersion(ast, 'resolveProcedureToken')
+  return ast
 }
 
-/**
- * Generate a unique procedure token
- */
-function generateProcedureToken(): string {
-  if (typeof crypto !== 'undefined' && crypto.randomUUID) {
-    return PROCEDURE_TOKEN_PREFIX + crypto.randomUUID()
-  }
-  // Fallback
-  return (
-    PROCEDURE_TOKEN_PREFIX +
-    Math.random().toString(36).slice(2) +
-    Date.now().toString(36)
-  )
+/** A guest's ttl or maxSize: a positive number, or absent. It can only lower the host's ceiling. */
+function procedureLimit(name: string, value: unknown): number | undefined {
+  if (value === undefined || value === null) return undefined
+  if (typeof value !== 'number' || !(value > 0))
+    throw new Error(`storeProcedure: ${name} must be a positive number`)
+  return value
 }
 
 // --- Security ---
@@ -7890,7 +7887,11 @@ export const agentRun = defineAtom(
     // Check if this is a procedure token
     if (isProcedureToken(resolvedId)) {
       // Resolve the token to AST and execute directly
-      const ast = resolveProcedureToken(resolvedId)
+      const ast = await resolveProcedureToken(
+        ctx.capabilities,
+        resolvedId,
+        'agentRun'
+      )
 
       // Execute the AST using the seq atom (recursive execution)
       // Create a child context with the input as args
@@ -8663,40 +8664,40 @@ export const storeProcedure = defineAtom(
   }),
   s.string,
   async ({ ast, ttl, maxSize }, ctx) => {
+    const store = procedureStoreOf(ctx.capabilities, 'storeProcedure')
     const resolvedAst = resolveValue(ast, ctx)
     // BOUNDARY: an AST arrives from outside and is PERSISTED here. Gating at storage rather
     // than only at execution is the point — storing an AST this build cannot run defers the
     // failure to whoever resolves the token later, which is someone who did not write it and
     // has no context for the error. Fail at the door instead.
     checkAstVersion(resolvedAst, 'storeProcedure')
-    const resolvedTtl = ttl ? resolveValue(ttl, ctx) : DEFAULT_PROCEDURE_TTL
-    const resolvedMaxSize = maxSize
-      ? resolveValue(maxSize, ctx)
-      : DEFAULT_MAX_AST_SIZE
+    // The guest's own limits: each may only LOWER the store's ceiling (until 0.14.4 the guest's
+    // maxSize WAS the limit, and its ttl was kept as given).
+    const ttlMs = procedureLimit('ttl', resolveValue(ttl, ctx))
+    const maxBytes = procedureLimit('maxSize', resolveValue(maxSize, ctx))
 
     // Validate AST has an op
     if (!resolvedAst || typeof resolvedAst !== 'object' || !resolvedAst.op) {
       throw new Error('Invalid AST: must be an object with an "op" property')
     }
 
-    // Check size
-    const astJson = stringifyInput(ctx, resolvedAst, 'storeProcedure')
-    if (astJson.length > resolvedMaxSize) {
-      throw new Error(
-        `AST too large: ${astJson.length} bytes exceeds limit of ${resolvedMaxSize} bytes. ` +
-          `Consider reducing AST size or using a shorter TTL.`
-      )
-    }
-
-    // Generate token and store
-    const token = generateProcedureToken()
-    const now = Date.now()
-    procedureStore.set(token, {
-      ast: resolvedAst,
-      createdAt: now,
-      expiresAt: now + resolvedTtl,
+    // Measured (and charged) here, so a host's store is told the size rather than trusted to
+    // measure it. The store applies its ceilings: size, count, bytes held, lifetime.
+    const bytes = stringifyInput(ctx, resolvedAst, 'storeProcedure').length
+    // unknown: the store is the host's, and a host store can return anything
+    const token: unknown = await store.put(resolvedAst, {
+      bytes,
+      ttlMs,
+      maxBytes,
     })
-
+    if (!isProcedureToken(token))
+      throw new Error(
+        `The procedure store returned ${
+          typeof token === 'string'
+            ? JSON.stringify(token.slice(0, 40))
+            : typeof token
+        }, not a 'proc_' token`
+      )
     return token
   },
   { docs: 'Store an AST and return a token for later execution', cost: 1 }
@@ -8707,8 +8708,8 @@ export const releaseProcedure = defineAtom(
   s.object({ token: s.string }),
   s.boolean,
   async ({ token }, ctx) => {
-    const resolvedToken = resolveValue(token, ctx)
-    return procedureStore.delete(resolvedToken)
+    const store = procedureStoreOf(ctx.capabilities, 'releaseProcedure')
+    return (await store.delete(resolveValue(token, ctx))) === true
   },
   { docs: 'Release a stored procedure by token', cost: 0.1 }
 )
@@ -8717,17 +8718,8 @@ export const clearExpiredProcedures = defineAtom(
   'clearExpiredProcedures',
   s.object({}),
   s.number,
-  async () => {
-    const now = Date.now()
-    let cleared = 0
-    for (const [token, entry] of procedureStore) {
-      if (now > entry.expiresAt) {
-        procedureStore.delete(token)
-        cleared++
-      }
-    }
-    return cleared
-  },
+  async (_input, ctx) =>
+    await procedureStoreOf(ctx.capabilities, 'clearExpiredProcedures').sweep(),
   { docs: 'Clear all expired procedures and return count', cost: 0.5 }
 )
 
