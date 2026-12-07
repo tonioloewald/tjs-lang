@@ -10762,7 +10762,7 @@ function transformVariableDeclaration(decl, ctx) {
   const opName = isConst ? "constSet" : "varSet";
   for (const declarator of decl.declarations) {
     if (declarator.id.type !== "Identifier") {
-      throw new TranspileError("Only simple variable names are supported", getLocation(declarator), ctx.source, ctx.filename);
+      throw new TranspileError(destructureMessage(declarator.id, declarator.init, `${decl.kind} `), getLocation(declarator), ctx.source, ctx.filename);
     }
     const name = declarator.id.name;
     if (declarator.init) {
@@ -10798,7 +10798,7 @@ function transformVarAsAssignment(decl, ctx) {
   const steps = [];
   for (const declarator of decl.declarations) {
     if (declarator.id.type !== "Identifier")
-      throw new TranspileError("Only simple variable names are supported", getLocation(declarator), ctx.source, ctx.filename);
+      throw new TranspileError(destructureMessage(declarator.id, declarator.init, "var "), getLocation(declarator), ctx.source, ctx.filename);
     if (!declarator.init)
       continue;
     const name = declarator.id.name;
@@ -10825,7 +10825,7 @@ function transformExpressionStatement(stmt, ctx) {
   if (expr.type === "UpdateExpression") {
     const up = expr;
     if (up.argument.type !== "Identifier")
-      throw new TranspileError(`'${up.operator}' is supported only on a simple variable`, getLocation(expr), ctx.source, ctx.filename);
+      throw new TranspileError(memberWriteMessage(`'${up.operator}' is supported only on a simple variable`, up.argument, `${renderForFix(up.argument)} ${up.operator[0]} 1`), getLocation(expr), ctx.source, ctx.filename);
     return transformAssignment({
       ...up,
       type: "AssignmentExpression",
@@ -10866,9 +10866,135 @@ function transformExpressionStatement(stmt, ctx) {
   });
   return null;
 }
+var FIX_RENDER_CHARS = 60;
+var FIX_MAX_DEPTH = 6;
+var FIX_MAX_LINES = 8;
+var FIX_MAX_CHARS = 400;
+function renderForFix(node, depth = 0) {
+  if (!node || depth > FIX_MAX_DEPTH)
+    return "…";
+  const out = renderNode(node, depth);
+  return out.length <= FIX_RENDER_CHARS ? out : "…";
+}
+function renderNode(node, depth) {
+  if (node.type === "Identifier")
+    return node.name;
+  if (node.type === "Literal")
+    return typeof node.raw === "string" && node.raw.length <= 40 ? node.raw : "…";
+  if (node.type === "MemberExpression") {
+    const obj = renderForFix(node.object, depth + 1);
+    if (obj === "…")
+      return "…";
+    if (!node.computed && node.property.type === "Identifier")
+      return `${obj}.${node.property.name}`;
+    return `${obj}[${renderForFix(node.property, depth + 1)}]`;
+  }
+  if (node.type === "ArrayExpression" && node.elements.length <= 4) {
+    const items = node.elements.map((e) => renderForFix(e, depth + 1));
+    return items.includes("…") ? "…" : `[${items.join(", ")}]`;
+  }
+  if (node.type === "CallExpression") {
+    const callee = renderForFix(node.callee, depth + 1);
+    return callee === "…" ? "…" : `${callee}(…)`;
+  }
+  return "…";
+}
+function memberWriteFix(left, value) {
+  const chain = [];
+  let node = left;
+  while (node.type === "MemberExpression") {
+    if (chain.length >= FIX_MAX_DEPTH)
+      return;
+    chain.push(node);
+    node = node.object;
+  }
+  chain.reverse();
+  if (node.type !== "Identifier")
+    return;
+  const plain = (m) => !m.computed && m.property.type === "Identifier";
+  if (!chain.slice(0, -1).every(plain))
+    return;
+  const last = chain[chain.length - 1];
+  const key = last.property;
+  const objectKey = (k) => (base) => `{ ...${base}, ${k}: ${value} }`;
+  const arrayAt = (i) => (base) => `${base}.with(${i}, ${value})`;
+  let leaf;
+  let altLeaf;
+  if (plain(last))
+    leaf = objectKey(key.name);
+  else if (key.type === "Literal" && typeof key.value === "string")
+    leaf = objectKey(/^[A-Za-z_$][\w$]*$/.test(key.value) ? key.value : JSON.stringify(key.value));
+  else if (key.type === "Literal" && Number.isInteger(key.value) && key.value >= 0)
+    leaf = arrayAt(String(key.value));
+  else {
+    const k = renderForFix(key);
+    leaf = (base) => `{ ...${base}, ...Object.fromEntries([[${k}, ${value}]]) }`;
+    altLeaf = arrayAt(k);
+  }
+  const build = (i, base, end) => {
+    if (i === chain.length - 1)
+      return end(base);
+    const name = chain[i].property.name;
+    return `{ ...${base}, ${name}: ${build(i + 1, `${base}.${name}`, end)} }`;
+  };
+  return {
+    fix: `${node.name} = ${build(0, node.name, leaf)}`,
+    alt: altLeaf && `${node.name} = ${build(0, node.name, altLeaf)}`
+  };
+}
+function memberWriteMessage(lead, left, value) {
+  const found = memberWriteFix(left, value);
+  if (!found || found.fix.length + (found.alt?.length ?? 0) > FIX_MAX_CHARS)
+    return `${lead}: AJS does not change a member in place. Build a new object or array and assign it to the variable.`;
+  return `${lead}: AJS does not change a member in place. Build a new value and assign it:
+  ${found.fix}` + (found.alt ? `
+or, for an array:
+  ${found.alt}` : "");
+}
+function destructureFix(pattern, init, kw) {
+  const rendered = renderForFix(init);
+  const direct = kw !== "" && rendered !== "…" && (init?.type === "Identifier" || init?.type === "MemberExpression");
+  let from = rendered;
+  const lines = [];
+  if (!direct) {
+    lines.push(`const value = ${rendered}`);
+    from = "value";
+  }
+  if (pattern.type === "ObjectPattern") {
+    if (pattern.properties.length > FIX_MAX_LINES)
+      return;
+    for (const p of pattern.properties) {
+      if (p.type !== "Property" || p.computed || p.key.type !== "Identifier" || p.value.type !== "Identifier")
+        return;
+      lines.push(`${kw}${p.value.name} = ${from}.${p.key.name}`);
+    }
+  } else if (pattern.type === "ArrayPattern") {
+    if (pattern.elements.length > FIX_MAX_LINES)
+      return;
+    if (pattern.elements.some((e) => e && e.type !== "Identifier"))
+      return;
+    pattern.elements.forEach((e, i) => {
+      if (e)
+        lines.push(`${kw}${e.name} = ${from}[${i}]`);
+    });
+  } else
+    return;
+  return lines.join(`
+`).length <= FIX_MAX_CHARS ? lines : undefined;
+}
+function destructureMessage(pattern, init, kw) {
+  const lines = destructureFix(pattern, init, kw);
+  return lines ? `AJS has no destructuring. Read each value on its own line:
+  ${lines.join(`
+  `)}` : `AJS has no destructuring. Read each value on its own line: ${kw}a = obj.a`;
+}
 function transformAssignment(expr, ctx) {
   if (expr.left.type !== "Identifier") {
-    throw new TranspileError("Only simple variable assignment is supported", getLocation(expr), ctx.source, ctx.filename);
+    const left = expr.left;
+    const isPattern = left.type === "ObjectPattern" || left.type === "ArrayPattern";
+    const op = expr.operator;
+    const value = op === "=" ? renderForFix(expr.right) : `${renderForFix(left)} ${op.slice(0, -1)} ${renderForFix(expr.right)}`;
+    throw new TranspileError(isPattern ? destructureMessage(left, expr.right, "") : memberWriteMessage("Only simple variable assignment is supported", left, value), getLocation(expr), ctx.source, ctx.filename);
   }
   const name = expr.left.name;
   for (let c = ctx;c; c = c.parent) {
@@ -10936,7 +11062,11 @@ function transformForOfStatement(stmt, ctx) {
     throw new TranspileError("for...of in AsyncJS needs `const` or `let`: `for (const x of items)`", getLocation(stmt.left), ctx.source, ctx.filename);
   const decl = stmt.left.declarations[0];
   if (decl.id.type !== "Identifier") {
-    throw new TranspileError("Only simple variable names are supported in for...of", getLocation(stmt.left), ctx.source, ctx.filename);
+    const lines = destructureFix(decl.id, { type: "Identifier", name: "item" }, "const ");
+    throw new TranspileError(lines ? `Only simple variable names are supported in for...of: AJS has no destructuring. ` + `Take the item, then read each value:
+  for (const item of ${renderForFix(stmt.right)}) {
+    ${lines.join(`
+    `)}` : "Only simple variable names are supported in for...of: AJS has no destructuring. " + "Take the item, then read each value: for (const item of items) { const a = item.a", getLocation(stmt.left), ctx.source, ctx.filename);
   }
   const varName = decl.id.name;
   const items = expressionToValue(stmt.right, ctx);
@@ -11360,6 +11490,11 @@ function ensureHelperTransformed(name, ctx, callSite) {
   return paramNames;
 }
 var CALLBACK_METHODS = new Set(["map", "filter", "find", "reduce"]);
+var CALLBACK_PLACEMENT = `A callback (=>) is allowed only as the argument of ${[
+  ...CALLBACK_METHODS
+].join(", ")}, as the whole right-hand side of a const or let:
+` + `  const out = xs.map((x) => x * 2)
+` + `sort takes no comparator. A function is not a value: to name logic, declare a helper function.`;
 function transformMethodCall(method, receiver, args, ctx, resultVar, isConst, location = { line: 0, column: 0 }) {
   refuseCallbackByName(method, args, ctx);
   switch (method) {
@@ -11519,6 +11654,7 @@ function refuseCallbackByName(method, args, ctx) {
   throw new TranspileError(`'${method}' takes its callback written in place, not passed by name. Write:
 ` + `  xs.${method}(${params} => ${call}${method === "reduce" ? ", initial" : ""})`, getLocation(args[0]), ctx.source, ctx.filename);
 }
+var HOLE = () => ({ $expr: "literal", value: undefined });
 function desugarSpread(expr) {
   const loc = { start: expr.start, end: expr.end };
   const id = (name) => ({ type: "Identifier", name, ...loc });
@@ -11535,7 +11671,20 @@ function desugarSpread(expr) {
   for (const item of items) {
     if (item && item.type === "SpreadElement") {
       flush();
-      args.push(item.argument);
+      args.push(isObject ? item.argument : {
+        type: "CallExpression",
+        callee: {
+          type: "MemberExpression",
+          object: item.argument,
+          property: id("flat"),
+          computed: false,
+          optional: false,
+          ...loc
+        },
+        arguments: [{ type: "Literal", value: 0, raw: "0", ...loc }],
+        optional: false,
+        ...loc
+      });
     } else {
       group.push(item);
     }
@@ -11658,9 +11807,11 @@ function expressionToExprNode(expr, ctx) {
     }
     case "ArrayExpression": {
       const arr = expr;
+      if (hasSpread(arr))
+        return expressionToExprNode(desugarSpread(arr), ctx);
       return {
         $expr: "array",
-        elements: arr.elements.filter((el) => el !== null).map((el) => expressionToExprNode(el, ctx))
+        elements: arr.elements.map((el) => el === null ? HOLE() : expressionToExprNode(el, ctx))
       };
     }
     case "ObjectExpression": {
@@ -11763,7 +11914,8 @@ function expressionToExprNode(expr, ctx) {
       return node;
     }
     default:
-      throw new TranspileError(`Unsupported expression type in condition: ${expr.type}`, getLocation(expr), ctx.source, ctx.filename);
+      throw new TranspileError(expr.type === "ArrowFunctionExpression" ? CALLBACK_PLACEMENT : expr.type === "SpreadElement" ? `Spread (...) in a call's arguments is not supported in AJS. Pass each value, ` + `or reduce over the array:
+  const top = xs.reduce((m, x) => Math.max(m, x), xs[0])` : `Unsupported expression in AsyncJS: ${expr.type}`, getLocation(expr), ctx.source, ctx.filename);
   }
 }
 function expressionToValue(expr, ctx) {
@@ -11806,7 +11958,7 @@ function expressionToValue(expr, ctx) {
       return expr.elements.map((el) => {
         if (el && el.type === "SpreadElement")
           rejectSpread(el);
-        return el ? expressionToValue(el, ctx) : null;
+        return el ? expressionToValue(el, ctx) : HOLE();
       });
     case "ObjectExpression": {
       if (expr.properties.some((p) => p.type === "Property" && ["$expr", "$kind"].includes(p.key.type === "Identifier" ? p.key.name : String(p.key.value))))
@@ -11837,7 +11989,7 @@ function expressionToValue(expr, ctx) {
       if (expr.type === "AwaitExpression")
         throw new TranspileError(AWAIT_REMEDY, getLocation(expr), ctx.source, ctx.filename);
       const hint = expr.type === "UpdateExpression" ? ` — use \`${expr.operator}\` as its own statement, or \`x = x + 1\`` : expr.type === "AssignmentExpression" ? " — assign in its own statement, then use the variable" : "";
-      throw new TranspileError(`Unsupported expression in AsyncJS: ${expr.type}${hint}`, getLocation(expr), ctx.source, ctx.filename);
+      throw new TranspileError(expr.type === "ArrowFunctionExpression" ? CALLBACK_PLACEMENT : `Unsupported expression in AsyncJS: ${expr.type}${hint}`, getLocation(expr), ctx.source, ctx.filename);
     }
   }
 }
@@ -12007,6 +12159,43 @@ function callsName(node, name) {
   }
   return false;
 }
+// node_modules/tjs-lang/src/vm/procedure-store.ts
+var PROCEDURE_TOKEN_PREFIX = "proc_";
+var DEFAULT_PROCEDURE_TTL = 60 * 60 * 1000;
+var DEFAULT_MAX_AST_SIZE = 100 * 1024;
+var MAX_PROCEDURE_TOKEN = 256;
+function isProcedureToken(value) {
+  return typeof value === "string" && value.startsWith(PROCEDURE_TOKEN_PREFIX);
+}
+
+// node_modules/tjs-lang/src/vm/deep-freeze.ts
+var DEEP_FROZEN = new WeakSet;
+function deepFreezeCount(value) {
+  if (value === null || typeof value !== "object" || DEEP_FROZEN.has(value))
+    return 0;
+  const seen = new Set;
+  const stack = [value];
+  while (stack.length) {
+    const v = stack.pop();
+    if (seen.has(v) || DEEP_FROZEN.has(v))
+      continue;
+    seen.add(v);
+    Object.freeze(v);
+    for (const key of Object.keys(v)) {
+      const child = v[key];
+      if (child !== null && typeof child === "object")
+        stack.push(child);
+    }
+  }
+  for (const v of seen)
+    DEEP_FROZEN.add(v);
+  return seen.size;
+}
+function deepFreeze(value) {
+  deepFreezeCount(value);
+  return value;
+}
+
 // node_modules/tjs-lang/src/vm/system-sources.ts
 var systemClock = Object.freeze({
   now: () => globalThis.Date.now()
@@ -12113,30 +12302,27 @@ function yieldToHost() {
   }
   return new Promise((resolve) => setTimeout(resolve, 0));
 }
-var procedureStore = new Map;
-var DEFAULT_PROCEDURE_TTL = 60 * 60 * 1000;
-var DEFAULT_MAX_AST_SIZE = 100 * 1024;
-var PROCEDURE_TOKEN_PREFIX = "proc_";
-function isProcedureToken(value) {
-  return typeof value === "string" && value.startsWith(PROCEDURE_TOKEN_PREFIX);
+function procedureStoreOf(capabilities, op) {
+  const store = capabilities?.procedures;
+  if (store && typeof store.put === "function" && typeof store.get === "function" && typeof store.delete === "function" && typeof store.sweep === "function")
+    return store;
+  throw new Error(`Capability 'procedures' missing: ${op} needs a procedure store. The host passes ` + `capabilities: { procedures: createProcedureStore() } (from 'tjs-lang/vm')`);
 }
-function resolveProcedureToken(token) {
-  const entry = procedureStore.get(token);
-  if (!entry) {
-    throw new Error(`Procedure not found: ${token}`);
-  }
-  if (Date.now() > entry.expiresAt) {
-    procedureStore.delete(token);
-    throw new Error(`Procedure expired: ${token}`);
-  }
-  checkAstVersion(entry.ast, "resolveProcedureToken");
-  return entry.ast;
+async function resolveProcedureToken(capabilities, token, op) {
+  if (token.length > MAX_PROCEDURE_TOKEN)
+    throw new Error(`Procedure not found: a token is at most ${MAX_PROCEDURE_TOKEN} characters, got ${token.length}`);
+  const ast = await procedureStoreOf(capabilities, op).get(token);
+  if (ast === undefined || ast === null)
+    throw new Error(`Procedure not found: ${token} (never stored here, released, or expired)`);
+  checkAstVersion(ast, "resolveProcedureToken");
+  return ast;
 }
-function generateProcedureToken() {
-  if (typeof crypto !== "undefined" && crypto.randomUUID) {
-    return PROCEDURE_TOKEN_PREFIX + crypto.randomUUID();
-  }
-  return PROCEDURE_TOKEN_PREFIX + Math.random().toString(36).slice(2) + Date.now().toString(36);
+function procedureLimit(name, value) {
+  if (value === undefined || value === null)
+    return;
+  if (typeof value !== "number" || !(value > 0))
+    throw new Error(`storeProcedure: ${name} must be a positive number`);
+  return value;
 }
 var FORBIDDEN_PROPERTIES = FORBIDDEN_KEYS_SET;
 var own = (obj, key) => obj != null && Object.prototype.hasOwnProperty.call(obj, key);
@@ -12727,17 +12913,39 @@ function resolveValue(val, ctx) {
       return val;
     return resolveName(val, ctx);
   }
-  if (val && typeof val === "object" && !Array.isArray(val) && val.constructor === Object) {
-    const result = {};
-    for (const key of Object.keys(val)) {
-      setGuestKey(result, key, resolveValue(val[key], ctx));
+  if (val && typeof val === "object") {
+    if (Array.isArray(val)) {
+      copyCharge(ctx, val.length, "resolve");
+      return val.map((item) => resolveValue(item, ctx));
     }
-    return result;
-  }
-  if (Array.isArray(val)) {
-    return val.map((item) => resolveValue(item, ctx));
+    const proto = Object.getPrototypeOf(val);
+    if (proto === Object.prototype || proto === null) {
+      const keys = Object.keys(val);
+      copyCharge(ctx, keys.length, "resolve");
+      const result = {};
+      for (const key of keys)
+        setGuestKey(result, key, resolveValue(ownDataValue(val, key), ctx));
+      return result;
+    }
+    return astData(val, ctx);
   }
   return val;
+}
+function copyCharge(ctx, slots, op) {
+  const bytes = 16 + slots * SLOT_BYTES;
+  if (ctx.heapAccount)
+    return allocate(ctx, bytes, op);
+  if (ctx.fuel) {
+    ctx.fuel.current -= bytes * FUEL_PER_ALLOCATED_BYTE;
+    if (ctx.fuel.current <= 0)
+      throw new AgentError("Out of Fuel", op);
+  }
+}
+function ownDataValue(v, key) {
+  const d = Object.getOwnPropertyDescriptor(v, key);
+  if (d && !("value" in d))
+    throw new AgentError(`An AST holds an accessor ('${key}'): only data can be copied`, "expr");
+  return d?.value;
 }
 function createBuiltinProxy(name, supported, alternatives) {
   return new Proxy(supported, {
@@ -12835,19 +13043,22 @@ var SET_METHODS = Object.assign(Object.create(null), {
   add(item) {
     const index = SET_INDEX.get(this);
     if (!index.has(item)) {
-      index.add(item);
       this.push(item);
+      index.add(item);
     }
     return this;
   },
   remove(item) {
-    if (SET_INDEX.get(this).delete(item))
+    const index = SET_INDEX.get(this);
+    if (index.has(item)) {
       this.splice(this.findIndex((x) => x === item || x !== x && item !== item), 1);
+      index.delete(item);
+    }
     return this;
   },
   clear() {
-    SET_INDEX.get(this).clear();
     this.length = 0;
+    SET_INDEX.get(this).clear();
     return this;
   },
   has(item) {
@@ -12980,14 +13191,6 @@ function intrinsicMethod(obj, method) {
   if (obj instanceof Date)
     return Date.prototype[method];
   return Object.prototype[method];
-}
-function deepFreeze(v) {
-  if (v && typeof v === "object") {
-    for (const x of Object.values(v))
-      deepFreeze(x);
-    Object.freeze(v);
-  }
-  return v;
 }
 var GUEST_SCHEMA = deepFreeze(Object.assign(Object.create(null), Object.fromEntries([
   "string",
@@ -13336,7 +13539,9 @@ var SIGS = {
     with: { args: ["num", "any"], bound: (r) => shallowBytes(r) + 64 },
     flat: {
       args: ["num?"],
-      bound: (r, _a, ctx) => {
+      bound: (r, a, ctx) => {
+        if (typeof a[0] === "number" && !(a[0] >= 1))
+          return shallowBytes(r) + 64;
         const t = treeBytes(ctx, r);
         return t.truncated ? Infinity : 16 + t.slots * SLOT_BYTES + 64;
       }
@@ -14496,12 +14701,51 @@ function guestValue(v) {
     throw new AgentError("A function or builtin namespace is not a value in AsyncJS: call it (e.g. Math.max(a, b), s.trim())", "expr");
   return v;
 }
+function astData(value, ctx) {
+  if (value === null || typeof value !== "object")
+    return value;
+  if (value instanceof Date) {
+    copyCharge(ctx, 1, "expr.literal");
+    return new Date(value.getTime());
+  }
+  if ((ctx.astVersion ?? AST_VERSION_LEGACY) >= 2)
+    throw new AgentError(`An AST holds ${Array.isArray(value) ? "an array" : Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null ? "an object" : "a non-data object"} as data where a value is evaluated: write it as an 'array' or 'object' node (the transpiler writes nothing else)`, "expr");
+  return copyAstData(value, ctx, new Set);
+}
+function copyAstData(v, ctx, ancestors) {
+  if (v === null || typeof v !== "object")
+    return v;
+  if (v instanceof Date) {
+    copyCharge(ctx, 1, "expr.literal");
+    return new Date(v.getTime());
+  }
+  if (ancestors.has(v))
+    throw new AgentError("An AST holds cyclic data: it cannot be copied", "expr");
+  ancestors.add(v);
+  try {
+    if (Array.isArray(v)) {
+      copyCharge(ctx, v.length, "expr.literal");
+      const out = [];
+      for (const x of v)
+        out.push(copyAstData(x, ctx, ancestors));
+      return out;
+    }
+    const keys = Object.keys(v);
+    copyCharge(ctx, keys.length, "expr.literal");
+    const out = {};
+    for (const k of keys)
+      setGuestKey(out, k, copyAstData(ownDataValue(v, k), ctx, ancestors));
+    return out;
+  } finally {
+    ancestors.delete(v);
+  }
+}
 function evaluateCallable(node, ctx) {
   if (node === null || node === undefined) {
     return node;
   }
   if (typeof node !== "object" || !("$expr" in node)) {
-    return node;
+    return astData(node, ctx);
   }
   if (ctx.fuel) {
     ctx.fuel.current -= EXPR_FUEL_COST;
@@ -14511,7 +14755,7 @@ function evaluateCallable(node, ctx) {
   }
   switch (node.$expr) {
     case "literal":
-      return node.value;
+      return astData(node.value, ctx);
     case "ident": {
       if (scopeHas(ctx.state, node.name)) {
         return ctx.state[node.name];
@@ -16009,7 +16253,7 @@ var agentRun = defineAtom("agentRun", Ue.object({ agentId: Ue.any, input: Ue.any
       setGuestKey(resolvedInput, k, rawInput[k]);
   }
   if (isProcedureToken(resolvedId)) {
-    const ast = resolveProcedureToken(resolvedId);
+    const ast = await resolveProcedureToken(ctx.capabilities, resolvedId, "agentRun");
     const childCtx = {
       ...ctx,
       args: resolvedInput,
@@ -16344,41 +16588,32 @@ var storeProcedure = defineAtom("storeProcedure", Ue.object({
   ttl: Ue.number.optional,
   maxSize: Ue.number.optional
 }), Ue.string, async ({ ast, ttl, maxSize }, ctx) => {
+  const store = procedureStoreOf(ctx.capabilities, "storeProcedure");
   const resolvedAst = resolveValue(ast, ctx);
   checkAstVersion(resolvedAst, "storeProcedure");
-  const resolvedTtl = ttl ? resolveValue(ttl, ctx) : DEFAULT_PROCEDURE_TTL;
-  const resolvedMaxSize = maxSize ? resolveValue(maxSize, ctx) : DEFAULT_MAX_AST_SIZE;
+  const ttlMs = procedureLimit("ttl", resolveValue(ttl, ctx));
+  const maxBytes = procedureLimit("maxSize", resolveValue(maxSize, ctx));
   if (!resolvedAst || typeof resolvedAst !== "object" || !resolvedAst.op) {
     throw new Error('Invalid AST: must be an object with an "op" property');
   }
-  const astJson = stringifyInput(ctx, resolvedAst, "storeProcedure");
-  if (astJson.length > resolvedMaxSize) {
-    throw new Error(`AST too large: ${astJson.length} bytes exceeds limit of ${resolvedMaxSize} bytes. ` + `Consider reducing AST size or using a shorter TTL.`);
-  }
-  const token = generateProcedureToken();
-  const now = Date.now();
-  procedureStore.set(token, {
-    ast: resolvedAst,
-    createdAt: now,
-    expiresAt: now + resolvedTtl
+  const bytes = stringifyInput(ctx, resolvedAst, "storeProcedure").length;
+  const token = await store.put(resolvedAst, {
+    bytes,
+    ttlMs,
+    maxBytes
   });
+  if (!isProcedureToken(token) || token.length > MAX_PROCEDURE_TOKEN)
+    throw new Error(`The procedure store returned ${typeof token === "string" ? JSON.stringify(token.slice(0, 40)) : typeof token}, not a 'proc_' token of at most ${MAX_PROCEDURE_TOKEN} characters`);
   return token;
 }, { docs: "Store an AST and return a token for later execution", cost: 1 });
 var releaseProcedure = defineAtom("releaseProcedure", Ue.object({ token: Ue.string }), Ue.boolean, async ({ token }, ctx) => {
-  const resolvedToken = resolveValue(token, ctx);
-  return procedureStore.delete(resolvedToken);
+  const store = procedureStoreOf(ctx.capabilities, "releaseProcedure");
+  const t = resolveValue(token, ctx);
+  if (!isProcedureToken(t) || t.length > MAX_PROCEDURE_TOKEN)
+    return false;
+  return await store.delete(t) === true;
 }, { docs: "Release a stored procedure by token", cost: 0.1 });
-var clearExpiredProcedures = defineAtom("clearExpiredProcedures", Ue.object({}), Ue.number, async () => {
-  const now = Date.now();
-  let cleared = 0;
-  for (const [token, entry] of procedureStore) {
-    if (now > entry.expiresAt) {
-      procedureStore.delete(token);
-      cleared++;
-    }
-  }
-  return cleared;
-}, { docs: "Clear all expired procedures and return count", cost: 0.5 });
+var clearExpiredProcedures = defineAtom("clearExpiredProcedures", Ue.object({}), Ue.number, async (_input, ctx) => await procedureStoreOf(ctx.capabilities, "clearExpiredProcedures").sweep(), { docs: "Clear all expired procedures and return count", cost: 0.5 });
 var coreAtoms = {
   seq,
   evaluate,
@@ -16854,12 +17089,36 @@ function countPaths(value, limit) {
   }
   return n;
 }
+function chooseCoreAtoms(choice) {
+  const all = coreAtoms;
+  if (choice === undefined || choice === "all")
+    return all;
+  const effectful = new Set(EFFECTFUL_CORE_OPS);
+  if (choice === "pure")
+    return Object.fromEntries(Object.entries(all).filter(([op]) => !effectful.has(op)));
+  if (!Array.isArray(choice))
+    throw new Error(`AgentVM: coreAtoms must be 'all', 'pure' or a list of core atom names, got ${typeof choice}`);
+  const kept = {};
+  for (const op of choice) {
+    if (typeof op !== "string" || !Object.prototype.hasOwnProperty.call(all, op))
+      throw new Error(`AgentVM: coreAtoms names '${String(op)}', which is not a core atom`);
+    kept[op] = all[op];
+  }
+  if (!kept.seq)
+    throw new Error("AgentVM: coreAtoms must include 'seq': every program runs in one");
+  return kept;
+}
 
 class AgentVM {
   atoms;
   _defaultRunTimeout;
-  constructor(customAtoms = {}) {
-    this.atoms = { ...coreAtoms, ...customAtoms };
+  constructor(customAtoms = {}, options = {}) {
+    if (options === null || typeof options !== "object")
+      throw new Error("AgentVM: options must be an object");
+    this.atoms = {
+      ...chooseCoreAtoms(options.coreAtoms),
+      ...customAtoms
+    };
     for (const atom of Object.values(this.atoms)) {
       const raw = atom.timeoutMs;
       if (typeof raw !== "function")
@@ -16928,7 +17187,7 @@ class AgentVM {
     let ast;
     if (typeof astOrToken === "string") {
       if (isProcedureToken(astOrToken)) {
-        ast = resolveProcedureToken(astOrToken);
+        ast = await resolveProcedureToken(admitted.capabilities, astOrToken, "vm.run");
       } else {
         const transpileImpl = getTranspiler();
         if (!transpileImpl)
@@ -17330,7 +17589,7 @@ import { onRequest } from "firebase-functions/v2/https";
 import { onCall as onCall2, HttpsError as HttpsError2 } from "firebase-functions/v2/https";
 
 // src/version.js
-var TJS_LANG_VERSION = "0.14.3";
+var TJS_LANG_VERSION = "0.14.4";
 
 // src/index.js
 import { initializeApp } from "firebase-admin/app";

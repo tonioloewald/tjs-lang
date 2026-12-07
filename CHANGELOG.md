@@ -47,7 +47,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Security
 
 - **The procedure store is a capability with the host's ceilings, and nothing else (BREAKING)**
-  (#4897, tosijs-platform's 0.7.0 review). `storeProcedure` wrote a module-level map that every
+  (#4897, tosijs-platform's 0.7.0 review; advisory GHSA-vm9v-hwwm-chh9). `storeProcedure` wrote a module-level map that every
   VM and run in the process shared, with no capability. The agent chose `maxSize`, so the 100 KB
   limit was its own, and `ttl`, with no count or total limit. Measured on 0.14.3: with
   `capabilities: {}`, one run spent 448 fuel to keep 2 MB for 31,746 years, outside
