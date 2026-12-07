@@ -29,7 +29,8 @@ const NO_GUEST_EGRESS: Record<string, string> = {
     'hands the code capability only `admitSource(...)`, a string the VM has already admitted; its `args` go to a CHILD run inside the VM, never to the host',
   memoize:
     'its cache is `ctx.memo`, a Map inside the VM; it calls no capability',
-  random: 'calls no capability; reads the host RNG with numbers it validates',
+  random:
+    "calls no capability; reads the run's random source with a format, numbers and a length it validates and charges first",
   uuid: 'takes no input and calls no capability',
   clearExpiredProcedures:
     "takes no input; asks the host's procedure store to sweep, handing it nothing",

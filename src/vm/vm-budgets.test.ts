@@ -345,6 +345,28 @@ describe('I1: nothing allocates before it is charged (through transpile())', () 
     expect(process.memoryUsage().rss - before).toBeLessThan(100 * 1024 * 1024)
   })
 
+  it('random base36 is refused before it builds a string longer than an id', async () => {
+    // A default Eval grants a random source. The string was built to any requested length,
+    // then charged: 5M characters cost +317 MB for 5 fuel.
+    const { Eval } = await import('../lang/eval')
+    const before = process.memoryUsage().rss
+    for (const length of [5_000_000, 1.5, -1, 1025]) {
+      const r: any = await Eval({
+        code: `return random({ format: 'base36', length: ${length} })`,
+        fuel: 1000,
+      })
+      expect(String(r.error?.message)).toMatch(
+        /length must be a whole number from 0 to 1024/
+      )
+    }
+    expect(process.memoryUsage().rss - before).toBeLessThan(100 * 1024 * 1024)
+    const ok: any = await Eval({
+      code: `return random({ format: 'base36', length: 12 })`,
+      fuel: 1000,
+    })
+    expect(ok.result).toMatch(/^[0-9a-z]{12}$/)
+  })
+
   it('an ordinary program is not refused', async () => {
     const r = await tiny(
       `function f() { let a = Array.from({ length: 100 }); let s = 'ab'.repeat(50).padStart(120, '-'); return { n: a.length, s } }`,
@@ -408,7 +430,8 @@ describe('every atom has an allocation story (a RATCHET: a new atom must add one
     transpileCode: 'an AST from a capped source (maxSourceBytes)',
     memoize: 'stores a result (I2, charged as an insertion)',
     cache: 'membrane (a store capability); its body is a sub-program',
-    random: 'a number',
+    random:
+      'gated: a number, or a base36 string of at most MAX_RANDOM_LENGTH, allocated first',
     uuid: 'a fixed-length string',
     hash: 'a fixed-length digest',
     consoleLog: 'host output; nothing retained',

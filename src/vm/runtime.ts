@@ -8579,6 +8579,9 @@ const cacheNow = (ctx: RuntimeContext): number =>
     : Date.now()
 
 // 13. Utils
+/** Longest string `random({ format: 'base36' })` draws: an id, not a buffer. */
+export const MAX_RANDOM_LENGTH = 1024
+
 export const random = defineAtom(
   'random',
   s.object({
@@ -8593,9 +8596,29 @@ export const random = defineAtom(
     const len = resolveValue(length, ctx) ?? 10
     const mn = resolveValue(min, ctx) ?? 0
     const mx = resolveValue(max, ctx) ?? 1
+    if (f !== 'float' && f !== 'integer' && f !== 'base36')
+      throw new Error(
+        `random: format must be 'float', 'integer' or 'base36', got ${JSON.stringify(
+          String(f).slice(0, 40)
+        )}`
+      )
+    if (typeof mn !== 'number' || typeof mx !== 'number')
+      throw new Error('random: min and max must be numbers')
 
     // The host's random source, never the host's own RNG (#4091).
     if (f === 'base36') {
+      // A small whole number, checked and charged before any character is drawn: the loop
+      // used to build whatever length was asked, before any charge.
+      if (
+        typeof len !== 'number' ||
+        !Number.isInteger(len) ||
+        len < 0 ||
+        len > MAX_RANDOM_LENGTH
+      )
+        throw new Error(
+          `random: length must be a whole number from 0 to ${MAX_RANDOM_LENGTH}`
+        )
+      allocate(ctx, len * 2 + 16, 'random')
       const chars = '0123456789abcdefghijklmnopqrstuvwxyz'
       let result = ''
       for (let i = 0; i < len; i++)
