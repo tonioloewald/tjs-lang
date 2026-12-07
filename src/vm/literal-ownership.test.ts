@@ -79,9 +79,11 @@ describe("a literal's value is not frozen: it may be the guest's or the host's (
   })
 })
 
-describe('a Set whose array cannot be written keeps its index in step', () => {
-  it('a failed add, remove or clear changes neither the array nor the index', async () => {
-    // A pure host atom receives the live value; freezing it stands in for any route that might.
+describe('a host atom cannot change a guest Set: it receives a copy (0.14.5, M1)', () => {
+  it('freezing what it received leaves the guest Set working', async () => {
+    // Until 0.14.5 a pure host atom received the LIVE value, so freezing it made the Set's
+    // array unwritable (the Set kept its index in step, which this row pinned). A custom atom
+    // is host code whatever its tag, and now receives a copy: nothing it does reaches the Set.
     const freezeIt = defineAtom(
       'freezeIt',
       s.object({ v: s.any }),
@@ -106,7 +108,8 @@ describe('a Set whose array cannot be written keeps its index in step', () => {
     )
     const r = await vm.run(ast, {})
     expect(r.error?.message).toBeUndefined()
-    expect(r.result).toEqual({ size: 2, has3: false, has1: true })
+    // add(3), remove(1) and clear() all took effect
+    expect(r.result).toEqual({ size: 0, has3: false, has1: false })
   })
 })
 

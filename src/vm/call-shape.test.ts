@@ -114,17 +114,30 @@ for (const [label, VM] of [
     })
 
     // hand-built: in the AST every input is named, and `args` is just a name (it is how the
-    // emitter encodes Error('x') and a local call). The VM does not police call syntax.
-    it('runs: a persisted `args: []` from an empty call (hand-built, rc.1 emitter)', async () => {
+    // emitter encodes Error('x') and a local call). The VM does not police call syntax: the
+    // atom's DECLARED CONTRACT decides what crosses to host code, the same for a pure atom as
+    // for an io one (0.14.5, M1: a custom atom is host code whatever its tag). A persisted
+    // `args: []` runs where the contract admits an `args`, and is refused where it does not.
+    it('runs: a persisted `args: []` from an empty call, where the contract admits it (hand-built, rc.1 emitter)', async () => {
       const r = await run({
+        op: 'seq',
+        steps: [
+          { op: 'loose', args: [], result: 'v' },
+          { op: 'return', value: { v: 'v' } },
+        ],
+      })
+      expect(r.error).toBeUndefined()
+      expect(r.result).toEqual({ v: [] })
+      const refused = await run({
         op: 'seq',
         steps: [
           { op: 'greet', args: [], result: 'v' },
           { op: 'return', value: { v: 'v' } },
         ],
       })
-      expect(r.error).toBeUndefined()
-      expect(r.result).toEqual({ v: 'hi you' })
+      expect(String(refused.error?.message)).toMatch(
+        /'greet': its input does not have the shape the atom declares/
+      )
     })
   })
 
@@ -184,8 +197,25 @@ describe("the transpiler checks an atom call against the atom's declared inputs"
   for (const [label, VM] of [
     ['vm', AgentVM],
     ['vm-ast', AstVM],
-  ] as const)
+  ] as const) {
     it(`${label}: a hand-built step with an undeclared input runs as written`, async () => {
+      // a core atom: the VM's own code, which reads the inputs it knows
+      const r = await new (VM as any)(atoms).run(
+        {
+          op: 'seq',
+          steps: [
+            { op: 'varSet', key: 'v', value: 'hi you', nam: 'x' },
+            { op: 'return', value: { v: 'v' } },
+          ],
+        },
+        {},
+        { fuel: 100 }
+      )
+      expect(r.error).toBeUndefined()
+      expect(r.result).toEqual({ v: 'hi you' })
+    })
+    it(`${label}: ...and a host atom's declared contract decides what crosses to it`, async () => {
+      // host code, pure or io: the boundary validates against the schema it declared (M1)
       const r = await new (VM as any)(atoms).run(
         {
           op: 'seq',
@@ -197,9 +227,11 @@ describe("the transpiler checks an atom call against the atom's declared inputs"
         {},
         { fuel: 100 }
       )
-      expect(r.error).toBeUndefined()
-      expect(r.result).toEqual({ v: 'hi you' })
+      expect(String(r.error?.message)).toMatch(
+        /'greet': its input does not have the shape the atom declares/
+      )
     })
+  }
 })
 
 describe('every entry point that holds a VM checks against THAT VM’s atoms (twenty-third re-review)', () => {

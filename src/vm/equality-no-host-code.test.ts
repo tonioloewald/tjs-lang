@@ -75,7 +75,9 @@ describe('VM equality runs no host code on what it compares', () => {
       return { same: b == 'x' }
     }`)
     const r: any = await new AgentVM({ boxed }).run(ast2, {})
-    expect(r.error?.message).toMatch(/not guest data/)
+    expect(r.error?.message).toMatch(
+      /Capability boundary rejected the return of 'boxed'/
+    )
     void ast
   })
 })

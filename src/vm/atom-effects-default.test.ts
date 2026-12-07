@@ -94,10 +94,12 @@ describe('the default has its CONSEQUENCE at the boundary', () => {
     expect(result.result.out.rows).not.toBe(host.rows)
   })
 
-  it('and an atom that opts OUT is not membraned — the tag is what decides', async () => {
-    // The control, and the reason the two tests above prove something. Same return, same
-    // path, opposite tag: identity survives. If this ever starts cloning too, the membrane
-    // has stopped reading `effects` and the assertions above would pass vacuously.
+  it('and an atom that opts OUT of io is membraned too: host code is host code (0.14.5, M1)', async () => {
+    // Until 0.14.5 this was the control, asserting identity SURVIVED for a custom pure atom:
+    // which was the hole. A guest held the host's object, pushed into a host constant other
+    // runs saw, and a reactive Proxy ran host getters on its reads. What decides is now whether
+    // the atom is the VM's own (a core atom) or the host's; the tag decides predicate
+    // eligibility, not the boundary.
     const host = { rows: [{ id: 1 }] }
     const atom = defineAtom(
       'localCalc',
@@ -108,7 +110,9 @@ describe('the default has its CONSEQUENCE at the boundary', () => {
     )
     const result = await runAtom(atom, 'localCalc')
     expect(result.error).toBeUndefined()
-    expect(result.result.out).toBe(host)
+    expect(result.result.out).toEqual(host)
+    expect(result.result.out).not.toBe(host)
+    expect(result.result.out.rows).not.toBe(host.rows)
   })
 })
 

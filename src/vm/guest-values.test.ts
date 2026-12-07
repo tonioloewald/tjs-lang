@@ -306,7 +306,9 @@ describe('round 12: the domain is checked where values ENTER guest state (sixtee
       {},
       { fuel: 1000 }
     )
-    expect(r.error?.message ?? 'admitted').toMatch(/not a value/)
+    expect(r.error?.message ?? 'admitted').toMatch(
+      /Capability boundary rejected the return of 'leak'/
+    )
     expect(received.length).toBe(0)
   })
 

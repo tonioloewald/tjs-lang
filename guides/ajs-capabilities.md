@@ -481,7 +481,7 @@ const atom = defineAtom(
 | --------------- | -------- | ---------------------------------------------------------------------------------------------------------- |
 | `cost`          | `1`      | Fuel charged per call. A number, or `(input, ctx) => number` computed from the resolved input.             |
 | `timeoutMs`     | `1000`   | Wall-clock limit per call, in milliseconds. `0` means none. Core atoms set their own (`httpFetch` 30 s, `llmPredict` 120 s), and a host can override any atom's per run with `timeoutOverrides`. |
-| `effects`       | `'io'`   | `'io'` puts the atom's inputs and return through the boundary. `'pure'` opts out.                          |
+| `effects`       | `'io'`   | `'pure'` lets verified predicates call it. Either way its inputs and return cross the boundary as copies.    |
 | `resolveInputs` | `true`   | The VM evaluates the agent's inputs to values before calling you. `false` for atoms that take steps.       |
 | `docs`          | `''`     | A description, shown by `vm.getTools()` and in tooling.                                                    |
 
@@ -547,14 +547,15 @@ way, because a synchronous match cannot be interrupted by a timeout. (The `patte
 atom schemas, below, is about regexes the VM itself would run during validation.)
 
 Mark an atom `'pure'` only when all three hold: it reads no capability, it gives the same output
-for the same input, and it has no side effects. Two things depend on the tag:
+for the same input, and it has no side effects. What depends on the tag:
 
-- **The boundary.** A pure atom's return is not copied. That is right for a value computed from
-  data already inside the run, and wrong for anything from outside: a "pure" atom that returns a
-  `Map` puts that `Map` into the agent's state and the run's result, without the shape and size
-  checks the boundary would have made. Leave a host-data atom on the `'io'` default.
 - **Predicates.** A verified predicate may call only pure atoms, so an IO atom tagged pure would
   let an impure predicate pass as verified.
+- **Not the boundary.** Your atom is host code either way, so its inputs and its return cross
+  the boundary as copies, checked against the schemas it declares (a pure atom may omit its input
+  schema). Until 0.14.5 a pure atom's return was checked but not copied, so an agent could hold
+  your object itself: push into a constant every later run saw, or read a reactive proxy whose
+  getters then ran on each read.
 
 > Verified predicates are small pure functions that `tjs-lang/lang` certifies and compiles to
 > native JavaScript, for uses such as `storeQueryWhere` filters. The verifier reads atom tags

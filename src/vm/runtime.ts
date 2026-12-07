@@ -5717,54 +5717,6 @@ function settledNow(p: Promise<unknown>): Promise<boolean> {
 }
 
 /** Ends the run with `error` (the first halt wins) and returns it to be thrown. */
-/**
- * Why a custom 'pure' atom's return is not guest data, or undefined when it is (#3991). The
- * membrane's own rules (`admitKind`), as a CHECK, no copy: primitives, arrays, plain objects and an
- * exact Date; own DATA properties only (a getter is host code, never run). Charged per node like a
- * validation, so a huge return costs fuel rather than time for free.
- */
-function pureReturnRefusal(
-  ctx: RuntimeContext,
-  op: string,
-  value: unknown
-): string | undefined {
-  const seen = new Set<object>()
-  const stack: unknown[] = [value]
-  while (stack.length) {
-    const v = stack.pop()
-    if (ctx.fuel && (ctx.fuel.current -= VALIDATION_FUEL_PER_STEP) <= 0)
-      throw new AgentError('Out of Fuel', op)
-    if (
-      v === null ||
-      v === undefined ||
-      typeof v === 'string' ||
-      typeof v === 'number' ||
-      typeof v === 'boolean'
-    )
-      continue
-    if (typeof v !== 'object')
-      return typeof v === 'function'
-        ? 'a function, which is not a value in AJS'
-        : `a ${typeof v}`
-    if (seen.has(v)) continue
-    seen.add(v)
-    const kind = admitKind(v)
-    if (kind.kind === 'refused') return kind.reason
-    if (kind.kind === 'date') continue
-    for (const [key, d] of Object.entries(
-      Object.getOwnPropertyDescriptors(v)
-    )) {
-      if (!('value' in d)) return 'an accessor property (a getter or setter)'
-      // The membrane refuses this key inbound; a pure atom's return skipped the membrane, so a
-      // host `JSON.parse` of guest text put an own `__proto__` key into the host's result, and a
-      // naive merge replaced the target's prototype (0.14.0 final review B1, the #4099 class).
-      if (key === '__proto__')
-        return "an object with an own '__proto__' key, which would replace the prototype of anything it is merged into"
-      stack.push(d.value)
-    }
-  }
-  return undefined
-}
 
 function haltRun(ctx: RuntimeContext, error: AgentError): AgentError {
   if (ctx.halt && !ctx.halt.error) ctx.halt.error = error
@@ -5777,16 +5729,38 @@ function haltRun(ctx: RuntimeContext, error: AgentError): AgentError {
  * are not copied: their inputs never leave the VM. Terse on purpose: the transpiler is the
  * friendly layer.
  */
+/**
+ * A core atom: the VM's own code, operating on data already inside it. Every other atom is host
+ * code, whatever its `effects` tag, and crosses the membrane both ways (0.14.4 security review
+ * M1): a custom `pure` atom's return was CHECKED, not copied, so a guest aliased host state
+ * through it (pushed into a host constant other runs saw, mutated a host Date), and a reactive
+ * Proxy passed the check and ran host getters on later guest reads; its inputs reached host code
+ * by reference. `pure` means deterministic and predicate-eligible, not "inside the VM".
+ */
+function isCoreAtom(op: string, atom: AtomDef): boolean {
+  return (
+    Object.prototype.hasOwnProperty.call(coreAtoms, op) &&
+    (coreAtoms as Record<string, unknown>)[op] === atom
+  )
+}
+
+/** A custom pure atom's admitted input schema, if it declares one (it may omit it). */
+function pureInputSchemaOf(atom: AtomDef, op: string): unknown {
+  if (IO_SCHEMAS.has(atom)) return IO_SCHEMAS.get(atom)
+  return atom.inputSchema == null ? undefined : ioSchemaOf(atom, op)
+}
+
 function egressInput(
   atom: AtomDef,
   resolved: any,
   ctx: RuntimeContext,
   op: string
 ): any {
-  if (atom.effects !== 'io') return resolved
-  const schema = ioSchemaOf(atom, op)
+  if (atom.effects !== 'io' && isCoreAtom(op, atom)) return resolved
+  const schema =
+    atom.effects === 'io' ? ioSchemaOf(atom, op) : pureInputSchemaOf(atom, op)
   const copy = egressValue(ctx, op, withoutControlKeys(resolved))
-  if (!validate(copy, schema as any))
+  if (schema !== undefined && !validate(copy, schema as any))
     throw haltRun(
       ctx,
       new AgentError(
@@ -6019,8 +5993,12 @@ export function defineAtom<I extends Record<string, any>, O = any>(
     timeoutMs,
     1000
   ) as number
+  // A pure atom may omit its input schema; one it declares is admitted like an IO atom's, since
+  // its calls are validated against it too (M1, see isCoreAtom).
   const admittedSchema =
-    effects === 'io' ? admitIoInputSchema(op, inputSchema) : undefined
+    effects === 'io' || inputSchema != null
+      ? admitIoInputSchema(op, inputSchema)
+      : undefined
   const admittedOutput = admitIoInputSchema(op, outputSchema, 'output') ?? null
 
   const exec: AtomExec = async (step: any, ctx: RuntimeContext) => {
@@ -6230,41 +6208,27 @@ export function defineAtom<I extends Record<string, any>, O = any>(
           // the VM and need no crossing. See membraneValue.
           // Read atom.effects (not the captured `effects` default): io tagging is
           // applied post-construction via EFFECTFUL_CORE_OPS, mutating atom.effects.
-          if (atom.effects === 'io' && result !== undefined)
+          // Capability-boundary membrane: the return of host code (an io atom, or any atom that is
+          // not a core atom, whatever its tag; see isCoreAtom) is host data crossing into guest
+          // state. Copied as pure data (refusing functions, accessors, live host objects and
+          // oversized payloads), so the guest can neither reach a host reference nor share a
+          // mutable object with the host. Core pure atoms operate on data already inside the VM.
+          // Read atom.effects (not the captured `effects` default): io tagging is applied
+          // post-construction via EFFECTFUL_CORE_OPS, mutating atom.effects.
+          const core = isCoreAtom(op, atom as AtomDef)
+          if ((atom.effects === 'io' || !core) && result !== undefined)
             result = ingressValue(ctx, op, result, outputSchemaOrHalt(ctx, op))
-          // A CUSTOM atom tagged 'pure' skips the membrane, so its return is CHECKED here: guest
-          // data only (#3991). A host's mistake would otherwise put a live Map or class instance
-          // into guest state. Core atoms are exempt: they operate on data already inside the VM.
-          // Non-data is a host bug at the boundary, so it ends the run.
-          else if (
-            result !== undefined &&
-            (coreAtoms as Record<string, unknown>)[op] !== atom
-          ) {
-            const why = pureReturnRefusal(ctx, op, result)
-            if (why) {
-              ctx.error = haltRun(
-                ctx,
-                new AgentError(
-                  `'${op}' is tagged pure but returned something that is not guest data: ${why}. ` +
-                    `Return JSON data or a Date, or tag the atom effects: 'io' so its return is copied.`,
-                  op
-                )
+          // A CORE pure atom's output check: a failure here is the VM's own defect, and stays an
+          // ordinary error.
+          else if (result !== undefined) {
+            const admittedOut = outputSchemaOrHalt(ctx, op)
+            if (admittedOut && !validate(result, admittedOut as any)) {
+              ctx.error = new AgentError(
+                `Output validation failed for '${op}'`,
+                op
               )
               return
             }
-          }
-          // A PURE atom's output check (its value never crossed a boundary): a failure here is
-          // the atom's own defect, and stays an ordinary error.
-          const admittedOut =
-            atom.effects !== 'io' && result !== undefined
-              ? outputSchemaOrHalt(ctx, op)
-              : undefined
-          if (admittedOut && !validate(result, admittedOut as any)) {
-            ctx.error = new AgentError(
-              `Output validation failed for '${op}'`,
-              op
-            )
-            return
           }
           // Space budget: an atom result is the other way large values enter guest
           // scope (a capability return, a big parse). Fuel already charged for the
