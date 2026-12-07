@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.14.5] — 2026-12-07
+
 > **A security release.** A six-lens review after 0.14.4 (retention, budgets, the capability
 > boundary, front ends, sandbox escape, toolchain) found nine high-severity defects, fourteen
 > medium and twelve low; all but one (four npm package names the docs mention, which nobody owns)
