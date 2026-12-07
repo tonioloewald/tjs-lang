@@ -9,7 +9,9 @@ safety none
 
 export function createLlmCapability(apiKeys) {
   return {
-    async predict(prompt, options = {}) {
+    // `call.signal` (tjs-lang 0.14.5): aborts when the call times out or the run ends. A call
+    // still running after it aborts ends the run, so it goes to fetch.
+    async predict(prompt, options = {}, call = {}) {
       const apiKey = apiKeys.openai || apiKeys.anthropic || apiKeys.gemini || apiKeys.deepseek
 
       if (!apiKey) {
@@ -65,7 +67,8 @@ export function createLlmCapability(apiKeys) {
         const response = await fetch(endpoint, {
           method: 'POST',
           headers,
-          body: JSON.stringify(body)
+          body: JSON.stringify(body),
+          signal: call?.signal
         })
 
         const data = await response.json()

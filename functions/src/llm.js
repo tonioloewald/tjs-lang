@@ -20,7 +20,9 @@ Supports OpenAI, Anthropic, Gemini, and DeepSeek providers.
 
 export function createLlmCapability(apiKeys) {
   return {
-    async predict(prompt, options = {}) {
+
+
+    async predict(prompt, options = {}, call = {}) {
       const apiKey = __tjs_lt(__tjs_lt(__tjs_lt(apiKeys.openai)?__tjs_lv:(apiKeys.anthropic))?__tjs_lv:(apiKeys.gemini))?__tjs_lv:(apiKeys.deepseek)
 
       if (!__tjs.toBool(apiKey)) {
@@ -76,7 +78,8 @@ export function createLlmCapability(apiKeys) {
         const response = await fetch(endpoint, {
           method: 'POST',
           headers,
-          body: JSON.stringify(body)
+          body: JSON.stringify(body),
+          signal: call?.signal
         })
 
         const data = await response.json()
