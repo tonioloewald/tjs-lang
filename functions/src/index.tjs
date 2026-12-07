@@ -115,7 +115,12 @@ function hashPayload(payload) {
   return hash.toString(16)
 }
 
-export const agentRun = onCall(async (request) => {
+// At most this many instances of each agent endpoint: one caller's flood of requests (each up
+// to 10,000 fuel and 30 s) is bounded in cost and blast radius (security review, 2026-12-07).
+// A per-user rate limit is the finer control; this endpoint is transitional (service-compris).
+const AGENT_ENDPOINT = { maxInstances: 10 }
+
+export const agentRun = onCall(AGENT_ENDPOINT, async (request) => {
   if (!request.auth) {
     throw new HttpsError('unauthenticated', 'Must be authenticated to run agents')
   }
@@ -207,7 +212,7 @@ export const agentRun = onCall(async (request) => {
 Same as agentRun but as a simple POST endpoint.
 Auth via Bearer token (Firebase ID token).
 */
-export const run = onRequest(async (req, res) => {
+export const run = onRequest(AGENT_ENDPOINT, async (req, res) => {
   // CORS
   res.set('Access-Control-Allow-Origin', '*')
   if (req.method === 'OPTIONS') {

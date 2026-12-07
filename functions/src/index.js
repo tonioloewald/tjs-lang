@@ -152,7 +152,12 @@ hashPayload.__tjs = {
   "source": "index.tjs:107"
 }
 
-export const agentRun = onCall(async (request) => {
+
+
+
+const AGENT_ENDPOINT = { maxInstances: 10 }
+
+export const agentRun = onCall(AGENT_ENDPOINT, async (request) => {
   if (!__tjs.toBool(request.auth)) {
     throw new HttpsError('unauthenticated', 'Must be authenticated to run agents')
   }
@@ -244,7 +249,7 @@ export const agentRun = onCall(async (request) => {
 Same as agentRun but as a simple POST endpoint.
 Auth via Bearer token (Firebase ID token).
 */
-export const run = onRequest(async (req, res) => {
+export const run = onRequest(AGENT_ENDPOINT, async (req, res) => {
 
   res.set('Access-Control-Allow-Origin', '*')
   if (req.method === 'OPTIONS') {

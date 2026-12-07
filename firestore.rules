@@ -6,7 +6,14 @@ service cloud.firestore {
     // Users collection - owner access only
     // Each user can only read/write their own document
     match /users/{uid} {
-      allow read, write: if request.auth != null && request.auth.uid == uid;
+      allow read, delete: if request.auth != null && request.auth.uid == uid;
+      // `roles` is granted by the Admin SDK only: the RBAC rules read it from this document,
+      // and an owner who could write it granted themselves any role (security review,
+      // 2026-12-07). Everything else stays the owner's.
+      allow create: if request.auth != null && request.auth.uid == uid
+        && !('roles' in request.resource.data);
+      allow update: if request.auth != null && request.auth.uid == uid
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['roles']);
 
       // Usage logs - read only for owner, written by Cloud Functions
       match /usage/{logId} {
