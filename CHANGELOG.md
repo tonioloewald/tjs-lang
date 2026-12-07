@@ -9,6 +9,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.14.4] — 2026-12-07
+
+> **0.14.4 closes a VM trust-boundary hole and fixes what tosijs-native and tosijs-platform
+> found deploying real AJS and TJS.** The AJS procedure store is now a capability the host
+> grants, with the host's limits: before, any agent could hold host memory without limit, and a
+> stored AST was shared by every VM in the process (a security advisory covers it; affected 0.2.0
+> to 0.14.3). No run can leave state in a stored procedure, or in an AST a host caches, for the
+> next: every array or object a program gets from an AST is a copy, charged as it is built.
+> **BREAKING** for a host that uses stored procedures (it passes a store) and for hand-built v2
+> ASTs that hold an array or object as data in an expression. Also: `new AgentVM(atoms, {
+> coreAtoms })`, `tjs check --preload`, build-time flags that fold away, AJS errors that show the
+> rewrite. The pre-release review blocked twice and its re-reviews found five more defects on the
+> same surface, all fixed before the tag (`docs/reviews/0.14.4-*`). Still a patch: breaking
+> towards correctness (owner, 2026-12-03). Read **Upgrading from 0.14.3** first.
+
+### Upgrading from 0.14.3
+
+- **A host that uses stored procedures** (`storeProcedure`, `agentRun` or `vm.run` with a
+  `proc_…` token) passes a store:
+  `vm.run(ast, args, { capabilities: { procedures: createProcedureStore() } })`, with
+  `createProcedureStore` from `tjs-lang/vm` or `tjs-lang/vm-ast`. Give each tenant its own
+  store. Without one, those calls are refused with `Capability 'procedures' missing`. A store of
+  your own returns from `get` what `put` received, or a JSON copy of it.
+- **Code that imported `procedureStore` or `StoredProcedure`**: both are gone; the store is the
+  host's object. `resolveProcedureToken(capabilities, token, op)` is async and takes the
+  capabilities.
+- **A host that shadowed the procedure atoms, or every non-pure core atom, to refuse them**:
+  `new AgentVM(atoms, { coreAtoms: 'pure' })` does that, and keeps up with new core atoms.
+- **A hand-built v2 AST** with `{ $expr: 'literal', value: [...] }` (or an object, or a bare
+  array or object where an expression goes) is refused when it is evaluated: write an `array` or
+  `object` node. A class instance in a v2 AST is refused too. v1 ASTs copy these.
+- **AJS code that spreads something other than an array** (`[...s]` with `s` a string, number,
+  object, `null`) is now refused rather than producing a wrong array, and an array hole reads
+  `undefined`.
+
 ### Security
 
 - **The procedure store is a capability with the host's ceilings, and nothing else (BREAKING)**

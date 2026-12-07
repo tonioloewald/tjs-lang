@@ -3,6 +3,29 @@
 Per release, newest first: facts, not analysis (practice #2552, `releasing.md` step 10 in
 tosijs-coding-practices). The quarterly audit reads these across projects for patterns.
 
+## 0.14.4 — 2026-12-07
+
+- Went well: three consumer cards from tosijs-native (#4919, #4920, #4924) and two from AJS
+  deployment (#4897 from tosijs-platform, #4918 from native) were folded in, each fix with rows
+  seen red first. tosijs-native's check, test and typecheck lanes ran clean on the candidate.
+  The adversarial review's skeptics reproduced every blocker before it counted, and the
+  generated closed set (`ast-data-doors.test.ts`) ended the cycle where hand-picked rows had not.
+- Didn't: the stored-procedure fix took five review rounds. Each remediation fixed the reported
+  route at the STORE (freeze, then JSON normalisation) and the next round found another route,
+  until the fix moved to the door values leave an AST by, which the reviewers had proposed two
+  rounds earlier. One remediation froze values the VM did not own (a guest's Set, a host's
+  object) and reopened the heap ceiling. A bound proposed in the printers' units undercounted 2×.
+- Surprised: the first fix's root cause had siblings nobody listed (an own `constructor` key, a
+  bare container in any expression child, a Date's `setTime`); and an uncharged copy in
+  `resolveValue` predated the release and let a guest reach GBs of RSS for ~13 fuel.
+- Friction: `release-doctor` output piped through `tail` cut a failing lane's name (again; now a
+  memory). The skill bundle shipped without `security-surface.ts` (practices #4810), and the
+  Workflow tool refused the cached script path. The converted `llm-transport` dogfood suite
+  flaked once (#4938).
+- Cycle: yes, four rounds on one surface (B1 → R1/R2 → F1/D1 → N1); the stop rule was applied
+  each time, and the fourth plan (enforce at the exits, generated closed set) held. Lessons are
+  in `docs/review-lenses.md` and practices #4951.
+
 ## 0.14.3 — 2026-12-04
 
 - Went well: tosijs-native's lanes ran clean on the candidate, before and after the review fixes
