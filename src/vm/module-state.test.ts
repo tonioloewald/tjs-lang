@@ -37,6 +37,7 @@ const ALLOWED: Record<string, string> = {
   'regex.ts › SPACE': `${TABLE} (character class ranges)`,
   'regex.ts › WORD': `${TABLE} (character class ranges)`,
   'regex.ts › WORD_IU': `${TABLE} (character class ranges)`,
+  'regex.ts › U_IDENTITY_ESCAPES': `${TABLE} (what u mode lets a backslash escape)`,
   'regex.ts › foldTables':
     'the case-fold tables, decoded from generated data on first use; the same for every run, never guest data',
   'regex.ts › classWork':

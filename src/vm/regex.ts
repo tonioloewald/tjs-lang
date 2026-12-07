@@ -316,7 +316,12 @@ function parseQuantifier(st: ParseState, atom: Node): Node {
   else if (c === '?') [min, max] = [0, 1]
   else if (c === '{') {
     const m = /^\{(\d+)(,(\d*))?\}/.exec(ahead(st, st.i, 64))
-    if (!m) return atom // a literal '{', as JavaScript reads it without `u`
+    if (!m) {
+      // a literal '{', as JavaScript reads it without `u`; with `u` it is an error
+      if (st.flags.unicode)
+        throw new RegexError(`Incomplete quantifier in /${st.src}/`)
+      return atom
+    }
     min = Number(m[1])
     max = m[2] === undefined ? min : m[3] === '' ? Infinity : Number(m[3])
     if (min > MAX_REGEX_COUNT || (max !== Infinity && max > MAX_REGEX_COUNT))
@@ -363,6 +368,10 @@ function parseAtom(st: ParseState): Node {
     throw new RegexError(`Nothing to repeat in /${st.src}/`)
   if (c === ')' || (c === ']' && st.flags.unicode))
     throw new RegexError(`Unmatched '${c}' in /${st.src}/`)
+  // With `u`, a brace that is not a quantifier is an error, not a literal (JavaScript's rule;
+  // 0.14.4 security review L3: about twenty Annex-B forms `u` rejects were accepted)
+  if ((c === '{' || c === '}') && st.flags.unicode)
+    throw new RegexError(`Lone quantifier brackets in /${st.src}/`)
   st.i++
   const cp = st.flags.unicode ? codePointAt(st, st.i - 1) : c.charCodeAt(0)
   return charNode(st, [[cp, cp]])
@@ -439,6 +448,9 @@ function classEscape(c: string, flags: Flags): Range[] | null {
   return null
 }
 
+/** What `u` mode lets a backslash escape as itself: the syntax characters and `/`. */
+const U_IDENTITY_ESCAPES = new Set('^$\\.*+?()[]{}|/'.split(''))
+
 /** A character escape's code point (`\n` …), consuming it; after the backslash. */
 function charEscape(st: ParseState, inClass: boolean): number {
   const c = st.src[st.i]
@@ -465,7 +477,11 @@ function charEscape(st: ParseState, inClass: boolean): number {
       break
     case 'x': {
       const m = /^[0-9a-fA-F]{2}/.exec(ahead(st, st.i, 2))
-      if (!m) return 'x'.charCodeAt(0)
+      if (!m) {
+        if (st.flags.unicode)
+          throw new RegexError(`Invalid escape \\x in /${st.src}/`)
+        return 'x'.charCodeAt(0)
+      }
       st.i += 2
       return parseInt(m[0], 16)
     }
@@ -478,9 +494,25 @@ function charEscape(st: ParseState, inClass: boolean): number {
         return parseInt(m[1], 16)
       }
       const m = /^[0-9a-fA-F]{4}/.exec(ahead(st, st.i, 4))
-      if (!m) return 'u'.charCodeAt(0)
+      if (!m) {
+        if (st.flags.unicode)
+          throw new RegexError(`Invalid unicode escape in /${st.src}/`)
+        return 'u'.charCodeAt(0)
+      }
       st.i += 4
-      return parseInt(m[0], 16)
+      const unit = parseInt(m[0], 16)
+      // With `u`, an escaped surrogate PAIR is one code point, as JavaScript reads it: read as
+      // two units, `[^\uD83D\uDE00]` let 😀 through, a deny-list failing open (L3).
+      if (st.flags.unicode && unit >= 0xd800 && unit <= 0xdbff) {
+        const low = /^\\u([dD][c-fC-F][0-9a-fA-F]{2})/.exec(ahead(st, st.i, 6))
+        if (low) {
+          st.i += 6
+          return (
+            0x10000 + ((unit - 0xd800) << 10) + (parseInt(low[1], 16) - 0xdc00)
+          )
+        }
+      }
+      return unit
     }
     case 'c': {
       const l = st.src.charCodeAt(st.i)
@@ -488,6 +520,8 @@ function charEscape(st: ParseState, inClass: boolean): number {
         st.i++
         return l % 32
       }
+      if (st.flags.unicode)
+        throw new RegexError(`Invalid escape \\c in /${st.src}/`)
       st.i--
       return 92 // a lone backslash, as JavaScript reads `\c` without a letter
     }
@@ -505,6 +539,9 @@ function charEscape(st: ParseState, inClass: boolean): number {
       `Backreferences are not supported in AsyncJS regexes (/${st.src}/)`
     )
   if (c === undefined) throw new RegexError(`\\ at end of /${st.src}/`)
+  // With `u`, only a syntax character, `/`, or (in a class) `-` may be escaped
+  if (st.flags.unicode && !U_IDENTITY_ESCAPES.has(c) && !(inClass && c === '-'))
+    throw new RegexError(`Invalid escape \\${c} in /${st.src}/`)
   return c.charCodeAt(0) // an identity escape: \. \/ \\ \[ …
 }
 
@@ -551,6 +588,14 @@ function parseClass(st: ParseState): Node {
   while (st.i < st.src.length && st.src[st.i] !== ']') {
     const a = one()
     if ('ranges' in a) {
+      // With `u`, a class escape cannot start a range (`[\d-a]`); without, the '-' is literal
+      if (
+        st.flags.unicode &&
+        st.src[st.i] === '-' &&
+        st.i + 1 < st.src.length &&
+        st.src[st.i + 1] !== ']'
+      )
+        throw new RegexError(`Invalid character class range in /${st.src}/`)
       st.alloc(a.ranges.length * SLOT)
       ranges.push(...a.ranges)
       continue
@@ -563,6 +608,8 @@ function parseClass(st: ParseState): Node {
       st.i++
       const b = one()
       if ('ranges' in b) {
+        if (st.flags.unicode)
+          throw new RegexError(`Invalid character class range in /${st.src}/`)
         // `[\d-z]`: the '-' is literal
         st.alloc(2 * (RANGE_BYTES + SLOT) + b.ranges.length * SLOT)
         ranges.push([a.cp, a.cp], [45, 45], ...b.ranges)
