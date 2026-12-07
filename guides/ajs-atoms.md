@@ -656,11 +656,10 @@ The ceilings are the host's. An agent's `ttl` and `maxSize` can only lower them:
 lives `maxTtlMs`, and `maxSize: 1e9` is still held to `maxAstBytes`. A store past `maxEntries` or
 `maxBytes` refuses the next `storeProcedure` (expired entries are dropped first). A token belongs
 to the store that issued it: another store, and so another tenant given its own, does not know
-it. A store keeps the AST's JSON, parsed (a Date becomes its ISO string), and `storeProcedure`
-refuses a literal node holding an array or object, which the transpiler never writes; everything
-else the VM reads from the AST into an agent's scope is a copy. So no run leaves anything behind
-in a procedure for the next. A store of your own returns from `get` what `put` received, or a
-JSON copy of it. A host can implement the `ProcedureStore` interface itself (`put`, `get`, `delete`,
+it. No array or object leaves an AST into an agent's scope as itself (one held as data is
+refused in a v2 AST and copied in a v1 AST), so no run leaves anything behind in a procedure for
+the next, whichever store holds it. A store of your own returns from `get` what `put` received,
+or a JSON copy of it (a JSON-backed store keeps a Date as its ISO string). A host can implement the `ProcedureStore` interface itself (`put`, `get`, `delete`,
 `sweep`, each of which may return a promise), for instance over Redis. These limits are then
 the host store's job: `createProcedureStore` is what applies the options above, so a store of
 your own refuses past its own limits and treats an agent's `ttl` and `maxSize` as lower bounds

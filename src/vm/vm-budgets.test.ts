@@ -385,7 +385,8 @@ describe('every atom has an allocation story (a RATCHET: a new atom must add one
     consoleLog: 'host output; nothing retained',
     consoleWarn: 'host output; nothing retained',
     consoleError: 'host output; nothing retained',
-    storeProcedure: 'a token for an AST the host already holds',
+    storeProcedure:
+      'membrane: the AST crosses as a copy, measured by a charged stringify; the store holds it under the host ceilings',
     releaseProcedure: 'allocates nothing',
     clearExpiredProcedures: 'allocates nothing',
   }

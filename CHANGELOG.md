@@ -23,13 +23,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `releaseProcedure`, `clearExpiredProcedures`, `agentRun` with a `proc_…` token, and
   `vm.run(token)` are refused with `Capability 'procedures' missing`. An agent's `ttl` and
   `maxSize` can only lower the store's ceilings, and a token is known only to the store that
-  issued it. A store keeps the AST's JSON, parsed (a Date becomes its ISO string), and
-  `storeProcedure` refuses a literal node holding an array or object, which the transpiler never
-  writes; every other object the VM reads from an AST into an agent's scope is a copy. So no run
-  leaves state in a stored procedure for the next: the pre-release review and its re-reviews
-  found a guest-built AST could, through an array, object or Date in a literal node, or an object
-  with its own `constructor` key (which the VM handed out uncopied, and now copies). A host can
-  implement `ProcedureStore` itself. Removed: the `procedureStore` export and
+  issued it. No run leaves state in a stored procedure for the next: no array or object leaves an
+  AST into an agent's scope as itself. The pre-release review and three re-reviews found a
+  guest-built AST could carry state between runs and callers through an array, object or Date it
+  held as data (in a literal node, or bare where an expression goes) or an object with its own
+  `constructor` key. Now a v2 AST (what the transpiler writes, which never holds one) refuses
+  such a value when it is evaluated, a v1 AST copies it (charged), and `resolveValue` copies
+  every object and Date by prototype. The same rule covers an AST a host caches and runs again,
+  and the one a guest builds for `agentRun`. A host can implement `ProcedureStore` itself. Removed: the `procedureStore` export and
   the `StoredProcedure` type (the store's types are `ProcedureStore` and `ProcedurePut`).
   `resolveProcedureToken(capabilities, token, op)` is now async and takes the store's
   capabilities. A host that used stored procedures passes a store. Affected: 0.2.0 to 0.14.3.

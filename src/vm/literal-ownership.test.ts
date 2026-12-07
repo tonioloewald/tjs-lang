@@ -200,3 +200,42 @@ describe('what a run costs is what fuel says (R1)', () => {
     expect(five - one).toBeLessThan(40)
   })
 })
+
+describe('a v1 literal is copied, and the copy is paid for (re-review 3)', () => {
+  const v1 = (n: number) =>
+    ({
+      op: 'seq',
+      steps: [
+        {
+          op: 'varSet',
+          key: 'x',
+          value: {
+            $expr: 'literal',
+            value: Array.from({ length: n }, (_, i) => i),
+          },
+        },
+        { op: 'return', value: { ok: { $expr: 'literal', value: true } } },
+      ],
+    } as any)
+
+  it('the charge grows with what is copied', async () => {
+    const small = (await new AgentVM().run(v1(1), {}, { fuel: 100_000 }))
+      .fuelUsed
+    const large = (await new AgentVM().run(v1(100_000), {}, { fuel: 100_000 }))
+      .fuelUsed
+    // Measured: about 0.3 and 530.
+    expect(large - small).toBeGreaterThan(200)
+    const r = await new AgentVM().run(v1(100_000), {}, { fuel: 5 })
+    expect(r.error?.message).toBe('Out of Fuel')
+  })
+
+  it('cyclic data is refused, not followed', async () => {
+    const r = await run(`function f() {
+  const xs = [1]
+  xs.push(xs)
+  const out = agentRun({ agentId: ${CHILD_WITH('xs')}, input: {} })
+  return { ok: true }
+}`)
+    expect(String(r.error?.message)).toMatch(/cyclic data/)
+  })
+})

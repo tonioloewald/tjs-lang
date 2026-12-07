@@ -142,7 +142,12 @@ describe('B4: __proto__ cannot be used as an object key to hide memory', () => {
               properties: [
                 {
                   key: '__proto__',
-                  value: { $expr: 'literal', value: { big: 1 } },
+                  value: {
+                    $expr: 'object',
+                    properties: [
+                      { key: 'big', value: { $expr: 'literal', value: 1 } },
+                    ],
+                  },
                 },
               ],
             },

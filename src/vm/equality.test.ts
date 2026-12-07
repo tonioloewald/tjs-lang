@@ -9,11 +9,18 @@ import { evaluateExpr } from './runtime'
  * TJS). Now consistent: distinct objects/arrays are distinct; structural
  * equality is an explicit operation, never `==`.
  */
-const lit = (value: unknown) => ({ $expr: 'literal' as const, value })
+// The operands reach the VM through scope, as a program's values do. (They were literal nodes;
+// since 0.14.4 an array or object held as data in an AST is copied or refused, never handed out,
+// so a literal cannot carry a reference or a boxed primitive into the comparison.)
 const evalEq = (op: '==' | '!=', a: unknown, b: unknown) =>
   evaluateExpr(
-    { $expr: 'binary', op, left: lit(a), right: lit(b) } as any,
-    { state: {}, args: {} } as any
+    {
+      $expr: 'binary',
+      op,
+      left: { $expr: 'ident', name: 'a' },
+      right: { $expr: 'ident', name: 'b' },
+    } as any,
+    { state: { a, b }, args: {} } as any
   )
 
 describe('AJS == / != — footgun-free, NOT structural (consistent with TJS)', () => {

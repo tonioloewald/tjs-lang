@@ -124,7 +124,8 @@ describe('memo caches are measured roots', () => {
   it('in a sub-agent (agentRun)', async () => {
     const r = await new AgentVM().run(
       {
-        $ajs: 2,
+        // v1: the sub-agent's AST is passed as data in a literal, which a v1 AST copies (a v2
+        // AST refuses an object held as data since 0.14.4)
         op: 'seq',
         steps: [
           { op: 'agentRun', agentId: lit(memoLoop), input: lit({}) },

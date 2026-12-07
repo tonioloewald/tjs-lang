@@ -1,7 +1,7 @@
 /**
  * Freeze an object and everything it holds. A leaf, and deliberately NOT re-exported from any
- * entry point: it mutates what it is given, so it is for objects the VM owns outright (a stored
- * AST, its own constant tables), never a guest's or a host's value (0.14.4 re-review).
+ * entry point: it mutates what it is given, so it is for objects the VM owns outright (its own
+ * constant tables), never a guest's or a host's value (0.14.4 re-review).
  */
 
 /** Every object a walk here has frozen all the way down, so no walk visits it twice. */

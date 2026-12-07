@@ -49,12 +49,14 @@ export interface ProcedurePut {
 }
 
 /**
- * Where stored procedures live: the `procedures` capability. The VM hands `put` the guest's AST
- * as parsed JSON (a tree; a Date is its ISO string) whose literals are primitives, and
- * version-checks what `get` returns before running it. Nothing the VM gives an agent is a
- * reference into it, so a store may return the same object every time, or a fresh parse.
+ * Where stored procedures live: the `procedures` capability. The VM hands `put` a copy of the
+ * guest's AST that has crossed the outbound membrane (JSON data and Dates), and version-checks
+ * what `get` returns before running it. Nothing the VM gives an agent is a reference into an AST
+ * (an array or object held as data in a v2 AST is refused; a v1 AST's is copied), so a store may
+ * return the same object every time, or a fresh parse.
  *
- * A store's contract: `get` returns what `put` received, or a JSON copy of it. A host's own store
+ * A store's contract: `get` returns what `put` received, or a JSON copy of it (a JSON-backed
+ * store keeps a Date as its ISO string). A host's own store
  * enforces its own ceilings: `createProcedureStore` is the one that applies
  * `ProcedureStoreOptions`, and a store of your own must refuse past its limits and honour
  * `request.ttlMs` and `request.maxBytes` as lower bounds only.

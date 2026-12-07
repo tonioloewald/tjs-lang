@@ -49,9 +49,10 @@ describe('B4 sibling sites: no atom builds an object by assigning a guest-chosen
 
   it('agentRun input', async () => {
     const sub = { op: 'seq', steps: [{ op: 'return', value: {} }] }
+    // v1: a v2 AST refuses an object held as data in a literal before agentRun sees it (0.14.4);
+    // a v1 AST copies it, through setGuestKey, which is what this row checks.
     const ast = JSON.parse(
       JSON.stringify({
-        [AST_VERSION_KEY]: 2,
         op: 'seq',
         steps: [
           { op: 'varSet', key: 'sub', value: lit(sub) },
@@ -114,7 +115,9 @@ describe('M1: an atom that runs nested steps does not run them under its resolve
           op: 'seq',
           steps: [
             { op: 'varSet', key: 'seven', value: lit(7) },
-            { op: 'varSet', key: 'big', value: lit(blob) },
+            // A plain array step value, which resolveValue copies (a literal node holding it is
+            // refused in a v2 program since 0.14.4)
+            { op: 'varSet', key: 'big', value: blob },
           ],
         },
         ctx

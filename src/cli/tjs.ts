@@ -112,6 +112,8 @@ ${wrapList(SUPPRESSIBLE_CODES, 18)}
                     import { GlobalRegistrator } from '@happy-dom/global-registrator'
                     GlobalRegistrator.register()
                   and run tjs check src/ --preload ./dom.ts
+                  Prefer a path: a bare name resolves as Bun resolves an
+                  import, auto-install included.
 
 emit options:
   -o, --output <path>

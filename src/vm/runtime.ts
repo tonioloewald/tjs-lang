@@ -687,38 +687,9 @@ export async function resolveProcedureToken(
   // how `agentRun` receives an AST — it resolves a token and hands the result to `seq`,
   // never passing through `AgentVM.run()`. See checkAstVersion in ./ast-version.
   checkAstVersion(ast, 'resolveProcedureToken')
-  // Neither frozen nor walked: what storeProcedure handed the store is parsed JSON whose
-  // literals are primitives, and the VM copies every object it reads from an AST into an
-  // agent's scope, so no run can change it (ProcedureStore: `get` returns what `put` received,
-  // or a JSON copy of it).
+  // Neither frozen nor walked: nothing the VM gives an agent is a reference into an AST
+  // (astData, resolveValue), so no run can change it, whatever the store returns.
   return ast
-}
-
-/**
- * Refuse a literal node holding an object or array in an AST about to be stored, and return the
- * number of slots walked (to charge). `ast` is freshly parsed JSON, so a tree.
- */
-function refuseObjectLiterals(ast: unknown): number {
-  let slots = 0
-  const stack: unknown[] = [ast]
-  while (stack.length) {
-    const v = stack.pop()
-    if (v === null || typeof v !== 'object') continue
-    const keys = Object.keys(v)
-    slots += 1 + keys.length
-    if (
-      (v as any).$expr === 'literal' &&
-      (v as any).value !== null &&
-      typeof (v as any).value === 'object'
-    )
-      throw new Error(
-        `storeProcedure: a literal in a stored AST holds a primitive, not ${
-          Array.isArray((v as any).value) ? 'an array' : 'an object'
-        } (write an 'array' or 'object' node; the transpiler writes nothing else)`
-      )
-    for (const k of keys) stack.push((v as any)[k])
-  }
-  return slots
 }
 
 /** A guest's ttl or maxSize: a positive number, or absent. It can only lower the host's ceiling. */
@@ -1882,6 +1853,9 @@ export function resolveValue(val: any, ctx: RuntimeContext): any {
   if (Array.isArray(val)) {
     return val.map((item) => resolveValue(item, ctx))
   }
+  // A Date in an AST is copied like every object above, never handed out: `setTime` on one
+  // shared with the AST carried state between runs of a stored procedure (0.14.4 re-review D1).
+  if (val instanceof Date) return new Date(val.getTime())
   return val
 }
 
@@ -4848,6 +4822,66 @@ export function guestValue<T>(v: T): T {
   return v
 }
 
+/**
+ * A value an AST holds as DATA, on its way to an agent: a literal's value, or a bare value in an
+ * expression position. A primitive goes as it is. An array or object never goes as itself: the
+ * AST may be a stored procedure every run shares, a host's cached object, or a guest's own value
+ * built for agentRun's inline route, so handing it out let one run's write reach the next run,
+ * the next caller and the store's memory (0.14.4 review B1, and re-reviews R2, M1, D1 and N1:
+ * freezing or normalising at the store each missed a route; this is the one place values leave
+ * an AST). In a v2 AST, which the transpiler writes, an array or object is an 'array' or
+ * 'object' node, so one held as data is refused. A v1 AST (hand-built, a persisted format) gets
+ * a copy, charged before it is built, as its tree (every path, as the copy makes it).
+ */
+function astData(value: unknown, ctx: RuntimeContext): unknown {
+  if (value === null || typeof value !== 'object') return value
+  if ((ctx.astVersion ?? AST_VERSION_LEGACY) >= 2)
+    throw new AgentError(
+      `An AST holds ${
+        Array.isArray(value) ? 'an array' : 'an object'
+      } as data where a value is evaluated: write it as an 'array' or 'object' node (the transpiler writes nothing else)`,
+      'expr'
+    )
+  // The walk stops at the heap headroom, which is an estimate that only grows: reconcile once
+  // before treating a stopped walk as too large, as `allocate` does.
+  let t = treeBytes(ctx, value)
+  if (t.truncated && ctx.heapAccount) {
+    const live = reconcileHeap(ctx, [], 'expr.literal')
+    if (live === undefined) throw new AgentError('Out of Fuel', 'expr.literal')
+    ctx.heapAccount.bytes = live
+    t = treeBytes(ctx, value)
+  }
+  allocate(ctx, t.truncated ? Infinity : t.bytes, 'expr.literal')
+  return copyAstData(value, new Set())
+}
+
+/** The copy `astData` makes: JSON data and Dates, a tree; anything else is refused. */
+function copyAstData(v: unknown, ancestors: Set<object>): unknown {
+  if (v === null || typeof v !== 'object') return v
+  if (ancestors.has(v))
+    throw new AgentError(
+      'An AST holds cyclic data: it cannot be copied',
+      'expr'
+    )
+  if (v instanceof Date) return new Date(v.getTime())
+  ancestors.add(v)
+  try {
+    if (Array.isArray(v)) return v.map((x) => copyAstData(x, ancestors))
+    const proto = Object.getPrototypeOf(v)
+    if (proto !== Object.prototype && proto !== null)
+      throw new AgentError(
+        'An AST holds a value that is not data (a class instance or host object)',
+        'expr'
+      )
+    const out: Record<string, unknown> = {}
+    for (const k of Object.keys(v))
+      setGuestKey(out, k, copyAstData((v as any)[k], ancestors))
+    return out
+  } finally {
+    ancestors.delete(v)
+  }
+}
+
 /** An expression in a position that may name a function or namespace (a call's receiver, a
  * member read's object). Everything else goes through `evaluateExpr`. */
 function evaluateCallable(node: ExprNode, ctx: RuntimeContext): any {
@@ -4856,8 +4890,8 @@ function evaluateCallable(node: ExprNode, ctx: RuntimeContext): any {
     return node
   }
   if (typeof node !== 'object' || !('$expr' in node)) {
-    // It's a literal value, not an expression node
-    return node
+    // A bare value where an expression goes: AST data (astData).
+    return astData(node, ctx)
   }
 
   // Consume fuel for each expression node evaluation
@@ -4870,13 +4904,9 @@ function evaluateCallable(node: ExprNode, ctx: RuntimeContext): any {
 
   switch (node.$expr) {
     case 'literal':
-      // Returned as it is, never frozen or copied here: a literal's value can be the GUEST's own
-      // live value (an AST a guest builds for agentRun's inline route) or the HOST's (a
-      // hand-built AST), and neither is the VM's to change. Freezing it here let a guest freeze
-      // its own Set past the heap ceiling, and re-walked a guest's heap per evaluation unmetered
-      // (0.14.4 re-review, R1 and R2). A STORED AST, the one that outlives the run, is frozen
-      // where it enters and leaves the store (createProcedureStore, resolveProcedureToken).
-      return node.value
+      // AST data (astData): never frozen in place (0.14.4 re-review R1/R2: the value may be the
+      // guest's or the host's), never handed out as itself (B1, N1).
+      return astData(node.value, ctx)
 
     case 'ident': {
       // Look up in state first, then args, then builtins.
@@ -8739,21 +8769,13 @@ export const storeProcedure = defineAtom(
 
     // Measured (and charged) here, so a host's store is told the size rather than trusted to
     // measure it. The store applies its ceilings: size, count, bytes held, lifetime.
-    const json = stringifyInput(ctx, resolvedAst, 'storeProcedure')
-    const bytes = json.length
-    // What a store keeps is the AST's JSON, parsed: a tree with no shared references, a Date as
-    // its ISO string (what any JSON-backed store keeps), in which nothing can reach an agent's
-    // scope by reference. resolveValue copies every object and array it reads from an AST; a
-    // literal's value is returned as it is, so a stored literal must be a primitive (the
-    // transpiler writes nothing else). A stored AST is then the same in every store, and no run
-    // can leave state in it for the next (0.14.4 review B1, and its re-reviews' D1: freezing
-    // the stored AST instead did not stop `setTime` on a Date, and cost a walk per `get`).
-    allocate(ctx, bytes, 'storeProcedure')
-    const stored = JSON.parse(json)
-    if (!chargeHeapWalk(ctx, refuseObjectLiterals(stored), 'storeProcedure'))
-      throw new AgentError('Out of Fuel', 'storeProcedure')
+    const bytes = stringifyInput(ctx, resolvedAst, 'storeProcedure').length
+    // The store keeps the copy the outbound membrane made. No run can change it: nothing the VM
+    // gives an agent is a reference into an AST (astData, resolveValue), so neither freezing it
+    // nor normalising it to JSON is needed (each was tried and missed a route; 0.14.4
+    // re-reviews). A JSON-backed store will keep a Date as its ISO string.
     // unknown: the store is the host's, and a host store can return anything
-    const token: unknown = await store.put(stored, {
+    const token: unknown = await store.put(resolvedAst, {
       bytes,
       ttlMs,
       maxBytes,

@@ -345,32 +345,38 @@ describe('a stored procedure keeps no state between runs (review B1)', () => {
     expect(JSON.stringify(await procedures.get(token))).toBe(before)
   })
 
-  it('storeProcedure refuses a literal node holding an array', async () => {
+  it('a v2 literal holding an array is refused when it runs, every run, and the store is unchanged', async () => {
     const procedures = createProcedureStore()
-    const r = await run(STORE, { input: { ast: LITERAL } }, { procedures })
-    expect(message(r)).toMatch(
-      /a literal in a stored AST holds a primitive, not an array/
-    )
+    const token = await store(LITERAL, procedures)
+    const before = JSON.stringify(await procedures.get(token))
+    for (const out of await thrice(token, procedures))
+      expect(String(out)).toMatch(/An AST holds an array as data/)
+    expect(JSON.stringify(await procedures.get(token))).toBe(before)
   })
 
-  it('a Date in a stored literal is kept as its ISO string, so it cannot be advanced across runs', async () => {
-    // Re-review 2, D1: a native Date reached the stored AST (run args carry Dates by brand), and
-    // freezing it did not stop setTime: three runs returned 1000, 2000, 3000.
-    const ast = transpile(`function f() {
+  it('a Date in a stored literal cannot be advanced across runs (re-review 2, D1)', async () => {
+    // A native Date reached the stored AST (run args carry Dates by brand), and freezing it did
+    // not stop setTime: three runs returned 1000, 2000, 3000.
+    const source = transpile(`function f() {
   const d = Date('1970-01-01T00:00:00Z')
   d.setTime(d.getTime() + 1000)
   return { t: d.getTime() }
 }`).ast as any
-    ast.steps[0].value = { $expr: 'literal', value: new Date(0) }
-    const procedures = createProcedureStore()
-    const token = await store(ast, procedures)
-    expect(((await procedures.get(token)) as any).steps[0].value).toEqual({
-      $expr: 'literal',
-      value: '1970-01-01T00:00:00.000Z',
-    })
-    const out = await thrice(token, procedures)
-    expect(out).not.toContainEqual({ t: 2000 })
-    expect(new Set(out.map((o) => JSON.stringify(o))).size).toBe(1)
+    for (const version of [2, 1]) {
+      const ast = JSON.parse(JSON.stringify(source))
+      if (version === 1) delete ast.$ajs
+      ast.steps[0].value = { $expr: 'literal', value: new Date(0) }
+      const procedures = createProcedureStore()
+      const token = await store(ast, procedures)
+      const out = await thrice(token, procedures)
+      expect(out).not.toContainEqual({ t: 2000 })
+      // v2 refuses the Date held as data; v1 copies it, so each run advances its own copy
+      if (version === 2)
+        for (const o of out) expect(String(o)).toMatch(/An AST holds an object/)
+      else expect(out).toEqual([{ t: 1000 }, { t: 1000 }, { t: 1000 }])
+      const kept = (await procedures.get(token)) as any
+      expect(kept.steps[0].value.value.getTime()).toBe(0)
+    }
   })
 
   it('a literal can still be read (hand-built v1 ASTs do)', async () => {
