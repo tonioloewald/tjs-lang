@@ -2831,15 +2831,24 @@ interface Sig {
   rest?: ArgType
   bound: AllocBound | 'vm'
   /**
-   * The WORK a call does that its allocation does not show, in characters or elements scanned,
-   * charged at STRING_FUEL_PER_CHAR before the call (`chargeWork`). A method that scans without
-   * allocating was priced as a constant: `parseInt` ran 654 ms per fuel, `Date.parse` 88,
-   * `localeCompare` 22 to 29, and a sort's comparisons were not charged at all (0.14.4 security
-   * review M10). Measured at 0.1 to 3.4 ns per unit (Node, Bun), so a unit at this rate is at
-   * most ~34 µs per fuel, the interpreter's own pace.
+   * The WORK a call does that its allocation does not show. REQUIRED (0.14.5 pre-release review
+   * M-C): it was optional, so a scan nobody priced cost nothing, and `isWellFormed` scanned a
+   * 30M-character string at ~63 ms per fuel on Node. A function prices it in characters or
+   * elements scanned, charged at STRING_FUEL_PER_CHAR before the call (`chargeWork`): measured
+   * at 0.1 to 3.4 ns per unit (Node, Bun), so at most ~34 µs per fuel, the interpreter's pace
+   * (`parseInt` ran 654 ms per fuel, `Date.parse` 88, `localeCompare` 22 to 29, and a sort's
+   * comparisons were not charged at all: 0.14.4 security review M10). Otherwise it says why
+   * nothing needs charging: `output:` work in step with the bytes the bound charges (allocation
+   * pays the same rate per character), `constant:` work that does not grow with the inputs,
+   * `'vm'` a VM implementation that charges its own steps.
    */
-  work?: (r: any, a: any[]) => number
+  work: Work
 }
+
+type WorkFn = (r: any, a: any[]) => number
+type Work = WorkFn | `output: ${string}` | `constant: ${string}` | 'vm'
+/** A signature before its work is declared: what the shape helpers build. */
+type SigBase = Omit<Sig, 'work'>
 
 /** Charge a call's `work` (Sig.work) before it runs. */
 function chargeWork(
@@ -2849,7 +2858,7 @@ function chargeWork(
   args: unknown[],
   op: string
 ): void {
-  if (!sig.work || !ctx.fuel) return
+  if (typeof sig.work !== 'function' || !ctx.fuel) return
   const units = sig.work(receiver, args)
   if ((ctx.fuel.current -= units * STRING_FUEL_PER_CHAR) <= 0)
     throw new AgentError('Out of Fuel', op)
@@ -2877,10 +2886,21 @@ const KEYS_A = (_r: unknown, a: unknown[]): number => {
 /** Scans (or moves) its receiver's elements. */
 const SCAN_R = (r: unknown): number => lengthOf(r)
 /** With a scan added to a signature. */
-const scans = (sig: Sig, work: (r: any, a: any[]) => number): Sig => ({
+const scans = (sig: SigBase, work: WorkFn): Sig => ({ ...sig, work })
+/** Work that does not grow with the inputs, and why. */
+const fixed = (sig: SigBase, why: string): Sig => ({
   ...sig,
-  work,
+  work: `constant: ${why}`,
 })
+/** Work in step with what the call builds, which its bound charges, and why. */
+const built = (sig: SigBase, why: string): Sig => ({
+  ...sig,
+  work: `output: ${why}`,
+})
+/** A VM implementation: it charges its own steps. */
+const vmSig = (args: string[]): Sig => ({ args, bound: 'vm', work: 'vm' })
+const ONE = 'reads or writes one value'
+const COPY = 'copies or prints what the bound counts'
 
 /**
  * A default-comparator sort's work: n·⌈log₂ n⌉ comparisons (each converts its operands to
@@ -2959,16 +2979,20 @@ function sortBound(r: unknown[]): number {
 }
 
 /** A string method's result is at most `c` × its receiver (case mapping can lengthen). */
-const STRING = (c: number): Sig => ({
-  args: [],
-  bound: (r) => c * r.length * 2 + 64,
-})
-const CONST_SIG = (bytes: number, ...args: string[]): Sig => ({
+const STRING = (c: number): Sig =>
+  built(
+    { args: [], bound: (r) => c * r.length * 2 + 64 },
+    'reads each character of the receiver once, and the bound charges c times it'
+  )
+const CONST_SIG = (bytes: number, ...args: string[]): SigBase => ({
   args,
   bound: CONST(bytes),
 })
-const NONE_SIG = (...args: string[]): Sig => ({ args, bound: NONE })
-const NUMS: Sig = { args: [], rest: 'num', bound: NONE }
+const NONE_SIG = (...args: string[]): SigBase => ({ args, bound: NONE })
+const NUMS: Sig = fixed(
+  { args: [], rest: 'num', bound: NONE },
+  'arithmetic on each argument, each already evaluated and charged by the call'
+)
 
 /** The array a printer/flatten counts, PER PATH, refusing once the walk passed the headroom. */
 const TREE_PRINT: AllocBound = (r, _a, ctx) => treeBytes(ctx, r).bytes + 64
@@ -3001,53 +3025,67 @@ function sigTable(...parts: Array<Record<string, Sig>>): Record<string, Sig> {
 
 const SIGS: Record<string, Record<string, Sig>> = {
   string: {
-    at: CONST_SIG(64, 'num?'),
-    charAt: CONST_SIG(64, 'num?'),
-    charCodeAt: NONE_SIG('num?'),
-    codePointAt: NONE_SIG('num?'),
+    at: fixed(CONST_SIG(64, 'num?'), ONE),
+    charAt: fixed(CONST_SIG(64, 'num?'), ONE),
+    charCodeAt: fixed(NONE_SIG('num?'), ONE),
+    codePointAt: fixed(NONE_SIG('num?'), ONE),
     concat: {
       args: [],
       rest: 'prim',
       bound: (r, a, ctx) =>
         r.length * 2 + sumOf(a, (x) => stringFormBound(ctx, x)) + 64,
+      work: `output: ${COPY}`,
     },
     endsWith: scans(NONE_SIG('str', 'num?'), SCAN_A),
     startsWith: scans(NONE_SIG('str', 'num?'), SCAN_A),
     includes: scans(NONE_SIG('str', 'num?'), SCAN_RA),
     indexOf: scans(NONE_SIG('str', 'num?'), SCAN_RA),
     // VM-implemented and charged per step: the engines' own is O(|s|·|p|)
-    lastIndexOf: { args: ['str', 'num?'], bound: 'vm' },
+    lastIndexOf: vmSig(['str', 'num?']),
     localeCompare: scans(NONE_SIG('str'), SCAN_RA),
     // NFKD expands one code point to as many as 18 (U+FDFA)
-    normalize: { args: ['str?'], bound: (r) => 18 * r.length * 2 + 64 },
+    normalize: {
+      args: ['str?'],
+      bound: (r) => 18 * r.length * 2 + 64,
+      work: 'output: reads each character once; the bound charges 18 times the receiver',
+    },
     padStart: {
       args: ['num', 'str?'],
       bound: (r, a) => Math.max(r.length, count(a[0])) * 2 + 64,
+      work: `output: ${COPY}`,
     },
     padEnd: {
       args: ['num', 'str?'],
       bound: (r, a) => Math.max(r.length, count(a[0])) * 2 + 64,
+      work: `output: ${COPY}`,
     },
-    repeat: { args: ['num'], bound: (r, a) => r.length * count(a[0]) * 2 + 64 },
+    repeat: {
+      args: ['num'],
+      bound: (r, a) => r.length * count(a[0]) * 2 + 64,
+      work: `output: ${COPY}`,
+    },
     // the SELECTED range (charging the receiver refused `s.slice(0, 10)` of a long string)
     slice: {
       args: ['num?', 'num?'],
       bound: (r, a) => sliceRange(r.length, a[0], a[1]) * 2 + 64,
+      work: `output: ${COPY}`,
     },
     substring: {
       args: ['num?', 'num?'],
       bound: (r, a) => substringRange(r.length, a[0], a[1]) * 2 + 64,
+      work: `output: ${COPY}`,
     },
     substr: {
       args: ['num?', 'num?'],
       bound: (r, a) => substrRange(r.length, a[0], a[1]) * 2 + 64,
+      work: `output: ${COPY}`,
     },
     // the VM's own implementations, over its own regex engine, charged exactly
-    split: { args: ['pattern?', 'num?'], bound: 'vm' },
-    replace: { args: ['pattern', 'str'], bound: 'vm' },
-    replaceAll: { args: ['pattern', 'str'], bound: 'vm' },
-    match: { args: ['pattern'], bound: 'vm' },
-    search: { args: ['pattern'], bound: 'vm' },
+    split: vmSig(['pattern?', 'num?']),
+    replace: vmSig(['pattern', 'str']),
+    replaceAll: vmSig(['pattern', 'str']),
+    match: vmSig(['pattern']),
+    search: vmSig(['pattern']),
     // case mapping can lengthen a string (ß → SS, ΐ → three characters)
     toLowerCase: STRING(3),
     toUpperCase: STRING(3),
@@ -3059,22 +3097,26 @@ const SIGS: Record<string, Record<string, Sig>> = {
     trimLeft: STRING(1),
     trimRight: STRING(1),
     toWellFormed: STRING(1),
-    isWellFormed: NONE_SIG(),
-    toString: NONE_SIG(),
-    valueOf: NONE_SIG(),
+    // scans every character and allocates nothing: unpriced until 0.14.5 (pre-release review M-C)
+    isWellFormed: scans(NONE_SIG(), SCAN_R),
+    toString: fixed(NONE_SIG(), 'returns its receiver'),
+    valueOf: fixed(NONE_SIG(), 'returns its receiver'),
   },
   number: {
     // a number prints in at most ~1100 digits (base 2), ~400 characters grouped by locale
-    toFixed: CONST_SIG(4096, 'num?'),
-    toExponential: CONST_SIG(4096, 'num?'),
-    toPrecision: CONST_SIG(4096, 'num?'),
-    toString: CONST_SIG(4096, 'num?'),
-    toLocaleString: CONST_SIG(4096),
-    valueOf: NONE_SIG(),
+    toFixed: fixed(CONST_SIG(4096, 'num?'), 'prints one number'),
+    toExponential: fixed(CONST_SIG(4096, 'num?'), 'prints one number'),
+    toPrecision: fixed(CONST_SIG(4096, 'num?'), 'prints one number'),
+    toString: fixed(CONST_SIG(4096, 'num?'), 'prints one number'),
+    toLocaleString: fixed(CONST_SIG(4096), 'prints one number'),
+    valueOf: fixed(NONE_SIG(), 'returns its receiver'),
   },
-  boolean: { toString: CONST_SIG(64), valueOf: NONE_SIG() },
+  boolean: {
+    toString: fixed(CONST_SIG(64), 'prints one boolean'),
+    valueOf: fixed(NONE_SIG(), 'returns its receiver'),
+  },
   array: {
-    at: NONE_SIG('num?'),
+    at: fixed(NONE_SIG('num?'), ONE),
     concat: {
       args: [],
       rest: 'any',
@@ -3085,6 +3127,7 @@ const SIGS: Record<string, Record<string, Sig>> = {
           Array.isArray(x) ? x.length * SLOT_BYTES : SLOT_BYTES
         ) +
         64,
+      work: `output: ${COPY}`,
     },
     copyWithin: scans(NONE_SIG('num', 'num?', 'num?'), SCAN_R),
     fill: scans(NONE_SIG('any', 'num?', 'num?'), SCAN_R),
@@ -3098,15 +3141,20 @@ const SIGS: Record<string, Record<string, Sig>> = {
         treeBytes(ctx, r).bytes +
         Math.max(0, r.length - 1) * (a[0] === undefined ? 2 : a[0].length * 2) +
         64,
+      work: `output: ${COPY}`,
     },
-    pop: NONE_SIG(),
+    pop: fixed(NONE_SIG(), ONE),
     shift: scans(NONE_SIG(), SCAN_R),
     reverse: scans(NONE_SIG(), SCAN_R),
-    push: { args: [], rest: 'any', bound: NONE },
+    push: fixed(
+      { args: [], rest: 'any', bound: NONE },
+      'one slot per argument, each already evaluated and charged by the call'
+    ),
     unshift: { args: [], rest: 'any', bound: NONE, work: SCAN_R },
     slice: {
       args: ['num?', 'num?'],
       bound: (r, a) => 16 + sliceRange(r.length, a[0], a[1]) * SLOT_BYTES + 64,
+      work: `output: ${COPY}`,
     },
     sort: { args: [], bound: (r: unknown[]) => sortBound(r), work: sortWork },
     toSorted: {
@@ -3114,18 +3162,27 @@ const SIGS: Record<string, Record<string, Sig>> = {
       bound: (r) => shallowBytes(r) + sortBound(r),
       work: sortWork,
     },
-    toReversed: { args: [], bound: (r) => shallowBytes(r) + 64 },
-    splice: {
-      args: ['num?', 'num?'],
-      rest: 'any',
-      bound: (r) => shallowBytes(r) + 64,
-    },
-    toSpliced: {
-      args: ['num?', 'num?'],
-      rest: 'any',
-      bound: (r, a) => shallowBytes(r) + a.length * SLOT_BYTES + 64,
-    },
-    with: { args: ['num', 'any'], bound: (r) => shallowBytes(r) + 64 },
+    toReversed: built({ args: [], bound: (r) => shallowBytes(r) + 64 }, COPY),
+    splice: built(
+      {
+        args: ['num?', 'num?'],
+        rest: 'any',
+        bound: (r) => shallowBytes(r) + 64,
+      },
+      'moves at most every slot, and the bound charges a copy of them all'
+    ),
+    toSpliced: built(
+      {
+        args: ['num?', 'num?'],
+        rest: 'any',
+        bound: (r, a) => shallowBytes(r) + a.length * SLOT_BYTES + 64,
+      },
+      COPY
+    ),
+    with: built(
+      { args: ['num', 'any'], bound: (r) => shallowBytes(r) + 64 },
+      COPY
+    ),
     // every element reachable within the depth becomes a slot, counted per PATH (treeBytes);
     // a walk stopped past the headroom refuses (a stopped walk's slot count is not a bound)
     flat: {
@@ -3140,50 +3197,61 @@ const SIGS: Record<string, Record<string, Sig>> = {
         const t = treeBytes(ctx, r)
         return t.truncated ? Infinity : 16 + t.slots * SLOT_BYTES + 64
       },
+      work: `output: ${COPY}`,
     },
-    toString: { args: [], bound: TREE_PRINT },
-    toLocaleString: { args: [], bound: LOCALE_PRINT },
-    valueOf: NONE_SIG(),
+    toString: built({ args: [], bound: TREE_PRINT }, COPY),
+    toLocaleString: built({ args: [], bound: LOCALE_PRINT }, COPY),
+    valueOf: fixed(NONE_SIG(), 'returns its receiver'),
   },
   object: {
-    hasOwnProperty: NONE_SIG('prim'),
-    propertyIsEnumerable: NONE_SIG('prim'),
-    toString: CONST_SIG(64),
-    toLocaleString: CONST_SIG(64),
-    valueOf: NONE_SIG(),
+    hasOwnProperty: fixed(NONE_SIG('prim'), 'one property lookup'),
+    propertyIsEnumerable: fixed(NONE_SIG('prim'), 'one property lookup'),
+    toString: fixed(CONST_SIG(64), 'prints a fixed tag'),
+    toLocaleString: fixed(CONST_SIG(64), 'prints a fixed tag'),
+    valueOf: fixed(NONE_SIG(), 'returns its receiver'),
   },
   set: {
-    add: NONE_SIG('any'),
+    add: fixed(NONE_SIG('any'), 'one lookup in the membership index'),
     remove: scans(NONE_SIG('any'), SCAN_R),
-    has: NONE_SIG('any'),
+    has: fixed(NONE_SIG('any'), 'one lookup in the membership index'),
     clear: scans(NONE_SIG(), SCAN_R),
-    toArray: { args: [], bound: (r) => shallowBytes(r) + 64 },
-    toJSON: { args: [], bound: (r) => shallowBytes(r) + 64 },
+    toArray: built({ args: [], bound: (r) => shallowBytes(r) + 64 }, COPY),
+    toJSON: built({ args: [], bound: (r) => shallowBytes(r) + 64 }, COPY),
     union: {
       args: ['setLike'],
       bound: (r, a) =>
         2 * (shallowBytes(r) + shallowBytes(a[0])) + WRAPPER_BYTES,
+      work: 'output: one index lookup per member of both, and the bound charges both twice',
     },
     intersection: {
       args: ['setLike'],
       bound: (r, a) =>
         2 * (shallowBytes(r) + shallowBytes(a[0])) + WRAPPER_BYTES,
+      work: 'output: one index lookup per member of both, and the bound charges both twice',
     },
     diff: {
       args: ['setLike'],
       bound: (r, a) =>
         2 * (shallowBytes(r) + shallowBytes(a[0])) + WRAPPER_BYTES,
+      work: 'output: one index lookup per member of both, and the bound charges both twice',
     },
   },
   date: {
-    add: CONST_SIG(WRAPPER_BYTES, 'amounts'),
+    add: fixed(
+      CONST_SIG(WRAPPER_BYTES, 'amounts'),
+      'date arithmetic on a fixed set of fields'
+    ),
     diff: scans(NONE_SIG('dateLike', 'str?'), SCAN_A),
     isBefore: scans(NONE_SIG('dateLike'), SCAN_A),
     isAfter: scans(NONE_SIG('dateLike'), SCAN_A),
     // six single `.replace`s over the format string: bounded by its length
-    format: { args: ['str?'], bound: (_r, a) => strLen(a[0]) * 2 + 256 },
-    toString: CONST_SIG(256),
-    toJSON: CONST_SIG(256),
+    format: {
+      args: ['str?'],
+      bound: (_r, a) => strLen(a[0]) * 2 + 256,
+      work: 'output: six single replacements over the format string, which the bound charges',
+    },
+    toString: fixed(CONST_SIG(256), 'prints one date'),
+    toJSON: fixed(CONST_SIG(256), 'prints one date'),
   },
   'native-date': sigTable(
     Object.fromEntries(
@@ -3208,7 +3276,7 @@ const SIGS: Record<string, Record<string, Sig>> = {
         'getUTCSeconds',
         'getYear',
         'valueOf',
-      ].map((n) => [n, NONE_SIG()])
+      ].map((n) => [n, fixed(NONE_SIG(), 'reads one field')])
     ),
     Object.fromEntries(
       [
@@ -3228,7 +3296,13 @@ const SIGS: Record<string, Record<string, Sig>> = {
         'setUTCMonth',
         'setUTCSeconds',
         'setYear',
-      ].map((n) => [n, NONE_SIG('num', 'num?', 'num?', 'num?')])
+      ].map((n) => [
+        n,
+        fixed(
+          NONE_SIG('num', 'num?', 'num?', 'num?'),
+          'writes up to four fields'
+        ),
+      ])
     ),
     Object.fromEntries(
       [
@@ -3242,11 +3316,14 @@ const SIGS: Record<string, Record<string, Sig>> = {
         'toLocaleString',
         'toLocaleDateString',
         'toLocaleTimeString',
-      ].map((n) => [n, CONST_SIG(256)])
+      ].map((n) => [n, fixed(CONST_SIG(256), 'prints one date')])
     )
   ),
   regex: {
-    toString: { args: [], bound: (r: GuestRegex) => r.source.length * 2 + 64 },
+    toString: built(
+      { args: [], bound: (r: GuestRegex) => r.source.length * 2 + 64 },
+      COPY
+    ),
   },
   'ns:Math': Object.fromEntries(
     [
@@ -3289,22 +3366,33 @@ const SIGS: Record<string, Record<string, Sig>> = {
   ),
   'ns:JSON': {
     // a parsed value is at most ~16 bytes per source character (`[0,0,…]`: a slot per 2 chars)
-    parse: { args: ['str'], bound: (_r, a) => 16 * a[0].length + 64 },
+    parse: {
+      args: ['str'],
+      bound: (_r, a) => 16 * a[0].length + 64,
+      work: 'output: reads each source character once; the bound charges 8 times the source',
+    },
     // no replacer: guest code holds no functions — enforced by the closed value domain
     // (`evaluateExpr`/`guestValue`), not assumed; an indent of a number or a string
     stringify: {
       args: ['any', 'nullish?', 'prim?'],
       bound: (_r, a, ctx) => stringifyBound(ctx, a[0], a[2]),
+      work: `output: ${COPY}`,
     },
   },
   'ns:Array': {
-    from: { args: ['arrayLike'], bound: (_r, a) => arrayFromBound(a[0]) },
-    of: {
-      args: [],
-      rest: 'any',
-      bound: (_r, a) => 16 + a.length * SLOT_BYTES + 64,
-    },
-    isArray: NONE_SIG('any'),
+    from: built(
+      { args: ['arrayLike'], bound: (_r, a) => arrayFromBound(a[0]) },
+      'one slot per element, each counted by the bound'
+    ),
+    of: built(
+      {
+        args: [],
+        rest: 'any',
+        bound: (_r, a) => 16 + a.length * SLOT_BYTES + 64,
+      },
+      COPY
+    ),
+    isArray: fixed(NONE_SIG('any'), 'checks one value'),
   },
   'ns:Object': {
     // a string is not an object here (it would enumerate its characters)
@@ -3333,27 +3421,26 @@ const SIGS: Record<string, Record<string, Sig>> = {
       args: ['entries'],
       bound: (_r, a) =>
         2 * sumOf(a[0], (e: any[]) => shallowBytes(e[0]) + SLOT_BYTES) + 64,
+      work: 'output: one property write per entry, each counted by the bound',
     },
-    hasOwn: NONE_SIG('objOrArr', 'prim'),
+    hasOwn: fixed(NONE_SIG('objOrArr', 'prim'), 'one property lookup'),
   },
   'ns:String': {
-    fromCharCode: {
-      args: [],
-      rest: 'num',
-      bound: (_r, a) => a.length * 2 + 64,
-    },
-    fromCodePoint: {
-      args: [],
-      rest: 'num',
-      bound: (_r, a) => a.length * 4 + 64,
-    },
+    fromCharCode: built(
+      { args: [], rest: 'num', bound: (_r, a) => a.length * 2 + 64 },
+      COPY
+    ),
+    fromCodePoint: built(
+      { args: [], rest: 'num', bound: (_r, a) => a.length * 4 + 64 },
+      COPY
+    ),
   },
   'ns:Number': {
     // Number.isNaN & co. do not convert their argument (the global isNaN does)
-    isNaN: NONE_SIG('any'),
-    isFinite: NONE_SIG('any'),
-    isInteger: NONE_SIG('any'),
-    isSafeInteger: NONE_SIG('any'),
+    isNaN: fixed(NONE_SIG('any'), 'checks one value'),
+    isFinite: fixed(NONE_SIG('any'), 'checks one value'),
+    isInteger: fixed(NONE_SIG('any'), 'checks one value'),
+    isSafeInteger: fixed(NONE_SIG('any'), 'checks one value'),
     parseFloat: scans(NONE_SIG('str'), SCAN_A),
     parseInt: scans(NONE_SIG('str', 'num?'), SCAN_A),
   },
@@ -3373,16 +3460,19 @@ const SIGS: Record<string, Record<string, Sig>> = {
       ['infer', ['any']],
       ['response', ['str', 'any']],
       ['isValid', ['any', 'any']],
-    ].map(([n, args]) => [n, { args, bound: 'vm' }])
+    ].map(([n, args]) => [n, vmSig(args as string[])])
   ),
   'ns:console': Object.fromEntries(
     ['log', 'info', 'warn', 'error'].map((n) => [
       n,
-      { args: [], rest: 'any', bound: NONE },
+      fixed(
+        { args: [], rest: 'any', bound: NONE },
+        'a no-op in an expression (the transpiler lifts console calls to trace steps)'
+      ),
     ])
   ),
   'ns:Date': {
-    now: NONE_SIG(),
+    now: fixed(NONE_SIG(), 'reads the clock'),
     parse: scans(CONST_SIG(WRAPPER_BYTES, 'str'), SCAN_A),
   },
 }
@@ -3391,22 +3481,36 @@ const SIGS: Record<string, Record<string, Sig>> = {
 const GLOBAL_SIGS: Record<string, Sig> = {
   parseInt: scans(NONE_SIG('str', 'num?'), SCAN_A),
   parseFloat: scans(NONE_SIG('str'), SCAN_A),
-  isNaN: NONE_SIG('num'),
-  isFinite: NONE_SIG('num'),
+  isNaN: fixed(NONE_SIG('num'), 'checks one number'),
+  isFinite: fixed(NONE_SIG('num'), 'checks one number'),
   // a UTF-16 unit is up to 3 UTF-8 bytes, each written as `%XX`
-  encodeURI: { args: ['str'], bound: (_r, a) => 9 * a[0].length * 2 + 64 },
+  encodeURI: {
+    args: ['str'],
+    bound: (_r, a) => 9 * a[0].length * 2 + 64,
+    work: 'output: reads each character once; the bound charges 9 times the input',
+  },
   encodeURIComponent: {
     args: ['str'],
     bound: (_r, a) => 9 * a[0].length * 2 + 64,
+    work: 'output: reads each character once; the bound charges 9 times the input',
   },
-  decodeURI: { args: ['str'], bound: (_r, a) => a[0].length * 2 + 64 },
-  decodeURIComponent: { args: ['str'], bound: (_r, a) => a[0].length * 2 + 64 },
+  decodeURI: {
+    args: ['str'],
+    bound: (_r, a) => a[0].length * 2 + 64,
+    work: 'output: reads each character once; the bound charges the input',
+  },
+  decodeURIComponent: {
+    args: ['str'],
+    bound: (_r, a) => a[0].length * 2 + 64,
+    work: 'output: reads each character once; the bound charges the input',
+  },
   Set: {
     args: ['setSource?'],
     bound: (_r, a) =>
       (typeof a[0] === 'string'
         ? a[0].length * 64
         : 2 * (a[0] === undefined ? 0 : shallowBytes(a[0]))) + WRAPPER_BYTES,
+    work: 'output: one index insertion per element, each counted by the bound',
   },
   Date: scans(CONST_SIG(WRAPPER_BYTES, 'dateLike?'), SCAN_A),
   // a filtered COPY of its data, as a tree
@@ -3422,7 +3526,38 @@ const GLOBAL_SIGS: Record<string, Sig> = {
       chargeValidation(ctx, shape, a[0], 'filter')
       return 2 * treeBytes(ctx, a[0]).bytes + 64
     },
+    work: 'output: the validation is charged inside the bound (chargeValidation), and the copy by it',
   },
+}
+
+/**
+ * Every method signature's declared work, as data: a COPY, never the live table (0.14.5
+ * pre-release review M-C; `method-work.test.ts`). The type requires `work`, but the groups built
+ * with `Object.fromEntries` are `any` to the checker, so the ratchet reads the table itself.
+ * @internal
+ */
+export function methodWorkDeclarations(): Array<{
+  where: string
+  work: string
+  vmBound: boolean
+}> {
+  const out: Array<{ where: string; work: string; vmBound: boolean }> = []
+  const add = (where: string, sig: Sig) =>
+    out.push({
+      where,
+      work:
+        typeof sig.work === 'function'
+          ? 'priced'
+          : typeof sig.work === 'string'
+          ? sig.work
+          : `<${typeof sig.work}>`,
+      vmBound: sig.bound === 'vm',
+    })
+  for (const [kind, table] of Object.entries(SIGS))
+    for (const [name, sig] of Object.entries(table)) add(`${kind}.${name}`, sig)
+  for (const [name, sig] of Object.entries(GLOBAL_SIGS))
+    add(`global.${name}`, sig)
+  return out
 }
 
 /** `Array.from(source)`: a slot per element — `{ length: n }` is n slots from two keys. */

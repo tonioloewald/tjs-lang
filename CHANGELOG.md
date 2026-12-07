@@ -133,9 +133,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   atom body evaluated guest data shaped like `{ $expr: 'ident' }`; and `5 + k` made a vector
   search free with `k: -5`. Affected: 0.14.0 to 0.14.4 (the context); every version (`k`).
 - **Linear builtins were priced as constants** (M10): `parseInt` 654 ms per fuel, `Date.parse`
-  88, `localeCompare` 22 to 29, sorts uncharged. Scans are charged by length, sorts by
-  comparisons and characters compared. Messages quote guest text bounded. Affected: every version
-  to 0.14.4.
+  88, `localeCompare` 22 to 29, `isWellFormed` ~63 on Node, sorts uncharged. Scans are charged by
+  length, sorts by comparisons and characters compared, and every method must now declare its
+  work (a priced scan, or why none is needed), so an unpriced scan cannot be added unnoticed.
+  Messages quote guest text bounded. Affected: every version to 0.14.4.
 - **Measuring work before a catchable refusal was uncharged** (M11): up to 1.1 ms per fuel. Size
   walks charge per key and per scanned character. Affected: 0.14.0 to 0.14.4.
 - **A step's cost grew with scope depth** (M12): 0.6 ms per fuel at 8 KB of nesting. Scopes

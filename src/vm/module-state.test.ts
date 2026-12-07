@@ -73,7 +73,6 @@ const ALLOWED: Record<string, string> = {
   'runtime.ts › NAMESPACES': TABLE,
   'runtime.ts › NAMESPACE_OBJECTS':
     'a lookup over the builtin namespaces (namespaceSet); no state of its own',
-  'runtime.ts › NUMS': TABLE,
   'runtime.ts › OWNED_ROOTS': WEAK,
   'runtime.ts › REDIRECT_STATUSES': TABLE,
   'runtime.ts › RESOLVED_ORIGIN': WEAK,
