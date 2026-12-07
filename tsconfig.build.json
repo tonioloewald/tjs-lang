@@ -8,6 +8,7 @@
   "exclude": [
     "**/*.test.ts",
     "**/*.test.tsx",
+    "**/*.probe.ts",
     "dist",
     "editors/**",
     "demo/**",

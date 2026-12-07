@@ -31,6 +31,7 @@ export function createLlmCapability(apiKeys) {
 
       let endpoint, headers, body
 
+      const maxTokens0 = __tjs.toBool(Number.isInteger(options.maxTokens)) ? options.maxTokens : undefined
       const model0 =
         __tjs_rt.TypeOf(options.model) === 'string' && options.model.length <= 200
           ? options.model
@@ -45,7 +46,7 @@ export function createLlmCapability(apiKeys) {
         body = {
           model: __tjs_lt(model0)?__tjs_lv:('gpt-4o-mini'),
           messages: [{ role: 'user', content: prompt }],
-          max_tokens: __tjs_lt(options.maxTokens)?__tjs_lv:(1000)
+          max_tokens: __tjs_lt(maxTokens0)?__tjs_lv:(1000)
         }
       } else if (__tjs.toBool(apiKeys.anthropic)) {
         endpoint = 'https://api.anthropic.com/v1/messages'
@@ -56,7 +57,7 @@ export function createLlmCapability(apiKeys) {
         }
         body = {
           model: __tjs_lt(model0)?__tjs_lv:('claude-3-haiku-20240307'),
-          max_tokens: __tjs_lt(options.maxTokens)?__tjs_lv:(1000),
+          max_tokens: __tjs_lt(maxTokens0)?__tjs_lv:(1000),
           messages: [{ role: 'user', content: prompt }]
         }
       } else if (__tjs.toBool(apiKeys.gemini)) {
@@ -75,7 +76,7 @@ export function createLlmCapability(apiKeys) {
         body = {
           model: __tjs_lt(model0)?__tjs_lv:('deepseek-chat'),
           messages: [{ role: 'user', content: prompt }],
-          max_tokens: __tjs_lt(options.maxTokens)?__tjs_lv:(1000)
+          max_tokens: __tjs_lt(maxTokens0)?__tjs_lv:(1000)
         }
       }
 

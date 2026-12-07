@@ -10,6 +10,7 @@
 import { describe, it, expect } from 'bun:test'
 import { transpile } from '../lang/index'
 import { AgentVM } from './ast'
+import { oracleBytes } from './expansion-oracle.probe'
 
 const run = (src: string, opts: Record<string, unknown> = {}) =>
   new AgentVM().run(transpile(src).ast, {}, { fuel: 100_000, ...opts })
@@ -69,5 +70,61 @@ describe('the run result is bounded as a tree', () => {
     )
     expect(r.error?.message).toBeUndefined()
     expect(performance.now() - t).toBeLessThan(3000)
+  })
+})
+
+describe('the result is measured in BYTES, and a cycle cannot hide its size (0.14.5 re-review 3)', () => {
+  // Y1: the door counted VALUES, so a string of any length was one, and a DAG of 500,000-character
+  // strings left for 61 fuel and expanded to ~2 TB in a host's JSON.stringify.
+  const longLeaves = `function f() {
+  const s = 'x'.repeat(500000)
+  let d = [s, s]
+  let i = 0
+  while (i < 20) { d = [d, d]; i = i + 1 }
+  return { d }
+}`
+  it('a DAG of long strings is refused', async () => {
+    const r = await run(longLeaves, { fuel: 10_000 })
+    expect(String(r.error?.message)).toMatch(/Result too large as a tree/)
+    expect(oracleBytes(r.result, 1_000_000)).toBeLessThan(1_000_000)
+  })
+  it('through Eval, as the hosted endpoints run it (8 KB, fuel 10,000)', async () => {
+    const { Eval } = await import('../lang/eval')
+    const out: any = await Eval({
+      code: longLeaves.replace('function f() {', '').replace(/\}\s*$/, ''),
+      fuel: 10_000,
+    })
+    expect(oracleBytes(out?.result ?? out, 1_000_000)).toBeLessThan(1_000_000)
+    expect(String(out?.error?.message ?? out?.error)).toMatch(
+      /Result too large as a tree/
+    )
+  })
+  // Y2: a cyclic value measured by DFS order passed in one child order and not the other
+  for (const order of ['[d, b]', '[b, d]'])
+    it(`a cyclic DAG with a long partner is refused in either order (${order})`, async () => {
+      const r = await run(`function f() {
+  const a = ['a']
+  const b = [a, 'x'.repeat(200000)]
+  a.push(b)
+  let d = a
+  let i = 0
+  while (i < 15) { d = [d, d]; i = i + 1 }
+  return { r: ${order} }
+}`)
+      expect(String(r.error?.message)).toMatch(/Result too large as a tree/)
+    })
+  it('a trace that expands past the bound is dropped, with a warning', async () => {
+    const r = await new AgentVM().run(
+      transpile(`function f() {
+  let d = ['xxxxxxxx']
+  let i = 0
+  while (i < 22) { d = [d, d]; i = i + 1 }
+  return { n: 1 }
+}`).ast,
+      {},
+      { fuel: 100_000, trace: true, maxHeapBytes: 4 * 1024 * 1024 }
+    )
+    expect(r.trace).toBeUndefined()
+    expect(r.warnings?.join('\n')).toMatch(/trace omitted: it expands past/)
   })
 })

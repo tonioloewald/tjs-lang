@@ -1,4 +1,5 @@
 import { s } from 'tosijs-schema'
+import { isNumberVector } from '../../number-vector'
 import {
   AgentError,
   defineAtom,
@@ -124,13 +125,7 @@ export const storeVectorAdd = defineAtom(
     // an embedding, when given, is an array of finite numbers: in the CONTRACT, so a host's own
     // vector store gets the check the battery store makes (0.14.5 re-review 2)
     const embedding = (resolvedDoc as any)?.embedding
-    if (
-      embedding !== undefined &&
-      !(
-        Array.isArray(embedding) &&
-        embedding.every((x) => typeof x === 'number' && Number.isFinite(x))
-      )
-    )
+    if (embedding !== undefined && !isNumberVector(embedding))
       throw new AgentError(
         "storeVectorAdd: a document's 'embedding' must be an array of finite numbers",
         'storeVectorAdd'

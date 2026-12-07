@@ -343,7 +343,7 @@ describe('I1: nothing allocates before it is charged (through transpile())', () 
     // refused before its JSON is built: by the heap ceiling, or (0.14.5) by the outbound door,
     // which measures a value expanded and refuses it before any capability sees it
     expect(r.error?.message ?? 'completed').toMatch(
-      /Heap limit exceeded|expand past the \d+-byte membrane budget/
+      /Heap limit exceeded|expands past the \d+-byte membrane budget/
     )
     expect(r.error?.op).toBe('storeProcedure')
     expect(process.memoryUsage().rss - before).toBeLessThan(100 * 1024 * 1024)
@@ -995,7 +995,7 @@ describe('round 3 (docs/reviews/0.14.0-rc.2-rereview-7.md): one view of every op
       { fuel: 5_000_000, maxHeapBytes: 1_000_000 }
     )
     expect(r.error?.message ?? 'completed').toMatch(
-      /Heap limit exceeded|Out of Fuel|expand past the \d+-byte membrane budget/
+      /Heap limit exceeded|Out of Fuel|expands past the \d+-byte membrane budget/
     )
   })
 

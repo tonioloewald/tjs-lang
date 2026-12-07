@@ -270,9 +270,14 @@ operation (ToPrimitive) by another operator. **Enumerate by the host operation, 
 writing it.** The scan now covers the implicit conversions in every operator form it lists
 (`implicit-conversions.test.ts`), with its files found by readdir. **And enumerate every
 DIRECTION a value crosses**: the second re-review found the same expansion on the way out, where
-the outbound copy kept shared references and a capability serialized them. One measure at the
-one door closed it (`expandedBytes`), and its test's verdict is SIZE, because a time-only verdict
-passed a fast 125 MB serialization (`egress-expansion.test.ts`). **A static scan sees declared
+the outbound copy kept shared references and a capability serialized them. The doors from the VM
+to the host are a capability's input, the run's result and its trace (`host-doors.test.ts`
+enumerates them from `RunResult`), and they share ONE measure (`expandedBytes`). **Check the
+precedent before copying it**: the outbound fix copied the result door's rule, and the result
+door counted values, not bytes (re-review 3). **And a guard's oracle must not be the code under
+test**: the spies measured with `expandedBytes`, so they could not see it undercount a cycle;
+they now use an independent oracle (`expansion-oracle.probe.ts`), and its verdict is SIZE,
+because a time-only verdict passed a fast 125 MB serialization. **A static scan sees declared
 types, and guest data does not honour them** (the battery store's `embedding: number[]`), so it
 needs a runtime twin that puts hostile values where guest data actually ARRIVES: every AST slot,
 every capability return, every input of every capability we ship (`dag-slots.test.ts`). And a

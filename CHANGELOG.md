@@ -43,8 +43,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The battery store refuses an `embedding` that is not an array of finite numbers** (on add),
   and a query vector that is not one (on search).
 - **A value an agent hands to a capability is measured expanded**, as a serializer would build
-  it: a shared reference counts once per path. Past `membraneMaxBytes` it is refused, which ends
-  the run. A capability's input may still share references within that budget.
+  it: a shared reference counts once per path, a reference back to an enclosing object (a cycle)
+  once. Past `membraneMaxBytes` it is refused, which ends the run, and it is billed as fuel by its
+  expanded size. This holds at every outbound door, including `storeSet` and `cache` on the run's
+  default store, every custom atom whatever its `effects` tag, and a remote `agentRun`: host data
+  with repeated references that `vm.run` admitted (it measures distinct bytes) can be refused on
+  its way back out. Pass ids rather than repeated objects, or raise `membraneMaxBytes`.
+- **The run's result and trace are measured in bytes the same way**: a result past
+  `maxHeapBytes` expanded is refused (it counted values, so a long string was one), and a trace
+  past it is dropped with a warning.
+- **`llmPredict` checks its options' types**: `model` a string, `temperature` and `topP` finite
+  numbers, `maxTokens` and `seed` whole numbers, `stop` a string or up to 16 strings; `null`
+  means absent. A capability that puts `model` in a URL must still encode and bound it: the agent
+  chose it.
+- **`storeVectorAdd` refuses a document whose `embedding` is present and not an array of finite
+  numbers** (`null` and holes included), for every store, the host's too. A document without an
+  `embedding` still reaches the store, which may embed it.
 - **If you serve the import-resolver worker, copy it again.** `dist/import-resolver-worker.js` is
   a file you copied into your site; this release's fixes to it (it answered other origins'
   requests, and cached unpinned modules forever) reach your users only when you copy the new
@@ -115,15 +129,20 @@ reports it.
   re-review found the same expansion on the way OUT: a value handed to a capability kept its
   shared references and was charged per object, so a capability that serialized it built every
   path (the LLM battery's request body, 0.5 GB for about 113 fuel; a model name in the hosted
-  endpoints' request URL; a host store). The outbound door now measures what it hands out
-  expanded and refuses it past `membraneMaxBytes`, as the run's result door already did, and
-  the LLM request fields and `llmPredict`'s options are typed. Three checks hold the class: a
+  endpoints' request URL; a host store). A third found the run's result door counting values
+  rather than bytes (a DAG of 500,000-character strings left for 61 fuel and expanded to ~2 TB,
+  reachable through the hosted endpoints) and the expansion measure undercounting a cyclic
+  value by the order it walked it. Every door from the VM to the host (a capability's input, the
+  run's result, its trace) now uses ONE measure of a value's expanded bytes, checked against an
+  independent oracle over generated graphs with sharing and cycles, and the LLM request fields and
+  `llmPredict`'s options are typed. Three checks hold the class: a
   type-checked scan of the implicit conversions a value not proven primitive goes through in the
   VM and the batteries (templates, `String()`, comparison, arithmetic, bitwise and unary
   operators, `+`, loose `==`, `in`, computed keys); a test that puts a
   shared-reference value into every AST slot, every capability return and every battery input;
-  and a test that no capability, ours or a host's, is ever handed more than the budget expanded,
-  over every atom and every capability method the VM calls (found by parsing). Affected: every
+  and a test that no capability is handed more than the budget expanded (by the oracle, over
+  every atom, input slot and capability method the VM calls, found by parsing), with the
+  result and trace doors enumerated from `RunResult`. Affected: every
   version with `pick`, `filter` or inline `agentRun`, to 0.14.4 (the `$ajs` message, 0.14.0 to
   0.14.4); `cache`, the battery store and the outbound door, every version that has them, to
   0.14.4.
@@ -142,8 +161,9 @@ reports it.
   run's deadline. It is VM-implemented, linear, and charged per step. Affected: every version to
   0.14.4.
 - **A run's result could be a DAG** (H7): a host that serialised it did exponential work (13
-  fuel, 134M characters). The result is measured as a tree and refused past the heap ceiling's
-  worth of values. Affected: every version to 0.14.4.
+  fuel, 134M characters). The result is measured as the host will serialize it, in bytes (see
+  H2: the first fix counted values), and refused past the heap ceiling. Affected: every version
+  to 0.14.4.
 - **Validation was charged by a walk that stopped at the heap headroom** (H8, since 0.14.0), so
   validating a shared-reference value was nearly free (10.8 s for 83 fuel). It is charged per
   path, to the schema's depth, within what the fuel affords. Affected: 0.14.0 to 0.14.4.

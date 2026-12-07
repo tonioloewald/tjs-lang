@@ -215,7 +215,10 @@ back. Anything else, including `null`, fails output validation, which the agent 
 `options` arrives as the agent wrote it, after the VM has checked it. Only these keys are
 admitted: `model`, `temperature`, `maxTokens`, `max_tokens`, `topP`, `top_p`, `stop`, `seed`,
 `responseFormat`, `tools`. Any other key fails the call (an agent cannot pass `apiKey` or
-`baseUrl` to your client). `responseFormat` arrives in OpenAI's `response_format` shape, one of
+`baseUrl` to your client), and so does a value of the wrong type (since 0.14.5): `model` is a
+string, `temperature` and `topP` finite numbers, `maxTokens` and `seed` whole numbers, `stop` a
+string or up to 16 strings; `null` means absent. The agent still chose `model`: a capability that
+puts it in a URL must encode it and bound its length. `responseFormat` arrives in OpenAI's `response_format` shape, one of
 `{ type: 'text' }`, `{ type: 'json_object' }` or `{ type: 'json_schema', json_schema: { name,
 schema } }`, and its schema and any `tools` schemas have already been checked against the
 restricted schema dialect agents may use. Map them to your provider's request yourself; nothing

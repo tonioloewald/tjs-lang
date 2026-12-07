@@ -1106,56 +1106,101 @@ function inlineCost(x: unknown): number {
 }
 
 /**
- * The bytes a value comes to EXPANDED, as a host's serializer would build it: every shared
- * reference counted once per path, a back-reference (a cycle) once, keys and primitives at the
- * membrane's own costs. Linear in the distinct objects (each is sized once, bottom-up), and stops
- * at `limit` (returns Infinity past it). Run on the membrane's COPY, which is plain data the walk
- * built, so reading it runs no host code.
+ * What one leaf costs as a serializer writes it, or -1 for a container to walk. ONE table for every
+ * expansion measure: a string by its length, a Date as its ISO string, everything else a word.
+ */
+function jsonCost(x: unknown): number {
+  if (x === null || x === undefined) return 8
+  const t = typeof x
+  if (t === 'string') return (x as string).length * 2 + 8
+  if (t !== 'object') return 8
+  if (Object.prototype.toString.call(x) === '[object Date]') return 56
+  return -1
+}
+
+/**
+ * The bytes a value comes to EXPANDED, as a host's serializer builds it: every shared reference
+ * once per path, keys and leaves at `jsonCost`, and a back-reference to an object on the CURRENT
+ * path (a cycle) as one cut placeholder, which is what cycle-tolerant serializers write (and
+ * `JSON.stringify` throws there). Returns Infinity past `limit`. Run on plain data (a membrane copy,
+ * or the guest's own result), so reading it runs no host code.
  *
- * The outbound copy keeps shared references and charges each distinct object once, so a guest DAG
- * (`d = [d, d]`, k levels) crossed for a few fuel, and a capability that serialized it (the LLM
- * battery's request body, a host store, a documented fetch example) built 2^k copies: a 0.5 GB
- * body for ~113 fuel (0.14.5 re-review 2, X1). The run's RESULT door already bounded the expanded
- * tree for this reason; the outbound door now does too.
+ * A node's size is cached only when it does not depend on the path: when it is in no cycle with
+ * other objects (no back-reference from its subtree reached it or above it). The first version
+ * cached every size, so a node sized
+ * while one of its descendants was an ancestor kept that cut wherever it was reused, and a cyclic
+ * value measured by DFS order: 2.6 MB at the door, 32 GB to a path-based serializer (0.14.5
+ * re-review 3, Y2). Uncached nodes are re-sized per path, so the work is bounded by the limit:
+ * every visit adds at least 8 bytes to a running total that is checked.
+ *
+ * History: the outbound copy keeps shared references and charged each distinct object once, so a
+ * guest DAG crossed for a few fuel and a capability that serialized it built 2^k copies (re-review
+ * 2, X1); and the run's result door counted values, so a DAG of long strings left the VM for 61
+ * fuel and expanded to ~2 TB (re-review 3, Y1). Both doors now use this.
  * @internal
  */
 export function expandedBytes(value: unknown, limit: number): number {
-  const top = inlineCost(value)
+  const top = jsonCost(value)
   if (top >= 0) return top
-  const size = new Map<object, number>()
-  const onPath = new Set<object>()
-  const stack: Array<[object, boolean]> = [[value as object, false]]
-  while (stack.length) {
-    const [v, done] = stack.pop()!
-    if (done) {
-      onPath.delete(v)
-      let n = 16
-      for (const k of Object.keys(v)) {
-        const x = (v as any)[k]
-        n += IS_ARRAY(v) ? 0 : k.length * 2 + 8
-        const c = inlineCost(x)
-        // an unsized object child is an ancestor (a cycle): one pointer
-        n += c >= 0 ? c : size.get(x as object) ?? 8
-        if (n > limit) return Infinity
+  const clean = new Map<object, number>()
+  const onPath = new Map<object, number>() // object → its depth on the current path
+  type Frame = {
+    v: any
+    keys: string[]
+    i: number
+    n: number
+    low: number // the shallowest on-path object a back-reference in this subtree reached
+    depth: number
+    arr: boolean
+  }
+  const open = (v: any, depth: number): Frame => {
+    onPath.set(v, depth)
+    const arr = IS_ARRAY(v)
+    const keys = Object.keys(v)
+    // an array's holes serialize as `null`
+    const holes = arr ? Math.max(0, (v as unknown[]).length - keys.length) : 0
+    return { v, keys, i: 0, n: 16 + holes * 8, low: Infinity, depth, arr }
+  }
+  const stack: Frame[] = [open(value, 0)]
+  for (;;) {
+    const f = stack[stack.length - 1]
+    if (f.i < f.keys.length) {
+      const k = f.keys[f.i++]
+      const x = f.v[k]
+      if (!f.arr) f.n += k.length * 2 + 8
+      const c = jsonCost(x)
+      if (c >= 0) f.n += c
+      else {
+        const known = clean.get(x)
+        if (known !== undefined) f.n += known
+        else {
+          const at = onPath.get(x)
+          if (at !== undefined) {
+            f.n += 8 // a cycle, cut
+            // a node's own self-reference is always cut, wherever it is reached: not a dependency
+            if (at < f.depth && at < f.low) f.low = at
+          } else {
+            stack.push(open(x, f.depth + 1))
+            continue
+          }
+        }
       }
-      size.set(v, n)
+      if (f.n > limit) return Infinity
       continue
     }
-    if (size.has(v)) continue
-    onPath.add(v)
-    stack.push([v, true])
-    for (const k of Object.keys(v)) {
-      const x = (v as any)[k]
-      if (
-        x !== null &&
-        typeof x === 'object' &&
-        !size.has(x as object) &&
-        !onPath.has(x as object)
-      )
-        stack.push([x as object, false])
-    }
+    stack.pop()
+    onPath.delete(f.v)
+    // Path-independent only if the node is in no cycle with OTHER objects: no back-reference
+    // from its subtree reached it or anything above it. A node that is part of a cycle measures
+    // by which of its partners is on the path when it is reached (a cycle {3, 4} entered at 4
+    // cuts 4, entered at 3 cuts 3; caching 3's size from one entry miscounted the other).
+    if (f.low > f.depth) clean.set(f.v, f.n)
+    const parent = stack[stack.length - 1]
+    if (!parent) return f.n
+    parent.n += f.n
+    if (f.low < parent.low) parent.low = f.low
+    if (parent.n > limit) return Infinity
   }
-  return size.get(value as object)!
 }
 
 /** A queued value, and where its copy goes: `parent[key]` on a copy the membrane built. */
@@ -4293,11 +4338,11 @@ export function admitResponseFormat(format: any, op: string): any {
     refuse('json_schema takes name, strict, description and schema')
   // typed, not only named: an untyped field carried any guest value to the server, and the
   // request body serialized it (0.14.5 re-review 2, X1)
-  if (js.name !== undefined && typeof js.name !== 'string')
+  if (js.name != null && typeof js.name !== 'string')
     refuse('json_schema.name must be a string')
-  if (js.description !== undefined && typeof js.description !== 'string')
+  if (js.description != null && typeof js.description !== 'string')
     refuse('json_schema.description must be a string')
-  if (js.strict !== undefined && typeof js.strict !== 'boolean')
+  if (js.strict != null && typeof js.strict !== 'boolean')
     refuse('json_schema.strict must be a boolean')
   admitGuestSchema(js.schema, op)
   return format
@@ -4336,9 +4381,9 @@ export function admitTools(tools: any, op: string): any {
     )
       refuse('a tool function takes name, description, parameters and strict')
     // typed, not only named (0.14.5 re-review 2, X1)
-    if (fn.description !== undefined && typeof fn.description !== 'string')
+    if (fn.description != null && typeof fn.description !== 'string')
       refuse("a tool's description must be a string")
-    if (fn.strict !== undefined && typeof fn.strict !== 'boolean')
+    if (fn.strict != null && typeof fn.strict !== 'boolean')
       refuse("a tool's strict must be a boolean")
     if (fn.parameters !== undefined) admitGuestSchema(fn.parameters, op)
   }
@@ -6097,16 +6142,22 @@ export function egressValue(
   }
   // Measured as the capability will see it: expanded. The copy keeps shared references, and a
   // host that serializes it builds one copy per PATH (see `expandedBytes`; re-review 2, X1).
-  if (expandedBytes(crossed.value, cap) > cap) {
+  const expanded = expandedBytes(crossed.value, cap)
+  if (expanded > cap) {
     walked = crossed.bytes ?? walked
     return bill(
       new AgentError(
-        `'${op}': ${subject} shares references that expand past the ${cap}-byte membrane budget ` +
-          `(a capability that serializes it would build every copy); send the data, not references to it`,
+        `'${op}': ${subject} expands past the ${cap}-byte membrane budget once its shared ` +
+          `references are expanded (a host that serializes it builds one copy per path): pass ids ` +
+          `rather than repeated objects, or the host can raise membraneMaxBytes`,
         op
       )
     )
   }
+  // Billed as it will be serialized: the expanded bytes, not only the distinct ones the copy
+  // charged (a shared value bought ~35 times the serialized output per fuel; re-review 3, F1)
+  if (chargeWalkFuel(ctx, Math.max(0, expanded - (crossed.bytes ?? 0))))
+    throw haltRun(ctx, new AgentError('Out of Fuel', op))
   return crossed.value
 }
 
@@ -8973,8 +9024,9 @@ export const llmPredict = defineAtom(
             ].join(', ')})`,
             'llmPredict'
           )
+      // null means absent, as it does in JSON (pinned by llm-option-types.test.ts)
       for (const [k, ok] of Object.entries(LLM_OPTION_TYPES))
-        if (resolved[k] !== undefined && !ok(resolved[k]))
+        if (resolved[k] != null && !ok(resolved[k]))
           throw new AgentError(
             `llmPredict option '${k}' has the wrong type`,
             'llmPredict'

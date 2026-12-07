@@ -16,7 +16,10 @@
  */
 import { describe, it, expect, afterAll } from 'bun:test'
 import { AgentVM } from './vm'
-import { coreAtoms, expandedBytes } from './runtime'
+import { coreAtoms } from './runtime'
+// the spies measure with an INDEPENDENT oracle, never the function under test (re-review 3:
+// measuring with expandedBytes itself could not see expandedBytes undercount a cycle)
+import { oracleBytes } from './expansion-oracle.probe'
 import { batteryAtoms } from './atoms'
 import { systemClock, systemRandom } from './system-sources'
 import { capabilityCalls, FILES } from './capability-calls.probe'
@@ -48,8 +51,25 @@ const wideNode = () => ({
   $expr: 'object',
   properties: FIELDS.map((key) => ({ key, value: V })),
 })
+/** A cyclic DAG and its partner (re-review 3, Y2): measured by DFS order, one child order crossed
+ * at 2.6 MB and expanded to 32 GB in a path-based serializer, the other was refused. */
+const BIG = 'x'.repeat(500_000)
+const CYC_A: any[] = ['a']
+const CYC_B: any[] = [CYC_A, BIG]
+CYC_A.push(CYC_B)
+let CYC_D: unknown = CYC_A
+for (let i = 0; i < 15; i++) CYC_D = [CYC_D, CYC_D]
+const ident = (name: string) => ({ $expr: 'ident', name })
 const FORMS: Array<[string, () => unknown]> = [
   ['value', () => V],
+  [
+    'cyclic DAG, then its partner',
+    () => ({ $expr: 'array', elements: [ident('cd'), ident('cb')] }),
+  ],
+  [
+    'partner, then cyclic DAG',
+    () => ({ $expr: 'array', elements: [ident('cb'), ident('cd')] }),
+  ],
   ['nested values', wideNode],
   ['array of nested', () => ({ $expr: 'array', elements: [wideNode()] })],
 ]
@@ -91,7 +111,7 @@ function spy(name: string, answer: (...a: any[]) => unknown) {
   return (...args: unknown[]) => {
     seen.add(name)
     for (const a of args) {
-      const bytes = expandedBytes(a, Infinity)
+      const bytes = Math.min(oracleBytes(a, BUDGET), BUDGET + 1)
       if (bytes > largest.bytes)
         largest = { bytes, where: `${name} ← ${currentCase}` }
     }
@@ -148,6 +168,8 @@ async function runCase(
     { $ajs: 2, op: 'seq', steps } as any,
     {
       d,
+      cd: CYC_D,
+      cb: CYC_B,
       ast: { $ajs: 2, op: 'seq', steps: [] },
       pred: { key: 'k', canonical: 'x => true', entry: 'f' },
     },
@@ -253,12 +275,13 @@ describe('no capability is handed more than the membrane budget, expanded', () =
     })
   }, 300_000)
 
-  it('the spies see a DAG when one is handed over (apparatus: the size verdict can fail)', async () => {
+  it('the spies see a DAG, and a cyclic one in either order (apparatus: the size verdict can fail)', async () => {
     const before = largest
-    largest = { bytes: 0, where: '' }
-    const set = spy('set', async () => {})
-    await set('k', D)
-    expect(largest.bytes).toBeGreaterThan(BUDGET)
+    for (const v of [D, [CYC_D, CYC_B], [CYC_B, CYC_D]]) {
+      largest = { bytes: 0, where: '' }
+      await spy('set', async () => {})('k', v)
+      expect(largest.bytes).toBeGreaterThan(BUDGET)
+    }
     largest = before
   })
 })

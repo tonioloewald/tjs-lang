@@ -15,17 +15,9 @@ export interface StoreCapability {
   vectorSearch(collection: string, vector: number[], k?: number): Promise<any[]>
 }
 
-/**
- * An array of finite numbers. The battery store's vectors come from guest data, which does not
- * honour a declared `number[]`: `*` on an array element converts it, and a shared-reference array
- * (`d = [d, d]`) expands per path, synchronously and uncharged (0.14.5 re-review R1).
- */
-export function isNumberVector(x: unknown): x is number[] {
-  if (!Array.isArray(x)) return false
-  for (let i = 0; i < x.length; i++)
-    if (typeof x[i] !== 'number' || !Number.isFinite(x[i])) return false
-  return true
-}
+import { isNumberVector } from '../number-vector'
+
+export { isNumberVector }
 
 export function cosineSimilarity(vecA: number[], vecB: number[]): number {
   if (!isNumberVector(vecA) || !isNumberVector(vecB))

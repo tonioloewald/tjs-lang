@@ -1,6 +1,7 @@
 import {
   countPaths,
   constructorHazard,
+  expandedBytes,
   mergeHazard,
   CONSTRUCTOR_HAZARD,
   QUOTA_GROUPS,
@@ -107,54 +108,32 @@ const MAX_VALIDATION_PATHS = 1_000_000
 const MAX_VALIDATION_STEPS = 100_000_000
 
 /**
- * How many values `value` holds as a TREE (a shared object counted once per place it appears,
- * as a host's JSON.stringify or deep copy expands it), or Infinity past `limit`. A reference
- * back to an ancestor (a cycle) counts once: a serialiser stops there (JSON.stringify throws,
- * a structured clone keeps the reference), so only shared references multiply its work.
- * Linear in the distinct values: each object's tree size is computed once and reused.
+ * A merge hazard anywhere in the run's result, or undefined. The rule the membrane applies inbound,
+ * applied to what goes OUT to the host (0.14.5 pre-release review, L6): `JSON.parse` gives a guest
+ * an own `__proto__`, and an object literal a `constructor` holding a `prototype`; a host that
+ * merges the result naively has Object.prototype polluted. Linear in the distinct objects. Guest
+ * data is plain: reading it runs no host code. (The result's SIZE is `expandedBytes`, the one
+ * measure every door from the VM to the host uses.)
  */
-function treeSize(value: unknown, limit: number): number | string {
-  if (value === null || typeof value !== 'object') return 1
-  const size = new Map<object, number>()
-  const onPath = new Set<object>()
-  const stack: Array<[object, boolean]> = [[value as object, false]]
+function resultHazard(value: unknown): string | undefined {
+  if (value === null || typeof value !== 'object') return undefined
+  const seen = new Set<object>()
+  const stack: object[] = [value as object]
   while (stack.length) {
-    const [v, done] = stack.pop()!
-    if (done) {
-      onPath.delete(v)
-      let n = 1
-      for (const x of Object.values(v)) {
-        // an unsized child here is an ancestor: a back-reference, counted once
-        n +=
-          x !== null && typeof x === 'object' ? size.get(x as object) ?? 1 : 1
-        if (n > limit) return Infinity
-      }
-      size.set(v, n)
-      continue
-    }
-    if (size.has(v)) continue
-    onPath.add(v)
-    stack.push([v, true])
-    // The merge-hazard rule the membrane applies inbound, applied to what goes OUT to the host
-    // (0.14.5 pre-release review, L6): `JSON.parse` gives a guest an own `__proto__`, and an
-    // object literal a `constructor` holding a `prototype`; a host that merges the result
-    // naively has Object.prototype polluted. Guest data is plain: reading it runs no host code.
-    if (!Array.isArray(v))
-      for (const [k, x] of Object.entries(v)) {
+    const v = stack.pop()!
+    if (seen.has(v)) continue
+    seen.add(v)
+    for (const [k, x] of Object.entries(v)) {
+      if (!Array.isArray(v)) {
         const hazard = mergeHazard(k)
         if (hazard) return hazard
         if (constructorHazard(k, x)) return CONSTRUCTOR_HAZARD
       }
-    for (const x of Object.values(v))
-      if (
-        x !== null &&
-        typeof x === 'object' &&
-        !size.has(x as object) &&
-        !onPath.has(x as object)
-      )
-        stack.push([x as object, false])
+      if (x !== null && typeof x === 'object' && !seen.has(x as object))
+        stack.push(x as object)
+    }
   }
-  return size.get(value as object)!
+  return undefined
 }
 
 export interface AgentVMOptions {
@@ -856,21 +835,21 @@ export class AgentVM<M extends Record<string, Atom<any, any>>> {
       }
     }
 
-    // The result as the host will expand it. A value shared in many places (`d = [d, d]`, k
-    // levels) is 2^k values to a host's JSON.stringify or deep copy for k units of fuel: 13
-    // fuel made 134M characters (0.14.4 security review). A plain tree is never larger than the
-    // heap that held it, so the ceiling is the heap's worth of slots.
+    // The result as the host will expand it: a value shared in many places (`d = [d, d]`, k
+    // levels) is 2^k copies to a host's JSON.stringify or deep copy for k units of fuel (0.14.4
+    // security review). Measured in BYTES, as every door from the VM to the host is
+    // (`expandedBytes`): it counted VALUES, so a DAG of 500,000-character strings left for 61 fuel
+    // and expanded to ~2 TB (0.14.5 re-review 3, Y1). The ceiling is the heap's: a plain tree is
+    // never larger than the heap that held it.
+    const resultCap = ctx.maxHeapBytes ?? 64 * 1024 * 1024 // admission always sets it
     if (!ctx.error && ctx.output !== null && typeof ctx.output === 'object') {
-      const limit = Math.floor(
-        (ctx.maxHeapBytes ?? 64 * 1024 * 1024) / 8 // admission always sets it
-      )
-      const size = treeSize(ctx.output, limit)
-      if (typeof size === 'string') {
-        ctx.error = new AgentError(`Result contains ${size}`, 'vm.run')
+      const hazard = resultHazard(ctx.output)
+      if (hazard) {
+        ctx.error = new AgentError(`Result contains ${hazard}`, 'vm.run')
         ctx.output = ctx.error
-      } else if (size > limit) {
+      } else if (expandedBytes(ctx.output, resultCap) > resultCap) {
         ctx.error = new AgentError(
-          `Result too large as a tree: over ${limit} values once shared values are expanded`,
+          `Result too large as a tree: it expands past ${resultCap} bytes once shared values are expanded`,
           'vm.run'
         )
         ctx.output = ctx.error
@@ -887,13 +866,23 @@ export class AgentVM<M extends Record<string, Atom<any, any>>> {
     // each warning twice
     const allWarnings = ctx.warnings ?? warnings
 
+    // The trace is a door to the host too (re-review 3, F2): the same measure. Past the bound it
+    // is dropped, with a warning, rather than handed over to be serialized.
+    let trace = ctx.trace ? [...ctx.trace] : undefined
+    if (trace && expandedBytes(trace, resultCap) > resultCap) {
+      trace = undefined
+      allWarnings.push(
+        `trace omitted: it expands past ${resultCap} bytes once shared values are expanded`
+      )
+    }
+
     // The host's own copies: a host call that timed out may still finish after the run returns,
     // and its late steps must not change what the host already holds (0.14.4 review M6).
     return {
       result: ctx.output,
       error: ctx.error,
       fuelUsed: startFuel - ctx.fuel.current,
-      trace: ctx.trace ? [...ctx.trace] : undefined,
+      trace,
       warnings: allWarnings.length > 0 ? [...allWarnings] : undefined,
     }
   }
