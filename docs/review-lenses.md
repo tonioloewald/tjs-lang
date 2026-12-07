@@ -146,7 +146,13 @@ one the change was about:
 - **transient → retained moves** (an optimisation that caches per-call state on a long-lived
   object turns temporary memory into held memory),
 - **what outlives the RUN** (state at module scope, or in a host object the VM keeps, is shared
-  by every run and every VM in the process: 0.14.4's #4897 was a procedure map any guest wrote),
+  by every run and every VM in the process: 0.14.4's #4897 was a procedure map any guest wrote,
+  and the batteries' store was one map per process. `src/vm/module-state.test.ts` now lists
+  every module-scope container in `src/vm/**` with its reason; a store outside `src/vm` is not
+  covered, so look),
+- **what the run keeps for the HOST** (a default store, warnings, a trace: held until the run
+  ends, so they are heap roots charged as they grow; 0.14.4's review found all three outside
+  the ceiling, the store at 2.6 GB under 8 MB),
 - **text built from untrusted input before any budget** (a refusal or error message derived
   from the source is output amplification: 0.14.4's B2 turned 8 KB of source into a 16 MB
   message; bound such text by a constant).

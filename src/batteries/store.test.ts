@@ -211,3 +211,21 @@ describe.skipIf(process.env.SKIP_BENCHMARKS)(
     })
   }
 )
+
+describe('each store is its own (0.14.4 security review M4)', () => {
+  // Every getStoreCapability() returned a view of one pair of module-level maps: every run and
+  // tenant in the process shared a store.
+  it('a key or collection in one store is not in another', async () => {
+    const a = getStoreCapability()
+    const b = getStoreCapability()
+    await a.set('secret', 'tenant a')
+    await a.createCollection('docs')
+    await a.vectorAdd('docs', { id: 1, embedding: [1, 0] })
+    expect(await b.get('secret')).toBeUndefined()
+    await expect(b.vectorSearch('docs', [1, 0])).rejects.toThrow(/not found/)
+    await b.createCollection('docs') // cannot wipe a's
+    expect(await a.vectorSearch('docs', [1, 0])).toEqual([
+      { id: 1, embedding: [1, 0] },
+    ])
+  })
+})

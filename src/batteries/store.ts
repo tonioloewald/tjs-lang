@@ -15,11 +15,6 @@ export interface StoreCapability {
   vectorSearch(collection: string, vector: number[], k?: number): Promise<any[]>
 }
 
-// In-memory KV store fallback
-const kvStore = new Map<string, any>()
-// In-memory Vector store fallback
-const collections = new Map<string, any[]>()
-
 export function cosineSimilarity(vecA: number[], vecB: number[]): number {
   if (vecA.length !== vecB.length) {
     throw new Error('Vectors must have the same length for cosine similarity.')
@@ -40,7 +35,18 @@ export function cosineSimilarity(vecA: number[], vecB: number[]): number {
   return dotProduct / (magA * magB)
 }
 
+/**
+ * A new in-memory KV and vector store: its own maps, for as long as the caller keeps it.
+ *
+ * Until 0.14.5 every call returned a view of ONE pair of module-level maps, so every run and
+ * every tenant in the process shared a store: one agent read another's keys, poisoned a shared
+ * `cache`, or wiped a collection, and nothing ever freed it (0.14.4 security review M4). A host
+ * gives each tenant its own store, as it does with `createProcedureStore`. It is a development
+ * convenience: unbounded, and gone with the process.
+ */
 export function getStoreCapability(): StoreCapability {
+  const kvStore = new Map<string, any>()
+  const collections = new Map<string, any[]>()
   return {
     async get(key: string) {
       return kvStore.get(key)
@@ -50,10 +56,9 @@ export function getStoreCapability(): StoreCapability {
       kvStore.set(key, val)
     },
 
+    // Re-creating a collection empties it. (It warned on the HOST's console, once per call, so
+    // an agent could flood the host's log.)
     async createCollection(name: string, _schema?: any, _dimension?: number) {
-      if (collections.has(name)) {
-        console.warn(`Collection '${name}' already exists. Overwriting.`)
-      }
       collections.set(name, [])
     },
 
