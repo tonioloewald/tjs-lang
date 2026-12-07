@@ -12,6 +12,7 @@ import { watch } from 'fs'
 import { join, resolve } from 'path'
 import { $ } from 'bun'
 import { reclaimPort, validPort } from './port'
+import { LOCAL_HOSTNAME, localRequestGate } from './local-server'
 
 const DEFAULT_PORT = 8699 // Homage to Agent-99
 
@@ -65,6 +66,8 @@ Usage:
 
 Options:
   -p, --port <port>   Port to serve on (default: ${DEFAULT_PORT})
+  --host <address>    Address to listen on (default: ${LOCAL_HOSTNAME}, this machine
+                      only). --host 0.0.0.0 makes it reachable from the network.
   -h, --help          Show this help message
   --no-watch          Don't watch for file changes
   --out-dir <dir>     Where to build. Defaults to .demo/ in a repo checkout, and
@@ -103,6 +106,13 @@ async function main() {
   }
 
   const noWatch = args.includes('--no-watch')
+  const hostIdx = args.indexOf('--host')
+  const hostname = hostIdx !== -1 ? args[hostIdx + 1] : LOCAL_HOSTNAME
+  if (!hostname || hostname.startsWith('-')) {
+    console.error('--host needs an address, e.g. --host 0.0.0.0')
+    process.exit(1)
+  }
+  const gate = localRequestGate(hostname, port)
 
   // The package root, whether that is a repo checkout or `node_modules/tjs-lang`. (The
   // two branches this replaced tested `import.meta.path.includes('node_modules')` and then
@@ -261,7 +271,10 @@ async function main() {
   // Serve the docs directory
   const server = Bun.serve({
     port,
+    hostname,
     async fetch(req: Request) {
+      const refused = gate(req)
+      if (refused) return refused
       const url = new URL(req.url)
       let pathname = url.pathname
 
@@ -289,10 +302,10 @@ async function main() {
           map: 'application/json',
         }
 
+        // no CORS header: another site's page may not read what this serves
         return new Response(file, {
           headers: {
             'Content-Type': contentTypes[ext || 'html'] || 'text/plain',
-            'Access-Control-Allow-Origin': '*',
           },
         })
       }

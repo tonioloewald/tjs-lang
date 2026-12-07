@@ -19,10 +19,14 @@ import {
   rewriteCdnBody,
 } from '../src/import-resolver/resolve'
 import { reclaimPort } from '../src/cli/port'
+import { LOCAL_HOSTNAME, localRequestGate } from '../src/cli/local-server'
 
 const VERSION = pkg.version
 
 const PORT = 8699 // Homage to Agent-99
+// this machine only, unless TJS_DEV_HOST names another interface (0.14.4 review L12)
+const HOSTNAME = process.env.TJS_DEV_HOST || LOCAL_HOSTNAME
+const gate = localRequestGate(HOSTNAME, PORT)
 
 // Make the port available, or explain and stop.
 //
@@ -173,7 +177,10 @@ const mdWatcher = watch(ROOT_DIR, { recursive: false }, (event, filename) => {
 // Serve the docs directory
 const server = Bun.serve({
   port: PORT,
+  hostname: HOSTNAME,
   async fetch(req: Request) {
+    const refused = gate(req)
+    if (refused) return refused
     const url = new URL(req.url)
     let pathname = url.pathname
 
@@ -204,10 +211,11 @@ const server = Bun.serve({
         map: 'application/json',
       }
 
+      // no CORS header on local files: another site's page may not read what this serves
+      // (`/tfs/` below keeps one: public CDN code that a blob iframe, origin null, fetches)
       return new Response(file, {
         headers: {
           'Content-Type': contentTypes[ext || 'html'] || 'text/plain',
-          'Access-Control-Allow-Origin': '*',
           'Cache-Control': 'no-cache, no-store, must-revalidate',
         },
       })
