@@ -48,6 +48,7 @@ const ALLOWED: Record<string, string> = {
   'runtime.ts › BUILTIN_ADVICE': `${TABLE} (host prototypes to advice)`,
   'runtime.ts › CONST_BINDINGS': WEAK,
   'runtime.ts › DATE_VALUES': WEAK,
+  'runtime.ts › ERROR_OWNER': WEAK,
   'runtime.ts › EFFECTFUL_CORE_OPS': `${TABLE} (\`as const\`)`,
   'runtime.ts › EFFECTFUL_SET': TABLE,
   'runtime.ts › EQUALITY_OPS': TABLE,

@@ -581,6 +581,8 @@ export interface RuntimeContext {
   inputsResolved?: boolean
   runCodeDepth?: number // Track nested runCode calls to prevent infinite recursion
   agentDepth?: number // Sub-agents (agentRun's in-VM routes) this run is nested in
+  /** Scopes and helper calls this context is nested in (see STACK_BREAK_EVERY). */
+  depth?: number
   localCall?: boolean // Inside a callLocal helper body — return may be a non-object scalar
   helpers?: Record<string, { steps: any[]; paramNames: string[] }> // Local helper bodies, called by name
   callDepth?: number // Helper call nesting depth — guards against host-stack overflow on deep recursion
@@ -1624,6 +1626,7 @@ export function createChildScope(ctx: RuntimeContext): RuntimeContext {
     // it (a `filter`/`find` condition, per item) is garbage when the scope ends — charged to
     // the enclosing step's frame, it accumulated over the whole loop.
     allocFrame: { bytes: 0 },
+    depth: (ctx.depth ?? 0) + 1,
   }
   SCOPE_FRAMES.set(child, child.allocFrame!)
   // `heapBytes` is a NUMBER, so the spread copies it by value while `heapPerKey` (a Map)
@@ -1650,15 +1653,30 @@ export function createChildScope(ctx: RuntimeContext): RuntimeContext {
   // probe, `varsLet`, the literal scanners); the ninth scope-creating atom would be
   // written without it. An accessor cannot be forgotten. `tryCatch` deliberately clears
   // `ctx.error`, and runs in the SAME scope, so it is unaffected.
+  // Forwarded to the context that OWNS the error, not to the parent: every chain ends there, and
+  // forwarding parent to parent made each read walk the nesting, O(depth) per step (80% of self
+  // time at 8 KB of nesting, 0.6 ms per fuel; 0.14.4 security review M12).
+  const owner = errorOwner(ctx)
+  ERROR_OWNER.set(child, owner)
   Object.defineProperty(child, 'error', {
-    get: () => ctx.error,
+    get: () => owner.error,
     set: (e: AgentError | undefined) => {
-      ctx.error = e
+      owner.error = e
     },
     enumerable: true,
     configurable: true,
   })
   return child
+}
+
+/**
+ * The context whose `error` slot a derived context forwards to (a child scope's, or an atom's
+ * resolved-inputs context's). Each forwards straight to it, so a read is O(1) at any depth.
+ * Keyed by context: an entry dies with it.
+ */
+const ERROR_OWNER = new WeakMap<RuntimeContext, RuntimeContext>()
+function errorOwner(ctx: RuntimeContext): RuntimeContext {
+  return ERROR_OWNER.get(ctx) ?? ctx
 }
 
 /**
@@ -5581,11 +5599,18 @@ function withoutControlKeys(step: Record<string, any>): Record<string, any> {
 function inputsResolvedContext(ctx: RuntimeContext): RuntimeContext {
   const derived: RuntimeContext = { ...ctx, inputsResolved: true }
   RESOLVED_ORIGIN.set(derived, ctx)
-  for (const field of ['error', 'output'] as const)
+  // `error` to its owner (O(1) at any depth, see errorOwner); `output` to ctx, which owns it (a
+  // child scope does not forward `output`)
+  const owner = errorOwner(ctx)
+  ERROR_OWNER.set(derived, owner)
+  for (const [field, target] of [
+    ['error', owner],
+    ['output', ctx],
+  ] as const)
     Object.defineProperty(derived, field, {
-      get: () => (ctx as any)[field],
+      get: () => (target as any)[field],
       set: (v: unknown) => {
-        ;(ctx as any)[field] = v
+        ;(target as any)[field] = v
       },
       enumerable: true,
       configurable: true,
@@ -6159,6 +6184,13 @@ export function defineAtom<I extends Record<string, any>, O = any>(
     const outerFrame = ctx.allocFrame
     ctx.allocFrame = frame
     try {
+      // The host stack, at any nesting: a step's descent into nested scopes and calls is
+      // synchronous until something awaits, so 600 nested blocks overflowed Node's stack once
+      // steps were fast (0.14.4 review M12 made them O(1); they had yielded only because they
+      // were slow). An await every STACK_BREAK_EVERY levels unwinds the chain, so the native
+      // stack holds at most that many levels however deep the program nests.
+      if (ctx.depth !== undefined && ctx.depth % STACK_BREAK_EVERY === 0)
+        await undefined
       // Skip if already in error state (monadic flow)
       if (ctx.error) return
 
@@ -7109,6 +7141,7 @@ export const callLocal = defineAtom(
       error: undefined,
       localCall: true,
       callDepth: depth,
+      depth: (ctx.depth ?? 0) + 1,
       // A FRESH ledger, like `createChildScope`. The spread shared the caller's by
       // reference, so binding a parameter whose name matched a caller variable was
       // accounted as replacing it — the caller's value stayed live and its budget came
@@ -7689,6 +7722,9 @@ Security:
 
 /** Maximum agent request depth to prevent recursive loops */
 const MAX_AGENT_DEPTH = 10
+
+/** Scope and call nesting between stack-unwinding awaits (see `exec`). */
+const STACK_BREAK_EVERY = 32
 
 /** Most of a run's timed-out host calls that may still be running when it starts another. */
 export const MAX_ABANDONED_CALLS = 4

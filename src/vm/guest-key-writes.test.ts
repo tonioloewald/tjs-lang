@@ -25,7 +25,7 @@ const ALLOWED: Record<string, string> = {
   'runtime.ts › setGuestKey › obj[key]': 'the guarded write itself',
   'runtime.ts › setStateVar › target[key]':
     'scope write; `assertSafeProperty(key)` refuses __proto__/constructor/prototype first',
-  'runtime.ts › set › (ctx as any)[field]':
+  'runtime.ts › set › (target as any)[field]':
     "`field` iterates the literal tuple ['error', 'output']",
   'runtime.ts › exec › local[op]':
     "`op` is this atom's registered name, fixed when the HOST defined it",
