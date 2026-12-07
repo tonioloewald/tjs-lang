@@ -690,8 +690,8 @@ export interface RunResult {
   fuelUsed: number
   /**
    * The step log, when `trace: true`. Guest data: its values are the guest's own (shared, not
-   * copied). Measured like `result` (`expandedBytes`): past 3 x maxHeapBytes it is cut to the events
-   * that fit, with a warning. Not checked for merge hazards: never merge it into host objects.
+   * copied). Measured like `result` (`hostVerdict` in vm.ts): cut at the first event that may not
+   * go, with a warning. Not checked for merge hazards: never merge it into host objects.
    */
   trace?: TraceEvent[]
   warnings?: string[] // Non-fatal warnings emitted during execution
@@ -1111,97 +1111,206 @@ function inlineCost(x: unknown): number {
 }
 
 /**
- * What one leaf costs as a serializer writes it, or -1 for a container to walk. ONE table for every
- * expansion measure: a string by its length, a Date as its ISO string, everything else a word.
+ * The UTF-16 bytes `JSON.stringify` writes for a string: its quotes, and an escape for `"`, `\`,
+ * each control character (two characters for \b \t \n \f \r, six for the rest) and each lone
+ * surrogate (six). Scanned once per distinct string in a walk (`cache`, keyed by content).
  */
-function jsonCost(x: unknown): number {
-  // primitives at the membrane's own costs (one table), a Date at what the membrane charges it
-  const c = inlineCost(x)
-  if (c >= 0) return c
-  if (typeof x !== 'object') return 8
-  if (Object.prototype.toString.call(x) === '[object Date]') return 48
-  return -1
+function jsonStringBytes(str: string, cache?: Map<string, number>): number {
+  const hit = cache?.get(str)
+  if (hit !== undefined) return hit
+  let n = str.length + 2
+  for (let i = 0; i < str.length; i++) {
+    const c = str.charCodeAt(i)
+    if (c === 0x22 || c === 0x5c) n += 1
+    else if (c < 0x20)
+      n += c === 8 || c === 9 || c === 10 || c === 12 || c === 13 ? 1 : 5
+    else if (c >= 0xd800 && c <= 0xdfff) {
+      if (c <= 0xdbff && i + 1 < str.length) {
+        const d = str.charCodeAt(i + 1)
+        if (d >= 0xdc00 && d <= 0xdfff) {
+          i++ // a well-formed pair is written as it is
+          continue
+        }
+      }
+      n += 5 // a lone surrogate: \uXXXX
+    }
+  }
+  cache?.set(str, n * 2)
+  return n * 2
+}
+
+/** Omitted from an object by JSON (no key, no comma). */
+const jsonOmitted = (x: unknown) =>
+  x === undefined || typeof x === 'function' || typeof x === 'symbol'
+
+/**
+ * A leaf's UTF-16 bytes as `JSON.stringify` writes it in an array slot, or -1 for a container to
+ * walk. A number by its printed length (NaN and the infinities as `null`), a Date as its ISO string
+ * (an invalid one as `null`), `undefined` and anything JSON cannot express as `null`.
+ */
+function jsonLeafBytes(x: unknown, strings?: Map<string, number>): number {
+  if (x === null || x === undefined) return 8
+  switch (typeof x) {
+    case 'string':
+      return jsonStringBytes(x, strings)
+    case 'number':
+      return Number.isFinite(x) ? 2 * String(x).length : 8
+    case 'boolean':
+      return x ? 8 : 10
+    case 'object':
+      if (Object.prototype.toString.call(x) === '[object Date]')
+        return Number.isFinite(Date.prototype.getTime.call(x)) ? 52 : 8
+      return -1
+    default:
+      return 8
+  }
+}
+
+/** A cycle, cut, as cycle-tolerant serializers write it: `"[Circular]"`. */
+const JSON_CYCLE_BYTES = 24
+
+/**
+ * The UTF-16 bytes of a value's DISTINCT objects as JSON writes them, each object once (its braces,
+ * commas, keys and leaves; a child object counted where it is visited, not where it is referenced),
+ * and how many objects. Linear in the value; arrays are walked by index (a key string per index was
+ * 1.4 GB for a 7M-element result: 0.14.5 re-review 5, M-C). A tree's distinct size IS its
+ * serialized size; a shared value's is smaller, which is what the doors compare.
+ * @internal
+ */
+export function distinctBytes(value: unknown): {
+  bytes: number
+  objects: number
+} {
+  const strings = new Map<string, number>()
+  const top = jsonLeafBytes(value, strings)
+  if (top >= 0) return { bytes: top, objects: 0 }
+  const seen = new Set<object>()
+  const stack: object[] = [value as object]
+  let bytes = 0
+  while (stack.length) {
+    const v = stack.pop()!
+    if (seen.has(v)) continue
+    seen.add(v)
+    let n = 4
+    let count = 0
+    const take = (x: unknown) => {
+      if (count++ > 0) n += 2
+      const c = jsonLeafBytes(x, strings)
+      if (c >= 0) n += c
+      else if (!seen.has(x as object)) stack.push(x as object)
+    }
+    if (IS_ARRAY(v)) {
+      const len = (v as unknown[]).length
+      for (let i = 0; i < len; i++) take((v as unknown[])[i])
+    } else
+      for (const k of Object.keys(v)) {
+        const x = (v as any)[k]
+        if (jsonOmitted(x)) continue
+        n += jsonStringBytes(k, strings) + 2
+        take(x)
+      }
+    bytes += n
+  }
+  return { bytes, objects: seen.size }
 }
 
 /**
- * The bytes a value comes to EXPANDED, as a host's serializer builds it: every shared reference
- * once per path, keys and leaves at `jsonCost`, and a back-reference to an object on the CURRENT
- * path (a cycle) as one cut placeholder, which is what cycle-tolerant serializers write (and
- * `JSON.stringify` throws there). Returns Infinity past `limit`. Run on plain data (a membrane copy,
- * or the guest's own result), so reading it runs no host code.
+ * The UTF-16 bytes a value comes to EXPANDED, exactly as `JSON.stringify` writes it (for data
+ * JSON can express): every shared reference once per path, and a reference back to an object on
+ * the CURRENT path (a cycle) as one cut placeholder, which is what cycle-tolerant serializers write
+ * (`JSON.stringify` throws there). Returns Infinity past `limit`, and past `maxVisits` objects
+ * opened (with `meter.exhausted` set). Run on plain data (a membrane copy, or the guest's own
+ * result), so reading it runs no host code.
  *
  * A node's size is cached only when it does not depend on the path: when it is in no cycle with
  * other objects (no back-reference from its subtree reached it or above it). The first version
- * cached every size, so a node sized
- * while one of its descendants was an ancestor kept that cut wherever it was reused, and a cyclic
- * value measured by DFS order: 2.6 MB at the door, 32 GB to a path-based serializer (0.14.5
- * re-review 3, Y2). Uncached nodes are re-sized per path, so the work is bounded by the limit:
- * every visit adds at least 16 bytes to ONE running total, checked at every addition (re-review
- * 4, B1: the first rewrite checked one frame's subtotal). The costs are a VM estimate, within a
- * small constant factor of what a serializer writes (a number prints up to 24 characters).
- *
- * History: the outbound copy keeps shared references and charged each distinct object once, so a
- * guest DAG crossed for a few fuel and a capability that serialized it built 2^k copies (re-review
- * 2, X1); and the run's result door counted values, so a DAG of long strings left the VM for 61
- * fuel and expanded to ~2 TB (re-review 3, Y1). Both doors now use this.
+ * cached every size, and a cyclic value measured by DFS order (0.14.5 re-review 3, Y2). Uncached
+ * nodes are re-sized per path, so the work is bounded: every byte added anywhere goes into ONE
+ * running total checked at every addition (re-review 4, B1: a per-frame check let a refusal cost
+ * depth x limit), every opened object adds at least 4 bytes, so at most limit/4 objects are opened.
+ * The doors pass a limit RELATIVE to the value's distinct size (`doorLimit`), never a host budget
+ * alone, which may be Infinity (re-review 5, Z1). Arrays are walked by index (M-C).
  * @internal
  */
 export function expandedBytes(
   value: unknown,
   limit: number,
-  meter?: { visits: number }
+  meter?: { visits: number; exhausted?: boolean },
+  maxVisits = Infinity
 ): number {
-  const top = jsonCost(value)
+  const strings = new Map<string, number>()
+  const top = jsonLeafBytes(value, strings)
   if (top >= 0) return top > limit ? Infinity : top
-  // EVERY byte added anywhere, checked against the limit: each is part of the root's final size,
-  // so the bound is exact, and the work stops after at most limit/16 visits. The first rewrite
-  // checked one frame's subtotal, so bytes held below the top of the stack went unchecked until
-  // they folded up, and refusing a cyclic value at the end of a chain cost depth x limit: minutes
-  // of synchronous host work after fuel and the timeout (0.14.5 re-review 4, B1).
   let total = 0
+  let visits = 0
   const clean = new Map<object, number>()
   const onPath = new Map<object, number>() // object → its depth on the current path
   type Frame = {
     v: any
-    keys: string[]
+    arr: boolean
+    keys: string[] | undefined
+    len: number
     i: number
+    count: number
     n: number
     low: number // the shallowest on-path object a back-reference in this subtree reached
     depth: number
-    arr: boolean
   }
-  const open = (v: any, depth: number): Frame => {
+  const open = (v: any, depth: number): Frame | undefined => {
+    if (++visits > maxVisits) {
+      if (meter) meter.exhausted = true
+      return undefined
+    }
+    if (meter) meter.visits++
     onPath.set(v, depth)
     const arr = IS_ARRAY(v)
-    const keys = Object.keys(v)
-    // an array's holes serialize as `null`
-    const holes = arr ? Math.max(0, (v as unknown[]).length - keys.length) : 0
-    const opening = 16 + holes * 8
-    total += opening
-    if (meter) meter.visits++
-    return { v, keys, i: 0, n: opening, low: Infinity, depth, arr }
+    const keys = arr ? undefined : Object.keys(v)
+    total += 4
+    return {
+      v,
+      arr,
+      keys,
+      len: arr ? (v as unknown[]).length : keys!.length,
+      i: 0,
+      count: 0,
+      n: 4,
+      low: Infinity,
+      depth,
+    }
   }
-  const stack: Frame[] = [open(value, 0)]
-  if (total > limit) return Infinity
+  const root = open(value, 0)
+  if (!root || total > limit) return Infinity
+  const stack: Frame[] = [root]
   for (;;) {
     const f = stack[stack.length - 1]
-    if (f.i < f.keys.length) {
-      const k = f.keys[f.i++]
-      const x = f.v[k]
-      let add = f.arr ? 0 : k.length * 2 + 8
-      const c = jsonCost(x)
+    if (f.i < f.len) {
+      const at = f.i++
+      let x: unknown
+      let add = 0
+      if (f.arr) x = f.v[at]
+      else {
+        const k = f.keys![at]
+        x = f.v[k]
+        if (jsonOmitted(x)) continue
+        add += jsonStringBytes(k, strings) + 2
+      }
+      if (f.count++ > 0) add += 2
+      const c = jsonLeafBytes(x, strings)
       let child: Frame | undefined
       if (c >= 0) add += c
       else {
-        const known = clean.get(x)
+        const known = clean.get(x as object)
         if (known !== undefined) add += known
         else {
-          const at = onPath.get(x)
-          if (at !== undefined) {
-            add += 8 // a cycle, cut
+          const depthOf = onPath.get(x as object)
+          if (depthOf !== undefined) {
+            add += JSON_CYCLE_BYTES
             // a node's own self-reference is always cut, wherever it is reached: not a dependency
-            if (at < f.depth && at < f.low) f.low = at
-          } else child = open(x, f.depth + 1)
+            if (depthOf < f.depth && depthOf < f.low) f.low = depthOf
+          } else {
+            child = open(x, f.depth + 1)
+            if (!child) return Infinity
+          }
         }
       }
       f.n += add
@@ -1212,17 +1321,28 @@ export function expandedBytes(
     }
     stack.pop()
     onPath.delete(f.v)
-    // Path-independent only if the node is in no cycle with OTHER objects: no back-reference
-    // from its subtree reached it or anything above it. A node that is part of a cycle measures
-    // by which of its partners is on the path when it is reached (a cycle {3, 4} entered at 4
-    // cuts 4, entered at 3 cuts 3; caching 3's size from one entry miscounted the other).
     if (f.low > f.depth) clean.set(f.v, f.n)
     const parent = stack[stack.length - 1]
     if (!parent) return f.n // equals `total`, which never passed the limit
-    // already counted in `total` as its bytes were added; only the subtotal moves up (for the cache)
     parent.n += f.n
     if (f.low < parent.low) parent.low = f.low
   }
+}
+
+/** How far a value crossing to the host may expand past its distinct size (see `doorLimit`). */
+export const DOOR_SHARE_FACTOR = 3
+export const DOOR_SHARE_SLACK = 64 * 1024
+
+/**
+ * The most a value may come to, expanded, at a door from the VM to the host: never more than
+ * DOOR_SHARE_FACTOR times what it holds (plus a little), and never more than the door's own `cap`.
+ * Relative to what the value HOLDS, so it is finite whatever a host set to Infinity (0.14.5
+ * re-review 5, Z1), a plain tree (expanded == distinct) is never refused for sharing, and the work
+ * of measuring is proportional to bytes the run paid to allocate (M-A).
+ * @internal
+ */
+export function doorLimit(distinct: number, cap: number): number {
+  return Math.min(cap, DOOR_SHARE_FACTOR * distinct + DOOR_SHARE_SLACK)
 }
 
 /** A queued value, and where its copy goes: `parent[key]` on a copy the membrane built. */
@@ -4789,7 +4909,7 @@ const MAX_HEAP_BYTES = 64 * 1024 * 1024 // 64MB
  * of work as walking it to copy it, and the two must be priced alike or the cheaper one
  * becomes the bypass.
  */
-const HEAP_WALK_FUEL_PER_NODE = 0.001
+export const HEAP_WALK_FUEL_PER_NODE = 0.001
 
 /**
  * Bounded, cycle-safe byte estimate for a guest value.
@@ -6162,23 +6282,31 @@ export function egressValue(
     walked = crossed.walked
     return bill(new AgentError(`'${op}': ${boundReason(crossed, boundBy)}`, op))
   }
-  // Measured as the capability will see it: expanded. The copy keeps shared references, and a
-  // host that serializes it builds one copy per PATH (see `expandedBytes`; re-review 2, X1).
-  const expanded = expandedBytes(crossed.value, cap)
-  if (expanded > cap) {
+  // Measured as the capability will see it: expanded, in JSON's own bytes. The copy keeps shared
+  // references, and a host that serializes it builds one copy per PATH (re-review 2, X1). The
+  // limit is RELATIVE to what the value holds and never more than `budget` (membraneMaxBytes, or
+  // what the fuel can pay), so it is finite whatever the host set to Infinity (re-review 5, Z1).
+  const distinct = distinctBytes(crossed.value).bytes
+  const limit = doorLimit(distinct, budget)
+  const expanded = expandedBytes(crossed.value, limit)
+  if (expanded > limit) {
     walked = crossed.bytes ?? walked
+    const shared = limit < budget
     return bill(
       new AgentError(
-        `'${op}': ${subject} expands past the ${cap}-byte membrane budget once its shared ` +
-          `references are expanded (a host that serializes it builds one copy per path): pass ids ` +
-          `rather than repeated objects, or the host can raise membraneMaxBytes`,
+        shared
+          ? `'${op}': ${subject} shares values that expand past ${DOOR_SHARE_FACTOR} times its ` +
+            `size once serialized (a host builds one copy per path): pass ids rather than ` +
+            `repeated objects`
+          : `'${op}': ${subject} expands past the ${budget}-byte budget set by ${boundBy} once ` +
+            `serialized (a host builds one copy per path)`,
         op
       )
     )
   }
-  // Billed as it will be serialized: the expanded bytes, not only the distinct ones the copy
-  // charged (a shared value bought ~35 times the serialized output per fuel; re-review 3, F1)
-  if (chargeWalkFuel(ctx, Math.max(0, expanded - (crossed.bytes ?? 0))))
+  // Billed as it will be serialized: the expanded bytes past the distinct ones (a shared value
+  // bought ~35 times the serialized output per fuel; re-review 3, F1)
+  if (chargeWalkFuel(ctx, Math.max(0, expanded - distinct)))
     throw haltRun(ctx, new AgentError('Out of Fuel', op))
   return crossed.value
 }

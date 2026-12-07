@@ -643,8 +643,9 @@ what a step and everything inside it cost; in the host example above, the model 
 agent did, step by step, after the fact.
 
 A trace is for debugging and audit. Its values are the agent's own values, shared rather than
-copied. It is measured as the result is, by what it would come to serialized (since 0.14.5):
-past 3 x `maxHeapBytes` it is cut to the events that fit, with a warning in `warnings`. Its keys
+copied. It is measured as the result is, as `JSON.stringify` would write it (since 0.14.5): it is
+cut at the first event whose shared values make it more than 3 times what it holds, with a
+warning in `warnings`. Its keys
 are not checked for merge hazards as the result's are, so treat what it holds as guest data and
 never merge it into your own objects.
 

@@ -88,14 +88,15 @@ describe('Stored Procedures', () => {
     })
 
     it('rejects ASTs that are too large', async () => {
-      // Create a large AST by nesting
+      // A large AST of DISTINCT steps. (`Array(1000).fill(step)` is one object referenced 1000
+      // times, which the outbound door refuses for sharing before the size check: 0.14.5.)
       const largeAst = {
         op: 'seq',
-        steps: Array(1000).fill({
+        steps: Array.from({ length: 1000 }, () => ({
           op: 'varSet',
           key: 'x',
           value: 'a'.repeat(200),
-        }),
+        })),
       }
 
       const storeAgent = ajs`

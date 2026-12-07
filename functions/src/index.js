@@ -129,7 +129,15 @@ Executes the code in a sandboxed VM with user's API keys as capabilities.
 
 
 function hashPayload(payload) {
-  const str = JSON.stringify(payload)
+
+
+  let str
+  try {
+    str = JSON.stringify(payload)
+  } catch {
+    return 'unhashable'
+  }
+  if ((typeof str === 'undefined' ? 'undefined' : __tjs_rt.TypeOf(str)) !== 'string') return 'unhashable'
   let hash = 0
   for (let i = 0; i < str.length; i++) {
     const char = str.charCodeAt(i)

@@ -1,7 +1,11 @@
 import {
   countPaths,
   constructorHazard,
+  distinctBytes,
+  doorLimit,
+  DOOR_SHARE_FACTOR,
   expandedBytes,
+  HEAP_WALK_FUEL_PER_NODE,
   mergeHazard,
   CONSTRUCTOR_HAZARD,
   QUOTA_GROUPS,
@@ -119,20 +123,67 @@ function resultHazard(value: unknown): string | undefined {
   if (value === null || typeof value !== 'object') return undefined
   const seen = new Set<object>()
   const stack: object[] = [value as object]
+  const visit = (x: unknown) => {
+    if (x !== null && typeof x === 'object' && !seen.has(x as object))
+      stack.push(x as object)
+  }
   while (stack.length) {
     const v = stack.pop()!
     if (seen.has(v)) continue
     seen.add(v)
-    for (const [k, x] of Object.entries(v)) {
-      if (!Array.isArray(v)) {
-        const hazard = mergeHazard(k)
-        if (hazard) return hazard
-        if (constructorHazard(k, x)) return CONSTRUCTOR_HAZARD
-      }
-      if (x !== null && typeof x === 'object' && !seen.has(x as object))
-        stack.push(x as object)
+    // an array by index: Object.entries made a key string per index, 1.4 GB for a 7M-element
+    // result (0.14.5 re-review 5, M-C)
+    if (Array.isArray(v)) {
+      for (let i = 0; i < v.length; i++) visit(v[i])
+      continue
+    }
+    for (const k of Object.keys(v)) {
+      const x = (v as any)[k]
+      const hazard = mergeHazard(k)
+      if (hazard) return hazard
+      if (constructorHazard(k, x)) return CONSTRUCTOR_HAZARD
+      visit(x)
     }
   }
+  return undefined
+}
+
+/** Bytes: V8's longest string is ~536M UTF-16 characters, so a host can stringify nothing longer. */
+const HOST_STRING_CAP = 1_000_000_000
+
+/**
+ * A value about to go to the host (the run's result, a trace event), measured as `JSON.stringify`
+ * writes it: refused past `doorLimit` (3 x what it holds, and the longest string a host can build),
+ * and the work of measuring paid for. A tree or a DAG is sized once per object; only an object in a
+ * cycle is re-visited, and re-visits come out of the run's remaining fuel (0.14.5 re-review 5, M-A),
+ * failing closed when it cannot pay. Undefined when it may go; otherwise why not.
+ */
+function hostVerdict(value: unknown, ctx: RuntimeContext): string | undefined {
+  const { bytes: distinct, objects } = distinctBytes(value)
+  const limit = doorLimit(distinct, HOST_STRING_CAP)
+  const fuelLeft =
+    ctx.fuel && Number.isFinite(ctx.fuel.current)
+      ? Math.max(0, ctx.fuel.current)
+      : Infinity
+  const meter = { visits: 0, exhausted: false }
+  const bytes = expandedBytes(
+    value,
+    limit,
+    meter,
+    objects + 1024 + fuelLeft / HEAP_WALK_FUEL_PER_NODE
+  )
+  const revisits = Math.max(0, meter.visits - objects)
+  if (ctx.fuel && revisits > 0)
+    ctx.fuel.current = Math.max(
+      0,
+      ctx.fuel.current - revisits * HEAP_WALK_FUEL_PER_NODE
+    )
+  if (meter.exhausted)
+    return 'it could not be measured within the remaining fuel (its cycles are re-walked per path)'
+  if (bytes > limit)
+    return limit < HOST_STRING_CAP
+      ? `it shares values that expand past ${DOOR_SHARE_FACTOR} times its size once serialized (a host builds one copy per path)`
+      : `it serializes past ${HOST_STRING_CAP} bytes, longer than any string a host can build`
   return undefined
 }
 
@@ -835,26 +886,19 @@ export class AgentVM<M extends Record<string, Atom<any, any>>> {
       }
     }
 
-    // The result as the host will expand it: a value shared in many places (`d = [d, d]`, k
-    // levels) is 2^k copies to a host's JSON.stringify or deep copy for k units of fuel (0.14.4
-    // security review). Measured in BYTES, as every door from the VM to the host is
-    // (`expandedBytes`): it counted VALUES, so a DAG of 500,000-character strings left for 61 fuel
-    // and expanded to ~2 TB (0.14.5 re-review 3, Y1). The ceiling is the heap's: a plain tree is
-    // never larger than the heap that held it.
-    // 3 x the heap: the serializer's cost table prices plain data up to ~2.4x the heap model (a key's
-    // number, a Date), so a cap AT the heap refused plain results the heap had admitted (re-review
-    // 4, M1). A constant factor is nothing against a 2^k expansion.
-    const heapCap = ctx.maxHeapBytes ?? 64 * 1024 * 1024 // admission always sets it
-    const resultCap = 3 * heapCap
+    // The result as the host will serialize it, in JSON's own bytes (`hostVerdict`): a value shared
+    // in many places (`d = [d, d]`, k levels) is 2^k copies to a host's JSON.stringify for k units of
+    // fuel (0.14.4 security review). The limit is RELATIVE to what the result holds, so a plain
+    // result is never refused for sharing and no host setting of Infinity lifts it (0.14.5 re-reviews
+    // 3 to 5: it counted values, then priced leaves above the heap model, then took Infinity).
     if (!ctx.error && ctx.output !== null && typeof ctx.output === 'object') {
       const hazard = resultHazard(ctx.output)
-      if (hazard) {
-        ctx.error = new AgentError(`Result contains ${hazard}`, 'vm.run')
-        ctx.output = ctx.error
-      } else if (expandedBytes(ctx.output, resultCap) > resultCap) {
+      const verdict = hazard ? undefined : hostVerdict(ctx.output, ctx)
+      if (hazard || verdict) {
         ctx.error = new AgentError(
-          `Result too large as a tree: it expands past ${resultCap} bytes as the host would ` +
-            `serialize it (3 x maxHeapBytes; a shared value counts once per place it appears)`,
+          hazard
+            ? `Result contains ${hazard}`
+            : `Result too large as a tree: ${verdict}`,
           'vm.run'
         )
         ctx.output = ctx.error
@@ -871,23 +915,30 @@ export class AgentVM<M extends Record<string, Atom<any, any>>> {
     // each warning twice
     const allWarnings = ctx.warnings ?? warnings
 
-    // The trace is a door to the host too (re-review 3, F2): the same measure. Past the bound it
-    // is TRUNCATED to the events that fit, with a warning: each event is measured on its own, so a
-    // node shared between events counts once per event (conservative). Dropping the whole trace
-    // lost it on ordinary long runs, whose events share AST nodes (re-review 4, m1).
+    // The trace is a door to the host too (re-review 3, F2): the same measure, event by event, from
+    // the same fuel. It is TRUNCATED at the first event that may not go (or past the longest string
+    // a host can build), with a warning, rather than dropped (re-review 4, m1).
     let trace = ctx.trace ? [...ctx.trace] : undefined
     if (trace) {
-      let spent = 2 * 16
+      let spent = 4
       let kept = 0
+      let why = ''
       for (; kept < trace.length; kept++) {
-        const bytes = expandedBytes(trace[kept], resultCap - spent)
-        if (!Number.isFinite(bytes)) break
-        spent += bytes
+        const verdict = hostVerdict(trace[kept], ctx)
+        if (verdict) {
+          why = verdict
+          break
+        }
+        spent += distinctBytes(trace[kept]).bytes + 2
+        if (spent > HOST_STRING_CAP) {
+          why = `the events past it serialize past ${HOST_STRING_CAP} bytes`
+          break
+        }
       }
       if (kept < trace.length) {
         allWarnings.push(
-          `trace truncated to its first ${kept} of ${trace.length} events: the rest would pass ` +
-            `${resultCap} bytes as the host would serialize them (3 x maxHeapBytes)`
+          `trace truncated to its first ${kept} of ${trace.length} events: event ${kept} may not ` +
+            `go to the host (${why})`
         )
         trace = trace.slice(0, kept)
       }

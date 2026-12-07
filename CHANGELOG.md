@@ -42,18 +42,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that is not a whole number from 0 to 1024.
 - **The battery store refuses an `embedding` that is not an array of finite numbers** (on add),
   and a query vector that is not one (on search).
-- **A value an agent hands to a capability is measured expanded**, as a serializer would build
-  it: a shared reference counts once per path, a reference back to an enclosing object (a cycle)
-  once. Past `membraneMaxBytes` it is refused, which ends the run, and it is billed as fuel by its
-  expanded size. This holds at every outbound door, including `storeSet` and `cache` on the run's
+- **A value an agent hands to a capability is measured as `JSON.stringify` writes it**, expanded:
+  a shared reference counts once per path, a reference back to an enclosing object (a cycle)
+  once. It is refused, which ends the run, if its shared values make it more than 3 times what it
+  holds (plus 64 KB), or past `membraneMaxBytes` or what the fuel can pay; and it is billed as
+  fuel by its expanded size. A value that is not shared is never refused for sharing; one built
+  with `Array(n).fill(obj)` (one object, n references) is, past 3 copies' worth: build distinct
+  objects, or pass ids. This holds at every outbound door, including `storeSet` and `cache` on the run's
   default store, every custom atom whatever its `effects` tag, and a remote `agentRun`: host data
   with repeated references that `vm.run` admitted (it measures distinct bytes) can be refused on
   its way back out. Pass ids rather than repeated objects, or raise `membraneMaxBytes`.
-- **The run's result and trace are measured in bytes the same way**: a result past
-  3 x `maxHeapBytes` expanded is refused (it counted values, so a long string was one), and a
-  trace past it is cut to the events that fit, with a warning. The factor of 3 covers the
-  serializer pricing plain data above the heap model, so a plain result the heap admitted is
-  returned.
+- **The run's result and trace are measured the same way**: a result whose shared values make it
+  more than 3 times what it holds, or longer than any string a host can build (about 1 GB of
+  JSON), is refused (the door counted values, so a long string was one); the trace is cut at the
+  first event that may not go, with a warning. A result that shares nothing is never refused for
+  size here (the heap ceiling already bounded it). Re-walking an object in a cycle is paid from the
+  run's remaining fuel.
 - **A `costOverrides` or `timeoutOverrides` function receives the agent's live input**, before
   the outbound copy measures it: read the fields it needs, never serialize the whole input.
 - **`llmPredict` checks its options' types**: `model` a string, `temperature` and `topP` finite
@@ -166,7 +170,8 @@ reports it.
   0.14.4.
 - **A run's result could be a DAG** (H7): a host that serialised it did exponential work (13
   fuel, 134M characters). The result is measured as the host will serialize it, in bytes (see
-  H2: the first fix counted values), and refused past 3 x the heap ceiling. Affected: every version
+  H2: the first fix counted values), and refused when its shared values make it more than 3 times
+  what it holds. Affected: every version
   to 0.14.4.
 - **Validation was charged by a walk that stopped at the heap headroom** (H8, since 0.14.0), so
   validating a shared-reference value was nearly free (10.8 s for 83 fuel). It is charged per
@@ -233,8 +238,8 @@ reports it.
 - **A call to a host atom (a custom atom, or a built-in IO atom) costs about 17% more** than in
   0.14.4 (Bun, 20,000 calls to an echo atom: 3.3 µs to 3.9 µs each): its own signal and the
   checked copies both ways. A compute step costs about 3.5% more (the per-step checks).
-- **The VM bundles are 3 to 4 KB larger gzipped**: `tjs-lang/vm-ast` 46 KB to 50 KB, `tjs-lang/vm`
-  106 KB to 109 KB, `tjs-lang/eval` 70 KB to 74 KB, for the fixes above. The README's table is
+- **The VM bundles are 5 to 6 KB larger gzipped**: `tjs-lang/vm-ast` 46 KB to 51 KB, `tjs-lang/vm`
+  106 KB to 111 KB, `tjs-lang/eval` 70 KB to 76 KB, for the fixes above. The README's table is
   re-measured, and `bundle-size.test.ts` now allows 3% drift (it allowed 10%, so this growth
   went unremarked between releases).
 

@@ -126,7 +126,7 @@ describe('the result is measured in BYTES, and a cycle cannot hide its size (0.1
     )
     expect(Array.isArray(r.trace)).toBe(true)
     expect(r.warnings?.join('\n')).toMatch(
-      /trace truncated to its first \d+ of \d+ events/
+      /trace truncated to its first \d+ of \d+ events: event \d+ may not go to the host/
     )
     expect(oracleBytes(r.trace, 3 * 4 * 1024 * 1024)).toBeLessThanOrEqual(
       3 * 4 * 1024 * 1024
@@ -207,7 +207,153 @@ describe('the work of measuring is bounded, before any refusal (re-review 4, B1)
     )
     expect(performance.now() - t).toBeLessThan(4000) // was 14 s at depth 400
     expect(String(r.error?.message)).toMatch(
-      /expands past the \d+-byte membrane budget/
+      /shares values that expand past|expands past the \d+-byte budget/
     )
+  })
+})
+
+describe('the doors hold whatever the host set to Infinity, and their work is paid for (re-review 5)', () => {
+  const allCycle = (n: number) => `
+  const nodes = []
+  let i = 0
+  while (i <= ${n}) { nodes.push([]); i = i + 1 }
+  i = 0
+  while (i < ${n}) { const m = nodes[i]; m.push(nodes[i + 1]); m.push(nodes[i + 1]); i = i + 1 }
+  const last = nodes[${n}]
+  last.push(nodes[0])`
+  it('Z1: with maxHeapBytes Infinity, a 60-level DAG result is refused', async () => {
+    const r = await run(
+      `function f() {
+  let d = ['xxxxxxxx']
+  let i = 0
+  while (i < 60) { d = [d, d]; i = i + 1 }
+  return { d }
+}`,
+      { fuel: 10_000, maxHeapBytes: Infinity }
+    )
+    expect(String(r.error?.message)).toMatch(/Result too large as a tree/)
+  })
+  it('Z1/M-A: a 24-node all-cycle result is refused promptly, Infinity heap or not, even under a 50 ms timeout', async () => {
+    for (const maxHeapBytes of [Infinity, undefined]) {
+      const t = performance.now()
+      const r = await run(
+        `function f() {${allCycle(24)}
+  return { g: nodes[0] }
+}`,
+        {
+          fuel: 10_000,
+          timeoutMs: 50,
+          ...(maxHeapBytes ? { maxHeapBytes } : {}),
+        }
+      )
+      expect(performance.now() - t).toBeLessThan(1000) // was 12 s at n=27, and ~1 s at defaults
+      expect(String(r.error?.message)).toMatch(/Result too large as a tree/)
+    }
+  })
+  it('Z1: the trace door too', async () => {
+    const t = performance.now()
+    const r = await new AgentVM().run(
+      transpile(`function f() {${allCycle(24)}
+  console.log(nodes[0])
+  return { ok: 1 }
+}`).ast,
+      {},
+      { fuel: 10_000, trace: true, maxHeapBytes: Infinity }
+    )
+    expect(performance.now() - t).toBeLessThan(1000)
+    expect(r.warnings?.join('\n')).toMatch(/trace truncated/)
+  })
+  it('Z1: the outbound door, with membraneMaxBytes Infinity', async () => {
+    const t = performance.now()
+    const r = await run(
+      `function f() {${allCycle(24)}
+  storeSet({ key: 'k', value: nodes[0] })
+  return { ok: 1 }
+}`,
+      { fuel: 10_000, membraneMaxBytes: Infinity }
+    )
+    expect(performance.now() - t).toBeLessThan(1000) // was minutes at n=34
+    expect(String(r.error?.message)).toMatch(/shares values that expand past/)
+  })
+})
+
+describe('an admitted result can be stringified, and the measure is the JSON (re-review 5, M-B)', () => {
+  it('control characters (6 characters each in JSON) shared nine times are refused', async () => {
+    const r = await run(
+      `function f() {
+  const o = { s: String.fromCharCode(1).repeat(1000000) }
+  return { r: [o, o, o, o, o, o, o, o, o] }
+}`,
+      { fuel: 1e6 }
+    )
+    expect(String(r.error?.message)).toMatch(/Result too large as a tree/)
+  })
+  it('a result that IS admitted stringifies within the bound it was measured against', async () => {
+    const r = await run(
+      `function f() {
+  const o = { s: String.fromCharCode(1).repeat(200000), n: [1.2345678901234567, 1e21, -0.000001] }
+  return { r: [o, o] }
+}`,
+      { fuel: 1e6 }
+    )
+    expect(r.error?.message).toBeUndefined()
+    // the door's measure IS the JSON: what it admitted against its bound is what a host builds
+    const { expandedBytes } = await import('./runtime')
+    expect(expandedBytes(r.result, Infinity)).toBe(
+      JSON.stringify(r.result).length * 2
+    )
+  })
+})
+
+describe('the door walks build nothing per array index (re-review 5, M-C)', () => {
+  it('a 3,000,000-element result costs no key string per index', async () => {
+    Bun.gc(true)
+    const before = process.memoryUsage().rss
+    const r = await run(
+      `function f() {
+  const a = Array.from({ length: 3000000 })
+  return { a }
+}`,
+      { fuel: 1e7 }
+    )
+    expect(r.error?.message).toBeUndefined()
+    Bun.gc(true)
+    // Object.keys/entries made ~3M strings here (~600 MB); the array itself is ~24 MB
+    expect(process.memoryUsage().rss - before).toBeLessThan(300 * 1024 * 1024)
+  }, 60_000)
+  it('no door walk calls Object.entries, Object.values or getOwnPropertyDescriptors (parsed)', () => {
+    const ts = require('typescript')
+    const { readFileSync } = require('fs')
+    const { join } = require('path')
+    const offenders: string[] = []
+    for (const [file, fns] of [
+      ['runtime.ts', ['expandedBytes', 'distinctBytes']],
+      ['vm.ts', ['resultHazard', 'hostVerdict']],
+    ] as const) {
+      const path = join(import.meta.dir, file)
+      const sf = ts.createSourceFile(
+        path,
+        readFileSync(path, 'utf8'),
+        ts.ScriptTarget.Latest,
+        true
+      )
+      sf.forEachChild((n: any) => {
+        if (!ts.isFunctionDeclaration(n) || !fns.includes(n.name?.text)) return
+        const visit = (m: any) => {
+          if (ts.isCallExpression(m)) {
+            const callee = m.expression.getText(sf)
+            if (
+              /^Object\.(entries|values|getOwnPropertyDescriptors)$/.test(
+                callee
+              )
+            )
+              offenders.push(`${file} › ${n.name.text} › ${callee}`)
+          }
+          ts.forEachChild(m, visit)
+        }
+        visit(n)
+      })
+    }
+    expect(offenders).toEqual([])
   })
 })

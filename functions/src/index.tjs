@@ -105,7 +105,15 @@ Executes the code in a sandboxed VM with user's API keys as capabilities.
 
 // Simple hash for payload checksum
 function hashPayload(payload) {
-  const str = JSON.stringify(payload)
+  // a value JSON cannot write (a cycle, or past the engine's longest string) is logged as such,
+  // never thrown out of the handler (tjs-lang 0.14.5 re-review 5, M-B)
+  let str
+  try {
+    str = JSON.stringify(payload)
+  } catch {
+    return 'unhashable'
+  }
+  if (typeof str !== 'string') return 'unhashable'
   let hash = 0
   for (let i = 0; i < str.length; i++) {
     const char = str.charCodeAt(i)

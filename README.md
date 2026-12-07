@@ -199,12 +199,12 @@ a standalone entry point, not an increment (import only what you need):
 
 | Entry point                   | Bundle           | Size   | Gzipped   |
 | ----------------------------- | ---------------- | ------ | --------- |
-| `tjs-lang/vm-ast` (VM, no parser — recommended) | tjs-vm-ast.js | 157 KB | **50 KB** |
-| `tjs-lang/vm` (VM + transpiler) | tjs-vm.js | 358 KB | 109 KB |
-| `tjs-lang/eval` (safe eval)   | tjs-eval.js | 236 KB | 74 KB |
+| `tjs-lang/vm-ast` (VM, no parser — recommended) | tjs-vm-ast.js | 162 KB | **51 KB** |
+| `tjs-lang/vm` (VM + transpiler) | tjs-vm.js | 363 KB | 111 KB |
+| `tjs-lang/eval` (safe eval)   | tjs-eval.js | 240 KB | 76 KB |
 | `tjs-lang/batteries`          | tjs-batteries.js | 11 KB | 4 KB |
 | `tjs-lang/lang` (transpiler)  | tjs-lang.js | 519 KB | 168 KB |
-| `tjs-lang` (full, TS support) | index.js | 688 KB | 223 KB |
+| `tjs-lang` (full, TS support) | index.js | 692 KB | 225 KB |
 | `tjs-lang/runtime` (runtime for emitted code) | tjs-runtime.js | 35 KB | 12 KB |
 | `tjs-lang/schema` (tosijs-schema + `$predicate`) | tjs-schema.js | 53 KB | 16 KB |
 | `tjs-lang/lang/from-ts` (TS converter; needs `typescript`) | tjs-from-ts.js | 50 KB | 16 KB |
@@ -215,9 +215,10 @@ a standalone entry point, not an increment (import only what you need):
 | `tjs-lang/import-resolver` (bare imports, no bundler) | tjs-import-resolver.js | 8 KB | 3 KB |
 | `tjs-lang/rbac` (rule primitives) | tjs-rbac.js | 5 KB | 2 KB |
 
-0.14.5's security fixes added 4 KB gzipped to the VM without a parser (46 KB to 50 KB) and 3 to
-4 KB to `tjs-lang/vm` and `tjs-lang/eval`: a declared cost for every guest-callable method, a lifecycle for every host
-call, and checks on every name an AST can carry.
+0.14.5's security fixes added 5 to 6 KB gzipped to the VM bundles (46 KB to 51 KB without a parser;
+`tjs-lang/vm` 106 KB to 111 KB, `tjs-lang/eval` 70 KB to 76 KB): a declared cost for every
+guest-callable method, a lifecycle for every host call, checks on every name an AST can carry, and
+a measure of every value leaving the VM as the host will serialize it.
 
 The transpiler grew ~11% in 0.14.0 — `Type` examples are now read for what they mean
 (floats, unions, recursive references) and checked by a real fixed-point solver, and it carries
