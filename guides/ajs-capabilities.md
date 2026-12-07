@@ -550,8 +550,8 @@ returns `'hello-world'` for `'Hello, World!'`.
 
 The regexes here run on the host's engine over a string the agent chose, and that is fine: they
 are your code, and simple enough to run in linear time. Keep any regex in an atom's body that
-way, because a synchronous match cannot be interrupted by a timeout. (The `pattern` ban on IO
-atom schemas, below, is about regexes the VM itself would run during validation.)
+way, because a synchronous match cannot be interrupted by a timeout. (The `pattern` ban on atom
+schemas, below, is about regexes the VM itself would run during validation.)
 
 Mark an atom `'pure'` only when all three hold: it reads no capability, it gives the same output
 for the same input, and it has no side effects. What depends on the tag:

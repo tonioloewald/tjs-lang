@@ -254,6 +254,28 @@ container in an expression). What held: enforce at the door values LEAVE by (`as
 charge the copy in the units the heap counts (re-review 4: a bound proposed in the printers' units
 undercounted 2×). A review that proposes a bound names its units.
 
+## 11. A remediation closes a CLASS — by enumeration, not by the sites it was shown
+
+When a review reports N sites of one defect, the fix that patches those N leaves the class open:
+the next review finds site N+1, and the one after that N+2. 0.14.5's first remediation fixed the
+string conversions a hand-written list named, and the pre-release review found five more; it
+priced the scanning builtins the security review named, and missed one more that scanned without
+allocating. Neither list could be complete, because each was written from what had already been
+found.
+
+What closed them was an enumeration the code cannot drift from: the AST slots generated from the
+parsed node types and the generated atom contracts (`dag-slots.test.ts`), every string conversion
+found by the type checker (`string-conversions.test.ts`), and a field the type REQUIRES on every
+method signature (`Sig.work`, read back from the table by `method-work.test.ts`, because
+`Object.fromEntries` is `any` to the checker). Ask of every fix for a reported class: what
+enumerates the class, and does it fail on the sites nobody reported?
+
+And a guard's scope must cover where the defect LIVED. The module-state scan read `src/vm`, and the
+process-wide store it existed to catch was in `src/batteries`. A guard is scoped by the defect,
+not by the directory its author was working in.
+
+---
+
 ## Why "anything you'd like to double-check?" works
 
 Recorded because it has been repeatedly productive, and it is not obvious why.

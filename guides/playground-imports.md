@@ -27,6 +27,11 @@ your `index.html`, the way you would a favicon.
 cp node_modules/tjs-lang/dist/import-resolver-worker.js public/
 ```
 
+Make that copy part of your build (a `prebuild` script, say), not a step you ran once. The
+copy is code you serve: upgrading `tjs-lang` changes nothing on your site until it is copied
+again, and fixes to the worker (0.14.5 made it answer only its own origin and re-fetch unpinned
+modules) reach your users only then.
+
 **2. Register it early in startup, then rewrite code before you run it.**
 
 ```javascript
@@ -189,10 +194,14 @@ pipeline.
 ## Caching and debugging
 
 The worker stores each module in a Cache API cache named by `cacheName`,
-keyed by the CDN URL. A cached module is served without touching the
-network, and nothing expires. In particular an unversioned import is
-pinned to whatever `@latest` was on first fetch, until you clear the
-cache. Pin versions when that matters.
+keyed by the CDN URL, and answers only requests from its own origin. A
+module at an exact version (`lodash@4.17.21`) never changes, so it is
+served from the cache for good. Anything else (no version, a range, a
+tag) is served from the cache for 24 hours and then fetched again, so an
+unversioned import follows the CDN a day behind at most (since 0.14.5;
+until then it stayed whatever `@latest` was on first fetch). When the
+network is down, an expired copy is served rather than nothing, marked
+`X-TFS-Cache: stale`. Pin versions when the exact code matters.
 
 Two reserved paths under the prefix help (shown with `prefix: '/lib/'`;
 open them in a tab on your site):
@@ -201,7 +210,7 @@ open them in a tab on your site):
   of every cached URL.
 - `/lib/__clear` deletes the cache.
 
-Every module response carries `X-TFS-Cache: hit` or `miss`, and
+Every module response carries `X-TFS-Cache: hit`, `miss` or `stale`, and
 `X-TFS-Source` with the CDN URL it came from, so the Network panel shows
 where a module was resolved. A specifier the worker cannot parse gets a
 400, a CDN error a 404 (`package not found: <url>`), and a network

@@ -125,10 +125,12 @@ The guarantee has one gap, described below: a host `fetch` with no allowlist let
 choose the destination. Time and randomness are not a gap: they are capabilities like any other
 ([below](#time-and-randomness-are-capabilities)).
 
-**How it holds today.** Every atom carries an `effects` tag, `'pure'` or `'io'`. An `io` atom's
-inputs and return go through the membrane ([next section](#values-cross-as-checked-copies)).
-`defineAtom` defaults to `'io'`, so an atom a host forgets to tag gets the boundary rather than
-skipping it; `'pure'` is something you opt into. The tagging is tested in both directions: one
+**How it holds today.** Every atom carries an `effects` tag, `'pure'` or `'io'`. A host's atom
+is host code whatever its tag, so its inputs and return go through the membrane
+([next section](#values-cross-as-checked-copies)), and so do a built-in `io` atom's. The tag
+decides something else: only a `pure` atom may be called from a verified predicate. `defineAtom`
+defaults to `'io'`, so an atom a host forgets to tag is never mistaken for pure; `'pure'` is
+something you opt into. The tagging is tested in both directions: one
 test checks the list of tags, and another reads what atom bodies actually do, so an atom that
 touches `ctx.capabilities` while tagged `pure` fails. (The second test exists because
 `xmlParse` was once mis-tagged, and its return reached the guest as a live host `Document`;
@@ -233,8 +235,8 @@ expire on the host's clock.
 **The guarantee.** A guest never holds a host object, and the host never receives a live guest
 value. What crosses the boundary is data, copied.
 
-**How it holds today.** Every crossing goes through the membrane: an IO atom's input going out
-to a capability, its return coming back in, and the run's arguments. The membrane builds a
+**How it holds today.** Every crossing goes through the membrane: a host atom's input going out
+(any custom atom, and a built-in IO atom), its return coming back in, and the run's arguments. The membrane builds a
 fresh copy from exactly what it read, in one pass, reading own data properties only. It never
 runs a getter, because a getter is host code, and a check that ran it would be executing the
 thing it exists to keep out.

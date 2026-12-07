@@ -50,7 +50,9 @@ bun run build:editors       # Bundle editors/*.ts → published *.js, then emit 
                             #   `npm publish` ships them without a build. monaco/ace are
                             #   NOT typed: that needs monaco-editor + ace-builds (~127MB)
                             #   installed to check two thin adapters.
-bun run dev                 # Development server with file watcher
+bun run dev                 # Development server with file watcher. Listens on 127.0.0.1 only
+                            #   (0.14.5); TJS_DEV_HOST=0.0.0.0 opts into every interface.
+                            #   `tjs playground` takes --host the same way.
 bun run start               # Build demo + start dev server
 bun run latest              # Clean reinstall (rm node_modules + bun install)
 
@@ -266,6 +268,13 @@ bun run functions:deploy    # Cloud functions only. WORKS on the global firebase
                             #   (`npm install` in functions/) — the caret range permits it. A new
                             #   0.x MINOR is not: `^0.13.11` EXCLUDES 0.14.0, so edit
                             #   functions/package.json first, then install, deploy, read /health.
+bun run deploy:rules        # firestore.rules only (`firebase deploy --only firestore:rules`).
+                            #   Part of `deploy`, FIRST: a rule that closes a hole goes live before
+                            #   the code that relies on it. Read it back after deploying:
+                            #   the Firebase console's Firestore → Rules tab shows the live text
+                            #   and its publish time; diff it against firestore.rules.
+                            #   `functions/src/containment.test.ts` checks the file, not the
+                            #   deployed rules.
 bun run functions:serve     # Local functions emulator
 ```
 
@@ -861,7 +870,7 @@ Emitted JS declares its own `Type`/`Generic`/`Enum`/`Union`/`FunctionPredicate` 
 - `cost` can be static number or dynamic: `(input, ctx) => number`
 - `timeoutMs` defaults to 1000ms; use `0` for no timeout (e.g., `seq`)
 - Atoms are always async; fuel deduction is automatic in the `exec` wrapper
-- **`effects` defaults to `'io'` (0.13.6; was `'pure'` — BREAKING, shipped as a patch on purpose).** So a new atom is membraned and predicate-ineligible until you say otherwise, and **`'pure'` is the thing you opt into**: deterministic, no `ctx.capabilities`, no side effects. This drives predicate-safety (a predicate may only call pure atoms — see `experiments/predicates/`).
+- **`effects` defaults to `'io'` (0.13.6; was `'pure'` — BREAKING, shipped as a patch on purpose).** So a new atom is predicate-ineligible until you say otherwise, and **`'pure'` is the thing you opt into** (since 0.14.5 the tag no longer decides the membrane: every custom atom is membraned whatever its tag, `isCoreAtom`): deterministic, no `ctx.capabilities`, no side effects. This drives predicate-safety (a predicate may only call pure atoms — see `experiments/predicates/`).
 
   The old default was one setting serving two populations with opposite needs. Core atoms operate on data already inside the VM, so `'pure'` is right for them; atoms defined through the public `defineAtom` exist to bring **host** data in, which is exactly what the membrane is for. It served the first and silently disabled the boundary for the second — `membraneValue` has one call site, inside `if (atom.effects === 'io')`, so an untagged embedder atom didn't get a weaker guarantee, it got none. snowfox-app upgraded specifically for the prototype-strip and still had all four of its custom atoms untagged (#38): when the people who read the release note and acted on it don't get the protection, documentation isn't a control.
 

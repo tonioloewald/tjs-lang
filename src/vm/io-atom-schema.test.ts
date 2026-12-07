@@ -229,7 +229,7 @@ describe('output schemas, and format uri, are admitted like input schemas (0.14.
   it("format 'uri' (s.url) is refused in an input or an output schema", () => {
     expect(() =>
       defineAtom('inUri', s.object({ url: s.url }), s.any, body)
-    ).toThrow(/is an IO atom whose input schema uses format 'uri'/)
+    ).toThrow(/declares an input schema that uses format 'uri'/)
     expect(() =>
       defineAtom('outUri', s.object({}), s.object({ url: s.url }), body)
     ).toThrow(/declares an output schema that uses format 'uri'/)
@@ -277,5 +277,26 @@ describe('output schemas, and format uri, are admitted like input schemas (0.14.
       { fuel: 1000 }
     )
     expect(r.result).toEqual({ r: { n: 1 } })
+  })
+})
+
+describe("a pure custom atom's input schema (0.14.5 pre-release review)", () => {
+  // Every custom atom's input crosses as a checked copy whatever its tag, so a pure one's schema
+  // is screened too, and the refusal said it "is an IO atom", which it is not.
+  it('is screened, and the refusal does not call it an IO atom', () => {
+    let message = ''
+    try {
+      defineAtom(
+        'purePattern',
+        s.object({ code: s.string.pattern('^[a-z]+$') }),
+        s.any,
+        async () => 1,
+        { effects: 'pure' }
+      )
+    } catch (e: any) {
+      message = e.message
+    }
+    expect(message).toMatch(/Atom 'purePattern' declares an input schema that/)
+    expect(message).not.toMatch(/IO atom/)
   })
 })

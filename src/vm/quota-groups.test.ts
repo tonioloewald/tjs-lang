@@ -78,3 +78,26 @@ describe('the llm quota group', () => {
     expect(used.llm ?? 0).toBe(0)
   })
 })
+
+describe('a quota key that caps nothing is reported (0.14.5 pre-release review)', () => {
+  // `{ LLM: 3 }` matched no op and no group, so every model call went uncapped and nothing said so.
+  const run = (quotas: Record<string, number>) =>
+    new AgentVM().run(
+      transpile(`function f() { return { ok: 1 } }`).ast,
+      {},
+      {
+        fuel: 100,
+        quotas,
+      }
+    )
+  it('a misspelled group is a warning, and names the groups', async () => {
+    const r = await run({ LLM: 3 })
+    expect(r.warnings?.join('\n')).toMatch(
+      /quotas: 'LLM' names no atom of this VM and no group \(llm\), so it caps nothing/
+    )
+  })
+  it('an atom and a group are not', async () => {
+    const r = await run({ llm: 3, llmPredict: 1, httpFetch: 2 })
+    expect(r.warnings ?? []).toEqual([])
+  })
+})

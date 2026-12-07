@@ -43,10 +43,23 @@ export function localRequestGate(
   port: number
 ): (request: Request) => Response | undefined {
   if (!isLoopbackAddress(hostname)) return () => undefined
-  return (request) =>
-    isLoopbackHost(request, port)
-      ? undefined
-      : new Response('Forbidden: this server answers only to localhost', {
-          status: 403,
-        })
+  let logged = false
+  return (request) => {
+    if (isLoopbackHost(request, port)) return undefined
+    // say how to opt out, and log the first refusal (0.14.5 pre-release review, nit)
+    if (!logged) {
+      logged = true
+      console.warn(
+        `Refused a request for Host ${JSON.stringify(
+          (request.headers.get('host') ?? '').slice(0, 100)
+        )}: this server listens on ${hostname} and answers only to localhost`
+      )
+    }
+    return new Response(
+      'Forbidden: this server answers only to localhost. To serve other machines, start it on ' +
+        'another interface: `tjs playground --host 0.0.0.0`, or TJS_DEV_HOST=0.0.0.0 for the dev ' +
+        'server.',
+      { status: 403 }
+    )
+  }
 }

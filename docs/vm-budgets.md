@@ -328,8 +328,9 @@ run.result.refused
 //  1048576-byte membrane budget"
 ```
 
-**A pure atom that builds a value from its inputs must charge first.** With `effects: 'pure'`
-there is no membrane, so your atom's allocation is unguarded, like `repeat`'s, until it charges.
+**An atom that builds a value from its inputs must charge first.** A custom atom's inputs and
+return cross the membrane as copies whatever its `effects` tag (since 0.14.5), but its BODY runs
+on the host, and what it builds there is unguarded, like `repeat`'s, until it charges or returns.
 Compute an upper bound in bytes from the inputs (two bytes per string character) and pass it to
 `allocate` before you build anything. `allocate` charges fuel, checks the heap ceiling, and
 throws the run's error if either refuses:
@@ -433,7 +434,7 @@ for work in step with what its bound charges (allocation pays the same rate per 
 `isWellFormed` went unpriced. A priced entry declares its **work**, in characters or elements scanned, charged at the string rate (1 fuel per
 10,000) before the call: `parseInt`, `parseFloat`, `Date.parse` and a dated method's string
 argument, a string's `includes`, `indexOf`, `startsWith`, `endsWith`, `localeCompare` and
-`isWellFormed`, an
+`isWellFormed`, `Object.keys`, `values`, `entries` and `assign` (30 units a key), an
 array's `includes`, `indexOf`, `lastIndexOf`, `reverse`, `fill`, `copyWithin`, `shift` and
 `unshift`, a Set's `remove` and `clear`, and a sort (n·⌈log₂ n⌉ comparisons at 10 units each, plus
 the characters compared at 0.1 each, since a shared prefix makes every comparison long). The

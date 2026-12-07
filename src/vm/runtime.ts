@@ -6320,7 +6320,9 @@ function admitIoInputSchema(
   const refuse = (why: string): never => {
     throw new Error(
       which === 'input'
-        ? `Atom '${op}' is an IO atom whose input schema ${why}.`
+        ? // every custom atom's input is checked against it, whatever its tag (0.14.5), so
+          // "is an IO atom" was wrong for a pure one (0.14.5 pre-release review)
+          `Atom '${op}' declares an input schema that ${why}.`
         : `Atom '${op}' declares an output schema that ${why}.`
     )
   }

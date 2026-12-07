@@ -355,3 +355,18 @@ describe('the worker answers only its own origin, and unpinned modules expire (0
     expect(cachedIsFresh('latest', undefined, now)).toBe(false) // no stamp: an old entry
   })
 })
+
+describe('the guide states the cache lifetime the code uses (0.14.5 pre-release review)', () => {
+  it('guides/playground-imports.md says 24 hours, and UNPINNED_MAX_AGE_MS is 24 hours', async () => {
+    const { readFileSync } = await import('fs')
+    const { join } = await import('path')
+    const { UNPINNED_MAX_AGE_MS } = await import('./resolve')
+    const guide = readFileSync(
+      join(import.meta.dir, '..', '..', 'guides', 'playground-imports.md'),
+      'utf8'
+    )
+    const hours = UNPINNED_MAX_AGE_MS / 3_600_000
+    expect(guide).toContain(`served from the cache for ${hours} hours`)
+    expect(guide).not.toMatch(/nothing expires/)
+  })
+})

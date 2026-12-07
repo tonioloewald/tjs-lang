@@ -207,7 +207,7 @@ instead are listed under [What `vm.run` returns](#what-vmrun-returns).
 | `membraneMaxBytes` | 4 MB                                            | The size of one value crossing to or from a capability (an atom's input going out, a capability's return coming in).                                      |
 | `argsMaxBytes`     | 4 MB                                            | The run's arguments. The fuel bounds them too: one unit of fuel pays for 8,000 bytes, and a string counts about 2 bytes per character, so roughly 4,000 characters. |
 | `maxSourceBytes`   | 8 KB                                            | Source strings: given to `vm.run` on `tjs-lang/vm`, or built by an agent for `runCode` or `transpileCode`. `0` disables it for trusted source; for agent-built source it can only be lowered. |
-| `quotas`           | none                                            | Calls per atom, `{ llmPredict: 3 }`. An atom you do not list is unlimited; `0` forbids it.                                                                 |
+| `quotas`           | none                                            | Calls per atom, `{ llmPredict: 3 }`, or per group (`llm`: every model op together). An atom you do not list is unlimited; `0` forbids it. A key that names no atom and no group caps nothing, and the run says so in `warnings`. |
 | `quotaUsed`        | a fresh counter per run                         | The quota tally. Pass one object to several runs to share it (see [Quotas across nested runs](#quotas-across-nested-runs)).                                |
 | `costOverrides`    | none                                            | Fuel cost per atom: a number, or `(input, ctx) => number`.                                                                                                 |
 | `timeoutOverrides` | none                                            | Per-atom timeout in ms: a number or a function; `0` disables that atom's timeout.                                                                          |
@@ -295,7 +295,7 @@ it as `ctx.context`. The VM itself reads five keys, all for `httpFetch`:
 | `allowedFetchDomains`   | `string[]` | The hosts `httpFetch` may reach. `api.example.com` admits the default port only; `api.example.com:8443` names one; `*.example.com` admits the domain and its subdomains. |
 | `allowedFetchMethods`   | `string[]` | Methods beyond the default `GET` and `HEAD`. `CONNECT`, `TRACE` and `TRACK` are never admitted.                                                                         |
 | `allowedRequestHeaders` | `string[]` | Header names beyond the default list (below).                                                                                                                           |
-| `allowPrivateNetwork`   | `true`     | Opens loopback, private and link-local destinations (`127.0.0.1`, `localhost`, `10.0.0.5`, `app.localhost`) that `allowedFetchDomains` names. Without it they are refused even when listed. Anything but a literal `true` is not an opt-in. |
+| `allowPrivateNetwork`   | `true`     | Opens loopback, private and link-local destinations (`127.0.0.1`, `localhost`, `10.0.0.5`, `app.localhost`) that `allowedFetchDomains` names. Without it they are refused even when listed. Since 0.14.5 that includes carrier-grade NAT (`100.64.0.0/10`), `192.0.0.0/24`, benchmarking and multicast ranges, the names `metadata` and `instance-data`, and IPv6 forms carrying a private IPv4 (NAT64, 6to4, Teredo). Anything but a literal `true` is not an opt-in. |
 | `requestDepth`          | number     | How many agent hops deep this request already is. A fetch at depth 10 is refused; 9 is the last allowed.                                                               |
 
 A list must be an array of strings; a single string is refused rather than read one character
@@ -661,6 +661,14 @@ same in each. Choose by what you can afford to lose:
 - **A separate process**, or a container. Use this when your threat model includes what a
   JavaScript-in-JavaScript sandbox cannot address: timing side channels, JavaScript-engine
   JIT bugs and memory-level attacks. Process isolation underneath is the only answer to those.
+
+**Running agents for several tenants in one process.** The VM keeps no state between runs, so
+what can leak between tenants is what you share. Give each tenant its own capabilities: its own
+store (`await getBatteries()` or `createProcedureStore()` per tenant, never one object for all),
+its own procedure store, and a `quotaUsed` object nobody else writes. Do not install the shared
+flight recorder (`globalThis.__tjs`): it is one ring per process, and one tenant's failure
+messages, written by their agent, would be readable by every other tenant's code. Keep evidence
+per run, from each `vm.run` result.
 
 Because the agent only ever sees atoms, the same program can run against a client-side atom
 that answers from data already loaded in the browser and a server-side one that queries the

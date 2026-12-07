@@ -48,3 +48,23 @@ describe('the local-server gate', () => {
     ).not.toMatch(/Access-Control-Allow-Origin/)
   })
 })
+
+describe('the refusal says how to opt out (0.14.5 pre-release review, nit)', () => {
+  it('names --host and TJS_DEV_HOST in its body', async () => {
+    const { localRequestGate } = await import('./local-server')
+    const gate = localRequestGate('127.0.0.1', 8699)
+    const realWarn = console.warn
+    console.warn = () => {}
+    try {
+      const refused = gate(
+        new Request('http://evil.example:8699/', {
+          headers: { host: 'evil.example:8699' },
+        })
+      )
+      expect(refused?.status).toBe(403)
+      expect(await refused!.text()).toMatch(/--host 0\.0\.0\.0.*TJS_DEV_HOST/)
+    } finally {
+      console.warn = realWarn
+    }
+  })
+})

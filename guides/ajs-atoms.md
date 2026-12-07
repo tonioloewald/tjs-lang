@@ -332,8 +332,9 @@ function remember() {
 Returns `{ user: { name: 'Ann' } }`; `missing` is `undefined`, so it is left out of the result.
 
 `storeQuery` passes `query` to the store's `query` method, in whatever form your store
-understands. `storeVectorSearch` calls `store.vectorSearch(collection, vector, k)`. Both return
-`[]` when the store has no such method, which includes the default store.
+understands. `storeVectorSearch` calls `store.vectorSearch(collection, vector, k)`; `k`, like
+`storeSearch`'s, must be a whole number of at least 1 (since 0.14.5). Both return `[]` when the
+store has no such method, which includes the default store.
 
 `storeQueryWhere` sends a **canonical verified predicate** to the store instead of fetching rows
 and filtering them in the agent. The host builds the predicate outside the VM with
@@ -576,8 +577,8 @@ one of three things:
   a separate run with its own budget.
 
 Inside this VM the sub-agent gets a fresh scope that sees only `input`, and shares the run's fuel,
-heap ceiling and capabilities. If it fails, `agentRun` fails with its message, which the caller
-can catch.
+heap ceiling and capabilities. Sub-agents nest at most ten deep inside one run (since 0.14.5); the
+eleventh is refused. If it fails, `agentRun` fails with its message, which the caller can catch.
 
 `transpileCode({ code })` turns AJS source into an AST, and `runCode({ code, args })` transpiles
 and runs it, returning its result. Both need the host's `code.transpile` capability, so an agent
@@ -694,7 +695,8 @@ let released = releaseProcedure({ token }) // true
 
 `random()` returns a float in `[min, max)`, from 0 to 1 by default. `format: 'integer'` rounds it
 down, and `format: 'base36'` returns a random string of `length` characters (default 10)
-instead. `uuid()` returns a version 4 UUID. Both read the random source the host grants,
+instead. Any other `format` is refused, and so is a `length` that is not a whole number from 0 to
+1024 (since 0.14.5). `uuid()` returns a version 4 UUID. Both read the random source the host grants,
 `capabilities.random`, whose `next()` returns a number from 0 up to 1, and are refused without
 one. `systemRandom` (exported by the VM) is the real, crypto-backed source; a seeded one makes a
 run replayable. `Eval`, `SafeFunction` and the batteries grant `systemRandom` by default.

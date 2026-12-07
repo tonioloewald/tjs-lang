@@ -286,3 +286,35 @@ describe('removed VM exports are not taught anywhere (0.14.4, #4897)', () => {
     })
   }
 })
+
+describe('"a pure atom skips the membrane" is not taught anywhere (retired in 0.14.5)', () => {
+  // Since 0.14.5 every custom atom's inputs and return cross the membrane as copies whatever its
+  // `effects` tag (`isCoreAtom`); `pure` decides predicate eligibility only. Four docs still said a
+  // pure atom had no membrane (0.14.5 pre-release review). History is exempt.
+  const pattern =
+    /pure[^.\n]{0,80}(there is no membrane|skips? the (membrane|boundary)|bypass(es)? the (membrane|boundary)|not membraned)|(no membrane|skips? the membrane)[^.\n]{0,40}\bpure\b/i
+  const docs = [
+    ...globSync('*.md', { cwd: ROOT }),
+    ...globSync('docs/**/*.md', { cwd: ROOT }),
+    ...globSync('guides/**/*.md', { cwd: ROOT }),
+    'llms.txt',
+  ]
+    .map((p) => p.replaceAll('\\', '/'))
+    .filter((p) => !HISTORICAL[p] && !p.startsWith('docs/reviews/'))
+
+  it('the pattern catches the retired phrasing (apparatus)', () => {
+    for (const old of [
+      "With `effects: 'pure'` there is no membrane, so your atom's allocation is unguarded",
+      'a pure atom skips the membrane',
+      'custom pure atoms bypass the boundary',
+    ])
+      expect(old).toMatch(pattern)
+  })
+
+  for (const doc of docs) {
+    it(`${doc} does not say a pure atom skips the membrane`, () => {
+      const hit = readFileSync(join(ROOT, doc), 'utf8').match(pattern)
+      expect(hit?.[0] ?? '').toBe('')
+    })
+  }
+})

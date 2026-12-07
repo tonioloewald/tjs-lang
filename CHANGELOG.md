@@ -34,6 +34,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and check the format in the atom's body.
 - **A guest schema may not use `format: 'uri'`**, and `Schema.url` (which carries it) is refused
   when used. Check a URL's scheme with `startsWith('https://')`.
+- **A pure custom atom's input schema is screened like an IO atom's**: `pattern`,
+  `patternProperties` and `format: 'uri'` are refused there too, since its inputs now cross as
+  checked copies.
+- **`random` refuses a `format` other than `'float'`, `'integer'` or `'base36'`**, and a `length`
+  that is not a whole number from 0 to 1024. **`storeSearch` and `storeVectorSearch` refuse a
+  `k` below 1** or not a whole number.
+- **If you serve the import-resolver worker, copy it again.** `dist/import-resolver-worker.js` is
+  a file you copied into your site; this release's fixes to it (it answered other origins'
+  requests, and cached unpinned modules forever) reach your users only when you copy the new
+  one. Make the copy a build step.
+- **The default fetch refuses more private destinations** unless the run allows the private
+  network (`allowPrivateNetwork: true`): carrier-grade NAT `100.64.0.0/10` (Alibaba's metadata
+  address), `192.0.0.0/24` (Oracle's), `198.18.0.0/15`, multicast and above, the bare names
+  `metadata` and `instance-data`, and IPv6 forms that carry a private IPv4.
 - **`storeVectorSearch` and `storeSearch` take `k` as a whole number of at least 1.**
 - **Procedure-store sizes are estimated memory**, never less than the JSON length, with new
   defaults: `maxAstBytes` 1 MB, `maxBytes` 64 MB. A store of your own receives the estimate as
@@ -164,7 +178,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **`quotas: { llm: n }`** caps `llmPredict`, `llmPredictBattery` and `llmVision` together.
-- **`isBlockedUrl(url)`** (`tjs-lang/vm`), the default fetch's private-network guard.
+- **`isBlockedUrl(url)`** (`tjs-lang/vm` and `tjs-lang/vm-ast`), the default fetch's
+  private-network guard.
 - **`tjs-playground --host <address>`**.
 
 ## [0.14.4] — 2026-12-07

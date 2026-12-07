@@ -190,8 +190,13 @@ AJS is TJS's sandboxed agent language (see the [AJS guide](/DOCS-AJS/)). An agen
 VM with a fuel budget, and stops when the fuel runs out. A failed run does not throw either:
 `vm.run` returns its error in the result. The VM also writes each failure into the shared
 recorder, `globalThis.__tjs`, under `source: 'vm'`, so a run that ran out of fuel or was
-refused leaves evidence even if the caller ignores the result. That matters for code like
-[The Universal Endpoint](/the-universal-endpoint/), which runs agents other people wrote.
+refused leaves evidence even if the caller ignores the result.
+
+The recorder is one per process, shared by everything in it. A host that runs agents for
+several people at once, like [The Universal Endpoint](/the-universal-endpoint/), should not
+install it: one tenant's failure messages (capped, but written by their agent) would sit in a
+ring every other tenant's code can read. Keep evidence per run instead, from each `vm.run`
+result.
 
 ```tjs:inline
 import { AgentVM, transpile } from 'tjs-lang'

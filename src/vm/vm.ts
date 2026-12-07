@@ -1,6 +1,7 @@
 import {
   countPaths,
   constructorHazard,
+  QUOTA_GROUPS,
   type Atom,
   type RunResult,
   type RuntimeContext,
@@ -433,6 +434,23 @@ export class AgentVM<M extends Record<string, Atom<any, any>>> {
 
     // Track warnings
     const warnings: string[] = []
+    // A quota key that names no atom of this VM and no group caps nothing: `{ LLM: 3 }` left
+    // every model call uncapped, silently (0.14.5 pre-release review). Warned, not refused: one
+    // quota table may serve VMs with different atoms.
+    if (admitted.quotas)
+      for (const key of Object.keys(admitted.quotas))
+        if (
+          !Object.prototype.hasOwnProperty.call(this.atoms, key) &&
+          !Object.values(QUOTA_GROUPS).includes(key)
+        )
+          warnings.push(
+            `quotas: '${key.slice(
+              0,
+              64
+            )}' names no atom of this VM and no group (${[
+              ...new Set(Object.values(QUOTA_GROUPS)),
+            ].join(', ')}), so it caps nothing`
+          )
 
     // The run's default in-memory store (with a warning), used only when the host gives none
     const memoryStore = new Map<string, any>()

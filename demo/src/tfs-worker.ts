@@ -19,7 +19,7 @@
  * of the routing logic (#20).
  */
 
-import { parseConfig } from '../../src/import-resolver/resolve'
+import { parseConfig, resolverPathOf } from '../../src/import-resolver/resolve'
 import { handleResolverFetch } from '../../src/import-resolver/worker-core'
 
 declare const self: any
@@ -84,10 +84,14 @@ self.addEventListener('fetch', (event: any) => {
     return
   }
 
-  // <prefix><spec> — the shared import resolver
-  if (url.pathname.startsWith(config.prefix)) {
-    const resolverPath = url.pathname.slice(config.prefix.length)
-    if (!resolverPath) return
+  // <prefix><spec> — the shared import resolver, routed by its own rule (origin and prefix), not
+  // a copy of it here (0.14.5 pre-release review, nit)
+  const resolverPath = resolverPathOf(
+    event.request.url,
+    self.location.origin,
+    config.prefix
+  )
+  if (resolverPath !== undefined) {
     event.respondWith(handleResolverFetch(resolverPath, config))
     return
   }
