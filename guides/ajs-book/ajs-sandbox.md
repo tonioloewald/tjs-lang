@@ -547,10 +547,10 @@ outputs. What an atom's body does with the capabilities you give it is yours.
 
 **How it holds today.** The VM holds custom atoms to the boundary:
 
-- **An IO atom must declare an input schema**, and it may not use `pattern` or
-  `patternProperties`. `defineAtom` refuses it at definition (`Atom 'peek' is an IO atom and
-  declares no input schema …`). Each call is validated against a frozen copy of that schema, and
-  the atom receives a checked copy of its inputs.
+- **An IO atom must declare an input schema**, and no atom's input or output schema may use
+  `pattern`, `patternProperties` or `format: 'uri'`. `defineAtom` refuses it at definition
+  (`Atom 'peek' is an IO atom and declares no input schema …`). Each call is validated against a
+  frozen copy of that schema, and the atom receives a checked copy of its inputs.
 - **A `pure` atom's return is checked.** A pure atom that returns a `Map` ends the run
   (`'leaky' is tagged pure but returned something that is not guest data …`).
 

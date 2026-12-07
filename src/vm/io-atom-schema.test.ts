@@ -207,3 +207,75 @@ describe('the admitted copy is the only schema a call is validated against (revi
     expect(calls).toBe(0)
   })
 })
+
+describe('output schemas, and format uri, are admitted like input schemas (0.14.4 security review)', () => {
+  // M2: a capability's return can carry guest-chosen strings (a store returns what was stored),
+  // and a pure atom's return is computed from guest input, so the output check ran `pattern` on
+  // the host's engine over guest strings. H9: `format: 'uri'` is the host's URL parser,
+  // superlinear in the string on Node, which the boundary cannot charge.
+  it('an output schema with a pattern is refused, on an io atom and on a pure one', () => {
+    for (const effects of ['io', 'pure'] as const)
+      expect(() =>
+        defineAtom(
+          `outPattern_${effects}`,
+          s.object({}),
+          s.object({ id: s.string.pattern('^(a+)+$') }),
+          body,
+          { effects }
+        )
+      ).toThrow(/declares an output schema that uses a regex/)
+  })
+
+  it("format 'uri' (s.url) is refused in an input or an output schema", () => {
+    expect(() =>
+      defineAtom('inUri', s.object({ url: s.url }), s.any, body)
+    ).toThrow(/is an IO atom whose input schema uses format 'uri'/)
+    expect(() =>
+      defineAtom('outUri', s.object({}), s.object({ url: s.url }), body)
+    ).toThrow(/declares an output schema that uses format 'uri'/)
+  })
+
+  it('a return is validated against the admitted output copy, not atom.outputSchema', async () => {
+    for (const effects of ['io', 'pure'] as const) {
+      const give = defineAtom(
+        `give_${effects}`,
+        s.object({}),
+        s.object({ n: s.number }),
+        async () => ({ n: 'not a number' }),
+        { effects }
+      )
+      ;(give as any).outputSchema = s.any // a later swap changes nothing
+      const r = await new AgentVM({ give }).run(
+        transpile(`function f() { return give({}) }`, {
+          atoms: { give },
+        } as any).ast,
+        {},
+        { fuel: 1000 }
+      )
+      expect(String(r.error?.message)).toMatch(/Output validation failed/)
+    }
+  })
+
+  it('an atom tagged io after definition is held to it too: a pure atom with no regex passes', async () => {
+    const late = defineAtom(
+      'lateOut',
+      s.object({}),
+      s.object({ n: s.number }),
+      async () => ({ n: 1 }),
+      { effects: 'pure' }
+    )
+    ;(late as any).effects = 'io'
+    const r = await new AgentVM({ lateOut: late }).run(
+      transpile(
+        `function f() { const r = lateOut({})
+ return { r } }`,
+        {
+          atoms: { lateOut: late },
+        } as any
+      ).ast,
+      {},
+      { fuel: 1000 }
+    )
+    expect(r.result).toEqual({ r: { n: 1 } })
+  })
+})

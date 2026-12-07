@@ -5802,13 +5802,29 @@ const SCHEMA_DATA_KEYWORDS = new Set([
  * The `pattern` ban is a WORKAROUND, filed upstream as tosijs-schema#12 (an injectable pattern
  * engine); see UPSTREAM.md. When the slot ships, fill it with `src/vm/regex.ts` and lift the ban.
  *
- * `format` stays allowed: tosijs-schema's format validators are linear (fixed anchored regexes;
- * `email` is a hand-written scan, `uri` the URL parser) and run over input already paid for.
+ * `format` stays allowed except `uri`: the other format validators are linear (fixed anchored
+ * regexes; `email` is a hand-written scan) and run over input already paid for. `uri` is the
+ * host's URL parser, superlinear in the string on Node (0.14.4 security review), so its work is
+ * not what the walk charged; it is refused like `pattern`, and the atom checks a URL in its body.
+ *
+ * The OUTPUT schema is admitted the same way, for EVERY atom (0.14.4 security review M2): a
+ * capability's return can carry strings the guest chose (a store hands back what was stored), a
+ * pure atom's return is computed from guest input, and the output check ran `pattern` on the
+ * host's engine over them. It is optional.
  */
-function admitIoInputSchema(op: string, inputSchema: unknown): unknown {
+function admitIoInputSchema(
+  op: string,
+  inputSchema: unknown,
+  which: 'input' | 'output' = 'input'
+): unknown {
   const refuse = (why: string): never => {
-    throw new Error(`Atom '${op}' is an IO atom whose input schema ${why}.`)
+    throw new Error(
+      which === 'input'
+        ? `Atom '${op}' is an IO atom whose input schema ${why}.`
+        : `Atom '${op}' declares an output schema that ${why}.`
+    )
   }
+  if (which === 'output' && inputSchema == null) return undefined
   if (inputSchema == null)
     throw new Error(
       `Atom '${op}' is an IO atom and declares no input schema. Every call is checked against ` +
@@ -5845,6 +5861,15 @@ function admitIoInputSchema(op: string, inputSchema: unknown): unknown {
           "uses a regex ('pattern'/'patternProperties'): it would run on the host's regex " +
             "engine over guest-chosen strings; check the pattern in the atom's body instead"
         )
+      if (
+        asSchema &&
+        Object.prototype.hasOwnProperty.call(v, 'format') &&
+        (v as any).format === 'uri'
+      )
+        refuse(
+          "uses format 'uri' (s.url): the host's URL parser costs more than the boundary can " +
+            "charge on a guest-chosen string; declare s.string and check the URL in the atom's body"
+        )
       const out: Record<string, unknown> = Object.create(null)
       for (const key of Object.keys(v)) {
         const d = Object.getOwnPropertyDescriptor(v, key)!
@@ -5879,6 +5904,20 @@ function admitIoInputSchema(op: string, inputSchema: unknown): unknown {
 
 /** The admitted input schema of each IO atom: the only one its calls are validated against. */
 const IO_SCHEMAS = new WeakMap<object, unknown>()
+/** Every atom's admitted OUTPUT schema (`null`: it declares none). */
+const IO_OUTPUT_SCHEMAS = new WeakMap<object, unknown>()
+
+/** The output schema an IO atom's returns are validated against: admitted, like the input's. */
+function ioOutputSchemaOf(atom: AtomDef, op: string): unknown {
+  let schema = IO_OUTPUT_SCHEMAS.get(atom)
+  if (schema === undefined) {
+    // an atom tagged `io` after it was defined: admitted at its first return; a refusal halts
+    // the run (the host's contract is broken), and is not remembered, so it says so every time
+    schema = admitIoInputSchema(op, atom.outputSchema, 'output') ?? null
+    IO_OUTPUT_SCHEMAS.set(atom, schema)
+  }
+  return schema ?? undefined
+}
 /** IO atoms whose late admission (`ioSchemaOf`) was refused, with why. */
 const IO_SCHEMA_REFUSALS = new WeakMap<object, Error>()
 
@@ -5934,6 +5973,7 @@ export function defineAtom<I extends Record<string, any>, O = any>(
   ) as number
   const admittedSchema =
     effects === 'io' ? admitIoInputSchema(op, inputSchema) : undefined
+  const admittedOutput = admitIoInputSchema(op, outputSchema, 'output') ?? null
 
   const exec: AtomExec = async (step: any, ctx: RuntimeContext) => {
     if (ctx.inputsResolved) {
@@ -6133,7 +6173,7 @@ export function defineAtom<I extends Record<string, any>, O = any>(
           // Read atom.effects (not the captured `effects` default): io tagging is
           // applied post-construction via EFFECTFUL_CORE_OPS, mutating atom.effects.
           if (atom.effects === 'io' && result !== undefined)
-            result = ingressValue(ctx, op, result, outputSchema)
+            result = ingressValue(ctx, op, result, outputSchemaOrHalt(ctx, op))
           // A CUSTOM atom tagged 'pure' skips the membrane, so its return is CHECKED here: guest
           // data only (#3991). A host's mistake would otherwise put a live Map or class instance
           // into guest state. Core atoms are exempt: they operate on data already inside the VM.
@@ -6157,12 +6197,11 @@ export function defineAtom<I extends Record<string, any>, O = any>(
           }
           // A PURE atom's output check (its value never crossed a boundary): a failure here is
           // the atom's own defect, and stays an ordinary error.
-          if (
-            atom.effects !== 'io' &&
-            result !== undefined &&
-            outputSchema &&
-            !validate(result, outputSchema)
-          ) {
+          const admittedOut =
+            atom.effects !== 'io' && result !== undefined
+              ? outputSchemaOrHalt(ctx, op)
+              : undefined
+          if (admittedOut && !validate(result, admittedOut as any)) {
             ctx.error = new AgentError(
               `Output validation failed for '${op}'`,
               op
@@ -6231,6 +6270,15 @@ export function defineAtom<I extends Record<string, any>, O = any>(
     }
   }
 
+  // A late admission's refusal is the host's contract broken: it ends the run, with the reason.
+  const outputSchemaOrHalt = (ctx: RuntimeContext, op: string): unknown => {
+    try {
+      return ioOutputSchemaOf(atom as AtomDef, op)
+    } catch (e) {
+      throw haltRun(ctx, new AgentError(reduceThrown(e), op))
+    }
+  }
+
   const atom = {
     op,
     inputSchema,
@@ -6244,6 +6292,7 @@ export function defineAtom<I extends Record<string, any>, O = any>(
     create: (input: I) => ({ op, ...input }),
   }
   if (admittedSchema !== undefined) IO_SCHEMAS.set(atom, admittedSchema)
+  IO_OUTPUT_SCHEMAS.set(atom, admittedOutput)
   return atom
 }
 

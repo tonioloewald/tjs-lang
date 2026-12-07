@@ -632,12 +632,16 @@ What the VM does around that call follows the steps at the top of this chapter:
    against the output schema. A mismatch there is the world's doing (an API that changed), so the
    agent can catch it: `Output validation failed for 'forecast'`.
 
-Two rules for IO atoms are enforced when you call `defineAtom`:
+Three rules are enforced when you call `defineAtom`:
 
-- **An input schema is required.** Write `s.object({})` for an atom that takes nothing.
-- **No `pattern` or `patternProperties` in it.** The VM validates the schema itself, before your
-  body runs and outside fuel, and that would compile the pattern on the host's regex engine and
-  run it over strings the agent chose. Check the format in the atom's body instead.
+- **An IO atom needs an input schema.** Write `s.object({})` for an atom that takes nothing.
+- **No `pattern` or `patternProperties` in an input or output schema** (any atom's output, IO
+  or pure). The VM validates against the schema itself, outside fuel, and that would compile
+  the pattern on the host's regex engine and run it over strings the agent chose. Check the
+  format in the atom's body instead.
+- **No `format: 'uri'` (`s.url`) either**, for the same reason: it is checked by the host's URL
+  parser, whose cost grows faster than the string. Declare `s.string` and check the URL in the
+  body.
 
 ### A step-taking atom
 

@@ -281,8 +281,9 @@ these are the budget rules.
 input is copied out through the membrane and validated against that schema; its return is copied
 in, capped by `membraneMaxBytes`, then charged at the bind like any other value. Return JSON data
 plus `Date`, nothing else. `defineAtom` refuses an IO atom with no input schema (use `s.object({})`
-for none), and refuses `pattern` or `patternProperties` in it, because those would run the host's
-regex engine on guest strings.
+for none), and refuses `pattern`, `patternProperties` or `format: 'uri'` in it or in any atom's
+output schema, because those would run the host's regex engine or URL parser on guest strings,
+work the boundary cannot charge.
 
 An oversized return is caused by the outside world, not by a bug in the agent, so the agent can
 catch it. (`s` is from `tosijs-schema`, which `tjs-lang/schema` re-exports. The `atoms` option lets
