@@ -48,23 +48,20 @@ describe('B4 sibling sites: no atom builds an object by assigning a guest-chosen
   })
 
   it('agentRun input', async () => {
-    const sub = { op: 'seq', steps: [{ op: 'return', value: {} }] }
-    // v1: a v2 AST refuses an object held as data in a literal before agentRun sees it (0.14.4);
-    // a v1 AST copies it, through setGuestKey, which is what this row checks.
-    const ast = JSON.parse(
-      JSON.stringify({
-        op: 'seq',
-        steps: [
-          { op: 'varSet', key: 'sub', value: lit(sub) },
-          {
-            op: 'agentRun',
-            agentId: ident('sub'),
-            input: { $expr: 'literal', value: 'PLACEHOLDER' },
-          },
-        ],
-      }).replace('"PLACEHOLDER"', '{"__proto__": {"hidden": 1}}')
+    // An own __proto__ key from the guest's JSON.parse, meant for agentRun's input. Since 0.14.4
+    // no route delivers one to agentRun's own key-by-key copy: the guest's bind refuses it (as
+    // here), run-argument admission refuses it, an object node refuses it, and an AST's data is
+    // copied through setGuestKey. agentRun's setGuestKey stays as defence in depth, which no
+    // route can reach to mutation-check (0.14.4 re-review 4). This row pins the end-to-end
+    // guarantee. transpile() output.
+    const r = await new AgentVM().run(
+      transpile(`function f() {
+  const inp = JSON.parse('{"__proto__": {"hidden": 1}}')
+  const out = agentRun({ agentId: { op: 'seq', steps: [] }, input: inp })
+  return { out }
+}`).ast,
+      {}
     )
-    const r = await new AgentVM().run(ast, {})
     expect(r.error?.message ?? '').toMatch(/__proto__/)
   })
 

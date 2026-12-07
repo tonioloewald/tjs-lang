@@ -27,13 +27,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   AST into an agent's scope as itself. The pre-release review and three re-reviews found a
   guest-built AST could carry state between runs and callers through an array, object or Date it
   held as data (in a literal node, or bare where an expression goes) or an object with its own
-  `constructor` key. Now a v2 AST (what the transpiler writes, which never holds one) refuses
-  such a value when it is evaluated, a v1 AST copies it (charged), and `resolveValue` copies
-  every object and Date by prototype. The same rule covers an AST a host caches and runs again,
-  and the one a guest builds for `agentRun`. A host can implement `ProcedureStore` itself. Removed: the `procedureStore` export and
+  `constructor` key. Now every array or object a program gets from an AST is a copy, charged as
+  it is built: in a step field (where the transpiler writes them) and, in a v1 AST, in an
+  expression; a v2 AST refuses one held as data in an expression, and a non-data object
+  anywhere. The same rule covers an AST a host caches and runs again, and the one a guest builds
+  for `agentRun`. A host can implement `ProcedureStore` itself. Removed: the `procedureStore` export and
   the `StoredProcedure` type (the store's types are `ProcedureStore` and `ProcedurePut`).
   `resolveProcedureToken(capabilities, token, op)` is now async and takes the store's
   capabilities. A host that used stored procedures passes a store. Affected: 0.2.0 to 0.14.3.
+
+- **BREAKING for hand-built v2 ASTs:** a `literal` node whose value is an array or object, or a
+  bare array or object where an expression goes, is refused when it is evaluated (`An AST holds
+  an array as data …`); write an `array` or `object` node. A class instance or other non-data
+  object in a v2 AST is refused too. The transpiler has never written either. A v1 AST copies
+  them. Affected: hand-built v2 ASTs only.
 
 ### Added
 

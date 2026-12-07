@@ -1832,31 +1832,54 @@ export function resolveValue(val: any, ctx: RuntimeContext): any {
     if ((ctx.astVersion ?? AST_VERSION_LEGACY) >= 2) return val
     return resolveName(val, ctx)
   }
-  // Recursively resolve plain object values (but not arrays or special objects). Plain by
-  // PROTOTYPE, never by reading `val.constructor`: an object with its own `constructor` key
-  // failed that test and was handed to the guest by reference, so a stored procedure holding
-  // `{ constructor: 1, xs: [] }` kept what the guest pushed across runs (0.14.4 review, B1).
-  if (
-    val &&
-    typeof val === 'object' &&
-    !Array.isArray(val) &&
-    (Object.getPrototypeOf(val) === Object.prototype ||
-      Object.getPrototypeOf(val) === null)
-  ) {
-    const result: Record<string, any> = {}
-    for (const key of Object.keys(val)) {
-      setGuestKey(result, key, resolveValue(val[key], ctx))
+  // An array or object in an AST's step data: a COPY, with its nested values resolved, charged
+  // as it is built (copyCharge), so no run gets the AST's own (0.14.4 review B1, re-review N1)
+  // and no copy is free (re-review 4, S1: a guest's DAG in agentRun's inline AST reached GBs of
+  // host memory for 13 fuel through this uncharged copy). Plain by PROTOTYPE, never by reading
+  // `val.constructor`, which an own `constructor` key defeated (B1). Anything else an AST holds
+  // here (a Date, a class instance) is AST data: astData's rule.
+  if (val && typeof val === 'object') {
+    if (Array.isArray(val)) {
+      copyCharge(ctx, val.length, 'resolve')
+      return val.map((item) => resolveValue(item, ctx))
     }
-    return result
+    const proto = Object.getPrototypeOf(val)
+    if (proto === Object.prototype || proto === null) {
+      const keys = Object.keys(val)
+      copyCharge(ctx, keys.length, 'resolve')
+      const result: Record<string, any> = {}
+      for (const key of keys)
+        setGuestKey(result, key, resolveValue(ownDataValue(val, key), ctx))
+      return result
+    }
+    return astData(val, ctx)
   }
-  // Recursively resolve array elements
-  if (Array.isArray(val)) {
-    return val.map((item) => resolveValue(item, ctx))
-  }
-  // A Date in an AST is copied like every object above, never handed out: `setTime` on one
-  // shared with the AST carried state between runs of a stored procedure (0.14.4 re-review D1).
-  if (val instanceof Date) return new Date(val.getTime())
   return val
+}
+
+/**
+ * Charge, before it is built, one container a copy of AST data makes, in the units the live-heap
+ * estimate counts: 16 for the container and 8 per slot (0.14.4 re-review 4: the first charge
+ * used the printers' units, which undercount nested containers and refused large literals).
+ */
+function copyCharge(ctx: RuntimeContext, slots: number, op: string): void {
+  const bytes = 16 + slots * SLOT_BYTES
+  if (ctx.heapAccount) return allocate(ctx, bytes, op)
+  if (ctx.fuel) {
+    ctx.fuel.current -= bytes * FUEL_PER_ALLOCATED_BYTE
+    if (ctx.fuel.current <= 0) throw new AgentError('Out of Fuel', op)
+  }
+}
+
+/** An own DATA property's value: an accessor is not data, and its getter is never run. */
+function ownDataValue(v: object, key: string): unknown {
+  const d = Object.getOwnPropertyDescriptor(v, key)
+  if (d && !('value' in d))
+    throw new AgentError(
+      `An AST holds an accessor ('${key}'): only data can be copied`,
+      'expr'
+    )
+  return d?.value
 }
 
 // --- Expression Node Types ---
@@ -4828,54 +4851,68 @@ export function guestValue<T>(v: T): T {
  * AST may be a stored procedure every run shares, a host's cached object, or a guest's own value
  * built for agentRun's inline route, so handing it out let one run's write reach the next run,
  * the next caller and the store's memory (0.14.4 review B1, and re-reviews R2, M1, D1 and N1:
- * freezing or normalising at the store each missed a route; this is the one place values leave
- * an AST). In a v2 AST, which the transpiler writes, an array or object is an 'array' or
- * 'object' node, so one held as data is refused. A v1 AST (hand-built, a persisted format) gets
- * a copy, charged before it is built, as its tree (every path, as the copy makes it).
+ * freezing or normalising at the store each missed a route). The two exits are here, for data in
+ * an expression, and `resolveValue`, for data in a step field; they share the rule and the
+ * charge (copyCharge). In a v2 AST, which the transpiler writes, an array or object in an
+ * expression is an 'array' or 'object' node, so one held as data is refused, as is a non-data
+ * object anywhere. A v1 AST (hand-built, a persisted format) gets a copy, charged as it is built.
+ * A Date is copied in either.
  */
 function astData(value: unknown, ctx: RuntimeContext): unknown {
   if (value === null || typeof value !== 'object') return value
+  if (value instanceof Date) {
+    copyCharge(ctx, 1, 'expr.literal')
+    return new Date(value.getTime())
+  }
   if ((ctx.astVersion ?? AST_VERSION_LEGACY) >= 2)
     throw new AgentError(
       `An AST holds ${
-        Array.isArray(value) ? 'an array' : 'an object'
+        Array.isArray(value)
+          ? 'an array'
+          : Object.getPrototypeOf(value) === Object.prototype ||
+            Object.getPrototypeOf(value) === null
+          ? 'an object'
+          : 'a non-data object'
       } as data where a value is evaluated: write it as an 'array' or 'object' node (the transpiler writes nothing else)`,
       'expr'
     )
-  // The walk stops at the heap headroom, which is an estimate that only grows: reconcile once
-  // before treating a stopped walk as too large, as `allocate` does.
-  let t = treeBytes(ctx, value)
-  if (t.truncated && ctx.heapAccount) {
-    const live = reconcileHeap(ctx, [], 'expr.literal')
-    if (live === undefined) throw new AgentError('Out of Fuel', 'expr.literal')
-    ctx.heapAccount.bytes = live
-    t = treeBytes(ctx, value)
-  }
-  allocate(ctx, t.truncated ? Infinity : t.bytes, 'expr.literal')
-  return copyAstData(value, new Set())
+  return copyAstData(value, ctx, new Set())
 }
 
-/** The copy `astData` makes: JSON data and Dates, a tree; anything else is refused. */
-function copyAstData(v: unknown, ancestors: Set<object>): unknown {
+/**
+ * The copy `astData` makes, a tree, each container charged before it is built (copyCharge), so a
+ * DAG or a huge array is refused at the heap ceiling, not built. Own data properties only (an
+ * accessor is refused, never run); a class instance becomes a plain object of its own data, as
+ * the VM can read nothing else of it; a cycle is refused.
+ */
+function copyAstData(
+  v: unknown,
+  ctx: RuntimeContext,
+  ancestors: Set<object>
+): unknown {
   if (v === null || typeof v !== 'object') return v
+  if (v instanceof Date) {
+    copyCharge(ctx, 1, 'expr.literal')
+    return new Date(v.getTime())
+  }
   if (ancestors.has(v))
     throw new AgentError(
       'An AST holds cyclic data: it cannot be copied',
       'expr'
     )
-  if (v instanceof Date) return new Date(v.getTime())
   ancestors.add(v)
   try {
-    if (Array.isArray(v)) return v.map((x) => copyAstData(x, ancestors))
-    const proto = Object.getPrototypeOf(v)
-    if (proto !== Object.prototype && proto !== null)
-      throw new AgentError(
-        'An AST holds a value that is not data (a class instance or host object)',
-        'expr'
-      )
+    if (Array.isArray(v)) {
+      copyCharge(ctx, v.length, 'expr.literal')
+      const out: unknown[] = []
+      for (const x of v) out.push(copyAstData(x, ctx, ancestors))
+      return out
+    }
+    const keys = Object.keys(v)
+    copyCharge(ctx, keys.length, 'expr.literal')
     const out: Record<string, unknown> = {}
-    for (const k of Object.keys(v))
-      setGuestKey(out, k, copyAstData((v as any)[k], ancestors))
+    for (const k of keys)
+      setGuestKey(out, k, copyAstData(ownDataValue(v, k), ctx, ancestors))
     return out
   } finally {
     ancestors.delete(v)

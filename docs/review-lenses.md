@@ -238,11 +238,15 @@ with "never run a getter", a rule written against TOCTOU in the capability-retur
 message is read once and kept, so that threat does not exist there, and the rule erased every
 native error message instead (cumulative review 12).
 
-**A fix that changes a value in place says whose value it is.** 0.14.4's first fix for a stored
-procedure keeping state froze every literal's value as it was evaluated. A literal can hold the
-guest's own live value or a host's object, neither the VM's to change: the freeze let a frozen
-guest Set slip the heap ceiling and re-walked the guest's heap unmetered (re-review R1, R2). Freeze
-or normalise only what the VM owns outright (here, the store's copy).
+**A fix that changes a value in place says whose value it is; a fix at the holder misses routes.**
+0.14.4's first fix for a stored procedure keeping state froze every literal's value as it was
+evaluated. A literal can hold the guest's own live value or a host's object, neither the VM's to
+change: the freeze let a frozen guest Set slip the heap ceiling (re-review R1, R2). The next fixes
+froze, then JSON-normalised, the STORE's copy, and each missed a route (a Date's `setTime`, a bare
+container in an expression). What held: enforce at the door values LEAVE by (`astData`,
+`resolveValue`), pin every position as a generated closed set (`ast-data-doors.test.ts`), and
+charge the copy in the units the heap counts (re-review 4: a bound proposed in the printers' units
+undercounted 2×). A review that proposes a bound names its units.
 
 ## Why "anything you'd like to double-check?" works
 

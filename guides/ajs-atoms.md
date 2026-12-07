@@ -659,7 +659,8 @@ to the store that issued it: another store, and so another tenant given its own,
 it. No array or object leaves an AST into an agent's scope as itself (one held as data is
 refused in a v2 AST and copied in a v1 AST), so no run leaves anything behind in a procedure for
 the next, whichever store holds it. A store of your own returns from `get` what `put` received,
-or a JSON copy of it (a JSON-backed store keeps a Date as its ISO string). A host can implement the `ProcedureStore` interface itself (`put`, `get`, `delete`,
+or a JSON copy of it. A JSON-backed store changes what JSON cannot hold: a Date comes back as its
+ISO string, `undefined` as missing or `null`, `Infinity` and `NaN` as `null`. A host can implement the `ProcedureStore` interface itself (`put`, `get`, `delete`,
 `sweep`, each of which may return a promise), for instance over Redis. These limits are then
 the host store's job: `createProcedureStore` is what applies the options above, so a store of
 your own refuses past its own limits and treats an agent's `ttl` and `maxSize` as lower bounds

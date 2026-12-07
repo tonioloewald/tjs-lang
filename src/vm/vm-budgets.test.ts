@@ -14,6 +14,7 @@
 import { describe, it, expect } from 'bun:test'
 import { join } from 'path'
 import { transpile } from '../lang/core'
+import { createProcedureStore } from './procedure-store'
 import { AgentVM } from './vm'
 import { AgentVM as AstVM } from './ast'
 import { builtins, methodBudgets, SET_METHODS } from './runtime'
@@ -316,6 +317,34 @@ describe('I1: nothing allocates before it is charged (through transpile())', () 
     expect(r.error?.op).toBe('expr.concat')
   })
 
+  it('storeProcedure of a DAG is refused before its JSON is built (re-review 3, N2)', async () => {
+    // 2^21 paths, 22 arrays. The membrane's copy keeps the sharing; the JSON would not, so it is
+    // charged by its tree before JSON.stringify runs. (0.14.4's JSON round trip charged the
+    // parse a byte a character, and built about ten times that first.)
+    const before = process.memoryUsage().rss
+    const r = await new AgentVM().run(
+      transpile(`function f() {
+  let d = [1]
+  let i = 0
+  while (i < 21) {
+    d = [d, d]
+    i = i + 1
+  }
+  const token = storeProcedure({ ast: { op: 'seq', steps: [{ op: 'evaluate', value: d }] } })
+  return { token }
+}`).ast,
+      {},
+      {
+        fuel: 1e6,
+        maxHeapBytes: 4 * 1024 * 1024,
+        capabilities: { procedures: createProcedureStore() },
+      }
+    )
+    expect(r.error?.message ?? 'completed').toMatch(/Heap limit exceeded/)
+    expect(r.error?.op).toBe('storeProcedure')
+    expect(process.memoryUsage().rss - before).toBeLessThan(100 * 1024 * 1024)
+  })
+
   it('an ordinary program is not refused', async () => {
     const r = await tiny(
       `function f() { let a = Array.from({ length: 100 }); let s = 'ab'.repeat(50).padStart(120, '-'); return { n: a.length, s } }`,
@@ -386,7 +415,7 @@ describe('every atom has an allocation story (a RATCHET: a new atom must add one
     consoleWarn: 'host output; nothing retained',
     consoleError: 'host output; nothing retained',
     storeProcedure:
-      'membrane: the AST crosses as a copy, measured by a charged stringify; the store holds it under the host ceilings',
+      'gated: the AST crosses as a copy, and its JSON is charged (jsonOf) before it is built; the store holds it under the host ceilings',
     releaseProcedure: 'allocates nothing',
     clearExpiredProcedures: 'allocates nothing',
   }
@@ -409,7 +438,13 @@ describe('every atom has an allocation story (a RATCHET: a new atom must add one
     )
     const ungated = Object.entries(STORIES)
       .filter(([, story]) => story.startsWith('gated'))
-      .filter(([op]) => !/\b(guestCall|allocate)\(/.test(bodies.get(op) ?? ''))
+      // stringifyInput/jsonOf charge through allocate() before building (storeProcedure's door)
+      .filter(
+        ([op]) =>
+          !/\b(guestCall|allocate|stringifyInput|jsonOf)\(/.test(
+            bodies.get(op) ?? ''
+          )
+      )
       .map(([op]) => op)
     expect(ungated).toEqual([])
   })

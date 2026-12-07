@@ -1045,8 +1045,10 @@ compiles to:
   against. A default becomes an `if` that assigns it; a declared result becomes `outputSchema`.
 - **Values.** A constant that is the whole value of a step field is written bare (`"value": 10`
   in `{ "op": "varSet", "key": "x", "value": 10 }`). Inside an expression, a constant is a
-  `{ "$expr": "literal" }` node. A bare string is always a string; a variable is always an
-  explicit `{ "$expr": "ident" }` node.
+  `{ "$expr": "literal" }` node, whose value is a primitive: an array or object inside an
+  expression is an `array` or `object` node, and the VM refuses one held as data there (0.14.4).
+  A bare string is always a string; a variable is always an explicit `{ "$expr": "ident" }` node.
+  Every array or object a program gets from an AST is a copy, so a run cannot change the AST.
 
 ### Expressions
 

@@ -516,7 +516,7 @@ describe('cumulative review 4: the outbound membrane (declared shape, deep copy)
     }
     // A plain array value: the VM copies it into guest scope, so the guest owns a mutable
     // array. (This row used a literal node, whose array the guest mutated in place; since 0.14.4
-    // a literal's value is frozen, review B1.)
+    // a run gets a copy of an array an AST holds, never the AST's own: review B1.)
     const r = await new AgentVM({ llmPredictBattery } as any).run(
       {
         op: 'seq',

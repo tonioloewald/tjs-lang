@@ -55,8 +55,10 @@ export interface ProcedurePut {
  * (an array or object held as data in a v2 AST is refused; a v1 AST's is copied), so a store may
  * return the same object every time, or a fresh parse.
  *
- * A store's contract: `get` returns what `put` received, or a JSON copy of it (a JSON-backed
- * store keeps a Date as its ISO string). A host's own store
+ * A store's contract: `get` returns what `put` received, or a JSON copy of it. A JSON-backed store
+ * (Redis, a database) changes what JSON cannot hold, so a stored program can compute differently
+ * there: a Date comes back as its ISO string, `undefined` keys and array slots as missing or
+ * `null`, and `Infinity`/`NaN` as `null`. A host's own store
  * enforces its own ceilings: `createProcedureStore` is the one that applies
  * `ProcedureStoreOptions`, and a store of your own must refuse past its limits and honour
  * `request.ttlMs` and `request.maxBytes` as lower bounds only.

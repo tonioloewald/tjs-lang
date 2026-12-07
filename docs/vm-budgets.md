@@ -399,7 +399,7 @@ thinner](#atoms-fewer-thinner)).
 | Capability inputs (outbound) | the copy of what an IO atom hands a capability | the membrane builds the copy as it reads the value (JSON plus `Date`), inside `membraneMaxBytes` and what the fuel can pay, then charges it through `allocate()`. A refused copy is billed the bytes read before the refusal. A refusal ends the run, so it costs at most one copy attempt per run |
 | Run arguments | the copy of `vm.run`'s arguments | `argsMaxBytes` and the run's fuel, then I2 at the bind |
 | Binds and insertions | variables, `push` and other mutators, memo stores, loop results | I2 |
-| Literals (`[...]`, `{...}`) | proportional to the AST | none needed: the AST's size is bounded before the run is admitted |
+| AST data (`[...]`, `{...}` held by an AST) | a copy per evaluation, never the AST's own | each container charged before it is built, 16 bytes plus 8 a slot (`copyCharge`, in `resolveValue` and `astData`); a v2 AST refuses an array or object held as data in an expression (0.14.4) |
 
 ### The method table
 

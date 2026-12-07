@@ -1,5 +1,4 @@
 import { describe, it, expect } from 'bun:test'
-import { AgentVM } from './vm'
 import { evaluateExpr } from './runtime'
 
 /**
@@ -89,34 +88,26 @@ describe('AJS == / != — footgun-free, NOT structural (consistent with TJS)', (
  * shapes, two distinct failure modes, and neither is covered by the other.
  */
 describe('VM equality is not fooled by hostile values', () => {
-  const VM = new AgentVM()
-  const lit = (value: unknown) => ({ $expr: 'literal', value })
-
-  /** `a == b` as the VM evaluates it. */
+  /**
+   * `a == b` as the evaluator computes it, the operands in scope. These hostile host values no
+   * longer reach a program through a run: an AST's data is copied or refused (0.14.4), and the
+   * membrane and atom returns refuse them. What is tested is the evaluator's own hardening.
+   */
   async function vmEq(a: unknown, b: unknown) {
-    const r = await VM.run(
-      {
-        op: 'seq',
-        steps: [
-          { op: 'varSet', key: 'a', value: a },
-          { op: 'varSet', key: 'b', value: b },
-          {
-            op: 'return',
-            value: {
-              eq: {
-                $expr: 'binary',
-                op: '==',
-                left: { $expr: 'ident', name: 'a' },
-                right: { $expr: 'ident', name: 'b' },
-              },
-            },
-          },
-        ],
-      } as any,
-      {} as any,
-      { fuel: 1e6 }
-    )
-    return { eq: (r.result as any)?.eq, error: r.error?.message }
+    try {
+      const eq = evaluateExpr(
+        {
+          $expr: 'binary',
+          op: '==',
+          left: { $expr: 'ident', name: 'a' },
+          right: { $expr: 'ident', name: 'b' },
+        } as any,
+        { state: { a, b }, args: {} } as any
+      )
+      return { eq, error: undefined as string | undefined }
+    } catch (e: any) {
+      return { eq: undefined, error: String(e?.message ?? e) }
+    }
   }
 
   it('does not run an overridden valueOf', async () => {
@@ -161,6 +152,5 @@ describe('VM equality is not fooled by hostile values', () => {
     expect((await vmEq('5', 5)).eq).toBe(false)
     expect((await vmEq('', false)).eq).toBe(false)
     expect((await vmEq(null, undefined)).eq).toBe(true)
-    void lit
   })
 })

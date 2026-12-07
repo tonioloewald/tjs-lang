@@ -148,7 +148,9 @@ describe('a discarded scope releases its accounting', () => {
         ],
       } as any,
       {} as any,
-      { fuel: 1e6, maxHeapBytes: 64 * 1024 }
+      // 128 KB: the items literal is COPIED once (since 0.14.4 a run never gets the AST's own
+      // array), about 40 KB, charged once. 5000 items' worth of headroom would be far more.
+      { fuel: 1e6, maxHeapBytes: 128 * 1024 }
     )
     expect(res.error?.message ?? 'ok').toBe('ok')
   })
@@ -186,17 +188,15 @@ describe('a discarded scope releases its accounting', () => {
    * What `maxHeapBytes` is FOR, written down because an earlier version of this file got
    * it wrong and the wrong version looked more secure.
    *
-   * It bounds what the GUEST causes to be retained during a run. A large array written as
-   * a LITERAL in the AST is not that: the host parsed and materialised it before `run()`
-   * was ever called, so by the time any ceiling could speak, the memory is already
-   * allocated and the ceiling cannot un-allocate it. Charging the guest for it is a
-   * category error — and charging it once per loop iteration, which is what the code did,
-   * is that error multiplied by N.
-   *
-   * The size of an accepted program is the host's decision, made before the run.
-   * `maxHeapBytes` governs what happens after.
+   * It bounds what the GUEST causes to be retained during a run. The AST the host parsed is
+   * the host's memory, decided before the run. Until 0.14.4 the VM handed a run the AST's own
+   * arrays, so a literal cost nothing, and charging it once per loop iteration was a category
+   * error multiplied by N. Since 0.14.4 a run gets a COPY (a stored procedure's or a cached
+   * AST's own array let one run's write reach the next: review B1), and the copy is memory the
+   * run causes, so it is charged once per evaluation, as it is built (an uncharged copy let a
+   * guest-built AST reach gigabytes for 13 fuel: re-review 4, S1). Never once per iteration.
    */
-  it('does not charge the guest for a literal the HOST already materialised', async () => {
+  it("charges a host literal's copy once per evaluation, not once per iteration", async () => {
     const res = await VM.run(
       {
         op: 'seq',
@@ -211,7 +211,9 @@ describe('a discarded scope releases its accounting', () => {
         ],
       } as any,
       {} as any,
-      { fuel: 1e6, maxHeapBytes: 8 * 1024 }
+      // The copy of the three chunks is about 3 × (16 + 8 × CHUNK) bytes, held while the loop
+      // runs; three iterations charged per item would need far more.
+      { fuel: 1e6, maxHeapBytes: 64 * 1024 }
     )
     expect(res.error?.message ?? 'ok').toBe('ok')
   })
@@ -299,29 +301,39 @@ describe('iteration bindings alias, accumulators do not', () => {
       meta: { tags: ['a', 'b'], nested: { x: i, y: [1, 2, 3] } },
     }))
 
+  // The ITERATION's cost: the run with the filter, less the same run without it. Materialising
+  // the items (a copy since 0.14.4, charged by its size) costs the same in both.
   const filterFuel = async (items: unknown[]) => {
-    const res = await VM.run(
-      {
-        op: 'seq',
-        steps: [
-          {
-            op: 'filter',
-            items,
-            as: 'r',
-            condition: {
-              $expr: 'member',
-              object: { $expr: 'ident', name: 'r' },
-              property: 'keep',
-            },
-          },
-          { op: 'return', value: { ok: 1 } },
-        ],
-      } as any,
-      {} as any,
-      { fuel: 1e7 }
-    )
-    expect(res.error?.message ?? 'ok').toBe('ok')
-    return res.fuelUsed ?? 0
+    const once = async (withFilter: boolean) => {
+      const res = await VM.run(
+        {
+          op: 'seq',
+          steps: [
+            { op: 'varSet', key: 'xs', value: items },
+            ...(withFilter
+              ? [
+                  {
+                    op: 'filter',
+                    items: { $expr: 'ident', name: 'xs' },
+                    as: 'r',
+                    condition: {
+                      $expr: 'member',
+                      object: { $expr: 'ident', name: 'r' },
+                      property: 'keep',
+                    },
+                  },
+                ]
+              : []),
+            { op: 'return', value: { ok: 1 } },
+          ],
+        } as any,
+        {} as any,
+        { fuel: 1e7 }
+      )
+      expect(res.error?.message ?? 'ok').toBe('ok')
+      return res.fuelUsed ?? 0
+    }
+    return (await once(true)) - (await once(false))
   }
 
   it('costs the same for shallow and deep items', async () => {

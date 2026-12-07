@@ -251,36 +251,311 @@ async function stores(
   ]
 }
 
+/** v2 only: in v1 the guest's Object.assign writes only into the copy, so nothing could show. */
+const V2_ONLY_POSITIONS = new Set(['methodCall.arguments'])
+
 for (const version of [2, 1] as const)
   describe(`v${version}: a container held as data never reaches an agent as itself`, () => {
     for (const [where, position] of Object.entries(POSITIONS))
-      it(where, async () => {
-        for (const [kind, procedures, token] of await stores(
-          program(position, version)
-        )) {
-          const before = JSON.stringify(await procedures.get(token))
-          const out: string[] = []
-          for (let i = 0; i < 3; i++) {
-            const r = await new AgentVM().run(
-              token,
-              {},
-              { capabilities: { procedures } }
+      if (!(version === 1 && V2_ONLY_POSITIONS.has(where)))
+        it(where, async () => {
+          for (const [kind, procedures, token] of await stores(
+            program(position, version)
+          )) {
+            const before = JSON.stringify(await procedures.get(token))
+            const out: string[] = []
+            for (let i = 0; i < 3; i++) {
+              const r = await new AgentVM().run(
+                token,
+                {},
+                { capabilities: { procedures } }
+              )
+              out.push(
+                r.error
+                  ? `refused: ${r.error.message}`
+                  : JSON.stringify(r.result)
+              )
+            }
+            // No run sees another run's write, and the store's copy is unchanged.
+            expect([kind, new Set(out).size]).toEqual([kind, 1])
+            expect([kind, JSON.stringify(await procedures.get(token))]).toEqual(
+              [kind, before]
             )
-            out.push(
-              r.error ? `refused: ${r.error.message}` : JSON.stringify(r.result)
-            )
+            if (version === 2)
+              expect([kind, out[0]]).toEqual([
+                kind,
+                expect.stringMatching(
+                  /An AST holds an? (array|object) as data/
+                ),
+              ])
           }
-          // No run sees another run's write, and the store's copy is unchanged.
-          expect([kind, new Set(out).size]).toEqual([kind, 1])
-          expect([kind, JSON.stringify(await procedures.get(token))]).toEqual([
-            kind,
-            before,
-          ])
-          if (version === 2)
-            expect([kind, out[0]]).toEqual([
-              kind,
-              expect.stringMatching(/An AST holds an? (array|object) as data/),
+        })
+  })
+
+/**
+ * STEP-LEVEL data (re-review 4, Fix 2). The transpiler writes bare arrays and objects in step
+ * fields (`constSet value: [1, 2]`), so there they are not refused but COPIED (resolveValue),
+ * charged as they are built; a Date is copied, and a non-data object (a class instance) is
+ * refused in v2 and copied as plain data in v1. These rows put each kind in each field where a
+ * value reaches a program and can be written, store the AST directly (the host's put, so the
+ * store holds exactly this object), and run it through both entry points, by token and through
+ * agentRun, asserting the value each run sees, not only that the runs agree.
+ */
+import { AgentVM as FullVM } from './index'
+import { CORE_ATOM_INPUTS } from './core-atom-inputs'
+
+class Box {
+  xs: unknown[] = []
+}
+
+/** A kind of value, how a program writes into what it gets, and what one run then sees. */
+const KINDS: Record<
+  string,
+  {
+    make: () => unknown
+    write: (r: any) => any[]
+    read: (r: any) => any
+    v1: unknown
+    v2: unknown
+  }
+> = {
+  array: {
+    make: () => [],
+    write: (r) => [
+      { $expr: 'methodCall', object: r, method: 'push', arguments: [lit(1)] },
+    ],
+    read: (r) => member(r, 'length'),
+    v1: 1,
+    v2: 1,
+  },
+  object: {
+    make: () => ({ xs: [] }),
+    write: (r) => [
+      {
+        $expr: 'methodCall',
+        object: member(r, 'xs'),
+        method: 'push',
+        arguments: [lit(1)],
+      },
+    ],
+    read: (r) => member(member(r, 'xs'), 'length'),
+    v1: 1,
+    v2: 1,
+  },
+  date: {
+    make: () => new Date(0),
+    write: (r) => [
+      {
+        $expr: 'methodCall',
+        object: r,
+        method: 'setTime',
+        arguments: [
+          {
+            $expr: 'binary',
+            op: '+',
+            left: {
+              $expr: 'methodCall',
+              object: r,
+              method: 'getTime',
+              arguments: [],
+            },
+            right: lit(1000),
+          },
+        ],
+      },
+    ],
+    read: (r) => ({
+      $expr: 'methodCall',
+      object: r,
+      method: 'getTime',
+      arguments: [],
+    }),
+    v1: 1000,
+    v2: 1000,
+  },
+  'class instance': {
+    make: () => new Box(),
+    write: (r) => [
+      {
+        $expr: 'methodCall',
+        object: member(r, 'xs'),
+        method: 'push',
+        arguments: [lit(1)],
+      },
+    ],
+    read: (r) => member(member(r, 'xs'), 'length'),
+    v1: 1,
+    v2: 'refused',
+  },
+}
+
+/** Where a value reaches a program and can be written: how each field hands X to `r`. */
+const STEP_FIELDS: Record<string, (x: unknown) => any[]> = {
+  'varSet.value': (x) => [{ op: 'varSet', key: 'r', value: x }],
+  'constSet.value': (x) => [{ op: 'constSet', key: 'r', value: x }],
+  'varAssign.value': (x) => [
+    { op: 'varSet', key: 'r', value: lit(0) },
+    { op: 'varAssign', key: 'r', value: x },
+  ],
+  'push.item': (x) => [
+    { op: 'varSet', key: 'acc', value: [] },
+    { op: 'push', list: 'acc', item: x },
+    { op: 'varSet', key: 'r', value: member(ident('acc'), 0, true) },
+  ],
+  'map.items': (x) => [
+    { op: 'varSet', key: 'r', value: lit(null) },
+    {
+      op: 'map',
+      items: [x],
+      as: 'it',
+      steps: [{ op: 'varAssign', key: 'r', value: ident('it') }],
+    },
+  ],
+}
+
+/**
+ * Every other core-atom input, and why it needs no row here: what it holds is not data that
+ * reaches a program, or it reaches one only through resolveValue, the door the rows exercise.
+ */
+const OTHER_INPUTS: Record<string, string> = {
+  name: 'a name',
+  key: 'a name or a store key',
+  as: 'a name',
+  catchParam: 'a name',
+  keys: 'names',
+  collection: 'a name',
+  algorithm: 'a name',
+  responseType: 'a name',
+  method: 'a name',
+  format: 'a name',
+  steps: 'code: run, never handed to a program as data',
+  then: 'code',
+  else: 'code',
+  body: 'code',
+  try: 'code',
+  catch: 'code',
+  finally: 'code',
+  condition: 'an expression',
+  loop: 'a flag',
+  ttlMs: 'a number',
+  ttl: 'a number',
+  maxSize: 'a number',
+  limit: 'a number',
+  k: 'a number',
+  min: 'a number',
+  max: 'a number',
+  length: 'a number',
+  agentId:
+    'an AST or token: the run itself, covered by the agentRun route above',
+  input: 'data through resolveValue (agentRun)',
+  args: 'data through resolveValue',
+  value:
+    'data through resolveValue (this field in the rows above; elsewhere, an atom input)',
+  item: 'data through resolveValue',
+  items: 'data through resolveValue',
+  initial: 'data through resolveValue',
+  accumulator: 'a name',
+  list: 'a name or data through resolveValue',
+  obj: 'data through resolveValue (an atom input)',
+  a: 'data through resolveValue (an atom input)',
+  b: 'data through resolveValue (an atom input)',
+  vars: 'data through resolveValue (an atom input)',
+  tmpl: 'a string',
+  str: 'a string',
+  sep: 'a string',
+  pattern: 'a string',
+  message: 'host output',
+  token: 'a string',
+  code: 'source: transpiled, never data',
+  query: 'host IO input: crosses the outbound membrane as a copy',
+  predicate: 'host IO input: crosses the outbound membrane as a copy',
+  vector: 'host IO input: crosses the outbound membrane as a copy',
+  url: 'host IO input',
+  headers: 'host IO input',
+  prompt: 'host IO input',
+  options: 'host IO input',
+  ast: 'host IO input: crosses the outbound membrane as a copy (storeProcedure)',
+}
+
+describe('step-level inputs are classified', () => {
+  it('every core-atom input is a live row or named with a reason', () => {
+    const inputs = Object.entries(CORE_ATOM_INPUTS).flatMap(([atom, spec]) =>
+      (spec.keys ?? []).map((k) => [atom, k] as const)
+    )
+    expect(inputs.length).toBeGreaterThan(80) // apparatus
+    const unplaced = inputs
+      .filter(
+        ([atom, k]) => !(`${atom}.${k}` in STEP_FIELDS) && !(k in OTHER_INPUTS)
+      )
+      .map(([atom, k]) => `${atom}.${k}`)
+    expect(unplaced).toEqual([])
+  })
+})
+
+const CALLER = (token: string) =>
+  transpile(`function f() {
+  const out = agentRun({ agentId: '${token}', input: {} })
+  return { out }
+}`).ast
+
+/** Fields only a v1 AST has: `push` is a v1 data atom (v2 writes `xs.push(…)`, a methodCall). */
+const V1_ONLY = new Set(['push.item'])
+
+for (const version of [2, 1] as const)
+  describe(`v${version}: step-level data reaches a program as a copy`, () => {
+    for (const [field, hand] of Object.entries(STEP_FIELDS)) {
+      if (version === 2 && V1_ONLY.has(field)) continue
+      for (const [kindName, kind] of Object.entries(KINDS))
+        it(`${field} holding a ${kindName}`, async () => {
+          const steps = [
+            ...hand(kind.make()),
+            ...kind
+              .write(ident('r'))
+              .map((value) => ({ op: 'evaluate', value })),
+            { op: 'return', value: { n: kind.read(ident('r')) } },
+          ]
+          const ast: any =
+            version === 2 ? { $ajs: 2, op: 'seq', steps } : { op: 'seq', steps }
+          const before = JSON.stringify(ast)
+          const expected = version === 2 ? kind.v2 : kind.v1
+          const memory = createProcedureStore()
+          const token = (await memory.put(ast, { bytes: 10 })) as string
+          const same: ProcedureStore = {
+            put: () => 'proc_host',
+            get: () => ast,
+            delete: () => true,
+            sweep: () => 0,
+          }
+          for (const [where, procedures, t] of [
+            ['createProcedureStore', memory, token],
+            ['a host store returning one object', same, 'proc_host'],
+          ] as const) {
+            const seen: unknown[] = []
+            // both entry points, by token
+            for (const VM of [AgentVM, FullVM, AgentVM]) {
+              const r = await new VM().run(
+                t,
+                {},
+                { capabilities: { procedures } }
+              )
+              seen.push(r.error ? 'refused' : (r.result as any)?.n)
+            }
+            // and through agentRun, from a caller's run
+            const via = await new AgentVM().run(
+              CALLER(t),
+              {},
+              {
+                capabilities: { procedures },
+              }
+            )
+            seen.push(via.error ? 'refused' : (via.result as any)?.out?.n)
+            expect([where, seen]).toEqual([
+              where,
+              [expected, expected, expected, expected],
             ])
-        }
-      })
+          }
+          // No run wrote into the AST (a Date's time or an instance's array would show here).
+          expect(JSON.stringify(ast)).toBe(before)
+        })
+    }
   })

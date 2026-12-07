@@ -11,9 +11,11 @@
  * - R1: re-walked a guest's whole array for every fresh wrapper, uncharged: about 200 ms of host
  *   CPU per unit of fuel.
  *
- * A stored AST is frozen where it enters and leaves the store, which is all B1 needed. Rows run
- * transpile() output where the transpiler can express the program (CLAUDE.md); the host-object
- * row is hand-built because only a host builds that shape, and says so.
+ * Nothing is frozen now. A run gets a copy of every array or object an AST holds (or, for one
+ * held as data in a v2 expression, a refusal), charged as it is built: see astData and
+ * resolveValue, and ast-data-doors.test.ts for the generated closed set. Rows run transpile()
+ * output where the transpiler can express the program (CLAUDE.md); the host-object row is
+ * hand-built because only a host builds that shape, and says so.
  */
 import { describe, it, expect } from 'bun:test'
 import { s } from 'tosijs-schema'
@@ -109,7 +111,7 @@ describe('a Set whose array cannot be written keeps its index in step', () => {
 })
 
 describe('what a run costs is what fuel says (R1)', () => {
-  it('fresh wrappers over one large array do not re-walk it', async () => {
+  it('fresh wrappers over one large array cost what fuel says', async () => {
     const big = Array.from({ length: 300_000 }, (_, i) => i)
     const t = performance.now()
     const r = await run(
@@ -130,7 +132,7 @@ describe('what a run costs is what fuel says (R1)', () => {
     expect(performance.now() - t).toBeLessThan(1500)
   })
 
-  it('what a host store returns is neither frozen nor walked (re-review 2, F1)', async () => {
+  it('what a host store returns is not frozen (re-review 2, F1)', async () => {
     // Freezing a fresh copy per get was charged per object while the walk works per key: a wide
     // primitive array cost about 100 ms of host CPU per fuel. The VM no longer walks it at all.
     const returned: any[] = []
@@ -223,8 +225,8 @@ describe('a v1 literal is copied, and the copy is paid for (re-review 3)', () =>
       .fuelUsed
     const large = (await new AgentVM().run(v1(100_000), {}, { fuel: 100_000 }))
       .fuelUsed
-    // Measured: about 0.3 and 530.
-    expect(large - small).toBeGreaterThan(200)
+    // Measured: about 0.3 and 140 (16 bytes a container, 8 a slot, as the heap counts them).
+    expect(large - small).toBeGreaterThan(100)
     const r = await new AgentVM().run(v1(100_000), {}, { fuel: 5 })
     expect(r.error?.message).toBe('Out of Fuel')
   })
@@ -237,5 +239,144 @@ describe('a v1 literal is copied, and the copy is paid for (re-review 3)', () =>
   return { ok: true }
 }`)
     expect(String(r.error?.message)).toMatch(/cyclic data/)
+  })
+})
+
+/**
+ * One door for values leaving an AST, charged as the copy is built, in the units the heap counts
+ * (re-review 4, Fix 1): resolveValue's step-level copy charged nothing (a guest's DAG in
+ * agentRun's inline AST reached GBs of host memory for about 13 fuel: S1), and astData's v1 copy
+ * was charged in the printers' units (undercounting nested containers, and refusing a large
+ * literal it could copy).
+ */
+describe('every copy of AST data is charged as it is built (re-review 4)', () => {
+  const dagThrough = (where: string) =>
+    transpile(`function f() {
+  let d = [1]
+  let i = 0
+  while (i < 21) {
+    d = [d, d]
+    i = i + 1
+  }
+  const out = agentRun({ agentId: ${where}, input: {} })
+  return { ok: true }
+}`).ast
+
+  for (const [name, where] of [
+    [
+      'a v1 literal (a)',
+      "{ op: 'seq', steps: [{ op: 'varSet', key: 'x', value: { $expr: 'literal', value: d } }] }",
+    ],
+    [
+      'a step value (e)',
+      "{ op: 'seq', steps: [{ op: 'evaluate', value: d }] }",
+    ],
+  ])
+    it(`a DAG in ${name} of agentRun's inline AST is refused before it is built`, async () => {
+      const t = performance.now()
+      const r = await new AgentVM().run(
+        dagThrough(where),
+        {},
+        { fuel: 100_000, maxHeapBytes: 4 * 1024 * 1024 }
+      )
+      expect(String(r.error?.message)).toMatch(/Heap limit exceeded/)
+      // Measured: under 20 ms. Uncharged, 2^21 leaves were built first: seconds and GBs.
+      expect(performance.now() - t).toBeLessThan(2000)
+    })
+
+  it('a 1.1M-number v1 literal is copied, not refused (b)', async () => {
+    const r = await new AgentVM().run(
+      {
+        op: 'seq',
+        steps: [
+          {
+            op: 'varSet',
+            key: 'x',
+            value: {
+              $expr: 'literal',
+              value: Array.from({ length: 1_100_000 }, (_, i) => i),
+            },
+          },
+          {
+            op: 'return',
+            value: {
+              n: {
+                $expr: 'member',
+                object: { $expr: 'ident', name: 'x' },
+                property: 'length',
+              },
+            },
+          },
+        ],
+      } as any,
+      {},
+      { fuel: 1e6 }
+    )
+    expect(r.error?.message).toBeUndefined()
+    expect(r.result).toEqual({ n: 1_100_000 })
+  })
+
+  it('literals that share one large array are each charged, and refused at the ceiling (c)', async () => {
+    const shared = Array.from({ length: 100_000 }, () => [])
+    const r = await new AgentVM().run(
+      {
+        op: 'seq',
+        steps: Array.from({ length: 60 }, (_, i) => ({
+          op: 'varSet',
+          key: `x${i}`,
+          value: { $expr: 'literal', value: shared },
+        })),
+      } as any,
+      {},
+      { fuel: 1e7 }
+    )
+    expect(String(r.error?.message)).toMatch(/Heap limit exceeded/)
+    // refused by the copy, before it is built; the printers' units let it reach the bind
+    expect(r.error?.op).toBe('expr.literal')
+  })
+
+  it('a literal of many references to one empty array is charged in heap units (a)', async () => {
+    // 3M references to one []: the printers' units counted it as ~30 MB, under the 64 MB
+    // default, so it was copied (1.4 GB of RSS) and refused only at the bind.
+    const empty: unknown[] = []
+    const r = await new AgentVM().run(
+      {
+        op: 'seq',
+        steps: [
+          {
+            op: 'varSet',
+            key: 'x',
+            value: {
+              $expr: 'literal',
+              value: new Array(3_000_000).fill(empty),
+            },
+          },
+        ],
+      } as any,
+      {},
+      { fuel: 1e7 }
+    )
+    expect(String(r.error?.message)).toMatch(/Heap limit exceeded/)
+    expect(r.error?.op).toBe('expr.literal')
+  })
+
+  it('evaluating a bare array costs fuel that grows with it (d)', async () => {
+    const fuel = async (n: number) =>
+      (
+        await new AgentVM().run(
+          {
+            $ajs: 2,
+            op: 'seq',
+            steps: [
+              { op: 'evaluate', value: Array.from({ length: n }, (_, i) => i) },
+              { op: 'return', value: { ok: { $expr: 'literal', value: 1 } } },
+            ],
+          } as any,
+          {},
+          { fuel: 1e6 }
+        )
+      ).fuelUsed
+    // Measured: 0.3 and 40.
+    expect((await fuel(100_000)) - (await fuel(1))).toBeGreaterThan(20)
   })
 })

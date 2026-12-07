@@ -370,10 +370,8 @@ describe('a stored procedure keeps no state between runs (review B1)', () => {
       const token = await store(ast, procedures)
       const out = await thrice(token, procedures)
       expect(out).not.toContainEqual({ t: 2000 })
-      // v2 refuses the Date held as data; v1 copies it, so each run advances its own copy
-      if (version === 2)
-        for (const o of out) expect(String(o)).toMatch(/An AST holds an object/)
-      else expect(out).toEqual([{ t: 1000 }, { t: 1000 }, { t: 1000 }])
+      // A Date held as data is copied in either version, so each run advances its own copy
+      expect(out).toEqual([{ t: 1000 }, { t: 1000 }, { t: 1000 }])
       const kept = (await procedures.get(token)) as any
       expect(kept.steps[0].value.value.getTime()).toBe(0)
     }
