@@ -97,3 +97,23 @@ function g(input: { x: 0 }) { const r = h(input.x)
     )
   })
 })
+
+describe('a declared result that cannot be read is refused, never read as any (0.14.4 security review L1)', () => {
+  // Too deep to parse, it silently became `{}` (any), so the contract checked nothing.
+  const deep = (d: number) =>
+    '{ v: ' + '['.repeat(d) + '0' + ']'.repeat(d) + ' }'
+  it("the agent's declared result", () => {
+    expect(() =>
+      transpile(`function f(x: 0): ${deep(20000)} { return { v: 1 } }`)
+    ).toThrow(
+      /Declared result: the example could not be read \(nested too deeply\)/
+    )
+  })
+  it("a helper's declared result", () => {
+    expect(() =>
+      transpile(`function h(x: 0): ${deep(20000)} { return { v: 1 } }
+function f() { const r = h(1)
+ return { r } }`)
+    ).toThrow(/Helper h's declared result: the example could not be read/)
+  })
+})

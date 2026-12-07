@@ -804,18 +804,32 @@ function unionsFromLogical(node: any): any {
 /**
  * Parse return type from a type annotation expression
  */
+/**
+ * A declared result's type, from its example. THROWS when the example cannot be read: it used to
+ * return `any`, so a declared result too deep to parse (3500 levels; 500 on Node, where the
+ * parser's stack is shallower) silently checked nothing, a contract failing open (0.14.4 security
+ * review L1). The caller names the function.
+ */
 export function parseReturnType(typeExpr: string): TypeDescriptor {
   // Simple approach: parse as expression and infer type
+  let ast: any
   try {
-    const ast = parseExpressionAt(typeExpr, 0, {
+    ast = parseExpressionAt(typeExpr, 0, {
       ecmaVersion: 2022,
     })
     // The return-type scanner normalises a union's `|` to `||` (and refuses a `||` the
     // author wrote: \`orInType\`), so every `||` here IS a union. Read as JavaScript's `||`
     // it inferred the LEFT side, so `{ m: 'a' | 'b' }` became `{ m: string }` (#3834).
     return inferTypeFromValue(unionsFromLogical(ast) as Expression)
-  } catch {
-    return { kind: 'any' }
+  } catch (e) {
+    throw new Error(
+      `the example could not be read (${
+        e instanceof RangeError
+          ? 'nested too deeply'
+          : String((e as Error)?.message ?? e).slice(0, 80)
+      })`,
+      { cause: e }
+    )
   }
 }
 

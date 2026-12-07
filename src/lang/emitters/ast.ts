@@ -345,7 +345,16 @@ export function transformFunction(
   // Parse return type
   let returnType: TypeDescriptor | undefined
   if (returnTypeAnnotation) {
-    returnType = parseReturnType(returnTypeAnnotation)
+    try {
+      returnType = parseReturnType(returnTypeAnnotation)
+    } catch (e) {
+      throw new TranspileError(
+        `Declared result: ${(e as Error).message}`,
+        getLocation(func),
+        source,
+        options.filename || '<source>'
+      )
+    }
   }
 
   // Create transform context
@@ -1463,7 +1472,17 @@ function helperReturnCheck(
 ): { name: string; schema: unknown } | undefined {
   const annotation = ctx.helperReturnTypes?.[name]
   if (!annotation) return undefined
-  const type = parseReturnType(annotation)
+  let type: TypeDescriptor
+  try {
+    type = parseReturnType(annotation)
+  } catch (e) {
+    throw new TranspileError(
+      `Helper ${name}'s declared result: ${(e as Error).message}`,
+      getLocation(fn),
+      ctx.source,
+      ctx.filename
+    )
+  }
   if (!type || type.kind === 'any') return undefined
   const schema = typeToJsonSchema(type, (why) => {
     throw new TranspileError(
