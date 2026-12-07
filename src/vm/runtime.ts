@@ -1006,13 +1006,16 @@ export function membraneValue(
       // value naively (`Object.assign({}, v)`) has its target's prototype replaced. No guest object
       // may hold one (`setGuestKey`), so none crosses either way (#4099). JSON can express it, so
       // inbound it is the world's doing: 'limit', catchable. Outbound, every refusal ends the run.
-      if (own.entries.some(([key]) => key === '__proto__'))
-        return {
-          ok: false,
-          kind: 'limit',
-          walked: bytes,
-          reason: `capability return contains an object with an own '__proto__' key, which would replace the prototype of anything it is merged into`,
-        }
+      for (const [key, child] of own.entries) {
+        const hazard = mergeHazard(key, child)
+        if (hazard)
+          return {
+            ok: false,
+            kind: 'limit',
+            walked: bytes,
+            reason: `capability return contains an object with ${hazard}`,
+          }
+      }
       bytes += own.bytes
       if (bytes > maxBytes) return overBudget(maxBytes, bytes)
       // An object copy is built on its REAL prototype and written with `defineProperty` (an own
@@ -1278,6 +1281,26 @@ function overBudget(
  * Read DESCRIPTORS, never `v[i]`: an indexed accessor is host code. A hole costs 8 (a slot) and
  * stays a hole in the copy.
  */
+/**
+ * Why a key and its value would poison a host's naive merge, or undefined: an own `__proto__`
+ * key replaces the target's prototype (#4099), and `constructor` holding an object with its own
+ * `prototype` reaches `Object.prototype` through `target.constructor.prototype` (0.14.4 security
+ * review L6). The array branch checked neither (L4: an array's own `__proto__` crossed). A
+ * `constructor` that is data (`"constructor": "Ferrari"`) crosses as before.
+ */
+function mergeHazard(key: string, value: unknown): string | undefined {
+  if (key === '__proto__')
+    return `an own '__proto__' key, which would replace the prototype of anything it is merged into`
+  if (
+    key === 'constructor' &&
+    value !== null &&
+    typeof value === 'object' &&
+    Object.prototype.hasOwnProperty.call(value, 'prototype')
+  )
+    return `a 'constructor' holding a 'prototype', which a naive merge follows to Object.prototype`
+  return undefined
+}
+
 function readArrayData(
   v: unknown[],
   startBytes: number,
@@ -1384,6 +1407,14 @@ function readArrayData(
     if (asIndex < 0) bytes += k.length * 2 + 8
     else indexCount++
     const value = d ? d.value : undefined
+    const hazard = asIndex < 0 ? mergeHazard(k, value) : undefined
+    if (hazard)
+      return {
+        ok: false,
+        kind: 'limit',
+        walked: bytes + pushed * 8,
+        reason: `capability return contains an array with ${hazard}`,
+      }
     const cost = inlineCost(value)
     if (cost >= 0) {
       bytes += cost
