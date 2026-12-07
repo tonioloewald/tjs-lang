@@ -27,7 +27,7 @@ const ROOT = join(import.meta.dir, '..')
 const DIST = join(ROOT, 'dist')
 
 /** Allowed drift before the table is considered stale. */
-const TOLERANCE = 0.1 // 10%
+const TOLERANCE = 0.03 // 3% (0.14.5: at 10% the VM grew 6% between releases unremarked)
 
 const kb = (bytes: number) => Math.round(bytes / 1024)
 

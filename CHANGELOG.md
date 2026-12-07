@@ -175,6 +175,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the release that added the feature (the `u`-mode regex items and the guest-transpile price,
   0.14.0).
 
+### Changed
+
+- **The VM bundles are 3 to 4 KB larger gzipped**: `tjs-lang/vm-ast` 46 KB to 50 KB, `tjs-lang/vm`
+  106 KB to 109 KB, `tjs-lang/eval` 70 KB to 74 KB, for the fixes above. The README's table is
+  re-measured, and `bundle-size.test.ts` now allows 3% drift (it allowed 10%, so this growth
+  went unremarked between releases).
+
 ### Added
 
 - **`quotas: { llm: n }`** caps `llmPredict`, `llmPredictBattery` and `llmVision` together.
