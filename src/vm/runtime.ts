@@ -2927,6 +2927,16 @@ const NUMS: Sig = { args: [], rest: 'num', bound: NONE }
 const TREE_PRINT: AllocBound = (r, _a, ctx) => treeBytes(ctx, r).bytes + 64
 
 /**
+ * An array's `toLocaleString`: the tree, plus a number's locale form, which groups every digit
+ * (`Number.MAX_VALUE` prints 412 characters, 824 bytes, where the tree counts 64): priced at 1 KB
+ * a number. It was bounded like `join`, ~12 times low (0.14.4 security review L5).
+ */
+const LOCALE_PRINT: AllocBound = (r, _a, ctx) => {
+  const t = treeBytes(ctx, r)
+  return t.bytes + 64 + t.numbers * 1024
+}
+
+/**
  * Merge signature groups, refusing a name defined twice. An object spread silently lets the
  * later entry win — that is how Set's `union` bound became dead code under Schema's (rc.2 sixth
  * re-review M1) — so a duplicate stops the module from loading instead.
@@ -3085,7 +3095,7 @@ const SIGS: Record<string, Record<string, Sig>> = {
       },
     },
     toString: { args: [], bound: TREE_PRINT },
-    toLocaleString: { args: [], bound: TREE_PRINT },
+    toLocaleString: { args: [], bound: LOCALE_PRINT },
     valueOf: NONE_SIG(),
   },
   object: {
@@ -4776,6 +4786,8 @@ function treeBytes(
   nodes: number
   depth: number
   truncated: boolean
+  /** numbers among the scalars (an array's toLocaleString prints each long) */
+  numbers: number
 } {
   // Stop at the HEADROOM left, not the whole cap: past it the caller refuses anyway, and a walk
   // to the full cap was up to `maxHeapBytes` of synchronous host work before any fuel was
@@ -4788,6 +4800,7 @@ function treeBytes(
   let bytes = 0
   let slots = 0
   let nodes = 0
+  let numbers = 0
   // The walk's WORK, charged as it goes (every 1024 units): a node, plus three for each key an
   // object node reads, plus a tenth per character `jsonLength` scans. Charged by nodes alone, an object of a
   // million keys or a 20M-character string was one node, and a catch loop repeated the walk for
@@ -4826,6 +4839,7 @@ function treeBytes(
       continue
     }
     if (v === null || typeof v !== 'object') {
+      if (typeof v === 'number') numbers++
       bytes += SCALAR_STRING_BYTES
       continue
     }
@@ -4858,7 +4872,14 @@ function treeBytes(
     throw new AgentError('Out of Fuel', 'expr.measure')
   const truncated = bytes > limit
   // A stopped walk's counts are not bounds: report it as over the cap, and say it stopped.
-  return { bytes: truncated ? cap + 1 : bytes, slots, nodes, depth, truncated }
+  return {
+    bytes: truncated ? cap + 1 : bytes,
+    slots,
+    nodes,
+    depth,
+    truncated,
+    numbers,
+  }
 }
 
 /** A string's length once JSON-escaped. */
