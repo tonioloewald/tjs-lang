@@ -74,15 +74,28 @@ export interface ProcedurePut {
  * `ProcedureStoreOptions`, and a store of your own must refuse past its limits and honour
  * `request.ttlMs` and `request.maxBytes` as lower bounds only.
  */
+/**
+ * The last argument of every store call made from a run (0.14.5): a signal that aborts when the
+ * call times out or the run ends. A store of your own should honour it: a call still running
+ * after its timeout, once told to stop, ends the run.
+ */
+export interface ProcedureCall {
+  signal?: AbortSignal
+}
+
 export interface ProcedureStore {
   /** Keep `ast`, returning its token (`proc_…`). Throw to refuse: too large, full, bad TTL. */
-  put(ast: unknown, request: ProcedurePut): string | Promise<string>
+  put(
+    ast: unknown,
+    request: ProcedurePut,
+    call?: ProcedureCall
+  ): string | Promise<string>
   /** The AST for `token`, or `undefined` when it is unknown or has expired. */
-  get(token: string): unknown | Promise<unknown>
+  get(token: string, call?: ProcedureCall): unknown | Promise<unknown>
   /** Forget `token`. True when it was there. */
-  delete(token: string): boolean | Promise<boolean>
+  delete(token: string, call?: ProcedureCall): boolean | Promise<boolean>
   /** Drop expired entries, returning how many went. */
-  sweep(): number | Promise<number>
+  sweep(call?: ProcedureCall): number | Promise<number>
 }
 
 export interface ProcedureStoreOptions {

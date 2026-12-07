@@ -190,8 +190,8 @@ export function isAgentError(value: any): value is AgentError {
 export type OpCode = string
 
 /**
- * What the VM passes as the last argument of a capability call that may be slow (0.14.5): a
- * signal that aborts when the call times out or the run ends. A capability that honours it
+ * What the VM passes as the last argument of every capability call (0.14.5): a signal that
+ * aborts when the call times out, when the run ends, or when the call is over. A capability that honours it
  * stops the work, and its timeout is an ordinary error the agent may catch; one still running
  * ABANDON_GRACE_MS after it was told to stop ends the run.
  */
@@ -201,10 +201,11 @@ export interface CapabilityCall {
 
 export interface Capabilities {
   fetch?: (url: string, init?: any) => Promise<any>
+  /** Every store call's last argument is the call's `{ signal }` (0.14.5): honour it. */
   store?: {
-    get: (key: string) => Promise<any>
-    set: (key: string, value: any) => Promise<void>
-    query?: (query: any) => Promise<any[]>
+    get: (key: string, call?: CapabilityCall) => Promise<any>
+    set: (key: string, value: any, call?: CapabilityCall) => Promise<void>
+    query?: (query: any, call?: CapabilityCall) => Promise<any[]>
     /**
      * Predicate pushdown: filter at the data instead of dragging rows to the code.
      *
@@ -235,27 +236,31 @@ export interface Capabilities {
      * for naive consumers, computation for aware ones). Pushdown is an optimization
      * you opt into, never a correctness requirement.
      */
-    queryPredicate?: (query: {
-      collection?: string
-      /** The shape of a canonical predicate, `{ key, canonical, ast, entry }`, as the guest sent
-       * it: unverified, every field chosen by the agent (see above). */
-      predicate: {
-        key: string
-        canonical: string
-        ast: unknown
-        entry: string
-      }
-      limit?: number
-    }) => Promise<any[]>
+    queryPredicate?: (
+      query: {
+        collection?: string
+        /** The shape of a canonical predicate, `{ key, canonical, ast, entry }`, as the guest sent
+         * it: unverified, every field chosen by the agent (see above). */
+        predicate: {
+          key: string
+          canonical: string
+          ast: unknown
+          entry: string
+        }
+        limit?: number
+      },
+      call?: CapabilityCall
+    ) => Promise<any[]>
     vectorSearch?: (
       collection: string,
       vector: number[],
       k?: number,
-      filter?: any
+      filter?: any,
+      call?: CapabilityCall
     ) => Promise<any[]>
   }
   llm?: {
-    /** `call.signal` aborts when the call times out or the run ends (0.14.5): honour it. */
+    /** `call.signal` aborts when the call times out, the run ends, or the call is over (0.14.5). */
     predict: (
       prompt: string,
       options?: any,
@@ -274,7 +279,7 @@ export interface Capabilities {
    */
   procedures?: ProcedureStore
   xml?: {
-    parse: (xml: string) => Promise<any>
+    parse: (xml: string, call?: CapabilityCall) => Promise<any>
   }
   code?: {
     /** Transpile AsyncJS source to AST */
@@ -717,7 +722,9 @@ function procedureStoreOf(capabilities: unknown, op: string): ProcedureStore {
 export async function resolveProcedureToken(
   capabilities: unknown,
   token: string,
-  op: string
+  op: string,
+  /** the call's signal when a run makes it (agentRun); none from vm.run, before any run */
+  call?: CapabilityCall
 ): Promise<any> {
   // A token is a short id ('proc_' and a UUID from createProcedureStore). A guest's string of
   // any length used to reach the host's store as a key (an 8 MB key, 20 times, for 1634 fuel).
@@ -725,7 +732,7 @@ export async function resolveProcedureToken(
     throw new Error(
       `Procedure not found: a token is at most ${MAX_PROCEDURE_TOKEN} characters, got ${token.length}`
     )
-  const ast = await procedureStoreOf(capabilities, op).get(token)
+  const ast = await procedureStoreOf(capabilities, op).get(token, call)
   if (ast === undefined || ast === null)
     throw new Error(
       `Procedure not found: ${token} (never stored here, released, or expired)`
@@ -6461,11 +6468,24 @@ export function defineAtom<I extends Record<string, any>, O = any>(
         let callController: AbortController | undefined
         let callSignal: AbortSignal | undefined
         let outerSignal: AbortSignal | undefined
+        // The call's own controller, aborted by its timeout, and by the RUN's signal through one
+        // forwarding listener that is removed when the call ends. `AbortSignal.any` (0.14.5's first
+        // pass) registered every call on the run's signal for the rest of the run: 50,000 calls
+        // held 84 MB on Bun and 266 MB on Node, outside maxHeapBytes (pre-release review B2).
+        let unforward: (() => void) | undefined
         if (hostCall) {
-          callController = new AbortController()
-          callSignal = ctx.signal
-            ? AbortSignal.any([ctx.signal, callController.signal])
-            : callController.signal
+          const controller = new AbortController()
+          callController = controller
+          callSignal = controller.signal
+          const runSignal = ctx.signal
+          if (runSignal) {
+            if (runSignal.aborted) controller.abort()
+            else {
+              const forward = () => controller.abort()
+              runSignal.addEventListener('abort', forward, { once: true })
+              unforward = () => runSignal.removeEventListener('abort', forward)
+            }
+          }
         }
         const atomCtx = atom.resolveInputs ? inputsResolvedContext(ctx) : ctx
         if (callSignal) {
@@ -6532,7 +6552,7 @@ export function defineAtom<I extends Record<string, any>, O = any>(
                           : haltRun(
                               ctx,
                               new AgentError(
-                                `'${op}' timed out and did not stop when told to: the run ends, because it can no longer account for work it started`,
+                                `'${op}' timed out and did not stop when told to: the run ends, because it can no longer account for work it started (a capability must honour the { signal } it is given)`,
                                 op
                               )
                             )
@@ -6557,6 +6577,10 @@ export function defineAtom<I extends Record<string, any>, O = any>(
         } finally {
           if (outerSignal !== undefined || (callSignal && atomCtx === ctx))
             ctx.signal = outerSignal
+          // The call is over: its signal aborts now, so anything it left running stops with it
+          // (the guarantee `AbortSignal.any` kept until the run ended, at a listener per call).
+          unforward?.()
+          callController?.abort()
         }
 
         // 4. Result - always set if step.result is specified (even for undefined values)
@@ -8436,7 +8460,7 @@ export const storeGet = defineAtom(
   s.any,
   async ({ key }, ctx) => {
     const k = resolveValue(key, ctx)
-    return storeOf(ctx)?.get(k)
+    return storeOf(ctx)?.get(k, { signal: ctx.signal })
   },
   { docs: 'Store Get', cost: 5 }
 )
@@ -8461,7 +8485,7 @@ export const storeSet = defineAtom(
         'storeSet',
         [v]
       )
-    return store?.set(k, v)
+    return store?.set(k, v, { signal: ctx.signal })
   },
   { docs: 'Store Set', cost: 5 }
 )
@@ -8471,7 +8495,8 @@ export const storeQuery = defineAtom(
   s.object({ query: s.any }),
   s.array(s.any),
   async ({ query }, ctx) =>
-    storeOf(ctx)?.query?.(resolveValue(query, ctx)) ?? [],
+    storeOf(ctx)?.query?.(resolveValue(query, ctx), { signal: ctx.signal }) ??
+    [],
   { docs: 'Store Query', cost: 5 }
 )
 
@@ -8533,11 +8558,14 @@ export const storeQueryWhere = defineAtom(
       )
     }
     return (
-      (await store.queryPredicate({
-        collection: resolveValue(collection, ctx),
-        predicate: pred,
-        limit: resolveValue(limit, ctx),
-      })) ?? []
+      (await store.queryPredicate(
+        {
+          collection: resolveValue(collection, ctx),
+          predicate: pred,
+          limit: resolveValue(limit, ctx),
+        },
+        { signal: ctx.signal }
+      )) ?? []
     )
   },
   { docs: 'Store Query (predicate pushdown)', cost: 5 }
@@ -8555,7 +8583,9 @@ export const vectorSearch = defineAtom(
     storeOf(ctx)?.vectorSearch?.(
       resolveValue(collection, ctx),
       resolveValue(vector, ctx),
-      resolveValue(k, ctx)
+      resolveValue(k, ctx),
+      undefined, // no filter
+      { signal: ctx.signal }
     ) ?? [],
   {
     docs: 'Vector Search',
@@ -8663,7 +8693,8 @@ export const agentRun = defineAtom(
       const ast = await resolveProcedureToken(
         ctx.capabilities,
         resolvedId,
-        'agentRun'
+        'agentRun',
+        { signal: ctx.signal }
       )
 
       // Execute the AST using the seq atom (recursive execution)
@@ -9060,7 +9091,9 @@ export const xmlParse = defineAtom(
   async ({ str }, ctx) => {
     if (!ctx.capabilities.xml?.parse)
       throw new Error("Capability 'xml.parse' missing")
-    return ctx.capabilities.xml.parse(resolveValue(str, ctx))
+    return ctx.capabilities.xml.parse(resolveValue(str, ctx), {
+      signal: ctx.signal,
+    })
   },
   { docs: 'Parse XML', cost: 1 }
 )
@@ -9191,7 +9224,7 @@ export const cache = defineAtom(
 
     // Check cache
     const cacheKey = `cache:${k}`
-    const cached = await store.get(cacheKey)
+    const cached = await store.get(cacheKey, { signal: ctx.signal })
 
     if (cached) {
       // If object with timestamp?
@@ -9239,7 +9272,8 @@ export const cache = defineAtom(
     // Through the outbound membrane: the store receives a copy, paid for (`egressValue`).
     await store.set(
       cacheKey,
-      egressValue(ctx, 'cache', { val: result, _exp: expiry })
+      egressValue(ctx, 'cache', { val: result, _exp: expiry }),
+      { signal: ctx.signal }
     )
 
     return result
@@ -9549,11 +9583,11 @@ export const storeProcedure = defineAtom(
     // nor normalising it to JSON is needed (each was tried and missed a route; 0.14.4
     // re-reviews). A JSON-backed store will keep a Date as its ISO string.
     // unknown: the store is the host's, and a host store can return anything
-    const token: unknown = await store.put(resolvedAst, {
-      bytes,
-      ttlMs,
-      maxBytes,
-    })
+    const token: unknown = await store.put(
+      resolvedAst,
+      { bytes, ttlMs, maxBytes },
+      { signal: ctx.signal }
+    )
     if (!isProcedureToken(token) || token.length > MAX_PROCEDURE_TOKEN)
       throw new Error(
         `The procedure store returned ${
@@ -9577,7 +9611,7 @@ export const releaseProcedure = defineAtom(
     // Only a token a store could have issued reaches the store, as for get (0.14.4 re-review):
     // anything else was never stored, so there is nothing to release.
     if (!isProcedureToken(t) || t.length > MAX_PROCEDURE_TOKEN) return false
-    return (await store.delete(t)) === true
+    return (await store.delete(t, { signal: ctx.signal })) === true
   },
   { docs: 'Release a stored procedure by token', cost: 0.1 }
 )
@@ -9587,7 +9621,9 @@ export const clearExpiredProcedures = defineAtom(
   s.object({}),
   s.number,
   async (_input, ctx) =>
-    await procedureStoreOf(ctx.capabilities, 'clearExpiredProcedures').sweep(),
+    await procedureStoreOf(ctx.capabilities, 'clearExpiredProcedures').sweep({
+      signal: ctx.signal,
+    }),
   { docs: 'Clear all expired procedures and return count', cost: 0.5 }
 )
 

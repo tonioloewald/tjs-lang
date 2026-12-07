@@ -138,3 +138,50 @@ describe('a host call that times out', () => {
     }
   })
 })
+
+describe('a slow STORE is told to stop too (0.14.5 pre-release review M-A)', () => {
+  // The store and procedure calls got no signal, so abandoning one ended runs that 0.14.4 let
+  // catch the timeout and retry. Every capability call now carries `{ signal }`.
+  const slowStore = (honours: boolean) => ({
+    get: (_k: string, call?: { signal?: AbortSignal }) =>
+      new Promise((resolve, reject) => {
+        const t = setTimeout(() => resolve('late'), 1300)
+        if (honours)
+          call?.signal?.addEventListener('abort', () => {
+            clearTimeout(t)
+            reject(new Error('aborted'))
+          })
+      }),
+    set: async () => {},
+  })
+  const src = `function f() {
+  let got = ''
+  try { got = storeGet({ key: 'k' }) } catch (e) { got = 'caught' }
+  return { got }
+}`
+  it('one that honours its signal makes a catchable timeout', async () => {
+    const r = await new AgentVM().run(
+      transpile(src).ast,
+      {},
+      {
+        fuel: 1000,
+        capabilities: { store: slowStore(true) },
+      }
+    )
+    expect(r.error).toBeUndefined()
+    expect(r.result).toEqual({ got: 'caught' })
+  })
+  it('one that ignores it ends the run, and says what to do', async () => {
+    const r = await new AgentVM().run(
+      transpile(src).ast,
+      {},
+      {
+        fuel: 1000,
+        capabilities: { store: slowStore(false) },
+      }
+    )
+    expect(String(r.error?.message)).toMatch(
+      /'storeGet' timed out and did not stop.*honour the \{ signal \}/
+    )
+  })
+})

@@ -116,7 +116,8 @@ the examples below assign `err` directly.
 |---|---|
 | `fuel` runs out | ends the run (`Out of Fuel`) |
 | `timeoutMs` passes | ends the run |
-| one atom call passes its own timeout | catchable (`Atom 'x' timed out`) |
+| one atom call passes its own timeout, and stops when told | catchable (`Atom 'x' timed out`) |
+| one host call passes its own timeout, and does not stop when told | ends the run: it can no longer account for work it started |
 | `maxHeapBytes` would be exceeded | catchable |
 | a capability's return is over `membraneMaxBytes` or too deep | catchable: the outside world caused it, not a bug in the agent |
 | a capability returns something JSON cannot express | ends the run |

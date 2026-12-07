@@ -21,7 +21,7 @@ export type UserContent =
   // (role + text/image_url parts only), so it is sent as the conversation itself
   | Array<{ role: string; content: unknown }>
 
-/** The VM's last argument to a slow capability call: aborts when the call times out or the run ends. */
+/** The VM's last argument to a capability call: aborts when the call times out, the run ends, or the call is over. */
 export interface LLMCall {
   signal?: AbortSignal
 }

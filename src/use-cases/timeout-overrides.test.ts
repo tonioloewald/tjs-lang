@@ -22,7 +22,9 @@ describe('Per-atom Timeout Overrides', () => {
     const result = await vm.run(ast, {}, { fuel: 100 })
 
     expect(result.error).toBeDefined()
-    expect(result.error?.message).toContain("Atom 'slow' timed out")
+    // `slow` ignores its signal and finishes at 200 ms, when the 100 ms timeout plus the
+    // abandonment grace runs out: either an ordinary timeout or the run-ending one (0.14.5)
+    expect(result.error?.message).toMatch(/'slow' timed out/)
   })
 
   it('static override raises an atom timeout above its default', async () => {
@@ -57,7 +59,8 @@ describe('Per-atom Timeout Overrides', () => {
     )
 
     expect(result.error).toBeDefined()
-    expect(result.error?.message).toContain("Atom 'slow' timed out")
+    // ordinary or run-ending timeout: `slow` ignores its signal (see the first row)
+    expect(result.error?.message).toMatch(/'slow' timed out/)
   })
 
   it('dynamic override receives input and ctx', async () => {

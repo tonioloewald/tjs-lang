@@ -955,6 +955,8 @@ later step, no step of a parent agent.
   the second.)
 - **A broken host contract.** A capability that hands back something JSON cannot express (a
   function, a getter, a class instance).
+- **An abandoned host call.** A capability call that timed out and did not stop when its signal
+  told it to (a call that stops is an ordinary, catchable timeout).
 
 ```ajs
 function badInput({ port = 8080 }) {

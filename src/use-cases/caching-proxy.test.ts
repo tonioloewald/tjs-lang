@@ -39,9 +39,12 @@ describe('Use Case: Caching Proxy', () => {
 
     expect(store.get).toHaveBeenCalled()
     expect(fetch).toHaveBeenCalled()
-    expect(store.set).toHaveBeenCalledWith('http://api.data', {
-      data: 'fresh',
-    })
+    // every capability call carries its { signal } last (0.14.5)
+    expect(store.set).toHaveBeenCalledWith(
+      'http://api.data',
+      { data: 'fresh' },
+      { signal: expect.any(AbortSignal) }
+    )
     expect(resMiss.result.result).toEqual({ data: 'fresh' })
   })
 

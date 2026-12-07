@@ -219,8 +219,9 @@ restricted schema dialect agents may use. Map them to your provider's request yo
 is forwarded for you.
 
 `predict` receives a third argument, `{ signal }` (since 0.14.5; `embed` gets it second, and
-`agent.run` third). The signal aborts when `llmPredict`'s own 120-second timeout passes or the
-run ends. Pass it on, as the example does. A call that stops when its signal aborts makes an
+`agent.run` third, and every store call last). The signal aborts when `llmPredict`'s own
+120-second timeout passes, when the run ends, and when the call is over, so nothing the call
+started outlives it. Pass it on, as the example does. A call that stops when its signal aborts makes an
 ordinary timeout, which the agent may catch. One still running 100 ms after it was told to stop
 ends the run: the run started work it can no longer account for.
 
@@ -237,7 +238,7 @@ const llm = {
         max_tokens: options.maxTokens ?? options.max_tokens,
         response_format: options.responseFormat,
       }),
-      signal, // aborts when the call times out or the run ends
+      signal, // aborts when the call times out, the run ends, or the call is over
     })
     if (!res.ok) throw new Error(`model server: HTTP ${res.status}`)
     const json = await res.json()
@@ -435,7 +436,8 @@ the run, because a program that could catch a bug could loop on it.
 | The atom's body throws (a missing capability, a bad value)    | the world   | catchable      | the body's message, such as `Capability 'weather' missing`         |
 | The return is too large or too deeply nested                  | the world   | catchable      | `… the value exceeds the 4194304-byte membrane budget`             |
 | The return does not match the output schema                   | the world   | catchable      | `Output validation failed for 'forecast'`                          |
-| The atom's own timeout passes                                 | the world   | catchable      | `Atom 'forecast' timed out`                                        |
+| The atom's own timeout passes, and the call stops when told   | the world   | catchable      | `Atom 'forecast' timed out`                                        |
+| The atom's own timeout passes, and the call does not stop     | the host    | ends the run   | `'forecast' timed out and did not stop when told to: the run ends …` |
 | A quota is used up                                            | the world   | catchable      | `Quota exceeded for 'forecast': 0 calls allowed`                   |
 | An IO atom's input does not match its input schema            | the agent   | ends the run   | `'forecast': its input does not have the shape the atom declares`  |
 | The capability returns a value that is not plain data         | the host    | ends the run   | `… capability return contains a Map; only plain data (and Date) crosses …` |
@@ -501,8 +503,8 @@ The implementation receives its input and `ctx`, the run's context:
 - **`storeOf(ctx)`** returns the host's `store`, or the run's own in-memory store when there is
   none. Use it instead of `ctx.capabilities.store`, which is `undefined` in that case.
 - **`ctx.signal`** is this call's `AbortSignal`. It aborts when this atom's own timeout passes,
-  when the run times out, when the host cancels it, and when the run ends while your call is
-  still in flight. Pass it to `fetch` and to anything else that can be cancelled. When your atom
+  when the run times out, when the host cancels it, when the run ends while your call is still
+  in flight, and when your call returns (so nothing it started outlives it). Pass it to `fetch` and to anything else that can be cancelled. When your atom
   times out it is told to stop: if it stops within 100 ms the timeout is an ordinary error the
   agent may catch; if it is still running, the run ends, because it can no longer account for
   the work it started (0.14.5).

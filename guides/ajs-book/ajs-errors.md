@@ -359,6 +359,10 @@ These are the refusals that end a run:
 - **A capability that returns something JSON cannot express**, such as a `Map`, a function or a
   live `Response`. That is a bug in the host's capability, not in the agent, but it ends the run
   all the same.
+- **A host call that timed out and did not stop when told to.** Each capability call is given a
+  signal that aborts when its timeout passes. A call that stops makes an ordinary timeout, which
+  the agent may catch; one that keeps running ends the run, because the run started work it can
+  no longer account for.
 
 The run's budgets end it too: running out of fuel, and the run's time limit. The run's time limit
 is the host's deadline for the whole agent (60 seconds or more unless the host sets one), not the

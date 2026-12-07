@@ -90,7 +90,8 @@ describe('per-atom timers are armed only for pending calls', () => {
       {},
       { fuel: 1000 }
     )
-    expect(r.error?.message).toMatch(/Atom 'late' timed out/)
+    // ordinary or run-ending timeout: what this row pins is WHEN the deadline counts from
+    expect(r.error?.message).toMatch(/'late' timed out/)
   })
 
   it('the deadline uses a MONOTONIC clock: a wall-clock jump does not time an atom out (review of round 47)', async () => {

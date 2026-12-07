@@ -27,14 +27,16 @@ interface StoreBattery {
   createCollection(
     name: string,
     schema?: any,
-    dimension?: number
+    dimension?: number,
+    call?: Call
   ): Promise<void>
-  vectorAdd(collection: string, doc: any): Promise<void>
+  vectorAdd(collection: string, doc: any, call?: Call): Promise<void>
   vectorSearch(
     collection: string,
     vector: number[],
     k?: number,
-    filter?: any
+    filter?: any,
+    call?: Call
   ): Promise<any[]>
 }
 
@@ -94,7 +96,9 @@ export const storeCreateCollection = defineAtom(
     const resolvedColl = resolveValue(collection, ctx)
     const resolvedDim = resolveValue(dimension, ctx)
 
-    return storeCap.createCollection(resolvedColl, undefined, resolvedDim)
+    return storeCap.createCollection(resolvedColl, undefined, resolvedDim, {
+      signal: ctx.signal,
+    })
   },
   { docs: 'Create a vector store collection', cost: 5 }
 )
@@ -117,7 +121,7 @@ export const storeVectorAdd = defineAtom(
     const resolvedColl = resolveValue(collection, ctx)
     const resolvedDoc = resolveValue(doc, ctx)
 
-    return storeCap.vectorAdd(resolvedColl, resolvedDoc)
+    return storeCap.vectorAdd(resolvedColl, resolvedDoc, { signal: ctx.signal })
   },
   // May embed the doc via the store (network IO); allow for a cold model.
   {
@@ -154,7 +158,8 @@ export const storeSearch = defineAtom(
       resolvedColl,
       resolvedVec,
       resolvedK,
-      resolvedFilter
+      resolvedFilter,
+      { signal: ctx.signal }
     )
   },
   {

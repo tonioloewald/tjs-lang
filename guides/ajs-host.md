@@ -395,6 +395,10 @@ Some failures **end the run**, even inside a `try`. No `catch` block runs, and n
 Three rules decide which:
 
 - **The budget ends the run.** Out of fuel, the run's own timeout, and your `signal`.
+- **Abandoning a host call ends the run.** A capability call that times out is told to stop
+  through its `{ signal }` (or `ctx.signal` in a custom atom). One that stops makes an ordinary
+  timeout the agent may catch; one still running 100 ms later ends the run, which can no longer
+  account for work it started. Honour the signal in every capability you write.
 - **Every outbound refusal ends the run.** The agent chose what to send, so an atom input that
   does not match what the atom declares (`httpFetch({ url: 5 })`), or a value too large or not
   plain data to copy out to a capability, is the program's bug. An agent that sends

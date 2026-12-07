@@ -320,6 +320,7 @@ run on the spot, even inside a `try`. Which is which:
 | A value going out that cannot be copied (too big, too deep, not plain data)  | ends the run | a 5MB string sent to `storeSet`            |
 | A capability returns something JSON cannot express                           | ends the run | a `Map`, a class instance                  |
 | Out of fuel, the run's timeout, the host's abort signal                      | ends the run | `while (true) {}`                          |
+| A host call that timed out and did not stop when told to                    | ends the run | a capability that ignores its `signal`     |
 
 **The guarantee.** A refusal **at the capability boundary** that is a bug cannot be caught and
 retried by the guest, and neither can a spent budget.

@@ -49,8 +49,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   shared one per process.
 - **`tjs-playground` and `bun run dev` listen on 127.0.0.1** and answer only to localhost. Pass
   `tjs-playground --host 0.0.0.0` (or set `TJS_DEV_HOST`) to serve the network.
-- **Capability calls that may be slow get a last argument, `{ signal }`**: `llm.predict`'s third,
-  `llm.embed`'s second, `agent.run`'s third, and `ctx.signal` for a custom atom. Honour it: a
+- **Every capability call gets a last argument, `{ signal }`**: `llm.predict`'s third,
+  `llm.embed`'s second, `agent.run`'s third, the batteries' `llmBattery.predict` fifth and
+  `vector.embed` second, every store method (`get`, `set`, `query`, `queryPredicate`,
+  `vectorSearch`, `createCollection`, `vectorAdd`) and every procedure-store method (`put`,
+  `get`, `delete`, `sweep`) last, `xml.parse` second, and `ctx.signal` for a custom atom. Honour it: a
   call that stops when it times out is an ordinary, catchable timeout, but one still running
   100 ms after it was told to stop **ends the run**.
 - **More work is charged**: scans that allocate nothing (`parseInt`, `includes`,

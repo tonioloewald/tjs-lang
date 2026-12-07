@@ -59,7 +59,10 @@ describe('Use Case: Random ID Storage', () => {
       { capabilities: caps }
     )
 
-    expect(caps.store.get).toHaveBeenCalledWith(generatedId)
+    // every capability call carries its { signal } last (0.14.5)
+    expect(caps.store.get).toHaveBeenCalledWith(generatedId, {
+      signal: expect.any(AbortSignal),
+    })
     expect(getRes.result.record).toEqual(dataToStore)
   })
 
