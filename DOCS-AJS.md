@@ -832,7 +832,10 @@ JSON value type:
   `required`, `enum`, `const`.
 - **Bounds:** `minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum`, `multipleOf`,
   `minLength`, `maxLength`, `minItems`, `maxItems`, `minProperties`, `maxProperties`.
-- **Formats:** `format`, one of `email`, `uuid`, `uri`, `ipv4`, `date`, `date-time`, `emoji`.
+- **Formats:** `format`, one of `email`, `uuid`, `ipv4`, `date`, `date-time`, `emoji`.
+  `uri` (and `Schema.url`, which carries it) is refused: it is checked by the host's URL
+  parser, whose cost grows faster than the string, more than validation can charge. Check the
+  string yourself, for example with `startsWith('https://')`.
 - **Annotations:** `title`, `description`, `default`, `examples`.
 - **Size:** at most 10,000 nodes and 64 levels deep.
 

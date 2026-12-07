@@ -348,3 +348,38 @@ describe('every LLM door admits its schemas (fourteenth re-review M1, M2)', () =
     expect(calls[0].responseFormat.json_schema.schema.type).toBe('object')
   })
 })
+
+describe("format 'uri' is refused (0.14.4 security review)", () => {
+  // The host URL parser's cost on Node grows with length × distinct code points; validation
+  // charges a constant per value, so `uri` bought tens of seconds of parsing for a few hundred
+  // fuel. It is refused by name, with the alternative.
+  it('a schema with it, and Schema.url (which carries it), are refused with the reason', async () => {
+    for (const schema of [
+      "{ type: 'string', format: 'uri' }",
+      'Schema.url',
+      "Schema.array({ type: 'string', format: 'uri', maxLength: 512 })",
+    ]) {
+      const r = await run(`function f() {
+  return { ok: Schema.isValid('https://example.com', ${schema}) }
+}`)
+      expect(String(r.error?.message)).toMatch(/format 'uri' is not admitted/)
+    }
+  })
+
+  it('Schema.url is still present: reading it never yields undefined (which validates anything)', async () => {
+    const r = await run(`function f() {
+  return { url: Schema.url }
+}`)
+    expect((r.result as any).url).toEqual({ type: 'string', format: 'uri' })
+  })
+
+  it('the other formats still validate', async () => {
+    const r = await run(`function f() {
+  return {
+    email: Schema.isValid('a@b.co', Schema.email),
+    uuid: Schema.isValid('nope', Schema.uuid),
+  }
+}`)
+    expect(r.result).toEqual({ email: true, uuid: false })
+  })
+})

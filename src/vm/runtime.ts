@@ -3607,9 +3607,11 @@ const GUEST_SCHEMA_KEYWORDS: Record<
   maxItems: finiteNumber,
   minProperties: finiteNumber,
   maxProperties: finiteNumber,
-  // only the formats this release reviewed: anchored fixed-width regexes, or `new URL`
+  // only the formats this release reviewed: anchored fixed-width regexes and linear scans
   format: (w: SchemaWalk, v: unknown) =>
-    typeof v === 'string' && GUEST_FORMATS.has(v)
+    v === 'uri'
+      ? refuseSchema(w, URI_REFUSAL)
+      : typeof v === 'string' && GUEST_FORMATS.has(v)
       ? undefined
       : refuseSchema(w, 'not an admitted format'),
   // only the library's own patterns, by the identity of their text
@@ -3628,10 +3630,20 @@ const GUEST_SCHEMA_KEYWORDS: Record<
 /** The formats reviewed for 0.14.0 (all linear). Pinned, not read live from the library, so a
  * new upstream format is not admitted until someone has looked at it; `guest-schema.test.ts`
  * fails if one of these stops being enforced upstream. */
+/**
+ * `uri` is checked by the host's URL parser, whose cost on Node grows with the string's length
+ * times its distinct code points: 0.3 ms for 512 characters, 70 ms for 8 KB, against a validation
+ * charge of a constant per value, so an array of references to one string bought tens of seconds
+ * for a few hundred fuel (0.14.4 security review). A length cap cannot bring a parse down to what
+ * one value is charged, so the format is refused (and `Schema.url`, which carries it, with it:
+ * removing `Schema.url` instead would make it `undefined`, which validates anything).
+ */
+const URI_REFUSAL =
+  "format 'uri' is not admitted: the host's URL parser costs more than validation can charge. Check the string yourself (startsWith('https://'))"
+
 export const GUEST_FORMATS: ReadonlySet<string> = new Set([
   'email',
   'uuid',
-  'uri',
   'ipv4',
   'date',
   'date-time',
