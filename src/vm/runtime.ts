@@ -1536,6 +1536,9 @@ const BLOCKED_HOSTS = new Set([
   '0.0.0.0',
   '[::1]',
   'metadata.google.internal',
+  // cloud metadata by short name (GCE resolves `metadata`; AWS `instance-data`)
+  'metadata',
+  'instance-data',
 ])
 
 /**
@@ -1551,7 +1554,12 @@ function isBlockedIPv4(host: string): boolean {
     /^192\.168\./.test(host) || // private 192.168.0.0/16
     /^172\.(1[6-9]|2\d|3[01])\./.test(host) || // private 172.16.0.0/12
     /^169\.254\./.test(host) || // link-local 169.254.0.0/16 (incl. cloud metadata)
-    /^0\./.test(host) // "this host" 0.0.0.0/8
+    /^0\./.test(host) || // "this host" 0.0.0.0/8
+    // 0.14.5 (0.14.4 security review L7):
+    /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(host) || // CGNAT 100.64.0.0/10 (Alibaba metadata 100.100.100.200)
+    /^192\.0\.0\./.test(host) || // IETF protocol assignments 192.0.0.0/24 (OCI 192.0.0.192)
+    /^198\.1[89]\./.test(host) || // benchmarking 198.18.0.0/15
+    /^(22[4-9]|2[3-5]\d)\./.test(host) // multicast, reserved and broadcast, 224.0.0.0 and up
   )
 }
 
@@ -1567,6 +1575,23 @@ function isBlockedIPv6(host: string): boolean {
   if (host === '::1' || host === '::') return true // loopback / unspecified
   if (/^f[cd]/.test(host)) return true // unique-local fc00::/7 (fc00–fdff)
   if (/^fe[89ab]/.test(host)) return true // link-local fe80::/10
+  if (/^ff/.test(host)) return true // multicast ff00::/8
+  // Forms that carry an IPv4 address (0.14.4 security review L7): NAT64 `64:ff9b::a.b.c.d` (the
+  // well-known prefix, checked by its IPv4; the local-use 64:ff9b:1::/48 is the network's own, so
+  // blocked), 6to4 `2002:AABB:CCDD::` (its IPv4 is AA.BB.CC.DD), and Teredo 2001:0::/32 (an
+  // obfuscated IPv4 and a relay: blocked).
+  const nat64 = /^64:ff9b::(.+)$/.exec(host)
+  if (nat64) {
+    const v4 = ipv4FromMappedTail(nat64[1])
+    if (!v4 || isBlockedIPv4(v4)) return true
+  }
+  if (/^64:ff9b:1:/.test(host)) return true
+  const sixToFour = /^2002:([0-9a-f]{1,4}):([0-9a-f]{1,4})(?::|$)/.exec(host)
+  if (sixToFour) {
+    const v4 = ipv4FromMappedTail(`${sixToFour[1]}:${sixToFour[2]}`)
+    if (!v4 || isBlockedIPv4(v4)) return true
+  }
+  if (/^2001:0?:/.test(host) || /^2001::/.test(host)) return true // Teredo 2001:0::/32
   // Embedded IPv4: mapped `::ffff:a.b.c.d` / `::ffff:7f00:1`, or the deprecated
   // IPv4-compatible `::a.b.c.d` / `::7f00:1` (both normalize to the hex form).
   const mapped = /^::(?:ffff:)?(.+)$/.exec(host)
@@ -1588,7 +1613,14 @@ function ipv4FromMappedTail(tail: string): string | null {
   return `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`
 }
 
-function isBlockedUrl(urlString: string): boolean {
+/**
+ * Is this URL's destination this host, its private network, or a cloud metadata service? By
+ * NAME and LITERAL ADDRESS only: a public name that RESOLVES to a private address (a DNS record a
+ * guest controls, or rebinding) is not seen here, because the default fetch does not resolve
+ * names first. A host that must keep agents off its network gives `fetch` an allowlist
+ * (`allowedDomains`) or a capability that resolves and checks the address it connects to.
+ */
+export function isBlockedUrl(urlString: string): boolean {
   try {
     const url = new URL(urlString)
 

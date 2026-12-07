@@ -162,6 +162,13 @@ describe('Use Case: Malicious Actor', () => {
       'http://[::ffff:7f00:1]/', // IPv4-mapped IPv6 loopback
       'http://[::7f00:1]/', // IPv4-compatible IPv6 loopback (deprecated form)
       'http://[::127.0.0.1]/', // IPv4-compatible, dotted (normalizes to ::7f00:1)
+      // 0.14.5 (0.14.4 security review L7)
+      'http://100.100.100.200/', // CGNAT (Alibaba metadata)
+      'http://192.0.0.192/', // IETF 192.0.0.0/24 (OCI)
+      'http://metadata/', // GCE metadata by short name
+      'http://[64:ff9b::7f00:1]/', // NAT64 of 127.0.0.1
+      'http://[2002:a9fe:a9fe::]/', // 6to4 of 169.254.169.254
+      'http://[2001:0:4136::1]/', // Teredo
     ]
 
     for (const url of ssrfUrls) {
