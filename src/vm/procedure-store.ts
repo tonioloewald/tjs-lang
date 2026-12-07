@@ -23,8 +23,15 @@ export const PROCEDURE_TOKEN_PREFIX = 'proc_'
 /** Default TTL for a stored procedure: 1 hour. Also the default ceiling. */
 export const DEFAULT_PROCEDURE_TTL = 60 * 60 * 1000
 
-/** Default largest AST one procedure may hold, as JSON: 100 KB. */
-export const DEFAULT_MAX_AST_SIZE = 100 * 1024
+/**
+ * Default largest AST one procedure may hold, as the VM estimates its memory: 1 MB. (100 KB of
+ * JSON until 0.14.5; a transpiled program is 7 to 10 times its JSON in memory, so the same
+ * programs fit.)
+ */
+export const DEFAULT_MAX_AST_SIZE = 1024 * 1024
+
+/** Default most bytes a store holds at once, as estimated memory: 64 MB, one default heap ceiling. */
+export const DEFAULT_MAX_STORE_BYTES = 64 * 1024 * 1024
 
 /**
  * Longest token the VM hands a store or accepts from one. createProcedureStore's are 41
@@ -40,7 +47,11 @@ export function isProcedureToken(value: unknown): value is string {
 
 /** What `storeProcedure` asks of the store. The VM has measured `bytes` and charged for it. */
 export interface ProcedurePut {
-  /** The AST's size as JSON, in bytes. */
+  /**
+   * The AST's size in memory, estimated by the VM (containers, slots and characters), and never
+   * less than its JSON length. Until 0.14.5 it was the JSON length, and `[]` is 3 characters of
+   * JSON and up to 250 bytes of memory: a default "10 MB" store held 218 MB.
+   */
   bytes: number
   /** The guest's requested lifetime in ms, if it gave one. The store's ceiling still applies. */
   ttlMs?: number
@@ -77,9 +88,9 @@ export interface ProcedureStore {
 export interface ProcedureStoreOptions {
   /** Most procedures held at once (default 1000). A `put` past it is refused. */
   maxEntries?: number
-  /** Most bytes held at once, as JSON (default 10 MB). A `put` past it is refused. */
+  /** Most bytes held at once, as the VM estimates their memory (default 64 MB). A `put` past it is refused. */
   maxBytes?: number
-  /** Largest AST one procedure may hold, as JSON (default 100 KB). */
+  /** Largest AST one procedure may hold, as the VM estimates its memory (default 1 MB). */
   maxAstBytes?: number
   /** Longest lifetime, in ms (default and ceiling 1 hour). */
   maxTtlMs?: number
@@ -125,7 +136,7 @@ export function createProcedureStore(
   options: ProcedureStoreOptions = {}
 ): ProcedureStore {
   const maxEntries = limit('maxEntries', options.maxEntries, 1000)
-  const maxBytes = limit('maxBytes', options.maxBytes, 10 * 1024 * 1024)
+  const maxBytes = limit('maxBytes', options.maxBytes, DEFAULT_MAX_STORE_BYTES)
   const maxAstBytes = limit(
     'maxAstBytes',
     options.maxAstBytes,

@@ -415,8 +415,9 @@ How the store behaves:
   the store was one map for the whole process, which any agent could fill (a security advisory
   covers it).
 - **Its limits are the host's.** `createProcedureStore({ maxEntries, maxBytes, maxAstBytes,
-  maxTtlMs })` sets how many procedures it holds (default 1,000), how many bytes in all (10 MB),
-  the largest AST (100 KB of JSON) and the longest lifetime (one hour). An agent's `ttl` and
+  maxTtlMs })` sets how many procedures it holds (default 1,000), how many bytes in all (64 MB),
+  the largest AST (1 MB) and the longest lifetime (one hour). Sizes are estimated memory, never
+  less than the JSON length (JSON lengths until 0.14.5, which let "10 MB" hold over 200 MB). An agent's `ttl` and
   `maxSize` can only lower them. A store past a limit refuses the next `storeProcedure`.
 - **Entries expire.** Running an expired token fails with `Procedure not found`.
   `releaseProcedure({ token })` deletes one early and returns whether it existed;

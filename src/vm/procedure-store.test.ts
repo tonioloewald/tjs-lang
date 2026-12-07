@@ -151,7 +151,22 @@ describe("the store's ceilings are the host's; a guest can only lower them", () 
     expect(results.slice(0, 2)).toEqual(['', ''])
     expect(results[2]).toMatch(/full: 2 procedures/)
 
-    const size = JSON.stringify(SUB).length
+    // the size the VM reports for SUB (estimated memory), read from a store that records it
+    let size = 0
+    await run(
+      STORE,
+      { input: { ast: SUB } },
+      {
+        procedures: {
+          ...createProcedureStore(),
+          put: (_ast: unknown, req: { bytes: number }) => {
+            size = req.bytes
+            return 'proc_measured'
+          },
+        },
+      }
+    )
+    expect(size).toBeGreaterThan(JSON.stringify(SUB).length)
     const byBytes = createProcedureStore({ maxBytes: size * 2 + 1 })
     for (let i = 0; i < 2; i++)
       expect(
@@ -239,7 +254,8 @@ describe("a host's own store", () => {
     let n = 0
     const procedures: ProcedureStore = {
       async put(ast, { bytes }) {
-        expect(bytes).toBe(JSON.stringify(ast).length)
+        // estimated memory, never less than the JSON length (0.14.5; the JSON length until then)
+        expect(bytes).toBeGreaterThanOrEqual(JSON.stringify(ast).length)
         const token = `proc_host_${n++}`
         kept.set(token, ast)
         return token
@@ -493,5 +509,32 @@ describe('filling the store is linear (review: put swept every entry)', () => {
     expect(procedures.sweep()).toBe(0)
     expect(procedures.get(old)).toBeUndefined()
     expect(procedures.get(live)).toEqual({ b: 1 })
+  })
+})
+
+describe('sizes are estimated memory, not JSON length (0.14.4 security review M5)', () => {
+  // `[]` is 3 characters of JSON and about 250 bytes of the membrane's copy: counted as JSON, a
+  // default "10 MB" store held 218 MB of empty arrays.
+  it('an AST of many small containers reports what they hold', async () => {
+    let reported = 0
+    const procedures = {
+      ...createProcedureStore(),
+      put: (_ast: unknown, req: { bytes: number }) => {
+        reported = req.bytes
+        return 'proc_measured'
+      },
+    }
+    const r = await run(
+      `function f() {
+        const junk = 'x'.repeat(1000).split('').map((c) => [])
+        const t = storeProcedure({ ast: { op: 'seq', steps: [], junk } })
+        return { t }
+      }`,
+      {},
+      { procedures }
+    )
+    expect(r.error).toBeUndefined()
+    // about 3 KB of JSON
+    expect(reported).toBeGreaterThan(1000 * 256)
   })
 })

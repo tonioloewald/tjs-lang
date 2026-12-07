@@ -643,14 +643,18 @@ atoms, and any token, are refused with `Capability 'procedures' missing`:
 import { AgentVM, createProcedureStore } from 'tjs-lang/vm-ast'
 const procedures = createProcedureStore({
   maxEntries: 1000, // procedures held at once
-  maxBytes: 10 * 1024 * 1024, // bytes held at once, as JSON
-  maxAstBytes: 100 * 1024, // largest single AST
+  maxBytes: 64 * 1024 * 1024, // bytes held at once, as estimated memory
+  maxAstBytes: 1024 * 1024, // largest single AST, as estimated memory
   maxTtlMs: 60 * 60 * 1000, // longest lifetime
 }) // these are the defaults
 const vm = new AgentVM()
 // `ast` and `args` are your agent and its arguments
 await vm.run(ast, args, { capabilities: { procedures } })
 ```
+
+Sizes are the AST's memory as the VM estimates it (an array or object costs far more than its
+JSON: a transpiled program is 7 to 10 times its JSON length), never less than its JSON length.
+Until 0.14.5 they were JSON lengths, which let a "10 MB" store hold over 200 MB.
 
 The ceilings are the host's. An agent's `ttl` and `maxSize` can only lower them: `ttl: 1e15`
 lives `maxTtlMs`, and `maxSize: 1e9` is still held to `maxAstBytes`. A store past `maxEntries` or

@@ -9017,6 +9017,33 @@ function holdToContract(
     )
 }
 
+/**
+ * What a stored AST holds in memory, estimated: per object 96 bytes and per array 256, plus 16
+ * per slot; per string 24 plus 2 per character; each container once (a shared one is held once).
+ * Never less than its JSON length. The store's ceilings counted JSON characters, and `{}` is 3
+ * characters of JSON: a default "10 MB" store held 218 MB of empty arrays (0.14.4 security
+ * review M5). Measured on the membrane's copy (what the store keeps), in Bun: about 85 bytes per
+ * object and 250 per array (it builds an array with a null prototype and restores it, which
+ * leaves the slower representation). A transpiled program estimates at 7 to 10 times its JSON.
+ * Linear in the AST, which `stringifyInput` has bounded and charged already.
+ */
+function procedureBytes(ast: unknown, jsonLength: number): number {
+  const seen = new Set<object>()
+  let bytes = 0
+  const stack: unknown[] = [ast]
+  while (stack.length) {
+    const v = stack.pop()
+    if (typeof v === 'string') bytes += 24 + 2 * v.length
+    else if (v !== null && typeof v === 'object' && !seen.has(v)) {
+      seen.add(v)
+      const values = Object.values(v)
+      bytes += (Array.isArray(v) ? 256 : 96) + 16 * values.length
+      for (const x of values) stack.push(x)
+    }
+  }
+  return Math.max(bytes, jsonLength)
+}
+
 export const storeProcedure = defineAtom(
   'storeProcedure',
   s.object({
@@ -9045,7 +9072,10 @@ export const storeProcedure = defineAtom(
 
     // Measured (and charged) here, so a host's store is told the size rather than trusted to
     // measure it. The store applies its ceilings: size, count, bytes held, lifetime.
-    const bytes = stringifyInput(ctx, resolvedAst, 'storeProcedure').length
+    const bytes = procedureBytes(
+      resolvedAst,
+      stringifyInput(ctx, resolvedAst, 'storeProcedure').length
+    )
     // The store keeps the copy the outbound membrane made. No run can change it: nothing the VM
     // gives an agent is a reference into an AST (astData, resolveValue), so neither freezing it
     // nor normalising it to JSON is needed (each was tried and missed a route; 0.14.4
