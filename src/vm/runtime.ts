@@ -62,7 +62,7 @@ import {
   MAX_PROCEDURE_TOKEN,
   type ProcedureStore,
 } from './procedure-store'
-import { deepFreeze, deepFreezeCount } from './deep-freeze'
+import { deepFreeze } from './deep-freeze'
 
 function eqValue(a: unknown, b: unknown): boolean {
   // Slot reads, not `.valueOf()` — a boxed subclass must not get to run guest-supplied
@@ -670,9 +670,7 @@ function procedureStoreOf(capabilities: unknown, op: string): ProcedureStore {
 export async function resolveProcedureToken(
   capabilities: unknown,
   token: string,
-  op: string,
-  /** Told how many objects the freeze below had to walk, so a guest's caller can charge it. */
-  froze?: (objects: number) => void
+  op: string
 ): Promise<any> {
   // A token is a short id ('proc_' and a UUID from createProcedureStore). A guest's string of
   // any length used to reach the host's store as a key (an 8 MB key, 20 times, for 1634 fuel).
@@ -689,15 +687,38 @@ export async function resolveProcedureToken(
   // how `agentRun` receives an AST — it resolves a token and hands the result to `seq`,
   // never passing through `AgentVM.run()`. See checkAstVersion in ./ast-version.
   checkAstVersion(ast, 'resolveProcedureToken')
-  // Frozen before it runs, whatever store it came from: a stored AST outlives the run, so a
-  // reference to any part of it that reached guest scope would carry state into the next run
-  // (0.14.4 review, B1). What `get` returns becomes the VM's to run, so freezing it is the
-  // store's contract (ProcedureStore). createProcedureStore froze it at put, so this walks
-  // nothing for those; a store that parses a fresh copy per get is walked per get, and the
-  // caller is told the count to charge.
-  const objects = deepFreezeCount(ast)
-  froze?.(objects)
+  // Neither frozen nor walked: what storeProcedure handed the store is parsed JSON whose
+  // literals are primitives, and the VM copies every object it reads from an AST into an
+  // agent's scope, so no run can change it (ProcedureStore: `get` returns what `put` received,
+  // or a JSON copy of it).
   return ast
+}
+
+/**
+ * Refuse a literal node holding an object or array in an AST about to be stored, and return the
+ * number of slots walked (to charge). `ast` is freshly parsed JSON, so a tree.
+ */
+function refuseObjectLiterals(ast: unknown): number {
+  let slots = 0
+  const stack: unknown[] = [ast]
+  while (stack.length) {
+    const v = stack.pop()
+    if (v === null || typeof v !== 'object') continue
+    const keys = Object.keys(v)
+    slots += 1 + keys.length
+    if (
+      (v as any).$expr === 'literal' &&
+      (v as any).value !== null &&
+      typeof (v as any).value === 'object'
+    )
+      throw new Error(
+        `storeProcedure: a literal in a stored AST holds a primitive, not ${
+          Array.isArray((v as any).value) ? 'an array' : 'an object'
+        } (write an 'array' or 'object' node; the transpiler writes nothing else)`
+      )
+    for (const k of keys) stack.push((v as any)[k])
+  }
+  return slots
 }
 
 /** A guest's ttl or maxSize: a positive number, or absent. It can only lower the host's ceiling. */
@@ -7922,17 +7943,11 @@ export const agentRun = defineAtom(
     // Check if this is a procedure token
     if (isProcedureToken(resolvedId)) {
       // Resolve the token to AST and execute directly
-      let froze = 0
       const ast = await resolveProcedureToken(
         ctx.capabilities,
         resolvedId,
-        'agentRun',
-        (n) => (froze = n)
+        'agentRun'
       )
-      // The freeze walked `froze` objects of the host store's fresh copy: charged like a heap
-      // walk, so a guest looping agentRun(token) pays for it (0.14.4 re-review, R1).
-      if (!chargeHeapWalk(ctx, froze, 'agentRun'))
-        throw new AgentError('Out of Fuel', 'agentRun')
 
       // Execute the AST using the seq atom (recursive execution)
       // Create a child context with the input as args
@@ -8724,9 +8739,21 @@ export const storeProcedure = defineAtom(
 
     // Measured (and charged) here, so a host's store is told the size rather than trusted to
     // measure it. The store applies its ceilings: size, count, bytes held, lifetime.
-    const bytes = stringifyInput(ctx, resolvedAst, 'storeProcedure').length
+    const json = stringifyInput(ctx, resolvedAst, 'storeProcedure')
+    const bytes = json.length
+    // What a store keeps is the AST's JSON, parsed: a tree with no shared references, a Date as
+    // its ISO string (what any JSON-backed store keeps), in which nothing can reach an agent's
+    // scope by reference. resolveValue copies every object and array it reads from an AST; a
+    // literal's value is returned as it is, so a stored literal must be a primitive (the
+    // transpiler writes nothing else). A stored AST is then the same in every store, and no run
+    // can leave state in it for the next (0.14.4 review B1, and its re-reviews' D1: freezing
+    // the stored AST instead did not stop `setTime` on a Date, and cost a walk per `get`).
+    allocate(ctx, bytes, 'storeProcedure')
+    const stored = JSON.parse(json)
+    if (!chargeHeapWalk(ctx, refuseObjectLiterals(stored), 'storeProcedure'))
+      throw new AgentError('Out of Fuel', 'storeProcedure')
     // unknown: the store is the host's, and a host store can return anything
-    const token: unknown = await store.put(resolvedAst, {
+    const token: unknown = await store.put(stored, {
       bytes,
       ttlMs,
       maxBytes,

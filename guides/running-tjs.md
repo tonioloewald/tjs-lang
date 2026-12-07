@@ -219,6 +219,8 @@ tjs check src/ --max-warnings 0 --preload ./dom.ts
 ```
 
 `tjs test` takes the same flag, and passes it on to `bun test` for files that use `bun:test`.
+Prefer a path to a bare package name: a name resolves as Bun resolves an import, and in a tree
+with no `node_modules` Bun's auto-install may fetch a misspelt name from npm and run it.
 
 ### `tjs run`: executes, does not test
 

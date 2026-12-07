@@ -184,6 +184,15 @@ store, LLM, sub-agent, procedure, code, `random`, `uuid`, console, `cache`, `mem
 own IO starts there. `coreAtoms: ['seq', 'return', …]` keeps exactly the ones named (it must
 include `seq`). An atom the VM lacks fails when a step reaches it: `Unknown Atom: httpFetch`.
 
+**Reusing an AST object.** The VM never changes an AST, but one hand-built shape is shared by
+every run of the same object: a `literal` node whose value is an array or object
+(`{ $expr: 'literal', value: [] }`) hands each run that same array, so a run that pushes into
+it changes it for the next. The transpiler and the builder never write one: their literals are
+primitives, and an array or object is an `array` or `object` node, built fresh on every run.
+`storeProcedure` refuses one. If you hand-build ASTs, or cache ASTs you did not write, write
+arrays and objects as `array` and `object` nodes, or run each from a fresh parse
+(tracked as #4954).
+
 ## Run options
 
 `vm.run(ast, args, options)` reads every option once, checks it, and refuses a bad value as an

@@ -17,8 +17,6 @@
  * method may return a promise.
  */
 
-import { deepFreeze } from './deep-freeze'
-
 /** Token prefix: how `agentRun` and `vm.run` tell a stored procedure from an AST or source. */
 export const PROCEDURE_TOKEN_PREFIX = 'proc_'
 
@@ -51,13 +49,15 @@ export interface ProcedurePut {
 }
 
 /**
- * Where stored procedures live: the `procedures` capability. The VM hands `put` a copy of the
- * guest's AST that has crossed the outbound membrane, and version-checks and deep-freezes what
- * `get` returns before running it (so a store that returns the same object each time is safe;
- * one that parses a fresh copy is too). A host's store enforces its own ceilings:
- * `createProcedureStore` is the one that applies `ProcedureStoreOptions`, and a store of your
- * own must refuse past its limits and honour `request.ttlMs` and `request.maxBytes` as lower
- * bounds only.
+ * Where stored procedures live: the `procedures` capability. The VM hands `put` the guest's AST
+ * as parsed JSON (a tree; a Date is its ISO string) whose literals are primitives, and
+ * version-checks what `get` returns before running it. Nothing the VM gives an agent is a
+ * reference into it, so a store may return the same object every time, or a fresh parse.
+ *
+ * A store's contract: `get` returns what `put` received, or a JSON copy of it. A host's own store
+ * enforces its own ceilings: `createProcedureStore` is the one that applies
+ * `ProcedureStoreOptions`, and a store of your own must refuse past its limits and honour
+ * `request.ttlMs` and `request.maxBytes` as lower bounds only.
  */
 export interface ProcedureStore {
   /** Keep `ast`, returning its token (`proc_…`). Throw to refuse: too large, full, bad TTL. */
@@ -173,8 +173,7 @@ export function createProcedureStore(
         )
       const token = newToken()
       const expiresAt = now() + Math.min(ttlMs ?? maxTtlMs, maxTtlMs)
-      // Frozen: what it keeps is the VM's copy, run again and again (B1).
-      entries.set(token, { ast: deepFreeze(ast), bytes, expiresAt })
+      entries.set(token, { ast, bytes, expiresAt })
       if (expiresAt < nextExpiry) nextExpiry = expiresAt
       held += bytes
       return token

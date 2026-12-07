@@ -421,9 +421,10 @@ How the store behaves:
 - **Entries expire.** Running an expired token fails with `Procedure not found`.
   `releaseProcedure({ token })` deletes one early and returns whether it existed;
   `clearExpiredProcedures()` sweeps expired entries and returns how many it removed.
-- **A stored AST cannot change.** The store keeps a frozen copy, and the VM freezes whatever a
-  store returns before running it, so no run can leave anything behind in a procedure for the
-  next one. The AST's root must have an `op` field (every AST from the transpiler or the builder
+- **A stored AST cannot change.** The store keeps the AST's JSON, parsed (a Date becomes its ISO
+  string), `storeProcedure` refuses a literal node holding an array or object (the transpiler
+  never writes one), and every other object the VM reads from the AST into an agent's scope is a
+  copy. So no run can leave anything behind in a procedure for the next one. The AST's root must have an `op` field (every AST from the transpiler or the builder
   has one); anything else is refused as `Invalid AST`.
 - **The format is checked twice:** when the AST is stored and again when the token is run, so an
   AST this build cannot read fails at the door, not later in someone else's run.

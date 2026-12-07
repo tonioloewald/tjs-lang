@@ -108,7 +108,7 @@ describe('a Set whose array cannot be written keeps its index in step', () => {
   })
 })
 
-describe('freezing costs what fuel says (R1)', () => {
+describe('what a run costs is what fuel says (R1)', () => {
   it('fresh wrappers over one large array do not re-walk it', async () => {
     const big = Array.from({ length: 300_000 }, (_, i) => i)
     const t = performance.now()
@@ -130,22 +130,29 @@ describe('freezing costs what fuel says (R1)', () => {
     expect(performance.now() - t).toBeLessThan(1500)
   })
 
-  it('a host store that returns a fresh copy is charged for freezing it, per agentRun', async () => {
-    const program = (pad: number) => ({
-      $ajs: 2,
-      op: 'seq',
-      steps: [{ op: 'return', value: { ok: { $expr: 'literal', value: 1 } } }],
-      pad: Array.from({ length: pad }, (_, i) => ({ i })),
-    })
-    const storeOf = (pad: number): ProcedureStore => ({
+  it('what a host store returns is neither frozen nor walked (re-review 2, F1)', async () => {
+    // Freezing a fresh copy per get was charged per object while the walk works per key: a wide
+    // primitive array cost about 100 ms of host CPU per fuel. The VM no longer walks it at all.
+    const returned: any[] = []
+    const procedures: ProcedureStore = {
       put: () => 'proc_x',
-      get: () => JSON.parse(JSON.stringify(program(pad))),
+      get: () => {
+        const ast = {
+          $ajs: 2,
+          op: 'seq',
+          steps: [
+            { op: 'return', value: { ok: { $expr: 'literal', value: 1 } } },
+          ],
+          pad: '0'.repeat(50_000).split(''),
+        }
+        returned.push(ast)
+        return ast
+      },
       delete: () => true,
       sweep: () => 0,
-    })
-    const fuelFor = async (pad: number) => {
-      const r = await run(
-        `function f() {
+    }
+    const r = await run(
+      `function f() {
   let i = 0
   while (i < 5) {
     const out = agentRun({ agentId: 'proc_x', input: {} })
@@ -153,19 +160,15 @@ describe('freezing costs what fuel says (R1)', () => {
   }
   return { i }
 }`,
-        {},
-        { capabilities: { procedures: storeOf(pad) } }
-      )
-      expect(r.error?.message).toBeUndefined()
-      return r.fuelUsed
-    }
-    const small = await fuelFor(0)
-    const large = await fuelFor(20_000)
-    // 5 gets × ~20,000 objects × 0.001 fuel: about 100 more.
-    expect(large - small).toBeGreaterThan(50)
+      {},
+      { capabilities: { procedures } }
+    )
+    expect(r.error?.message).toBeUndefined()
+    expect(returned).toHaveLength(5)
+    for (const ast of returned) expect(Object.isFrozen(ast.pad)).toBe(false)
   })
 
-  it('the in-memory store froze its copy once, so running it again walks nothing', async () => {
+  it('running a stored procedure again walks nothing', async () => {
     const procedures = createProcedureStore()
     const token = await procedures.put(
       {

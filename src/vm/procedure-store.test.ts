@@ -345,15 +345,32 @@ describe('a stored procedure keeps no state between runs (review B1)', () => {
     expect(JSON.stringify(await procedures.get(token))).toBe(before)
   })
 
-  it('a literal node holding an array in a STORED AST cannot be changed (frozen at put)', async () => {
+  it('storeProcedure refuses a literal node holding an array', async () => {
     const procedures = createProcedureStore()
-    const token = await store(LITERAL, procedures)
-    const before = JSON.stringify(await procedures.get(token))
+    const r = await run(STORE, { input: { ast: LITERAL } }, { procedures })
+    expect(message(r)).toMatch(
+      /a literal in a stored AST holds a primitive, not an array/
+    )
+  })
+
+  it('a Date in a stored literal is kept as its ISO string, so it cannot be advanced across runs', async () => {
+    // Re-review 2, D1: a native Date reached the stored AST (run args carry Dates by brand), and
+    // freezing it did not stop setTime: three runs returned 1000, 2000, 3000.
+    const ast = transpile(`function f() {
+  const d = Date('1970-01-01T00:00:00Z')
+  d.setTime(d.getTime() + 1000)
+  return { t: d.getTime() }
+}`).ast as any
+    ast.steps[0].value = { $expr: 'literal', value: new Date(0) }
+    const procedures = createProcedureStore()
+    const token = await store(ast, procedures)
+    expect(((await procedures.get(token)) as any).steps[0].value).toEqual({
+      $expr: 'literal',
+      value: '1970-01-01T00:00:00.000Z',
+    })
     const out = await thrice(token, procedures)
-    // The push is refused every time: the literal's array is frozen.
-    for (const o of out) expect(typeof o).toBe('string')
-    expect(new Set(out).size).toBe(1)
-    expect(JSON.stringify(await procedures.get(token))).toBe(before)
+    expect(out).not.toContainEqual({ t: 2000 })
+    expect(new Set(out.map((o) => JSON.stringify(o))).size).toBe(1)
   })
 
   it('a literal can still be read (hand-built v1 ASTs do)', async () => {
@@ -387,7 +404,7 @@ describe('a stored procedure keeps no state between runs (review B1)', () => {
     expect(JSON.stringify(await procedures.get(token)).length).toBe(size)
   })
 
-  it('a host store that returns the same object each time gets it frozen, not changed', async () => {
+  it('a host store that returns the same object each time: no state carried, nothing frozen', async () => {
     const kept = JSON.parse(JSON.stringify(CTOR))
     const procedures: ProcedureStore = {
       put: () => 'proc_host',
@@ -400,7 +417,8 @@ describe('a stored procedure keeps no state between runs (review B1)', () => {
       { n: 1 },
       { n: 1 },
     ])
-    expect(Object.isFrozen(kept.steps[0].value.xs)).toBe(true)
+    expect(JSON.stringify(kept)).toBe(JSON.stringify(CTOR))
+    expect(Object.isFrozen(kept.steps[0].value.xs)).toBe(false)
   })
 
   it('a token longer than any store issues never reaches the store', async () => {

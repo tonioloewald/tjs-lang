@@ -9,7 +9,9 @@
  * A preload runs first, as `bun test --preload` does, so it can install what those modules
  * expect: a DOM (happy-dom's `GlobalRegistrator.register()`), globals, polyfills. It is the
  * project's own code, run with the trust `tjs run` has. `tjs test` also passes it to the
- * `bun test` it starts for files that use `bun:test`.
+ * `bun test` it starts for files that use `bun:test`. A bare name resolves as Bun resolves an
+ * import, auto-install included: in a tree with no node_modules, Bun may fetch a misspelt name
+ * from npm and run it, as `bun test --preload` would. Prefer a path (`./dom.ts`).
  */
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
