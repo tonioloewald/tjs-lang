@@ -323,3 +323,35 @@ describe('built worker (anti-drift smoke)', () => {
     }
   )
 })
+
+describe('the worker answers only its own origin, and unpinned modules expire (0.14.4 security review L11)', () => {
+  it('a request to another origin is never answered, whatever its path', () => {
+    const { resolverPathOf } = require('./resolve')
+    const me = 'https://app.example'
+    expect(resolverPathOf(`${me}/npm/lodash`, me, '/npm/')).toBe('lodash')
+    expect(
+      resolverPathOf('https://other.example/npm/lodash', me, '/npm/')
+    ).toBeUndefined()
+    expect(
+      resolverPathOf(`${me}/elsewhere/lodash`, me, '/npm/')
+    ).toBeUndefined()
+    expect(resolverPathOf(`${me}/npm/`, me, '/npm/')).toBeUndefined()
+  })
+
+  it('an exact version is cached for good; anything else for a day', () => {
+    const {
+      cachedIsFresh,
+      isExactVersion,
+      UNPINNED_MAX_AGE_MS,
+    } = require('./resolve')
+    const now = 10 * UNPINNED_MAX_AGE_MS
+    for (const v of ['1.2.3', '0.14.5-rc.1', '2.0.0+build.7'])
+      expect(isExactVersion(v)).toBe(true)
+    for (const v of ['', 'latest', '^1.2.0', '1', '1.2', '~1.2.3'])
+      expect(isExactVersion(v)).toBe(false)
+    expect(cachedIsFresh('1.2.3', 0, now)).toBe(true)
+    expect(cachedIsFresh('', now - 1000, now)).toBe(true)
+    expect(cachedIsFresh('', now - UNPINNED_MAX_AGE_MS - 1, now)).toBe(false)
+    expect(cachedIsFresh('latest', undefined, now)).toBe(false) // no stamp: an old entry
+  })
+})

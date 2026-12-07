@@ -73,6 +73,9 @@ self.addEventListener('message', (event: any) => {
 
 self.addEventListener('fetch', (event: any) => {
   const url = new URL(event.request.url)
+  // this origin's requests only: another site's URL is never answered from here, whatever its
+  // path (0.14.4 security review L11)
+  if (url.origin !== self.location.origin) return
 
   // /iframe/<sessionId> — serve the registered HTML (playground-specific)
   if (url.pathname.startsWith('/iframe/')) {

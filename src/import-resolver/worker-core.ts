@@ -9,6 +9,7 @@
  */
 
 import {
+  cachedIsFresh,
   parseTfsPath,
   buildCdnUrl,
   rewriteCdnBody,
@@ -45,7 +46,8 @@ export async function handleResolverFetch(
   const cacheKey = new Request(cdnUrl)
 
   const cached = await cache.match(cacheKey)
-  if (cached) {
+  const cachedAt = Number(cached?.headers.get('X-TFS-Cached-At')) || undefined
+  if (cached && cachedIsFresh(parsed.version, cachedAt, Date.now())) {
     return new Response(cached.body, {
       status: 200,
       headers: {
@@ -67,7 +69,13 @@ export async function handleResolverFetch(
 
     await cache.put(
       cacheKey,
-      new Response(body, { headers: { 'Content-Type': 'text/javascript' } })
+      new Response(body, {
+        headers: {
+          'Content-Type': 'text/javascript',
+          // read back by cachedIsFresh: an unpinned module expires
+          'X-TFS-Cached-At': String(Date.now()),
+        },
+      })
     )
 
     return new Response(body, {
@@ -79,6 +87,16 @@ export async function handleResolverFetch(
       },
     })
   } catch (err: any) {
+    // offline: an expired copy is better than none
+    if (cached)
+      return new Response(cached.body, {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/javascript',
+          'X-TFS-Cache': 'stale',
+          'X-TFS-Source': cdnUrl,
+        },
+      })
     return new Response(`fetch error: ${err.message}`, { status: 502 })
   }
 }

@@ -87,6 +87,47 @@ export interface ParsedSpec {
  *   @scope/pkg@1.0.0      → { name: '@scope/pkg', version: '1.0.0', subpath: '' }
  *   @scope/pkg@1.0.0/sub  → { name: '@scope/pkg', version: '1.0.0', subpath: '/sub' }
  */
+/**
+ * The resolver path a request names, or undefined when it is not the resolver's to answer: a
+ * request to ANOTHER origin is never answered, whatever its path (0.14.4 security review L11: a
+ * page's request to another site whose path began with the prefix got npm code instead).
+ */
+export function resolverPathOf(
+  requestUrl: string,
+  workerOrigin: string,
+  prefix: string
+): string | undefined {
+  const url = new URL(requestUrl)
+  if (url.origin !== workerOrigin) return undefined
+  if (!url.pathname.startsWith(prefix)) return undefined
+  const path = url.pathname.slice(prefix.length)
+  return path || undefined
+}
+
+/** An exact published version (`1.2.3`, `1.2.3-rc.1`): its content never changes. */
+export function isExactVersion(version: string): boolean {
+  return /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(
+    version
+  )
+}
+
+/** How long an UNPINNED module (no version, a range, a tag) is served from cache. */
+export const UNPINNED_MAX_AGE_MS = 24 * 60 * 60 * 1000
+
+/**
+ * Serve this cached module, or fetch it again? An exact version is immutable and is cached for
+ * good; anything else resolves to whatever the CDN serves today, and was cached without expiry,
+ * so `lodash` stayed the first version ever fetched (0.14.4 security review L11).
+ */
+export function cachedIsFresh(
+  version: string,
+  cachedAt: number | undefined,
+  now: number
+): boolean {
+  if (isExactVersion(version)) return true
+  return cachedAt !== undefined && now - cachedAt < UNPINNED_MAX_AGE_MS
+}
+
 export function parseTfsPath(path: string): ParsedSpec | null {
   if (path.startsWith('@')) {
     const m = path.match(/^(@[^/]+\/[^/@]+)(?:@([^/]+))?(\/.*)?$/)

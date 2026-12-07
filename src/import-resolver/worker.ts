@@ -19,7 +19,7 @@
  * the playground-specific /iframe/ protocol on top.
  */
 
-import { parseConfig, staleResolverCaches } from './resolve'
+import { parseConfig, resolverPathOf, staleResolverCaches } from './resolve'
 import { handleResolverFetch } from './worker-core'
 
 declare const self: any
@@ -47,9 +47,12 @@ self.addEventListener('activate', (event: any) => {
 })
 
 self.addEventListener('fetch', (event: any) => {
-  const url = new URL(event.request.url)
-  if (!url.pathname.startsWith(config.prefix)) return
-  const resolverPath = url.pathname.slice(config.prefix.length)
+  // this origin's requests only (see resolverPathOf)
+  const resolverPath = resolverPathOf(
+    event.request.url,
+    self.location.origin,
+    config.prefix
+  )
   if (!resolverPath) return
   event.respondWith(handleResolverFetch(resolverPath, config))
 })
