@@ -2766,6 +2766,18 @@ const SCAN_RA = (r: unknown, a: unknown[]): number =>
   lengthOf(r) + lengthOf(a[0])
 /** Scans its first argument. */
 const SCAN_A = (_r: unknown, a: unknown[]): number => lengthOf(a[0])
+/**
+ * Walks every key of its first argument: 30 units a key. Enumerating keys measured 34 to 120 ns
+ * each (Node, Bun), and a call walks them twice (this count, then the allocation bound), so
+ * measuring and enumerating a million-key object costs what it does (0.14.4 security review
+ * M11).
+ */
+const KEYS_A = (_r: unknown, a: unknown[]): number => {
+  const x = a[0]
+  if (Array.isArray(x)) return 30 * x.length
+  if (x === null || typeof x !== 'object') return 0
+  return 30 * Object.keys(x).length
+}
 /** Scans (or moves) its receiver's elements. */
 const SCAN_R = (r: unknown): number => lengthOf(r)
 /** With a scan added to a signature. */
@@ -3190,19 +3202,26 @@ const SIGS: Record<string, Record<string, Sig>> = {
   },
   'ns:Object': {
     // a string is not an object here (it would enumerate its characters)
-    keys: { args: ['objOrArr'], bound: (_r, a) => 4 * shallowBytes(a[0]) + 64 },
+    keys: {
+      args: ['objOrArr'],
+      bound: (_r, a) => 4 * shallowBytes(a[0]) + 64,
+      work: KEYS_A,
+    },
     values: {
       args: ['objOrArr'],
       bound: (_r, a) => 2 * shallowBytes(a[0]) + 64,
+      work: KEYS_A,
     },
     entries: {
       args: ['objOrArr'],
       bound: (_r, a) => 8 * shallowBytes(a[0]) + 64,
+      work: KEYS_A,
     },
     assign: {
       args: ['objOrArr'],
       rest: 'objOrArr',
       bound: (_r, a) => 2 * sumOf(a, shallowBytes) + 64,
+      work: (_r, a) => sumOf(a, (x) => KEYS_A(undefined, [x])),
     },
     fromEntries: {
       args: ['entries'],
@@ -4720,7 +4739,19 @@ function treeBytes(
   let bytes = 0
   let slots = 0
   let nodes = 0
+  // The walk's WORK, charged as it goes (every 1024 units): a node, plus three for each key an
+  // object node reads, plus a tenth per character `jsonLength` scans. Charged by nodes alone, an object of a
+  // million keys or a 20M-character string was one node, and a catch loop repeated the walk for
+  // its own fuel (0.14.4 security review M11: up to 1.1 ms per fuel).
+  let work = 0
   let charged = 0
+  const chargeWalk = () => {
+    if (work - charged >= 1024) {
+      if (!chargeHeapWalk(ctx, work - charged, 'expr.measure'))
+        throw new AgentError('Out of Fuel', 'expr.measure')
+      charged = work
+    }
+  }
   let depth = 0
   const ancestors = new Set<object>()
   // entries: [value, isExit, depth]
@@ -4731,15 +4762,17 @@ function treeBytes(
       ancestors.delete(v as object)
       continue
     }
-    if (++nodes - charged >= 1024) {
-      if (!chargeHeapWalk(ctx, nodes - charged, 'expr.measure'))
-        throw new AgentError('Out of Fuel', 'expr.measure')
-      charged = nodes
-    }
+    nodes++
+    work++
+    chargeWalk()
     if (d > depth) depth = d
     if (typeof v === 'string') {
       // JSON escapes a control character, a quote, a backslash or a lone surrogate — up to six
       // characters for one (rc.2 seventh re-review M3)
+      if (json) {
+        work += Math.ceil(v.length / 10)
+        chargeWalk()
+      }
       bytes += (json ? jsonLength(v) : v.length) * 2 + 4
       continue
     }
@@ -4759,16 +4792,20 @@ function treeBytes(
         stack.push([contents[i], false, d + 1])
       }
     } else {
-      const descriptors = Object.getOwnPropertyDescriptors(contents)
-      for (const k of Object.keys(descriptors)) {
+      // one descriptor at a time, charged per key, stopping at the ceiling (reading them all
+      // at once materialised every descriptor before any of it was charged)
+      for (const k of Object.keys(contents)) {
+        work += 3 // a key and its descriptor: ~60 to 120 ns, three walk units
+        chargeWalk()
         bytes += (json ? jsonLength(k) : k.length) * 2 + 8
         slots++
-        const desc = descriptors[k]
-        if ('value' in desc) stack.push([desc.value, false, d + 1])
+        const desc = Object.getOwnPropertyDescriptor(contents, k)
+        if (desc && 'value' in desc) stack.push([desc.value, false, d + 1])
+        if (bytes > limit) break
       }
     }
   }
-  if (nodes > charged && !chargeHeapWalk(ctx, nodes - charged, 'expr.measure'))
+  if (work > charged && !chargeHeapWalk(ctx, work - charged, 'expr.measure'))
     throw new AgentError('Out of Fuel', 'expr.measure')
   const truncated = bytes > limit
   // A stopped walk's counts are not bounds: report it as over the cap, and say it stopped.
