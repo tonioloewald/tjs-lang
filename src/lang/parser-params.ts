@@ -2415,8 +2415,15 @@ function processDestructuredObjectParams(
     safeFunctions: Set<string>
     jsPatterns?: boolean
     nestedPatterns?: string[]
+    /** AJS: refuse literal patterns nested deeper (see MAX_PAREN_DEPTH); TJS: none */
+    maxParenDepth?: number
+    originalSource?: string
   }
 ): string {
+  const depthLimit: PatternDepth | undefined =
+    ctx.maxParenDepth === undefined
+      ? undefined
+      : { max: ctx.maxParenDepth, source: ctx.originalSource ?? inner }
   // Split on commas at the top level (respecting nested braces)
   const parts = splitParameters(inner)
 
@@ -2439,7 +2446,11 @@ function processDestructuredObjectParams(
     if (nestedObjectMatch) {
       const [, name, objectLiteral] = nestedObjectMatch
       // Process the inner object as an object literal (transform = to : for values)
-      const processedLiteral = processObjectLiteralValue(objectLiteral)
+      const processedLiteral = processObjectLiteralValue(
+        objectLiteral,
+        1,
+        depthLimit
+      )
       ctx.requiredParams.add(name)
       return `${name} = ${processedLiteral} ${PARAM_REQUIRED_MARKER}`
     }
@@ -2449,7 +2460,11 @@ function processDestructuredObjectParams(
     if (nestedArrayMatch) {
       const [, name, arrayLiteral] = nestedArrayMatch
       // Process the inner array as an array literal
-      const processedLiteral = processArrayLiteralValue(arrayLiteral)
+      const processedLiteral = processArrayLiteralValue(
+        arrayLiteral,
+        1,
+        depthLimit
+      )
       ctx.requiredParams.add(name)
       return `${name} = ${processedLiteral} ${PARAM_REQUIRED_MARKER}`
     }
@@ -2498,7 +2513,33 @@ function processDestructuredObjectParams(
  * (The `=` is TJS shorthand indicating the value is optional/has default,
  * but in an object literal context it must use `:`)
  */
-function processObjectLiteralValue(literal: string): string {
+/**
+ * How deep the literal helpers below may recurse (AJS only). Each level re-splits what is inside
+ * it, so N nested levels are quadratic: an 8 KB parameter of 2000 nested `{a:` took 343 ms to
+ * preprocess while the work meter counted 4 units a character (0.14.4 security review L2).
+ * Like MAX_PAREN_DEPTH, the bound is enforced by the recursion itself.
+ */
+interface PatternDepth {
+  max: number
+  source: string
+}
+
+function enterPatternLevel(depth: number, limit?: PatternDepth): void {
+  if (limit && depth > limit.max)
+    throw new SyntaxError(
+      `Parameter patterns nest more than ${limit.max} deep. That is refused before ` +
+        `parsing, which is super-linear in nesting depth.`,
+      locAt(limit.source, 0),
+      limit.source
+    )
+}
+
+function processObjectLiteralValue(
+  literal: string,
+  depth = 0,
+  limit?: PatternDepth
+): string {
+  enterPatternLevel(depth, limit)
   // Remove outer braces, process content, restore braces
   const body = literal.slice(1, -1)
   const inner = body.trim()
@@ -2512,24 +2553,24 @@ function processObjectLiteralValue(literal: string): string {
     const nestedObjColonMatch = trimmed.match(/^(\w+)\s*:\s*(\{[\s\S]*\})$/)
     if (nestedObjColonMatch) {
       const [, key, nested] = nestedObjColonMatch
-      return `${key}: ${processObjectLiteralValue(nested)}`
+      return `${key}: ${processObjectLiteralValue(nested, depth + 1, limit)}`
     }
     const nestedObjEqualsMatch = trimmed.match(/^(\w+)\s*=\s*(\{[\s\S]*\})$/)
     if (nestedObjEqualsMatch) {
       const [, key, nested] = nestedObjEqualsMatch
-      return `${key}: ${processObjectLiteralValue(nested)}`
+      return `${key}: ${processObjectLiteralValue(nested, depth + 1, limit)}`
     }
 
     // Handle nested arrays: key: [ ... ] or key = [ ... ]
     const nestedArrColonMatch = trimmed.match(/^(\w+)\s*:\s*(\[[\s\S]*\])$/)
     if (nestedArrColonMatch) {
       const [, key, nested] = nestedArrColonMatch
-      return `${key}: ${processArrayLiteralValue(nested)}`
+      return `${key}: ${processArrayLiteralValue(nested, depth + 1, limit)}`
     }
     const nestedArrEqualsMatch = trimmed.match(/^(\w+)\s*=\s*(\[[\s\S]*\])$/)
     if (nestedArrEqualsMatch) {
       const [, key, nested] = nestedArrEqualsMatch
-      return `${key}: ${processArrayLiteralValue(nested)}`
+      return `${key}: ${processArrayLiteralValue(nested, depth + 1, limit)}`
     }
 
     // Transform equals to colon for simple values: key = value -> key: value
@@ -2552,7 +2593,12 @@ function processObjectLiteralValue(literal: string): string {
  * Process an array literal value (nested inside destructuring)
  * Similar to processObjectLiteralValue but for arrays
  */
-function processArrayLiteralValue(literal: string): string {
+function processArrayLiteralValue(
+  literal: string,
+  depth = 0,
+  limit?: PatternDepth
+): string {
+  enterPatternLevel(depth, limit)
   // Remove outer brackets, process content, restore brackets
   const body = literal.slice(1, -1)
   const inner = body.trim()
@@ -2564,12 +2610,12 @@ function processArrayLiteralValue(literal: string): string {
 
     // Handle nested objects
     if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
-      return processObjectLiteralValue(trimmed)
+      return processObjectLiteralValue(trimmed, depth + 1, limit)
     }
 
     // Handle nested arrays
     if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
-      return processArrayLiteralValue(trimmed)
+      return processArrayLiteralValue(trimmed, depth + 1, limit)
     }
 
     // Array elements are just values, no transformation needed

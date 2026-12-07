@@ -8780,9 +8780,22 @@ function admitSource(ctx: RuntimeContext, code: unknown, op: string): string {
       `${op}: source is over the ${max}-byte limit. Transpilation runs ` +
         `before fuel can stop it, so oversized source is refused rather than metered.`
     )
-  if (!chargeForSize(ctx, code, op)) throw new Error('Out of Fuel')
+  // Priced as TRANSPILING, not as a string operand: per character at the string rate, an 8 KB
+  // source cost 0.8 fuel for ~10 ms of typical transpile work and up to 343 ms of a hostile
+  // one (0.14.4 security review L2). Measured ~1 µs a character typical, ~4 µs at worst now
+  // that the AJS parameter transform bounds pattern nesting (MAX_PAREN_DEPTH).
+  if (
+    ctx.fuel &&
+    (ctx.fuel.current -= code.length * TRANSPILE_FUEL_PER_CHAR) <= 0
+  ) {
+    ctx.error = new AgentError('Out of Fuel', op)
+    throw new Error('Out of Fuel')
+  }
   return code
 }
+
+/** Fuel per character of source a guest has transpiled (`transpileCode`, `runCode`). */
+const TRANSPILE_FUEL_PER_CHAR = 0.05
 
 /*#
 ## transpileCode (Code to AST)

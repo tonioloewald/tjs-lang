@@ -528,6 +528,13 @@ describe('TJS constructs the AJS path does not accept (ratchet)', () => {
       'nested destructuring in a parameter',
       'function f({ b: [c] }) { return c }',
     ],
+    // A literal pattern nested past MAX_PAREN_DEPTH: the transform re-splits each level, so
+    // depth is quadratic work before any fuel applies (0.14.4 security review L2). AJS refuses
+    // it, as it refuses parens nested that deep; TJS (trusted) does not.
+    [
+      'parameter pattern nested past MAX_PAREN_DEPTH',
+      `function f({ a: ${'{a:'.repeat(70)}0${'}'.repeat(70)} }) { return {} }`,
+    ],
   ]
 
   it('accepts exactly the known leaks, and nothing more', () => {
