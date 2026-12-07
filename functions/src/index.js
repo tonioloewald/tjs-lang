@@ -38,7 +38,7 @@ import { getFirestore, FieldValue } from 'firebase-admin/firestore'
 
 import { decrypt } from './crypto.js'
 import { createLlmCapability } from './llm.js'
-import { createStoreCapability } from './store.js'
+
 import { matchUrlPattern, getStoredFunctions } from './routing.js'
 
 /*#
@@ -178,7 +178,11 @@ export const agentRun = onCall(async (request) => {
   try {
     const apiKeys = await getUserApiKeys(uid)
     const llm = createLlmCapability(apiKeys)
-    const store = createStoreCapability(uid)
+
+
+
+
+
 
     result = await Eval({
 
@@ -193,7 +197,7 @@ export const agentRun = onCall(async (request) => {
       context: args,
       fuel,
       timeoutMs: 30000,
-      capabilities: { llm, store }
+      capabilities: { llm }
     })
   } catch (err) {
     console.error('Agent execution error:', err)
@@ -288,7 +292,11 @@ export const run = onRequest(async (req, res) => {
   try {
     const apiKeys = await getUserApiKeys(uid)
     const llm = createLlmCapability(apiKeys)
-    const store = createStoreCapability(uid)
+
+
+
+
+
 
     result = await Eval({
 
@@ -303,7 +311,7 @@ export const run = onRequest(async (req, res) => {
       context: args,
       fuel,
       timeoutMs: 30000,
-      capabilities: { llm, store }
+      capabilities: { llm }
     })
   } catch (err) {
     console.error('Agent execution error:', err)

@@ -26,7 +26,7 @@ import { getFirestore, FieldValue } from 'firebase-admin/firestore'
 // Local modules (use .js extension for bundler compatibility)
 import { decrypt } from './crypto.js'
 import { createLlmCapability } from './llm.js'
-import { createStoreCapability } from './store.js'
+// store.js's createStoreCapability is not granted to user code (see run/agentRun).
 import { matchUrlPattern, getStoredFunctions } from './routing.js'
 
 /*#
@@ -141,7 +141,11 @@ export const agentRun = onCall(async (request) => {
   try {
     const apiKeys = await getUserApiKeys(uid)
     const llm = createLlmCapability(apiKeys)
-    const store = createStoreCapability(uid)
+    // No `store` capability (security, 2026-12-07): store.query() checks a collection's read
+    // rule once, with no document, then returns every document unfiltered, so under a rule like
+    // `read: 'authenticated'` any signed-in user listed every other user's document (including
+    // the encryptionKey stored beside the encrypted apiKeys). Restore it only once the store
+    // applies the read rule per document and never returns secret fields.
 
     result = await Eval({
       // Explicit, not inherited. Transpilation runs BEFORE fuel and timeoutMs apply and is
@@ -156,7 +160,7 @@ export const agentRun = onCall(async (request) => {
       context: args,
       fuel,
       timeoutMs: 30000,
-      capabilities: { llm, store }
+      capabilities: { llm }
     })
   } catch (err) {
     console.error('Agent execution error:', err)
@@ -251,7 +255,11 @@ export const run = onRequest(async (req, res) => {
   try {
     const apiKeys = await getUserApiKeys(uid)
     const llm = createLlmCapability(apiKeys)
-    const store = createStoreCapability(uid)
+    // No `store` capability (security, 2026-12-07): store.query() checks a collection's read
+    // rule once, with no document, then returns every document unfiltered, so under a rule like
+    // `read: 'authenticated'` any signed-in user listed every other user's document (including
+    // the encryptionKey stored beside the encrypted apiKeys). Restore it only once the store
+    // applies the read rule per document and never returns secret fields.
 
     result = await Eval({
       // Explicit, not inherited. Transpilation runs BEFORE fuel and timeoutMs apply and is
@@ -266,7 +274,7 @@ export const run = onRequest(async (req, res) => {
       context: args,
       fuel,
       timeoutMs: 30000,
-      capabilities: { llm, store }
+      capabilities: { llm }
     })
   } catch (err) {
     console.error('Agent execution error:', err)

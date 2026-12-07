@@ -17593,7 +17593,7 @@ var TJS_LANG_VERSION = "0.14.4";
 
 // src/index.js
 import { initializeApp } from "firebase-admin/app";
-import { getFirestore as getFirestore6, FieldValue as FieldValue2 } from "firebase-admin/firestore";
+import { getFirestore as getFirestore3, FieldValue as FieldValue2 } from "firebase-admin/firestore";
 
 // src/crypto.js
 import * as crypto2 from "crypto";
@@ -17803,13 +17803,8 @@ createLlmCapability.__tjs = {
   source: "llm.tjs:10"
 };
 
-// src/store.js
-import { getFirestore as getFirestore3 } from "firebase-admin/firestore";
-
-// src/rbac.js
+// src/routing.js
 import { getFirestore } from "firebase-admin/firestore";
-
-// src/schema.js
 var __tjs_rt2 = (() => {
   const __ubxv = Symbol.for("xin-value");
   function __ub(v) {
@@ -17859,1074 +17854,37 @@ var __tjs_rt2 = (() => {
     const t = typeof p;
     return p === null || p === undefined || t === "number" || t === "string" || t === "boolean" ? p : v;
   }
-  function TypeOf(v) {
-    return v === null ? "null" : typeof v;
-  }
   function toBool(v) {
     return Boolean(__ub(__proj(v)));
   }
-  return { __ubxv, __ub, __proj, __ac, TypeOf, toBool };
+  return { __ubxv, __ub, __proj, __ac, toBool };
 })();
-var TypeOf2 = __tjs_rt2.TypeOf;
 var toBool2 = __tjs_rt2.toBool;
-var __tjs2 = (globalThis.__tjs?.abi >= 2 ? globalThis.__tjs.createRuntime?.() : undefined) ?? { TypeOf: __tjs_rt2.TypeOf, toBool: __tjs_rt2.toBool };
+var __tjs2 = (globalThis.__tjs?.abi >= 2 ? globalThis.__tjs.createRuntime?.() : undefined) ?? { toBool: __tjs_rt2.toBool };
 var __tjsToBool2 = __tjs2.toBool;
 __tjs2.toBool = function(v) {
   return __tjsToBool2(__tjs_rt2.__proj(v));
 };
-function validateSchema(schema, data) {
-  if (!__tjs2.toBool(schema) || !__tjs2.toBool(data))
-    return { valid: true };
-  const errors = [];
-  if (__tjs2.toBool(schema.type)) {
-    const actualType = __tjs2.toBool(Array.isArray(data)) ? "array" : typeof data === "undefined" ? "undefined" : __tjs_rt2.TypeOf(data);
-    if (schema.type !== actualType) {
-      errors.push(`Expected type ${schema.type}, got ${actualType}`);
-    }
-  }
-  if (schema.type === "object" && (typeof data === "undefined" ? "undefined" : __tjs_rt2.TypeOf(data)) === "object" && data !== null) {
-    if (__tjs2.toBool(schema.required)) {
-      for (const field of schema.required) {
-        if (!(field in data)) {
-          errors.push(`Missing required field: ${field}`);
-        }
-      }
-    }
-    if (__tjs2.toBool(schema.properties)) {
-      for (const [key, propSchema] of Object.entries(schema.properties)) {
-        if (key in data) {
-          const propResult = validateSchema(propSchema, data[key]);
-          if (!__tjs2.toBool(propResult.valid)) {
-            errors.push(...propResult.errors.map((e) => `${key}: ${e}`));
-          }
-        }
-      }
-    }
-  }
-  if (schema.type === "string" && (typeof data === "undefined" ? "undefined" : __tjs_rt2.TypeOf(data)) === "string") {
-    if (__tjs2.toBool(schema.minLength) && data.length < schema.minLength) {
-      errors.push(`String too short (min ${schema.minLength})`);
-    }
-    if (__tjs2.toBool(schema.maxLength) && data.length > schema.maxLength) {
-      errors.push(`String too long (max ${schema.maxLength})`);
-    }
-    if (__tjs2.toBool(schema.pattern) && !__tjs2.toBool(new RegExp(schema.pattern).test(data))) {
-      errors.push(`String does not match pattern`);
-    }
-  }
-  if (schema.type === "number" && (typeof data === "undefined" ? "undefined" : __tjs_rt2.TypeOf(data)) === "number") {
-    if (schema.minimum !== undefined && data < schema.minimum) {
-      errors.push(`Number below minimum (${schema.minimum})`);
-    }
-    if (schema.maximum !== undefined && data > schema.maximum) {
-      errors.push(`Number above maximum (${schema.maximum})`);
-    }
-  }
-  if (schema.type === "array" && __tjs2.toBool(Array.isArray(data))) {
-    if (__tjs2.toBool(schema.minItems) && data.length < schema.minItems) {
-      errors.push(`Array too short (min ${schema.minItems} items)`);
-    }
-    if (__tjs2.toBool(schema.maxItems) && data.length > schema.maxItems) {
-      errors.push(`Array too long (max ${schema.maxItems} items)`);
-    }
-    if (__tjs2.toBool(schema.items)) {
-      data.forEach((item, i) => {
-        const itemResult = validateSchema(schema.items, item);
-        if (!__tjs2.toBool(itemResult.valid)) {
-          errors.push(...itemResult.errors.map((e) => `[${i}]: ${e}`));
-        }
-      });
-    }
-  }
-  if (__tjs2.toBool(schema.enum) && !__tjs2.toBool(schema.enum.includes(data))) {
-    errors.push(`Value must be one of: ${schema.enum.join(", ")}`);
-  }
-  return { valid: errors.length === 0, errors };
-}
-validateSchema.__tjs = {
-  params: {
-    schema: {
-      type: {
-        kind: "any"
-      },
-      required: false
-    },
-    data: {
-      type: {
-        kind: "any"
-      },
-      required: false
-    }
-  },
-  unsafe: true,
-  source: "schema.tjs:10"
-};
-
-// src/rbac.js
-var __tjs_rt3 = (() => {
-  const __ubxv = Symbol.for("xin-value");
-  function __ub(v) {
-    try {
-      if (v !== null && (typeof v === "object" || typeof v === "function")) {
-        const w = v[__ubxv];
-        if (w !== undefined)
-          return w;
-      }
-      if (v instanceof String)
-        return String.prototype.valueOf.call(v);
-      if (v instanceof Number)
-        return Number.prototype.valueOf.call(v);
-      if (v instanceof Boolean)
-        return Boolean.prototype.valueOf.call(v);
-    } catch {
-      return v;
-    }
-    return v;
-  }
-  const __ac = Object.create(null);
-  function __proj(v) {
-    if (v === null || v === undefined || typeof v !== "object")
-      return v;
-    let k;
-    try {
-      k = v.constructor && v.constructor.name;
-    } catch {
-      return v;
-    }
-    let f = k && Object.prototype.hasOwnProperty.call(__ac, k) ? __ac[k] : null;
-    if (typeof f !== "function") {
-      try {
-        f = v.asCompared;
-      } catch {
-        return v;
-      }
-    }
-    if (typeof f !== "function")
-      return v;
-    let p;
-    try {
-      p = f.call(v);
-    } catch {
-      return v;
-    }
-    const t = typeof p;
-    return p === null || p === undefined || t === "number" || t === "string" || t === "boolean" ? p : v;
-  }
-  function TypeOf(v) {
-    return v === null ? "null" : typeof v;
-  }
-  function toBool(v) {
-    return Boolean(__ub(__proj(v)));
-  }
-  return { __ubxv, __ub, __proj, __ac, TypeOf, toBool };
-})();
-var TypeOf3 = __tjs_rt3.TypeOf;
-var toBool3 = __tjs_rt3.toBool;
-var __tjs3 = (globalThis.__tjs?.abi >= 2 ? globalThis.__tjs.createRuntime?.() : undefined) ?? { TypeOf: __tjs_rt3.TypeOf, toBool: __tjs_rt3.toBool };
-var __tjsToBool3 = __tjs3.toBool;
-__tjs3.toBool = function(v) {
-  return __tjsToBool3(__tjs_rt3.__proj(v));
-};
 var __tjs_lv2;
 function __tjs_lt2(v) {
-  const r = __tjs3.toBool(v);
+  const r = __tjs2.toBool(v);
   __tjs_lv2 = v;
   return r;
 }
-function plainData(v, depth = 0) {
-  if (v === null || (typeof v === "undefined" ? "undefined" : __tjs_rt3.TypeOf(v)) !== "object" || depth > 64)
-    return v;
-  if (__tjs3.toBool(Array.isArray(v)))
-    return v.map((x) => plainData(x, depth + 1));
-  if (v instanceof Date)
-    return v;
-  const proto = Object.getPrototypeOf(v);
-  if (proto === Object.prototype || proto === null) {
-    const out = {};
-    for (const k of Object.keys(v))
-      out[k] = plainData(v[k], depth + 1);
-    return out;
-  }
-  if (__tjs_rt3.TypeOf(v.toMillis) === "function" && __tjs_rt3.TypeOf(v.seconds) === "number")
-    return { seconds: v.seconds, nanoseconds: v.nanoseconds };
-  if (__tjs_rt3.TypeOf(v.latitude) === "number" && __tjs_rt3.TypeOf(v.longitude) === "number")
-    return { latitude: v.latitude, longitude: v.longitude };
-  if (__tjs_rt3.TypeOf(v.path) === "string" && __tjs_rt3.TypeOf(v.id) === "string")
-    return { id: v.id, path: v.path };
-  return v;
-}
-plainData.__tjs = {
-  params: {
-    v: {
-      type: {
-        kind: "any"
-      },
-      required: false
-    },
-    depth: {
-      type: {
-        kind: "integer"
-      },
-      required: false,
-      default: 0
-    }
-  },
-  unsafe: true,
-  source: "rbac.tjs:42"
-};
 var _db = null;
 function db() {
-  if (!__tjs3.toBool(_db))
+  if (!__tjs2.toBool(_db))
     _db = getFirestore();
   return _db;
 }
 db.__tjs = {
   params: {},
   unsafe: true,
-  source: "rbac.tjs:63"
-};
-var securityRulesCache = {
-  data: new Map,
-  timestamp: 0,
-  ttl: 60000
-};
-async function getSecurityRule(collection) {
-  const now = Date.now();
-  if (now - securityRulesCache.timestamp >= securityRulesCache.ttl) {
-    securityRulesCache.data.clear();
-    securityRulesCache.timestamp = now;
-  }
-  if (__tjs3.toBool(securityRulesCache.data.has(collection))) {
-    return securityRulesCache.data.get(collection);
-  }
-  const doc = await db().collection("securityRules").doc(collection).get();
-  const rule = __tjs3.toBool(doc.exists) ? doc.data() : null;
-  securityRulesCache.data.set(collection, rule);
-  return rule;
-}
-getSecurityRule.__tjs = {
-  params: {
-    collection: {
-      type: {
-        kind: "any"
-      },
-      required: false
-    }
-  },
-  unsafe: true,
-  source: "rbac.tjs:75"
-};
-function evaluateAccessShortcut(accessRule, context) {
-  if ((typeof accessRule === "undefined" ? "undefined" : __tjs_rt3.TypeOf(accessRule)) !== "string")
-    return null;
-  const { _uid, _roles, doc, newData } = context;
-  switch (accessRule) {
-    case "none":
-      return { allowed: false, reason: "Access denied" };
-    case "all":
-      return { allowed: true };
-    case "authenticated":
-      return __tjs3.toBool(_uid) ? { allowed: true } : { allowed: false, reason: "Authentication required" };
-    case "admin":
-      return __tjs3.toBool(_roles?.includes("admin")) ? { allowed: true } : { allowed: false, reason: "Admin role required" };
-    case "author":
-      return __tjs3.toBool(_roles?.includes("author")) ? { allowed: true } : { allowed: false, reason: "Author role required" };
-    default:
-      if (__tjs3.toBool(accessRule.startsWith("owner:"))) {
-        const field = accessRule.slice(6);
-        const checkDoc = __tjs_lt2(doc) ? __tjs_lv2 : newData;
-        if (!__tjs3.toBool(_uid)) {
-          return { allowed: false, reason: "Authentication required" };
-        }
-        if (__tjs3.toBool(checkDoc) && checkDoc[field] === _uid) {
-          return { allowed: true };
-        }
-        if (!__tjs3.toBool(doc) && __tjs3.toBool(newData) && newData[field] === _uid) {
-          return { allowed: true };
-        }
-        return { allowed: false, reason: `Must be owner (${field})` };
-      }
-      if (__tjs3.toBool(accessRule.startsWith("role:"))) {
-        const role = accessRule.slice(5);
-        return __tjs3.toBool(_roles?.includes(role)) ? { allowed: true } : { allowed: false, reason: `Role '${role}' required` };
-      }
-      return null;
-  }
-}
-evaluateAccessShortcut.__tjs = {
-  params: {
-    accessRule: {
-      type: {
-        kind: "any"
-      },
-      required: false
-    },
-    context: {
-      type: {
-        kind: "any"
-      },
-      required: false
-    }
-  },
-  unsafe: true,
-  source: "rbac.tjs:112"
-};
-async function evaluateSecurityRule(rule, context) {
-  const startTime = performance.now();
-  const { _method, newData } = context;
-  try {
-    let accessRule = rule.code;
-    if (_method === "read" && rule.read !== undefined) {
-      accessRule = rule.read;
-    } else if (_method === "write") {
-      if (!__tjs3.toBool(context.doc) && rule.create !== undefined) {
-        accessRule = rule.create;
-      } else if (__tjs3.toBool(context.doc) && rule.update !== undefined) {
-        accessRule = rule.update;
-      } else if (rule.write !== undefined) {
-        accessRule = rule.write;
-      }
-    } else if (_method === "delete" && rule.delete !== undefined) {
-      accessRule = rule.delete;
-    }
-    if ((typeof accessRule === "undefined" ? "undefined" : __tjs_rt3.TypeOf(accessRule)) === "string") {
-      const shortcutResult = evaluateAccessShortcut(accessRule, context);
-      if (__tjs3.toBool(shortcutResult)) {
-        const evalTimeMs = performance.now() - startTime;
-        return { ...shortcutResult, evalTimeMs, fuelUsed: 0, type: "shortcut" };
-      }
-    }
-    if (_method === "write" && __tjs3.toBool(rule.schema) && __tjs3.toBool(newData)) {
-      const schemaResult = validateSchema(rule.schema, newData);
-      if (!__tjs3.toBool(schemaResult.valid)) {
-        const evalTimeMs = performance.now() - startTime;
-        return {
-          allowed: false,
-          reason: "Schema validation failed: " + schemaResult.errors.join("; "),
-          evalTimeMs,
-          fuelUsed: 0,
-          type: "schema"
-        };
-      }
-    }
-    const codeToRun = (typeof accessRule === "undefined" ? "undefined" : __tjs_rt3.TypeOf(accessRule)) === "object" && __tjs3.toBool(accessRule?.code) ? accessRule.code : rule.code;
-    if (__tjs3.toBool(codeToRun)) {
-      const fuel = __tjs_lt2(__tjs_lt2((typeof accessRule === "undefined" ? "undefined" : __tjs_rt3.TypeOf(accessRule)) === "object" && accessRule?.fuel) ? __tjs_lv2 : rule.fuel) ? __tjs_lv2 : 100;
-      const timeoutMs = __tjs_lt2(__tjs_lt2((typeof accessRule === "undefined" ? "undefined" : __tjs_rt3.TypeOf(accessRule)) === "object" && accessRule?.timeoutMs) ? __tjs_lv2 : rule.timeoutMs) ? __tjs_lv2 : 1000;
-      const result = await Eval({
-        code: codeToRun,
-        context: { ...context, doc: plainData(context.doc) },
-        fuel,
-        timeoutMs,
-        capabilities: {}
-      });
-      const evalTimeMs = performance.now() - startTime;
-      let allowed = false;
-      let reason = null;
-      if (__tjs_rt3.TypeOf(result.result) === "boolean") {
-        allowed = result.result;
-      } else if (__tjs_rt3.TypeOf(result.result) === "object" && result.result !== null) {
-        allowed = !!__tjs3.toBool(result.result.allow);
-        reason = result.result.reason;
-      }
-      return { allowed, reason, evalTimeMs, fuelUsed: result.fuelUsed, type: "code" };
-    }
-    if (__tjs3.toBool(rule.schema) && !__tjs3.toBool(rule.code)) {
-      const evalTimeMs = performance.now() - startTime;
-      return { allowed: true, evalTimeMs, fuelUsed: 0, type: "schema-only" };
-    }
-    const evalTimeMs = performance.now() - startTime;
-    return { allowed: false, reason: "No access rule defined", evalTimeMs, fuelUsed: 0, type: "default" };
-  } catch (err) {
-    const evalTimeMs = performance.now() - startTime;
-    console.error("Security rule evaluation error:", err.message);
-    return { allowed: false, reason: "Rule evaluation failed: " + err.message, evalTimeMs, error: true, type: "error" };
-  }
-}
-evaluateSecurityRule.__tjs = {
-  params: {
-    rule: {
-      type: {
-        kind: "any"
-      },
-      required: false
-    },
-    context: {
-      type: {
-        kind: "any"
-      },
-      required: false
-    }
-  },
-  unsafe: true,
-  source: "rbac.tjs:179"
-};
-async function loadUserRoles(uid) {
-  if (!__tjs3.toBool(uid))
-    return [];
-  try {
-    const userDoc = await db().collection("users").doc(uid).get();
-    if (!__tjs3.toBool(userDoc.exists))
-      return [];
-    const userData = userDoc.data();
-    return __tjs_lt2(userData?.roles) ? __tjs_lv2 : [];
-  } catch (err) {
-    console.error("Failed to load user roles:", err.message);
-    return [];
-  }
-}
-loadUserRoles.__tjs = {
-  params: {
-    uid: {
-      type: {
-        kind: "any"
-      },
-      required: false
-    }
-  },
-  unsafe: true,
-  source: "rbac.tjs:283"
-};
-
-// src/indexes.js
-import { getFirestore as getFirestore2 } from "firebase-admin/firestore";
-var __tjs_rt4 = (() => {
-  const __ubxv = Symbol.for("xin-value");
-  function __ub(v) {
-    try {
-      if (v !== null && (typeof v === "object" || typeof v === "function")) {
-        const w = v[__ubxv];
-        if (w !== undefined)
-          return w;
-      }
-      if (v instanceof String)
-        return String.prototype.valueOf.call(v);
-      if (v instanceof Number)
-        return Number.prototype.valueOf.call(v);
-      if (v instanceof Boolean)
-        return Boolean.prototype.valueOf.call(v);
-    } catch {
-      return v;
-    }
-    return v;
-  }
-  const __ac = Object.create(null);
-  function __proj(v) {
-    if (v === null || v === undefined || typeof v !== "object")
-      return v;
-    let k;
-    try {
-      k = v.constructor && v.constructor.name;
-    } catch {
-      return v;
-    }
-    let f = k && Object.prototype.hasOwnProperty.call(__ac, k) ? __ac[k] : null;
-    if (typeof f !== "function") {
-      try {
-        f = v.asCompared;
-      } catch {
-        return v;
-      }
-    }
-    if (typeof f !== "function")
-      return v;
-    let p;
-    try {
-      p = f.call(v);
-    } catch {
-      return v;
-    }
-    const t = typeof p;
-    return p === null || p === undefined || t === "number" || t === "string" || t === "boolean" ? p : v;
-  }
-  function toBool(v) {
-    return Boolean(__ub(__proj(v)));
-  }
-  return { __ubxv, __ub, __proj, __ac, toBool };
-})();
-var toBool4 = __tjs_rt4.toBool;
-var __tjs4 = (globalThis.__tjs?.abi >= 2 ? globalThis.__tjs.createRuntime?.() : undefined) ?? { toBool: __tjs_rt4.toBool };
-var __tjsToBool4 = __tjs4.toBool;
-__tjs4.toBool = function(v) {
-  return __tjsToBool4(__tjs_rt4.__proj(v));
-};
-var __tjs_lv3;
-function __tjs_lt3(v) {
-  const r = __tjs4.toBool(v);
-  __tjs_lv3 = v;
-  return r;
-}
-var _db2 = null;
-function db2() {
-  if (!__tjs4.toBool(_db2))
-    _db2 = getFirestore2();
-  return _db2;
-}
-db2.__tjs = {
-  params: {},
-  unsafe: true,
-  source: "indexes.tjs:37"
-};
-function matchesFilter(doc, filter) {
-  if (!__tjs4.toBool(filter))
-    return true;
-  for (const [key, value] of Object.entries(filter)) {
-    if (doc[key] !== value)
-      return false;
-  }
-  return true;
-}
-matchesFilter.__tjs = {
-  params: {
-    doc: {
-      type: {
-        kind: "any"
-      },
-      required: false
-    },
-    filter: {
-      type: {
-        kind: "any"
-      },
-      required: false
-    }
-  },
-  unsafe: true,
-  source: "indexes.tjs:43"
-};
-function extractFields(doc, fields, docId) {
-  const entry = { _id: docId, _updated: Date.now() };
-  if (!__tjs4.toBool(fields) || fields.length === 0) {
-    return { ...doc, ...entry };
-  }
-  for (const field of fields) {
-    if (field in doc) {
-      entry[field] = doc[field];
-    }
-  }
-  return entry;
-}
-extractFields.__tjs = {
-  params: {
-    doc: {
-      type: {
-        kind: "any"
-      },
-      required: false
-    },
-    fields: {
-      type: {
-        kind: "any"
-      },
-      required: false
-    },
-    docId: {
-      type: {
-        kind: "any"
-      },
-      required: false
-    }
-  },
-  unsafe: true,
-  source: "indexes.tjs:52"
-};
-function getIndexPath(collection, indexName, partitionKey = null) {
-  const base = `${collection}_indexes`;
-  if (__tjs4.toBool(partitionKey)) {
-    return `${base}/${indexName}_${partitionKey}`;
-  }
-  return `${base}/${indexName}`;
-}
-getIndexPath.__tjs = {
-  params: {
-    collection: {
-      type: {
-        kind: "any"
-      },
-      required: false
-    },
-    indexName: {
-      type: {
-        kind: "any"
-      },
-      required: false
-    },
-    partitionKey: {
-      type: {
-        kind: "any"
-      },
-      required: false,
-      default: null
-    }
-  },
-  unsafe: true,
-  source: "indexes.tjs:66"
-};
-async function updateIndexes(collection, docId, oldDoc, newDoc, indexes) {
-  const startTime = performance.now();
-  let updated = 0;
-  for (const index of indexes) {
-    const { name, filter, fields, partitionBy, partitionByArray } = index;
-    const oldMatches = __tjs4.toBool(oldDoc) ? matchesFilter(oldDoc, filter) : false;
-    const newMatches = matchesFilter(newDoc, filter);
-    if (__tjs4.toBool(partitionByArray)) {
-      const oldPartitions = __tjs4.toBool(oldDoc) && __tjs4.toBool(oldMatches) ? __tjs_lt3(oldDoc[partitionByArray]) ? __tjs_lv3 : [] : [];
-      const newPartitions = __tjs4.toBool(newMatches) ? __tjs_lt3(newDoc[partitionByArray]) ? __tjs_lv3 : [] : [];
-      for (const partition of oldPartitions) {
-        if (!__tjs4.toBool(newPartitions.includes(partition))) {
-          const indexPath = getIndexPath(collection, name, partition);
-          await db2().collection(indexPath).doc(docId).delete();
-          updated++;
-        }
-      }
-      for (const partition of newPartitions) {
-        const indexPath = getIndexPath(collection, name, partition);
-        const entry = extractFields(newDoc, fields, docId);
-        await db2().collection(indexPath).doc(docId).set(entry);
-        updated++;
-      }
-    } else if (__tjs4.toBool(partitionBy)) {
-      const oldPartition = __tjs4.toBool(oldDoc) && __tjs4.toBool(oldMatches) ? oldDoc[partitionBy] : null;
-      const newPartition = __tjs4.toBool(newMatches) ? newDoc[partitionBy] : null;
-      if (__tjs4.toBool(oldPartition) && oldPartition !== newPartition) {
-        const indexPath = getIndexPath(collection, name, oldPartition);
-        await db2().collection(indexPath).doc(docId).delete();
-        updated++;
-      }
-      if (__tjs4.toBool(newPartition)) {
-        const indexPath = getIndexPath(collection, name, newPartition);
-        const entry = extractFields(newDoc, fields, docId);
-        await db2().collection(indexPath).doc(docId).set(entry);
-        updated++;
-      }
-    } else {
-      const indexPath = getIndexPath(collection, name);
-      if (__tjs4.toBool(oldMatches) && !__tjs4.toBool(newMatches)) {
-        await db2().collection(indexPath).doc(docId).delete();
-        updated++;
-      } else if (__tjs4.toBool(newMatches)) {
-        const entry = extractFields(newDoc, fields, docId);
-        await db2().collection(indexPath).doc(docId).set(entry);
-        updated++;
-      }
-    }
-  }
-  const elapsed = performance.now() - startTime;
-  if (updated > 0) {
-    console.log(`INDEX [${collection}] Updated ${updated} index entries in ${elapsed.toFixed(2)}ms`);
-  }
-}
-updateIndexes.__tjs = {
-  params: {
-    collection: {
-      type: {
-        kind: "any"
-      },
-      required: false
-    },
-    docId: {
-      type: {
-        kind: "any"
-      },
-      required: false
-    },
-    oldDoc: {
-      type: {
-        kind: "any"
-      },
-      required: false
-    },
-    newDoc: {
-      type: {
-        kind: "any"
-      },
-      required: false
-    },
-    indexes: {
-      type: {
-        kind: "any"
-      },
-      required: false
-    }
-  },
-  unsafe: true,
-  source: "indexes.tjs:75"
-};
-async function removeFromIndexes(collection, docId, doc, indexes) {
-  const startTime = performance.now();
-  let removed = 0;
-  for (const index of indexes) {
-    const { name, filter, partitionBy, partitionByArray } = index;
-    if (!__tjs4.toBool(matchesFilter(doc, filter)))
-      continue;
-    if (__tjs4.toBool(partitionByArray)) {
-      const partitions = __tjs_lt3(doc[partitionByArray]) ? __tjs_lv3 : [];
-      for (const partition of partitions) {
-        const indexPath = getIndexPath(collection, name, partition);
-        await db2().collection(indexPath).doc(docId).delete();
-        removed++;
-      }
-    } else if (__tjs4.toBool(partitionBy)) {
-      const partition = doc[partitionBy];
-      if (__tjs4.toBool(partition)) {
-        const indexPath = getIndexPath(collection, name, partition);
-        await db2().collection(indexPath).doc(docId).delete();
-        removed++;
-      }
-    } else {
-      const indexPath = getIndexPath(collection, name);
-      await db2().collection(indexPath).doc(docId).delete();
-      removed++;
-    }
-  }
-  const elapsed = performance.now() - startTime;
-  if (removed > 0) {
-    console.log(`INDEX [${collection}] Removed ${removed} index entries in ${elapsed.toFixed(2)}ms`);
-  }
-}
-removeFromIndexes.__tjs = {
-  params: {
-    collection: {
-      type: {
-        kind: "any"
-      },
-      required: false
-    },
-    docId: {
-      type: {
-        kind: "any"
-      },
-      required: false
-    },
-    doc: {
-      type: {
-        kind: "any"
-      },
-      required: false
-    },
-    indexes: {
-      type: {
-        kind: "any"
-      },
-      required: false
-    }
-  },
-  unsafe: true,
-  source: "indexes.tjs:149"
-};
-
-// src/store.js
-var __tjs_rt5 = (() => {
-  const __ubxv = Symbol.for("xin-value");
-  function __ub(v) {
-    try {
-      if (v !== null && (typeof v === "object" || typeof v === "function")) {
-        const w = v[__ubxv];
-        if (w !== undefined)
-          return w;
-      }
-      if (v instanceof String)
-        return String.prototype.valueOf.call(v);
-      if (v instanceof Number)
-        return Number.prototype.valueOf.call(v);
-      if (v instanceof Boolean)
-        return Boolean.prototype.valueOf.call(v);
-    } catch {
-      return v;
-    }
-    return v;
-  }
-  const __ac = Object.create(null);
-  function __proj(v) {
-    if (v === null || v === undefined || typeof v !== "object")
-      return v;
-    let k;
-    try {
-      k = v.constructor && v.constructor.name;
-    } catch {
-      return v;
-    }
-    let f = k && Object.prototype.hasOwnProperty.call(__ac, k) ? __ac[k] : null;
-    if (typeof f !== "function") {
-      try {
-        f = v.asCompared;
-      } catch {
-        return v;
-      }
-    }
-    if (typeof f !== "function")
-      return v;
-    let p;
-    try {
-      p = f.call(v);
-    } catch {
-      return v;
-    }
-    const t = typeof p;
-    return p === null || p === undefined || t === "number" || t === "string" || t === "boolean" ? p : v;
-  }
-  function toBool(v) {
-    return Boolean(__ub(__proj(v)));
-  }
-  return { __ubxv, __ub, __proj, __ac, toBool };
-})();
-var toBool5 = __tjs_rt5.toBool;
-var __tjs5 = (globalThis.__tjs?.abi >= 2 ? globalThis.__tjs.createRuntime?.() : undefined) ?? { toBool: __tjs_rt5.toBool };
-var __tjsToBool5 = __tjs5.toBool;
-__tjs5.toBool = function(v) {
-  return __tjsToBool5(__tjs_rt5.__proj(v));
-};
-var __tjs_lv4;
-function __tjs_lt4(v) {
-  const r = __tjs5.toBool(v);
-  __tjs_lv4 = v;
-  return r;
-}
-var _db3 = null;
-function db3() {
-  if (!__tjs5.toBool(_db3))
-    _db3 = getFirestore3();
-  return _db3;
-}
-db3.__tjs = {
-  params: {},
-  unsafe: true,
-  source: "store.tjs:17"
-};
-function createStoreCapability(uid) {
-  let cachedRoles = null;
-  async function getRoles() {
-    if (cachedRoles === null) {
-      cachedRoles = await loadUserRoles(uid);
-    }
-    return cachedRoles;
-  }
-  return {
-    async get(collection, docId) {
-      const rule = await getSecurityRule(collection);
-      if (!__tjs5.toBool(rule)) {
-        return { error: `No security rule for collection: ${collection}` };
-      }
-      const docRef = db3().collection(collection).doc(docId);
-      const docSnap = await docRef.get();
-      const doc = __tjs5.toBool(docSnap.exists) ? docSnap.data() : null;
-      const roles = await getRoles();
-      const ruleResult = await evaluateSecurityRule(rule, {
-        _uid: uid,
-        _roles: roles,
-        _isAdmin: roles.includes("admin"),
-        _isAuthor: roles.includes("author"),
-        _method: "read",
-        _collection: collection,
-        _docId: docId,
-        doc
-      });
-      console.log(`RBAC [${collection}:read] ${ruleResult.evalTimeMs.toFixed(2)}ms, type: ${ruleResult.type}, fuel: ${ruleResult.fuelUsed}, allowed: ${ruleResult.allowed}`);
-      if (!__tjs5.toBool(ruleResult.allowed)) {
-        return { error: "Permission denied", reason: ruleResult.reason };
-      }
-      return doc;
-    },
-    async set(collection, docId, data) {
-      const rule = await getSecurityRule(collection);
-      if (!__tjs5.toBool(rule)) {
-        return { error: `No security rule for collection: ${collection}` };
-      }
-      const docRef = db3().collection(collection).doc(docId);
-      const docSnap = await docRef.get();
-      const doc = __tjs5.toBool(docSnap.exists) ? docSnap.data() : null;
-      const roles = await getRoles();
-      const ruleResult = await evaluateSecurityRule(rule, {
-        _uid: uid,
-        _roles: roles,
-        _isAdmin: roles.includes("admin"),
-        _isAuthor: roles.includes("author"),
-        _method: "write",
-        _collection: collection,
-        _docId: docId,
-        doc,
-        newData: data
-      });
-      console.log(`RBAC [${collection}:write] ${ruleResult.evalTimeMs.toFixed(2)}ms, type: ${ruleResult.type}, fuel: ${ruleResult.fuelUsed}, allowed: ${ruleResult.allowed}`);
-      if (!__tjs5.toBool(ruleResult.allowed)) {
-        return { error: "Permission denied", reason: ruleResult.reason };
-      }
-      await docRef.set(data, { merge: true });
-      if (__tjs5.toBool(rule.indexes)) {
-        await updateIndexes(collection, docId, doc, data, rule.indexes);
-      }
-      return { success: true };
-    },
-    async delete(collection, docId) {
-      const rule = await getSecurityRule(collection);
-      if (!__tjs5.toBool(rule)) {
-        return { error: `No security rule for collection: ${collection}` };
-      }
-      const docRef = db3().collection(collection).doc(docId);
-      const docSnap = await docRef.get();
-      const doc = __tjs5.toBool(docSnap.exists) ? docSnap.data() : null;
-      if (!__tjs5.toBool(doc)) {
-        return { error: "Document not found" };
-      }
-      const roles = await getRoles();
-      const ruleResult = await evaluateSecurityRule(rule, {
-        _uid: uid,
-        _roles: roles,
-        _isAdmin: roles.includes("admin"),
-        _isAuthor: roles.includes("author"),
-        _method: "delete",
-        _collection: collection,
-        _docId: docId,
-        doc
-      });
-      console.log(`RBAC [${collection}:delete] ${ruleResult.evalTimeMs.toFixed(2)}ms, type: ${ruleResult.type}, fuel: ${ruleResult.fuelUsed}, allowed: ${ruleResult.allowed}`);
-      if (!__tjs5.toBool(ruleResult.allowed)) {
-        return { error: "Permission denied", reason: ruleResult.reason };
-      }
-      if (__tjs5.toBool(rule.indexes)) {
-        await removeFromIndexes(collection, docId, doc, rule.indexes);
-      }
-      await docRef.delete();
-      return { success: true };
-    },
-    async query(collection, constraints = {}) {
-      const rule = await getSecurityRule(collection);
-      if (!__tjs5.toBool(rule)) {
-        return { error: `No security rule for collection: ${collection}` };
-      }
-      const roles = await getRoles();
-      const ruleResult = await evaluateSecurityRule(rule, {
-        _uid: uid,
-        _roles: roles,
-        _isAdmin: roles.includes("admin"),
-        _isAuthor: roles.includes("author"),
-        _method: "read",
-        _collection: collection,
-        _docId: null,
-        doc: null,
-        _isQuery: true,
-        _constraints: constraints
-      });
-      console.log(`RBAC [${collection}:query] ${ruleResult.evalTimeMs.toFixed(2)}ms, type: ${ruleResult.type}, fuel: ${ruleResult.fuelUsed}, allowed: ${ruleResult.allowed}`);
-      if (!__tjs5.toBool(ruleResult.allowed)) {
-        return { error: "Permission denied", reason: ruleResult.reason };
-      }
-      let query = db3().collection(collection);
-      if (__tjs5.toBool(constraints.where)) {
-        for (const [field, op, value] of constraints.where) {
-          query = query.where(field, op, value);
-        }
-      }
-      if (__tjs5.toBool(constraints.orderBy)) {
-        query = query.orderBy(constraints.orderBy, __tjs_lt4(constraints.orderDirection) ? __tjs_lv4 : "asc");
-      }
-      if (__tjs5.toBool(constraints.limit)) {
-        query = query.limit(constraints.limit);
-      }
-      const snapshot = await query.get();
-      const docs = [];
-      snapshot.forEach((doc) => {
-        docs.push({ id: doc.id, ...doc.data() });
-      });
-      return docs;
-    }
-  };
-}
-createStoreCapability.__tjs = {
-  params: {
-    uid: {
-      type: {
-        kind: "any"
-      },
-      required: false
-    }
-  },
-  unsafe: true,
-  source: "store.tjs:22"
-};
-
-// src/routing.js
-import { getFirestore as getFirestore4 } from "firebase-admin/firestore";
-var __tjs_rt6 = (() => {
-  const __ubxv = Symbol.for("xin-value");
-  function __ub(v) {
-    try {
-      if (v !== null && (typeof v === "object" || typeof v === "function")) {
-        const w = v[__ubxv];
-        if (w !== undefined)
-          return w;
-      }
-      if (v instanceof String)
-        return String.prototype.valueOf.call(v);
-      if (v instanceof Number)
-        return Number.prototype.valueOf.call(v);
-      if (v instanceof Boolean)
-        return Boolean.prototype.valueOf.call(v);
-    } catch {
-      return v;
-    }
-    return v;
-  }
-  const __ac = Object.create(null);
-  function __proj(v) {
-    if (v === null || v === undefined || typeof v !== "object")
-      return v;
-    let k;
-    try {
-      k = v.constructor && v.constructor.name;
-    } catch {
-      return v;
-    }
-    let f = k && Object.prototype.hasOwnProperty.call(__ac, k) ? __ac[k] : null;
-    if (typeof f !== "function") {
-      try {
-        f = v.asCompared;
-      } catch {
-        return v;
-      }
-    }
-    if (typeof f !== "function")
-      return v;
-    let p;
-    try {
-      p = f.call(v);
-    } catch {
-      return v;
-    }
-    const t = typeof p;
-    return p === null || p === undefined || t === "number" || t === "string" || t === "boolean" ? p : v;
-  }
-  function toBool(v) {
-    return Boolean(__ub(__proj(v)));
-  }
-  return { __ubxv, __ub, __proj, __ac, toBool };
-})();
-var toBool6 = __tjs_rt6.toBool;
-var __tjs6 = (globalThis.__tjs?.abi >= 2 ? globalThis.__tjs.createRuntime?.() : undefined) ?? { toBool: __tjs_rt6.toBool };
-var __tjsToBool6 = __tjs6.toBool;
-__tjs6.toBool = function(v) {
-  return __tjsToBool6(__tjs_rt6.__proj(v));
-};
-var __tjs_lv5;
-function __tjs_lt5(v) {
-  const r = __tjs6.toBool(v);
-  __tjs_lv5 = v;
-  return r;
-}
-var _db4 = null;
-function db4() {
-  if (!__tjs6.toBool(_db4))
-    _db4 = getFirestore4();
-  return _db4;
-}
-db4.__tjs = {
-  params: {},
-  unsafe: true,
   source: "routing.tjs:13"
 };
 function matchUrlPattern(pattern, path) {
-  const normalizedPattern = __tjs_lt5(pattern.replace(/\/+$/, "")) ? __tjs_lv5 : "/";
-  const normalizedPath = __tjs_lt5(path.replace(/\/+$/, "")) ? __tjs_lv5 : "/";
+  const normalizedPattern = __tjs_lt2(pattern.replace(/\/+$/, "")) ? __tjs_lv2 : "/";
+  const normalizedPath = __tjs_lt2(path.replace(/\/+$/, "")) ? __tjs_lv2 : "/";
   const patternParts = normalizedPattern.split("/");
   const pathParts = normalizedPath.split("/");
   if (patternParts.length !== pathParts.length) {
@@ -18936,7 +17894,7 @@ function matchUrlPattern(pattern, path) {
   for (let i = 0;i < patternParts.length; i++) {
     const patternPart = patternParts[i];
     const pathPart = pathParts[i];
-    if (__tjs6.toBool(patternPart.startsWith(":"))) {
+    if (__tjs2.toBool(patternPart.startsWith(":"))) {
       const paramName = patternPart.slice(1);
       params[paramName] = decodeURIComponent(pathPart);
     } else if (patternPart !== pathPart) {
@@ -18970,10 +17928,10 @@ var storedFunctionsCache = {
 };
 async function getStoredFunctions() {
   const now = Date.now();
-  if (__tjs6.toBool(storedFunctionsCache.data) && now - storedFunctionsCache.timestamp < storedFunctionsCache.ttl) {
+  if (__tjs2.toBool(storedFunctionsCache.data) && now - storedFunctionsCache.timestamp < storedFunctionsCache.ttl) {
     return storedFunctionsCache.data;
   }
-  const snapshot = await db4().collection("storedFunctions").get();
+  const snapshot = await db().collection("storedFunctions").get();
   const functions = [];
   snapshot.forEach((doc) => {
     functions.push({ id: doc.id, ...doc.data() });
@@ -18991,8 +17949,8 @@ getStoredFunctions.__tjs = {
 // src/demo-llm.js
 import { onCall, HttpsError } from "firebase-functions/v2/https";
 import { defineSecret } from "firebase-functions/params";
-import { getFirestore as getFirestore5, FieldValue } from "firebase-admin/firestore";
-var __tjs_rt7 = (() => {
+import { getFirestore as getFirestore2, FieldValue } from "firebase-admin/firestore";
+var __tjs_rt3 = (() => {
   const __ubxv = Symbol.for("xin-value");
   function __ub(v) {
     try {
@@ -19052,18 +18010,18 @@ var __tjs_rt7 = (() => {
   }
   return { __ubxv, __ub, __proj, __ac, LegacyDate, TypeOf, toBool };
 })();
-var LegacyDate = __tjs_rt7.LegacyDate;
-var TypeOf4 = __tjs_rt7.TypeOf;
-var toBool7 = __tjs_rt7.toBool;
-var __tjs7 = (globalThis.__tjs?.abi >= 2 ? globalThis.__tjs.createRuntime?.() : undefined) ?? { TypeOf: __tjs_rt7.TypeOf, toBool: __tjs_rt7.toBool };
-var __tjsToBool7 = __tjs7.toBool;
-__tjs7.toBool = function(v) {
-  return __tjsToBool7(__tjs_rt7.__proj(v));
+var LegacyDate = __tjs_rt3.LegacyDate;
+var TypeOf2 = __tjs_rt3.TypeOf;
+var toBool3 = __tjs_rt3.toBool;
+var __tjs3 = (globalThis.__tjs?.abi >= 2 ? globalThis.__tjs.createRuntime?.() : undefined) ?? { TypeOf: __tjs_rt3.TypeOf, toBool: __tjs_rt3.toBool };
+var __tjsToBool3 = __tjs3.toBool;
+__tjs3.toBool = function(v) {
+  return __tjsToBool3(__tjs_rt3.__proj(v));
 };
-var __tjs_lv6;
-function __tjs_lt6(v) {
-  const r = __tjs7.toBool(v);
-  __tjs_lv6 = v;
+var __tjs_lv3;
+function __tjs_lt3(v) {
+  const r = __tjs3.toBool(v);
+  __tjs_lv3 = v;
   return r;
 }
 var GEMINI_API_KEY = defineSecret("GEMINI_API_KEY");
@@ -19087,16 +18045,16 @@ utcDay.__tjs = {
   source: "demo-llm.tjs:83"
 };
 async function claimQuota(db, uid, now, limits = {}) {
-  const perUser = __tjs_lt6(limits.perUser) ? __tjs_lv6 : DAILY_PER_USER;
-  const global = __tjs_lt6(limits.global) ? __tjs_lv6 : DAILY_GLOBAL;
+  const perUser = __tjs_lt3(limits.perUser) ? __tjs_lv3 : DAILY_PER_USER;
+  const global = __tjs_lt3(limits.global) ? __tjs_lv3 : DAILY_GLOBAL;
   const day = utcDay(now);
   const userRef = db.collection("users").doc(uid).collection("usage").doc(`demo-${day}`);
   const globalRef = db.collection("demoUsage").doc(day);
   return db.runTransaction(async (tx) => {
     const userSnap = await tx.get(userRef);
     const globalSnap = await tx.get(globalRef);
-    const used = __tjs_lt6(__tjs_lt6(userSnap.exists) ? userSnap.data().count : __tjs_lv6) ? __tjs_lv6 : 0;
-    const globalUsed = __tjs_lt6(__tjs_lt6(globalSnap.exists) ? globalSnap.data().count : __tjs_lv6) ? __tjs_lv6 : 0;
+    const used = __tjs_lt3(__tjs_lt3(userSnap.exists) ? userSnap.data().count : __tjs_lv3) ? __tjs_lv3 : 0;
+    const globalUsed = __tjs_lt3(__tjs_lt3(globalSnap.exists) ? globalSnap.data().count : __tjs_lv3) ? __tjs_lv3 : 0;
     if (used >= perUser) {
       return { ok: false, reason: "per-user", used, remaining: 0 };
     }
@@ -19141,20 +18099,20 @@ claimQuota.__tjs = {
   source: "demo-llm.tjs:96"
 };
 var demoPredict = onCall({ secrets: [GEMINI_API_KEY], cors: true }, async (request) => {
-  if (!__tjs7.toBool(request.auth)) {
+  if (!__tjs3.toBool(request.auth)) {
     throw new HttpsError("unauthenticated", "Sign in to use the demo model. This keeps usage attributable and the cap enforceable.");
   }
   const uid = request.auth.uid;
-  const prompt = __tjs_lt6(request.data) ? request.data.prompt : __tjs_lv6;
-  if (!__tjs7.toBool(prompt) || (typeof prompt === "undefined" ? "undefined" : __tjs_rt7.TypeOf(prompt)) !== "string") {
+  const prompt = __tjs_lt3(request.data) ? request.data.prompt : __tjs_lv3;
+  if (!__tjs3.toBool(prompt) || (typeof prompt === "undefined" ? "undefined" : __tjs_rt3.TypeOf(prompt)) !== "string") {
     throw new HttpsError("invalid-argument", "prompt must be a non-empty string");
   }
   if (prompt.length > MAX_PROMPT_CHARS) {
     throw new HttpsError("invalid-argument", `prompt is ${prompt.length} characters; the demo model accepts up to ${MAX_PROMPT_CHARS}`);
   }
-  const db = getFirestore5();
+  const db = getFirestore2();
   const quota = await claimQuota(db, uid, Date.now());
-  if (!__tjs7.toBool(quota.ok)) {
+  if (!__tjs3.toBool(quota.ok)) {
     throw new HttpsError("resource-exhausted", quota.reason === "per-user" ? `Daily limit reached (${DAILY_PER_USER} calls). It resets at 00:00 UTC. Add your own API key in settings to keep going.` : "The demo model has hit its daily limit across all users. Try again tomorrow, or add your own API key in settings.");
   }
   const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent?key=${GEMINI_API_KEY.value()}`, {
@@ -19167,18 +18125,18 @@ var demoPredict = onCall({ secrets: [GEMINI_API_KEY], cors: true }, async (reque
       generationConfig: { maxOutputTokens: 1024 }
     })
   });
-  if (!__tjs7.toBool(res.ok)) {
+  if (!__tjs3.toBool(res.ok)) {
     const detail = await res.text().catch(() => "");
     console.error("demoPredict upstream error", res.status, detail.slice(0, 500));
     throw new HttpsError("internal", `The demo model returned ${res.status}. ${detail.slice(0, 200)}`);
   }
   const data = await res.json();
-  const text = __tjs_lt6(__tjs_lt6(__tjs_lt6(__tjs_lt6(__tjs_lt6(__tjs_lt6(data.candidates) ? data.candidates[0] : __tjs_lv6) ? data.candidates[0].content : __tjs_lv6) ? data.candidates[0].content.parts : __tjs_lv6) ? data.candidates[0].content.parts[0] : __tjs_lv6) ? data.candidates[0].content.parts[0].text : __tjs_lv6) ? __tjs_lv6 : "";
+  const text = __tjs_lt3(__tjs_lt3(__tjs_lt3(__tjs_lt3(__tjs_lt3(__tjs_lt3(data.candidates) ? data.candidates[0] : __tjs_lv3) ? data.candidates[0].content : __tjs_lv3) ? data.candidates[0].content.parts : __tjs_lv3) ? data.candidates[0].content.parts[0] : __tjs_lv3) ? data.candidates[0].content.parts[0].text : __tjs_lv3) ? __tjs_lv3 : "";
   return { text, remaining: quota.remaining, model: MODEL };
 });
 
 // src/index.js
-var __tjs_rt8 = (() => {
+var __tjs_rt4 = (() => {
   const __ubxv = Symbol.for("xin-value");
   function __ub(v) {
     try {
@@ -19235,34 +18193,34 @@ var __tjs_rt8 = (() => {
   }
   return { __ubxv, __ub, __proj, __ac, TypeOf, toBool };
 })();
-var TypeOf5 = __tjs_rt8.TypeOf;
-var toBool8 = __tjs_rt8.toBool;
-var __tjs8 = (globalThis.__tjs?.abi >= 2 ? globalThis.__tjs.createRuntime?.() : undefined) ?? { TypeOf: __tjs_rt8.TypeOf, toBool: __tjs_rt8.toBool };
-var __tjsToBool8 = __tjs8.toBool;
-__tjs8.toBool = function(v) {
-  return __tjsToBool8(__tjs_rt8.__proj(v));
+var TypeOf3 = __tjs_rt4.TypeOf;
+var toBool4 = __tjs_rt4.toBool;
+var __tjs4 = (globalThis.__tjs?.abi >= 2 ? globalThis.__tjs.createRuntime?.() : undefined) ?? { TypeOf: __tjs_rt4.TypeOf, toBool: __tjs_rt4.toBool };
+var __tjsToBool4 = __tjs4.toBool;
+__tjs4.toBool = function(v) {
+  return __tjsToBool4(__tjs_rt4.__proj(v));
 };
-var __tjs_lv7;
-function __tjs_lt7(v) {
-  const r = __tjs8.toBool(v);
-  __tjs_lv7 = v;
+var __tjs_lv4;
+function __tjs_lt4(v) {
+  const r = __tjs4.toBool(v);
+  __tjs_lv4 = v;
   return r;
 }
 initializeApp();
-var db5 = getFirestore6();
+var db2 = getFirestore3();
 async function getUserApiKeys(uid) {
-  const userDoc = await db5.collection("users").doc(uid).get();
-  if (!__tjs8.toBool(userDoc.exists)) {
+  const userDoc = await db2.collection("users").doc(uid).get();
+  if (!__tjs4.toBool(userDoc.exists)) {
     return {};
   }
   const userData = userDoc.data();
   const { encryptionKey, apiKeys } = userData;
-  if (!__tjs8.toBool(encryptionKey) || !__tjs8.toBool(apiKeys)) {
+  if (!__tjs4.toBool(encryptionKey) || !__tjs4.toBool(apiKeys)) {
     return {};
   }
   const decrypted = {};
   for (const [provider, encryptedKey] of Object.entries(apiKeys)) {
-    if (__tjs8.toBool(encryptedKey)) {
+    if (__tjs4.toBool(encryptedKey)) {
       try {
         decrypted[provider] = await decrypt(encryptedKey, encryptionKey);
       } catch (e) {
@@ -19319,15 +18277,15 @@ Executes the code in a sandboxed VM with user's API keys as capabilities.`,
   source: "index.tjs:107"
 };
 var agentRun2 = onCall2(async (request) => {
-  if (!__tjs8.toBool(request.auth)) {
+  if (!__tjs4.toBool(request.auth)) {
     throw new HttpsError2("unauthenticated", "Must be authenticated to run agents");
   }
   const uid = request.auth.uid;
   const { code, args = {}, fuel = 1000 } = request.data;
-  if (!__tjs8.toBool(code) || (typeof code === "undefined" ? "undefined" : __tjs_rt8.TypeOf(code)) !== "string") {
+  if (!__tjs4.toBool(code) || (typeof code === "undefined" ? "undefined" : __tjs_rt4.TypeOf(code)) !== "string") {
     throw new HttpsError2("invalid-argument", "code must be a non-empty string");
   }
-  if ((typeof fuel === "undefined" ? "undefined" : __tjs_rt8.TypeOf(fuel)) !== "number" || !__tjs8.toBool(Number.isFinite(fuel)) || fuel <= 0 || fuel > 1e4) {
+  if ((typeof fuel === "undefined" ? "undefined" : __tjs_rt4.TypeOf(fuel)) !== "number" || !__tjs4.toBool(Number.isFinite(fuel)) || fuel <= 0 || fuel > 1e4) {
     throw new HttpsError2("invalid-argument", "fuel must be a number from 1 to 10000");
   }
   const startTime = Date.now();
@@ -19336,20 +18294,19 @@ var agentRun2 = onCall2(async (request) => {
   try {
     const apiKeys = await getUserApiKeys(uid);
     const llm = createLlmCapability(apiKeys);
-    const store = createStoreCapability(uid);
     result = await Eval({
       maxSourceBytes: 8 * 1024,
       code,
       context: args,
       fuel,
       timeoutMs: 30000,
-      capabilities: { llm, store }
+      capabilities: { llm }
     });
   } catch (err) {
     console.error("Agent execution error:", err);
-    error = { message: __tjs_lt7(err.message) ? __tjs_lv7 : "Execution failed" };
+    error = { message: __tjs_lt4(err.message) ? __tjs_lv4 : "Execution failed" };
   }
-  const fuelUsed = __tjs_lt7(result?.fuelUsed) ? __tjs_lv7 : 0;
+  const fuelUsed = __tjs_lt4(result?.fuelUsed) ? __tjs_lv4 : 0;
   const duration = Date.now() - startTime;
   const usageLog = {
     timestamp: Date.now(),
@@ -19357,25 +18314,25 @@ var agentRun2 = onCall2(async (request) => {
     payloadHash: hashPayload({ code, args }),
     fuelRequested: fuel,
     fuelUsed,
-    hasError: !!(__tjs8.toBool(error) || __tjs8.toBool(result?.error)),
-    resultHash: __tjs8.toBool(result?.result) ? hashPayload(result.result) : null
+    hasError: !!(__tjs4.toBool(error) || __tjs4.toBool(result?.error)),
+    resultHash: __tjs4.toBool(result?.result) ? hashPayload(result.result) : null
   };
-  const usageRef = db5.collection("users").doc(uid).collection("usage");
+  const usageRef = db2.collection("users").doc(uid).collection("usage");
   usageRef.add(usageLog).catch((err) => console.error("Failed to log usage:", err));
   usageRef.doc("total").set({
     totalCalls: FieldValue2.increment(1),
     totalFuelUsed: FieldValue2.increment(fuelUsed),
     totalDuration: FieldValue2.increment(duration),
-    totalErrors: FieldValue2.increment(__tjs8.toBool(error) || __tjs8.toBool(result?.error) ? 1 : 0),
+    totalErrors: FieldValue2.increment(__tjs4.toBool(error) || __tjs4.toBool(result?.error) ? 1 : 0),
     lastUpdated: Date.now()
   }, { merge: true }).catch((err) => console.error("Failed to update totals:", err));
-  if (__tjs8.toBool(error)) {
+  if (__tjs4.toBool(error)) {
     return { result: null, fuelUsed: 0, error };
   }
   return {
     result: result.result,
-    fuelUsed: __tjs_lt7(result.fuelUsed) ? __tjs_lv7 : 0,
-    error: __tjs_lt7(result.error) ? __tjs_lv7 : null
+    fuelUsed: __tjs_lt4(result.fuelUsed) ? __tjs_lv4 : 0,
+    error: __tjs_lt4(result.error) ? __tjs_lv4 : null
   };
 });
 var run = onRequest(async (req, res) => {
@@ -19390,7 +18347,7 @@ var run = onRequest(async (req, res) => {
     return res.status(405).json({ error: "Method not allowed" });
   }
   const authHeader = req.headers.authorization;
-  if (!__tjs8.toBool(authHeader?.startsWith("Bearer "))) {
+  if (!__tjs4.toBool(authHeader?.startsWith("Bearer "))) {
     return res.status(401).json({ error: "Missing or invalid Authorization header" });
   }
   const idToken = authHeader.slice(7);
@@ -19403,10 +18360,10 @@ var run = onRequest(async (req, res) => {
     return res.status(401).json({ error: "Invalid token" });
   }
   const { code, args = {}, fuel = 1000 } = req.body;
-  if (!__tjs8.toBool(code) || (typeof code === "undefined" ? "undefined" : __tjs_rt8.TypeOf(code)) !== "string") {
+  if (!__tjs4.toBool(code) || (typeof code === "undefined" ? "undefined" : __tjs_rt4.TypeOf(code)) !== "string") {
     return res.status(400).json({ error: "code must be a non-empty string" });
   }
-  if ((typeof fuel === "undefined" ? "undefined" : __tjs_rt8.TypeOf(fuel)) !== "number" || !__tjs8.toBool(Number.isFinite(fuel)) || fuel <= 0 || fuel > 1e4) {
+  if ((typeof fuel === "undefined" ? "undefined" : __tjs_rt4.TypeOf(fuel)) !== "number" || !__tjs4.toBool(Number.isFinite(fuel)) || fuel <= 0 || fuel > 1e4) {
     return res.status(400).json({ error: "fuel must be a number from 1 to 10000" });
   }
   const startTime = Date.now();
@@ -19415,20 +18372,19 @@ var run = onRequest(async (req, res) => {
   try {
     const apiKeys = await getUserApiKeys(uid);
     const llm = createLlmCapability(apiKeys);
-    const store = createStoreCapability(uid);
     result = await Eval({
       maxSourceBytes: 8192,
       code,
       context: args,
       fuel,
       timeoutMs: 30000,
-      capabilities: { llm, store }
+      capabilities: { llm }
     });
   } catch (err) {
     console.error("Agent execution error:", err);
-    error = { message: __tjs_lt7(err.message) ? __tjs_lv7 : "Execution failed" };
+    error = { message: __tjs_lt4(err.message) ? __tjs_lv4 : "Execution failed" };
   }
-  const fuelUsed = __tjs_lt7(result?.fuelUsed) ? __tjs_lv7 : 0;
+  const fuelUsed = __tjs_lt4(result?.fuelUsed) ? __tjs_lv4 : 0;
   const duration = Date.now() - startTime;
   const usageLog = {
     timestamp: Date.now(),
@@ -19436,25 +18392,25 @@ var run = onRequest(async (req, res) => {
     payloadHash: hashPayload({ code, args }),
     fuelRequested: fuel,
     fuelUsed,
-    hasError: !!(__tjs8.toBool(error) || __tjs8.toBool(result?.error)),
-    resultHash: __tjs8.toBool(result?.result) ? hashPayload(result.result) : null
+    hasError: !!(__tjs4.toBool(error) || __tjs4.toBool(result?.error)),
+    resultHash: __tjs4.toBool(result?.result) ? hashPayload(result.result) : null
   };
-  const usageRef = db5.collection("users").doc(uid).collection("usage");
+  const usageRef = db2.collection("users").doc(uid).collection("usage");
   usageRef.add(usageLog).catch((err) => console.error("Failed to log usage:", err));
   usageRef.doc("total").set({
     totalCalls: FieldValue2.increment(1),
     totalFuelUsed: FieldValue2.increment(fuelUsed),
     totalDuration: FieldValue2.increment(duration),
-    totalErrors: FieldValue2.increment(__tjs8.toBool(error) || __tjs8.toBool(result?.error) ? 1 : 0),
+    totalErrors: FieldValue2.increment(__tjs4.toBool(error) || __tjs4.toBool(result?.error) ? 1 : 0),
     lastUpdated: Date.now()
   }, { merge: true }).catch((err) => console.error("Failed to update totals:", err));
-  if (__tjs8.toBool(error)) {
+  if (__tjs4.toBool(error)) {
     return res.status(200).json({ result: null, fuelUsed: 0, error });
   }
   res.json({
     result: result.result,
-    fuelUsed: __tjs_lt7(result.fuelUsed) ? __tjs_lv7 : 0,
-    error: __tjs_lt7(result.error) ? __tjs_lv7 : null
+    fuelUsed: __tjs_lt4(result.fuelUsed) ? __tjs_lv4 : 0,
+    error: __tjs_lt4(result.error) ? __tjs_lv4 : null
   });
 });
 var page = onRequest(async (req, res) => {
@@ -19465,13 +18421,13 @@ var page = onRequest(async (req, res) => {
     res.set("Access-Control-Max-Age", "3600");
     return res.status(204).send("");
   }
-  const path = __tjs_lt7(req.path) ? __tjs_lv7 : "/";
+  const path = __tjs_lt4(req.path) ? __tjs_lv4 : "/";
   try {
     const storedFunctions = await getStoredFunctions();
     let matchedFunction = null;
     let params = null;
     for (const fn of storedFunctions) {
-      if (!__tjs8.toBool(fn.urlPattern) || !__tjs8.toBool(fn.code))
+      if (!__tjs4.toBool(fn.urlPattern) || !__tjs4.toBool(fn.code))
         continue;
       const match = matchUrlPattern(fn.urlPattern, path);
       if (match !== null) {
@@ -19480,13 +18436,13 @@ var page = onRequest(async (req, res) => {
         break;
       }
     }
-    if (!__tjs8.toBool(matchedFunction)) {
+    if (!__tjs4.toBool(matchedFunction)) {
       return res.status(404).json({ error: "Not found", path });
     }
     let uid = null;
-    if (!__tjs8.toBool(matchedFunction.public)) {
+    if (!__tjs4.toBool(matchedFunction.public)) {
       const authHeader = req.headers.authorization;
-      if (!__tjs8.toBool(authHeader?.startsWith("Bearer "))) {
+      if (!__tjs4.toBool(authHeader?.startsWith("Bearer "))) {
         return res.status(401).json({ error: "Authentication required" });
       }
       const idToken = authHeader.slice(7);
@@ -19501,7 +18457,7 @@ var page = onRequest(async (req, res) => {
     const args = {
       ...params,
       ...req.query,
-      ...__tjs_lt7(req.body) ? __tjs_lv7 : {},
+      ...__tjs_lt4(req.body) ? __tjs_lv4 : {},
       _path: path,
       _method: req.method,
       _uid: uid
@@ -19510,28 +18466,28 @@ var page = onRequest(async (req, res) => {
     let error = null;
     try {
       let llm = null;
-      if (__tjs8.toBool(uid)) {
+      if (__tjs4.toBool(uid)) {
         const apiKeys = await getUserApiKeys(uid);
         llm = createLlmCapability(apiKeys);
       }
       result = await Eval({
         code: matchedFunction.code,
         context: args,
-        fuel: __tjs_lt7(matchedFunction.fuel) ? __tjs_lv7 : 1000,
-        timeoutMs: __tjs_lt7(matchedFunction.timeoutMs) ? __tjs_lv7 : 1e4,
-        capabilities: __tjs8.toBool(llm) ? { llm } : {}
+        fuel: __tjs_lt4(matchedFunction.fuel) ? __tjs_lv4 : 1000,
+        timeoutMs: __tjs_lt4(matchedFunction.timeoutMs) ? __tjs_lv4 : 1e4,
+        capabilities: __tjs4.toBool(llm) ? { llm } : {}
       });
     } catch (err) {
       console.error("Stored function execution error:", err);
-      error = { message: __tjs_lt7(err.message) ? __tjs_lv7 : "Execution failed" };
+      error = { message: __tjs_lt4(err.message) ? __tjs_lv4 : "Execution failed" };
     }
-    if (__tjs8.toBool(error) || __tjs8.toBool(result?.error)) {
-      const errorMessage = __tjs_lt7(__tjs_lt7(error?.message) ? __tjs_lv7 : result?.error?.message) ? __tjs_lv7 : "Unknown error";
+    if (__tjs4.toBool(error) || __tjs4.toBool(result?.error)) {
+      const errorMessage = __tjs_lt4(__tjs_lt4(error?.message) ? __tjs_lv4 : result?.error?.message) ? __tjs_lv4 : "Unknown error";
       return res.status(500).json({ error: errorMessage });
     }
-    const contentType = __tjs_lt7(matchedFunction.contentType) ? __tjs_lv7 : "application/json";
+    const contentType = __tjs_lt4(matchedFunction.contentType) ? __tjs_lv4 : "application/json";
     res.set("Content-Type", contentType);
-    if (__tjs8.toBool(contentType.includes("text/")) || __tjs8.toBool(contentType.includes("html"))) {
+    if (__tjs4.toBool(contentType.includes("text/")) || __tjs4.toBool(contentType.includes("html"))) {
       return res.send(result.result);
     } else {
       return res.json(result.result);
