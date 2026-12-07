@@ -1289,10 +1289,8 @@ export function extractTDoc(
   const jsdoc = jsdocBlock.body
 
   // Extract description (first non-tag content)
-  const descMatch = jsdoc.match(/\/\*\*\s*\n?\s*\*?\s*([^@\n][^\n]*)/m)
-  if (descMatch) {
-    result.description = descMatch[1].trim()
-  }
+  const description = jsdocDescription(jsdoc)
+  if (description !== undefined) result.description = description.trim()
 
   // Extract @param tags
   const paramRegex = /@param\s+(?:\{[^}]+\}\s+)?(\w+)\s*-?\s*(.*)/g
@@ -1302,4 +1300,45 @@ export function extractTDoc(
   }
 
   return result
+}
+
+const isSpace = (c: string) => /\s/.test(c)
+
+/**
+ * The first line of a JSDoc comment's description: exactly what
+ * `jsdoc.match(/\/\*\*\s*\n?\s*\*?\s*([^@\n][^\n]*)/m)?.[1]` returns, computed in one pass.
+ * That regex backtracks cubically on a run of newlines followed by `@` (three adjacent `\s*`
+ * with only optional items between): 8 KB of source took over two minutes, before any budget,
+ * reachable from Eval (0.14.4 security review). Its leftmost-greedy result is reproduced here,
+ * quirks included, and held to it by a differential test.
+ */
+export function jsdocDescription(jsdoc: string): string | undefined {
+  for (
+    let at = jsdoc.indexOf('/**');
+    at >= 0;
+    at = jsdoc.indexOf('/**', at + 1)
+  ) {
+    const i = at + 3
+    let a = i
+    while (a < jsdoc.length && isSpace(jsdoc[a])) a++
+    const ok = (c: number) =>
+      c < jsdoc.length && jsdoc[c] !== '@' && jsdoc[c] !== '\n'
+    const line = (c: number) => {
+      const end = jsdoc.indexOf('\n', c)
+      return jsdoc.slice(c, end < 0 ? jsdoc.length : end)
+    }
+    // With a star after the first whitespace run: its trailing whitespace, longest first, then
+    // the star itself (which always qualifies).
+    if (jsdoc[a] === '*') {
+      const b = a + 1
+      let e = b
+      while (e < jsdoc.length && isSpace(jsdoc[e])) e++
+      for (let c = e; c >= b; c--) if (ok(c)) return line(c)
+      return line(a)
+    }
+    if (ok(a)) return line(a)
+    // Otherwise the last whitespace before `a` that is not a newline.
+    for (let c = a - 1; c >= i; c--) if (jsdoc[c] !== '\n') return line(c)
+  }
+  return undefined
 }

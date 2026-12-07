@@ -188,6 +188,50 @@ describe('every source entry × every hostile shape is cheap, and refused for th
       })
 })
 
+/**
+ * A doc comment before the entry function, written to defeat its description parser: a run of
+ * newlines and then `@`. The parser's regex backtracked cubically there (0.14.4 security
+ * review): under the 8 KB cap it took over two minutes, before any budget. Each entry is given
+ * the form that reaches its last function, closing its own wrapper where it has one.
+ */
+describe('a hostile doc comment before the entry function is cheap through every entry', () => {
+  const run = '\n'.repeat(CAP - 80) + '@'
+  const forms: Record<string, () => Promise<unknown>> = {
+    transpile: async () => {
+      try {
+        return transpile(`/**${run}*/ function g() { return {} }`, {
+          maxSourceBytes: 8 * 1024,
+        })
+      } catch (err) {
+        return err
+      }
+    },
+    Eval: () =>
+      Eval({
+        code: `return 1 } } /**${run}*/ function g() { {`,
+        fuel: 10,
+        timeoutMs: 1,
+      }),
+    SafeFunction: async () => {
+      try {
+        const fn = await SafeFunction({
+          body: `} /**${run}*/ function g() {`,
+          fuel: 10,
+        })
+        return await fn()
+      } catch (err) {
+        return err
+      }
+    },
+  }
+  for (const [entry, go] of Object.entries(forms))
+    it(entry, async () => {
+      const t = performance.now()
+      await go()
+      expect(performance.now() - t).toBeLessThan(BOUND_MS)
+    })
+})
+
 describe('the source and argument caps are honoured at the value given', () => {
   const two = 'function f() { return { v: 1 } }\n' + '// x\n'.repeat(400) // ~2KB
   it('vm.run: maxSourceBytes 1024 refuses 2KB; a higher cap admits it; 0 disables', async () => {

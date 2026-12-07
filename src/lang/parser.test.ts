@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'bun:test'
 import { transpile, ajs, tjs } from './index'
-import { preprocess, parse } from './parser'
+import { preprocess, parse, jsdocDescription } from './parser'
 import { createRuntime, isMonadicError } from './runtime'
 
 describe('Transpiler', () => {
@@ -1416,4 +1416,20 @@ describe('an annotated arrow after a keyword', () => {
       expect(() => tjs(src, { runTests: false })).not.toThrow()
     })
   }
+})
+
+describe('jsdocDescription is the old regex, computed in one pass', () => {
+  it('agrees with the regex it replaces on a generated corpus', () => {
+    const alpha = ['/', '*', ' ', '\n', '\t', '@', 'a', '\r', '/**']
+    let seed = 1
+    const r = (n: number) =>
+      (seed = (seed * 1103515245 + 12345) & 0x7fffffff) % n
+    for (let t = 0; t < 20000; t++) {
+      let src = r(2) ? '/**' : ''
+      const len = r(12)
+      for (let k = 0; k < len; k++) src += alpha[r(alpha.length)]
+      const want = src.match(/\/\*\*\s*\n?\s*\*?\s*([^@\n][^\n]*)/m)?.[1]
+      expect([src, jsdocDescription(src)]).toEqual([src, want])
+    }
+  })
 })
