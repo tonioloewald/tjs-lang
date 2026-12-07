@@ -15,8 +15,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > boundary, front ends, sandbox escape, toolchain) found nine high-severity defects, fourteen
 > medium and twelve low. Every one in the package is fixed here; two concern things outside it.
 > One concerned this project's own hosted endpoints, which are contained there (guest code is given no store,
-> and each endpoint's instances are capped; a per-user quota is a follow-up), and one (four npm
-> package names the docs mention, which nobody owns) is left to the owner. The high ones let an agent do work or hold memory its budgets did not charge
+> and each endpoint's instances are capped; a per-user quota is a follow-up), and which take the
+> fixes here when they are redeployed on 0.14.5. The other (four npm package names the docs
+> mention, which nobody owns) is left to the owner. The high ones let an agent do work or hold memory its budgets did not charge
 > (gigabytes for a few fuel, minutes of synchronous host work), and one let a hand-built AST
 > replace a scope's prototype. A custom atom is now host code whatever its `effects` tag, and
 > crosses the boundary as a copy both ways. **BREAKING** in several places, all towards
@@ -41,6 +42,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that is not a whole number from 0 to 1024.
 - **The battery store refuses an `embedding` that is not an array of finite numbers** (on add),
   and a query vector that is not one (on search).
+- **A value an agent hands to a capability is measured expanded**, as a serializer would build
+  it: a shared reference counts once per path. Past `membraneMaxBytes` it is refused, which ends
+  the run. A capability's input may still share references within that budget.
 - **If you serve the import-resolver worker, copy it again.** `dist/import-resolver-worker.js` is
   a file you copied into your site; this release's fixes to it (it answered other origins'
   requests, and cached unpinned modules forever) reach your users only when you copy the new
@@ -107,14 +111,22 @@ reports it.
   message) after a first pass fixed the ones a hand-written list named, so the class is now
   enumerated, and its re-review found two more: `cache` compared a stored expiry with `<` (a guest
   writes that entry itself, so the run's default store was enough, through plain `Eval`), and the
-  battery store multiplied the elements of a guest's `embedding`. Both are fixed. The class is
-  enumerated twice over. A type-checked scan lists every implicit conversion (to a string, a
-  number or a key, by any operator) of a value not proven primitive in the VM and the batteries.
-  A test puts a shared-reference value into every AST slot (generated from the AST types and the
-  atom contracts), into every capability return, and into every battery input, nested fields
-  included. Affected: every version with `pick`, `filter` or inline `agentRun`, to 0.14.4 (the
-  `$ajs` message, 0.14.0 to 0.14.4); `cache` and the battery store, every version that has them,
-  to 0.14.4.
+  battery store multiplied the elements of a guest's `embedding`. Both are fixed. A second
+  re-review found the same expansion on the way OUT: a value handed to a capability kept its
+  shared references and was charged per object, so a capability that serialized it built every
+  path (the LLM battery's request body, 0.5 GB for about 113 fuel; a model name in the hosted
+  endpoints' request URL; a host store). The outbound door now measures what it hands out
+  expanded and refuses it past `membraneMaxBytes`, as the run's result door already did, and
+  the LLM request fields and `llmPredict`'s options are typed. Three checks hold the class: a
+  type-checked scan of the implicit conversions a value not proven primitive goes through in the
+  VM and the batteries (templates, `String()`, comparison, arithmetic, bitwise and unary
+  operators, `+`, loose `==`, `in`, computed keys); a test that puts a
+  shared-reference value into every AST slot, every capability return and every battery input;
+  and a test that no capability, ours or a host's, is ever handed more than the budget expanded,
+  over every atom and every capability method the VM calls (found by parsing). Affected: every
+  version with `pick`, `filter` or inline `agentRun`, to 0.14.4 (the `$ajs` message, 0.14.0 to
+  0.14.4); `cache`, the battery store and the outbound door, every version that has them, to
+  0.14.4.
 - **A non-string key reached a scope as `__proto__`** (H3, since 0.14.0). `['__proto__']` passed
   every guard and was converted to the string: a scope's prototype replaced with guest data, a
   `const` reassigned, bytes hidden from the heap walk; combined with a regex recognised by

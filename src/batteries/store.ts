@@ -100,14 +100,10 @@ export function getStoreCapability(): StoreCapability {
 
       if (!isNumberVector(vector))
         throw new Error('The query vector must be an array of finite numbers.')
-      // a document whose embedding is not a number vector (added before 0.14.5 checked) or of
-      // another length is skipped, never compared
+      // a document whose embedding is not a number vector (added before 0.14.5 checked) is
+      // skipped, never compared; one of another length throws, as it always did
       const scoredDocs = db
-        .filter(
-          (doc) =>
-            isNumberVector(doc.embedding) &&
-            doc.embedding.length === vector.length
-        )
+        .filter((doc) => isNumberVector(doc.embedding))
         .map((doc) => ({
           doc,
           score: cosineSimilarity(vector, doc.embedding),

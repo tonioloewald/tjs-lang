@@ -28,6 +28,7 @@ import { CORE_ATOM_INPUTS } from './core-atom-inputs'
 import { batteryAtoms } from './atoms'
 import { createProcedureStore } from './procedure-store'
 import { coreAtoms } from './runtime'
+import { capabilityCalls, FILES } from './capability-calls.probe'
 import { systemClock, systemRandom } from './system-sources'
 
 const dag = (k: number) => {
@@ -37,8 +38,11 @@ const dag = (k: number) => {
 }
 const D = dag(23)
 const D20 = dag(20)
-/** Below this at k=23 a row passes without the scale check: a conversion takes ~0.5 s there. */
-const FAST_MS = 150
+/** Below this at k=23 a row passes without the scale check. It was 150 ms, and a planted
+ * `JSON.stringify` of a DAG (131 ms at k=23, 18 ms at k=20) passed under it (re-review 2, M1);
+ * a clean row is a few ms at both depths, so the ratio decides from here up. Outbound SIZE is
+ * checked by `egress-expansion.test.ts`, whose verdict does not depend on time at all. */
+const FAST_MS = 50
 
 /** Every `kind.field` of the ExprNode union, parsed (the same parse as ast-data-doors). */
 function exprNodeFields(): Array<[string, string]> {
@@ -130,7 +134,11 @@ async function timedAt(
   const t = performance.now()
   await vm.run(
     { $ajs: 2, op: 'seq', steps } as any,
-    { d },
+    {
+      d,
+      ast: { $ajs: 2, op: 'seq', steps: [] },
+      pred: { key: 'k', canonical: 'x => true', entry: 'f' },
+    },
     {
       fuel: 10_000,
       timeoutMs: 20_000,
@@ -314,28 +322,83 @@ const wideNode = () => ({
 
 /** Capabilities whose every data-bearing method returns `shape`. The clock and the random source
  * stay real: they are the host's own numbers, never data a guest wrote. */
+/** Every capability method the inbound matrix invoked (checked against the parsed call sites). */
+const returnedFrom = new Set<string>()
 function returning(shape: unknown) {
-  const give = async () => shape
+  const giving = (name: string) => async () => {
+    returnedFrom.add(name)
+    return shape
+  }
+  const give = giving('?')
+  void give
   return {
     clock: systemClock,
     random: systemRandom,
     store: {
-      get: give,
-      set: async () => {},
-      query: give,
-      queryPredicate: give,
-      vectorSearch: give,
+      get: giving('get'),
+      set: giving('set'),
+      query: giving('query'),
+      queryPredicate: giving('queryPredicate'),
+      vectorSearch: giving('vectorSearch'),
+      createCollection: giving('createCollection'),
+      vectorAdd: giving('vectorAdd'),
     },
-    procedures: { put: give, get: give, delete: give, sweep: give },
-    llm: { predict: give, embed: give },
-    agent: { run: give },
-    xml: { parse: give },
-    code: { transpile: () => shape },
-    fetch: give,
-    llmBattery: { predict: give, embed: give },
-    vector: { embed: give },
+    procedures: {
+      put: giving('put'),
+      get: giving('get'),
+      delete: giving('delete'),
+      sweep: giving('sweep'),
+    },
+    llm: { predict: giving('predict'), embed: giving('embed') },
+    agent: { run: giving('run') },
+    xml: { parse: giving('parse') },
+    code: {
+      transpile: () => {
+        returnedFrom.add('transpile')
+        return shape
+      },
+    },
+    fetch: giving('fetch'),
+    llmBattery: { predict: giving('predict'), embed: giving('embed') },
+    vector: { embed: giving('embed') },
   }
 }
+
+const TOKEN = 'proc_' + 'a'.repeat(32)
+const INBOUND_REACH: Array<[string, unknown[]]> = [
+  [
+    'agentRun (a remote agent)',
+    [{ op: 'agentRun', agentId: 'remote', input: {} }],
+  ],
+  [
+    'storeQueryWhere',
+    [
+      {
+        op: 'storeQueryWhere',
+        collection: 'k',
+        predicate: { $expr: 'ident', name: 'pred' },
+        limit: 1,
+      },
+    ],
+  ],
+  [
+    'storeProcedure',
+    [{ op: 'storeProcedure', ast: { $expr: 'ident', name: 'ast' } }],
+  ],
+  ['releaseProcedure', [{ op: 'releaseProcedure', token: TOKEN }]],
+  ['storeVectorize', [{ op: 'storeVectorize', text: 'k' }]],
+  ['storeCreateCollection', [{ op: 'storeCreateCollection', collection: 'k' }]],
+  [
+    'storeVectorAdd',
+    [
+      {
+        op: 'storeVectorAdd',
+        collection: 'k',
+        doc: { id: 'a', embedding: [1, 0] },
+      },
+    ],
+  ],
+]
 
 /** An object node whose `field` holds the run argument `d` (a shared value, as a guest holds it). */
 const holding = (field: string, rest: Record<string, unknown> = {}) => ({
@@ -366,8 +429,12 @@ describe('a shared-reference value a capability RETURNS is never expanded (re-re
     expect(ms).toBeUndefined()
   })
 
-  it('every core atom, against every data-bearing capability returning a DAG in each shape', async () => {
-    const atoms = Object.entries(coreAtoms as Record<string, any>)
+  it('every core and battery atom, against every data-bearing capability returning a DAG in each shape', async () => {
+    const vm = new AgentVM(batteryAtoms)
+    const atoms = [
+      ...Object.entries(coreAtoms as Record<string, any>),
+      ...Object.entries(batteryAtoms as Record<string, any>),
+    ]
     expect(atoms.length).toBeGreaterThan(40) // apparatus
     const slow: string[] = []
     for (const [shapeName, shapeOf] of [
@@ -375,17 +442,43 @@ describe('a shared-reference value a capability RETURNS is never expanded (re-re
       ['wide object', wide],
       ['array of wide objects', (d: unknown) => [wide(d)]],
       ['array', (d: unknown) => [d]],
-    ] as const)
+    ] as const) {
       for (const [op, atom] of atoms) {
         if (op === 'seq') continue
-        const ms = await expands((d) => ({
-          steps: [{ op, ...inputsOf(atom) }],
-          caps: returning((shapeOf as (d: unknown) => unknown)(d)),
-        }))
+        const ms = await expands(
+          (d) => ({
+            steps: [{ op, ...inputsOf(atom) }],
+            caps: returning((shapeOf as (d: unknown) => unknown)(d)),
+          }),
+          vm
+        )
         if (ms !== undefined) slow.push(`${op} (${shapeName}): ${ms} ms`)
       }
+      // programs that reach the methods no generic step reaches (a remote agent, a predicate
+      // query, the procedure store's put and delete)
+      for (const [label, steps] of INBOUND_REACH) {
+        const ms = await expands(
+          (d) => ({
+            steps,
+            caps: returning((shapeOf as (d: unknown) => unknown)(d)),
+          }),
+          vm
+        )
+        if (ms !== undefined) slow.push(`${label} (${shapeName}): ${ms} ms`)
+      }
+    }
     expect(slow).toEqual([])
   }, 300_000)
+
+  it('the matrix invoked every capability method the VM calls (parsed from its call sites)', () => {
+    const called = new Set(
+      FILES.filter((f) => !f.startsWith('atoms/browser'))
+        .flatMap((f) => capabilityCalls(f))
+        .map((c) => c.key.split('.').pop()!)
+    )
+    expect(called.size).toBeGreaterThan(10) // apparatus
+    expect([...called].filter((m) => !returnedFrom.has(m))).toEqual([])
+  })
 })
 
 describe('a shared-reference value in any battery input is never expanded', () => {

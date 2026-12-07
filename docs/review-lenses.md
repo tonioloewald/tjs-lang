@@ -267,8 +267,12 @@ What closed them was an enumeration the code cannot drift from, and the first at
 shows how to get it wrong. The string-conversion scan enumerated a SYNTAX (`String()` and
 templates), and the re-review found `cache` comparing a stored value with `<`: the same host
 operation (ToPrimitive) by another operator. **Enumerate by the host operation, not by one way of
-writing it.** The scan now covers every implicit conversion, by any operator
-(`implicit-conversions.test.ts`), with its files found by readdir. **A static scan sees declared
+writing it.** The scan now covers the implicit conversions in every operator form it lists
+(`implicit-conversions.test.ts`), with its files found by readdir. **And enumerate every
+DIRECTION a value crosses**: the second re-review found the same expansion on the way out, where
+the outbound copy kept shared references and a capability serialized them. One measure at the
+one door closed it (`expandedBytes`), and its test's verdict is SIZE, because a time-only verdict
+passed a fast 125 MB serialization (`egress-expansion.test.ts`). **A static scan sees declared
 types, and guest data does not honour them** (the battery store's `embedding: number[]`), so it
 needs a runtime twin that puts hostile values where guest data actually ARRIVES: every AST slot,
 every capability return, every input of every capability we ship (`dag-slots.test.ts`). And a

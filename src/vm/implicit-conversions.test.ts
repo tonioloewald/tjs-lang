@@ -325,7 +325,12 @@ export function planted() {
 }
 `
     )
-    const forms = scan(['planted.ts'], dir).map((k) => k.split(' › ')[2])
+    let forms: string[]
+    try {
+      forms = scan(['planted.ts'], dir).map((k) => k.split(' › ')[2])
+    } finally {
+      require('fs').rmSync(dir, { recursive: true, force: true })
+    }
     expect(forms.sort()).toEqual(
       [
         'String()',

@@ -31,6 +31,11 @@ export function createLlmCapability(apiKeys) {
 
       let endpoint, headers, body
 
+      const model0 =
+        __tjs_rt.TypeOf(options.model) === 'string' && options.model.length <= 200
+          ? options.model
+          : undefined
+
       if (__tjs.toBool(apiKeys.openai)) {
         endpoint = 'https://api.openai.com/v1/chat/completions'
         headers = {
@@ -38,7 +43,7 @@ export function createLlmCapability(apiKeys) {
           'Content-Type': 'application/json'
         }
         body = {
-          model: __tjs_lt(options.model)?__tjs_lv:('gpt-4o-mini'),
+          model: __tjs_lt(model0)?__tjs_lv:('gpt-4o-mini'),
           messages: [{ role: 'user', content: prompt }],
           max_tokens: __tjs_lt(options.maxTokens)?__tjs_lv:(1000)
         }
@@ -50,12 +55,12 @@ export function createLlmCapability(apiKeys) {
           'Content-Type': 'application/json'
         }
         body = {
-          model: __tjs_lt(options.model)?__tjs_lv:('claude-3-haiku-20240307'),
+          model: __tjs_lt(model0)?__tjs_lv:('claude-3-haiku-20240307'),
           max_tokens: __tjs_lt(options.maxTokens)?__tjs_lv:(1000),
           messages: [{ role: 'user', content: prompt }]
         }
       } else if (__tjs.toBool(apiKeys.gemini)) {
-        const model = __tjs_lt(options.model)?__tjs_lv:('gemini-2.5-flash-lite')
+        const model = encodeURIComponent(__tjs_lt(model0)?__tjs_lv:('gemini-2.5-flash-lite'))
         endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKeys.gemini}`
         headers = { 'Content-Type': 'application/json' }
         body = {
@@ -68,7 +73,7 @@ export function createLlmCapability(apiKeys) {
           'Content-Type': 'application/json'
         }
         body = {
-          model: __tjs_lt(options.model)?__tjs_lv:('deepseek-chat'),
+          model: __tjs_lt(model0)?__tjs_lv:('deepseek-chat'),
           messages: [{ role: 'user', content: prompt }],
           max_tokens: __tjs_lt(options.maxTokens)?__tjs_lv:(1000)
         }

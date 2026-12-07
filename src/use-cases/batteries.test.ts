@@ -4,6 +4,7 @@ import { AgentVM } from '../vm'
 import { s } from 'tosijs-schema'
 import { createBatteries } from '../batteries'
 import {
+  storeVectorAdd,
   storeVectorize,
   storeSearch,
   llmPredictBattery,
@@ -269,5 +270,36 @@ describe('each batteries object is its own (0.14.5 pre-release review M-B)', () 
     const b = createBatteries()
     await a.store.set('secret', 'tenant a')
     expect(await b.store.get('secret')).toBeUndefined()
+  })
+})
+
+describe("storeVectorAdd's contract checks the embedding (0.14.5 re-review 2)", () => {
+  it("a host's own vector store never receives a non-number embedding", async () => {
+    let received = 0
+    const store = {
+      get: async () => undefined,
+      set: async () => {},
+      vectorAdd: async () => {
+        received++
+      },
+    }
+    const vm = new AgentVM({ storeVectorAdd } as any)
+    const r = await vm.run(
+      {
+        $ajs: 2,
+        op: 'seq',
+        steps: [
+          {
+            op: 'storeVectorAdd',
+            collection: 'c',
+            doc: { $expr: 'ident', name: 'doc' },
+          },
+        ],
+      } as any,
+      { doc: { id: 'a', embedding: [1, 'x'] } },
+      { fuel: 1000, capabilities: { store } }
+    )
+    expect(received).toBe(0)
+    expect(String(r.error?.message)).toMatch(/array of finite numbers/)
   })
 })

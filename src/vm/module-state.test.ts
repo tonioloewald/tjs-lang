@@ -27,6 +27,7 @@ const WEAK =
 
 const ALLOWED: Record<string, string> = {
   'admission.ts › RUN_OPTION_KINDS': TABLE,
+  'runtime.ts › LLM_OPTION_TYPES': TABLE,
   'batteries/index.ts › localModels':
     "the local model server's audit (the host's models), built once; never guest data",
   'batteries/index.ts › llm':

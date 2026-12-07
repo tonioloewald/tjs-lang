@@ -1105,6 +1105,59 @@ function inlineCost(x: unknown): number {
   return -1
 }
 
+/**
+ * The bytes a value comes to EXPANDED, as a host's serializer would build it: every shared
+ * reference counted once per path, a back-reference (a cycle) once, keys and primitives at the
+ * membrane's own costs. Linear in the distinct objects (each is sized once, bottom-up), and stops
+ * at `limit` (returns Infinity past it). Run on the membrane's COPY, which is plain data the walk
+ * built, so reading it runs no host code.
+ *
+ * The outbound copy keeps shared references and charges each distinct object once, so a guest DAG
+ * (`d = [d, d]`, k levels) crossed for a few fuel, and a capability that serialized it (the LLM
+ * battery's request body, a host store, a documented fetch example) built 2^k copies: a 0.5 GB
+ * body for ~113 fuel (0.14.5 re-review 2, X1). The run's RESULT door already bounded the expanded
+ * tree for this reason; the outbound door now does too.
+ * @internal
+ */
+export function expandedBytes(value: unknown, limit: number): number {
+  const top = inlineCost(value)
+  if (top >= 0) return top
+  const size = new Map<object, number>()
+  const onPath = new Set<object>()
+  const stack: Array<[object, boolean]> = [[value as object, false]]
+  while (stack.length) {
+    const [v, done] = stack.pop()!
+    if (done) {
+      onPath.delete(v)
+      let n = 16
+      for (const k of Object.keys(v)) {
+        const x = (v as any)[k]
+        n += IS_ARRAY(v) ? 0 : k.length * 2 + 8
+        const c = inlineCost(x)
+        // an unsized object child is an ancestor (a cycle): one pointer
+        n += c >= 0 ? c : size.get(x as object) ?? 8
+        if (n > limit) return Infinity
+      }
+      size.set(v, n)
+      continue
+    }
+    if (size.has(v)) continue
+    onPath.add(v)
+    stack.push([v, true])
+    for (const k of Object.keys(v)) {
+      const x = (v as any)[k]
+      if (
+        x !== null &&
+        typeof x === 'object' &&
+        !size.has(x as object) &&
+        !onPath.has(x as object)
+      )
+        stack.push([x as object, false])
+    }
+  }
+  return size.get(value as object)!
+}
+
 /** A queued value, and where its copy goes: `parent[key]` on a copy the membrane built. */
 type Slot = { v: any; depth: number; parent: object; key: string | number }
 
@@ -4238,6 +4291,14 @@ export function admitResponseFormat(format: any, op: string): any {
     )
   )
     refuse('json_schema takes name, strict, description and schema')
+  // typed, not only named: an untyped field carried any guest value to the server, and the
+  // request body serialized it (0.14.5 re-review 2, X1)
+  if (js.name !== undefined && typeof js.name !== 'string')
+    refuse('json_schema.name must be a string')
+  if (js.description !== undefined && typeof js.description !== 'string')
+    refuse('json_schema.description must be a string')
+  if (js.strict !== undefined && typeof js.strict !== 'boolean')
+    refuse('json_schema.strict must be a boolean')
   admitGuestSchema(js.schema, op)
   return format
 }
@@ -4274,6 +4335,11 @@ export function admitTools(tools: any, op: string): any {
       )
     )
       refuse('a tool function takes name, description, parameters and strict')
+    // typed, not only named (0.14.5 re-review 2, X1)
+    if (fn.description !== undefined && typeof fn.description !== 'string')
+      refuse("a tool's description must be a string")
+    if (fn.strict !== undefined && typeof fn.strict !== 'boolean')
+      refuse("a tool's strict must be a boolean")
     if (fn.parameters !== undefined) admitGuestSchema(fn.parameters, op)
   }
   return tools
@@ -4293,6 +4359,23 @@ const LLM_OPTION_KEYS = new Set([
   'responseFormat',
   'tools',
 ])
+
+/** What each scalar option must be: a provider puts `model` in a URL and the rest in a body
+ * (0.14.5 re-review 2, X1: `model` was any guest value). */
+const LLM_OPTION_TYPES: Record<string, (v: unknown) => boolean> = {
+  model: (v) => typeof v === 'string',
+  temperature: (v) => typeof v === 'number' && Number.isFinite(v),
+  topP: (v) => typeof v === 'number' && Number.isFinite(v),
+  top_p: (v) => typeof v === 'number' && Number.isFinite(v),
+  maxTokens: (v) => Number.isInteger(v),
+  max_tokens: (v) => Number.isInteger(v),
+  seed: (v) => Number.isInteger(v),
+  stop: (v) =>
+    typeof v === 'string' ||
+    (Array.isArray(v) &&
+      v.length <= 16 &&
+      v.every((x) => typeof x === 'string')),
+}
 
 /** A VM-implemented method: the string methods over the VM's regex engine, or Schema's. */
 function vmMethod(
@@ -6011,6 +6094,18 @@ export function egressValue(
   if (!crossed.ok) {
     walked = crossed.walked
     return bill(new AgentError(`'${op}': ${boundReason(crossed, boundBy)}`, op))
+  }
+  // Measured as the capability will see it: expanded. The copy keeps shared references, and a
+  // host that serializes it builds one copy per PATH (see `expandedBytes`; re-review 2, X1).
+  if (expandedBytes(crossed.value, cap) > cap) {
+    walked = crossed.bytes ?? walked
+    return bill(
+      new AgentError(
+        `'${op}': ${subject} shares references that expand past the ${cap}-byte membrane budget ` +
+          `(a capability that serializes it would build every copy); send the data, not references to it`,
+        op
+      )
+    )
   }
   return crossed.value
 }
@@ -8876,6 +8971,12 @@ export const llmPredict = defineAtom(
             )}' is not available in AsyncJS (allowed: ${[
               ...LLM_OPTION_KEYS,
             ].join(', ')})`,
+            'llmPredict'
+          )
+      for (const [k, ok] of Object.entries(LLM_OPTION_TYPES))
+        if (resolved[k] !== undefined && !ok(resolved[k]))
+          throw new AgentError(
+            `llmPredict option '${k}' has the wrong type`,
             'llmPredict'
           )
       admitResponseFormat(resolved.responseFormat, 'llmPredict')

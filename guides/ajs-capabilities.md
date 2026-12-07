@@ -845,9 +845,14 @@ function createFetchCapability({
     if (!allowedHosts.includes(target.host)) throw new Error(`Host not allowed: ${target.host}`)
     if (init.responseType === 'dataUrl') throw new Error('responseType dataUrl is not supported')
 
+    const method = init.method ?? 'GET'
+    // a GET or HEAD carries no body: refuse one before doing any work on it
+    if ((method === 'GET' || method === 'HEAD') && init.body !== undefined)
+      throw new Error(`A ${method} request takes no body`)
     const request = {
-      method: init.method ?? 'GET',
+      method,
       headers: init.headers, // includes X-Agent-Depth
+      // at most membraneMaxBytes once serialized: the VM measures what it hands out expanded
       body: init.body === undefined || typeof init.body === 'string' ? init.body : JSON.stringify(init.body),
       redirect: 'manual',
       credentials: 'omit',

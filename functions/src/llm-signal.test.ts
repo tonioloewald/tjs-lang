@@ -37,3 +37,29 @@ describe('createLlmCapability', () => {
     ).toBe('ok')
   })
 })
+
+describe('the model option is a short string or ignored (0.14.5 re-review 2, X1)', () => {
+  // agent code chose `options.model`, and it went into a URL (Gemini) and a body
+  for (const [provider, keys] of [
+    ['openai', { openai: 'k' }],
+    ['gemini', { gemini: 'k' }],
+  ] as const)
+    it(`${provider}: a non-string model is ignored, never serialized`, async () => {
+      let url = ''
+      let body = ''
+      globalThis.fetch = (async (u: string, init: any) => {
+        url = u
+        body = init.body
+        return new Response(
+          JSON.stringify({
+            choices: [{ message: { content: 'ok' } }],
+            candidates: [{ content: { parts: [{ text: 'ok' }] } }],
+          })
+        )
+      }) as any
+      const d: any = ['x', 'y']
+      await createLlmCapability(keys as any).predict('hi', { model: d })
+      expect(url + body).not.toContain('x,y')
+      expect(url.length + body.length).toBeLessThan(2000)
+    })
+})
