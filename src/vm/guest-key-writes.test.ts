@@ -33,6 +33,8 @@ const ALLOWED: Record<string, string> = {
     "`op` is this atom's registered name, fixed when the HOST defined it",
   'vm.ts › chooseCoreAtoms › Object.fromEntries':
     "keys are coreAtoms' own names (filtered from Object.entries(coreAtoms)); the VM's constructor, never a guest",
+  'string-methods.ts › lastIndexOf › fail[i]':
+    "`i` is the function's own loop counter (1 to the pattern length) into the Int32Array it allocated; never a guest key",
   'vm.ts › chooseCoreAtoms › kept[op]':
     '`op` is a name the HOST listed in `coreAtoms`, refused unless it is an own property of coreAtoms (so never __proto__ or toString)',
   'admission.ts › admitRunOptions › out[name]':

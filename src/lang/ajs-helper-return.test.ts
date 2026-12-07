@@ -64,3 +64,36 @@ describe('what is not checked (the other direction)', () => {
     ).toEqual({ result: { a: 5 } })
   })
 })
+
+describe("a helper's declared result is compiled once, however many returns it has", () => {
+  it('the AST grows with the source, not with returns × schema', () => {
+    const size = (k: number) => {
+      const type =
+        '{ ' + Array.from({ length: k }, (_, i) => `k${i}: 0`).join(', ') + ' }'
+      const src = `function h(x: 0): ${type} {\n${'  return 1\n'.repeat(
+        k * 2
+      )}}\nfunction g() { const r = h(1)\n return { r } }`
+      return { src: src.length, ast: JSON.stringify(transpile(src).ast).length }
+    }
+    const small = size(25)
+    const large = size(100)
+    // Source ×4; the AST was ×14 (returns × schema). Linear now: about ×5.
+    expect(large.ast / small.ast).toBeLessThan(8)
+    expect(large.ast).toBeLessThan(large.src * 60)
+  })
+
+  it('still refuses a return that does not match', async () => {
+    const { ast } = transpile(`function h(x: 0): { n: 0 } {
+  if (x > 1) { return { n: 'no' } }
+  return { n: x }
+}
+function g(input: { x: 0 }) { const r = h(input.x)
+ return { r } }`)
+    const ok = await new AgentVM().run(ast, { input: { x: 1 } })
+    expect(ok.result).toEqual({ r: { n: 1 } })
+    const bad = await new AgentVM().run(ast, { input: { x: 2 } })
+    expect(String(bad.error?.message)).toMatch(
+      /does not match its declared result/
+    )
+  })
+})

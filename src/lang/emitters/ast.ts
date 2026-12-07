@@ -1476,6 +1476,22 @@ function helperReturnCheck(
   return { name, schema }
 }
 
+/** The hidden constant a helper's declared-result schema is bound to, once per helper. */
+const HELPER_SCHEMA = '__helperSchema__'
+
+/** `const __helperSchema__ = <schema>`, compiled from generated source (the schema is JSON). */
+function helperSchemaBinding(
+  schema: unknown,
+  ctx: TransformContext
+): BaseNode[] {
+  const decl = parseJS(`const ${HELPER_SCHEMA} = ${JSON.stringify(schema)}`, {
+    ecmaVersion: 'latest',
+  }) as any
+  const steps = transformStatement(decl.body[0], ctx)
+  ctx.locals.set(HELPER_SCHEMA, { kind: 'any' })
+  return steps ? (Array.isArray(steps) ? steps : [steps]) : []
+}
+
 function checkedHelperReturn(
   stmt: ReturnStatement,
   ctx: TransformContext,
@@ -1498,12 +1514,10 @@ function checkedHelperReturn(
       } as BaseNode)
   } else steps.push({ op: 'varSet', key: RESULT, value: {} } as BaseNode)
   ctx.locals.set(RESULT, { kind: 'any' })
-  // The check is compiled from generated source: only the schema (JSON) and the helper's name
-  // (an identifier) are spliced in, never user text.
+  // The check is compiled from generated source: only the helper's name (an identifier) is
+  // spliced in, never user text; the schema is the constant bound at the helper's entry.
   const guard = parseJS(
-    `if (!Schema.isValid(${RESULT}, ${JSON.stringify(
-      check.schema
-    )})) { Error(${JSON.stringify(
+    `if (!Schema.isValid(${RESULT}, ${HELPER_SCHEMA})) { Error(${JSON.stringify(
       `helper ${check.name} returned a value that does not match its declared result`
     )}) }`,
     { ecmaVersion: 'latest' }
@@ -2068,7 +2082,14 @@ function ensureHelperTransformed(
       helperReturnTypes: ctx.helperReturnTypes,
       returnCheck: helperReturnCheck(name, fn, ctx),
     }
+    // The declared result's schema is bound ONCE, at the helper's entry, and every return's
+    // check names it: emitted at each return, the AST grew as returns × schema, so 8 KB of
+    // source made a 146 MB AST before any budget (0.14.4 security review).
+    const schemaSteps = helperCtx.returnCheck
+      ? helperSchemaBinding(helperCtx.returnCheck.schema, helperCtx)
+      : []
     const bodySteps = [
+      ...schemaSteps,
       ...hoistedVars(fn.body, new Set(paramNames), helperCtx),
       ...transformBlock(fn.body, helperCtx),
     ]
