@@ -1492,6 +1492,14 @@ function readOwnData(
  * reach messages; this is the one way they are quoted.
  */
 export function quoted(x: unknown): string {
+  // A primitive only: String() of an object is the expansion this exists to prevent (an array
+  // prints every element, recursively, and a shared one per path; 0.14.5 pre-release review B1).
+  if (x !== null && (typeof x === 'object' || typeof x === 'function'))
+    return Array.isArray(x)
+      ? '<an array>'
+      : typeof x === 'function'
+      ? '<a function>'
+      : '<an object>'
   const t = typeof x === 'string' ? x : String(x)
   return t.length > 80 ? `${t.slice(0, 80)}… (${t.length} characters)` : t
 }
@@ -1998,7 +2006,9 @@ export function resolveValue(val: any, ctx: RuntimeContext): any {
   // Inside an atom whose inputs the VM already resolved: everything is a value now.
   if (ctx.inputsResolved) return val
   if (val && typeof val === 'object' && val.$kind === 'arg') {
-    return argValue(ctx, String(val.path))
+    // a string, checked before it is used: String() of a shared-reference array expanded it per
+    // path (0.14.5 pre-release review B1; varsImport reaches here too)
+    return argValue(ctx, astName(val.path, "An argument's path"))
   }
   // Expression nodes - evaluate directly
   if (val && typeof val === 'object' && val.$expr) {
@@ -4009,7 +4019,7 @@ export function admitResponseFormat(format: any, op: string): any {
   }
   if (format.type === 'text' || format.type === 'json_object') {
     if (keys.some((k) => k !== 'type'))
-      refuse(`a '${format.type}' format takes no other keys`)
+      refuse(`a '${quoted(format.type)}' format takes no other keys`)
     return format
   }
   if (
@@ -5416,7 +5426,7 @@ function evaluateCallable(node: ExprNode, ctx: RuntimeContext): any {
           typeof intrinsicMethod(obj, prop) === 'function')
       )
         throw new AgentError(
-          `'${String(
+          `'${quoted(
             prop
           )}' is a method: call it — a method is not a value in AsyncJS`,
           'expr.member'
@@ -5425,6 +5435,9 @@ function evaluateCallable(node: ExprNode, ctx: RuntimeContext): any {
     }
 
     case 'binary': {
+      // a string, checked before anything quotes it (the label below was built from whatever
+      // the AST held; 0.14.5 pre-release review B1)
+      astName(node.op, 'An operator')
       if (node.op === '+') return evaluateSum(node, ctx)
       const left = evaluateExpr(node.left, ctx)
       const right = evaluateExpr(node.right, ctx)
@@ -5469,6 +5482,7 @@ function evaluateCallable(node: ExprNode, ctx: RuntimeContext): any {
     }
 
     case 'unary': {
+      astName(node.op, 'An operator')
       const arg = evaluateExpr(node.argument, ctx)
       if (node.op === '-' || node.op === '+')
         primitiveOperand(arg, `unary '${node.op}'`, 'expr.unary')
@@ -5487,6 +5501,7 @@ function evaluateCallable(node: ExprNode, ctx: RuntimeContext): any {
     }
 
     case 'logical': {
+      astName(node.op, 'An operator')
       // Short-circuit evaluation
       const left = evaluateExpr(node.left, ctx)
       if (node.op === '&&') {
@@ -7172,11 +7187,16 @@ export const varsExport = defineAtom(
     const result: Record<string, any> = {}
     if (Array.isArray(keys)) {
       for (const key of keys) {
+        astName(key, "varsExport's key")
         setGuestKey(result, key, resolveName(key, ctx))
       }
     } else {
       for (const [alias, path] of Object.entries(keys)) {
-        setGuestKey(result, alias, resolveName(String(path), ctx))
+        setGuestKey(
+          result,
+          alias,
+          resolveName(astName(path, "varsExport's path"), ctx)
+        )
       }
     }
     return result
@@ -9150,6 +9170,18 @@ export const cache = defineAtom(
   }),
   s.any,
   async ({ key, steps, ttlMs }, ctx) => {
+    // a number or absent: `now + ttlMs` with an array CONCATENATED its string form, expanded per
+    // path for a shared one (0.14.5 pre-release review B1, found by dag-slots.test.ts)
+    // (resolved first: cache resolves its own inputs, and a variable ttlMs arrived as a node)
+    const ttl = resolveValue(ttlMs, ctx)
+    if (
+      ttl !== undefined &&
+      (typeof ttl !== 'number' || !Number.isFinite(ttl) || ttl < 0)
+    )
+      throw new AgentError(
+        'cache: ttlMs must be a non-negative number',
+        'cache'
+      )
     const store = storeOf(ctx)
     if (!store) throw new Error("Capability 'store' missing for caching")
 
@@ -9201,7 +9233,7 @@ export const cache = defineAtom(
     if (ctx.error) return undefined
 
     // Store with TTL
-    const expiry = cacheNow(ctx) + (ttlMs ?? 24 * 3600 * 1000)
+    const expiry = cacheNow(ctx) + (ttl ?? 24 * 3600 * 1000)
 
     if ((ctx.fuel.current -= 5) <= 0) throw new Error('Out of Fuel')
     // Through the outbound membrane: the store receives a copy, paid for (`egressValue`).
@@ -9247,8 +9279,8 @@ export const random = defineAtom(
     const mx = resolveValue(max, ctx) ?? 1
     if (f !== 'float' && f !== 'integer' && f !== 'base36')
       throw new Error(
-        `random: format must be 'float', 'integer' or 'base36', got ${JSON.stringify(
-          String(f).slice(0, 40)
+        `random: format must be 'float', 'integer' or 'base36', got ${quoted(
+          f
         )}`
       )
     if (typeof mn !== 'number' || typeof mx !== 'number')

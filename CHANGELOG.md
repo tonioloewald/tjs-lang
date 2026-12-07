@@ -67,9 +67,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A shared-reference value was expanded at string and key sinks before any charge** (H2). A
   guest DAG (`d = [d, d]`, k levels) is k objects and 2^k paths: as `pick`'s key, as `filter`'s
   example, or in any of a dozen string-typed fields of an AST built for `agentRun`, it was
-  converted per path (130 MB for 12 fuel at depth 21, doubling per level). Names and keys are
-  strings or refused, an example converts within the schema node cap, and messages print only
-  primitives. Affected: every version with `pick`, `filter` or inline `agentRun`, to 0.14.4 (the
+  converted per path (130 MB for 12 fuel at depth 21, doubling per level). Every AST slot that
+  is used as a name, a key or an operator is a string or refused, an example converts within the
+  schema node cap, and messages quote only primitives. The pre-release review found five more such
+  sinks (an operator, an argument path, `varsImport` and `varsExport` names, `random`'s format
+  message) after a first pass fixed the ones a hand-written list named, so the class is now
+  enumerated: a test puts a shared-reference value into every slot, generated from the AST types
+  and the atom contracts, and a type-checked scan lists every string conversion in the VM. Affected: every version with `pick`, `filter` or inline `agentRun`, to 0.14.4 (the
   `$ajs` message, 0.14.0 to 0.14.4).
 - **A non-string key reached a scope as `__proto__`** (H3, since 0.14.0). `['__proto__']` passed
   every guard and was converted to the string: a scope's prototype replaced with guest data, a

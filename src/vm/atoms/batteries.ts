@@ -9,6 +9,7 @@ import {
   policyList,
   reduceThrown,
   searchCount,
+  quoted,
 } from '../runtime'
 
 // --- Interfaces ---
@@ -357,7 +358,7 @@ function admitLlmUser(user: unknown, ctx: any): string | any[] {
           return { type: 'image_url', image_url: { url: admittedUrl } }
         }
         return refuse(
-          `a content part of type '${String(p.type)}' is not supported`
+          `a content part of type '${quoted(p.type)}' is not supported`
         )
       }),
     }
