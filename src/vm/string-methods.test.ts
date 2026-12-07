@@ -5,6 +5,8 @@
 import { describe, it, expect } from 'bun:test'
 import { compileRegex, threadBytes } from './regex'
 import * as vm from './string-methods'
+import { transpile } from '../lang/index'
+import { AgentVM } from './ast'
 
 const meter = () => {
   const m = {
@@ -201,5 +203,65 @@ describe('charged before built (rc.2 eighth re-review B1, M4)', () => {
     ).toThrow('refused')
     // steps are charged once per substitution plus the template parse; refused well before 1000
     expect(subsBuilt).toBeLessThan(300)
+  })
+})
+
+describe('lastIndexOf is linear, charged per step, and agrees with JavaScript', () => {
+  const meters = () => ({ alloc: () => {}, steps: () => {} })
+
+  it('agrees with String.prototype.lastIndexOf on a generated corpus', () => {
+    let seed = 7
+    const rand = (n: number) => {
+      seed = (seed * 1103515245 + 12345) & 0x7fffffff
+      return seed % n
+    }
+    const word = (len: number) =>
+      Array.from({ length: len }, () => 'ab'[rand(2)]).join('')
+    const froms = [
+      undefined,
+      NaN,
+      -1,
+      -0,
+      0,
+      0.5,
+      2.9,
+      5,
+      1e9,
+      Infinity,
+      -Infinity,
+    ]
+    let checked = 0
+    for (let t = 0; t < 3000; t++) {
+      const s = word(rand(14))
+      const p = word(rand(5))
+      const from = rand(3) === 0 ? rand(16) : froms[rand(froms.length)]
+      expect([s, p, from, vm.lastIndexOf(s, p, from, meters())]).toEqual([
+        s,
+        p,
+        from,
+        s.lastIndexOf(p, from as any),
+      ])
+      checked++
+    }
+    expect(checked).toBe(3000)
+  })
+
+  it('the quadratic shape is linear on the VM, and paid for', async () => {
+    // 'ab'.repeat(n) searched backwards for 'ab'.repeat(n/2 - 1) + 'ba': O(n²) in both engines.
+    const ast = transpile(`function f(input: { n: 0 }) {
+  const t = 'ab'.repeat(input.n)
+  const p = 'ab'.repeat(input.n / 2 - 1) + 'ba'
+  const r = t.lastIndexOf(p)
+  return { r }
+}`).ast
+    const t0 = performance.now()
+    const r = await new AgentVM().run(
+      ast,
+      { input: { n: 400_000 } },
+      { fuel: 10_000, timeoutMs: 5000 }
+    )
+    expect(r.result).toEqual({ r: -1 })
+    // Measured: about 1.2 s per call natively at this size; linear, a few ms.
+    expect(performance.now() - t0).toBeLessThan(1000)
   })
 })

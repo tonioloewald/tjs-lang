@@ -447,3 +447,56 @@ export function split(
   push(s.slice(p))
   return out
 }
+
+/**
+ * `s.lastIndexOf(p, from)` as JavaScript computes it, in O(|s| + |p|): a KMP search over the
+ * reversed pattern, scanning backwards from the last start `from` allows. Both engines search
+ * backwards naively, O(|s|·|p|), and the VM priced the call as a constant, so one call ran for
+ * tens of seconds past the run's deadline (0.14.4 security review). Every step is charged as
+ * the scan goes, in slices, so a call is refused before it runs long.
+ */
+export function lastIndexOf(
+  s: string,
+  p: string,
+  from: number | undefined,
+  m: Meters
+): number {
+  const n = s.length
+  const k = p.length
+  // ToIntegerOrInfinity, with NaN (and an absent position) as +Infinity
+  const pos =
+    from === undefined || Number.isNaN(from) ? Infinity : Math.trunc(from)
+  const start = Math.min(Math.max(pos, 0), n)
+  if (k === 0) return start
+  const last = Math.min(start, n - k)
+  if (last < 0) return -1
+  // The failure table of the reversed pattern: rp[j] = p[k - 1 - j].
+  m.alloc(k * 4 + 16)
+  m.steps(k)
+  const fail = new Int32Array(k)
+  for (let i = 1, j = 0; i < k; i++) {
+    const c = p.charCodeAt(k - 1 - i)
+    while (j > 0 && c !== p.charCodeAt(k - 1 - j)) j = fail[j - 1]
+    if (c === p.charCodeAt(k - 1 - j)) j++
+    fail[i] = j
+  }
+  let steps = 0
+  for (let i = last + k - 1, j = 0; i >= 0; i--) {
+    const c = s.charCodeAt(i)
+    while (j > 0 && c !== p.charCodeAt(k - 1 - j)) {
+      j = fail[j - 1]
+      steps++
+    }
+    if (c === p.charCodeAt(k - 1 - j)) j++
+    if (j === k) {
+      m.steps(steps + 1)
+      return i
+    }
+    if (++steps >= 4096) {
+      m.steps(steps)
+      steps = 0
+    }
+  }
+  m.steps(steps)
+  return -1
+}

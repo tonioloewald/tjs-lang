@@ -2726,7 +2726,8 @@ const SIGS: Record<string, Record<string, Sig>> = {
     startsWith: NONE_SIG('str', 'num?'),
     includes: NONE_SIG('str', 'num?'),
     indexOf: NONE_SIG('str', 'num?'),
-    lastIndexOf: NONE_SIG('str', 'num?'),
+    // VM-implemented and charged per step: the engines' own is O(|s|·|p|)
+    lastIndexOf: { args: ['str', 'num?'], bound: 'vm' },
     localeCompare: NONE_SIG('str'),
     // NFKD expands one code point to as many as 18 (U+FDFA)
     normalize: { args: ['str?'], bound: (r) => 18 * r.length * 2 + 64 },
@@ -3946,6 +3947,8 @@ function vmStringMethod(
         return stringMethods.search(s, args[0], meters)
       case 'split':
         return stringMethods.split(s, args[0], args[1], meters)
+      case 'lastIndexOf':
+        return stringMethods.lastIndexOf(s, args[0], args[1], meters)
     }
   } catch (e: any) {
     if (e instanceof RegexError || e instanceof TypeError)
