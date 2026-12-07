@@ -8,6 +8,7 @@ import {
   admitFetchUrl,
   policyList,
   reduceThrown,
+  searchCount,
 } from '../runtime'
 
 // --- Interfaces ---
@@ -125,7 +126,8 @@ export const storeSearch = defineAtom(
   s.object({
     collection: s.string,
     queryVector: s.array(s.number),
-    k: s.number.optional,
+    // at least one result: a negative k inverted a top-k slice into the whole collection
+    k: (s as any).integer.min(1).optional,
     filter: s.record(s.any).optional,
   }),
   s.array(s.any),
@@ -150,7 +152,7 @@ export const storeSearch = defineAtom(
   },
   {
     docs: 'Search vector store',
-    cost: (input, ctx) => 5 + (resolveValue(input.k, ctx) ?? 5),
+    cost: (input) => 5 + searchCount(input.k),
   }
 )
 

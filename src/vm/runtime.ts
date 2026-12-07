@@ -6087,13 +6087,23 @@ export function defineAtom<I extends Record<string, any>, O = any>(
           (fnInputMemo ??= atom.resolveInputs
             ? withoutControlKeys(resolvedInput)
             : inputData)
+        // The context a cost or timeout FUNCTION sees: the one the body sees, marked as holding
+        // resolved inputs, so `resolveValue` on them is the identity. Given the original, a cost
+        // function written like the body (`resolveValue(input.k, ctx)`) resolved guest DATA a
+        // second time, and `{ $expr: 'ident', name: 'secret' }` was evaluated (rc.2 B5's class,
+        // reopened here; 0.14.4 security review M9). Built only when a function asks for it.
+        let fnCtxMemo: RuntimeContext | undefined
+        const fnCtx = () =>
+          (fnCtxMemo ??= atom.resolveInputs ? inputsResolvedContext(ctx) : ctx)
         const overrideCost = ctx.costOverrides?.[op]
         const baseCost = overrideCost !== undefined ? overrideCost : cost
         // Through `checkedCost`, at the one place every charge happens: a negative cost MINTED
         // fuel (a -400 override gave fuelUsed -398 at fuel 1), and a NaN one poisoned the
         // meter. Checked here because a function cost only exists at call time.
         const currentCost = checkedCost(
-          typeof baseCost === 'function' ? baseCost(fnInput(), ctx) : baseCost,
+          typeof baseCost === 'function'
+            ? baseCost(fnInput(), fnCtx())
+            : baseCost,
           op
         )
         if ((ctx.fuel.current -= currentCost) <= 0) {
@@ -6114,7 +6124,7 @@ export function defineAtom<I extends Record<string, any>, O = any>(
         // rather than read as `NaN > 0` — false, which silently disabled the timeout.
         const armedTimeout = timerMs(
           typeof baseTimeout === 'function'
-            ? baseTimeout(fnInput(), ctx)
+            ? baseTimeout(fnInput(), fnCtx())
             : baseTimeout
         )
         let timer: any
@@ -8086,7 +8096,8 @@ export const vectorSearch = defineAtom(
   s.object({
     collection: s.string.optional,
     vector: s.array(s.number),
-    k: s.number.optional,
+    // at least one result: a negative k inverted a top-k slice into the whole collection
+    k: (s as any).integer.min(1).optional,
   }),
   s.array(s.any),
   async ({ collection, vector, k }, ctx) =>
@@ -8097,9 +8108,19 @@ export const vectorSearch = defineAtom(
     ) ?? [],
   {
     docs: 'Vector Search',
-    cost: (input, ctx) => 5 + (resolveValue(input.k, ctx) ?? 5),
+    cost: (input) => 5 + searchCount(input.k),
   }
 )
+
+/**
+ * A vector search's result count, as its cost reads it. The cost is computed BEFORE the input is
+ * validated, so it cannot trust `k`: `5 + k` made `k: -5` free (0.14.4 security review M9), and
+ * the validation that refuses it would then have cost nothing. Anything but a count of at least
+ * one is priced as the default; the schema refuses it after.
+ */
+export function searchCount(k: unknown): number {
+  return typeof k === 'number' && k >= 1 ? k : 5
+}
 
 // 10. LLM
 
