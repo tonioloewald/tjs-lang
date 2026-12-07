@@ -56,14 +56,23 @@ export async function getStandardCapabilities() {
 // For non-async access (after initialization)
 export { LocalModels, getLLMCapability, getStoreCapabilityDefault }
 
-// Synchronous batteries object for tests and simple use cases
-export const batteries = {
-  clock: systemClock,
-  random: systemRandom,
-  store: getStoreCapabilityDefault(),
-  llmBattery: null as ReturnType<typeof getLLMCapability> | null,
-  vector: undefined as
-    | { embed: (text: string) => Promise<number[]> }
-    | undefined,
-  models: null as LocalModels | null,
+/**
+ * A batteries object built now, synchronously, with its OWN store and no model server (for
+ * tests and simple use cases; `await getBatteries()` adds the local model). One per tenant.
+ *
+ * It replaces the `batteries` constant (0.14.5): built once at import, it held ONE store for
+ * every run and tenant in the process, so one agent read another's keys (0.14.5 pre-release
+ * review M-B).
+ */
+export function createBatteries() {
+  return {
+    clock: systemClock,
+    random: systemRandom,
+    store: getStoreCapabilityDefault(),
+    llmBattery: null as ReturnType<typeof getLLMCapability> | null,
+    vector: undefined as
+      | { embed: (text: string) => Promise<number[]> }
+      | undefined,
+    models: null as LocalModels | null,
+  }
 }

@@ -2,7 +2,7 @@ import { describe, it, expect, mock } from 'bun:test'
 import { Agent } from '../builder'
 import { AgentVM } from '../vm'
 import { s } from 'tosijs-schema'
-import { batteries } from '../batteries'
+import { createBatteries } from '../batteries'
 import {
   storeVectorize,
   storeSearch,
@@ -12,6 +12,9 @@ import {
 // Store Mocks
 
 // --- Test Setup ---
+
+// this file's own batteries (the shared `batteries` constant is gone: 0.14.5)
+const batteries = createBatteries()
 
 // This factory creates a mock LLM battery with a specific fetch mock.
 // This avoids global state and allows each test to define its required fetch behavior.
@@ -255,5 +258,16 @@ describe('Batteries Included', () => {
 
   it('LLM battery atoms have IO-friendly timeouts', () => {
     expect(llmPredictBattery.timeoutMs).toBeGreaterThanOrEqual(60000)
+  })
+})
+
+describe('each batteries object is its own (0.14.5 pre-release review M-B)', () => {
+  // The exported `batteries` constant held ONE store for every run and tenant in the process:
+  // a second run on another VM read the first run's key.
+  it('two createBatteries() share no store', async () => {
+    const a = createBatteries()
+    const b = createBatteries()
+    await a.store.set('secret', 'tenant a')
+    expect(await b.store.get('secret')).toBeUndefined()
   })
 })

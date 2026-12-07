@@ -1030,7 +1030,7 @@ The batteries (`src/batteries/`) provide zero-config local AI development:
 - **HTTPS detection**: Blocks local LLM calls from HTTPS contexts (security)
 - **Capabilities interface**: `fetch`, `store` (KV + vector), `llmBattery` (predict/embed)
 
-Register battery atoms: `new AgentVM(batteryAtoms)` then pass `{ capabilities: batteries }` to `run()`.
+Register battery atoms: `new AgentVM(batteryAtoms)` then pass `{ capabilities: await getBatteries() }` to `run()`, one per tenant (each call has its own store; `createBatteries()` is the synchronous form without a model server). The `batteries` constant was removed in 0.14.5: built at import, it was one store for the whole process.
 
 ### Capability Key Naming
 

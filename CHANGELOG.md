@@ -45,8 +45,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   nothing changes.
 - **A name or key a hand-built AST supplies must be a string** (an op, a variable, a key, a
   callee, a method, a catch parameter); `pick`'s keys too.
-- **Each `getStoreCapability()` (the batteries' store) is its own store.** Until now they all
-  shared one per process.
+- **The batteries' store is one per object, never one per process.** `await getBatteries()` and
+  `getStoreCapabilityDefault()` return a new store each call. The `batteries` constant is
+  **removed**: built at import, it was one store for the whole process. Use `await
+  getBatteries()` (or the new synchronous `createBatteries()`) once per tenant.
 - **`tjs-playground` and `bun run dev` listen on 127.0.0.1** and answer only to localhost. Pass
   `tjs-playground --host 0.0.0.0` (or set `TJS_DEV_HOST`) to serve the network.
 - **Every capability call gets a last argument, `{ signal }`**: `llm.predict`'s third,
@@ -111,8 +113,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Inline `agentRun` had no depth limit** (M3): 800 MB of host memory under a 4 MB ceiling.
   Ten levels. Affected: every version with inline `agentRun`, to 0.14.4.
 - **The batteries' store was one per process** (M4): one agent read another's keys, poisoned a
-  shared `cache` key, or wiped a collection. Each store is its own, and re-creating a collection
-  no longer writes to the host's console. Affected: every version with the batteries, to 0.14.4.
+  shared `cache` key, or wiped a collection. Every `getBatteries()`, `createBatteries()` and
+  `getStoreCapabilityDefault()` builds its own store, the `batteries` constant (one store made at
+  import) is removed, and re-creating a collection no longer writes to the host's console. Affected: every version with the batteries, to 0.14.4.
 - **Procedure-store ceilings counted JSON characters** (M5, 0.14.4): a default "10 MB" store held
   218 MB of empty arrays. They count estimated memory. Affected: 0.14.4.
 - **Capability calls were never cancelled** (M6): a guest catching each timeout started another

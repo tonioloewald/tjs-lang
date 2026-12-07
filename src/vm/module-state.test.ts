@@ -27,6 +27,13 @@ const WEAK =
 
 const ALLOWED: Record<string, string> = {
   'admission.ts › RUN_OPTION_KINDS': TABLE,
+  'batteries/index.ts › localModels':
+    "the local model server's audit (the host's models), built once; never guest data",
+  'batteries/index.ts › llm':
+    'an LLM client over that audit: closures over the base URL and model ids, no per-run state',
+  'batteries/index.ts › initializationAttempted': 'a flag: the audit ran once',
+  'batteries/audit.ts › announcedCachePath':
+    'a flag: the audit cache path was logged once',
   'atoms/index.ts › batteryAtoms': `${TABLE} (atom definitions)`,
   'core-atom-inputs.ts › CORE_ATOM_INPUTS': `${TABLE} (generated)`,
   'deep-freeze.ts › DEEP_FROZEN':
@@ -91,16 +98,28 @@ const ALLOWED: Record<string, string> = {
     'a flag: the vm.run(source) deprecation was recorded once per process; a boolean',
 }
 
-const files = (readdirSync(VM_DIR, { recursive: true }) as string[]).filter(
-  (f) =>
-    f.endsWith('.ts') &&
-    !f.endsWith('.test.ts') &&
-    !f.endsWith('.d.ts') &&
-    !f.endsWith('.probe.ts')
-)
+const shipped = (f: string) =>
+  f.endsWith('.ts') &&
+  !f.endsWith('.test.ts') &&
+  !f.endsWith('.d.ts') &&
+  !f.endsWith('.probe.ts')
+// src/vm, and src/batteries: the batteries' store was one per process too (0.14.5 pre-release
+// review M-B), and a guard has to look where the defect lived
+const BATTERIES_DIR = join(VM_DIR, '..', 'batteries')
+const files = [
+  ...(readdirSync(VM_DIR, { recursive: true }) as string[]).filter(shipped),
+  ...(readdirSync(BATTERIES_DIR) as string[])
+    .filter(shipped)
+    .map((f) => `batteries/${f}`),
+]
 
 function moduleState(file: string): string[] {
-  const src = readFileSync(join(VM_DIR, file), 'utf8')
+  const src = readFileSync(
+    file.startsWith('batteries/')
+      ? join(BATTERIES_DIR, file.slice('batteries/'.length))
+      : join(VM_DIR, file),
+    'utf8'
+  )
   const sf = ts.createSourceFile(file, src, ts.ScriptTarget.Latest, true)
   const found: string[] = []
   for (const st of sf.statements) {
