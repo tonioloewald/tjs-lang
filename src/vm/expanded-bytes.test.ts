@@ -86,3 +86,27 @@ describe('expandedBytes agrees with an independent oracle', () => {
     expect(performance.now() - t).toBeLessThan(200)
   })
 })
+
+describe('the work is bounded by the limit (re-review 4, B1)', () => {
+  // every node of `g` is in one cycle, so none is cached and each path re-walks it; at the end of
+  // a chain, the first rewrite (a per-frame check) did depth x limit work before refusing
+  const cycleChain = (depth: number) => {
+    const nodes: any[][] = Array.from({ length: 17 }, () => [])
+    for (let i = 0; i < 16; i++) nodes[i].push(nodes[i + 1], nodes[i + 1])
+    nodes[16].push(nodes[0])
+    let c: unknown = [nodes[0]]
+    for (let j = 0; j < depth; j++) c = [nodes[0], c]
+    return c
+  }
+  for (const depth of [10, 200])
+    it(`a chain of ${depth} over a never-cached cycle: at most limit/16 visits`, () => {
+      const limit = 4 * 1024 * 1024
+      const meter = { visits: 0 }
+      expect(expandedBytes(cycleChain(depth), limit, meter)).toBe(Infinity)
+      expect(meter.visits).toBeLessThanOrEqual(limit / 16 + 1)
+    })
+  it('holes count before the first key (new Array(1000) under a 100-byte limit)', () => {
+    expect(expandedBytes(new Array(1000), 100)).toBe(Infinity)
+    expect(oracleBytes(new Array(1000), 100)).toBe(Infinity)
+  })
+})

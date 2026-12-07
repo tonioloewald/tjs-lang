@@ -12,7 +12,7 @@ export function oracleBytes(value: unknown, limit: number): number {
     if (x === null || x === undefined) return 8
     if (typeof x === 'string') return x.length * 2 + 8
     if (typeof x !== 'object') return 8
-    if (x instanceof Date) return 56
+    if (x instanceof Date) return 48 // the spec: a Date at the membrane's cost
     return -1
   }
   const visit = (x: unknown): void => {

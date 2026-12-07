@@ -50,8 +50,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with repeated references that `vm.run` admitted (it measures distinct bytes) can be refused on
   its way back out. Pass ids rather than repeated objects, or raise `membraneMaxBytes`.
 - **The run's result and trace are measured in bytes the same way**: a result past
-  `maxHeapBytes` expanded is refused (it counted values, so a long string was one), and a trace
-  past it is dropped with a warning.
+  3 x `maxHeapBytes` expanded is refused (it counted values, so a long string was one), and a
+  trace past it is cut to the events that fit, with a warning. The factor of 3 covers the
+  serializer pricing plain data above the heap model, so a plain result the heap admitted is
+  returned.
+- **A `costOverrides` or `timeoutOverrides` function receives the agent's live input**, before
+  the outbound copy measures it: read the fields it needs, never serialize the whole input.
 - **`llmPredict` checks its options' types**: `model` a string, `temperature` and `topP` finite
   numbers, `maxTokens` and `seed` whole numbers, `stop` a string or up to 16 strings; `null`
   means absent. A capability that puts `model` in a URL must still encode and bound it: the agent
@@ -162,7 +166,7 @@ reports it.
   0.14.4.
 - **A run's result could be a DAG** (H7): a host that serialised it did exponential work (13
   fuel, 134M characters). The result is measured as the host will serialize it, in bytes (see
-  H2: the first fix counted values), and refused past the heap ceiling. Affected: every version
+  H2: the first fix counted values), and refused past 3 x the heap ceiling. Affected: every version
   to 0.14.4.
 - **Validation was charged by a walk that stopped at the heap headroom** (H8, since 0.14.0), so
   validating a shared-reference value was nearly free (10.8 s for 83 fuel). It is charged per

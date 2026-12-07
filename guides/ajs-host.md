@@ -209,7 +209,7 @@ instead are listed under [What `vm.run` returns](#what-vmrun-returns).
 | `maxSourceBytes`   | 8 KB                                            | Source strings: given to `vm.run` on `tjs-lang/vm`, or built by an agent for `runCode` or `transpileCode`. `0` disables it for trusted source; for agent-built source it can only be lowered. |
 | `quotas`           | none                                            | Calls per atom, `{ llmPredict: 3 }`, or per group (`llm`: every model op together). An atom you do not list is unlimited; `0` forbids it. A key that names no atom and no group caps nothing, and the run says so in `warnings`. |
 | `quotaUsed`        | a fresh counter per run                         | The quota tally. Pass one object to several runs to share it (see [Quotas across nested runs](#quotas-across-nested-runs)).                                |
-| `costOverrides`    | none                                            | Fuel cost per atom: a number, or `(input, ctx) => number`.                                                                                                 |
+| `costOverrides`    | none                                            | Fuel cost per atom: a number, or `(input, ctx) => number`. A function receives the agent's LIVE input, before the outbound copy measures it: read the fields it needs, never serialize or walk the whole input (it may share references). The same holds for a `timeoutOverrides` function. |
 | `timeoutOverrides` | none                                            | Per-atom timeout in ms: a number or a function; `0` disables that atom's timeout.                                                                          |
 | `signal`           | none                                            | An `AbortSignal`. Aborting ends the run with `Execution aborted by the caller (options.signal)`.                                                           |
 | `trace`            | `false`                                         | Records every step (see [Tracing for audit](#tracing-for-audit)).                                                                                          |
@@ -642,11 +642,11 @@ what a step and everything inside it cost; in the host example above, the model 
 100 of the 105.6. Store the trace beside the AST and the arguments and you can show what an
 agent did, step by step, after the fact.
 
-A trace is for debugging and audit, and it is not checked the way the result is. Its values
-are the agent's own values, shared rather than copied, and the result's limits (its size once
-shared values are expanded, keys that would poison a merge) do not apply to it. Turn it on for
-code you are inspecting, and treat what it holds as guest data: serialize it with a size limit,
-and never merge it into your own objects.
+A trace is for debugging and audit. Its values are the agent's own values, shared rather than
+copied. It is measured as the result is, by what it would come to serialized (since 0.14.5):
+past 3 x `maxHeapBytes` it is cut to the events that fit, with a warning in `warnings`. Its keys
+are not checked for merge hazards as the result's are, so treat what it holds as guest data and
+never merge it into your own objects.
 
 ## Where to run it
 

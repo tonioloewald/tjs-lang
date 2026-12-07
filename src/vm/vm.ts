@@ -841,7 +841,11 @@ export class AgentVM<M extends Record<string, Atom<any, any>>> {
     // (`expandedBytes`): it counted VALUES, so a DAG of 500,000-character strings left for 61 fuel
     // and expanded to ~2 TB (0.14.5 re-review 3, Y1). The ceiling is the heap's: a plain tree is
     // never larger than the heap that held it.
-    const resultCap = ctx.maxHeapBytes ?? 64 * 1024 * 1024 // admission always sets it
+    // 3 x the heap: the serializer's cost table prices plain data up to ~2.4x the heap model (a key's
+    // number, a Date), so a cap AT the heap refused plain results the heap had admitted (re-review
+    // 4, M1). A constant factor is nothing against a 2^k expansion.
+    const heapCap = ctx.maxHeapBytes ?? 64 * 1024 * 1024 // admission always sets it
+    const resultCap = 3 * heapCap
     if (!ctx.error && ctx.output !== null && typeof ctx.output === 'object') {
       const hazard = resultHazard(ctx.output)
       if (hazard) {
@@ -849,7 +853,8 @@ export class AgentVM<M extends Record<string, Atom<any, any>>> {
         ctx.output = ctx.error
       } else if (expandedBytes(ctx.output, resultCap) > resultCap) {
         ctx.error = new AgentError(
-          `Result too large as a tree: it expands past ${resultCap} bytes once shared values are expanded`,
+          `Result too large as a tree: it expands past ${resultCap} bytes as the host would ` +
+            `serialize it (3 x maxHeapBytes; a shared value counts once per place it appears)`,
           'vm.run'
         )
         ctx.output = ctx.error
@@ -867,13 +872,25 @@ export class AgentVM<M extends Record<string, Atom<any, any>>> {
     const allWarnings = ctx.warnings ?? warnings
 
     // The trace is a door to the host too (re-review 3, F2): the same measure. Past the bound it
-    // is dropped, with a warning, rather than handed over to be serialized.
+    // is TRUNCATED to the events that fit, with a warning: each event is measured on its own, so a
+    // node shared between events counts once per event (conservative). Dropping the whole trace
+    // lost it on ordinary long runs, whose events share AST nodes (re-review 4, m1).
     let trace = ctx.trace ? [...ctx.trace] : undefined
-    if (trace && expandedBytes(trace, resultCap) > resultCap) {
-      trace = undefined
-      allWarnings.push(
-        `trace omitted: it expands past ${resultCap} bytes once shared values are expanded`
-      )
+    if (trace) {
+      let spent = 2 * 16
+      let kept = 0
+      for (; kept < trace.length; kept++) {
+        const bytes = expandedBytes(trace[kept], resultCap - spent)
+        if (!Number.isFinite(bytes)) break
+        spent += bytes
+      }
+      if (kept < trace.length) {
+        allWarnings.push(
+          `trace truncated to its first ${kept} of ${trace.length} events: the rest would pass ` +
+            `${resultCap} bytes as the host would serialize them (3 x maxHeapBytes)`
+        )
+        trace = trace.slice(0, kept)
+      }
     }
 
     // The host's own copies: a host call that timed out may still finish after the run returns,

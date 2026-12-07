@@ -113,7 +113,7 @@ describe('the result is measured in BYTES, and a cycle cannot hide its size (0.1
 }`)
       expect(String(r.error?.message)).toMatch(/Result too large as a tree/)
     })
-  it('a trace that expands past the bound is dropped, with a warning', async () => {
+  it('a trace that expands past the bound is TRUNCATED to the events that fit, with a warning', async () => {
     const r = await new AgentVM().run(
       transpile(`function f() {
   let d = ['xxxxxxxx']
@@ -124,7 +124,90 @@ describe('the result is measured in BYTES, and a cycle cannot hide its size (0.1
       {},
       { fuel: 100_000, trace: true, maxHeapBytes: 4 * 1024 * 1024 }
     )
-    expect(r.trace).toBeUndefined()
-    expect(r.warnings?.join('\n')).toMatch(/trace omitted: it expands past/)
+    expect(Array.isArray(r.trace)).toBe(true)
+    expect(r.warnings?.join('\n')).toMatch(
+      /trace truncated to its first \d+ of \d+ events/
+    )
+    expect(oracleBytes(r.trace, 3 * 4 * 1024 * 1024)).toBeLessThanOrEqual(
+      3 * 4 * 1024 * 1024
+    )
+  })
+})
+
+describe('a plain result near the heap ceiling is returned (re-review 4, M1)', () => {
+  // the door priced leaves above the heap model, so plain, unshared results at ~43-73% of the heap
+  // were refused, blaming shared values
+  it('44,000 objects of six short keys at maxHeapBytes 4 MB', async () => {
+    const r = await run(
+      `function f() {
+  const xs = []
+  let i = 0
+  while (i < 44000) { xs.push({ a: i, b: i, c: i, d: i, e: i, f: i }); i = i + 1 }
+  return { xs }
+}`,
+      { fuel: 1e7, maxHeapBytes: 4 * 1024 * 1024 }
+    )
+    expect(r.error?.message).toBeUndefined()
+    expect((r.result as any).xs.length).toBe(44000)
+  })
+  it("an ordinary long run's trace is kept whole", async () => {
+    const r = await new AgentVM().run(
+      transpile(`function f() {
+  let i = 0
+  let t = 0
+  while (i < 2000) { t = t + i; i = i + 1 }
+  return { t }
+}`).ast,
+      {},
+      { fuel: 1e6, trace: true }
+    )
+    expect(r.warnings ?? []).toEqual([])
+    expect((r.trace ?? []).length).toBeGreaterThan(2000)
+  })
+})
+
+describe('the work of measuring is bounded, before any refusal (re-review 4, B1)', () => {
+  // a cyclic graph whose nodes are all in one cycle (never cached), at the end of a chain: the
+  // first rewrite checked the limit per frame, and refusing it cost depth x limit (seconds, after
+  // fuel and the timeout)
+  const shape = `
+  const nodes = []
+  let i = 0
+  while (i < 17) { nodes.push([]); i = i + 1 }
+  i = 0
+  while (i < 16) { const n = nodes[i]; n.push(nodes[i + 1]); n.push(nodes[i + 1]); i = i + 1 }
+  const last = nodes[16]
+  last.push(nodes[0])
+  let c = [nodes[0]]
+  let j = 0
+  while (j < 200) { c = [nodes[0], c]; j = j + 1 }`
+  it('the result door, through Eval as the hosted endpoints run it', async () => {
+    const { Eval } = await import('../lang/eval')
+    const t = performance.now()
+    const out: any = await Eval({
+      code: `${shape}\n  return { c }`,
+      fuel: 10_000,
+      timeoutMs: 1000,
+    })
+    // the exact bound is the visit meter (expanded-bytes.test.ts); this is the door, end to end,
+    // with room for a loaded machine: the defect took ~44 s at this depth
+    expect(performance.now() - t).toBeLessThan(4000)
+    expect(String(out?.error?.message ?? out?.error)).toMatch(
+      /Result too large as a tree/
+    )
+  })
+  it('the outbound door (storeSet)', async () => {
+    const t = performance.now()
+    const r = await run(
+      `function f() {${shape}
+  storeSet({ key: 'k', value: c })
+  return { ok: 1 }
+}`,
+      { fuel: 10_000, timeoutMs: 1000 }
+    )
+    expect(performance.now() - t).toBeLessThan(4000) // was 14 s at depth 400
+    expect(String(r.error?.message)).toMatch(
+      /expands past the \d+-byte membrane budget/
+    )
   })
 })

@@ -237,3 +237,43 @@ describe('an oversized array is refused without being enumerated', () => {
     expect(await cross(arr)).toMatch(/accessor/)
   })
 })
+
+describe('an outbound value is billed at its EXPANDED size (0.14.5 re-review 3, F1)', () => {
+  // The copy charged each distinct object once, so a shared value bought ~35 times the serialized
+  // output per fuel. The excess is now billed as fuel.
+  it('crossing a shared value costs at least its expanded excess', async () => {
+    const { transpile } = await import('../lang/core')
+    const { AgentVM } = await import('./vm')
+    const { oracleBytes } = await import('./expansion-oracle.probe')
+    const src = (send: boolean) => `function f() {
+  const s = 'y'.repeat(20000)
+  let d = [s, s]
+  let i = 0
+  while (i < 5) { d = [d, d]; i = i + 1 }
+  ${
+    send
+      ? "storeSet({ key: 'k', value: d })"
+      : "storeSet({ key: 'k', value: 1 })"
+  }
+  return { ok: 1 }
+}`
+    const store = { get: async () => undefined, set: async () => {} }
+    const fuelOf = async (send: boolean) =>
+      (
+        await new AgentVM().run(
+          transpile(src(send)).ast,
+          {},
+          {
+            fuel: 1e6,
+            capabilities: { store },
+          }
+        )
+      ).fuelUsed
+    let d: unknown = ['y'.repeat(20000), 'y'.repeat(20000)]
+    for (let i = 0; i < 5; i++) d = [d, d] // ~2.6 MB expanded, inside the 4 MB budget
+    const expanded = oracleBytes(d, 1e9)
+    const extra = (await fuelOf(true)) - (await fuelOf(false))
+    // the allocation rate (FUEL_PER_ALLOCATED_BYTE = 0.00005) on the expanded bytes, less the copy
+    expect(extra).toBeGreaterThanOrEqual(expanded * 0.00005 * 0.9)
+  })
+})

@@ -393,6 +393,11 @@ export interface TraceEvent {
 }
 
 /** Cost override: static number or dynamic function */
+/**
+ * Cost override: a static number, or a function. A function receives the agent's LIVE input,
+ * before the outbound copy measures it (0.14.5 re-review 4): read the fields it needs, never
+ * serialize or walk the whole input, which may share references (`d = [d, d]`).
+ */
 export type CostOverride =
   | number
   | ((input: any, ctx: RuntimeContext) => number)
@@ -684,9 +689,9 @@ export interface RunResult {
   error?: AgentError
   fuelUsed: number
   /**
-   * The step log, when `trace: true`. Guest data, NOT checked like `result`: its values are the
-   * guest's own (shared, not copied), with no tree-size or merge-hazard check. Serialize it with
-   * a limit and never merge it into host objects.
+   * The step log, when `trace: true`. Guest data: its values are the guest's own (shared, not
+   * copied). Measured like `result` (`expandedBytes`): past 3 x maxHeapBytes it is cut to the events
+   * that fit, with a warning. Not checked for merge hazards: never merge it into host objects.
    */
   trace?: TraceEvent[]
   warnings?: string[] // Non-fatal warnings emitted during execution
@@ -1110,11 +1115,11 @@ function inlineCost(x: unknown): number {
  * expansion measure: a string by its length, a Date as its ISO string, everything else a word.
  */
 function jsonCost(x: unknown): number {
-  if (x === null || x === undefined) return 8
-  const t = typeof x
-  if (t === 'string') return (x as string).length * 2 + 8
-  if (t !== 'object') return 8
-  if (Object.prototype.toString.call(x) === '[object Date]') return 56
+  // primitives at the membrane's own costs (one table), a Date at what the membrane charges it
+  const c = inlineCost(x)
+  if (c >= 0) return c
+  if (typeof x !== 'object') return 8
+  if (Object.prototype.toString.call(x) === '[object Date]') return 48
   return -1
 }
 
@@ -1131,7 +1136,9 @@ function jsonCost(x: unknown): number {
  * while one of its descendants was an ancestor kept that cut wherever it was reused, and a cyclic
  * value measured by DFS order: 2.6 MB at the door, 32 GB to a path-based serializer (0.14.5
  * re-review 3, Y2). Uncached nodes are re-sized per path, so the work is bounded by the limit:
- * every visit adds at least 8 bytes to a running total that is checked.
+ * every visit adds at least 16 bytes to ONE running total, checked at every addition (re-review
+ * 4, B1: the first rewrite checked one frame's subtotal). The costs are a VM estimate, within a
+ * small constant factor of what a serializer writes (a number prints up to 24 characters).
  *
  * History: the outbound copy keeps shared references and charged each distinct object once, so a
  * guest DAG crossed for a few fuel and a capability that serialized it built 2^k copies (re-review
@@ -1139,9 +1146,19 @@ function jsonCost(x: unknown): number {
  * fuel and expanded to ~2 TB (re-review 3, Y1). Both doors now use this.
  * @internal
  */
-export function expandedBytes(value: unknown, limit: number): number {
+export function expandedBytes(
+  value: unknown,
+  limit: number,
+  meter?: { visits: number }
+): number {
   const top = jsonCost(value)
-  if (top >= 0) return top
+  if (top >= 0) return top > limit ? Infinity : top
+  // EVERY byte added anywhere, checked against the limit: each is part of the root's final size,
+  // so the bound is exact, and the work stops after at most limit/16 visits. The first rewrite
+  // checked one frame's subtotal, so bytes held below the top of the stack went unchecked until
+  // they folded up, and refusing a cyclic value at the end of a chain cost depth x limit: minutes
+  // of synchronous host work after fuel and the timeout (0.14.5 re-review 4, B1).
+  let total = 0
   const clean = new Map<object, number>()
   const onPath = new Map<object, number>() // object → its depth on the current path
   type Frame = {
@@ -1159,33 +1176,38 @@ export function expandedBytes(value: unknown, limit: number): number {
     const keys = Object.keys(v)
     // an array's holes serialize as `null`
     const holes = arr ? Math.max(0, (v as unknown[]).length - keys.length) : 0
-    return { v, keys, i: 0, n: 16 + holes * 8, low: Infinity, depth, arr }
+    const opening = 16 + holes * 8
+    total += opening
+    if (meter) meter.visits++
+    return { v, keys, i: 0, n: opening, low: Infinity, depth, arr }
   }
   const stack: Frame[] = [open(value, 0)]
+  if (total > limit) return Infinity
   for (;;) {
     const f = stack[stack.length - 1]
     if (f.i < f.keys.length) {
       const k = f.keys[f.i++]
       const x = f.v[k]
-      if (!f.arr) f.n += k.length * 2 + 8
+      let add = f.arr ? 0 : k.length * 2 + 8
       const c = jsonCost(x)
-      if (c >= 0) f.n += c
+      let child: Frame | undefined
+      if (c >= 0) add += c
       else {
         const known = clean.get(x)
-        if (known !== undefined) f.n += known
+        if (known !== undefined) add += known
         else {
           const at = onPath.get(x)
           if (at !== undefined) {
-            f.n += 8 // a cycle, cut
+            add += 8 // a cycle, cut
             // a node's own self-reference is always cut, wherever it is reached: not a dependency
             if (at < f.depth && at < f.low) f.low = at
-          } else {
-            stack.push(open(x, f.depth + 1))
-            continue
-          }
+          } else child = open(x, f.depth + 1)
         }
       }
-      if (f.n > limit) return Infinity
+      f.n += add
+      total += add
+      if (total > limit) return Infinity
+      if (child) stack.push(child)
       continue
     }
     stack.pop()
@@ -1196,10 +1218,10 @@ export function expandedBytes(value: unknown, limit: number): number {
     // cuts 4, entered at 3 cuts 3; caching 3's size from one entry miscounted the other).
     if (f.low > f.depth) clean.set(f.v, f.n)
     const parent = stack[stack.length - 1]
-    if (!parent) return f.n
+    if (!parent) return f.n // equals `total`, which never passed the limit
+    // already counted in `total` as its bytes were added; only the subtotal moves up (for the cache)
     parent.n += f.n
     if (f.low < parent.low) parent.low = f.low
-    if (parent.n > limit) return Infinity
   }
 }
 

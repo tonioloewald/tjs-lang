@@ -13,11 +13,11 @@ import { join } from 'path'
 
 const DOORS: Record<string, string> = {
   result:
-    'expandedBytes at the result door (vm.ts): refused past maxHeapBytes expanded, and merge hazards refused',
+    'expandedBytes at the result door (vm.ts): refused past 3 x maxHeapBytes expanded, and merge hazards refused',
   trace:
-    'expandedBytes (vm.ts): dropped with a warning past maxHeapBytes expanded',
+    'expandedBytes (vm.ts): cut to the events that fit 3 x maxHeapBytes expanded, with a warning',
   error:
-    'an AgentError whose message and op are capped strings (reduceThrown / quoted)',
+    'an AgentError: strings, bounded by the heap that held them (a guest Error message is not capped further)',
   warnings:
     'strings, each charged to the heap as it is kept (holdForRun), so their total is bounded by maxHeapBytes',
   fuelUsed: 'a number the VM computes',
