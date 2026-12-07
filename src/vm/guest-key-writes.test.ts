@@ -33,6 +33,16 @@ const ALLOWED: Record<string, string> = {
     "`op` is this atom's registered name, fixed when the HOST defined it",
   'vm.ts › chooseCoreAtoms › Object.fromEntries':
     "keys are coreAtoms' own names (filtered from Object.entries(coreAtoms)); the VM's constructor, never a guest",
+  'runtime.ts › tryAndCatch › {[paramName]}':
+    "`paramName` is the catch parameter, checked a string by astName (or 'error'); it is bound into the catch scope through setStateVar, which refuses __proto__",
+  'runtime.ts › depthHeaderFor › {[AGENT_DEPTH_HEADER]}':
+    'a module constant (the header name)',
+  'runtime.ts › <module> › {[AGENT_DEPTH_HEADER]}':
+    'a module constant (the header name)',
+  'regex.ts › <module> › {[PROGRAM]}':
+    "a module symbol (the compiled program's slot)",
+  'helper-args-heap.probe.ts › <module> › {[AST_VERSION_KEY]}':
+    'a module constant (the AST version key), in a probe',
   'string-methods.ts › lastIndexOf › fail[i]':
     "`i` is the function's own loop counter (1 to the pattern length) into the Int32Array it allocated; never a guest key",
   'vm.ts › chooseCoreAtoms › kept[op]':
@@ -225,6 +235,17 @@ function computedWrites(file: string): string[] {
               ).getText(sf)}`
             )
     }
+    // A COMPUTED KEY in an object literal converts its key like `obj[k] = v` does: an array
+    // `['__proto__']` names `__proto__`, and a shared-reference array is expanded per path to
+    // build its string (try's catch parameter did this; 0.14.4 security review).
+    if (
+      ts.isComputedPropertyName(node) &&
+      !ts.isStringLiteral(node.expression) &&
+      !ts.isNumericLiteral(node.expression)
+    )
+      found.push(
+        `${file} › ${enclosingName(node)} › {[${node.expression.getText(sf)}]}`
+      )
     if (
       ts.isForOfStatement(node) &&
       ts.isElementAccessExpression(node.initializer)

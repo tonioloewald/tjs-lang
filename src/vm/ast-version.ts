@@ -124,6 +124,10 @@ export function astVersionOf(ast: unknown): number | null {
  * attacker-shaped, and a multi-megabyte `$ajs` should not be copied whole into a message.
  */
 function describeRaw(raw: unknown): string {
+  // Only a primitive is printed: stringifying an attacker-shaped object built its whole text
+  // (a shared-reference array, per path) before the truncation below (0.14.4 security review).
+  if (raw !== null && typeof raw === 'object')
+    return Array.isArray(raw) ? '<an array>' : '<an object>'
   let text: string
   try {
     text =

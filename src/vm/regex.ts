@@ -819,7 +819,13 @@ export function regexBytes(re: GuestRegex): number {
 }
 
 export function isGuestRegex(x: unknown): x is GuestRegex {
-  return !!x && typeof x === 'object' && PROGRAM in x
+  // OWN, never `in`: `in` walks the prototype chain, so an object whose prototype was a guest
+  // regex passed as one while its own `source` was attacker data (0.14.4 security review).
+  return (
+    !!x &&
+    typeof x === 'object' &&
+    Object.prototype.hasOwnProperty.call(x, PROGRAM)
+  )
 }
 
 /**

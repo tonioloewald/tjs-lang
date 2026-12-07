@@ -1408,9 +1408,28 @@ function readOwnData(
 }
 
 /**
- * Throws if the property name is forbidden for security reasons.
+ * A name an AST supplies (an op, a variable, a key, a callee, a method): a string, or it is
+ * refused. Used as a property key, anything else is converted (an array `['__proto__']` became
+ * `'__proto__'` past every guard; a shared-reference array was expanded per path to build its
+ * string), and interpolated into a message, the same (0.14.4 security review). The message
+ * names the type only, never the value.
+ */
+function astName(x: unknown, what: string): string {
+  if (typeof x !== 'string')
+    throw new AgentError(
+      `${what} must be a string, got ${
+        x === null ? 'null' : Array.isArray(x) ? 'an array' : typeof x
+      }`,
+      'expr'
+    )
+  return x
+}
+
+/**
+ * Throws if the property name is forbidden for security reasons, or is not a string.
  */
 function assertSafeProperty(prop: string): void {
+  astName(prop, 'A name or key')
   if (FORBIDDEN_PROPERTIES.has(prop)) {
     throw new Error(`Security Error: Access to '${prop}' is forbidden`)
   }
@@ -1713,6 +1732,9 @@ export function setGuestKey(
   key: string,
   value: unknown
 ): void {
+  // A string or a number: an object key was converted (`['__proto__']` became `__proto__`).
+  if (typeof key !== 'string' && typeof key !== 'number')
+    astName(key, 'An object key')
   if (key === '__proto__') refuseProtoKey()
   obj[key] = value
 }
@@ -1958,7 +1980,19 @@ function createBuiltinProxy(
  *   ['string'] -> { type: 'array', items: { type: 'string' } }
  *   { name: 'string', age: 0 } -> { type: 'object', properties: {...}, required: [...] }
  */
-function convertExampleToSchema(example: any): any {
+function convertExampleToSchema(
+  example: any,
+  // Nodes this conversion may still build. It recursed once per PATH, so a shared-reference
+  // example (`d = { a: d, b: d }`, k levels) built 2^k nodes before any charge (0.14.4 security
+  // review: +2 GB for 12 fuel); the guest schema it feeds is capped at GUEST_SCHEMA_MAX_NODES
+  // anyway, so the conversion stops there.
+  budget: { left: number } = { left: GUEST_SCHEMA_MAX_NODES }
+): any {
+  if (--budget.left < 0)
+    throw new AgentError(
+      `This example is too large for a schema: more than ${GUEST_SCHEMA_MAX_NODES} nodes`,
+      'expr'
+    )
   if (example === null) {
     return { type: 'null' }
   }
@@ -2008,7 +2042,7 @@ function convertExampleToSchema(example: any): any {
     // Use first element as item schema
     return {
       type: 'array',
-      items: convertExampleToSchema(example[0]),
+      items: convertExampleToSchema(example[0], budget),
     }
   }
 
@@ -2017,7 +2051,7 @@ function convertExampleToSchema(example: any): any {
     const required: string[] = []
 
     for (const [key, value] of Object.entries(example)) {
-      setGuestKey(properties, key, convertExampleToSchema(value))
+      setGuestKey(properties, key, convertExampleToSchema(value, budget))
       required.push(key)
     }
 
@@ -4949,6 +4983,7 @@ function evaluateCallable(node: ExprNode, ctx: RuntimeContext): any {
       return astData(node.value, ctx)
 
     case 'ident': {
+      astName(node.name, 'An identifier')
       // Look up in state first, then args, then builtins.
       //
       // `own`, never `in`: `in` walks the PROTOTYPE CHAIN, and the key is guest-controlled.
@@ -5137,6 +5172,7 @@ function evaluateCallable(node: ExprNode, ctx: RuntimeContext): any {
     }
 
     case 'call': {
+      astName(node.callee, 'A callee')
       // Special case: Error() triggers monadic error flow
       if (node.callee === 'Error') {
         const args = node.arguments.map((arg) => evaluateExpr(arg, ctx))
@@ -5253,7 +5289,12 @@ function evaluateCallable(node: ExprNode, ctx: RuntimeContext): any {
     }
 
     default:
-      throw new Error(`Unknown expression type: ${(node as any).$expr}`)
+      throw new Error(
+        `Unknown expression type: ${astName(
+          (node as any).$expr,
+          'An expression type'
+        )}`
+      )
   }
 }
 
@@ -6155,7 +6196,7 @@ export const seq = defineAtom(
     for (const step of steps) {
       if (ctx.output !== undefined) return // Return check
       if (ctx.error) return // Monadic error - skip remaining steps
-      const atom = ctx.resolver(step.op)
+      const atom = ctx.resolver(astName(step.op, "A step's op"))
       if (!atom) throw new Error(`Unknown Atom: ${step.op}`)
       await atom.exec(step, ctx)
     }
@@ -6410,7 +6451,7 @@ async function tryAndCatch(step: any, ctx: RuntimeContext): Promise<void> {
   if (ctx.error && step.catch) {
     // Store error message in state for catch block to access
     // Use the catch parameter name if provided, otherwise 'error'
-    const paramName = step.catchParam || 'error'
+    const paramName = astName(step.catchParam || 'error', "try's catchParam")
     // reduced HERE, where the error enters guest scope (see `reduceThrown`)
     const bind = {
       [paramName]: reduceThrown(ctx.error),
@@ -6674,6 +6715,7 @@ export const callLocal = defineAtom(
   }),
   undefined,
   async ({ name, args }, ctx) => {
+    astName(name, "callLocal's name")
     const helper = ctx.helpers?.[name as string]
     if (!helper) {
       ctx.error = new AgentError(`Unknown helper: ${name}`, 'callLocal')
@@ -7189,6 +7231,7 @@ export const pick = defineAtom(
           setGuestKey(res, k, guestMember(resolvedObj, k))
           continue
         }
+        astName(k, "pick's key")
         const d = Object.getOwnPropertyDescriptor(resolvedObj ?? {}, k)
         if (d && 'value' in d && typeof d.value !== 'function')
           setGuestKey(res, k, d.value)
