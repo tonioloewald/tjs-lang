@@ -83,6 +83,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+**Upgrade from every earlier version.** Each entry below names the versions it affects, and all
+of them reach 0.14.4. 0.14.0 to 0.14.4 are deprecated on npm in favour of 0.14.5, and a GitHub
+security advisory names the affected range, so `npm audit` reports it.
+
 - **`random` built its string before charging for it** (H1, since 0.14.0). `random({ format:
   'base36', length: 5_000_000 })` held 317 MB for 5 fuel, and `Eval` grants `random` by default.
   Its inputs are validated, its length is at most 1024, and it is charged first. Affected: 0.14.0
