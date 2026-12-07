@@ -5,8 +5,10 @@
  * The outbound copy keeps shared references and charges each distinct object once, so a guest DAG
  * (`d = [d, d]`, k levels) crossed for a few fuel and a capability that serialized it built 2^k
  * copies: the LLM battery's request body (0.5 GB for ~113 fuel), the deployed functions' URL, a
- * host store. The door now measures what crosses EXPANDED (`expandedBytes`) and refuses it past
- * `membraneMaxBytes`, as the run's result door already did.
+ * host store. The door now refuses a cycle, and refuses a value whose copy (as the heap counts it)
+ * plus what its sharing adds when serialized (`JsonMeasure`) passes `membraneMaxBytes` or what the
+ * fuel can pay; the excess is billed. A value that shares nothing is held to its copy, not its JSON
+ * size (a string of control characters is six times larger as JSON and crosses).
  *
  * The verdict here is SIZE, not time: spy capabilities measure the expanded size of every argument
  * they receive, across every core and battery atom with a DAG in every input slot, and the real

@@ -367,7 +367,15 @@ They cannot set `requestDepth`.
 `result` holds the error on failure so that code which keeps only `result` (the function
 `createAgent` returns resolves to it) still receives the failure rather than `undefined`. It
 also means a failed run's `result` is not a successful value: always test `error`, or
-`isAgentError(result)`, before using it.
+`isAgentError(result)`, before using it. It is the error whenever the run failed, even when the
+program had already returned a value.
+
+A returned value can itself fail the run (`error.message` starts `Result refused:`) when it
+holds a cycle, nests deeper than 10,000 levels, holds more than 8 x `maxHeapBytes` of content as
+JSON writes it, or shares references whose copies, serialized, add more than the remaining fuel
+pays for (the first 64 KB are free; with fuel `Infinity`, 3 x `maxHeapBytes`). Nothing returned,
+together with the trace, may serialize past about 500M characters, the longest string a host can
+build. The trace is held to the same rules and cut, with a warning, rather than failing the run.
 
 An `AgentError` serializes as `{ "$error": true, "message": …, "op": … }`, so a result sent
 over the network still says it is an error. `isAgentError(value)` (from `tjs-lang/vm-ast`,

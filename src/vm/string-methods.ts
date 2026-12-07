@@ -14,6 +14,7 @@
  * The caller supplies the meters: `alloc(bytes)` before an allocation, `steps(n)` for regex work.
  * Both throw to refuse. This module imports nothing from the VM.
  */
+import { GuestKeyMap } from './guest-key-map'
 import {
   compileRegex,
   execRegex,
@@ -207,7 +208,8 @@ interface TemplateShape {
   before: number
   after: number
   groups: Map<number, number>
-  names: Map<string, number>
+  /** `$<name>` references: a name is the guest's, of any length (guest-key-map.ts) */
+  names: GuestKeyMap<string, number>
 }
 
 function shapeOf(pieces: Piece[]): TemplateShape {
@@ -217,7 +219,7 @@ function shapeOf(pieces: Piece[]): TemplateShape {
     before: 0,
     after: 0,
     groups: new Map(),
-    names: new Map(),
+    names: new GuestKeyMap(),
   }
   for (const p of pieces)
     if ('lit' in p) t.literal += p.lit.length

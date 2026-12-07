@@ -29,7 +29,7 @@ describe('the run result is bounded as a tree', () => {
     )
     // what sharing adds (~335 MB serialized) is more than 1,000 fuel can pay for (owner,
     // 2026-12-07: bounded by fuel, not a fixed ratio)
-    expect(String(r.error?.message)).toMatch(/Result too large as a tree/)
+    expect(String(r.error?.message)).toMatch(/Result refused/)
     expect(JSON.stringify(r.result).length).toBeLessThan(500)
     expect(performance.now() - t).toBeLessThan(1000)
   })
@@ -71,7 +71,7 @@ describe('the run result is bounded as a tree', () => {
   return { xs }
 }`)
     expect(String(r.error?.message)).toMatch(
-      /Result too large as a tree: it contains a cycle/
+      /Result refused: it contains a cycle/
     )
   })
 
@@ -102,7 +102,7 @@ describe('the result is measured in BYTES, and a cycle cannot hide its size (0.1
 }`
   it('a DAG of long strings is refused', async () => {
     const r = await run(longLeaves, { fuel: 10_000 })
-    expect(String(r.error?.message)).toMatch(/Result too large as a tree/)
+    expect(String(r.error?.message)).toMatch(/Result refused/)
     expect(oracleBytes(r.result, 1_000_000)).toBeLessThan(1_000_000)
   })
   it('through Eval, as the hosted endpoints run it (8 KB, fuel 10,000)', async () => {
@@ -112,9 +112,7 @@ describe('the result is measured in BYTES, and a cycle cannot hide its size (0.1
       fuel: 10_000,
     })
     expect(oracleBytes(out?.result ?? out, 1_000_000)).toBeLessThan(1_000_000)
-    expect(String(out?.error?.message ?? out?.error)).toMatch(
-      /Result too large as a tree/
-    )
+    expect(String(out?.error?.message ?? out?.error)).toMatch(/Result refused/)
   })
   // Y2: a cyclic value measured by DFS order passed in one child order and not the other
   for (const order of ['[d, b]', '[b, d]'])
@@ -128,7 +126,7 @@ describe('the result is measured in BYTES, and a cycle cannot hide its size (0.1
   while (i < 15) { d = [d, d]; i = i + 1 }
   return { r: ${order} }
 }`)
-      expect(String(r.error?.message)).toMatch(/Result too large as a tree/)
+      expect(String(r.error?.message)).toMatch(/Result refused/)
     })
   it('a trace that expands past the bound is TRUNCATED to the events that fit, with a warning', async () => {
     const r = await new AgentVM().run(
@@ -211,9 +209,7 @@ describe('the work of measuring is bounded, before any refusal (re-review 4, B1)
     // the exact bound is the visit meter (expanded-bytes.test.ts); this is the door, end to end,
     // with room for a loaded machine: the defect took ~44 s at this depth
     expect(performance.now() - t).toBeLessThan(4000)
-    expect(String(out?.error?.message ?? out?.error)).toMatch(
-      /Result too large as a tree/
-    )
+    expect(String(out?.error?.message ?? out?.error)).toMatch(/Result refused/)
   })
   it('the outbound door (storeSet)', async () => {
     const t = performance.now()
@@ -248,7 +244,7 @@ describe('the doors hold whatever the host set to Infinity, and their work is pa
 }`,
       { fuel: 10_000, maxHeapBytes: Infinity }
     )
-    expect(String(r.error?.message)).toMatch(/Result too large as a tree/)
+    expect(String(r.error?.message)).toMatch(/Result refused/)
   })
   it('Z1/M-A: a 24-node all-cycle result is refused promptly, Infinity heap or not, even under a 50 ms timeout', async () => {
     for (const maxHeapBytes of [Infinity, undefined]) {
@@ -264,7 +260,7 @@ describe('the doors hold whatever the host set to Infinity, and their work is pa
         }
       )
       expect(performance.now() - t).toBeLessThan(1000) // was 12 s at n=27, and ~1 s at defaults
-      expect(String(r.error?.message)).toMatch(/Result too large as a tree/)
+      expect(String(r.error?.message)).toMatch(/Result refused/)
     }
   })
   it('Z1: the trace door too', async () => {
@@ -303,7 +299,7 @@ describe('an admitted result can be stringified, and the measure is the JSON (re
 }`,
       { fuel: 1000 } // 8 extra copies of ~12 MB of JSON: more than 1,000 fuel can pay for
     )
-    expect(String(r.error?.message)).toMatch(/Result too large as a tree/)
+    expect(String(r.error?.message)).toMatch(/Result refused/)
   })
   it('a result that IS admitted stringifies within the bound it was measured against', async () => {
     const r = await run(
@@ -428,24 +424,8 @@ describe('re-review 6: ordinary data crosses; nothing is re-walked; the trace is
   while (i < 100000) { keys.push('k' + i); i = i + 1 }
   const entries = keys.map((k) => [k, undefined])
   const wide = Object.fromEntries(entries)`
-  it('B1: a 100,000-undefined-key object shared 200 times: the result door walks it once', async () => {
-    const program = (ret: string) => `function f() {${wide}
-  const parents = []
-  let j = 0
-  while (j < 200) { parents.push({ w: wide }); j = j + 1 }
-  return ${ret}
-}`
-    const timed = async (ret: string) => {
-      const t = performance.now()
-      const r = await run(program(ret), { fuel: 1e6, timeoutMs: 60_000 })
-      return { ms: performance.now() - t, r }
-    }
-    const control = await timed('{ ok: 1 }')
-    const shared = await timed('{ parents }')
-    expect(shared.r.error?.message).toBeUndefined()
-    // the door's own work: was 9.3 s (each re-open re-enumerated the 100,000 keys)
-    expect(shared.ms - control.ms).toBeLessThan(1500)
-  }, 120_000)
+  // (The vm-level timing row for the wide object shared 200 times is gone: it passed with
+  // memoization removed. expanded-bytes.test.ts counts the objects sized instead: re-review 7, m9.)
   it('B1: the same object in a cycle is refused promptly at the outbound door', async () => {
     const t = performance.now()
     const r = await run(

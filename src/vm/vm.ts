@@ -5,6 +5,7 @@ import {
   FUEL_PER_ALLOCATED_BYTE,
   HOST_STRING_CAP,
   JSON_CYCLE,
+  JSON_TOO_DEEP,
   JsonMeasure,
   mergeHazard,
   CONSTRUCTOR_HAZARD,
@@ -25,6 +26,7 @@ import {
   CLOCK_SLICE_MS,
   type Capabilities,
 } from './runtime'
+import { GuestKeyMap } from './guest-key-map'
 import { TypedBuilder, type BaseNode, type BuilderType } from '../builder'
 import { validate, isBuilder } from 'tosijs-schema'
 import {
@@ -170,23 +172,40 @@ function payExcess(ctx: RuntimeContext, excess: number): void {
   ctx.fuel.current = Math.max(0, ctx.fuel.current - owed)
 }
 
-/** Why a measured value may not go to the host, or undefined. */
+/** Why a measured value may not go to the host, or undefined. Each reason names its limit. */
 function exitVerdict(
   expanded: number,
   excess: number,
-  allowance: number
+  allowance: number,
+  distinctLimit: number,
+  fuelBound: boolean,
+  /** Bytes already going to the host with it (the result, when this is the trace). */
+  alreadyOut = 0
 ): string | undefined {
   if (expanded === JSON_CYCLE)
     return 'it contains a cycle (a reference back to an enclosing object), which JSON cannot express'
-  if (expanded === Infinity || expanded > HOST_STRING_CAP)
-    return `it serializes past ${HOST_STRING_CAP} bytes, longer than any string a host can build`
+  if (expanded === JSON_TOO_DEEP)
+    return 'it nests deeper than a host serializer can follow'
+  if (expanded === Infinity)
+    return distinctLimit < HOST_STRING_CAP
+      ? `what it holds serializes past ${distinctLimit} bytes (8 x maxHeapBytes)`
+      : `it serializes past ${HOST_STRING_CAP} bytes, longer than any string a host can build`
+  if (expanded + alreadyOut > HOST_STRING_CAP)
+    return alreadyOut
+      ? `with the result it serializes past ${HOST_STRING_CAP} bytes, longer than any string a host can build`
+      : `it serializes past ${HOST_STRING_CAP} bytes, longer than any string a host can build`
   if (excess > allowance)
     return (
       `its shared values add ${excess} bytes when serialized (a host builds one copy per path), ` +
-      `more than the run's remaining fuel can pay for`
+      (fuelBound
+        ? `more than the run's remaining fuel can pay for`
+        : `more than 3 x maxHeapBytes`)
     )
   return undefined
 }
+
+const fuelBounded = (ctx: RuntimeContext) =>
+  !!ctx.fuel && Number.isFinite(ctx.fuel.current)
 
 export interface AgentVMOptions {
   /**
@@ -485,7 +504,7 @@ export class AgentVM<M extends Record<string, Atom<any, any>>> {
           )
 
     // The run's default in-memory store (with a warning), used only when the host gives none
-    const memoryStore = new Map<string, any>()
+    const memoryStore = new GuestKeyMap<string, any>() // guest keys (guest-key-map.ts)
     let warned = false
     const warn = () => {
       if (!warned) {
@@ -708,7 +727,7 @@ export class AgentVM<M extends Record<string, Atom<any, any>>> {
     // run keeps for the host: its default store, its warnings and its trace, each charged as it
     // grows. They were not roots, so the measurement forgot them: the default store held 2.6 GB
     // under an 8 MB ceiling (0.14.4 security review M7).
-    const memo = new Map()
+    const memo = new GuestKeyMap<string, any>()
     const heapRoots = new Set<object>([memo, memoryStore, warnings])
     if (args && typeof args === 'object') heapRoots.add(args)
     const ctx: RuntimeContext = {
@@ -897,6 +916,16 @@ export class AgentVM<M extends Record<string, Atom<any, any>>> {
       HOST_STRING_CAP,
       Number.isFinite(heapCap) ? 8 * heapCap : HOST_STRING_CAP
     )
+    // What the result serializes to, so the trace is bounded together with it (re-review 7, m7:
+    // each could reach the longest host string alone, and a host serializes the RunResult whole)
+    let resultOut = 0
+    if (
+      !ctx.error &&
+      ctx.output !== null &&
+      ctx.output !== undefined &&
+      typeof ctx.output !== 'object'
+    )
+      resultOut = Math.max(0, new JsonMeasure().measure(ctx.output))
     if (!ctx.error && ctx.output !== null && typeof ctx.output === 'object') {
       const hazard = resultHazard(ctx.output)
       let verdict: string | undefined
@@ -904,22 +933,32 @@ export class AgentVM<M extends Record<string, Atom<any, any>>> {
         const measure = new JsonMeasure(distinctLimit)
         const expanded = measure.measure(ctx.output)
         const excess = expanded - measure.distinct
-        verdict = exitVerdict(expanded, excess, excessAllowance(ctx))
-        if (!verdict) payExcess(ctx, excess)
+        verdict = exitVerdict(
+          expanded,
+          excess,
+          excessAllowance(ctx),
+          distinctLimit,
+          fuelBounded(ctx)
+        )
+        if (!verdict) {
+          payExcess(ctx, excess)
+          resultOut = expanded
+        }
       }
       if (hazard || verdict) {
         ctx.error = new AgentError(
-          hazard
-            ? `Result contains ${hazard}`
-            : `Result too large as a tree: ${verdict}`,
+          hazard ? `Result contains ${hazard}` : `Result refused: ${verdict}`,
           'vm.run'
         )
         ctx.output = ctx.error
       }
     }
 
-    // If there's an error but no output was set, set the error as output
-    if (ctx.error && ctx.output === undefined) {
+    // On failure the result IS the error, whatever the program returned first: an error that
+    // arrives after `return` (the trace's heap charge, in the exec wrapper's finally) left the
+    // guest's value as `result`, past the result door, which runs only when there is no error
+    // (re-review 7, B2: a cyclic or 2^40 result reached the host)
+    if (ctx.error) {
       ctx.output = ctx.error
     }
 
@@ -943,14 +982,19 @@ export class AgentVM<M extends Record<string, Atom<any, any>>> {
       for (; kept < trace.length; kept++) {
         const e = measure.measure(trace[kept])
         const sum =
-          e === JSON_CYCLE || e === Infinity
-            ? e
-            : expandedSum + e + (kept > 0 ? 2 : 0)
+          e < 0 || e === Infinity ? e : expandedSum + e + (kept > 0 ? 2 : 0)
         const nextExcess =
-          sum === JSON_CYCLE || sum === Infinity
+          sum < 0 || sum === Infinity
             ? 0
             : sum - (measure.distinct + 4 + 2 * kept)
-        const verdict = exitVerdict(sum, nextExcess, allowance)
+        const verdict = exitVerdict(
+          sum,
+          nextExcess,
+          allowance,
+          distinctLimit,
+          fuelBounded(ctx),
+          resultOut
+        )
         if (verdict) {
           why = verdict
           break

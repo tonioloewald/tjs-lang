@@ -526,7 +526,9 @@ The implementation receives its input and `ctx`, the run's context:
   body becomes such an error. Child scopes share `ctx.error` with the context they came from, so
   an atom that runs steps reads their failure there.
 - **`egressValue(ctx, op, value)`** copies a guest value out of the run, charged and capped at
-  `membraneMaxBytes`. An IO atom with `resolveInputs: false` must pass everything it hands a
+  `membraneMaxBytes`. It refuses a value holding a cycle, and one whose copy plus what its shared
+  references add when serialized passes the budget; what sharing adds is billed as fuel. A
+  refusal ends the run. An IO atom with `resolveInputs: false` must pass everything it hands a
   capability through it, because the VM's automatic copy happens only for resolved inputs.
 - **`createChildScope(ctx)` / `releaseScope(scope)`** give steps a scope of their own. Always
   release in a `finally`.
@@ -855,7 +857,7 @@ function createFetchCapability({
     const request = {
       method,
       headers: init.headers, // includes X-Agent-Depth
-      // at most membraneMaxBytes once serialized: the VM measures what it hands out expanded
+      // bounded: the VM refuses a cycle, and a copy plus what shared references add when serialized past membraneMaxBytes
       body: init.body === undefined || typeof init.body === 'string' ? init.body : JSON.stringify(init.body),
       redirect: 'manual',
       credentials: 'omit',

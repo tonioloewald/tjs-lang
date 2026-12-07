@@ -242,7 +242,10 @@ runs a getter, because a getter is host code, and a check that ran it would be e
 thing it exists to keep out.
 
 Only JSON data plus `Date` crosses: plain objects and arrays, strings, numbers, booleans, `null`
-and `undefined`, and `Date` by its time value. Shared references and cycles are preserved.
+and `undefined`, and `Date` by its time value. Shared references are preserved both ways, and
+cycles on the way in. A value going out (to a capability, or as the run's result or trace) may
+not hold a cycle, because JSON cannot express one: it is refused, and the run ends. What its shared
+references add when serialized must fit the budget, and is billed as fuel.
 Everything else is refused, not converted: functions, accessors, `Map`, `Set`, typed arrays,
 `ArrayBuffer`, `RegExp`, `Error`, class instances (a `Response` included), and objects from
 another realm (another global environment, such as an iframe or a Node `vm` context).

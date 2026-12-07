@@ -8,8 +8,8 @@
  * an ancestor above it (a cyclic value measured by DFS order), the second checked its limit per
  * frame (refusing cost depth x limit), and both priced leaves in a VM table that undercounted JSON
  * by up to 3x. The guards could not see the first because they measured with the function under
- * test. The oracles here share no code with it: the real `JSON.stringify` for acyclic values, and a
- * naive path expansion (`expansion-oracle.probe.ts`) for cyclic ones.
+ * test. The oracle here shares no code with it: the real `JSON.stringify`, which writes acyclic
+ * values and throws exactly where the measure must report a cycle.
  */
 import { describe, it, expect } from 'bun:test'
 import { expandedBytes, JsonMeasure, JSON_CYCLE } from './runtime'
@@ -50,6 +50,9 @@ const LEAVES: unknown[] = [
   '\u2028\u2029',
   new Date(0),
   new Date(NaN),
+  new Date(8.64e15), // +275760-09-13: an extended year (re-review 7, n1)
+  new Date(-8.64e15),
+  new Date(-1e12),
   'x'.repeat(37),
 ]
 

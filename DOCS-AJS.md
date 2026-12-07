@@ -950,7 +950,9 @@ later step, no step of a parent agent.
 - **Out of fuel.** The budget is spent; the run stops with `Out of Fuel`.
 - **A bug at the capability boundary.** An atom called with input that does not match what it
   declares, or a value that cannot be copied out to a capability (too large, too deep, not plain
-  data). The program built that value, so it is the program's bug. ("Too large" is catchable
+  data, or holding a cycle, which JSON cannot express). The program built that value, so it is
+  the program's bug. The same holds for what the program returns: a result with a cycle, or one
+  whose shared references expand past what its fuel pays for, fails the run. ("Too large" is catchable
   coming in and run-ending going out for this reason: the world sent the first, the program built
   the second.)
 - **A broken host contract.** A capability that hands back something JSON cannot express (a

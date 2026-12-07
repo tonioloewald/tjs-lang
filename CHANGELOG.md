@@ -42,18 +42,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that is not a whole number from 0 to 1024.
 - **The battery store refuses an `embedding` that is not an array of finite numbers** (on add),
   and a query vector that is not one (on search).
-- **A value leaving the VM may not contain a CYCLE.** A capability's input, the run's result and
-  each trace event are refused (an outbound refusal ends the run) if they hold a reference back to
-  an enclosing object. JSON cannot express one, and a host's own `JSON.stringify` throws on it.
-  Values coming IN (a capability's return, the run's arguments) still keep their cycles; an agent
-  may hold a cycle, but not hand one out. **BREAKING:** `vm.run` used to return a cyclic result.
+- **A value leaving the VM may not contain a CYCLE.** A capability's input (any custom atom's,
+  `pure` ones included, since their inputs now cross as copies) and the run's result are refused
+  if they hold a reference back to an enclosing object, and the refusal ends the run; the trace is
+  cut before the first event that holds one, with a warning. JSON cannot express a cycle, and a
+  host's own `JSON.stringify` throws on it. Values coming IN (a capability's return, the run's
+  arguments) still keep their cycles; an agent may hold a cycle, but not hand one out.
+  **BREAKING:** `vm.run` used to return a cyclic result.
+- **On failure, `result` is always the `AgentError`**, whatever the program returned before the
+  failure. An error that arrived after `return` (the trace's heap charge) used to leave the
+  program's value as `result`, past the checks above.
+- **Nothing nested deeper than 10,000 levels leaves the VM** (the run's result or a trace event):
+  Node's `JSON.stringify` overflows its stack there.
+- **On Node, a long string (over 16,383 characters) used as a key in the VM's own collections is
+  hashed by its content.** V8 hashes such a string by its length alone, so equal-length long keys
+  shared one chain and each lookup compared them all: a guest `Set`, `memoize`, the default and
+  battery stores and their collection names ran up to ~90x the time their fuel paid for. Those
+  collections now key a long string by its SHA-256, charged per character it hashes. Property
+  keys are not covered (see ASSUMPTIONS.md).
+- **`fill` and `copyWithin` charge the heap for every string they place**, not once per call.
+  `a.fill(s)` over 256 slots of a 1M-character string is 512 MB as JSON writes it; it was charged
+  2 MB.
 - **What shared references ADD when a value is serialized is billed and bounded.** A value going
   out is measured as `JSON.stringify` writes it; each shared object counts once per place it
   appears, so `[o, o]` serializes `o` twice. A capability's input is refused (ending the run) if
-  its copy plus what sharing adds passes `membraneMaxBytes` or what the fuel can pay. The run's
-  result is refused if what sharing adds passes what its remaining fuel can pay (3 x
-  `maxHeapBytes` when fuel is `Infinity`), or if it is longer than any string a host can build
-  (about 500M characters). The trace is cut at the first event that would break those rules.
+  its copy (counted as the heap counts it, two bytes a character) plus what sharing adds passes
+  `membraneMaxBytes` or what the fuel can pay, or, with both `Infinity`, the longest string a host
+  can build. A value that shares nothing is never refused for its JSON size: a string of control
+  characters serializes to six times its copy and crosses. The run's result is refused if what
+  sharing adds passes what its remaining fuel can pay (past the first 64 KB, which is free; 3 x
+  `maxHeapBytes` when fuel is `Infinity`), if what it holds serializes past 8 x `maxHeapBytes`, or
+  if, together with the trace, it is longer than any string a host can build (about 500M
+  characters). The trace is cut at the first event that would break those rules.
   What sharing adds is charged as fuel at the allocation rate. There is no fixed ratio: ordinary
   shared data (200 users sharing one organisation record) crosses; a `d = [d, d]` blow-up does not.
   A value that shares nothing is never refused for sharing.
@@ -149,8 +169,9 @@ reports it.
   VM and the batteries (templates, `String()`, comparison, arithmetic, bitwise and unary
   operators, `+`, loose `==`, `in`, computed keys); a test that puts a
   shared-reference value into every AST slot, every capability return and every battery input;
-  and a test that no capability is handed more than the budget expanded (by the oracle, over
-  every atom, input slot and capability method the VM calls, found by parsing), with the
+  and a test that no capability is handed a copy plus shared-reference expansion past the budget
+  (by the oracle, over every atom, input slot and capability method the VM calls, found by
+  parsing), with the
   result and trace doors enumerated from `RunResult`. Affected: every
   version with `pick`, `filter` or inline `agentRun`, to 0.14.4 (the `$ajs` message, 0.14.0 to
   0.14.4); `cache`, the battery store and the outbound door, every version that has them, to
@@ -239,8 +260,9 @@ reports it.
 - **A call to a host atom (a custom atom, or a built-in IO atom) costs about 17% more** than in
   0.14.4 (Bun, 20,000 calls to an echo atom: 3.3 µs to 3.9 µs each): its own signal and the
   checked copies both ways. A compute step costs about 3.5% more (the per-step checks).
-- **The VM bundles are 5 to 6 KB larger gzipped**: `tjs-lang/vm-ast` 46 KB to 51 KB, `tjs-lang/vm`
-  106 KB to 111 KB, `tjs-lang/eval` 70 KB to 76 KB, for the fixes above. The README's table is
+- **The VM bundles are 7 KB larger gzipped**: `tjs-lang/vm-ast` 46 KB to 53 KB, `tjs-lang/vm`
+  106 KB to 113 KB, `tjs-lang/eval` 70 KB to 77 KB, for the fixes above (about 2 KB of it is the
+  SHA-256 that keys long guest strings). The README's table is
   re-measured, and `bundle-size.test.ts` now allows 3% drift (it allowed 10%, so this growth
   went unremarked between releases).
 

@@ -12,7 +12,9 @@ import {
   reduceThrown,
   searchCount,
   quoted,
+  chargeKeyWork,
 } from '../runtime'
+import { guestKeyWork } from '../guest-key-map'
 
 // --- Interfaces ---
 
@@ -96,6 +98,7 @@ export const storeCreateCollection = defineAtom(
       )
 
     const resolvedColl = resolveValue(collection, ctx)
+    chargeKeyWork(ctx, guestKeyWork(resolvedColl), 'storeCreateCollection')
     const resolvedDim = resolveValue(dimension, ctx)
 
     return storeCap.createCollection(resolvedColl, undefined, resolvedDim, {
@@ -121,6 +124,7 @@ export const storeVectorAdd = defineAtom(
       )
 
     const resolvedColl = resolveValue(collection, ctx)
+    chargeKeyWork(ctx, guestKeyWork(resolvedColl), 'storeVectorAdd')
     const resolvedDoc = resolveValue(doc, ctx)
     // an embedding, when given, is an array of finite numbers: in the CONTRACT, so a host's own
     // vector store gets the check the battery store makes (0.14.5 re-review 2)
@@ -160,6 +164,7 @@ export const storeSearch = defineAtom(
       )
 
     const resolvedColl = resolveValue(collection, ctx)
+    chargeKeyWork(ctx, guestKeyWork(resolvedColl), 'storeSearch')
     const resolvedVec = resolveValue(queryVector, ctx)
     const resolvedK = resolveValue(k, ctx) ?? 5
     const resolvedFilter = resolveValue(filter, ctx)

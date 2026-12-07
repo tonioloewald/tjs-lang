@@ -1,0 +1,200 @@
+/**
+ * Every native Map and Set in the VM and the batteries is listed with why its keys are not long
+ * guest strings, or the collection is a GuestKeyMap/GuestKeySet (0.14.5 re-review 7, M4).
+ *
+ * V8 hashes a string longer than 16,383 characters by its length alone, so equal-length long keys
+ * share one chain in a native Map or Set and every lookup compares their contents (measured on
+ * Node: ~30x at 1,500 keys; a guest Set ran ~90x the time its fuel paid for). Bun does not, so
+ * nothing in a Bun suite shows it. The guest Set's index was fixed first; the review found the same
+ * class in `memoize`, the stores and `omit`. So this scan enumerates by CONSTRUCTION, every
+ * `new Map`/`new Set` in every shipped file of src/vm and src/batteries (readdir), parsed. An entry
+ * covers a COUNT of sites, and a stale entry fails.
+ *
+ * Names (variable names, property keys) are V8 property keys as well, interned in its string
+ * table with the same hash: that residual is ASSUMPTIONS.md S7, and the collections keyed by names
+ * say so here.
+ */
+import { describe, it, expect } from 'bun:test'
+import ts from 'typescript'
+import { readdirSync, readFileSync } from 'fs'
+import { join } from 'path'
+
+const ROOT = join(import.meta.dir, '..', '..')
+const SHIPPED_DIRS = ['src/vm', 'src/batteries']
+const FILES = SHIPPED_DIRS.flatMap((dir) =>
+  (readdirSync(join(ROOT, dir), { recursive: true }) as string[])
+    .filter(
+      (f) =>
+        f.endsWith('.ts') &&
+        !f.endsWith('.d.ts') &&
+        !/\.(test|probe|bench)\.ts$/.test(f) &&
+        !f.includes('ast-fixtures')
+    )
+    .map((f) => `${dir}/${f}`)
+)
+
+const OBJECTS = 'keyed by objects (identity), never strings'
+const HOST = 'a fixed set of names the VM or the host wrote, not a guest'
+const NAMES =
+  'keyed by variable names: also property keys of the scope object, so the V8 string-table residual (ASSUMPTIONS.md S7)'
+
+/** `file › enclosing › Map|Set` → how many such sites, and why no long guest string keys one. */
+const ALLOWED: Record<string, { n: number; why: string }> = {
+  'src/vm/regex.ts › foldsOf › Map': {
+    n: 1,
+    why: 'keyed by code points (numbers), from the generated fold table',
+  },
+  'src/vm/regex.ts › st › Map': {
+    n: 1,
+    why: "group names, read at most 260 characters ahead (`ahead(st, st.i, 260)`): never past V8's hashing length",
+  },
+  'src/vm/regex.ts › U_IDENTITY_ESCAPES › Set': {
+    n: 1,
+    why: 'single characters, constant',
+  },
+  'src/vm/regex.ts › compileRegex › Set': {
+    n: 1,
+    why: 'the flag characters, checked against /^[gimsuy]*$/ first',
+  },
+  'src/vm/regex.ts › cs › Map': { n: 2, why: OBJECTS },
+  'src/vm/regex.ts › cache › Map': {
+    n: 1,
+    why: "RegexCompiler (the transpiler and the predicate verifier, outside the VM's boundary), keyed by pattern sources its compile budget bounds",
+  },
+  'src/vm/string-methods.ts › t › Map': {
+    n: 1,
+    why: 'keyed by group numbers (names go in a GuestKeyMap)',
+  },
+  'src/vm/guest-methods.ts › GUEST_METHODS › Set': { n: 1, why: HOST },
+  'src/vm/runtime.ts › sizes › Map': { n: 1, why: OBJECTS },
+  'src/vm/runtime.ts › strings › Map': {
+    n: 1,
+    why: 'JsonMeasure.stringBytes caches a string only up to V8_HASHED_LENGTH characters',
+  },
+  'src/vm/runtime.ts › lastLong › Map': {
+    n: 1,
+    why: 'keyed by a string LENGTH (a number)',
+  },
+  'src/vm/runtime.ts › onPath › Set': { n: 2, why: OBJECTS },
+  'src/vm/runtime.ts › BUILTIN_ADVICE › Map': {
+    n: 1,
+    why: 'keyed by builtin functions (objects)',
+  },
+  'src/vm/runtime.ts › BLOCKED_HOSTS › Set': { n: 1, why: HOST },
+  'src/vm/runtime.ts › createChildScope › Map': { n: 1, why: NAMES },
+  'src/vm/runtime.ts › allKeys › Set': { n: 1, why: NAMES },
+  'src/vm/runtime.ts › has › Set': {
+    n: 1,
+    why: 'the builtin namespace objects',
+  },
+  'src/vm/runtime.ts › LIBRARY_PATTERNS › Set': { n: 1, why: HOST },
+  'src/vm/runtime.ts › SCHEMA_TYPES › Set': { n: 1, why: HOST },
+  'src/vm/runtime.ts › GUEST_FORMATS › Set': { n: 1, why: HOST },
+  'src/vm/runtime.ts › methodBudgets › Set': { n: 1, why: HOST },
+  'src/vm/runtime.ts › LLM_OPTION_KEYS › Set': { n: 1, why: HOST },
+  'src/vm/runtime.ts › SAFE_METHOD_NAMES › Set': { n: 1, why: HOST },
+  'src/vm/runtime.ts › MUTATING_METHODS › Set': { n: 1, why: HOST },
+  'src/vm/runtime.ts › EQUALITY_OPS › Set': { n: 1, why: HOST },
+  'src/vm/runtime.ts › ancestors › Set': { n: 1, why: OBJECTS },
+  'src/vm/runtime.ts › astData › Set': { n: 1, why: OBJECTS },
+  'src/vm/runtime.ts › STEP_CONTROL_KEYS › Set': { n: 1, why: HOST },
+  'src/vm/runtime.ts › SCHEMA_MAP_KEYWORDS › Set': { n: 1, why: HOST },
+  'src/vm/runtime.ts › SCHEMA_DATA_KEYWORDS › Set': { n: 1, why: HOST },
+  'src/vm/runtime.ts › markConst › Set': { n: 1, why: NAMES },
+  'src/vm/runtime.ts › scopedCtx › Set': { n: 1, why: NAMES },
+  'src/vm/runtime.ts › scopedCtx › Map': { n: 1, why: NAMES },
+  'src/vm/runtime.ts › ALLOWED_REQUEST_HEADERS › Set': { n: 1, why: HOST },
+  'src/vm/runtime.ts › extra › Set': {
+    n: 1,
+    why: "the host's `allowedHeaders` policy list",
+  },
+  'src/vm/runtime.ts › REDIRECT_STATUSES › Set': { n: 1, why: HOST },
+  'src/vm/runtime.ts › ALLOWED_FETCH_METHODS › Set': { n: 1, why: HOST },
+  'src/vm/runtime.ts › childCtx › Set': { n: 2, why: NAMES },
+  'src/vm/runtime.ts › childCtx › Map': { n: 2, why: NAMES },
+  'src/vm/runtime.ts › runCode › Map': { n: 1, why: NAMES },
+  'src/vm/runtime.ts › runCode › Set': { n: 1, why: NAMES },
+  'src/vm/runtime.ts › seen › Set': { n: 1, why: OBJECTS },
+  'src/vm/runtime.ts › EFFECTFUL_SET › Set': { n: 1, why: HOST },
+  'src/vm/runtime.ts › LEAF_IO_OPS › Set': { n: 1, why: HOST },
+  'src/vm/procedure-store.ts › entries › Map': {
+    n: 1,
+    why: 'keyed by tokens the store mints itself',
+  },
+  'src/vm/vm.ts › seen › Set': { n: 1, why: OBJECTS },
+  'src/vm/vm.ts › effectful › Set': { n: 1, why: HOST },
+  'src/vm/vm.ts › run › Set': {
+    n: 1,
+    why: 'the quota group names (QUOTA_GROUPS), for a warning',
+  },
+  'src/vm/vm.ts › heapRoots › Set': { n: 1, why: OBJECTS },
+  'src/vm/vm.ts › ctx › Set': { n: 1, why: NAMES },
+  'src/vm/vm.ts › ctx › Map': { n: 1, why: NAMES },
+  'src/vm/deep-freeze.ts › seen › Set': { n: 1, why: OBJECTS },
+  'src/vm/guest-key-map.ts › short › Map': {
+    n: 1,
+    why: 'GuestKeyMap: short keys only (isLong routes the rest)',
+  },
+  'src/vm/guest-key-map.ts › long › Map': {
+    n: 1,
+    why: 'GuestKeyMap: keyed by a 64-character SHA-256 digest',
+  },
+}
+
+function enclosingName(node: ts.Node): string {
+  for (let p: ts.Node | undefined = node.parent; p; p = p.parent) {
+    if (
+      (ts.isFunctionDeclaration(p) ||
+        ts.isMethodDeclaration(p) ||
+        ts.isPropertyDeclaration(p)) &&
+      p.name
+    )
+      return p.name.getText()
+    if (ts.isVariableDeclaration(p) && ts.isIdentifier(p.name))
+      return p.name.text
+    if (ts.isClassDeclaration(p) && p.name) return p.name.text
+  }
+  return '<module>'
+}
+
+function sites(): Record<string, number> {
+  const out: Record<string, number> = {}
+  for (const file of FILES) {
+    const sf = ts.createSourceFile(
+      file,
+      readFileSync(join(ROOT, file), 'utf8'),
+      ts.ScriptTarget.Latest,
+      true
+    )
+    const visit = (n: ts.Node) => {
+      if (ts.isNewExpression(n)) {
+        const callee = n.expression.getText(sf).replace(/^globalThis\./, '')
+        if (callee === 'Map' || callee === 'Set') {
+          const key = `${file} › ${enclosingName(n)} › ${callee}`
+          out[key] = (out[key] ?? 0) + 1
+        }
+      }
+      ts.forEachChild(n, visit)
+    }
+    visit(sf)
+  }
+  return out
+}
+
+describe('no native collection is keyed by a long guest string', () => {
+  const found = sites()
+  it('the scan sees the sites (apparatus)', () => {
+    expect(FILES).toContain('src/vm/guest-key-map.ts')
+    expect(FILES).toContain('src/batteries/store.ts')
+    expect(Object.keys(found).length).toBeGreaterThan(20)
+  })
+  it('every site is listed, at its count', () => {
+    const unlisted = Object.entries(found)
+      .filter(([k, n]) => ALLOWED[k]?.n !== n)
+      .map(([k, n]) => `${k} (${n})`)
+    expect(unlisted).toEqual([])
+  })
+  it('no stale entry', () => {
+    expect(Object.keys(ALLOWED).filter((k) => !(k in found))).toEqual([])
+  })
+})

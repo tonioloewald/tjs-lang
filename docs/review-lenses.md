@@ -292,6 +292,14 @@ And a guard's scope must cover where the defect LIVED. The module-state scan rea
 process-wide store it existed to catch was in `src/batteries`. A guard is scoped by the defect,
 not by the directory its author was working in.
 
+Two prompts this release paid for twice. **A bounded walk's limit is ONE running total across
+the open stack, not a per-frame check**: twice (re-reviews 4 and 7) a measure compared one frame's
+subtotal with its limit, ancestors' bytes joined only when their frame closed, and a deep chain
+made the work depth × limit. Route every byte through one `add` that checks, so no path can skip
+it. **Every native collection keyed by guest strings, measured on NODE**: V8 hashes a string over
+16,383 characters by its length alone, and Bun does not, so the hazard is invisible to a Bun
+suite (ASSUMPTIONS.md S7). A guard for it runs `node` against `dist/`.
+
 ---
 
 ## Why "anything you'd like to double-check?" works

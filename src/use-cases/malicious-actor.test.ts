@@ -719,7 +719,7 @@ describe('Use Case: Malicious Actor', () => {
       // INBOUND the walk terminates and the cycle is preserved (the agent held it); returning it
       // is refused, since a cyclic value may not LEAVE the VM: JSON cannot express it (0.14.5)
       expect(String(result.error?.message)).toMatch(
-        /Result too large as a tree: it contains a cycle/
+        /Result refused: it contains a cycle/
       )
     })
 

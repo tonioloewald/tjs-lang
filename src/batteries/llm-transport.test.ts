@@ -44,8 +44,11 @@ function fixtureLMStudio(
   respond: (path: string, body: any) => { status?: number; json: any }
 ) {
   const captured: Captured[] = []
+  // 127.0.0.1 at both ends: `localhost` may resolve to ::1 first, where another process can hold
+  // the same port number, so a probe reached the wrong server and judged it (a rare test:fast flake)
   const server = Bun.serve({
     port: 0,
+    hostname: '127.0.0.1',
     async fetch(req) {
       const url = new URL(req.url)
       const body = await req.json().catch(() => ({}))
@@ -58,7 +61,7 @@ function fixtureLMStudio(
     },
   })
   return {
-    baseUrl: `http://localhost:${server.port}/v1`,
+    baseUrl: `http://127.0.0.1:${server.port}/v1`,
     captured,
     stop: () => server.stop(true),
   }

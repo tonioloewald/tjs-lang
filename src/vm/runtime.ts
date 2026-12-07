@@ -1,5 +1,12 @@
 /*{"parent": "ajs.md", "order": 9, "book": ["default"]}*/
 import {
+  GuestKeyMap,
+  GuestKeySet,
+  guestKeyWork,
+  guestKeysWork,
+  V8_HASHED_LENGTH,
+} from './guest-key-map'
+import {
   checkedCost,
   timerMs,
   sourceBytesOver,
@@ -468,7 +475,7 @@ export interface RuntimeContext {
   resolver: (op: string) => Atom<any, any> | undefined
   output?: any
   error?: AgentError // Monadic error - when set, subsequent atoms are skipped
-  memo?: Map<string, any>
+  memo?: GuestKeyMap<string, any>
   trace?: TraceEvent[]
   warnings?: string[] // Non-fatal warnings (e.g., console.warn)
   signal?: AbortSignal // External abort signal for timeout enforcement
@@ -1114,14 +1121,9 @@ function inlineCost(x: unknown): number {
 /**
  * The UTF-16 bytes `JSON.stringify` writes for a string: its quotes, and an escape for `"`, `\`,
  * each control character (two characters for \b \t \n \f \r, six for the rest) and each lone
- * surrogate (six). Scanned once per distinct string in a walk (`cache`, keyed by content).
+ * surrogate (six). One scan; `JsonMeasure.stringBytes` decides when it may be skipped.
  */
-function jsonStringBytes(str: string, cache?: Map<string, number>): number {
-  // a string longer than V8 hashes (16,383) is not cached: equal-length long strings all collide
-  // in a Map on Node (re-review 6, V2); the measure bounds its scanning by its distinct limit
-  const cacheable = cache !== undefined && str.length <= 16383
-  const hit = cacheable ? cache!.get(str) : undefined
-  if (hit !== undefined) return hit
+function jsonStringBytes(str: string): number {
   let n = str.length + 2
   for (let i = 0; i < str.length; i++) {
     const c = str.charCodeAt(i)
@@ -1139,7 +1141,6 @@ function jsonStringBytes(str: string, cache?: Map<string, number>): number {
       n += 5 // a lone surrogate: \uXXXX
     }
   }
-  if (cacheable) cache!.set(str, n * 2)
   return n * 2
 }
 
@@ -1152,18 +1153,22 @@ const jsonOmitted = (x: unknown) =>
  * walk. A number by its printed length (NaN and the infinities as `null`), a Date as its ISO string
  * (an invalid one as `null`), `undefined` and anything JSON cannot express as `null`.
  */
-function jsonLeafBytes(x: unknown, strings?: Map<string, number>): number {
+function jsonLeafBytes(x: unknown): number {
   if (x === null || x === undefined) return 8
   switch (typeof x) {
     case 'string':
-      return jsonStringBytes(x, strings)
+      return jsonStringBytes(x)
     case 'number':
       return Number.isFinite(x) ? 2 * String(x).length : 8
     case 'boolean':
       return x ? 8 : 10
     case 'object':
       if (Object.prototype.toString.call(x) === '[object Date]')
-        return Number.isFinite(Date.prototype.getTime.call(x)) ? 52 : 8
+        // as toJSON writes it: an ISO string (27 characters with quotes, more for an extended
+        // year such as +275760-09-13), or null for an invalid date (re-review 7, n1)
+        return Number.isFinite(Date.prototype.getTime.call(x))
+          ? 2 * (Date.prototype.toISOString.call(x).length + 2)
+          : 8
       return -1
     default:
       return 8
@@ -1172,39 +1177,78 @@ function jsonLeafBytes(x: unknown, strings?: Map<string, number>): number {
 
 /** What `JsonMeasure.measure` returns for a value holding a reference back to an enclosing object. */
 export const JSON_CYCLE = -1
+/** What `JsonMeasure.measure` returns for a value nesting deeper than MEMBRANE_MAX_DEPTH. */
+export const JSON_TOO_DEEP = -2
 
 /**
  * The size of values about to leave the VM, exactly as `JSON.stringify` writes them (UTF-16 bytes,
  * two per character), in ONE memoized linear pass (owner, 2026-12-07, after six re-reviews):
  *   - each distinct object is sized once and its size reused wherever it appears, so a shared
  *     reference (`d = [d, d]`, k levels) costs k sizings and reports its 2^k expansion as a number;
- *   - a reference back to an object on the current path is a CYCLE: JSON cannot express it, and the
- *     doors refuse it (`JSON_CYCLE`), so nothing is ever re-walked;
- *   - `distinct` accumulates the bytes of each distinct object's own content (its braces, commas,
- *     keys and leaves; a child object counted where it is sized), so `expanded - distinct` is
- *     exactly what sharing ADDS, which the doors bill and bound;
- *   - arrays are walked by index (a key string per index was 1.4 GB: re-review 5, M-C), and the
- *     pass stops once `distinct` passes `distinctLimit` (every character scanned and every byte of
- *     own content adds to it, so the work is bounded by the limit).
+ *   - a reference back to an object on the current path is a CYCLE (`JSON_CYCLE`): JSON cannot
+ *     express it, and the doors refuse it, so nothing is ever re-walked; nesting past
+ *     MEMBRANE_MAX_DEPTH is `JSON_TOO_DEEP` (a host's serializer overflows its stack there);
+ *   - `distinct` is the bytes of each distinct object's own content (braces, commas, keys, leaves;
+ *     a child object counted where it is sized), so `expanded - distinct` is exactly what sharing
+ *     ADDS, which the doors bill and bound;
+ *   - EVERY byte of own content goes through `add`, which adds it to `distinct` at once (open
+ *     frames included) and checks the limit: work is bounded by the limit across the WHOLE pass.
+ *     Twice a rewrite checked one frame's subtotal instead, and the work became depth x limit
+ *     (re-reviews 4 and 7, B1); there is now no way to add a byte without the check;
+ *   - arrays are walked by index (re-review 5, M-C); a string is refused before it is scanned
+ *     when its length alone passes the limit; a long string repeated is recognised by identity in
+ *     O(1) (re-review 7, M1), never cached by content past V8's hashing length (re-review 6, V2).
  * One instance may measure several values (the trace's events): objects they share are counted
- * once in `distinct`.
+ * once in `distinct`. After an aborted measure (a cycle, too deep, past the limit) the instance is
+ * spent: callers stop there.
  * @internal
  */
 export class JsonMeasure {
   distinct = 0
   /** Objects sized (each once). */
   objects = 0
+  /** Characters scanned in strings: work, for tests. */
+  scanned = 0
   private sizes = new Map<object, number>()
   private strings = new Map<string, number>()
+  private lastLong = new Map<number, [string, number]>()
   constructor(private distinctLimit = Infinity) {}
 
-  /** The expanded JSON bytes of `value`; JSON_CYCLE for a cycle; Infinity past the limit. */
-  measure(value: unknown): number {
-    const top = jsonLeafBytes(value, this.strings)
-    if (top >= 0) {
-      this.distinct += top
-      return this.distinct > this.distinctLimit ? Infinity : top
+  /** Count bytes of own content, and say whether the pass is now past its limit. */
+  private add(bytes: number): boolean {
+    this.distinct += bytes
+    return this.distinct > this.distinctLimit
+  }
+
+  /** A string's JSON bytes, refused (Infinity) before scanning when its length alone passes. */
+  private stringBytes(str: string): number {
+    if (this.distinct + 2 * str.length > this.distinctLimit) return Infinity
+    if (str.length <= V8_HASHED_LENGTH) {
+      const hit = this.strings.get(str)
+      if (hit !== undefined) return hit
+      this.scanned += str.length
+      const bytes = jsonStringBytes(str)
+      this.strings.set(str, bytes)
+      return bytes
     }
+    // a long string: the last one of this length, by identity (=== is O(1) for the same string)
+    const last = this.lastLong.get(str.length)
+    if (last && last[0] === str) return last[1]
+    this.scanned += str.length
+    const bytes = jsonStringBytes(str)
+    this.lastLong.set(str.length, [str, bytes])
+    return bytes
+  }
+
+  /** A leaf's bytes in an array slot, or -1 for a container (see jsonLeafBytes). */
+  private leafBytes(x: unknown): number {
+    return typeof x === 'string' ? this.stringBytes(x) : jsonLeafBytes(x)
+  }
+
+  /** The expanded JSON bytes of `value`; JSON_CYCLE, JSON_TOO_DEEP, or Infinity past the limit. */
+  measure(value: unknown): number {
+    const top = this.leafBytes(value)
+    if (top >= 0) return top === Infinity || this.add(top) ? Infinity : top
     const known = this.sizes.get(value as object)
     if (known !== undefined) return known
     type Frame = {
@@ -1229,35 +1273,47 @@ export class JsonMeasure {
         len: arr ? (v as unknown[]).length : keys!.length,
         i: 0,
         count: 0,
-        own: 4,
+        own: 0,
         kids: 0,
       }
     }
     const stack: Frame[] = [open(value)]
+    if (this.add(4)) return Infinity
+    stack[0].own = 4
     for (;;) {
       const f = stack[stack.length - 1]
       if (f.i < f.len) {
         const at = f.i++
         let x: unknown
+        let bytes = 0
         if (f.arr) x = f.v[at]
         else {
           const k = f.keys![at]
           x = f.v[k]
           if (jsonOmitted(x)) continue
-          f.own += jsonStringBytes(k, this.strings) + 2
+          const kb = this.stringBytes(k)
+          if (kb === Infinity) return Infinity
+          bytes += kb + 2
         }
-        if (f.count++ > 0) f.own += 2
-        const c = jsonLeafBytes(x, this.strings)
-        if (c >= 0) {
-          f.own += c
-          // a long string's scan is work: bounded by the limit through `distinct` below
-          if (this.distinct + f.own > this.distinctLimit) return Infinity
-          continue
+        if (f.count++ > 0) bytes += 2
+        const c = this.leafBytes(x)
+        if (c === Infinity) return Infinity
+        let child: Frame | undefined
+        if (c >= 0) bytes += c
+        else {
+          const size = this.sizes.get(x as object)
+          if (size !== undefined) f.kids += size
+          else if (onPath.has(x as object)) return JSON_CYCLE
+          else if (stack.length >= MEMBRANE_MAX_DEPTH) return JSON_TOO_DEEP
+          else child = open(x)
         }
-        const size = this.sizes.get(x as object)
-        if (size !== undefined) f.kids += size
-        else if (onPath.has(x as object)) return JSON_CYCLE
-        else stack.push(open(x))
+        f.own += bytes
+        if (this.add(bytes)) return Infinity
+        if (child) {
+          stack.push(child)
+          child.own = 4
+          if (this.add(4)) return Infinity
+        }
         continue
       }
       stack.pop()
@@ -1265,8 +1321,6 @@ export class JsonMeasure {
       const size = f.own + f.kids
       this.sizes.set(f.v, size)
       this.objects++
-      this.distinct += f.own
-      if (this.distinct > this.distinctLimit) return Infinity
       const parent = stack[stack.length - 1]
       if (!parent) return size
       parent.kids += size
@@ -2499,7 +2553,9 @@ function convertExampleToSchema(
  * Schema's. Guest state is JSON-like data by construction: JSON, the capability membrane and the
  * run result see exactly what the guest sees.
  */
-const SET_INDEX = new WeakMap<unknown[], globalThis.Set<unknown>>()
+// The index is a GuestKeySet: a long string is never a native key (guest-key-map.ts; 0.14.5
+// re-review 7, M4)
+const SET_INDEX = new WeakMap<unknown[], GuestKeySet<unknown>>()
 
 /**
  * A member of a guest value as guest code reads it — the ONE reader for the `member` node, the v1
@@ -2518,9 +2574,16 @@ export const isGuestSet = (v: unknown): v is unknown[] =>
 export const isGuestDate = (v: unknown): v is GuestDate =>
   !!v && typeof v === 'object' && DATE_VALUES.has(v)
 
+/** A guest Set of `items`, first occurrences in order. Hashes each long string twice
+ * (`guestKeysWork`, charged by the callers' signatures). */
 function makeGuestSet(items: Iterable<unknown>): unknown[] {
-  const index = new globalThis.Set(items)
-  const data = [...index]
+  const index = new GuestKeySet<unknown>()
+  const data: unknown[] = []
+  for (const x of items)
+    if (!index.has(x)) {
+      index.add(x)
+      data.push(x)
+    }
   SET_INDEX.set(data, index)
   return data
 }
@@ -2608,11 +2671,11 @@ export const SET_METHODS: Record<
     return makeGuestSet([...this, ...itemsOf(other)])
   },
   intersection(this: unknown[], other: unknown) {
-    const o = new globalThis.Set(itemsOf(other))
+    const o = new GuestKeySet(itemsOf(other))
     return makeGuestSet(this.filter((x) => o.has(x)))
   },
   diff(this: unknown[], other: unknown) {
-    const o = new globalThis.Set(itemsOf(other))
+    const o = new GuestKeySet(itemsOf(other))
     return makeGuestSet(this.filter((x) => !o.has(x)))
   },
 })
@@ -3102,6 +3165,21 @@ function chargeWork(
     throw new AgentError('Out of Fuel', op)
 }
 
+/**
+ * Charge the hashing a guest key costs in a VM collection (`guestKeyWork`, guest-key-map.ts)
+ * before the operation. Exported for the battery atoms.
+ * @internal
+ */
+export function chargeKeyWork(
+  ctx: RuntimeContext,
+  units: number,
+  op: string
+): void {
+  if (units === 0 || !ctx.fuel) return
+  if ((ctx.fuel.current -= units * STRING_FUEL_PER_CHAR) <= 0)
+    throw new AgentError('Out of Fuel', op)
+}
+
 const lengthOf = (x: unknown): number =>
   typeof x === 'string' || Array.isArray(x) ? x.length : 0
 /** Scans its receiver and its first argument. */
@@ -3449,9 +3527,13 @@ const SIGS: Record<string, Record<string, Sig>> = {
     valueOf: fixed(NONE_SIG(), 'returns its receiver'),
   },
   set: {
-    add: fixed(NONE_SIG('any'), 'one lookup in the membership index'),
-    remove: scans(NONE_SIG('any'), SCAN_R),
-    has: fixed(NONE_SIG('any'), 'one lookup in the membership index'),
+    // one index operation: constant, or a long string hashed (guestKeyWork; re-review 7, M4)
+    add: scans(NONE_SIG('any'), (_r, a) => 2 * guestKeyWork(a[0])),
+    remove: scans(
+      NONE_SIG('any'),
+      (r, a) => SCAN_R(r) + 2 * guestKeyWork(a[0])
+    ),
+    has: scans(NONE_SIG('any'), (_r, a) => guestKeyWork(a[0])),
     clear: scans(NONE_SIG(), SCAN_R),
     toArray: built({ args: [], bound: (r) => shallowBytes(r) + 64 }, COPY),
     toJSON: built({ args: [], bound: (r) => shallowBytes(r) + 64 }, COPY),
@@ -3459,19 +3541,28 @@ const SIGS: Record<string, Record<string, Sig>> = {
       args: ['setLike'],
       bound: (r, a) =>
         2 * (shallowBytes(r) + shallowBytes(a[0])) + WRAPPER_BYTES,
-      work: 'output: one index lookup per member of both, and the bound charges both twice',
+      // one index operation per member of both (counted by the bound), and each long string
+      // hashed at most three times (guestKeysWork; re-review 7, M4)
+      work: (r: unknown[], a: unknown[]) =>
+        3 * (guestKeysWork(r) + guestKeysWork(itemsOf(a[0]))),
     },
     intersection: {
       args: ['setLike'],
       bound: (r, a) =>
         2 * (shallowBytes(r) + shallowBytes(a[0])) + WRAPPER_BYTES,
-      work: 'output: one index lookup per member of both, and the bound charges both twice',
+      // one index operation per member of both (counted by the bound), and each long string
+      // hashed at most three times (guestKeysWork; re-review 7, M4)
+      work: (r: unknown[], a: unknown[]) =>
+        3 * (guestKeysWork(r) + guestKeysWork(itemsOf(a[0]))),
     },
     diff: {
       args: ['setLike'],
       bound: (r, a) =>
         2 * (shallowBytes(r) + shallowBytes(a[0])) + WRAPPER_BYTES,
-      work: 'output: one index lookup per member of both, and the bound charges both twice',
+      // one index operation per member of both (counted by the bound), and each long string
+      // hashed at most three times (guestKeysWork; re-review 7, M4)
+      work: (r: unknown[], a: unknown[]) =>
+        3 * (guestKeysWork(r) + guestKeysWork(itemsOf(a[0]))),
     },
   },
   date: {
@@ -3748,7 +3839,10 @@ const GLOBAL_SIGS: Record<string, Sig> = {
       (typeof a[0] === 'string'
         ? a[0].length * 64
         : 2 * (a[0] === undefined ? 0 : shallowBytes(a[0]))) + WRAPPER_BYTES,
-    work: 'output: one index insertion per element, each counted by the bound',
+    // one index insertion per element (counted by the bound), each long string hashed twice
+    // (re-review 7, M4)
+    work: (_r: unknown, a: unknown[]) =>
+      Array.isArray(a[0]) ? 2 * guestKeysWork(a[0]) : 0,
   },
   Date: scans(CONST_SIG(WRAPPER_BYTES, 'dateLike?'), SCAN_A),
   // a filtered COPY of its data, as a tree
@@ -5087,6 +5181,46 @@ function chargeInsertion(
   return chargeHeap(ctx, bytes, op, [])
 }
 
+/**
+ * The string bytes `fill`/`copyWithin` add past what `chargeInsertion` charged: `fill(v, start,
+ * end)` writes v into every slot of its range (one occurrence already charged), `copyWithin(t,
+ * start, end)` duplicates the strings in the range it copies. Ranges are read as the methods read
+ * them (relative indices, clamped). O(range), and the range is the guest's own array.
+ */
+/** Charge bytes a mutation is about to add, before it is made. */
+function chargeHeapBefore(
+  ctx: RuntimeContext,
+  bytes: number,
+  method: string
+): boolean {
+  return bytes === 0 || chargeHeap(ctx, bytes, `expr.${method}`, [], bytes)
+}
+
+function repeatedStringBytes(
+  arr: unknown[],
+  method: string,
+  args: unknown[]
+): number {
+  const len = arr.length
+  if (method === 'fill') {
+    const v = args[0]
+    if (typeof v !== 'string') return 0
+    const n = sliceRange(len, args[1], args[2])
+    return Math.max(0, n - 1) * v.length * 2
+  }
+  // copyWithin(target, start, end)
+  const target = clampIndex(toInt(args[0], 0), len)
+  const start = clampIndex(toInt(args[1], 0), len)
+  const end = clampIndex(toInt(args[2], len), len)
+  const count = Math.max(0, Math.min(end - start, len - target))
+  let bytes = 0
+  for (let i = 0; i < count; i++) {
+    const x = arr[start + i]
+    if (typeof x === 'string') bytes += x.length * 2
+  }
+  return bytes
+}
+
 /** Re-stamp the receiver's binding AFTER an insertion, so a later re-bind of the same reference
  * is not charged for the growth a second time. */
 function restampReceiver(ctx: RuntimeContext, receiver: unknown): void {
@@ -5122,7 +5256,10 @@ function chargeHeap(
   ctx: RuntimeContext,
   bytes: number,
   op: string,
-  pending: unknown[]
+  pending: unknown[],
+  /** Bytes about to exist that no walk can see yet (a mutation not yet made): counted on top of
+   * the measurement, which would otherwise forgive them (re-review 7, M2). */
+  unmeasured = 0
 ): boolean {
   const cap = ctx.maxHeapBytes ?? MAX_HEAP_BYTES
   const account = ctx.heapAccount
@@ -5130,9 +5267,9 @@ function chargeHeap(
   if (account.bytes + account.transient <= cap) return true
   const live = reconcileHeap(ctx, pending, op)
   if (live === undefined) return false // the measurement itself ran out of fuel
-  account.bytes = live
-  if (live + account.transient > cap) {
-    ctx.error = heapLimitError(live + account.transient, cap, op)
+  account.bytes = live + unmeasured
+  if (account.bytes + account.transient > cap) {
+    ctx.error = heapLimitError(account.bytes + account.transient, cap, op)
     return false
   }
   return true
@@ -6078,6 +6215,18 @@ function evaluateCallable(node: ExprNode, ctx: RuntimeContext): any {
         )
       if (mutates && !chargeInsertion(ctx, args, `expr.${method}`))
         return undefined
+      // `fill` and `copyWithin` put a string into MANY slots. The heap counts a string per slot
+      // (as reconcile does, and as JSON writes it), but the insertion above charged it once, so
+      // a million references to one long string cost nothing, and a later reconcile failed the
+      // run (re-review 7, M2). Charged before the mutation.
+      if (
+        mutates &&
+        (method === 'fill' || method === 'copyWithin') &&
+        Array.isArray(obj) &&
+        !isGuestSet(obj) &&
+        !chargeHeapBefore(ctx, repeatedStringBytes(obj, method, args), method)
+      )
+        return undefined
       if (assigns && !chargeInsertion(ctx, args.slice(1), 'expr.assign'))
         return undefined
       const result = fn.apply(obj, args)
@@ -6227,28 +6376,34 @@ export function egressValue(
   // one copy per PATH (re-review 2, X1), so what sharing ADDS (expanded - distinct, in JSON's own
   // bytes) must fit the budget with the copy, and is billed. A value that shares nothing adds
   // nothing: plain data the copy admitted is never refused here (re-review 6, V1).
+  // never more than the longest string a host can build, even with every budget Infinity
+  // (re-review 7, m1)
+  const doorBudget = Math.min(budget, HOST_STRING_CAP)
   const measure = new JsonMeasure(
-    Number.isFinite(budget) ? 8 * budget : HOST_STRING_CAP
+    Number.isFinite(budget)
+      ? Math.min(8 * budget, HOST_STRING_CAP)
+      : HOST_STRING_CAP
   )
   const expanded = measure.measure(crossed.value)
   const excess = expanded - measure.distinct
   if (
-    expanded === JSON_CYCLE ||
+    expanded < 0 ||
     expanded === Infinity ||
-    (crossed.bytes ?? 0) + excess > budget
+    (crossed.bytes ?? 0) + excess > doorBudget
   ) {
     walked = crossed.bytes ?? walked
-    return bill(
-      new AgentError(
-        expanded === JSON_CYCLE
-          ? `'${op}': ${subject} contains a cycle (a reference back to an enclosing object), ` +
-            `which JSON cannot express`
-          : `'${op}': ${subject} shares values whose copies, serialized, come to more than the ` +
-            `${budget}-byte budget set by ${boundBy} (a host builds one copy per path): pass ` +
-            `ids rather than repeated objects`,
-        op
-      )
-    )
+    const why =
+      expanded === JSON_CYCLE
+        ? 'contains a cycle (a reference back to an enclosing object), which JSON cannot express'
+        : expanded === JSON_TOO_DEEP
+        ? `nests deeper than ${MEMBRANE_MAX_DEPTH} levels`
+        : `shares values whose copies, serialized, come to more than the ${doorBudget}-byte ` +
+          `budget set by ${
+            doorBudget < budget
+              ? 'the longest string a host can build'
+              : boundBy
+          } (a host builds one copy per path): pass ids rather than repeated objects`
+    return bill(new AgentError(`'${op}': ${subject} ${why}`, op))
   }
   // Billed as it will be serialized: what sharing adds past the copy (re-review 3, F1)
   if (chargeWalkFuel(ctx, Math.max(0, excess)))
@@ -8184,9 +8339,11 @@ export const template = defineAtom(
     // (v2 compiles template literals to `+`; this op is for v1 ASTs.)
     // Each placeholder's value is resolved once, from the template's OWN vars — `{{constructor}}`
     // read the inherited `Object` and printed its source.
-    const values = new Map<string, unknown>()
+    const values = new GuestKeyMap<string, unknown>()
     let bound = resolvedTmpl.length * 2 + 64
     for (const [, key] of resolvedTmpl.matchAll(/\{\{(\w+)\}\}/g)) {
+      // has, set, get here and get in the replace: a long name hashed each time
+      chargeKeyWork(ctx, 4 * guestKeyWork(key), 'template')
       if (!values.has(key))
         values.set(key, resolveValue(ownValue(vars, key), ctx) ?? '')
       bound += stringFormBound(ctx, values.get(key)) // every occurrence is a copy
@@ -8264,9 +8421,19 @@ export const omit = defineAtom(
   s.record(s.any),
   async ({ obj, keys }: { obj: Record<string, any>; keys: string[] }, ctx) => {
     const resolvedObj = resolveValue(obj, ctx)
-    const resolvedKeys = new Set(resolveValue(keys, ctx))
+    const keyList: unknown[] = resolveValue(keys, ctx) ?? []
     // Unlike `pick`, `omit` copies up to the WHOLE source object.
     allocate(ctx, 2 * shallowBytes(resolvedObj) + 64, 'omit')
+    // a long key is hashed once into the set and once per lookup (guest-key-map.ts)
+    chargeKeyWork(
+      ctx,
+      guestKeysWork(keyList) +
+        (resolvedObj && typeof resolvedObj === 'object'
+          ? guestKeysWork(Object.keys(resolvedObj))
+          : 0),
+      'omit'
+    )
+    const resolvedKeys = new GuestKeySet(keyList)
     const res: any = {}
     if (resolvedObj) {
       Object.keys(resolvedObj).forEach((k) => {
@@ -8933,6 +9100,7 @@ export const storeGet = defineAtom(
   s.any,
   async ({ key }, ctx) => {
     const k = resolveValue(key, ctx)
+    chargeKeyWork(ctx, guestKeyWork(k), 'storeGet') // a long key, hashed by our stores
     return storeOf(ctx)?.get(k, { signal: ctx.signal })
   },
   { docs: 'Store Get', cost: 5 }
@@ -8945,6 +9113,7 @@ export const storeSet = defineAtom(
   async ({ key, value }, ctx) => {
     const k = resolveValue(key, ctx)
     const v = resolveValue(value, ctx)
+    chargeKeyWork(ctx, guestKeyWork(k), 'storeSet') // a long key, hashed by our stores
     const store = storeOf(ctx)
     // The run's own default store keeps what it is given for the rest of the run: memory this
     // run holds, charged as it grows (it is a heap root; see vm.run). A host's store is the
@@ -9188,7 +9357,7 @@ export const agentRun = defineAtom(
         consts: new Set(),
         // A sub-agent is a different program: its own memoize cache, or it could read — or
         // poison — the caller's entries by choosing the same key.
-        memo: new Map(),
+        memo: new GuestKeyMap(),
         output: undefined,
         error: undefined,
         // A sub-agent is an AGENT, under the agent's return rule — never a callback's
@@ -9242,7 +9411,7 @@ export const agentRun = defineAtom(
         consts: new Set(),
         // A sub-agent is a different program: its own memoize cache, or it could read — or
         // poison — the caller's entries by choosing the same key.
-        memo: new Map(),
+        memo: new GuestKeyMap(),
         output: undefined,
         error: undefined,
         // A sub-agent is an AGENT, under the agent's return rule — never a callback's
@@ -9497,7 +9666,7 @@ export const runCode = defineAtom(
     ledgerFor(childCtx.state, childCtx.heapPerKey)
     childCtx.consts = new Set()
     childCtx.helpers = (ast as any).helpers
-    childCtx.memo = new Map() // its own cache, like its own scope (see agentRun)
+    childCtx.memo = new GuestKeyMap() // its own cache, like its own scope (see agentRun)
     // The guest-built code is its OWN document: read it in its own format.
     childCtx.astVersion = astVersionOf(ast) ?? AST_VERSION_LEGACY
     try {
@@ -9616,9 +9785,11 @@ export const memoize = defineAtom(
   s.any,
   async ({ key, steps }, ctx) => {
     // In-memory memoization scoped to VM run
-    if (!ctx.memo) ctx.memo = new Map()
+    if (!ctx.memo) ctx.memo = new GuestKeyMap()
 
     const k = blockKey(key, ctx, 'memoize')
+    // has, get or set: each hashes a long key (guest-key-map.ts)
+    chargeKeyWork(ctx, 3 * guestKeyWork(k), 'memoize')
 
     // Check if result exists
     if (ctx.memo.has(k)) {
@@ -9704,6 +9875,7 @@ export const cache = defineAtom(
 
     // Check cache
     const cacheKey = `cache:${k}`
+    chargeKeyWork(ctx, 2 * guestKeyWork(cacheKey), 'cache') // get, then set
     const cached = await store.get(cacheKey, { signal: ctx.signal })
 
     if (cached) {
