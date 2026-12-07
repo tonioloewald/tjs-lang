@@ -220,9 +220,9 @@ is forwarded for you.
 
 `predict` receives a third argument, `{ signal }` (since 0.14.5; `embed` gets it second, and
 `agent.run` third). The signal aborts when `llmPredict`'s own 120-second timeout passes or the
-run ends. Pass it on, as the example does: a request that ignores it keeps going after the agent
-has stopped waiting, and a run may hold at most four such timed-out calls still running before
-its next host call is refused.
+run ends. Pass it on, as the example does. A call that stops when its signal aborts makes an
+ordinary timeout, which the agent may catch. One still running 100 ms after it was told to stop
+ends the run: the run started work it can no longer account for.
 
 ```javascript
 const llm = {
@@ -502,9 +502,10 @@ The implementation receives its input and `ctx`, the run's context:
   none. Use it instead of `ctx.capabilities.store`, which is `undefined` in that case.
 - **`ctx.signal`** is this call's `AbortSignal`. It aborts when this atom's own timeout passes,
   when the run times out, when the host cancels it, and when the run ends while your call is
-  still in flight. Pass it to `fetch` and to anything else that can be cancelled. A call that
-  ignores it and keeps running after it timed out is counted: a run may hold at most four, and
-  then its next call to host code is refused until one ends (0.14.5).
+  still in flight. Pass it to `fetch` and to anything else that can be cancelled. When your atom
+  times out it is told to stop: if it stops within 100 ms the timeout is an ordinary error the
+  agent may catch; if it is still running, the run ends, because it can no longer account for
+  the work it started (0.14.5).
 - **`ctx.error`** is how errors travel. An error in AJS is a value, not an exception: a failing
   step sets `ctx.error`, and the steps after it skip until a `catch` takes it. A throw from your
   body becomes such an error. Child scopes share `ctx.error` with the context they came from, so

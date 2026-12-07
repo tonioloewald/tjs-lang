@@ -192,8 +192,8 @@ export type OpCode = string
 /**
  * What the VM passes as the last argument of a capability call that may be slow (0.14.5): a
  * signal that aborts when the call times out or the run ends. A capability that honours it
- * stops the work; one that ignores it keeps running, and the run may hold at most
- * MAX_ABANDONED_CALLS such calls at once.
+ * stops the work, and its timeout is an ordinary error the agent may catch; one still running
+ * ABANDON_GRACE_MS after it was told to stop ends the run.
  */
 export interface CapabilityCall {
   signal?: AbortSignal
@@ -493,8 +493,6 @@ export interface RuntimeContext {
   /** This run's OWN call counts — a floor under the shared `quotaUsed`, which is a host
    * object and can under-report (a Proxy that always says 0). Shared by derived contexts. */
   quotaLocal?: Record<string, number>
-  /** Host calls of this run that timed out and are still running (shared by derived contexts). */
-  inflight?: { abandoned: number }
   timeoutOverrides?: Record<string, TimeoutOverride> // Per-atom timeout overrides (ms, 0 disables)
   maxSourceBytes?: number // The run's `maxSourceBytes`. For guest-built source (runCode/transpileCode) it can only LOWER the 8KB cap — see `guestSourceCap`
   context?: Record<string, any> // Immutable request-scoped metadata (auth, permissions, etc.)
@@ -6436,10 +6434,12 @@ export function defineAtom<I extends Record<string, any>, O = any>(
         // `{ $expr: 'ident', name: 'secret' }` (or, in a v1 AST, a string naming a variable) was
         // evaluated as code (rc.2 review B5). Harmless by construction, not by a CHANGELOG note.
         // A HOST call (an io atom, or any custom atom) that can time out gets its own signal,
-        // aborted when it times out or the run ends, and is refused while MAX_ABANDONED_CALLS of
-        // this run's timed-out host calls are still running. The VM cannot stop host work, so a
-        // guest that caught each timeout started another call while the last kept running: host
-        // work multiplied, with nothing cancelled (0.14.4 security review M6).
+        // aborted when it times out or the run ends. ABANDONING IT ENDS THE RUN (owner,
+        // 2026-12-07): the VM cannot stop host work, and a guest that caught each timeout started
+        // another call while the last kept running, host work multiplying with nothing cancelled
+        // (0.14.4 security review M6). A call told to stop gets ABANDON_GRACE_MS to do it; one
+        // that stops is an ordinary timeout, catchable; one that does not means the run started
+        // work it can no longer account for, and it ends, with that reason.
         const hostCall =
           armedTimeout !== undefined &&
           (atom.effects === 'io' || !isCoreAtom(op, atom as AtomDef))
@@ -6447,12 +6447,6 @@ export function defineAtom<I extends Record<string, any>, O = any>(
         let callSignal: AbortSignal | undefined
         let outerSignal: AbortSignal | undefined
         if (hostCall) {
-          const abandoned = ctx.inflight?.abandoned ?? 0
-          if (abandoned >= MAX_ABANDONED_CALLS)
-            throw new AgentError(
-              `${abandoned} capability calls that timed out are still running; this run may start no more until one ends (at most ${MAX_ABANDONED_CALLS})`,
-              op
-            )
           callController = new AbortController()
           callSignal = ctx.signal
             ? AbortSignal.any([ctx.signal, callController.signal])
@@ -6489,30 +6483,53 @@ export function defineAtom<I extends Record<string, any>, O = any>(
             // that awaits real work is still pending here and is timed as before, FROM THE CALL: the
             // deadline counts the time already spent before the check (review 20, nit 4).
             if (await settledNow(running)) result = await running
-            else
+            else {
+              // Once the call has timed out, ITS settling no longer decides the step: the timeout
+              // does (an aborted fetch's rejection, or a late value, would otherwise win the race).
+              let timedOut = false
+              const PENDING_FOREVER = new Promise<never>(() => {})
+              const call = running.then(
+                (v) => (timedOut ? PENDING_FOREVER : v),
+                (e) => (timedOut ? PENDING_FOREVER : Promise.reject(e))
+              )
               result = await Promise.race([
-                running,
+                call,
                 new Promise<never>((_, reject) => {
+                  const timedOutError = () =>
+                    new AgentError(`Atom '${op}' timed out`, op)
                   timer = setTimeout(() => {
-                    // first: the abort below would otherwise win the race as 'Execution aborted'
-                    reject(new Error(`Atom '${op}' timed out`))
-                    if (callController) {
-                      // abandoned: told to stop, and counted until it does
-                      callController.abort()
-                      const inflight = ctx.inflight
-                      if (inflight) {
-                        inflight.abandoned++
-                        const release = () => {
-                          inflight.abandoned--
-                        }
-                        running.then(release, release)
-                      }
-                    }
+                    timedOut = true
+                    if (!callController) return reject(timedOutError())
+                    // told to stop, and given ABANDON_GRACE_MS to do it
+                    callController.abort()
+                    let grace: ReturnType<typeof setTimeout> | undefined
+                    new Promise<boolean>((stopped) => {
+                      running.then(
+                        () => stopped(true),
+                        () => stopped(true)
+                      )
+                      grace = setTimeout(() => stopped(false), ABANDON_GRACE_MS)
+                    }).then((stopped) => {
+                      clearTimeout(grace)
+                      reject(
+                        stopped
+                          ? timedOutError()
+                          : haltRun(
+                              ctx,
+                              new AgentError(
+                                `'${op}' timed out and did not stop when told to: the run ends, because it can no longer account for work it started`,
+                                op
+                              )
+                            )
+                      )
+                    })
                   }, Math.max(0, armedTimeout - (performance.now() - startedAt)))
-                  // the run ended: the timer is not left armed behind it
+                  // the run ended: the timer is not left armed behind it (an abort this call's
+                  // own timeout made is handled above)
                   callSignal?.addEventListener(
                     'abort',
                     () => {
+                      if (timedOut) return
                       clearTimeout(timer)
                       reject(new Error('Execution aborted'))
                     },
@@ -6520,6 +6537,7 @@ export function defineAtom<I extends Record<string, any>, O = any>(
                   )
                 }),
               ]).finally(() => clearTimeout(timer))
+            }
           }
         } finally {
           if (outerSignal !== undefined || (callSignal && atomCtx === ctx))
@@ -7845,8 +7863,12 @@ export const QUOTA_GROUPS: Readonly<Record<string, string>> = Object.freeze(
 /** Scope and call nesting between stack-unwinding awaits (see `exec`). */
 const STACK_BREAK_EVERY = 32
 
-/** Most of a run's timed-out host calls that may still be running when it starts another. */
-export const MAX_ABANDONED_CALLS = 4
+/**
+ * How long a host call that timed out has, once told to stop, before the run ends because it
+ * did not (see `exec`). An aborted fetch rejects within a tick; a capability that ignores its
+ * signal never does.
+ */
+export const ABANDON_GRACE_MS = 100
 
 /**
  * Enter one level of an in-VM sub-agent (agentRun's token and inline routes), refused past

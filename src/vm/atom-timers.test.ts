@@ -59,7 +59,8 @@ describe('per-atom timers are armed only for pending calls', () => {
       {},
       { fuel: 1000 }
     )
-    expect(r.error?.message).toMatch(/Atom 'slow' timed out/)
+    // it ignores its signal, so since 0.14.5 the timeout also ends the run (abandoned-calls)
+    expect(r.error?.message).toMatch(/'slow' timed out/)
   })
 
   it('the deadline counts from the CALL, not from the first microtask (review 20)', async () => {

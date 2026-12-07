@@ -690,7 +690,6 @@ export class AgentVM<M extends Record<string, Atom<any, any>>> {
       maxSourceBytes: admitted.maxSourceBytes,
       quotaUsed: admitted.quotaUsed ?? {},
       quotaLocal: Object.create(null),
-      inflight: { abandoned: 0 },
       timeoutOverrides: admitted.timeoutOverrides,
       context: admitted.context,
       membraneMaxBytes: admitted.membraneMaxBytes,
