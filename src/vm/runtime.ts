@@ -1671,6 +1671,24 @@ function holdRoot(ctx: RuntimeContext, ...holders: unknown[]): VoidFunction {
   }
 }
 
+/**
+ * Something the run keeps until it ends (its default store, its warnings, its trace: roots
+ * registered by vm.run) grew by `bytes`: charged to the estimate like a bind, refused past the
+ * ceiling (0.14.4 security review M7).
+ */
+function holdForRun(
+  ctx: RuntimeContext,
+  bytes: number,
+  op: string,
+  pending: unknown[] = []
+): void {
+  if (!chargeHeap(ctx, bytes, op, pending))
+    throw ctx.error ?? new AgentError('Heap limit exceeded', op)
+}
+
+/** A trace event's own size, beyond the values it references (counted where they are held). */
+const TRACE_EVENT_BYTES = 256
+
 /** A loop's results array grew by one slot: an insertion into a root (I2). */
 function chargeResultSlot(ctx: RuntimeContext, op: string): void {
   if (!chargeHeap(ctx, SLOT_BYTES, op, [])) throw ctx.error ?? new Error(op)
@@ -6261,6 +6279,17 @@ export function defineAtom<I extends Record<string, any>, O = any>(
         // --- Tracing End ---
         if (ctx.trace && stateBefore) {
           const stateDiff = diffObjects(stateBefore, ctx.state)
+          // the event, and a slot per changed name; the values are counted where the walk finds
+          // them (the trace is a root, so it keeps an overwritten value alive)
+          if (
+            !chargeHeap(
+              ctx,
+              TRACE_EVENT_BYTES + SLOT_BYTES * Object.keys(stateDiff).length,
+              'trace',
+              []
+            )
+          )
+            ctx.error ??= new AgentError('Heap limit exceeded', op)
           ctx.trace.push({
             op,
             input: inputData,
@@ -8027,7 +8056,20 @@ export const storeSet = defineAtom(
   async ({ key, value }, ctx) => {
     const k = resolveValue(key, ctx)
     const v = resolveValue(value, ctx)
-    return storeOf(ctx)?.set(k, v)
+    const store = storeOf(ctx)
+    // The run's own default store keeps what it is given for the rest of the run: memory this
+    // run holds, charged as it grows (it is a heap root; see vm.run). A host's store is the
+    // host's memory.
+    if (store && store === ctx.defaultStore)
+      holdForRun(
+        ctx,
+        treeBytes(ctx, v).bytes +
+          2 * SLOT_BYTES +
+          (typeof k === 'string' ? 2 * k.length : SLOT_BYTES),
+        'storeSet',
+        [v]
+      )
+    return store?.set(k, v)
   },
   { docs: 'Store Set', cost: 5 }
 )
@@ -8937,6 +8979,7 @@ export const consoleLog = defineAtom(
   async ({ message }, ctx) => {
     const msg = resolveValue(message, ctx)
     if (ctx.trace) {
+      holdForRun(ctx, TRACE_EVENT_BYTES, 'consoleLog', [msg])
       ctx.trace.push({
         op: 'console.log',
         input: { message: msg },
@@ -8958,11 +9001,13 @@ export const consoleWarn = defineAtom(
   async ({ message }, ctx) => {
     const msg = resolveValue(message, ctx)
     const msgStr = stringifyInput(ctx, msg, 'console')
-    // Add to warnings summary
+    // Add to warnings summary: kept for the host until the run ends (a root), so charged
     if (!ctx.warnings) ctx.warnings = []
+    holdForRun(ctx, 2 * msgStr.length + SLOT_BYTES, 'consoleWarn')
     ctx.warnings.push(msgStr)
     // Add to trace for context
     if (ctx.trace) {
+      holdForRun(ctx, TRACE_EVENT_BYTES, 'consoleWarn', [msg])
       ctx.trace.push({
         op: 'console.warn',
         input: { message: msg },

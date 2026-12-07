@@ -642,9 +642,12 @@ export class AgentVM<M extends Record<string, Atom<any, any>>> {
     }
 
     // The run's heap roots: its scope, its memo cache and its arguments. Every scope created
-    // during the run joins this set (`newScopeState`) and leaves it when released.
+    // during the run joins this set (`newScopeState`) and leaves it when released. And what the
+    // run keeps for the host: its default store, its warnings and its trace, each charged as it
+    // grows. They were not roots, so the measurement forgot them: the default store held 2.6 GB
+    // under an 8 MB ceiling (0.14.4 security review M7).
     const memo = new Map()
-    const heapRoots = new Set<object>([memo])
+    const heapRoots = new Set<object>([memo, memoryStore, warnings])
     if (args && typeof args === 'object') heapRoots.add(args)
     const ctx: RuntimeContext = {
       astVersion: astVersionOf(ast) ?? AST_VERSION_LEGACY,
@@ -697,6 +700,7 @@ export class AgentVM<M extends Record<string, Atom<any, any>>> {
 
     if (admitted.trace) {
       ctx.trace = []
+      heapRoots.add(ctx.trace)
     }
 
     try {
@@ -844,7 +848,9 @@ export class AgentVM<M extends Record<string, Atom<any, any>>> {
     }
 
     // Merge any warnings added via console.warn
-    const allWarnings = [...warnings, ...(ctx.warnings ?? [])]
+    // `ctx.warnings` IS `warnings` (shared with every derived context): merging the two returned
+    // each warning twice
+    const allWarnings = ctx.warnings ?? warnings
 
     return {
       result: ctx.output,
