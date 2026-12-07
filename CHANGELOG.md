@@ -50,16 +50,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   arguments) still keep their cycles; an agent may hold a cycle, but not hand one out.
   **BREAKING:** `vm.run` used to return a cyclic result.
 - **On failure, `result` is always the `AgentError`**, whatever the program returned before the
-  failure. An error that arrived after `return` (the trace's heap charge) used to leave the
-  program's value as `result`, past the checks above.
+  failure, an error that arrives after `return` (such as the trace's heap charge) included.
 - **Nothing nested deeper than 10,000 levels leaves the VM** (the run's result or a trace event):
   Node's `JSON.stringify` overflows its stack there.
-- **On Node, a long string (over 16,383 characters) used as a key in the VM's own collections is
-  hashed by its content.** V8 hashes such a string by its length alone, so equal-length long keys
-  shared one chain and each lookup compared them all: a guest `Set`, `memoize`, the default and
-  battery stores and their collection names ran up to ~90x the time their fuel paid for. Those
-  collections now key a long string by its SHA-256, charged per character it hashes. Property
-  keys are not covered (see ASSUMPTIONS.md).
+- **A key or name is at most 16,383 characters, and a longer one ends the run.** That covers a
+  store key and a collection name (on any store, the host's included), a `memoize` or `cache`
+  key, a template placeholder and an `omit` key. **BREAKING** for a program that used a longer
+  string as a key: store it as a value instead. A guest `Set` still holds strings of any length,
+  and an operation on a member that long is charged one unit a character. See Security.
 - **`fill` and `copyWithin` charge the heap for every string they place**, not once per call.
   `a.fill(s)` over 256 slots of a 1M-character string is 512 MB as JSON writes it; it was charged
   2 MB.
@@ -240,6 +238,17 @@ reports it.
 - **A step's cost grew with scope depth** (M12): 0.6 ms per fuel at 8 KB of nesting. Scopes
   forward `error` to its owner, O(1), and deep nesting yields the host stack (on Node, 600 nested
   blocks overflowed once steps were fast). Affected: every version to 0.14.4.
+- **Long strings of one length shared one hash chain on Node** (re-reviews 7 and 8). V8 hashes a
+  string longer than 16,383 characters by its length alone, so in a guest `Set` (and its
+  `intersection` and `diff`), `memoize`, `cache` and the default and battery stores, each lookup
+  compared every same-length key it held: on Node 22, 100 to 350 times the time its fuel paid for
+  with 2,000 such strings. Bun is unaffected. Keys and names are now capped at that length (see
+  Upgrading), and a guest `Set` keeps long members in chunks short enough for the engine to hash
+  by content. Affected: every version to 0.14.4.
+- **`fill` and `copyWithin` charged a string once, however many slots they put it in**: `a.fill(s)`
+  over 256 slots of a 1M-character string is 512 MB as JSON writes it, and was charged 2 MB, for
+  26 fuel. Each now charges the heap for the strings it places, less those it overwrites, before
+  it runs. Affected: every version to 0.14.4.
 - **Lows** (L1 to L12): a declared result too deep to read failed open; guest transpiles were
   priced per character at the string rate; `u`-mode regexes accepted forms JavaScript rejects and
   read an escaped surrogate pair as two units (a negated class let 😀 through); an array's own
@@ -260,9 +269,8 @@ reports it.
 - **A call to a host atom (a custom atom, or a built-in IO atom) costs about 17% more** than in
   0.14.4 (Bun, 20,000 calls to an echo atom: 3.3 µs to 3.9 µs each): its own signal and the
   checked copies both ways. A compute step costs about 3.5% more (the per-step checks).
-- **The VM bundles are 7 KB larger gzipped**: `tjs-lang/vm-ast` 46 KB to 53 KB, `tjs-lang/vm`
-  106 KB to 113 KB, `tjs-lang/eval` 70 KB to 77 KB, for the fixes above (about 2 KB of it is the
-  SHA-256 that keys long guest strings). The README's table is
+- **The VM bundles are 6 to 7 KB larger gzipped**: `tjs-lang/vm-ast` 46 KB to 53 KB,
+  `tjs-lang/vm` 106 KB to 112 KB, `tjs-lang/eval` 70 KB to 77 KB, for the fixes above. The README's table is
   re-measured, and `bundle-size.test.ts` now allows 3% drift (it allowed 10%, so this growth
   went unremarked between releases).
 

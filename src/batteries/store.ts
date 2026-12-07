@@ -15,7 +15,6 @@ export interface StoreCapability {
   vectorSearch(collection: string, vector: number[], k?: number): Promise<any[]>
 }
 
-import { GuestKeyMap } from '../vm/guest-key-map'
 import { isNumberVector } from '../number-vector'
 
 export { isNumberVector }
@@ -52,9 +51,10 @@ export function cosineSimilarity(vecA: number[], vecB: number[]): number {
  * convenience: unbounded, and gone with the process.
  */
 export function getStoreCapability(): StoreCapability {
-  // keys and collection names are a guest's (guest-key-map.ts)
-  const kvStore = new GuestKeyMap<string, any>()
-  const collections = new GuestKeyMap<string, any[]>()
+  // a guest's keys and collection names, capped at V8's hashing length by the VM's store funnel
+  // (`storeOf`); a host calling this directly with long keys gets V8's chains (guest-key-map.ts)
+  const kvStore = new Map<string, any>()
+  const collections = new Map<string, any[]>()
   return {
     async get(key: string) {
       return kvStore.get(key)

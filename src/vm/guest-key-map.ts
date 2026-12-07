@@ -1,41 +1,36 @@
 /**
- * Native collections keyed by values a guest chose, safe from V8's long-string hashing (0.14.5
- * re-review 7, M4).
+ * A Set whose members a guest chose, safe from V8's long-string hashing (0.14.5 re-reviews 7 and 8).
  *
  * V8 hashes a string longer than V8_HASHED_LENGTH characters by its LENGTH alone
  * (String::kMaxHashCalcLength), so equal-length long strings all land in one chain of a native
- * Map or Set, and every lookup compares their contents: n keys of length L cost n x L per
+ * Map or Set, and every lookup compares their contents: n members of length L cost n x L per
  * operation, which no budget priced. Measured on Node 22 (the hosted runtime): 1,500 keys of
- * 16,400 characters take ~860 ms in a Map against ~29 ms at 16,000; Bun's JavaScriptCore is
- * unaffected. A guest Set of such strings ran at ~90x the wall time per fuel.
+ * 16,400 characters take ~860 ms in a Map against ~29 ms at 16,000. Bun is unaffected.
  *
- * So a long string is never a native key here: it is keyed by its SHA-256 (`sha256Hex`, linear,
- * collision-resistant, no seed), in a map of its own so it cannot meet a short key. Hashing costs
- * ~11 ns a character (Node and Bun), so callers charge `guestKeyWork(key)` units through the
- * method table or `chargeKeyWork` before the operation. Every other key (short strings, numbers,
- * objects) is a native key, with native SameValueZero semantics.
+ * A long member is therefore never a native key. It is stored in a TRIE of fixed
+ * V8_HASHED_LENGTH-character chunks: every native key is at most V8's hashing length, so the
+ * engine hashes it by its content (with its own per-process seed), and equality is the engine's
+ * exact string equality. Lossless by construction, with no hashing in JavaScript: re-review 8's
+ * blocker was a SHA-256 over TextEncoder's UTF-8, which maps every lone surrogate and U+FFFD to the
+ * same bytes, so distinct members shared a key. Chunks are slices (V8 and JavaScriptCore share the
+ * parent's characters), so an operation allocates O(L / V8_HASHED_LENGTH) small objects and does
+ * O(L) native hashing, priced at one unit a character (`guestKeyWork`) through the method table.
  *
- * Every native Map and Set in src/vm and src/batteries is listed in `native-collections.test.ts`
- * with why its keys are not long guest strings, or it is one of these.
- *
- * What this cannot reach: V8 interns every PROPERTY KEY in one process-wide string table, with the
- * same length-only hash, so a long string used as an object key (a guest's `o[k]`, a variable
- * name, a key `JSON.parse` reads) meets the same chain there. That is recorded in ASSUMPTIONS.md.
+ * Only DATA needs this (the guest Set's members, its intersection and diff). A NAME a guest uses
+ * as a key (a store key, a collection name, a memoize or cache key, a template placeholder) is
+ * refused past V8_HASHED_LENGTH where it enters (`admitName` in runtime.ts), so those stay native.
+ * Every native Map and Set in src/vm and src/batteries is listed in `native-collections.test.ts`.
  */
-import { sha256Hex } from '../sha256'
 
 /** V8 hashes a string longer than this by its length alone. */
 export const V8_HASHED_LENGTH = 16383
 
-/** Work units (STRING_FUEL_PER_CHAR each) per character hashed: SHA-256 runs ~3x a plain scan. */
-const HASH_UNITS_PER_CHAR = 5
-
 const isLong = (k: unknown): k is string =>
   typeof k === 'string' && k.length > V8_HASHED_LENGTH
 
-/** The work, in units, of one operation on `key`: none unless it is a long string. */
+/** The work, in units (STRING_FUEL_PER_CHAR each), of one operation on `key`: its length if long. */
 export const guestKeyWork = (key: unknown): number =>
-  isLong(key) ? key.length * HASH_UNITS_PER_CHAR : 0
+  isLong(key) ? key.length : 0
 
 /** The work of one operation on each of `keys`. O(keys). */
 export function guestKeysWork(keys: readonly unknown[]): number {
@@ -44,81 +39,86 @@ export function guestKeysWork(keys: readonly unknown[]): number {
   return work
 }
 
-/** A Map whose keys a guest chose. Insertion order is kept within short and within long keys. */
-export class GuestKeyMap<K, V> {
-  // plain fields, so the heap walk (own data properties) counts both maps
-  private short = new Map<K, V>()
-  private long = new Map<string, [K, V]>()
+interface TrieNode {
+  /** a member ends here */
+  end: boolean
+  kids: Map<string, TrieNode>
+}
+
+const chunkAt = (s: string, i: number) => s.slice(i, i + V8_HASHED_LENGTH)
+
+/** A Set whose members a guest chose: native for everything but long strings (see above). */
+export class GuestKeySet<K> {
+  // plain fields, so a heap walk (own data properties) can see them
+  private short = new Set<K>()
+  private root: TrieNode = { end: false, kids: new Map() }
+  private longCount = 0
+
+  constructor(items?: Iterable<K>) {
+    if (items) for (const x of items) this.add(x)
+  }
 
   get size(): number {
-    return this.short.size + this.long.size
+    return this.short.size + this.longCount
   }
 
-  has(key: K): boolean {
-    if (!isLong(key)) return this.short.has(key)
-    const hit = this.long.get(sha256Hex(key))
-    return hit !== undefined && hit[0] === key
+  /** The node a long member ends at, or undefined. */
+  private find(s: string): TrieNode | undefined {
+    let node: TrieNode | undefined = this.root
+    for (let i = 0; node && i < s.length; i += V8_HASHED_LENGTH)
+      node = node.kids.get(chunkAt(s, i))
+    return node
   }
 
-  get(key: K): V | undefined {
-    if (!isLong(key)) return this.short.get(key)
-    const hit = this.long.get(sha256Hex(key))
-    return hit !== undefined && hit[0] === key ? hit[1] : undefined
+  has(item: K): boolean {
+    if (!isLong(item)) return this.short.has(item)
+    return this.find(item)?.end === true
   }
 
-  set(key: K, value: V): this {
-    if (!isLong(key)) this.short.set(key, value)
-    else this.long.set(sha256Hex(key), [key, value])
+  add(item: K): this {
+    if (!isLong(item)) {
+      this.short.add(item)
+      return this
+    }
+    let node = this.root
+    for (let i = 0; i < item.length; i += V8_HASHED_LENGTH) {
+      const chunk = chunkAt(item, i)
+      let next = node.kids.get(chunk)
+      if (!next) node.kids.set(chunk, (next = { end: false, kids: new Map() }))
+      node = next
+    }
+    if (!node.end) {
+      node.end = true
+      this.longCount++
+    }
     return this
   }
 
-  delete(key: K): boolean {
-    if (!isLong(key)) return this.short.delete(key)
-    return this.long.delete(sha256Hex(key))
+  delete(item: K): boolean {
+    if (!isLong(item)) return this.short.delete(item)
+    const path: Array<[TrieNode, string]> = []
+    let node: TrieNode | undefined = this.root
+    for (let i = 0; node && i < item.length; i += V8_HASHED_LENGTH) {
+      const chunk = chunkAt(item, i)
+      path.push([node, chunk])
+      node = node.kids.get(chunk)
+    }
+    if (!node?.end) return false
+    node.end = false
+    this.longCount--
+    // prune the nodes nothing passes through any more, from the leaf up
+    for (let j = path.length - 1; j >= 0; j--) {
+      const [parent, chunk] = path[j]
+      const child = parent.kids.get(chunk)!
+      if (child.end || child.kids.size > 0) break
+      parent.kids.delete(chunk)
+    }
+    return true
   }
 
   clear(): void {
     this.short.clear()
-    this.long.clear()
-  }
-
-  *values(): IterableIterator<V> {
-    yield* this.short.values()
-    for (const [, v] of this.long.values()) yield v
-  }
-
-  *entries(): IterableIterator<[K, V]> {
-    yield* this.short.entries()
-    yield* this.long.values()
-  }
-
-  [Symbol.iterator](): IterableIterator<[K, V]> {
-    return this.entries()
-  }
-}
-
-/** A Set whose members a guest chose (the guest Set's membership index). */
-export class GuestKeySet<K> {
-  private map = new GuestKeyMap<K, true>()
-
-  constructor(items?: Iterable<K>) {
-    if (items) for (const x of items) this.map.set(x, true)
-  }
-
-  get size(): number {
-    return this.map.size
-  }
-  has(item: K): boolean {
-    return this.map.has(item)
-  }
-  add(item: K): this {
-    this.map.set(item, true)
-    return this
-  }
-  delete(item: K): boolean {
-    return this.map.delete(item)
-  }
-  clear(): void {
-    this.map.clear()
+    this.root = { end: false, kids: new Map() }
+    this.longCount = 0
   }
 }

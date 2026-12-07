@@ -395,7 +395,9 @@ function parseGroup(st: ParseState): Node {
       st.src[st.i + 2] !== '=' &&
       st.src[st.i + 2] !== '!'
     ) {
-      const m = /^\?<([A-Za-z_$][\w$]*)>/.exec(ahead(st, st.i, 260))
+      const m = /^\?<([A-Za-z_$][\w$]*)>/.exec(
+        ahead(st, st.i, GROUP_NAME_MAX + 3)
+      )
       if (!m) throw new RegexError(`Invalid group name in /${st.src}/`)
       // `match().groups` is an object keyed by these names, so `(?<__proto__>…)` gave it an own
       // `__proto__` key (0.14.0 final review, the #4099 class): refused where the name is read.
@@ -449,6 +451,10 @@ function classEscape(c: string, flags: Flags): Range[] | null {
 }
 
 /** What `u` mode lets a backslash escape as itself: the syntax characters and `/`. */
+/** The longest group name a pattern may declare (`(?<name>…)`, read in one bounded look-ahead).
+ * A `$<name>` reference longer than this can never name a group. */
+export const GROUP_NAME_MAX = 257
+
 const U_IDENTITY_ESCAPES = new Set('^$\\.*+?()[]{}|/'.split(''))
 
 /** A character escape's code point (`\n` …), consuming it; after the backslash. */

@@ -1,6 +1,5 @@
 /*{"parent": "ajs.md", "order": 9, "book": ["default"]}*/
 import {
-  GuestKeyMap,
   GuestKeySet,
   guestKeyWork,
   guestKeysWork,
@@ -475,7 +474,7 @@ export interface RuntimeContext {
   resolver: (op: string) => Atom<any, any> | undefined
   output?: any
   error?: AgentError // Monadic error - when set, subsequent atoms are skipped
-  memo?: GuestKeyMap<string, any>
+  memo?: Map<string, any>
   trace?: TraceEvent[]
   warnings?: string[] // Non-fatal warnings (e.g., console.warn)
   signal?: AbortSignal // External abort signal for timeout enforcement
@@ -968,7 +967,9 @@ export function membraneValue(
           reason: `capability return contains a ${vt}, which cannot cross into guest state`,
         }
       }
-      if (depth > MEMBRANE_MAX_DEPTH) {
+      // at most MEMBRANE_MAX_DEPTH nested containers (the root is depth 0), as JsonMeasure counts
+      // them at the exits (re-review 8, M-C: this admitted one more level than the measure)
+      if (depth >= MEMBRANE_MAX_DEPTH) {
         return {
           ok: false,
           kind: 'limit', // JSON nests: '['.repeat(10050) is 10KB of valid JSON
@@ -1210,6 +1211,9 @@ export class JsonMeasure {
   /** Characters scanned in strings: work, for tests. */
   scanned = 0
   private sizes = new Map<object, number>()
+  /** Each sized object's height (1 for one holding no object), so a shared subtree reached again
+   * deeper down is checked against the depth bound without being walked (re-review 8, M-C). */
+  private heights = new Map<object, number>()
   private strings = new Map<string, number>()
   private lastLong = new Map<number, [string, number]>()
   constructor(private distinctLimit = Infinity) {}
@@ -1250,7 +1254,10 @@ export class JsonMeasure {
     const top = this.leafBytes(value)
     if (top >= 0) return top === Infinity || this.add(top) ? Infinity : top
     const known = this.sizes.get(value as object)
-    if (known !== undefined) return known
+    if (known !== undefined)
+      return this.heights.get(value as object)! > MEMBRANE_MAX_DEPTH
+        ? JSON_TOO_DEEP
+        : known
     type Frame = {
       v: any
       arr: boolean
@@ -1260,6 +1267,8 @@ export class JsonMeasure {
       count: number
       own: number
       kids: number
+      /** the tallest child object's height */
+      h: number
     }
     const onPath = new Set<object>()
     const open = (v: any): Frame => {
@@ -1275,6 +1284,7 @@ export class JsonMeasure {
         count: 0,
         own: 0,
         kids: 0,
+        h: 0,
       }
     }
     const stack: Frame[] = [open(value)]
@@ -1302,8 +1312,13 @@ export class JsonMeasure {
         if (c >= 0) bytes += c
         else {
           const size = this.sizes.get(x as object)
-          if (size !== undefined) f.kids += size
-          else if (onPath.has(x as object)) return JSON_CYCLE
+          if (size !== undefined) {
+            // reached again at this depth: its own height decides (stack.length frames are open)
+            const h = this.heights.get(x as object)!
+            if (stack.length + h > MEMBRANE_MAX_DEPTH) return JSON_TOO_DEEP
+            f.kids += size
+            if (h > f.h) f.h = h
+          } else if (onPath.has(x as object)) return JSON_CYCLE
           else if (stack.length >= MEMBRANE_MAX_DEPTH) return JSON_TOO_DEEP
           else child = open(x)
         }
@@ -1320,10 +1335,12 @@ export class JsonMeasure {
       onPath.delete(f.v)
       const size = f.own + f.kids
       this.sizes.set(f.v, size)
+      this.heights.set(f.v, f.h + 1)
       this.objects++
       const parent = stack[stack.length - 1]
       if (!parent) return size
       parent.kids += size
+      if (f.h + 1 > parent.h) parent.h = f.h + 1
     }
   }
 }
@@ -3166,18 +3183,28 @@ function chargeWork(
 }
 
 /**
- * Charge the hashing a guest key costs in a VM collection (`guestKeyWork`, guest-key-map.ts)
- * before the operation. Exported for the battery atoms.
+ * A key or name a guest uses (a store key, a collection name, a memoize or cache key, a template
+ * placeholder, an `omit` key) is at most V8_HASHED_LENGTH characters, and a longer one ENDS THE
+ * RUN, as an outbound refusal does (0.14.5 re-review 8). V8 hashes a longer string by its length
+ * alone, so equal-length long keys share one chain in every native Map that holds them, ours and
+ * a host store's alike, and each lookup compares them all (guest-key-map.ts). A name never needs
+ * to be that long; a long string that is DATA belongs in a value, or a guest Set.
  * @internal
  */
-export function chargeKeyWork(
+export function admitName(
   ctx: RuntimeContext,
-  units: number,
+  name: unknown,
+  what: string,
   op: string
 ): void {
-  if (units === 0 || !ctx.fuel) return
-  if ((ctx.fuel.current -= units * STRING_FUEL_PER_CHAR) <= 0)
-    throw new AgentError('Out of Fuel', op)
+  if (typeof name === 'string' && name.length > V8_HASHED_LENGTH)
+    throw haltRun(
+      ctx,
+      new AgentError(
+        `'${op}': ${what} is ${name.length} characters; a key is a name, at most ${V8_HASHED_LENGTH} (store a long string as a value)`,
+        op
+      )
+    )
 }
 
 const lengthOf = (x: unknown): number =>
@@ -5202,23 +5229,29 @@ function repeatedStringBytes(
   args: unknown[]
 ): number {
   const len = arr.length
+  const strBytes = (x: unknown) => (typeof x === 'string' ? x.length * 2 : 0)
+  // what the range held before: those occurrences go (the model counts a string per slot)
+  const held = (from: number, n: number) => {
+    let bytes = 0
+    for (let i = 0; i < n; i++) bytes += strBytes(arr[from + i])
+    return bytes
+  }
   if (method === 'fill') {
     const v = args[0]
     if (typeof v !== 'string') return 0
-    const n = sliceRange(len, args[1], args[2])
-    return Math.max(0, n - 1) * v.length * 2
+    const start = clampIndex(toInt(args[1], 0), len)
+    const end = clampIndex(toInt(args[2], len), len)
+    const n = Math.max(0, end - start)
+    // NET growth: n copies of v, less the one chargeInsertion charged and what the range held
+    // (re-review 8: fill(s) then fill(t) was refused for strings already gone)
+    return Math.max(0, (n - 1) * v.length * 2 - held(start, n))
   }
-  // copyWithin(target, start, end)
+  // copyWithin(target, start, end): the copied range's strings, less what the target range held
   const target = clampIndex(toInt(args[0], 0), len)
   const start = clampIndex(toInt(args[1], 0), len)
   const end = clampIndex(toInt(args[2], len), len)
   const count = Math.max(0, Math.min(end - start, len - target))
-  let bytes = 0
-  for (let i = 0; i < count; i++) {
-    const x = arr[start + i]
-    if (typeof x === 'string') bytes += x.length * 2
-  }
-  return bytes
+  return Math.max(0, held(start, count) - held(target, count))
 }
 
 /** Re-stamp the receiver's binding AFTER an insertion, so a later re-bind of the same reference
@@ -8339,11 +8372,10 @@ export const template = defineAtom(
     // (v2 compiles template literals to `+`; this op is for v1 ASTs.)
     // Each placeholder's value is resolved once, from the template's OWN vars — `{{constructor}}`
     // read the inherited `Object` and printed its source.
-    const values = new GuestKeyMap<string, unknown>()
+    const values = new Map<string, unknown>()
     let bound = resolvedTmpl.length * 2 + 64
     for (const [, key] of resolvedTmpl.matchAll(/\{\{(\w+)\}\}/g)) {
-      // has, set, get here and get in the replace: a long name hashed each time
-      chargeKeyWork(ctx, 4 * guestKeyWork(key), 'template')
+      admitName(ctx, key, 'a placeholder name', 'template')
       if (!values.has(key))
         values.set(key, resolveValue(ownValue(vars, key), ctx) ?? '')
       bound += stringFormBound(ctx, values.get(key)) // every occurrence is a copy
@@ -8424,16 +8456,8 @@ export const omit = defineAtom(
     const keyList: unknown[] = resolveValue(keys, ctx) ?? []
     // Unlike `pick`, `omit` copies up to the WHOLE source object.
     allocate(ctx, 2 * shallowBytes(resolvedObj) + 64, 'omit')
-    // a long key is hashed once into the set and once per lookup (guest-key-map.ts)
-    chargeKeyWork(
-      ctx,
-      guestKeysWork(keyList) +
-        (resolvedObj && typeof resolvedObj === 'object'
-          ? guestKeysWork(Object.keys(resolvedObj))
-          : 0),
-      'omit'
-    )
-    const resolvedKeys = new GuestKeySet(keyList)
+    for (const k of keyList) admitName(ctx, k, 'a key', 'omit')
+    const resolvedKeys = new Set(keyList)
     const res: any = {}
     if (resolvedObj) {
       Object.keys(resolvedObj).forEach((k) => {
@@ -9091,7 +9115,60 @@ const user = storeGet({ key: 'user:123' })
 export function storeOf(
   ctx: RuntimeContext
 ): NonNullable<Capabilities['store']> | undefined {
-  return ctx.capabilities.store ?? ctx.defaultStore
+  const raw: any = ctx.capabilities.store ?? ctx.defaultStore
+  if (!raw) return undefined
+  // THE store funnel: every key and collection name reaching any store is a NAME, refused past
+  // V8_HASHED_LENGTH (admitName; re-review 8), so a host store keyed the way our docs show is
+  // safe too. Only the methods the VM calls, each present only if the store has it.
+  const name = (n: unknown, what: string, op: string) => {
+    admitName(ctx, n, what, op)
+    return n
+  }
+  const view: any = {
+    get: (k: unknown, call?: unknown) =>
+      raw.get(name(k, 'the key', 'store.get'), call),
+    set: (k: unknown, v: unknown, call?: unknown) =>
+      raw.set(name(k, 'the key', 'store.set'), v, call),
+  }
+  if (typeof raw.query === 'function')
+    view.query = (q: unknown, call?: unknown) => raw.query(q, call)
+  if (typeof raw.queryPredicate === 'function')
+    view.queryPredicate = (q: any, call?: unknown) => {
+      name(q?.collection, 'the collection name', 'storeQueryWhere')
+      return raw.queryPredicate(q, call)
+    }
+  if (typeof raw.createCollection === 'function')
+    view.createCollection = (
+      c: unknown,
+      schema: unknown,
+      dimension: unknown,
+      call?: unknown
+    ) =>
+      raw.createCollection(
+        name(c, 'the collection name', 'createCollection'),
+        schema,
+        dimension,
+        call
+      )
+  if (typeof raw.vectorAdd === 'function')
+    view.vectorAdd = (c: unknown, doc: unknown, call?: unknown) =>
+      raw.vectorAdd(name(c, 'the collection name', 'vectorAdd'), doc, call)
+  if (typeof raw.vectorSearch === 'function')
+    view.vectorSearch = (
+      c: unknown,
+      vector: unknown,
+      k: unknown,
+      filter: unknown,
+      call?: unknown
+    ) =>
+      raw.vectorSearch(
+        name(c, 'the collection name', 'vectorSearch'),
+        vector,
+        k,
+        filter,
+        call
+      )
+  return view
 }
 
 export const storeGet = defineAtom(
@@ -9100,7 +9177,6 @@ export const storeGet = defineAtom(
   s.any,
   async ({ key }, ctx) => {
     const k = resolveValue(key, ctx)
-    chargeKeyWork(ctx, guestKeyWork(k), 'storeGet') // a long key, hashed by our stores
     return storeOf(ctx)?.get(k, { signal: ctx.signal })
   },
   { docs: 'Store Get', cost: 5 }
@@ -9113,12 +9189,12 @@ export const storeSet = defineAtom(
   async ({ key, value }, ctx) => {
     const k = resolveValue(key, ctx)
     const v = resolveValue(value, ctx)
-    chargeKeyWork(ctx, guestKeyWork(k), 'storeSet') // a long key, hashed by our stores
     const store = storeOf(ctx)
     // The run's own default store keeps what it is given for the rest of the run: memory this
     // run holds, charged as it grows (it is a heap root; see vm.run). A host's store is the
     // host's memory.
-    if (store && store === ctx.defaultStore)
+    if (store && !ctx.capabilities.store)
+      // the run's default store (see storeOf)
       holdForRun(
         ctx,
         treeBytes(ctx, v).bytes +
@@ -9357,7 +9433,7 @@ export const agentRun = defineAtom(
         consts: new Set(),
         // A sub-agent is a different program: its own memoize cache, or it could read — or
         // poison — the caller's entries by choosing the same key.
-        memo: new GuestKeyMap(),
+        memo: new Map(),
         output: undefined,
         error: undefined,
         // A sub-agent is an AGENT, under the agent's return rule — never a callback's
@@ -9411,7 +9487,7 @@ export const agentRun = defineAtom(
         consts: new Set(),
         // A sub-agent is a different program: its own memoize cache, or it could read — or
         // poison — the caller's entries by choosing the same key.
-        memo: new GuestKeyMap(),
+        memo: new Map(),
         output: undefined,
         error: undefined,
         // A sub-agent is an AGENT, under the agent's return rule — never a callback's
@@ -9666,7 +9742,7 @@ export const runCode = defineAtom(
     ledgerFor(childCtx.state, childCtx.heapPerKey)
     childCtx.consts = new Set()
     childCtx.helpers = (ast as any).helpers
-    childCtx.memo = new GuestKeyMap() // its own cache, like its own scope (see agentRun)
+    childCtx.memo = new Map() // its own cache, like its own scope (see agentRun)
     // The guest-built code is its OWN document: read it in its own format.
     childCtx.astVersion = astVersionOf(ast) ?? AST_VERSION_LEGACY
     try {
@@ -9776,6 +9852,7 @@ function blockKey(key: unknown, ctx: RuntimeContext, op: string): string {
       `'${op}': a key is required, a string naming what the result depends on`,
       op
     )
+  admitName(ctx, k, 'the key', op)
   return k
 }
 
@@ -9785,11 +9862,9 @@ export const memoize = defineAtom(
   s.any,
   async ({ key, steps }, ctx) => {
     // In-memory memoization scoped to VM run
-    if (!ctx.memo) ctx.memo = new GuestKeyMap()
+    if (!ctx.memo) ctx.memo = new Map()
 
     const k = blockKey(key, ctx, 'memoize')
-    // has, get or set: each hashes a long key (guest-key-map.ts)
-    chargeKeyWork(ctx, 3 * guestKeyWork(k), 'memoize')
 
     // Check if result exists
     if (ctx.memo.has(k)) {
@@ -9875,7 +9950,6 @@ export const cache = defineAtom(
 
     // Check cache
     const cacheKey = `cache:${k}`
-    chargeKeyWork(ctx, 2 * guestKeyWork(cacheKey), 'cache') // get, then set
     const cached = await store.get(cacheKey, { signal: ctx.signal })
 
     if (cached) {

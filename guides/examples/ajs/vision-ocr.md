@@ -138,8 +138,8 @@ When something is missing, the run ends with an error value:
 ## Limits
 
 A photo is large, and a data URL is a third larger again: the 107 KB sample image becomes a
-143 KB string. The fetched body, and every value crossing the membrane (the boundary every value
-crosses between the host and the agent), is held to a size cap, `membraneMaxBytes`, 4 MB by
+143 KB string. The fetched body, and every value crossing the membrane (the boundary between a
+capability and the agent), is held to a size cap, `membraneMaxBytes`, 4 MB by
 default. A larger one is refused rather than copied. For large images, resize them first or raise
 the cap in the `vm.run` options, for example `membraneMaxBytes: 16 * 1024 * 1024`.
 

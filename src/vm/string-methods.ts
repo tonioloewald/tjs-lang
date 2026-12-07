@@ -14,8 +14,8 @@
  * The caller supplies the meters: `alloc(bytes)` before an allocation, `steps(n)` for regex work.
  * Both throw to refuse. This module imports nothing from the VM.
  */
-import { GuestKeyMap } from './guest-key-map'
 import {
+  GROUP_NAME_MAX,
   compileRegex,
   execRegex,
   isGuestRegex,
@@ -190,7 +190,8 @@ function pieceSource(
       ? [0, sub.start]
       : [sub.end, s.length]
   if ('group' in p) return sub.captures[p.group]
-  const g = sub.names?.get(p.name)
+  // a name longer than any group name names no group (and is never a native key)
+  const g = p.name.length <= GROUP_NAME_MAX ? sub.names?.get(p.name) : undefined
   return g === undefined ? undefined : sub.captures[g]
 }
 
@@ -208,8 +209,9 @@ interface TemplateShape {
   before: number
   after: number
   groups: Map<number, number>
-  /** `$<name>` references: a name is the guest's, of any length (guest-key-map.ts) */
-  names: GuestKeyMap<string, number>
+  /** `$<name>` references that can name a group (at most GROUP_NAME_MAX characters): a longer
+   * one never matches, so it is never keyed (V8 hashes a long string by its length alone) */
+  names: Map<string, number>
 }
 
 function shapeOf(pieces: Piece[]): TemplateShape {
@@ -219,14 +221,15 @@ function shapeOf(pieces: Piece[]): TemplateShape {
     before: 0,
     after: 0,
     groups: new Map(),
-    names: new GuestKeyMap(),
+    names: new Map(),
   }
   for (const p of pieces)
     if ('lit' in p) t.literal += p.lit.length
     else if ('ref' in p) t[p.ref]++
     else if ('group' in p)
       t.groups.set(p.group, (t.groups.get(p.group) ?? 0) + 1)
-    else t.names.set(p.name, (t.names.get(p.name) ?? 0) + 1)
+    else if (p.name.length <= GROUP_NAME_MAX)
+      t.names.set(p.name, (t.names.get(p.name) ?? 0) + 1)
   return t
 }
 

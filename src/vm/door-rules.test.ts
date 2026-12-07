@@ -339,7 +339,7 @@ describe('what the egress rule counts, and what the docs say (re-review 7, m2, m
         .map((f) => join('docs', f)),
     ]
     const claims = pages.filter((p) =>
-      /cycles (are )?preserved(?! (INBOUND|on the way in))|never handed more than `?membraneMaxBytes`? EXPANDED/i.test(
+      /cycles (are )?preserved(?! (INBOUND|on the way in))|never handed more than `?membraneMaxBytes`? EXPANDED|caps? any value crossing between\s+host and agent|crossing between (the )?host and (the )?agent is capped/i.test(
         readFileSync(join(root, p), 'utf8')
       )
     )

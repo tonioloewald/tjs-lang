@@ -26,7 +26,6 @@ import {
   CLOCK_SLICE_MS,
   type Capabilities,
 } from './runtime'
-import { GuestKeyMap } from './guest-key-map'
 import { TypedBuilder, type BaseNode, type BuilderType } from '../builder'
 import { validate, isBuilder } from 'tosijs-schema'
 import {
@@ -504,7 +503,7 @@ export class AgentVM<M extends Record<string, Atom<any, any>>> {
           )
 
     // The run's default in-memory store (with a warning), used only when the host gives none
-    const memoryStore = new GuestKeyMap<string, any>() // guest keys (guest-key-map.ts)
+    const memoryStore = new Map<string, any>() // keys are names, capped by storeOf
     let warned = false
     const warn = () => {
       if (!warned) {
@@ -727,7 +726,7 @@ export class AgentVM<M extends Record<string, Atom<any, any>>> {
     // run keeps for the host: its default store, its warnings and its trace, each charged as it
     // grows. They were not roots, so the measurement forgot them: the default store held 2.6 GB
     // under an 8 MB ceiling (0.14.4 security review M7).
-    const memo = new GuestKeyMap<string, any>()
+    const memo = new Map<string, any>()
     const heapRoots = new Set<object>([memo, memoryStore, warnings])
     if (args && typeof args === 'object') heapRoots.add(args)
     const ctx: RuntimeContext = {
@@ -926,6 +925,15 @@ export class AgentVM<M extends Record<string, Atom<any, any>>> {
       typeof ctx.output !== 'object'
     )
       resultOut = Math.max(0, new JsonMeasure().measure(ctx.output))
+    // a string of control characters writes six times its length (re-review 8)
+    if (resultOut > HOST_STRING_CAP) {
+      ctx.error = new AgentError(
+        `Result refused: it serializes past ${HOST_STRING_CAP} bytes, longer than any string a host can build`,
+        'vm.run'
+      )
+      ctx.output = ctx.error
+      resultOut = 0
+    }
     if (!ctx.error && ctx.output !== null && typeof ctx.output === 'object') {
       const hazard = resultHazard(ctx.output)
       let verdict: string | undefined

@@ -1,6 +1,6 @@
 /**
  * Every native Map and Set in the VM and the batteries is listed with why its keys are not long
- * guest strings, or the collection is a GuestKeyMap/GuestKeySet (0.14.5 re-review 7, M4).
+ * guest strings (0.14.5 re-reviews 7 and 8, M4).
  *
  * V8 hashes a string longer than 16,383 characters by its length alone, so equal-length long keys
  * share one chain in a native Map or Set and every lookup compares their contents (measured on
@@ -10,9 +10,10 @@
  * `new Map`/`new Set` in every shipped file of src/vm and src/batteries (readdir), parsed. An entry
  * covers a COUNT of sites, and a stale entry fails.
  *
- * Names (variable names, property keys) are V8 property keys as well, interned in its string
- * table with the same hash: that residual is ASSUMPTIONS.md S7, and the collections keyed by names
- * say so here.
+ *
+ * What it cannot see: a constructor reached through an alias (`const M = Map; new M()`), a
+ * collection built by a library or a builtin (`Map.groupBy`, `Object.groupBy`), and code outside
+ * src/vm and src/batteries. A hand check at re-review 8 found none of these holding guest strings.
  */
 import { describe, it, expect } from 'bun:test'
 import ts from 'typescript'
@@ -36,10 +37,55 @@ const FILES = SHIPPED_DIRS.flatMap((dir) =>
 const OBJECTS = 'keyed by objects (identity), never strings'
 const HOST = 'a fixed set of names the VM or the host wrote, not a guest'
 const NAMES =
-  'keyed by variable names: also property keys of the scope object, so the V8 string-table residual (ASSUMPTIONS.md S7)'
+  'keyed by variable names, which come from the program (tracked separately)'
 
 /** `file › enclosing › Map|Set` → how many such sites, and why no long guest string keys one. */
 const ALLOWED: Record<string, { n: number; why: string }> = {
+  'src/batteries/store.ts › collections › Map': {
+    n: 1,
+    why: 'store keys and collection names: capped at V8 hashing length by the store funnel (storeOf, admitName)',
+  },
+  'src/batteries/store.ts › kvStore › Map': {
+    n: 1,
+    why: 'store keys and collection names: capped at V8 hashing length by the store funnel (storeOf, admitName); a host calling the store directly with long keys gets V8 chains (documented)',
+  },
+  'src/vm/guest-key-map.ts › clear › Map': {
+    n: 1,
+    why: 'GuestKeySet trie: keyed by chunks of at most V8 hashing length, which the engine hashes by content',
+  },
+  'src/vm/guest-key-map.ts › add › Map': {
+    n: 1,
+    why: 'GuestKeySet trie: keyed by chunks of at most V8 hashing length, which the engine hashes by content',
+  },
+  'src/vm/guest-key-map.ts › root › Map': {
+    n: 1,
+    why: 'GuestKeySet trie: keyed by chunks of at most V8 hashing length, which the engine hashes by content',
+  },
+  'src/vm/guest-key-map.ts › short › Set': {
+    n: 1,
+    why: 'GuestKeySet: members of at most V8 hashing length only (isLong routes the rest to the trie)',
+  },
+  'src/vm/vm.ts › memo › Map': {
+    n: 1,
+    why: 'memoize and cache keys: capped at V8 hashing length (blockKey, admitName)',
+  },
+  'src/vm/vm.ts › memoryStore › Map': {
+    n: 1,
+    why: 'store keys and collection names: capped at V8 hashing length by the store funnel (storeOf, admitName)',
+  },
+  'src/vm/runtime.ts › memoize › Map': {
+    n: 1,
+    why: 'memoize and cache keys: capped at V8 hashing length (blockKey, admitName)',
+  },
+  'src/vm/runtime.ts › resolvedKeys › Set': {
+    n: 1,
+    why: '`omit` keys: capped at V8 hashing length (admitName); a long object key looked up in it meets no chain of its own length',
+  },
+  'src/vm/runtime.ts › values › Map': {
+    n: 1,
+    why: 'template placeholder names: capped at V8 hashing length (admitName)',
+  },
+  'src/vm/runtime.ts › heights › Map': { n: 1, why: OBJECTS },
   'src/vm/regex.ts › foldsOf › Map': {
     n: 1,
     why: 'keyed by code points (numbers), from the generated fold table',
@@ -62,8 +108,8 @@ const ALLOWED: Record<string, { n: number; why: string }> = {
     why: "RegexCompiler (the transpiler and the predicate verifier, outside the VM's boundary), keyed by pattern sources its compile budget bounds",
   },
   'src/vm/string-methods.ts › t › Map': {
-    n: 1,
-    why: 'keyed by group numbers (names go in a GuestKeyMap)',
+    n: 2,
+    why: 'group numbers, and `$<name>` references of at most GROUP_NAME_MAX characters (a longer one names no group and is never keyed)',
   },
   'src/vm/guest-methods.ts › GUEST_METHODS › Set': { n: 1, why: HOST },
   'src/vm/runtime.ts › sizes › Map': { n: 1, why: OBJECTS },
@@ -111,8 +157,14 @@ const ALLOWED: Record<string, { n: number; why: string }> = {
   'src/vm/runtime.ts › REDIRECT_STATUSES › Set': { n: 1, why: HOST },
   'src/vm/runtime.ts › ALLOWED_FETCH_METHODS › Set': { n: 1, why: HOST },
   'src/vm/runtime.ts › childCtx › Set': { n: 2, why: NAMES },
-  'src/vm/runtime.ts › childCtx › Map': { n: 2, why: NAMES },
-  'src/vm/runtime.ts › runCode › Map': { n: 1, why: NAMES },
+  'src/vm/runtime.ts › childCtx › Map': {
+    n: 4,
+    why: 'heapPerKey (keyed by variable names, tracked separately) and a sub-agent memo (memoize and cache keys: capped at V8 hashing length (blockKey, admitName))',
+  },
+  'src/vm/runtime.ts › runCode › Map': {
+    n: 2,
+    why: 'heapPerKey (keyed by variable names, tracked separately) and the memo (memoize and cache keys: capped at V8 hashing length (blockKey, admitName))',
+  },
   'src/vm/runtime.ts › runCode › Set': { n: 1, why: NAMES },
   'src/vm/runtime.ts › seen › Set': { n: 1, why: OBJECTS },
   'src/vm/runtime.ts › EFFECTFUL_SET › Set': { n: 1, why: HOST },
@@ -131,14 +183,6 @@ const ALLOWED: Record<string, { n: number; why: string }> = {
   'src/vm/vm.ts › ctx › Set': { n: 1, why: NAMES },
   'src/vm/vm.ts › ctx › Map': { n: 1, why: NAMES },
   'src/vm/deep-freeze.ts › seen › Set': { n: 1, why: OBJECTS },
-  'src/vm/guest-key-map.ts › short › Map': {
-    n: 1,
-    why: 'GuestKeyMap: short keys only (isLong routes the rest)',
-  },
-  'src/vm/guest-key-map.ts › long › Map': {
-    n: 1,
-    why: 'GuestKeyMap: keyed by a 64-character SHA-256 digest',
-  },
 }
 
 function enclosingName(node: ts.Node): string {

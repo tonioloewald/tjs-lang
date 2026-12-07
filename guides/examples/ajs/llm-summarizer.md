@@ -194,8 +194,8 @@ as calling an atom with the wrong input. The full list is in
 
 ## Limits
 
-- **Size.** `membraneMaxBytes` is the `vm.run` option that caps any value crossing between
-  host and agent (4 MB by default). The built-in fetch reads a response body under it and stops
+- **Size.** `membraneMaxBytes` is the `vm.run` option that caps any value crossing between a
+  capability and the agent (4 MB by default). The built-in fetch reads a response body under it and stops
   reading when it passes the cap, so an oversized document is refused before
   it is copied in (`httpFetch: response too large`). That is the world's doing, so it is
   catchable like any failed fetch.

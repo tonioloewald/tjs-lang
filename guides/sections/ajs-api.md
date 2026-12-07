@@ -53,7 +53,7 @@ followed either; one comes back as data, `{ redirect: true, status, location }`.
 `text/javascript`. `httpFetch` parses a body on its own only when it is labeled
 `application/json`, so this agent asks for `responseType: 'json'`. The agent also
 trims a large response down to the few fields a caller needs. Size matters for the host, not
-only for tidiness: every value crossing between host and agent is capped by `membraneMaxBytes`
+only for tidiness: every value crossing between a capability and the agent is capped by `membraneMaxBytes`
 (4 MB by default, and a response body over it is refused, not truncated), copying data costs
 fuel, and a result passed to a model costs context.
 
