@@ -241,11 +241,11 @@ describe('an oversized array is refused without being enumerated', () => {
 describe('an outbound value is billed at its EXPANDED size (0.14.5 re-review 3, F1)', () => {
   // The copy charged each distinct object once, so a shared value bought far more serialized
   // output per fuel than the same data unshared. The excess is billed as fuel. (One object shared
-  // twice: within the door's 3x sharing limit, so it crosses and is billed.)
+  // twice: within the budget, so it crosses, and what sharing adds is billed.)
   it('crossing a shared value costs at least its expanded excess', async () => {
     const { transpile } = await import('../lang/core')
     const { AgentVM } = await import('./vm')
-    const { distinctBytes } = await import('./runtime')
+    const { JsonMeasure } = await import('./runtime')
     const { oracleBytes } = await import('./expansion-oracle.probe')
     const src = (send: boolean) => `function f() {
   const o = { t: 'y'.repeat(200000) }
@@ -271,7 +271,9 @@ describe('an outbound value is billed at its EXPANDED size (0.14.5 re-review 3, 
     }
     const o = { t: 'y'.repeat(200000) }
     const v = [o, o]
-    const excess = oracleBytes(v, 1e9) - distinctBytes(v).bytes
+    const m = new JsonMeasure()
+    const excess = m.measure(v) - m.distinct
+    expect(excess).toBe(oracleBytes(v, 1e9) - m.distinct) // the measure agrees with the oracle
     expect(excess).toBeGreaterThan(300_000) // apparatus: it is shared
     const extra = (await fuelOf(true)) - (await fuelOf(false))
     // the allocation rate (FUEL_PER_ALLOCATED_BYTE = 0.00005) on the excess

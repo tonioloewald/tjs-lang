@@ -13,9 +13,9 @@ import { join } from 'path'
 
 const DOORS: Record<string, string> = {
   result:
-    'hostVerdict at the result door (vm.ts): refused when shared values make it more than 3x what it holds or past the longest host string, re-walks paid from fuel; merge hazards refused',
+    'JsonMeasure at the result door (vm.ts): a cycle refused, what sharing adds paid for by the remaining fuel, under the longest host string; merge hazards refused',
   trace:
-    'hostVerdict per event (vm.ts): cut at the first event that may not go, with a warning',
+    'JsonMeasure across events as ONE value (vm.ts): cut at the first event that would break the result rules, with a warning',
   error:
     'an AgentError: strings, bounded by the heap that held them (a guest Error message is not capped further)',
   warnings:

@@ -29,7 +29,9 @@ const run = async (value: () => unknown) => {
   const give = returning(value)
   const vm = new AgentVM({ give })
   const { ast } = transpile(
-    `function f({}) { const v = give({}) \n return { v } }`,
+    // the atom's return crosses INBOUND (where a cycle is preserved); the run returns a constant,
+    // since a cyclic value may not LEAVE the VM (owner, 2026-12-07)
+    `function f({}) { const v = give({}) \n return { ok: 1 } }`,
     { atoms: { give } } as any
   )
   return vm.run(ast, {}, { fuel: 1000 })

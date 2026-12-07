@@ -42,22 +42,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that is not a whole number from 0 to 1024.
 - **The battery store refuses an `embedding` that is not an array of finite numbers** (on add),
   and a query vector that is not one (on search).
-- **A value an agent hands to a capability is measured as `JSON.stringify` writes it**, expanded:
-  a shared reference counts once per path, a reference back to an enclosing object (a cycle)
-  once. It is refused, which ends the run, if its shared values make it more than 3 times what it
-  holds (plus 64 KB), or past `membraneMaxBytes` or what the fuel can pay; and it is billed as
-  fuel by its expanded size. A value that is not shared is never refused for sharing; one built
-  with `Array(n).fill(obj)` (one object, n references) is, past 3 copies' worth: build distinct
-  objects, or pass ids. This holds at every outbound door, including `storeSet` and `cache` on the run's
-  default store, every custom atom whatever its `effects` tag, and a remote `agentRun`: host data
-  with repeated references that `vm.run` admitted (it measures distinct bytes) can be refused on
-  its way back out. Pass ids rather than repeated objects, or raise `membraneMaxBytes`.
-- **The run's result and trace are measured the same way**: a result whose shared values make it
-  more than 3 times what it holds, or longer than any string a host can build (about 1 GB of
-  JSON), is refused (the door counted values, so a long string was one); the trace is cut at the
-  first event that may not go, with a warning. A result that shares nothing is never refused for
-  size here (the heap ceiling already bounded it). Re-walking an object in a cycle is paid from the
-  run's remaining fuel.
+- **A value leaving the VM may not contain a CYCLE.** A capability's input, the run's result and
+  each trace event are refused (an outbound refusal ends the run) if they hold a reference back to
+  an enclosing object. JSON cannot express one, and a host's own `JSON.stringify` throws on it.
+  Values coming IN (a capability's return, the run's arguments) still keep their cycles; an agent
+  may hold a cycle, but not hand one out. **BREAKING:** `vm.run` used to return a cyclic result.
+- **What shared references ADD when a value is serialized is billed and bounded.** A value going
+  out is measured as `JSON.stringify` writes it; each shared object counts once per place it
+  appears, so `[o, o]` serializes `o` twice. A capability's input is refused (ending the run) if
+  its copy plus what sharing adds passes `membraneMaxBytes` or what the fuel can pay. The run's
+  result is refused if what sharing adds passes what its remaining fuel can pay (3 x
+  `maxHeapBytes` when fuel is `Infinity`), or if it is longer than any string a host can build
+  (about 500M characters). The trace is cut at the first event that would break those rules.
+  What sharing adds is charged as fuel at the allocation rate. There is no fixed ratio: ordinary
+  shared data (200 users sharing one organisation record) crosses; a `d = [d, d]` blow-up does not.
+  A value that shares nothing is never refused for sharing.
 - **A `costOverrides` or `timeoutOverrides` function receives the agent's live input**, before
   the outbound copy measures it: read the fields it needs, never serialize the whole input.
 - **`llmPredict` checks its options' types**: `model` a string, `temperature` and `topP` finite
@@ -141,9 +140,11 @@ reports it.
   rather than bytes (a DAG of 500,000-character strings left for 61 fuel and expanded to ~2 TB,
   reachable through the hosted endpoints) and the expansion measure undercounting a cyclic
   value by the order it walked it. Every door from the VM to the host (a capability's input, the
-  run's result, its trace) now uses ONE measure of a value's expanded bytes, checked against an
-  independent oracle over generated graphs with sharing and cycles, and the LLM request fields and
-  `llmPredict`'s options are typed. Three checks hold the class: a
+  run's result, its trace) now uses ONE measure: one memoized pass, exactly as `JSON.stringify`
+  writes the value (checked against it over generated graphs), which refuses a cycle (the owner's
+  decision, after six re-reviews traced every remaining hole to re-walking cycles) and bills and
+  bounds what sharing adds by the fuel. The LLM request fields and `llmPredict`'s options are
+  typed. Three checks hold the class: a
   type-checked scan of the implicit conversions a value not proven primitive goes through in the
   VM and the batteries (templates, `String()`, comparison, arithmetic, bitwise and unary
   operators, `+`, loose `==`, `in`, computed keys); a test that puts a
@@ -170,8 +171,8 @@ reports it.
   0.14.4.
 - **A run's result could be a DAG** (H7): a host that serialised it did exponential work (13
   fuel, 134M characters). The result is measured as the host will serialize it, in bytes (see
-  H2: the first fix counted values), and refused when its shared values make it more than 3 times
-  what it holds. Affected: every version
+  H2: the first fix counted values); what its shared references add must be paid for by the run's
+  remaining fuel, and a cyclic result is refused. Affected: every version
   to 0.14.4.
 - **Validation was charged by a walk that stopped at the heap headroom** (H8, since 0.14.0), so
   validating a shared-reference value was nearly free (10.8 s for 83 fuel). It is charged per

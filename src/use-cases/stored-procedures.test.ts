@@ -88,8 +88,8 @@ describe('Stored Procedures', () => {
     })
 
     it('rejects ASTs that are too large', async () => {
-      // A large AST of DISTINCT steps. (`Array(1000).fill(step)` is one object referenced 1000
-      // times, which the outbound door refuses for sharing before the size check: 0.14.5.)
+      // A large AST of DISTINCT steps, so the procedure store's size check is what refuses it
+      // (a shared step would also be measured at its serialized size, once per reference).
       const largeAst = {
         op: 'seq',
         steps: Array.from({ length: 1000 }, () => ({

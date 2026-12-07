@@ -690,8 +690,9 @@ export interface RunResult {
   fuelUsed: number
   /**
    * The step log, when `trace: true`. Guest data: its values are the guest's own (shared, not
-   * copied). Measured like `result` (`hostVerdict` in vm.ts): cut at the first event that may not
-   * go, with a warning. Not checked for merge hazards: never merge it into host objects.
+   * copied). Measured as ONE value at the result's rules (a cycle refused, what sharing adds paid
+   * for by the remaining fuel): cut at the first event that would break them, with a warning. Not
+   * checked for merge hazards: never merge it into host objects.
    */
   trace?: TraceEvent[]
   warnings?: string[] // Non-fatal warnings emitted during execution
@@ -1116,7 +1117,10 @@ function inlineCost(x: unknown): number {
  * surrogate (six). Scanned once per distinct string in a walk (`cache`, keyed by content).
  */
 function jsonStringBytes(str: string, cache?: Map<string, number>): number {
-  const hit = cache?.get(str)
+  // a string longer than V8 hashes (16,383) is not cached: equal-length long strings all collide
+  // in a Map on Node (re-review 6, V2); the measure bounds its scanning by its distinct limit
+  const cacheable = cache !== undefined && str.length <= 16383
+  const hit = cacheable ? cache!.get(str) : undefined
   if (hit !== undefined) return hit
   let n = str.length + 2
   for (let i = 0; i < str.length; i++) {
@@ -1135,7 +1139,7 @@ function jsonStringBytes(str: string, cache?: Map<string, number>): number {
       n += 5 // a lone surrogate: \uXXXX
     }
   }
-  cache?.set(str, n * 2)
+  if (cacheable) cache!.set(str, n * 2)
   return n * 2
 }
 
@@ -1166,184 +1170,120 @@ function jsonLeafBytes(x: unknown, strings?: Map<string, number>): number {
   }
 }
 
-/** A cycle, cut, as cycle-tolerant serializers write it: `"[Circular]"`. */
-const JSON_CYCLE_BYTES = 24
+/** What `JsonMeasure.measure` returns for a value holding a reference back to an enclosing object. */
+export const JSON_CYCLE = -1
 
 /**
- * The UTF-16 bytes of a value's DISTINCT objects as JSON writes them, each object once (its braces,
- * commas, keys and leaves; a child object counted where it is visited, not where it is referenced),
- * and how many objects. Linear in the value; arrays are walked by index (a key string per index was
- * 1.4 GB for a 7M-element result: 0.14.5 re-review 5, M-C). A tree's distinct size IS its
- * serialized size; a shared value's is smaller, which is what the doors compare.
+ * The size of values about to leave the VM, exactly as `JSON.stringify` writes them (UTF-16 bytes,
+ * two per character), in ONE memoized linear pass (owner, 2026-12-07, after six re-reviews):
+ *   - each distinct object is sized once and its size reused wherever it appears, so a shared
+ *     reference (`d = [d, d]`, k levels) costs k sizings and reports its 2^k expansion as a number;
+ *   - a reference back to an object on the current path is a CYCLE: JSON cannot express it, and the
+ *     doors refuse it (`JSON_CYCLE`), so nothing is ever re-walked;
+ *   - `distinct` accumulates the bytes of each distinct object's own content (its braces, commas,
+ *     keys and leaves; a child object counted where it is sized), so `expanded - distinct` is
+ *     exactly what sharing ADDS, which the doors bill and bound;
+ *   - arrays are walked by index (a key string per index was 1.4 GB: re-review 5, M-C), and the
+ *     pass stops once `distinct` passes `distinctLimit` (every character scanned and every byte of
+ *     own content adds to it, so the work is bounded by the limit).
+ * One instance may measure several values (the trace's events): objects they share are counted
+ * once in `distinct`.
  * @internal
  */
-export function distinctBytes(value: unknown): {
-  bytes: number
-  objects: number
-} {
-  const strings = new Map<string, number>()
-  const top = jsonLeafBytes(value, strings)
-  if (top >= 0) return { bytes: top, objects: 0 }
-  const seen = new Set<object>()
-  const stack: object[] = [value as object]
-  let bytes = 0
-  while (stack.length) {
-    const v = stack.pop()!
-    if (seen.has(v)) continue
-    seen.add(v)
-    let n = 4
-    let count = 0
-    const take = (x: unknown) => {
-      if (count++ > 0) n += 2
-      const c = jsonLeafBytes(x, strings)
-      if (c >= 0) n += c
-      else if (!seen.has(x as object)) stack.push(x as object)
-    }
-    if (IS_ARRAY(v)) {
-      const len = (v as unknown[]).length
-      for (let i = 0; i < len; i++) take((v as unknown[])[i])
-    } else
-      for (const k of Object.keys(v)) {
-        const x = (v as any)[k]
-        if (jsonOmitted(x)) continue
-        n += jsonStringBytes(k, strings) + 2
-        take(x)
-      }
-    bytes += n
-  }
-  return { bytes, objects: seen.size }
-}
+export class JsonMeasure {
+  distinct = 0
+  /** Objects sized (each once). */
+  objects = 0
+  private sizes = new Map<object, number>()
+  private strings = new Map<string, number>()
+  constructor(private distinctLimit = Infinity) {}
 
-/**
- * The UTF-16 bytes a value comes to EXPANDED, exactly as `JSON.stringify` writes it (for data
- * JSON can express): every shared reference once per path, and a reference back to an object on
- * the CURRENT path (a cycle) as one cut placeholder, which is what cycle-tolerant serializers write
- * (`JSON.stringify` throws there). Returns Infinity past `limit`, and past `maxVisits` objects
- * opened (with `meter.exhausted` set). Run on plain data (a membrane copy, or the guest's own
- * result), so reading it runs no host code.
- *
- * A node's size is cached only when it does not depend on the path: when it is in no cycle with
- * other objects (no back-reference from its subtree reached it or above it). The first version
- * cached every size, and a cyclic value measured by DFS order (0.14.5 re-review 3, Y2). Uncached
- * nodes are re-sized per path, so the work is bounded: every byte added anywhere goes into ONE
- * running total checked at every addition (re-review 4, B1: a per-frame check let a refusal cost
- * depth x limit), every opened object adds at least 4 bytes, so at most limit/4 objects are opened.
- * The doors pass a limit RELATIVE to the value's distinct size (`doorLimit`), never a host budget
- * alone, which may be Infinity (re-review 5, Z1). Arrays are walked by index (M-C).
- * @internal
- */
-export function expandedBytes(
-  value: unknown,
-  limit: number,
-  meter?: { visits: number; exhausted?: boolean },
-  maxVisits = Infinity
-): number {
-  const strings = new Map<string, number>()
-  const top = jsonLeafBytes(value, strings)
-  if (top >= 0) return top > limit ? Infinity : top
-  let total = 0
-  let visits = 0
-  const clean = new Map<object, number>()
-  const onPath = new Map<object, number>() // object → its depth on the current path
-  type Frame = {
-    v: any
-    arr: boolean
-    keys: string[] | undefined
-    len: number
-    i: number
-    count: number
-    n: number
-    low: number // the shallowest on-path object a back-reference in this subtree reached
-    depth: number
-  }
-  const open = (v: any, depth: number): Frame | undefined => {
-    if (++visits > maxVisits) {
-      if (meter) meter.exhausted = true
-      return undefined
+  /** The expanded JSON bytes of `value`; JSON_CYCLE for a cycle; Infinity past the limit. */
+  measure(value: unknown): number {
+    const top = jsonLeafBytes(value, this.strings)
+    if (top >= 0) {
+      this.distinct += top
+      return this.distinct > this.distinctLimit ? Infinity : top
     }
-    if (meter) meter.visits++
-    onPath.set(v, depth)
-    const arr = IS_ARRAY(v)
-    const keys = arr ? undefined : Object.keys(v)
-    total += 4
-    return {
-      v,
-      arr,
-      keys,
-      len: arr ? (v as unknown[]).length : keys!.length,
-      i: 0,
-      count: 0,
-      n: 4,
-      low: Infinity,
-      depth,
+    const known = this.sizes.get(value as object)
+    if (known !== undefined) return known
+    type Frame = {
+      v: any
+      arr: boolean
+      keys: string[] | undefined
+      len: number
+      i: number
+      count: number
+      own: number
+      kids: number
     }
-  }
-  const root = open(value, 0)
-  if (!root || total > limit) return Infinity
-  const stack: Frame[] = [root]
-  for (;;) {
-    const f = stack[stack.length - 1]
-    if (f.i < f.len) {
-      const at = f.i++
-      let x: unknown
-      let add = 0
-      if (f.arr) x = f.v[at]
-      else {
-        const k = f.keys![at]
-        x = f.v[k]
-        if (jsonOmitted(x)) continue
-        add += jsonStringBytes(k, strings) + 2
+    const onPath = new Set<object>()
+    const open = (v: any): Frame => {
+      onPath.add(v)
+      const arr = IS_ARRAY(v)
+      const keys = arr ? undefined : Object.keys(v)
+      return {
+        v,
+        arr,
+        keys,
+        len: arr ? (v as unknown[]).length : keys!.length,
+        i: 0,
+        count: 0,
+        own: 4,
+        kids: 0,
       }
-      if (f.count++ > 0) add += 2
-      const c = jsonLeafBytes(x, strings)
-      let child: Frame | undefined
-      if (c >= 0) add += c
-      else {
-        const known = clean.get(x as object)
-        if (known !== undefined) add += known
+    }
+    const stack: Frame[] = [open(value)]
+    for (;;) {
+      const f = stack[stack.length - 1]
+      if (f.i < f.len) {
+        const at = f.i++
+        let x: unknown
+        if (f.arr) x = f.v[at]
         else {
-          const depthOf = onPath.get(x as object)
-          if (depthOf !== undefined) {
-            add += JSON_CYCLE_BYTES
-            // a node's own self-reference is always cut, wherever it is reached: not a dependency
-            if (depthOf < f.depth && depthOf < f.low) f.low = depthOf
-          } else {
-            child = open(x, f.depth + 1)
-            if (!child) return Infinity
-          }
+          const k = f.keys![at]
+          x = f.v[k]
+          if (jsonOmitted(x)) continue
+          f.own += jsonStringBytes(k, this.strings) + 2
         }
+        if (f.count++ > 0) f.own += 2
+        const c = jsonLeafBytes(x, this.strings)
+        if (c >= 0) {
+          f.own += c
+          // a long string's scan is work: bounded by the limit through `distinct` below
+          if (this.distinct + f.own > this.distinctLimit) return Infinity
+          continue
+        }
+        const size = this.sizes.get(x as object)
+        if (size !== undefined) f.kids += size
+        else if (onPath.has(x as object)) return JSON_CYCLE
+        else stack.push(open(x))
+        continue
       }
-      f.n += add
-      total += add
-      if (total > limit) return Infinity
-      if (child) stack.push(child)
-      continue
+      stack.pop()
+      onPath.delete(f.v)
+      const size = f.own + f.kids
+      this.sizes.set(f.v, size)
+      this.objects++
+      this.distinct += f.own
+      if (this.distinct > this.distinctLimit) return Infinity
+      const parent = stack[stack.length - 1]
+      if (!parent) return size
+      parent.kids += size
     }
-    stack.pop()
-    onPath.delete(f.v)
-    if (f.low > f.depth) clean.set(f.v, f.n)
-    const parent = stack[stack.length - 1]
-    if (!parent) return f.n // equals `total`, which never passed the limit
-    parent.n += f.n
-    if (f.low < parent.low) parent.low = f.low
   }
 }
 
-/** How far a value crossing to the host may expand past its distinct size (see `doorLimit`). */
-export const DOOR_SHARE_FACTOR = 3
-export const DOOR_SHARE_SLACK = 64 * 1024
-
-/**
- * The most a value may come to, expanded, at a door from the VM to the host: never more than
- * DOOR_SHARE_FACTOR times what it holds (plus a little), and never more than the door's own `cap`.
- * Relative to what the value HOLDS, so it is finite whatever a host set to Infinity (0.14.5
- * re-review 5, Z1), a plain tree (expanded == distinct) is never refused for sharing, and the work
- * of measuring is proportional to bytes the run paid to allocate (M-A).
- * @internal
- */
-export function doorLimit(distinct: number, cap: number): number {
-  return Math.min(cap, DOOR_SHARE_FACTOR * distinct + DOOR_SHARE_SLACK)
+/** The expanded JSON bytes of one value (JSON_CYCLE for a cycle): a convenience over JsonMeasure. */
+export function expandedBytes(value: unknown): number {
+  return new JsonMeasure().measure(value)
 }
+
+/** Bytes: V8's longest string is ~536M UTF-16 characters, so a host can stringify nothing longer. */
+export const HOST_STRING_CAP = 1_000_000_000
+
+/** What sharing may add to a value leaving the VM without being paid for (see the doors). */
+export const DOOR_FREE_EXCESS = 64 * 1024
 
 /** A queued value, and where its copy goes: `parent[key]` on a copy the membrane built. */
 type Slot = { v: any; depth: number; parent: object; key: string | number }
@@ -4851,7 +4791,7 @@ const STRING_FUEL_PER_CHAR = 0.0001
  * Fuel per byte an operation allocates (`allocate`): a UTF-16 character is 2 bytes, so this is
  * `STRING_FUEL_PER_CHAR` per character, the rate concatenation has always paid.
  */
-const FUEL_PER_ALLOCATED_BYTE = STRING_FUEL_PER_CHAR / 2
+export const FUEL_PER_ALLOCATED_BYTE = STRING_FUEL_PER_CHAR / 2
 
 /** Fuel cost per element for array allocation operations */
 const ARRAY_FUEL_PER_ELEMENT = 0.001
@@ -4909,7 +4849,7 @@ const MAX_HEAP_BYTES = 64 * 1024 * 1024 // 64MB
  * of work as walking it to copy it, and the two must be priced alike or the cheaper one
  * becomes the bypass.
  */
-export const HEAP_WALK_FUEL_PER_NODE = 0.001
+const HEAP_WALK_FUEL_PER_NODE = 0.001
 
 /**
  * Bounded, cycle-safe byte estimate for a guest value.
@@ -6282,31 +6222,36 @@ export function egressValue(
     walked = crossed.walked
     return bill(new AgentError(`'${op}': ${boundReason(crossed, boundBy)}`, op))
   }
-  // Measured as the capability will see it: expanded, in JSON's own bytes. The copy keeps shared
-  // references, and a host that serializes it builds one copy per PATH (re-review 2, X1). The
-  // limit is RELATIVE to what the value holds and never more than `budget` (membraneMaxBytes, or
-  // what the fuel can pay), so it is finite whatever the host set to Infinity (re-review 5, Z1).
-  const distinct = distinctBytes(crossed.value).bytes
-  const limit = doorLimit(distinct, budget)
-  const expanded = expandedBytes(crossed.value, limit)
-  if (expanded > limit) {
+  // Measured as the capability will see it (owner, 2026-12-07): a CYCLE is refused (JSON cannot
+  // express it); otherwise the copy keeps shared references, and a host that serializes it builds
+  // one copy per PATH (re-review 2, X1), so what sharing ADDS (expanded - distinct, in JSON's own
+  // bytes) must fit the budget with the copy, and is billed. A value that shares nothing adds
+  // nothing: plain data the copy admitted is never refused here (re-review 6, V1).
+  const measure = new JsonMeasure(
+    Number.isFinite(budget) ? 8 * budget : HOST_STRING_CAP
+  )
+  const expanded = measure.measure(crossed.value)
+  const excess = expanded - measure.distinct
+  if (
+    expanded === JSON_CYCLE ||
+    expanded === Infinity ||
+    (crossed.bytes ?? 0) + excess > budget
+  ) {
     walked = crossed.bytes ?? walked
-    const shared = limit < budget
     return bill(
       new AgentError(
-        shared
-          ? `'${op}': ${subject} shares values that expand past ${DOOR_SHARE_FACTOR} times its ` +
-            `size once serialized (a host builds one copy per path): pass ids rather than ` +
-            `repeated objects`
-          : `'${op}': ${subject} expands past the ${budget}-byte budget set by ${boundBy} once ` +
-            `serialized (a host builds one copy per path)`,
+        expanded === JSON_CYCLE
+          ? `'${op}': ${subject} contains a cycle (a reference back to an enclosing object), ` +
+            `which JSON cannot express`
+          : `'${op}': ${subject} shares values whose copies, serialized, come to more than the ` +
+            `${budget}-byte budget set by ${boundBy} (a host builds one copy per path): pass ` +
+            `ids rather than repeated objects`,
         op
       )
     )
   }
-  // Billed as it will be serialized: the expanded bytes past the distinct ones (a shared value
-  // bought ~35 times the serialized output per fuel; re-review 3, F1)
-  if (chargeWalkFuel(ctx, Math.max(0, expanded - distinct)))
+  // Billed as it will be serialized: what sharing adds past the copy (re-review 3, F1)
+  if (chargeWalkFuel(ctx, Math.max(0, excess)))
     throw haltRun(ctx, new AgentError('Out of Fuel', op))
   return crossed.value
 }

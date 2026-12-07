@@ -272,7 +272,7 @@ writing it.** The scan now covers the implicit conversions in every operator for
 DIRECTION a value crosses**: the second re-review found the same expansion on the way out, where
 the outbound copy kept shared references and a capability serialized them. The doors from the VM
 to the host are a capability's input, the run's result and its trace (`host-doors.test.ts`
-enumerates them from `RunResult`), and they share ONE measure (`expandedBytes`). **Check the
+enumerates them from `RunResult`), and they share ONE measure (`JsonMeasure`). And when a measure keeps sprouting holes, look at what it is asked to support: six re-reviews of 0.14.5's exits all traced back to re-walking CYCLES and to a fixed sharing ratio doing a work bound's job; refusing cycles at the exits (JSON cannot express them) made the measure one memoized linear pass, and billing what sharing adds made the ratio unnecessary. **Check the
 precedent before copying it**: the outbound fix copied the result door's rule, and the result
 door counted values, not bytes (re-review 3). **And a guard's oracle must not be the code under
 test**: the spies measured with `expandedBytes`, so they could not see it undercount a cycle;

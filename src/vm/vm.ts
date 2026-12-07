@@ -1,11 +1,11 @@
 import {
   countPaths,
   constructorHazard,
-  distinctBytes,
-  doorLimit,
-  DOOR_SHARE_FACTOR,
-  expandedBytes,
-  HEAP_WALK_FUEL_PER_NODE,
+  DOOR_FREE_EXCESS,
+  FUEL_PER_ALLOCATED_BYTE,
+  HOST_STRING_CAP,
+  JSON_CYCLE,
+  JsonMeasure,
   mergeHazard,
   CONSTRUCTOR_HAZARD,
   QUOTA_GROUPS,
@@ -148,42 +148,43 @@ function resultHazard(value: unknown): string | undefined {
   return undefined
 }
 
-/** Bytes: V8's longest string is ~536M UTF-16 characters, so a host can stringify nothing longer. */
-const HOST_STRING_CAP = 1_000_000_000
-
 /**
- * A value about to go to the host (the run's result, a trace event), measured as `JSON.stringify`
- * writes it: refused past `doorLimit` (3 x what it holds, and the longest string a host can build),
- * and the work of measuring paid for. A tree or a DAG is sized once per object; only an object in a
- * cycle is re-visited, and re-visits come out of the run's remaining fuel (0.14.5 re-review 5, M-A),
- * failing closed when it cannot pay. Undefined when it may go; otherwise why not.
+ * How much sharing may ADD to what leaves for the host (expanded - distinct JSON bytes): what the
+ * run's remaining fuel can pay for at the allocation rate, plus a little free; when fuel is
+ * Infinity, 3 x maxHeapBytes; when that is Infinity too, nothing bounds it (the host turned every
+ * budget off). Owner, 2026-12-07: no fixed sharing ratio.
  */
-function hostVerdict(value: unknown, ctx: RuntimeContext): string | undefined {
-  const { bytes: distinct, objects } = distinctBytes(value)
-  const limit = doorLimit(distinct, HOST_STRING_CAP)
-  const fuelLeft =
-    ctx.fuel && Number.isFinite(ctx.fuel.current)
-      ? Math.max(0, ctx.fuel.current)
-      : Infinity
-  const meter = { visits: 0, exhausted: false }
-  const bytes = expandedBytes(
-    value,
-    limit,
-    meter,
-    objects + 1024 + fuelLeft / HEAP_WALK_FUEL_PER_NODE
-  )
-  const revisits = Math.max(0, meter.visits - objects)
-  if (ctx.fuel && revisits > 0)
-    ctx.fuel.current = Math.max(
-      0,
-      ctx.fuel.current - revisits * HEAP_WALK_FUEL_PER_NODE
+function excessAllowance(ctx: RuntimeContext): number {
+  if (ctx.fuel && Number.isFinite(ctx.fuel.current))
+    return (
+      DOOR_FREE_EXCESS + Math.max(0, ctx.fuel.current) / FUEL_PER_ALLOCATED_BYTE
     )
-  if (meter.exhausted)
-    return 'it could not be measured within the remaining fuel (its cycles are re-walked per path)'
-  if (bytes > limit)
-    return limit < HOST_STRING_CAP
-      ? `it shares values that expand past ${DOOR_SHARE_FACTOR} times its size once serialized (a host builds one copy per path)`
-      : `it serializes past ${HOST_STRING_CAP} bytes, longer than any string a host can build`
+  const heap = ctx.maxHeapBytes ?? 64 * 1024 * 1024
+  return Number.isFinite(heap) ? 3 * heap : Infinity
+}
+
+/** Bill what sharing added (past the free part) to the run's fuel. */
+function payExcess(ctx: RuntimeContext, excess: number): void {
+  if (!ctx.fuel || !Number.isFinite(ctx.fuel.current)) return
+  const owed = Math.max(0, excess - DOOR_FREE_EXCESS) * FUEL_PER_ALLOCATED_BYTE
+  ctx.fuel.current = Math.max(0, ctx.fuel.current - owed)
+}
+
+/** Why a measured value may not go to the host, or undefined. */
+function exitVerdict(
+  expanded: number,
+  excess: number,
+  allowance: number
+): string | undefined {
+  if (expanded === JSON_CYCLE)
+    return 'it contains a cycle (a reference back to an enclosing object), which JSON cannot express'
+  if (expanded === Infinity || expanded > HOST_STRING_CAP)
+    return `it serializes past ${HOST_STRING_CAP} bytes, longer than any string a host can build`
+  if (excess > allowance)
+    return (
+      `its shared values add ${excess} bytes when serialized (a host builds one copy per path), ` +
+      `more than the run's remaining fuel can pay for`
+    )
   return undefined
 }
 
@@ -886,14 +887,26 @@ export class AgentVM<M extends Record<string, Atom<any, any>>> {
       }
     }
 
-    // The result as the host will serialize it, in JSON's own bytes (`hostVerdict`): a value shared
-    // in many places (`d = [d, d]`, k levels) is 2^k copies to a host's JSON.stringify for k units of
-    // fuel (0.14.4 security review). The limit is RELATIVE to what the result holds, so a plain
-    // result is never refused for sharing and no host setting of Infinity lifts it (0.14.5 re-reviews
-    // 3 to 5: it counted values, then priced leaves above the heap model, then took Infinity).
+    // The result as the host will serialize it (owner, 2026-12-07): a CYCLE is refused, and what
+    // shared references ADD when serialized (`d = [d, d]`, k levels: 2^k copies for k fuel; 0.14.4
+    // security review) must be paid for by the run's remaining fuel. One memoized linear pass
+    // (`JsonMeasure`), exactly as JSON.stringify writes it; it stops past 8 x maxHeapBytes of
+    // distinct content (plain data serializes to at most ~6x its heap) or the longest host string.
+    const heapCap = ctx.maxHeapBytes ?? 64 * 1024 * 1024 // admission always sets it
+    const distinctLimit = Math.min(
+      HOST_STRING_CAP,
+      Number.isFinite(heapCap) ? 8 * heapCap : HOST_STRING_CAP
+    )
     if (!ctx.error && ctx.output !== null && typeof ctx.output === 'object') {
       const hazard = resultHazard(ctx.output)
-      const verdict = hazard ? undefined : hostVerdict(ctx.output, ctx)
+      let verdict: string | undefined
+      if (!hazard) {
+        const measure = new JsonMeasure(distinctLimit)
+        const expanded = measure.measure(ctx.output)
+        const excess = expanded - measure.distinct
+        verdict = exitVerdict(expanded, excess, excessAllowance(ctx))
+        if (!verdict) payExcess(ctx, excess)
+      }
       if (hazard || verdict) {
         ctx.error = new AgentError(
           hazard
@@ -915,30 +928,40 @@ export class AgentVM<M extends Record<string, Atom<any, any>>> {
     // each warning twice
     const allWarnings = ctx.warnings ?? warnings
 
-    // The trace is a door to the host too (re-review 3, F2): the same measure, event by event, from
-    // the same fuel. It is TRUNCATED at the first event that may not go (or past the longest string
-    // a host can build), with a warning, rather than dropped (re-review 4, m1).
+    // The trace is a door to the host too (re-review 3, F2), measured as ONE value (re-review 6, B2):
+    // one JsonMeasure across its events, so an object they share counts once in what it holds and
+    // once per appearance in what it serializes to. It is cut at the first event that would break
+    // the result's rules, with a warning, rather than dropped.
     let trace = ctx.trace ? [...ctx.trace] : undefined
     if (trace) {
-      let spent = 4
+      const measure = new JsonMeasure(distinctLimit)
+      const allowance = excessAllowance(ctx)
+      let expandedSum = 4 // the brackets
+      let excess = 0
       let kept = 0
       let why = ''
       for (; kept < trace.length; kept++) {
-        const verdict = hostVerdict(trace[kept], ctx)
+        const e = measure.measure(trace[kept])
+        const sum =
+          e === JSON_CYCLE || e === Infinity
+            ? e
+            : expandedSum + e + (kept > 0 ? 2 : 0)
+        const nextExcess =
+          sum === JSON_CYCLE || sum === Infinity
+            ? 0
+            : sum - (measure.distinct + 4 + 2 * kept)
+        const verdict = exitVerdict(sum, nextExcess, allowance)
         if (verdict) {
           why = verdict
           break
         }
-        spent += distinctBytes(trace[kept]).bytes + 2
-        if (spent > HOST_STRING_CAP) {
-          why = `the events past it serialize past ${HOST_STRING_CAP} bytes`
-          break
-        }
+        expandedSum = sum
+        excess = nextExcess
       }
+      payExcess(ctx, excess)
       if (kept < trace.length) {
         allWarnings.push(
-          `trace truncated to its first ${kept} of ${trace.length} events: event ${kept} may not ` +
-            `go to the host (${why})`
+          `trace truncated to its first ${kept} of ${trace.length} events: with event ${kept}, ${why}`
         )
         trace = trace.slice(0, kept)
       }

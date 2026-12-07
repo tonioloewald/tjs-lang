@@ -1,7 +1,8 @@
 /**
- * `expandedBytes`, the one measure every door from the VM to the host uses, is exactly what
- * `JSON.stringify` writes for data JSON can express, and agrees with an independent ORACLE over
- * generated graphs with sharing and cycles (0.14.5 re-reviews 3 to 5).
+ * `JsonMeasure`, the one measure every door from the VM to the host uses, is exactly what
+ * `JSON.stringify` writes, reports a CYCLE exactly where `JSON.stringify` throws, and does work
+ * linear in the value (0.14.5 re-reviews 3 to 6; owner, 2026-12-07: values leaving the VM are
+ * acyclic, so every object is sized once).
  *
  * The first version cached a node's size even when it was computed while a back-reference reached
  * an ancestor above it (a cyclic value measured by DFS order), the second checked its limit per
@@ -11,14 +12,7 @@
  * naive path expansion (`expansion-oracle.probe.ts`) for cyclic ones.
  */
 import { describe, it, expect } from 'bun:test'
-import {
-  expandedBytes,
-  distinctBytes,
-  doorLimit,
-  DOOR_SHARE_FACTOR,
-  DOOR_SHARE_SLACK,
-} from './runtime'
-import { oracleBytes } from './expansion-oracle.probe'
+import { expandedBytes, JsonMeasure, JSON_CYCLE } from './runtime'
 
 /** A seeded generator (mulberry32), so a failure replays. */
 function rng(seed: number) {
@@ -86,13 +80,13 @@ function graph(seed: number, cycles: boolean, max = 7): unknown {
   return nodes[0]
 }
 
-describe('expandedBytes is what JSON.stringify writes', () => {
-  it('3,000 generated acyclic graphs (DAGs), every JSON-relevant leaf, holes, odd keys', () => {
+describe('JsonMeasure is what JSON.stringify writes', () => {
+  it('3,000 generated DAGs, every JSON-relevant leaf, holes, odd keys', () => {
     const disagree: string[] = []
     for (let seed = 1; seed <= 3000; seed++) {
       const g = graph(seed, false)
       const real = JSON.stringify(g).length * 2
-      const a = expandedBytes(g, Infinity)
+      const a = expandedBytes(g)
       if (a !== real) disagree.push(`seed ${seed}: ${a} vs ${real}`)
     }
     expect(disagree.slice(0, 5)).toEqual([])
@@ -100,98 +94,89 @@ describe('expandedBytes is what JSON.stringify writes', () => {
 
   it('every leaf on its own, in an array and under a key', () => {
     for (const x of LEAVES) {
-      expect(expandedBytes([x], Infinity)).toBe(JSON.stringify([x]).length * 2)
-      expect(expandedBytes({ k: x }, Infinity)).toBe(
-        JSON.stringify({ k: x }).length * 2
-      )
+      expect(expandedBytes([x])).toBe(JSON.stringify([x]).length * 2)
+      expect(expandedBytes({ k: x })).toBe(JSON.stringify({ k: x }).length * 2)
     }
   })
 
   it("a tree's distinct size is its serialized size; a shared value's is smaller", () => {
     const tree = { a: [1, 2, { b: 'x' }], c: 'y' }
-    expect(distinctBytes(tree).bytes).toBe(JSON.stringify(tree).length * 2)
+    const t = new JsonMeasure()
+    expect(t.measure(tree)).toBe(JSON.stringify(tree).length * 2)
+    expect(t.distinct).toBe(JSON.stringify(tree).length * 2)
     const o = { big: 'z'.repeat(100) }
     const shared = { a: o, b: o, c: [o, o] }
-    expect(distinctBytes(shared).bytes).toBeLessThan(
-      JSON.stringify(shared).length * 2
-    )
-    expect(expandedBytes(shared, Infinity)).toBe(
-      JSON.stringify(shared).length * 2
-    )
+    const m = new JsonMeasure()
+    expect(m.measure(shared)).toBe(JSON.stringify(shared).length * 2)
+    expect(m.distinct).toBeLessThan(JSON.stringify(shared).length * 2)
+  })
+
+  it('an object two measured values share counts once in what they hold (the trace)', () => {
+    const o = { big: 'z'.repeat(1000) }
+    const m = new JsonMeasure()
+    m.measure({ e: o })
+    const after = m.distinct
+    m.measure({ e: o })
+    expect(m.distinct - after).toBeLessThan(100) // the second event's own braces and key
   })
 })
 
-describe('expandedBytes agrees with an independent oracle on CYCLIC graphs', () => {
-  it('2,000 generated graphs with sharing and cycles, under a generous and a tight limit', () => {
+describe('a CYCLE is reported exactly where JSON.stringify throws', () => {
+  it('2,000 generated graphs with sharing and cycles', () => {
     const disagree: string[] = []
     for (let seed = 1; seed <= 2000; seed++) {
       const g = graph(seed, true)
-      for (const limit of [1e6, 400]) {
-        const a = expandedBytes(g, limit)
-        const b = oracleBytes(g, limit)
-        if (a !== b) disagree.push(`seed ${seed}, limit ${limit}: ${a} vs ${b}`)
+      let real: number
+      try {
+        real = JSON.stringify(g).length * 2
+      } catch {
+        real = JSON_CYCLE
       }
+      const a = expandedBytes(g)
+      if (a !== real) disagree.push(`seed ${seed}: ${a} vs ${real}`)
     }
     expect(disagree.slice(0, 5)).toEqual([])
   })
 
-  it('a cyclic value is measured the same whichever order its children are in (the Y2 shape)', () => {
-    const big = 'x'.repeat(500_000)
+  it('the Y2 shape is a cycle whichever order its children are in', () => {
     const a: any[] = ['a']
-    const b: any[] = [a, big]
+    const b: any[] = [a, 'x'.repeat(500_000)]
     a.push(b)
     let d: unknown = a
     for (let i = 0; i < 15; i++) d = [d, d]
-    const BUDGET = 4 * 1024 * 1024
-    expect(expandedBytes([d, b], BUDGET)).toBe(Infinity)
-    expect(expandedBytes([b, d], BUDGET)).toBe(Infinity)
-    expect(oracleBytes([d, b], BUDGET)).toBe(Infinity)
+    expect(expandedBytes([d, b])).toBe(JSON_CYCLE)
+    expect(expandedBytes([b, d])).toBe(JSON_CYCLE)
   })
 })
 
-describe('the work is bounded, whatever the limit (re-reviews 4 and 5: B1, Z1, M-A)', () => {
-  // every node of `g` is in one cycle, so none is cached and each path re-walks it
-  const cycleChain = (nodesInCycle: number, depth: number) => {
-    const nodes: any[][] = Array.from({ length: nodesInCycle + 1 }, () => [])
-    for (let i = 0; i < nodesInCycle; i++)
-      nodes[i].push(nodes[i + 1], nodes[i + 1])
-    nodes[nodesInCycle].push(nodes[0])
-    let c: unknown = [nodes[0]]
-    for (let j = 0; j < depth; j++) c = [nodes[0], c]
-    return c
-  }
-  for (const depth of [10, 200])
-    it(`a chain of ${depth} over a never-cached cycle: at most limit/4 objects opened`, () => {
-      const limit = 4 * 1024 * 1024
-      const meter = { visits: 0 }
-      expect(expandedBytes(cycleChain(16, depth), limit, meter)).toBe(Infinity)
-      expect(meter.visits).toBeLessThanOrEqual(limit / 4 + 1)
-    })
-
-  it("a door's limit is finite and proportional to what the value holds, even with an Infinity cap", () => {
-    const g = cycleChain(24, 1) // 2^24 paths, a few dozen objects
-    const { bytes, objects } = distinctBytes(g)
-    expect(objects).toBeLessThan(100)
-    const limit = doorLimit(bytes, Infinity)
-    expect(limit).toBe(DOOR_SHARE_FACTOR * bytes + DOOR_SHARE_SLACK)
-    const meter = { visits: 0 }
-    expect(expandedBytes(g, limit, meter)).toBe(Infinity)
-    expect(meter.visits).toBeLessThanOrEqual(limit / 4 + 1) // ~17k, not 2^24
+describe('the work is linear in the value (re-reviews 4 to 6: nothing is ever re-walked)', () => {
+  it('a 60-level DAG: 60 objects sized, its 2^60 expansion reported as a number', () => {
+    let d: unknown = ['xxxxxxxx']
+    for (let i = 0; i < 60; i++) d = [d, d]
+    const m = new JsonMeasure()
+    const t = performance.now()
+    const bytes = m.measure(d)
+    expect(m.objects).toBe(61)
+    expect(bytes).toBeGreaterThan(2 ** 60)
+    expect(performance.now() - t).toBeLessThan(50)
   })
 
-  it('a visit cap fails closed (the result door pays re-visits from the remaining fuel)', () => {
-    const meter = { visits: 0, exhausted: false }
-    expect(expandedBytes(cycleChain(20, 1), Infinity, meter, 500)).toBe(
-      Infinity
-    )
-    expect(meter.exhausted).toBe(true)
-    expect(meter.visits).toBeLessThanOrEqual(500)
+  it('100,000 undefined-valued keys, shared by 200 parents: the wide object is walked once', () => {
+    const wide: Record<string, unknown> = {}
+    for (let i = 0; i < 100_000; i++) wide['k' + i] = undefined
+    const parents = Array.from({ length: 200 }, () => ({ w: wide }))
+    const m = new JsonMeasure()
+    const t = performance.now()
+    m.measure(parents)
+    expect(m.objects).toBe(202)
+    expect(performance.now() - t).toBeLessThan(500)
   })
 
-  it('holes count as they are written (new Array(1000))', () => {
-    expect(expandedBytes(new Array(1000), 100)).toBe(Infinity)
-    expect(oracleBytes(new Array(1000), 100)).toBe(Infinity)
-    expect(expandedBytes(new Array(1000), Infinity)).toBe(
+  it('stops once what it holds passes its limit (a long string is scanned at most to the limit)', () => {
+    const m = new JsonMeasure(1000)
+    expect(m.measure(['x'.repeat(10_000)])).toBe(Infinity)
+    expect(new JsonMeasure(100).measure(new Array(1000))).toBe(Infinity)
+    expect(expandedBytes(new Array(1000))).toBe(
       JSON.stringify(new Array(1000)).length * 2
     )
   })

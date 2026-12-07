@@ -716,9 +716,11 @@ describe('Use Case: Malicious Actor', () => {
       cyclic.self = cyclic // cycle
       const store = { get: async () => cyclic, set: async () => {} }
       const result = await VM.run(readAgent(), {}, { capabilities: { store } })
-      expect(result.error).toBeUndefined()
-      expect(result.result.data.name).toBe('node')
-      expect(result.result.data.self).toBe(result.result.data) // cycle preserved, fresh identity
+      // INBOUND the walk terminates and the cycle is preserved (the agent held it); returning it
+      // is refused, since a cyclic value may not LEAVE the VM: JSON cannot express it (0.14.5)
+      expect(String(result.error?.message)).toMatch(
+        /Result too large as a tree: it contains a cycle/
+      )
     })
 
     it('rejects an over-deep capability return (depth limit)', async () => {
