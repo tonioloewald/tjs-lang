@@ -9,6 +9,131 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+> **A security release.** A six-lens review after 0.14.4 (retention, budgets, the capability
+> boundary, front ends, sandbox escape, toolchain) found nine high-severity defects, fourteen
+> medium and twelve low; all but one (four npm package names the docs mention, which nobody owns)
+> are fixed here. The high ones let an agent do work or hold memory its budgets did not charge
+> (gigabytes for a few fuel, minutes of synchronous host work), and one let a hand-built AST
+> replace a scope's prototype. A custom atom is now host code whatever its `effects` tag, and
+> crosses the boundary as a copy both ways. **BREAKING** in several places, all towards
+> correctness: read **Upgrading from 0.14.4** first. Every fix has a row that fails on 0.14.4.
+
+### Upgrading from 0.14.4
+
+- **A custom atom's inputs and return are copies, checked against its declared schemas, whatever
+  its `effects` tag.** A `pure` atom used to receive the guest's values by reference and hand its
+  return back by reference. An atom that relied on identity (mutating its input, returning a
+  shared host object for the agent to change) no longer can. A call with an input its schema
+  does not declare is refused, as it already was for an `io` atom.
+- **`defineAtom` refuses `pattern`, `patternProperties` and `format: 'uri'` (`s.url`) in any
+  atom's output schema, and `format: 'uri'` in an IO atom's input schema.** Declare `s.string`
+  and check the format in the atom's body.
+- **A guest schema may not use `format: 'uri'`**, and `Schema.url` (which carries it) is refused
+  when used. Check a URL's scheme with `startsWith('https://')`.
+- **`storeVectorSearch` and `storeSearch` take `k` as a whole number of at least 1.**
+- **Procedure-store sizes are estimated memory**, never less than the JSON length, with new
+  defaults: `maxAstBytes` 1 MB, `maxBytes` 64 MB. A store of your own receives the estimate as
+  `bytes`.
+- **In-VM sub-agents nest at most ten deep** (`agentRun` with an AST or a `proc_` token), like
+  `runCode`.
+- **AJS refuses a parameter pattern nested more than 64 deep**, and **a declared result too deep
+  to read** (it used to become `any`).
+- **A `u`-mode regex accepts exactly what JavaScript accepts**: `\a`, an incomplete `\x` or
+  `\u`, `\c` without a letter, a lone `{` or `}`, and `[\d-a]` are refused with `u`. Without `u`
+  nothing changes.
+- **A name or key a hand-built AST supplies must be a string** (an op, a variable, a key, a
+  callee, a method, a catch parameter); `pick`'s keys too.
+- **Each `getStoreCapability()` (the batteries' store) is its own store.** Until now they all
+  shared one per process.
+- **`tjs-playground` and `bun run dev` listen on 127.0.0.1** and answer only to localhost. Pass
+  `tjs-playground --host 0.0.0.0` (or set `TJS_DEV_HOST`) to serve the network.
+- **Capability calls that may be slow get a last argument, `{ signal }`**: `llm.predict`'s third,
+  `llm.embed`'s second, `agent.run`'s third. Honour it to stop work the agent stopped waiting
+  for; a run may hold at most four timed-out host calls still running.
+- **More work is charged**: scans that allocate nothing (`parseInt`, `includes`,
+  `localeCompare`, a sort's comparisons, `Object.keys` of a large object), a guest transpile
+  (0.05 fuel a character), and what a run keeps for the host (its default store, warnings and
+  trace count against `maxHeapBytes`). Programs that ran close to their budgets may need more.
+
+### Security
+
+- **`random` built its string before charging for it** (H1, since 0.14.0). `random({ format:
+  'base36', length: 5_000_000 })` held 317 MB for 5 fuel, and `Eval` grants `random` by default.
+  Its inputs are validated, its length is at most 1024, and it is charged first.
+- **A shared-reference value was expanded at string and key sinks before any charge** (H2). A
+  guest DAG (`d = [d, d]`, k levels) is k objects and 2^k paths: as `pick`'s key, as `filter`'s
+  example, or in any of a dozen string-typed fields of an AST built for `agentRun`, it was
+  converted per path (130 MB for 12 fuel at depth 21, doubling per level). Names and keys are
+  strings or refused, an example converts within the schema node cap, and messages print only
+  primitives.
+- **A non-string key reached a scope as `__proto__`** (H3, since 0.14.0). `['__proto__']` passed
+  every guard and was converted to the string: a scope's prototype replaced with guest data, a
+  `const` reassigned, bytes hidden from the heap walk; combined with a regex recognised by
+  `in`, a forged regex expanded a DAG. Keys are strings, and a regex is recognised by its own
+  slot.
+- **The JSDoc description regex was cubic** (H4, since 0.2.0): an 8 KB source through `Eval`
+  took 137 s on Bun, 193 s on Node, before any budget. It is a linear scan now.
+- **A helper's declared result was emitted at every `return`** (H5, since 0.14.0): 8 KB of
+  source made a 146 MB AST before any budget. It is compiled once per helper.
+- **`String#lastIndexOf` was quadratic and priced as a constant** (H6): one call outlasted the
+  run's deadline. It is VM-implemented, linear, and charged per step.
+- **A run's result could be a DAG** (H7): a host that serialised it did exponential work (13
+  fuel, 134M characters). The result is measured as a tree and refused past the heap ceiling's
+  worth of values.
+- **Validation was charged by a walk that stopped at the heap headroom** (H8, since 0.14.0), so
+  validating a shared-reference value was nearly free (10.8 s for 83 fuel). It is charged per
+  path, to the schema's depth, within what the fuel affords.
+- **`format: 'uri'` ran the host URL parser** (H9, since 0.14.0), superlinear on Node: 43.6 s for
+  5391 fuel. Refused in guest schemas and atom schemas.
+- **A custom `pure` atom's return was checked, not copied, and its inputs were the guest's**
+  (M1): a guest held host objects (a constant every run saw, a host Date), and a reactive Proxy
+  ran host getters on each guest read. Custom atoms cross the membrane both ways.
+- **An IO atom's output schema could use `pattern`** (M2), run on the host's regex engine over
+  strings a guest chose. Output schemas are admitted like input schemas, for every atom.
+- **Inline `agentRun` had no depth limit** (M3): 800 MB of host memory under a 4 MB ceiling.
+  Ten levels.
+- **The batteries' store was one per process** (M4): one agent read another's keys, poisoned a
+  shared `cache` key, or wiped a collection. Each store is its own, and re-creating a collection
+  no longer writes to the host's console.
+- **Procedure-store ceilings counted JSON characters** (M5, 0.14.4): a default "10 MB" store held
+  218 MB of empty arrays. They count estimated memory.
+- **Capability calls were never cancelled** (M6): a guest catching each timeout started another
+  call while the last kept running, and late answers changed a returned `trace`. Host calls get
+  a signal, a run holds at most four abandoned calls, the atom's timer is cleared when the run
+  ends, and `vm.run` returns its own copies of `trace` and `warnings`.
+- **What a run keeps for the host was outside the heap ceiling** (M7): the default store held
+  2.6 GB under 8 MB; warnings and the trace grew uncounted. They are heap roots, charged as they
+  grow. And `result.warnings` listed each warning twice.
+- **The flight recorder kept uncapped guest text** (M8): a record's text is capped. The recorder
+  is shared by the process; a host running other people's agents should not install `__tjs`.
+- **Cost and timeout functions ran under the original context** (M9), so one written like an
+  atom body evaluated guest data shaped like `{ $expr: 'ident' }`; and `5 + k` made a vector
+  search free with `k: -5`.
+- **Linear builtins were priced as constants** (M10): `parseInt` 654 ms per fuel, `Date.parse`
+  88, `localeCompare` 22 to 29, sorts uncharged. Scans are charged by length, sorts by
+  comparisons and characters compared. Messages quote guest text bounded.
+- **Measuring work before a catchable refusal was uncharged** (M11): up to 1.1 ms per fuel. Size
+  walks charge per key and per scanned character.
+- **A step's cost grew with scope depth** (M12): 0.6 ms per fuel at 8 KB of nesting. Scopes
+  forward `error` to its owner, O(1), and deep nesting yields the host stack (on Node, 600 nested
+  blocks overflowed once steps were fast).
+- **Lows** (L1 to L12): a declared result too deep to read failed open; guest transpiles were
+  priced per character at the string rate; `u`-mode regexes accepted forms JavaScript rejects and
+  read an escaped surrogate pair as two units (a negated class let 😀 through); an array's own
+  `__proto__`, and `constructor` holding a `prototype`, crossed the membrane; an array's
+  `toLocaleString` was bounded twelve times low; the private-network guard missed CGNAT, the OCI
+  and Alibaba metadata addresses, NAT64, 6to4, Teredo and `metadata`; quotas could not cap the
+  three model ops together (`quotas: { llm: n }` now does); measuring walks read every descriptor
+  at once; `tjs-lang/css`'s shorthand validators were quadratic and threw on a large value; the
+  import-resolver worker answered other origins' requests and cached unpinned modules forever;
+  the playground and dev server listened on every interface.
+
+### Added
+
+- **`quotas: { llm: n }`** caps `llmPredict`, `llmPredictBattery` and `llmVision` together.
+- **`isBlockedUrl(url)`** (`tjs-lang/vm`), the default fetch's private-network guard.
+- **`tjs-playground --host <address>`**.
+
 ## [0.14.4] — 2026-12-07
 
 > **0.14.4 closes a VM trust-boundary hole and fixes what tosijs-native and tosijs-platform
