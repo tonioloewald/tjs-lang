@@ -3529,10 +3529,12 @@ function argOk(type: string, v: unknown): boolean {
       // one gets the factory's message)
       return typeof v === 'string' || !Number.isNaN(timestampOf(v))
     case 'amounts':
+      // per key, stopping at the first that is not a number (L9: not every descriptor at once)
       return (
         isPlainObject(v) &&
-        Object.values(Object.getOwnPropertyDescriptors(v)).every(
-          (d) => typeof d.value === 'number'
+        Object.keys(v).every(
+          (k) =>
+            typeof Object.getOwnPropertyDescriptor(v, k)?.value === 'number'
         )
       )
     case 'entries':
@@ -3734,9 +3736,12 @@ function schemaEntries(w: SchemaWalk, v: unknown): Array<[string, unknown]> {
   if (proto !== Object.prototype && proto !== null)
     refuseSchema(w, 'not a plain object')
   const out: Array<[string, unknown]> = []
-  const descriptors = Object.getOwnPropertyDescriptors(v)
-  for (const k of Object.keys(descriptors)) {
-    const d = descriptors[k]
+  // per key, refused past the node cap before reading more (L9: a schema object of a million
+  // keys materialised every descriptor before the cap applied)
+  for (const k of Object.keys(v)) {
+    if (out.length >= GUEST_SCHEMA_MAX_NODES)
+      refuseSchema(w, `more than ${GUEST_SCHEMA_MAX_NODES} nodes`)
+    const d = Object.getOwnPropertyDescriptor(v, k)!
     if (!('value' in d)) {
       w.trail.push(`.${k}`)
       refuseSchema(w, 'an accessor')
@@ -4216,9 +4221,8 @@ function vmSchemaMethod(
         throw new AgentError(`${op} takes an object of schemas`, op)
       const properties: Record<string, unknown> = Object.create(null)
       const required: string[] = []
-      for (const [k, d] of Object.entries(
-        Object.getOwnPropertyDescriptors(props)
-      )) {
+      for (const k of Object.keys(props)) {
+        const d = Object.getOwnPropertyDescriptor(props, k)!
         if (!('value' in d))
           throw new AgentError(`${op}: '${quoted(k)}' is an accessor`, op)
         assertSafeProperty(k)
@@ -4516,11 +4520,14 @@ function estimateBytes(
       // stored memory, and running one is executing host code mid-measurement: a host object can
       // carry getters, and a tosijs-schema builder's `.optional` returns
       // a NEW builder on every read, so walking `Schema` by `v[k]` never terminated.
-      const descriptors = Object.getOwnPropertyDescriptors(v)
-      for (const k of Object.keys(descriptors)) {
+      // One descriptor at a time: reading them all at once built a descriptor per key and a
+      // dictionary of them, ~10 times the bytes the walk counts, in one synchronous call no
+      // ceiling saw (a million-key object: +258 MB peak under a 64 MB ceiling; 0.14.4 security
+      // review L9). And it can stop at the cap.
+      for (const k of Object.keys(v)) {
         bytes += k.length * 2 + SLOT_BYTES
-        const d = descriptors[k]
-        if ('value' in d) stack.push(d.value)
+        const d = Object.getOwnPropertyDescriptor(v, k)
+        if (d && 'value' in d) stack.push(d.value)
         if (bytes > cap) break
       }
     }
@@ -8217,8 +8224,9 @@ export const fetch = defineAtom(
         throw new Error(`httpFetch's ${name} must be a string`)
     if (
       !isPlainObject(headers) ||
-      !Object.values(Object.getOwnPropertyDescriptors(headers)).every(
-        (d) => typeof d.value === 'string'
+      !Object.keys(headers).every(
+        (k) =>
+          typeof Object.getOwnPropertyDescriptor(headers, k)?.value === 'string'
       )
     )
       throw new Error("httpFetch's headers must be an object of strings")
