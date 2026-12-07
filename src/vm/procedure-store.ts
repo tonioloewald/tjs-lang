@@ -25,8 +25,8 @@ export const DEFAULT_PROCEDURE_TTL = 60 * 60 * 1000
 
 /**
  * Default largest AST one procedure may hold, as the VM estimates its memory: 1 MB. (100 KB of
- * JSON until 0.14.5; a transpiled program is 7 to 10 times its JSON in memory, so the same
- * programs fit.)
+ * JSON until 0.14.5; a transpiled program estimates at 5 to 9 times its JSON, median 6.7 over
+ * the AJS examples, so the same programs fit. Pinned by `procedure-defaults.test.ts`.)
  */
 export const DEFAULT_MAX_AST_SIZE = 1024 * 1024
 

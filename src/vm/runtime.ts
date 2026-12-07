@@ -1617,53 +1617,69 @@ function isBlockedIPv4(host: string): boolean {
 }
 
 /**
- * True if an IPv6 host (brackets already stripped, lowercased) is loopback,
- * unspecified, unique-local, link-local, or an embedded-IPv4 address (both the
- * IPv4-*mapped* `::ffff:` form and the deprecated IPv4-*compatible* `::` form)
- * that resolves to a blocked IPv4. Closes the SSRF bypass where `[fc00::1]`,
- * `[fe80::1]`, `[::ffff:7f00:1]`, and `[::7f00:1]` (all = 127.0.0.1) reached the
- * network.
+ * An IPv6 address (brackets stripped) as its eight 16-bit groups, or null. One reader for every
+ * range below: the prefix regexes it replaced read `2002:7f00::1` as having no IPv4 in it,
+ * because `::` had swallowed the zero group (0.14.5 pre-release review), so 6to4 and NAT64
+ * addresses of private networks were let through.
  */
-function isBlockedIPv6(host: string): boolean {
-  if (host === '::1' || host === '::') return true // loopback / unspecified
-  if (/^f[cd]/.test(host)) return true // unique-local fc00::/7 (fc00–fdff)
-  if (/^fe[89ab]/.test(host)) return true // link-local fe80::/10
-  if (/^ff/.test(host)) return true // multicast ff00::/8
-  // Forms that carry an IPv4 address (0.14.4 security review L7): NAT64 `64:ff9b::a.b.c.d` (the
-  // well-known prefix, checked by its IPv4; the local-use 64:ff9b:1::/48 is the network's own, so
-  // blocked), 6to4 `2002:AABB:CCDD::` (its IPv4 is AA.BB.CC.DD), and Teredo 2001:0::/32 (an
-  // obfuscated IPv4 and a relay: blocked).
-  const nat64 = /^64:ff9b::(.+)$/.exec(host)
-  if (nat64) {
-    const v4 = ipv4FromMappedTail(nat64[1])
-    if (!v4 || isBlockedIPv4(v4)) return true
+function ipv6Groups(host: string): number[] | null {
+  let h = host
+  // an embedded dotted IPv4 (the URL parser serialises it as hex, but accept it)
+  const dotted = /^(.*:)(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h)
+  if (dotted) {
+    const b = dotted.slice(2).map(Number)
+    if (b.some((x) => x > 255)) return null
+    h = `${dotted[1]}${((b[0] << 8) | b[1]).toString(16)}:${(
+      (b[2] << 8) |
+      b[3]
+    ).toString(16)}`
   }
-  if (/^64:ff9b:1:/.test(host)) return true
-  const sixToFour = /^2002:([0-9a-f]{1,4}):([0-9a-f]{1,4})(?::|$)/.exec(host)
-  if (sixToFour) {
-    const v4 = ipv4FromMappedTail(`${sixToFour[1]}:${sixToFour[2]}`)
-    if (!v4 || isBlockedIPv4(v4)) return true
-  }
-  if (/^2001:0?:/.test(host) || /^2001::/.test(host)) return true // Teredo 2001:0::/32
-  // Embedded IPv4: mapped `::ffff:a.b.c.d` / `::ffff:7f00:1`, or the deprecated
-  // IPv4-compatible `::a.b.c.d` / `::7f00:1` (both normalize to the hex form).
-  const mapped = /^::(?:ffff:)?(.+)$/.exec(host)
-  if (mapped) {
-    const v4 = ipv4FromMappedTail(mapped[1])
-    if (v4 && isBlockedIPv4(v4)) return true
-  }
-  return false
+  const halves = h.split('::')
+  if (halves.length > 2) return null
+  const head = halves[0] ? halves[0].split(':') : []
+  const tail = halves.length === 2 && halves[1] ? halves[1].split(':') : []
+  const gap = 8 - head.length - tail.length
+  if (halves.length === 1 ? head.length !== 8 : gap < 1) return null
+  const groups = [
+    ...head,
+    ...new Array<string>(halves.length === 2 ? gap : 0).fill('0'),
+    ...tail,
+  ]
+  const out = groups.map((g) =>
+    /^[0-9a-f]{1,4}$/.test(g) ? parseInt(g, 16) : NaN
+  )
+  return out.some(Number.isNaN) ? null : out
 }
 
-/** Decode the tail of an IPv4-mapped IPv6 address to dotted-decimal, or null. */
-function ipv4FromMappedTail(tail: string): string | null {
-  if (tail.includes('.')) return tail // already dotted (::ffff:127.0.0.1)
-  const groups = tail.split(':')
-  if (groups.length !== 2) return null
-  const hi = parseInt(groups[0], 16)
-  const lo = parseInt(groups[1], 16)
-  if (Number.isNaN(hi) || Number.isNaN(lo)) return null
-  return `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`
+/** The IPv4 address two IPv6 groups carry, dotted. */
+const ipv4Of = (hi: number, lo: number) =>
+  `${hi >> 8}.${hi & 0xff}.${lo >> 8}.${lo & 0xff}`
+
+/**
+ * True if an IPv6 host (brackets already stripped, lowercased) is loopback, unspecified,
+ * unique-local, link-local, multicast, or carries an IPv4 address that is blocked: IPv4-mapped
+ * `::ffff:0:0/96`, IPv4-compatible `::/96`, NAT64 `64:ff9b::/96` (its local-use 64:ff9b:1::/48
+ * is the network's own, so blocked), 6to4 `2002::/16` (its IPv4 is groups 1 and 2), and Teredo
+ * 2001:0::/32 (an obfuscated IPv4 and a relay: blocked). An address it cannot read is blocked.
+ */
+function isBlockedIPv6(host: string): boolean {
+  const g = ipv6Groups(host)
+  if (!g) return true
+  const zero = (from: number, to: number) =>
+    g.slice(from, to).every((x) => x === 0)
+  if (zero(0, 7) && g[7] <= 1) return true // :: and ::1
+  if ((g[0] & 0xfe00) === 0xfc00) return true // unique-local fc00::/7
+  if ((g[0] & 0xffc0) === 0xfe80) return true // link-local fe80::/10
+  if ((g[0] & 0xff00) === 0xff00) return true // multicast ff00::/8
+  if (zero(0, 5) && (g[5] === 0xffff || g[5] === 0))
+    return isBlockedIPv4(ipv4Of(g[6], g[7])) // mapped and compatible
+  if (g[0] === 0x64 && g[1] === 0xff9b) {
+    if (zero(2, 6)) return isBlockedIPv4(ipv4Of(g[6], g[7])) // NAT64 64:ff9b::/96
+    if (g[2] === 1) return true // local-use NAT64 64:ff9b:1::/48
+  }
+  if (g[0] === 0x2002) return isBlockedIPv4(ipv4Of(g[1], g[2])) // 6to4
+  if (g[0] === 0x2001 && g[1] === 0) return true // Teredo 2001:0::/32
+  return false
 }
 
 /**
@@ -6186,6 +6202,18 @@ function haltRun(ctx: RuntimeContext, error: AgentError): AgentError {
  * Proxy passed the check and ran host getters on later guest reads; its inputs reached host code
  * by reference. `pure` means deterministic and predicate-eligible, not "inside the VM".
  */
+const NO_KEYS: readonly string[] = Object.freeze([])
+
+/** The input a cost or timeout function sees: the body's, without control keys. */
+function fnInputOf(atom: AtomDef, resolvedInput: any, inputData: any): any {
+  return atom.resolveInputs ? withoutControlKeys(resolvedInput) : inputData
+}
+
+/** The context a cost or timeout function sees: the body's (see exec). */
+function fnContextOf(atom: AtomDef, ctx: RuntimeContext): RuntimeContext {
+  return atom.resolveInputs ? inputsResolvedContext(ctx) : ctx
+}
+
 function isCoreAtom(op: string, atom: AtomDef): boolean {
   return (
     Object.prototype.hasOwnProperty.call(coreAtoms, op) &&
@@ -6203,9 +6231,10 @@ function egressInput(
   atom: AtomDef,
   resolved: any,
   ctx: RuntimeContext,
-  op: string
+  op: string,
+  core: boolean
 ): any {
-  if (atom.effects !== 'io' && isCoreAtom(op, atom)) return resolved
+  if (atom.effects !== 'io' && core) return resolved
   const schema =
     atom.effects === 'io' ? ioSchemaOf(atom, op) : pureInputSchemaOf(atom, op)
   const copy = egressValue(ctx, op, withoutControlKeys(resolved))
@@ -6486,6 +6515,8 @@ export function defineAtom<I extends Record<string, any>, O = any>(
       let result: any
       let error: string | undefined
 
+      // whether this is the VM's own atom (see isCoreAtom): asked once per step
+      const core = isCoreAtom(op, atom as AtomDef)
       try {
         // 2a. Quota — checked BEFORE fuel and before execution, so an exhausted quota
         // costs nothing and cannot have already made the call it was meant to prevent.
@@ -6493,7 +6524,11 @@ export function defineAtom<I extends Record<string, any>, O = any>(
         // check saw), so `[op]` reads exactly what was validated — and is checked again here.
         // The op's own quota, and its GROUP's (QUOTA_GROUPS: `llm` covers every op that reaches
         // a model), each checked before either is counted.
-        const quotaKeys = Object.prototype.hasOwnProperty.call(QUOTA_GROUPS, op)
+        // Only when the run has quotas: the arrays below cost every step 5 to 9% otherwise
+        // (0.14.5 pre-release review, efficiency).
+        const quotaKeys = !ctx.quotas
+          ? NO_KEYS
+          : Object.prototype.hasOwnProperty.call(QUOTA_GROUPS, op)
           ? [op, QUOTA_GROUPS[op]]
           : [op]
         const counted: string[] = []
@@ -6578,20 +6613,14 @@ export function defineAtom<I extends Record<string, any>, O = any>(
         const resolvedInput = atom.resolveInputs
           ? resolveAtomInputs(step, ctx)
           : step
-        // Built only when a cost or timeout FUNCTION asks for it — most atoms have neither.
-        let fnInputMemo: any
-        const fnInput = () =>
-          (fnInputMemo ??= atom.resolveInputs
-            ? withoutControlKeys(resolvedInput)
-            : inputData)
+        // A cost or timeout FUNCTION sees what the body sees (`fnInputOf`, `fnContextOf`), built
+        // only in the branch that calls one: most atoms have neither, and two closures per step
+        // were a measurable share of a step (0.14.5 pre-release review, efficiency).
         // The context a cost or timeout FUNCTION sees: the one the body sees, marked as holding
         // resolved inputs, so `resolveValue` on them is the identity. Given the original, a cost
         // function written like the body (`resolveValue(input.k, ctx)`) resolved guest DATA a
         // second time, and `{ $expr: 'ident', name: 'secret' }` was evaluated (rc.2 B5's class,
-        // reopened here; 0.14.4 security review M9). Built only when a function asks for it.
-        let fnCtxMemo: RuntimeContext | undefined
-        const fnCtx = () =>
-          (fnCtxMemo ??= atom.resolveInputs ? inputsResolvedContext(ctx) : ctx)
+        // reopened here; 0.14.4 security review M9).
         const overrideCost = ctx.costOverrides?.[op]
         const baseCost = overrideCost !== undefined ? overrideCost : cost
         // Through `checkedCost`, at the one place every charge happens: a negative cost MINTED
@@ -6599,7 +6628,10 @@ export function defineAtom<I extends Record<string, any>, O = any>(
         // meter. Checked here because a function cost only exists at call time.
         const currentCost = checkedCost(
           typeof baseCost === 'function'
-            ? baseCost(fnInput(), fnCtx())
+            ? baseCost(
+                fnInputOf(atom, resolvedInput, inputData),
+                fnContextOf(atom, ctx)
+              )
             : baseCost,
           op
         )
@@ -6610,7 +6642,7 @@ export function defineAtom<I extends Record<string, any>, O = any>(
         // 2b. The outbound membrane, AFTER the base cost: a refused call has paid for itself, and
         // the copy is charged by the bytes it moves (`egressValue`).
         const callInput = atom.resolveInputs
-          ? egressInput(atom, resolvedInput, ctx, op)
+          ? egressInput(atom, resolvedInput, ctx, op, core)
           : step
 
         // 3. Execution with Timeout (per-atom override > atom default)
@@ -6621,7 +6653,10 @@ export function defineAtom<I extends Record<string, any>, O = any>(
         // rather than read as `NaN > 0` — false, which silently disabled the timeout.
         const armedTimeout = timerMs(
           typeof baseTimeout === 'function'
-            ? baseTimeout(fnInput(), fnCtx())
+            ? baseTimeout(
+                fnInputOf(atom, resolvedInput, inputData),
+                fnContextOf(atom, ctx)
+              )
             : baseTimeout
         )
         let timer: any
@@ -6638,8 +6673,7 @@ export function defineAtom<I extends Record<string, any>, O = any>(
         // that stops is an ordinary timeout, catchable; one that does not means the run started
         // work it can no longer account for, and it ends, with that reason.
         const hostCall =
-          armedTimeout !== undefined &&
-          (atom.effects === 'io' || !isCoreAtom(op, atom as AtomDef))
+          armedTimeout !== undefined && (atom.effects === 'io' || !core)
         let callController: AbortController | undefined
         let callSignal: AbortSignal | undefined
         let outerSignal: AbortSignal | undefined
@@ -6773,7 +6807,6 @@ export function defineAtom<I extends Record<string, any>, O = any>(
           // mutable object with the host. Core pure atoms operate on data already inside the VM.
           // Read atom.effects (not the captured `effects` default): io tagging is applied
           // post-construction via EFFECTFUL_CORE_OPS, mutating atom.effects.
-          const core = isCoreAtom(op, atom as AtomDef)
           if ((atom.effects === 'io' || !core) && result !== undefined)
             result = ingressValue(ctx, op, result, outputSchemaOrHalt(ctx, op))
           // A CORE pure atom's output check: a failure here is the VM's own defect, and stays an
@@ -7329,7 +7362,9 @@ export const varGet = defineAtom(
   s.object({ key: s.string }),
   s.any,
   async ({ key }, ctx) => {
-    return resolveName(key, ctx)
+    // a hand-built AST can put anything here: refuse a non-string by name, not with the host
+    // engine's TypeError from `resolveName` (0.14.5 pre-release review)
+    return resolveName(astName(key, "varGet's key"), ctx)
   },
   { docs: 'Get Variable', cost: 0.1 }
 )
@@ -9701,10 +9736,12 @@ function holdToContract(
  * characters of JSON: a default "10 MB" store held 218 MB of empty arrays (0.14.4 security
  * review M5). Measured on the membrane's copy (what the store keeps), in Bun: about 85 bytes per
  * object and 250 per array (it builds an array with a null prototype and restores it, which
- * leaves the slower representation). A transpiled program estimates at 7 to 10 times its JSON.
- * Linear in the AST, which `stringifyInput` has bounded and charged already.
+ * leaves the slower representation). A transpiled program estimates at 5 to 9 times its JSON
+ * (median 6.7 over the AJS examples; pinned by `procedure-defaults.test.ts`). Linear in the AST,
+ * which `stringifyInput` has bounded and charged already.
+ * @internal
  */
-function procedureBytes(ast: unknown, jsonLength: number): number {
+export function procedureBytes(ast: unknown, jsonLength: number): number {
   const seen = new Set<object>()
   let bytes = 0
   const stack: unknown[] = [ast]

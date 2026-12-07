@@ -26,6 +26,11 @@ const FIELDS: Record<string, [string, RegExp]> = {
     /A name or key must be a string/,
   ],
   "a step's op": [`{ op: 'seq', steps: [ { op: d } ] }`, /op must be a string/],
+  // 0.14.5 pre-release review: it answered with the host engine's TypeError text
+  "varGet's key": [
+    `{ op: 'seq', steps: [ { op: 'varGet', key: d } ] }`,
+    /varGet's key must be a string, got an array/,
+  ],
   'an identifier': [
     `{ op: 'seq', steps: [ { op: 'evaluate', value: { $expr: 'ident', name: d } } ] }`,
     /An identifier must be a string/,

@@ -364,7 +364,7 @@ Serves stored functions based on URL routing.
 Matches incoming path against stored function URL patterns.
 Executes matched function's AJS code and returns with appropriate content-type.
 */
-export const page = onRequest(async (req, res) => {
+export const page = onRequest(AGENT_ENDPOINT, async (req, res) => {
 
   res.set('Access-Control-Allow-Origin', '*')
   if (req.method === 'OPTIONS') {

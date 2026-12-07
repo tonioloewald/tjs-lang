@@ -653,7 +653,8 @@ await vm.run(ast, args, { capabilities: { procedures } })
 ```
 
 Sizes are the AST's memory as the VM estimates it (an array or object costs far more than its
-JSON: a transpiled program is 7 to 10 times its JSON length), never less than its JSON length.
+JSON: a transpiled program estimates at 5 to 9 times its JSON length, about 7 typically), never
+less than its JSON length.
 Until 0.14.5 they were JSON lengths, which let a "10 MB" store hold over 200 MB.
 
 The ceilings are the host's. An agent's `ttl` and `maxSize` can only lower them: `ttl: 1e15`

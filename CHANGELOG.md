@@ -13,8 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 > **A security release.** A six-lens review after 0.14.4 (retention, budgets, the capability
 > boundary, front ends, sandbox escape, toolchain) found nine high-severity defects, fourteen
-> medium and twelve low; all but one (four npm package names the docs mention, which nobody owns)
-> are fixed here. The high ones let an agent do work or hold memory its budgets did not charge
+> medium and twelve low. Every one in the package is fixed here. Of the other two, one concerned
+> this project's own hosted endpoints, which are contained there (guest code is given no store,
+> and each endpoint's instances are capped; a per-user quota is a follow-up), and one (four npm
+> package names the docs mention, which nobody owns) is left to the owner. The high ones let an agent do work or hold memory its budgets did not charge
 > (gigabytes for a few fuel, minutes of synchronous host work), and one let a hand-built AST
 > replace a scope's prototype. A custom atom is now host code whatever its `effects` tag, and
 > crosses the boundary as a copy both ways. **BREAKING** in several places, all towards

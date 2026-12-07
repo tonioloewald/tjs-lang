@@ -40,3 +40,54 @@ describe('isBlockedUrl', () => {
   ])
     it(`allows ${url}`, () => expect(isBlockedUrl(url)).toBe(false))
 })
+
+describe('an IPv4 address embedded in IPv6 is read however the address is written (0.14.5 pre-release review)', () => {
+  // The prefix regexes read `2002:7f00::1` as carrying no IPv4: `::` had swallowed the zero
+  // group. Every blocked range, at its first and last address, in every embedding, long and
+  // compressed, and the URL parser's own serialisation of each.
+  const blocked = [
+    '127.0.0.0',
+    '127.255.255.255',
+    '10.0.0.0',
+    '10.1.0.0',
+    '192.168.0.0',
+    '172.16.0.0',
+    '169.254.169.254',
+    '0.0.0.0',
+    '100.64.0.0',
+    '100.100.100.200',
+    '192.0.0.192',
+  ]
+  const hex = (v4: string) => {
+    const b = v4.split('.').map(Number)
+    return [(b[0] << 8) | b[1], (b[2] << 8) | b[3]].map((n) => n.toString(16))
+  }
+  const forms = (v4: string) => {
+    const [hi, lo] = hex(v4)
+    return [
+      `2002:${hi}:${lo}::`,
+      `2002:${hi}:${lo}::1`,
+      `2002:${hi}:${lo}:0:0:0:0:1`,
+      `64:ff9b::${hi}:${lo}`,
+      `64:ff9b:0:0:0:0:${hi}:${lo}`,
+      `64:ff9b::${v4}`,
+      `::ffff:${hi}:${lo}`,
+      `::ffff:${v4}`,
+      `::${hi}:${lo}`,
+    ]
+  }
+  for (const v4 of blocked)
+    for (const f of forms(v4))
+      it(`blocks [${f}]`, () => {
+        expect(isBlockedUrl(`http://[${f}]/`)).toBe(true)
+        // and the parser's own spelling of it
+        expect(isBlockedUrl(new URL(`http://[${f}]/`).href)).toBe(true)
+      })
+  for (const url of [
+    'http://[2002:808:808::1]/',
+    'http://[64:ff9b::808:808]/',
+    'http://[::ffff:808:808]/',
+    'http://[2606:4700:4700::1111]/',
+  ])
+    it(`allows ${url}`, () => expect(isBlockedUrl(url)).toBe(false))
+})
