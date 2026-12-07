@@ -62,7 +62,14 @@ describe('the refusal says how to opt out (0.14.5 pre-release review, nit)', () 
         })
       )
       expect(refused?.status).toBe(403)
-      expect(await refused!.text()).toMatch(/--host 0\.0\.0\.0.*TJS_DEV_HOST/)
+      const body = await refused!.text()
+      expect(body).toMatch(/--host 0\.0\.0\.0.*TJS_DEV_HOST/)
+      // the command it names is a real bin of this package
+      const { bin } = JSON.parse(
+        readFileSync(join(import.meta.dir, '..', '..', 'package.json'), 'utf8')
+      )
+      const named = /`([\w-]+) --host/.exec(body)?.[1]
+      expect(Object.keys(bin)).toContain(named)
     } finally {
       console.warn = realWarn
     }

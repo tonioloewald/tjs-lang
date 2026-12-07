@@ -318,3 +318,82 @@ describe('"a pure atom skips the membrane" is not taught anywhere (retired in 0.
     })
   }
 })
+
+describe('"an atom timeout is always catchable" is not taught anywhere (retired in 0.14.5)', () => {
+  // Since 0.14.5 a call that times out and does not stop when told ends the run. Three pages
+  // still said the timeout was catchable without that condition (0.14.5 re-review). A line that
+  // pairs an atom or call timeout with "catchable" must say what makes it so.
+  // "catchable" in so many words, or "the world's doing" (the pages' word for catchable)
+  const timeoutCatchable =
+    /(atom|call)[^.\n|]{0,40}tim(e|es|ed) ?out[^.\n]{0,120}catch|catch[^.\n]{0,80}(atom|call)[^.\n|]{0,40}tim(e|es|ed) ?out|One atom's timeout[^\n]*catchable|time limit[^.\n]{0,160}world's doing/i
+  // what makes it catchable: the call stops when told (NOT "ends the run", which the run's own
+  // timeout also does, and which let a page through)
+  const conditioned =
+    /stops? when|told to stop|(does|did) not stop|ignores (its|the) signal|honou?rs? (its|the) signal/i
+  const docs = [
+    ...globSync('*.md', { cwd: ROOT }),
+    ...globSync('docs/**/*.md', { cwd: ROOT }),
+    ...globSync('guides/**/*.md', { cwd: ROOT }),
+  ]
+    .map((p) => p.replaceAll('\\', '/'))
+    .filter((p) => !HISTORICAL[p] && !p.startsWith('docs/reviews/'))
+
+  it('the pattern catches the retired phrasing (apparatus)', () => {
+    for (const old of [
+      "When one call takes too long, that call fails with a message such as `Atom 'httpFetch' timed out`, and **that failure is catchable**.",
+      'An atom that times out fails like any other step, and the agent may catch it',
+      "- an atom call that takes longer than its own time limit (30 seconds for `httpFetch`, one second for most core atoms): a slow server is the world's doing;",
+      "| One atom's timeout    | 1 s; fetch 30 s; model 120 s | `Atom '…' timed out`                   | catchable    |",
+    ]) {
+      expect(old).toMatch(timeoutCatchable)
+      expect(old).not.toMatch(conditioned)
+    }
+  })
+
+  for (const doc of docs) {
+    it(`${doc} does not call an atom timeout catchable without saying when`, () => {
+      // paragraph by paragraph: the condition may sit in the next sentence
+      const bad = readFileSync(join(ROOT, doc), 'utf8')
+        .split(/\n\s*\n/)
+        // a wrapped sentence is one sentence
+        .map((p) => p.replace(/\s*\n\s*/g, ' '))
+        .filter((p) => timeoutCatchable.test(p) && !conditioned.test(p))
+        .map((p) => p.trim().slice(0, 160))
+      expect(bad).toEqual([])
+    })
+  }
+})
+
+describe('the removed `batteries` constant is not taught anywhere (removed in 0.14.5)', () => {
+  // One store for the whole process, built at import: one tenant read another's keys. A doc that
+  // imports it teaches code that no longer compiles. `const batteries = await getBatteries()` is
+  // fine; importing the NAME is not.
+  const pattern =
+    /import\s*\{[^}]*\bbatteries\b[^}]*\}\s*from\s*['"]tjs-lang(\/batteries)?['"]/
+  const docs = [
+    ...globSync('*.md', { cwd: ROOT }),
+    ...globSync('docs/**/*.md', { cwd: ROOT }),
+    ...globSync('guides/**/*.md', { cwd: ROOT }),
+    'llms.txt',
+  ]
+    .map((p) => p.replaceAll('\\', '/'))
+    .filter((p) => !HISTORICAL[p] && !p.startsWith('docs/reviews/'))
+
+  it('the pattern catches the retired import (apparatus)', () => {
+    expect("import { batteries } from 'tjs-lang/batteries'").toMatch(pattern)
+    expect("import { getBatteries, batteries } from 'tjs-lang'").toMatch(
+      pattern
+    )
+    expect("import { getBatteries } from 'tjs-lang/batteries'").not.toMatch(
+      pattern
+    )
+    expect("import { batteryAtoms } from 'tjs-lang'").not.toMatch(pattern)
+  })
+
+  for (const doc of docs) {
+    it(`${doc} does not import the removed batteries constant`, () => {
+      const hit = readFileSync(join(ROOT, doc), 'utf8').match(pattern)
+      expect(hit?.[0] ?? '').toBe('')
+    })
+  }
+})

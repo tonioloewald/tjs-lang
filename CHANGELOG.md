@@ -13,8 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 > **A security release.** A six-lens review after 0.14.4 (retention, budgets, the capability
 > boundary, front ends, sandbox escape, toolchain) found nine high-severity defects, fourteen
-> medium and twelve low. Every one in the package is fixed here. Of the other two, one concerned
-> this project's own hosted endpoints, which are contained there (guest code is given no store,
+> medium and twelve low. Every one in the package is fixed here; two concern things outside it.
+> One concerned this project's own hosted endpoints, which are contained there (guest code is given no store,
 > and each endpoint's instances are capped; a per-user quota is a follow-up), and one (four npm
 > package names the docs mention, which nobody owns) is left to the owner. The high ones let an agent do work or hold memory its budgets did not charge
 > (gigabytes for a few fuel, minutes of synchronous host work), and one let a hand-built AST
@@ -38,16 +38,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `patternProperties` and `format: 'uri'` are refused there too, since its inputs now cross as
   checked copies.
 - **`random` refuses a `format` other than `'float'`, `'integer'` or `'base36'`**, and a `length`
-  that is not a whole number from 0 to 1024. **`storeSearch` and `storeVectorSearch` refuse a
-  `k` below 1** or not a whole number.
+  that is not a whole number from 0 to 1024.
+- **The battery store refuses an `embedding` that is not an array of finite numbers** (on add),
+  and a query vector that is not one (on search).
 - **If you serve the import-resolver worker, copy it again.** `dist/import-resolver-worker.js` is
   a file you copied into your site; this release's fixes to it (it answered other origins'
   requests, and cached unpinned modules forever) reach your users only when you copy the new
   one. Make the copy a build step.
 - **The default fetch refuses more private destinations** unless the run allows the private
   network (`allowPrivateNetwork: true`): carrier-grade NAT `100.64.0.0/10` (Alibaba's metadata
-  address), `192.0.0.0/24` (Oracle's), `198.18.0.0/15`, multicast and above, the bare names
-  `metadata` and `instance-data`, and IPv6 forms that carry a private IPv4.
+  address; also Tailscale's addresses and many pod networks), `192.0.0.0/24` (Oracle's),
+  `198.18.0.0/15`, multicast and above, the bare names `metadata` and `instance-data`, and IPv6
+  forms that carry a private IPv4. To reach one internal service, give the run a `fetch`
+  capability that calls it, rather than opening the whole private network.
 - **`storeVectorSearch` and `storeSearch` take `k` as a whole number of at least 1.**
 - **Procedure-store sizes are estimated memory**, never less than the JSON length, with new
   defaults: `maxAstBytes` 1 MB, `maxBytes` 64 MB. A store of your own receives the estimate as
@@ -73,8 +76,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `llm.embed`'s second, `agent.run`'s third, the batteries' `llmBattery.predict` fifth and
   `vector.embed` second, every store method (`get`, `set`, `query`, `queryPredicate`,
   `vectorSearch`, `createCollection`, `vectorAdd`) and every procedure-store method (`put`,
-  `get`, `delete`, `sweep`) last, `xml.parse` second, and `ctx.signal` for a custom atom. Honour it: a
-  call that stops when it times out is an ordinary, catchable timeout, but one still running
+  `get`, `delete`, `sweep`) last, `xml.parse` second, and `ctx.signal` for a custom atom. Each
+  call has a signal of its own, timed or not, aborted when it times out, when the run ends, and
+  **when the call returns**: work tied to it (a write-behind, a stream left open) stops then. Honour
+  it: a call that stops when it times out is an ordinary, catchable timeout, but one still running
   100 ms after it was told to stop **ends the run**.
 - **More work is charged**: scans that allocate nothing (`parseInt`, `includes`,
   `localeCompare`, a sort's comparisons, `Object.keys` of a large object), a guest transpile
@@ -84,8 +89,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Security
 
 **Upgrade from every earlier version.** Each entry below names the versions it affects, and all
-of them reach 0.14.4. 0.14.0 to 0.14.4 are deprecated on npm in favour of 0.14.5, and a GitHub
-security advisory names the affected range, so `npm audit` reports it.
+of them reach 0.14.4. Once this release is published, 0.14.0 to 0.14.4 will be deprecated on npm
+in favour of 0.14.5, and a GitHub security advisory will name the affected range, so `npm audit`
+reports it.
 
 - **`random` built its string before charging for it** (H1, since 0.14.0). `random({ format:
   'base36', length: 5_000_000 })` held 317 MB for 5 fuel, and `Eval` grants `random` by default.
@@ -99,9 +105,16 @@ security advisory names the affected range, so `npm audit` reports it.
   schema node cap, and messages quote only primitives. The pre-release review found five more such
   sinks (an operator, an argument path, `varsImport` and `varsExport` names, `random`'s format
   message) after a first pass fixed the ones a hand-written list named, so the class is now
-  enumerated: a test puts a shared-reference value into every slot, generated from the AST types
-  and the atom contracts, and a type-checked scan lists every string conversion in the VM. Affected: every version with `pick`, `filter` or inline `agentRun`, to 0.14.4 (the
-  `$ajs` message, 0.14.0 to 0.14.4).
+  enumerated, and its re-review found two more: `cache` compared a stored expiry with `<` (a guest
+  writes that entry itself, so the run's default store was enough, through plain `Eval`), and the
+  battery store multiplied the elements of a guest's `embedding`. Both are fixed. The class is
+  enumerated twice over. A type-checked scan lists every implicit conversion (to a string, a
+  number or a key, by any operator) of a value not proven primitive in the VM and the batteries.
+  A test puts a shared-reference value into every AST slot (generated from the AST types and the
+  atom contracts), into every capability return, and into every battery input, nested fields
+  included. Affected: every version with `pick`, `filter` or inline `agentRun`, to 0.14.4 (the
+  `$ajs` message, 0.14.0 to 0.14.4); `cache` and the battery store, every version that has them,
+  to 0.14.4.
 - **A non-string key reached a scope as `__proto__`** (H3, since 0.14.0). `['__proto__']` passed
   every guard and was converted to the string: a scope's prototype replaced with guest data, a
   `const` reassigned, bytes hidden from the heap walk; combined with a regex recognised by
@@ -181,6 +194,9 @@ security advisory names the affected range, so `npm audit` reports it.
 
 ### Changed
 
+- **A call to a host atom (a custom atom, or a built-in IO atom) costs about 17% more** than in
+  0.14.4 (Bun, 20,000 calls to an echo atom: 3.3 µs to 3.9 µs each): its own signal and the
+  checked copies both ways. A compute step costs about 3.5% more (the per-step checks).
 - **The VM bundles are 3 to 4 KB larger gzipped**: `tjs-lang/vm-ast` 46 KB to 50 KB, `tjs-lang/vm`
   106 KB to 109 KB, `tjs-lang/eval` 70 KB to 74 KB, for the fixes above. The README's table is
   re-measured, and `bundle-size.test.ts` now allows 3% drift (it allowed 10%, so this growth
@@ -188,7 +204,10 @@ security advisory names the affected range, so `npm audit` reports it.
 
 ### Added
 
-- **`quotas: { llm: n }`** caps `llmPredict`, `llmPredictBattery` and `llmVision` together.
+- **`quotas: { llm: n }`** caps `llmPredict`, `llmPredictBattery` and `llmVision` together, and a
+  quota key that names no atom and no group is reported in the run's `warnings` (it caps nothing).
+- **`createBatteries()`** (`tjs-lang/batteries`): a batteries object with its own store and no
+  model server, built synchronously. It replaces the removed `batteries` constant.
 - **`isBlockedUrl(url)`** (`tjs-lang/vm` and `tjs-lang/vm-ast`), the default fetch's
   private-network guard.
 - **`tjs-playground --host <address>`**.

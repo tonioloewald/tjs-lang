@@ -52,7 +52,7 @@ bun run build:editors       # Bundle editors/*.ts → published *.js, then emit 
                             #   installed to check two thin adapters.
 bun run dev                 # Development server with file watcher. Listens on 127.0.0.1 only
                             #   (0.14.5); TJS_DEV_HOST=0.0.0.0 opts into every interface.
-                            #   `tjs playground` takes --host the same way.
+                            #   `tjs-playground` takes --host the same way.
 bun run start               # Build demo + start dev server
 bun run latest              # Clean reinstall (rm node_modules + bun install)
 
@@ -851,6 +851,13 @@ expectation is almost always the wrong move.
 - `src/lang/example-kinds.test.ts` — a `Type` example MEANS what its source says, not what its value says: `0.0` is a float, `+0` non-negative, `a | b` a union, `string` a type, `Item` a (lazily read) reference, `T | undefined` optional. Every emission site, both runtime modes, `.default` and `.toJSONSchema()`. The failure it pins was silent and total: every converted interface with a `number` field rejected every non-integer. `src/lang/tjsstrict-safety.test.ts` pins the opt-in that exposes it (`TjsStrict` validates).
 - `demo/src/examples.test.ts` → **"TypeScript Playground Examples actually run"** — the TS examples RUN, the four that demonstrate a rejection show one, and no other line is rejected. They were only ever compiled, which is how three of them promised validation and printed `Hello, 42!`. Mutation-checked against both fixes it guards.
 - `src/lang/param-markers.test.ts` — `extractParamMarkers` agrees with the pre-optimisation implementation over a corpus, and its growth stays linear.
+- `src/vm/implicit-conversions.test.ts` — every implicit conversion (ToPrimitive, by ANY operator: `String()`, templates, `<`, `*`, unary `-`, `+`, loose `==`, `in`, computed keys) of a value the type checker cannot prove primitive, in every shipped file of `src/vm` and `src/batteries` (by readdir), is listed with why it cannot hold guest data; an entry covers a COUNT. A guest DAG (`d = [d, d]`) makes each conversion a synchronous 2^k expansion. An ALLOWED entry is never the fix for guest-reachable data: prove it primitive first (`primitiveOperand`, `typeof`). It enumerated one syntax at first, and `cache`'s `<` was missed (0.14.5 re-review R1).
+- `src/vm/dag-slots.test.ts` — the runtime twin: a shared-reference DAG in every AST slot (from the parsed node types and `CORE_ATOM_INPUTS`), every capability RETURN (every core atom, inputs built from its own schema so the step gets past its checks), and every battery input against the REAL battery store. The verdict is by scale (k=20 vs k=23), not a wall-clock constant. Its new rows were confirmed to fail with the fixes reverted; keep it that way when adding a row.
+- `src/vm/method-work.test.ts` — every guest-callable method declares its work (`Sig.work` is required: a priced scan, `output:`, `constant:` with a reason, or `'vm'`), read back from the table because `Object.fromEntries` is `any` to the checker.
+- `src/vm/capability-signal.test.ts` — every capability call in `src/vm` (by readdir) passes the call's `{ signal }`, parsed. Abandoning a call ends the run, which is only fair to a call that was told.
+- `src/vm/host-call-retention.test.ts` — a host call leaves nothing on the run: heap flat across 40k calls on Bun and on Node against `dist/`, and an untimed call gets its own signal, aborted when it ends.
+- `src/vm/merge-hazard.test.ts` — no own `__proto__` and no `constructor` holding a `prototype` crosses the membrane or leaves as the run's result; the inbound check reads the walk's copy, not the host value twice.
+- `src/vm/module-state.test.ts` — module-scope state in `src/vm` AND `src/batteries` (the process-wide store lived there) is listed with why it outlives no run.
 
 ### The inline runtime is NOT the real runtime
 

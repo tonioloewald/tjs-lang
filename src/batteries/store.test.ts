@@ -46,7 +46,40 @@ describe('Vector Store', () => {
 
   it('should throw error if doc has no embedding', async () => {
     await expect(store.vectorAdd('test', { id: 'D' })).rejects.toThrow(
-      "Document must have an 'embedding' property that is an array of numbers."
+      "Document must have an 'embedding' property that is an array of finite numbers."
+    )
+  })
+})
+
+describe('vectors are checked element by element (0.14.5 re-review R1)', () => {
+  // A guest's embedding is guest data: `*` on an element that is an array converts it, and a
+  // shared-reference array expands per path, synchronously.
+  const dag = (k: number) => {
+    let d: unknown = ['xxxxxxxx']
+    for (let i = 0; i < k; i++) d = [d, d]
+    return d
+  }
+  it('vectorAdd refuses an embedding that is not all finite numbers', async () => {
+    const store = getStoreCapability()
+    await store.createCollection('v')
+    for (const embedding of [[1, 'x'], [1, NaN], [dag(22)], [1, [2]]])
+      await expect(
+        store.vectorAdd('v', { id: 'a', embedding })
+      ).rejects.toThrow(/array of finite numbers/)
+  })
+  it('vectorSearch refuses a query vector that is not, and stays fast', async () => {
+    const store = getStoreCapability()
+    await store.createCollection('v')
+    await store.vectorAdd('v', { id: 'a', embedding: [1, 0] })
+    const t = performance.now()
+    await expect(store.vectorSearch('v', [dag(22)] as any)).rejects.toThrow(
+      /array of finite numbers/
+    )
+    expect(performance.now() - t).toBeLessThan(100)
+  })
+  it('cosineSimilarity refuses non-numbers', () => {
+    expect(() => cosineSimilarity([dag(22)] as any, [1])).toThrow(
+      /arrays of finite numbers/
     )
   })
 })

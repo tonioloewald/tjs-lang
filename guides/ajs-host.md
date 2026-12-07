@@ -230,11 +230,12 @@ call is the slowest, so a VM with only core atoms gives a run 240 s, and registe
 atom raises it. That suits a background job. Anything a person waits on should pass its own
 `timeoutMs`.
 
-Each atom also has its own timeout. An atom that times out fails like any other step, and
-the agent may catch it (`Atom 'llmPredict' timed out`); the run's own timeout ends the run.
-When the run ends, for any reason, the VM aborts the run's `AbortSignal`, so nothing it
-started is left running. A `fetch` capability receives that signal as `init.signal`; pass it on
-to your HTTP client.
+Each atom also has its own timeout. A call that times out is told to stop through the signal it
+was given; if it stops, it fails like any other step, and the agent may catch it
+(`Atom 'llmPredict' timed out`). If it is still running 100 ms later, the run ends. The run's
+own timeout ends the run. Every capability call gets a signal of its own, aborted when the call
+times out, when it returns, and when the run ends, so nothing it started is left running. A
+`fetch` capability receives it as `init.signal`; pass it on to your HTTP client.
 
 **The heap ceiling** is not a running total. The VM keeps a cheap estimate that only grows;
 when the estimate crosses the ceiling, the VM measures the bytes the agent can still reach
@@ -664,8 +665,9 @@ same in each. Choose by what you can afford to lose:
 
 **Running agents for several tenants in one process.** The VM keeps no state between runs, so
 what can leak between tenants is what you share. Give each tenant its own capabilities: its own
-store (`await getBatteries()` or `createProcedureStore()` per tenant, never one object for all),
-its own procedure store, and a `quotaUsed` object nobody else writes. Do not install the shared
+store (`await getBatteries()` or `createBatteries()` per tenant, never one object for all), its
+own procedure store (`createProcedureStore()` per tenant), and a `quotaUsed` object nobody else
+writes. Do not install the shared
 flight recorder (`globalThis.__tjs`): it is one ring per process, and one tenant's failure
 messages, written by their agent, would be readable by every other tenant's code. Keep evidence
 per run, from each `vm.run` result.

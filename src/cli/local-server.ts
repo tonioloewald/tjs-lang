@@ -57,7 +57,7 @@ export function localRequestGate(
     }
     return new Response(
       'Forbidden: this server answers only to localhost. To serve other machines, start it on ' +
-        'another interface: `tjs playground --host 0.0.0.0`, or TJS_DEV_HOST=0.0.0.0 for the dev ' +
+        'another interface: `tjs-playground --host 0.0.0.0`, or TJS_DEV_HOST=0.0.0.0 for the dev ' +
         'server.',
       { status: 403 }
     )

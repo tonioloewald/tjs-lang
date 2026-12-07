@@ -208,7 +208,8 @@ them.
   `llmPredict` on a host with no model;
 - a call quota the host set that is used up;
 - an atom call that takes longer than its own time limit (30 seconds for `httpFetch`, one second
-  for most core atoms): a slow server is the world's doing;
+  for most core atoms) and stops when it is told to: a slow server is the world's doing (one that
+  does not stop ends the run; see below);
 - a capability's answer that is too large, too deeply nested, or not the shape the atom
   declares it returns.
 

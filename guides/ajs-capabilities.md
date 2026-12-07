@@ -116,7 +116,8 @@ fetch(url, {
   method, //       'GET', 'POST', … (upper case), or undefined when the agent gave none
   headers, //      the agent's headers, plus X-Agent-Depth (added by the VM)
   body, //         the agent's body AS DATA: an object stays an object; serialize it yourself
-  signal, //       the run's AbortSignal: pass it on, so a timed-out run cancels the request
+  signal, //       this call's AbortSignal (aborts on its timeout, its return, the run's end):
+  //               pass it on, so the request stops with it
   responseType, // 'json' | 'text' | 'dataUrl' if the agent asked, else undefined
 })
 ```
@@ -153,14 +154,16 @@ same decisions. [Fetch policy](/ajs-host/#fetch-policy) has the run options in f
 ### store
 
 ```javascript
+// Every method's LAST argument is the call's `{ signal }` (since 0.14.5): honour it. A call still
+// running 100 ms after its timeout aborts the signal ends the run.
 const store = {
-  get: async (key) => value, //       storeGet({ key })
-  set: async (key, value) => {}, //   storeSet({ key, value })
+  get: async (key, { signal } = {}) => value, //       storeGet({ key })
+  set: async (key, value, { signal } = {}) => {}, //   storeSet({ key, value })
   // optional:
-  query: async (query) => [rows], //  storeQuery({ query }); what `query` means is yours
-  queryPredicate: async ({ collection, predicate, limit }) => [rows], // storeQueryWhere
-  vectorSearch: async (collection, vector, k, filter) => [docs], // storeVectorSearch passes no
-  //                                     filter; only the battery atom storeSearch passes one
+  query: async (query, { signal } = {}) => [rows], //  storeQuery({ query }); what `query` means is yours
+  queryPredicate: async ({ collection, predicate, limit }, { signal } = {}) => [rows], // storeQueryWhere
+  vectorSearch: async (collection, vector, k, filter, { signal } = {}) => [docs], // storeVectorSearch
+  //                         passes no filter; only the battery atom storeSearch passes one
 }
 ```
 
@@ -342,6 +345,11 @@ const batteries = await getBatteries() // probes the local server once, then cac
 const run = await vm.run(ast, args, { fuel: 1000, capabilities: batteries })
 ```
 
+Each `getBatteries()` call returns a new store, so call it once per tenant, never share one
+object between them. `createBatteries()` builds the same object synchronously with no model
+server (`llmBattery` null), for tests and simple use. (The `batteries` constant, one store for
+the whole process, was removed in 0.14.5.)
+
 `llmBattery` and `models` are `null`, and `vector` is `undefined`, only in a browser page served
 over HTTPS, which cannot call a local `http:` endpoint. The battery atoms then fail with a
 "missing" error the agent can catch. Anywhere else the capabilities are always present: when no
@@ -351,10 +359,12 @@ picks the server; the setup guides are [MLX](/mlx-setup/) and [LM Studio](/lm-st
 
 `llmPredictBattery` returns the model's message object (`{ role, content, tool_calls }`), not a
 string; `llmPredict` returns a string. To use the battery atoms with your own backends, supply
-the same keys: `llmBattery.predict(system, user, tools, responseFormat)`, `vector.embed(text)`,
-and a `store` with `createCollection(name, schema, dimension)` (`storeCreateCollection` always
-passes `undefined` for `schema`), `vectorAdd(collection, doc)` and
-`vectorSearch(collection, vector, k, filter)`.
+the same keys: `llmBattery.predict(system, user, tools, responseFormat, { signal })`,
+`vector.embed(text, { signal })`, and a `store` with
+`createCollection(name, schema, dimension, { signal })` (`storeCreateCollection` always passes
+`undefined` for `schema`), `vectorAdd(collection, doc, { signal })` and
+`vectorSearch(collection, vector, k, filter, { signal })`. Honour the signal: it aborts when the
+call times out, returns or the run ends.
 
 ---
 
@@ -489,10 +499,10 @@ const atom = defineAtom(
 | `resolveInputs` | `true`   | The VM evaluates the agent's inputs to values before calling you. `false` for atoms that take steps.       |
 | `docs`          | `''`     | A description, shown by `vm.getTools()` and in tooling.                                                    |
 
-The VM checks the output schema on every call. It checks the input schema, through the outbound
-copy, **only for IO atoms**. For a pure atom the input schema is what the transpiler and
-`vm.getTools()` use, but at run time the body gets whatever the AST holds (a hand-built AST, or
-source transpiled without `atoms`, can pass anything), so a pure atom checks its own inputs.
+The VM checks the output schema on every call, and the input schema, through the outbound copy,
+on every call to an atom you define, IO or pure (since 0.14.5; until then only for IO atoms). A
+pure atom may omit its input schema; then its body gets whatever the AST holds (a hand-built
+AST, or source transpiled without `atoms`, can pass anything), and it checks its own inputs.
 
 ### What an atom can use
 
@@ -643,8 +653,8 @@ What the VM does around that call follows the steps at the top of this chapter:
 Three rules are enforced when you call `defineAtom`:
 
 - **An IO atom needs an input schema.** Write `s.object({})` for an atom that takes nothing.
-- **No `pattern` or `patternProperties` in an input or output schema** (any atom's output, IO
-  or pure). The VM validates against the schema itself, outside fuel, and that would compile
+- **No `pattern` or `patternProperties` in an input or output schema**, of any atom you define,
+  IO or pure. The VM validates against the schema itself, outside fuel, and that would compile
   the pattern on the host's regex engine and run it over strings the agent chose. Check the
   format in the atom's body instead.
 - **No `format: 'uri'` (`s.url`) either**, for the same reason: it is checked by the host's URL

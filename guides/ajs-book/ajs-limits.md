@@ -164,9 +164,11 @@ console.log(run.error.op) // vm.run
 
 Each atom call also has a timeout of its own: one second for most core atoms, 30 seconds for
 `httpFetch`, 120 for `llmPredict`. Control steps such as `while` have none, so only the run's
-timeout bounds a loop. When one call takes too long, that call fails with a message such as
-`Atom 'httpFetch' timed out`, and **that failure is catchable**. A slow server is the world's
-doing, so the agent may try another source or report the problem.
+timeout bounds a loop. When one call takes too long, it is told to stop. If it stops, the call
+fails with a message such as `Atom 'httpFetch' timed out`, and **that failure is catchable**: a
+slow server is the world's doing, so the agent may try another source or report the problem. If
+it does not stop within 100 ms (a capability that ignores the signal it was given), **the run
+ends**, because it started work it can no longer account for.
 
 Waiting costs time, not fuel. A fetch that takes a second costs the same 5 units as one that
 takes a millisecond; only the timeout bounds the wait. There is no way to sleep in an agent:
@@ -384,7 +386,8 @@ The host can change every default here.
 | --------------------- | ---------------------------- | -------------------------------------- | ------------ |
 | Fuel                  | 1,000                        | `Out of Fuel`                          | ends the run |
 | Run timeout           | 2 × slowest atom, ≥ 60 s     | `Execution timeout`                    | ends the run |
-| One atom's timeout    | 1 s; fetch 30 s; model 120 s | `Atom '…' timed out`                   | catchable    |
+| One atom's timeout    | 1 s; fetch 30 s; model 120 s | `Atom '…' timed out`                   | catchable, if the call stops when told |
+| A call that does not stop | (100 ms after its timeout) | `'…' timed out and did not stop`     | ends the run |
 | Live heap             | 64 MiB                       | `Heap limit exceeded`                  | catchable    |
 | Quotas                | none                         | `Quota exceeded`                       | catchable    |
 | Answer too large      | 4 MiB                        | `Capability boundary rejected`         | catchable    |

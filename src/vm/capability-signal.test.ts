@@ -9,12 +9,26 @@
  */
 import { describe, it, expect } from 'bun:test'
 import ts from 'typescript'
-import { readFileSync } from 'fs'
+import { readFileSync, readdirSync } from 'fs'
 import { join } from 'path'
 
-const FILES = ['runtime.ts', 'atoms/batteries.ts']
+// every shipped file of src/vm, by readdir (a hand list is where a new call would be missed)
+const FILES = (readdirSync(import.meta.dir, { recursive: true }) as string[])
+  .filter(
+    (f) =>
+      f.endsWith('.ts') &&
+      !f.endsWith('.d.ts') &&
+      !/\.(test|probe|bench)\.ts$/.test(f) &&
+      !f.includes('.test.')
+  )
+  .sort()
 
+const SYNC_DOM =
+  'synchronous (the DOM and Web Storage APIs return before the call does), so never abandoned; and no entry imports atoms/browser.ts'
 const ALLOWED: Record<string, string> = {
+  'atoms/browser.ts › <module> › caps.querySelector': SYNC_DOM,
+  'atoms/browser.ts › <module> › caps.getItem': SYNC_DOM,
+  'atoms/browser.ts › <module> › caps.setItem': SYNC_DOM,
   'runtime.ts › transpileCode › ctx.capabilities.code.transpile':
     'synchronous: the host transpiles before the call returns, so it is never abandoned',
   'runtime.ts › runCode › ctx.capabilities.code.transpile':
@@ -120,6 +134,7 @@ describe('every capability call passes its signal', () => {
     expect(calls.map((c) => c.key)).toContain(
       'runtime.ts › storeGet › storeOf(ctx).get'
     )
+    expect(FILES).toContain('atoms/batteries.ts')
   })
 
   it('no capability call without the signal, unless listed with a reason', () => {

@@ -817,7 +817,8 @@ export function parseReturnType(typeExpr: string): TypeDescriptor {
   // nothing), and refused these two with "Unexpected token" (0.14.5 pre-release review, L1).
   const named = /^\s*([A-Za-z_$][\w$]*)((?:\[\])*)\s*$/.exec(typeExpr)
   if (named && Object.hasOwn(TS_TYPE_NAMES, named[1])) {
-    let t: TypeDescriptor = TS_TYPE_NAMES[named[1]]
+    // a copy: the table is shared by every caller, and a caller may decorate what it gets
+    let t: TypeDescriptor = { ...TS_TYPE_NAMES[named[1]] }
     for (let i = 0; i < named[2].length / 2; i++)
       t = { kind: 'array', items: t }
     return t

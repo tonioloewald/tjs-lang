@@ -50,7 +50,9 @@ describe('host calls leave nothing behind on the run', () => {
       }
     )
     expect(r.error?.message).toBeUndefined()
-    expect((r.result as any).grew).toBeLessThan(15 * 1024 * 1024) // was ~70 MB
+    // was ~70 MB. Measured ~0.3 MB alone, 7.5 MB inside the full suite (one shared Bun heap):
+    // the ceiling sits between that noise and the defect
+    expect((r.result as any).grew).toBeLessThan(20 * 1024 * 1024)
   }, 120_000)
 
   const dist = join(import.meta.dir, '..', '..', 'dist', 'tjs-vm-ast.js')
@@ -83,6 +85,39 @@ describe('host calls leave nothing behind on the run', () => {
     const line = out.trim().split('\n').pop() ?? '{}'
     const { grew, error } = JSON.parse(line)
     expect(error).toBeUndefined()
-    expect(grew).toBeLessThan(15 * 1024 * 1024) // was ~266 MB at 50k
+    expect(grew).toBeLessThan(10 * 1024 * 1024) // was ~266 MB at 50k; its own process
   }, 180_000)
+})
+
+describe('an UNTIMED host call gets its own signal too (0.14.5 re-review)', () => {
+  // With its timeout switched off, a call was handed the RUN's signal, so a store that honours
+  // its signal (adds an abort listener, as documented) left one listener on the run per call:
+  // on Node 150k calls held ~19 MB and ran 15 times slower (each add walks the list). Checked as
+  // the contract, which is deterministic where heap readings are not: every call gets a signal of
+  // its own, and it is aborted when the call ends.
+  it('every untimed storeSet gets a distinct signal, aborted once the call is over', async () => {
+    const seen: AbortSignal[] = []
+    const store = {
+      get: async () => undefined,
+      set: async (_k: string, _v: unknown, call?: { signal?: AbortSignal }) => {
+        if (call?.signal) seen.push(call.signal)
+      },
+    }
+    const r = await new AgentVM().run(
+      transpile(`function f() {
+  let i = 0
+  while (i < 50) {
+    storeSet({ key: 'k', value: i })
+    i = i + 1
+  }
+  return { ok: 1 }
+}`).ast,
+      {},
+      { fuel: 1e5, timeoutOverrides: { storeSet: 0 }, capabilities: { store } }
+    )
+    expect(r.error).toBeUndefined()
+    expect(seen.length).toBe(50)
+    expect(new Set(seen).size).toBe(50) // never one shared signal, the run's
+    expect(seen.every((sig) => sig.aborted)).toBe(true) // aborted when its call ended
+  })
 })

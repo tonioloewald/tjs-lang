@@ -428,49 +428,57 @@ export function buildLLMCapability(settings: LLMSettings) {
   }
 
   return {
-    async predict(prompt: string, options?: any): Promise<string> {
-      // If a specific provider is selected, use it
-      if (preferredProvider === 'demo') return callDemo(prompt, options)
-      if (preferredProvider === 'custom' && hasCustomUrl)
-        return callCustom(prompt, options)
-      if (preferredProvider === 'openai' && hasOpenAI)
-        return callOpenAI(prompt, options)
-      if (preferredProvider === 'anthropic' && hasAnthropic)
-        return callAnthropic(prompt, options)
-      if (preferredProvider === 'gemini' && hasGemini)
-        return callGemini(prompt, options)
-      if (preferredProvider === 'deepseek' && hasDeepseek)
-        return callDeepseek(prompt, options)
+    // `call` (0.14.5): the VM's per-call signal. See settleOnAbort.
+    async predict(
+      prompt: string,
+      options?: any,
+      call?: { signal?: AbortSignal }
+    ): Promise<string> {
+      return settleOnAbort(chosen(), call?.signal)
+      async function chosen(): Promise<string> {
+        // If a specific provider is selected, use it
+        if (preferredProvider === 'demo') return callDemo(prompt, options)
+        if (preferredProvider === 'custom' && hasCustomUrl)
+          return callCustom(prompt, options)
+        if (preferredProvider === 'openai' && hasOpenAI)
+          return callOpenAI(prompt, options)
+        if (preferredProvider === 'anthropic' && hasAnthropic)
+          return callAnthropic(prompt, options)
+        if (preferredProvider === 'gemini' && hasGemini)
+          return callGemini(prompt, options)
+        if (preferredProvider === 'deepseek' && hasDeepseek)
+          return callDeepseek(prompt, options)
 
-      // If preferred provider not available, show helpful error
-      if (preferredProvider !== 'auto') {
-        const providerNames: Record<string, string> = {
-          demo: 'Demo Model',
-          custom: 'Custom Endpoint',
-          openai: 'OpenAI',
-          anthropic: 'Anthropic',
-          gemini: 'Google Gemini',
-          deepseek: 'Deepseek',
+        // If preferred provider not available, show helpful error
+        if (preferredProvider !== 'auto') {
+          const providerNames: Record<string, string> = {
+            demo: 'Demo Model',
+            custom: 'Custom Endpoint',
+            openai: 'OpenAI',
+            anthropic: 'Anthropic',
+            gemini: 'Google Gemini',
+            deepseek: 'Deepseek',
+          }
+          throw new Error(
+            `${providerNames[preferredProvider]} is selected but not configured. Add your API key in Settings.`
+          )
         }
+
+        // Auto mode: use first available in priority order. The hosted demo model is LAST —
+        // a visitor who configured their own provider meant it, and must not silently spend
+        // our quota instead.
+        if (hasCustomUrl) return callCustom(prompt, options)
+        if (hasOpenAI) return callOpenAI(prompt, options)
+        if (hasAnthropic) return callAnthropic(prompt, options)
+        if (hasGemini) return callGemini(prompt, options)
+        if (hasDeepseek) return callDeepseek(prompt, options)
+        if (await canUseDemoModel()) return callDemo(prompt, options)
+
         throw new Error(
-          `${providerNames[preferredProvider]} is selected but not configured. Add your API key in Settings.`
+          'No LLM provider configured. Sign in to use the demo model, or add your own API ' +
+            'key in Settings.'
         )
       }
-
-      // Auto mode: use first available in priority order. The hosted demo model is LAST —
-      // a visitor who configured their own provider meant it, and must not silently spend
-      // our quota instead.
-      if (hasCustomUrl) return callCustom(prompt, options)
-      if (hasOpenAI) return callOpenAI(prompt, options)
-      if (hasAnthropic) return callAnthropic(prompt, options)
-      if (hasGemini) return callGemini(prompt, options)
-      if (hasDeepseek) return callDeepseek(prompt, options)
-      if (await canUseDemoModel()) return callDemo(prompt, options)
-
-      throw new Error(
-        'No LLM provider configured. Sign in to use the demo model, or add your own API ' +
-          'key in Settings.'
-      )
     },
   }
 }
@@ -920,59 +928,68 @@ export function buildLLMBattery(settings: LLMSettings) {
       system: string,
       user: UserContent,
       tools?: any[],
-      responseFormat?: any
+      responseFormat?: any,
+      call?: { signal?: AbortSignal }
     ): Promise<BatteryResult> {
-      // If a specific provider is selected, use it
-      if (preferredProvider === 'demo')
-        return callDemo(system, user, tools, responseFormat)
-      if (preferredProvider === 'custom' && hasCustomUrl)
-        return callCustom(system, user, tools, responseFormat)
-      if (preferredProvider === 'openai' && hasOpenAI)
-        return callOpenAI(system, user, tools, responseFormat)
-      if (preferredProvider === 'anthropic' && hasAnthropic)
-        return callAnthropic(system, user, tools, responseFormat)
-      if (preferredProvider === 'gemini' && hasGemini)
-        return callGemini(system, user, tools, responseFormat)
-      if (preferredProvider === 'deepseek' && hasDeepseek)
-        return callDeepseek(system, user, tools, responseFormat)
+      return settleOnAbort(chosen(), call?.signal)
+      async function chosen(): Promise<BatteryResult> {
+        // If a specific provider is selected, use it
+        if (preferredProvider === 'demo')
+          return callDemo(system, user, tools, responseFormat)
+        if (preferredProvider === 'custom' && hasCustomUrl)
+          return callCustom(system, user, tools, responseFormat)
+        if (preferredProvider === 'openai' && hasOpenAI)
+          return callOpenAI(system, user, tools, responseFormat)
+        if (preferredProvider === 'anthropic' && hasAnthropic)
+          return callAnthropic(system, user, tools, responseFormat)
+        if (preferredProvider === 'gemini' && hasGemini)
+          return callGemini(system, user, tools, responseFormat)
+        if (preferredProvider === 'deepseek' && hasDeepseek)
+          return callDeepseek(system, user, tools, responseFormat)
 
-      // If preferred provider not available, show helpful error
-      if (preferredProvider !== 'auto') {
-        const providerNames: Record<string, string> = {
-          demo: 'Demo Model',
-          custom: 'Custom Endpoint',
-          openai: 'OpenAI',
-          anthropic: 'Anthropic',
-          gemini: 'Google Gemini',
-          deepseek: 'Deepseek',
+        // If preferred provider not available, show helpful error
+        if (preferredProvider !== 'auto') {
+          const providerNames: Record<string, string> = {
+            demo: 'Demo Model',
+            custom: 'Custom Endpoint',
+            openai: 'OpenAI',
+            anthropic: 'Anthropic',
+            gemini: 'Google Gemini',
+            deepseek: 'Deepseek',
+          }
+          throw new Error(
+            `${providerNames[preferredProvider]} is selected but not configured. Add your API key in Settings.`
+          )
         }
+
+        // Auto mode: use first available in priority order
+        if (hasCustomUrl) return callCustom(system, user, tools, responseFormat)
+        if (hasOpenAI) return callOpenAI(system, user, tools, responseFormat)
+        if (hasAnthropic)
+          return callAnthropic(system, user, tools, responseFormat)
+        if (hasGemini) return callGemini(system, user, tools, responseFormat)
+        if (hasDeepseek)
+          return callDeepseek(system, user, tools, responseFormat)
+        // Last, so a configured provider always wins over our quota.
+        if (!tools?.length && !responseFormat && (await canUseDemoModel()))
+          return callDemo(system, user, tools, responseFormat)
+
         throw new Error(
-          `${providerNames[preferredProvider]} is selected but not configured. Add your API key in Settings.`
+          'No LLM provider configured. Sign in to use the demo model, or add your own API ' +
+            'key in Settings.'
         )
       }
-
-      // Auto mode: use first available in priority order
-      if (hasCustomUrl) return callCustom(system, user, tools, responseFormat)
-      if (hasOpenAI) return callOpenAI(system, user, tools, responseFormat)
-      if (hasAnthropic)
-        return callAnthropic(system, user, tools, responseFormat)
-      if (hasGemini) return callGemini(system, user, tools, responseFormat)
-      if (hasDeepseek) return callDeepseek(system, user, tools, responseFormat)
-      // Last, so a configured provider always wins over our quota.
-      if (!tools?.length && !responseFormat && (await canUseDemoModel()))
-        return callDemo(system, user, tools, responseFormat)
-
-      throw new Error(
-        'No LLM provider configured. Sign in to use the demo model, or add your own API ' +
-          'key in Settings.'
-      )
     },
 
-    async embed(text: string): Promise<number[]> {
+    async embed(
+      text: string,
+      call?: { signal?: AbortSignal }
+    ): Promise<number[]> {
       // Embedding support for custom URL only (LM Studio)
       if (hasCustomUrl) {
         try {
           const response = await fetch(`${customLlmUrl}/embeddings`, {
+            signal: call?.signal,
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -992,6 +1009,31 @@ export function buildLLMBattery(settings: LLMSettings) {
       throw new Error('Embedding requires LM Studio endpoint')
     },
   }
+}
+
+/**
+ * Settle when the VM's call signal aborts (0.14.5): the VM ends a run whose capability call is
+ * still running 100 ms after its timeout told it to stop. The playground's provider helpers take
+ * no signal, so the HTTP request itself runs on; the playground is being retired onto the doc site,
+ * which uses the batteries (whose fetch takes the signal).
+ */
+function settleOnAbort<T>(work: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return work
+  if (signal.aborted) return Promise.reject(new Error('aborted'))
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(new Error('aborted'))
+    signal.addEventListener('abort', onAbort, { once: true })
+    work.then(
+      (v) => {
+        signal.removeEventListener('abort', onAbort)
+        resolve(v)
+      },
+      (e) => {
+        signal.removeEventListener('abort', onAbort)
+        reject(e)
+      }
+    )
+  })
 }
 
 // Build full capabilities object from settings

@@ -263,11 +263,20 @@ priced the scanning builtins the security review named, and missed one more that
 allocating. Neither list could be complete, because each was written from what had already been
 found.
 
-What closed them was an enumeration the code cannot drift from: the AST slots generated from the
-parsed node types and the generated atom contracts (`dag-slots.test.ts`), every string conversion
-found by the type checker (`string-conversions.test.ts`), and a field the type REQUIRES on every
-method signature (`Sig.work`, read back from the table by `method-work.test.ts`, because
-`Object.fromEntries` is `any` to the checker). Ask of every fix for a reported class: what
+What closed them was an enumeration the code cannot drift from, and the first attempt at one
+shows how to get it wrong. The string-conversion scan enumerated a SYNTAX (`String()` and
+templates), and the re-review found `cache` comparing a stored value with `<`: the same host
+operation (ToPrimitive) by another operator. **Enumerate by the host operation, not by one way of
+writing it.** The scan now covers every implicit conversion, by any operator
+(`implicit-conversions.test.ts`), with its files found by readdir. **A static scan sees declared
+types, and guest data does not honour them** (the battery store's `embedding: number[]`), so it
+needs a runtime twin that puts hostile values where guest data actually ARRIVES: every AST slot,
+every capability return, every input of every capability we ship (`dag-slots.test.ts`). And a
+runtime matrix must prove it REACHES the code: placeholder inputs failed validation first, and
+the matrix passed on a tree where the sink was live. Build inputs that pass each atom's own
+checks, and confirm each new row fails with the fix reverted. Likewise `Sig.work`, a field the
+type REQUIRES on every method signature, read back from the table by `method-work.test.ts`
+because `Object.fromEntries` is `any` to the checker. Ask of every fix for a reported class: what
 enumerates the class, and does it fail on the sites nobody reported?
 
 And a guard's scope must cover where the defect LIVED. The module-state scan read `src/vm`, and the

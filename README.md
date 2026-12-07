@@ -216,7 +216,7 @@ a standalone entry point, not an increment (import only what you need):
 | `tjs-lang/rbac` (rule primitives) | tjs-rbac.js | 5 KB | 2 KB |
 
 0.14.5's security fixes added 4 KB gzipped to the VM without a parser (46 KB to 50 KB) and 3 to
-4 KB to the others: a declared cost for every guest-callable method, a lifecycle for every host
+4 KB to `tjs-lang/vm` and `tjs-lang/eval`: a declared cost for every guest-callable method, a lifecycle for every host
 call, and checks on every name an AST can carry.
 
 The transpiler grew ~11% in 0.14.0 — `Type` examples are now read for what they mean

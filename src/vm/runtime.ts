@@ -1320,13 +1320,15 @@ function overBudget(
  * review L6). The array branch checked neither (L4: an array's own `__proto__` crossed). A
  * `constructor` that is data (`"constructor": "Ferrari"`) crosses as before.
  */
-function mergeHazard(key: string): string | undefined {
+/** @internal */
+export function mergeHazard(key: string): string | undefined {
   return key === '__proto__'
     ? `an own '__proto__' key, which would replace the prototype of anything it is merged into`
     : undefined
 }
 
-const CONSTRUCTOR_HAZARD = `a 'constructor' holding a 'prototype', which a naive merge follows to Object.prototype`
+/** @internal */
+export const CONSTRUCTOR_HAZARD = `a 'constructor' holding a 'prototype', which a naive merge follows to Object.prototype`
 
 /**
  * Whether a value reached under the key `constructor` holds an own `prototype`. Asked of the
@@ -6674,8 +6676,10 @@ export function defineAtom<I extends Record<string, any>, O = any>(
         // (0.14.4 security review M6). A call told to stop gets ABANDON_GRACE_MS to do it; one
         // that stops is an ordinary timeout, catchable; one that does not means the run started
         // work it can no longer account for, and it ends, with that reason.
-        const hostCall =
-          armedTimeout !== undefined && (atom.effects === 'io' || !core)
+        // EVERY host call, timed or not: an untimed one handed the RUN's signal let a capability
+        // that honours it leave a listener on the run per call (0.14.5 re-review). The timeout
+        // and the abandonment rule below apply only when the call has a timeout.
+        const hostCall = atom.effects === 'io' || !core
         let callController: AbortController | undefined
         let callSignal: AbortSignal | undefined
         let outerSignal: AbortSignal | undefined
@@ -6733,6 +6737,7 @@ export function defineAtom<I extends Record<string, any>, O = any>(
               // Once the call has timed out, ITS settling no longer decides the step: the timeout
               // does (an aborted fetch's rejection, or a late value, would otherwise win the race).
               let timedOut = false
+              let raceSettled = false
               const PENDING_FOREVER = new Promise<never>(() => {})
               const call = running.then(
                 (v) => (timedOut ? PENDING_FOREVER : v),
@@ -6775,14 +6780,19 @@ export function defineAtom<I extends Record<string, any>, O = any>(
                   callSignal?.addEventListener(
                     'abort',
                     () => {
-                      if (timedOut) return
+                      // settled already: this is the call-is-over abort below, and an Error
+                      // built here (a stack captured per call) would go nowhere
+                      if (timedOut || raceSettled) return
                       clearTimeout(timer)
                       reject(new Error('Execution aborted'))
                     },
                     { once: true }
                   )
                 }),
-              ]).finally(() => clearTimeout(timer))
+              ]).finally(() => {
+                raceSettled = true
+                clearTimeout(timer)
+              })
             }
           }
         } finally {
@@ -6791,7 +6801,8 @@ export function defineAtom<I extends Record<string, any>, O = any>(
           // The call is over: its signal aborts now, so anything it left running stops with it
           // (the guarantee `AbortSignal.any` kept until the run ended, at a listener per call).
           unforward?.()
-          callController?.abort()
+          // one shared reason, not a DOMException (and its stack) per call
+          callController?.abort(CALL_OVER)
         }
 
         // 4. Result - always set if step.result is specified (even for undefined values)
@@ -8126,6 +8137,15 @@ const STACK_BREAK_EVERY = 32
  */
 export const ABANDON_GRACE_MS = 100
 
+/** The reason a host call's signal aborts when the call is over: an `AbortError`, made once. */
+const CALL_OVER: unknown = Object.freeze(
+  typeof DOMException === 'function'
+    ? new DOMException('The capability call is over', 'AbortError')
+    : Object.assign(new Error('The capability call is over'), {
+        name: 'AbortError',
+      })
+)
+
 /**
  * Enter one level of an in-VM sub-agent (agentRun's token and inline routes), refused past
  * MAX_AGENT_DEPTH. Every level holds a context, a scope and host stack the heap measurement does
@@ -9446,8 +9466,13 @@ export const cache = defineAtom(
       // Standard KV doesn't enforce TTL usually unless Redis.
       // We implement soft TTL logic wrapper here.
       if (typeof cached === 'object' && cached._exp) {
-        if (cacheNow(ctx) < cached._exp) return cached.val
-        // Expired
+        // Only a NUMBER is an expiry. A guest can write `cache:<key>` itself (`storeSet`), and
+        // `<` on an array converts it, expanded per path for a shared one: seconds and GBs for
+        // a few fuel, through the run's default store (0.14.5 re-review R1). Anything else is
+        // an entry this atom did not write: a miss, recomputed and overwritten.
+        const exp: unknown = cached._exp
+        if (typeof exp === 'number' && cacheNow(ctx) < exp) return cached.val
+        // Expired, or not an expiry
       } else {
         // No expiry metadata, assume valid if exists (or legacy data)
         return cached

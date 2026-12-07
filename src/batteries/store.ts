@@ -15,7 +15,21 @@ export interface StoreCapability {
   vectorSearch(collection: string, vector: number[], k?: number): Promise<any[]>
 }
 
+/**
+ * An array of finite numbers. The battery store's vectors come from guest data, which does not
+ * honour a declared `number[]`: `*` on an array element converts it, and a shared-reference array
+ * (`d = [d, d]`) expands per path, synchronously and uncharged (0.14.5 re-review R1).
+ */
+export function isNumberVector(x: unknown): x is number[] {
+  if (!Array.isArray(x)) return false
+  for (let i = 0; i < x.length; i++)
+    if (typeof x[i] !== 'number' || !Number.isFinite(x[i])) return false
+  return true
+}
+
 export function cosineSimilarity(vecA: number[], vecB: number[]): number {
+  if (!isNumberVector(vecA) || !isNumberVector(vecB))
+    throw new Error('cosineSimilarity takes two arrays of finite numbers.')
   if (vecA.length !== vecB.length) {
     throw new Error('Vectors must have the same length for cosine similarity.')
   }
@@ -68,9 +82,10 @@ export function getStoreCapability(): StoreCapability {
         throw new Error(
           `Collection '${collection}' not found. Create it first.`
         )
-      if (!doc.embedding || !Array.isArray(doc.embedding)) {
+      // every element checked, not only the array: see isNumberVector
+      if (!doc || !isNumberVector(doc.embedding)) {
         throw new Error(
-          "Document must have an 'embedding' property that is an array of numbers."
+          "Document must have an 'embedding' property that is an array of finite numbers."
         )
       }
       db.push(doc)
@@ -83,10 +98,20 @@ export function getStoreCapability(): StoreCapability {
           `Collection '${collection}' not found. Create it first.`
         )
 
-      const scoredDocs = db.map((doc) => ({
-        doc,
-        score: cosineSimilarity(vector, doc.embedding),
-      }))
+      if (!isNumberVector(vector))
+        throw new Error('The query vector must be an array of finite numbers.')
+      // a document whose embedding is not a number vector (added before 0.14.5 checked) or of
+      // another length is skipped, never compared
+      const scoredDocs = db
+        .filter(
+          (doc) =>
+            isNumberVector(doc.embedding) &&
+            doc.embedding.length === vector.length
+        )
+        .map((doc) => ({
+          doc,
+          score: cosineSimilarity(vector, doc.embedding),
+        }))
 
       scoredDocs.sort((a, b) => b.score - a.score)
 

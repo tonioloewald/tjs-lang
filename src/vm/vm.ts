@@ -1,6 +1,8 @@
 import {
   countPaths,
   constructorHazard,
+  mergeHazard,
+  CONSTRUCTOR_HAZARD,
   QUOTA_GROUPS,
   type Atom,
   type RunResult,
@@ -139,10 +141,9 @@ function treeSize(value: unknown, limit: number): number | string {
     // naively has Object.prototype polluted. Guest data is plain: reading it runs no host code.
     if (!Array.isArray(v))
       for (const [k, x] of Object.entries(v)) {
-        if (k === '__proto__')
-          return `an own '__proto__' key, which would replace the prototype of anything it is merged into`
-        if (constructorHazard(k, x))
-          return `a 'constructor' holding a 'prototype', which a naive merge follows to Object.prototype`
+        const hazard = mergeHazard(k)
+        if (hazard) return hazard
+        if (constructorHazard(k, x)) return CONSTRUCTOR_HAZARD
       }
     for (const x of Object.values(v))
       if (
