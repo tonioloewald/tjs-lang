@@ -88,6 +88,15 @@ function eqValue(a: unknown, b: unknown): boolean {
  * When an atom fails, it stores an AgentError instead of throwing.
  * Subsequent atoms check for errors and pass them through without executing.
  */
+/** Longest message text, and longest string field of `data`, a VM record keeps. */
+const RECORD_TEXT_MAX = 500
+
+function capText(x: unknown): unknown {
+  return typeof x === 'string' && x.length > RECORD_TEXT_MAX
+    ? `${x.slice(0, RECORD_TEXT_MAX)}… (${x.length} characters)`
+    : x
+}
+
 /**
  * Report to the TJS flight recorder, if one is installed.
  *
@@ -95,6 +104,13 @@ function eqValue(a: unknown, b: unknown): boolean {
  * as its own bundle (`tjs-lang/vm`) and must not pull the language runtime in
  * behind it. No runtime installed → no-op. A throwing recorder is swallowed —
  * recording must never change the behavior of the program it records.
+ *
+ * The recorder is process-wide and lives as long as the process, so a record's text is capped:
+ * a guest's `Error(message)` is guest text, and a 20 MB message was kept until evicted (0.14.4
+ * security review M8). The ring is shared by everything in the process, so one program's
+ * failures can evict another's records; a host running other people's agents should not install
+ * the global runtime (`__tjs`) in that process. (A per-op rate limit was tried and dropped: in a
+ * shared ring it only moves the interference, one tenant's flood suppressing another's records.)
  */
 export function recordVmEvent(entry: {
   source: string
@@ -104,8 +120,21 @@ export function recordVmEvent(entry: {
 }): boolean {
   const g = globalThis as any
   if (!g.__tjs || typeof g.__tjs.record !== 'function') return false
+  const data =
+    entry.data && typeof entry.data === 'object' && !Array.isArray(entry.data)
+      ? Object.fromEntries(
+          Object.entries(entry.data as Record<string, unknown>).map(
+            ([k, v]) => [k, capText(v)]
+          )
+        )
+      : capText(entry.data)
   try {
-    g.__tjs.record(entry)
+    g.__tjs.record({
+      source: entry.source,
+      severity: entry.severity,
+      message: capText(entry.message),
+      ...(data === undefined ? {} : { data }),
+    })
     return true
   } catch {
     // The recorder is not allowed to take the VM down with it.

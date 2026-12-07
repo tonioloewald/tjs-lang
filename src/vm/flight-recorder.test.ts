@@ -45,6 +45,27 @@ describe('flight recorder: vm', () => {
     g.__tjs = saved
   })
 
+  it("caps a record's text: a guest's Error message is guest text, kept for the process (0.14.4 security review M8)", async () => {
+    const vm = new AgentVM()
+    await vm.run(
+      {
+        $ajs: 2,
+        op: 'seq',
+        steps: [
+          { op: 'Error', args: [{ $expr: 'literal', value: 'x'.repeat(1e6) }] },
+        ],
+      } as any,
+      {},
+      { fuel: 1000 }
+    )
+    const records = rt.records({ source: 'vm' })
+    expect(records.length).toBeGreaterThan(0)
+    for (const r of records) {
+      expect(r.message.length).toBeLessThan(600)
+      expect(JSON.stringify(r.data ?? null).length).toBeLessThan(1500)
+    }
+  })
+
   it('records fuel exhaustion', async () => {
     const vm = new AgentVM()
     await vm.run(busywork(200), {}, { fuel: 3 })

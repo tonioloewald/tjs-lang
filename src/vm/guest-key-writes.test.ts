@@ -33,6 +33,8 @@ const ALLOWED: Record<string, string> = {
     "`op` is this atom's registered name, fixed when the HOST defined it",
   'vm.ts › chooseCoreAtoms › Object.fromEntries':
     "keys are coreAtoms' own names (filtered from Object.entries(coreAtoms)); the VM's constructor, never a guest",
+  'runtime.ts › recordVmEvent › Object.fromEntries':
+    "the keys are the recording call site's own (`op`, `cause`, `value`, `root`), copied with each value's text capped; never a guest's, and the result goes to the flight recorder, not guest state",
   'runtime.ts › tryAndCatch › {[paramName]}':
     "`paramName` is the catch parameter, checked a string by astName (or 'error'); it is bound into the catch scope through setStateVar, which refuses __proto__",
   'runtime.ts › depthHeaderFor › {[AGENT_DEPTH_HEADER]}':

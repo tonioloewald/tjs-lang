@@ -573,6 +573,7 @@ describe('the transform work budget (TransformWork)', () => {
     ).toThrow(/too complex to transpile/)
   })
   it('real code uses a small fraction of it (so it can never refuse real code)', () => {
+    const { stripLineComments } = require('./strip-comments')
     const { readFileSync } = require('fs')
     const { join } = require('path')
     let worst = 0
@@ -582,7 +583,13 @@ describe('the transform work budget (TransformWork)', () => {
       'vm/runtime.ts',
       'lang/emitters/js.ts',
     ]) {
-      const src = readFileSync(join(import.meta.dir, f), 'utf8')
+      // What the pipelines hand the transform: line comments stripped first (parser.ts and
+      // parser-agent.ts both call stripLineComments before it). Fed raw, a line comment inside
+      // a parameter list ("a validation's paths (plus one…)") was parsed as parameters, and
+      // this row failed on comment text depending on quote parity elsewhere in the file.
+      const src = stripLineComments(
+        readFileSync(join(import.meta.dir, f), 'utf8')
+      )
       const work = { used: 0, limit: Infinity }
       transformParenExpressions(src, ctx(work, src))
       worst = Math.max(worst, work.used / src.length)
