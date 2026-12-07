@@ -690,6 +690,7 @@ export class AgentVM<M extends Record<string, Atom<any, any>>> {
       maxSourceBytes: admitted.maxSourceBytes,
       quotaUsed: admitted.quotaUsed ?? {},
       quotaLocal: Object.create(null),
+      inflight: { abandoned: 0 },
       timeoutOverrides: admitted.timeoutOverrides,
       context: admitted.context,
       membraneMaxBytes: admitted.membraneMaxBytes,
@@ -852,12 +853,14 @@ export class AgentVM<M extends Record<string, Atom<any, any>>> {
     // each warning twice
     const allWarnings = ctx.warnings ?? warnings
 
+    // The host's own copies: a host call that timed out may still finish after the run returns,
+    // and its late steps must not change what the host already holds (0.14.4 review M6).
     return {
       result: ctx.output,
       error: ctx.error,
       fuelUsed: startFuel - ctx.fuel.current,
-      trace: ctx.trace,
-      warnings: allWarnings.length > 0 ? allWarnings : undefined,
+      trace: ctx.trace ? [...ctx.trace] : undefined,
+      warnings: allWarnings.length > 0 ? [...allWarnings] : undefined,
     }
   }
 }

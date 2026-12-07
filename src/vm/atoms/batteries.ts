@@ -13,8 +13,13 @@ import {
 
 // --- Interfaces ---
 
+/** The last argument of a slow capability call: aborts when the call times out or the run ends. */
+interface Call {
+  signal?: AbortSignal
+}
+
 interface VectorBattery {
-  embed(text: string): Promise<number[]>
+  embed(text: string, call?: Call): Promise<number[]>
 }
 
 interface StoreBattery {
@@ -37,7 +42,8 @@ interface LLMBattery {
     system: string,
     user: string | any[], // string for single-turn, message array for multi-turn
     tools?: any[],
-    responseFormat?: any
+    responseFormat?: any,
+    call?: Call
   ): Promise<any>
 }
 
@@ -59,7 +65,7 @@ export const storeVectorize = defineAtom(
       )
 
     const resolvedText = resolveValue(text, ctx)
-    return vectorCap.embed(resolvedText)
+    return vectorCap.embed(resolvedText, { signal: ctx.signal })
   },
   // Network embedding call; a cold model can exceed the 1s atom default.
   {
@@ -213,7 +219,8 @@ export const llmPredictBattery = defineAtom(
       resolvedSystem,
       resolvedUser,
       resolvedTools,
-      resolvedFormat
+      resolvedFormat,
+      { signal: ctx.signal }
     )
   },
   {
@@ -363,7 +370,8 @@ interface VisionBattery {
     system: string,
     user: { text: string; images?: string[] },
     tools?: any[],
-    responseFormat?: any
+    responseFormat?: any,
+    call?: Call
   ): Promise<any>
 }
 
@@ -414,7 +422,8 @@ export const llmVision = defineAtom(
       resolvedSystem,
       { text: resolvedPrompt, images: resolvedImages },
       undefined,
-      resolvedFormat
+      resolvedFormat,
+      { signal: ctx.signal }
     )
   },
   { docs: 'Analyze images using a vision model', timeoutMs: 120000, cost: 150 }

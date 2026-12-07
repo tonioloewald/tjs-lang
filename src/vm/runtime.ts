@@ -189,6 +189,16 @@ export function isAgentError(value: any): value is AgentError {
 
 export type OpCode = string
 
+/**
+ * What the VM passes as the last argument of a capability call that may be slow (0.14.5): a
+ * signal that aborts when the call times out or the run ends. A capability that honours it
+ * stops the work; one that ignores it keeps running, and the run may hold at most
+ * MAX_ABANDONED_CALLS such calls at once.
+ */
+export interface CapabilityCall {
+  signal?: AbortSignal
+}
+
 export interface Capabilities {
   fetch?: (url: string, init?: any) => Promise<any>
   store?: {
@@ -245,11 +255,16 @@ export interface Capabilities {
     ) => Promise<any[]>
   }
   llm?: {
-    predict: (prompt: string, options?: any) => Promise<string>
-    embed?: (text: string) => Promise<number[]>
+    /** `call.signal` aborts when the call times out or the run ends (0.14.5): honour it. */
+    predict: (
+      prompt: string,
+      options?: any,
+      call?: CapabilityCall
+    ) => Promise<string>
+    embed?: (text: string, call?: CapabilityCall) => Promise<number[]>
   }
   agent?: {
-    run: (agentId: string, input: any) => Promise<any>
+    run: (agentId: string, input: any, call?: CapabilityCall) => Promise<any>
   }
   /**
    * Where stored procedures live (#4897): `storeProcedure`, `releaseProcedure`,
@@ -478,6 +493,8 @@ export interface RuntimeContext {
   /** This run's OWN call counts — a floor under the shared `quotaUsed`, which is a host
    * object and can under-report (a Proxy that always says 0). Shared by derived contexts. */
   quotaLocal?: Record<string, number>
+  /** Host calls of this run that timed out and are still running (shared by derived contexts). */
+  inflight?: { abandoned: number }
   timeoutOverrides?: Record<string, TimeoutOverride> // Per-atom timeout overrides (ms, 0 disables)
   maxSourceBytes?: number // The run's `maxSourceBytes`. For guest-built source (runCode/transpileCode) it can only LOWER the 8KB cap — see `guestSourceCap`
   context?: Record<string, any> // Immutable request-scoped metadata (auth, permissions, etc.)
@@ -6159,7 +6176,38 @@ export function defineAtom<I extends Record<string, any>, O = any>(
         // `resolveValue` on its own inputs — resolved a second time, and guest DATA shaped like
         // `{ $expr: 'ident', name: 'secret' }` (or, in a v1 AST, a string naming a variable) was
         // evaluated as code (rc.2 review B5). Harmless by construction, not by a CHANGELOG note.
+        // A HOST call (an io atom, or any custom atom) that can time out gets its own signal,
+        // aborted when it times out or the run ends, and is refused while MAX_ABANDONED_CALLS of
+        // this run's timed-out host calls are still running. The VM cannot stop host work, so a
+        // guest that caught each timeout started another call while the last kept running: host
+        // work multiplied, with nothing cancelled (0.14.4 security review M6).
+        const hostCall =
+          armedTimeout !== undefined &&
+          (atom.effects === 'io' || !isCoreAtom(op, atom as AtomDef))
+        let callController: AbortController | undefined
+        let callSignal: AbortSignal | undefined
+        let outerSignal: AbortSignal | undefined
+        if (hostCall) {
+          const abandoned = ctx.inflight?.abandoned ?? 0
+          if (abandoned >= MAX_ABANDONED_CALLS)
+            throw new AgentError(
+              `${abandoned} capability calls that timed out are still running; this run may start no more until one ends (at most ${MAX_ABANDONED_CALLS})`,
+              op
+            )
+          callController = new AbortController()
+          callSignal = ctx.signal
+            ? AbortSignal.any([ctx.signal, callController.signal])
+            : callController.signal
+        }
         const atomCtx = atom.resolveInputs ? inputsResolvedContext(ctx) : ctx
+        if (callSignal) {
+          // an atom that resolves its own inputs runs on THIS context (it may run steps on it),
+          // so its signal is swapped for the call and restored after
+          if (atomCtx === ctx) {
+            outerSignal = ctx.signal
+            ctx.signal = callSignal
+          } else atomCtx.signal = callSignal
+        }
         // ONE call site, for timed and untimed atoms alike (review 20: there were two). The atom's
         // OWN promise: wrapping it (`async () => fn()`) adds microtasks of adoption, and the call
         // would never look settled. A synchronous throw becomes a rejection.
@@ -6172,25 +6220,51 @@ export function defineAtom<I extends Record<string, any>, O = any>(
           running = Promise.reject(e)
         }
 
-        if (armedTimeout === undefined) result = await running
-        else {
-          // A timer is armed only for a call that is still PENDING after one microtask. A call
-          // whose body completed synchronously (most pure atoms) has already settled, so a timer
-          // armed for it could never fire first: it was ~20–35% of a hot loop's wall time, one
-          // setTimeout and one Promise.race per step (cumulative reviews 9 and 13; #2849). A call
-          // that awaits real work is still pending here and is timed as before, FROM THE CALL: the
-          // deadline counts the time already spent before the check (review 20, nit 4).
-          if (await settledNow(running)) result = await running
-          else
-            result = await Promise.race([
-              running,
-              new Promise<never>((_, reject) => {
-                timer = setTimeout(
-                  () => reject(new Error(`Atom '${op}' timed out`)),
-                  Math.max(0, armedTimeout - (performance.now() - startedAt))
-                )
-              }),
-            ]).finally(() => clearTimeout(timer))
+        try {
+          if (armedTimeout === undefined) result = await running
+          else {
+            // A timer is armed only for a call that is still PENDING after one microtask. A call
+            // whose body completed synchronously (most pure atoms) has already settled, so a timer
+            // armed for it could never fire first: it was ~20–35% of a hot loop's wall time, one
+            // setTimeout and one Promise.race per step (cumulative reviews 9 and 13; #2849). A call
+            // that awaits real work is still pending here and is timed as before, FROM THE CALL: the
+            // deadline counts the time already spent before the check (review 20, nit 4).
+            if (await settledNow(running)) result = await running
+            else
+              result = await Promise.race([
+                running,
+                new Promise<never>((_, reject) => {
+                  timer = setTimeout(() => {
+                    // first: the abort below would otherwise win the race as 'Execution aborted'
+                    reject(new Error(`Atom '${op}' timed out`))
+                    if (callController) {
+                      // abandoned: told to stop, and counted until it does
+                      callController.abort()
+                      const inflight = ctx.inflight
+                      if (inflight) {
+                        inflight.abandoned++
+                        const release = () => {
+                          inflight.abandoned--
+                        }
+                        running.then(release, release)
+                      }
+                    }
+                  }, Math.max(0, armedTimeout - (performance.now() - startedAt)))
+                  // the run ended: the timer is not left armed behind it
+                  callSignal?.addEventListener(
+                    'abort',
+                    () => {
+                      clearTimeout(timer)
+                      reject(new Error('Execution aborted'))
+                    },
+                    { once: true }
+                  )
+                }),
+              ]).finally(() => clearTimeout(timer))
+          }
+        } finally {
+          if (outerSignal !== undefined || (callSignal && atomCtx === ctx))
+            ctx.signal = outerSignal
         }
 
         // 4. Result - always set if step.result is specified (even for undefined values)
@@ -6201,13 +6275,6 @@ export function defineAtom<I extends Record<string, any>, O = any>(
               `Cannot redeclare variable '${step.result}' as const`
             )
           }
-          // Capability-boundary membrane: an io atom's return value is host data
-          // crossing into guest state. Deep-copy pure data (rejecting functions /
-          // oversized payloads) so the guest can neither reach a host reference
-          // nor mutate a shared object. Pure atoms operate on data already inside
-          // the VM and need no crossing. See membraneValue.
-          // Read atom.effects (not the captured `effects` default): io tagging is
-          // applied post-construction via EFFECTFUL_CORE_OPS, mutating atom.effects.
           // Capability-boundary membrane: the return of host code (an io atom, or any atom that is
           // not a core atom, whatever its tag; see isCoreAtom) is host data crossing into guest
           // state. Copied as pure data (refusing functions, accessors, live host objects and
@@ -7500,6 +7567,9 @@ Security:
 /** Maximum agent request depth to prevent recursive loops */
 const MAX_AGENT_DEPTH = 10
 
+/** Most of a run's timed-out host calls that may still be running when it starts another. */
+export const MAX_ABANDONED_CALLS = 4
+
 /**
  * Enter one level of an in-VM sub-agent (agentRun's token and inline routes), refused past
  * MAX_AGENT_DEPTH. Every level holds a context, a scope and host stack the heap measurement does
@@ -8218,7 +8288,9 @@ export const llmPredict = defineAtom(
       admitResponseFormat(resolved.responseFormat, 'llmPredict')
       admitTools(resolved.tools, 'llmPredict')
     }
-    return ctx.capabilities.llm.predict(resolveValue(prompt, ctx), resolved)
+    return ctx.capabilities.llm.predict(resolveValue(prompt, ctx), resolved, {
+      signal: ctx.signal,
+    })
   },
   { docs: 'LLM Predict', timeoutMs: 120000, cost: 100 }
 )
@@ -8382,7 +8454,9 @@ export const agentRun = defineAtom(
       agentId: resolvedId,
       input: resolvedInput,
     })
-    const result = await ctx.capabilities.agent.run(sent.agentId, sent.input)
+    const result = await ctx.capabilities.agent.run(sent.agentId, sent.input, {
+      signal: ctx.signal,
+    })
 
     // Check if this is a RunResult (has fuelUsed property) - unwrap it
     if (

@@ -128,6 +128,16 @@ export function liveCapabilityArgs(fn: ts.Node): string[] {
       return e.templateSpans.every((sp) => isClean(sp.expression, depth + 1))
     if (ts.isCallExpression(e) && e.expression.getText() === 'egressValue')
       return true
+    // exactly `{ signal: ctx.signal }`: the VM's own call options (0.14.5), a host AbortSignal,
+    // never guest data
+    if (
+      ts.isObjectLiteralExpression(e) &&
+      e.properties.length === 1 &&
+      ts.isPropertyAssignment(e.properties[0]) &&
+      e.properties[0].name.getText() === 'signal' &&
+      e.properties[0].initializer.getText() === 'ctx.signal'
+    )
+      return true
     if (ts.isAwaitExpression(e) || ts.isParenthesizedExpression(e))
       return isClean(e.expression, depth + 1)
     const root = rootOf(e)

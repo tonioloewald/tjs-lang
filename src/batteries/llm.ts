@@ -21,14 +21,20 @@ export type UserContent =
   // (role + text/image_url parts only), so it is sent as the conversation itself
   | Array<{ role: string; content: unknown }>
 
+/** The VM's last argument to a slow capability call: aborts when the call times out or the run ends. */
+export interface LLMCall {
+  signal?: AbortSignal
+}
+
 export interface LLMCapability {
   predict(
     system: string,
     user: UserContent,
     tools?: any[],
-    responseFormat?: any
+    responseFormat?: any,
+    call?: LLMCall
   ): Promise<any>
-  embed(text: string): Promise<number[]>
+  embed(text: string, call?: LLMCall): Promise<number[]>
 }
 
 /**
@@ -115,7 +121,8 @@ export function getLLMCapability(
       system: string,
       user: UserContent,
       tools?: any[],
-      responseFormat?: any
+      responseFormat?: any,
+      call?: LLMCall
     ): Promise<any> {
       try {
         const model = responseFormat
@@ -126,7 +133,9 @@ export function getLLMCapability(
           ...(Array.isArray(user) ? user : [buildUserMessage(user)]),
         ]
 
+        // the VM aborts it when the call times out or the run ends (0.14.5)
         const response = await fetch(`${baseUrl}/chat/completions`, {
+          signal: call?.signal,
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -168,10 +177,11 @@ export function getLLMCapability(
       }
     },
 
-    async embed(text: string): Promise<number[]> {
+    async embed(text: string, call?: LLMCall): Promise<number[]> {
       try {
         const model = models.getEmbedding()
         const response = await fetch(`${baseUrl}/embeddings`, {
+          signal: call?.signal,
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({

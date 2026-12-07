@@ -218,13 +218,15 @@ schema } }`, and its schema and any `tools` schemas have already been checked ag
 restricted schema dialect agents may use. Map them to your provider's request yourself; nothing
 is forwarded for you.
 
-`predict` receives no `AbortSignal`. When the run times out, or `llmPredict`'s own 120-second
-timeout passes, the agent stops waiting, but your request keeps going unless you bound it
-yourself, as the example does with `AbortSignal.timeout`:
+`predict` receives a third argument, `{ signal }` (since 0.14.5; `embed` gets it second, and
+`agent.run` third). The signal aborts when `llmPredict`'s own 120-second timeout passes or the
+run ends. Pass it on, as the example does: a request that ignores it keeps going after the agent
+has stopped waiting, and a run may hold at most four such timed-out calls still running before
+its next host call is refused.
 
 ```javascript
 const llm = {
-  async predict(prompt, options = {}) {
+  async predict(prompt, options = {}, { signal } = {}) {
     const res = await fetch('https://llm.internal/v1/chat/completions', {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${API_KEY}` },
@@ -235,7 +237,7 @@ const llm = {
         max_tokens: options.maxTokens ?? options.max_tokens,
         response_format: options.responseFormat,
       }),
-      signal: AbortSignal.timeout(120_000),
+      signal, // aborts when the call times out or the run ends
     })
     if (!res.ok) throw new Error(`model server: HTTP ${res.status}`)
     const json = await res.json()
@@ -498,9 +500,11 @@ The implementation receives its input and `ctx`, the run's context:
   never copies or writes it. Check for your key and throw a clear error when it is missing.
 - **`storeOf(ctx)`** returns the host's `store`, or the run's own in-memory store when there is
   none. Use it instead of `ctx.capabilities.store`, which is `undefined` in that case.
-- **`ctx.signal`** is the run's `AbortSignal`. It aborts when the run times out, when the host
-  cancels it, and when the run ends while your call is still in flight (after this atom's own
-  timeout, for instance). Pass it to `fetch` and to anything else that can be cancelled.
+- **`ctx.signal`** is this call's `AbortSignal`. It aborts when this atom's own timeout passes,
+  when the run times out, when the host cancels it, and when the run ends while your call is
+  still in flight. Pass it to `fetch` and to anything else that can be cancelled. A call that
+  ignores it and keeps running after it timed out is counted: a run may hold at most four, and
+  then its next call to host code is refused until one ends (0.14.5).
 - **`ctx.error`** is how errors travel. An error in AJS is a value, not an exception: a failing
   step sets `ctx.error`, and the steps after it skip until a `catch` takes it. A throw from your
   body becomes such an error. Child scopes share `ctx.error` with the context they came from, so
