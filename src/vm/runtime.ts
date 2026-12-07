@@ -1455,6 +1455,17 @@ function readOwnData(
 }
 
 /**
+ * Guest text quoted in a message, bounded (lens 6, text from untrusted input): a message built
+ * from it whole copied it, uncharged, and a guest that caught the error could have it built
+ * again on every iteration of a loop for almost no fuel. Names, keys, URLs and methods all
+ * reach messages; this is the one way they are quoted.
+ */
+export function quoted(x: unknown): string {
+  const t = typeof x === 'string' ? x : String(x)
+  return t.length > 80 ? `${t.slice(0, 80)}… (${t.length} characters)` : t
+}
+
+/**
  * A name an AST supplies (an op, a variable, a key, a callee, a method): a string, or it is
  * refused. Used as a property key, anything else is converted (an array `['__proto__']` became
  * `'__proto__'` past every guard; a shared-reference array was expanded per path to build its
@@ -1840,7 +1851,9 @@ export function resolveName(val: string, ctx: RuntimeContext): any {
     // Security: check each property name for forbidden access
     for (const part of parts) {
       if (FORBIDDEN_PROPERTIES.has(part)) {
-        throw new Error(`Security Error: Access to '${part}' is forbidden`)
+        throw new Error(
+          `Security Error: Access to '${quoted(part)}' is forbidden`
+        )
       }
     }
     let current = ctx.state[parts[0]]
@@ -1963,7 +1976,7 @@ function ownDataValue(v: object, key: string): unknown {
   const d = Object.getOwnPropertyDescriptor(v, key)
   if (d && !('value' in d))
     throw new AgentError(
-      `An AST holds an accessor ('${key}'): only data can be copied`,
+      `An AST holds an accessor ('${quoted(key)}'): only data can be copied`,
       'expr'
     )
   return d?.value
@@ -2027,10 +2040,12 @@ function createBuiltinProxy(
       }
       const alt = alternatives?.[prop]
       if (alt) {
-        throw new Error(`${name}.${prop} is not available. ${alt}`)
+        throw new Error(`${name}.${quoted(prop)} is not available. ${alt}`)
       }
       throw new Error(
-        `${name}.${prop} is not supported in AsyncJS. Check docs for available ${name} methods.`
+        `${name}.${quoted(
+          prop
+        )} is not supported in AsyncJS. Check docs for available ${name} methods.`
       )
     },
   })
@@ -2643,7 +2658,11 @@ export const builtins: Record<string, any> = Object.assign(
         if (isNaN(date.getTime()))
           throw new Error(
             typeof init === 'string'
-              ? `Invalid date: '${init}' does not parse`
+              ? // the guest's text, bounded: a message built from it whole was an uncharged
+                // copy of whatever it was (megabytes) (lens 6, text from untrusted input)
+                `Invalid date: '${
+                  init.length > 40 ? `${init.slice(0, 40)}…` : init
+                }' does not parse`
               : 'Invalid date: pass a Date, a number of ms, an ISO string, or a stored date'
           )
         return makeGuestDate(date)
@@ -2715,6 +2734,59 @@ interface Sig {
   args: string[]
   rest?: ArgType
   bound: AllocBound | 'vm'
+  /**
+   * The WORK a call does that its allocation does not show, in characters or elements scanned,
+   * charged at STRING_FUEL_PER_CHAR before the call (`chargeWork`). A method that scans without
+   * allocating was priced as a constant: `parseInt` ran 654 ms per fuel, `Date.parse` 88,
+   * `localeCompare` 22 to 29, and a sort's comparisons were not charged at all (0.14.4 security
+   * review M10). Measured at 0.1 to 3.4 ns per unit (Node, Bun), so a unit at this rate is at
+   * most ~34 µs per fuel, the interpreter's own pace.
+   */
+  work?: (r: any, a: any[]) => number
+}
+
+/** Charge a call's `work` (Sig.work) before it runs. */
+function chargeWork(
+  ctx: RuntimeContext,
+  sig: Sig,
+  receiver: unknown,
+  args: unknown[],
+  op: string
+): void {
+  if (!sig.work || !ctx.fuel) return
+  const units = sig.work(receiver, args)
+  if ((ctx.fuel.current -= units * STRING_FUEL_PER_CHAR) <= 0)
+    throw new AgentError('Out of Fuel', op)
+}
+
+const lengthOf = (x: unknown): number =>
+  typeof x === 'string' || Array.isArray(x) ? x.length : 0
+/** Scans its receiver and its first argument. */
+const SCAN_RA = (r: unknown, a: unknown[]): number =>
+  lengthOf(r) + lengthOf(a[0])
+/** Scans its first argument. */
+const SCAN_A = (_r: unknown, a: unknown[]): number => lengthOf(a[0])
+/** Scans (or moves) its receiver's elements. */
+const SCAN_R = (r: unknown): number => lengthOf(r)
+/** With a scan added to a signature. */
+const scans = (sig: Sig, work: (r: any, a: any[]) => number): Sig => ({
+  ...sig,
+  work,
+})
+
+/**
+ * A default-comparator sort's work: n·⌈log₂ n⌉ comparisons (each converts its operands to
+ * strings: ~28 ns on Node, priced at 10 units), plus the characters compared, which a shared
+ * prefix makes long (200 to 400 ns per comparison at 5000 characters): each element takes part
+ * in about log₂ n comparisons, scanning at most its own length (0.1 unit per character).
+ */
+function sortWork(r: unknown[]): number {
+  const n = r.length
+  if (n < 2) return n
+  const log = Math.ceil(Math.log2(n))
+  let chars = 0
+  for (const x of r) if (typeof x === 'string') chars += x.length
+  return n * log * 10 + 2 * log * chars * 0.1
 }
 
 /** Bytes for a value's top level: a string's characters, a container's slots. */
@@ -2821,13 +2893,13 @@ const SIGS: Record<string, Record<string, Sig>> = {
       bound: (r, a, ctx) =>
         r.length * 2 + sumOf(a, (x) => stringFormBound(ctx, x)) + 64,
     },
-    endsWith: NONE_SIG('str', 'num?'),
-    startsWith: NONE_SIG('str', 'num?'),
-    includes: NONE_SIG('str', 'num?'),
-    indexOf: NONE_SIG('str', 'num?'),
+    endsWith: scans(NONE_SIG('str', 'num?'), SCAN_A),
+    startsWith: scans(NONE_SIG('str', 'num?'), SCAN_A),
+    includes: scans(NONE_SIG('str', 'num?'), SCAN_RA),
+    indexOf: scans(NONE_SIG('str', 'num?'), SCAN_RA),
     // VM-implemented and charged per step: the engines' own is O(|s|·|p|)
     lastIndexOf: { args: ['str', 'num?'], bound: 'vm' },
-    localeCompare: NONE_SIG('str'),
+    localeCompare: scans(NONE_SIG('str'), SCAN_RA),
     // NFKD expands one code point to as many as 18 (U+FDFA)
     normalize: { args: ['str?'], bound: (r) => 18 * r.length * 2 + 64 },
     padStart: {
@@ -2896,11 +2968,11 @@ const SIGS: Record<string, Record<string, Sig>> = {
         ) +
         64,
     },
-    copyWithin: NONE_SIG('num', 'num?', 'num?'),
-    fill: NONE_SIG('any', 'num?', 'num?'),
-    includes: NONE_SIG('any', 'num?'),
-    indexOf: NONE_SIG('any', 'num?'),
-    lastIndexOf: NONE_SIG('any', 'num?'),
+    copyWithin: scans(NONE_SIG('num', 'num?', 'num?'), SCAN_R),
+    fill: scans(NONE_SIG('any', 'num?', 'num?'), SCAN_R),
+    includes: scans(NONE_SIG('any', 'num?'), SCAN_R),
+    indexOf: scans(NONE_SIG('any', 'num?'), SCAN_R),
+    lastIndexOf: scans(NONE_SIG('any', 'num?'), SCAN_R),
     // every element's string form, plus the separator between each pair
     join: {
       args: ['str?'],
@@ -2910,16 +2982,20 @@ const SIGS: Record<string, Record<string, Sig>> = {
         64,
     },
     pop: NONE_SIG(),
-    shift: NONE_SIG(),
-    reverse: NONE_SIG(),
+    shift: scans(NONE_SIG(), SCAN_R),
+    reverse: scans(NONE_SIG(), SCAN_R),
     push: { args: [], rest: 'any', bound: NONE },
-    unshift: { args: [], rest: 'any', bound: NONE },
+    unshift: { args: [], rest: 'any', bound: NONE, work: SCAN_R },
     slice: {
       args: ['num?', 'num?'],
       bound: (r, a) => 16 + sliceRange(r.length, a[0], a[1]) * SLOT_BYTES + 64,
     },
-    sort: { args: [], bound: (r: unknown[]) => sortBound(r) },
-    toSorted: { args: [], bound: (r) => shallowBytes(r) + sortBound(r) },
+    sort: { args: [], bound: (r: unknown[]) => sortBound(r), work: sortWork },
+    toSorted: {
+      args: [],
+      bound: (r) => shallowBytes(r) + sortBound(r),
+      work: sortWork,
+    },
     toReversed: { args: [], bound: (r) => shallowBytes(r) + 64 },
     splice: {
       args: ['num?', 'num?'],
@@ -2960,9 +3036,9 @@ const SIGS: Record<string, Record<string, Sig>> = {
   },
   set: {
     add: NONE_SIG('any'),
-    remove: NONE_SIG('any'),
+    remove: scans(NONE_SIG('any'), SCAN_R),
     has: NONE_SIG('any'),
-    clear: NONE_SIG(),
+    clear: scans(NONE_SIG(), SCAN_R),
     toArray: { args: [], bound: (r) => shallowBytes(r) + 64 },
     toJSON: { args: [], bound: (r) => shallowBytes(r) + 64 },
     union: {
@@ -2983,9 +3059,9 @@ const SIGS: Record<string, Record<string, Sig>> = {
   },
   date: {
     add: CONST_SIG(WRAPPER_BYTES, 'amounts'),
-    diff: NONE_SIG('dateLike', 'str?'),
-    isBefore: NONE_SIG('dateLike'),
-    isAfter: NONE_SIG('dateLike'),
+    diff: scans(NONE_SIG('dateLike', 'str?'), SCAN_A),
+    isBefore: scans(NONE_SIG('dateLike'), SCAN_A),
+    isAfter: scans(NONE_SIG('dateLike'), SCAN_A),
     // six single `.replace`s over the format string: bounded by its length
     format: { args: ['str?'], bound: (_r, a) => strLen(a[0]) * 2 + 256 },
     toString: CONST_SIG(256),
@@ -3153,8 +3229,8 @@ const SIGS: Record<string, Record<string, Sig>> = {
     isFinite: NONE_SIG('any'),
     isInteger: NONE_SIG('any'),
     isSafeInteger: NONE_SIG('any'),
-    parseFloat: NONE_SIG('str'),
-    parseInt: NONE_SIG('str', 'num?'),
+    parseFloat: scans(NONE_SIG('str'), SCAN_A),
+    parseInt: scans(NONE_SIG('str', 'num?'), SCAN_A),
   },
   // Schema, as data: every method is VM-implemented (`vmSchemaMethod`), which admits each
   // argument, charges what it builds and what validation visits, and returns plain JSON. There is
@@ -3182,14 +3258,14 @@ const SIGS: Record<string, Record<string, Sig>> = {
   ),
   'ns:Date': {
     now: NONE_SIG(),
-    parse: CONST_SIG(WRAPPER_BYTES, 'str'),
+    parse: scans(CONST_SIG(WRAPPER_BYTES, 'str'), SCAN_A),
   },
 }
 
 /** The global functions (`parseInt(…)`, `Set(…)`, …), typed the same way. */
 const GLOBAL_SIGS: Record<string, Sig> = {
-  parseInt: NONE_SIG('str', 'num?'),
-  parseFloat: NONE_SIG('str'),
+  parseInt: scans(NONE_SIG('str', 'num?'), SCAN_A),
+  parseFloat: scans(NONE_SIG('str'), SCAN_A),
   isNaN: NONE_SIG('num'),
   isFinite: NONE_SIG('num'),
   // a UTF-16 unit is up to 3 UTF-8 bytes, each written as `%XX`
@@ -3207,7 +3283,7 @@ const GLOBAL_SIGS: Record<string, Sig> = {
         ? a[0].length * 64
         : 2 * (a[0] === undefined ? 0 : shallowBytes(a[0]))) + WRAPPER_BYTES,
   },
-  Date: CONST_SIG(WRAPPER_BYTES, 'dateLike?'),
+  Date: scans(CONST_SIG(WRAPPER_BYTES, 'dateLike?'), SCAN_A),
   // a filtered COPY of its data, as a tree
   filter: {
     args: ['any', 'any'],
@@ -3407,12 +3483,13 @@ function methodGate(
       : undefined
   if (!sig)
     throw new AgentError(
-      `'${method}' is not available on ${
+      `'${quoted(method)}' is not available on ${
         KIND_NAMES[kind] ?? kind.replace('ns:', '')
       }`,
       `expr.${method}`
     )
   checkArgs(sig, args, `${method}()`, `expr.${method}`)
+  chargeWork(ctx, sig, receiver, args, `expr.${method}`)
   return sig.bound === 'vm' ? 'vm' : sig.bound(receiver, args, ctx)
 }
 
@@ -3793,7 +3870,10 @@ function guestCall(
   if (granted !== undefined) return granted
   const fn = intrinsicMethod(receiver, method)
   if (typeof fn !== 'function')
-    throw new AgentError(`'${method}' is not a method of this value`, op)
+    throw new AgentError(
+      `'${quoted(method)}' is not a method of this value`,
+      op
+    )
   return fn.apply(receiver, args)
 }
 
@@ -4030,7 +4110,7 @@ function vmSchemaMethod(
         Object.getOwnPropertyDescriptors(props)
       )) {
         if (!('value' in d))
-          throw new AgentError(`${op}: '${k}' is an accessor`, op)
+          throw new AgentError(`${op}: '${quoted(k)}' is an accessor`, op)
         assertSafeProperty(k)
         const schema = admittedSchema(d.value, op).schema
         setGuestKey(properties, k, schema)
@@ -4089,7 +4169,7 @@ function vmSchemaMethod(
       return validate(args[0], schema)
     }
   }
-  throw new AgentError(`'${method}' is not a Schema method`, op)
+  throw new AgentError(`'${quoted(method)}' is not a Schema method`, op)
 }
 
 /** The regex engine's meter for this run: its work, as fuel, refused when the fuel runs out. */
@@ -4133,7 +4213,7 @@ function vmStringMethod(
       throw new AgentError(reduceThrown(e), op)
     throw e
   }
-  throw new AgentError(`'${method}' is not a VM string method`, op)
+  throw new AgentError(`'${quoted(method)}' is not a VM string method`, op)
 }
 
 /** The method allowlist: every name callable on some kind. */
@@ -4935,12 +5015,14 @@ function setStateVar(
   // write to the current scope and refused legal JavaScript, while `varsImport`, `varsLet` and
   // `catch` checked nothing (rc.2 second re-review B1).
   if (constAt(target, key))
-    throw new Error(`Cannot reassign const variable '${key}'`)
+    throw new Error(`Cannot reassign const variable '${quoted(key)}'`)
   const ledger =
     target === ctx.state ? undefined : STATE_LEDGERS.get(target) ?? undefined
   if (target !== ctx.state && !ledger)
     throw new Error(
-      `Internal: no heap ledger for the scope that owns '${key}' — refusing an unaccounted write`
+      `Internal: no heap ledger for the scope that owns '${quoted(
+        key
+      )}' — refusing an unaccounted write`
     )
   // WRITE FIRST, then account: the value this bind replaces is no longer live, and a
   // measurement taken before the write counted both — so `s = s + 'a'` was rejected at half the
@@ -5343,6 +5425,7 @@ function evaluateCallable(node: ExprNode, ctx: RuntimeContext): any {
             throw new Error(`${node.callee}() is not available in AsyncJS`)
           // typed like methods: every argument the type the native reads (see methodGate)
           checkArgs(sig, args, `${node.callee}()`, `expr.${node.callee}`)
+          chargeWork(ctx, sig, undefined, args, `expr.${node.callee}`)
           allocate(
             ctx,
             (sig.bound as AllocBound)(undefined, args, ctx),
@@ -5360,12 +5443,12 @@ function evaluateCallable(node: ExprNode, ctx: RuntimeContext): any {
         if (own(unsupportedBuiltins, node.callee)) {
           throw new Error(unsupportedBuiltins[node.callee])
         }
-        throw new Error(`Unknown function: ${node.callee}`)
+        throw new Error(`Unknown function: ${quoted(node.callee)}`)
       }
       // This is synchronous evaluation - atom calls need special handling
       // For now, throw - atom calls should be lifted to statements
       throw new Error(
-        `Atom calls in expressions not yet supported: ${node.callee}`
+        `Atom calls in expressions not yet supported: ${quoted(node.callee)}`
       )
     }
 
@@ -5387,7 +5470,9 @@ function evaluateCallable(node: ExprNode, ctx: RuntimeContext): any {
       // method, so a leaked host reference can't be used to re-enter host code.
       if (!SAFE_METHOD_NAMES.has(method)) {
         throw new Error(
-          `Security Error: method '${method}' is not callable in AsyncJS`
+          `Security Error: method '${quoted(
+            method
+          )}' is not callable in AsyncJS`
         )
       }
 
@@ -5434,9 +5519,8 @@ function evaluateCallable(node: ExprNode, ctx: RuntimeContext): any {
 
     default:
       throw new Error(
-        `Unknown expression type: ${astName(
-          (node as any).$expr,
-          'An expression type'
+        `Unknown expression type: ${quoted(
+          astName((node as any).$expr, 'An expression type')
         )}`
       )
   }
@@ -6272,7 +6356,7 @@ export function defineAtom<I extends Record<string, any>, O = any>(
           assertSafeProperty(step.result) // an atom result bound to __proto__/constructor would corrupt the scope
           if (step.resultConst && own(ctx.state, step.result)) {
             throw new Error(
-              `Cannot redeclare variable '${step.result}' as const`
+              `Cannot redeclare variable '${quoted(step.result)}' as const`
             )
           }
           // Capability-boundary membrane: the return of host code (an io atom, or any atom that is
@@ -6425,7 +6509,7 @@ export const seq = defineAtom(
       if (ctx.output !== undefined) return // Return check
       if (ctx.error) return // Monadic error - skip remaining steps
       const atom = ctx.resolver(astName(step.op, "A step's op"))
-      if (!atom) throw new Error(`Unknown Atom: ${step.op}`)
+      if (!atom) throw new Error(`Unknown Atom: ${quoted(step.op)}`)
       await atom.exec(step, ctx)
     }
   },
@@ -6822,8 +6906,8 @@ export const constSet = defineAtom(
     if (own(ctx.state, key)) {
       throw new Error(
         constAt(ctx.state, key)
-          ? `Cannot reassign const variable '${key}'`
-          : `Cannot redeclare variable '${key}' as const`
+          ? `Cannot reassign const variable '${quoted(key)}'`
+          : `Cannot redeclare variable '${quoted(key)}' as const`
       )
     }
     const cv = resolveValue(value, ctx)
@@ -6946,14 +7030,16 @@ export const callLocal = defineAtom(
     astName(name, "callLocal's name")
     const helper = ctx.helpers?.[name as string]
     if (!helper) {
-      ctx.error = new AgentError(`Unknown helper: ${name}`, 'callLocal')
+      ctx.error = new AgentError(`Unknown helper: ${quoted(name)}`, 'callLocal')
       return ctx.error
     }
 
     const depth = (ctx.callDepth ?? 0) + 1
     if (depth > MAX_CALL_DEPTH) {
       ctx.error = new AgentError(
-        `Maximum helper call depth (${MAX_CALL_DEPTH}) exceeded — likely infinite recursion in '${name}'`,
+        `Maximum helper call depth (${MAX_CALL_DEPTH}) exceeded — likely infinite recursion in '${quoted(
+          name
+        )}'`,
         'callLocal'
       )
       return ctx.error
@@ -7719,7 +7805,9 @@ function admitHeaders(
       !(ALLOWED_REQUEST_HEADERS.has(n) || extra.has(n))
     )
       throw new Error(
-        `httpFetch: the '${name}' header cannot be set by an agent (allowed: ${[
+        `httpFetch: the '${quoted(
+          name
+        )}' header cannot be set by an agent (allowed: ${[
           ...ALLOWED_REQUEST_HEADERS,
           ...extra,
         ].join(
@@ -7817,19 +7905,23 @@ export function admitFetchUrl(
     // stops applying"). Otherwise it reaches only a host's own fetch, which owns the destination
     // and resolves it against its own origin (the scheme check cannot see what it resolves to).
     if (destinationRequired)
-      throw new Error(`Invalid URL: ${url}`, { cause: e })
+      throw new Error(`Invalid URL: ${quoted(url)}`, { cause: e })
     // Only a plain path names no other destination. A NETWORK-PATH reference (`//host/x` and
     // its backslash and control-character forms) names a host but borrows the page's SCHEME,
     // which may be `file:` or an app shell's: refused on every path ("the shape is admitted
     // always"; cumulative reviews 3 and 4).
     if (!isHostlessRelative(url))
       throw new Error(
-        `Fetch blocked: '${url}' is not a plain relative path (it names a host, or contains characters a URL parser rewrites); write an absolute http(s) URL`,
+        `Fetch blocked: '${quoted(
+          url
+        )}' is not a plain relative path (it names a host, or contains characters a URL parser rewrites); write an absolute http(s) URL`,
         { cause: e }
       )
     if (allowedDomains)
       throw new Error(
-        `Fetch blocked: '${url}' is not an absolute URL, and an allowlist needs one to check`,
+        `Fetch blocked: '${quoted(
+          url
+        )}' is not an absolute URL, and an allowlist needs one to check`,
         { cause: e }
       )
     return url
@@ -7850,7 +7942,9 @@ export function admitFetchUrl(
     // opt-in now, on every path an allowlist governs.
     if (!allowPrivateNetwork && isBlockedUrl(parsed.href))
       throw new Error(
-        `Fetch blocked: '${parsed.host}' is a loopback or private address. An allowlist entry ` +
+        `Fetch blocked: '${quoted(
+          parsed.host
+        )}' is a loopback or private address. An allowlist entry ` +
           `alone does not open the private network; the host can allow it with ` +
           `allowPrivateNetwork: true in the run context (fetchPolicy.privateNetwork for Eval).`
       )
@@ -7976,7 +8070,7 @@ export const fetch = defineAtom(
     const verb = method === undefined ? undefined : String(method).toUpperCase()
     if (verb !== undefined && !admitsMethod(verb, allowedMethods))
       throw new Error(
-        `httpFetch: method '${method}' is not allowed (use ${[
+        `httpFetch: method '${quoted(method)}' is not allowed (use ${[
           ...ALLOWED_FETCH_METHODS,
         ].join(
           ', '
@@ -8280,7 +8374,9 @@ export const llmPredict = defineAtom(
       for (const k of Object.keys(resolved))
         if (!LLM_OPTION_KEYS.has(k))
           throw new AgentError(
-            `llmPredict option '${k}' is not available in AsyncJS (allowed: ${[
+            `llmPredict option '${quoted(
+              k
+            )}' is not available in AsyncJS (allowed: ${[
               ...LLM_OPTION_KEYS,
             ].join(', ')})`,
             'llmPredict'

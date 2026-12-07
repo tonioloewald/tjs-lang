@@ -423,6 +423,18 @@ declares an **allocation class**:
 `join` is in both of the last two because its result is the printed tree plus one separator per
 element, and a long separator can be the larger part.
 
+**Work that allocates nothing is charged too** (0.14.5). An allocation class prices what a call
+builds, so a call that only scans was a constant: `parseInt` of a long string ran 654 ms per fuel,
+`Date.parse` 88, `localeCompare` 22 to 29, and a sort's comparisons were free. An entry may also
+declare its **work**, in characters or elements scanned, charged at the string rate (1 fuel per
+10,000) before the call: `parseInt`, `parseFloat`, `Date.parse` and a dated method's string
+argument, a string's `includes`, `indexOf`, `startsWith`, `endsWith` and `localeCompare`, an
+array's `includes`, `indexOf`, `lastIndexOf`, `reverse`, `fill`, `copyWithin`, `shift` and
+`unshift`, a Set's `remove` and `clear`, and a sort (n·⌈log₂ n⌉ comparisons at 10 units each, plus
+the characters compared at 0.1 each, since a shared prefix makes every comparison long). The
+measured cost of these is 0.1 to 3.4 ns per unit on Node and Bun, so a unit at this rate is at
+most about 34 µs per fuel, the interpreter's own pace.
+
 A guest Set is held as an array of its items (the VM keeps its membership index). To an agent it
 behaves as a Set for `has`, `add` and `size`, and `Array.isArray(set)` is true and
 `JSON.stringify(set)` prints the items as an array.
