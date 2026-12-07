@@ -481,6 +481,10 @@ runs it enforces them, wherever it was transpiled.
 
 ## Quotas across nested runs
 
+A quota names an atom, so `quotas: { llmPredict: 3 }` caps that atom only. Three atoms reach a
+model (`llmPredict`, `llmPredictBattery` and `llmVision`), and the key `llm` caps all three
+together: `quotas: { llm: 3 }` (since 0.14.5). An atom's own quota still applies alongside it.
+
 A quota counts calls within **one run**. A sub-agent started inline (`agentRun` with an AST)
 shares its parent's run and its counter. A sub-agent served by your `agent` capability is a
 new `vm.run`, and a new run starts a fresh counter, so an agent that can reach one could

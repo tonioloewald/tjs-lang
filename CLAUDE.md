@@ -370,7 +370,7 @@ await vm.run(ast, args, {
   membraneMaxBytes: 4 * 1024 * 1024,        // cap on a value crossing the capability boundary, either direction (default 4MB)
   argsMaxBytes: 4 * 1024 * 1024,            // ceiling on run ARGUMENTS (default 4MB); fuel bounds them too (~8KB/fuel)
   maxHeapBytes: 64 * 1024 * 1024,           // ceiling on bytes held LIVE in guest scope (default 64MB)
-  quotas: { llmPredict: 3, httpFetch: 10 }, // per-atom CALL caps; absent op ⇒ unlimited
+  quotas: { llmPredict: 3, httpFetch: 10 }, // per-atom CALL caps; absent op ⇒ unlimited; `llm` caps every model op together (QUOTA_GROUPS)
   quotaUsed,                                // share one counter across nested runs (see below)
 })
 

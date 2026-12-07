@@ -6289,27 +6289,42 @@ export function defineAtom<I extends Record<string, any>, O = any>(
         // costs nothing and cannot have already made the call it was meant to prevent.
         // `ctx.quotas` is the ADMITTED table (frozen, null-prototype, built from the entries the
         // check saw), so `[op]` reads exactly what was validated — and is checked again here.
-        const admittedQuota = ctx.quotas?.[op]
-        if (admittedQuota !== undefined) {
-          const quota = checkedQuota(admittedQuota, op)
+        // The op's own quota, and its GROUP's (QUOTA_GROUPS: `llm` covers every op that reaches
+        // a model), each checked before either is counted.
+        const quotaKeys = Object.prototype.hasOwnProperty.call(QUOTA_GROUPS, op)
+          ? [op, QUOTA_GROUPS[op]]
+          : [op]
+        const counted: string[] = []
+        for (const key of quotaKeys) {
+          const admittedQuota = ctx.quotas?.[key]
+          if (admittedQuota === undefined) continue
+          const quota = checkedQuota(admittedQuota, key)
           if (!ctx.quotaUsed) ctx.quotaUsed = {}
           // Checked at the READ: the counter is shared, so it can change after admission. And
           // never below what THIS run has counted itself: a host object can only raise the
           // count (to hold a quota across nested runs), never lower it.
           if (!ctx.quotaLocal) ctx.quotaLocal = Object.create(null)
           const local = ctx.quotaLocal!
-          const used = Math.max(quotaCount(ctx.quotaUsed, op), local[op] ?? 0)
+          const used = Math.max(quotaCount(ctx.quotaUsed, key), local[key] ?? 0)
           if (used >= quota) {
             ctx.error = new AgentError(
-              `Quota exceeded for '${op}': ${quota} call${
+              `Quota exceeded for '${key}': ${quota} call${
                 quota === 1 ? '' : 's'
               } allowed`,
               op
             )
             return
           }
-          local[op] = used + 1
-          ctx.quotaUsed[op] = used + 1
+          counted.push(key)
+        }
+        for (const key of counted) {
+          const local = ctx.quotaLocal!
+          const used = Math.max(
+            quotaCount(ctx.quotaUsed!, key),
+            local[key] ?? 0
+          )
+          local[key] = used + 1
+          ctx.quotaUsed![key] = used + 1
         }
 
         // 1a. A HALTED run takes no further steps: a refusal at the capability boundary ended it
@@ -7806,6 +7821,19 @@ Security:
 
 /** Maximum agent request depth to prevent recursive loops */
 const MAX_AGENT_DEPTH = 10
+
+/**
+ * Ops that also count against a GROUP quota (0.14.4 security review L8): three ops reach the same
+ * model, so `quotas: { llmPredict: 3 }` left `llmPredictBattery` and `llmVision` uncapped.
+ * `quotas: { llm: 3 }` caps all of them together; an op's own quota still applies too.
+ */
+export const QUOTA_GROUPS: Readonly<Record<string, string>> = Object.freeze(
+  Object.assign(Object.create(null), {
+    llmPredict: 'llm',
+    llmPredictBattery: 'llm',
+    llmVision: 'llm',
+  })
+)
 
 /** Scope and call nesting between stack-unwinding awaits (see `exec`). */
 const STACK_BREAK_EVERY = 32

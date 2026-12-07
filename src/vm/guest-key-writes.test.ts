@@ -27,10 +27,10 @@ const ALLOWED: Record<string, string> = {
     'scope write; `assertSafeProperty(key)` refuses __proto__/constructor/prototype first',
   'runtime.ts › set › (target as any)[field]':
     "`field` iterates the literal tuple ['error', 'output']",
-  'runtime.ts › exec › local[op]':
-    "`op` is this atom's registered name, fixed when the HOST defined it",
-  'runtime.ts › exec › ctx.quotaUsed[op]':
-    "`op` is this atom's registered name, fixed when the HOST defined it",
+  'runtime.ts › exec › local[key]':
+    "`key` is this atom's registered name (fixed when the HOST defined it; the step reached a registered atom to get here) or its group from the frozen QUOTA_GROUPS table",
+  'runtime.ts › exec › ctx.quotaUsed![key]':
+    "`key` is this atom's registered name (fixed when the HOST defined it; the step reached a registered atom to get here) or its group from the frozen QUOTA_GROUPS table",
   'vm.ts › chooseCoreAtoms › Object.fromEntries':
     "keys are coreAtoms' own names (filtered from Object.entries(coreAtoms)); the VM's constructor, never a guest",
   'runtime.ts › recordVmEvent › Object.fromEntries':
