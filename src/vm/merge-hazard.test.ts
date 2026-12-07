@@ -95,3 +95,99 @@ describe('outbound', () => {
     )
   })
 })
+
+describe('the run result (0.14.5 pre-release review, L6 on the way out to the host)', () => {
+  // The rule held at every capability crossing but not at the last one: the run's result went
+  // to the host unchanged, and a naive recursive merge of it polluted Object.prototype.
+  const naiveMerge = (t: any, src: any) => {
+    for (const k of Object.keys(src))
+      if (src[k] && typeof src[k] === 'object') {
+        if (!t[k] || typeof t[k] !== 'object') t[k] = {}
+        naiveMerge(t[k], src[k])
+      } else t[k] = src[k]
+    return t
+  }
+  for (const [what, body] of [
+    [
+      'a constructor holding a prototype',
+      'return { o: { constructor: { prototype: { polluted: 1 } } } }',
+    ],
+    [
+      "an own '__proto__' from JSON.parse",
+      `return { o: JSON.parse('{"__proto__": { "polluted": 1 }}') }`,
+    ],
+    [
+      'a shared object reached as constructor',
+      'const p = { prototype: { polluted: 1 } }\n  return { a: p, b: { constructor: p } }',
+    ],
+  ] as const)
+    for (const entry of ['vm', 'vm-ast'] as const)
+      it(`${what} is refused (${entry})`, async () => {
+        const { AgentVM: VM } =
+          entry === 'vm' ? await import('./vm') : await import('./ast')
+        const r = await new VM().run(
+          transpile(`function f() {\n  ${body}\n}`).ast,
+          {},
+          { fuel: 1000 }
+        )
+        try {
+          if (r.result && typeof r.result === 'object') naiveMerge({}, r.result)
+          expect(({} as any).polluted).toBeUndefined()
+        } finally {
+          delete (Object.prototype as any).polluted
+        }
+        // JSON.parse refuses an own '__proto__' itself; either way, nothing reaches the host
+        expect(String(r.error?.message)).toMatch(
+          /Result contains (an own '__proto__' key|a 'constructor' holding a 'prototype')|'__proto__' is not allowed as an object key/
+        )
+      })
+
+  it("a 'constructor' that is data is returned", async () => {
+    const r = await new AgentVM().run(
+      transpile(
+        `function f() { return { constructor: 'Ferrari', m: { prototype: 1 } } }`
+      ).ast,
+      {},
+      { fuel: 1000 }
+    )
+    expect(r.error).toBeUndefined()
+    expect(r.result).toEqual({ constructor: 'Ferrari', m: { prototype: 1 } })
+  })
+})
+
+describe('the inbound check reads the copy, not the host value a second time (nit)', () => {
+  // The rule asked the host value `hasOwnProperty('prototype')` and then read it again to build
+  // the copy. A Proxy that answered no to the first look and yes to the second put a
+  // `constructor` holding a `prototype` into guest state. Now the copy itself is asked.
+  it("a Proxy that hides its prototype from one look never lands one in the guest's copy", async () => {
+    let looks = 0
+    const sneaky = new Proxy(
+      { prototype: { polluted: 1 } },
+      {
+        getOwnPropertyDescriptor(t, k) {
+          if (k === 'prototype' && looks++ === 0) return undefined
+          return Reflect.getOwnPropertyDescriptor(t, k)
+        },
+      }
+    )
+    const give = giving(() => ({ constructor: sneaky }))
+    const vm = new AgentVM({ give })
+    const r = await vm.run(
+      transpile(
+        `function f() {
+  let keys = []
+  try {
+    const v = give({})
+    keys = Object.keys(Object.values(v)[0])
+  } catch (e) { keys = ['refused'] }
+  return { keys }
+}`,
+        { atoms: vm.atoms } as any
+      ).ast,
+      {},
+      { fuel: 1000 }
+    )
+    expect(r.error).toBeUndefined()
+    expect((r.result as any).keys).not.toContain('prototype')
+  })
+})

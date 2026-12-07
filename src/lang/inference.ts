@@ -811,6 +811,17 @@ function unionsFromLogical(node: any): any {
  * review L1). The caller names the function.
  */
 export function parseReturnType(typeExpr: string): TypeDescriptor {
+  // A bare type name, and `name[]` of one, resolve BEFORE parsing: `void` is a JavaScript
+  // operator, so it does not parse as an expression, and `string[]` is not an expression at all.
+  // 0.14.5 started refusing an unreadable declared result (0.14.4 ignored it, so it checked
+  // nothing), and refused these two with "Unexpected token" (0.14.5 pre-release review, L1).
+  const named = /^\s*([A-Za-z_$][\w$]*)((?:\[\])*)\s*$/.exec(typeExpr)
+  if (named && Object.hasOwn(TS_TYPE_NAMES, named[1])) {
+    let t: TypeDescriptor = TS_TYPE_NAMES[named[1]]
+    for (let i = 0; i < named[2].length / 2; i++)
+      t = { kind: 'array', items: t }
+    return t
+  }
   // Simple approach: parse as expression and infer type
   let ast: any
   try {
@@ -827,7 +838,8 @@ export function parseReturnType(typeExpr: string): TypeDescriptor {
         e instanceof RangeError
           ? 'nested too deeply'
           : String((e as Error)?.message ?? e).slice(0, 80)
-      })`,
+      }). A declared result is an example value: write { items: [''] } for a list of strings, ` +
+        `not { items: string[] }`,
       { cause: e }
     )
   }

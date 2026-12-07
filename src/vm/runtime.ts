@@ -683,6 +683,11 @@ export interface RunResult {
   result: any
   error?: AgentError
   fuelUsed: number
+  /**
+   * The step log, when `trace: true`. Guest data, NOT checked like `result`: its values are the
+   * guest's own (shared, not copied), with no tree-size or merge-hazard check. Serialize it with
+   * a limit and never merge it into host objects.
+   */
   trace?: TraceEvent[]
   warnings?: string[] // Non-fatal warnings emitted during execution
 }
@@ -963,6 +968,13 @@ export function membraneValue(
       if (copies.has(v)) {
         bytes += 8
         if (bytes > maxBytes) return overBudget(maxBytes, bytes)
+        if (constructorHazard(slot.key, copies.get(v)))
+          return {
+            ok: false,
+            kind: 'limit',
+            walked: bytes,
+            reason: `capability return contains an object with ${CONSTRUCTOR_HAZARD}`,
+          }
         put(slot, copies.get(v))
         continue
       }
@@ -993,6 +1005,13 @@ export function membraneValue(
         )
         if (!own.ok) return own
         bytes = own.bytes
+        if (constructorHazard(slot.key, own.copy))
+          return {
+            ok: false,
+            kind: 'limit',
+            walked: bytes,
+            reason: `capability return contains an object with ${CONSTRUCTOR_HAZARD}`,
+          }
         put(slot, own.copy)
         continue
       }
@@ -1011,8 +1030,8 @@ export function membraneValue(
       // value naively (`Object.assign({}, v)`) has its target's prototype replaced. No guest object
       // may hold one (`setGuestKey`), so none crosses either way (#4099). JSON can express it, so
       // inbound it is the world's doing: 'limit', catchable. Outbound, every refusal ends the run.
-      for (const [key, child] of own.entries) {
-        const hazard = mergeHazard(key, child)
+      for (const [key] of own.entries) {
+        const hazard = mergeHazard(key)
         if (hazard)
           return {
             ok: false,
@@ -1047,6 +1066,14 @@ export function membraneValue(
         }
       }
       for (let q = queued.length - 1; q >= 0; q--) stack.push(queued[q])
+      // the copy now holds every own key (an object child as a placeholder): ask IT
+      if (constructorHazard(slot.key, copy))
+        return {
+          ok: false,
+          kind: 'limit',
+          walked: bytes,
+          reason: `capability return contains an object with ${CONSTRUCTOR_HAZARD}`,
+        }
       put(slot, copy)
     }
   } catch (e) {
@@ -1293,17 +1320,30 @@ function overBudget(
  * review L6). The array branch checked neither (L4: an array's own `__proto__` crossed). A
  * `constructor` that is data (`"constructor": "Ferrari"`) crosses as before.
  */
-function mergeHazard(key: string, value: unknown): string | undefined {
-  if (key === '__proto__')
-    return `an own '__proto__' key, which would replace the prototype of anything it is merged into`
-  if (
+function mergeHazard(key: string): string | undefined {
+  return key === '__proto__'
+    ? `an own '__proto__' key, which would replace the prototype of anything it is merged into`
+    : undefined
+}
+
+const CONSTRUCTOR_HAZARD = `a 'constructor' holding a 'prototype', which a naive merge follows to Object.prototype`
+
+/**
+ * Whether a value reached under the key `constructor` holds an own `prototype`. Asked of the
+ * walk's own COPY, never the host value: a second read of a host Proxy can answer differently
+ * from the read the copy was built from (0.14.5 pre-release review, nit).
+ * @internal
+ */
+export function constructorHazard(
+  key: string | number,
+  copy: unknown
+): boolean {
+  return (
     key === 'constructor' &&
-    value !== null &&
-    typeof value === 'object' &&
-    Object.prototype.hasOwnProperty.call(value, 'prototype')
+    copy !== null &&
+    typeof copy === 'object' &&
+    Object.prototype.hasOwnProperty.call(copy, 'prototype')
   )
-    return `a 'constructor' holding a 'prototype', which a naive merge follows to Object.prototype`
-  return undefined
 }
 
 function readArrayData(
@@ -1412,7 +1452,7 @@ function readArrayData(
     if (asIndex < 0) bytes += k.length * 2 + 8
     else indexCount++
     const value = d ? d.value : undefined
-    const hazard = asIndex < 0 ? mergeHazard(k, value) : undefined
+    const hazard = asIndex < 0 ? mergeHazard(k) : undefined
     if (hazard)
       return {
         ok: false,

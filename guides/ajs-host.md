@@ -641,6 +641,12 @@ what a step and everything inside it cost; in the host example above, the model 
 100 of the 105.6. Store the trace beside the AST and the arguments and you can show what an
 agent did, step by step, after the fact.
 
+A trace is for debugging and audit, and it is not checked the way the result is. Its values
+are the agent's own values, shared rather than copied, and the result's limits (its size once
+shared values are expanded, keys that would poison a merge) do not apply to it. Turn it on for
+code you are inspecting, and treat what it holds as guest data: serialize it with a size limit,
+and never merge it into your own objects.
+
 ## Where to run it
 
 The VM runs in any JavaScript environment, browser or server, and the same AST behaves the

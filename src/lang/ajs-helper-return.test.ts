@@ -117,3 +117,21 @@ function f() { const r = h(1)
     ).toThrow(/Helper h's declared result: the example could not be read/)
   })
 })
+
+describe('a type name is a readable declared result (0.14.5 pre-release review, L1 collateral)', () => {
+  // The L1 fix refused every unreadable result, and `void` (a JavaScript operator, so not an
+  // expression) was refused with "Unexpected token". 0.14.4 accepted it.
+  it('`: void` on the agent and on a helper is unconstrained, as before', async () => {
+    const { ast } = transpile(`function h(x: 0): void { return { v: x } }
+function f(): void { const r = h(1)
+ return { r } }`)
+    const r = await new AgentVM().run(ast, {})
+    expect(r.error).toBeUndefined()
+    expect(r.result).toEqual({ r: { v: 1 } })
+  })
+  it('an example that still cannot be read says how to write it', () => {
+    expect(() =>
+      transpile(`function f(): { items: string[] } { return { items: [] } }`)
+    ).toThrow(/write \{ items: \[''\] \} for a list of strings/)
+  })
+})

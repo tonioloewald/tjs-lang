@@ -1,5 +1,6 @@
 import {
   countPaths,
+  constructorHazard,
   type Atom,
   type RunResult,
   type RuntimeContext,
@@ -109,7 +110,7 @@ const MAX_VALIDATION_STEPS = 100_000_000
  * a structured clone keeps the reference), so only shared references multiply its work.
  * Linear in the distinct values: each object's tree size is computed once and reused.
  */
-function treeSize(value: unknown, limit: number): number {
+function treeSize(value: unknown, limit: number): number | string {
   if (value === null || typeof value !== 'object') return 1
   const size = new Map<object, number>()
   const onPath = new Set<object>()
@@ -131,6 +132,17 @@ function treeSize(value: unknown, limit: number): number {
     if (size.has(v)) continue
     onPath.add(v)
     stack.push([v, true])
+    // The merge-hazard rule the membrane applies inbound, applied to what goes OUT to the host
+    // (0.14.5 pre-release review, L6): `JSON.parse` gives a guest an own `__proto__`, and an
+    // object literal a `constructor` holding a `prototype`; a host that merges the result
+    // naively has Object.prototype polluted. Guest data is plain: reading it runs no host code.
+    if (!Array.isArray(v))
+      for (const [k, x] of Object.entries(v)) {
+        if (k === '__proto__')
+          return `an own '__proto__' key, which would replace the prototype of anything it is merged into`
+        if (constructorHazard(k, x))
+          return `a 'constructor' holding a 'prototype', which a naive merge follows to Object.prototype`
+      }
     for (const x of Object.values(v))
       if (
         x !== null &&
@@ -833,7 +845,11 @@ export class AgentVM<M extends Record<string, Atom<any, any>>> {
       const limit = Math.floor(
         (ctx.maxHeapBytes ?? 64 * 1024 * 1024) / 8 // admission always sets it
       )
-      if (treeSize(ctx.output, limit) > limit) {
+      const size = treeSize(ctx.output, limit)
+      if (typeof size === 'string') {
+        ctx.error = new AgentError(`Result contains ${size}`, 'vm.run')
+        ctx.output = ctx.error
+      } else if (size > limit) {
         ctx.error = new AgentError(
           `Result too large as a tree: over ${limit} values once shared values are expanded`,
           'vm.run'

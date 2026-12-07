@@ -38,8 +38,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `bytes`.
 - **In-VM sub-agents nest at most ten deep** (`agentRun` with an AST or a `proc_` token), like
   `runCode`.
-- **AJS refuses a parameter pattern nested more than 64 deep**, and **a declared result too deep
-  to read** (it used to become `any`).
+- **AJS refuses a parameter pattern nested more than 64 deep**, and **a declared result it cannot
+  read** (it used to become `any`, so it checked nothing): too deep, or not an example, as in
+  `{ items: string[] }`, which is written `{ items: [''] }`. A bare type name (`: void`,
+  `: string`) still reads.
 - **A `u`-mode regex accepts exactly what JavaScript accepts**: `\a`, an incomplete `\x` or
   `\u`, `\c` without a letter, a lone `{` or `}`, and `[\d-a]` are refused with `u`. Without `u`
   nothing changes.
@@ -145,7 +147,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Lows** (L1 to L12): a declared result too deep to read failed open; guest transpiles were
   priced per character at the string rate; `u`-mode regexes accepted forms JavaScript rejects and
   read an escaped surrogate pair as two units (a negated class let 😀 through); an array's own
-  `__proto__`, and `constructor` holding a `prototype`, crossed the membrane; an array's
+  `__proto__`, and `constructor` holding a `prototype`, crossed the membrane and could be the
+  run's result (both are refused there too, and the inbound check now asks the copy, so a Proxy
+  cannot answer two looks differently); an array's
   `toLocaleString` was bounded twelve times low; the private-network guard missed CGNAT, the OCI
   and Alibaba metadata addresses, NAT64, 6to4, Teredo and `metadata`; quotas could not cap the
   three model ops together (`quotas: { llm: n }` now does); measuring walks read every descriptor
