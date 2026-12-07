@@ -3149,8 +3149,11 @@ const GLOBAL_SIGS: Record<string, Sig> = {
     // admits the schema (after example conversion, what the library validates), charges the
     // validation (schema nodes × data nodes), and bounds the filtered copy (a tree)
     bound: (_r, a, ctx) => {
-      const nodes = admitGuestSchema(convertExampleToSchema(a[1]), 'filter')
-      chargeValidation(ctx, nodes, a[0], 'filter')
+      const shape = admitGuestSchemaShape(
+        convertExampleToSchema(a[1]),
+        'filter'
+      )
+      chargeValidation(ctx, shape, a[0], 'filter')
       return 2 * treeBytes(ctx, a[0]).bytes + 64
     },
   },
@@ -3411,9 +3414,17 @@ const LIBRARY_PATTERNS = new Set<string>(
  * in `regex-doors.test.ts` and exercised in `regex-doors-behaviour.test.ts`.
  */
 export function admitGuestSchema(schema: unknown, op = 'Schema'): number {
-  const walk: SchemaWalk = { nodes: 0, trail: [], op }
+  return admitGuestSchemaShape(schema, op).nodes
+}
+
+/** {@link admitGuestSchema}, answering the schema's depth too (for {@link chargeValidation}). */
+export function admitGuestSchemaShape(
+  schema: unknown,
+  op = 'Schema'
+): SchemaShape {
+  const walk: SchemaWalk = { nodes: 0, depth: 0, trail: [], op }
   admitSchemaNode(walk, isBuilder(schema) ? (schema as any).schema : schema, 0)
-  return walk.nodes
+  return { nodes: walk.nodes, depth: walk.depth }
 }
 
 /** The JSON-Schema type names a guest schema may use. */
@@ -3434,8 +3445,16 @@ const GUEST_SCHEMA_MAX_DEPTH = 64
  * when something is refused — rc.2 fourteenth re-review M4). */
 interface SchemaWalk {
   nodes: number
+  /** the deepest node: validation descends at most one data level per schema level */
+  depth: number
   trail: string[]
   op: string
+}
+
+/** A guest schema's size and depth, what its validation's work is bounded by. */
+export interface SchemaShape {
+  nodes: number
+  depth: number
 }
 
 function refuseSchema(w: SchemaWalk, why: string): never {
@@ -3448,6 +3467,7 @@ function refuseSchema(w: SchemaWalk, why: string): never {
 }
 
 function countSchemaNode(w: SchemaWalk, depth: number): void {
+  if (depth > w.depth) w.depth = depth
   if (++w.nodes > GUEST_SCHEMA_MAX_NODES)
     refuseSchema(w, `more than ${GUEST_SCHEMA_MAX_NODES} nodes`)
   if (depth > GUEST_SCHEMA_MAX_DEPTH)
@@ -3816,18 +3836,65 @@ export const VALIDATION_FUEL_PER_STEP = 0.002
  * an `anyOf` of 3,300 branches against a 97×97 array ran 630ms for 63 fuel when charged as a
  * sum (rc.2 fourteenth re-review M3). The data's own walk is metered by `treeBytes`.
  */
+/**
+ * Nodes in data as VALIDATION visits them: per occurrence, so a shared object is counted at
+ * every path that reaches it (a WeakSet-deduped count let DAG-shaped arguments validate for
+ * 1.7s on 0.25 fuel — fifteenth re-review M3). Stops at `limit`: past it the answer is only
+ * "more than the run can afford", and counting further would be the unbounded work itself.
+ */
+export function countPaths(
+  value: unknown,
+  limit: number,
+  // Data levels below the root to count. A validator descends one data level per schema level,
+  // so a validation's paths stop at the schema's depth (plus one: the deepest level's keys are
+  // enumerated); past it, even a cycle is not walked.
+  maxDepth = Infinity
+): number {
+  let n = 0
+  const stack: Array<[unknown, number]> = [[value, 0]]
+  while (stack.length) {
+    const [v, d] = stack.pop()!
+    if (++n > limit) return n
+    if (d < maxDepth && v && typeof v === 'object')
+      for (const x of Object.values(v)) stack.push([x, d + 1])
+  }
+  return n
+}
+
 function chargeValidation(
   ctx: RuntimeContext,
-  schemaNodes: number,
+  shape: SchemaShape,
   data: unknown,
   op: string
 ): void {
   if (!ctx.fuel) return
-  const dataNodes = Math.max(1, treeBytes(ctx, data).nodes)
-  if (
-    (ctx.fuel.current -= schemaNodes * dataNodes * VALIDATION_FUEL_PER_STEP) <=
-    0
+  const schemaNodes = shape.nodes
+  // Data nodes as the validator visits them: PER PATH (`countPaths`). This counted
+  // `treeBytes(...).nodes`, a walk that stops at the heap headroom, so a shared-reference value
+  // validated 2^k paths for the few nodes walked before it stopped: 10.8 s for 83 fuel (0.14.4
+  // security review). The count stops at what the remaining fuel affords, so it never walks
+  // more than it charges; and at the heap's worth of slots, the most a plain tree held in this
+  // run can have, so `fuel: Infinity` does not make a shared value's expansion free.
+  const perPath = Math.max(1, schemaNodes) * VALIDATION_FUEL_PER_STEP
+  const ceiling = Math.floor((ctx.maxHeapBytes ?? MAX_HEAP_BYTES) / 8)
+  const affordable = Math.min(
+    ceiling,
+    Math.floor(Math.max(0, ctx.fuel.current) / perPath)
   )
+  const paths = countPaths(data, affordable, shape.depth + 1)
+  if (paths > affordable) {
+    if (affordable < ceiling) {
+      // it needs more than all the fuel left; a caught refusal must not walk again for free
+      ctx.fuel.current = 0
+      throw new AgentError('Out of Fuel', op)
+    }
+    ctx.fuel.current -= ceiling * VALIDATION_FUEL_PER_STEP // the count's own walk
+    throw new AgentError(
+      `Too large to validate: over ${ceiling} values once shared values are expanded`,
+      op
+    )
+  }
+  if ((ctx.fuel.current -= paths * perPath) <= 0)
     throw new AgentError('Out of Fuel', op)
 }
 
@@ -3836,10 +3903,10 @@ function chargeValidation(
 function admittedSchema(
   x: unknown,
   op: string
-): { schema: any; nodes: number } {
+): { schema: any; nodes: number; shape: SchemaShape } {
   const converted = convertExampleToSchema(x)
-  const nodes = admitGuestSchema(converted, op)
-  return { schema: structuredClone(converted), nodes }
+  const shape = admitGuestSchemaShape(converted, op)
+  return { schema: structuredClone(converted), nodes: shape.nodes, shape }
 }
 
 /** The guest Schema namespace's methods: arguments admitted, results plain JSON built only from
@@ -3940,8 +4007,8 @@ function vmSchemaMethod(
         },
       }
     case 'isValid': {
-      const { schema, nodes } = admittedSchema(args[1], op)
-      chargeValidation(ctx, nodes, args[0], op)
+      const { schema, shape } = admittedSchema(args[1], op)
+      chargeValidation(ctx, shape, args[0], op)
       return validate(args[0], schema)
     }
   }
@@ -6376,8 +6443,8 @@ export const ret = defineAtom(
       // If schema has nested structure, filter to strip extra properties
       // This makes return types act as projections
       if (step.filter !== false) {
-        const nodes = admitGuestSchema(step.schema, 'return')
-        chargeValidation(ctx, nodes, res, 'return')
+        const shape = admitGuestSchemaShape(step.schema, 'return')
+        chargeValidation(ctx, shape, res, 'return')
         const filterResult = schemaFilter(res, step.schema)
         if (!(filterResult instanceof Error)) {
           res = filterResult
@@ -8836,8 +8903,8 @@ function holdToContract(
   which: 'input' | 'result'
 ): void {
   if (schema === undefined) return
-  const nodes = admitGuestSchema(schema, 'agentRun')
-  chargeValidation(ctx, nodes, value, 'agentRun')
+  const shape = admitGuestSchemaShape(schema, 'agentRun')
+  chargeValidation(ctx, shape, value, 'agentRun')
   if (!validate(value, schema as any))
     throw new AgentError(
       which === 'input'

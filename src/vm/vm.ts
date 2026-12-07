@@ -1,4 +1,5 @@
 import {
+  countPaths,
   type Atom,
   type RunResult,
   type RuntimeContext,
@@ -100,24 +101,6 @@ const MAX_VALIDATION_PATHS = 1_000_000
  * step, so this ceiling is ~0.6s of worst-case work.
  */
 const MAX_VALIDATION_STEPS = 100_000_000
-
-/**
- * Nodes in data as VALIDATION visits them: per occurrence, so a shared object is counted at
- * every path that reaches it (a WeakSet-deduped count let DAG-shaped arguments validate for
- * 1.7s on 0.25 fuel — fifteenth re-review M3). Stops at `limit`: past it the answer is only
- * "more than the run can afford", and counting further would be the unbounded work itself.
- */
-function countPaths(value: unknown, limit: number): number {
-  let n = 0
-  const stack = [value]
-  while (stack.length) {
-    const v = stack.pop()
-    if (++n > limit) return n
-    if (v && typeof v === 'object')
-      for (const x of Object.values(v)) stack.push(x)
-  }
-  return n
-}
 
 /**
  * How many values `value` holds as a TREE (a shared object counted once per place it appears,
