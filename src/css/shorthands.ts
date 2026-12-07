@@ -43,8 +43,12 @@ function isAnimName(t) {
 // banned in predicates, so this is one .match with a FLAT (ReDoS-clean) regex —
 // note a paren-aware comma *splitter* would be a nested quantifier the verifier
 // rejects, so we tokenize instead and guard empty layers separately.
+// A function token's argument stops at the next paren of EITHER kind: with [^)]* every match
+// attempt on 'a( a( a( ...' (no closing paren) scanned to the end of the string, quadratic, and
+// 11 KB exhausted the predicate's fuel (0.14.4 security review L10). A nested-paren token was not
+// a valid shorthand token either way.
 function cssTokens(v) {
-  return typeof v === 'string' ? v.match(/[a-z-]+\\([^)]*\\)|[^\\s,]+/gi) : null
+  return typeof v === 'string' ? v.match(/[a-z-]+\\([^()]*\\)|[^\\s,]+/gi) : null
 }
 // Reject leading/trailing/double commas (empty layers). Flat, ReDoS-clean.
 function hasEmptyLayer(v) {

@@ -267,3 +267,25 @@ describe('the generated name set', () => {
     expect(rebuilt.replace(split, '')).toBe(committed.replace(split, ''))
   })
 })
+
+describe('the CSS validators are total on untrusted input (0.14.4 security review L10)', () => {
+  // The shorthand tokenizer was quadratic on 'a( a( a( ...' (11 KB exhausted the predicate's
+  // fuel in 0.45 s), and an exhausted validator THREW instead of answering.
+  const { isAnimation, isTransition, isColor } = require('./index')
+  it('a long unclosed-paren value is judged quickly', () => {
+    const t = performance.now()
+    expect(isAnimation('a( '.repeat(3700))).toBe(false)
+    expect(isTransition('a( '.repeat(3700))).toBe(false)
+    expect(performance.now() - t).toBeLessThan(300)
+  })
+  it('a value too large to judge answers false, never throws', () => {
+    expect(isAnimation('fade '.repeat(200_000))).toBe(false)
+    expect(isColor('rgb(' + '1,'.repeat(500_000))).toBe(false)
+  })
+  it('ordinary values are unchanged', () => {
+    expect(isAnimation('spin 1s steps(4, end) infinite')).toBe(true)
+    expect(
+      isTransition('opacity 200ms cubic-bezier(0.1, 0.7, 1.0, 0.1), color 1s')
+    ).toBe(true)
+  })
+})

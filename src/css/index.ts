@@ -14,12 +14,48 @@
  */
 import { brandPredicate } from '../types/predicate-brand'
 import {
-  compilePredicate,
+  compilePredicate as compileVerified,
   verifyPredicate,
   suggest,
+  PredicateFuelExhausted,
   type PredicateVerifyResult,
   type Suggestion,
 } from '../lang/predicate'
+
+/**
+ * Compile a cluster whose every entry is TOTAL: a value too large to judge within the
+ * predicate's fuel is not a valid CSS value, so it answers `false` instead of throwing
+ * `PredicateFuelExhausted` (0.14.4 security review L10: a megabyte of animation layers threw,
+ * against "safe to run on untrusted input"). Any other error still propagates.
+ */
+function compilePredicate(
+  source: string,
+  entries: string[]
+): Record<string, (v: unknown) => boolean> {
+  const compiled = compileVerified(source, entries) as Record<
+    string,
+    (v: unknown) => boolean
+  >
+  const total: Record<string, (v: unknown) => boolean> = {}
+  for (const name of entries) {
+    const fn = compiled[name]
+    // every argument passes through (`isStyleValueFor` takes two)
+    total[name] = (...args: unknown[]) => {
+      try {
+        return (fn as (...a: unknown[]) => boolean)(...args)
+      } catch (e) {
+        // by name too: the class can be another bundle's copy of it
+        if (
+          e instanceof PredicateFuelExhausted ||
+          (e as Error)?.name === 'PredicateFuelExhausted'
+        )
+          return false
+        throw e
+      }
+    }
+  }
+  return total
+}
 import { CSS_COLOR_SOURCE, CSS_COLOR_ENTRIES } from './predicates'
 import { CSS_DIMENSION_SOURCE, CSS_DIMENSION_ENTRIES } from './dimensions'
 import { CSS_STYLE_SOURCE, CSS_STYLE_ENTRIES } from './style'
