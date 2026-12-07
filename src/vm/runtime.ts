@@ -534,6 +534,7 @@ export interface RuntimeContext {
    * `inputsResolvedContext`): `resolveValue` is the identity there. */
   inputsResolved?: boolean
   runCodeDepth?: number // Track nested runCode calls to prevent infinite recursion
+  agentDepth?: number // Sub-agents (agentRun's in-VM routes) this run is nested in
   localCall?: boolean // Inside a callLocal helper body — return may be a non-object scalar
   helpers?: Record<string, { steps: any[]; paramNames: string[] }> // Local helper bodies, called by name
   callDepth?: number // Helper call nesting depth — guards against host-stack overflow on deep recursion
@@ -7477,6 +7478,22 @@ Security:
 /** Maximum agent request depth to prevent recursive loops */
 const MAX_AGENT_DEPTH = 10
 
+/**
+ * Enter one level of an in-VM sub-agent (agentRun's token and inline routes), refused past
+ * MAX_AGENT_DEPTH. Every level holds a context, a scope and host stack the heap measurement does
+ * not see (about 60 KB), and only the HTTP route counted levels: a guest that passed its own AST
+ * to agentRun recursed until fuel ran out, 800 MB of host memory under a 4 MB heap ceiling
+ * (0.14.4 security review M3). runCode has the same limit (MAX_RUNCODE_DEPTH).
+ */
+function subAgentDepth(ctx: RuntimeContext): number {
+  const depth = (ctx.agentDepth ?? 0) + 1
+  if (depth > MAX_AGENT_DEPTH)
+    throw new Error(
+      `Sub-agent nesting limit exceeded (max ${MAX_AGENT_DEPTH}): an agent run inside another agent run, ${MAX_AGENT_DEPTH} deep`
+    )
+  return depth
+}
+
 /** Header name for tracking agent request depth */
 const AGENT_DEPTH_HEADER = 'X-Agent-Depth'
 
@@ -8213,8 +8230,10 @@ export const agentRun = defineAtom(
 
       // Execute the AST using the seq atom (recursive execution)
       // Create a child context with the input as args
+      const agentDepth = subAgentDepth(ctx)
       const childCtx: RuntimeContext = {
         ...ctx,
+        agentDepth,
         args: resolvedInput,
         state: newScopeState(ctx),
         consts: new Set(),
@@ -8265,8 +8284,10 @@ export const agentRun = defineAtom(
     // Check if resolvedId is an AST object (has 'op' property)
     if (resolvedId && typeof resolvedId === 'object' && 'op' in resolvedId) {
       // Execute the AST directly
+      const agentDepth = subAgentDepth(ctx)
       const childCtx: RuntimeContext = {
         ...ctx,
+        agentDepth,
         args: resolvedInput,
         state: newScopeState(ctx),
         consts: new Set(),
