@@ -18,6 +18,7 @@ var RUN_OPTION_KINDS = {
   membraneMaxBytes: "budget",
   maxHeapBytes: "budget",
   maxSourceBytes: "budget",
+  maxDepth: "budget",
   costOverrides: "budgetTable",
   timeoutOverrides: "budgetTable",
   quotas: "budgetTable",
@@ -61,6 +62,8 @@ function admitRunOptions(options) {
     if (kind === "budget") {
       if (!isBudget(v))
         return `Invalid run option ${name}: ${describe(v)} — it must be a non-negative number`;
+      if (name === "maxDepth" && !(v === Infinity || Number.isInteger(v) && v >= 1))
+        return `Invalid run option maxDepth: ${describe(v)} — it must be a whole number of levels, at least 1 (or Infinity)`;
       out[name] = v;
       continue;
     }
@@ -6567,13 +6570,21 @@ function unionsFromLogical(node) {
   return out;
 }
 function parseReturnType(typeExpr) {
+  const named = /^\s*([A-Za-z_$][\w$]*)((?:\[\])*)\s*$/.exec(typeExpr);
+  if (named && Object.hasOwn(TS_TYPE_NAMES, named[1])) {
+    let t = { ...TS_TYPE_NAMES[named[1]] };
+    for (let i = 0;i < named[2].length / 2; i++)
+      t = { kind: "array", items: t };
+    return t;
+  }
+  let ast;
   try {
-    const ast = parseExpressionAt(typeExpr, 0, {
+    ast = parseExpressionAt(typeExpr, 0, {
       ecmaVersion: 2022
     });
     return inferTypeFromValue(unionsFromLogical(ast));
-  } catch {
-    return { kind: "any" };
+  } catch (e) {
+    throw new Error(`the example could not be read (${e instanceof RangeError ? "nested too deeply" : String(e?.message ?? e).slice(0, 80)}). A declared result is an example value: write { items: [''] } for a list of strings, ` + `not { items: string[] }`, { cause: e });
   }
 }
 function refuseNonNegativeDecimal(raw, loc) {
@@ -6831,8 +6842,11 @@ function parseQuantifier(st, atom) {
     [min, max] = [0, 1];
   else if (c === "{") {
     const m = /^\{(\d+)(,(\d*))?\}/.exec(ahead(st, st.i, 64));
-    if (!m)
+    if (!m) {
+      if (st.flags.unicode)
+        throw new RegexError(`Incomplete quantifier in /${st.src}/`);
       return atom;
+    }
     min = Number(m[1]);
     max = m[2] === undefined ? min : m[3] === "" ? Infinity : Number(m[3]);
     if (min > MAX_REGEX_COUNT || max !== Infinity && max > MAX_REGEX_COUNT)
@@ -6873,6 +6887,8 @@ function parseAtom(st) {
     throw new RegexError(`Nothing to repeat in /${st.src}/`);
   if (c === ")" || c === "]" && st.flags.unicode)
     throw new RegexError(`Unmatched '${c}' in /${st.src}/`);
+  if ((c === "{" || c === "}") && st.flags.unicode)
+    throw new RegexError(`Lone quantifier brackets in /${st.src}/`);
   st.i++;
   const cp = st.flags.unicode ? codePointAt(st, st.i - 1) : c.charCodeAt(0);
   return charNode(st, [[cp, cp]]);
@@ -6891,7 +6907,7 @@ function parseGroup(st) {
     if (next === ":")
       st.i += 2;
     else if (next === "<" && st.src[st.i + 2] !== "=" && st.src[st.i + 2] !== "!") {
-      const m = /^\?<([A-Za-z_$][\w$]*)>/.exec(ahead(st, st.i, 260));
+      const m = /^\?<([A-Za-z_$][\w$]*)>/.exec(ahead(st, st.i, GROUP_NAME_MAX + 3));
       if (!m)
         throw new RegexError(`Invalid group name in /${st.src}/`);
       if (m[1] === "__proto__")
@@ -6934,6 +6950,8 @@ function classEscape(c, flags) {
   }
   return null;
 }
+var GROUP_NAME_MAX = 257;
+var U_IDENTITY_ESCAPES = new Set("^$\\.*+?()[]{}|/".split(""));
 function charEscape(st, inClass) {
   const c = st.src[st.i];
   st.i++;
@@ -6958,8 +6976,11 @@ function charEscape(st, inClass) {
       break;
     case "x": {
       const m = /^[0-9a-fA-F]{2}/.exec(ahead(st, st.i, 2));
-      if (!m)
+      if (!m) {
+        if (st.flags.unicode)
+          throw new RegexError(`Invalid escape \\x in /${st.src}/`);
         return 120;
+      }
       st.i += 2;
       return parseInt(m[0], 16);
     }
@@ -6972,10 +6993,21 @@ function charEscape(st, inClass) {
         return parseInt(m[1], 16);
       }
       const m = /^[0-9a-fA-F]{4}/.exec(ahead(st, st.i, 4));
-      if (!m)
+      if (!m) {
+        if (st.flags.unicode)
+          throw new RegexError(`Invalid unicode escape in /${st.src}/`);
         return 117;
+      }
       st.i += 4;
-      return parseInt(m[0], 16);
+      const unit = parseInt(m[0], 16);
+      if (st.flags.unicode && unit >= 55296 && unit <= 56319) {
+        const low = /^\\u([dD][c-fC-F][0-9a-fA-F]{2})/.exec(ahead(st, st.i, 6));
+        if (low) {
+          st.i += 6;
+          return 65536 + (unit - 55296 << 10) + (parseInt(low[1], 16) - 56320);
+        }
+      }
+      return unit;
     }
     case "c": {
       const l = st.src.charCodeAt(st.i);
@@ -6983,6 +7015,8 @@ function charEscape(st, inClass) {
         st.i++;
         return l % 32;
       }
+      if (st.flags.unicode)
+        throw new RegexError(`Invalid escape \\c in /${st.src}/`);
       st.i--;
       return 92;
     }
@@ -6995,6 +7029,8 @@ function charEscape(st, inClass) {
     throw new RegexError(`Backreferences are not supported in AsyncJS regexes (/${st.src}/)`);
   if (c === undefined)
     throw new RegexError(`\\ at end of /${st.src}/`);
+  if (st.flags.unicode && !U_IDENTITY_ESCAPES.has(c) && !(inClass && c === "-"))
+    throw new RegexError(`Invalid escape \\${c} in /${st.src}/`);
   return c.charCodeAt(0);
 }
 function parseEscape(st, inClass) {
@@ -7038,6 +7074,8 @@ function parseClass(st) {
   while (st.i < st.src.length && st.src[st.i] !== "]") {
     const a = one();
     if ("ranges" in a) {
+      if (st.flags.unicode && st.src[st.i] === "-" && st.i + 1 < st.src.length && st.src[st.i + 1] !== "]")
+        throw new RegexError(`Invalid character class range in /${st.src}/`);
       st.alloc(a.ranges.length * SLOT);
       ranges.push(...a.ranges);
       continue;
@@ -7046,6 +7084,8 @@ function parseClass(st) {
       st.i++;
       const b = one();
       if ("ranges" in b) {
+        if (st.flags.unicode)
+          throw new RegexError(`Invalid character class range in /${st.src}/`);
         st.alloc(2 * (RANGE_BYTES + SLOT) + b.ranges.length * SLOT);
         ranges.push([a.cp, a.cp], [45, 45], ...b.ranges);
         continue;
@@ -7205,7 +7245,7 @@ function regexBytes(re) {
   return re[PROGRAM].bytes;
 }
 function isGuestRegex(x) {
-  return !!x && typeof x === "object" && PROGRAM in x;
+  return !!x && typeof x === "object" && Object.prototype.hasOwnProperty.call(x, PROGRAM);
 }
 function compileRegex(source, flagText = "", charge = noCharge, allocCharge = noCharge) {
   const alloc = (bytes) => {
@@ -7577,7 +7617,7 @@ function pieceSource(p, sub, s) {
     return p.ref === "match" ? [sub.start, sub.end] : p.ref === "before" ? [0, sub.start] : [sub.end, s.length];
   if ("group" in p)
     return sub.captures[p.group];
-  const g = sub.names?.get(p.name);
+  const g = p.name.length <= GROUP_NAME_MAX ? sub.names?.get(p.name) : undefined;
   return g === undefined ? undefined : sub.captures[g];
 }
 var substitutionOf = (hit) => ({
@@ -7602,7 +7642,7 @@ function shapeOf(pieces) {
       t[p.ref]++;
     else if ("group" in p)
       t.groups.set(p.group, (t.groups.get(p.group) ?? 0) + 1);
-    else
+    else if (p.name.length <= GROUP_NAME_MAX)
       t.names.set(p.name, (t.names.get(p.name) ?? 0) + 1);
   return t;
 }
@@ -7760,6 +7800,48 @@ function split(s, sep, limit, m) {
   }
   push(s.slice(p));
   return out;
+}
+function lastIndexOf(s, p, from, m) {
+  const n = s.length;
+  const k = p.length;
+  const pos = from === undefined || Number.isNaN(from) ? Infinity : Math.trunc(from);
+  const start = Math.min(Math.max(pos, 0), n);
+  if (k === 0)
+    return start;
+  const last = Math.min(start, n - k);
+  if (last < 0)
+    return -1;
+  m.alloc(k * 4 + 16);
+  m.steps(k);
+  const fail = new Int32Array(k);
+  for (let i = 1, j = 0;i < k; i++) {
+    const c = p.charCodeAt(k - 1 - i);
+    while (j > 0 && c !== p.charCodeAt(k - 1 - j))
+      j = fail[j - 1];
+    if (c === p.charCodeAt(k - 1 - j))
+      j++;
+    fail[i] = j;
+  }
+  let steps = 0;
+  for (let i = last + k - 1, j = 0;i >= 0; i--) {
+    const c = s.charCodeAt(i);
+    while (j > 0 && c !== p.charCodeAt(k - 1 - j)) {
+      j = fail[j - 1];
+      steps++;
+    }
+    if (c === p.charCodeAt(k - 1 - j))
+      j++;
+    if (j === k) {
+      m.steps(steps + 1);
+      return i;
+    }
+    if (++steps >= 4096) {
+      m.steps(steps);
+      steps = 0;
+    }
+  }
+  m.steps(steps);
+  return -1;
 }
 
 // node_modules/tjs-lang/src/forbidden-keys.ts
@@ -9032,6 +9114,7 @@ function isNestedPattern(value) {
   }
 }
 function processDestructuredObjectParams(inner, ctx) {
+  const depthLimit = ctx.maxParenDepth === undefined ? undefined : { max: ctx.maxParenDepth, source: ctx.originalSource ?? inner };
   const parts = splitParameters(inner);
   const processed = parts.map((part) => {
     const trimmed = part.trim();
@@ -9045,14 +9128,14 @@ function processDestructuredObjectParams(inner, ctx) {
     const nestedObjectMatch = trimmed.match(/^(\w+)\s*:\s*(\{[\s\S]*\})$/);
     if (nestedObjectMatch) {
       const [, name, objectLiteral] = nestedObjectMatch;
-      const processedLiteral = processObjectLiteralValue(objectLiteral);
+      const processedLiteral = processObjectLiteralValue(objectLiteral, 1, depthLimit);
       ctx.requiredParams.add(name);
       return `${name} = ${processedLiteral} ${PARAM_REQUIRED_MARKER}`;
     }
     const nestedArrayMatch = trimmed.match(/^(\w+)\s*:\s*(\[[\s\S]*\])$/);
     if (nestedArrayMatch) {
       const [, name, arrayLiteral] = nestedArrayMatch;
-      const processedLiteral = processArrayLiteralValue(arrayLiteral);
+      const processedLiteral = processArrayLiteralValue(arrayLiteral, 1, depthLimit);
       ctx.requiredParams.add(name);
       return `${name} = ${processedLiteral} ${PARAM_REQUIRED_MARKER}`;
     }
@@ -9069,7 +9152,12 @@ function processDestructuredObjectParams(inner, ctx) {
   });
   return processed.map((out, k) => keepPartLayout(parts[k], out)).join(", ");
 }
-function processObjectLiteralValue(literal) {
+function enterPatternLevel(depth, limit) {
+  if (limit && depth > limit.max)
+    throw new SyntaxError2(`Parameter patterns nest more than ${limit.max} deep. That is refused before ` + `parsing, which is super-linear in nesting depth.`, locAt(limit.source, 0), limit.source);
+}
+function processObjectLiteralValue(literal, depth = 0, limit) {
+  enterPatternLevel(depth, limit);
   const body = literal.slice(1, -1);
   const inner = body.trim();
   const parts = splitParameters(inner);
@@ -9080,22 +9168,22 @@ function processObjectLiteralValue(literal) {
     const nestedObjColonMatch = trimmed.match(/^(\w+)\s*:\s*(\{[\s\S]*\})$/);
     if (nestedObjColonMatch) {
       const [, key, nested] = nestedObjColonMatch;
-      return `${key}: ${processObjectLiteralValue(nested)}`;
+      return `${key}: ${processObjectLiteralValue(nested, depth + 1, limit)}`;
     }
     const nestedObjEqualsMatch = trimmed.match(/^(\w+)\s*=\s*(\{[\s\S]*\})$/);
     if (nestedObjEqualsMatch) {
       const [, key, nested] = nestedObjEqualsMatch;
-      return `${key}: ${processObjectLiteralValue(nested)}`;
+      return `${key}: ${processObjectLiteralValue(nested, depth + 1, limit)}`;
     }
     const nestedArrColonMatch = trimmed.match(/^(\w+)\s*:\s*(\[[\s\S]*\])$/);
     if (nestedArrColonMatch) {
       const [, key, nested] = nestedArrColonMatch;
-      return `${key}: ${processArrayLiteralValue(nested)}`;
+      return `${key}: ${processArrayLiteralValue(nested, depth + 1, limit)}`;
     }
     const nestedArrEqualsMatch = trimmed.match(/^(\w+)\s*=\s*(\[[\s\S]*\])$/);
     if (nestedArrEqualsMatch) {
       const [, key, nested] = nestedArrEqualsMatch;
-      return `${key}: ${processArrayLiteralValue(nested)}`;
+      return `${key}: ${processArrayLiteralValue(nested, depth + 1, limit)}`;
     }
     const equalsMatch = trimmed.match(/^(\w+)\s*=\s*([\s\S]+)$/);
     if (equalsMatch) {
@@ -9106,7 +9194,8 @@ function processObjectLiteralValue(literal) {
   });
   return `{${edgeLayout(body, "start")}${processed.map((out, k) => keepPartLayout(parts[k], out)).join(", ")}${edgeLayout(body, "end")}}`;
 }
-function processArrayLiteralValue(literal) {
+function processArrayLiteralValue(literal, depth = 0, limit) {
+  enterPatternLevel(depth, limit);
   const body = literal.slice(1, -1);
   const inner = body.trim();
   const parts = splitParameters(inner);
@@ -9115,10 +9204,10 @@ function processArrayLiteralValue(literal) {
     if (!trimmed)
       return part;
     if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
-      return processObjectLiteralValue(trimmed);
+      return processObjectLiteralValue(trimmed, depth + 1, limit);
     }
     if (trimmed.startsWith("[") && trimmed.endsWith("]")) {
-      return processArrayLiteralValue(trimmed);
+      return processArrayLiteralValue(trimmed, depth + 1, limit);
     }
     return part;
   });
@@ -9329,16 +9418,48 @@ function extractTDoc(source, func) {
   if (!/^\s*$/.test(source.slice(jsdocBlock.end, func.start)))
     return result;
   const jsdoc = jsdocBlock.body;
-  const descMatch = jsdoc.match(/\/\*\*\s*\n?\s*\*?\s*([^@\n][^\n]*)/m);
-  if (descMatch) {
-    result.description = descMatch[1].trim();
-  }
+  const description = jsdocDescription(jsdoc);
+  if (description !== undefined)
+    result.description = description.trim();
   const paramRegex = /@param\s+(?:\{[^}]+\}\s+)?(\w+)\s*-?\s*(.*)/g;
   let match;
   while ((match = paramRegex.exec(jsdoc)) !== null) {
     result.params[match[1]] = match[2].trim();
   }
   return result;
+}
+var isSpace2 = (c) => /\s/.test(c);
+function jsdocDescription(jsdoc) {
+  for (let at = jsdoc.indexOf("/**");at >= 0; at = jsdoc.indexOf("/**", at + 1)) {
+    const i = at + 3;
+    let a = i;
+    while (a < jsdoc.length && isSpace2(jsdoc[a]))
+      a++;
+    const ok = (c) => c < jsdoc.length && jsdoc[c] !== "@" && jsdoc[c] !== `
+`;
+    const line = (c) => {
+      const end = jsdoc.indexOf(`
+`, c);
+      return jsdoc.slice(c, end < 0 ? jsdoc.length : end);
+    };
+    if (jsdoc[a] === "*") {
+      const b = a + 1;
+      let e = b;
+      while (e < jsdoc.length && isSpace2(jsdoc[e]))
+        e++;
+      for (let c = e;c >= b; c--)
+        if (ok(c))
+          return line(c);
+      return line(a);
+    }
+    if (ok(a))
+      return line(a);
+    for (let c = a - 1;c >= i; c--)
+      if (jsdoc[c] !== `
+`)
+        return line(c);
+  }
+  return;
 }
 
 // node_modules/tjs-lang/src/lang/parser-agent.ts
@@ -10105,6 +10226,8 @@ function astVersionOf(ast) {
   return Number.isSafeInteger(raw) && raw >= 1 ? raw : null;
 }
 function describeRaw(raw) {
+  if (raw !== null && typeof raw === "object")
+    return Array.isArray(raw) ? "<an array>" : "<an object>";
   let text;
   try {
     text = typeof raw === "bigint" ? `${raw}n` : JSON.stringify(raw) ?? String(raw);
@@ -10539,7 +10662,11 @@ function transformFunction(func, source, returnTypeAnnotation, options = {}, req
   }
   let returnType;
   if (returnTypeAnnotation) {
-    returnType = parseReturnType(returnTypeAnnotation);
+    try {
+      returnType = parseReturnType(returnTypeAnnotation);
+    } catch (e) {
+      throw new TranspileError(`Declared result: ${e.message}`, getLocation(func), source, options.filename || "<source>");
+    }
   }
   const ctx = {
     depth: 0,
@@ -11136,13 +11263,27 @@ function helperReturnCheck(name, fn, ctx) {
   const annotation = ctx.helperReturnTypes?.[name];
   if (!annotation)
     return;
-  const type = parseReturnType(annotation);
+  let type;
+  try {
+    type = parseReturnType(annotation);
+  } catch (e) {
+    throw new TranspileError(`Helper ${name}'s declared result: ${e.message}`, getLocation(fn), ctx.source, ctx.filename);
+  }
   if (!type || type.kind === "any")
     return;
   const schema = typeToJsonSchema(type, (why) => {
     throw new TranspileError(`Helper ${name}'s declared result: ${why}`, getLocation(fn), ctx.source, ctx.filename);
   });
   return { name, schema };
+}
+var HELPER_SCHEMA = "__helperSchema__";
+function helperSchemaBinding(schema, ctx) {
+  const decl = parse(`const ${HELPER_SCHEMA} = ${JSON.stringify(schema)}`, {
+    ecmaVersion: "latest"
+  });
+  const steps = transformStatement(decl.body[0], ctx);
+  ctx.locals.set(HELPER_SCHEMA, { kind: "any" });
+  return steps ? Array.isArray(steps) ? steps : [steps] : [];
 }
 function checkedHelperReturn(stmt, ctx, check) {
   const RESULT = "__helperResult__";
@@ -11160,7 +11301,7 @@ function checkedHelperReturn(stmt, ctx, check) {
   } else
     steps.push({ op: "varSet", key: RESULT, value: {} });
   ctx.locals.set(RESULT, { kind: "any" });
-  const guard = parse(`if (!Schema.isValid(${RESULT}, ${JSON.stringify(check.schema)})) { Error(${JSON.stringify(`helper ${check.name} returned a value that does not match its declared result`)}) }`, { ecmaVersion: "latest" });
+  const guard = parse(`if (!Schema.isValid(${RESULT}, ${HELPER_SCHEMA})) { Error(${JSON.stringify(`helper ${check.name} returned a value that does not match its declared result`)}) }`, { ecmaVersion: "latest" });
   const inner = { ...ctx, returnCheck: undefined };
   const guardSteps = transformStatement(guard.body[0], inner);
   if (guardSteps)
@@ -11479,7 +11620,9 @@ function ensureHelperTransformed(name, ctx, callSite) {
       helperReturnTypes: ctx.helperReturnTypes,
       returnCheck: helperReturnCheck(name, fn, ctx)
     };
+    const schemaSteps = helperCtx.returnCheck ? helperSchemaBinding(helperCtx.returnCheck.schema, helperCtx) : [];
     const bodySteps = [
+      ...schemaSteps,
       ...hoistedVars(fn.body, new Set(paramNames), helperCtx),
       ...transformBlock(fn.body, helperCtx)
     ];
@@ -12159,10 +12302,158 @@ function callsName(node, name) {
   }
   return false;
 }
+// node_modules/tjs-lang/src/sha256.ts
+var K;
+var H0;
+function constants() {
+  const primes = [];
+  for (let n = 2;primes.length < 64; n++)
+    if (primes.every((p) => n % p !== 0))
+      primes.push(n);
+  const frac = (x) => (x - Math.floor(x)) * 4294967296 >>> 0;
+  K = Uint32Array.from(primes, (p) => frac(Math.cbrt(p)));
+  H0 = Uint32Array.from(primes.slice(0, 8), (p) => frac(Math.sqrt(p)));
+}
+var ror = (x, n) => x >>> n | x << 32 - n;
+function compress(h, w) {
+  const k = K;
+  for (let i = 16;i < 64; i++) {
+    const a = w[i - 15];
+    const b = w[i - 2];
+    const s0 = ror(a, 7) ^ ror(a, 18) ^ a >>> 3;
+    const s1 = ror(b, 17) ^ ror(b, 19) ^ b >>> 10;
+    w[i] = w[i - 16] + s0 + w[i - 7] + s1 | 0;
+  }
+  let [a, b, c, d, e, f, g, hh] = h;
+  for (let i = 0;i < 64; i++) {
+    const t1 = hh + (ror(e, 6) ^ ror(e, 11) ^ ror(e, 25)) + (e & f ^ ~e & g) + k[i] + w[i] | 0;
+    const t2 = (ror(a, 2) ^ ror(a, 13) ^ ror(a, 22)) + (a & b ^ a & c ^ b & c) | 0;
+    hh = g;
+    g = f;
+    f = e;
+    e = d + t1 | 0;
+    d = c;
+    c = b;
+    b = a;
+    a = t1 + t2 | 0;
+  }
+  h[0] = h[0] + a;
+  h[1] = h[1] + b;
+  h[2] = h[2] + c;
+  h[3] = h[3] + d;
+  h[4] = h[4] + e;
+  h[5] = h[5] + f;
+  h[6] = h[6] + g;
+  h[7] = h[7] + hh;
+}
+var hexOf = (h) => {
+  let hex = "";
+  for (const word of h)
+    hex += word.toString(16).padStart(8, "0");
+  return hex;
+};
+function sha256Utf16Hex(text) {
+  if (!K)
+    constants();
+  const n = text.length;
+  const h = Uint32Array.from(H0);
+  const w = new Uint32Array(64);
+  const word = (c0, c1) => (c0 & 255) << 24 | c0 >>> 8 << 16 | (c1 & 255) << 8 | c1 >>> 8;
+  const full = n - n % 32;
+  for (let at = 0;at < full; at += 32) {
+    for (let i = 0;i < 16; i++)
+      w[i] = word(text.charCodeAt(at + 2 * i), text.charCodeAt(at + 2 * i + 1));
+    compress(h, w);
+  }
+  const tail = new Uint8Array(128);
+  let len = 0;
+  for (let i = full;i < n; i++) {
+    const c = text.charCodeAt(i);
+    tail[len++] = c & 255;
+    tail[len++] = c >>> 8;
+  }
+  tail[len] = 128;
+  const blocks = len + 1 + 8 > 64 ? 2 : 1;
+  const bits = n * 16;
+  const end = blocks * 64;
+  const hi = Math.floor(bits / 4294967296);
+  const lo = bits >>> 0;
+  tail[end - 8] = hi >>> 24;
+  tail[end - 7] = hi >>> 16 & 255;
+  tail[end - 6] = hi >>> 8 & 255;
+  tail[end - 5] = hi & 255;
+  tail[end - 4] = lo >>> 24;
+  tail[end - 3] = lo >>> 16 & 255;
+  tail[end - 2] = lo >>> 8 & 255;
+  tail[end - 1] = lo & 255;
+  for (let b = 0;b < blocks; b++) {
+    for (let i = 0;i < 16; i++) {
+      const o = b * 64 + i * 4;
+      w[i] = tail[o] << 24 | tail[o + 1] << 16 | tail[o + 2] << 8 | tail[o + 3];
+    }
+    compress(h, w);
+  }
+  return hexOf(h);
+}
+// node_modules/tjs-lang/src/vm/guest-key-map.ts
+var V8_HASHED_LENGTH = 16383;
+var HASH_UNITS_PER_CHAR = 7;
+var LONG_ENTRY_BYTES = 256;
+var SET_INDEX_BYTES = 128;
+var SET_MEMBER_BYTES = 64;
+var isLongKey = (k) => typeof k === "string" && k.length > V8_HASHED_LENGTH;
+var guestKeyWork = (key) => isLongKey(key) ? key.length * HASH_UNITS_PER_CHAR : 0;
+function guestKeysWork(keys) {
+  let work = 0;
+  for (const k of keys)
+    work += guestKeyWork(k);
+  return work;
+}
+
+class GuestKeySet {
+  short;
+  long;
+  constructor(items) {
+    if (items)
+      for (const x of items)
+        this.add(x);
+  }
+  get size() {
+    return (this.short?.size ?? 0) + (this.long?.size ?? 0);
+  }
+  has(item) {
+    if (!isLongKey(item))
+      return this.short?.has(item) ?? false;
+    return this.long?.get(sha256Utf16Hex(item)) === item;
+  }
+  add(item) {
+    if (!isLongKey(item))
+      (this.short ??= new Set).add(item);
+    else
+      (this.long ??= new Map).set(sha256Utf16Hex(item), item);
+    return this;
+  }
+  delete(item) {
+    if (!isLongKey(item))
+      return this.short?.delete(item) ?? false;
+    if (!this.long)
+      return false;
+    const key = sha256Utf16Hex(item);
+    if (this.long.get(key) !== item)
+      return false;
+    return this.long.delete(key);
+  }
+  clear() {
+    this.short = undefined;
+    this.long = undefined;
+  }
+}
+
 // node_modules/tjs-lang/src/vm/procedure-store.ts
 var PROCEDURE_TOKEN_PREFIX = "proc_";
 var DEFAULT_PROCEDURE_TTL = 60 * 60 * 1000;
-var DEFAULT_MAX_AST_SIZE = 100 * 1024;
+var DEFAULT_MAX_AST_SIZE = 1024 * 1024;
+var DEFAULT_MAX_STORE_BYTES = 64 * 1024 * 1024;
 var MAX_PROCEDURE_TOKEN = 256;
 function isProcedureToken(value) {
   return typeof value === "string" && value.startsWith(PROCEDURE_TOKEN_PREFIX);
@@ -12225,12 +12516,22 @@ function eqValue(a, b) {
   }
   return false;
 }
+var RECORD_TEXT_MAX = 500;
+function capText(x) {
+  return typeof x === "string" && x.length > RECORD_TEXT_MAX ? `${x.slice(0, RECORD_TEXT_MAX)}… (${x.length} characters)` : x;
+}
 function recordVmEvent(entry) {
   const g = globalThis;
   if (!g.__tjs || typeof g.__tjs.record !== "function")
     return false;
+  const data = entry.data && typeof entry.data === "object" && !Array.isArray(entry.data) ? Object.fromEntries(Object.entries(entry.data).map(([k, v]) => [k, capText(v)])) : capText(entry.data);
   try {
-    g.__tjs.record(entry);
+    g.__tjs.record({
+      source: entry.source,
+      severity: entry.severity,
+      message: capText(entry.message),
+      ...data === undefined ? {} : { data }
+    });
     return true;
   } catch {
     return false;
@@ -12308,10 +12609,10 @@ function procedureStoreOf(capabilities, op) {
     return store;
   throw new Error(`Capability 'procedures' missing: ${op} needs a procedure store. The host passes ` + `capabilities: { procedures: createProcedureStore() } (from 'tjs-lang/vm')`);
 }
-async function resolveProcedureToken(capabilities, token, op) {
+async function resolveProcedureToken(capabilities, token, op, call) {
   if (token.length > MAX_PROCEDURE_TOKEN)
     throw new Error(`Procedure not found: a token is at most ${MAX_PROCEDURE_TOKEN} characters, got ${token.length}`);
-  const ast = await procedureStoreOf(capabilities, op).get(token);
+  const ast = await procedureStoreOf(capabilities, op).get(token, call);
   if (ast === undefined || ast === null)
     throw new Error(`Procedure not found: ${token} (never stored here, released, or expired)`);
   checkAstVersion(ast, "resolveProcedureToken");
@@ -12336,9 +12637,9 @@ var scopeHas = (obj, key) => {
   return false;
 };
 var MEMBRANE_MAX_BYTES = 4 * 1024 * 1024;
-var MEMBRANE_MAX_DEPTH = 1e4;
-function membraneValueFrom(subject, value, maxBytes, admit) {
-  const r = membraneValue(value, maxBytes, admit);
+var DEFAULT_MAX_DEPTH = 2000;
+function membraneValueFrom(subject, value, maxBytes, admit, maxDepth = DEFAULT_MAX_DEPTH, unshare = false) {
+  const r = membraneValue(value, maxBytes, admit, maxDepth, unshare);
   return r.ok ? r : {
     ok: false,
     reason: r.reason.replace(/capability return/g, subject),
@@ -12346,7 +12647,7 @@ function membraneValueFrom(subject, value, maxBytes, admit) {
     kind: r.kind
   };
 }
-function membraneValue(value, maxBytes, admit) {
+function membraneValue(value, maxBytes, admit, maxDepth = DEFAULT_MAX_DEPTH, unshare = false) {
   if (value === null || value === undefined)
     return { ok: true, value };
   const t = typeof value;
@@ -12355,7 +12656,11 @@ function membraneValue(value, maxBytes, admit) {
   if (t === "string") {
     if (value.length * 2 > maxBytes)
       return overBudget(maxBytes, value.length * 2);
-    return { ok: true, value, bytes: value.length * 2 };
+    return {
+      ok: true,
+      value: unshare ? unshareString(value) : value,
+      bytes: value.length * 2
+    };
   }
   if (t === "function" || t === "symbol" || t === "bigint") {
     return {
@@ -12380,7 +12685,7 @@ function membraneValue(value, maxBytes, admit) {
         bytes += cost;
         if (bytes > maxBytes)
           return overBudget(maxBytes, bytes);
-        put(slot, v);
+        put(slot, unshare && typeof v === "string" ? unshareString(v) : v);
         continue;
       }
       const vt = typeof v;
@@ -12392,7 +12697,7 @@ function membraneValue(value, maxBytes, admit) {
           reason: `capability return contains a ${vt}, which cannot cross into guest state`
         };
       }
-      if (depth > MEMBRANE_MAX_DEPTH) {
+      if (depth >= maxDepth) {
         return {
           ok: false,
           kind: "limit",
@@ -12404,6 +12709,13 @@ function membraneValue(value, maxBytes, admit) {
         bytes += 8;
         if (bytes > maxBytes)
           return overBudget(maxBytes, bytes);
+        if (constructorHazard(slot.key, copies.get(v)))
+          return {
+            ok: false,
+            kind: "limit",
+            walked: bytes,
+            reason: `capability return contains an object with ${CONSTRUCTOR_HAZARD}`
+          };
         put(slot, copies.get(v));
         continue;
       }
@@ -12423,6 +12735,13 @@ function membraneValue(value, maxBytes, admit) {
         if (!own.ok)
           return own;
         bytes = own.bytes;
+        if (constructorHazard(slot.key, own.copy))
+          return {
+            ok: false,
+            kind: "limit",
+            walked: bytes,
+            reason: `capability return contains an object with ${CONSTRUCTOR_HAZARD}`
+          };
         put(slot, own.copy);
         continue;
       }
@@ -12439,13 +12758,16 @@ function membraneValue(value, maxBytes, admit) {
       const own = readOwnData(v, bytes, maxBytes);
       if (!own.ok)
         return own;
-      if (own.entries.some(([key]) => key === "__proto__"))
-        return {
-          ok: false,
-          kind: "limit",
-          walked: bytes,
-          reason: `capability return contains an object with an own '__proto__' key, which would replace the prototype of anything it is merged into`
-        };
+      for (const [key] of own.entries) {
+        const hazard = mergeHazard(key);
+        if (hazard)
+          return {
+            ok: false,
+            kind: "limit",
+            walked: bytes,
+            reason: `capability return contains an object with ${hazard}`
+          };
+      }
       bytes += own.bytes;
       if (bytes > maxBytes)
         return overBudget(maxBytes, bytes);
@@ -12466,6 +12788,13 @@ function membraneValue(value, maxBytes, admit) {
       }
       for (let q = queued.length - 1;q >= 0; q--)
         stack.push(queued[q]);
+      if (constructorHazard(slot.key, copy))
+        return {
+          ok: false,
+          kind: "limit",
+          walked: bytes,
+          reason: `capability return contains an object with ${CONSTRUCTOR_HAZARD}`
+        };
       put(slot, copy);
     }
   } catch (e) {
@@ -12491,6 +12820,188 @@ function inlineCost(x) {
     return x.length * 2 + 8;
   return -1;
 }
+function jsonStringBytes(str) {
+  let n = str.length + 2;
+  for (let i = 0;i < str.length; i++) {
+    const c = str.charCodeAt(i);
+    if (c === 34 || c === 92)
+      n += 1;
+    else if (c < 32)
+      n += c === 8 || c === 9 || c === 10 || c === 12 || c === 13 ? 1 : 5;
+    else if (c >= 55296 && c <= 57343) {
+      if (c <= 56319 && i + 1 < str.length) {
+        const d = str.charCodeAt(i + 1);
+        if (d >= 56320 && d <= 57343) {
+          i++;
+          continue;
+        }
+      }
+      n += 5;
+    }
+  }
+  return n * 2;
+}
+var jsonOmitted = (x) => x === undefined || typeof x === "function" || typeof x === "symbol";
+function jsonLeafBytes(x) {
+  if (x === null || x === undefined)
+    return 8;
+  switch (typeof x) {
+    case "string":
+      return jsonStringBytes(x);
+    case "number":
+      return Number.isFinite(x) ? 2 * String(x).length : 8;
+    case "boolean":
+      return x ? 8 : 10;
+    case "object":
+      if (Object.prototype.toString.call(x) === "[object Date]")
+        return Number.isFinite(Date.prototype.getTime.call(x)) ? 2 * (Date.prototype.toISOString.call(x).length + 2) : 8;
+      return -1;
+    default:
+      return 8;
+  }
+}
+var JSON_CYCLE = -1;
+var JSON_TOO_DEEP = -2;
+
+class JsonMeasure {
+  distinctLimit;
+  maxDepth;
+  distinct = 0;
+  objects = 0;
+  scanned = 0;
+  sizes = new Map;
+  heights = new Map;
+  strings = new Map;
+  lastLong = new Map;
+  constructor(distinctLimit = Infinity, maxDepth = DEFAULT_MAX_DEPTH) {
+    this.distinctLimit = distinctLimit;
+    this.maxDepth = maxDepth;
+  }
+  add(bytes) {
+    this.distinct += bytes;
+    return this.distinct > this.distinctLimit;
+  }
+  stringBytes(str) {
+    if (this.distinct + 2 * str.length > this.distinctLimit)
+      return Infinity;
+    if (str.length <= V8_HASHED_LENGTH) {
+      const hit = this.strings.get(str);
+      if (hit !== undefined)
+        return hit;
+      this.scanned += str.length;
+      const bytes = jsonStringBytes(str);
+      this.strings.set(str, bytes);
+      return bytes;
+    }
+    const last = this.lastLong.get(str.length);
+    if (last && last[0] === str)
+      return last[1];
+    this.scanned += str.length;
+    const bytes = jsonStringBytes(str);
+    this.lastLong.set(str.length, [str, bytes]);
+    return bytes;
+  }
+  leafBytes(x) {
+    return typeof x === "string" ? this.stringBytes(x) : jsonLeafBytes(x);
+  }
+  measure(value) {
+    const top = this.leafBytes(value);
+    if (top >= 0)
+      return top === Infinity || this.add(top) ? Infinity : top;
+    const known = this.sizes.get(value);
+    if (known !== undefined)
+      return this.heights.get(value) > this.maxDepth ? JSON_TOO_DEEP : known;
+    const onPath = new Set;
+    const open = (v) => {
+      onPath.add(v);
+      const arr = IS_ARRAY(v);
+      const keys = arr ? undefined : Object.keys(v);
+      return {
+        v,
+        arr,
+        keys,
+        len: arr ? v.length : keys.length,
+        i: 0,
+        count: 0,
+        own: 0,
+        kids: 0,
+        h: 0
+      };
+    };
+    const stack = [open(value)];
+    if (this.add(4))
+      return Infinity;
+    stack[0].own = 4;
+    for (;; ) {
+      const f = stack[stack.length - 1];
+      if (f.i < f.len) {
+        const at = f.i++;
+        let x;
+        let bytes = 0;
+        if (f.arr)
+          x = f.v[at];
+        else {
+          const k = f.keys[at];
+          x = f.v[k];
+          if (jsonOmitted(x))
+            continue;
+          const kb = this.stringBytes(k);
+          if (kb === Infinity)
+            return Infinity;
+          bytes += kb + 2;
+        }
+        if (f.count++ > 0)
+          bytes += 2;
+        const c = this.leafBytes(x);
+        if (c === Infinity)
+          return Infinity;
+        let child;
+        if (c >= 0)
+          bytes += c;
+        else {
+          const size = this.sizes.get(x);
+          if (size !== undefined) {
+            const h = this.heights.get(x);
+            if (stack.length + h > this.maxDepth)
+              return JSON_TOO_DEEP;
+            f.kids += size;
+            if (h > f.h)
+              f.h = h;
+          } else if (onPath.has(x))
+            return JSON_CYCLE;
+          else if (stack.length >= this.maxDepth)
+            return JSON_TOO_DEEP;
+          else
+            child = open(x);
+        }
+        f.own += bytes;
+        if (this.add(bytes))
+          return Infinity;
+        if (child) {
+          stack.push(child);
+          child.own = 4;
+          if (this.add(4))
+            return Infinity;
+        }
+        continue;
+      }
+      stack.pop();
+      onPath.delete(f.v);
+      const size = f.own + f.kids;
+      this.sizes.set(f.v, size);
+      this.heights.set(f.v, f.h + 1);
+      this.objects++;
+      const parent = stack[stack.length - 1];
+      if (!parent)
+        return size;
+      parent.kids += size;
+      if (f.h + 1 > parent.h)
+        parent.h = f.h + 1;
+    }
+  }
+}
+var HOST_STRING_CAP = 1e9;
+var DOOR_FREE_EXCESS = 64 * 1024;
 function putSlot(parent, key, c) {
   if (IS_ARRAY(parent))
     parent[key] = c;
@@ -12588,6 +13099,13 @@ function overBudget(maxBytes, walked) {
     reason: `the value exceeds the ${maxBytes}-byte membrane budget`
   };
 }
+function mergeHazard(key) {
+  return key === "__proto__" ? `an own '__proto__' key, which would replace the prototype of anything it is merged into` : undefined;
+}
+var CONSTRUCTOR_HAZARD = `a 'constructor' holding a 'prototype', which a naive merge follows to Object.prototype`;
+function constructorHazard(key, copy) {
+  return key === "constructor" && copy !== null && typeof copy === "object" && Object.prototype.hasOwnProperty.call(copy, "prototype");
+}
 function readArrayData(v, startBytes, maxBytes, stack, depth, copies, prototypes) {
   let bytes = startBytes;
   let pushed = 0;
@@ -12661,6 +13179,14 @@ function readArrayData(v, startBytes, maxBytes, stack, depth, copies, prototypes
     else
       indexCount++;
     const value = d ? d.value : undefined;
+    const hazard = asIndex < 0 ? mergeHazard(k) : undefined;
+    if (hazard)
+      return {
+        ok: false,
+        kind: "limit",
+        walked: bytes + pushed * 8,
+        reason: `capability return contains an array with ${hazard}`
+      };
     const cost = inlineCost(value);
     if (cost >= 0) {
       bytes += cost;
@@ -12712,7 +13238,19 @@ function readOwnData(v, startBytes, maxBytes) {
   }
   return { ok: true, entries, bytes };
 }
+function quoted(x) {
+  if (x !== null && (typeof x === "object" || typeof x === "function"))
+    return Array.isArray(x) ? "<an array>" : typeof x === "function" ? "<a function>" : "<an object>";
+  const t = typeof x === "string" ? x : String(x);
+  return t.length > 80 ? `${t.slice(0, 80)}… (${t.length} characters)` : t;
+}
+function astName(x, what) {
+  if (typeof x !== "string")
+    throw new AgentError(`${what} must be a string, got ${x === null ? "null" : Array.isArray(x) ? "an array" : typeof x}`, "expr");
+  return x;
+}
 function assertSafeProperty(prop) {
+  astName(prop, "A name or key");
   if (FORBIDDEN_PROPERTIES.has(prop)) {
     throw new Error(`Security Error: Access to '${prop}' is forbidden`);
   }
@@ -12722,37 +13260,65 @@ var BLOCKED_HOSTS = new Set([
   "127.0.0.1",
   "0.0.0.0",
   "[::1]",
-  "metadata.google.internal"
+  "metadata.google.internal",
+  "metadata",
+  "instance-data"
 ]);
 function isBlockedIPv4(host) {
-  return /^127\./.test(host) || /^10\./.test(host) || /^192\.168\./.test(host) || /^172\.(1[6-9]|2\d|3[01])\./.test(host) || /^169\.254\./.test(host) || /^0\./.test(host);
+  return /^127\./.test(host) || /^10\./.test(host) || /^192\.168\./.test(host) || /^172\.(1[6-9]|2\d|3[01])\./.test(host) || /^169\.254\./.test(host) || /^0\./.test(host) || /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(host) || /^192\.0\.0\./.test(host) || /^198\.1[89]\./.test(host) || /^(22[4-9]|2[3-5]\d)\./.test(host);
 }
+function ipv6Groups(host) {
+  let h = host;
+  const dotted = /^(.*:)(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
+  if (dotted) {
+    const b = dotted.slice(2).map(Number);
+    if (b.some((x) => x > 255))
+      return null;
+    h = `${dotted[1]}${(b[0] << 8 | b[1]).toString(16)}:${(b[2] << 8 | b[3]).toString(16)}`;
+  }
+  const halves = h.split("::");
+  if (halves.length > 2)
+    return null;
+  const head = halves[0] ? halves[0].split(":") : [];
+  const tail = halves.length === 2 && halves[1] ? halves[1].split(":") : [];
+  const gap = 8 - head.length - tail.length;
+  if (halves.length === 1 ? head.length !== 8 : gap < 1)
+    return null;
+  const groups = [
+    ...head,
+    ...new Array(halves.length === 2 ? gap : 0).fill("0"),
+    ...tail
+  ];
+  const out = groups.map((g) => /^[0-9a-f]{1,4}$/.test(g) ? parseInt(g, 16) : NaN);
+  return out.some(Number.isNaN) ? null : out;
+}
+var ipv4Of = (hi, lo) => `${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`;
 function isBlockedIPv6(host) {
-  if (host === "::1" || host === "::")
+  const g = ipv6Groups(host);
+  if (!g)
     return true;
-  if (/^f[cd]/.test(host))
+  const zero = (from, to) => g.slice(from, to).every((x) => x === 0);
+  if (zero(0, 7) && g[7] <= 1)
     return true;
-  if (/^fe[89ab]/.test(host))
+  if ((g[0] & 65024) === 64512)
     return true;
-  const mapped = /^::(?:ffff:)?(.+)$/.exec(host);
-  if (mapped) {
-    const v4 = ipv4FromMappedTail(mapped[1]);
-    if (v4 && isBlockedIPv4(v4))
+  if ((g[0] & 65472) === 65152)
+    return true;
+  if ((g[0] & 65280) === 65280)
+    return true;
+  if (zero(0, 5) && (g[5] === 65535 || g[5] === 0))
+    return isBlockedIPv4(ipv4Of(g[6], g[7]));
+  if (g[0] === 100 && g[1] === 65435) {
+    if (zero(2, 6))
+      return isBlockedIPv4(ipv4Of(g[6], g[7]));
+    if (g[2] === 1)
       return true;
   }
+  if (g[0] === 8194)
+    return isBlockedIPv4(ipv4Of(g[1], g[2]));
+  if (g[0] === 8193 && g[1] === 0)
+    return true;
   return false;
-}
-function ipv4FromMappedTail(tail) {
-  if (tail.includes("."))
-    return tail;
-  const groups = tail.split(":");
-  if (groups.length !== 2)
-    return null;
-  const hi = parseInt(groups[0], 16);
-  const lo = parseInt(groups[1], 16);
-  if (Number.isNaN(hi) || Number.isNaN(lo))
-    return null;
-  return `${hi >> 8 & 255}.${hi & 255}.${lo >> 8 & 255}.${lo & 255}`;
 }
 function isBlockedUrl(urlString) {
   try {
@@ -12784,21 +13350,28 @@ function createChildScope(ctx) {
     ...ctx,
     state: newScopeState(ctx, ctx.state),
     inputsResolved: false,
-    allocFrame: { bytes: 0 }
+    allocFrame: { bytes: 0 },
+    depth: (ctx.depth ?? 0) + 1
   };
   SCOPE_FRAMES.set(child, child.allocFrame);
   child.heapAccount = ctx.heapAccount;
   child.heapPerKey = new Map;
   ledgerFor(child.state, child.heapPerKey);
+  const owner = errorOwner(ctx);
+  ERROR_OWNER.set(child, owner);
   Object.defineProperty(child, "error", {
-    get: () => ctx.error,
+    get: () => owner.error,
     set: (e) => {
-      ctx.error = e;
+      owner.error = e;
     },
     enumerable: true,
     configurable: true
   });
   return child;
+}
+var ERROR_OWNER = new WeakMap;
+function errorOwner(ctx) {
+  return ERROR_OWNER.get(ctx) ?? ctx;
 }
 function releaseScope(child) {
   child.heapRoots.delete(child.state);
@@ -12827,6 +13400,11 @@ function holdRoot(ctx, ...holders) {
       ctx.heapRoots.delete(h);
   };
 }
+function holdForRun(ctx, bytes, op, pending = []) {
+  if (!chargeHeap(ctx, bytes, op, pending))
+    throw ctx.error ?? new AgentError("Heap limit exceeded", op);
+}
+var TRACE_EVENT_BYTES = 256;
 function chargeResultSlot(ctx, op) {
   if (!chargeHeap(ctx, SLOT_BYTES, op, []))
     throw ctx.error ?? new Error(op);
@@ -12856,6 +13434,8 @@ function refuseProtoKey() {
   throw new Error("Security Error: '__proto__' is not allowed as an object key (it would replace the object's prototype)");
 }
 function setGuestKey(obj, key, value) {
+  if (typeof key !== "string" && typeof key !== "number")
+    astName(key, "An object key");
   if (key === "__proto__")
     refuseProtoKey();
   obj[key] = value;
@@ -12875,7 +13455,7 @@ function resolveName(val, ctx) {
     const parts = val.split(".");
     for (const part of parts) {
       if (FORBIDDEN_PROPERTIES.has(part)) {
-        throw new Error(`Security Error: Access to '${part}' is forbidden`);
+        throw new Error(`Security Error: Access to '${quoted(part)}' is forbidden`);
       }
     }
     let current = ctx.state[parts[0]];
@@ -12903,7 +13483,7 @@ function resolveValue(val, ctx) {
   if (ctx.inputsResolved)
     return val;
   if (val && typeof val === "object" && val.$kind === "arg") {
-    return argValue(ctx, String(val.path));
+    return argValue(ctx, astName(val.path, "An argument's path"));
   }
   if (val && typeof val === "object" && val.$expr) {
     return evaluateExpr(val, ctx);
@@ -12944,7 +13524,7 @@ function copyCharge(ctx, slots, op) {
 function ownDataValue(v, key) {
   const d = Object.getOwnPropertyDescriptor(v, key);
   if (d && !("value" in d))
-    throw new AgentError(`An AST holds an accessor ('${key}'): only data can be copied`, "expr");
+    throw new AgentError(`An AST holds an accessor ('${quoted(key)}'): only data can be copied`, "expr");
   return d?.value;
 }
 function createBuiltinProxy(name, supported, alternatives) {
@@ -12955,13 +13535,15 @@ function createBuiltinProxy(name, supported, alternatives) {
       }
       const alt = alternatives?.[prop];
       if (alt) {
-        throw new Error(`${name}.${prop} is not available. ${alt}`);
+        throw new Error(`${name}.${quoted(prop)} is not available. ${alt}`);
       }
-      throw new Error(`${name}.${prop} is not supported in AsyncJS. Check docs for available ${name} methods.`);
+      throw new Error(`${name}.${quoted(prop)} is not supported in AsyncJS. Check docs for available ${name} methods.`);
     }
   });
 }
-function convertExampleToSchema(example) {
+function convertExampleToSchema(example, budget = { left: GUEST_SCHEMA_MAX_NODES }) {
+  if (--budget.left < 0)
+    throw new AgentError(`This example is too large for a schema: more than ${GUEST_SCHEMA_MAX_NODES} nodes`, "expr");
   if (example === null) {
     return { type: "null" };
   }
@@ -12990,14 +13572,14 @@ function convertExampleToSchema(example) {
     }
     return {
       type: "array",
-      items: convertExampleToSchema(example[0])
+      items: convertExampleToSchema(example[0], budget)
     };
   }
   if (type === "object") {
     const properties = {};
     const required = [];
     for (const [key, value] of Object.entries(example)) {
-      setGuestKey(properties, key, convertExampleToSchema(value));
+      setGuestKey(properties, key, convertExampleToSchema(value, budget));
       required.push(key);
     }
     return {
@@ -13018,8 +13600,13 @@ var DATE_VALUES = new WeakSet;
 var isGuestSet = (v) => Array.isArray(v) && SET_INDEX.has(v);
 var isGuestDate = (v) => !!v && typeof v === "object" && DATE_VALUES.has(v);
 function makeGuestSet(items) {
-  const index = new globalThis.Set(items);
-  const data = [...index];
+  const index = new GuestKeySet;
+  const data = [];
+  for (const x of items)
+    if (!index.has(x)) {
+      index.add(x);
+      data.push(x);
+    }
   SET_INDEX.set(data, index);
   return data;
 }
@@ -13074,11 +13661,11 @@ var SET_METHODS = Object.assign(Object.create(null), {
     return makeGuestSet([...this, ...itemsOf(other)]);
   },
   intersection(other) {
-    const o = new globalThis.Set(itemsOf(other));
+    const o = new GuestKeySet(itemsOf(other));
     return makeGuestSet(this.filter((x) => o.has(x)));
   },
   diff(other) {
-    const o = new globalThis.Set(itemsOf(other));
+    const o = new GuestKeySet(itemsOf(other));
     return makeGuestSet(this.filter((x) => !o.has(x)));
   }
 });
@@ -13363,7 +13950,7 @@ var builtins = Object.assign(Object.create(null), {
         throw new Error("Date() with no argument needs the 'clock' capability; pass a date to Date(x)");
       const date = new globalThis.Date(timestampOf(init));
       if (isNaN(date.getTime()))
-        throw new Error(typeof init === "string" ? `Invalid date: '${init}' does not parse` : "Invalid date: pass a Date, a number of ms, an ISO string, or a stored date");
+        throw new Error(typeof init === "string" ? `Invalid date: '${init.length > 40 ? `${init.slice(0, 40)}…` : init}' does not parse` : "Invalid date: pass a Date, a number of ms, an ISO string, or a stored date");
       return makeGuestDate(date);
     };
     DateFactory.now = () => {
@@ -13373,6 +13960,71 @@ var builtins = Object.assign(Object.create(null), {
     return DateFactory;
   })()
 });
+function chargeWork(ctx, sig, receiver, args, op) {
+  if (typeof sig.work !== "function" || !ctx.fuel)
+    return;
+  const units = sig.work(receiver, args);
+  if ((ctx.fuel.current -= units * STRING_FUEL_PER_CHAR) <= 0)
+    throw new AgentError("Out of Fuel", op);
+}
+function admitName(ctx, name, what, op) {
+  if (typeof name === "string" && name.length > V8_HASHED_LENGTH)
+    throw haltRun(ctx, new AgentError(`'${op}': ${what} is ${name.length} characters; a key is a name, at most ${V8_HASHED_LENGTH} (key long content by hash({ value }) instead)`, op));
+}
+var lengthOf = (x) => typeof x === "string" || Array.isArray(x) ? x.length : 0;
+var SCAN_RA = (r, a) => lengthOf(r) + lengthOf(a[0]);
+var SCAN_A = (_r, a) => lengthOf(a[0]);
+var KEYS_A = (_r, a) => {
+  const x = a[0];
+  if (Array.isArray(x))
+    return 30 * x.length;
+  if (x === null || typeof x !== "object")
+    return 0;
+  return 30 * Object.keys(x).length;
+};
+var SCAN_R = (r) => lengthOf(r);
+function compareWork(a, b, relational) {
+  if (typeof a !== "string" || typeof b !== "string")
+    return 0;
+  if (relational)
+    return Math.min(a.length, b.length);
+  return a.length === b.length ? a.length : 0;
+}
+var EQ_SCAN = (r, a) => {
+  const n = lengthOf(r);
+  const x = a[0];
+  if (typeof x !== "string" || !Array.isArray(r))
+    return n;
+  let work = n;
+  for (let i = 0;i < r.length; i++)
+    work += compareWork(r[i], x, false);
+  return work;
+};
+var COMPARE_FREE_CHARS = 256;
+var RELATIONAL_OPS = new Set(["<", "<=", ">", ">="]);
+var scans = (sig, work) => ({ ...sig, work });
+var fixed = (sig, why) => ({
+  ...sig,
+  work: `constant: ${why}`
+});
+var built = (sig, why) => ({
+  ...sig,
+  work: `output: ${why}`
+});
+var vmSig = (args) => ({ args, bound: "vm", work: "vm" });
+var ONE = "reads or writes one value";
+var COPY = "copies or prints what the bound counts";
+function sortWork(r) {
+  const n = r.length;
+  if (n < 2)
+    return n;
+  const log = Math.ceil(Math.log2(n));
+  let chars = 0;
+  for (const x of r)
+    if (typeof x === "string")
+      chars += x.length;
+  return n * log * 10 + 2 * log * chars * 0.1;
+}
 function shallowBytes(x) {
   if (typeof x === "string")
     return x.length * 2;
@@ -13410,17 +14062,18 @@ function sortBound(r) {
     primitiveOperand(x, "a sorted element", "expr.sort");
   return r.length * SCALAR_STRING_BYTES;
 }
-var STRING = (c) => ({
-  args: [],
-  bound: (r) => c * r.length * 2 + 64
-});
+var STRING = (c) => built({ args: [], bound: (r) => c * r.length * 2 + 64 }, "reads each character of the receiver once, and the bound charges c times it");
 var CONST_SIG = (bytes, ...args) => ({
   args,
   bound: CONST(bytes)
 });
 var NONE_SIG = (...args) => ({ args, bound: NONE });
-var NUMS = { args: [], rest: "num", bound: NONE };
+var NUMS = fixed({ args: [], rest: "num", bound: NONE }, "arithmetic on each argument, each already evaluated and charged by the call");
 var TREE_PRINT = (r, _a, ctx) => treeBytes(ctx, r).bytes + 64;
+var LOCALE_PRINT = (r, _a, ctx) => {
+  const t = treeBytes(ctx, r);
+  return t.bytes + 64 + t.numbers * 1024;
+};
 function sigTable(...parts) {
   const out = Object.create(null);
   for (const part of parts)
@@ -13433,48 +14086,62 @@ function sigTable(...parts) {
 }
 var SIGS = {
   string: {
-    at: CONST_SIG(64, "num?"),
-    charAt: CONST_SIG(64, "num?"),
-    charCodeAt: NONE_SIG("num?"),
-    codePointAt: NONE_SIG("num?"),
+    at: fixed(CONST_SIG(64, "num?"), ONE),
+    charAt: fixed(CONST_SIG(64, "num?"), ONE),
+    charCodeAt: fixed(NONE_SIG("num?"), ONE),
+    codePointAt: fixed(NONE_SIG("num?"), ONE),
     concat: {
       args: [],
       rest: "prim",
-      bound: (r, a, ctx) => r.length * 2 + sumOf(a, (x) => stringFormBound(ctx, x)) + 64
+      bound: (r, a, ctx) => r.length * 2 + sumOf(a, (x) => stringFormBound(ctx, x)) + 64,
+      work: `output: ${COPY}`
     },
-    endsWith: NONE_SIG("str", "num?"),
-    startsWith: NONE_SIG("str", "num?"),
-    includes: NONE_SIG("str", "num?"),
-    indexOf: NONE_SIG("str", "num?"),
-    lastIndexOf: NONE_SIG("str", "num?"),
-    localeCompare: NONE_SIG("str"),
-    normalize: { args: ["str?"], bound: (r) => 18 * r.length * 2 + 64 },
+    endsWith: scans(NONE_SIG("str", "num?"), SCAN_A),
+    startsWith: scans(NONE_SIG("str", "num?"), SCAN_A),
+    includes: scans(NONE_SIG("str", "num?"), SCAN_RA),
+    indexOf: scans(NONE_SIG("str", "num?"), SCAN_RA),
+    lastIndexOf: vmSig(["str", "num?"]),
+    localeCompare: scans(NONE_SIG("str"), SCAN_RA),
+    normalize: {
+      args: ["str?"],
+      bound: (r) => 18 * r.length * 2 + 64,
+      work: "output: reads each character once; the bound charges 18 times the receiver"
+    },
     padStart: {
       args: ["num", "str?"],
-      bound: (r, a) => Math.max(r.length, count(a[0])) * 2 + 64
+      bound: (r, a) => Math.max(r.length, count(a[0])) * 2 + 64,
+      work: `output: ${COPY}`
     },
     padEnd: {
       args: ["num", "str?"],
-      bound: (r, a) => Math.max(r.length, count(a[0])) * 2 + 64
+      bound: (r, a) => Math.max(r.length, count(a[0])) * 2 + 64,
+      work: `output: ${COPY}`
     },
-    repeat: { args: ["num"], bound: (r, a) => r.length * count(a[0]) * 2 + 64 },
+    repeat: {
+      args: ["num"],
+      bound: (r, a) => r.length * count(a[0]) * 2 + 64,
+      work: `output: ${COPY}`
+    },
     slice: {
       args: ["num?", "num?"],
-      bound: (r, a) => sliceRange(r.length, a[0], a[1]) * 2 + 64
+      bound: (r, a) => sliceRange(r.length, a[0], a[1]) * 2 + 64,
+      work: `output: ${COPY}`
     },
     substring: {
       args: ["num?", "num?"],
-      bound: (r, a) => substringRange(r.length, a[0], a[1]) * 2 + 64
+      bound: (r, a) => substringRange(r.length, a[0], a[1]) * 2 + 64,
+      work: `output: ${COPY}`
     },
     substr: {
       args: ["num?", "num?"],
-      bound: (r, a) => substrRange(r.length, a[0], a[1]) * 2 + 64
+      bound: (r, a) => substrRange(r.length, a[0], a[1]) * 2 + 64,
+      work: `output: ${COPY}`
     },
-    split: { args: ["pattern?", "num?"], bound: "vm" },
-    replace: { args: ["pattern", "str"], bound: "vm" },
-    replaceAll: { args: ["pattern", "str"], bound: "vm" },
-    match: { args: ["pattern"], bound: "vm" },
-    search: { args: ["pattern"], bound: "vm" },
+    split: vmSig(["pattern?", "num?"]),
+    replace: vmSig(["pattern", "str"]),
+    replaceAll: vmSig(["pattern", "str"]),
+    match: vmSig(["pattern"]),
+    search: vmSig(["pattern"]),
     toLowerCase: STRING(3),
     toUpperCase: STRING(3),
     toLocaleLowerCase: STRING(3),
@@ -13485,58 +14152,68 @@ var SIGS = {
     trimLeft: STRING(1),
     trimRight: STRING(1),
     toWellFormed: STRING(1),
-    isWellFormed: NONE_SIG(),
-    toString: NONE_SIG(),
-    valueOf: NONE_SIG()
+    isWellFormed: scans(NONE_SIG(), SCAN_R),
+    toString: fixed(NONE_SIG(), "returns its receiver"),
+    valueOf: fixed(NONE_SIG(), "returns its receiver")
   },
   number: {
-    toFixed: CONST_SIG(4096, "num?"),
-    toExponential: CONST_SIG(4096, "num?"),
-    toPrecision: CONST_SIG(4096, "num?"),
-    toString: CONST_SIG(4096, "num?"),
-    toLocaleString: CONST_SIG(4096),
-    valueOf: NONE_SIG()
+    toFixed: fixed(CONST_SIG(4096, "num?"), "prints one number"),
+    toExponential: fixed(CONST_SIG(4096, "num?"), "prints one number"),
+    toPrecision: fixed(CONST_SIG(4096, "num?"), "prints one number"),
+    toString: fixed(CONST_SIG(4096, "num?"), "prints one number"),
+    toLocaleString: fixed(CONST_SIG(4096), "prints one number"),
+    valueOf: fixed(NONE_SIG(), "returns its receiver")
   },
-  boolean: { toString: CONST_SIG(64), valueOf: NONE_SIG() },
+  boolean: {
+    toString: fixed(CONST_SIG(64), "prints one boolean"),
+    valueOf: fixed(NONE_SIG(), "returns its receiver")
+  },
   array: {
-    at: NONE_SIG("num?"),
+    at: fixed(NONE_SIG("num?"), ONE),
     concat: {
       args: [],
       rest: "any",
-      bound: (r, a) => 16 + r.length * SLOT_BYTES + sumOf(a, (x) => Array.isArray(x) ? x.length * SLOT_BYTES : SLOT_BYTES) + 64
+      bound: (r, a) => 16 + r.length * SLOT_BYTES + sumOf(a, (x) => Array.isArray(x) ? x.length * SLOT_BYTES : SLOT_BYTES) + 64,
+      work: `output: ${COPY}`
     },
-    copyWithin: NONE_SIG("num", "num?", "num?"),
-    fill: NONE_SIG("any", "num?", "num?"),
-    includes: NONE_SIG("any", "num?"),
-    indexOf: NONE_SIG("any", "num?"),
-    lastIndexOf: NONE_SIG("any", "num?"),
+    copyWithin: scans(NONE_SIG("num", "num?", "num?"), SCAN_R),
+    fill: scans(NONE_SIG("any", "num?", "num?"), SCAN_R),
+    includes: scans(NONE_SIG("any", "num?"), EQ_SCAN),
+    indexOf: scans(NONE_SIG("any", "num?"), EQ_SCAN),
+    lastIndexOf: scans(NONE_SIG("any", "num?"), EQ_SCAN),
     join: {
       args: ["str?"],
-      bound: (r, a, ctx) => treeBytes(ctx, r).bytes + Math.max(0, r.length - 1) * (a[0] === undefined ? 2 : a[0].length * 2) + 64
+      bound: (r, a, ctx) => treeBytes(ctx, r).bytes + Math.max(0, r.length - 1) * (a[0] === undefined ? 2 : a[0].length * 2) + 64,
+      work: `output: ${COPY}`
     },
-    pop: NONE_SIG(),
-    shift: NONE_SIG(),
-    reverse: NONE_SIG(),
-    push: { args: [], rest: "any", bound: NONE },
-    unshift: { args: [], rest: "any", bound: NONE },
+    pop: fixed(NONE_SIG(), ONE),
+    shift: scans(NONE_SIG(), SCAN_R),
+    reverse: scans(NONE_SIG(), SCAN_R),
+    push: fixed({ args: [], rest: "any", bound: NONE }, "one slot per argument, each already evaluated and charged by the call"),
+    unshift: { args: [], rest: "any", bound: NONE, work: SCAN_R },
     slice: {
       args: ["num?", "num?"],
-      bound: (r, a) => 16 + sliceRange(r.length, a[0], a[1]) * SLOT_BYTES + 64
+      bound: (r, a) => 16 + sliceRange(r.length, a[0], a[1]) * SLOT_BYTES + 64,
+      work: `output: ${COPY}`
     },
-    sort: { args: [], bound: (r) => sortBound(r) },
-    toSorted: { args: [], bound: (r) => shallowBytes(r) + sortBound(r) },
-    toReversed: { args: [], bound: (r) => shallowBytes(r) + 64 },
-    splice: {
+    sort: { args: [], bound: (r) => sortBound(r), work: sortWork },
+    toSorted: {
+      args: [],
+      bound: (r) => shallowBytes(r) + sortBound(r),
+      work: sortWork
+    },
+    toReversed: built({ args: [], bound: (r) => shallowBytes(r) + 64 }, COPY),
+    splice: built({
       args: ["num?", "num?"],
       rest: "any",
       bound: (r) => shallowBytes(r) + 64
-    },
-    toSpliced: {
+    }, "moves at most every slot, and the bound charges a copy of them all"),
+    toSpliced: built({
       args: ["num?", "num?"],
       rest: "any",
       bound: (r, a) => shallowBytes(r) + a.length * SLOT_BYTES + 64
-    },
-    with: { args: ["num", "any"], bound: (r) => shallowBytes(r) + 64 },
+    }, COPY),
+    with: built({ args: ["num", "any"], bound: (r) => shallowBytes(r) + 64 }, COPY),
     flat: {
       args: ["num?"],
       bound: (r, a, ctx) => {
@@ -13544,47 +14221,55 @@ var SIGS = {
           return shallowBytes(r) + 64;
         const t = treeBytes(ctx, r);
         return t.truncated ? Infinity : 16 + t.slots * SLOT_BYTES + 64;
-      }
+      },
+      work: `output: ${COPY}`
     },
-    toString: { args: [], bound: TREE_PRINT },
-    toLocaleString: { args: [], bound: TREE_PRINT },
-    valueOf: NONE_SIG()
+    toString: built({ args: [], bound: TREE_PRINT }, COPY),
+    toLocaleString: built({ args: [], bound: LOCALE_PRINT }, COPY),
+    valueOf: fixed(NONE_SIG(), "returns its receiver")
   },
   object: {
-    hasOwnProperty: NONE_SIG("prim"),
-    propertyIsEnumerable: NONE_SIG("prim"),
-    toString: CONST_SIG(64),
-    toLocaleString: CONST_SIG(64),
-    valueOf: NONE_SIG()
+    hasOwnProperty: fixed(NONE_SIG("prim"), "one property lookup"),
+    propertyIsEnumerable: fixed(NONE_SIG("prim"), "one property lookup"),
+    toString: fixed(CONST_SIG(64), "prints a fixed tag"),
+    toLocaleString: fixed(CONST_SIG(64), "prints a fixed tag"),
+    valueOf: fixed(NONE_SIG(), "returns its receiver")
   },
   set: {
-    add: NONE_SIG("any"),
-    remove: NONE_SIG("any"),
-    has: NONE_SIG("any"),
-    clear: NONE_SIG(),
-    toArray: { args: [], bound: (r) => shallowBytes(r) + 64 },
-    toJSON: { args: [], bound: (r) => shallowBytes(r) + 64 },
+    add: scans(NONE_SIG("any"), (_r, a) => 2 * guestKeyWork(a[0])),
+    remove: scans(NONE_SIG("any"), (r, a) => EQ_SCAN(r, a) + 2 * guestKeyWork(a[0])),
+    has: scans(NONE_SIG("any"), (_r, a) => guestKeyWork(a[0])),
+    clear: scans(NONE_SIG(), SCAN_R),
+    toArray: built({ args: [], bound: (r) => shallowBytes(r) + 64 }, COPY),
+    toJSON: built({ args: [], bound: (r) => shallowBytes(r) + 64 }, COPY),
     union: {
       args: ["setLike"],
-      bound: (r, a) => 2 * (shallowBytes(r) + shallowBytes(a[0])) + WRAPPER_BYTES
+      bound: (r, a) => 2 * (shallowBytes(r) + shallowBytes(a[0])) + 2 * (lengthOf(r) + lengthOf(a[0])) * SET_MEMBER_BYTES + WRAPPER_BYTES,
+      work: (r, a) => 3 * (guestKeysWork(r) + guestKeysWork(itemsOf(a[0])))
     },
     intersection: {
       args: ["setLike"],
-      bound: (r, a) => 2 * (shallowBytes(r) + shallowBytes(a[0])) + WRAPPER_BYTES
+      bound: (r, a) => 2 * (shallowBytes(r) + shallowBytes(a[0])) + 2 * (lengthOf(r) + lengthOf(a[0])) * SET_MEMBER_BYTES + WRAPPER_BYTES,
+      work: (r, a) => 3 * (guestKeysWork(r) + guestKeysWork(itemsOf(a[0])))
     },
     diff: {
       args: ["setLike"],
-      bound: (r, a) => 2 * (shallowBytes(r) + shallowBytes(a[0])) + WRAPPER_BYTES
+      bound: (r, a) => 2 * (shallowBytes(r) + shallowBytes(a[0])) + 2 * (lengthOf(r) + lengthOf(a[0])) * SET_MEMBER_BYTES + WRAPPER_BYTES,
+      work: (r, a) => 3 * (guestKeysWork(r) + guestKeysWork(itemsOf(a[0])))
     }
   },
   date: {
-    add: CONST_SIG(WRAPPER_BYTES, "amounts"),
-    diff: NONE_SIG("dateLike", "str?"),
-    isBefore: NONE_SIG("dateLike"),
-    isAfter: NONE_SIG("dateLike"),
-    format: { args: ["str?"], bound: (_r, a) => strLen(a[0]) * 2 + 256 },
-    toString: CONST_SIG(256),
-    toJSON: CONST_SIG(256)
+    add: fixed(CONST_SIG(WRAPPER_BYTES, "amounts"), "date arithmetic on a fixed set of fields"),
+    diff: scans(NONE_SIG("dateLike", "str?"), SCAN_A),
+    isBefore: scans(NONE_SIG("dateLike"), SCAN_A),
+    isAfter: scans(NONE_SIG("dateLike"), SCAN_A),
+    format: {
+      args: ["str?"],
+      bound: (_r, a) => strLen(a[0]) * 2 + 256,
+      work: "output: six single replacements over the format string, which the bound charges"
+    },
+    toString: fixed(CONST_SIG(256), "prints one date"),
+    toJSON: fixed(CONST_SIG(256), "prints one date")
   },
   "native-date": sigTable(Object.fromEntries([
     "getDate",
@@ -13607,7 +14292,7 @@ var SIGS = {
     "getUTCSeconds",
     "getYear",
     "valueOf"
-  ].map((n) => [n, NONE_SIG()])), Object.fromEntries([
+  ].map((n) => [n, fixed(NONE_SIG(), "reads one field")])), Object.fromEntries([
     "setDate",
     "setFullYear",
     "setHours",
@@ -13624,7 +14309,10 @@ var SIGS = {
     "setUTCMonth",
     "setUTCSeconds",
     "setYear"
-  ].map((n) => [n, NONE_SIG("num", "num?", "num?", "num?")])), Object.fromEntries([
+  ].map((n) => [
+    n,
+    fixed(NONE_SIG("num", "num?", "num?", "num?"), "writes up to four fields")
+  ])), Object.fromEntries([
     "toISOString",
     "toDateString",
     "toUTCString",
@@ -13635,9 +14323,9 @@ var SIGS = {
     "toLocaleString",
     "toLocaleDateString",
     "toLocaleTimeString"
-  ].map((n) => [n, CONST_SIG(256)]))),
+  ].map((n) => [n, fixed(CONST_SIG(256), "prints one date")]))),
   regex: {
-    toString: { args: [], bound: (r) => r.source.length * 2 + 64 }
+    toString: built({ args: [], bound: (r) => r.source.length * 2 + 64 }, COPY)
   },
   "ns:Math": Object.fromEntries([
     "abs",
@@ -13677,61 +14365,66 @@ var SIGS = {
     "trunc"
   ].map((n) => [n, NUMS])),
   "ns:JSON": {
-    parse: { args: ["str"], bound: (_r, a) => 16 * a[0].length + 64 },
+    parse: {
+      args: ["str"],
+      bound: (_r, a) => 16 * a[0].length + 64,
+      work: "output: reads each source character once; the bound charges 8 times the source"
+    },
     stringify: {
       args: ["any", "nullish?", "prim?"],
-      bound: (_r, a, ctx) => stringifyBound(ctx, a[0], a[2])
+      bound: (_r, a, ctx) => stringifyBound(ctx, a[0], a[2]),
+      work: `output: ${COPY}`
     }
   },
   "ns:Array": {
-    from: { args: ["arrayLike"], bound: (_r, a) => arrayFromBound(a[0]) },
-    of: {
+    from: built({ args: ["arrayLike"], bound: (_r, a) => arrayFromBound(a[0]) }, "one slot per element, each counted by the bound"),
+    of: built({
       args: [],
       rest: "any",
       bound: (_r, a) => 16 + a.length * SLOT_BYTES + 64
-    },
-    isArray: NONE_SIG("any")
+    }, COPY),
+    isArray: fixed(NONE_SIG("any"), "checks one value")
   },
   "ns:Object": {
-    keys: { args: ["objOrArr"], bound: (_r, a) => 4 * shallowBytes(a[0]) + 64 },
+    keys: {
+      args: ["objOrArr"],
+      bound: (_r, a) => 4 * shallowBytes(a[0]) + 64,
+      work: KEYS_A
+    },
     values: {
       args: ["objOrArr"],
-      bound: (_r, a) => 2 * shallowBytes(a[0]) + 64
+      bound: (_r, a) => 2 * shallowBytes(a[0]) + 64,
+      work: KEYS_A
     },
     entries: {
       args: ["objOrArr"],
-      bound: (_r, a) => 8 * shallowBytes(a[0]) + 64
+      bound: (_r, a) => 8 * shallowBytes(a[0]) + 64,
+      work: KEYS_A
     },
     assign: {
       args: ["objOrArr"],
       rest: "objOrArr",
-      bound: (_r, a) => 2 * sumOf(a, shallowBytes) + 64
+      bound: (_r, a) => 2 * sumOf(a, shallowBytes) + 64,
+      work: (_r, a) => sumOf(a, (x) => KEYS_A(undefined, [x]))
     },
     fromEntries: {
       args: ["entries"],
-      bound: (_r, a) => 2 * sumOf(a[0], (e) => shallowBytes(e[0]) + SLOT_BYTES) + 64
+      bound: (_r, a) => 2 * sumOf(a[0], (e) => shallowBytes(e[0]) + SLOT_BYTES) + 64,
+      work: "output: one property write per entry, each counted by the bound"
     },
-    hasOwn: NONE_SIG("objOrArr", "prim")
+    hasOwn: fixed(NONE_SIG("objOrArr", "prim"), "one property lookup")
   },
   "ns:String": {
-    fromCharCode: {
-      args: [],
-      rest: "num",
-      bound: (_r, a) => a.length * 2 + 64
-    },
-    fromCodePoint: {
-      args: [],
-      rest: "num",
-      bound: (_r, a) => a.length * 4 + 64
-    }
+    fromCharCode: built({ args: [], rest: "num", bound: (_r, a) => a.length * 2 + 64 }, COPY),
+    fromCodePoint: built({ args: [], rest: "num", bound: (_r, a) => a.length * 4 + 64 }, COPY)
   },
   "ns:Number": {
-    isNaN: NONE_SIG("any"),
-    isFinite: NONE_SIG("any"),
-    isInteger: NONE_SIG("any"),
-    isSafeInteger: NONE_SIG("any"),
-    parseFloat: NONE_SIG("str"),
-    parseInt: NONE_SIG("str", "num?")
+    isNaN: fixed(NONE_SIG("any"), "checks one value"),
+    isFinite: fixed(NONE_SIG("any"), "checks one value"),
+    isInteger: fixed(NONE_SIG("any"), "checks one value"),
+    isSafeInteger: fixed(NONE_SIG("any"), "checks one value"),
+    parseFloat: scans(NONE_SIG("str"), SCAN_A),
+    parseInt: scans(NONE_SIG("str", "num?"), SCAN_A)
   },
   "ns:Schema": Object.fromEntries([
     ["object", ["any"]],
@@ -13745,40 +14438,55 @@ var SIGS = {
     ["infer", ["any"]],
     ["response", ["str", "any"]],
     ["isValid", ["any", "any"]]
-  ].map(([n, args]) => [n, { args, bound: "vm" }])),
+  ].map(([n, args]) => [n, vmSig(args)])),
   "ns:console": Object.fromEntries(["log", "info", "warn", "error"].map((n) => [
     n,
-    { args: [], rest: "any", bound: NONE }
+    fixed({ args: [], rest: "any", bound: NONE }, "a no-op in an expression (the transpiler lifts console calls to trace steps)")
   ])),
   "ns:Date": {
-    now: NONE_SIG(),
-    parse: CONST_SIG(WRAPPER_BYTES, "str")
+    now: fixed(NONE_SIG(), "reads the clock"),
+    parse: scans(CONST_SIG(WRAPPER_BYTES, "str"), SCAN_A)
   }
 };
 var GLOBAL_SIGS = {
-  parseInt: NONE_SIG("str", "num?"),
-  parseFloat: NONE_SIG("str"),
-  isNaN: NONE_SIG("num"),
-  isFinite: NONE_SIG("num"),
-  encodeURI: { args: ["str"], bound: (_r, a) => 9 * a[0].length * 2 + 64 },
+  parseInt: scans(NONE_SIG("str", "num?"), SCAN_A),
+  parseFloat: scans(NONE_SIG("str"), SCAN_A),
+  isNaN: fixed(NONE_SIG("num"), "checks one number"),
+  isFinite: fixed(NONE_SIG("num"), "checks one number"),
+  encodeURI: {
+    args: ["str"],
+    bound: (_r, a) => 9 * a[0].length * 2 + 64,
+    work: "output: reads each character once; the bound charges 9 times the input"
+  },
   encodeURIComponent: {
     args: ["str"],
-    bound: (_r, a) => 9 * a[0].length * 2 + 64
+    bound: (_r, a) => 9 * a[0].length * 2 + 64,
+    work: "output: reads each character once; the bound charges 9 times the input"
   },
-  decodeURI: { args: ["str"], bound: (_r, a) => a[0].length * 2 + 64 },
-  decodeURIComponent: { args: ["str"], bound: (_r, a) => a[0].length * 2 + 64 },
+  decodeURI: {
+    args: ["str"],
+    bound: (_r, a) => a[0].length * 2 + 64,
+    work: "output: reads each character once; the bound charges the input"
+  },
+  decodeURIComponent: {
+    args: ["str"],
+    bound: (_r, a) => a[0].length * 2 + 64,
+    work: "output: reads each character once; the bound charges the input"
+  },
   Set: {
     args: ["setSource?"],
-    bound: (_r, a) => (typeof a[0] === "string" ? a[0].length * 64 : 2 * (a[0] === undefined ? 0 : shallowBytes(a[0]))) + WRAPPER_BYTES
+    bound: (_r, a) => (typeof a[0] === "string" ? a[0].length * (64 + SET_MEMBER_BYTES) : 2 * (a[0] === undefined ? 0 : shallowBytes(a[0])) + lengthOf(a[0]) * SET_MEMBER_BYTES) + WRAPPER_BYTES,
+    work: (_r, a) => Array.isArray(a[0]) ? 2 * guestKeysWork(a[0]) : 0
   },
-  Date: CONST_SIG(WRAPPER_BYTES, "dateLike?"),
+  Date: scans(CONST_SIG(WRAPPER_BYTES, "dateLike?"), SCAN_A),
   filter: {
     args: ["any", "any"],
     bound: (_r, a, ctx) => {
-      const nodes = admitGuestSchema(convertExampleToSchema(a[1]), "filter");
-      chargeValidation(ctx, nodes, a[0], "filter");
+      const shape = admitGuestSchemaShape(convertExampleToSchema(a[1]), "filter");
+      chargeValidation(ctx, shape, a[0], "filter");
       return 2 * treeBytes(ctx, a[0]).bytes + 64;
-    }
+    },
+    work: "output: the validation is charged inside the bound (chargeValidation), and the copy by it"
   }
 };
 function arrayFromBound(src) {
@@ -13869,7 +14577,7 @@ function argOk(type, v) {
     case "dateLike":
       return typeof v === "string" || !Number.isNaN(timestampOf(v));
     case "amounts":
-      return isPlainObject(v) && Object.values(Object.getOwnPropertyDescriptors(v)).every((d) => typeof d.value === "number");
+      return isPlainObject(v) && Object.keys(v).every((k) => typeof Object.getOwnPropertyDescriptor(v, k)?.value === "number");
     case "entries":
       return Array.isArray(v) && v.every((e) => Array.isArray(e) && (typeof e[0] === "string" || typeof e[0] === "number"));
     case "arrayLike":
@@ -13896,8 +14604,9 @@ function methodGate(receiver, method, args, ctx) {
   const table = Object.prototype.hasOwnProperty.call(SIGS, kind) ? SIGS[kind] : undefined;
   const sig = table && Object.prototype.hasOwnProperty.call(table, method) ? table[method] : undefined;
   if (!sig)
-    throw new AgentError(`'${method}' is not available on ${KIND_NAMES[kind] ?? kind.replace("ns:", "")}`, `expr.${method}`);
+    throw new AgentError(`'${quoted(method)}' is not available on ${KIND_NAMES[kind] ?? kind.replace("ns:", "")}`, `expr.${method}`);
   checkArgs(sig, args, `${method}()`, `expr.${method}`);
+  chargeWork(ctx, sig, receiver, args, `expr.${method}`);
   return sig.bound === "vm" ? "vm" : sig.bound(receiver, args, ctx);
 }
 function checkArgs(sig, args, what, op) {
@@ -13928,9 +14637,12 @@ var ARG_NAMES = {
 };
 var LIBRARY_PATTERNS = new Set([Ue.emoji?.schema?.pattern].filter((p) => typeof p === "string"));
 function admitGuestSchema(schema, op = "Schema") {
-  const walk = { nodes: 0, trail: [], op };
+  return admitGuestSchemaShape(schema, op).nodes;
+}
+function admitGuestSchemaShape(schema, op = "Schema") {
+  const walk = { nodes: 0, depth: 0, trail: [], op };
   admitSchemaNode(walk, F(schema) ? schema.schema : schema, 0);
-  return walk.nodes;
+  return { nodes: walk.nodes, depth: walk.depth };
 }
 var SCHEMA_TYPES = new Set([
   "string",
@@ -13947,6 +14659,8 @@ function refuseSchema(w, why) {
   throw new AgentError(`This schema is not available in AsyncJS (${w.trail.join("") || "the schema"}: ${why}). Guest schemas may use only the validation keywords the VM admits; for a pattern, use regexMatch (it runs on the VM's regex engine).`, w.op);
 }
 function countSchemaNode(w, depth) {
+  if (depth > w.depth)
+    w.depth = depth;
   if (++w.nodes > GUEST_SCHEMA_MAX_NODES)
     refuseSchema(w, `more than ${GUEST_SCHEMA_MAX_NODES} nodes`);
   if (depth > GUEST_SCHEMA_MAX_DEPTH)
@@ -13959,9 +14673,10 @@ function schemaEntries(w, v) {
   if (proto !== Object.prototype && proto !== null)
     refuseSchema(w, "not a plain object");
   const out = [];
-  const descriptors = Object.getOwnPropertyDescriptors(v);
-  for (const k of Object.keys(descriptors)) {
-    const d = descriptors[k];
+  for (const k of Object.keys(v)) {
+    if (out.length >= GUEST_SCHEMA_MAX_NODES)
+      refuseSchema(w, `more than ${GUEST_SCHEMA_MAX_NODES} nodes`);
+    const d = Object.getOwnPropertyDescriptor(v, k);
     if (!("value" in d)) {
       w.trail.push(`.${k}`);
       refuseSchema(w, "an accessor");
@@ -14042,7 +14757,7 @@ var GUEST_SCHEMA_KEYWORDS = Object.assign(Object.create(null), {
   maxItems: finiteNumber,
   minProperties: finiteNumber,
   maxProperties: finiteNumber,
-  format: (w, v) => typeof v === "string" && GUEST_FORMATS.has(v) ? undefined : refuseSchema(w, "not an admitted format"),
+  format: (w, v) => v === "uri" ? refuseSchema(w, URI_REFUSAL) : typeof v === "string" && GUEST_FORMATS.has(v) ? undefined : refuseSchema(w, "not an admitted format"),
   pattern: (w, v) => typeof v === "string" && LIBRARY_PATTERNS.has(v) ? undefined : refuseSchema(w, "a 'pattern' is compiled by the host's regex engine"),
   title: aString,
   description: aString,
@@ -14050,10 +14765,10 @@ var GUEST_SCHEMA_KEYWORDS = Object.assign(Object.create(null), {
   examples: (w, v, d) => admitJson(w, v, d + 1),
   "x-tjs-undefined": (w, v) => typeof v === "boolean" ? undefined : refuseSchema(w, "not a boolean")
 });
+var URI_REFUSAL = "format 'uri' is not admitted: the host's URL parser costs more than validation can charge. Check the string yourself (startsWith('https://'))";
 var GUEST_FORMATS = new Set([
   "email",
   "uuid",
-  "uri",
   "ipv4",
   "date",
   "date-time",
@@ -14098,8 +14813,8 @@ function guestCall(ctx, receiver, method, args, op) {
     return granted;
   const fn = intrinsicMethod(receiver, method);
   if (typeof fn !== "function")
-    throw new AgentError(`'${method}' is not a method of this value`, op);
-  return fn.apply(receiver, args);
+    throw new AgentError(`'${quoted(method)}' is not a method of this value`, op);
+  return unshareDerived(receiver, method, fn.apply(receiver, args));
 }
 function admitResponseFormat(format, op) {
   if (format === undefined || format === null)
@@ -14110,7 +14825,7 @@ function admitResponseFormat(format, op) {
   };
   if (format.type === "text" || format.type === "json_object") {
     if (keys.some((k) => k !== "type"))
-      refuse(`a '${format.type}' format takes no other keys`);
+      refuse(`a '${quoted(format.type)}' format takes no other keys`);
     return format;
   }
   if (format.type !== "json_schema" || keys.some((k) => k !== "type" && k !== "json_schema"))
@@ -14118,6 +14833,12 @@ function admitResponseFormat(format, op) {
   const js = format.json_schema;
   if (!js || typeof js !== "object" || Object.keys(js).some((k) => !["name", "strict", "description", "schema"].includes(k)))
     refuse("json_schema takes name, strict, description and schema");
+  if (js.name != null && typeof js.name !== "string")
+    refuse("json_schema.name must be a string");
+  if (js.description != null && typeof js.description !== "string")
+    refuse("json_schema.description must be a string");
+  if (js.strict != null && typeof js.strict !== "boolean")
+    refuse("json_schema.strict must be a boolean");
   admitGuestSchema(js.schema, op);
   return format;
 }
@@ -14135,6 +14856,10 @@ function admitTools(tools, op) {
     const fn = t.function;
     if (!fn || typeof fn !== "object" || typeof fn.name !== "string" || Object.keys(fn).some((k) => !["name", "description", "parameters", "strict"].includes(k)))
       refuse("a tool function takes name, description, parameters and strict");
+    if (fn.description != null && typeof fn.description !== "string")
+      refuse("a tool's description must be a string");
+    if (fn.strict != null && typeof fn.strict !== "boolean")
+      refuse("a tool's strict must be a boolean");
     if (fn.parameters !== undefined)
       admitGuestSchema(fn.parameters, op);
   }
@@ -14152,21 +14877,94 @@ var LLM_OPTION_KEYS = new Set([
   "responseFormat",
   "tools"
 ]);
+var LLM_OPTION_TYPES = {
+  model: (v) => typeof v === "string",
+  temperature: (v) => typeof v === "number" && Number.isFinite(v),
+  topP: (v) => typeof v === "number" && Number.isFinite(v),
+  top_p: (v) => typeof v === "number" && Number.isFinite(v),
+  maxTokens: (v) => Number.isInteger(v),
+  max_tokens: (v) => Number.isInteger(v),
+  seed: (v) => Number.isInteger(v),
+  stop: (v) => typeof v === "string" || Array.isArray(v) && v.length <= 16 && v.every((x) => typeof x === "string")
+};
 function vmMethod(ctx, receiver, method, args) {
-  return receiver === GUEST_SCHEMA ? vmSchemaMethod(ctx, method, args) : vmStringMethod(ctx, receiver, method, args);
+  return receiver === GUEST_SCHEMA ? vmSchemaMethod(ctx, method, args) : unshareDerived(receiver, method, vmStringMethod(ctx, receiver, method, args));
+}
+function unshareString(s) {
+  return s.length < 2 ? s : JSON.parse(JSON.stringify(s));
+}
+var SLICING_STRING_METHODS = new Set([
+  "at",
+  "charAt",
+  "match",
+  "padEnd",
+  "padStart",
+  "replace",
+  "replaceAll",
+  "slice",
+  "split",
+  "substr",
+  "substring",
+  "trim",
+  "trimEnd",
+  "trimLeft",
+  "trimRight",
+  "trimStart"
+]);
+function unshareDerived(receiver, method, result) {
+  if (typeof receiver !== "string" || !SLICING_STRING_METHODS.has(method))
+    return result;
+  return unsharePieces(result, receiver, 0);
+}
+function unsharePieces(v, receiver, depth) {
+  if (typeof v === "string")
+    return v === receiver || v.length < 2 ? v : unshareString(v);
+  if (depth >= 3 || v === null || typeof v !== "object")
+    return v;
+  for (const k of Object.keys(v)) {
+    const d = Object.getOwnPropertyDescriptor(v, k);
+    if (d && "value" in d && d.writable)
+      setGuestKey(v, k, unsharePieces(d.value, receiver, depth + 1));
+  }
+  return v;
 }
 var VALIDATION_FUEL_PER_STEP = 0.002;
-function chargeValidation(ctx, schemaNodes, data, op) {
+function countPaths(value, limit, maxDepth = Infinity) {
+  let n = 0;
+  const stack = [[value, 0]];
+  while (stack.length) {
+    const [v, d] = stack.pop();
+    if (++n > limit)
+      return n;
+    if (d < maxDepth && v && typeof v === "object")
+      for (const x of Object.values(v))
+        stack.push([x, d + 1]);
+  }
+  return n;
+}
+function chargeValidation(ctx, shape, data, op) {
   if (!ctx.fuel)
     return;
-  const dataNodes = Math.max(1, treeBytes(ctx, data).nodes);
-  if ((ctx.fuel.current -= schemaNodes * dataNodes * VALIDATION_FUEL_PER_STEP) <= 0)
+  const schemaNodes = shape.nodes;
+  const perPath = Math.max(1, schemaNodes) * VALIDATION_FUEL_PER_STEP;
+  const ceiling = Math.floor((ctx.maxHeapBytes ?? MAX_HEAP_BYTES) / 8);
+  const affordable = Math.min(ceiling, Math.floor(Math.max(0, ctx.fuel.current) / perPath));
+  const paths = countPaths(data, affordable, shape.depth + 1);
+  if (paths > affordable) {
+    if (affordable < ceiling) {
+      ctx.fuel.current = 0;
+      throw new AgentError("Out of Fuel", op);
+    }
+    ctx.fuel.current -= ceiling * VALIDATION_FUEL_PER_STEP;
+    throw new AgentError(`Too large to validate: over ${ceiling} values once shared values are expanded`, op);
+  }
+  if ((ctx.fuel.current -= paths * perPath) <= 0)
     throw new AgentError("Out of Fuel", op);
 }
 function admittedSchema(x, op) {
   const converted = convertExampleToSchema(x);
-  const nodes = admitGuestSchema(converted, op);
-  return { schema: structuredClone(converted), nodes };
+  const shape = admitGuestSchemaShape(converted, op);
+  return { schema: structuredClone(converted), nodes: shape.nodes, shape };
 }
 function vmSchemaMethod(ctx, method, args) {
   const op = `Schema.${method}`;
@@ -14185,9 +14983,10 @@ function vmSchemaMethod(ctx, method, args) {
         throw new AgentError(`${op} takes an object of schemas`, op);
       const properties = Object.create(null);
       const required = [];
-      for (const [k, d] of Object.entries(Object.getOwnPropertyDescriptors(props))) {
+      for (const k of Object.keys(props)) {
+        const d = Object.getOwnPropertyDescriptor(props, k);
         if (!("value" in d))
-          throw new AgentError(`${op}: '${k}' is an accessor`, op);
+          throw new AgentError(`${op}: '${quoted(k)}' is an accessor`, op);
         assertSafeProperty(k);
         const schema = admittedSchema(d.value, op).schema;
         setGuestKey(properties, k, schema);
@@ -14238,12 +15037,12 @@ function vmSchemaMethod(ctx, method, args) {
         }
       };
     case "isValid": {
-      const { schema, nodes } = admittedSchema(args[1], op);
-      chargeValidation(ctx, nodes, args[0], op);
+      const { schema, shape } = admittedSchema(args[1], op);
+      chargeValidation(ctx, shape, args[0], op);
       return qe(args[0], schema);
     }
   }
-  throw new AgentError(`'${method}' is not a Schema method`, op);
+  throw new AgentError(`'${quoted(method)}' is not a Schema method`, op);
 }
 function regexFuel(ctx, op) {
   return (n) => {
@@ -14271,13 +15070,15 @@ function vmStringMethod(ctx, s, method, args) {
         return search(s, args[0], meters);
       case "split":
         return split(s, args[0], args[1], meters);
+      case "lastIndexOf":
+        return lastIndexOf(s, args[0], args[1], meters);
     }
   } catch (e) {
     if (e instanceof RegexError || e instanceof TypeError)
       throw new AgentError(reduceThrown(e), op);
     throw e;
   }
-  throw new AgentError(`'${method}' is not a VM string method`, op);
+  throw new AgentError(`'${quoted(method)}' is not a VM string method`, op);
 }
 var SAFE_METHOD_NAMES = new Set(methodBudgets.names());
 var unsupportedBuiltins = Object.assign(Object.create(null), {
@@ -14343,8 +15144,9 @@ function estimateBytes(value, cap, counted) {
     if (NAMESPACE_OBJECTS.has(v))
       throw notGuestData();
     bytes += 16;
-    if (isGuestSet(v))
-      bytes += v.length * SLOT_BYTES;
+    const setIndex = isGuestSet(v);
+    if (setIndex)
+      bytes += SET_INDEX_BYTES;
     if (isGuestRegex(v))
       bytes += regexBytes(v);
     if (ArrayBuffer.isView(v)) {
@@ -14354,6 +15156,8 @@ function estimateBytes(value, cap, counted) {
     } else if (Array.isArray(v)) {
       for (let i = 0;i < v.length && bytes <= cap; i++) {
         bytes += SLOT_BYTES;
+        if (setIndex)
+          bytes += SET_MEMBER_BYTES + (isLongKey(v[i]) ? LONG_ENTRY_BYTES : 0);
         stack.push(v[i]);
       }
     } else if (v instanceof Map) {
@@ -14372,11 +15176,10 @@ function estimateBytes(value, cap, counted) {
           break;
       }
     } else if (!(v instanceof Date)) {
-      const descriptors = Object.getOwnPropertyDescriptors(v);
-      for (const k of Object.keys(descriptors)) {
+      for (const k of Object.keys(v)) {
         bytes += k.length * 2 + SLOT_BYTES;
-        const d = descriptors[k];
-        if ("value" in d)
+        const d = Object.getOwnPropertyDescriptor(v, k);
+        if (d && "value" in d)
           stack.push(d.value);
         if (bytes > cap)
           break;
@@ -14431,6 +15234,33 @@ function chargeInsertion(ctx, inserted, op) {
     return false;
   return chargeHeap(ctx, bytes, op, []);
 }
+function chargeHeapBefore(ctx, bytes, method) {
+  return bytes === 0 || chargeHeap(ctx, bytes, `expr.${method}`, [], bytes);
+}
+function repeatedStringBytes(arr, method, args) {
+  const len = arr.length;
+  const strBytes = (x) => typeof x === "string" ? x.length * 2 : 0;
+  const held = (from, n) => {
+    let bytes = 0;
+    for (let i = 0;i < n; i++)
+      bytes += strBytes(arr[from + i]);
+    return bytes;
+  };
+  if (method === "fill") {
+    const v = args[0];
+    if (typeof v !== "string")
+      return 0;
+    const start = clampIndex(toInt(args[1], 0), len);
+    const end = clampIndex(toInt(args[2], len), len);
+    const n = Math.max(0, end - start);
+    return Math.max(0, (n - 1) * v.length * 2 - held(start, n));
+  }
+  const target = clampIndex(toInt(args[0], 0), len);
+  const start = clampIndex(toInt(args[1], 0), len);
+  const end = clampIndex(toInt(args[2], len), len);
+  const count = Math.max(0, Math.min(end - start, len - target));
+  return Math.max(0, held(start, count) - held(target, count));
+}
 function restampReceiver(ctx, receiver) {
   const name = receiverRoot(receiver, ctx);
   if (name !== undefined) {
@@ -14441,7 +15271,7 @@ function restampReceiver(ctx, receiver) {
       entry.witness = heapWitness(entry.ref);
   }
 }
-function chargeHeap(ctx, bytes, op, pending) {
+function chargeHeap(ctx, bytes, op, pending, unmeasured = 0) {
   const cap = ctx.maxHeapBytes ?? MAX_HEAP_BYTES;
   const account = ctx.heapAccount;
   account.bytes += bytes;
@@ -14450,9 +15280,9 @@ function chargeHeap(ctx, bytes, op, pending) {
   const live = reconcileHeap(ctx, pending, op);
   if (live === undefined)
     return false;
-  account.bytes = live;
-  if (live + account.transient > cap) {
-    ctx.error = heapLimitError(live + account.transient, cap, op);
+  account.bytes = live + unmeasured;
+  if (account.bytes + account.transient > cap) {
+    ctx.error = heapLimitError(account.bytes + account.transient, cap, op);
     return false;
   }
   return true;
@@ -14510,7 +15340,16 @@ function treeBytes(ctx, x, json = false) {
   let bytes = 0;
   let slots = 0;
   let nodes = 0;
+  let numbers = 0;
+  let work = 0;
   let charged = 0;
+  const chargeWalk = () => {
+    if (work - charged >= 1024) {
+      if (!chargeHeapWalk(ctx, work - charged, "expr.measure"))
+        throw new AgentError("Out of Fuel", "expr.measure");
+      charged = work;
+    }
+  };
   let depth = 0;
   const ancestors = new Set;
   const stack = [[x, false, 1]];
@@ -14520,18 +15359,22 @@ function treeBytes(ctx, x, json = false) {
       ancestors.delete(v);
       continue;
     }
-    if (++nodes - charged >= 1024) {
-      if (!chargeHeapWalk(ctx, nodes - charged, "expr.measure"))
-        throw new AgentError("Out of Fuel", "expr.measure");
-      charged = nodes;
-    }
+    nodes++;
+    work++;
+    chargeWalk();
     if (d > depth)
       depth = d;
     if (typeof v === "string") {
+      if (json) {
+        work += Math.ceil(v.length / 10);
+        chargeWalk();
+      }
       bytes += (json ? jsonLength(v) : v.length) * 2 + 4;
       continue;
     }
     if (v === null || typeof v !== "object") {
+      if (typeof v === "number")
+        numbers++;
       bytes += SCALAR_STRING_BYTES;
       continue;
     }
@@ -14548,20 +15391,30 @@ function treeBytes(ctx, x, json = false) {
         stack.push([contents[i], false, d + 1]);
       }
     } else {
-      const descriptors = Object.getOwnPropertyDescriptors(contents);
-      for (const k of Object.keys(descriptors)) {
+      for (const k of Object.keys(contents)) {
+        work += 3;
+        chargeWalk();
         bytes += (json ? jsonLength(k) : k.length) * 2 + 8;
         slots++;
-        const desc = descriptors[k];
-        if ("value" in desc)
+        const desc = Object.getOwnPropertyDescriptor(contents, k);
+        if (desc && "value" in desc)
           stack.push([desc.value, false, d + 1]);
+        if (bytes > limit)
+          break;
       }
     }
   }
-  if (nodes > charged && !chargeHeapWalk(ctx, nodes - charged, "expr.measure"))
+  if (work > charged && !chargeHeapWalk(ctx, work - charged, "expr.measure"))
     throw new AgentError("Out of Fuel", "expr.measure");
   const truncated = bytes > limit;
-  return { bytes: truncated ? cap + 1 : bytes, slots, nodes, depth, truncated };
+  return {
+    bytes: truncated ? cap + 1 : bytes,
+    slots,
+    nodes,
+    depth,
+    truncated,
+    numbers
+  };
 }
 function jsonLength(s) {
   let n = s.length;
@@ -14650,10 +15503,10 @@ function setStateVar(ctx, key, value, op, opts) {
   assertSafeProperty(key);
   const target = opts?.owner ?? ctx.state;
   if (constAt(target, key))
-    throw new Error(`Cannot reassign const variable '${key}'`);
+    throw new Error(`Cannot reassign const variable '${quoted(key)}'`);
   const ledger = target === ctx.state ? undefined : STATE_LEDGERS.get(target) ?? undefined;
   if (target !== ctx.state && !ledger)
-    throw new Error(`Internal: no heap ledger for the scope that owns '${key}' — refusing an unaccounted write`);
+    throw new Error(`Internal: no heap ledger for the scope that owns '${quoted(key)}' — refusing an unaccounted write`);
   const had = Object.prototype.hasOwnProperty.call(target, key);
   const previous = target[key];
   target[key] = value;
@@ -14757,6 +15610,7 @@ function evaluateCallable(node, ctx) {
     case "literal":
       return astData(node.value, ctx);
     case "ident": {
+      astName(node.name, "An identifier");
       if (scopeHas(ctx.state, node.name)) {
         return ctx.state[node.name];
       }
@@ -14781,10 +15635,11 @@ function evaluateCallable(node, ctx) {
       assertSafeProperty(String(prop));
       const value = guestMember(obj, prop);
       if (typeof value === "function" || value === undefined && typeof prop === "string" && (isGuestSet(obj) || isGuestDate(obj) || isGuestRegex(obj)) && typeof intrinsicMethod(obj, prop) === "function")
-        throw new AgentError(`'${String(prop)}' is a method: call it — a method is not a value in AsyncJS`, "expr.member");
+        throw new AgentError(`'${quoted(prop)}' is a method: call it — a method is not a value in AsyncJS`, "expr.member");
       return value;
     }
     case "binary": {
+      astName(node.op, "An operator");
       if (node.op === "+")
         return evaluateSum(node, ctx);
       const left = evaluateExpr(node.left, ctx);
@@ -14792,6 +15647,11 @@ function evaluateCallable(node, ctx) {
       if (!EQUALITY_OPS.has(node.op)) {
         primitiveOperand(left, `'${node.op}'`, "expr.binary");
         primitiveOperand(right, `'${node.op}'`, "expr.binary");
+      }
+      if (typeof left === "string" && typeof right === "string" && (EQUALITY_OPS.has(node.op) || RELATIONAL_OPS.has(node.op))) {
+        const chars = compareWork(left, right, RELATIONAL_OPS.has(node.op));
+        if (chars > COMPARE_FREE_CHARS && ctx.fuel && (ctx.fuel.current -= chars * STRING_FUEL_PER_CHAR) <= 0)
+          throw new AgentError("Out of Fuel", "expr.binary");
       }
       switch (node.op) {
         case "-":
@@ -14825,6 +15685,7 @@ function evaluateCallable(node, ctx) {
       }
     }
     case "unary": {
+      astName(node.op, "An operator");
       const arg = evaluateExpr(node.argument, ctx);
       if (node.op === "-" || node.op === "+")
         primitiveOperand(arg, `unary '${node.op}'`, "expr.unary");
@@ -14842,6 +15703,7 @@ function evaluateCallable(node, ctx) {
       }
     }
     case "logical": {
+      astName(node.op, "An operator");
       const left = evaluateExpr(node.left, ctx);
       if (node.op === "&&") {
         return left ? evaluateExpr(node.right, ctx) : left;
@@ -14878,6 +15740,7 @@ function evaluateCallable(node, ctx) {
       return result;
     }
     case "call": {
+      astName(node.callee, "A callee");
       if (node.callee === "Error") {
         const args = node.arguments.map((arg) => evaluateExpr(arg, ctx));
         const message = typeof args[0] === "string" ? args[0] : "Error";
@@ -14892,6 +15755,7 @@ function evaluateCallable(node, ctx) {
           if (!sig)
             throw new Error(`${node.callee}() is not available in AsyncJS`);
           checkArgs(sig, args, `${node.callee}()`, `expr.${node.callee}`);
+          chargeWork(ctx, sig, undefined, args, `expr.${node.callee}`);
           allocate(ctx, sig.bound(undefined, args, ctx), `expr.${node.callee}`);
           if (node.callee === "Date" && args.length === 0)
             return builtins.Date(guestNow(ctx, "Date()"));
@@ -14903,9 +15767,9 @@ function evaluateCallable(node, ctx) {
         if (own(unsupportedBuiltins, node.callee)) {
           throw new Error(unsupportedBuiltins[node.callee]);
         }
-        throw new Error(`Unknown function: ${node.callee}`);
+        throw new Error(`Unknown function: ${quoted(node.callee)}`);
       }
-      throw new Error(`Atom calls in expressions not yet supported: ${node.callee}`);
+      throw new Error(`Atom calls in expressions not yet supported: ${quoted(node.callee)}`);
     }
     case "methodCall": {
       const obj = evaluateCallable(node.object, ctx);
@@ -14915,7 +15779,7 @@ function evaluateCallable(node, ctx) {
       const method = node.method;
       assertSafeProperty(method);
       if (!SAFE_METHOD_NAMES.has(method)) {
-        throw new Error(`Security Error: method '${method}' is not callable in AsyncJS`);
+        throw new Error(`Security Error: method '${quoted(method)}' is not callable in AsyncJS`);
       }
       if (obj === null || obj === undefined) {
         throw new Error(`Cannot call method '${method}' on ${obj}`);
@@ -14940,9 +15804,13 @@ function evaluateCallable(node, ctx) {
         throw new AgentError("Object.assign cannot write into a Set or a Date (use its methods)", "expr.assign");
       if (mutates && !chargeInsertion(ctx, args, `expr.${method}`))
         return;
+      if (mutates && (method === "fill" || method === "copyWithin") && Array.isArray(obj) && !isGuestSet(obj) && !chargeHeapBefore(ctx, repeatedStringBytes(obj, method, args), method))
+        return;
+      if (mutates && method === "add" && isGuestSet(obj) && !chargeHeapBefore(ctx, SET_MEMBER_BYTES + (isLongKey(args[0]) ? LONG_ENTRY_BYTES : 0), method))
+        return;
       if (assigns && !chargeInsertion(ctx, args.slice(1), "expr.assign"))
         return;
-      const result = fn.apply(obj, args);
+      const result = unshareDerived(obj, method, fn.apply(obj, args));
       if (mutates)
         restampReceiver(ctx, node.object);
       if (assigns)
@@ -14950,7 +15818,7 @@ function evaluateCallable(node, ctx) {
       return result;
     }
     default:
-      throw new Error(`Unknown expression type: ${node.$expr}`);
+      throw new Error(`Unknown expression type: ${quoted(astName(node.$expr, "An expression type"))}`);
   }
 }
 function withoutControlKeys(step) {
@@ -14963,11 +15831,16 @@ function withoutControlKeys(step) {
 function inputsResolvedContext(ctx) {
   const derived = { ...ctx, inputsResolved: true };
   RESOLVED_ORIGIN.set(derived, ctx);
-  for (const field of ["error", "output"])
+  const owner = errorOwner(ctx);
+  ERROR_OWNER.set(derived, owner);
+  for (const [field, target] of [
+    ["error", owner],
+    ["output", ctx]
+  ])
     Object.defineProperty(derived, field, {
-      get: () => ctx[field],
+      get: () => target[field],
       set: (v) => {
-        ctx[field] = v;
+        target[field] = v;
       },
       enumerable: true,
       configurable: true
@@ -14999,7 +15872,7 @@ function egressValue(ctx, op, value, subject = `the input to '${op}'`) {
     crossed = membraneValueFrom(subject, value, budget, (bytes) => {
       walked = bytes;
       allocate(ctx, bytes, op);
-    });
+    }, ctx.maxDepth);
   } catch (e) {
     return bill(e);
   }
@@ -15007,11 +15880,22 @@ function egressValue(ctx, op, value, subject = `the input to '${op}'`) {
     walked = crossed.walked;
     return bill(new AgentError(`'${op}': ${boundReason(crossed, boundBy)}`, op));
   }
+  const doorBudget = Math.min(budget, HOST_STRING_CAP);
+  const measure = new JsonMeasure(Number.isFinite(budget) ? Math.min(8 * budget, HOST_STRING_CAP) : HOST_STRING_CAP, ctx.maxDepth);
+  const expanded = measure.measure(crossed.value);
+  const excess = expanded - measure.distinct;
+  if (expanded < 0 || expanded === Infinity || (crossed.bytes ?? 0) + excess > doorBudget) {
+    walked = crossed.bytes ?? walked;
+    const why = expanded === JSON_CYCLE ? "contains a cycle (a reference back to an enclosing object), which JSON cannot express" : expanded === JSON_TOO_DEEP ? `nests deeper than ${ctx.maxDepth ?? DEFAULT_MAX_DEPTH} levels (maxDepth)` : `shares values whose copies, serialized, come to more than the ${doorBudget}-byte ` + `budget set by ${doorBudget < budget ? "the longest string a host can build" : boundBy} (a host builds one copy per path): pass ids rather than repeated objects`;
+    return bill(new AgentError(`'${op}': ${subject} ${why}`, op));
+  }
+  if (chargeWalkFuel(ctx, Math.max(0, excess)))
+    throw haltRun(ctx, new AgentError("Out of Fuel", op));
   return crossed.value;
 }
 function ingressValue(ctx, op, result, outputSchema) {
   const { budget, boundBy } = crossingBudget(ctx.membraneMaxBytes ?? MEMBRANE_MAX_BYTES);
-  const crossed = membraneValue(result, budget);
+  const crossed = membraneValue(result, budget, undefined, ctx.maxDepth, true);
   const exhausted = chargeWalkFuel(ctx, crossed.ok ? crossed.bytes ?? 0 : crossed.walked);
   if (!crossed.ok) {
     const error = new AgentError(`Capability boundary rejected the return of '${op}': ${boundReason(crossed, boundBy)}`, op);
@@ -15067,46 +15951,32 @@ var NOT_YET = Promise.resolve(PENDING);
 function settledNow(p) {
   return Promise.race([p, NOT_YET]).then((v) => v !== PENDING, () => true);
 }
-function pureReturnRefusal(ctx, op, value) {
-  const seen = new Set;
-  const stack = [value];
-  while (stack.length) {
-    const v = stack.pop();
-    if (ctx.fuel && (ctx.fuel.current -= VALIDATION_FUEL_PER_STEP) <= 0)
-      throw new AgentError("Out of Fuel", op);
-    if (v === null || v === undefined || typeof v === "string" || typeof v === "number" || typeof v === "boolean")
-      continue;
-    if (typeof v !== "object")
-      return typeof v === "function" ? "a function, which is not a value in AJS" : `a ${typeof v}`;
-    if (seen.has(v))
-      continue;
-    seen.add(v);
-    const kind = admitKind(v);
-    if (kind.kind === "refused")
-      return kind.reason;
-    if (kind.kind === "date")
-      continue;
-    for (const [key, d] of Object.entries(Object.getOwnPropertyDescriptors(v))) {
-      if (!("value" in d))
-        return "an accessor property (a getter or setter)";
-      if (key === "__proto__")
-        return "an object with an own '__proto__' key, which would replace the prototype of anything it is merged into";
-      stack.push(d.value);
-    }
-  }
-  return;
-}
 function haltRun(ctx, error) {
   if (ctx.halt && !ctx.halt.error)
     ctx.halt.error = error;
   return ctx.halt?.error ?? error;
 }
-function egressInput(atom, resolved, ctx, op) {
-  if (atom.effects !== "io")
+var NO_KEYS = Object.freeze([]);
+function fnInputOf(atom, resolvedInput, inputData) {
+  return atom.resolveInputs ? withoutControlKeys(resolvedInput) : inputData;
+}
+function fnContextOf(atom, ctx) {
+  return atom.resolveInputs ? inputsResolvedContext(ctx) : ctx;
+}
+function isCoreAtom(op, atom) {
+  return Object.prototype.hasOwnProperty.call(coreAtoms, op) && coreAtoms[op] === atom;
+}
+function pureInputSchemaOf(atom, op) {
+  if (IO_SCHEMAS.has(atom))
+    return IO_SCHEMAS.get(atom);
+  return atom.inputSchema == null ? undefined : ioSchemaOf(atom, op);
+}
+function egressInput(atom, resolved, ctx, op, core) {
+  if (atom.effects !== "io" && core)
     return resolved;
-  const schema = ioSchemaOf(atom, op);
+  const schema = atom.effects === "io" ? ioSchemaOf(atom, op) : pureInputSchemaOf(atom, op);
   const copy = egressValue(ctx, op, withoutControlKeys(resolved));
-  if (!qe(copy, schema))
+  if (schema !== undefined && !qe(copy, schema))
     throw haltRun(ctx, new AgentError(`'${op}': its input does not have the shape the atom declares`, op));
   const out = Object.assign(Object.create(null), copy);
   for (const key of STEP_CONTROL_KEYS)
@@ -15136,10 +16006,12 @@ var SCHEMA_DATA_KEYWORDS = new Set([
   "dependentRequired",
   "required"
 ]);
-function admitIoInputSchema(op, inputSchema) {
+function admitIoInputSchema(op, inputSchema, which = "input") {
   const refuse = (why) => {
-    throw new Error(`Atom '${op}' is an IO atom whose input schema ${why}.`);
+    throw new Error(which === "input" ? `Atom '${op}' declares an input schema that ${why}.` : `Atom '${op}' declares an output schema that ${why}.`);
   };
+  if (which === "output" && inputSchema == null)
+    return;
   if (inputSchema == null)
     throw new Error(`Atom '${op}' is an IO atom and declares no input schema. Every call is checked against ` + `it at the capability boundary: declare what it takes, or s.object({}) for nothing.`);
   const onPath = new Set;
@@ -15165,6 +16037,8 @@ function admitIoInputSchema(op, inputSchema) {
         refuse(`contains an instance of ${proto?.constructor?.name || "a class"}, which is not JSON`);
       if (asSchema && (Object.prototype.hasOwnProperty.call(v, "pattern") || Object.prototype.hasOwnProperty.call(v, "patternProperties")))
         refuse("uses a regex ('pattern'/'patternProperties'): it would run on the host's regex " + "engine over guest-chosen strings; check the pattern in the atom's body instead");
+      if (asSchema && Object.prototype.hasOwnProperty.call(v, "format") && v.format === "uri")
+        refuse("uses format 'uri' (s.url): the host's URL parser costs more than the boundary can " + "charge on a guest-chosen string; declare s.string and check the URL in the atom's body");
       const out = Object.create(null);
       for (const key of Object.keys(v)) {
         const d = Object.getOwnPropertyDescriptor(v, key);
@@ -15194,6 +16068,15 @@ function admitIoInputSchema(op, inputSchema) {
   return deepFreeze(copy(inputSchema, true, 0));
 }
 var IO_SCHEMAS = new WeakMap;
+var IO_OUTPUT_SCHEMAS = new WeakMap;
+function ioOutputSchemaOf(atom, op) {
+  let schema = IO_OUTPUT_SCHEMAS.get(atom);
+  if (schema === undefined) {
+    schema = admitIoInputSchema(op, atom.outputSchema, "output") ?? null;
+    IO_OUTPUT_SCHEMAS.set(atom, schema);
+  }
+  return schema ?? undefined;
+}
 var IO_SCHEMA_REFUSALS = new WeakMap;
 function ioSchemaOf(atom, op) {
   const refused = IO_SCHEMA_REFUSALS.get(atom);
@@ -15220,7 +16103,8 @@ function defineAtom(op, inputSchema, outputSchema, fn, options = {}) {
     resolveInputs = true
   } = typeof options === "string" ? { docs: options } : options;
   const atomTimeout = budgetOrFunction(`timeoutMs of atom '${op}'`, timeoutMs, 1000);
-  const admittedSchema = effects === "io" ? admitIoInputSchema(op, inputSchema) : undefined;
+  const admittedSchema = effects === "io" || inputSchema != null ? admitIoInputSchema(op, inputSchema) : undefined;
+  const admittedOutput = admitIoInputSchema(op, outputSchema, "output") ?? null;
   const exec = async (step, ctx) => {
     if (ctx.inputsResolved) {
       const origin = RESOLVED_ORIGIN.get(ctx);
@@ -15233,28 +16117,40 @@ function defineAtom(op, inputSchema, outputSchema, fn, options = {}) {
     const outerFrame = ctx.allocFrame;
     ctx.allocFrame = frame;
     try {
+      if (ctx.depth !== undefined && ctx.depth % STACK_BREAK_EVERY === 0)
+        await undefined;
       if (ctx.error)
         return;
       const stateBefore = ctx.trace ? { ...ctx.state } : null;
       const fuelBefore = ctx.fuel.current;
       let result;
       let error;
+      const core = isCoreAtom(op, atom);
       try {
-        const admittedQuota = ctx.quotas?.[op];
-        if (admittedQuota !== undefined) {
-          const quota = checkedQuota(admittedQuota, op);
+        const quotaKeys = !ctx.quotas ? NO_KEYS : Object.prototype.hasOwnProperty.call(QUOTA_GROUPS, op) ? [op, QUOTA_GROUPS[op]] : [op];
+        const counted = [];
+        for (const key of quotaKeys) {
+          const admittedQuota = ctx.quotas?.[key];
+          if (admittedQuota === undefined)
+            continue;
+          const quota = checkedQuota(admittedQuota, key);
           if (!ctx.quotaUsed)
             ctx.quotaUsed = {};
           if (!ctx.quotaLocal)
             ctx.quotaLocal = Object.create(null);
           const local = ctx.quotaLocal;
-          const used = Math.max(quotaCount(ctx.quotaUsed, op), local[op] ?? 0);
+          const used = Math.max(quotaCount(ctx.quotaUsed, key), local[key] ?? 0);
           if (used >= quota) {
-            ctx.error = new AgentError(`Quota exceeded for '${op}': ${quota} call${quota === 1 ? "" : "s"} allowed`, op);
+            ctx.error = new AgentError(`Quota exceeded for '${key}': ${quota} call${quota === 1 ? "" : "s"} allowed`, op);
             return;
           }
-          local[op] = used + 1;
-          ctx.quotaUsed[op] = used + 1;
+          counted.push(key);
+        }
+        for (const key of counted) {
+          const local = ctx.quotaLocal;
+          const used = Math.max(quotaCount(ctx.quotaUsed, key), local[key] ?? 0);
+          local[key] = used + 1;
+          ctx.quotaUsed[key] = used + 1;
         }
         if (ctx.halt.error) {
           ctx.error = ctx.halt.error;
@@ -15286,21 +16182,46 @@ function defineAtom(op, inputSchema, outputSchema, fn, options = {}) {
           }
         }
         const resolvedInput = atom.resolveInputs ? resolveAtomInputs(step, ctx) : step;
-        let fnInputMemo;
-        const fnInput = () => fnInputMemo ??= atom.resolveInputs ? withoutControlKeys(resolvedInput) : inputData;
         const overrideCost = ctx.costOverrides?.[op];
         const baseCost = overrideCost !== undefined ? overrideCost : cost;
-        const currentCost = checkedCost(typeof baseCost === "function" ? baseCost(fnInput(), ctx) : baseCost, op);
+        const currentCost = checkedCost(typeof baseCost === "function" ? baseCost(fnInputOf(atom, resolvedInput, inputData), fnContextOf(atom, ctx)) : baseCost, op);
         if ((ctx.fuel.current -= currentCost) <= 0) {
           ctx.error = new AgentError("Out of Fuel", op);
           return;
         }
-        const callInput = atom.resolveInputs ? egressInput(atom, resolvedInput, ctx, op) : step;
+        const callInput = atom.resolveInputs ? egressInput(atom, resolvedInput, ctx, op, core) : step;
         const overrideTimeout = ctx.timeoutOverrides?.[op];
         const baseTimeout = overrideTimeout !== undefined ? overrideTimeout : atomTimeout;
-        const armedTimeout = timerMs(typeof baseTimeout === "function" ? baseTimeout(fnInput(), ctx) : baseTimeout);
+        const armedTimeout = timerMs(typeof baseTimeout === "function" ? baseTimeout(fnInputOf(atom, resolvedInput, inputData), fnContextOf(atom, ctx)) : baseTimeout);
         let timer;
+        const hostCall = atom.effects === "io" || !core;
+        let callController;
+        let callSignal;
+        let outerSignal;
+        let unforward;
+        if (hostCall) {
+          const controller = new AbortController;
+          callController = controller;
+          callSignal = controller.signal;
+          const runSignal = ctx.signal;
+          if (runSignal) {
+            if (runSignal.aborted)
+              controller.abort();
+            else {
+              const forward = () => controller.abort();
+              runSignal.addEventListener("abort", forward, { once: true });
+              unforward = () => runSignal.removeEventListener("abort", forward);
+            }
+          }
+        }
         const atomCtx = atom.resolveInputs ? inputsResolvedContext(ctx) : ctx;
+        if (callSignal) {
+          if (atomCtx === ctx) {
+            outerSignal = ctx.signal;
+            ctx.signal = callSignal;
+          } else
+            atomCtx.signal = callSignal;
+        }
         const startedAt = performance.now();
         let running;
         try {
@@ -15308,36 +16229,67 @@ function defineAtom(op, inputSchema, outputSchema, fn, options = {}) {
         } catch (e) {
           running = Promise.reject(e);
         }
-        if (armedTimeout === undefined)
-          result = await running;
-        else {
-          if (await settledNow(running))
+        try {
+          if (armedTimeout === undefined)
             result = await running;
-          else
-            result = await Promise.race([
-              running,
-              new Promise((_, reject) => {
-                timer = setTimeout(() => reject(new Error(`Atom '${op}' timed out`)), Math.max(0, armedTimeout - (performance.now() - startedAt)));
-              })
-            ]).finally(() => clearTimeout(timer));
+          else {
+            if (await settledNow(running))
+              result = await running;
+            else {
+              let timedOut = false;
+              let raceSettled = false;
+              const PENDING_FOREVER = new Promise(() => {});
+              const call = running.then((v) => timedOut ? PENDING_FOREVER : v, (e) => timedOut ? PENDING_FOREVER : Promise.reject(e));
+              result = await Promise.race([
+                call,
+                new Promise((_, reject) => {
+                  const timedOutError = () => new AgentError(`Atom '${op}' timed out`, op);
+                  timer = setTimeout(() => {
+                    timedOut = true;
+                    if (!callController)
+                      return reject(timedOutError());
+                    callController.abort();
+                    let grace;
+                    new Promise((stopped) => {
+                      running.then(() => stopped(true), () => stopped(true));
+                      grace = setTimeout(() => stopped(false), ABANDON_GRACE_MS);
+                    }).then((stopped) => {
+                      clearTimeout(grace);
+                      reject(stopped ? timedOutError() : haltRun(ctx, new AgentError(`'${op}' timed out and did not stop when told to: the run ends, because it can no longer account for work it started (a capability must honour the { signal } it is given)`, op)));
+                    });
+                  }, Math.max(0, armedTimeout - (performance.now() - startedAt)));
+                  callSignal?.addEventListener("abort", () => {
+                    if (timedOut || raceSettled)
+                      return;
+                    clearTimeout(timer);
+                    reject(new Error("Execution aborted"));
+                  }, { once: true });
+                })
+              ]).finally(() => {
+                raceSettled = true;
+                clearTimeout(timer);
+              });
+            }
+          }
+        } finally {
+          if (outerSignal !== undefined || callSignal && atomCtx === ctx)
+            ctx.signal = outerSignal;
+          unforward?.();
+          callController?.abort(CALL_OVER);
         }
         if (step.result) {
           assertSafeProperty(step.result);
           if (step.resultConst && own(ctx.state, step.result)) {
-            throw new Error(`Cannot redeclare variable '${step.result}' as const`);
+            throw new Error(`Cannot redeclare variable '${quoted(step.result)}' as const`);
           }
-          if (atom.effects === "io" && result !== undefined)
-            result = ingressValue(ctx, op, result, outputSchema);
-          else if (result !== undefined && coreAtoms[op] !== atom) {
-            const why = pureReturnRefusal(ctx, op, result);
-            if (why) {
-              ctx.error = haltRun(ctx, new AgentError(`'${op}' is tagged pure but returned something that is not guest data: ${why}. ` + `Return JSON data or a Date, or tag the atom effects: 'io' so its return is copied.`, op));
+          if ((atom.effects === "io" || !core) && result !== undefined)
+            result = ingressValue(ctx, op, result, outputSchemaOrHalt(ctx, op));
+          else if (result !== undefined) {
+            const admittedOut = outputSchemaOrHalt(ctx, op);
+            if (admittedOut && !qe(result, admittedOut)) {
+              ctx.error = new AgentError(`Output validation failed for '${op}'`, op);
               return;
             }
-          }
-          if (atom.effects !== "io" && result !== undefined && outputSchema && !qe(result, outputSchema)) {
-            ctx.error = new AgentError(`Output validation failed for '${op}'`, op);
-            return;
           }
           const owner = step.resultAssign ? ownerOf(ctx, step.result) : undefined;
           if (!setStateVar(ctx, step.result, result, op, owner ? { owner } : undefined))
@@ -15351,6 +16303,8 @@ function defineAtom(op, inputSchema, outputSchema, fn, options = {}) {
       } finally {
         if (ctx.trace && stateBefore) {
           const stateDiff = diffObjects(stateBefore, ctx.state);
+          if (!chargeHeap(ctx, TRACE_EVENT_BYTES + SLOT_BYTES * Object.keys(stateDiff).length, "trace", []))
+            ctx.error ??= new AgentError("Heap limit exceeded", op);
           ctx.trace.push({
             op,
             input: inputData,
@@ -15368,6 +16322,13 @@ function defineAtom(op, inputSchema, outputSchema, fn, options = {}) {
       ctx.allocFrame = outerFrame;
     }
   };
+  const outputSchemaOrHalt = (ctx, op) => {
+    try {
+      return ioOutputSchemaOf(atom, op);
+    } catch (e) {
+      throw haltRun(ctx, new AgentError(reduceThrown(e), op));
+    }
+  };
   const atom = {
     op,
     inputSchema,
@@ -15382,6 +16343,7 @@ function defineAtom(op, inputSchema, outputSchema, fn, options = {}) {
   };
   if (admittedSchema !== undefined)
     IO_SCHEMAS.set(atom, admittedSchema);
+  IO_OUTPUT_SCHEMAS.set(atom, admittedOutput);
   return atom;
 }
 var seq = defineAtom("seq", Ue.object({ steps: Ue.array(Ue.any) }), undefined, async ({ steps }, ctx) => {
@@ -15390,9 +16352,9 @@ var seq = defineAtom("seq", Ue.object({ steps: Ue.array(Ue.any) }), undefined, a
       return;
     if (ctx.error)
       return;
-    const atom = ctx.resolver(step.op);
+    const atom = ctx.resolver(astName(step.op, "A step's op"));
     if (!atom)
-      throw new Error(`Unknown Atom: ${step.op}`);
+      throw new Error(`Unknown Atom: ${quoted(step.op)}`);
     await atom.exec(step, ctx);
   }
 }, { docs: "Sequence", timeoutMs: 0, cost: 0.1 });
@@ -15466,8 +16428,8 @@ var ret = defineAtom("return", Ue.any, Ue.any, async (step, ctx) => {
       setGuestKey(res, key, ownValue(ownerOf(ctx, key), key));
     }
     if (step.filter !== false) {
-      const nodes = admitGuestSchema(step.schema, "return");
-      chargeValidation(ctx, nodes, res, "return");
+      const shape = admitGuestSchemaShape(step.schema, "return");
+      chargeValidation(ctx, shape, res, "return");
       const filterResult = Ge(res, step.schema);
       if (!(filterResult instanceof Error)) {
         res = filterResult;
@@ -15499,7 +16461,7 @@ var tryCatch = defineAtom("try", Ue.object({
 async function tryAndCatch(step, ctx) {
   await runBlock(ctx, step.try);
   if (ctx.error && step.catch) {
-    const paramName = step.catchParam || "error";
+    const paramName = astName(step.catchParam || "error", "try's catchParam");
     const bind = {
       [paramName]: reduceThrown(ctx.error),
       errorOp: reduceOp(ctx.error)
@@ -15553,7 +16515,7 @@ var varAssign = defineAtom("varAssign", Ue.object({ key: Ue.string, value: Ue.an
 var constSet = defineAtom("constSet", Ue.object({ key: Ue.string, value: Ue.any }), undefined, async ({ key, value }, ctx) => {
   assertSafeProperty(key);
   if (own(ctx.state, key)) {
-    throw new Error(constAt(ctx.state, key) ? `Cannot reassign const variable '${key}'` : `Cannot redeclare variable '${key}' as const`);
+    throw new Error(constAt(ctx.state, key) ? `Cannot reassign const variable '${quoted(key)}'` : `Cannot redeclare variable '${quoted(key)}' as const`);
   }
   const cv = resolveValue(value, ctx);
   if (!setStateVar(ctx, key, cv, "constSet"))
@@ -15561,7 +16523,7 @@ var constSet = defineAtom("constSet", Ue.object({ key: Ue.string, value: Ue.any 
   markConst(ctx, key);
 }, { docs: "Set Const Variable (immutable)", cost: 0.1 });
 var varGet = defineAtom("varGet", Ue.object({ key: Ue.string }), Ue.any, async ({ key }, ctx) => {
-  return resolveName(key, ctx);
+  return resolveName(astName(key, "varGet's key"), ctx);
 }, { docs: "Get Variable", cost: 0.1 });
 var varsImport = defineAtom("varsImport", Ue.object({
   keys: Ue.union([Ue.array(Ue.string), Ue.record(Ue.string)])
@@ -15601,11 +16563,12 @@ var varsExport = defineAtom("varsExport", Ue.object({
   const result = {};
   if (Array.isArray(keys)) {
     for (const key of keys) {
+      astName(key, "varsExport's key");
       setGuestKey(result, key, resolveName(key, ctx));
     }
   } else {
     for (const [alias, path] of Object.entries(keys)) {
-      setGuestKey(result, alias, resolveName(String(path), ctx));
+      setGuestKey(result, alias, resolveName(astName(path, "varsExport's path"), ctx));
     }
   }
   return result;
@@ -15628,14 +16591,15 @@ var callLocal = defineAtom("callLocal", Ue.object({
   name: Ue.string,
   args: Ue.array(Ue.any)
 }), undefined, async ({ name, args }, ctx) => {
+  astName(name, "callLocal's name");
   const helper = ctx.helpers?.[name];
   if (!helper) {
-    ctx.error = new AgentError(`Unknown helper: ${name}`, "callLocal");
+    ctx.error = new AgentError(`Unknown helper: ${quoted(name)}`, "callLocal");
     return ctx.error;
   }
   const depth = (ctx.callDepth ?? 0) + 1;
   if (depth > MAX_CALL_DEPTH) {
-    ctx.error = new AgentError(`Maximum helper call depth (${MAX_CALL_DEPTH}) exceeded — likely infinite recursion in '${name}'`, "callLocal");
+    ctx.error = new AgentError(`Maximum helper call depth (${MAX_CALL_DEPTH}) exceeded — likely infinite recursion in '${quoted(name)}'`, "callLocal");
     return ctx.error;
   }
   const resolvedArgs = args.map((arg) => resolveValue(arg, ctx)).slice(0, helper.paramNames.length);
@@ -15648,6 +16612,7 @@ var callLocal = defineAtom("callLocal", Ue.object({
     error: undefined,
     localCall: true,
     callDepth: depth,
+    depth: (ctx.depth ?? 0) + 1,
     heapPerKey: new Map
   };
   try {
@@ -15854,6 +16819,7 @@ var template = defineAtom("template", Ue.object({ tmpl: Ue.string, vars: Ue.reco
   const values = new Map;
   let bound = resolvedTmpl.length * 2 + 64;
   for (const [, key] of resolvedTmpl.matchAll(/\{\{(\w+)\}\}/g)) {
+    admitName(ctx, key, "a placeholder name", "template");
     if (!values.has(key))
       values.set(key, resolveValue(ownValue(vars, key), ctx) ?? "");
     bound += stringFormBound(ctx, values.get(key));
@@ -15886,6 +16852,7 @@ var pick = defineAtom("pick", Ue.object({ obj: Ue.record(Ue.any), keys: Ue.array
         setGuestKey(res, k, guestMember(resolvedObj, k));
         continue;
       }
+      astName(k, "pick's key");
       const d = Object.getOwnPropertyDescriptor(resolvedObj ?? {}, k);
       if (d && "value" in d && typeof d.value !== "function")
         setGuestKey(res, k, d.value);
@@ -15895,8 +16862,11 @@ var pick = defineAtom("pick", Ue.object({ obj: Ue.record(Ue.any), keys: Ue.array
 }, { docs: "Pick Keys", cost: 1 });
 var omit = defineAtom("omit", Ue.object({ obj: Ue.record(Ue.any), keys: Ue.array(Ue.string) }), Ue.record(Ue.any), async ({ obj, keys }, ctx) => {
   const resolvedObj = resolveValue(obj, ctx);
-  const resolvedKeys = new Set(resolveValue(keys, ctx));
+  const keyList = resolveValue(keys, ctx) ?? [];
   allocate(ctx, 2 * shallowBytes(resolvedObj) + 64, "omit");
+  for (const k of keyList)
+    admitName(ctx, k, "a key", "omit");
+  const resolvedKeys = new Set(keyList);
   const res = {};
   if (resolvedObj) {
     Object.keys(resolvedObj).forEach((k) => {
@@ -15923,6 +16893,22 @@ var keys = defineAtom("keys", Ue.object({ obj: Ue.record(Ue.any) }), Ue.array(Ue
   return guestCall(ctx, builtins.Object, "keys", [input], "keys");
 }, { docs: "Object Keys", cost: 1 });
 var MAX_AGENT_DEPTH = 10;
+var QUOTA_GROUPS = Object.freeze(Object.assign(Object.create(null), {
+  llmPredict: "llm",
+  llmPredictBattery: "llm",
+  llmVision: "llm"
+}));
+var STACK_BREAK_EVERY = 32;
+var ABANDON_GRACE_MS = 100;
+var CALL_OVER = Object.freeze(typeof DOMException === "function" ? new DOMException("The capability call is over", "AbortError") : Object.assign(new Error("The capability call is over"), {
+  name: "AbortError"
+}));
+function subAgentDepth(ctx) {
+  const depth = (ctx.agentDepth ?? 0) + 1;
+  if (depth > MAX_AGENT_DEPTH)
+    throw new Error(`Sub-agent nesting limit exceeded (max ${MAX_AGENT_DEPTH}): an agent run inside another agent run, ${MAX_AGENT_DEPTH} deep`);
+  return depth;
+}
 var AGENT_DEPTH_HEADER = "X-Agent-Depth";
 function depthHeaderFor(url, depth, env = fetchEnvironment()) {
   if (!env.server && env.origin) {
@@ -15993,7 +16979,7 @@ function admitHeaders(headers, hostAllowed) {
   for (const name of Object.keys(headers)) {
     const n = name.toLowerCase();
     if (n === AGENT_DEPTH_HEADER.toLowerCase() || !(ALLOWED_REQUEST_HEADERS.has(n) || extra.has(n)))
-      throw new Error(`httpFetch: the '${name}' header cannot be set by an agent (allowed: ${[
+      throw new Error(`httpFetch: the '${quoted(name)}' header cannot be set by an agent (allowed: ${[
         ...ALLOWED_REQUEST_HEADERS,
         ...extra
       ].join(", ")}; the host can allow more: vm.run context.allowedRequestHeaders, or Eval/SafeFunction fetchPolicy.headers)`);
@@ -16042,11 +17028,11 @@ function admitFetchUrl(url, allowedDomains, destinationRequired = true, allowPri
     parsed = new URL(url);
   } catch (e) {
     if (destinationRequired)
-      throw new Error(`Invalid URL: ${url}`, { cause: e });
+      throw new Error(`Invalid URL: ${quoted(url)}`, { cause: e });
     if (!isHostlessRelative(url))
-      throw new Error(`Fetch blocked: '${url}' is not a plain relative path (it names a host, or contains characters a URL parser rewrites); write an absolute http(s) URL`, { cause: e });
+      throw new Error(`Fetch blocked: '${quoted(url)}' is not a plain relative path (it names a host, or contains characters a URL parser rewrites); write an absolute http(s) URL`, { cause: e });
     if (allowedDomains)
-      throw new Error(`Fetch blocked: '${url}' is not an absolute URL, and an allowlist needs one to check`, { cause: e });
+      throw new Error(`Fetch blocked: '${quoted(url)}' is not an absolute URL, and an allowlist needs one to check`, { cause: e });
     return url;
   }
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:")
@@ -16055,7 +17041,7 @@ function admitFetchUrl(url, allowedDomains, destinationRequired = true, allowPri
     if (!isDomainAllowed(parsed.href, allowedDomains))
       throw new Error(`Fetch blocked: domain not in allowlist. Allowed: ${allowedDomains.join(", ")}`);
     if (!allowPrivateNetwork && isBlockedUrl(parsed.href))
-      throw new Error(`Fetch blocked: '${parsed.host}' is a loopback or private address. An allowlist entry ` + `alone does not open the private network; the host can allow it with ` + `allowPrivateNetwork: true in the run context (fetchPolicy.privateNetwork for Eval).`);
+      throw new Error(`Fetch blocked: '${quoted(parsed.host)}' is a loopback or private address. An allowlist entry ` + `alone does not open the private network; the host can allow it with ` + `allowPrivateNetwork: true in the run context (fetchPolicy.privateNetwork for Eval).`);
     return parsed.href;
   }
   if (!destinationRequired)
@@ -16114,7 +17100,7 @@ var fetch2 = defineAtom("httpFetch", Ue.object({
   ])
     if (v !== undefined && typeof v !== "string")
       throw new Error(`httpFetch's ${name} must be a string`);
-  if (!isPlainObject(headers) || !Object.values(Object.getOwnPropertyDescriptors(headers)).every((d) => typeof d.value === "string"))
+  if (!isPlainObject(headers) || !Object.keys(headers).every((k) => typeof Object.getOwnPropertyDescriptor(headers, k)?.value === "string"))
     throw new Error("httpFetch's headers must be an object of strings");
   const allowedDomains = policyList(ctx.context?.allowedFetchDomains, "allowedFetchDomains");
   const allowedMethods = policyList(ctx.context?.allowedFetchMethods, "allowedFetchMethods");
@@ -16123,7 +17109,7 @@ var fetch2 = defineAtom("httpFetch", Ue.object({
   admitHeaders(headers, allowedHeaders);
   const verb = method === undefined ? undefined : String(method).toUpperCase();
   if (verb !== undefined && !admitsMethod(verb, allowedMethods))
-    throw new Error(`httpFetch: method '${method}' is not allowed (use ${[
+    throw new Error(`httpFetch: method '${quoted(method)}' is not allowed (use ${[
       ...ALLOWED_FETCH_METHODS
     ].join(", ")}; the host can allow more: vm.run context.allowedFetchMethods, or Eval/SafeFunction fetchPolicy.methods)`);
   const currentDepth = ctx.context?.requestDepth ?? 0;
@@ -16189,16 +17175,49 @@ var fetch2 = defineAtom("httpFetch", Ue.object({
 function storeOf(ctx) {
   return ctx.capabilities.store ?? ctx.defaultStore;
 }
+function guestStoreOf(ctx) {
+  const raw = storeOf(ctx);
+  if (!raw)
+    return;
+  const name = (n, what, op) => {
+    admitName(ctx, n, what, op);
+    return n;
+  };
+  const view = {
+    get: (k, call) => raw.get(name(k, "the key", "store.get"), call),
+    set: (k, v, call) => raw.set(name(k, "the key", "store.set"), v, call)
+  };
+  if (typeof raw.query === "function")
+    view.query = (q, call) => raw.query(q, call);
+  if (typeof raw.queryPredicate === "function")
+    view.queryPredicate = (q, call) => {
+      name(q?.collection, "the collection name", "storeQueryWhere");
+      name(q?.predicate?.canonical, "the predicate's canonical form", "storeQueryWhere");
+      return raw.queryPredicate(q, call);
+    };
+  if (typeof raw.createCollection === "function")
+    view.createCollection = (c, schema, dimension, call) => raw.createCollection(name(c, "the collection name", "createCollection"), schema, dimension, call);
+  if (typeof raw.vectorAdd === "function")
+    view.vectorAdd = (c, doc, call) => raw.vectorAdd(name(c, "the collection name", "vectorAdd"), doc, call);
+  if (typeof raw.vectorSearch === "function")
+    view.vectorSearch = (c, vector, k, filter, call) => raw.vectorSearch(name(c, "the collection name", "vectorSearch"), vector, k, filter, call);
+  return view;
+}
 var storeGet = defineAtom("storeGet", Ue.object({ key: Ue.string }), Ue.any, async ({ key }, ctx) => {
   const k = resolveValue(key, ctx);
-  return storeOf(ctx)?.get(k);
+  return guestStoreOf(ctx)?.get(k, { signal: ctx.signal });
 }, { docs: "Store Get", cost: 5 });
 var storeSet = defineAtom("storeSet", Ue.object({ key: Ue.string, value: Ue.any }), undefined, async ({ key, value }, ctx) => {
   const k = resolveValue(key, ctx);
   const v = resolveValue(value, ctx);
-  return storeOf(ctx)?.set(k, v);
+  const store = guestStoreOf(ctx);
+  if (store && !ctx.capabilities.store)
+    holdForRun(ctx, treeBytes(ctx, v).bytes + 2 * SLOT_BYTES + (typeof k === "string" ? 2 * k.length : SLOT_BYTES), "storeSet", [v]);
+  return store?.set(k, v, { signal: ctx.signal });
 }, { docs: "Store Set", cost: 5 });
-var storeQuery = defineAtom("storeQuery", Ue.object({ query: Ue.any }), Ue.array(Ue.any), async ({ query }, ctx) => storeOf(ctx)?.query?.(resolveValue(query, ctx)) ?? [], { docs: "Store Query", cost: 5 });
+var storeQuery = defineAtom("storeQuery", Ue.object({ query: Ue.any }), Ue.array(Ue.any), async ({ query }, ctx) => guestStoreOf(ctx)?.query?.(resolveValue(query, ctx), {
+  signal: ctx.signal
+}) ?? [], { docs: "Store Query", cost: 5 });
 var storeQueryWhere = defineAtom("storeQueryWhere", Ue.object({
   predicate: Ue.any,
   collection: Ue.string.optional,
@@ -16208,7 +17227,7 @@ var storeQueryWhere = defineAtom("storeQueryWhere", Ue.object({
   if (!pred || typeof pred !== "object" || typeof pred.canonical !== "string") {
     throw new Error("storeQueryWhere: `predicate` must be a canonical verified predicate " + "({ key, canonical, ast, entry }) — build one with canonicalizePredicate() " + "from tjs-lang/lang.");
   }
-  const store = storeOf(ctx);
+  const store = guestStoreOf(ctx);
   if (!store?.queryPredicate) {
     throw new Error("Capability 'store.queryPredicate' missing — this store can't evaluate " + "predicates. Use storeQuery + filter, or provide queryPredicate.");
   }
@@ -16216,16 +17235,19 @@ var storeQueryWhere = defineAtom("storeQueryWhere", Ue.object({
     collection: resolveValue(collection, ctx),
     predicate: pred,
     limit: resolveValue(limit, ctx)
-  }) ?? [];
+  }, { signal: ctx.signal }) ?? [];
 }, { docs: "Store Query (predicate pushdown)", cost: 5 });
 var vectorSearch = defineAtom("storeVectorSearch", Ue.object({
   collection: Ue.string.optional,
   vector: Ue.array(Ue.number),
-  k: Ue.number.optional
-}), Ue.array(Ue.any), async ({ collection, vector, k }, ctx) => storeOf(ctx)?.vectorSearch?.(resolveValue(collection, ctx), resolveValue(vector, ctx), resolveValue(k, ctx)) ?? [], {
+  k: Ue.integer.min(1).optional
+}), Ue.array(Ue.any), async ({ collection, vector, k }, ctx) => guestStoreOf(ctx)?.vectorSearch?.(resolveValue(collection, ctx), resolveValue(vector, ctx), resolveValue(k, ctx), undefined, { signal: ctx.signal }) ?? [], {
   docs: "Vector Search",
-  cost: (input, ctx) => 5 + (resolveValue(input.k, ctx) ?? 5)
+  cost: (input) => 5 + searchCount(input.k)
 });
+function searchCount(k) {
+  return typeof k === "number" && k >= 1 ? k : 5;
+}
 var llmPredict = defineAtom("llmPredict", Ue.object({ prompt: Ue.string, options: Ue.any.optional }), Ue.string, async ({ prompt, options }, ctx) => {
   if (!ctx.capabilities.llm?.predict)
     throw new Error("Capability 'llm.predict' missing");
@@ -16235,13 +17257,18 @@ var llmPredict = defineAtom("llmPredict", Ue.object({ prompt: Ue.string, options
       throw new AgentError("llmPredict options must be an object", "llmPredict");
     for (const k of Object.keys(resolved))
       if (!LLM_OPTION_KEYS.has(k))
-        throw new AgentError(`llmPredict option '${k}' is not available in AsyncJS (allowed: ${[
+        throw new AgentError(`llmPredict option '${quoted(k)}' is not available in AsyncJS (allowed: ${[
           ...LLM_OPTION_KEYS
         ].join(", ")})`, "llmPredict");
+    for (const [k, ok] of Object.entries(LLM_OPTION_TYPES))
+      if (resolved[k] != null && !ok(resolved[k]))
+        throw new AgentError(`llmPredict option '${k}' has the wrong type`, "llmPredict");
     admitResponseFormat(resolved.responseFormat, "llmPredict");
     admitTools(resolved.tools, "llmPredict");
   }
-  return ctx.capabilities.llm.predict(resolveValue(prompt, ctx), resolved);
+  return ctx.capabilities.llm.predict(resolveValue(prompt, ctx), resolved, {
+    signal: ctx.signal
+  });
 }, { docs: "LLM Predict", timeoutMs: 120000, cost: 100 });
 var agentRun = defineAtom("agentRun", Ue.object({ agentId: Ue.any, input: Ue.any }), Ue.any, async ({ agentId, input }, ctx) => {
   const resolvedId = (ctx.astVersion ?? AST_VERSION_LEGACY) < 2 && agentId && typeof agentId === "object" && "op" in agentId && !("$expr" in agentId) ? agentId : resolveValue(agentId, ctx);
@@ -16253,9 +17280,11 @@ var agentRun = defineAtom("agentRun", Ue.object({ agentId: Ue.any, input: Ue.any
       setGuestKey(resolvedInput, k, rawInput[k]);
   }
   if (isProcedureToken(resolvedId)) {
-    const ast = await resolveProcedureToken(ctx.capabilities, resolvedId, "agentRun");
+    const ast = await resolveProcedureToken(ctx.capabilities, resolvedId, "agentRun", { signal: ctx.signal });
+    const agentDepth = subAgentDepth(ctx);
     const childCtx = {
       ...ctx,
+      agentDepth,
       args: resolvedInput,
       state: newScopeState(ctx),
       consts: new Set,
@@ -16285,8 +17314,10 @@ var agentRun = defineAtom("agentRun", Ue.object({ agentId: Ue.any, input: Ue.any
     }
   }
   if (resolvedId && typeof resolvedId === "object" && "op" in resolvedId) {
+    const agentDepth = subAgentDepth(ctx);
     const childCtx = {
       ...ctx,
+      agentDepth,
       args: resolvedInput,
       state: newScopeState(ctx),
       consts: new Set,
@@ -16321,7 +17352,9 @@ var agentRun = defineAtom("agentRun", Ue.object({ agentId: Ue.any, input: Ue.any
     agentId: resolvedId,
     input: resolvedInput
   });
-  const result = await ctx.capabilities.agent.run(sent.agentId, sent.input);
+  const result = await ctx.capabilities.agent.run(sent.agentId, sent.input, {
+    signal: ctx.signal
+  });
   if (result && typeof result === "object" && "fuelUsed" in result && typeof result.fuelUsed === "number") {
     if (result.error) {
       throw new Error(reduceThrown(result.error) || "Sub-agent failed");
@@ -16336,10 +17369,13 @@ function admitSource(ctx, code, op) {
   const max = guestSourceCap(ctx.maxSourceBytes);
   if (sourceBytesOver(code, max) !== null)
     throw new Error(`${op}: source is over the ${max}-byte limit. Transpilation runs ` + `before fuel can stop it, so oversized source is refused rather than metered.`);
-  if (!chargeForSize(ctx, code, op))
+  if (ctx.fuel && (ctx.fuel.current -= code.length * TRANSPILE_FUEL_PER_CHAR) <= 0) {
+    ctx.error = new AgentError("Out of Fuel", op);
     throw new Error("Out of Fuel");
+  }
   return code;
 }
+var TRANSPILE_FUEL_PER_CHAR = 0.05;
 var transpileCode = defineAtom("transpileCode", Ue.object({
   code: Ue.string
 }), Ue.any, async ({ code }, ctx) => {
@@ -16415,12 +17451,15 @@ var jsonStringify = defineAtom("jsonStringify", Ue.object({ value: Ue.any }), Ue
 var xmlParse = defineAtom("xmlParse", Ue.object({ str: Ue.string }), Ue.any, async ({ str }, ctx) => {
   if (!ctx.capabilities.xml?.parse)
     throw new Error("Capability 'xml.parse' missing");
-  return ctx.capabilities.xml.parse(resolveValue(str, ctx));
+  return ctx.capabilities.xml.parse(resolveValue(str, ctx), {
+    signal: ctx.signal
+  });
 }, { docs: "Parse XML", cost: 1 });
 function blockKey(key, ctx, op) {
   const k = resolveValue(key, ctx);
   if (typeof k !== "string")
     throw new AgentError(`'${op}': a key is required, a string naming what the result depends on`, op);
+  admitName(ctx, k, "the key", op);
   return k;
 }
 var memoize = defineAtom("memoize", Ue.object({ key: Ue.string, steps: Ue.array(Ue.any) }), Ue.any, async ({ key, steps }, ctx) => {
@@ -16450,15 +17489,20 @@ var cache = defineAtom("cache", Ue.object({
   steps: Ue.array(Ue.any),
   ttlMs: Ue.number.optional
 }), Ue.any, async ({ key, steps, ttlMs }, ctx) => {
-  const store = storeOf(ctx);
+  const ttl = resolveValue(ttlMs, ctx);
+  if (ttl !== undefined && (typeof ttl !== "number" || !Number.isFinite(ttl) || ttl < 0))
+    throw new AgentError("cache: ttlMs must be a non-negative number", "cache");
+  const store = guestStoreOf(ctx);
   if (!store)
     throw new Error("Capability 'store' missing for caching");
   const k = egressValue(ctx, "cache", blockKey(key, ctx, "cache"));
   const cacheKey = `cache:${k}`;
-  const cached = await store.get(cacheKey);
+  admitName(ctx, cacheKey, 'the cache key with its "cache:" prefix', "cache");
+  const cached = await store.get(cacheKey, { signal: ctx.signal });
   if (cached) {
     if (typeof cached === "object" && cached._exp) {
-      if (cacheNow(ctx) < cached._exp)
+      const exp = cached._exp;
+      if (typeof exp === "number" && cacheNow(ctx) < exp)
         return cached.val;
     } else {
       return cached;
@@ -16474,13 +17518,14 @@ var cache = defineAtom("cache", Ue.object({
   }
   if (ctx.error)
     return;
-  const expiry = cacheNow(ctx) + (ttlMs ?? 24 * 3600 * 1000);
+  const expiry = cacheNow(ctx) + (ttl ?? 24 * 3600 * 1000);
   if ((ctx.fuel.current -= 5) <= 0)
     throw new Error("Out of Fuel");
-  await store.set(cacheKey, egressValue(ctx, "cache", { val: result, _exp: expiry }));
+  await store.set(cacheKey, egressValue(ctx, "cache", { val: result, _exp: expiry }), { signal: ctx.signal });
   return result;
 }, { docs: "Cache steps result in store with TTL", cost: 5 });
 var cacheNow = (ctx) => ctx.capabilities && Object.prototype.hasOwnProperty.call(ctx.capabilities, "clock") && ctx.capabilities.clock ? guestNow(ctx, "cache") : Date.now();
+var MAX_RANDOM_LENGTH = 1024;
 var random = defineAtom("random", Ue.object({
   min: Ue.number.optional,
   max: Ue.number.optional,
@@ -16491,7 +17536,14 @@ var random = defineAtom("random", Ue.object({
   const len = resolveValue(length, ctx) ?? 10;
   const mn = resolveValue(min, ctx) ?? 0;
   const mx = resolveValue(max, ctx) ?? 1;
+  if (f !== "float" && f !== "integer" && f !== "base36")
+    throw new Error(`random: format must be 'float', 'integer' or 'base36', got ${quoted(f)}`);
+  if (typeof mn !== "number" || typeof mx !== "number")
+    throw new Error("random: min and max must be numbers");
   if (f === "base36") {
+    if (typeof len !== "number" || !Number.isInteger(len) || len < 0 || len > MAX_RANDOM_LENGTH)
+      throw new Error(`random: length must be a whole number from 0 to ${MAX_RANDOM_LENGTH}`);
+    allocate(ctx, len * 2 + 16, "random");
     const chars = "0123456789abcdefghijklmnopqrstuvwxyz";
     let result = "";
     for (let i = 0;i < len; i++)
@@ -16541,6 +17593,7 @@ var hash = defineAtom("hash", Ue.object({
 var consoleLog = defineAtom("consoleLog", Ue.object({ message: Ue.any }), undefined, async ({ message }, ctx) => {
   const msg = resolveValue(message, ctx);
   if (ctx.trace) {
+    holdForRun(ctx, TRACE_EVENT_BYTES, "consoleLog", [msg]);
     ctx.trace.push({
       op: "console.log",
       input: { message: msg },
@@ -16557,8 +17610,10 @@ var consoleWarn = defineAtom("consoleWarn", Ue.object({ message: Ue.any }), unde
   const msgStr = stringifyInput(ctx, msg, "console");
   if (!ctx.warnings)
     ctx.warnings = [];
+  holdForRun(ctx, 2 * msgStr.length + SLOT_BYTES, "consoleWarn");
   ctx.warnings.push(msgStr);
   if (ctx.trace) {
+    holdForRun(ctx, TRACE_EVENT_BYTES, "consoleWarn", [msg]);
     ctx.trace.push({
       op: "console.warn",
       input: { message: msg },
@@ -16578,10 +17633,28 @@ var consoleError = defineAtom("consoleError", Ue.object({ message: Ue.any }), un
 function holdToContract(ctx, schema, value, which) {
   if (schema === undefined)
     return;
-  const nodes = admitGuestSchema(schema, "agentRun");
-  chargeValidation(ctx, nodes, value, "agentRun");
+  const shape = admitGuestSchemaShape(schema, "agentRun");
+  chargeValidation(ctx, shape, value, "agentRun");
   if (!qe(value, schema))
     throw new AgentError(which === "input" ? "Input validation failed: the sub-agent's arguments do not match its declared inputs" : "Result does not match the sub-agent's declared result type", "agentRun");
+}
+function procedureBytes(ast, jsonLength) {
+  const seen = new Set;
+  let bytes = 0;
+  const stack = [ast];
+  while (stack.length) {
+    const v = stack.pop();
+    if (typeof v === "string")
+      bytes += 24 + 2 * v.length;
+    else if (v !== null && typeof v === "object" && !seen.has(v)) {
+      seen.add(v);
+      const values = Object.values(v);
+      bytes += (Array.isArray(v) ? 256 : 96) + 16 * values.length;
+      for (const x of values)
+        stack.push(x);
+    }
+  }
+  return Math.max(bytes, jsonLength);
 }
 var storeProcedure = defineAtom("storeProcedure", Ue.object({
   ast: Ue.any,
@@ -16596,12 +17669,8 @@ var storeProcedure = defineAtom("storeProcedure", Ue.object({
   if (!resolvedAst || typeof resolvedAst !== "object" || !resolvedAst.op) {
     throw new Error('Invalid AST: must be an object with an "op" property');
   }
-  const bytes = stringifyInput(ctx, resolvedAst, "storeProcedure").length;
-  const token = await store.put(resolvedAst, {
-    bytes,
-    ttlMs,
-    maxBytes
-  });
+  const bytes = procedureBytes(resolvedAst, stringifyInput(ctx, resolvedAst, "storeProcedure").length);
+  const token = await store.put(resolvedAst, { bytes, ttlMs, maxBytes }, { signal: ctx.signal });
   if (!isProcedureToken(token) || token.length > MAX_PROCEDURE_TOKEN)
     throw new Error(`The procedure store returned ${typeof token === "string" ? JSON.stringify(token.slice(0, 40)) : typeof token}, not a 'proc_' token of at most ${MAX_PROCEDURE_TOKEN} characters`);
   return token;
@@ -16611,9 +17680,11 @@ var releaseProcedure = defineAtom("releaseProcedure", Ue.object({ token: Ue.stri
   const t = resolveValue(token, ctx);
   if (!isProcedureToken(t) || t.length > MAX_PROCEDURE_TOKEN)
     return false;
-  return await store.delete(t) === true;
+  return await store.delete(t, { signal: ctx.signal }) === true;
 }, { docs: "Release a stored procedure by token", cost: 0.1 });
-var clearExpiredProcedures = defineAtom("clearExpiredProcedures", Ue.object({}), Ue.number, async (_input, ctx) => await procedureStoreOf(ctx.capabilities, "clearExpiredProcedures").sweep(), { docs: "Clear all expired procedures and return count", cost: 0.5 });
+var clearExpiredProcedures = defineAtom("clearExpiredProcedures", Ue.object({}), Ue.number, async (_input, ctx) => await procedureStoreOf(ctx.capabilities, "clearExpiredProcedures").sweep({
+  signal: ctx.signal
+}), { docs: "Clear all expired procedures and return count", cost: 0.5 });
 var coreAtoms = {
   seq,
   evaluate,
@@ -17076,19 +18147,63 @@ var deprecationNoted = false;
 var DEFAULT_ARGS_MAX_BYTES = 4 * 1024 * 1024;
 var MAX_VALIDATION_PATHS = 1e6;
 var MAX_VALIDATION_STEPS = 1e8;
-function countPaths(value, limit) {
-  let n = 0;
+function resultHazard(value) {
+  if (value === null || typeof value !== "object")
+    return;
+  const seen = new Set;
   const stack = [value];
+  const visit = (x) => {
+    if (x !== null && typeof x === "object" && !seen.has(x))
+      stack.push(x);
+  };
   while (stack.length) {
     const v = stack.pop();
-    if (++n > limit)
-      return n;
-    if (v && typeof v === "object")
-      for (const x of Object.values(v))
-        stack.push(x);
+    if (seen.has(v))
+      continue;
+    seen.add(v);
+    if (Array.isArray(v)) {
+      for (let i = 0;i < v.length; i++)
+        visit(v[i]);
+      continue;
+    }
+    for (const k of Object.keys(v)) {
+      const x = v[k];
+      const hazard = mergeHazard(k);
+      if (hazard)
+        return hazard;
+      if (constructorHazard(k, x))
+        return CONSTRUCTOR_HAZARD;
+      visit(x);
+    }
   }
-  return n;
+  return;
 }
+function excessAllowance(ctx) {
+  if (ctx.fuel && Number.isFinite(ctx.fuel.current))
+    return DOOR_FREE_EXCESS + Math.max(0, ctx.fuel.current) / FUEL_PER_ALLOCATED_BYTE;
+  const heap = ctx.maxHeapBytes ?? 64 * 1024 * 1024;
+  return Number.isFinite(heap) ? 3 * heap : Infinity;
+}
+function payExcess(ctx, excess) {
+  if (!ctx.fuel || !Number.isFinite(ctx.fuel.current))
+    return;
+  const owed = Math.max(0, excess - DOOR_FREE_EXCESS) * FUEL_PER_ALLOCATED_BYTE;
+  ctx.fuel.current = Math.max(0, ctx.fuel.current - owed);
+}
+function exitVerdict(expanded, excess, allowance, distinctLimit, fuelBound, alreadyOut = 0) {
+  if (expanded === JSON_CYCLE)
+    return "it contains a cycle (a reference back to an enclosing object), which JSON cannot express";
+  if (expanded === JSON_TOO_DEEP)
+    return "it nests deeper than the maxDepth run option allows (default 2,000)";
+  if (expanded === Infinity)
+    return distinctLimit < HOST_STRING_CAP ? `what it holds serializes past ${distinctLimit} bytes (8 x maxHeapBytes)` : `it serializes past ${HOST_STRING_CAP} bytes, longer than any string a host can build`;
+  if (expanded + alreadyOut > HOST_STRING_CAP)
+    return alreadyOut ? `with the result it serializes past ${HOST_STRING_CAP} bytes, longer than any string a host can build` : `it serializes past ${HOST_STRING_CAP} bytes, longer than any string a host can build`;
+  if (excess > allowance)
+    return `its shared values add ${excess} bytes when serialized (a host builds one copy per path), ` + (fuelBound ? `more than the run's remaining fuel can pay for` : `more than 3 x maxHeapBytes`);
+  return;
+}
+var fuelBounded = (ctx) => !!ctx.fuel && Number.isFinite(ctx.fuel.current);
 function chooseCoreAtoms(choice) {
   const all = coreAtoms;
   if (choice === undefined || choice === "all")
@@ -17228,6 +18343,13 @@ class AgentVM {
       throw new Error("vm.run: capabilities must be an object");
     const capabilities = hostCaps ?? {};
     const warnings = [];
+    if (admitted.quotas) {
+      for (const key of Object.keys(admitted.quotas))
+        if (!Object.prototype.hasOwnProperty.call(this.atoms, key) && !Object.values(QUOTA_GROUPS).includes(key))
+          warnings.push(`quotas: '${key.slice(0, 64)}' names no atom of this VM and no group (${[
+            ...new Set(Object.values(QUOTA_GROUPS))
+          ].join(", ")}), so it caps nothing`);
+    }
     const memoryStore = new Map;
     let warned = false;
     const warn = () => {
@@ -17252,7 +18374,7 @@ class AgentVM {
     const argsCap = admitted.argsMaxBytes ?? DEFAULT_ARGS_MAX_BYTES;
     const fuelBytes = startFuel * ARG_BYTES_PER_FUEL;
     const argsBudget = Math.min(argsCap, fuelBytes);
-    const crossed = membraneValueFrom("run argument", args, argsBudget);
+    const crossed = membraneValueFrom("run argument", args, argsBudget, undefined, admitted.maxDepth ?? DEFAULT_MAX_DEPTH, true);
     if (!crossed.ok) {
       const outOfFuel = fuelBytes < argsCap && /-byte membrane budget/.test(crossed.reason);
       const error = new AgentError(outOfFuel ? "Out of Fuel" : `Capability boundary rejected the run arguments: ${crossed.reason}`, "vm.run");
@@ -17319,7 +18441,7 @@ class AgentVM {
         controller.abort();
     }
     const memo = new Map;
-    const heapRoots = new Set([memo]);
+    const heapRoots = new Set([memo, memoryStore, warnings]);
     if (args && typeof args === "object")
       heapRoots.add(args);
     const ctx = {
@@ -17356,11 +18478,13 @@ class AgentVM {
       context: admitted.context,
       membraneMaxBytes: admitted.membraneMaxBytes,
       maxHeapBytes: admitted.maxHeapBytes,
+      maxDepth: admitted.maxDepth ?? DEFAULT_MAX_DEPTH,
       warnings,
       helpers: ast.helpers
     };
     if (admitted.trace) {
       ctx.trace = [];
+      heapRoots.add(ctx.trace);
     }
     try {
       await Promise.race([
@@ -17415,16 +18539,70 @@ class AgentVM {
         ctx.output = failure;
       }
     }
-    if (ctx.error && ctx.output === undefined) {
+    const heapCap = ctx.maxHeapBytes ?? 64 * 1024 * 1024;
+    const distinctLimit = Math.min(HOST_STRING_CAP, Number.isFinite(heapCap) ? 8 * heapCap : HOST_STRING_CAP);
+    let resultOut = 0;
+    if (!ctx.error && ctx.output !== null && ctx.output !== undefined && typeof ctx.output !== "object")
+      resultOut = Math.max(0, new JsonMeasure(Infinity, ctx.maxDepth).measure(ctx.output));
+    if (resultOut > HOST_STRING_CAP) {
+      ctx.error = new AgentError(`Result refused: it serializes past ${HOST_STRING_CAP} bytes, longer than any string a host can build`, "vm.run");
+      ctx.output = ctx.error;
+      resultOut = 0;
+    }
+    if (!ctx.error && ctx.output !== null && typeof ctx.output === "object") {
+      const hazard = resultHazard(ctx.output);
+      let verdict;
+      if (!hazard) {
+        const measure = new JsonMeasure(distinctLimit, ctx.maxDepth);
+        const expanded = measure.measure(ctx.output);
+        const excess = expanded - measure.distinct;
+        verdict = exitVerdict(expanded, excess, excessAllowance(ctx), distinctLimit, fuelBounded(ctx));
+        if (!verdict) {
+          payExcess(ctx, excess);
+          resultOut = expanded;
+        }
+      }
+      if (hazard || verdict) {
+        ctx.error = new AgentError(hazard ? `Result contains ${hazard}` : `Result refused: ${verdict}`, "vm.run");
+        ctx.output = ctx.error;
+      }
+    }
+    if (ctx.error) {
       ctx.output = ctx.error;
     }
-    const allWarnings = [...warnings, ...ctx.warnings ?? []];
+    const allWarnings = ctx.warnings ?? warnings;
+    let trace = ctx.trace ? [...ctx.trace] : undefined;
+    if (trace) {
+      const measure = new JsonMeasure(distinctLimit, ctx.maxDepth);
+      const allowance = excessAllowance(ctx);
+      let expandedSum = 4;
+      let excess = 0;
+      let kept = 0;
+      let why = "";
+      for (;kept < trace.length; kept++) {
+        const e = measure.measure(trace[kept]);
+        const sum = e < 0 || e === Infinity ? e : expandedSum + e + (kept > 0 ? 2 : 0);
+        const nextExcess = sum < 0 || sum === Infinity ? 0 : sum - (measure.distinct + 4 + 2 * kept);
+        const verdict = exitVerdict(sum, nextExcess, allowance, distinctLimit, fuelBounded(ctx), resultOut);
+        if (verdict) {
+          why = verdict;
+          break;
+        }
+        expandedSum = sum;
+        excess = nextExcess;
+      }
+      payExcess(ctx, excess);
+      if (kept < trace.length) {
+        allWarnings.push(`trace truncated to its first ${kept} of ${trace.length} events: with event ${kept}, ${why}`);
+        trace = trace.slice(0, kept);
+      }
+    }
     return {
       result: ctx.output,
       error: ctx.error,
       fuelUsed: startFuel - ctx.fuel.current,
-      trace: ctx.trace,
-      warnings: allWarnings.length > 0 ? allWarnings : undefined
+      trace,
+      warnings: allWarnings.length > 0 ? [...allWarnings] : undefined
     };
   }
 }
@@ -17531,6 +18709,7 @@ async function Eval(options) {
     context = {},
     fuel = 1000,
     timeoutMs,
+    maxDepth,
     capabilities = {},
     maxSourceBytes = DEFAULT_MAX_SOURCE_BYTES,
     argsMaxBytes,
@@ -17562,6 +18741,7 @@ ${code}
     const vmResult = await vm.run(ast, args, {
       fuel,
       timeoutMs,
+      maxDepth,
       capabilities: withSystemSources(capabilities),
       argsMaxBytes,
       context: fetchContext(fetchPolicy)
@@ -17589,7 +18769,7 @@ import { onRequest } from "firebase-functions/v2/https";
 import { onCall as onCall2, HttpsError as HttpsError2 } from "firebase-functions/v2/https";
 
 // src/version.js
-var TJS_LANG_VERSION = "0.14.4";
+var TJS_LANG_VERSION = "0.14.5";
 
 // src/index.js
 import { initializeApp } from "firebase-admin/app";
@@ -17717,12 +18897,14 @@ function __tjs_lt(v) {
 }
 function createLlmCapability(apiKeys) {
   return {
-    async predict(prompt, options = {}) {
+    async predict(prompt, options = {}, call = {}) {
       const apiKey = __tjs_lt(__tjs_lt(__tjs_lt(apiKeys.openai) ? __tjs_lv : apiKeys.anthropic) ? __tjs_lv : apiKeys.gemini) ? __tjs_lv : apiKeys.deepseek;
       if (!__tjs.toBool(apiKey)) {
         return { error: "No LLM API key configured" };
       }
       let endpoint, headers, body;
+      const maxTokens0 = __tjs.toBool(Number.isInteger(options.maxTokens)) ? options.maxTokens : undefined;
+      const model0 = __tjs_rt.TypeOf(options.model) === "string" && options.model.length <= 200 ? options.model : undefined;
       if (__tjs.toBool(apiKeys.openai)) {
         endpoint = "https://api.openai.com/v1/chat/completions";
         headers = {
@@ -17730,9 +18912,9 @@ function createLlmCapability(apiKeys) {
           "Content-Type": "application/json"
         };
         body = {
-          model: __tjs_lt(options.model) ? __tjs_lv : "gpt-4o-mini",
+          model: __tjs_lt(model0) ? __tjs_lv : "gpt-4o-mini",
           messages: [{ role: "user", content: prompt }],
-          max_tokens: __tjs_lt(options.maxTokens) ? __tjs_lv : 1000
+          max_tokens: __tjs_lt(maxTokens0) ? __tjs_lv : 1000
         };
       } else if (__tjs.toBool(apiKeys.anthropic)) {
         endpoint = "https://api.anthropic.com/v1/messages";
@@ -17742,12 +18924,12 @@ function createLlmCapability(apiKeys) {
           "Content-Type": "application/json"
         };
         body = {
-          model: __tjs_lt(options.model) ? __tjs_lv : "claude-3-haiku-20240307",
-          max_tokens: __tjs_lt(options.maxTokens) ? __tjs_lv : 1000,
+          model: __tjs_lt(model0) ? __tjs_lv : "claude-3-haiku-20240307",
+          max_tokens: __tjs_lt(maxTokens0) ? __tjs_lv : 1000,
           messages: [{ role: "user", content: prompt }]
         };
       } else if (__tjs.toBool(apiKeys.gemini)) {
-        const model = __tjs_lt(options.model) ? __tjs_lv : "gemini-2.5-flash-lite";
+        const model = encodeURIComponent(__tjs_lt(model0) ? __tjs_lv : "gemini-2.5-flash-lite");
         endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKeys.gemini}`;
         headers = { "Content-Type": "application/json" };
         body = {
@@ -17760,16 +18942,17 @@ function createLlmCapability(apiKeys) {
           "Content-Type": "application/json"
         };
         body = {
-          model: __tjs_lt(options.model) ? __tjs_lv : "deepseek-chat",
+          model: __tjs_lt(model0) ? __tjs_lv : "deepseek-chat",
           messages: [{ role: "user", content: prompt }],
-          max_tokens: __tjs_lt(options.maxTokens) ? __tjs_lv : 1000
+          max_tokens: __tjs_lt(maxTokens0) ? __tjs_lv : 1000
         };
       }
       try {
         const response = await fetch(endpoint, {
           method: "POST",
           headers,
-          body: JSON.stringify(body)
+          body: JSON.stringify(body),
+          signal: call?.signal
         });
         const data = await response.json();
         let text;
@@ -18251,7 +19434,14 @@ var health = onRequest((req, res) => {
   });
 });
 function hashPayload(payload) {
-  const str = JSON.stringify(payload);
+  let str;
+  try {
+    str = JSON.stringify(payload);
+  } catch {
+    return "unhashable";
+  }
+  if ((typeof str === "undefined" ? "undefined" : __tjs_rt4.TypeOf(str)) !== "string")
+    return "unhashable";
   let hash = 0;
   for (let i = 0;i < str.length; i++) {
     const char = str.charCodeAt(i);
@@ -18276,7 +19466,8 @@ Executes the code in a sandboxed VM with user's API keys as capabilities.`,
   unsafe: true,
   source: "index.tjs:107"
 };
-var agentRun2 = onCall2(async (request) => {
+var AGENT_ENDPOINT = { maxInstances: 10 };
+var agentRun2 = onCall2(AGENT_ENDPOINT, async (request) => {
   if (!__tjs4.toBool(request.auth)) {
     throw new HttpsError2("unauthenticated", "Must be authenticated to run agents");
   }
@@ -18335,7 +19526,7 @@ var agentRun2 = onCall2(async (request) => {
     error: __tjs_lt4(result.error) ? __tjs_lv4 : null
   };
 });
-var run = onRequest(async (req, res) => {
+var run = onRequest(AGENT_ENDPOINT, async (req, res) => {
   res.set("Access-Control-Allow-Origin", "*");
   if (req.method === "OPTIONS") {
     res.set("Access-Control-Allow-Methods", "POST");
@@ -18413,7 +19604,7 @@ var run = onRequest(async (req, res) => {
     error: __tjs_lt4(result.error) ? __tjs_lv4 : null
   });
 });
-var page = onRequest(async (req, res) => {
+var page = onRequest(AGENT_ENDPOINT, async (req, res) => {
   res.set("Access-Control-Allow-Origin", "*");
   if (req.method === "OPTIONS") {
     res.set("Access-Control-Allow-Methods", "GET, POST");
