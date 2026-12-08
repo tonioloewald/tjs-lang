@@ -427,19 +427,28 @@ describe('re-review 6: ordinary data crosses; nothing is re-walked; the trace is
   // (The vm-level timing row for the wide object shared 200 times is gone: it passed with
   // memoization removed. expanded-bytes.test.ts counts the objects sized instead: re-review 7, m9.)
   it('B1: the same object in a cycle is refused promptly at the outbound door', async () => {
-    const t = performance.now()
-    const r = await run(
-      `function f() {${wide}
-  const box = [wide]
-  box.push(box)
-  storeSet({ key: 'k', value: box })
+    // The verdict is the DOOR's time: a run of the same program without the door is subtracted.
+    // A whole-run bound under a 1 s timeout failed on GitHub's runner (2026-12-08), whose setup
+    // alone (the 100,000-key object) passed 1 s and timed the run out before the door.
+    const timed = async (tail: string) => {
+      const t = performance.now()
+      const r = await run(
+        `function f() {${wide}
+  ${tail}
   return { ok: 1 }
 }`,
-      { fuel: 1e6, timeoutMs: 1000 }
-    )
-    expect(performance.now() - t).toBeLessThan(3000) // was 9.4 s
-    expect(String(r.error?.message)).toMatch(/contains a cycle/)
-  })
+        { fuel: 1e6, timeoutMs: 60_000 }
+      )
+      return { r, ms: performance.now() - t }
+    }
+    await timed('') // warm
+    const setup = await timed('')
+    const door = await timed(`const box = [wide]
+  box.push(box)
+  storeSet({ key: 'k', value: box })`)
+    expect(String(door.r.error?.message)).toMatch(/contains a cycle/)
+    expect(door.ms - setup.ms).toBeLessThan(2000) // the door alone was ~9 s
+  }, 60_000)
   it('B2: the trace as ONE value: [v, v, v] x 600 keeps a prefix its fuel paid for', async () => {
     const r = await new AgentVM().run(
       transpile(`function f() {

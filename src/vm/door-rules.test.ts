@@ -116,6 +116,8 @@ describe('depth is bounded at the result and trace doors (re-review 7, m8)', () 
     for (let i = 0; i < 12_001; i++) a = [a]
     expect(new JsonMeasure().measure(a)).toBe(JSON_TOO_DEEP)
   })
+  // Building the chain is ~1.7 s locally (each bind re-measures it, quadratic and charged: 15 to
+  // 25 µs a fuel from 1,500 to 24,000 levels), past bun's 5 s default on GitHub's runner.
   it('a 12,001-level result is refused, not handed to a serializer that overflows', async () => {
     const r = await new AgentVM().run(
       ast(`function f() {
@@ -129,7 +131,7 @@ describe('depth is bounded at the result and trace doors (re-review 7, m8)', () 
     )
     expect(String(r.error?.message)).toMatch(/nests deeper/)
     expect(r.result).toBe(r.error)
-  })
+  }, 30_000)
 })
 
 describe('on failure the result IS the error (re-review 7, B2)', () => {
