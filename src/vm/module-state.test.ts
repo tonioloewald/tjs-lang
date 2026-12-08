@@ -62,6 +62,7 @@ const ALLOWED: Record<string, string> = {
   'runtime.ts › EFFECTFUL_SET': TABLE,
   'runtime.ts › EQUALITY_OPS': TABLE,
   'runtime.ts › RELATIONAL_OPS': TABLE,
+  'runtime.ts › SLICING_STRING_METHODS': TABLE,
   'runtime.ts › GLOBAL_SIGS': TABLE,
   'runtime.ts › GUEST_FORMATS': TABLE,
   'runtime.ts › IO_OUTPUT_SCHEMAS': `${WEAK} (keyed by an atom definition, the host's)`,

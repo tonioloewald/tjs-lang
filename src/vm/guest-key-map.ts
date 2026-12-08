@@ -38,6 +38,15 @@ const HASH_UNITS_PER_CHAR = 7
 /** What a long member's index entry holds beyond the member: a map entry and its digest. */
 export const LONG_ENTRY_BYTES = 256
 
+/**
+ * What a guest Set's index holds, which the heap walk cannot see (re-review 10, M2: it charged 24
+ * bytes, and every Set carried ~450). Measured with the lazy Set and Map below: an empty Set's
+ * index (this object and its WeakMap entry) ~71 bytes on Node, and each member's entry ~20 bytes on
+ * Node and ~54 on Bun, so the larger, with margin.
+ */
+export const SET_INDEX_BYTES = 128
+export const SET_MEMBER_BYTES = 64
+
 export const isLongKey = (k: unknown): k is string =>
   typeof k === 'string' && k.length > V8_HASHED_LENGTH
 
@@ -52,40 +61,43 @@ export function guestKeysWork(keys: readonly unknown[]): number {
   return work
 }
 
-/** A Set whose members a guest chose: native for everything but long strings (see above). */
+/** A Set whose members a guest chose: native for everything but long strings (see above). Its
+ * native Set and Map are created when first needed, so an empty guest Set holds only this object
+ * (re-review 10, M2: every guest Set carried ~400 bytes the heap walk never saw). */
 export class GuestKeySet<K> {
   // plain fields, so a heap walk (own data properties) can see them
-  private short = new Set<K>()
-  private long = new Map<string, string>()
+  private short: Set<K> | undefined
+  private long: Map<string, string> | undefined
 
   constructor(items?: Iterable<K>) {
     if (items) for (const x of items) this.add(x)
   }
 
   get size(): number {
-    return this.short.size + this.long.size
+    return (this.short?.size ?? 0) + (this.long?.size ?? 0)
   }
 
   has(item: K): boolean {
-    if (!isLongKey(item)) return this.short.has(item)
-    return this.long.get(sha256Utf16Hex(item)) === item
+    if (!isLongKey(item)) return this.short?.has(item) ?? false
+    return this.long?.get(sha256Utf16Hex(item)) === item
   }
 
   add(item: K): this {
-    if (!isLongKey(item)) this.short.add(item)
-    else this.long.set(sha256Utf16Hex(item), item)
+    if (!isLongKey(item)) (this.short ??= new Set()).add(item)
+    else (this.long ??= new Map()).set(sha256Utf16Hex(item), item)
     return this
   }
 
   delete(item: K): boolean {
-    if (!isLongKey(item)) return this.short.delete(item)
+    if (!isLongKey(item)) return this.short?.delete(item) ?? false
+    if (!this.long) return false
     const key = sha256Utf16Hex(item)
     if (this.long.get(key) !== item) return false
     return this.long.delete(key)
   }
 
   clear(): void {
-    this.short.clear()
-    this.long.clear()
+    this.short = undefined
+    this.long = undefined
   }
 }

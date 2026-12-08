@@ -23,6 +23,8 @@ const VM_DIR = import.meta.dir
 /** `file › function › target` → why that key is the HOST's, not the guest's. */
 const ALLOWED: Record<string, string> = {
   'runtime.ts › setGuestKey › obj[key]': 'the guarded write itself',
+  'runtime.ts › unshareString › JSON.parse':
+    'parses the JSON of ONE string, so the result is a string, never an object with keys',
   'runtime.ts › setStateVar › target[key]':
     'scope write; `assertSafeProperty(key)` refuses __proto__/constructor/prototype first',
   'runtime.ts › set › (target as any)[field]':

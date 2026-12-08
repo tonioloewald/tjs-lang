@@ -5,6 +5,8 @@ import {
   guestKeysWork,
   isLongKey,
   LONG_ENTRY_BYTES,
+  SET_INDEX_BYTES,
+  SET_MEMBER_BYTES,
   V8_HASHED_LENGTH,
 } from './guest-key-map'
 import {
@@ -893,9 +895,10 @@ export function membraneValueFrom(
   value: unknown,
   maxBytes: number,
   admit?: (bytes: number) => void,
-  maxDepth = DEFAULT_MAX_DEPTH
+  maxDepth = DEFAULT_MAX_DEPTH,
+  unshare = false
 ): MembraneResult {
-  const r = membraneValue(value, maxBytes, admit, maxDepth)
+  const r = membraneValue(value, maxBytes, admit, maxDepth, unshare)
   return r.ok
     ? r
     : {
@@ -917,7 +920,10 @@ export function membraneValue(
    */
   admit?: (bytes: number) => void,
   /** At most this many nested containers (the `maxDepth` run option). */
-  maxDepth = DEFAULT_MAX_DEPTH
+  maxDepth = DEFAULT_MAX_DEPTH,
+  /** Copy each string so it shares no storage with a longer host string (`unshareString`): set for
+   * values coming IN, which guest state will hold (re-review 10, M1). */
+  unshare = false
 ): MembraneResult {
   // Fast path: primitives are pure data with no reachable reference.
   if (value === null || value === undefined) return { ok: true, value }
@@ -927,7 +933,11 @@ export function membraneValue(
     // the same refusal and bill as the same string nested in a value
     if ((value as string).length * 2 > maxBytes)
       return overBudget(maxBytes, (value as string).length * 2)
-    return { ok: true, value, bytes: (value as string).length * 2 }
+    return {
+      ok: true,
+      value: unshare ? unshareString(value as string) : value,
+      bytes: (value as string).length * 2,
+    }
   }
   if (t === 'function' || t === 'symbol' || t === 'bigint') {
     return {
@@ -967,7 +977,7 @@ export function membraneValue(
       if (cost >= 0) {
         bytes += cost
         if (bytes > maxBytes) return overBudget(maxBytes, bytes)
-        put(slot, v)
+        put(slot, unshare && typeof v === 'string' ? unshareString(v) : v)
         continue
       }
       const vt = typeof v
@@ -3268,8 +3278,8 @@ const EQ_SCAN = (r: unknown, a: unknown[]): number => {
   return work
 }
 
-/** An operator's comparison of two strings costs nothing up to this many characters read (the
- * step covers it), and each character past it. */
+/** An operator's comparison of two strings that reads at most this many characters costs nothing
+ * extra (the step covers it); one that reads more is charged for every character it reads. */
 const COMPARE_FREE_CHARS = 256
 const RELATIONAL_OPS: ReadonlySet<string> = new Set(['<', '<=', '>', '>='])
 /** With a scan added to a signature. */
@@ -3611,8 +3621,11 @@ const SIGS: Record<string, Record<string, Sig>> = {
     toJSON: built({ args: [], bound: (r) => shallowBytes(r) + 64 }, COPY),
     union: {
       args: ['setLike'],
+      // both copied, and the result's index (and intersection/diff's temporary one) as members
       bound: (r, a) =>
-        2 * (shallowBytes(r) + shallowBytes(a[0])) + WRAPPER_BYTES,
+        2 * (shallowBytes(r) + shallowBytes(a[0])) +
+        2 * (lengthOf(r) + lengthOf(a[0])) * SET_MEMBER_BYTES +
+        WRAPPER_BYTES,
       // one index operation per member of both (counted by the bound), and each long string
       // hashed at most three times (guestKeysWork; re-review 7, M4)
       work: (r: unknown[], a: unknown[]) =>
@@ -3620,8 +3633,11 @@ const SIGS: Record<string, Record<string, Sig>> = {
     },
     intersection: {
       args: ['setLike'],
+      // both copied, and the result's index (and intersection/diff's temporary one) as members
       bound: (r, a) =>
-        2 * (shallowBytes(r) + shallowBytes(a[0])) + WRAPPER_BYTES,
+        2 * (shallowBytes(r) + shallowBytes(a[0])) +
+        2 * (lengthOf(r) + lengthOf(a[0])) * SET_MEMBER_BYTES +
+        WRAPPER_BYTES,
       // one index operation per member of both (counted by the bound), and each long string
       // hashed at most three times (guestKeysWork; re-review 7, M4)
       work: (r: unknown[], a: unknown[]) =>
@@ -3629,8 +3645,11 @@ const SIGS: Record<string, Record<string, Sig>> = {
     },
     diff: {
       args: ['setLike'],
+      // both copied, and the result's index (and intersection/diff's temporary one) as members
       bound: (r, a) =>
-        2 * (shallowBytes(r) + shallowBytes(a[0])) + WRAPPER_BYTES,
+        2 * (shallowBytes(r) + shallowBytes(a[0])) +
+        2 * (lengthOf(r) + lengthOf(a[0])) * SET_MEMBER_BYTES +
+        WRAPPER_BYTES,
       // one index operation per member of both (counted by the bound), and each long string
       // hashed at most three times (guestKeysWork; re-review 7, M4)
       work: (r: unknown[], a: unknown[]) =>
@@ -3909,8 +3928,9 @@ const GLOBAL_SIGS: Record<string, Sig> = {
     args: ['setSource?'],
     bound: (_r, a) =>
       (typeof a[0] === 'string'
-        ? a[0].length * 64
-        : 2 * (a[0] === undefined ? 0 : shallowBytes(a[0]))) + WRAPPER_BYTES,
+        ? a[0].length * (64 + SET_MEMBER_BYTES)
+        : 2 * (a[0] === undefined ? 0 : shallowBytes(a[0])) +
+          lengthOf(a[0]) * SET_MEMBER_BYTES) + WRAPPER_BYTES,
     // one index insertion per element (counted by the bound), each long string hashed twice
     // (re-review 7, M4)
     work: (_r: unknown, a: unknown[]) =>
@@ -4543,7 +4563,7 @@ function guestCall(
       `'${quoted(method)}' is not a method of this value`,
       op
     )
-  return fn.apply(receiver, args)
+  return unshareDerived(receiver, method, fn.apply(receiver, args))
 }
 
 /**
@@ -4679,7 +4699,74 @@ function vmMethod(
 ): unknown {
   return receiver === GUEST_SCHEMA
     ? vmSchemaMethod(ctx, method, args)
-    : vmStringMethod(ctx, receiver, method, args)
+    : unshareDerived(
+        receiver,
+        method,
+        vmStringMethod(ctx, receiver, method, args)
+      )
+}
+
+/**
+ * A copy of a string that shares no storage with a longer string it was cut from (0.14.5
+ * re-review 10, M1). Engines back a substring with its parent's characters (V8 from 13 characters,
+ * JavaScriptCore from 2), and the parent then lives as long as the piece: 100 pieces of 20
+ * characters, cut from 8M-character strings, held 800 MB under a 32 MB `maxHeapBytes`, because the
+ * heap model prices a string by its own length. A JSON round trip is the one copy measured to
+ * release the parent on both engines at every length (`(' ' + s).slice(1)` and padEnd do not on
+ * JavaScriptCore), and it is lossless (a lone surrogate is escaped and restored). ~2 ns a
+ * character on Node, 0.16 on Bun: within what the producing method already paid to allocate it.
+ */
+export function unshareString(s: string): string {
+  return s.length < 2 ? s : JSON.parse(JSON.stringify(s))
+}
+
+/**
+ * String methods whose result can be a PIECE of the receiver. Every string method in the method
+ * table is classified, here or with a reason in `derived-strings.test.ts`, which fails on one
+ * that is neither.
+ */
+export const SLICING_STRING_METHODS: ReadonlySet<string> = new Set([
+  'at',
+  'charAt',
+  'match',
+  // a long filler argument is cut to fit: the result can hold a slice of the FILLER
+  'padEnd',
+  'padStart',
+  'replace',
+  'replaceAll',
+  'slice',
+  'split',
+  'substr',
+  'substring',
+  'trim',
+  'trimEnd',
+  'trimLeft',
+  'trimRight',
+  'trimStart',
+])
+
+/** The ONE exit for a string method's result: pieces of the receiver come back as copies. */
+function unshareDerived(
+  receiver: unknown,
+  method: string,
+  result: unknown
+): unknown {
+  if (typeof receiver !== 'string' || !SLICING_STRING_METHODS.has(method))
+    return result
+  return unsharePieces(result, receiver, 0)
+}
+
+/** A string, or the strings in a fresh array or match result (its elements, `groups`), copied. */
+function unsharePieces(v: unknown, receiver: string, depth: number): unknown {
+  if (typeof v === 'string')
+    return v === receiver || v.length < 2 ? v : unshareString(v)
+  if (depth >= 3 || v === null || typeof v !== 'object') return v
+  for (const k of Object.keys(v)) {
+    const d = Object.getOwnPropertyDescriptor(v, k)
+    if (d && 'value' in d && d.writable)
+      setGuestKey(v, k, unsharePieces(d.value, receiver, depth + 1))
+  }
+  return v
 }
 
 /** Fuel per schema-node × data-node step of validation (a step is a keyword check). */
@@ -5070,12 +5157,10 @@ function estimateBytes(
     if (NAMESPACE_OBJECTS.has(v)) throw notGuestData()
     bytes += 16
     // a guest Set's membership index (VM-held): one more slot per item
-    if (isGuestSet(v)) {
-      bytes += v.length * SLOT_BYTES
-      // and each long member's index entry, a digest (guest-key-map.ts; re-review 9)
-      for (let i = 0; i < v.length; i++)
-        if (isLongKey(v[i])) bytes += LONG_ENTRY_BYTES
-    }
+    // a guest Set's membership index, which the walk cannot reach (SET_INDEX is a WeakMap): its
+    // own cost, and each member's entry in the slot loop below (re-review 10, M2)
+    const setIndex = isGuestSet(v)
+    if (setIndex) bytes += SET_INDEX_BYTES
     // a compiled regex retains its program behind a hidden symbol the key walk cannot see
     if (isGuestRegex(v)) bytes += regexBytes(v)
     if (ArrayBuffer.isView(v)) {
@@ -5089,6 +5174,9 @@ function estimateBytes(
       // The slot is charged here, by the container; the element adds only its own body.
       for (let i = 0; i < v.length && bytes <= cap; i++) {
         bytes += SLOT_BYTES
+        // a guest Set member's index entry, and a long member's digest (guest-key-map.ts)
+        if (setIndex)
+          bytes += SET_MEMBER_BYTES + (isLongKey(v[i]) ? LONG_ENTRY_BYTES : 0)
         stack.push(v[i])
       }
     } else if (v instanceof Map) {
@@ -6324,9 +6412,21 @@ function evaluateCallable(node: ExprNode, ctx: RuntimeContext): any {
         !chargeHeapBefore(ctx, repeatedStringBytes(obj, method, args), method)
       )
         return undefined
+      // a guest Set's `add` grows its index too (re-review 10, M2)
+      if (
+        mutates &&
+        method === 'add' &&
+        isGuestSet(obj) &&
+        !chargeHeapBefore(
+          ctx,
+          SET_MEMBER_BYTES + (isLongKey(args[0]) ? LONG_ENTRY_BYTES : 0),
+          method
+        )
+      )
+        return undefined
       if (assigns && !chargeInsertion(ctx, args.slice(1), 'expr.assign'))
         return undefined
-      const result = fn.apply(obj, args)
+      const result = unshareDerived(obj, method, fn.apply(obj, args))
       if (mutates) restampReceiver(ctx, node.object)
       if (assigns) restampReceiver(ctx, node.arguments[0])
       return result
@@ -6545,7 +6645,7 @@ function ingressValue(
   const { budget, boundBy } = crossingBudget(
     ctx.membraneMaxBytes ?? MEMBRANE_MAX_BYTES
   )
-  const crossed = membraneValue(result, budget, undefined, ctx.maxDepth)
+  const crossed = membraneValue(result, budget, undefined, ctx.maxDepth, true)
   const exhausted = chargeWalkFuel(
     ctx,
     crossed.ok ? crossed.bytes ?? 0 : crossed.walked

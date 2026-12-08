@@ -446,7 +446,7 @@ describe('round 13: inputSchema validation is bounded on schema × arguments (se
 })
 
 describe('round 13: a Set, Date and regex are data (seventeenth re-review)', () => {
-  it("a Set's membership index is measured: one more slot per item than its array", async () => {
+  it("a Set's membership index is measured: an index entry per item beyond its array", async () => {
     // grown in place with `add`, so the true measurement (reconcile) decides — not the factory's
     // allocation bound, which already covers a Set built in one call
     const opts = { fuel: 1e7, maxHeapBytes: 3_000_000, argsMaxBytes: 1e8 }
@@ -458,9 +458,10 @@ describe('round 13: a Set, Date and regex are data (seventeenth re-review)', () 
         { a: Array.from({ length: n }, (_, i) => i) },
         opts
       )
-    expect((await run(100_000)).error).toBeUndefined()
-    // ~1.2MB of arguments + 1.2MB of items + 1.2MB of index: over 3MB only if the index counts
-    expect((await run(150_000)).error?.message ?? 'admitted').toMatch(
+    expect((await run(20_000)).error).toBeUndefined()
+    // ~0.3MB of arguments + 0.3MB of items + 2.6MB of index (SET_MEMBER_BYTES, measured: 0.14.5
+    // re-review 10, M2): over 3MB only if the index counts
+    expect((await run(40_000)).error?.message ?? 'admitted').toMatch(
       /Heap limit/
     )
   })

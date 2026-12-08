@@ -19,6 +19,7 @@ import { readFileSync, readdirSync, statSync } from 'fs'
 import { join, relative } from 'path'
 import { coreAtoms, type AtomDef } from './runtime'
 import { batteryAtoms } from './atoms'
+import { STORE_ACCESSORS } from './capability-calls.probe'
 
 /** op → the atom body's own calls to `egressValue`. */
 const SELF_EGRESS = new Set(['agentRun', 'cache'])
@@ -107,7 +108,10 @@ export function liveCapabilityArgs(fn: ts.Node): string[] {
     const text = e.getText()
     if (text.startsWith('ctx.capabilities')) return true
     const root = rootOf(e)
-    if (ts.isCallExpression(root) && root.expression.getText() === 'storeOf')
+    if (
+      ts.isCallExpression(root) &&
+      STORE_ACCESSORS.test(root.expression.getText())
+    )
       return true
     if (ts.isIdentifier(root) && decls.has(root.text))
       return isCapability(decls.get(root.text)!, depth + 1)
@@ -248,6 +252,11 @@ describe('every IO atom is on the egress path', () => {
       `const store = storeOf(ctx); const sent = egressValue(ctx, 'op', input); await store.set(\`c:\${sent.k}\`, sent.v); await store.get('lit')`
     )
     expect(liveCapabilityArgs(clean)).toEqual([])
+    // the VM's own funnel is a store too (re-review 10, m1: a rename made this guard blind)
+    const viaFunnel = src(
+      `const store = guestStoreOf(ctx); await store.set(input.key, input.value)`
+    )
+    expect(liveCapabilityArgs(viaFunnel)).toHaveLength(2)
   })
 
   it('the atom files are derived, and include every file that defines atoms', () => {

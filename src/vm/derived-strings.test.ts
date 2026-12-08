@@ -1,0 +1,288 @@
+/**
+ * A string a guest derives from another holds only its own characters (0.14.5 re-review 10, M1).
+ *
+ * Engines back a substring with its parent's storage (V8 from 13 characters, JavaScriptCore from
+ * 2), so a short piece kept the whole parent alive while the heap model priced it by its own
+ * length: 100 pieces of 20 characters, cut from 8M-character strings, held 800 MB under a 32 MB
+ * `maxHeapBytes`. Shipped in every version to 0.14.4. Other producers were checked and need no
+ * funnel: `JSON.parse` copies its values (measured on both engines), `join` and `template` build
+ * new strings, `+` builds a concatenation as long as what it holds, and an atom that splits goes
+ * through the same method exit. Against the old code these rows fail for 13 of the 16 slicing
+ * methods and the capability return; `at`/`charAt` return one character, which never shares, and
+ * `replace` builds a new string on both engines, so those rows guard without discriminating. The fix is ONE funnel (`unshareDerived`,
+ * at both exits of a method call, and `unshareString` at the inbound membrane): a piece comes back
+ * as a copy that shares no storage. This file holds it three ways:
+ *   - every string method in the method table is classified (slicing, or why its result cannot
+ *     hold more than its own characters), so a new one cannot go unclassified;
+ *   - the copy is lossless (lone surrogates, control characters);
+ *   - every slicing method and a capability return are measured: the heap held
+ *     after gc, with the pieces live, on Bun and in a real `node` against dist/. The ceiling is
+ *     generous (256 MB) so the rows measure what is HELD, not whether a run is refused.
+ */
+import { describe, it, expect, beforeAll } from 'bun:test'
+import { existsSync } from 'fs'
+import { join } from 'path'
+import {
+  SLICING_STRING_METHODS,
+  methodWorkDeclarations,
+  unshareString,
+} from './runtime'
+
+const NEW_STRING =
+  'a new string built from the receiver and arguments, at least as long as what it holds'
+const RECEIVER = 'the receiver itself'
+const NOT_A_STRING = 'returns a number or a boolean'
+/** Every string method that is NOT in SLICING_STRING_METHODS, and why. */
+const NOT_SLICING: Record<string, string> = {
+  charCodeAt: NOT_A_STRING,
+  codePointAt: NOT_A_STRING,
+  endsWith: NOT_A_STRING,
+  startsWith: NOT_A_STRING,
+  includes: NOT_A_STRING,
+  indexOf: NOT_A_STRING,
+  lastIndexOf: NOT_A_STRING,
+  localeCompare: NOT_A_STRING,
+  search: NOT_A_STRING,
+  isWellFormed: NOT_A_STRING,
+  concat: NEW_STRING,
+  repeat: NEW_STRING,
+  normalize: 'the receiver, or a new normalized string',
+  toLowerCase: 'the receiver, or a new string',
+  toUpperCase: 'the receiver, or a new string',
+  toLocaleLowerCase: 'the receiver, or a new string',
+  toLocaleUpperCase: 'the receiver, or a new string',
+  toWellFormed: 'the receiver, or a new string',
+  toString: RECEIVER,
+  valueOf: RECEIVER,
+}
+
+describe('every string method is classified', () => {
+  const methods = methodWorkDeclarations()
+    .filter((d) => d.where.startsWith('string.'))
+    .map((d) => d.where.slice('string.'.length))
+  it('the table is read (apparatus)', () => {
+    expect(methods).toContain('slice')
+    expect(methods).toContain('split')
+  })
+  it('each is slicing or listed with a reason', () => {
+    expect(
+      methods.filter(
+        (m) => !SLICING_STRING_METHODS.has(m) && !(m in NOT_SLICING)
+      )
+    ).toEqual([])
+  })
+  it('no stale entry on either list', () => {
+    expect(
+      [...SLICING_STRING_METHODS].filter((m) => !methods.includes(m))
+    ).toEqual([])
+    expect(
+      Object.keys(NOT_SLICING).filter((m) => !methods.includes(m))
+    ).toEqual([])
+  })
+})
+
+describe('the copy is lossless', () => {
+  it('lone surrogates, control characters, astral pairs and long strings come back equal', () => {
+    for (const s of [
+      '',
+      'a',
+      'ab',
+      '\uD800',
+      'x\uDC00y',
+      '\u0000\u001f"\\\n',
+      '😀é',
+      'z'.repeat(20000) + '\uD800',
+    ])
+      expect(unshareString(s)).toBe(s)
+  })
+})
+
+/** For each producer, the expression that keeps one piece of a 4M-character receiver. Every big
+ * string is FLAT (`toUpperCase` builds a new one): a slice that falls inside a short left part of
+ * an unflattened concatenation shares nothing with the long part, so the first version of these
+ * rows could not fail on several producers. */
+const PIECE = 'ABCDEFGHIJKLMNOPQRSTU' // 21 characters: past both engines' sharing thresholds
+const flat = (expr: string) => `(${expr}).toUpperCase()`
+const big = (i: string) => `'x'.repeat(4000000) + ${i}`
+const PRODUCERS: Record<string, { receiver: string; piece: string }> = {
+  slice: {
+    receiver: flat(`'${PIECE}' + ${big('i')}`),
+    piece: 'r.slice(0, 21)',
+  },
+  substring: {
+    receiver: flat(`'${PIECE}' + ${big('i')}`),
+    piece: 'r.substring(0, 21)',
+  },
+  substr: {
+    receiver: flat(`'${PIECE}' + ${big('i')}`),
+    piece: 'r.substr(0, 21)',
+  },
+  trim: {
+    receiver: flat(
+      `' '.repeat(4000000) + '${PIECE}' + i + ' '.repeat(4000000)`
+    ),
+    piece: 'r.trim()',
+  },
+  trimStart: {
+    receiver: flat(`' '.repeat(4000000) + '${PIECE}' + i`),
+    piece: 'r.trimStart()',
+  },
+  trimLeft: {
+    receiver: flat(`' '.repeat(4000000) + '${PIECE}' + i`),
+    piece: 'r.trimLeft()',
+  },
+  trimEnd: {
+    receiver: flat(`'${PIECE}' + i + ' '.repeat(4000000)`),
+    piece: 'r.trimEnd()',
+  },
+  trimRight: {
+    receiver: flat(`'${PIECE}' + i + ' '.repeat(4000000)`),
+    piece: 'r.trimRight()',
+  },
+  split: {
+    receiver: flat(`'${PIECE},' + ${big('i')}`),
+    piece: "r.split(',')[0]",
+  },
+  match: {
+    receiver: flat(`'${PIECE}' + ${big('i')}`),
+    piece: 'r.match(/A[A-U]+/)[0]',
+  },
+  replace: {
+    receiver: flat(`'${PIECE}' + ${big('i')}`),
+    piece: "r.replace(/X+/, '')",
+  },
+  replaceAll: {
+    receiver: flat(`'${PIECE}' + ${big('i')}`),
+    piece: "r.replaceAll('X', '')",
+  },
+  padStart: {
+    receiver: `'ab' + i`,
+    piece: `r.padStart(30, ${flat(big("'f'"))})`,
+  },
+  padEnd: { receiver: `'ab' + i`, piece: `r.padEnd(30, ${flat(big("'f'"))})` },
+  at: { receiver: flat(big('i')), piece: 'r.at(0)' },
+  charAt: { receiver: flat(big('i')), piece: 'r.charAt(0)' },
+}
+const methodProgram = ({
+  receiver,
+  piece,
+}: {
+  receiver: string
+  piece: string
+}) =>
+  `function f() {
+  const keep = []
+  let i = 0
+  while (i < 20) {
+    const r = ${receiver}
+    const p = ${piece}
+    keep.push(p)
+    i = i + 1
+  }
+  storeSet({ key: 'probe', value: keep.length })
+  return { n: keep.length }
+}`
+/** A capability return: the host hands back a piece of a 4M-character string, 20 times. */
+const RETURN_PROGRAM = `function f() {
+  const keep = []
+  let i = 0
+  while (i < 20) {
+    const p = storeGet({ key: 'piece' })
+    keep.push(p)
+    i = i + 1
+  }
+  storeSet({ key: 'probe', value: keep.length })
+  return { n: keep.length }
+}`
+// (The run arguments are copied the same way, but no row can show it: the host's own `args`
+// keep their parents alive for the whole run, whatever the guest holds.)
+
+describe('a producer never covers this list by accident', () => {
+  it('every slicing method has a retention row', () => {
+    expect(
+      [...SLICING_STRING_METHODS].filter((m) => !(m in PRODUCERS))
+    ).toEqual([])
+  })
+})
+
+/** The rows, as one script either engine can run (Bun in this process, Node against dist/). */
+const script = (lang: string, vm: string, gc: string) => `
+  const { transpile } = await import(${JSON.stringify(lang)})
+  const { AgentVM } = await import(${JSON.stringify(vm)})
+  const gc = () => { ${gc} }
+  const cases = ${JSON.stringify({
+    ...Object.fromEntries(
+      Object.entries(PRODUCERS).map(([m, p]) => [m, methodProgram(p)])
+    ),
+    'a capability return': RETURN_PROGRAM,
+  })}
+  const out = {}
+  for (const [name, src] of Object.entries(cases)) {
+    let held = -1
+    const store = {
+      get: async () => ('${PIECE}' + 'x'.repeat(4000000) + Math.random()).toUpperCase().slice(0, 21),
+      set: async () => { gc(); gc(); held = process.memoryUsage().heapUsed },
+    }
+    const args = {}
+    gc(); gc()
+    const before = process.memoryUsage().heapUsed
+    const r = await new AgentVM().run(transpile(src).ast, args, {
+      fuel: 1e8, maxHeapBytes: 256 * 1024 * 1024, timeoutMs: 120000, capabilities: { store },
+    })
+    out[name] = { error: r.error?.message, heldMB: (held - before) / 1e6 }
+  }
+  console.log(JSON.stringify(out))
+`
+const NAMES = [...Object.keys(PRODUCERS), 'a capability return']
+
+for (const engine of ['bun', 'node'] as const)
+  describe(`pieces hold only their own characters (${engine})`, () => {
+    const root = join(import.meta.dir, '..', '..')
+    const dist = join(root, 'dist', 'tjs-vm-ast.js')
+    const lang = join(root, 'dist', 'tjs-lang.js')
+    let results: Record<string, any> = {}
+    let failure = ''
+    beforeAll(async () => {
+      if (engine === 'node' && !existsSync(dist)) return
+      const src =
+        engine === 'bun'
+          ? script(
+              join(root, 'src', 'lang', 'index.ts'),
+              join(root, 'src', 'vm', 'vm.ts'),
+              'Bun.gc(true)'
+            )
+          : script(lang, dist, 'globalThis.gc()')
+      const args =
+        engine === 'bun'
+          ? ['bun', '-e', src]
+          : ['node', '--expose-gc', '--input-type=module', '-e', src]
+      const proc = Bun.spawn(args, {
+        cwd: root,
+        stdout: 'pipe',
+        stderr: 'pipe',
+        timeout: 300_000,
+        killSignal: 'SIGKILL',
+      })
+      const out = await new Response(proc.stdout).text()
+      const err = await new Response(proc.stderr).text()
+      await proc.exited
+      const line = out.trim().split('\n').pop() ?? ''
+      if (line.startsWith('{')) results = JSON.parse(line)
+      else failure = err.slice(0, 800)
+    }, 360_000)
+    for (const name of NAMES)
+      it(name, () => {
+        if (engine === 'node' && !existsSync(dist)) {
+          // dist/ is built before the tests in CI; a skip there would read as a pass
+          expect(process.env.CI).toBeUndefined()
+          return
+        }
+        expect(failure).toBe('')
+        const r = results[name]
+        expect(r.error).toBeUndefined()
+        // 20 pieces that kept their parents would hold ~80 MB; their own characters, ~1 KB
+        expect({ name, heldMB: r.heldMB, ok: r.heldMB < 16 }).toMatchObject({
+          ok: true,
+        })
+      })
+  })

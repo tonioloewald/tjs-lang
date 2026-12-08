@@ -4,6 +4,7 @@ import { join } from 'path'
 import { commentRanges, maskLiterals } from '../strip-comments'
 import { coreAtoms, type AtomDef } from './runtime'
 import { batteryAtoms } from './atoms/index'
+import { STORE_ACCESSOR_CALL } from './capability-calls.probe'
 
 /** Effective tags, as the VM sees them at run time. */
 const REGISTERED = { ...coreAtoms, ...batteryAtoms } as Record<string, AtomDef>
@@ -40,10 +41,7 @@ const EFFECT_MARKERS: Array<[label: string, re: RegExp]> = [
   ['reads ctx.capabilities', /\bctx\.capabilities\b/],
   // the store accessor reads ctx.capabilities.store inside a helper, where the marker above cannot
   // see it (rc.2 pre-tag re-review 3: 9 store atoms went invisible to this scan)
-  [
-    'reads the store (storeOf, guestStoreOf)',
-    /\b(?:guestStoreOf|storeOf)\s*\(/,
-  ],
+  ['reads the store (storeOf, guestStoreOf)', STORE_ACCESSOR_CALL],
   ['is nondeterministic (Math.random)', /\bMath\.random\s*\(/],
   ['is nondeterministic (crypto)', /\bcrypto\s*\./],
   [

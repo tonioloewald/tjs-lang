@@ -460,6 +460,20 @@ describe('maxDepth: how deep a value may nest at every door (owner, 2026-12-08: 
     expect(await back(10)).toEqual({ refused: false })
     expect(await back(11)).toEqual({ refused: true })
   })
+  it('Eval and SafeFunction pass maxDepth on (re-review 10, m3)', async () => {
+    const { Eval, SafeFunction } = await import('../lang/eval')
+    let deep: unknown = 1
+    for (let i = 0; i < 6; i++) deep = [deep]
+    // Eval passes only the context names its code uses, so the code reads `d`
+    const code = 'return { n: d.length }'
+    const viaEval: any = await Eval({ code, context: { d: deep }, maxDepth: 3 })
+    expect(String(viaEval?.error?.message)).toMatch(/depth/)
+    const fn = await SafeFunction({ body: code, params: ['d'], maxDepth: 3 })
+    const viaFn: any = await fn(deep)
+    expect(String(viaFn?.error?.message)).toMatch(/depth/)
+    const ok: any = await Eval({ code, context: { d: deep } })
+    expect(ok?.error).toBeUndefined()
+  })
   it('an invalid maxDepth is refused before the run', async () => {
     for (const maxDepth of [-1, 'x', NaN, 0, 1.5]) {
       const r = await new AgentVM().run(
@@ -497,6 +511,8 @@ describe('maxDepth: how deep a value may nest at every door (owner, 2026-12-08: 
       cwd: root,
       stdout: 'pipe',
       stderr: 'pipe',
+      timeout: 300_000,
+      killSignal: 'SIGKILL',
     })
     const out = await new Response(proc.stdout).text()
     await proc.exited

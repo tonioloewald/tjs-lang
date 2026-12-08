@@ -8,6 +8,15 @@ import ts from 'typescript'
 import { readFileSync, readdirSync } from 'fs'
 import { join } from 'path'
 
+/**
+ * The functions that hand an atom a store, as ONE pattern every parsed guard shares (re-review
+ * 10, m1: three copies drifted when the VM's funnel was renamed `guestStoreOf`, and the egress
+ * guard went blind to `cache`'s store calls). `STORE_ACCESSOR_CALL` is the same set, as text.
+ */
+export const STORE_ACCESSORS = /^(storeOf|guestStoreOf|procedureStoreOf)$/
+export const STORE_ACCESSOR_CALL =
+  /\b(?:storeOf|guestStoreOf|procedureStoreOf)\s*\(/
+
 // every shipped file of src/vm, by readdir (a hand list is where a new call would be missed)
 export const FILES = (
   readdirSync(import.meta.dir, { recursive: true }) as string[]
@@ -70,7 +79,7 @@ export function capabilityCalls(
     if (text.startsWith('ctx.capabilities')) return true
     if (
       ts.isCallExpression(e) &&
-      /^(storeOf|guestStoreOf|procedureStoreOf)$/.test(e.expression.getText(sf))
+      STORE_ACCESSORS.test(e.expression.getText(sf))
     )
       return true
     if (ts.isIdentifier(e) && decls.has(e.text))

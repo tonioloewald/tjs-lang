@@ -52,7 +52,7 @@ export function cosineSimilarity(vecA: number[], vecB: number[]): number {
  */
 export function getStoreCapability(): StoreCapability {
   // a guest's keys and collection names, capped at V8's hashing length by the VM's store funnel
-  // (`storeOf`); a host calling this directly with long keys gets V8's chains (guest-key-map.ts)
+  // (`guestStoreOf`); a host calling this directly with long keys gets V8's chains (guest-key-map.ts)
   const kvStore = new Map<string, any>()
   const collections = new Map<string, any[]>()
   return {

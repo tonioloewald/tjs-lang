@@ -41,22 +41,23 @@ const NAMES =
 
 /** `file › enclosing › Map|Set` → how many such sites, and why no long guest string keys one. */
 const ALLOWED: Record<string, { n: number; why: string }> = {
-  'src/vm/runtime.ts › RELATIONAL_OPS › Set': { n: 1, why: HOST },
-  'src/vm/guest-key-map.ts › long › Map': {
+  'src/vm/runtime.ts › SLICING_STRING_METHODS › Set': { n: 1, why: HOST },
+  'src/vm/guest-key-map.ts › add › Set': {
     n: 1,
-    why: 'GuestKeySet: long members keyed by a 64-character SHA-256 of their UTF-16 code units',
+    why: 'GuestKeySet, created when first needed: members of at most V8 hashing length only (isLongKey routes the rest to the digest map)',
   },
+  'src/vm/guest-key-map.ts › add › Map': {
+    n: 1,
+    why: 'GuestKeySet, created when first needed: long members keyed by a 64-character SHA-256 of their UTF-16 code units',
+  },
+  'src/vm/runtime.ts › RELATIONAL_OPS › Set': { n: 1, why: HOST },
   'src/batteries/store.ts › collections › Map': {
     n: 1,
-    why: 'store keys and collection names: capped at V8 hashing length by the store funnel (storeOf, admitName)',
+    why: 'store keys and collection names: capped at V8 hashing length by the VM store funnel (guestStoreOf, admitName)',
   },
   'src/batteries/store.ts › kvStore › Map': {
     n: 1,
-    why: 'store keys and collection names: capped at V8 hashing length by the store funnel (storeOf, admitName); a host calling the store directly with long keys gets V8 chains (documented)',
-  },
-  'src/vm/guest-key-map.ts › short › Set': {
-    n: 1,
-    why: 'GuestKeySet: members of at most V8 hashing length only (isLong routes the rest to the trie)',
+    why: 'store keys and collection names: capped at V8 hashing length by the VM store funnel (guestStoreOf, admitName); a host calling the store directly with long keys gets V8 chains (documented)',
   },
   'src/vm/vm.ts › memo › Map': {
     n: 1,
@@ -64,7 +65,7 @@ const ALLOWED: Record<string, { n: number; why: string }> = {
   },
   'src/vm/vm.ts › memoryStore › Map': {
     n: 1,
-    why: 'store keys and collection names: capped at V8 hashing length by the store funnel (storeOf, admitName)',
+    why: 'store keys and collection names: capped at V8 hashing length by the VM store funnel (guestStoreOf, admitName)',
   },
   'src/vm/runtime.ts › memoize › Map': {
     n: 1,

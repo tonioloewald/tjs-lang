@@ -5,7 +5,8 @@
  * (`===`, `<`, …), an array's `includes`/`indexOf`/`lastIndexOf` and a guest Set's `remove` were
  * priced as constants (the array scans per element), so 2,000 strings of 16,000 characters ran 0.7
  * to 1.1 ms per fuel on both engines: 7 to 19 s of CPU for a 10,000-fuel hosted run. The CLASS is
- * every string comparison the VM performs for a guest, so every site is a row, on Bun and on Node
+ * every string comparison the VM performs for a guest outside what is priced elsewhere (`sort`'s
+ * comparisons, a Schema `const`/`enum` check), so every such site is a row, on Bun and on Node
  * against dist/.
  *
  * How the rows measure, because the first version passed with the old pricing:
@@ -153,6 +154,8 @@ describe('string comparisons are charged by what they read (Node, against dist/)
       cwd: root,
       stdout: 'pipe',
       stderr: 'pipe',
+      timeout: 300_000,
+      killSignal: 'SIGKILL',
     })
     const out = await new Response(proc.stdout).text()
     const err = await new Response(proc.stderr).text()

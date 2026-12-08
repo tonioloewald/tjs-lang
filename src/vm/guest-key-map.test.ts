@@ -273,6 +273,8 @@ describe('under Node, against dist/, fuel tracks time at every long-key site', (
       cwd: root,
       stdout: 'pipe',
       stderr: 'pipe',
+      timeout: 300_000,
+      killSignal: 'SIGKILL',
     })
     const out = await new Response(proc.stdout).text()
     const err = await new Response(proc.stderr).text()
@@ -355,6 +357,8 @@ describe('a removed long member is not kept alive (re-review 9, B1)', () => {
         cwd: root,
         stdout: 'pipe',
         stderr: 'pipe',
+        timeout: 180_000,
+        killSignal: 'SIGKILL',
       }
     )
     const out = await new Response(proc.stdout).text()
@@ -464,5 +468,112 @@ describe("storeOf is the host store; the VM's own atoms check guest names (re-re
     const over = await run(L - 5)
     expect(String(over.error?.message)).toMatch(/'cache'.*"cache:" prefix/)
     expect(seen).toEqual([L])
+  })
+})
+
+describe("a guest Set's index is charged (re-review 10, M2)", () => {
+  it('under Node against dist/: empty Sets are refused before the heap passes twice the ceiling', async () => {
+    const root = join(import.meta.dir, '..', '..')
+    const dist = join(root, 'dist', 'tjs-vm-ast.js')
+    const lang = join(root, 'dist', 'tjs-lang.js')
+    if (!existsSync(dist)) {
+      expect(process.env.CI).toBeUndefined()
+      return
+    }
+    // every 5,000 Sets the probe store measures the heap after gc, while they are all live
+    const src = `function f() {
+  const xs = []
+  let i = 0
+  while (i < 2000000) {
+    xs.push(Set([]))
+    i = i + 1
+    if (i % 5000 == 0) { storeSet({ key: 'probe', value: i }) }
+  }
+  return { n: xs.length }
+}`
+    const script = `
+      const { transpile } = await import(${JSON.stringify(lang)})
+      const { AgentVM } = await import(${JSON.stringify(dist)})
+      let peak = 0, probes = 0
+      globalThis.gc()
+      const before = process.memoryUsage().heapUsed
+      const store = {
+        get: async () => undefined,
+        set: async () => { globalThis.gc(); probes++; peak = Math.max(peak, process.memoryUsage().heapUsed - before) },
+      }
+      const r = await new AgentVM().run(transpile(${JSON.stringify(
+        src
+      )}).ast, {}, {
+        fuel: 1e8, maxHeapBytes: 8 * 1024 * 1024, timeoutMs: 120000, capabilities: { store },
+      })
+      console.log(JSON.stringify({ error: r.error?.message, probes, peakMB: peak / 1e6 }))
+    `
+    const proc = Bun.spawn(
+      ['node', '--expose-gc', '--input-type=module', '-e', script],
+      {
+        cwd: root,
+        stdout: 'pipe',
+        stderr: 'pipe',
+        timeout: 180_000,
+        killSignal: 'SIGKILL',
+      }
+    )
+    const out = await new Response(proc.stdout).text()
+    const err = await new Response(proc.stderr).text()
+    await proc.exited
+    const line = out.trim().split('\n').pop() ?? ''
+    expect(line.startsWith('{') ? '' : err.slice(0, 500)).toBe('')
+    const r = JSON.parse(line)
+    expect(String(r.error)).toMatch(/Heap limit exceeded/)
+    expect(r.probes).toBeGreaterThan(0)
+    // charged 24 bytes for ~450 held, the same run held 144.7 MB under 8 MB (re-review 10)
+    expect(r.peakMB).toBeLessThan(2 * 8.4)
+  }, 240_000)
+})
+
+describe("the VM's own atoms reach a store only through guestStoreOf (re-review 10, m2)", () => {
+  it('no call of storeOf in src/vm or src/batteries outside guestStoreOf (parsed)', async () => {
+    const ts = (await import('typescript')).default
+    const { readFileSync, readdirSync } = await import('fs')
+    const root = join(import.meta.dir, '..', '..')
+    const files = ['src/vm', 'src/batteries'].flatMap((dir) =>
+      (readdirSync(join(root, dir), { recursive: true }) as string[])
+        .filter(
+          (f) =>
+            f.endsWith('.ts') &&
+            !f.endsWith('.d.ts') &&
+            !/\.(test|probe|bench)\.ts$/.test(f) &&
+            !f.includes('ast-fixtures')
+        )
+        .map((f) => `${dir}/${f}`)
+    )
+    const offenders: string[] = []
+    let funnelSeen = false
+    for (const file of files) {
+      const sf = ts.createSourceFile(
+        file,
+        readFileSync(join(root, file), 'utf8'),
+        ts.ScriptTarget.Latest,
+        true
+      )
+      const visit = (n: any, inFunnel: boolean) => {
+        const funnel =
+          inFunnel ||
+          (ts.isFunctionDeclaration(n) && n.name?.text === 'guestStoreOf')
+        if (funnel && !inFunnel) funnelSeen = true
+        if (
+          ts.isCallExpression(n) &&
+          n.expression.getText(sf) === 'storeOf' &&
+          !funnel
+        )
+          offenders.push(
+            `${file}:${sf.getLineAndCharacterOfPosition(n.getStart()).line + 1}`
+          )
+        ts.forEachChild(n, (c: any) => visit(c, funnel))
+      }
+      visit(sf, false)
+    }
+    expect(funnelSeen).toBe(true) // apparatus: the scan found the funnel itself
+    expect(offenders).toEqual([])
   })
 })

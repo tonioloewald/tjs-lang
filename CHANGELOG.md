@@ -259,7 +259,18 @@ reports it.
   `includes`, `indexOf` and `lastIndexOf`, and by a `Set`'s `remove`: 2,000 such strings of
   16,000 characters ran 0.7 to 1.1 ms per fuel, 7 to 19 s of CPU for a 10,000-fuel run, on both
   engines. A comparison is now charged for the characters it can read (an equality only when the
-  lengths match; an operator's first 256 characters are free). Affected: every version to 0.14.4.
+  lengths match; an operator's compare of at most 256 characters costs nothing extra, and a longer
+  one is charged for every character). Affected: every version to 0.14.4.
+- **A short piece of a long string kept the whole string alive** (re-review 10). Engines back a
+  substring with its parent's characters (V8 from 13 characters, JavaScriptCore from 2), and the
+  heap ceiling priced a string by its own length: 100 pieces of 20 characters cut from
+  8M-character strings held 800 MB under a 32 MB `maxHeapBytes`. Every piece a string method cuts
+  (`slice`, `substring`, `substr`, the `trim`s, `split`, `match`, `replace`, `padStart` and
+  `padEnd` with a long filler, …), and every string a capability hands in, is now a copy that shares
+  nothing. Affected: every version to 0.14.4.
+- **A guest `Set`'s index was outside the heap ceiling** (re-review 10). Each Set carried ~450
+  bytes the measure charged as 24: 400,000 empty Sets held 187 MB under the default 64 MB. The
+  index is smaller, and charged per Set and per member. Affected: every version to 0.14.4.
 - **`fill` and `copyWithin` charged a string once, however many slots they put it in**: `a.fill(s)`
   over 256 slots of a 1M-character string is 512 MB as JSON writes it, and was charged 2 MB, for
   26 fuel. Each now charges the heap for the strings it places, less those it overwrites, before

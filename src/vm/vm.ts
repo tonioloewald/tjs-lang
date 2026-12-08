@@ -504,7 +504,7 @@ export class AgentVM<M extends Record<string, Atom<any, any>>> {
           )
 
     // The run's default in-memory store (with a warning), used only when the host gives none
-    const memoryStore = new Map<string, any>() // keys are names, capped by storeOf
+    const memoryStore = new Map<string, any>() // keys are names, capped by guestStoreOf
     let warned = false
     const warn = () => {
       if (!warned) {
@@ -579,7 +579,8 @@ export class AgentVM<M extends Record<string, Atom<any, any>>> {
       args,
       argsBudget,
       undefined,
-      admitted.maxDepth ?? DEFAULT_MAX_DEPTH
+      admitted.maxDepth ?? DEFAULT_MAX_DEPTH,
+      true // a host's string may be cut from a longer one: guest state holds a copy
     )
     if (!crossed.ok) {
       // When the FUEL was the binding limit, the run could not pay to admit its arguments:
