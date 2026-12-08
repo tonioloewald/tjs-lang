@@ -294,8 +294,11 @@ const report = (label: string, st: Stage, total: number) => {
  *
  * Raised to 157 on 2026-12-07: `src/cli/preload.ts` (#4920) and `src/vm/deep-freeze.ts` (the
  * 0.14.4 re-review) joined the corpus and graduate.
+ *
+ * Raised to 162 on 2026-12-08: `src/cli/local-server.ts`, `src/number-vector.ts` and
+ * `src/vm/guest-key-map.ts` joined the corpus in 0.14.5, and every file of it (162) graduates.
  */
-const GRADUATION_FLOOR = 157
+const GRADUATION_FLOOR = 162
 
 /** Improve by this much and the test asks for the floor to be raised. */
 const RATCHET_SLACK = 2
