@@ -379,6 +379,7 @@ await vm.run(ast, args, {
   timeoutOverrides: { atomOp: 60_000 },     // per-atom wall-clock override (ms; 0 disables)
   membraneMaxBytes: 4 * 1024 * 1024,        // cap on a value crossing the capability boundary (default 4MB): inbound the bytes copied, outbound the bytes it EXPANDS to (shared references once per path; 0.14.5)
   argsMaxBytes: 4 * 1024 * 1024,            // ceiling on run ARGUMENTS (default 4MB); fuel bounds them too (~8KB/fuel)
+  maxDepth: 2000,                           // nested containers allowed in a value at EVERY door: capability input/return, args, result, trace (default 2,000; 0.14.5)
   maxHeapBytes: 64 * 1024 * 1024,           // ceiling on bytes held LIVE in guest scope (default 64MB)
   quotas: { llmPredict: 3, httpFetch: 10 }, // per-atom CALL caps; absent op ⇒ unlimited; `llm` caps every model op together (QUOTA_GROUPS)
   quotaUsed,                                // share one counter across nested runs (see below)

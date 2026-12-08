@@ -7,6 +7,7 @@ import {
   JSON_CYCLE,
   JSON_TOO_DEEP,
   JsonMeasure,
+  DEFAULT_MAX_DEPTH,
   mergeHazard,
   CONSTRUCTOR_HAZARD,
   QUOTA_GROUPS,
@@ -184,7 +185,7 @@ function exitVerdict(
   if (expanded === JSON_CYCLE)
     return 'it contains a cycle (a reference back to an enclosing object), which JSON cannot express'
   if (expanded === JSON_TOO_DEEP)
-    return 'it nests deeper than a host serializer can follow'
+    return 'it nests deeper than the maxDepth run option allows (default 2,000)'
   if (expanded === Infinity)
     return distinctLimit < HOST_STRING_CAP
       ? `what it holds serializes past ${distinctLimit} bytes (8 x maxHeapBytes)`
@@ -573,7 +574,13 @@ export class AgentVM<M extends Record<string, Atom<any, any>>> {
     // exists, capped by `argsMaxBytes` and by the fuel, and the ceiling applies when they are bound
     // (cumulative review 15, m2: documented in vm-budgets.md as I1's argument exception).
     const argsBudget = Math.min(argsCap, fuelBytes)
-    const crossed = membraneValueFrom('run argument', args, argsBudget)
+    const crossed = membraneValueFrom(
+      'run argument',
+      args,
+      argsBudget,
+      undefined,
+      admitted.maxDepth ?? DEFAULT_MAX_DEPTH
+    )
     if (!crossed.ok) {
       // When the FUEL was the binding limit, the run could not pay to admit its arguments:
       // that is fuel exhaustion, and hosts detect it by that message.
@@ -774,6 +781,7 @@ export class AgentVM<M extends Record<string, Atom<any, any>>> {
       context: admitted.context,
       membraneMaxBytes: admitted.membraneMaxBytes,
       maxHeapBytes: admitted.maxHeapBytes,
+      maxDepth: admitted.maxDepth ?? DEFAULT_MAX_DEPTH,
       warnings, // Shared warnings array
       helpers: (ast as any).helpers, // Local helper bodies, called by name via callLocal
     }
@@ -924,7 +932,10 @@ export class AgentVM<M extends Record<string, Atom<any, any>>> {
       ctx.output !== undefined &&
       typeof ctx.output !== 'object'
     )
-      resultOut = Math.max(0, new JsonMeasure().measure(ctx.output))
+      resultOut = Math.max(
+        0,
+        new JsonMeasure(Infinity, ctx.maxDepth).measure(ctx.output)
+      )
     // a string of control characters writes six times its length (re-review 8)
     if (resultOut > HOST_STRING_CAP) {
       ctx.error = new AgentError(
@@ -938,7 +949,7 @@ export class AgentVM<M extends Record<string, Atom<any, any>>> {
       const hazard = resultHazard(ctx.output)
       let verdict: string | undefined
       if (!hazard) {
-        const measure = new JsonMeasure(distinctLimit)
+        const measure = new JsonMeasure(distinctLimit, ctx.maxDepth)
         const expanded = measure.measure(ctx.output)
         const excess = expanded - measure.distinct
         verdict = exitVerdict(
@@ -981,7 +992,7 @@ export class AgentVM<M extends Record<string, Atom<any, any>>> {
     // the result's rules, with a warning, rather than dropped.
     let trace = ctx.trace ? [...ctx.trace] : undefined
     if (trace) {
-      const measure = new JsonMeasure(distinctLimit)
+      const measure = new JsonMeasure(distinctLimit, ctx.maxDepth)
       const allowance = excessAllowance(ctx)
       let expandedSum = 4 // the brackets
       let excess = 0

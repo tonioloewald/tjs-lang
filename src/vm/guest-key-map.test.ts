@@ -179,9 +179,9 @@ describe('depth counts a shared subtree where it is reached (re-review 8, M-C)',
     for (let i = 0; i < n; i++) c = [c]
     return c
   }
-  it('JsonMeasure: a 6,000-level subtree reused under 6,000 more levels is too deep', () => {
-    const c = chain(6000)
-    expect(new JsonMeasure().measure([c, chain(6000, c)])).toBe(JSON_TOO_DEEP)
+  it('JsonMeasure: a 1,500-level subtree reused under 1,500 more levels is too deep', () => {
+    const c = chain(1500)
+    expect(new JsonMeasure().measure([c, chain(1500, c)])).toBe(JSON_TOO_DEEP)
     expect(new JsonMeasure().measure([c, c])).not.toBe(JSON_TOO_DEEP)
   })
   it('the result door refuses it', async () => {
@@ -189,10 +189,10 @@ describe('depth counts a shared subtree where it is reached (re-review 8, M-C)',
       transpile(`function f() {
   let c = []
   let i = 0
-  while (i < 6000) { c = [c]; i = i + 1 }
+  while (i < 1500) { c = [c]; i = i + 1 }
   let w = c
   let j = 0
-  while (j < 6000) { w = [w]; j = j + 1 }
+  while (j < 1500) { w = [w]; j = j + 1 }
   return { r: [c, w] }
 }`).ast,
       {},

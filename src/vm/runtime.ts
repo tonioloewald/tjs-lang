@@ -513,6 +513,7 @@ export interface RuntimeContext {
   maxSourceBytes?: number // The run's `maxSourceBytes`. For guest-built source (runCode/transpileCode) it can only LOWER the 8KB cap — see `guestSourceCap`
   context?: Record<string, any> // Immutable request-scoped metadata (auth, permissions, etc.)
   membraneMaxBytes?: number // Cap on the estimated size of a value crossing the capability boundary in either direction (default MEMBRANE_MAX_BYTES; outbound, remaining fuel bounds it too — see `egressValue`)
+  maxDepth?: number // Nested containers allowed at every door (default DEFAULT_MAX_DEPTH)
   maxHeapBytes?: number // Ceiling on bytes held live in guest scope (default MAX_HEAP_BYTES). Fuel bounds work; this bounds peak memory.
   /**
    * Running estimate of live guest-state bytes, held in a SHARED OBJECT rather than as a
@@ -846,7 +847,14 @@ const scopeHas = (obj: unknown, key: string): boolean => {
  * inside the VM); the budget is `ctx.membraneMaxBytes ?? MEMBRANE_MAX_BYTES`.
  */
 const MEMBRANE_MAX_BYTES = 4 * 1024 * 1024 // 4MB — generous for data, cheap to reject a runaway
-const MEMBRANE_MAX_DEPTH = 10_000 // reject absurd nesting before it can stack-overflow the walk / clone
+/**
+ * How many nested containers a value may have at every door: a capability's input and return,
+ * the run's arguments, result and trace (the `maxDepth` run option; owner, 2026-12-08). It was
+ * 10,000, past what hosts can serialize: on Node 22 `JSON.stringify` overflows at about 6,844
+ * levels and `structuredClone` at about 2,889, so a deeper result passed the VM and crashed the
+ * host (0.14.5 re-review 8, M-C). Real JSON rarely nests past ~100.
+ */
+export const DEFAULT_MAX_DEPTH = 2000
 
 export type MembraneResult =
   | { ok: true; value: unknown; bytes?: number }
@@ -882,9 +890,10 @@ export function membraneValueFrom(
   subject: string,
   value: unknown,
   maxBytes: number,
-  admit?: (bytes: number) => void
+  admit?: (bytes: number) => void,
+  maxDepth = DEFAULT_MAX_DEPTH
 ): MembraneResult {
-  const r = membraneValue(value, maxBytes, admit)
+  const r = membraneValue(value, maxBytes, admit, maxDepth)
   return r.ok
     ? r
     : {
@@ -904,7 +913,9 @@ export function membraneValue(
    * derives from the fuel the run can pay, so what it allocates is bounded by what it can pay.
    * It may throw, and the copy is then garbage.
    */
-  admit?: (bytes: number) => void
+  admit?: (bytes: number) => void,
+  /** At most this many nested containers (the `maxDepth` run option). */
+  maxDepth = DEFAULT_MAX_DEPTH
 ): MembraneResult {
   // Fast path: primitives are pure data with no reachable reference.
   if (value === null || value === undefined) return { ok: true, value }
@@ -967,9 +978,9 @@ export function membraneValue(
           reason: `capability return contains a ${vt}, which cannot cross into guest state`,
         }
       }
-      // at most MEMBRANE_MAX_DEPTH nested containers (the root is depth 0), as JsonMeasure counts
-      // them at the exits (re-review 8, M-C: this admitted one more level than the measure)
-      if (depth >= MEMBRANE_MAX_DEPTH) {
+      // at most maxDepth nested containers (the root is depth 0), as JsonMeasure counts them at
+      // the exits (re-review 8, M-C: this admitted one more level than the measure)
+      if (depth >= maxDepth) {
         return {
           ok: false,
           kind: 'limit', // JSON nests: '['.repeat(10050) is 10KB of valid JSON
@@ -1178,7 +1189,7 @@ function jsonLeafBytes(x: unknown): number {
 
 /** What `JsonMeasure.measure` returns for a value holding a reference back to an enclosing object. */
 export const JSON_CYCLE = -1
-/** What `JsonMeasure.measure` returns for a value nesting deeper than MEMBRANE_MAX_DEPTH. */
+/** What `JsonMeasure.measure` returns for a value nesting deeper than its `maxDepth`. */
 export const JSON_TOO_DEEP = -2
 
 /**
@@ -1188,7 +1199,7 @@ export const JSON_TOO_DEEP = -2
  *     reference (`d = [d, d]`, k levels) costs k sizings and reports its 2^k expansion as a number;
  *   - a reference back to an object on the current path is a CYCLE (`JSON_CYCLE`): JSON cannot
  *     express it, and the doors refuse it, so nothing is ever re-walked; nesting past
- *     MEMBRANE_MAX_DEPTH is `JSON_TOO_DEEP` (a host's serializer overflows its stack there);
+ *     `maxDepth` (DEFAULT_MAX_DEPTH) is `JSON_TOO_DEEP` (a host's serializer overflows there);
  *   - `distinct` is the bytes of each distinct object's own content (braces, commas, keys, leaves;
  *     a child object counted where it is sized), so `expanded - distinct` is exactly what sharing
  *     ADDS, which the doors bill and bound;
@@ -1216,7 +1227,10 @@ export class JsonMeasure {
   private heights = new Map<object, number>()
   private strings = new Map<string, number>()
   private lastLong = new Map<number, [string, number]>()
-  constructor(private distinctLimit = Infinity) {}
+  constructor(
+    private distinctLimit = Infinity,
+    private maxDepth = DEFAULT_MAX_DEPTH
+  ) {}
 
   /** Count bytes of own content, and say whether the pass is now past its limit. */
   private add(bytes: number): boolean {
@@ -1255,7 +1269,7 @@ export class JsonMeasure {
     if (top >= 0) return top === Infinity || this.add(top) ? Infinity : top
     const known = this.sizes.get(value as object)
     if (known !== undefined)
-      return this.heights.get(value as object)! > MEMBRANE_MAX_DEPTH
+      return this.heights.get(value as object)! > this.maxDepth
         ? JSON_TOO_DEEP
         : known
     type Frame = {
@@ -1315,11 +1329,11 @@ export class JsonMeasure {
           if (size !== undefined) {
             // reached again at this depth: its own height decides (stack.length frames are open)
             const h = this.heights.get(x as object)!
-            if (stack.length + h > MEMBRANE_MAX_DEPTH) return JSON_TOO_DEEP
+            if (stack.length + h > this.maxDepth) return JSON_TOO_DEEP
             f.kids += size
             if (h > f.h) f.h = h
           } else if (onPath.has(x as object)) return JSON_CYCLE
-          else if (stack.length >= MEMBRANE_MAX_DEPTH) return JSON_TOO_DEEP
+          else if (stack.length >= this.maxDepth) return JSON_TOO_DEEP
           else child = open(x)
         }
         f.own += bytes
@@ -6392,10 +6406,16 @@ export function egressValue(
   }
   let crossed: MembraneResult
   try {
-    crossed = membraneValueFrom(subject, value, budget, (bytes) => {
-      walked = bytes
-      allocate(ctx, bytes, op)
-    })
+    crossed = membraneValueFrom(
+      subject,
+      value,
+      budget,
+      (bytes) => {
+        walked = bytes
+        allocate(ctx, bytes, op)
+      },
+      ctx.maxDepth
+    )
   } catch (e) {
     // `allocate` refused the copy (the heap ceiling, or fuel): the walk happened either way
     return bill(e)
@@ -6415,7 +6435,8 @@ export function egressValue(
   const measure = new JsonMeasure(
     Number.isFinite(budget)
       ? Math.min(8 * budget, HOST_STRING_CAP)
-      : HOST_STRING_CAP
+      : HOST_STRING_CAP,
+    ctx.maxDepth
   )
   const expanded = measure.measure(crossed.value)
   const excess = expanded - measure.distinct
@@ -6429,7 +6450,9 @@ export function egressValue(
       expanded === JSON_CYCLE
         ? 'contains a cycle (a reference back to an enclosing object), which JSON cannot express'
         : expanded === JSON_TOO_DEEP
-        ? `nests deeper than ${MEMBRANE_MAX_DEPTH} levels`
+        ? `nests deeper than ${
+            ctx.maxDepth ?? DEFAULT_MAX_DEPTH
+          } levels (maxDepth)`
         : `shares values whose copies, serialized, come to more than the ${doorBudget}-byte ` +
           `budget set by ${
             doorBudget < budget
@@ -6472,7 +6495,7 @@ function ingressValue(
   const { budget, boundBy } = crossingBudget(
     ctx.membraneMaxBytes ?? MEMBRANE_MAX_BYTES
   )
-  const crossed = membraneValue(result, budget)
+  const crossed = membraneValue(result, budget, undefined, ctx.maxDepth)
   const exhausted = chargeWalkFuel(
     ctx,
     crossed.ok ? crossed.bytes ?? 0 : crossed.walked

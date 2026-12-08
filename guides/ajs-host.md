@@ -205,6 +205,7 @@ instead are listed under [What `vm.run` returns](#what-vmrun-returns).
 | `timeoutMs`        | twice the slowest atom's timeout, at least 60 s | Wall-clock time for the whole run, including time spent waiting on capabilities. `Infinity` is no limit. Unlike the two options below, `0` is not "off": it means already expired. |
 | `maxHeapBytes`     | 64 MB                                           | Bytes the agent holds live at once. Fuel bounds total work, not peak memory.                                                                               |
 | `membraneMaxBytes` | 4 MB                                            | The size of one value crossing to or from a capability (an atom's input going out, a capability's return coming in).                                      |
+| `maxDepth`         | 2,000                                           | How many levels one value may nest, at every door: a capability's input and return, the run's arguments, result and trace. The default stays under what Node's serializers can follow. |
 | `argsMaxBytes`     | 4 MB                                            | The run's arguments. The fuel bounds them too: one unit of fuel pays for 8,000 bytes, and a string counts about 2 bytes per character, so roughly 4,000 characters. |
 | `maxSourceBytes`   | 8 KB                                            | Source strings: given to `vm.run` on `tjs-lang/vm`, or built by an agent for `runCode` or `transpileCode`. `0` disables it for trusted source; for agent-built source it can only be lowered. |
 | `quotas`           | none                                            | Calls per atom, `{ llmPredict: 3 }`, or per group (`llm`: every model op together). An atom you do not list is unlimited; `0` forbids it. A key that names no atom and no group caps nothing, and the run says so in `warnings`. |
@@ -371,7 +372,7 @@ also means a failed run's `result` is not a successful value: always test `error
 program had already returned a value.
 
 A returned value can itself fail the run (`error.message` starts `Result refused:`) when it
-holds a cycle, nests deeper than 10,000 levels, holds more than 8 x `maxHeapBytes` of content as
+holds a cycle, nests deeper than `maxDepth` (2,000 levels), holds more than 8 x `maxHeapBytes` of content as
 JSON writes it, or shares references whose copies, serialized, add more than the remaining fuel
 pays for (the first 64 KB are free; with fuel `Infinity`, 3 x `maxHeapBytes`). Nothing returned,
 together with the trace, may serialize past about 500M characters, the longest string a host can

@@ -51,8 +51,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   **BREAKING:** `vm.run` used to return a cyclic result.
 - **On failure, `result` is always the `AgentError`**, whatever the program returned before the
   failure, an error that arrives after `return` (such as the trace's heap charge) included.
-- **Nothing nested deeper than 10,000 levels leaves the VM** (the run's result or a trace event):
-  Node's `JSON.stringify` overflows its stack there.
+- **A value may nest at most 2,000 levels at every door**: a capability's input and return, the
+  run's arguments, its result and each trace event. The new `maxDepth` run option sets it. It was
+  10,000 (for values crossing to and from capabilities only), past what hosts can serialize: on
+  Node 22, `JSON.stringify` overflows at about 6,844 levels and `structuredClone` at about 2,889, so
+  a deeper result passed the VM and then crashed the host. A shared subtree counts at every depth
+  it appears. **BREAKING** for a capability that returns data nested deeper than 2,000 levels: it
+  is refused (catchable, as a size limit is) unless the host raises `maxDepth`.
 - **A key or name is at most 16,383 characters, and a longer one ends the run.** That covers a
   store key and a collection name (on any store, the host's included), a `memoize` or `cache`
   key, a template placeholder and an `omit` key. **BREAKING** for a program that used a longer

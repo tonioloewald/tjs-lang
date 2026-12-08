@@ -346,3 +346,115 @@ describe('what the egress rule counts, and what the docs say (re-review 7, m2, m
     expect(claims).toEqual([])
   })
 })
+
+describe('maxDepth: how deep a value may nest at every door (owner, 2026-12-08: 2,000, configurable)', () => {
+  const nested = (n: number) => `function f() {
+  let a = []
+  let i = 1
+  while (i < ${n}) { a = [a]; i = i + 1 }
+  return { a }
+}`
+  // the result { a } adds one level to a's n
+  it('a result at exactly the default bound is returned; one level more is refused', async () => {
+    const at = await new AgentVM().run(ast(nested(1999)), {}, { fuel: 1e6 })
+    expect(at.error?.message).toBeUndefined()
+    const over = await new AgentVM().run(ast(nested(2000)), {}, { fuel: 1e6 })
+    expect(String(over.error?.message)).toMatch(/nests deeper/)
+  })
+  it('a host may raise it, or lower it', async () => {
+    const raised = await new AgentVM().run(
+      ast(nested(2500)),
+      {},
+      {
+        fuel: 1e6,
+        maxDepth: 3000,
+      }
+    )
+    expect(raised.error?.message).toBeUndefined()
+    const lowered = await new AgentVM().run(
+      ast(nested(20)),
+      {},
+      {
+        fuel: 1e6,
+        maxDepth: 10,
+      }
+    )
+    expect(String(lowered.error?.message)).toMatch(/nests deeper/)
+  })
+  it('the same bound holds going out to a capability and coming back in', async () => {
+    const { got, store } = spyStore()
+    const out = await new AgentVM().run(
+      ast(`function f() {
+  let a = []
+  let i = 0
+  while (i < 30) { a = [a]; i = i + 1 }
+  storeSet({ key: 'k', value: a })
+  return { ok: 1 }
+}`),
+      {},
+      { fuel: 1e6, maxDepth: 10, capabilities: { store } }
+    )
+    expect(out.error?.message).toBeTruthy()
+    expect(got).toEqual([])
+    let deep: unknown = 1
+    for (let i = 0; i < 30; i++) deep = [deep]
+    const back = await new AgentVM().run(
+      ast(`function f() {
+  try { const v = storeGet({ key: 'k' }) } catch (e) { return { caught: true } }
+  return { caught: false }
+}`),
+      {},
+      {
+        fuel: 1e6,
+        maxDepth: 10,
+        capabilities: { store: { get: async () => deep, set: async () => {} } },
+      }
+    )
+    expect(back.result).toEqual({ caught: true }) // a deep return is the world's, catchable
+  })
+  it('an invalid maxDepth is refused before the run', async () => {
+    for (const maxDepth of [-1, 'x', NaN]) {
+      const r = await new AgentVM().run(
+        ast(nested(2)),
+        {},
+        {
+          maxDepth: maxDepth as any,
+        }
+      )
+      expect(String(r.error?.message)).toMatch(/maxDepth/)
+    }
+  })
+  it('under Node, a result at the default bound serializes, and one past it never leaves', async () => {
+    const root = join(import.meta.dir, '..', '..')
+    const dist = join(root, 'dist', 'tjs-vm-ast.js')
+    const lang = join(root, 'dist', 'tjs-lang.js')
+    if (!(await Bun.file(dist).exists())) {
+      expect(process.env.CI).toBeUndefined()
+      return
+    }
+    const script = `
+      const { transpile } = await import(${JSON.stringify(lang)})
+      const { AgentVM } = await import(${JSON.stringify(dist)})
+      const run = (n) => new AgentVM().run(transpile(${JSON.stringify(
+        nested(0)
+      )}.replace('i < 0', 'i < ' + n)).ast, {}, { fuel: 1e6 })
+      const at = await run(1999)
+      const over = await run(2000)
+      let json = 'ok', clone = 'ok'
+      try { JSON.stringify(at) } catch (e) { json = String(e) }
+      try { structuredClone(at) } catch (e) { clone = String(e) }
+      console.log(JSON.stringify({ atError: at.error?.message, overError: over.error?.message, json, clone }))
+    `
+    const proc = Bun.spawn(['node', '--input-type=module', '-e', script], {
+      cwd: root,
+      stdout: 'pipe',
+      stderr: 'pipe',
+    })
+    const out = await new Response(proc.stdout).text()
+    await proc.exited
+    const r = JSON.parse(out.trim().split('\n').pop() ?? '{}')
+    expect(r.atError).toBeUndefined()
+    expect(String(r.overError)).toMatch(/nests deeper/)
+    expect([r.json, r.clone]).toEqual(['ok', 'ok'])
+  }, 60_000)
+})

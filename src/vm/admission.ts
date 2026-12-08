@@ -69,6 +69,7 @@ export interface RunOptions {
   argsMaxBytes?: number // Ceiling on the run ARGUMENTS crossing into guest state (default DEFAULT_ARGS_MAX_BYTES); the run's fuel bounds it too — see ARG_BYTES_PER_FUEL
   maxSourceBytes?: number // Ceiling on SOURCE passed as a string (default DEFAULT_MAX_SOURCE_BYTES; 0/Infinity disable — trusted source only). For guest-built source (runCode/transpileCode) it can only LOWER the cap — see guestSourceCap
   maxHeapBytes?: number // Ceiling on bytes held live in guest scope (default 64MB). Fuel bounds work; this bounds peak memory.
+  maxDepth?: number // Nested containers allowed in a value at every door: a capability's input and return, the run's arguments, result and trace (default 2,000, under what Node's serializers can handle)
 }
 
 /**
@@ -98,6 +99,7 @@ export const RUN_OPTION_KINDS: {
   membraneMaxBytes: 'budget',
   maxHeapBytes: 'budget',
   maxSourceBytes: 'budget',
+  maxDepth: 'budget',
   costOverrides: 'budgetTable',
   timeoutOverrides: 'budgetTable',
   quotas: 'budgetTable',
@@ -125,6 +127,7 @@ export interface AdmittedRunOptions {
   readonly membraneMaxBytes?: number
   readonly maxHeapBytes?: number
   readonly maxSourceBytes?: number
+  readonly maxDepth?: number
   readonly costOverrides?: Readonly<Record<string, CostOverride>>
   readonly timeoutOverrides?: Readonly<Record<string, TimeoutOverride>>
   readonly quotas?: Readonly<Record<string, number>>
