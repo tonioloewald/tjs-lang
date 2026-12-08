@@ -40,7 +40,10 @@ const EFFECT_MARKERS: Array<[label: string, re: RegExp]> = [
   ['reads ctx.capabilities', /\bctx\.capabilities\b/],
   // the store accessor reads ctx.capabilities.store inside a helper, where the marker above cannot
   // see it (rc.2 pre-tag re-review 3: 9 store atoms went invisible to this scan)
-  ['reads the store (storeOf)', /\bstoreOf\s*\(/],
+  [
+    'reads the store (storeOf, guestStoreOf)',
+    /\b(?:guestStoreOf|storeOf)\s*\(/,
+  ],
   ['is nondeterministic (Math.random)', /\bMath\.random\s*\(/],
   ['is nondeterministic (crypto)', /\bcrypto\s*\./],
   [

@@ -29,7 +29,7 @@ describe('every capability call passes its signal', () => {
   it('the scan sees the calls (apparatus)', () => {
     expect(calls.length).toBeGreaterThan(15)
     expect(calls.map((c) => c.key)).toContain(
-      'runtime.ts › storeGet › storeOf(ctx).get'
+      'runtime.ts › storeGet › guestStoreOf(ctx).get'
     )
     expect(FILES).toContain('atoms/batteries.ts')
   })

@@ -190,6 +190,14 @@ export function admitRunOptions(
         return `Invalid run option ${name}: ${describe(
           v
         )} — it must be a non-negative number`
+      // a count of levels: 0 would refuse every run's arguments, and 1.5 means nothing (re-review 9)
+      if (
+        name === 'maxDepth' &&
+        !(v === Infinity || (Number.isInteger(v) && (v as number) >= 1))
+      )
+        return `Invalid run option maxDepth: ${describe(
+          v
+        )} — it must be a whole number of levels, at least 1 (or Infinity)`
       out[name] = v
       continue
     }

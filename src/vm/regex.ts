@@ -450,11 +450,11 @@ function classEscape(c: string, flags: Flags): Range[] | null {
   return null
 }
 
-/** What `u` mode lets a backslash escape as itself: the syntax characters and `/`. */
 /** The longest group name a pattern may declare (`(?<name>…)`, read in one bounded look-ahead).
  * A `$<name>` reference longer than this can never name a group. */
 export const GROUP_NAME_MAX = 257
 
+/** What `u` mode lets a backslash escape as itself: the syntax characters and `/`. */
 const U_IDENTITY_ESCAPES = new Set('^$\\.*+?()[]{}|/'.split(''))
 
 /** A character escape's code point (`\n` …), consuming it; after the backslash. */

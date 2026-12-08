@@ -209,6 +209,8 @@ export interface EvalOptions {
   fuel?: number
   /** Timeout in milliseconds (default: fuel * 10) */
   timeoutMs?: number
+  /** Nested levels a value may have crossing in or out (`vm.run`'s `maxDepth`; default 2,000) */
+  maxDepth?: number
   /** Capabilities to inject (fetch, console, etc.) */
   capabilities?: SafeCapabilities
   /** The host's fetch policy for the run (see FetchPolicy); never visible to guest code. */
@@ -278,6 +280,7 @@ export async function Eval(options: EvalOptions): Promise<{
     context = {},
     fuel = 1000,
     timeoutMs,
+    maxDepth,
     capabilities = {},
     maxSourceBytes = DEFAULT_MAX_SOURCE_BYTES,
     argsMaxBytes,
@@ -357,6 +360,7 @@ export async function Eval(options: EvalOptions): Promise<{
     const vmResult = await vm.run(ast, args, {
       fuel,
       timeoutMs,
+      maxDepth,
       capabilities: withSystemSources(capabilities),
       argsMaxBytes,
       context: fetchContext(fetchPolicy),
@@ -393,6 +397,8 @@ export interface SafeFunctionOptions {
   fuel?: number
   /** Timeout in milliseconds (default: fuel * 10) */
   timeoutMs?: number
+  /** Nested levels a value may have crossing in or out (`vm.run`'s `maxDepth`; default 2,000) */
+  maxDepth?: number
   /** Capabilities to inject (fetch, console, etc.) */
   capabilities?: SafeCapabilities
   /** The host's fetch policy for the run (see FetchPolicy); never visible to guest code. */
@@ -422,6 +428,7 @@ export async function SafeFunction(options: SafeFunctionOptions): Promise<
     params = [],
     fuel = 1000,
     timeoutMs,
+    maxDepth,
     capabilities = {},
     maxSourceBytes = DEFAULT_MAX_SOURCE_BYTES,
     argsMaxBytes,
@@ -454,6 +461,7 @@ export async function SafeFunction(options: SafeFunctionOptions): Promise<
       const vmResult = await vm.run(ast, context, {
         fuel,
         timeoutMs,
+        maxDepth,
         capabilities: withSystemSources(capabilities),
         argsMaxBytes,
         context: fetchContext(fetchPolicy),

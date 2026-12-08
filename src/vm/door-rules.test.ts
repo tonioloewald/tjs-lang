@@ -412,8 +412,56 @@ describe('maxDepth: how deep a value may nest at every door (owner, 2026-12-08: 
     )
     expect(back.result).toEqual({ caught: true }) // a deep return is the world's, catchable
   })
+  it('the run arguments, the trace, and a capability return exactly at the bound and one past it', async () => {
+    let deep: unknown = 1
+    for (let i = 0; i < 11; i++) deep = [deep] // 11 levels
+    const args = await new AgentVM().run(ast(nested(2)), { d: deep } as any, {
+      fuel: 1e5,
+      maxDepth: 10,
+    })
+    expect(String(args.error?.message)).toMatch(/depth/)
+    const traced = await new AgentVM().run(
+      ast(`function f() {
+  let a = []
+  let i = 1
+  while (i < 11) { a = [a]; i = i + 1 }
+  const w = a
+  return { ok: 1 }
+}`),
+      {},
+      { fuel: 1e5, maxDepth: 10, trace: true }
+    )
+    expect(
+      traced.warnings?.some((w) => /trace truncated.*nests deeper/.test(w))
+    ).toBe(true)
+    // a capability return: at the bound it crosses, one level past it is refused (catchable)
+    const levels = (n: number) => {
+      let v: unknown = []
+      for (let i = 1; i < n; i++) v = [v]
+      return v
+    }
+    const back = async (n: number) =>
+      (
+        await new AgentVM().run(
+          ast(`function f() {
+  try { const v = storeGet({ key: 'k' }) } catch (e) { return { refused: true } }
+  return { refused: false }
+}`),
+          {},
+          {
+            fuel: 1e5,
+            maxDepth: 10,
+            capabilities: {
+              store: { get: async () => levels(n), set: async () => {} },
+            },
+          }
+        )
+      ).result
+    expect(await back(10)).toEqual({ refused: false })
+    expect(await back(11)).toEqual({ refused: true })
+  })
   it('an invalid maxDepth is refused before the run', async () => {
-    for (const maxDepth of [-1, 'x', NaN]) {
+    for (const maxDepth of [-1, 'x', NaN, 0, 1.5]) {
       const r = await new AgentVM().run(
         ast(nested(2)),
         {},

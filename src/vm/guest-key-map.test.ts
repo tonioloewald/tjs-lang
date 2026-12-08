@@ -6,19 +6,22 @@
  * run only on Bun cannot see the hazard. Two remedies, and rows for both:
  *   - NAMES (store keys, collection names, memoize and cache keys, template placeholders, `omit`
  *     keys) are refused past V8's hashing length where they enter (`admitName`);
- *   - DATA (guest Set members) goes in `GuestKeySet`, a trie of chunks short enough for the
- *     engine to hash by content. Re-review 8's blocker was the first version's SHA-256 over UTF-8,
+ *   - DATA (guest Set members) goes in `GuestKeySet`, keyed by a SHA-256 of a long member's UTF-16
+ *     code units. Re-review 8's blocker was the first version's SHA-256 over UTF-8,
  *     which mapped lone surrogates and U+FFFD to the same key: the differential below has them.
- * The Node rows run the shipped bundle in ONE node process and compare time per fuel at 16,400
- * characters against 16,000, with enough keys that a collision chain (cost ~ n^2) cannot hide.
+ * The Node rows run the shipped bundle in ONE node process and compare time per fuel at 16,384
+ * characters (the first length V8 hashes by length) against 16,000, with enough keys that a
+ * collision chain (cost ~ n^2) cannot hide. A retention row measures, after gc, what a run holds
+ * once long members are REMOVED (re-review 9: trie keys that were slices kept them alive).
  */
 import { describe, it, expect, beforeAll } from 'bun:test'
 import { existsSync } from 'fs'
 import { join } from 'path'
 import { transpile } from '../lang/index'
 import { AgentVM } from './vm'
+import { s as schema } from 'tosijs-schema'
 import { GuestKeySet, V8_HASHED_LENGTH, guestKeyWork } from './guest-key-map'
-import { JsonMeasure, JSON_TOO_DEEP } from './runtime'
+import { JsonMeasure, JSON_TOO_DEEP, defineAtom, storeOf } from './runtime'
 
 const L = V8_HASHED_LENGTH
 const base = 'k'.repeat(L + 600)
@@ -74,7 +77,7 @@ describe('GuestKeySet behaves as a Set, losslessly', () => {
   it('a long key costs its length; a short one nothing', () => {
     expect(guestKeyWork('short')).toBe(0)
     expect(guestKeyWork(1)).toBe(0)
-    expect(guestKeyWork(base)).toBe(base.length)
+    expect(guestKeyWork(base)).toBe(7 * base.length) // ~20 ns a character hashed
   })
   it('a guest Set keeps two long strings that UTF-8 would merge apart', async () => {
     const r = await new AgentVM().run(
@@ -261,7 +264,8 @@ describe('under Node, against dist/, fuel tracks time at every long-key site', (
           return { ms: performance.now() - t, fuel: r.fuelUsed, error: r.error?.message }
         }
         await run(16000) // warm
-        out[name] = { short: await run(16000), long: await run(16400) }
+        // 16,384 is the shortest string V8 hashes by length (V8_HASHED_LENGTH + 1): pins the threshold
+        out[name] = { short: await run(16000), long: await run(16384) }
       }
       console.log(JSON.stringify(out))
     `
@@ -289,7 +293,176 @@ describe('under Node, against dist/, fuel tracks time at every long-key site', (
       expect(short.error).toBeUndefined()
       expect(long.error).toBeUndefined()
       const perFuel = (x: any) => x.ms / x.fuel
-      // a native collision chain made this 10 to 345 times; content hashing keeps it near 1
-      expect(perFuel(long) / perFuel(short)).toBeLessThan(5)
+      // a native collision chain ran 1 to 3 ms per fuel (10 to 345 times the control). Within 5x
+      // of the control, or under 150 µs per fuel: pricing is an upper bound, so a control whose
+      // compares the engine answers by hash can run far below its price (re-review 9)
+      const ok =
+        perFuel(long) < 5 * perFuel(short) || perFuel(long) * 1000 < 150
+      expect({ name, usPerFuel: perFuel(long) * 1000, ok }).toMatchObject({
+        ok: true,
+      })
     })
+})
+
+describe('a removed long member is not kept alive (re-review 9, B1)', () => {
+  it('under Node against dist/: 20 removed 8M-character members leave nothing held', async () => {
+    const root = join(import.meta.dir, '..', '..')
+    const dist = join(root, 'dist', 'tjs-vm-ast.js')
+    const lang = join(root, 'dist', 'tjs-lang.js')
+    if (!existsSync(dist)) {
+      expect(process.env.CI).toBeUndefined()
+      return
+    }
+    // each round: a distinct 16,383-character prefix p, big = p + 8M characters, then add(big),
+    // add(p + 'y') (shares big's first chunk), remove(big). The probe store measures the heap
+    // after gc while the Set is still live.
+    const src = `function f() {
+  const s = Set([])
+  let big = ''
+  let i = 0
+  while (i < 20) {
+    const p = 'p'.repeat(16378) + (10000 + i)
+    big = p + 'x'.repeat(8000000)
+    s.add(big)
+    s.add(p + 'y')
+    s.remove(big)
+    i = i + 1
+  }
+  big = ''
+  storeSet({ key: 'probe', value: s.size })
+  return { n: s.size }
+}`
+    const script = `
+      const { transpile } = await import(${JSON.stringify(lang)})
+      const { AgentVM } = await import(${JSON.stringify(dist)})
+      let held = -1
+      const store = {
+        get: async () => undefined,
+        set: async () => { globalThis.gc(); held = process.memoryUsage().heapUsed },
+      }
+      globalThis.gc()
+      const before = process.memoryUsage().heapUsed
+      const r = await new AgentVM().run(transpile(${JSON.stringify(
+        src
+      )}).ast, {}, {
+        fuel: 1e7, timeoutMs: 120000, capabilities: { store },
+      })
+      console.log(JSON.stringify({ error: r.error?.message, result: r.result, heldMB: (held - before) / 1e6 }))
+    `
+    const proc = Bun.spawn(
+      ['node', '--expose-gc', '--input-type=module', '-e', script],
+      {
+        cwd: root,
+        stdout: 'pipe',
+        stderr: 'pipe',
+      }
+    )
+    const out = await new Response(proc.stdout).text()
+    const err = await new Response(proc.stderr).text()
+    await proc.exited
+    const line = out.trim().split('\n').pop() ?? ''
+    expect(line.startsWith('{') ? '' : err.slice(0, 500)).toBe('')
+    const r = JSON.parse(line)
+    expect(r.error).toBeUndefined()
+    expect(r.result).toEqual({ n: 20 })
+    // the 20 survivors are ~330 KB; the trie kept every 8 MB member (168 MB at re-review 9)
+    expect(r.heldMB).toBeLessThan(16)
+  }, 240_000)
+})
+
+describe("storeOf is the host store; the VM's own atoms check guest names (re-review 9, M1)", () => {
+  it('a custom atom calls a method the VM never uses, on the very store the host passed', async () => {
+    const removed: string[] = []
+    const store = {
+      get: async () => undefined,
+      set: async () => {},
+      delete: async (k: string) => (removed.push(k), true),
+    }
+    const storeDelete = defineAtom(
+      'storeDelete',
+      schema.object({ key: schema.string }),
+      schema.any,
+      async ({ key }: { key: string }, ctx: any) => {
+        const st: any = storeOf(ctx)
+        return { same: st === store, deleted: await st.delete(key) }
+      }
+    )
+    const r = await new AgentVM({ storeDelete }).run(
+      transpile(`function f() {
+  const r = storeDelete({ key: 'k' })
+  return r
+}`).ast,
+      {},
+      { fuel: 1e4, capabilities: { store } }
+    )
+    expect(r.error?.message).toBeUndefined()
+    expect(r.result).toEqual({ same: true, deleted: true })
+    expect(removed).toEqual(['k'])
+  })
+  it('a 16,384-character name is refused through every store method the VM calls', async () => {
+    const { batteryAtoms } = await import('./atoms')
+    const seen: Array<[string, number]> = []
+    const note = (m: string) => async (x: any) => {
+      const name =
+        typeof x === 'string' ? x : x?.collection ?? x?.predicate?.canonical
+      seen.push([m, String(name ?? '').length])
+      return m === 'get' ? undefined : []
+    }
+    const store: any = {}
+    for (const m of [
+      'get',
+      'set',
+      'createCollection',
+      'vectorAdd',
+      'vectorSearch',
+      'queryPredicate',
+    ])
+      store[m] = note(m)
+    const long = `'n'.repeat(${L + 1})`
+    const calls = [
+      `storeGet({ key: ${long} })`,
+      `storeSet({ key: ${long}, value: 1 })`,
+      `storeCreateCollection({ collection: ${long}, dimension: 3 })`,
+      `storeVectorAdd({ collection: ${long}, doc: { embedding: [1, 2, 3] } })`,
+      `storeSearch({ collection: ${long}, queryVector: [1, 2, 3] })`,
+      `storeVectorSearch({ collection: ${long}, vector: [1, 2, 3] })`,
+      `storeQueryWhere({ collection: ${long}, predicate: { key: 'k', canonical: 'c', ast: {}, entry: 'e' } })`,
+      `storeQueryWhere({ collection: 'c', predicate: { key: 'k', canonical: ${long}, ast: {}, entry: 'e' } })`,
+    ]
+    for (const call of calls) {
+      const r = await new AgentVM(batteryAtoms).run(
+        transpile(`function f() {
+  const v = ${call}
+  return { ok: 1 }
+}`).ast,
+        {},
+        { fuel: 1e5, capabilities: { store } }
+      )
+      expect([call.slice(0, 22), String(r.error?.message)]).toEqual([
+        call.slice(0, 22),
+        expect.stringMatching(/a key is a name/),
+      ])
+    }
+    expect(seen.filter(([, n]) => n > L)).toEqual([])
+  })
+  it('a cache key is a name with its prefix: 16,377 characters is the longest', async () => {
+    const seen: number[] = []
+    const store = {
+      get: async (k: string) => (seen.push(k.length), undefined),
+      set: async () => {},
+    }
+    const run = (n: number) =>
+      new AgentVM().run(
+        transpile(`function f() {
+  const v = cache({ key: 'n'.repeat(${n}), steps: [] })
+  return { ok: 1 }
+}`).ast,
+        {},
+        { fuel: 1e5, capabilities: { store } }
+      )
+    expect((await run(L - 6)).error?.message).toBeUndefined()
+    const over = await run(L - 5)
+    expect(String(over.error?.message)).toMatch(/'cache'.*"cache:" prefix/)
+    expect(seen).toEqual([L])
+  })
 })

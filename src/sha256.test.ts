@@ -4,7 +4,7 @@
  */
 import { describe, it, expect } from 'bun:test'
 import { createHash } from 'node:crypto'
-import { sha256Hex } from './sha256'
+import { sha256Hex, sha256Utf16Hex } from './sha256'
 
 const reference = (s: string) =>
   createHash('sha256').update(s, 'utf8').digest('hex')
@@ -57,5 +57,46 @@ describe('sha256Hex', () => {
         )
       expect(sha256Hex(s)).toBe(reference(s))
     }
+  })
+})
+
+describe('sha256Utf16Hex: the SHA-256 of the UTF-16 code units, losslessly (0.14.5 re-review 9)', () => {
+  const reference16 = (s: string) =>
+    createHash('sha256').update(Buffer.from(s, 'utf16le')).digest('hex')
+  it('matches node:crypto across every block and padding boundary', () => {
+    const bad: number[] = []
+    for (let n = 0; n <= 140; n++)
+      for (const s of [
+        'a'.repeat(n),
+        '\uD800'.repeat(n),
+        'é😀\uDC00\uFFFDx'.repeat(n).slice(0, n),
+      ])
+        if (sha256Utf16Hex(s) !== reference16(s)) bad.push(n)
+    expect(bad).toEqual([])
+  })
+  it('matches on long input around V8 hashing length and on generated text', () => {
+    for (const n of [16383, 16384, 16385, 32768, 100_000])
+      for (const end of ['\uD800', '\uDC00', '\uFFFD', 'z']) {
+        const s = 'k'.repeat(n - 1) + end
+        expect(sha256Utf16Hex(s)).toBe(reference16(s))
+      }
+    let seed = 11
+    for (let i = 0; i < 200; i++) {
+      let s = ''
+      const len = (seed = (seed * 1103515245 + 12345) & 0x7fffffff) % 300
+      for (let j = 0; j < len; j++)
+        s += String.fromCharCode(
+          (seed = (seed * 1103515245 + 12345) & 0x7fffffff) % 0x10000
+        )
+      expect(sha256Utf16Hex(s)).toBe(reference16(s))
+    }
+  })
+  it('keeps apart the strings UTF-8 merges (re-review 8)', () => {
+    const base = 'k'.repeat(17_000)
+    const keys = ['\uD800', '\uDC00', '\uFFFD'].map((c) =>
+      sha256Utf16Hex(base + c)
+    )
+    expect(new Set(keys).size).toBe(3)
+    expect(sha256Hex(base + '\uD800')).toBe(sha256Hex(base + '\uFFFD')) // why UTF-8 failed
   })
 })

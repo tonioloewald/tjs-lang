@@ -41,6 +41,11 @@ const NAMES =
 
 /** `file › enclosing › Map|Set` → how many such sites, and why no long guest string keys one. */
 const ALLOWED: Record<string, { n: number; why: string }> = {
+  'src/vm/runtime.ts › RELATIONAL_OPS › Set': { n: 1, why: HOST },
+  'src/vm/guest-key-map.ts › long › Map': {
+    n: 1,
+    why: 'GuestKeySet: long members keyed by a 64-character SHA-256 of their UTF-16 code units',
+  },
   'src/batteries/store.ts › collections › Map': {
     n: 1,
     why: 'store keys and collection names: capped at V8 hashing length by the store funnel (storeOf, admitName)',
@@ -48,18 +53,6 @@ const ALLOWED: Record<string, { n: number; why: string }> = {
   'src/batteries/store.ts › kvStore › Map': {
     n: 1,
     why: 'store keys and collection names: capped at V8 hashing length by the store funnel (storeOf, admitName); a host calling the store directly with long keys gets V8 chains (documented)',
-  },
-  'src/vm/guest-key-map.ts › clear › Map': {
-    n: 1,
-    why: 'GuestKeySet trie: keyed by chunks of at most V8 hashing length, which the engine hashes by content',
-  },
-  'src/vm/guest-key-map.ts › add › Map': {
-    n: 1,
-    why: 'GuestKeySet trie: keyed by chunks of at most V8 hashing length, which the engine hashes by content',
-  },
-  'src/vm/guest-key-map.ts › root › Map': {
-    n: 1,
-    why: 'GuestKeySet trie: keyed by chunks of at most V8 hashing length, which the engine hashes by content',
   },
   'src/vm/guest-key-map.ts › short › Set': {
     n: 1,
@@ -92,7 +85,7 @@ const ALLOWED: Record<string, { n: number; why: string }> = {
   },
   'src/vm/regex.ts › st › Map': {
     n: 1,
-    why: "group names, read at most 260 characters ahead (`ahead(st, st.i, 260)`): never past V8's hashing length",
+    why: "group names, at most GROUP_NAME_MAX (257) characters (one bounded look-ahead): never past V8's hashing length",
   },
   'src/vm/regex.ts › U_IDENTITY_ESCAPES › Set': {
     n: 1,

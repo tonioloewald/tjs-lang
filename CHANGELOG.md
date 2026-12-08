@@ -55,14 +55,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   run's arguments, its result and each trace event. The new `maxDepth` run option sets it. It was
   10,000 (for values crossing to and from capabilities only), past what hosts can serialize: on
   Node 22, `JSON.stringify` overflows at about 6,844 levels and `structuredClone` at about 2,889, so
-  a deeper result passed the VM and then crashed the host. A shared subtree counts at every depth
-  it appears. **BREAKING** for a capability that returns data nested deeper than 2,000 levels: it
-  is refused (catchable, as a size limit is) unless the host raises `maxDepth`.
+  a deeper result passed the VM and then crashed the host. At the exits, a shared subtree counts
+  at every depth it appears. `maxDepth` is a whole number of at least 1, or `Infinity`, and `Eval`
+  and `SafeFunction` pass it on. **BREAKING** for a capability that returns data nested deeper
+  than 2,000 levels: it is refused (catchable, as a size limit is) unless the host raises
+  `maxDepth`.
 - **A key or name is at most 16,383 characters, and a longer one ends the run.** That covers a
-  store key and a collection name (on any store, the host's included), a `memoize` or `cache`
-  key, a template placeholder and an `omit` key. **BREAKING** for a program that used a longer
-  string as a key: store it as a value instead. A guest `Set` still holds strings of any length,
-  and an operation on a member that long is charged one unit a character. See Security.
+  store key, a collection name and a predicate's `canonical` form passed by the VM's store atoms
+  (on any store, the host's included), a `memoize` or `cache` key (with its `cache:` prefix), a
+  template placeholder and an `omit` key. **BREAKING** for a program that used a longer string as
+  a key: key long content by `hash({ value })` instead. A guest `Set` still holds strings of any
+  length; an operation on a member that long is charged for hashing it. `storeOf(ctx)`, for
+  custom atoms, still returns the host's store itself and checks nothing. See Security.
 - **`fill` and `copyWithin` charge the heap for every string they place**, not once per call.
   `a.fill(s)` over 256 slots of a 1M-character string is 512 MB as JSON writes it; it was charged
   2 MB.
@@ -248,8 +252,14 @@ reports it.
   `intersection` and `diff`), `memoize`, `cache` and the default and battery stores, each lookup
   compared every same-length key it held: on Node 22, 100 to 350 times the time its fuel paid for
   with 2,000 such strings. Bun is unaffected. Keys and names are now capped at that length (see
-  Upgrading), and a guest `Set` keeps long members in chunks short enough for the engine to hash
-  by content. Affected: every version to 0.14.4.
+  Upgrading), and a guest `Set` keys a long member by a SHA-256 of its UTF-16 code units,
+  charged per character. Affected: every version to 0.14.4.
+- **String comparisons were priced as constants** (re-review 9). Two long strings that differ only
+  at the end are compared character by character, by an operator (`===`, `<`, …), by an array's
+  `includes`, `indexOf` and `lastIndexOf`, and by a `Set`'s `remove`: 2,000 such strings of
+  16,000 characters ran 0.7 to 1.1 ms per fuel, 7 to 19 s of CPU for a 10,000-fuel run, on both
+  engines. A comparison is now charged for the characters it can read (an equality only when the
+  lengths match; an operator's first 256 characters are free). Affected: every version to 0.14.4.
 - **`fill` and `copyWithin` charged a string once, however many slots they put it in**: `a.fill(s)`
   over 256 slots of a 1M-character string is 512 MB as JSON writes it, and was charged 2 MB, for
   26 fuel. Each now charges the heap for the strings it places, less those it overwrites, before

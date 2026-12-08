@@ -514,7 +514,9 @@ The implementation receives its input and `ctx`, the run's context:
 - **`ctx.capabilities`** is the object the host passed to `vm.run`, exactly as passed. The VM
   never copies or writes it. Check for your key and throw a clear error when it is missing.
 - **`storeOf(ctx)`** returns the host's `store`, or the run's own in-memory store when there is
-  none. Use it instead of `ctx.capabilities.store`, which is `undefined` in that case.
+  none. Use it instead of `ctx.capabilities.store`, which is `undefined` in that case. It is the
+  store itself, with every method it has. The VM's own store atoms refuse a key or collection name
+  longer than 16,383 characters; a name your atom passes is yours to check.
 - **`ctx.signal`** is this call's `AbortSignal`. It aborts when this atom's own timeout passes,
   when the run times out, when the host cancels it, when the run ends while your call is still
   in flight, and when your call returns (so nothing it started outlives it). Pass it to `fetch` and to anything else that can be cancelled. When your atom

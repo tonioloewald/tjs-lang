@@ -3,6 +3,8 @@ import {
   GuestKeySet,
   guestKeyWork,
   guestKeysWork,
+  isLongKey,
+  LONG_ENTRY_BYTES,
   V8_HASHED_LENGTH,
 } from './guest-key-map'
 import {
@@ -3215,7 +3217,7 @@ export function admitName(
     throw haltRun(
       ctx,
       new AgentError(
-        `'${op}': ${what} is ${name.length} characters; a key is a name, at most ${V8_HASHED_LENGTH} (store a long string as a value)`,
+        `'${op}': ${what} is ${name.length} characters; a key is a name, at most ${V8_HASHED_LENGTH} (key long content by hash({ value }) instead)`,
         op
       )
     )
@@ -3242,6 +3244,34 @@ const KEYS_A = (_r: unknown, a: unknown[]): number => {
 }
 /** Scans (or moves) its receiver's elements. */
 const SCAN_R = (r: unknown): number => lengthOf(r)
+
+/**
+ * The characters a string comparison can read: an equality reads them only when the lengths match
+ * (a length mismatch is answered at once), a relational compare up to the shorter length
+ * (0.14.5 re-review 9, M2: comparisons were priced as constants, and two long strings that differ
+ * only at the end are compared character by character).
+ */
+function compareWork(a: unknown, b: unknown, relational: boolean): number {
+  if (typeof a !== 'string' || typeof b !== 'string') return 0
+  if (relational) return Math.min(a.length, b.length)
+  return a.length === b.length ? a.length : 0
+}
+
+/** Scans its receiver comparing each element with its first argument for equality: each string
+ * element of the argument's length costs that length on top of the scan. */
+const EQ_SCAN = (r: unknown, a: unknown[]): number => {
+  const n = lengthOf(r)
+  const x = a[0]
+  if (typeof x !== 'string' || !Array.isArray(r)) return n
+  let work = n
+  for (let i = 0; i < r.length; i++) work += compareWork(r[i], x, false)
+  return work
+}
+
+/** An operator's comparison of two strings costs nothing up to this many characters read (the
+ * step covers it), and each character past it. */
+const COMPARE_FREE_CHARS = 256
+const RELATIONAL_OPS: ReadonlySet<string> = new Set(['<', '<=', '>', '>='])
 /** With a scan added to a signature. */
 const scans = (sig: SigBase, work: WorkFn): Sig => ({ ...sig, work })
 /** Work that does not grow with the inputs, and why. */
@@ -3488,9 +3518,9 @@ const SIGS: Record<string, Record<string, Sig>> = {
     },
     copyWithin: scans(NONE_SIG('num', 'num?', 'num?'), SCAN_R),
     fill: scans(NONE_SIG('any', 'num?', 'num?'), SCAN_R),
-    includes: scans(NONE_SIG('any', 'num?'), SCAN_R),
-    indexOf: scans(NONE_SIG('any', 'num?'), SCAN_R),
-    lastIndexOf: scans(NONE_SIG('any', 'num?'), SCAN_R),
+    includes: scans(NONE_SIG('any', 'num?'), EQ_SCAN),
+    indexOf: scans(NONE_SIG('any', 'num?'), EQ_SCAN),
+    lastIndexOf: scans(NONE_SIG('any', 'num?'), EQ_SCAN),
     // every element's string form, plus the separator between each pair
     join: {
       args: ['str?'],
@@ -3570,9 +3600,10 @@ const SIGS: Record<string, Record<string, Sig>> = {
   set: {
     // one index operation: constant, or a long string hashed (guestKeyWork; re-review 7, M4)
     add: scans(NONE_SIG('any'), (_r, a) => 2 * guestKeyWork(a[0])),
+    // the index, then the scan for the member's position (an equality per element)
     remove: scans(
       NONE_SIG('any'),
-      (r, a) => SCAN_R(r) + 2 * guestKeyWork(a[0])
+      (r, a) => EQ_SCAN(r, a) + 2 * guestKeyWork(a[0])
     ),
     has: scans(NONE_SIG('any'), (_r, a) => guestKeyWork(a[0])),
     clear: scans(NONE_SIG(), SCAN_R),
@@ -5039,7 +5070,12 @@ function estimateBytes(
     if (NAMESPACE_OBJECTS.has(v)) throw notGuestData()
     bytes += 16
     // a guest Set's membership index (VM-held): one more slot per item
-    if (isGuestSet(v)) bytes += v.length * SLOT_BYTES
+    if (isGuestSet(v)) {
+      bytes += v.length * SLOT_BYTES
+      // and each long member's index entry, a digest (guest-key-map.ts; re-review 9)
+      for (let i = 0; i < v.length; i++)
+        if (isLongKey(v[i])) bytes += LONG_ENTRY_BYTES
+    }
     // a compiled regex retains its program behind a hidden symbol the key walk cannot see
     if (isGuestRegex(v)) bytes += regexBytes(v)
     if (ArrayBuffer.isView(v)) {
@@ -6041,6 +6077,20 @@ function evaluateCallable(node: ExprNode, ctx: RuntimeContext): any {
       if (!EQUALITY_OPS.has(node.op)) {
         primitiveOperand(left, `'${node.op}'`, 'expr.binary')
         primitiveOperand(right, `'${node.op}'`, 'expr.binary')
+      }
+      // comparing two strings reads their characters (re-review 9, M2)
+      if (
+        typeof left === 'string' &&
+        typeof right === 'string' &&
+        (EQUALITY_OPS.has(node.op) || RELATIONAL_OPS.has(node.op))
+      ) {
+        const chars = compareWork(left, right, RELATIONAL_OPS.has(node.op))
+        if (
+          chars > COMPARE_FREE_CHARS &&
+          ctx.fuel &&
+          (ctx.fuel.current -= chars * STRING_FUEL_PER_CHAR) <= 0
+        )
+          throw new AgentError('Out of Fuel', 'expr.binary')
       }
 
       switch (node.op) {
@@ -9133,12 +9183,29 @@ const user = storeGet({ key: 'user:123' })
 /**
  * The store a run uses: the host's, else the run's own default. Read HERE, when an atom needs it,
  * never up front: a host getter that throws fails the atom (monadically), not `vm.run`, and the
- * host object is never copied, wrapped or written (rc.2 pre-tag re-review 2).
+ * host object is never copied, wrapped or written (rc.2 pre-tag re-review 2). This is the public
+ * helper a custom atom uses, and it returns the host's object itself, every method included
+ * (re-review 9, M1: a view here broke `storeOf(ctx).delete` and identity). The VM's own atoms use
+ * `guestStoreOf`, which checks the names a guest passes.
  */
 export function storeOf(
   ctx: RuntimeContext
 ): NonNullable<Capabilities['store']> | undefined {
-  const raw: any = ctx.capabilities.store ?? ctx.defaultStore
+  return ctx.capabilities.store ?? ctx.defaultStore
+}
+
+/**
+ * The store as the VM's own atoms reach it: a view of `storeOf(ctx)` whose methods refuse a key,
+ * a collection name or a predicate's `canonical` longer than V8_HASHED_LENGTH (`admitName`), the
+ * names a guest chose. Every core and battery atom that calls a store goes through here
+ * (`capability-calls.probe.ts` recognizes it), so no guest name reaches any store, ours or a
+ * host's, past V8's hashing length.
+ * @internal
+ */
+export function guestStoreOf(
+  ctx: RuntimeContext
+): NonNullable<Capabilities['store']> | undefined {
+  const raw: any = storeOf(ctx)
   if (!raw) return undefined
   // THE store funnel: every key and collection name reaching any store is a NAME, refused past
   // V8_HASHED_LENGTH (admitName; re-review 8), so a host store keyed the way our docs show is
@@ -9158,6 +9225,12 @@ export function storeOf(
   if (typeof raw.queryPredicate === 'function')
     view.queryPredicate = (q: any, call?: unknown) => {
       name(q?.collection, 'the collection name', 'storeQueryWhere')
+      // a store caches on `canonical` (or its predicateKey): a name like any other
+      name(
+        q?.predicate?.canonical,
+        "the predicate's canonical form",
+        'storeQueryWhere'
+      )
       return raw.queryPredicate(q, call)
     }
   if (typeof raw.createCollection === 'function')
@@ -9200,7 +9273,7 @@ export const storeGet = defineAtom(
   s.any,
   async ({ key }, ctx) => {
     const k = resolveValue(key, ctx)
-    return storeOf(ctx)?.get(k, { signal: ctx.signal })
+    return guestStoreOf(ctx)?.get(k, { signal: ctx.signal })
   },
   { docs: 'Store Get', cost: 5 }
 )
@@ -9212,7 +9285,7 @@ export const storeSet = defineAtom(
   async ({ key, value }, ctx) => {
     const k = resolveValue(key, ctx)
     const v = resolveValue(value, ctx)
-    const store = storeOf(ctx)
+    const store = guestStoreOf(ctx)
     // The run's own default store keeps what it is given for the rest of the run: memory this
     // run holds, charged as it grows (it is a heap root; see vm.run). A host's store is the
     // host's memory.
@@ -9236,8 +9309,9 @@ export const storeQuery = defineAtom(
   s.object({ query: s.any }),
   s.array(s.any),
   async ({ query }, ctx) =>
-    storeOf(ctx)?.query?.(resolveValue(query, ctx), { signal: ctx.signal }) ??
-    [],
+    guestStoreOf(ctx)?.query?.(resolveValue(query, ctx), {
+      signal: ctx.signal,
+    }) ?? [],
   { docs: 'Store Query', cost: 5 }
 )
 
@@ -9289,7 +9363,7 @@ export const storeQueryWhere = defineAtom(
           'from tjs-lang/lang.'
       )
     }
-    const store = storeOf(ctx)
+    const store = guestStoreOf(ctx)
     if (!store?.queryPredicate) {
       // Fail loudly rather than degrading to an unfiltered read: callers use this to
       // narrow data, and silently returning everything would be a data-exposure bug.
@@ -9321,7 +9395,7 @@ export const vectorSearch = defineAtom(
   }),
   s.array(s.any),
   async ({ collection, vector, k }, ctx) =>
-    storeOf(ctx)?.vectorSearch?.(
+    guestStoreOf(ctx)?.vectorSearch?.(
       resolveValue(collection, ctx),
       resolveValue(vector, ctx),
       resolveValue(k, ctx),
@@ -9964,7 +10038,7 @@ export const cache = defineAtom(
         'cache: ttlMs must be a non-negative number',
         'cache'
       )
-    const store = storeOf(ctx)
+    const store = guestStoreOf(ctx)
     if (!store) throw new Error("Capability 'store' missing for caching")
 
     // The key reaches the host store: capped by the outbound membrane like any other input
@@ -9973,6 +10047,8 @@ export const cache = defineAtom(
 
     // Check cache
     const cacheKey = `cache:${k}`
+    // the key the store sees, prefix included, is the name (re-review 9)
+    admitName(ctx, cacheKey, 'the cache key with its "cache:" prefix', 'cache')
     const cached = await store.get(cacheKey, { signal: ctx.signal })
 
     if (cached) {

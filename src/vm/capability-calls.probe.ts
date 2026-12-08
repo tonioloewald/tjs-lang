@@ -70,7 +70,7 @@ export function capabilityCalls(
     if (text.startsWith('ctx.capabilities')) return true
     if (
       ts.isCallExpression(e) &&
-      /^(storeOf|procedureStoreOf)$/.test(e.expression.getText(sf))
+      /^(storeOf|guestStoreOf|procedureStoreOf)$/.test(e.expression.getText(sf))
     )
       return true
     if (ts.isIdentifier(e) && decls.has(e.text))
