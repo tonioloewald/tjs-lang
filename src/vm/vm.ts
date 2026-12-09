@@ -24,13 +24,12 @@ import {
   newScopeState,
   admitGuestSchema,
   VALIDATION_FUEL_PER_STEP,
-  WHOLE,
   CLOCK_SLICE_MS,
   type Capabilities,
 } from './runtime'
 import { TypedBuilder, type BaseNode, type BuilderType } from '../builder'
-import { validate } from 'tosijs-schema'
 import { isSchemaBuilder } from './schema-kit'
+import { checkSchema } from './schema-check'
 import {
   checkAstVersion,
   astVersionOf,
@@ -673,11 +672,8 @@ export class AgentVM<M extends Record<string, Atom<any, any>>> {
     if (
       inputSchema &&
       (refused ||
-        !validate(args, inputSchema, {
-          ...WHOLE,
-          onError: (path, msg) => {
-            if (!firstFailure) firstFailure = `${path || '(arguments)'}: ${msg}`
-          },
+        !checkSchema(args, inputSchema, (path, msg) => {
+          if (!firstFailure) firstFailure = `${path || '(arguments)'}: ${msg}`
         }))
     ) {
       const detail =
@@ -915,7 +911,7 @@ export class AgentVM<M extends Record<string, Atom<any, any>>> {
             'vm.run'
           )
         ctx.fuel.current -= nodes * paths * VALIDATION_FUEL_PER_STEP
-        if (!validate(ctx.output, outputSchema, WHOLE))
+        if (!checkSchema(ctx.output, outputSchema))
           throw new AgentError(
             'Result does not match the declared result type',
             'vm.run'

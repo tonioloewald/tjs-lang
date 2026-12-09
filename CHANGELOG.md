@@ -81,6 +81,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `export * from './runtime'`. A test reads what each entry really exports, types included,
   and fails on a name that is not on the list.
 
+- **The VM checks schemas with its own validator** (`src/vm/schema-check.ts`), and no longer
+  imports `tosijs-schema` (the library is meant to stand on the VM). For the schema dialect the
+  VM admits it answers exactly as the library does when told `strict`: the same verdict, the
+  same first error and path, the same stripped value, held by a comparison over generated
+  schemas and values. Two things differ by design: every element is always checked (there is
+  no sampled mode to forget to turn off), and no format is decided by the host's regex engine
+  or URL parser. One behaviour change at the edge: a schema whose numeric keyword is not a
+  number (`minimum: '5'`) or whose `required` is not a list of strings now satisfies nothing,
+  where the library coerced it. The VM bundles are about 3 KB larger gzipped for now, because
+  the battery atoms still bring the library in; it leaves when they move to
+  `tjs-lang/batteries`.
+
 ### Fixed
 
 - **`transpile(source, { atoms: vm.atoms })` refuses a core atom the VM lacks** (#4947). A VM's

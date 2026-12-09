@@ -5,7 +5,7 @@
 
 **Status: agreed in outline (owner, 2026-12-09), for 0.15.0. The package is `ajs-vm`, and
 our IO atoms stay in it, present only when a host names them. Built so far: the pure-core
-default and the export list.**
+default, the export list, and the VM's own validator.**
 
 Safe eval is what the rest stands on: `tosijs-schema`'s computed types and the whole
 capability model run on the AST-executing VM. Today that VM ships inside `tjs-lang`, next to a
@@ -69,6 +69,11 @@ The VM uses `tosijs-schema` in four ways today, and each has a replacement:
 
 A differential test holds the VM's validator to `tosijs-schema`'s answers over the dialect,
 for as long as both exist.
+
+Done on the 0.15 branch: `src/vm/schema-check.ts` (check and strip), `src/vm/schema-kit.ts`
+(the builders the core atoms are written with), and no import of the library from the VM's
+files. The two battery and browser atom files still import it; they are not the VM's and
+leave with the batteries.
 
 ### The public surface is a list
 

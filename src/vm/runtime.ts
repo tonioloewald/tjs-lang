@@ -18,10 +18,11 @@ import {
   quotaCount,
   checkedQuota,
 } from './admission'
-import { validate, filter as schemaFilter } from 'tosijs-schema'
 // The atoms' schemas and the builder test are the VM's own (see schema-kit.ts): the library is
 // meant to stand on the VM, so the VM cannot be written with it.
 import { s, isSchemaBuilder, EMOJI_PATTERN } from './schema-kit'
+// ...and so are the check and the strip (schema-check.ts): every element, and no host regex.
+import { checkSchema, stripToSchema } from './schema-check'
 import {
   compileRegex,
   isGuestRegex,
@@ -3069,10 +3070,9 @@ export const builtins: Record<string, any> = Object.assign(
     filter: (data: any, schema: any): any => {
       // the ADMITTED copy of the schema (or example) — what was checked is what validates
       const jsonSchema = admittedSchema(schema, 'filter').schema
-      const result = schemaFilter(data, jsonSchema, WHOLE)
-      if (result instanceof Error) {
-        throw result
-      }
+      const stripped = stripToSchema(data, jsonSchema, setGuestKey)
+      if (!stripped.ok) throw new Error(stripped.error)
+      const result = stripped.value
       return result
     },
 
@@ -4780,13 +4780,6 @@ function unsharePieces(v: unknown, receiver: string, depth: number): unknown {
 export const VALIDATION_FUEL_PER_STEP = 0.002
 
 /**
- * The option every schema check in the VM passes: check the WHOLE value. Without it the schema
- * library looks at a spread of elements in a long array or dictionary, which is a fair default
- * for a form and no check at all for a contract. `schema-whole.test.ts` holds every call to it.
- */
-export const WHOLE: { readonly strict: true } = Object.freeze({ strict: true })
-
-/**
  * Charge a validation BEFORE it runs: its work is (schema nodes) × (data nodes), not their sum —
  * an `anyOf` of 3,300 branches against a 97×97 array ran 630ms for 63 fuel when charged as a
  * sum (rc.2 fourteenth re-review M3). The data's own walk is metered by `treeBytes`.
@@ -4963,7 +4956,7 @@ function vmSchemaMethod(
     case 'isValid': {
       const { schema, shape } = admittedSchema(args[1], op)
       chargeValidation(ctx, shape, args[0], op)
-      return validate(args[0], schema, WHOLE)
+      return checkSchema(args[0], schema)
     }
   }
   throw new AgentError(`'${quoted(method)}' is not a Schema method`, op)
@@ -6679,7 +6672,7 @@ function ingressValue(
   if (
     crossed.value !== undefined &&
     outputSchema &&
-    !validate(crossed.value, outputSchema as any, WHOLE)
+    !checkSchema(crossed.value, outputSchema)
   )
     throw new AgentError(`Output validation failed for '${op}'`, op)
   return crossed.value
@@ -6854,7 +6847,7 @@ function egressInput(
   const schema =
     atom.effects === 'io' ? ioSchemaOf(atom, op) : pureInputSchemaOf(atom, op)
   const copy = egressValue(ctx, op, withoutControlKeys(resolved))
-  if (schema !== undefined && !validate(copy, schema as any, WHOLE))
+  if (schema !== undefined && !checkSchema(copy, schema))
     throw haltRun(
       ctx,
       new AgentError(
@@ -7440,7 +7433,7 @@ export function defineAtom<I extends Record<string, any>, O = any>(
           // ordinary error.
           else if (result !== undefined) {
             const admittedOut = outputSchemaOrHalt(ctx, op)
-            if (admittedOut && !validate(result, admittedOut as any, WHOLE)) {
+            if (admittedOut && !checkSchema(result, admittedOut)) {
               ctx.error = new AgentError(
                 `Output validation failed for '${op}'`,
                 op
@@ -7769,10 +7762,8 @@ export const ret = defineAtom(
       if (step.filter !== false) {
         const shape = admitGuestSchemaShape(step.schema, 'return')
         chargeValidation(ctx, shape, res, 'return')
-        const filterResult = schemaFilter(res, step.schema, WHOLE)
-        if (!(filterResult instanceof Error)) {
-          res = filterResult
-        }
+        const stripped = stripToSchema(res, step.schema, setGuestKey)
+        if (stripped.ok) res = stripped.value as typeof res
         // If filter fails, keep original result (validation already passed above)
       }
     }
@@ -10464,7 +10455,7 @@ function holdToContract(
   if (schema === undefined) return
   const shape = admitGuestSchemaShape(schema, 'agentRun')
   chargeValidation(ctx, shape, value, 'agentRun')
-  if (!validate(value, schema as any, WHOLE))
+  if (!checkSchema(value, schema))
     throw new AgentError(
       which === 'input'
         ? "Input validation failed: the sub-agent's arguments do not match its declared inputs"

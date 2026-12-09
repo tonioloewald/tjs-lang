@@ -1,14 +1,15 @@
 /**
- * A schema check in the VM checks the WHOLE value.
+ * A schema check in the VM checks the WHOLE value, with the VM's own validator.
  *
- * The schema library checks a long array or dictionary by a spread of its elements unless it is
- * told `strict` (a fair default for a form). Every check the VM makes is a contract: what an
- * atom declared it takes and returns, what an agent declared it takes and returns, what a
- * guest asked `Schema.isValid` about, what a return type projects. Each was made without the
- * option, so past a hundred elements most were never looked at.
+ * Until 0.14.6 the VM called the schema library's `validate` without its `strict` option, and
+ * the library then looks at a spread of the elements of a long list or dictionary: past a
+ * hundred elements most were never checked, at every contract the VM enforces (what an atom
+ * declared it takes and returns, what an agent declared, what a guest asked `Schema.isValid`).
+ * 0.14.6 passed the option at every call. Since 0.15 the VM does not call the library at all:
+ * `schema-check.ts` is its own check, which has no way to check part of a value.
  *
- * Two halves. A PARSE of every call the VM makes to the library: each passes `WHOLE`. And a
- * row per door, with the one bad element where a spread would not look.
+ * Two halves. A PARSE of every file of the VM: none imports the library. And a row per door,
+ * with the one bad element where a spread would not look.
  *
  * Rows run transpile() output.
  */
@@ -19,7 +20,6 @@ import { join } from 'node:path'
 import { s } from 'tosijs-schema'
 import { transpile } from '../lang/index'
 import { AgentVM, defineAtom, createProcedureStore } from './index'
-import { WHOLE } from './runtime'
 
 const N = 400
 /** A list of `N` in which only element 1 is wrong: a spread of a long list skips it. */
@@ -32,7 +32,7 @@ const dictAllBut = <T, U>(
 ): Record<string, T | U> =>
   Object.fromEntries(allBut(good, bad).map((v, i) => [`k${i}`, v]))
 
-describe('every schema check the VM makes passes WHOLE', () => {
+describe('the VM does not import the schema library', () => {
   const DIR = join(import.meta.dir)
   const under = (dir: string): string[] =>
     readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
@@ -43,86 +43,84 @@ describe('every schema check the VM makes passes WHOLE', () => {
       f.endsWith('.ts') && !f.endsWith('.test.ts') && !f.endsWith('.probe.ts')
   )
 
-  /** Calls of a `validate`/`filter` imported from the schema library, and whether each is whole. */
-  const calls = (file: string, text = readFileSync(file, 'utf8')) => {
+  /**
+   * Files under src/vm that still import it, and why each is not the VM's: they are atoms that
+   * leave for `tjs-lang/batteries` (docs/vm-package.md), where importing the library is fine.
+   */
+  const NOT_THE_VM: Record<string, string> = {
+    'atoms/batteries.ts':
+      'the LM Studio battery atoms, which move to tjs-lang/batteries',
+    'atoms/browser.ts': 'browser atoms, which move out with the batteries',
+  }
+
+  /** Every module a file imports from, by any form of import or re-export. */
+  const importsOf = (file: string, text = readFileSync(file, 'utf8')) => {
     const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true)
-    const names = new Set<string>()
-    for (const st of source.statements)
-      if (
-        ts.isImportDeclaration(st) &&
-        (st.moduleSpecifier as ts.StringLiteral).text === 'tosijs-schema' &&
-        st.importClause?.namedBindings &&
-        ts.isNamedImports(st.importClause.namedBindings)
-      )
-        for (const el of st.importClause.namedBindings.elements)
-          if (
-            ['validate', 'filter'].includes((el.propertyName ?? el.name).text)
-          )
-            names.add(el.name.text)
-    const found: Array<{ at: string; whole: boolean }> = []
+    const found: string[] = []
     const visit = (node: ts.Node): void => {
       if (
+        (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) &&
+        node.moduleSpecifier &&
+        ts.isStringLiteral(node.moduleSpecifier)
+      )
+        found.push(node.moduleSpecifier.text)
+      if (
         ts.isCallExpression(node) &&
-        ts.isIdentifier(node.expression) &&
-        names.has(node.expression.text)
-      ) {
-        const last = node.arguments[2]
-        const whole =
-          !!last &&
-          ((ts.isIdentifier(last) && last.text === 'WHOLE') ||
-            (ts.isObjectLiteralExpression(last) &&
-              last.properties.some(
-                (p) =>
-                  ts.isSpreadAssignment(p) &&
-                  ts.isIdentifier(p.expression) &&
-                  p.expression.text === 'WHOLE'
-              )))
-        found.push({
-          at: `${file.slice(DIR.length + 1)}:${
-            source.getLineAndCharacterOfPosition(node.getStart()).line + 1
-          }`,
-          whole,
-        })
-      }
+        (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+          (ts.isIdentifier(node.expression) &&
+            node.expression.text === 'require')) &&
+        node.arguments[0] &&
+        ts.isStringLiteral(node.arguments[0])
+      )
+        found.push(node.arguments[0].text)
       ts.forEachChild(node, visit)
     }
     visit(source)
     return found
   }
-
-  it('the apparatus tells a whole call from a sampled one', () => {
-    const probe = (body: string) =>
-      calls(
-        'probe.ts',
-        `import { validate, filter as f } from 'tosijs-schema'\n${body}`
-      )
-    expect(probe('validate(a, b)').map((c) => c.whole)).toEqual([false])
-    expect(probe('validate(a, b, (p, m) => 0)').map((c) => c.whole)).toEqual([
-      false,
-    ])
-    expect(
-      probe('validate(a, b, { strict: true })').map((c) => c.whole)
-    ).toEqual([false])
-    expect(probe('validate(a, b, WHOLE)').map((c) => c.whole)).toEqual([true])
-    expect(
-      probe('validate(a, b, { ...WHOLE, onError })').map((c) => c.whole)
-    ).toEqual([true])
-    expect(probe('f(a, b)\nf(a, b, WHOLE)').map((c) => c.whole)).toEqual([
-      false,
-      true,
-    ])
-    // a local of the same name is not the library's
-    expect(calls('probe.ts', 'const validate = (a) => a\nvalidate(1)')).toEqual(
-      []
+  const usesLibrary = (specifiers: string[]) =>
+    specifiers.some(
+      (m) => m === 'tosijs-schema' || m.startsWith('tosijs-schema/')
     )
+
+  it('the apparatus sees every way of importing it', () => {
+    for (const text of [
+      "import { validate } from 'tosijs-schema'",
+      "import * as S from 'tosijs-schema'",
+      "import S from 'tosijs-schema'",
+      "import type { Base } from 'tosijs-schema'",
+      "export { s } from 'tosijs-schema'",
+      "export * from 'tosijs-schema'",
+      "const S = await import('tosijs-schema')",
+      "const S = require('tosijs-schema')",
+      "import { infer } from 'tosijs-schema/infer'",
+    ])
+      expect([text, usesLibrary(importsOf('probe.ts', text))]).toEqual([
+        text,
+        true,
+      ])
+    for (const text of [
+      "import { s } from './schema-kit'",
+      "const name = 'tosijs-schema'",
+      "// import { validate } from 'tosijs-schema'",
+      "import { x } from 'tosijs-schema-not'",
+    ])
+      expect([text, usesLibrary(importsOf('probe.ts', text))]).toEqual([
+        text,
+        false,
+      ])
   })
 
-  it('no call is sampled, and there are calls to check', () => {
-    const all = files.flatMap((f) => calls(f))
-    expect(all.length).toBeGreaterThanOrEqual(9)
-    expect(all.filter((c) => !c.whole).map((c) => c.at)).toEqual([])
-    expect(WHOLE).toEqual({ strict: true })
-    expect(Object.isFrozen(WHOLE)).toBe(true)
+  it('no file of the VM imports it', () => {
+    expect(files.length).toBeGreaterThan(20)
+    const importing = files
+      .filter((f) => usesLibrary(importsOf(f)))
+      .map((f) => f.slice(DIR.length + 1))
+    expect(importing.filter((f) => !(f in NOT_THE_VM))).toEqual([])
+    // and an entry that no longer imports it comes off the list
+    expect(
+      Object.keys(NOT_THE_VM).filter((f) => !importing.includes(f))
+    ).toEqual([])
   })
 })
 

@@ -49,6 +49,8 @@ const ALLOWED: Record<string, string> = {
     'a module constant (the AST version key), in a probe',
   'string-methods.ts › lastIndexOf › fail[i]':
     "`i` is the function's own loop counter (1 to the pattern length) into the Int32Array it allocated; never a guest key",
+  'schema-check.ts › <module> › Object.assign':
+    'the FORMATS table: the keys are the format names written in that file, onto a null-prototype object, once at load',
   'schema-kit.ts › builder › Object.defineProperty':
     "the key is the builder brand (a registered symbol the module holds), on a builder object the function just made; never a guest's key",
   'schema-kit.ts › object › properties[key]':
