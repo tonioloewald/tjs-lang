@@ -24,41 +24,47 @@ its VM, as opposed to the ones every VM has
 
 ## Using it
 
-The host installs tosijs-pattern (it is an optional peer dependency of tjs-lang) and registers
-the pattern atoms. A pattern is built with the library and reaches the agent as JSON:
+The host installs tosijs-pattern (an optional peer dependency of tjs-lang), registers the
+pattern atoms on its VM, and hands the transpiler the builder. The agent then writes its
+patterns where it uses them:
 
 ```javascript
 import { AgentVM } from 'tjs-lang/vm-ast'
-import { patternAtoms } from 'tjs-lang/pattern'
+import { patternAtoms, patternBuilders } from 'tjs-lang/pattern'
 import { transpile } from 'tjs-lang/lang'
-import { pattern } from 'tosijs-pattern'
 
 const vm = new AgentVM(patternAtoms)
 
 const { ast } = transpile(
-  `function prices({ price = null, text = '' }) {
+  `function prices({ text = '' }) {
+    // "$", then a number, kept as amount
+    const price = pattern.text('$').number().as('amount')
     let found = patternFindAll({ pattern: price, text })
     let amounts = found.map((m) => m.captures.amount)
     return { amounts }
   }`,
-  { atoms: vm.atoms }
+  { atoms: vm.atoms, builders: patternBuilders }
 )
 
-// "$", then a number, kept as `amount`
-const price = pattern.text('$').number().as('amount')
-
-const run = await vm.run(
-  ast,
-  { price: price.toJSON(), text: 'Tea $3.50, cake $12.' },
-  { fuel: 1000 }
-)
+const run = await vm.run(ast, { text: 'Tea $3.50, cake $12.' }, { fuel: 1000 })
 // run.result: { amounts: [3.5, 12] }
 ```
 
-A pattern is data, so it can also be written into the agent's own source as a JSON literal, or
-stored and sent like any other value. Writing one by hand is not pleasant; letting AJS source
-use the builder directly (`pattern.text('$').number()`, turned into data when the agent is
-compiled) is planned and not built yet.
+**The pattern is built when the agent is compiled, not when it runs.** The transpiler runs
+`pattern.text('$').number().as('amount')` itself and writes what it builds into the agent as
+data, so the VM receives an ordinary object and the builder never reaches it. Three things
+follow:
+
+- Everything a pattern is built from is written out: literals, lists and options of them,
+  other patterns, and `const`s that were built the same way (a `const` can be a piece of a
+  later one). A run-time value cannot be part of a pattern, and using one is refused with the
+  line.
+- A mistake in a pattern is reported when the agent is compiled, with the line, in the
+  library's own words: a misspelled method, a bad capture name.
+- At run time the pattern is data. To search with it, pass it to a pattern atom.
+
+A pattern can also be built in the host (`pattern.….toJSON()`) and passed to the agent as an
+argument, or stored and sent like any other value: it is JSON.
 
 ## The atoms
 
@@ -101,7 +107,7 @@ the default 1,000 fuel searches roughly 100,000 to 250,000 characters.
 | Step | What happens | Status |
 | --- | --- | --- |
 | The replacement | The Pattern battery, `tjs-lang/pattern`. | Built, on the 0.15 branch. |
-| The builder in AJS source | `pattern.….` in an agent's source, turned into data when it is compiled. | Planned. |
+| The builder in AJS source | `pattern.….` in an agent's source, turned into data when it is compiled (`transpile(source, { builders })`). | Built, on the 0.15 branch. |
 | Removal | Regex leaves the VM: literals, `regexMatch`, and regex arguments to `match`/`search`/`replace`/`replaceAll`/`split`. The transpiler refuses them and names the alternatives. | Decided for 0.15; not built yet. |
 
 The deprecation release that was once planned (a warning on every regex use) is skipped: 0.15
@@ -147,8 +153,8 @@ const slug = pattern.charsIn('a-z0-9').findAll(lower).map((m) => m.text).join('-
 fromRegex(/[a-z]+/g).toCode() // 'pattern.lowercaseLetters()'
 ```
 
-In an agent, the two patterns arrive as data (`pattern.lowercaseLetters().toJSON()`) and the
-searches are `patternFindAll` calls, as in [Using it](#using-it).
+In an agent, the two patterns are written the same way and the searches are `patternFindAll`
+calls, as in [Using it](#using-it).
 
 Two things to notice. `fromRegex` is the library's converter: it turns a regex into the
 equivalent Pattern, or refuses one it cannot translate exactly (it refuses `/\w+\d/` and

@@ -16,10 +16,23 @@
  * Opt in by registering them: `new AgentVM(patternAtoms)`. tosijs-pattern is a peer
  * dependency, needed only by a host that imports this entry.
  */
-import { fromJSON, PatternBudgetError, type Options } from 'tosijs-pattern'
+import {
+  fromJSON,
+  pattern,
+  PatternBudgetError,
+  type Options,
+} from 'tosijs-pattern'
 // The VM by its package name, as a host imports it: the bundle keeps it EXTERNAL, so the atoms
 // are defined by the one VM the host's AgentVM comes from, never by a second copy.
 import { defineAtom, AgentError, type RuntimeContext } from 'tjs-lang/vm-ast'
+
+/**
+ * What to hand the transpiler so that an agent's source can build its patterns in place:
+ * `transpile(source, { atoms: vm.atoms, builders: patternBuilders })`. A chain such as
+ * `pattern.text('$').number().as('amount')` is then run when the agent is compiled, and the
+ * agent carries the pattern as data (`src/lang/builders.ts`).
+ */
+export const patternBuilders = Object.freeze({ pattern })
 
 /**
  * Fuel one engine step costs: 250 steps a fuel. Set by measurement, to the VM's own standard

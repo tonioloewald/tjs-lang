@@ -100,6 +100,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   set by measurement to the ceiling the VM holds its own string work to), and a call takes no
   more steps than the fuel left can pay for. Register it with `new AgentVM(patternAtoms)`.
   It is what replaces regex, which leaves the VM in this release. `docs/pattern.md`.
+- **Compile-time builders: an agent's source can build its patterns in place.**
+  `transpile(source, { builders: patternBuilders })` lets a chain such as
+  `pattern.text('$').number().as('amount')` be run when the agent is compiled; the agent
+  carries what it built as data, and the builder never reaches the VM. A `const` built this
+  way can be a piece of a later one. What depends on a run-time value is refused with the
+  line, and the library's own complaints (a misspelled method, a bad capture name) arrive at
+  compile time. The mechanism is general: any object with methods that build data will do
+  (`src/lang/builders.ts`). `createAgent` takes the builders as a fourth argument.
 - **`tjs-lang/vm` and `tjs-lang/vm-ast` are one bundle file.** They were two files with the
   same contents, which made them two VMs: an atom defined through one name could be
   registered on a VM built through the other.

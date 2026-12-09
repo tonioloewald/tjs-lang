@@ -6,6 +6,14 @@
 
 import { contractOf, type AtomContract } from '../atom-contract'
 import { CORE_ATOM_INPUTS } from '../../vm/core-atom-inputs'
+import {
+  chainRoot,
+  buildChain,
+  builtData,
+  literalAst,
+  NONE,
+  MAX_BUILDER_CALLS,
+} from '../builders'
 import type {
   Statement,
   Expression,
@@ -372,6 +380,7 @@ export function transformFunction(
     helperReturnTypes,
     helperTransforming: helpers ? new Set() : undefined,
     regexCompiler: new RegexCompiler(source.length),
+    builderCalls: { n: 0 },
   }
 
   // Transform function body
@@ -714,6 +723,76 @@ function hoistedVars(
   return [...names].map((key) => ({ op: 'varSet', key, value: null }))
 }
 
+/** The live value of a `const` a builder built, in scope as `name`; `NONE` if there is none. */
+function lookupBuilt(name: string, ctx: TransformContext): unknown {
+  for (let c: TransformContext | undefined = ctx; c; c = c.parent) {
+    if (c.built?.has(name)) return c.built.get(name)
+    // a later declaration of the name, which was not built, is the one in scope
+    if (c.locals.has(name)) return NONE
+  }
+  return NONE
+}
+
+/** Is `name` a compile-time builder here: the host gave one, and nothing in scope shadows it? */
+function isBuilderName(name: string, ctx: TransformContext): boolean {
+  const builders = ctx.options.builders
+  return (
+    !!builders &&
+    Object.hasOwn(builders, name) &&
+    lookupVariable(name, ctx) === undefined
+  )
+}
+
+/**
+ * Compile-time builders (`options.builders`, `src/lang/builders.ts`). If `expr` is a chain of
+ * method calls on a builder, or on a `const` one built, it is RUN here: the result is the
+ * literal it built (which the ordinary rules for literals then compile) and the live value
+ * (which a `const` keeps, so that a later chain can build on it). Otherwise `undefined`.
+ */
+function foldBuilt(
+  expr: Expression,
+  ctx: TransformContext
+): { literal: Expression; live: unknown } | undefined {
+  const builders = ctx.options.builders
+  if (!builders) return undefined
+  const root = chainRoot(expr)
+  if (!root) return undefined
+  const fromBuilder = isBuilderName(root.name, ctx)
+  if (!fromBuilder && lookupBuilt(root.name, ctx) === NONE) return undefined
+  const calls = (ctx.builderCalls ??= { n: 0 })
+  const fail = (node: any, message: string): never => {
+    throw new TranspileError(
+      // A chain on a built CONST that needs a run-time value is someone using it at run time,
+      // where it is data: say where it goes.
+      !fromBuilder && message.includes('run-time value')
+        ? `${message}. '${root.name}' is data once the agent runs: to use it there, pass it ` +
+          `to an atom (a pattern: patternFindAll({ pattern: ${root.name}, text: … })).`
+        : message,
+      getLocation(node),
+      ctx.source,
+      ctx.filename
+    )
+  }
+  const host = {
+    builder: (name: string) =>
+      isBuilderName(name, ctx) ? builders[name] : NONE,
+    built: (name: string) => lookupBuilt(name, ctx),
+    fail,
+    count: (node: any) => {
+      if (++calls.n > MAX_BUILDER_CALLS)
+        fail(
+          node,
+          `This source makes more than ${MAX_BUILDER_CALLS} builder calls. Build large values in the host and pass them as arguments.`
+        )
+    },
+  }
+  const live = buildChain(expr, host)
+  return {
+    literal: literalAst(builtData(live, host, expr), expr) as Expression,
+    live,
+  }
+}
+
 function transformVariableDeclaration(
   decl: VariableDeclaration,
   ctx: TransformContext
@@ -736,9 +815,11 @@ function transformVariableDeclaration(
     const name = (declarator.id as Identifier).name
 
     if (declarator.init) {
+      // A chain on a compile-time builder is run here, and its literal is what is compiled.
+      const folded = foldBuilt(declarator.init as Expression, ctx)
       // Transform the initializer
       const { step, resultVar } = transformExpressionToStep(
-        declarator.init,
+        folded ? folded.literal : declarator.init,
         ctx,
         name,
         isConst
@@ -756,9 +837,15 @@ function transformVariableDeclaration(
       }
 
       // Track variable type
-      const type = inferTypeFromValue(declarator.init as Expression)
+      const type = inferTypeFromValue(
+        (folded ? folded.literal : declarator.init) as Expression
+      )
       ctx.locals.set(name, type)
       if (isConst) (ctx.consts ??= new Set()).add(name)
+      // A const keeps what it was built as, for later chains; a `let` may be assigned again,
+      // so it is only the data it holds. Either way a new declaration shadows an outer built.
+      if (folded && isConst) (ctx.built ??= new Map()).set(name, folded.live)
+      else ctx.built?.delete(name)
     } else {
       // Uninitialized variable (only valid for let, not const)
       if (isConst) {
@@ -1744,6 +1831,11 @@ function transformExpressionToStep(
 ): { step: BaseNode | null; resultVar: any } {
   const varOp = isConst ? 'constSet' : 'varSet'
 
+  // A chain on a compile-time builder is run here; what it built is compiled as a literal.
+  const built = foldBuilt(expr, ctx)
+  if (built)
+    return transformExpressionToStep(built.literal, ctx, resultVar, isConst)
+
   // Unwrap ChainExpression (optional chaining wrapper)
   if (expr.type === 'ChainExpression') {
     const chain = expr as any
@@ -2092,6 +2184,7 @@ function ensureHelperTransformed(
       atoms: ctx.atoms,
       warnings: ctx.warnings,
       regexCompiler: ctx.regexCompiler,
+      builderCalls: ctx.builderCalls,
       source: ctx.source,
       filename: ctx.filename,
       options: ctx.options,
@@ -2594,6 +2687,8 @@ function expressionToExprNode(
   expr: Expression,
   ctx: TransformContext
 ): ExprNode {
+  const built = foldBuilt(expr, ctx)
+  if (built) return expressionToExprNode(built.literal, ctx)
   switch (expr.type) {
     case 'Literal': {
       const lit = expr as Literal
@@ -2932,6 +3027,8 @@ function expressionToExprNode(
  * Convert an expression to a runtime value (for varSet, etc.)
  */
 function expressionToValue(expr: Expression, ctx: TransformContext): any {
+  const built = foldBuilt(expr, ctx)
+  if (built) return expressionToValue(built.literal, ctx)
   switch (expr.type) {
     case 'Literal':
       return regexNode(expr as Literal, ctx) ?? (expr as Literal).value
@@ -3256,6 +3353,11 @@ function checkNameRead(id: Identifier, ctx: TransformContext): void {
   const fail = (message: string) => {
     throw new TranspileError(message, getLocation(id), ctx.source, ctx.filename)
   }
+  if (ctx.options.builders && Object.hasOwn(ctx.options.builders, name))
+    fail(
+      `'${name}' builds data when the agent is compiled, and is not a value at run time. ` +
+        `Call its methods (${name}.….()) and use what they build.`
+    )
   if (ctx.helpers?.has(name))
     fail(
       `'${name}' is a helper function, not a value. Call it (${name}(…)) and use its result.`

@@ -139,13 +139,18 @@ export function createAgent(
     run: (ast: any, args: any, options?: any) => Promise<any>
     atoms?: Record<string, { op: string; inputSchema?: unknown }>
   },
-  runOptions?: { fuel?: number; capabilities?: any }
+  runOptions?: { fuel?: number; capabilities?: any },
+  /** Compile-time builders the source may use (`{ pattern }`): see `TranspileOptions.builders`. */
+  options?: { builders?: Record<string, unknown> }
 ): ((args: Record<string, any>) => Promise<any>) & {
   signature: FunctionSignature
   ast: SeqNode
 } {
   // checked against the atoms of the VM it will run on (twenty-third re-review)
-  const { ast, signature } = transpile(source, { atoms: vm.atoms })
+  const { ast, signature } = transpile(source, {
+    atoms: vm.atoms,
+    builders: options?.builders,
+  })
 
   const agent = async (args: Record<string, any>) => {
     const result = await vm.run(ast, args, runOptions)

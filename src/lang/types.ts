@@ -157,6 +157,17 @@ export interface TranspileOptions {
    */
   missingAtom?: (name: string) => string | undefined
   /**
+   * Compile-time builders, by the name the source uses: `{ pattern }` from tosijs-pattern. A
+   * call chain on one whose arguments are all written out (`pattern.text('$').number()`) is RUN
+   * by the transpiler, and what it builds (its `toJSON()`) is written into the agent as data;
+   * a `const` built this way can be used in building another. The builder never reaches the
+   * VM. See `src/lang/builders.ts`.
+   *
+   * This runs the builder's code on what the source says: if the source is not yours, hand it
+   * only builders that are safe on untrusted input.
+   */
+  builders?: Record<string, unknown>
+  /**
    * Names the HOST puts in scope without a declaration in the source, such as `Eval`'s context
    * keys. A read of any other undeclared name is a transpile error (#4002).
    */
@@ -330,6 +341,13 @@ export interface TransformContext {
   locals: Map<string, TypeDescriptor>
   /** Which of this scope's `locals` are `const`: assigning one is refused (#4107) */
   consts?: Set<string>
+  /**
+   * This scope's `const`s that a compile-time builder built (`options.builders`), with the
+   * LIVE value each was built as, so that a later chain can use one as a piece.
+   */
+  built?: Map<string, unknown>
+  /** Builder calls made so far for this source, shared by every scope (a ceiling applies). */
+  builderCalls?: { n: number }
   /** Parent scope's context (for scope chain) */
   parent?: TransformContext
   /** Function parameters */
@@ -391,6 +409,7 @@ export function createChildContext(parent: TransformContext): TransformContext {
     helperSteps: parent.helperSteps,
     helperTransforming: parent.helperTransforming,
     regexCompiler: parent.regexCompiler,
+    builderCalls: parent.builderCalls,
     helperReturnTypes: parent.helperReturnTypes,
     returnCheck: parent.returnCheck,
   }
