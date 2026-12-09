@@ -24,6 +24,7 @@ import {
   newScopeState,
   admitGuestSchema,
   VALIDATION_FUEL_PER_STEP,
+  WHOLE,
   CLOCK_SLICE_MS,
   type Capabilities,
 } from './runtime'
@@ -671,8 +672,11 @@ export class AgentVM<M extends Record<string, Atom<any, any>>> {
     if (
       inputSchema &&
       (refused ||
-        !validate(args, inputSchema, (path, msg) => {
-          if (!firstFailure) firstFailure = `${path || '(arguments)'}: ${msg}`
+        !validate(args, inputSchema, {
+          ...WHOLE,
+          onError: (path, msg) => {
+            if (!firstFailure) firstFailure = `${path || '(arguments)'}: ${msg}`
+          },
         }))
     ) {
       const detail =
@@ -910,7 +914,7 @@ export class AgentVM<M extends Record<string, Atom<any, any>>> {
             'vm.run'
           )
         ctx.fuel.current -= nodes * paths * VALIDATION_FUEL_PER_STEP
-        if (!validate(ctx.output, outputSchema))
+        if (!validate(ctx.output, outputSchema, WHOLE))
           throw new AgentError(
             'Result does not match the declared result type',
             'vm.run'

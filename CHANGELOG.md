@@ -10,15 +10,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 > **0.15.0 in progress: fewer hatches by default.** Breaking changes are towards the safe
-> configuration being the one you get without asking. Read **Upgrading from 0.14.5** first.
+> configuration being the one you get without asking. Read **Upgrading from 0.14.6** first.
 
-### Upgrading from 0.14.5
+### Upgrading from 0.14.6
 
 - **A VM built with no options has the pure core.** Name the IO atoms of ours your agents call,
   or take them all:
 
   ```js
-  // 0.14.5: every core atom
+  // 0.14.6: every core atom
   const vm = new AgentVM()
 
   // 0.15: the pure core, plus what you name
@@ -88,6 +88,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   was built without. It was checked as the core atom and accepted, and the run ended at
   `Unknown Atom`. A host's own atoms passed alone (`{ atoms: { myAtom } }`) say nothing about
   the core, as before.
+
+## [0.14.6] — 2026-12-09
+
+> **A security release, one fix.** Every schema check the VM makes now checks the whole value.
+> Past 97 elements of a list or dictionary, most elements were never looked at, so a declared
+> contract (what an atom takes and returns, what an agent takes and returns) was not enforced
+> inside a long collection. Everything that crossed the boundary was still a plain copy; what
+> was missing was the check of its shape. Read **Upgrading from 0.14.5**.
+
+### Upgrading from 0.14.5
+
+- **A value that does not match a declared schema is now refused wherever in a long list or
+  dictionary the mismatch is.** If an atom declares `s.array(s.number)` and an agent has been
+  handing it long lists with something else in them, those calls were getting through and are
+  now refused, as they always were for short lists (an input that does not match an atom's
+  declared schema ends the run; an atom's return that does not match its output schema is an
+  error a `try` can catch). The same holds for an agent's declared inputs and result. Declare
+  the schema you actually accept.
+- **No change to fuel.** A check was always charged for every element; it now looks at every
+  element. On a very long collection it takes the time its fuel already said it would.
+
+### Fixed (security)
+
+- **Schema checks in the VM sampled long collections.** The schema library checks a list or
+  dictionary of more than 97 elements by a spread of 97 and the last, unless it is told
+  `strict`; that is its documented default, and every check the VM made left the option out.
+  An io atom declaring an array of numbers was refused a 50-element list holding a string and
+  was handed a 200-element list with a string at index 1. Affected past 97 elements: an atom's
+  declared input (lists and dictionaries) and output, an agent's declared input and result, a
+  sub-agent's contracts through `agentRun`, and the guest's `Schema.isValid`. The capability
+  membrane was not affected: values crossing were plain JSON copies throughout. A host atom
+  that relied on its declared types inside a long collection was exposed to values of another
+  type.
+  Every such call now passes one shared option (`WHOLE`). `src/vm/schema-whole.test.ts`
+  parses every call the VM makes to the schema library and fails on one without it, and has a
+  row per check with the one bad element at index 1 of 400; each fails on 0.14.5.
+- Not changed: TJS `Type` checks (`Type(...).check`) use the same library default. That is
+  trusted code checking its own values, so it is a separate question, and it is open.
 
 ## [0.14.5] — 2026-12-07
 
