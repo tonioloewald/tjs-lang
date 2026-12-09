@@ -28,6 +28,8 @@ const WEAK =
 const ALLOWED: Record<string, string> = {
   'admission.ts › RUN_OPTION_KINDS': TABLE,
   'runtime.ts › LLM_OPTION_TYPES': TABLE,
+  'schema-kit.ts › OPTIONAL':
+    "a WeakSet of the kit's own builders (which are optional): an entry dies with its builder, and a builder is made by the VM's atom definitions, never from a guest's value",
   'batteries/index.ts › localModels':
     "the local model server's audit (the host's models), built once; never guest data",
   'batteries/index.ts › llm':

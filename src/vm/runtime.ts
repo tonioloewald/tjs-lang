@@ -18,7 +18,10 @@ import {
   quotaCount,
   checkedQuota,
 } from './admission'
-import { s, validate, isBuilder, filter as schemaFilter } from 'tosijs-schema'
+import { validate, filter as schemaFilter } from 'tosijs-schema'
+// The atoms' schemas and the builder test are the VM's own (see schema-kit.ts): the library is
+// meant to stand on the VM, so the VM cannot be written with it.
+import { s, isSchemaBuilder, EMOJI_PATTERN } from './schema-kit'
 import {
   compileRegex,
   isGuestRegex,
@@ -2528,7 +2531,7 @@ function convertExampleToSchema(
 
   // A tosijs-schema BUILDER — branded, not duck-typed (tjs-lang#58). An AJS example that has
   // a field named `schema` is an example, and reading it as a builder made that field the type.
-  if (isBuilder(example)) {
+  if (isSchemaBuilder(example)) {
     return example.schema
   }
 
@@ -4226,9 +4229,7 @@ const ARG_NAMES: Record<string, string> = {
  * (emoji) are linear and allowed. `Schema.isValid(s, Schema.pattern('^(a+)+$'))` ran 386ms past
  * a 50ms timeout (rc.2 seventh re-review B7).
  */
-const LIBRARY_PATTERNS = new Set<string>(
-  [(s as any).emoji?.schema?.pattern].filter((p) => typeof p === 'string')
-)
+const LIBRARY_PATTERNS = new Set<string>([EMOJI_PATTERN])
 /**
  * THE admission check for a schema that came from guest code or the guest AST: a CLOSED schema
  * dialect. tosijs-schema compiles a schema's `pattern` on the HOST's regex engine and coerces
@@ -4251,7 +4252,11 @@ export function admitGuestSchemaShape(
   op = 'Schema'
 ): SchemaShape {
   const walk: SchemaWalk = { nodes: 0, depth: 0, trail: [], op }
-  admitSchemaNode(walk, isBuilder(schema) ? (schema as any).schema : schema, 0)
+  admitSchemaNode(
+    walk,
+    isSchemaBuilder(schema) ? (schema as any).schema : schema,
+    0
+  )
   return { nodes: walk.nodes, depth: walk.depth }
 }
 
@@ -6953,7 +6958,7 @@ function admitIoInputSchema(
       return Number.isFinite(v) ? v : refuse('contains a non-finite number')
     if (typeof v !== 'object')
       return refuse(`contains a ${typeof v}, which is not JSON`)
-    if (isBuilder(v)) return copy((v as any).schema, asSchema, depth + 1)
+    if (isSchemaBuilder(v)) return copy((v as any).schema, asSchema, depth + 1)
     if (onPath.has(v)) return refuse('is cyclic')
     onPath.add(v)
     try {

@@ -1,0 +1,1072 @@
+{
+  "Error": {
+    "input": {
+      "type": "object",
+      "properties": {
+        "args": {
+          "type": ["array", "null"],
+          "items": {}
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "output": null
+  },
+  "agentRun": {
+    "input": {
+      "type": "object",
+      "properties": {
+        "agentId": {},
+        "input": {}
+      },
+      "required": ["agentId", "input"],
+      "additionalProperties": false
+    },
+    "output": {}
+  },
+  "cache": {
+    "input": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "steps": {
+          "type": "array",
+          "items": {}
+        },
+        "ttlMs": {
+          "type": ["number", "null"]
+        }
+      },
+      "required": ["key", "steps"],
+      "additionalProperties": false
+    },
+    "output": {}
+  },
+  "callLocal": {
+    "input": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "args": {
+          "type": "array",
+          "items": {}
+        }
+      },
+      "required": ["name", "args"],
+      "additionalProperties": false
+    },
+    "output": null
+  },
+  "clearExpiredProcedures": {
+    "input": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    },
+    "output": {
+      "type": "number"
+    }
+  },
+  "consoleError": {
+    "input": {
+      "type": "object",
+      "properties": {
+        "message": {}
+      },
+      "required": ["message"],
+      "additionalProperties": false
+    },
+    "output": null
+  },
+  "consoleLog": {
+    "input": {
+      "type": "object",
+      "properties": {
+        "message": {}
+      },
+      "required": ["message"],
+      "additionalProperties": false
+    },
+    "output": null
+  },
+  "consoleWarn": {
+    "input": {
+      "type": "object",
+      "properties": {
+        "message": {}
+      },
+      "required": ["message"],
+      "additionalProperties": false
+    },
+    "output": null
+  },
+  "constSet": {
+    "input": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "value": {}
+      },
+      "required": ["key", "value"],
+      "additionalProperties": false
+    },
+    "output": null
+  },
+  "evaluate": {
+    "input": {
+      "type": "object",
+      "properties": {
+        "value": {}
+      },
+      "required": ["value"],
+      "additionalProperties": false
+    },
+    "output": null
+  },
+  "filter": {
+    "input": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {}
+        },
+        "as": {
+          "type": "string"
+        },
+        "condition": {}
+      },
+      "required": ["items", "as", "condition"],
+      "additionalProperties": false
+    },
+    "output": {
+      "type": "array",
+      "items": {}
+    }
+  },
+  "find": {
+    "input": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {}
+        },
+        "as": {
+          "type": "string"
+        },
+        "condition": {}
+      },
+      "required": ["items", "as", "condition"],
+      "additionalProperties": false
+    },
+    "output": {}
+  },
+  "hash": {
+    "input": {
+      "type": "object",
+      "properties": {
+        "value": {},
+        "algorithm": {
+          "type": ["string", "null"]
+        }
+      },
+      "required": ["value"],
+      "additionalProperties": false
+    },
+    "output": {
+      "type": "string"
+    }
+  },
+  "httpFetch": {
+    "input": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string"
+        },
+        "method": {
+          "type": ["string", "null"]
+        },
+        "headers": {
+          "type": ["object", "null"],
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "body": {},
+        "responseType": {
+          "type": ["string", "null"]
+        }
+      },
+      "required": ["url"],
+      "additionalProperties": false
+    },
+    "output": {}
+  },
+  "if": {
+    "input": {
+      "type": "object",
+      "properties": {
+        "condition": {},
+        "then": {
+          "type": "array",
+          "items": {}
+        },
+        "else": {
+          "type": ["array", "null"],
+          "items": {}
+        }
+      },
+      "required": ["condition", "then"],
+      "additionalProperties": false
+    },
+    "output": null
+  },
+  "join": {
+    "input": {
+      "type": "object",
+      "properties": {
+        "list": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "sep": {
+          "type": "string"
+        }
+      },
+      "required": ["list", "sep"],
+      "additionalProperties": false
+    },
+    "output": {
+      "type": "string"
+    }
+  },
+  "jsonParse": {
+    "input": {
+      "type": "object",
+      "properties": {
+        "str": {
+          "type": "string"
+        }
+      },
+      "required": ["str"],
+      "additionalProperties": false
+    },
+    "output": {}
+  },
+  "jsonStringify": {
+    "input": {
+      "type": "object",
+      "properties": {
+        "value": {}
+      },
+      "required": ["value"],
+      "additionalProperties": false
+    },
+    "output": {
+      "type": "string"
+    }
+  },
+  "keys": {
+    "input": {
+      "type": "object",
+      "properties": {
+        "obj": {
+          "type": "object",
+          "additionalProperties": {}
+        }
+      },
+      "required": ["obj"],
+      "additionalProperties": false
+    },
+    "output": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "len": {
+    "input": {
+      "type": "object",
+      "properties": {
+        "list": {}
+      },
+      "required": ["list"],
+      "additionalProperties": false
+    },
+    "output": {
+      "type": "number"
+    }
+  },
+  "llmPredict": {
+    "input": {
+      "type": "object",
+      "properties": {
+        "prompt": {
+          "type": "string"
+        },
+        "options": {}
+      },
+      "required": ["prompt"],
+      "additionalProperties": false
+    },
+    "output": {
+      "type": "string"
+    }
+  },
+  "llmPredictBattery": {
+    "input": {
+      "type": "object",
+      "properties": {
+        "system": {
+          "type": ["string", "null"]
+        },
+        "user": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {}
+            }
+          ]
+        },
+        "tools": {
+          "type": ["array", "null"],
+          "items": {}
+        },
+        "responseFormat": {}
+      },
+      "required": ["user"],
+      "additionalProperties": false
+    },
+    "output": {
+      "type": "object",
+      "properties": {
+        "role": {
+          "type": ["string", "null"]
+        },
+        "content": {},
+        "tool_calls": {
+          "type": ["array", "null"],
+          "items": {}
+        }
+      },
+      "required": [],
+      "additionalProperties": true
+    }
+  },
+  "llmVision": {
+    "input": {
+      "type": "object",
+      "properties": {
+        "system": {
+          "type": ["string", "null"]
+        },
+        "prompt": {
+          "type": "string"
+        },
+        "images": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "responseFormat": {}
+      },
+      "required": ["prompt", "images"],
+      "additionalProperties": false
+    },
+    "output": {
+      "type": "object",
+      "properties": {
+        "role": {
+          "type": ["string", "null"]
+        },
+        "content": {},
+        "tool_calls": {
+          "type": ["array", "null"],
+          "items": {}
+        }
+      },
+      "required": [],
+      "additionalProperties": true
+    }
+  },
+  "map": {
+    "input": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {}
+        },
+        "as": {
+          "type": "string"
+        },
+        "steps": {
+          "type": "array",
+          "items": {}
+        },
+        "loop": {
+          "type": ["boolean", "null"]
+        }
+      },
+      "required": ["items", "as", "steps"],
+      "additionalProperties": false
+    },
+    "output": {
+      "type": "array",
+      "items": {}
+    }
+  },
+  "memoize": {
+    "input": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "steps": {
+          "type": "array",
+          "items": {}
+        }
+      },
+      "required": ["key", "steps"],
+      "additionalProperties": false
+    },
+    "output": {}
+  },
+  "merge": {
+    "input": {
+      "type": "object",
+      "properties": {
+        "a": {
+          "type": "object",
+          "additionalProperties": {}
+        },
+        "b": {
+          "type": "object",
+          "additionalProperties": {}
+        }
+      },
+      "required": ["a", "b"],
+      "additionalProperties": false
+    },
+    "output": {
+      "type": "object",
+      "additionalProperties": {}
+    }
+  },
+  "omit": {
+    "input": {
+      "type": "object",
+      "properties": {
+        "obj": {
+          "type": "object",
+          "additionalProperties": {}
+        },
+        "keys": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": ["obj", "keys"],
+      "additionalProperties": false
+    },
+    "output": {
+      "type": "object",
+      "additionalProperties": {}
+    }
+  },
+  "pick": {
+    "input": {
+      "type": "object",
+      "properties": {
+        "obj": {
+          "type": "object",
+          "additionalProperties": {}
+        },
+        "keys": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": ["obj", "keys"],
+      "additionalProperties": false
+    },
+    "output": {
+      "type": "object",
+      "additionalProperties": {}
+    }
+  },
+  "push": {
+    "input": {
+      "type": "object",
+      "properties": {
+        "list": {
+          "type": "array",
+          "items": {}
+        },
+        "item": {}
+      },
+      "required": ["list", "item"],
+      "additionalProperties": false
+    },
+    "output": {
+      "type": "array",
+      "items": {}
+    }
+  },
+  "random": {
+    "input": {
+      "type": "object",
+      "properties": {
+        "min": {
+          "type": ["number", "null"]
+        },
+        "max": {
+          "type": ["number", "null"]
+        },
+        "format": {
+          "type": ["string", "null"]
+        },
+        "length": {
+          "type": ["number", "null"]
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "output": {}
+  },
+  "reduce": {
+    "input": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {}
+        },
+        "as": {
+          "type": "string"
+        },
+        "accumulator": {
+          "type": "string"
+        },
+        "initial": {},
+        "steps": {
+          "type": "array",
+          "items": {}
+        }
+      },
+      "required": ["items", "as", "accumulator", "initial", "steps"],
+      "additionalProperties": false
+    },
+    "output": {}
+  },
+  "regexMatch": {
+    "input": {
+      "type": "object",
+      "properties": {
+        "pattern": {
+          "type": "string"
+        },
+        "value": {}
+      },
+      "required": ["pattern", "value"],
+      "additionalProperties": false
+    },
+    "output": {
+      "type": "boolean"
+    }
+  },
+  "releaseProcedure": {
+    "input": {
+      "type": "object",
+      "properties": {
+        "token": {
+          "type": "string"
+        }
+      },
+      "required": ["token"],
+      "additionalProperties": false
+    },
+    "output": {
+      "type": "boolean"
+    }
+  },
+  "return": {
+    "input": {},
+    "output": {}
+  },
+  "runCode": {
+    "input": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "args": {
+          "type": ["object", "null"],
+          "additionalProperties": {}
+        }
+      },
+      "required": ["code"],
+      "additionalProperties": false
+    },
+    "output": {}
+  },
+  "scope": {
+    "input": {
+      "type": "object",
+      "properties": {
+        "steps": {
+          "type": "array",
+          "items": {}
+        }
+      },
+      "required": ["steps"],
+      "additionalProperties": false
+    },
+    "output": null
+  },
+  "seq": {
+    "input": {
+      "type": "object",
+      "properties": {
+        "steps": {
+          "type": "array",
+          "items": {}
+        }
+      },
+      "required": ["steps"],
+      "additionalProperties": false
+    },
+    "output": null
+  },
+  "split": {
+    "input": {
+      "type": "object",
+      "properties": {
+        "str": {
+          "type": "string"
+        },
+        "sep": {
+          "type": "string"
+        }
+      },
+      "required": ["str", "sep"],
+      "additionalProperties": false
+    },
+    "output": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "storeCreateCollection": {
+    "input": {
+      "type": "object",
+      "properties": {
+        "collection": {
+          "type": "string"
+        },
+        "dimension": {
+          "type": ["number", "null"]
+        }
+      },
+      "required": ["collection"],
+      "additionalProperties": false
+    },
+    "output": null
+  },
+  "storeGet": {
+    "input": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string"
+        }
+      },
+      "required": ["key"],
+      "additionalProperties": false
+    },
+    "output": {}
+  },
+  "storeProcedure": {
+    "input": {
+      "type": "object",
+      "properties": {
+        "ast": {},
+        "ttl": {
+          "type": ["number", "null"]
+        },
+        "maxSize": {
+          "type": ["number", "null"]
+        }
+      },
+      "required": ["ast"],
+      "additionalProperties": false
+    },
+    "output": {
+      "type": "string"
+    }
+  },
+  "storeQuery": {
+    "input": {
+      "type": "object",
+      "properties": {
+        "query": {}
+      },
+      "required": ["query"],
+      "additionalProperties": false
+    },
+    "output": {
+      "type": "array",
+      "items": {}
+    }
+  },
+  "storeQueryWhere": {
+    "input": {
+      "type": "object",
+      "properties": {
+        "predicate": {},
+        "collection": {
+          "type": ["string", "null"]
+        },
+        "limit": {
+          "type": ["number", "null"]
+        }
+      },
+      "required": ["predicate"],
+      "additionalProperties": false
+    },
+    "output": {
+      "type": "array",
+      "items": {}
+    }
+  },
+  "storeSearch": {
+    "input": {
+      "type": "object",
+      "properties": {
+        "collection": {
+          "type": "string"
+        },
+        "queryVector": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        },
+        "k": {
+          "type": ["integer", "null"],
+          "minimum": 1
+        },
+        "filter": {
+          "type": ["object", "null"],
+          "additionalProperties": {}
+        }
+      },
+      "required": ["collection", "queryVector"],
+      "additionalProperties": false
+    },
+    "output": {
+      "type": "array",
+      "items": {}
+    }
+  },
+  "storeSet": {
+    "input": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "value": {}
+      },
+      "required": ["key", "value"],
+      "additionalProperties": false
+    },
+    "output": null
+  },
+  "storeVectorAdd": {
+    "input": {
+      "type": "object",
+      "properties": {
+        "collection": {
+          "type": "string"
+        },
+        "doc": {}
+      },
+      "required": ["collection", "doc"],
+      "additionalProperties": false
+    },
+    "output": null
+  },
+  "storeVectorSearch": {
+    "input": {
+      "type": "object",
+      "properties": {
+        "collection": {
+          "type": ["string", "null"]
+        },
+        "vector": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        },
+        "k": {
+          "type": ["integer", "null"],
+          "minimum": 1
+        }
+      },
+      "required": ["vector"],
+      "additionalProperties": false
+    },
+    "output": {
+      "type": "array",
+      "items": {}
+    }
+  },
+  "storeVectorize": {
+    "input": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "model": {
+          "type": ["string", "null"]
+        }
+      },
+      "required": ["text"],
+      "additionalProperties": false
+    },
+    "output": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      }
+    }
+  },
+  "template": {
+    "input": {
+      "type": "object",
+      "properties": {
+        "tmpl": {
+          "type": "string"
+        },
+        "vars": {
+          "type": "object",
+          "additionalProperties": {}
+        }
+      },
+      "required": ["tmpl", "vars"],
+      "additionalProperties": false
+    },
+    "output": {
+      "type": "string"
+    }
+  },
+  "transpileCode": {
+    "input": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string"
+        }
+      },
+      "required": ["code"],
+      "additionalProperties": false
+    },
+    "output": {}
+  },
+  "try": {
+    "input": {
+      "type": "object",
+      "properties": {
+        "try": {
+          "type": "array",
+          "items": {}
+        },
+        "catch": {
+          "type": ["array", "null"],
+          "items": {}
+        },
+        "catchParam": {
+          "type": ["string", "null"]
+        },
+        "finally": {
+          "type": ["array", "null"],
+          "items": {}
+        }
+      },
+      "required": ["try"],
+      "additionalProperties": false
+    },
+    "output": null
+  },
+  "uuid": {
+    "input": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    },
+    "output": {
+      "type": "string"
+    }
+  },
+  "varAssign": {
+    "input": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "value": {}
+      },
+      "required": ["key", "value"],
+      "additionalProperties": false
+    },
+    "output": null
+  },
+  "varGet": {
+    "input": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string"
+        }
+      },
+      "required": ["key"],
+      "additionalProperties": false
+    },
+    "output": {}
+  },
+  "varSet": {
+    "input": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "value": {}
+      },
+      "required": ["key", "value"],
+      "additionalProperties": false
+    },
+    "output": null
+  },
+  "varsExport": {
+    "input": {
+      "type": "object",
+      "properties": {
+        "keys": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            }
+          ]
+        }
+      },
+      "required": ["keys"],
+      "additionalProperties": false
+    },
+    "output": {
+      "type": "object",
+      "additionalProperties": {}
+    }
+  },
+  "varsImport": {
+    "input": {
+      "type": "object",
+      "properties": {
+        "keys": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            }
+          ]
+        }
+      },
+      "required": ["keys"],
+      "additionalProperties": false
+    },
+    "output": null
+  },
+  "varsLet": {
+    "input": {
+      "type": "object",
+      "additionalProperties": {}
+    },
+    "output": null
+  },
+  "while": {
+    "input": {
+      "type": "object",
+      "properties": {
+        "condition": {},
+        "body": {
+          "type": "array",
+          "items": {}
+        }
+      },
+      "required": ["condition", "body"],
+      "additionalProperties": false
+    },
+    "output": null
+  },
+  "xmlParse": {
+    "input": {
+      "type": "object",
+      "properties": {
+        "str": {
+          "type": "string"
+        }
+      },
+      "required": ["str"],
+      "additionalProperties": false
+    },
+    "output": {}
+  }
+}
