@@ -3,8 +3,9 @@
 
 # The AJS VM as its own package
 
-**Status: proposed (2026-12-09), for 0.15.0. Not built. The package is `ajs-vm` (owner,
-2026-12-09). The decision marked OWNER is open.**
+**Status: agreed in outline (owner, 2026-12-09), for 0.15.0. The package is `ajs-vm`, and
+our IO atoms stay in it, present only when a host names them. Built so far: the pure-core
+default and the export list.**
 
 Safe eval is what the rest stands on: `tosijs-schema`'s computed types and the whole
 capability model run on the AST-executing VM. Today that VM ships inside `tjs-lang`, next to a
@@ -87,23 +88,30 @@ review. Three groups:
 Done on the 0.15 branch: 161 names became 54 (`src/vm/public.ts`, held by
 `src/vm/export-surface.test.ts`).
 
-## The effectful core atoms: OWNER
+## The effectful core atoms stay, and are named
 
 The 21 effectful atoms (`httpFetch`, the store atoms, `llmPredict`, `agentRun`, …) are where
-about a third of the 0.14.5 review's findings were. Two shapes:
+about a third of the 0.14.5 review's findings were. Two shapes were weighed:
 
 - **(a) They stay in the VM package, present only when named** (`coreAtoms: ['pure',
-  'httpFetch']`). This is what the 0.15 branch does today. An advisory on `httpFetch` still
-  names the VM package, though a host that never named it was not reachable.
-- **(b) The leaf IO atoms move out** (`httpFetch`, store, `llmPredict`, `xmlParse`, console,
-  `random`, `uuid`) into an atoms entry of `tjs-lang`, registered like a host's own:
-  `new AgentVM({ httpFetch })`. They then cross the boundary as any host atom does. The atoms
-  that run nested steps (`agentRun`, `memoize`, `cache`, `runCode`, the procedure atoms) cannot
-  move: holding guest values across nested execution is the VM's own business.
+  'httpFetch']`). An advisory on `httpFetch` still names the VM package, though a host that
+  never named it was not reachable.
+- **(b) The atoms that only call a capability move out**, into an atoms entry of `tjs-lang`,
+  registered like a host's own (`new AgentVM({ httpFetch })`).
 
-**Recommendation: (a) for 0.15, (b) as the shape of the Rust VM.** In a wasm VM an atom that
-calls the host is a host function by construction, so (b) arrives with it. Doing (b) now means
-rewriting thirteen atoms that use VM internals and changing the API that 0.15 has just introduced.
+**Decided: (a) for 0.15** (owner, 2026-12-09). Either way an IO atom is on a VM only when its
+host asks for it, which is the property that matters. (b) is the shape the Rust VM takes, where
+an atom that calls the host is a host function by construction, so it arrives with that VM.
+
+What (b) would involve, worked out so that it is not worked out twice:
+
+- Ten atoms could move, each only calling a capability: `httpFetch`, the five store atoms,
+  `llmPredict`, `xmlParse`, `random`, `uuid`.
+- Eleven could not. `agentRun`, `runCode`, `transpileCode`, `memoize` and `cache` run nested
+  steps or programs; the three procedure atoms store ASTs the VM later runs from a token; the
+  three console atoms write the run's own trace.
+- The run's default store (what a store atom falls back to with no `store` capability) would
+  go with the store atoms, since a store would then always be the host's.
 
 ## Entry points after 0.15
 
