@@ -70,7 +70,7 @@ describe('IO atom input schemas, refused at defineAtom', () => {
     ],
     ['under items', { type: 'array', items: { type: 'string', pattern: re } }],
     ['under anyOf', { anyOf: [{ type: 'string', pattern: re }] }],
-    ['under $defs', { $defs: { s: { type: 'string', pattern: re } } }],
+    // (`$defs` was a row here; a schema that carries it is now refused for that alone, below)
     [
       'under additionalProperties',
       { type: 'object', additionalProperties: { type: 'string', pattern: re } },
@@ -96,7 +96,7 @@ describe('IO atom input schemas, refused at defineAtom', () => {
     ],
     [
       'a class instance',
-      { type: 'string', x: new (class Thing {})() },
+      { type: 'string', 'x-note': new (class Thing {})() },
       /Thing/,
     ],
     [
@@ -107,7 +107,7 @@ describe('IO atom input schemas, refused at defineAtom', () => {
       }),
       /accessor/,
     ],
-    ['a function', { type: 'string', x: () => 1 }, /function/],
+    ['a function', { type: 'string', 'x-note': () => 1 }, /function/],
   ]
   for (const [label, schema, why] of notJson) {
     it(`a non-JSON value is refused, not converted: ${label}`, () => {
@@ -121,16 +121,125 @@ describe('IO atom input schemas, refused at defineAtom', () => {
     expect(() => defineAtom('loopy', cyclic, s.any, body)).toThrow(/is cyclic/)
   })
 
-  it('a dependentRequired or dependencies NAME called pattern is not the keyword', () => {
-    const schema = {
-      type: 'object',
-      properties: { pattern: { type: 'string' }, flags: { type: 'string' } },
-      dependentRequired: { pattern: ['flags'] },
-      dependencies: { pattern: { required: ['flags'] } },
+  // 0.15: a keyword the VM's check does not ENFORCE is refused. Before, such a schema was
+  // admitted and the constraint was simply never checked (by the schema library or by the
+  // VM's own check): `allOf: [{ required: ['id'] }]` declared a requirement nothing held.
+  describe('a keyword the VM does not check', () => {
+    const UNCHECKED: Array<[string, unknown]> = [
+      ['allOf', { allOf: [{ type: 'object', required: ['id'] }] }],
+      ['not', { type: 'string', not: { enum: ['admin'] } }],
+      ['if/then', { if: { type: 'string' }, then: { minLength: 1 } }],
+      ['$ref', { $ref: '#/$defs/id' }],
+      ['$defs', { $defs: { id: { type: 'string' } }, type: 'object' }],
+      ['uniqueItems', { type: 'array', uniqueItems: true }],
+      ['contains', { type: 'array', contains: { type: 'number' } }],
+      ['propertyNames', { type: 'object', propertyNames: { maxLength: 3 } }],
+      ['prefixItems', { type: 'array', prefixItems: [{ type: 'number' }] }],
+      [
+        'dependentRequired',
+        { type: 'object', dependentRequired: { a: ['b'] } },
+      ],
+      [
+        'dependencies',
+        { type: 'object', dependencies: { a: { required: ['b'] } } },
+      ],
+      [
+        'nested, under properties',
+        {
+          type: 'object',
+          properties: { a: { type: 'array', uniqueItems: true } },
+        },
+      ],
+      [
+        'nested, under anyOf',
+        { anyOf: [{ type: 'string' }, { not: { type: 'null' } }] },
+      ],
+      ['a misspelling', { type: 'string', maxlength: 5 }],
+    ]
+    for (const [label, schema] of UNCHECKED) {
+      it(`is refused as an input schema: ${label}`, () => {
+        expect(() => defineAtom('unchecked', schema, s.any, body)).toThrow(
+          /declares an input schema that uses '[^']+', a keyword the VM does not check/
+        )
+      })
+      it(`is refused as an output schema: ${label}`, () => {
+        expect(() =>
+          defineAtom('unchecked', s.object({}), schema, body, {
+            effects: 'pure',
+          })
+        ).toThrow(
+          /declares an output schema that uses '[^']+', a keyword the VM does not check/
+        )
+      })
     }
-    expect(() =>
-      defineAtom('depsNamedPattern', schema, s.any, body)
-    ).not.toThrow()
+
+    it("'$predicate' is refused, and told why", () => {
+      expect(() =>
+        defineAtom(
+          'withPredicate',
+          { type: 'string', $predicate: '(v) => v.length > 2' },
+          s.any,
+          body
+        )
+      ).toThrow(/uses '\$predicate': the VM's check does not run predicates/)
+    })
+
+    it('annotations, extensions and every checked keyword are admitted', () => {
+      const schema = {
+        $schema: 'https://json-schema.org/draft/2020-12/schema',
+        $id: 'thing',
+        $comment: 'a note',
+        title: 'Thing',
+        description: 'a thing',
+        default: { n: 1 },
+        examples: [{ n: 2 }],
+        deprecated: false,
+        readOnly: false,
+        writeOnly: false,
+        'x-owner': 'someone',
+        type: 'object',
+        properties: {
+          n: {
+            type: 'integer',
+            minimum: 0,
+            maximum: 9,
+            exclusiveMinimum: -1,
+            exclusiveMaximum: 10,
+            multipleOf: 1,
+          },
+          s: { type: 'string', minLength: 0, maxLength: 9, format: 'email' },
+          xs: {
+            type: 'array',
+            items: { type: 'number' },
+            minItems: 0,
+            maxItems: 9,
+          },
+          e: { enum: ['a', 'b'] },
+          c: { const: 1 },
+          u: { anyOf: [{ type: 'string' }, { type: 'number' }] },
+          o: { oneOf: [{ type: 'string' }, { type: 'number' }] },
+        },
+        required: ['n'],
+        additionalProperties: false,
+        minProperties: 1,
+        maxProperties: 9,
+      }
+      expect(() => defineAtom('everything', schema, schema, body)).not.toThrow()
+    })
+
+    it('a NAME under properties is not a keyword, whatever it is called', () => {
+      const schema = {
+        type: 'object',
+        properties: {
+          allOf: { type: 'string' },
+          not: { type: 'string' },
+          $ref: { type: 'string' },
+        },
+      }
+      expect(() =>
+        defineAtom('namedLikeKeywords', schema, s.any, body)
+      ).not.toThrow()
+    })
   })
 
   it('a PROPERTY named pattern is not the keyword', () => {

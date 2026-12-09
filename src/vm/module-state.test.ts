@@ -83,6 +83,8 @@ const ALLOWED: Record<string, string> = {
   'runtime.ts › RESOLVED_ORIGIN': WEAK,
   'runtime.ts › SAFE_METHOD_NAMES': TABLE,
   'runtime.ts › SCHEMA_DATA_KEYWORDS': TABLE,
+  'runtime.ts › CHECKED_SCHEMA_KEYWORDS': TABLE,
+  'runtime.ts › ANNOTATION_SCHEMA_KEYWORDS': TABLE,
   'runtime.ts › SCHEMA_MAP_KEYWORDS': TABLE,
   'runtime.ts › SCHEMA_TYPES': TABLE,
   'runtime.ts › SCOPE_FRAMES': WEAK,

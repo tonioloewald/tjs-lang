@@ -57,6 +57,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     the method and budget tables): it was never meant to be called from outside. Say what you
     were using it for and we will look at what the public surface is missing.
 
+- **An atom's schema may use only keywords the VM checks.** `defineAtom` now refuses an input
+  or output schema that carries `allOf`, `not`, `if`/`then`, `$ref`, `$defs`, `uniqueItems`,
+  `contains`, `propertyNames`, `dependentRequired`, `$predicate` or any other keyword outside
+  this list: `type`, `properties`, `required`, `additionalProperties`, `items`, `anyOf`,
+  `oneOf`, `enum`, `const`, the numeric and length bounds, and `format`. Annotations (`title`,
+  `description`, `default`, `examples`, `$schema`, `$id`, `$comment`, `deprecated`,
+  `readOnly`, `writeOnly`) and `x-…` extensions are fine. Until now such a schema was accepted
+  and the constraint was never checked, by the schema library or by the VM. Schemas written
+  with tosijs-schema's builders use only checked keywords; this bites hand-written JSON Schema.
+  Move the constraint into the atom's body.
+
 - **`vm.run(source)` is removed.** It was deprecated in 0.14.0. The VM takes an AST through
   every entry, `tjs-lang/vm` included, and a string of source is refused with what to do:
 
@@ -108,6 +119,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The capability is the whole grant. They also take `coreAtoms`, which when passed is the whole
   list, as it is for `AgentVM`.
 
+- **A schema keyword the VM does not check is refused when the atom is defined.** A
+  constraint written with `allOf`, `not`, `$ref`, `$predicate` and the like was declared and
+  never enforced.
 - **The VM takes no source** (#5020). `vm.run(source)` and the internal slot through which
   `tjs-lang/vm`, the main entry and `tjs-lang/eval` handed the VM a transpiler are gone.
   `tjs-lang/vm` is now the same bundle as `tjs-lang/vm-ast` (58 KB gzipped; it was 119 KB),

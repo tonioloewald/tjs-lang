@@ -140,6 +140,8 @@ const ALLOWED: Record<string, { n: number; why: string }> = {
   'src/vm/runtime.ts › STEP_CONTROL_KEYS › Set': { n: 1, why: HOST },
   'src/vm/runtime.ts › SCHEMA_MAP_KEYWORDS › Set': { n: 1, why: HOST },
   'src/vm/runtime.ts › SCHEMA_DATA_KEYWORDS › Set': { n: 1, why: HOST },
+  'src/vm/runtime.ts › CHECKED_SCHEMA_KEYWORDS › Set': { n: 1, why: HOST },
+  'src/vm/runtime.ts › ANNOTATION_SCHEMA_KEYWORDS › Set': { n: 1, why: HOST },
   'src/vm/runtime.ts › markConst › Set': { n: 1, why: NAMES },
   'src/vm/runtime.ts › scopedCtx › Set': { n: 1, why: NAMES },
   'src/vm/runtime.ts › scopedCtx › Map': { n: 1, why: NAMES },

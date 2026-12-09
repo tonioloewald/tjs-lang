@@ -6882,6 +6882,53 @@ const SCHEMA_MAP_KEYWORDS = new Set([
   'dependentSchemas',
   'dependencies', // draft-07: name → schema or name list
 ])
+/**
+ * The keywords the VM's check ENFORCES (`schema-check.ts`). An atom's schema may also carry
+ * annotations; anything else in it would be a constraint somebody wrote down and nobody
+ * checks, so it is refused when the atom is defined (0.15). `pattern` and format `uri` are
+ * refused before this, with their own reasons.
+ */
+const CHECKED_SCHEMA_KEYWORDS = new Set([
+  'type',
+  'properties',
+  'required',
+  'additionalProperties',
+  'items',
+  'anyOf',
+  'oneOf',
+  'enum',
+  'const',
+  'minimum',
+  'maximum',
+  'exclusiveMinimum',
+  'exclusiveMaximum',
+  'multipleOf',
+  'minLength',
+  'maxLength',
+  'minItems',
+  'maxItems',
+  'minProperties',
+  'maxProperties',
+  'format',
+])
+/** Keywords that say something ABOUT a value and constrain nothing; `x-…` is one by convention. */
+const ANNOTATION_SCHEMA_KEYWORDS = new Set([
+  'title',
+  'description',
+  'default',
+  'examples',
+  '$schema',
+  '$id',
+  '$comment',
+  'deprecated',
+  'readOnly',
+  'writeOnly',
+])
+const isCheckedOrAnnotation = (keyword: string): boolean =>
+  CHECKED_SCHEMA_KEYWORDS.has(keyword) ||
+  ANNOTATION_SCHEMA_KEYWORDS.has(keyword) ||
+  keyword.startsWith('x-')
+
 /** Keywords whose value is data, not a schema. */
 const SCHEMA_DATA_KEYWORDS = new Set([
   'enum',
@@ -6987,6 +7034,19 @@ function admitIoInputSchema(
         if (d.get || d.set)
           refuse(`has an accessor '${key}', which is not JSON`)
         if (d.value === undefined) continue
+        // A constraint the VM does not check is one a host believes in and nobody enforces.
+        if (asSchema && !isCheckedOrAnnotation(key))
+          refuse(
+            key === '$predicate'
+              ? "uses '$predicate': the VM's check does not run predicates, so it would not be " +
+                  "enforced; check the value in the atom's body"
+              : `uses '${quoted(
+                  key
+                )}', a keyword the VM does not check, so what it says would ` +
+                  "not be enforced; check it in the atom's body (the VM checks type, properties, " +
+                  'required, additionalProperties, items, anyOf, oneOf, enum, const, the numeric ' +
+                  'and length bounds, and format)'
+          )
         if (!asSchema || SCHEMA_DATA_KEYWORDS.has(key))
           setGuestKey(out, key, copy(d.value, false, depth + 1))
         else if (
