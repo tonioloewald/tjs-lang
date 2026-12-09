@@ -13936,7 +13936,7 @@ var builtins = Object.assign(Object.create(null), {
   Infinity: Infinity,
   filter: (data, schema) => {
     const jsonSchema = admittedSchema(schema, "filter").schema;
-    const result = Ge(data, jsonSchema);
+    const result = Ge(data, jsonSchema, WHOLE);
     if (result instanceof Error) {
       throw result;
     }
@@ -14929,6 +14929,7 @@ function unsharePieces(v, receiver, depth) {
   return v;
 }
 var VALIDATION_FUEL_PER_STEP = 0.002;
+var WHOLE = Object.freeze({ strict: true });
 function countPaths(value, limit, maxDepth = Infinity) {
   let n = 0;
   const stack = [[value, 0]];
@@ -15039,7 +15040,7 @@ function vmSchemaMethod(ctx, method, args) {
     case "isValid": {
       const { schema, shape } = admittedSchema(args[1], op);
       chargeValidation(ctx, shape, args[0], op);
-      return qe(args[0], schema);
+      return qe(args[0], schema, WHOLE);
     }
   }
   throw new AgentError(`'${quoted(method)}' is not a Schema method`, op);
@@ -15905,7 +15906,7 @@ function ingressValue(ctx, op, result, outputSchema) {
   }
   if (exhausted)
     throw new AgentError("Out of Fuel", op);
-  if (crossed.value !== undefined && outputSchema && !qe(crossed.value, outputSchema))
+  if (crossed.value !== undefined && outputSchema && !qe(crossed.value, outputSchema, WHOLE))
     throw new AgentError(`Output validation failed for '${op}'`, op);
   return crossed.value;
 }
@@ -15976,7 +15977,7 @@ function egressInput(atom, resolved, ctx, op, core) {
     return resolved;
   const schema = atom.effects === "io" ? ioSchemaOf(atom, op) : pureInputSchemaOf(atom, op);
   const copy = egressValue(ctx, op, withoutControlKeys(resolved));
-  if (schema !== undefined && !qe(copy, schema))
+  if (schema !== undefined && !qe(copy, schema, WHOLE))
     throw haltRun(ctx, new AgentError(`'${op}': its input does not have the shape the atom declares`, op));
   const out = Object.assign(Object.create(null), copy);
   for (const key of STEP_CONTROL_KEYS)
@@ -16286,7 +16287,7 @@ function defineAtom(op, inputSchema, outputSchema, fn, options = {}) {
             result = ingressValue(ctx, op, result, outputSchemaOrHalt(ctx, op));
           else if (result !== undefined) {
             const admittedOut = outputSchemaOrHalt(ctx, op);
-            if (admittedOut && !qe(result, admittedOut)) {
+            if (admittedOut && !qe(result, admittedOut, WHOLE)) {
               ctx.error = new AgentError(`Output validation failed for '${op}'`, op);
               return;
             }
@@ -16430,7 +16431,7 @@ var ret = defineAtom("return", Ue.any, Ue.any, async (step, ctx) => {
     if (step.filter !== false) {
       const shape = admitGuestSchemaShape(step.schema, "return");
       chargeValidation(ctx, shape, res, "return");
-      const filterResult = Ge(res, step.schema);
+      const filterResult = Ge(res, step.schema, WHOLE);
       if (!(filterResult instanceof Error)) {
         res = filterResult;
       }
@@ -17635,7 +17636,7 @@ function holdToContract(ctx, schema, value, which) {
     return;
   const shape = admitGuestSchemaShape(schema, "agentRun");
   chargeValidation(ctx, shape, value, "agentRun");
-  if (!qe(value, schema))
+  if (!qe(value, schema, WHOLE))
     throw new AgentError(which === "input" ? "Input validation failed: the sub-agent's arguments do not match its declared inputs" : "Result does not match the sub-agent's declared result type", "agentRun");
 }
 function procedureBytes(ast, jsonLength) {
@@ -18408,9 +18409,12 @@ class AgentVM {
     if (!refused && admissionFuel + validationFuel >= startFuel)
       refused = new AgentError("Out of Fuel", "vm.run");
     let firstFailure = "";
-    if (inputSchema && (refused || !qe(args, inputSchema, (path, msg) => {
-      if (!firstFailure)
-        firstFailure = `${path || "(arguments)"}: ${msg}`;
+    if (inputSchema && (refused || !qe(args, inputSchema, {
+      ...WHOLE,
+      onError: (path, msg) => {
+        if (!firstFailure)
+          firstFailure = `${path || "(arguments)"}: ${msg}`;
+      }
     }))) {
       const detail = firstFailure.length > 200 ? firstFailure.slice(0, 200) + "…" : firstFailure;
       const error = refused ?? new AgentError(`Input validation failed: args do not match expected schema${detail ? ` (${detail})` : ""}`, "vm.run");
@@ -18527,7 +18531,7 @@ class AgentVM {
         if (paths > affordable)
           throw new AgentError(paths > ceiling ? `Result too large to validate against the declared result (over ${ceiling} paths for a ${nodes}-node schema)` : "Out of Fuel", "vm.run");
         ctx.fuel.current -= nodes * paths * VALIDATION_FUEL_PER_STEP;
-        if (!qe(ctx.output, outputSchema))
+        if (!qe(ctx.output, outputSchema, WHOLE))
           throw new AgentError("Result does not match the declared result type", "vm.run");
       } catch (e) {
         if (!(e instanceof AgentError))
@@ -18769,7 +18773,7 @@ import { onRequest } from "firebase-functions/v2/https";
 import { onCall as onCall2, HttpsError as HttpsError2 } from "firebase-functions/v2/https";
 
 // src/version.js
-var TJS_LANG_VERSION = "0.14.5";
+var TJS_LANG_VERSION = "0.14.6";
 
 // src/index.js
 import { initializeApp } from "firebase-admin/app";
