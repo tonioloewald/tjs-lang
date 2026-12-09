@@ -6,7 +6,8 @@
  *
  * Produces separate bundles for different use cases:
  * - index.js          - Everything (VM + lang + fromTS)
- * - tjs-vm.js         - VM runtime only (AgentVM, atoms)
+ * - tjs-vm-ast.js     - the VM (AgentVM, atoms); `tjs-lang/vm` and `tjs-lang/vm-ast`
+ * - tjs-pattern.js    - the Pattern battery (VM and tosijs-pattern external)
  * - tjs-batteries.js  - LLM, vector, store ops
  * - tjs-lang.js       - TJS/AJS transpiler (no TS compiler)
  * - tjs-eval.js       - Safe eval (VM + transpiler)
@@ -57,19 +58,23 @@ const targets: BuildTarget[] = [
     description: 'Main entry (VM + lang + fromTS)',
   },
   {
-    name: 'tjs-vm',
-    entry: './src/vm/index.ts',
-    external: ['tosijs-schema'],
-    // The same VM as `tjs-vm-ast` since 0.15 (it wired a transpiler in until then).
-    description: 'VM (an AST in, a result out); the same as tjs-vm-ast',
-  },
-  {
     name: 'tjs-vm-ast',
     entry: './src/vm/ast.ts',
-    // The VM: `run()` takes an AST. No transpiler and no acorn are in the bundle, so no parser
-    // is reachable from guest input. See src/vm/ast.ts.
+    // THE VM bundle: `run()` takes an AST. No transpiler and no acorn are in it, so no parser
+    // is reachable from guest input. `tjs-lang/vm` and `tjs-lang/vm-ast` both resolve to this
+    // ONE file (there was a second, identical `tjs-vm.js`): an atom defined through one name
+    // and a VM built through the other must be the same VM. See src/vm/ast.ts.
     external: ['tosijs-schema'],
     description: 'VM, AST-only (no parser)',
+  },
+  {
+    name: 'tjs-pattern',
+    entry: './src/pattern/index.ts',
+    // The VM stays EXTERNAL, by its package name: the atoms must be defined by the VM the
+    // host's AgentVM comes from, not by a second copy inlined here. tosijs-pattern is the
+    // host's to install (an optional peer dependency).
+    external: ['tjs-lang/vm-ast', 'tosijs-pattern'],
+    description: 'Pattern battery (text search atoms over tosijs-pattern)',
   },
   {
     name: 'tjs-batteries',

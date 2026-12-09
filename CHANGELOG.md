@@ -79,6 +79,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`createAgent`, or `transpile(source, { atoms: vm.atoms })`), the call is refused when the
   agent is compiled, with its line and the list to write.
 
+### Added
+
+- **`tjs-lang/pattern`: text search for agents, as a battery a host opts in to.** Seven atoms
+  (`patternMatches`, `patternOccursIn`, `patternFind`, `patternFindAll`, `patternReplaceAll`,
+  `patternSplit`, `patternParse`) over [tosijs-pattern](https://pattern.tosijs.net), which is
+  an optional peer dependency. A pattern is data: it reaches the agent as JSON, tosijs-pattern
+  validates it, every step its engine takes is charged to the run's fuel (250 steps a unit,
+  set by measurement to the ceiling the VM holds its own string work to), and a call takes no
+  more steps than the fuel left can pay for. Register it with `new AgentVM(patternAtoms)`.
+  It is what replaces regex, which leaves the VM in this release. `docs/pattern.md`.
+- **`tjs-lang/vm` and `tjs-lang/vm-ast` are one bundle file.** They were two files with the
+  same contents, which made them two VMs: an atom defined through one name could be
+  registered on a VM built through the other.
+
 ### Changed (BREAKING)
 
 - **`new AgentVM()` has the pure core, not every core atom** (#5018). 21 of the 54 core atoms

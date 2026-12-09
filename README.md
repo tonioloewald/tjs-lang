@@ -200,9 +200,10 @@ a standalone entry point, not an increment (import only what you need):
 | Entry point                   | Bundle           | Size   | Gzipped   |
 | ----------------------------- | ---------------- | ------ | --------- |
 | `tjs-lang/vm-ast` (the VM: an AST in, no parser) | tjs-vm-ast.js | 179 KB | **58 KB** |
-| `tjs-lang/vm` (the same VM, older name) | tjs-vm.js | 179 KB | 58 KB |
+| `tjs-lang/vm` (the same file, older name) | tjs-vm-ast.js | 179 KB | 58 KB |
 | `tjs-lang/eval` (safe eval)   | tjs-eval.js | 260 KB | 84 KB |
 | `tjs-lang/batteries`          | tjs-batteries.js | 11 KB | 4 KB |
+| `tjs-lang/pattern` (text search atoms; needs `tosijs-pattern`) | tjs-pattern.js | 3 KB | 1 KB |
 | `tjs-lang/lang` (transpiler)  | tjs-lang.js | 519 KB | 170 KB |
 | `tjs-lang` (full, TS support) | index.js | 710 KB | 234 KB |
 | `tjs-lang/runtime` (runtime for emitted code) | tjs-runtime.js | 35 KB | 12 KB |

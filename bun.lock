@@ -43,6 +43,7 @@
         "prettier": "^2.8.8",
         "prismjs": "^1.30.0",
         "tosijs": "^1.10.9",
+        "tosijs-pattern": "0.1.1",
         "tosijs-ui": "1.20.2",
         "typescript": "^5.6.2",
         "typescript-eslint": "^8.61.0",
@@ -896,6 +897,8 @@
     "tosijs": ["tosijs@1.10.9", "", { "bin": { "tosijs": "dist/cli.mjs" } }, "sha512-BXk07z4WIVEI3aEnjjdhwFx/rOyMX5q0Q5Z9AgPjxeI2odC0r+DglMw17DT0S5gDBXjUaeIcDm6CejbOvgQ6qw=="],
 
     "tosijs-kilpi": ["tosijs-kilpi@1.0.1", "", {}, "sha512-WaYFCXNt63OJWo+ZXNuVM1S5YEytwHplLYq7Ez+dD0TmzJhHJnvpGigAN+CrupjJYRQSgcixrVK0o5IwuFX+FQ=="],
+
+    "tosijs-pattern": ["tosijs-pattern@0.1.1", "", {}, "sha512-ooRpTeTWBhFFWHCm6IkTSAd4o82tt2OjqsbeWQnZxzoxTtdI3+1Sc6UJDaedCoI+VL8yPlZEgSkMREm16ogrBg=="],
 
     "tosijs-schema": ["tosijs-schema@1.14.0", "", {}, "sha512-VfqlhuEndLglsrpcWx7tGG4jKEUgq28V6GzfAue4Awo0Rdqk37ZyMW0UVxFnEwsZ/+cgiXMsC1TagBSzRAxDXw=="],
 

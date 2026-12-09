@@ -100,7 +100,7 @@
     "./vm": {
       "bun": "./src/vm/index.ts",
       "types": "./dist/src/vm/index.d.ts",
-      "default": "./dist/tjs-vm.js"
+      "default": "./dist/tjs-vm-ast.js"
     },
     "./vm-ast": {
       "bun": "./src/vm/ast.ts",
@@ -120,6 +120,11 @@
       "bun": "./src/css/index.ts",
       "types": "./dist/src/css/index.d.ts",
       "default": "./dist/tjs-css.js"
+    },
+    "./pattern": {
+      "bun": "./src/pattern/index.ts",
+      "types": "./dist/src/pattern/index.d.ts",
+      "default": "./dist/tjs-pattern.js"
     },
     "./schema": {
       "bun": "./src/schema/index.ts",
@@ -262,8 +267,6 @@
   "sideEffects": [
     "./src/index.ts",
     "./dist/index.js",
-    "./src/vm/index.ts",
-    "./dist/tjs-vm.js",
     "./src/lang/eval.ts",
     "./dist/tjs-eval.js",
     "./src/schema/index.ts",
@@ -308,6 +311,7 @@
     "prettier": "^2.8.8",
     "prismjs": "^1.30.0",
     "tosijs": "^1.10.9",
+    "tosijs-pattern": "0.1.1",
     "tosijs-ui": "1.20.2",
     "typescript": "^5.6.2",
     "typescript-eslint": "^8.61.0"
@@ -368,6 +372,7 @@
     "@codemirror/language": "^6.0.0",
     "@codemirror/state": "^6.0.0",
     "@codemirror/view": "^6.0.0",
+    "tosijs-pattern": "^0.1.1",
     "typescript": "^5.0.0"
   },
   "peerDependenciesMeta": {
@@ -387,6 +392,9 @@
       "optional": true
     },
     "typescript": {
+      "optional": true
+    },
+    "tosijs-pattern": {
       "optional": true
     }
   },

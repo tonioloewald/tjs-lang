@@ -1,52 +1,118 @@
 <!--{"parent": "ajs.md", "order": 8, "book": ["default"]}-->
 <!-- TODO review -->
 
-# Pattern: the planned replacement for regex in AJS
+# Pattern: text search in AJS, without regex
 
-Regex in AJS is on its way out. This page says what that means for agents you write and VMs you
-host today, then keeps the design history of its replacement, `Pattern`. Pattern is now its own
-library, [tosijs-pattern](https://pattern.tosijs.net)
-([source](https://github.com/tonioloewald/tosijs-pattern)), and its documentation is the
-current reference for the design. Where it differs from the history below, it wins.
+Regex is leaving the AJS VM in 0.15 (decided 2026-12-09). What replaces it for an agent that
+searches text is `Pattern`, from the library [tosijs-pattern](https://pattern.tosijs.net)
+([source](https://github.com/tonioloewald/tosijs-pattern)), offered to agents as a battery a
+host opts in to: `tjs-lang/pattern`. This page says how to use it, what it costs, and what
+changes for agents and hosts. The design history is kept below it.
 
-Why replace regex at all: regex is a second language inside AJS. Its cost is hard to meter (the
+Why replace regex at all: regex is a second language inside AJS. Its cost is hard to bound (the
 0.14.0 release spent three review rounds making the VM's engine charge for all of its work), and
 its mistakes go unnoticed, because a pattern that is almost right still parses and still matches.
-Pattern is a grammar built as data by a fluent builder, and every step the engine takes is
-charged as fuel, so its cost is accounted for by construction. The long version is under
-[Why replace regex](#why-replace-regex) in the design history.
+A Pattern is a grammar built as data, read aloud by its own source, and run by an engine that
+never backtracks and counts every step it takes.
 
 A few terms used on this page, each covered in its own chapter: **fuel** is the VM's budget for
 work, charged per operation, and a run stops when it runs out ([The Language](../DOCS-AJS.md));
 an **atom** is a named operation the VM provides, called from AJS with named inputs
-([Atom Reference](../guides/ajs-atoms.md)); the **membrane** is the copy-and-check every value
-goes through when it crosses between the guest and the host, and an atom tagged
-`effects: 'io'` has its inputs and outputs sent through it
+([Atom Reference](../guides/ajs-atoms.md)); a **battery** is a set of atoms a host registers on
+its VM, as opposed to the ones every VM has
 ([Capabilities and Custom Atoms](../guides/ajs-capabilities.md)).
+
+## Using it
+
+The host installs tosijs-pattern (it is an optional peer dependency of tjs-lang) and registers
+the pattern atoms. A pattern is built with the library and reaches the agent as JSON:
+
+```javascript
+import { AgentVM } from 'tjs-lang/vm-ast'
+import { patternAtoms } from 'tjs-lang/pattern'
+import { transpile } from 'tjs-lang/lang'
+import { pattern } from 'tosijs-pattern'
+
+const vm = new AgentVM(patternAtoms)
+
+const { ast } = transpile(
+  `function prices({ price = null, text = '' }) {
+    let found = patternFindAll({ pattern: price, text })
+    let amounts = found.map((m) => m.captures.amount)
+    return { amounts }
+  }`,
+  { atoms: vm.atoms }
+)
+
+// "$", then a number, kept as `amount`
+const price = pattern.text('$').number().as('amount')
+
+const run = await vm.run(
+  ast,
+  { price: price.toJSON(), text: 'Tea $3.50, cake $12.' },
+  { fuel: 1000 }
+)
+// run.result: { amounts: [3.5, 12] }
+```
+
+A pattern is data, so it can also be written into the agent's own source as a JSON literal, or
+stored and sent like any other value. Writing one by hand is not pleasant; letting AJS source
+use the builder directly (`pattern.text('$').number()`, turned into data when the agent is
+compiled) is planned and not built yet.
+
+## The atoms
+
+Each takes `pattern` (a pattern as JSON) and `text`.
+
+| Atom | Returns |
+| --- | --- |
+| `patternMatches({ pattern, text })` | `true` if the whole text matches. |
+| `patternOccursIn({ pattern, text })` | `true` if the pattern matches anywhere in the text. |
+| `patternFind({ pattern, text, from })` | The first match at or after `from` (optional), or `null`. |
+| `patternFindAll({ pattern, text })` | Every match, in order, none overlapping. |
+| `patternReplaceAll({ pattern, text, with })` | The text with every match replaced. `with` is a template: `{name}` inserts what the capture `name` matched. |
+| `patternSplit({ pattern, text })` | The pieces of the text between matches. |
+| `patternParse({ pattern, text })` | `{ ok: true, value, captures }` if the whole text matches, else `{ ok: false, error }` saying where it stopped and what it expected there. |
+
+A match is `{ text, start, end, captures, texts, value }`: what matched and where, each
+capture's value (`captures`: a number for `.number()`, a list for a list) and its exact text
+(`texts`).
+
+What is not a pattern (a misspelled kind, a missing field, a pattern larger or deeper than
+tosijs-pattern admits) is an ordinary error the agent can catch.
+
+## What it costs
+
+- **Every step the engine takes is charged: 250 steps to a unit of fuel.** That price was set
+  by measurement, to the ceiling the VM holds its own string work to (at most 100 µs of work
+  for a unit of fuel in the worst case). Ordinary searching runs at 4 to 22 µs a unit.
+- **A call takes no more steps than the fuel left can pay for.** A search that runs out ends
+  the run with `Out of Fuel`, even inside a `try`.
+- **One call takes at most 2,000,000 steps**, whatever the fuel. The engine cannot pause in
+  the middle of a call, so this bounds how long one call holds the host's thread (about a
+  tenth of a second of ordinary searching). Search a long text in pieces.
+- **Reading the pattern is charged by its size** on every call, before it is read.
+
+As a rule of thumb, a simple pattern takes one to two steps for each character it scans, so
+the default 1,000 fuel searches roughly 100,000 to 250,000 characters.
 
 ## What changes for your agents
 
-**Today (0.14.0-rc.10), nothing.** Regex literals work in AJS in `match`, `search`, `replace`,
-`replaceAll` and `split`, and as the `pattern` of the `regexMatch` atom. They run on the VM's own
-linear-time engine, never the host's, and their work is charged as fuel. The supported subset and
-its limits are in [The Language](../DOCS-AJS.md) under "Regular expressions".
-
-**The plan, which is not yet built:**
-
 | Step | What happens | Status |
 | --- | --- | --- |
-| Deprecation | The transpiler warns on every regex use: literals, `regexMatch`, and regex arguments to the string methods. | Planned, not yet built: the transpiler does not warn today. Whether the warning lands in 0.14.0 or a 0.14.x patch is not decided. |
-| The replacement | A `Pattern` builtin in AJS (planned name; it may change while the library is 0.x), running the tosijs-pattern engine with its steps charged as fuel. Regex literals that translate exactly become Pattern at compile time; the rest are compile errors that say why. | tosijs-pattern 0.1.0 exists as a library, not yet on npm. The AJS builtin does not exist. |
-| Removal | Regex leaves the core VM: literals, `regexMatch`, and regex arguments to `match`/`search`/`replace`/`replaceAll`/`split`. | Planned for 0.15, but only once a gate passes; if it has not passed, removal waits. The gate: a small language model the project pins for this measurement writes Pattern code that is correct on held-out inputs at least as often as it writes correct regex (the project's `test:grok` lane). |
+| The replacement | The Pattern battery, `tjs-lang/pattern`. | Built, on the 0.15 branch. |
+| The builder in AJS source | `pattern.….` in an agent's source, turned into data when it is compiled. | Planned. |
+| Removal | Regex leaves the VM: literals, `regexMatch`, and regex arguments to `match`/`search`/`replace`/`replaceAll`/`split`. The transpiler refuses them and names the alternatives. | Decided for 0.15; not built yet. |
 
-**What to do now.** Write agents that will survive the change:
+The deprecation release that was once planned (a warning on every regex use) is skipped: 0.15
+removes regex outright.
+
+**What to do now.**
 
 - Prefer plain string methods where they do the job: `split(' ')`, `includes`, `startsWith`,
-  `endsWith`, `slice`, `trim`, `toLowerCase`. They are not affected by any of this.
-- Keep the regexes you do write simple: a character class, a repetition, a literal, an anchor.
-  Those are the ones that translate to Pattern mechanically. A regex whose match depends on a
-  repetition giving characters back (`\w+\d`: `\w+` must leave the last digit for `\d`) will
-  not translate, and will need rewriting by hand.
+  `endsWith`, `indexOf`, `slice`, `trim`, `toLowerCase`, `replaceAll('a', 'b')`. They stay.
+- Where an agent needs real text search, use a pattern atom, and have the host register the
+  battery.
 
 ## Migrating a regex: an example
 
@@ -58,11 +124,7 @@ let words = text.toLowerCase().match(/[a-z]+/g)
 let slug = text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
 ```
 
-Here is the same work in tosijs-pattern 0.1.0. This is the **library**, run as ordinary
-JavaScript; the AJS builtin does not exist yet, so this is not AJS code and will not run in an
-agent. tosijs-pattern is not on npm yet, so to try this today, clone
-[the repository](https://github.com/tonioloewald/tosijs-pattern) and, under Bun, import from its
-`src/index.ts` in place of `'tosijs-pattern'`.
+Here is the same work with the library, as ordinary JavaScript:
 
 ```javascript
 import { pattern, fromRegex } from 'tosijs-pattern'
@@ -85,44 +147,29 @@ const slug = pattern.charsIn('a-z0-9').findAll(lower).map((m) => m.text).join('-
 fromRegex(/[a-z]+/g).toCode() // 'pattern.lowercaseLetters()'
 ```
 
+In an agent, the two patterns arrive as data (`pattern.lowercaseLetters().toJSON()`) and the
+searches are `patternFindAll` calls, as in [Using it](#using-it).
+
 Two things to notice. `fromRegex` is the library's converter: it turns a regex into the
 equivalent Pattern, or refuses one it cannot translate exactly (it refuses `/\w+\d/` and
-converts `/\d+px/`). The simple regexes convert mechanically. And the slug is clearer once it is stated as
-what it is: the regex version replaces the gaps with dashes and then trims stray dashes from the
-ends; the Pattern version collects the words and joins them, so there are no stray dashes to
-trim.
+converts `/\d+px/`). The simple regexes convert mechanically. And the slug is clearer once it is
+stated as what it is: the regex version replaces the gaps with dashes and then trims stray dashes
+from the ends; the Pattern version collects the words and joins them, so there are no stray
+dashes to trim.
 
-The literal translation of `/^-+|-+$/` works too. Each piece is available both as a function on
-`pattern` and as a method, and chaining a method means "followed by", so
-`pattern.start().oneOrMore('-')` is "the start, followed by one or more dashes":
+The vocabulary is at [pattern.tosijs.net/vocabulary](https://pattern.tosijs.net/vocabulary/).
+The library is 0.x: names may still change.
 
-```javascript
-const ends = pattern.oneOf(pattern.start().oneOrMore('-'), pattern.oneOrMore('-').end())
-ends.replaceAll('--a-b--', '') // 'a-b'
-```
+## For hosts: if you still want regex
 
-The vocabulary is at
-[pattern.tosijs.net/vocabulary](https://pattern.tosijs.net/vocabulary/), and it is 0.x: names may
-still change before the AJS builtin is built.
-
-## For hosts: keeping regex after it leaves the core
-
-Two ways are planned, both at the host's own risk:
-
-- **`regexAtoms`**, from a planned `tjs-lang/regex` entry point, registered like `batteryAtoms`:
-  the linear engine moved out of the core VM, still charged to the run's fuel and heap budgets.
-  This entry point does not exist yet.
-- **The host's own atom.** A host can already write an atom that runs the host's `RegExp`, and
-  this works today. Fuel cannot see inside a host atom, so a catastrophic pattern there is the
-  host's to own. Keep the pattern on the host side and let the guest supply only the text:
+tjs-lang ships no regex module. A host that wants regex writes an atom that runs it, at the
+host's own risk, as it can today:
 
 ```javascript
 import { AgentVM, defineAtom } from 'tjs-lang/vm-ast'
-import { transpile } from 'tjs-lang/lang'
 import { s } from 'tosijs-schema'
 
-// The pattern is the host's; the guest only supplies the text. The length cap
-// bounds how much work the host's backtracking engine can be asked to do.
+// The pattern is the host's; the guest supplies only the text, and its length is capped.
 const isSlug = defineAtom(
   'isSlug',
   s.object({ value: s.string }),
@@ -132,25 +179,20 @@ const isSlug = defineAtom(
   { docs: 'true if value is a lowercase slug', effects: 'io' }
 )
 
-const { ast } = transpile(
-  `function check({ slug = 'hello-world' }) {
-    let ok = isSlug({ value: slug })
-    return { ok }
-  }`,
-  { atoms: { isSlug } }
-)
 const vm = new AgentVM({ isSlug })
-const { result } = await vm.run(ast, {}, { fuel: 100 }) // result: { ok: true }
-const second = await vm.run(ast, { slug: 'Not A Slug' }, { fuel: 100 })
-// second.result: { ok: false }
 ```
 
-The atom is tagged `effects: 'io'` so that the guest's input crosses the membrane: the body
-receives a checked copy that matches the declared schema, never a live guest value. That tag
-also brings a restriction: an `effects: 'io'` atom's input schema may not contain a `pattern`
-(`defineAtom` refuses it), because the membrane would run that pattern on guest-chosen strings
-on the host's engine. Check patterns in the atom's body, as above. (Guest schemas refuse
-`pattern` too.)
+Two things to know before you do.
+
+- **Fuel cannot see inside your atom.** A regex that backtracks badly on the text it is given
+  is the host's to prevent: keep the pattern on the host's side, and bound the text.
+- **A timeout does not stop a regex running on the VM's thread.** A regex call is synchronous,
+  so it blocks the timers that would end the run: measured, an atom with a 100 ms timeout
+  running a slow match returned only when the match finished. An atom that must be stoppable
+  runs the regex in a worker and terminates the worker when `ctx.signal` aborts.
+
+An atom's input schema may not carry a `pattern` (`defineAtom` refuses it): the check would run
+on the host's regex engine, over strings the guest chose. Check a pattern in the atom's body.
 
 ---
 

@@ -162,14 +162,21 @@ describe('behaviour: AST accepted, source refused with a teaching error', () => 
   })
 })
 
-describe('the built bundles contain no parser', () => {
+describe('the built bundle contains no parser, and there is one of it', () => {
   const dist = (n: string) => join(ROOT, 'dist', n)
   const built =
-    existsSync(dist('tjs-vm-ast.js')) &&
-    existsSync(dist('tjs-vm.js')) &&
-    existsSync(dist('tjs-eval.js'))
+    existsSync(dist('tjs-vm-ast.js')) && existsSync(dist('tjs-eval.js'))
+  const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'))
 
-  it('neither VM bundle contains acorn, and the eval bundle does', () => {
+  it('`tjs-lang/vm` and `tjs-lang/vm-ast` resolve to the same file', () => {
+    // Two files with the same contents are two VMs: an atom defined through one name would
+    // be registered on a VM built through the other.
+    expect(pkg.exports['./vm'].default).toBe('./dist/tjs-vm-ast.js')
+    expect(pkg.exports['./vm-ast'].default).toBe('./dist/tjs-vm-ast.js')
+    if (built) expect(existsSync(dist('tjs-vm.js'))).toBe(false)
+  })
+
+  it('the VM bundle contains no acorn, and the eval bundle does', () => {
     if (!built) {
       // Absent is unknown, not passing — but CI builds before it tests (ci.yml step 2).
       expect(process.env.CI).toBeFalsy()
@@ -178,26 +185,20 @@ describe('the built bundles contain no parser', () => {
     expect(readFileSync(dist('tjs-vm-ast.js'), 'utf8').includes('acorn')).toBe(
       false
     )
-    expect(readFileSync(dist('tjs-vm.js'), 'utf8').includes('acorn')).toBe(
-      false
-    )
-    // The control: if no bundle mentioned acorn, the checks above would prove nothing.
+    // The control: if no bundle mentioned acorn, the check above would prove nothing.
     expect(readFileSync(dist('tjs-eval.js'), 'utf8').includes('acorn')).toBe(
       true
     )
   })
 
-  it('the two VM bundles are the same VM, and far smaller than one with a parser', () => {
+  it('it is far smaller than a bundle with a parser', () => {
     if (!built) {
       expect(process.env.CI).toBeFalsy()
       return
     }
-    const ast = readFileSync(dist('tjs-vm-ast.js')).length
-    const vm = readFileSync(dist('tjs-vm.js')).length
+    const vm = readFileSync(dist('tjs-vm-ast.js')).length
     const withParser = readFileSync(dist('tjs-eval.js')).length
-    // one surface through two names: the sizes differ by an entry comment's worth at most
-    expect(Math.abs(ast - vm)).toBeLessThan(ast * 0.02)
-    // `tjs-lang/vm` was 2.1 times the AST-only bundle while it carried the transpiler
+    // `tjs-lang/vm` was 2.1 times this size while it carried the transpiler
     expect(vm).toBeLessThan(withParser * 0.8)
   })
 })
