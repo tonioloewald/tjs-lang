@@ -6,7 +6,7 @@ import { describe, it, expect } from 'bun:test'
 import { AgentVM } from './vm'
 import { transpile } from '../lang/index'
 
-const vm = new AgentVM()
+const vm = new AgentVM({}, { coreAtoms: 'all' })
 /**
  * `src` compiled with `let NAME`, then that binding's declaration made a `constSet`: the AST the
  * transpiler emitted before it refused assigning a const at transpile time (#4107). Hand-shaped
@@ -163,7 +163,7 @@ describe('callback bodies elsewhere, and what they must not leak', () => {
 })
 
 describe('guest-built source is admitted before it is transpiled (0.14.0 final re-review 3, M-1)', () => {
-  const vmc = new AgentVM()
+  const vmc = new AgentVM({}, { coreAtoms: 'all' })
   let transpiled = 0
   const code = {
     transpile: (src: string) => {

@@ -210,13 +210,18 @@ const fuelBounded = (ctx: RuntimeContext) =>
 export interface AgentVMOptions {
   /**
    * Which core atoms this VM has (#4897). A host atom of the same name is added either way.
-   *   - `'all'` (the default): every core atom.
-   *   - `'pure'`: only the core atoms that touch no capability and have no effect outside the
-   *     run (none of `EFFECTFUL_CORE_OPS`: no fetch, store, LLM, sub-agents, procedures, code,
-   *     random, console, cache). A host that brings its own IO atoms starts here.
-   *   - a list of core atom names: exactly those. It must include `seq`, which every program
-   *     runs in.
-   * An atom the VM lacks is refused when a step reaches it: `Unknown Atom: <name>`.
+   *   - `'pure'` (the default since 0.15, #5018): only the core atoms that touch no capability
+   *     and have no effect outside the run (none of `EFFECTFUL_CORE_OPS`: no fetch, store, LLM,
+   *     sub-agents, procedures, code, random, console, cache). A host that brings its own IO
+   *     atoms needs nothing more.
+   *   - a list starting from the pure core: `['pure', 'httpFetch', 'storeGet']` is the pure
+   *     core plus the atoms it names. This is how a host grants an IO atom of ours.
+   *   - a list of core atom names without `'pure'`: exactly those. It must include `seq`,
+   *     which every program runs in.
+   *   - `'all'`: every core atom (the default until 0.15).
+   * An atom the VM lacks is refused when a step reaches it: `Unknown Atom: <name>`. Hand
+   * `transpile(source, { atoms: vm.atoms })` the VM's atoms and the call is refused there
+   * instead, with its line.
    */
   coreAtoms?: 'all' | 'pure' | readonly string[]
 }
@@ -224,18 +229,24 @@ export interface AgentVMOptions {
 /** The core atoms an {@link AgentVMOptions.coreAtoms} choice keeps; refuses a bad one where the VM is built. */
 function chooseCoreAtoms(choice: unknown): Record<string, Atom<any, any>> {
   const all = coreAtoms as Record<string, Atom<any, any>>
-  if (choice === undefined || choice === 'all') return all
+  if (choice === 'all') return all
   const effectful = new Set<string>(EFFECTFUL_CORE_OPS)
-  if (choice === 'pure')
-    return Object.fromEntries(
-      Object.entries(all).filter(([op]) => !effectful.has(op))
-    )
+  // The pure core. The choice a host does not make is the safe one (0.15, #5018).
+  const pure: Record<string, Atom<any, any>> = Object.fromEntries(
+    Object.entries(all).filter(([op]) => !effectful.has(op))
+  )
+  if (choice === undefined || choice === 'pure') return pure
   if (!Array.isArray(choice))
     throw new Error(
       `AgentVM: coreAtoms must be 'all', 'pure' or a list of core atom names, got ${typeof choice}`
     )
-  const kept: Record<string, Atom<any, any>> = {}
+  // `'pure'` in a list is the pure core, to which the names beside it are added. It is no
+  // atom's name (held by a test), so a list without it still means exactly what it lists.
+  const kept: Record<string, Atom<any, any>> = choice.includes('pure')
+    ? pure
+    : {}
   for (const op of choice) {
+    if (op === 'pure') continue
     if (
       typeof op !== 'string' ||
       !Object.prototype.hasOwnProperty.call(all, op)

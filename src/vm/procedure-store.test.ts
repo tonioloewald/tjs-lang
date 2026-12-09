@@ -24,7 +24,7 @@ const run = (
   src: string,
   args: Record<string, unknown>,
   capabilities: Record<string, unknown> = {},
-  vm = new AgentVM()
+  vm = new AgentVM({}, { coreAtoms: 'all' })
 ) => vm.run(transpile(src).ast, args, { fuel: 10_000, capabilities })
 
 const STORE = `function f(input: { ast: {} }) {
@@ -66,7 +66,9 @@ describe('without the procedures capability, nothing is stored or resolved', () 
     const procedures = createProcedureStore()
     const stored = await run(STORE, { input: { ast: SUB } }, { procedures })
     await expect(
-      new AgentVM().run((stored.result as any).token, { input: {} })
+      new AgentVM({}, { coreAtoms: 'all' }).run((stored.result as any).token, {
+        input: {},
+      })
     ).rejects.toThrow(/Capability 'procedures' missing/)
   })
   it('the platform repro: five fuel-exhausted runs leave nothing behind', async () => {
@@ -75,7 +77,7 @@ describe('without the procedures capability, nothing is stored or resolved', () 
       return {}
     }`
     for (let i = 0; i < 5; i++) {
-      const r = await new AgentVM().run(
+      const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
         transpile(src).ast,
         { input: { ast: SUB } },
         { fuel: 200, capabilities: {} }
@@ -217,14 +219,14 @@ describe('a token belongs to the store that issued it', () => {
     const token = (
       (await run(STORE, { input: { ast: SUB } }, { procedures })).result as any
     ).token
-    const r = await new AgentVM().run(
+    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
       token,
       { a: 2, b: 3 },
       { capabilities: { procedures } }
     )
     expect(r.result).toEqual({ sum: 5 })
     await expect(
-      new AgentVM().run(
+      new AgentVM({}, { coreAtoms: 'all' }).run(
         token,
         { input: {} },
         { capabilities: { procedures: createProcedureStore() } }
@@ -339,7 +341,7 @@ describe('a stored procedure keeps no state between runs (review B1)', () => {
   const thrice = async (token: string, procedures: ProcedureStore) => {
     const out: unknown[] = []
     for (let i = 0; i < 3; i++) {
-      const r = await new AgentVM().run(
+      const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
         token,
         {},
         { capabilities: { procedures } }
@@ -394,7 +396,7 @@ describe('a stored procedure keeps no state between runs (review B1)', () => {
   })
 
   it('a literal can still be read (hand-built v1 ASTs do)', async () => {
-    const r = await new AgentVM().run(
+    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
       {
         op: 'seq',
         steps: [
@@ -420,7 +422,11 @@ describe('a stored procedure keeps no state between runs (review B1)', () => {
     const token = await store(CTOR, procedures)
     const size = JSON.stringify(await procedures.get(token)).length
     for (let i = 0; i < 20; i++)
-      await new AgentVM().run(token, {}, { capabilities: { procedures } })
+      await new AgentVM({}, { coreAtoms: 'all' }).run(
+        token,
+        {},
+        { capabilities: { procedures } }
+      )
     expect(JSON.stringify(await procedures.get(token)).length).toBe(size)
   })
 

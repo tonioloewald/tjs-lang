@@ -35,7 +35,7 @@ describe('Stored Procedures', () => {
   let vm: AgentVM<object>
 
   beforeEach(() => {
-    vm = new AgentVM()
+    vm = new AgentVM({}, { coreAtoms: 'all' })
     now = 1_000_000
     procedures = createProcedureStore({ clock: { now: () => now } })
   })
@@ -471,7 +471,7 @@ describe('Stored Procedures', () => {
 
     it('stored procedure uses caller context, not storer context', async () => {
       // VM with custom secure atom
-      const vm = new AgentVM({ secureAction })
+      const vm = new AgentVM({ secureAction }, { coreAtoms: 'all' })
 
       // Agent that calls secureAction
       const secureAgent = ajs`
@@ -541,7 +541,7 @@ describe('Stored Procedures', () => {
     })
 
     it('agentRun with token uses caller context', async () => {
-      const vm = new AgentVM({ secureAction })
+      const vm = new AgentVM({ secureAction }, { coreAtoms: 'all' })
 
       // Agent that calls secureAction
       const secureAgent = ajs`
@@ -609,7 +609,7 @@ describe('Stored Procedures', () => {
     it('capability restrictions apply at call time, not store time', async () => {
       let fetchCallCount = 0
 
-      const vm = new AgentVM()
+      const vm = new AgentVM({}, { coreAtoms: 'all' })
 
       // Agent that tries to fetch
       const fetchAgent = ajs`

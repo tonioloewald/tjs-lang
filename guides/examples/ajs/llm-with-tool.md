@@ -124,7 +124,7 @@ import { transpile } from 'tjs-lang/lang'
 import { AgentVM } from 'tjs-lang/vm-ast'
 
 const { ast } = transpile(source) // source: the agent above, as a string
-const run = await new AgentVM().run(
+const run = await new AgentVM({}, { coreAtoms: ['pure', 'llmPredict'] }).run(
   ast,
   { question: 'What is 12.5 * 4 - 7?' },
   { fuel: 500, quotas: { llmPredict: 2 }, capabilities: { llm } }

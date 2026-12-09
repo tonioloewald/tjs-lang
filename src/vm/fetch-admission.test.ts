@@ -14,7 +14,11 @@ import { AgentVM } from './vm'
 import { Eval, SafeFunction } from '../lang/eval'
 
 const run = (src: string, opts: any = {}) =>
-  new AgentVM().run(transpile(src).ast, {}, { fuel: 1000, ...opts })
+  new AgentVM({}, { coreAtoms: 'all' }).run(
+    transpile(src).ast,
+    {},
+    { fuel: 1000, ...opts }
+  )
 
 const fetchSrc = (url: string) =>
   `function f() { const v = httpFetch({ url: ${JSON.stringify(
@@ -143,7 +147,7 @@ describe("M1: the VM never writes to the host's capabilities object", () => {
     const child = transpile(
       "function g() { const v = storeGet({ key: 'k' })\n return { v } }"
     ).ast
-    const r = await new AgentVM().run(
+    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
       transpile(
         "function f(child) { storeSet({ key: 'k', value: 7 })\n const r = agentRun({ agentId: child, input: {} })\n return { r } }"
       ).ast,
@@ -810,10 +814,15 @@ describe('Eval/SafeFunction: a host-only fetchPolicy (re-review 6 M2)', () => {
     }
     const code =
       "return httpFetch({ url: 'https://x.test/', method: 'POST', body: { a: 1 } })"
-    const denied = await Eval({ code, capabilities })
+    const denied = await Eval({
+      coreAtoms: ['pure', 'httpFetch'],
+      code,
+      capabilities,
+    })
     expect(denied.error?.message ?? 'admitted').toMatch(/fetchPolicy\.methods/)
     expect(calls.length).toBe(0)
     const ok = await Eval({
+      coreAtoms: ['pure', 'httpFetch'],
       code,
       capabilities,
       fetchPolicy: { methods: ['POST'] },
@@ -821,6 +830,7 @@ describe('Eval/SafeFunction: a host-only fetchPolicy (re-review 6 M2)', () => {
     expect(ok.error).toBeUndefined()
     expect(calls[0].method).toBe('POST')
     const hidden = await Eval({
+      coreAtoms: ['pure', 'httpFetch'],
       code: 'return typeof fetchPolicy',
       fetchPolicy: { methods: ['POST'] },
     })
@@ -830,6 +840,7 @@ describe('Eval/SafeFunction: a host-only fetchPolicy (re-review 6 M2)', () => {
   it('SafeFunction: fetchPolicy.domains binds a host fetch', async () => {
     const calls: any[] = []
     const fn = await SafeFunction({
+      coreAtoms: ['pure', 'httpFetch'],
       body: "return httpFetch({ url: 'https://b.test/' })",
       capabilities: {
         fetch: async (url: string) => {
@@ -903,6 +914,7 @@ describe('cumulative review B1: a relative URL cannot pass a configured allowlis
   it('Eval fetchPolicy.domains: refused', async () => {
     const { urls, caps } = capture()
     const r = await Eval({
+      coreAtoms: ['pure', 'httpFetch'],
       code: "return httpFetch({ url: '/admin/secrets' })",
       capabilities: caps,
       fetchPolicy: { domains: ['api.example.com'] },
@@ -915,6 +927,7 @@ describe('cumulative review B1: a relative URL cannot pass a configured allowlis
   it('SafeFunction fetchPolicy.domains: refused', async () => {
     const { urls, caps } = capture()
     const fn = await SafeFunction({
+      coreAtoms: ['pure', 'httpFetch'],
       body: "return httpFetch({ url: '/admin/secrets' })",
       capabilities: caps,
       fetchPolicy: { domains: ['api.example.com'] },
@@ -955,6 +968,7 @@ describe('cumulative review 2 B1: admission and forwarding use ONE string', () =
   it('Eval and SafeFunction with fetchPolicy.domains: refused too', async () => {
     const e = capture()
     const r1 = await Eval({
+      coreAtoms: ['pure', 'httpFetch'],
       code: "return httpFetch({ url: '//a.test/x' })",
       capabilities: e.caps,
       fetchPolicy: { domains: ['a.test'] },
@@ -964,6 +978,7 @@ describe('cumulative review 2 B1: admission and forwarding use ONE string', () =
     )
     const f = capture()
     const fn = await SafeFunction({
+      coreAtoms: ['pure', 'httpFetch'],
       body: "return httpFetch({ url: '/\\\\a.test/x' })",
       capabilities: f.caps,
       fetchPolicy: { domains: ['a.test'] },

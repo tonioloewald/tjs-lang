@@ -5,7 +5,7 @@ import { s } from 'tosijs-schema'
 import { ajs } from './transpiler'
 
 describe('Agent99 Runtime (VM)', () => {
-  const vm = new AgentVM()
+  const vm = new AgentVM({}, { coreAtoms: 'all' })
 
   it('should execute a manually constructed AST with ExprNode', async () => {
     // Manually constructing AST with ExprNode for arithmetic
@@ -110,7 +110,7 @@ describe('Agent99 Runtime (VM)', () => {
       { timeoutMs: 10 }
     )
 
-    const vm = new AgentVM({ testSlow: slowAtom })
+    const vm = new AgentVM({ testSlow: slowAtom }, { coreAtoms: 'all' })
 
     const ast = {
       op: 'seq',
@@ -184,7 +184,7 @@ describe('Agent99 Runtime (VM)', () => {
 })
 
 describe('Edge Cases', () => {
-  const vm = new AgentVM()
+  const vm = new AgentVM({}, { coreAtoms: 'all' })
 
   it('should handle division by zero (returns Infinity)', async () => {
     const ast = ajs(`
@@ -284,7 +284,7 @@ describe('Edge Cases', () => {
   })
 
   it('should emit warning when using default in-memory store', async () => {
-    const vm = new AgentVM()
+    const vm = new AgentVM({}, { coreAtoms: 'all' })
     const ast = {
       op: 'seq',
       steps: [
@@ -302,7 +302,7 @@ describe('Edge Cases', () => {
   })
 
   it('should not emit store warning when custom store is provided', async () => {
-    const vm = new AgentVM()
+    const vm = new AgentVM({}, { coreAtoms: 'all' })
     const customStore = new Map<string, any>()
     const ast = {
       op: 'seq',
@@ -330,7 +330,7 @@ describe('Edge Cases', () => {
   })
 
   it('should support console.warn in code', async () => {
-    const vm = new AgentVM()
+    const vm = new AgentVM({}, { coreAtoms: 'all' })
     const ast = {
       op: 'seq',
       steps: [
@@ -347,7 +347,7 @@ describe('Edge Cases', () => {
   })
 
   it('should include console.warn in trace', async () => {
-    const vm = new AgentVM()
+    const vm = new AgentVM({}, { coreAtoms: 'all' })
     const ast = {
       op: 'seq',
       steps: [
@@ -363,7 +363,7 @@ describe('Edge Cases', () => {
   })
 
   it('should support console.log in trace', async () => {
-    const vm = new AgentVM()
+    const vm = new AgentVM({}, { coreAtoms: 'all' })
     const ast = {
       op: 'seq',
       steps: [
@@ -379,7 +379,7 @@ describe('Edge Cases', () => {
   })
 
   it('should support console.error to stop execution', async () => {
-    const vm = new AgentVM()
+    const vm = new AgentVM({}, { coreAtoms: 'all' })
     const ast = {
       op: 'seq',
       steps: [
@@ -396,7 +396,7 @@ describe('Edge Cases', () => {
   })
 
   it('should execute dynamically generated code with runCode', async () => {
-    const vm = new AgentVM()
+    const vm = new AgentVM({}, { coreAtoms: 'all' })
 
     // Code that generates and runs another piece of code
     const ast = ajs(`
@@ -427,7 +427,7 @@ describe('Edge Cases', () => {
   })
 
   it('should share fuel budget between parent and runCode', async () => {
-    const vm = new AgentVM()
+    const vm = new AgentVM({}, { coreAtoms: 'all' })
 
     // Code that runs a loop in dynamic code - should consume shared fuel
     const ast = ajs(`
@@ -458,7 +458,7 @@ describe('Edge Cases', () => {
   })
 
   it('should fail gracefully when code.transpile capability is missing', async () => {
-    const vm = new AgentVM()
+    const vm = new AgentVM({}, { coreAtoms: 'all' })
 
     const ast = ajs(`
       function noCapability() {
@@ -480,7 +480,7 @@ describe('Edge Cases', () => {
   })
 
   it('should transpile code without executing via transpileCode', async () => {
-    const vm = new AgentVM()
+    const vm = new AgentVM({}, { coreAtoms: 'all' })
 
     const ast = ajs(`
       function getAst() {
@@ -509,7 +509,7 @@ describe('Edge Cases', () => {
   })
 
   it('should limit runCode recursion depth', async () => {
-    const vm = new AgentVM()
+    const vm = new AgentVM({}, { coreAtoms: 'all' })
 
     // Code that tries to recursively call runCode
     const ast = ajs(`
@@ -550,7 +550,7 @@ describe('Edge Cases', () => {
       }
     )
 
-    const vm = new AgentVM({ badOutput: badAtom })
+    const vm = new AgentVM({ badOutput: badAtom }, { coreAtoms: 'all' })
 
     const ast = {
       op: 'seq',
@@ -576,7 +576,7 @@ describe('Edge Cases', () => {
       }
     )
 
-    const vm = new AgentVM({ goodOutput: goodAtom })
+    const vm = new AgentVM({ goodOutput: goodAtom }, { coreAtoms: 'all' })
 
     const ast = {
       op: 'seq',

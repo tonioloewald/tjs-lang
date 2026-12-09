@@ -31,10 +31,14 @@ function memoryStore() {
 
 async function fuelFor(src: string, args: Record<string, any>, fuel = 1e6) {
   const store = memoryStore()
-  const r = await new AgentVM().run(transpile(src).ast, args, {
-    fuel,
-    capabilities: { store },
-  })
+  const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
+    transpile(src).ast,
+    args,
+    {
+      fuel,
+      capabilities: { store },
+    }
+  )
   return r
 }
 
@@ -64,7 +68,7 @@ describe('egress is charged by the bytes it moves', () => {
   // each found one more refusal path billed short. A refusal that cannot be caught cannot be
   // looped on. See 'a refusal at the capability boundary ends the run' below.
   it('a walk stopped by membraneMaxBytes ends the run, billed for what it read', async () => {
-    const r = await new AgentVM().run(
+    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
       transpile(`function f(v: [{ i: 0 }]) {
         storeSet({ key: 'k', value: v })
         return { done: true }
@@ -130,7 +134,7 @@ describe('a refused walk is billed whatever refused it (cumulative review 6, B-1
       maxHeapBytes,
       capabilities: { store: memoryStore() },
     })
-    const refused = await new AgentVM().run(
+    const refused = await new AgentVM({}, { coreAtoms: 'all' }).run(
       ast,
       { v: big(20_000) },
       opts(1e7, 1_200_000)
@@ -140,7 +144,7 @@ describe('a refused walk is billed whatever refused it (cumulative review 6, B-1
     expect(refused.error?.message).toMatch(/Heap limit/)
     // with little fuel to spare it keeps its own error and does not overdraw
     const tight = refused.fuelUsed + 5
-    const r = await new AgentVM().run(
+    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
       ast,
       { v: big(20_000) },
       opts(tight, 1_200_000)
@@ -149,7 +153,7 @@ describe('a refused walk is billed whatever refused it (cumulative review 6, B-1
     expect(r.fuelUsed).toBeLessThanOrEqual(tight)
     // billed ONCE: against the same copy accepted, refusing adds the reconcile walk (measured
     // +40), not the copy a second time (+74 when round 32 billed the walk again)
-    const accepted = await new AgentVM().run(
+    const accepted = await new AgentVM({}, { coreAtoms: 'all' }).run(
       ast,
       { v: big(20_000) },
       opts(1e7, 1e8)
@@ -321,7 +325,7 @@ describe('egress copies are transient heap, released when the step ends (review 
       return { k }
     }`
     // one copy fits beside the live value; twenty would not, if they were not released
-    const r = await new AgentVM().run(
+    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
       transpile(LOOP).ast,
       { v: big(10_000), n: 20 },
       {
@@ -345,7 +349,7 @@ describe('every route to a capability goes through it (M-1)', () => {
         return 'ok'
       },
     }
-    const r = await new AgentVM().run(
+    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
       transpile(`function f() {
         let o = { x: 'guest' }
         agentRun({ agentId: 'other', input: { a: o } })
@@ -365,7 +369,7 @@ describe('every route to a capability goes through it (M-1)', () => {
       store.data.set(k, v)
       v.val.x = 'MUTATED_BY_HOST'
     }
-    const r = await new AgentVM().run(
+    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
       {
         op: 'seq',
         steps: [
@@ -391,7 +395,7 @@ describe('every route to a capability goes through it (M-1)', () => {
 
   it('cache: a key that is not a string is refused before the store sees it', async () => {
     const store = memoryStore()
-    const r = await new AgentVM().run(
+    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
       {
         op: 'seq',
         steps: [
@@ -416,7 +420,7 @@ describe('v1 ASTs resolve through egress as before', () => {
   it('a bare-string storeGet key naming a variable still reads that variable', async () => {
     const store = memoryStore()
     store.data.set('real-key', 'found')
-    const r = await new AgentVM().run(
+    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
       {
         op: 'seq',
         steps: [
@@ -441,7 +445,7 @@ describe('cache keys cross the membrane like any other input (cumulative review 
       gets++
       return store.data.get(k)
     }
-    const r = await new AgentVM().run(
+    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
       {
         op: 'seq',
         steps: [
@@ -462,7 +466,7 @@ describe('cache keys cross the membrane like any other input (cumulative review 
 
   it('a result that cannot cross is a failed step, not a silent miss (M-2, decided)', async () => {
     const store = memoryStore()
-    const r = await new AgentVM().run(
+    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
       {
         op: 'seq',
         steps: [

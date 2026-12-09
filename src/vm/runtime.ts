@@ -7555,6 +7555,18 @@ const y = 2
 return { sum: x + y }
 ```
 */
+/**
+ * What a step whose atom this VM does not have is told. A core atom's name is one the VM was
+ * BUILT without (since 0.15 a VM has the pure core unless its host names more, #5018), which is
+ * its host's choice and has a one-line remedy; any other name is simply unknown. One fixed
+ * clause, about how the VM was built: nothing here looks at the program.
+ */
+const unknownAtom = (op: unknown): string =>
+  `Unknown Atom: ${quoted(op)}` +
+  (typeof op === 'string' && own(coreAtoms, op)
+    ? ' (a core atom this VM was built without: name it in coreAtoms)'
+    : '')
+
 export const seq = defineAtom(
   'seq',
   s.object({ steps: s.array(s.any) }),
@@ -7564,7 +7576,7 @@ export const seq = defineAtom(
       if (ctx.output !== undefined) return // Return check
       if (ctx.error) return // Monadic error - skip remaining steps
       const atom = ctx.resolver(astName(step.op, "A step's op"))
-      if (!atom) throw new Error(`Unknown Atom: ${quoted(step.op)}`)
+      if (!atom) throw new Error(unknownAtom(step.op))
       await atom.exec(step, ctx)
     }
   },

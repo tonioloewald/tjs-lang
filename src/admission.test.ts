@@ -95,7 +95,7 @@ const SOURCE_ENTRIES: Record<string, (expr: string) => Promise<unknown>> = {
   },
   'vm.run(source string)': async (e) => {
     try {
-      return await new AgentVM().run(
+      return await new AgentVM({}, { coreAtoms: 'all' }).run(
         `function f() { return { v: ${e} } }`,
         {},
         {
@@ -107,7 +107,7 @@ const SOURCE_ENTRIES: Record<string, (expr: string) => Promise<unknown>> = {
     }
   },
   'runCode (guest-built source)': (e) =>
-    new AgentVM().run(
+    new AgentVM({}, { coreAtoms: 'all' }).run(
       {
         op: 'seq',
         steps: [
@@ -123,7 +123,7 @@ const SOURCE_ENTRIES: Record<string, (expr: string) => Promise<unknown>> = {
       }
     ),
   'transpileCode (guest-built source)': (e) =>
-    new AgentVM().run(
+    new AgentVM({}, { coreAtoms: 'all' }).run(
       {
         op: 'seq',
         steps: [
@@ -235,7 +235,7 @@ describe('a hostile doc comment before the entry function is cheap through every
 describe('the source and argument caps are honoured at the value given', () => {
   const two = 'function f() { return { v: 1 } }\n' + '// x\n'.repeat(400) // ~2KB
   it('vm.run: maxSourceBytes 1024 refuses 2KB; a higher cap admits it; 0 disables', async () => {
-    const vm = new AgentVM()
+    const vm = new AgentVM({}, { coreAtoms: 'all' })
     expect(reasonOf(await vm.run(two, {}, { maxSourceBytes: 1024 }))).toMatch(
       /over the 1024-byte limit/
     )
@@ -274,7 +274,7 @@ describe('the source and argument caps are honoured at the value given', () => {
 
 describe('run-level timeoutMs: 0 means the deadline has passed (re-review 5, M-1)', () => {
   it('…for a compute-only agent too (a zero-delay timer fired after it had finished)', async () => {
-    const r = await new AgentVM().run(
+    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
       transpile(
         'function f() { let s = 0\nlet i = 0\nwhile (i < 50) { s = s + i\ni = i + 1 }\nreturn { s } }'
       ).ast,
@@ -284,7 +284,7 @@ describe('run-level timeoutMs: 0 means the deadline has passed (re-review 5, M-1
     expect(reasonOf(r)).toMatch(/Execution timeout after 0ms/)
   })
   it('a spent deadline is not an unlimited run', async () => {
-    const r = await new AgentVM().run(
+    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
       transpile(
         'function f() { let r = httpFetch({ url: "https://x.test" })\nreturn { r } }'
       ).ast,
@@ -328,13 +328,17 @@ describe('run options that budgets are computed from are refused when they are n
   for (const [label, opts] of BAD)
     it(label, async () => {
       const t = performance.now()
-      const r = await new AgentVM().run(ast, { items }, opts as any)
+      const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
+        ast,
+        { items },
+        opts as any
+      )
       expect(r.error?.message).toMatch(/Invalid run option/)
       expect(performance.now() - t).toBeLessThan(100)
     })
 
   it('a function cost that returns a negative is refused where it is charged', async () => {
-    const r = await new AgentVM().run(
+    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
       transpile('function f() { let a = 1\nreturn { a } }').ast,
       {},
       { fuel: 10, costOverrides: { varSet: () => -1000 } }
@@ -343,7 +347,7 @@ describe('run options that budgets are computed from are refused when they are n
   })
 
   it('timeoutMs: Infinity means NO timer — it used to fire after 1ms', async () => {
-    const r = await new AgentVM().run(
+    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
       transpile('function f() { let a = 1\nreturn { a } }').ast,
       {},
       { fuel: 100, timeoutMs: Infinity }
@@ -437,7 +441,7 @@ describe('an aborted run takes no step and calls no capability (re-review 7, M-2
 
   it('timeoutMs: 0 — the first-step capability is never invoked', async () => {
     const { calls, ast, capabilities } = ioFirst()
-    const r = await new AgentVM().run(
+    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
       ast,
       {},
       { fuel: 100, timeoutMs: 0, capabilities }
@@ -451,7 +455,7 @@ describe('an aborted run takes no step and calls no capability (re-review 7, M-2
     const { calls, ast, capabilities } = ioFirst()
     const ac = new AbortController()
     ac.abort()
-    const r = await new AgentVM().run(
+    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
       ast,
       {},
       { fuel: 100, signal: ac.signal, capabilities }
@@ -464,7 +468,7 @@ describe('an aborted run takes no step and calls no capability (re-review 7, M-2
   it('an already-aborted caller signal stops a compute-only agent too', async () => {
     const ac = new AbortController()
     ac.abort()
-    const r = await new AgentVM().run(
+    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
       transpile(
         'function f() { let s = 0\nlet i = 0\nwhile (i < 50) { s = s + i\ni = i + 1 }\nreturn { s } }'
       ).ast,
@@ -628,7 +632,7 @@ describe('vm.run(source) is deprecated, noted once in the flight recorder', () =
       import { createRuntime } from ${JSON.stringify(SRC + '/lang/runtime.ts')}
       import { transpile } from ${JSON.stringify(SRC + '/lang/index.ts')}
       globalThis.__tjs = createRuntime()
-      const vm = new AgentVM()
+      const vm = new AgentVM({}, { coreAtoms: 'all' })
       await vm.run(transpile('function f() { return { a: 0 } }').ast, {}, { fuel: 50 })
       const before = globalThis.__tjs.records({ source: 'vm' }).length
       const r = await vm.run('function f() { return { a: 1 } }', {}, { fuel: 50 })
@@ -681,13 +685,13 @@ describe('re-review 10: caps that were fail-open or unreachable', () => {
         { op: 'return', value: {} },
       ],
     } as any
-    const admitted = await new AgentVM().run(
+    const admitted = await new AgentVM({}, { coreAtoms: 'all' }).run(
       ast,
       { src },
       { fuel: 10_000, capabilities: { code } }
     )
     expect(reasonOf(admitted)).toBe('')
-    const lowered = await new AgentVM().run(
+    const lowered = await new AgentVM({}, { coreAtoms: 'all' }).run(
       ast,
       { src },
       { fuel: 10_000, maxSourceBytes: 2048, capabilities: { code } }
@@ -732,7 +736,7 @@ describe('re-review 11: the cap is validated in the funnel, and the guest path i
           { op: 'return', value: {} },
         ],
       } as any
-      const r = await new AgentVM().run(
+      const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
         ast,
         { src },
         {
@@ -815,12 +819,12 @@ describe('re-review 12: every budget option is read through the funnel', () => {
         timeoutMs: Infinity,
       }
     )
-    const vm = new AgentVM({ forever })
+    const vm = new AgentVM({ forever }, { coreAtoms: 'all' })
     expect(Number.isFinite(vm.defaultRunTimeout)).toBe(true)
   })
 
   it('a refusal names the bad value (JSON rendered NaN as "null")', async () => {
-    const r = await new AgentVM().run(
+    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
       { op: 'seq', steps: [] } as any,
       {},
       {
@@ -857,7 +861,7 @@ describe('re-review 13: every run option is classified, and quotaUsed is a count
         },
         { effects: 'pure' }
       )
-      const r = await new AgentVM({ ping: counted }).run(
+      const r = await new AgentVM({ ping: counted }, { coreAtoms: 'all' }).run(
         fourPings,
         {},
         {
@@ -869,7 +873,7 @@ describe('re-review 13: every run option is classified, and quotaUsed is a count
       expect(calls.length).toBe(0)
     }
     for (const bad of [[], 'counts', 3] as any[]) {
-      const r = await new AgentVM({ ping }).run(
+      const r = await new AgentVM({ ping }, { coreAtoms: 'all' }).run(
         fourPings,
         {},
         {
@@ -882,7 +886,7 @@ describe('re-review 13: every run option is classified, and quotaUsed is a count
 
   it('a valid shared counter still holds the quota across runs', async () => {
     const quotaUsed = {}
-    const vm = new AgentVM({ ping })
+    const vm = new AgentVM({ ping }, { coreAtoms: 'all' })
     const one = { op: 'seq', steps: [{ op: 'ping' }] } as any
     expect(
       reasonOf(await vm.run(one, {}, { quotas: { ping: 1 }, quotaUsed }))
@@ -897,9 +901,9 @@ describe('re-review 13: every run option is classified, and quotaUsed is a count
     // out of the defaultRunTimeout getter (re-review 13, F-2).
     for (const bad of [NaN, -1, '10'] as any[]) {
       const handBuilt = { ...ping, op: 'handBuilt', timeoutMs: bad }
-      expect(() => new AgentVM({ handBuilt } as any)).toThrow(
-        /Invalid timeoutMs of atom 'handBuilt'/
-      )
+      expect(
+        () => new AgentVM({ handBuilt } as any, { coreAtoms: 'all' })
+      ).toThrow(/Invalid timeoutMs of atom 'handBuilt'/)
     }
   })
 })
@@ -916,7 +920,7 @@ describe('re-review 14: a table is checked over exactly the set its reads resolv
       },
       { effects: 'pure' }
     )
-    return { calls, vm: new AgentVM({ ping }) }
+    return { calls, vm: new AgentVM({ ping }, { coreAtoms: 'all' }) }
   }
   const fivePings = {
     op: 'seq',
@@ -972,7 +976,10 @@ describe('re-review 14: a table is checked over exactly the set its reads resolv
     const bump = defineAtom('bump', s.object({}), undefined, async () => {
       quotas.ping = NaN
     })
-    const vm2 = new AgentVM({ ping: (vm as any).atoms.ping, bump })
+    const vm2 = new AgentVM(
+      { ping: (vm as any).atoms.ping, bump },
+      { coreAtoms: 'all' }
+    )
     const ast = {
       op: 'seq',
       steps: [{ op: 'bump' }, ...fivePings.steps],
@@ -1001,7 +1008,7 @@ describe('re-review 14: a table is checked over exactly the set its reads resolv
       op: 'seq',
       steps: [{ op: 'ping' }, { op: 'corrupt' }, ...fivePings.steps],
     } as any
-    const r = await new AgentVM({ ping, corrupt }).run(
+    const r = await new AgentVM({ ping, corrupt }, { coreAtoms: 'all' }).run(
       ast,
       {},
       {
@@ -1024,7 +1031,7 @@ describe('re-review 14: a table is checked over exactly the set its reads resolv
         cost: 1,
       }
     )
-    const r = await new AgentVM({ toString }).run(
+    const r = await new AgentVM({ toString }, { coreAtoms: 'all' }).run(
       { op: 'seq', steps: [{ op: 'toString' }] } as any,
       {},
       { costOverrides: {}, fuel: 10 }
@@ -1057,7 +1064,7 @@ describe("re-review 14 (pre-empted): a lying shared counter cannot lower this ru
       getOwnPropertyDescriptor: () => undefined, // "never counted"
       set: () => true,
     })
-    const r = await new AgentVM({ ping }).run(
+    const r = await new AgentVM({ ping }, { coreAtoms: 'all' }).run(
       { op: 'seq', steps: [1, 2, 3, 4, 5].map(() => ({ op: 'ping' })) } as any,
       {},
       { quotas: { ping: 2 }, quotaUsed: liar }
@@ -1079,7 +1086,7 @@ describe('re-review 15: the options are read ONCE, and the run reads only what w
       },
       { effects: 'pure' }
     )
-    return { calls, vm: new AgentVM({ ping }) }
+    return { calls, vm: new AgentVM({ ping }, { coreAtoms: 'all' }) }
   }
   const fourPings = {
     op: 'seq',
@@ -1195,7 +1202,7 @@ describe('re-review 15: the options are read ONCE, and the run reads only what w
       { timeoutMs: (() => 20) as any }
     )
     const t = performance.now()
-    const r = await new AgentVM({ slow }).run(
+    const r = await new AgentVM({ slow }, { coreAtoms: 'all' }).run(
       { op: 'seq', steps: [{ op: 'slow' }] } as any,
       {},
       { timeoutMs: 5000 }
@@ -1211,7 +1218,7 @@ describe('re-review 16 follow-ups', () => {
     f.quotas = { ping: 'x' }
     f.fuel = NaN
     for (const bad of [f, null, 3, 'fuel'] as any[]) {
-      const r = await new AgentVM().run(
+      const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
         { op: 'seq', steps: [] } as any,
         {},
         bad
@@ -1223,7 +1230,7 @@ describe('re-review 16 follow-ups', () => {
   it('a cyclic prototype on the options is refused, not looped on', async () => {
     const cyclic: any = new Proxy({}, { getPrototypeOf: () => cyclic })
     const t = performance.now()
-    const r = await new AgentVM().run(
+    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
       { op: 'seq', steps: [] } as any,
       {},
       cyclic
@@ -1259,7 +1266,7 @@ describe('re-review 16 follow-ups', () => {
         return true
       },
     })
-    const r = await new AgentVM({ ping }).run(
+    const r = await new AgentVM({ ping }, { coreAtoms: 'all' }).run(
       { op: 'seq', steps: [{ op: 'ping' }] } as any,
       {},
       { quotas: { ping: 1 }, quotaUsed: flaky }

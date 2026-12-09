@@ -87,7 +87,7 @@ const llm = {
 }
 
 const { ast } = transpile(agentSource)
-const run = await new AgentVM().run(
+const run = await new AgentVM({}, { coreAtoms: ['pure', 'httpFetch', 'llmPredict'] }).run(
   ast,
   { source: 'ai-history' },
   {

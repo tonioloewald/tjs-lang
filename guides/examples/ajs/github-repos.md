@@ -141,7 +141,7 @@ const agentSource = `function repoInfo({ owner = 'tonioloewald', repo = 'tjs-lan
 
 // Transpile on your side: vm-ast runs ASTs only. Passing the VM's atoms lets the
 // transpiler check every atom call against the atom's declared inputs.
-const vm = new AgentVM()
+const vm = new AgentVM({}, { coreAtoms: ['pure', 'httpFetch'] })
 const { ast } = transpile(agentSource, { atoms: vm.atoms })
 const run = await vm.run(
   ast,

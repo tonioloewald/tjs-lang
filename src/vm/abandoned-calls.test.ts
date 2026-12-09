@@ -46,7 +46,7 @@ const runLoop = async (honours: boolean) => {
     },
     { timeoutMs: 20 }
   )
-  const vm = new AgentVM({ hang })
+  const vm = new AgentVM({ hang }, { coreAtoms: 'all' })
   const r = await vm.run(
     transpile(LOOP, { atoms: vm.atoms } as any).ast,
     {},
@@ -84,7 +84,7 @@ describe('a host call that times out', () => {
         )
       },
     }
-    const r = await new AgentVM().run(
+    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
       transpile(`function f() {
   let out = ''
   try { out = llmPredict({ prompt: 'hi' }) } catch (e) { out = e }
@@ -122,7 +122,7 @@ describe('a host call that times out', () => {
         () => new Promise(() => {}),
         { timeoutMs: 60_000 }
       )
-      const vm = new AgentVM({ slow })
+      const vm = new AgentVM({ slow }, { coreAtoms: 'all' })
       const r = await vm.run(
         transpile(`function f() { const x = slow({})\n return { x } }`, {
           atoms: vm.atoms,
@@ -160,7 +160,7 @@ describe('a slow STORE is told to stop too (0.14.5 pre-release review M-A)', () 
   return { got }
 }`
   it('one that honours its signal makes a catchable timeout', async () => {
-    const r = await new AgentVM().run(
+    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
       transpile(src).ast,
       {},
       {
@@ -172,7 +172,7 @@ describe('a slow STORE is told to stop too (0.14.5 pre-release review M-A)', () 
     expect(r.result).toEqual({ got: 'caught' })
   })
   it('one that ignores it ends the run, and says what to do', async () => {
-    const r = await new AgentVM().run(
+    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
       transpile(src).ast,
       {},
       {

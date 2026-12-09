@@ -188,7 +188,7 @@ function safeDivide({ a = 10, b = 0 }) {
   return { quotient }
 }`)
 
-const vm = new AgentVM()
+const vm = new AgentVM({}, { coreAtoms: ['pure', 'httpFetch'] })
 const run = await vm.run(ast, { a: 10, b: 0 }, { fuel: 1000 })
 
 if (run.error) {

@@ -20,7 +20,7 @@
 import { describe, it, expect } from 'bun:test'
 import { AgentVM } from './vm'
 
-const VM = new AgentVM()
+const VM = new AgentVM({}, { coreAtoms: 'all' })
 
 /** An in-memory store, so the cache path is exercised end to end. */
 function makeStore() {

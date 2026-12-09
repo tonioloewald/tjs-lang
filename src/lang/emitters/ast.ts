@@ -3148,6 +3148,26 @@ function checkAtomInputs(
         ctx.filename
       )
   if (POSITIONAL_BUILTINS.has(name)) return
+  // Atoms that include `seq` are a VM's WHOLE set (every VM has it, and a host's own atoms
+  // never do): a core atom they lack is one that VM was built without, and the run would end
+  // at `Unknown Atom`. Said here, with the line and the remedy. Since 0.15 a VM has the pure
+  // core unless its host names more (#5018), so this is the first thing an upgrade meets
+  // (#4947: until then a 'pure' VM's atoms let `httpFetch` through).
+  const given = (ctx.options as any)?.atoms
+  if (
+    given &&
+    Object.hasOwn(given, 'seq') &&
+    !Object.hasOwn(given, name) &&
+    Object.hasOwn(CORE_ATOM_INPUTS, name)
+  )
+    throw new TranspileError(
+      `'${name}' is a core atom this VM does not have. A VM has the pure core unless its host ` +
+        `names more: add it where the VM is built, coreAtoms: ['pure', '${name}'] ` +
+        `(new AgentVM(atoms, { coreAtoms }), or the same option of Eval and SafeFunction).`,
+      getLocation(expr),
+      ctx.source,
+      ctx.filename
+    )
   const found = atomInputs(name, ctx)
   if (!found) return
   const { contract, fromCore } = found

@@ -52,7 +52,7 @@ describe('X-Agent-Depth and CORS', () => {
       })
     }) as any
     try {
-      await new AgentVM().run(
+      await new AgentVM({}, { coreAtoms: 'all' }).run(
         {
           op: 'seq',
           steps: [

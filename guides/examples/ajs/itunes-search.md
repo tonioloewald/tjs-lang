@@ -164,7 +164,7 @@ it, giving the run its fetch allowlist in `context`:
 import { transpile } from 'tjs-lang/lang'
 import { AgentVM } from 'tjs-lang/vm-ast'
 
-const vm = new AgentVM()
+const vm = new AgentVM({}, { coreAtoms: ['pure', 'httpFetch'] })
 const { ast } = transpile(source, { atoms: vm.atoms }) // source: the agent above
 
 const run = await vm.run(

@@ -373,7 +373,7 @@ procedure:
 import { transpile } from 'tjs-lang/lang'
 import { AgentVM, createProcedureStore } from 'tjs-lang/vm-ast'
 
-const vm = new AgentVM()
+const vm = new AgentVM({}, { coreAtoms: ['pure', 'agentRun', 'storeProcedure'] })
 const procedures = createProcedureStore()
 const capabilities = { procedures }
 const double = transpile(`function double({ n: 0 }) { return { n: n * 2 } }`).ast
@@ -476,7 +476,7 @@ has no rollback, because it cannot undo a write it does not own:
 import { transpile } from 'tjs-lang/lang'
 import { AgentVM } from 'tjs-lang/vm-ast'
 
-const vm = new AgentVM()
+const vm = new AgentVM({}, { coreAtoms: ['pure', 'storeSet'] })
 const { ast } = transpile(`
   function transfer({ amount: 0 }) {
     storeSet({ key: 'debited', value: amount })

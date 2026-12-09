@@ -19,7 +19,7 @@ beforeAll(() => {
 afterAll(() => server.stop(true))
 
 const run = (responseType?: string) =>
-  new AgentVM().run(
+  new AgentVM({}, { coreAtoms: 'all' }).run(
     transpile(
       responseType
         ? `function f({ url = '' }) { let r = httpFetch({ url, responseType: '${responseType}' })\n return { kind: typeof r } }`

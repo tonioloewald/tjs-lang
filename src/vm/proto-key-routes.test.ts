@@ -23,10 +23,14 @@ import { s as schema } from 'tosijs-schema'
 const hostile = () => JSON.parse('{"__proto__":{"polluted":true}}')
 
 const run = (src: string, opts: { capabilities?: any; args?: any } = {}) =>
-  new AgentVM().run(transpile(src).ast, opts.args ?? {}, {
-    fuel: 1000,
-    capabilities: opts.capabilities ?? {},
-  })
+  new AgentVM({}, { coreAtoms: 'all' }).run(
+    transpile(src).ast,
+    opts.args ?? {},
+    {
+      fuel: 1000,
+      capabilities: opts.capabilities ?? {},
+    }
+  )
 
 /** What a host that merges the result naively would see. */
 const pollutes = (result: any) =>
@@ -124,7 +128,11 @@ describe('routes through host code and the regex engine', () => {
   )
   const atoms = { parseJson }
   const runWith = (src: string) =>
-    new AgentVM(atoms).run(transpile(src, { atoms }).ast, {}, { fuel: 1000 })
+    new AgentVM(atoms, { coreAtoms: 'all' }).run(
+      transpile(src, { atoms }).ast,
+      {},
+      { fuel: 1000 }
+    )
 
   it("a custom pure atom's return", async () => {
     const r = await runWith(

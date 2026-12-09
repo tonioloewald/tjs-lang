@@ -241,8 +241,8 @@ through `ctx.capabilities` (`fetch`, `store`, `llm`, and whatever else the host 
 `run()`). The client passes browser capabilities, the server passes data-center capabilities,
 and the program cannot tell the difference.
 
-**Atoms are the seam.** `new AgentVM(customAtoms)` adds your atoms to the built-in ones every VM
-has. The contract an agent compiles against is the atom's name and input schema
+**Atoms are the seam.** `new AgentVM(customAtoms)` adds your atoms to the pure core every VM
+has (an IO atom of ours is one the host names, with `coreAtoms`). The contract an agent compiles against is the atom's name and input schema
 (`transpile(source, { atoms: vm.atoms })` checks every call against it); the implementation is
 whatever the VM it runs on supplies. Give each side its own implementation of the same contract,
 and the same AST runs on both.

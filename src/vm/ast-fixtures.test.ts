@@ -49,7 +49,7 @@ describe('v2 fixtures: the emitter writes exactly this, and it means exactly thi
     })
     it(`${f.name}: runs to the recorded result`, async () => {
       // fixtures that read the clock or random source are granted the real ones (#4091)
-      const r = await new AgentVM().run(f.ast, f.args, {
+      const r = await new AgentVM({}, { coreAtoms: 'all' }).run(f.ast, f.args, {
         capabilities: GRANTED,
       })
       expect(r.error ? { error: r.error.message } : r.result).toEqual(f.result)
@@ -88,7 +88,7 @@ describe('v1 fixtures: stored v1 ASTs keep their meaning', () => {
     it(`${f.name}`, async () => {
       expect(astVersionOf(f.ast)).toBe(1)
       // fixtures that read the clock or random source are granted the real ones (#4091)
-      const r = await new AgentVM().run(f.ast, f.args, {
+      const r = await new AgentVM({}, { coreAtoms: 'all' }).run(f.ast, f.args, {
         capabilities: GRANTED,
       })
       expect(r.error ? { error: r.error.message } : r.result).toEqual(f.result)

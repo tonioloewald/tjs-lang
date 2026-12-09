@@ -701,7 +701,7 @@ Both routes, with one worker and one caller:
 import { transpile } from 'tjs-lang/lang'
 import { AgentVM } from 'tjs-lang/vm-ast'
 
-const vm = new AgentVM()
+const vm = new AgentVM({}, { coreAtoms: ['pure', 'llmPredict', 'agentRun', 'storeProcedure'] })
 const compile = (source) => transpile(source, { atoms: vm.atoms }).ast
 
 // The worker: one model call per document.
@@ -902,7 +902,7 @@ const source = `function cached({ key = 'greeting' }) {
   return { value: 'hello', cached: false }
 }`
 
-const vm = new AgentVM()
+const vm = new AgentVM({}, { coreAtoms: ['pure', 'storeGet', 'storeSet'] })
 const { ast } = transpile(source, { atoms: vm.atoms })
 const data = new Map([['greeting', 'hi']])
 const store = {

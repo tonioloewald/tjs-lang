@@ -41,7 +41,7 @@ describe('Use Case: Orchestrator', () => {
 
     // 3. Create VM
     // Ensure atom key matches op code for resolution
-    const vm = new AgentVM({ sleep: sleepAtom })
+    const vm = new AgentVM({ sleep: sleepAtom }, { coreAtoms: 'all' })
 
     // 4. Build Orchestrator Logic
     // Input: { items: string[] }

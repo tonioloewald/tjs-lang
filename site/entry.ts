@@ -100,7 +100,13 @@ const ALLOWED_FETCH_DOMAINS = [
   'api.open-meteo.com',
 ]
 
-const vm = new AgentVM()
+// The atoms the AJS examples call, and no others (a VM has the pure core unless its host names
+// more, 0.15). `llmPredict` is here so that an example which calls a model compiles and is told
+// there is none (NEEDS_LLM); `storeSet` because the chat example keeps its history.
+const vm = new AgentVM(
+  {},
+  { coreAtoms: ['pure', 'httpFetch', 'llmPredict', 'storeSet'] }
+)
 
 const NEEDS_LLM =
   'This example needs an LLM, which the static site does not provide. ' +

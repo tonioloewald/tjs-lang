@@ -226,7 +226,7 @@ const agent = ajs`
   }
 `
 
-const vm = new AgentVM()
+const vm = new AgentVM({}, { coreAtoms: ['pure', 'httpFetch'] })
 const result = await vm.run(agent, { url: 'https://api.example.com' })
 ```
 

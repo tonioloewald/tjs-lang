@@ -267,7 +267,7 @@ describe('the method table bounds what every guest-callable method allocates', (
 
 describe('I1: nothing allocates before it is charged (through transpile())', () => {
   const tiny = (src: string, opts: Record<string, unknown>) =>
-    new AgentVM().run(transpile(src).ast, {}, opts)
+    new AgentVM({}, { coreAtoms: 'all' }).run(transpile(src).ast, {}, opts)
   const FAIL_FAST = { fuel: 10, maxHeapBytes: 1_000_000 }
 
   const rows: Array<[string, string]> = [
@@ -306,7 +306,7 @@ describe('I1: nothing allocates before it is charged (through transpile())', () 
   it('concatenation is refused AT the concatenation, before the string exists', async () => {
     // V8 builds concatenations as ropes, so the host's memory cannot show this; attribution can.
     // Gated, the refusal names `expr.concat`; ungated, it surfaced later, at the bind.
-    const r = await new AgentVM().run(
+    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
       transpile(
         `function f({ s }) { let t = s + s + s + s; return { n: t.length } }`
       ).ast,
@@ -322,7 +322,7 @@ describe('I1: nothing allocates before it is charged (through transpile())', () 
     // charged by its tree before JSON.stringify runs. (0.14.4's JSON round trip charged the
     // parse a byte a character, and built about ten times that first.)
     const before = process.memoryUsage().rss
-    const r = await new AgentVM().run(
+    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
       transpile(`function f() {
   let d = [1]
   let i = 0
@@ -503,7 +503,10 @@ describe('I1 through the v1 data atoms (thin wrappers over the same gate)', () =
   const lit = (value: unknown) => ({ $expr: 'literal', value })
   const v1 = (steps: any[]) => ({ op: 'seq', steps })
   const run = (ast: any, args: any = {}) =>
-    new AgentVM().run(ast, args, { fuel: 1_000_000, maxHeapBytes: 1_000_000 })
+    new AgentVM({}, { coreAtoms: 'all' }).run(ast, args, {
+      fuel: 1_000_000,
+      maxHeapBytes: 1_000_000,
+    })
   const TRIPPED = /Out of Fuel|Heap limit exceeded/
 
   it("split('') of a long string", async () => {
@@ -536,7 +539,7 @@ describe('I1 through the v1 data atoms (thin wrappers over the same gate)', () =
     // ~300MB (one-byte characters) from a 1MB-character argument. Counting only the first occurrence let the string be BUILT
     // (and refused only at the bind, after the host had paid for it) — so this measures the host.
     const before = process.memoryUsage().rss
-    const r = await new AgentVM().run(
+    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
       v1([
         {
           op: 'template',
@@ -554,7 +557,7 @@ describe('I1 through the v1 data atoms (thin wrappers over the same gate)', () =
   })
 
   it("template: placeholders read the template's OWN vars", async () => {
-    const r = await new AgentVM().run(
+    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
       v1([
         {
           op: 'template',
@@ -573,7 +576,8 @@ describe('I1 through the v1 data atoms (thin wrappers over the same gate)', () =
 
 describe('I3: what a loop holds while guest steps run is measured (through transpile())', () => {
   const CAP = { maxHeapBytes: 1_000_000, fuel: 50_000_000 }
-  const run = (src: string) => new AgentVM().run(transpile(src).ast, {}, CAP)
+  const run = (src: string) =>
+    new AgentVM({}, { coreAtoms: 'all' }).run(transpile(src).ast, {}, CAP)
   const TRIPPED = /Heap limit exceeded|Out of Fuel/
 
   it('a recursive map over fresh arrays: every level is held at once', async () => {
@@ -645,7 +649,7 @@ describe('I3: what a loop holds while guest steps run is measured (through trans
 
 describe('round 2 (docs/reviews/0.14.0-rc.2-rereview-6.md), through transpile()', () => {
   const run = (src: string, opts: Record<string, unknown> = {}, args = {}) =>
-    new AgentVM().run(transpile(src).ast, args, {
+    new AgentVM({}, { coreAtoms: 'all' }).run(transpile(src).ast, args, {
       fuel: 5_000_000,
       maxHeapBytes: 1_000_000,
       ...opts,
@@ -762,9 +766,12 @@ describe('round 2 (docs/reviews/0.14.0-rc.2-rereview-6.md), through transpile()'
         `function f({ s }) { return { t: s.replace(/b+/g, '-') } }`
       )
       expect(JSON.stringify(ast)).toContain('"$expr":"regex"')
-      const r = await new AgentVM().run(JSON.parse(JSON.stringify(ast)), {
-        s: 'abbcbd',
-      })
+      const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
+        JSON.parse(JSON.stringify(ast)),
+        {
+          s: 'abbcbd',
+        }
+      )
       expect(r.result).toEqual({ t: 'a-c-d' })
     })
   })
@@ -839,7 +846,7 @@ describe('round 2 (docs/reviews/0.14.0-rc.2-rereview-6.md), through transpile()'
       ],
     ] as const)
       it(name, async () => {
-        const r = await new AgentVM().run(
+        const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
           transpile(`function f({ s }) { ${body} }`).ast,
           name.startsWith('split') ? small : big,
           { fuel: 5_000_000, maxHeapBytes: 1_000_000 }
@@ -861,14 +868,14 @@ describe('round 2 (docs/reviews/0.14.0-rc.2-rereview-6.md), through transpile()'
   it('a template fits or not regardless of WHERE the big value sits (M4)', async () => {
     const cap = { fuel: 5_000_000, maxHeapBytes: 1_000_000 }
     const args = { big: 'b'.repeat(150_000) }
-    const first = await new AgentVM().run(
+    const first = await new AgentVM({}, { coreAtoms: 'all' }).run(
       transpile(
         'function f({ big }) { let t = `${big}a${1}b${2}c`; return { n: t.length } }'
       ).ast,
       args,
       cap
     )
-    const last = await new AgentVM().run(
+    const last = await new AgentVM({}, { coreAtoms: 'all' }).run(
       transpile(
         'function f({ big }) { let t = `a${1}b${2}c${big}`; return { n: t.length } }'
       ).ast,
@@ -882,7 +889,7 @@ describe('round 2 (docs/reviews/0.14.0-rc.2-rereview-6.md), through transpile()'
 
 describe('round 3 (docs/reviews/0.14.0-rc.2-rereview-7.md): one view of every operand', () => {
   const run = (src: string, opts: Record<string, unknown> = {}, args = {}) =>
-    new AgentVM().run(transpile(src).ast, args, {
+    new AgentVM({}, { coreAtoms: 'all' }).run(transpile(src).ast, args, {
       fuel: 5_000_000,
       maxHeapBytes: 1_000_000,
       ...opts,
@@ -982,7 +989,7 @@ describe('round 3 (docs/reviews/0.14.0-rc.2-rereview-7.md): one view of every op
     // nothing in the guest); the v1 ATOM stringified its input into the run's warnings
     const { ast } = transpile(`function f() { ${dag}; return { ok: true } }`)
     const steps = (ast as any).steps.slice(0, -1)
-    const r = await new AgentVM().run(
+    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
       {
         op: 'seq',
         $ajs: 2,
@@ -1073,7 +1080,7 @@ describe('round 4: the regex engine and the methods over it are metered by const
         let r: any
         for (let k = 0; k < 3; k++) {
           const t = performance.now()
-          r = await new AgentVM().run(
+          r = await new AgentVM({}, { coreAtoms: 'all' }).run(
             transpile(`function f() { ${body}; return { ok: true } }`).ast,
             {},
             { fuel, timeoutMs: 600_000 }
@@ -1097,7 +1104,7 @@ describe('round 5: every resource a regex uses is charged (rc.2 ninth re-review)
   // and counted wherever it is held) and of the input it runs on (charged per match).
   const nested = '(?:'.repeat(15) + 'a' + ')?'.repeat(15)
   const hold = (re: string) =>
-    new AgentVM().run(
+    new AgentVM({}, { coreAtoms: 'all' }).run(
       transpile(
         `function f() { let rs = []\n let i = 0\n while (i < 1000) { rs.push(${re})\n i = i + 1 }\n return { n: rs.length } }`
       ).ast,
@@ -1121,7 +1128,7 @@ describe('round 5: every resource a regex uses is charged (rc.2 ninth re-review)
   it('B1/I1: a regex is charged for its program where it is created, even if never held', async () => {
     // ~1.1MB of program, created and dropped without running: no match charges it and the heap
     // walk never sees it, so only the charge at creation can refuse it under a 256KB ceiling
-    const r = await new AgentVM().run(
+    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
       transpile(`function f() { return { n: [/a{10000}/].length } }`).ast,
       {},
       { fuel: 100_000, maxHeapBytes: 256 * 1024 }
@@ -1172,7 +1179,7 @@ describe('round 5: every resource a regex uses is charged (rc.2 ninth re-review)
 describe('round 7: a guest string pattern of class escapes (rc.2 eleventh re-review M1)', () => {
   it('stays inside the default heap ceiling (it grew RSS by ~600MB)', async () => {
     const before = process.memoryUsage().rss
-    const r = await new AgentVM().run(
+    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
       transpile(`function f(p: '') { return { m: 'x'.match(p) } }`).ast,
       { p: '[' + '\\S'.repeat(450_000) + ']' },
       { fuel: 1_000_000, argsMaxBytes: 4 * 1024 * 1024, timeoutMs: 600_000 }

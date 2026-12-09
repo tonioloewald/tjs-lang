@@ -119,7 +119,7 @@ describe('depth is bounded at the result and trace doors (re-review 7, m8)', () 
   // Building the chain is ~1.7 s locally (each bind re-measures it, quadratic and charged: 15 to
   // 25 µs a fuel from 1,500 to 24,000 levels), past bun's 5 s default on GitHub's runner.
   it('a 12,001-level result is refused, not handed to a serializer that overflows', async () => {
-    const r = await new AgentVM().run(
+    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
       ast(`function f() {
   let a = []
   let i = 0
@@ -151,7 +151,7 @@ describe('on failure the result IS the error (re-review 7, B2)', () => {
       const program = ast(src)
       const wrong: string[] = []
       for (let heap = 4096; heap <= 81_920; heap += 256) {
-        const r = await new AgentVM().run(
+        const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
           program,
           {},
           { fuel: 1e5, trace: true, maxHeapBytes: heap }
@@ -178,7 +178,7 @@ describe('fill and copyWithin charge every string they place (re-review 7, M2)',
       it(`${name}${
         trace ? ', traced' : ''
       }: 256 copies of a 1M-character string are refused at fuel 1,000`, async () => {
-        const r = await new AgentVM().run(
+        const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
           ast(`function f() {
   const s = 'x'.repeat(1000000)
   const a = Array.from({ length: 256 })
@@ -197,7 +197,7 @@ describe('fill and copyWithin charge every string they place (re-review 7, M2)',
 describe('each door rule, isolated (re-review 7, M3)', () => {
   it('E1: the egress budget refuses what sharing adds past membraneMaxBytes, at fuel 1e6', async () => {
     const { got, store } = spyStore()
-    const r = await new AgentVM().run(
+    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
       ast(`function f() {${DAG(20)}
   storeSet({ key: 'k', value: d })
   return { ok: 1 }
@@ -221,12 +221,12 @@ describe('each door rule, isolated (re-review 7, M3)', () => {
       membraneMaxBytes: 1e9,
       capabilities: { store },
     })
-    const shared = await new AgentVM().run(
+    const shared = await new AgentVM({}, { coreAtoms: 'all' }).run(
       program('d'),
       {},
       opts(spyStore().store)
     )
-    const plain = await new AgentVM().run(
+    const plain = await new AgentVM({}, { coreAtoms: 'all' }).run(
       program("'x'"),
       {},
       opts(spyStore().store)
@@ -242,7 +242,7 @@ describe('each door rule, isolated (re-review 7, M3)', () => {
   })
 
   it('R2 (result): with fuel and heap Infinity, the longest host string still bounds it', async () => {
-    const r = await new AgentVM().run(
+    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
       ast(`function f() {${DAG(27)}
   return { d }
 }`),
@@ -256,7 +256,7 @@ describe('each door rule, isolated (re-review 7, M3)', () => {
   })
 
   it('R2 (trace): the same bound cuts the trace', async () => {
-    const r = await new AgentVM().run(
+    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
       ast(`function f() {${DAG(27)}
   const w = d
   return { ok: 1 }
@@ -275,7 +275,7 @@ describe('each door rule, isolated (re-review 7, M3)', () => {
   })
 
   it('the trace is measured as ONE value: one reference per event is billed past the free part', async () => {
-    const r = await new AgentVM().run(
+    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
       ast(`function f() {
   const v = { s: 'q'.repeat(200000) }
   let i = 0
@@ -294,7 +294,7 @@ describe('each door rule, isolated (re-review 7, M3)', () => {
 
   it('m1: with fuel and membraneMaxBytes both Infinity, egress is still bounded', async () => {
     const { got, store } = spyStore()
-    const r = await new AgentVM().run(
+    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
       ast(`function f() {${DAG(60)}
   storeSet({ key: 'k', value: d })
   return { ok: 1 }
@@ -317,7 +317,7 @@ describe('what the egress rule counts, and what the docs say (re-review 7, m2, m
   it('a value that shares nothing is held to its copy, not its JSON size', async () => {
     const { got, store } = spyStore()
     // 300,000 control characters: a 600 KB copy, 3.6 MB as JSON writes it
-    const r = await new AgentVM().run(
+    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
       ast(`function f() {
   const s = String.fromCharCode(1).repeat(300000)
   storeSet({ key: 'k', value: { s } })
@@ -358,13 +358,21 @@ describe('maxDepth: how deep a value may nest at every door (owner, 2026-12-08: 
 }`
   // the result { a } adds one level to a's n
   it('a result at exactly the default bound is returned; one level more is refused', async () => {
-    const at = await new AgentVM().run(ast(nested(1999)), {}, { fuel: 1e6 })
+    const at = await new AgentVM({}, { coreAtoms: 'all' }).run(
+      ast(nested(1999)),
+      {},
+      { fuel: 1e6 }
+    )
     expect(at.error?.message).toBeUndefined()
-    const over = await new AgentVM().run(ast(nested(2000)), {}, { fuel: 1e6 })
+    const over = await new AgentVM({}, { coreAtoms: 'all' }).run(
+      ast(nested(2000)),
+      {},
+      { fuel: 1e6 }
+    )
     expect(String(over.error?.message)).toMatch(/nests deeper/)
   })
   it('a host may raise it, or lower it', async () => {
-    const raised = await new AgentVM().run(
+    const raised = await new AgentVM({}, { coreAtoms: 'all' }).run(
       ast(nested(2500)),
       {},
       {
@@ -373,7 +381,7 @@ describe('maxDepth: how deep a value may nest at every door (owner, 2026-12-08: 
       }
     )
     expect(raised.error?.message).toBeUndefined()
-    const lowered = await new AgentVM().run(
+    const lowered = await new AgentVM({}, { coreAtoms: 'all' }).run(
       ast(nested(20)),
       {},
       {
@@ -385,7 +393,7 @@ describe('maxDepth: how deep a value may nest at every door (owner, 2026-12-08: 
   })
   it('the same bound holds going out to a capability and coming back in', async () => {
     const { got, store } = spyStore()
-    const out = await new AgentVM().run(
+    const out = await new AgentVM({}, { coreAtoms: 'all' }).run(
       ast(`function f() {
   let a = []
   let i = 0
@@ -400,7 +408,7 @@ describe('maxDepth: how deep a value may nest at every door (owner, 2026-12-08: 
     expect(got).toEqual([])
     let deep: unknown = 1
     for (let i = 0; i < 30; i++) deep = [deep]
-    const back = await new AgentVM().run(
+    const back = await new AgentVM({}, { coreAtoms: 'all' }).run(
       ast(`function f() {
   try { const v = storeGet({ key: 'k' }) } catch (e) { return { caught: true } }
   return { caught: false }
@@ -417,12 +425,16 @@ describe('maxDepth: how deep a value may nest at every door (owner, 2026-12-08: 
   it('the run arguments, the trace, and a capability return exactly at the bound and one past it', async () => {
     let deep: unknown = 1
     for (let i = 0; i < 11; i++) deep = [deep] // 11 levels
-    const args = await new AgentVM().run(ast(nested(2)), { d: deep } as any, {
-      fuel: 1e5,
-      maxDepth: 10,
-    })
+    const args = await new AgentVM({}, { coreAtoms: 'all' }).run(
+      ast(nested(2)),
+      { d: deep } as any,
+      {
+        fuel: 1e5,
+        maxDepth: 10,
+      }
+    )
     expect(String(args.error?.message)).toMatch(/depth/)
-    const traced = await new AgentVM().run(
+    const traced = await new AgentVM({}, { coreAtoms: 'all' }).run(
       ast(`function f() {
   let a = []
   let i = 1
@@ -444,7 +456,7 @@ describe('maxDepth: how deep a value may nest at every door (owner, 2026-12-08: 
     }
     const back = async (n: number) =>
       (
-        await new AgentVM().run(
+        await new AgentVM({}, { coreAtoms: 'all' }).run(
           ast(`function f() {
   try { const v = storeGet({ key: 'k' }) } catch (e) { return { refused: true } }
   return { refused: false }
@@ -478,7 +490,7 @@ describe('maxDepth: how deep a value may nest at every door (owner, 2026-12-08: 
   })
   it('an invalid maxDepth is refused before the run', async () => {
     for (const maxDepth of [-1, 'x', NaN, 0, 1.5]) {
-      const r = await new AgentVM().run(
+      const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
         ast(nested(2)),
         {},
         {
@@ -499,7 +511,7 @@ describe('maxDepth: how deep a value may nest at every door (owner, 2026-12-08: 
     const script = `
       const { transpile } = await import(${JSON.stringify(lang)})
       const { AgentVM } = await import(${JSON.stringify(dist)})
-      const run = (n) => new AgentVM().run(transpile(${JSON.stringify(
+      const run = (n) => new AgentVM({}, { coreAtoms: 'all' }).run(transpile(${JSON.stringify(
         nested(0)
       )}.replace('i < 0', 'i < ' + n)).ast, {}, { fuel: 1e6 })
       const at = await run(1999)

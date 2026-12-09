@@ -9,6 +9,66 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+> **0.15.0 in progress: fewer hatches by default.** Breaking changes are towards the safe
+> configuration being the one you get without asking. Read **Upgrading from 0.14.5** first.
+
+### Upgrading from 0.14.5
+
+- **A VM built with no options has the pure core.** Name the IO atoms of ours your agents call,
+  or take them all:
+
+  ```js
+  // 0.14.5: every core atom
+  const vm = new AgentVM()
+
+  // 0.15: the pure core, plus what you name
+  const vm = new AgentVM({}, { coreAtoms: ['pure', 'httpFetch', 'storeGet'] })
+  // or, as before
+  const vm = new AgentVM({}, { coreAtoms: 'all' })
+  ```
+
+  Your own atoms need nothing: `new AgentVM({ myAtom })` is the pure core plus `myAtom`. A VM
+  that already says `coreAtoms: 'pure'` or lists its atoms is unchanged.
+
+- **`Eval` and `SafeFunction` take the same option.** Code that calls `httpFetch` or
+  `llmPredict` needs the atom as well as the capability:
+
+  ```js
+  await Eval({
+    code: "return httpFetch({ url: 'https://api.example.com/x' })",
+    capabilities: { fetch },
+    coreAtoms: ['pure', 'httpFetch'], // new in 0.15
+  })
+  ```
+
+  With no `coreAtoms` they have the pure core, `random` and `uuid`.
+
+- **What you will see if you miss one.** At run time: `Unknown Atom: httpFetch (a core atom this
+  VM was built without: name it in coreAtoms)`. When the transpiler has the VM's atoms
+  (`createAgent`, `Eval`, `SafeFunction`, or `transpile(source, { atoms: vm.atoms })`), the
+  call is refused when the agent is compiled, with its line and the list to write.
+
+### Changed (BREAKING)
+
+- **`new AgentVM()` has the pure core, not every core atom** (#5018). 21 of the 54 core atoms
+  reach a capability or have an effect outside the run (`EFFECTFUL_CORE_OPS`: fetch, store,
+  LLM, sub-agents, procedures, code, `random`, `uuid`, console, `cache`, `memoize`,
+  `xmlParse`). They are now on a VM only when its host names them. About a third of what the
+  0.14.5 security review found was in atoms like these, and a host that had not asked for them
+  could not have been reached through them.
+- **`coreAtoms` takes `'pure'` inside a list**: `['pure', 'httpFetch']` is the pure core plus
+  `httpFetch`. A list without `'pure'` still means exactly the atoms it names.
+- **`Eval` and `SafeFunction` take `coreAtoms`**, defaulting to the pure core plus `random` and
+  `uuid` (`EVAL_CORE_ATOMS`), the two atoms that read the random source they grant by default.
+
+### Fixed
+
+- **`transpile(source, { atoms: vm.atoms })` refuses a core atom the VM lacks** (#4947). A VM's
+  atoms are a whole set (they include `seq`), so a core atom missing from them is one the VM
+  was built without. It was checked as the core atom and accepted, and the run ended at
+  `Unknown Atom`. A host's own atoms passed alone (`{ atoms: { myAtom } }`) say nothing about
+  the core, as before.
+
 ## [0.14.5] — 2026-12-07
 
 > **A security release.** A six-lens review after 0.14.4 (retention, budgets, the capability

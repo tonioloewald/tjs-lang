@@ -3,7 +3,7 @@ import { AgentVM } from '../index'
 
 describe('Cost Overrides', () => {
   it('should use default costs when no overrides provided', async () => {
-    const vm = new AgentVM()
+    const vm = new AgentVM({}, { coreAtoms: 'all' })
 
     const ast = vm.Agent.varSet({ key: 'x', value: 1 })
       .varSet({ key: 'y', value: 2 })
@@ -18,7 +18,7 @@ describe('Cost Overrides', () => {
   })
 
   it('should apply static cost overrides', async () => {
-    const vm = new AgentVM()
+    const vm = new AgentVM({}, { coreAtoms: 'all' })
 
     const ast = vm.Agent.varSet({ key: 'x', value: 1 })
       .varSet({ key: 'y', value: 2 })
@@ -41,7 +41,7 @@ describe('Cost Overrides', () => {
   })
 
   it('should apply dynamic cost overrides', async () => {
-    const vm = new AgentVM()
+    const vm = new AgentVM({}, { coreAtoms: 'all' })
 
     const ast = vm.Agent.varSet({ key: 'small', value: 'hi' })
       .varSet({ key: 'large', value: 'hello world this is a long string' })
@@ -72,7 +72,7 @@ describe('Cost Overrides', () => {
   })
 
   it('should cause early fuel exhaustion with high cost overrides', async () => {
-    const vm = new AgentVM()
+    const vm = new AgentVM({}, { coreAtoms: 'all' })
 
     const ast = vm.Agent.httpFetch({ url: 'https://example.com' })
       .as('response')
@@ -98,7 +98,7 @@ describe('Cost Overrides', () => {
   })
 
   it('should allow making expensive atoms cheap', async () => {
-    const vm = new AgentVM()
+    const vm = new AgentVM({}, { coreAtoms: 'all' })
 
     const ast = vm.Agent.httpFetch({ url: 'https://example.com' })
       .as('response')
@@ -125,7 +125,7 @@ describe('Cost Overrides', () => {
   })
 
   it('should only override specified atoms', async () => {
-    const vm = new AgentVM()
+    const vm = new AgentVM({}, { coreAtoms: 'all' })
 
     const ast = vm.Agent.varSet({ key: 'x', value: 1 })
       .storeGet({ key: 'test' })

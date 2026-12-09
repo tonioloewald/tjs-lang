@@ -104,7 +104,7 @@ function summarize({ notes = ['buy milk'], style = 'terse' }): { summary: '', co
 // A bad program throws here (see below); catch it where you accept submissions.
 const { ast } = transpile(source, { maxSourceBytes: 64 * 1024 })
 
-const vm = new AgentVM()
+const vm = new AgentVM({}, { coreAtoms: ['pure', 'llmPredict'] })
 const { result, error, fuelUsed } = await vm.run(
   ast,
   { notes: ['ship the release', 'write the docs'] },

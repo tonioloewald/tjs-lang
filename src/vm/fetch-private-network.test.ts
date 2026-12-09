@@ -34,7 +34,7 @@ const AGENT = transpile(`function f({ url = '' }) {
 }`).ast
 
 const run = (context: Record<string, unknown>, capabilities = {}) =>
-  new AgentVM().run(
+  new AgentVM({}, { coreAtoms: 'all' }).run(
     AGENT,
     { url: `http://${host}/` },
     { fuel: 500, context, capabilities }
@@ -82,9 +82,14 @@ describe('the private network needs its own opt-in', () => {
 
   it("Eval's fetchPolicy.privateNetwork carries the opt-in", async () => {
     const code = `return httpFetch({ url: 'http://${host}/' })`
-    const closed = await Eval({ code, fetchPolicy: { domains: [host] } })
+    const closed = await Eval({
+      coreAtoms: ['pure', 'httpFetch'],
+      code,
+      fetchPolicy: { domains: [host] },
+    })
     expect(String(closed.error?.message)).toMatch(/allowPrivateNetwork/)
     const open = await Eval({
+      coreAtoms: ['pure', 'httpFetch'],
       code,
       fetchPolicy: { domains: [host], privateNetwork: true },
     })

@@ -16,7 +16,7 @@ import { defineAtom } from './runtime'
 
 const CAP = { maxHeapBytes: 1_000_000, fuel: 5_000_000 }
 const run = (src: string, opts: Record<string, unknown> = CAP) =>
-  new AgentVM().run(transpile(src).ast, {}, opts)
+  new AgentVM({}, { coreAtoms: 'all' }).run(transpile(src).ast, {}, opts)
 
 describe('no escape: bytes still reachable are still counted', () => {
   it('rows built in a loop body and pushed onto an outer array (B1)', async () => {
@@ -122,7 +122,7 @@ describe('memo caches are measured roots', () => {
   }
 
   it('in a sub-agent (agentRun)', async () => {
-    const r = await new AgentVM().run(
+    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
       {
         // v1: the sub-agent's AST is passed as data in a literal, which a v1 AST copies (a v2
         // AST refuses an object held as data since 0.14.4)
@@ -215,7 +215,7 @@ describe('the measurement sees every live scope, and only live ones', () => {
       count({})
       return { ok: true }
     }`)
-    const r = await new AgentVM({ count }).run(
+    const r = await new AgentVM({ count }, { coreAtoms: 'all' }).run(
       ast,
       { sub: failing },
       { capabilities: { code } }
@@ -260,10 +260,13 @@ describe('the measurement sees every live scope, and only live ones', () => {
       rootsAfter({})
       return { t, h }
     }`)
-    const vm = new AgentVM({
-      rootsBefore: probe(setBefore),
-      rootsAfter: probe(setAfter),
-    })
+    const vm = new AgentVM(
+      {
+        rootsBefore: probe(setBefore),
+        rootsAfter: probe(setAfter),
+      },
+      { coreAtoms: 'all' }
+    )
     const r = await vm.run(ast, {}, { capabilities: { code } })
     expect(r.error).toBeUndefined()
     expect(before).toBeGreaterThan(0)
@@ -280,7 +283,7 @@ describe('rebinding an already-measured value is O(1) (rc.2 cumulative review M1
   it('an alias per loop iteration scales linearly in fuel', async () => {
     const fuel = async (n: number) =>
       (
-        await new AgentVM().run(
+        await new AgentVM({}, { coreAtoms: 'all' }).run(
           program(n),
           {},
           { fuel: 1e7, timeoutMs: 600_000 }
@@ -294,7 +297,7 @@ describe('rebinding an already-measured value is O(1) (rc.2 cumulative review M1
 
   it('aliases do not let a run hold more than the ceiling', async () => {
     // many DISTINCT 100KB strings, each bound then aliased: the ceiling still binds
-    const r = await new AgentVM().run(
+    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
       transpile(
         `function f() { let keep = []\n let i = 0\n while (i < 200) { let s = { v: 'x'.repeat(50000) + i }\n let alias = s\n keep.push(alias)\n i = i + 1 }\n return { n: keep.length } }`
       ).ast,
@@ -312,7 +315,7 @@ describe('a reconcile forgets which values were measured (cumulative review 2)',
     // the reset in `reconcileHeap`, the value fast path charged one pointer, and m1 + m2 fit under
     // the cap on top of a 400KB value the estimate no longer held: the run returned normally while
     // holding ~1.2MB under a 1MB ceiling.
-    const r = await new AgentVM().run(
+    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
       transpile(
         `function f() { let arr = []\n let v = { s: 'x'.repeat(200000) }\n arr.push(v)\n v = null\n let w = [arr.pop(), 'y'.repeat(200000)][0]\n let m1 = 'z'.repeat(200000)\n let m2 = 'q'.repeat(200000)\n return { a: 1, b: 1 } }`
       ).ast,
@@ -344,8 +347,16 @@ describe('a reconcile re-seeds what it counted (cumulative review 4, pinned in r
   }`
   it('rebinding a large value after a reconcile costs a pointer, not a walk', async () => {
     const opts = { fuel: 1e7, maxHeapBytes: 200_000 }
-    const few = await new AgentVM().run(transpile(SRC(10)).ast, {}, opts)
-    const many = await new AgentVM().run(transpile(SRC(200)).ast, {}, opts)
+    const few = await new AgentVM({}, { coreAtoms: 'all' }).run(
+      transpile(SRC(10)).ast,
+      {},
+      opts
+    )
+    const many = await new AgentVM({}, { coreAtoms: 'all' }).run(
+      transpile(SRC(200)).ast,
+      {},
+      opts
+    )
     expect(few.error).toBeUndefined()
     expect(many.error).toBeUndefined()
     expect(many.fuelUsed - few.fuelUsed).toBeLessThan(300)

@@ -36,7 +36,7 @@ describe("an atom's cost and timeout functions", () => {
         },
       }
     )
-    const r = await new AgentVM({ probe }).run(
+    const r = await new AgentVM({ probe }, { coreAtoms: 'all' }).run(
       transpile(
         `function f() {
   const secret = 'the secret'
@@ -65,7 +65,7 @@ describe('a vector search cannot be made free, or made to return everything', ()
   }
   for (const k of [-5, -1000, 0, 2.5])
     it(`k: ${k} is refused, and the refusal is paid for`, async () => {
-      const r = await new AgentVM().run(
+      const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
         transpile(`function f() {
   const r = storeVectorSearch({ collection: 'c', vector: [1, 2], k: ${k} })
   return { r }
@@ -79,7 +79,7 @@ describe('a vector search cannot be made free, or made to return everything', ()
     })
 
   it('a count is priced by the count', async () => {
-    const r = await new AgentVM().run(
+    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
       transpile(`function f() {
   const r = storeVectorSearch({ collection: 'c', vector: [1, 2], k: 3 })
   return { r }

@@ -30,7 +30,7 @@ const run = (
   src: string,
   args: Record<string, any>,
   opts: Record<string, any>
-) => new AgentVM().run(transpile(src).ast, args, opts)
+) => new AgentVM({}, { coreAtoms: 'all' }).run(transpile(src).ast, args, opts)
 
 describe('a refusal at the capability boundary ends the run', () => {
   const REFUSED_IN_TRY = `function f(v: [0]) {
@@ -113,7 +113,7 @@ describe('a refusal at the capability boundary ends the run', () => {
   it('a hand-built AST ending in try with an empty catch still reports the refusal', async () => {
     // Hand-built on purpose: the transpiler always emits a final step that re-reads the halt, so
     // only an AST like this one (a persisted format) needs the run's result to report it.
-    const r = await new AgentVM().run(
+    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
       {
         $ajs: 2,
         op: 'seq',
@@ -290,7 +290,7 @@ describe('INBOUND refusals split by who got it wrong (Tonio, 2026-10-04; review 
       s.string,
       async () => 42 as any
     )
-    const r = await new AgentVM({ liar }).run(
+    const r = await new AgentVM({ liar }, { coreAtoms: 'all' }).run(
       transpile(
         `function f() {
           try { const x = liar({}) } catch (e) { return { caught: true } }
@@ -386,7 +386,7 @@ describe('a THROWN value crosses as a capped string (cumulative review 10, B2)',
     return { done: true }
   }`
   const runWith = (boom: any) =>
-    new AgentVM({ boom }).run(
+    new AgentVM({ boom }, { coreAtoms: 'all' }).run(
       transpile(CATCH, { atoms: { boom } } as any).ast,
       {},
       { fuel: 1000 }
@@ -514,7 +514,7 @@ describe('an error is reduced where it ENTERS guest scope (cumulative review 11,
     return { done: true }
   }`
   const runWith = (boom: any) =>
-    new AgentVM({ boom }).run(
+    new AgentVM({ boom }, { coreAtoms: 'all' }).run(
       transpile(CATCH, { atoms: { boom } } as any).ast,
       {},
       { fuel: 1000 }
@@ -559,7 +559,7 @@ describe('native errors keep their messages, for the guest and the host (cumulat
     })
   const caughtBy = async (make: () => unknown) => {
     const boom = thrower(make)
-    const r = await new AgentVM({ boom }).run(
+    const r = await new AgentVM({ boom }, { coreAtoms: 'all' }).run(
       transpile(
         `function f() {
           try { boom({}) } catch (e) { return { e } }
@@ -574,7 +574,7 @@ describe('native errors keep their messages, for the guest and the host (cumulat
   }
   const hostSees = async (make: () => unknown) => {
     const boom = thrower(make)
-    const r = await new AgentVM({ boom }).run(
+    const r = await new AgentVM({ boom }, { coreAtoms: 'all' }).run(
       transpile(
         `function f() { boom({})
         return { done: true } }`,

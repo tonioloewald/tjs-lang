@@ -17,7 +17,7 @@ const child = transpile(`function g({ self, d, stop }) {
 }`).ast
 
 const start = (stop: number, opts: Record<string, unknown> = {}) =>
-  new AgentVM().run(
+  new AgentVM({}, { coreAtoms: 'all' }).run(
     transpile(`function f({ child, stop }) {
   const r = agentRun({ agentId: child, input: { self: child, d: 1, stop } })
   return { r }

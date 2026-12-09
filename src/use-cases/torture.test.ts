@@ -78,7 +78,7 @@ describe('Torture Test', () => {
     const caps = {
       fetch: mock(async (url) => ({ status: 'ok', url })),
     }
-    const vm = new AgentVM() // Default VM
+    const vm = new AgentVM({}, { coreAtoms: 'all' }) // Default VM
 
     // 2. Generate Workload
     const count = 100

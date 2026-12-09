@@ -26,7 +26,7 @@
 import { describe, it, expect } from 'bun:test'
 import { AgentVM } from './vm'
 
-const VM = new AgentVM()
+const VM = new AgentVM({}, { coreAtoms: 'all' })
 
 /**
  * Drive a capability return across the membrane.
@@ -258,7 +258,7 @@ describe('an outbound value is billed at its EXPANDED size (0.14.5 re-review 3, 
 }`
     const store = { get: async () => undefined, set: async () => {} }
     const fuelOf = async (send: boolean) => {
-      const r = await new AgentVM().run(
+      const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
         transpile(src(send)).ast,
         {},
         {

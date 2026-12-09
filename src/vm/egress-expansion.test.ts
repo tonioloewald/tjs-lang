@@ -231,7 +231,7 @@ const REACH: Array<[string, unknown[]]> = [
 ]
 
 describe('no capability is handed more than the membrane budget, expanded', () => {
-  const vm = new AgentVM(batteryAtoms)
+  const vm = new AgentVM(batteryAtoms, { coreAtoms: 'all' })
   const atoms = [
     ...Object.entries(coreAtoms as Record<string, any>),
     ...Object.entries(batteryAtoms as Record<string, any>),
@@ -311,7 +311,7 @@ describe('the shipped LLM battery builds no request past the budget (re-review 2
       getVision: () => ({ id: 'v' }),
     } as any
     const llmBattery = getLLMCapability(models, 'http://127.0.0.1:9')
-    const vm = new AgentVM(batteryAtoms)
+    const vm = new AgentVM(batteryAtoms, { coreAtoms: 'all' })
     // SHAPE-VALID tools and response formats, the DAG in each free field: the generic forms
     // fail the shape checks first, and so never reached the request body (re-review 2)
     const lit = (value: unknown) => ({ $expr: 'literal', value })

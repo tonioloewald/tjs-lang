@@ -13,7 +13,7 @@ import { describe, it, expect } from 'bun:test'
 import { transpile } from '../lang/core'
 import { AgentVM, createProcedureStore } from './ast'
 
-const vm = new AgentVM()
+const vm = new AgentVM({}, { coreAtoms: 'all' })
 const DOUBLE = transpile(
   `function double({ n = 0 }): { n: 0 } { return { n: n + n } }`
 ).ast

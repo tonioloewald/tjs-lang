@@ -14,7 +14,7 @@ import { AgentVM } from './vm'
 import { Agent } from '../builder'
 import { s } from 'tosijs-schema'
 
-const VM = new AgentVM()
+const VM = new AgentVM({}, { coreAtoms: 'all' })
 
 /** An agent that calls `httpFetch` n times. */
 const fetchTimes = (n: number) => {
@@ -141,7 +141,7 @@ describe('quota scope — the boundary, pinned so it cannot surprise anyone', ()
     fetch: () => Promise<unknown>,
     shared?: Record<string, number>
   ) => {
-    const V = new AgentVM()
+    const V = new AgentVM({}, { coreAtoms: 'all' })
     const inner: any = {
       op: 'seq',
       steps: [{ op: 'httpFetch', url: 'https://x/1', result: 'r' }],

@@ -227,7 +227,7 @@ async function stores(
   ast: any
 ): Promise<Array<[string, ProcedureStore, string]>> {
   const procedures = createProcedureStore()
-  const s = await new AgentVM().run(
+  const s = await new AgentVM({}, { coreAtoms: 'all' }).run(
     STORE,
     { input: { ast } },
     { capabilities: { procedures } }
@@ -265,7 +265,7 @@ for (const version of [2, 1] as const)
             const before = JSON.stringify(await procedures.get(token))
             const out: string[] = []
             for (let i = 0; i < 3; i++) {
-              const r = await new AgentVM().run(
+              const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
                 token,
                 {},
                 { capabilities: { procedures } }
@@ -541,7 +541,7 @@ for (const version of [2, 1] as const)
               seen.push(r.error ? 'refused' : (r.result as any)?.n)
             }
             // and through agentRun, from a caller's run
-            const via = await new AgentVM().run(
+            const via = await new AgentVM({}, { coreAtoms: 'all' }).run(
               CALLER(t),
               {},
               {

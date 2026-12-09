@@ -49,7 +49,10 @@ describe('Use Case: Optimization', () => {
       },
     }
 
-    const customVM = new AgentVM({ expensive: expensiveAtom })
+    const customVM = new AgentVM(
+      { expensive: expensiveAtom },
+      { coreAtoms: 'all' }
+    )
     const builder = customVM.Agent
 
     const logic = builder
@@ -77,7 +80,7 @@ describe('Use Case: Optimization', () => {
       },
     }
 
-    const vm = new AgentVM()
+    const vm = new AgentVM({}, { coreAtoms: 'all' })
     const logic = Agent.take(s.object({}))
       .cache(
         (b) =>
@@ -110,7 +113,7 @@ describe('Use Case: Optimization', () => {
       },
     }
 
-    const vm = new AgentVM()
+    const vm = new AgentVM({}, { coreAtoms: 'all' })
     const logic = Agent.take(s.object({}))
       .cache(
         (b) =>
@@ -158,7 +161,7 @@ describe('Use Case: Optimization', () => {
       },
     }
 
-    const vm = new AgentVM()
+    const vm = new AgentVM({}, { coreAtoms: 'all' })
 
     const fibLogic = Agent.take(s.object({ n: s.number }))
       .varSet({ key: 'n', value: Agent.args('n') })
@@ -290,7 +293,10 @@ describe('Use Case: Optimization', () => {
           set: mock(async (key, value) => store.set(key, value)),
         },
       }
-      const customVM = new AgentVM({ expensive: expensiveAtom })
+      const customVM = new AgentVM(
+        { expensive: expensiveAtom },
+        { coreAtoms: 'all' }
+      )
       const builder: any = customVM.Agent
       const logic = builder[op]((b: any) =>
         b.step({ op: 'expensive' }).as('res')

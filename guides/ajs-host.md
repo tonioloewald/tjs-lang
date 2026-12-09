@@ -36,7 +36,7 @@ Everything below it in this chapter explains a piece of it.
 import { transpile } from 'tjs-lang/lang'
 import { AgentVM } from 'tjs-lang/vm-ast'
 
-const vm = new AgentVM()
+const vm = new AgentVM({}, { coreAtoms: ['pure', 'httpFetch', 'llmPredict'] })
 
 // 1. Transpile on the side that owns the source. Here it is a function in the same file;
 //    in production it runs on the caller's machine, in a worker or in another process.
@@ -177,12 +177,26 @@ Both VMs also accept a **procedure token** (`proc_…`) in place of an AST. The
 { procedures } })` resolves it through that store. Without one, a token is refused. It is a handle
 with a lifetime (an hour by default), not a way to persist an AST.
 
-**Choosing the core atoms.** `new AgentVM(atoms, { coreAtoms: 'pure' })` builds a VM with only
-the core atoms that touch no capability and have no effect beyond the run: no `httpFetch`,
-store, LLM, sub-agent, procedure, code, `random`, `uuid`, console, `cache`, `memoize` or
-`xmlParse` atom (the list is `EFFECTFUL_CORE_OPS`, exported from `tjs-lang/vm`). Your own atoms are added as usual, so a host that supplies its
-own IO starts there. `coreAtoms: ['seq', 'return', …]` keeps exactly the ones named (it must
-include `seq`). An atom the VM lacks fails when a step reaches it: `Unknown Atom: httpFetch`.
+**Choosing the core atoms.** A VM built with no options has the **pure core**: the core atoms
+that touch no capability and have no effect beyond the run. It has no `httpFetch`, store, LLM,
+sub-agent, procedure, code, `random`, `uuid`, console, `cache`, `memoize` or `xmlParse` atom (the
+list is `EFFECTFUL_CORE_OPS`, exported from `tjs-lang/vm`). Your own atoms are added as usual, so
+a host that supplies its own IO needs nothing more. To use one of ours, name it:
+
+```javascript
+const vm = new AgentVM(myAtoms, { coreAtoms: ['pure', 'httpFetch', 'storeGet'] })
+```
+
+`'pure'` in the list is the pure core, and the names beside it are added to it. A list without
+`'pure'` keeps exactly the atoms it names (`['seq', 'return', …]`; it must include `seq`), and
+`coreAtoms: 'all'` is every core atom. A capability does not bring its atom with it: passing
+`capabilities: { fetch }` to a VM without `httpFetch` grants nothing an agent can reach.
+
+An atom the VM lacks fails when a step reaches it, and the error says which kind of missing it
+is: `Unknown Atom: httpFetch (a core atom this VM was built without: name it in coreAtoms)`.
+Give the transpiler the VM's atoms (`transpile(source, { atoms: vm.atoms })`, which
+`createAgent` does) and the call is refused when the agent is compiled instead, with its line.
+Until 0.15 the default was every core atom.
 
 **Reusing an AST object.** You can cache an AST and run it again: no run can change it, and no
 run sees another's values. An array or object the AST holds as data (in a `literal` node, or bare
@@ -425,7 +439,7 @@ Here is the same agent run against three stores:
 import { transpile } from 'tjs-lang/lang'
 import { AgentVM } from 'tjs-lang/vm-ast'
 
-const vm = new AgentVM()
+const vm = new AgentVM({}, { coreAtoms: ['pure', 'storeGet'] })
 const { ast } = transpile(
   `
 function lookup({ id: 'a1' }) {
@@ -509,7 +523,7 @@ object to every run in it:
 import { transpile } from 'tjs-lang/lang'
 import { AgentVM } from 'tjs-lang/vm-ast'
 
-const vm = new AgentVM()
+const vm = new AgentVM({}, { coreAtoms: ['pure', 'llmPredict', 'agentRun'] })
 const compile = (source) => transpile(source, { atoms: vm.atoms }).ast
 const agents = {
   summarize: compile(`

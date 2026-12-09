@@ -6,7 +6,7 @@ import { ajs } from '../transpiler'
 import { systemClock, systemRandom } from '../vm/system-sources'
 
 describe('Simple Examples', () => {
-  const VM = new AgentVM()
+  const VM = new AgentVM({}, { coreAtoms: 'all' })
 
   it('should compute Nth Fibonacci Number (using .ajs)', async () => {
     const fibAst = ajs(`

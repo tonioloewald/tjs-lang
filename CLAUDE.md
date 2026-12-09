@@ -289,7 +289,7 @@ bun run functions:serve     # Local functions emulator
 
 - `src/index.ts` - Main entry, re-exports everything
 - `src/vm/runtime.ts` - All atom implementations, expression evaluation, fuel charging (security-critical)
-- `src/vm/vm.ts` - AgentVM class (`coreAtoms` option: `'all'`, `'pure'`, or a list)
+- `src/vm/vm.ts` - AgentVM class (`coreAtoms` option: `'pure'` (the default since 0.15), `['pure', 'httpFetch', …]`, an exact list, or `'all'`)
 - `src/vm/procedure-store.ts` - The `procedures` capability: the `ProcedureStore` interface and `createProcedureStore` (in-memory, host ceilings). Leaf, re-exported through `runtime.ts`
 - `src/vm/atoms/batteries.ts` - Battery atoms (vector search, LLM, store operations)
 - `src/vm/guest-key-map.ts` - `GuestKeySet`: the guest Set's membership index, safe from V8's long-string hashing (a string over 16,383 characters is hashed by its LENGTH alone on V8, so equal-length long keys share one chain; Bun does not). A long member is keyed by `sha256Utf16Hex` (src/sha256.ts), a streaming SHA-256 over its UTF-16 code units: lossless, a fixed block (no copy of the key), nothing kept after delete, each entry charged in the heap walk. Refuted before it: a SHA-256 over UTF-8 (merged lone surrogates and U+FFFD; re-review 8) and a trie keyed by slices (kept removed members alive; re-review 9). NAMES a guest uses as keys are capped at that length instead (`admitName`; for stores, `guestStoreOf`, the funnel every core and battery atom goes through, held by a parsed guard). `storeOf(ctx)` is the host's own store for custom atoms and checks nothing. Every native Map/Set in src/vm and src/batteries is listed by `native-collections.test.ts` (ASSUMPTIONS.md S7)
@@ -371,7 +371,7 @@ tjs`...`                    // Parse TypeScript variant with type metadata
 transpile(source, options)  // Full transpilation with signature extraction
 createAgent(source, vm)     // Creates callable agent
 
-// VM
+// VM (the pure core + your atoms; name ours to add them: { coreAtoms: ['pure', 'httpFetch'] })
 const vm = new AgentVM(customAtoms)
 await vm.run(ast, args, {
   fuel, capabilities, timeoutMs, trace,
@@ -569,6 +569,7 @@ fn('a', 'b') // Returns { error: 'type mismatch', ... }
 
 - **The VM is correct and safe; AJS is friendly** (Tonio, 2026-10-03). The VM runs an AST as written and owes nobody a helpful message; it must never be unsafe or wrong about what it runs. Preventing bad code — bad parameters, positional atom calls, undeclared inputs — and explaining the fix is the transpiler's job. Do not add parameter checks or teaching errors to the VM; put them in `src/lang/emitters/ast.ts`
 - **Capability-based**: VM has zero IO by default; inject `fetch`, `store`, `llm` via capabilities
+- **The pure core is the default** (0.15, #5018): `new AgentVM()` has only the core atoms that touch no capability (33 of 54; the others are `EFFECTFUL_CORE_OPS`). A host names the IO atoms of ours it grants, `coreAtoms: ['pure', 'httpFetch']`, or takes `'all'`; a capability does not bring its atom. `Eval`/`SafeFunction` take the same option (default `EVAL_CORE_ATOMS`: pure, `random`, `uuid`). A missing core atom is refused by the transpiler when it is given the VM's atoms (`atoms: vm.atoms`, a whole set because it has `seq`), and at run time as `Unknown Atom: x (a core atom this VM was built without…)`. Tests that need IO atoms build their VM with `{ coreAtoms: 'all' }`
 - **No process-wide guest state** (0.14.4, #4897): the procedure store is the `procedures` capability (`createProcedureStore()`, `src/vm/procedure-store.ts`), with the host's ceilings on count, bytes, AST size and lifetime; a guest's `ttl`/`maxSize` only lower them. Until then it was a module-level map any guest wrote with no capability, under limits it chose, shared by every VM in the process — memory outside `maxHeapBytes`, and tokens that crossed tenants. A new atom that keeps anything beyond the run keeps it in a capability. `new AgentVM(atoms, { coreAtoms: 'pure' | [...] })` lets a host leave out the core atoms it does not grant
 - **The VM admits ASTs; front ends run outside it** (0.14.0, Tonio). Every front end — `tjs-lang/lang`'s `transpile`, or any third-party language compiled to the AST — runs outside the VM host's trust boundary (the caller's machine, a worker, a separate process) or behind an admission cap (`transpile(source, { maxSourceBytes })`). Parsing is the one step whose worst case is caller-controlled and pre-budget; nine 0.14.0 review rounds found super-linear shapes in the AJS preprocessor and acorn. `vm.run(source)` is deprecated; `tjs-lang/vm-ast` is the recommended VM
 - **Run arguments cross the same membrane** (0.14.0): `vm.run` args (and so `Eval` context and `SafeFunction` arguments) are copied through it on entry — budgeted by the run's fuel and `argsMaxBytes`, and charged — so a host object never reaches the guest live. A class instance is REFUSED, not thinned: its prototype getters and private fields would silently read as `undefined`

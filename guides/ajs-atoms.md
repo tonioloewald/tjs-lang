@@ -7,14 +7,18 @@ An **atom** is one operation the AJS VM can perform: a loop, a variable write, a
 model call. A compiled agent is a tree of atom steps, and every step is charged fuel, checked
 against the atom's declared inputs, and run under the atom's timeout.
 
-This page lists every atom the VM registers: 54 core atoms, plus 6 battery atoms when the host
-passes `batteryAtoms`. A host can list what its own VM has:
+This page lists every atom the VM can register: 54 core atoms, plus 6 battery atoms when the host
+passes `batteryAtoms`. A VM built with no options has the 33 of them that are pure; the other 21
+reach a capability or have an effect outside the run, and a host names the ones it grants
+(`coreAtoms`, see [Embedding the AJS VM](/ajs-host/)). A host can list what its own VM has:
 
 ```javascript
 import { AgentVM, batteryAtoms } from 'tjs-lang/vm-ast'
 
-Object.keys(new AgentVM().atoms).length // 54
-Object.keys(new AgentVM(batteryAtoms).atoms).length // 60
+Object.keys(new AgentVM().atoms).length // 33: the pure core
+Object.keys(new AgentVM({}, { coreAtoms: ['pure', 'httpFetch'] }).atoms).length // 34
+Object.keys(new AgentVM({}, { coreAtoms: 'all' }).atoms).length // 54
+Object.keys(new AgentVM(batteryAtoms, { coreAtoms: 'all' }).atoms).length // 60
 ```
 
 `AgentVM` and `batteryAtoms` come from `tjs-lang/vm-ast`, the VM without a parser (they are also
@@ -648,7 +652,7 @@ const procedures = createProcedureStore({
   maxAstBytes: 1024 * 1024, // largest single AST, as estimated memory
   maxTtlMs: 60 * 60 * 1000, // longest lifetime
 }) // these are the defaults
-const vm = new AgentVM()
+const vm = new AgentVM({}, { coreAtoms: ['pure', 'agentRun', 'storeProcedure', 'releaseProcedure'] })
 // `ast` and `args` are your agent and its arguments
 await vm.run(ast, args, { capabilities: { procedures } })
 ```

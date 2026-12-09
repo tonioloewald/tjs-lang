@@ -17,7 +17,7 @@ const DAG = `let d = [1, 1]
   while (i < 28) { d = [d, d]; sc = Schema.array(sc); i = i + 1 }`
 
 const run = (src: string, opts: Record<string, unknown> = {}) =>
-  new AgentVM().run(
+  new AgentVM({}, { coreAtoms: 'all' }).run(
     transpile(src).ast,
     {},
     {

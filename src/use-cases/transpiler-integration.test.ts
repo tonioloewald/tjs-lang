@@ -14,7 +14,7 @@ describe('Transpiler Integration', () => {
         }
       `)
 
-      const vm = new AgentVM()
+      const vm = new AgentVM({}, { coreAtoms: 'all' })
       const result = await vm.run(ast, { name: 'World' })
 
       expect(result.result.greeting).toBe('Hello, World!')
@@ -29,7 +29,7 @@ describe('Transpiler Integration', () => {
         }
       `)
 
-      const vm = new AgentVM()
+      const vm = new AgentVM({}, { coreAtoms: 'all' })
       const result = await vm.run(ast, { a: 5, b: 3 })
 
       expect(result.result.sum).toBe(8)
@@ -49,7 +49,7 @@ describe('Transpiler Integration', () => {
         }
       `)
 
-      const vm = new AgentVM()
+      const vm = new AgentVM({}, { coreAtoms: 'all' })
 
       const adult = await vm.run(ast, { age: 25 })
       expect(adult.result.status).toBe('adult')
@@ -71,7 +71,7 @@ describe('Transpiler Integration', () => {
         }
       `)
 
-      const vm = new AgentVM()
+      const vm = new AgentVM({}, { coreAtoms: 'all' })
       const result = await vm.run(ast, { n: 5 })
 
       expect(result.result.count).toBe(0)
@@ -89,7 +89,7 @@ describe('Transpiler Integration', () => {
         }
       `)
 
-      const vm = new AgentVM()
+      const vm = new AgentVM({}, { coreAtoms: 'all' })
       const result = await vm.run(ast, { items: [1, 2, 3] })
 
       expect(result.result.results).toEqual([1, 2, 3])
@@ -109,7 +109,7 @@ describe('Transpiler Integration', () => {
         }
       `)
 
-      const vm = new AgentVM()
+      const vm = new AgentVM({}, { coreAtoms: 'all' })
       // Without a real fetch capability, this should catch the error
       const result = await vm.run(ast, { url: 'http://example.com' })
 
@@ -165,7 +165,7 @@ describe('Transpiler Integration', () => {
 
   describe('createAgent helper', () => {
     it('should create callable agent with signature', async () => {
-      const vm = new AgentVM()
+      const vm = new AgentVM({}, { coreAtoms: 'all' })
 
       const greet = createAgent(
         `
@@ -194,7 +194,7 @@ describe('Transpiler Integration', () => {
 
   describe('getToolDefinitions', () => {
     it('should generate OpenAI-compatible tool definitions', () => {
-      const vm = new AgentVM()
+      const vm = new AgentVM({}, { coreAtoms: 'all' })
 
       const search = createAgent(
         `
@@ -252,7 +252,7 @@ describe('Transpiler Integration', () => {
         }
       `)
 
-      const vm = new AgentVM()
+      const vm = new AgentVM({}, { coreAtoms: 'all' })
       const result = await vm.run(ast, { items: [1, 2, 3, 4, 5, 6] })
 
       expect(result.result.evens).toEqual([2, 4, 6])
@@ -266,7 +266,7 @@ describe('Transpiler Integration', () => {
         }
       `)
 
-      const vm = new AgentVM()
+      const vm = new AgentVM({}, { coreAtoms: 'all' })
       const result = await vm.run(ast, { items: [1, 2, 3, 4, 5], threshold: 3 })
 
       expect(result.result.found).toBe(4)
@@ -280,7 +280,7 @@ describe('Transpiler Integration', () => {
         }
       `)
 
-      const vm = new AgentVM()
+      const vm = new AgentVM({}, { coreAtoms: 'all' })
       const result = await vm.run(ast, { items: [1, 2, 3, 4, 5] })
 
       expect(result.result.sum).toBe(15)
@@ -296,7 +296,7 @@ describe('Transpiler Integration', () => {
         }
       `)
 
-      const vm = new AgentVM()
+      const vm = new AgentVM({}, { coreAtoms: 'all' })
       // evens: [2, 4, 6], doubled: [4, 8, 12], sum: 24
       const result = await vm.run(ast, { items: [1, 2, 3, 4, 5, 6] })
 
@@ -311,7 +311,7 @@ describe('Transpiler Integration', () => {
         }
       `)
 
-      const vm = new AgentVM()
+      const vm = new AgentVM({}, { coreAtoms: 'all' })
       const result = await vm.run(ast, { items: [1, 2, 3, 4, 5], min: 3 })
 
       expect(result.result.above).toEqual([3, 4, 5])
@@ -325,7 +325,7 @@ describe('Transpiler Integration', () => {
         }
       `)
 
-      const vm = new AgentVM()
+      const vm = new AgentVM({}, { coreAtoms: 'all' })
       const result = await vm.run(ast, {
         users: [
           { name: 'Alice', age: 25 },
@@ -357,7 +357,7 @@ describe('Transpiler Integration', () => {
         }
       `)
 
-      const vm = new AgentVM()
+      const vm = new AgentVM({}, { coreAtoms: 'all' })
       const result = await vm.run(
         ast,
         { topic: 'AI' },
@@ -399,7 +399,7 @@ describe('Transpiler Integration', () => {
         }
       `)
 
-      const vm = new AgentVM()
+      const vm = new AgentVM({}, { coreAtoms: 'all' })
       const result = await vm.run(
         ast,
         { question: 'Pick A, B, C, or D' },
@@ -450,7 +450,9 @@ describe('Transpiler Integration', () => {
         docs: 'Step 3 - should be skipped',
       }
 
-      const vm = new AgentVM({ step1, step2, step3 } as any)
+      const vm = new AgentVM({ step1, step2, step3 } as any, {
+        coreAtoms: 'all',
+      })
 
       const ast = ajs(`
         function test() {
@@ -496,7 +498,9 @@ describe('Transpiler Integration', () => {
         { docs: 'Recovery step', effects: 'pure' }
       )
 
-      const vm = new AgentVM({ failingStep, recoveryStep } as any)
+      const vm = new AgentVM({ failingStep, recoveryStep } as any, {
+        coreAtoms: 'all',
+      })
 
       const ast = ajs(`
         function test() {
@@ -527,7 +531,7 @@ describe('Transpiler Integration', () => {
         docs: 'Failing step',
       }
 
-      const vm = new AgentVM({ failingStep } as any)
+      const vm = new AgentVM({ failingStep } as any, { coreAtoms: 'all' })
 
       const ast = ajs(`
         function test() {
@@ -554,7 +558,7 @@ describe('Transpiler Integration', () => {
         }
       `)
 
-      const vm = new AgentVM()
+      const vm = new AgentVM({}, { coreAtoms: 'all' })
       const result = await vm.run(ast, { x: 5 })
 
       expect(result.result.doubled).toBe(10)
@@ -571,7 +575,7 @@ describe('Transpiler Integration', () => {
 
       // Manually modify the AST to attempt reassignment
       // (since the transpiler wouldn't allow this syntax)
-      const vm = new AgentVM()
+      const vm = new AgentVM({}, { coreAtoms: 'all' })
 
       // First verify normal execution works
       const result = await vm.run(ast, { x: 5 })
@@ -595,7 +599,7 @@ describe('Transpiler Integration', () => {
     })
 
     it('should prevent redeclaring const variables', async () => {
-      const vm = new AgentVM()
+      const vm = new AgentVM({}, { coreAtoms: 'all' })
 
       const badAst = {
         op: 'seq',
@@ -621,7 +625,7 @@ describe('Transpiler Integration', () => {
         }
       `)
 
-      const vm = new AgentVM()
+      const vm = new AgentVM({}, { coreAtoms: 'all' })
       const result = await vm.run(ast, { items: [1, 2, 3] })
 
       expect(result.result.doubled).toEqual([2, 4, 6])
@@ -637,7 +641,7 @@ describe('Transpiler Integration', () => {
         }
       `)
 
-      const vm = new AgentVM()
+      const vm = new AgentVM({}, { coreAtoms: 'all' })
       const result = await vm.run(ast, { user: null })
 
       expect(result.result.name).toBeUndefined()
@@ -651,7 +655,7 @@ describe('Transpiler Integration', () => {
         }
       `)
 
-      const vm = new AgentVM()
+      const vm = new AgentVM({}, { coreAtoms: 'all' })
       const result = await vm.run(ast, { user: { name: 'Alice' } })
 
       expect(result.result.name).toBe('Alice')
@@ -665,7 +669,7 @@ describe('Transpiler Integration', () => {
         }
       `)
 
-      const vm = new AgentVM()
+      const vm = new AgentVM({}, { coreAtoms: 'all' })
 
       // Full path exists
       const result1 = await vm.run(ast, {
@@ -690,7 +694,7 @@ describe('Transpiler Integration', () => {
         }
       `)
 
-      const vm = new AgentVM()
+      const vm = new AgentVM({}, { coreAtoms: 'all' })
 
       const result1 = await vm.run(ast, { str: 'hello' })
       expect(result1.result.upper).toBe('HELLO')
@@ -712,7 +716,7 @@ describe('Transpiler Integration', () => {
         }
       `)
 
-      const vm = new AgentVM()
+      const vm = new AgentVM({}, { coreAtoms: 'all' })
       const result = await vm.run(ast, {})
 
       expect(result.result.hasA).toBe(true)
@@ -731,7 +735,7 @@ describe('Transpiler Integration', () => {
         }
       `)
 
-      const vm = new AgentVM()
+      const vm = new AgentVM({}, { coreAtoms: 'all' })
       const result = await vm.run(ast, {})
 
       expect(result.result.arr).toEqual(['b', 'c'])
@@ -749,7 +753,7 @@ describe('Transpiler Integration', () => {
         }
       `)
 
-      const vm = new AgentVM()
+      const vm = new AgentVM({}, { coreAtoms: 'all' })
       const result = await vm.run(ast, {})
 
       expect(result.result.unionArr.sort()).toEqual([1, 2, 3, 4])
@@ -765,7 +769,7 @@ describe('Transpiler Integration', () => {
         }
       `)
 
-      const vm = new AgentVM()
+      const vm = new AgentVM({}, { coreAtoms: 'all' })
       const result = await vm.run(ast, {})
 
       expect(result.result.size).toBe(3)
@@ -788,7 +792,7 @@ describe('Transpiler Integration', () => {
         }
       `)
 
-      const vm = new AgentVM()
+      const vm = new AgentVM({}, { coreAtoms: 'all' })
       const result = await vm.run(ast, {})
 
       expect(result.result.year).toBe(2024)
@@ -805,7 +809,7 @@ describe('Transpiler Integration', () => {
         }
       `)
 
-      const vm = new AgentVM()
+      const vm = new AgentVM({}, { coreAtoms: 'all' })
       const result = await vm.run(ast, {})
 
       expect(result.result.original).toBe('2024-01-15')
@@ -822,7 +826,7 @@ describe('Transpiler Integration', () => {
         }
       `)
 
-      const vm = new AgentVM()
+      const vm = new AgentVM({}, { coreAtoms: 'all' })
       const result = await vm.run(ast, {})
 
       expect(result.result.diffDays).toBe(5)
@@ -840,7 +844,7 @@ describe('Transpiler Integration', () => {
         }
       `)
 
-      const vm = new AgentVM()
+      const vm = new AgentVM({}, { coreAtoms: 'all' })
       const result = await vm.run(ast, {})
 
       expect(result.result.iso).toContain('2024-06-15')
@@ -860,7 +864,7 @@ describe('Transpiler Integration', () => {
         }
       `)
 
-      const vm = new AgentVM()
+      const vm = new AgentVM({}, { coreAtoms: 'all' })
       const result = await vm.run(ast, {})
 
       expect(result.result.aBeforeB).toBe(true)
@@ -875,7 +879,7 @@ describe('Transpiler Integration', () => {
         }
       `)
 
-      const vm = new AgentVM()
+      const vm = new AgentVM({}, { coreAtoms: 'all' })
       // Date() with no argument reads the granted clock (#4091)
       const result = await vm.run(
         ast,
@@ -898,7 +902,7 @@ describe('Transpiler Integration', () => {
         }
       `)
 
-      const vm = new AgentVM()
+      const vm = new AgentVM({}, { coreAtoms: 'all' })
       const result = await vm.run(ast, {})
 
       expect(result.result.clean).toEqual({ name: 'Alice', age: 30 })
@@ -920,7 +924,7 @@ describe('Transpiler Integration', () => {
         }
       `)
 
-      const vm = new AgentVM()
+      const vm = new AgentVM({}, { coreAtoms: 'all' })
       const result = await vm.run(ast, {})
 
       expect(result.result.clean).toEqual({
@@ -938,7 +942,7 @@ describe('Transpiler Integration', () => {
         }
       `)
 
-      const vm = new AgentVM()
+      const vm = new AgentVM({}, { coreAtoms: 'all' })
       const result = await vm.run(ast, {})
 
       expect(result.error).toBeDefined()
@@ -957,7 +961,7 @@ describe('Transpiler Integration', () => {
         }
       `)
 
-      const vm = new AgentVM()
+      const vm = new AgentVM({}, { coreAtoms: 'all' })
       const result = await vm.run(ast, {})
 
       expect(result.result.clean).toEqual([{ name: 'A' }, { name: 'B' }])
@@ -975,7 +979,7 @@ describe('Transpiler Integration', () => {
         }
       `)
 
-      const vm = new AgentVM()
+      const vm = new AgentVM({}, { coreAtoms: 'all' })
       const result = await vm.run(ast, {})
 
       // The return schema only knows about 'user' key, but the user object
@@ -997,7 +1001,7 @@ describe('Transpiler Integration', () => {
         .return(s.object({ a: s.number, b: s.number }))
         .toJSON()
 
-      const vm = new AgentVM()
+      const vm = new AgentVM({}, { coreAtoms: 'all' })
       const result = await vm.run(ast, {})
 
       expect(result.result).toEqual({ a: 1, b: 2 })

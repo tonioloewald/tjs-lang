@@ -9,7 +9,7 @@ import {
 } from '../test-utils'
 
 describe('Use Case: Caching Proxy', () => {
-  const VM = new AgentVM()
+  const VM = new AgentVM({}, { coreAtoms: 'all' })
 
   it('should fetch from source on cache miss and cache the result', async () => {
     const store = createMockStore()

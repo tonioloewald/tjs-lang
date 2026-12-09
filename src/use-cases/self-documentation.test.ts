@@ -5,7 +5,7 @@ import { s } from 'tosijs-schema'
 
 describe('Use Case: Self-Documentation', () => {
   it('should generate OpenAI-compatible tool definitions from atoms', () => {
-    const vm = new AgentVM()
+    const vm = new AgentVM({}, { coreAtoms: 'all' })
     const tools = vm.getTools()
 
     // 1. Verify structure
@@ -47,7 +47,7 @@ describe('Use Case: Self-Documentation', () => {
       { docs: 'My custom operation' }
     )
 
-    const customVM = new AgentVM({ custom: customAtom })
+    const customVM = new AgentVM({ custom: customAtom }, { coreAtoms: 'all' })
     const customTools = customVM.getTools()
     const myTool = customTools.find((t) => t.function.name === 'myCustomOp')
 
@@ -62,7 +62,7 @@ describe('Use Case: Self-Documentation', () => {
   })
 
   it('should filter tools based on input', () => {
-    const vm = new AgentVM()
+    const vm = new AgentVM({}, { coreAtoms: 'all' })
 
     // 1. Flow Filter
     const flowTools = vm.getTools('flow')

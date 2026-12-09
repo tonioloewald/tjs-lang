@@ -101,7 +101,7 @@ const llm = {
 }
 
 const { ast } = transpile(source) // source: the agent above, as a string
-const run = await new AgentVM().run(
+const run = await new AgentVM({}, { coreAtoms: ['pure', 'httpFetch', 'llmPredict'] }).run(
   ast,
   { song: 'Yesterday', artist: 'Beatles' },
   {

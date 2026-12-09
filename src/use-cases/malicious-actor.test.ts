@@ -6,7 +6,7 @@ import { Eval } from '../lang/eval'
 import { s } from 'tosijs-schema'
 
 describe('Use Case: Malicious Actor', () => {
-  const VM = new AgentVM()
+  const VM = new AgentVM({}, { coreAtoms: 'all' })
 
   it('should terminate infinite loops via Fuel limit', async () => {
     // Malicious Agent: Infinite Loop
@@ -125,7 +125,7 @@ describe('Use Case: Malicious Actor', () => {
       async ({ path }, ctx) => ctx.capabilities.file.read(path)
     )
 
-    const vm = new AgentVM({ fileRead })
+    const vm = new AgentVM({ fileRead }, { coreAtoms: 'all' })
 
     const builder = Agent.custom({ ...vm['atoms'] })
     const exploit = builder
@@ -139,7 +139,7 @@ describe('Use Case: Malicious Actor', () => {
   })
 
   it('should block SSRF attempts to localhost/private IPs (default fetch)', async () => {
-    const VM = new AgentVM()
+    const VM = new AgentVM({}, { coreAtoms: 'all' })
 
     // Test various SSRF attack vectors
     const ssrfUrls = [
@@ -185,7 +185,7 @@ describe('Use Case: Malicious Actor', () => {
   })
 
   it('should allow SSRF-like URLs when custom fetch capability is provided', async () => {
-    const VM = new AgentVM()
+    const VM = new AgentVM({}, { coreAtoms: 'all' })
 
     // Custom fetch that allows localhost (user's responsibility)
     const customFetch = mock(async () => ({ ok: true }))
@@ -211,7 +211,7 @@ describe('Use Case: Malicious Actor', () => {
     // hours on the host's backtracking engine — docs/reviews/0.14.0-rc.2-rereview-7.md B8).
     // Guest regexes now run on a Pike VM: linear in input × pattern, whatever the pattern, so
     // they are not refused — they answer, correctly, and fast.
-    const VM = new AgentVM()
+    const VM = new AgentVM({}, { coreAtoms: 'all' })
     const input = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaa!'
     const cases: Array<[string, boolean]> = [
       ['(a+)+b', false], // nested quantifiers
@@ -247,7 +247,7 @@ describe('Use Case: Malicious Actor', () => {
   })
 
   it('bounds a regex by its compiled size, and charges its input as fuel', async () => {
-    const VM = new AgentVM()
+    const VM = new AgentVM({}, { coreAtoms: 'all' })
     const run = (pattern: string, input: string, fuel = 1000) =>
       VM.run(
         Agent.take(s.object({ input: s.string }))
@@ -273,7 +273,7 @@ describe('Use Case: Malicious Actor', () => {
   })
 
   it('should allow safe regex patterns', async () => {
-    const VM = new AgentVM()
+    const VM = new AgentVM({}, { coreAtoms: 'all' })
 
     // Safe patterns that should work
     const safePatterns = [
@@ -367,7 +367,7 @@ describe('Use Case: Malicious Actor', () => {
         .toJSON()
 
     it('rejects a capability return carrying a function (smuggle vector)', async () => {
-      const VM = new AgentVM()
+      const VM = new AgentVM({}, { coreAtoms: 'all' })
       // A hostile store hands back a live object with a callable member. Without
       // the membrane the guest could `methodCall` .leak() to reach the host
       // realm (methodCall does fn.apply on any own function property).
@@ -382,7 +382,7 @@ describe('Use Case: Malicious Actor', () => {
     })
 
     it('rejects a live Response from a custom fetch capability (the real consumer path)', async () => {
-      const VM = new AgentVM()
+      const VM = new AgentVM({}, { coreAtoms: 'all' })
       // The contract change consumers actually hit: a custom `fetch` capability
       // that returns a Response-shaped object carrying .text()/.json() methods.
       // The membrane rejects it — capabilities must return plain data.
@@ -410,7 +410,7 @@ describe('Use Case: Malicious Actor', () => {
       //
       // A getter can throw, mutate, or stall, so this is a side-effect vector on the
       // boundary rather than only a data-leak one.
-      const VM = new AgentVM()
+      const VM = new AgentVM({}, { coreAtoms: 'all' })
       let invocations = 0
       const store = {
         get: async () => ({
@@ -429,7 +429,7 @@ describe('Use Case: Malicious Actor', () => {
     })
 
     it('a throwing getter cannot take the VM down from inside the crossing', async () => {
-      const VM = new AgentVM()
+      const VM = new AgentVM({}, { coreAtoms: 'all' })
       const store = {
         get: async () => ({
           get boom(): never {
@@ -449,7 +449,7 @@ describe('Use Case: Malicious Actor', () => {
       // array path read `v[i]`, and an index CAN be an accessor. Exactly the class of miss
       // an escape corpus exists to catch: the bug was understood, the fix landed in one
       // branch, and nothing systematically asked "where else?".
-      const VM = new AgentVM()
+      const VM = new AgentVM({}, { coreAtoms: 'all' })
       let invocations = 0
       const store = {
         get: async () => {
@@ -482,7 +482,7 @@ describe('Use Case: Malicious Actor', () => {
      */
     describe('hostile containers — every way to hide data from the walk', () => {
       const rejects = async (make: () => unknown, maxBytes?: number) => {
-        const VM = new AgentVM()
+        const VM = new AgentVM({}, { coreAtoms: 'all' })
         const store = { get: async () => make(), set: async () => {} }
         return VM.run(
           readAgent(),
@@ -572,7 +572,7 @@ describe('Use Case: Malicious Actor', () => {
       // assert an ordinary Map crossed; that relied on structuredClone copying slots the walk
       // never saw, which is how a disguised SharedArrayBuffer crossed live: cumulative review 13.)
       it('an ordinary Map is refused: JSON cannot express it', async () => {
-        const VM = new AgentVM()
+        const VM = new AgentVM({}, { coreAtoms: 'all' })
         const store = {
           get: async () => new Map([['a', 1]]),
           set: async () => {},
@@ -598,7 +598,7 @@ describe('Use Case: Malicious Actor', () => {
     })
 
     it('rejects a raw host reference (process) returned by a capability', async () => {
-      const VM = new AgentVM()
+      const VM = new AgentVM({}, { coreAtoms: 'all' })
       const store = {
         get: async () => (globalThis as any).process,
         set: async () => {},
@@ -609,7 +609,7 @@ describe('Use Case: Malicious Actor', () => {
     })
 
     it('clones clean data through; the guest copy is not the host object', async () => {
-      const VM = new AgentVM()
+      const VM = new AgentVM({}, { coreAtoms: 'all' })
       const shared = { a: 1, nested: { b: [2, 3] } }
       const store = { get: async () => shared, set: async () => {} }
       const result = await VM.run(readAgent(), {}, { capabilities: { store } })
@@ -621,7 +621,7 @@ describe('Use Case: Malicious Actor', () => {
     })
 
     it('passes primitive returns through unchanged', async () => {
-      const VM = new AgentVM()
+      const VM = new AgentVM({}, { coreAtoms: 'all' })
       const store = { get: async () => 'plain-string', set: async () => {} }
       const result = await VM.run(readAgent(), {}, { capabilities: { store } })
       expect(result.error).toBeUndefined()
@@ -629,7 +629,7 @@ describe('Use Case: Malicious Actor', () => {
     })
 
     it('rejects a capability return that exceeds the byte budget (OOM guard)', async () => {
-      const VM = new AgentVM()
+      const VM = new AgentVM({}, { coreAtoms: 'all' })
       const store = {
         get: async () => ({ blob: 'x'.repeat(4000) }),
         set: async () => {},
@@ -651,7 +651,7 @@ describe('Use Case: Malicious Actor', () => {
       // let a 500MB Uint8Array or a 500-entry Map cross a tiny budget while
       // structuredClone then allocated the whole thing (the OOM the guard exists
       // to stop). Each is well over a 1000-byte budget.
-      const VM = new AgentVM()
+      const VM = new AgentVM({}, { coreAtoms: 'all' })
       const payloads: Array<[string, unknown]> = [
         ['Uint8Array', new Uint8Array(50_000)],
         ['ArrayBuffer', new ArrayBuffer(50_000)],
@@ -678,7 +678,7 @@ describe('Use Case: Malicious Actor', () => {
     })
 
     it('kind-checks Map/Set contents (a function value is rejected)', async () => {
-      const VM = new AgentVM()
+      const VM = new AgentVM({}, { coreAtoms: 'all' })
       const store = {
         get: async () => new Map([['leak', () => (globalThis as any).process]]),
         set: async () => {},
@@ -689,7 +689,7 @@ describe('Use Case: Malicious Actor', () => {
     })
 
     it('small binary and collection payloads are refused too (round 39: JSON + Date only)', async () => {
-      const VM = new AgentVM()
+      const VM = new AgentVM({}, { coreAtoms: 'all' })
       for (const val of [
         new Map([['a', 1]]),
         new Set([1]),
@@ -711,7 +711,7 @@ describe('Use Case: Malicious Actor', () => {
     })
 
     it('terminates on a cyclic capability return (clone once, no infinite walk)', async () => {
-      const VM = new AgentVM()
+      const VM = new AgentVM({}, { coreAtoms: 'all' })
       const cyclic: any = { name: 'node' }
       cyclic.self = cyclic // cycle
       const store = { get: async () => cyclic, set: async () => {} }
@@ -724,7 +724,7 @@ describe('Use Case: Malicious Actor', () => {
     })
 
     it('rejects an over-deep capability return (depth limit)', async () => {
-      const VM = new AgentVM()
+      const VM = new AgentVM({}, { coreAtoms: 'all' })
       let deep: any = {}
       for (let i = 0; i < 11_000; i++) deep = { next: deep }
       const store = { get: async () => deep, set: async () => {} }

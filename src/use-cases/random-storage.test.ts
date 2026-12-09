@@ -5,7 +5,7 @@ import { s } from 'tosijs-schema'
 import { systemRandom } from '../vm/system-sources'
 
 describe('Use Case: Random ID Storage', () => {
-  const VM = new AgentVM()
+  const VM = new AgentVM({}, { coreAtoms: 'all' })
   // Shared store for persisting data between agent runs
   const db = new Map<string, any>()
   const caps = {

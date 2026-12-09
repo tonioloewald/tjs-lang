@@ -19,7 +19,7 @@ import { systemClock, systemRandom } from './runtime'
 import { Eval } from '../lang/eval'
 
 const run = (body: string, capabilities: Record<string, unknown> = {}) =>
-  new AgentVM().run(
+  new AgentVM({}, { coreAtoms: 'all' }).run(
     transpile(`function f({}) { ${body} }`).ast,
     {},
     {

@@ -16,7 +16,11 @@ import { s } from 'tosijs-schema'
 import { systemClock, systemRandom } from './system-sources'
 
 /** Run AJS source; return the refusal message, or the result. */
-async function attempt(src: string, vm = new AgentVM(), opts: any = {}) {
+async function attempt(
+  src: string,
+  vm = new AgentVM({}, { coreAtoms: 'all' }),
+  opts: any = {}
+) {
   let ast
   try {
     ast = transpile(src).ast
@@ -100,7 +104,7 @@ describe('no route makes a host function or namespace a guest value', () => {
       },
       { effects: 'io' }
     )
-    const r = await new AgentVM({ sink } as any).run(
+    const r = await new AgentVM({ sink } as any, { coreAtoms: 'all' }).run(
       {
         op: 'seq',
         steps: [
@@ -155,7 +159,7 @@ describe('no route makes a host function or namespace a guest value', () => {
     ]) {
       const r = await attempt(
         `function f() { sink({ v: ${arg} })\n return { ok: true } }`,
-        new AgentVM({ sink } as any)
+        new AgentVM({ sink } as any, { coreAtoms: 'all' })
       )
       expect('refused' in r ? r.refused : 'admitted').toMatch(REFUSED)
     }
@@ -168,7 +172,7 @@ describe('no route makes a host function or namespace a guest value', () => {
       'return { v: [Math] }',
       'const o = { m: console }\n return { o }',
     ]) {
-      const r = await new AgentVM().run(
+      const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
         transpile(`function f() { ${body} }`).ast,
         {},
         { fuel: 1000 }
@@ -198,7 +202,7 @@ describe('round 12: the domain is checked where values ENTER guest state (sixtee
       },
       { effects: 'io' }
     )
-    return { vm: new AgentVM({ sink } as any), received }
+    return { vm: new AgentVM({ sink } as any, { coreAtoms: 'all' }), received }
   }
 
   for (const key of [
@@ -295,7 +299,9 @@ describe('round 12: the domain is checked where values ENTER guest state (sixtee
       },
       { effects: 'io' }
     )
-    const r = await new AgentVM({ leak, sink } as any).run(
+    const r = await new AgentVM({ leak, sink } as any, {
+      coreAtoms: 'all',
+    }).run(
       {
         op: 'seq',
         steps: [
@@ -327,7 +333,7 @@ describe('round 12: the domain is checked where values ENTER guest state (sixtee
       },
       { effects: 'io' }
     )
-    await new AgentVM({ leak, sink } as any).run(
+    await new AgentVM({ leak, sink } as any, { coreAtoms: 'all' }).run(
       {
         op: 'seq',
         steps: [
@@ -356,7 +362,7 @@ describe('round 12: the domain is checked where values ENTER guest state (sixtee
     const a: any = { a: 0 }
     a.self = a
     const t = performance.now()
-    const r = await new AgentVM().run(
+    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
       {
         op: 'seq',
         steps: [],
@@ -394,7 +400,7 @@ describe('round 13: agentRun hands the child exactly what the caller passed (sev
         },
         { effects: 'io' }
       )
-      await new AgentVM({ sink } as any).run(
+      await new AgentVM({ sink } as any, { coreAtoms: 'all' }).run(
         {
           op: 'seq',
           steps: [
@@ -426,7 +432,7 @@ describe('round 13: inputSchema validation is bounded on schema × arguments (se
     const leaf = () => Array.from({ length: 100 }, (_, i) => ({ k1999: i }))
     const args = { x: Array.from({ length: 100 }, () => leaf()) }
     const t = performance.now()
-    const r = await new AgentVM().run(
+    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
       {
         op: 'seq',
         steps: [],
@@ -451,7 +457,7 @@ describe('round 13: a Set, Date and regex are data (seventeenth re-review)', () 
     // allocation bound, which already covers a Set built in one call
     const opts = { fuel: 1e7, maxHeapBytes: 3_000_000, argsMaxBytes: 1e8 }
     const run = (n: number) =>
-      new AgentVM().run(
+      new AgentVM({}, { coreAtoms: 'all' }).run(
         transpile(
           'function f(a: [0]) { const s = Set([])\n for (const x of a) { s.add(x) }\n return { n: s.length } }'
         ).ast,
@@ -467,7 +473,7 @@ describe('round 13: a Set, Date and regex are data (seventeenth re-review)', () 
   })
 
   it('push (v1) and Object.assign cannot write into a Set', async () => {
-    const r = await new AgentVM().run(
+    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
       {
         op: 'seq',
         steps: [
@@ -568,7 +574,7 @@ describe('round 14: one reading of every member and call shape (eighteenth re-re
       'function f() { const s = Set([1, 2, 3])\n return { n: s.size } }'
     )
     expect((member as any).result).toEqual({ n: 3 })
-    const v1 = await new AgentVM().run(
+    const v1 = await new AgentVM({}, { coreAtoms: 'all' }).run(
       {
         op: 'seq',
         steps: [
@@ -598,7 +604,7 @@ describe('round 15: one definition per rule, and the empty case (nineteenth re-r
   it('a zero-argument call to an atom with all-optional named inputs runs (random())', async () => {
     const r = await attempt(
       'function f() { const r = random()\n return { ok: typeof r == "number" } }',
-      new AgentVM(),
+      new AgentVM({}, { coreAtoms: 'all' }),
       { capabilities: { clock: systemClock, random: systemRandom } } // random() reads it (#4091)
     )
     expect((r as any).result).toEqual({ ok: true })

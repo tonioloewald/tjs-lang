@@ -43,7 +43,7 @@ has no parser in it (see "Making it real" below).
 import { AgentVM, transpile } from 'tjs-lang'
 
 // One VM serves every request. It holds no per-request state.
-const vm = new AgentVM()
+const vm = new AgentVM({}, { coreAtoms: ['pure', 'storeGet'] })
 
 // Per-caller data. A Map, not a plain object: a caller-supplied token such as
 // 'constructor' must not find an inherited property and pass as valid.

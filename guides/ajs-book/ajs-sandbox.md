@@ -269,7 +269,7 @@ function load() {
     return { caught: err }
   }
 }`)
-const run = await new AgentVM().run(ast, {}, {
+const run = await new AgentVM({}, { coreAtoms: ['pure', 'storeGet'] }).run(ast, {}, {
   capabilities: {
     store: { get: async (key) => new Account(10), set: async (key, value) => {} },
   },

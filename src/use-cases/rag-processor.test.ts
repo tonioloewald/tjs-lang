@@ -125,11 +125,11 @@ describe('Use Case: RAG Processor', () => {
     // We need to inject the atom.
     // VM is a singleton instance. I can't inject easily without polluting.
     // I should create a NEW VM instance.
-    // VM export is `const VM = new AgentVM()`.
+    // VM export is `const VM = new AgentVM({}, { coreAtoms: 'all' })`.
     // AgentVM class is exported?
     // `export class AgentVM` in runtime.ts. Yes.
 
-    const customVM = new AgentVM({ llmEmbed: embedAtom })
+    const customVM = new AgentVM({ llmEmbed: embedAtom }, { coreAtoms: 'all' })
 
     const result = await customVM.run(
       rag.toJSON(),
@@ -187,7 +187,7 @@ describe('Use Case: RAG Processor', () => {
       },
     }
 
-    const customVM = new AgentVM({ llmEmbed: embedAtom })
+    const customVM = new AgentVM({ llmEmbed: embedAtom }, { coreAtoms: 'all' })
 
     // Build Logic
     const rag = Agent.take(s.object({ query: s.string }))

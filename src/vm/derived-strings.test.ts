@@ -226,7 +226,7 @@ const script = (lang: string, vm: string, gc: string) => `
     const args = {}
     gc(); gc()
     const before = process.memoryUsage().heapUsed
-    const r = await new AgentVM().run(transpile(src).ast, args, {
+    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(transpile(src).ast, args, {
       fuel: 1e8, maxHeapBytes: 256 * 1024 * 1024, timeoutMs: 120000, capabilities: { store },
     })
     out[name] = { error: r.error?.message, heldMB: (held - before) / 1e6 }

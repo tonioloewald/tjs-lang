@@ -14,7 +14,10 @@ import { AgentVM } from './vm'
 import { GUEST_FORMATS, GUEST_SCHEMA_KEYWORD_NAMES } from './runtime'
 
 const run = (src: string, args: any = {}, opts: any = {}) =>
-  new AgentVM().run(transpile(src).ast, args, { fuel: 1000, ...opts })
+  new AgentVM({}, { coreAtoms: 'all' }).run(transpile(src).ast, args, {
+    fuel: 1000,
+    ...opts,
+  })
 
 describe('the closed dialect does not drift from the library', () => {
   it('every admitted keyword is one tosijs-schema enforces (or a pure annotation)', () => {
@@ -158,7 +161,7 @@ describe('validation is charged as schema × data, before it runs (fourteenth re
     )
     expect(a.error).toBeUndefined()
     expect(a.fuelUsed).toBeGreaterThan(product)
-    const b = await new AgentVM().run(
+    const b = await new AgentVM({}, { coreAtoms: 'all' }).run(
       {
         op: 'seq',
         steps: [],
@@ -178,7 +181,7 @@ describe('validation is charged as schema × data, before it runs (fourteenth re
     const nested = (n: number): any =>
       n === 0 ? { type: 'number' } : { type: 'array', items: nested(n - 1) }
     const t = performance.now()
-    const r = await new AgentVM().run(
+    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
       {
         op: 'seq',
         steps: [],
@@ -194,7 +197,7 @@ describe('validation is charged as schema × data, before it runs (fourteenth re
   it('inputSchema: validation paid at admission, refused if it cannot be afforded', async () => {
     const t = performance.now()
     const anyOf = Array.from({ length: 3300 }, (_, i) => ({ const: i }))
-    const r = await new AgentVM().run(
+    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
       {
         op: 'seq',
         steps: [],
@@ -268,7 +271,7 @@ describe('validation cost is calibrated (fifteenth/sixteenth re-reviews)', () =>
 describe('every LLM door admits its schemas (fourteenth re-review M1, M2)', () => {
   const llmRun = async (options: string) => {
     const calls: any[] = []
-    const r = await new AgentVM().run(
+    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
       transpile(
         `function f() { const out = llmPredict({ prompt: 'p', options: ${options} })\n return { out } }`
       ).ast,

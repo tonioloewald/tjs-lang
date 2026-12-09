@@ -314,7 +314,7 @@ function summarize({ data, query }) {
 }
 `)
 
-const vm = new AgentVM()
+const vm = new AgentVM({}, { coreAtoms: ['pure', 'llmPredict'] })
 const { result, error } = await vm.run(
   ast,
   { data: [{ text: 'a', score: 0.9 }, { text: 'b', score: 0.2 }], query: 'q' },

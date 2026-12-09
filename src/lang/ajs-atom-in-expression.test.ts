@@ -42,7 +42,7 @@ describe('an atom inside an expression', () => {
   return { ok: typeof id == 'string' }
 }`)
     // uuid reads the granted random source (#4091)
-    const r = await new AgentVM().run(
+    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
       ast,
       {},
       {

@@ -13,7 +13,11 @@ import { AgentVM } from './ast'
 import { oracleBytes } from './expansion-oracle.probe'
 
 const run = (src: string, opts: Record<string, unknown> = {}) =>
-  new AgentVM().run(transpile(src).ast, {}, { fuel: 100_000, ...opts })
+  new AgentVM({}, { coreAtoms: 'all' }).run(
+    transpile(src).ast,
+    {},
+    { fuel: 100_000, ...opts }
+  )
 
 describe('the run result is bounded as a tree', () => {
   it('a shared-reference result too large to expand is refused, cheaply', async () => {
@@ -129,7 +133,7 @@ describe('the result is measured in BYTES, and a cycle cannot hide its size (0.1
       expect(String(r.error?.message)).toMatch(/Result refused/)
     })
   it('a trace that expands past the bound is TRUNCATED to the events that fit, with a warning', async () => {
-    const r = await new AgentVM().run(
+    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
       transpile(`function f() {
   let d = ['xxxxxxxx']
   let i = 0
@@ -168,7 +172,7 @@ describe('a plain result near the heap ceiling is returned (re-review 4, M1)', (
     expect((r.result as any).xs.length).toBe(44000)
   })
   it("an ordinary long run's trace is kept whole", async () => {
-    const r = await new AgentVM().run(
+    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
       transpile(`function f() {
   let i = 0
   let t = 0
@@ -265,7 +269,7 @@ describe('the doors hold whatever the host set to Infinity, and their work is pa
   })
   it('Z1: the trace door too', async () => {
     const t = performance.now()
-    const r = await new AgentVM().run(
+    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
       transpile(`function f() {${allCycle(24)}
   console.log(nodes[0])
   return { ok: 1 }
@@ -393,7 +397,7 @@ describe('re-review 6: ordinary data crosses; nothing is re-walked; the trace is
         received++
       },
     }
-    const r = await new AgentVM().run(
+    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
       transpile(`function f({ users }) {
   storeSet({ key: 'k', value: users })
   return { users }
@@ -450,7 +454,7 @@ describe('re-review 6: ordinary data crosses; nothing is re-walked; the trace is
     expect(door.ms - setup.ms).toBeLessThan(2000) // the door alone was ~9 s
   }, 60_000)
   it('B2: the trace as ONE value: [v, v, v] x 600 keeps a prefix its fuel paid for', async () => {
-    const r = await new AgentVM().run(
+    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
       transpile(`function f() {
   const v = { s: 'q'.repeat(20000) }
   let i = 0

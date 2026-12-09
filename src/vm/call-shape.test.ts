@@ -79,7 +79,7 @@ for (const [label, VM] of [
 ] as const)
   describe(`${label}: atoms take named arguments`, () => {
     const run = (ast: unknown) =>
-      new (VM as any)(atoms).run(
+      new (VM as any)(atoms, { coreAtoms: 'all' }).run(
         ast,
         {},
         {
@@ -200,7 +200,7 @@ describe("the transpiler checks an atom call against the atom's declared inputs"
   ] as const) {
     it(`${label}: a hand-built step with an undeclared input runs as written`, async () => {
       // a core atom: the VM's own code, which reads the inputs it knows
-      const r = await new (VM as any)(atoms).run(
+      const r = await new (VM as any)(atoms, { coreAtoms: 'all' }).run(
         {
           op: 'seq',
           steps: [
@@ -216,7 +216,7 @@ describe("the transpiler checks an atom call against the atom's declared inputs"
     })
     it(`${label}: ...and a host atom's declared contract decides what crosses to it`, async () => {
       // host code, pure or io: the boundary validates against the schema it declared (M1)
-      const r = await new (VM as any)(atoms).run(
+      const r = await new (VM as any)(atoms, { coreAtoms: 'all' }).run(
         {
           op: 'seq',
           steps: [

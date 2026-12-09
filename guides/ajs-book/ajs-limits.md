@@ -289,7 +289,7 @@ handle. Here the host allows `uuid` twice and the agent calls it three times:
 import { transpile } from 'tjs-lang/lang'
 import { AgentVM } from 'tjs-lang/vm-ast'
 
-const vm = new AgentVM()
+const vm = new AgentVM({}, { coreAtoms: ['pure', 'uuid'] })
 const { ast } = transpile(`function ids() {
   let a = uuid()
   let b = uuid()

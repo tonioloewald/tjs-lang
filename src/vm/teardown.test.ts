@@ -15,7 +15,7 @@ import { AgentVM } from './vm'
 import { Agent } from '../builder'
 import { s } from 'tosijs-schema'
 
-const VM = new AgentVM()
+const VM = new AgentVM({}, { coreAtoms: 'all' })
 
 const fetchAgent = Agent.take(s.object({}))
   .httpFetch({ url: 'https://example.com' })

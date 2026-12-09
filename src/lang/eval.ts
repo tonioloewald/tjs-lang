@@ -7,7 +7,7 @@
  * For static code (pre-transpiled), use the lite runtime instead.
  */
 
-import { AgentVM } from '../vm/vm'
+import { AgentVM, type AgentVMOptions } from '../vm/vm'
 import { setTranspiler } from '../vm/transpiler-slot'
 import { sourceBytesOver, DEFAULT_MAX_SOURCE_BYTES } from '../vm/admission'
 import { transpile } from './core'
@@ -26,9 +26,24 @@ import { BUILTIN_GLOBALS, BUILTIN_OBJECTS } from './emitters/ast'
 // for any path here that hands the VM a string.
 setTranspiler(transpile as (source: string) => { ast: unknown })
 
-// Singleton VM instance (lazy)
+// The pure-core VM (lazy), which is what Eval and SafeFunction run on unless told otherwise.
 let _vm: AgentVM<Record<string, never>> | null = null
-const getVM = () => (_vm ??= new AgentVM())
+/**
+ * The VM for a `coreAtoms` choice (`AgentVMOptions.coreAtoms`). Only the default is kept: a VM
+ * holds nothing between runs, and a choice is the caller's to vary, so a table of them here
+ * would be module state with caller-chosen keys.
+ */
+const getVM = (coreAtoms?: AgentVMOptions['coreAtoms']) =>
+  coreAtoms === undefined
+    ? (_vm ??= new AgentVM({}, { coreAtoms: EVAL_CORE_ATOMS }))
+    : new AgentVM({}, { coreAtoms })
+
+/**
+ * What Eval and SafeFunction run on unless told otherwise: the pure core, and the two atoms
+ * that read the random source these entries grant by default (`withSystemSources`, #4091).
+ * Granting the source and withholding `random()` and `uuid()` would grant nothing.
+ */
+export const EVAL_CORE_ATOMS = ['pure', 'random', 'uuid'] as const
 
 /**
  * Walk an AST and wrap return values in { __result: value } objects.
@@ -213,6 +228,14 @@ export interface EvalOptions {
   maxDepth?: number
   /** Capabilities to inject (fetch, console, etc.) */
   capabilities?: SafeCapabilities
+  /**
+   * Which core atoms the code may call (`AgentVMOptions.coreAtoms`). The default is
+   * `EVAL_CORE_ATOMS`: the pure core plus `random` and `uuid`, which read the random source
+   * granted by default. A capability alone does not bring its atom: code that calls
+   * `httpFetch` needs `capabilities: { fetch }` AND `coreAtoms: ['pure', 'httpFetch']`.
+   * Since 0.15 (#5018).
+   */
+  coreAtoms?: AgentVMOptions['coreAtoms']
   /** The host's fetch policy for the run (see FetchPolicy); never visible to guest code. */
   fetchPolicy?: FetchPolicy
   /**
@@ -285,9 +308,8 @@ export async function Eval(options: EvalOptions): Promise<{
     maxSourceBytes = DEFAULT_MAX_SOURCE_BYTES,
     argsMaxBytes,
     fetchPolicy,
+    coreAtoms,
   } = options
-
-  const vm = getVM()
 
   try {
     // FIRST, and inside the try. Nothing may look at caller-supplied source before this line:
@@ -298,6 +320,8 @@ export async function Eval(options: EvalOptions): Promise<{
     // client, so a throw would be a 500 (and an unhandled rejection for anyone without a catch).
     if (typeof code !== 'string') throw new Error('Eval code must be a string')
     checkSourceSize(code, maxSourceBytes, 'Eval source')
+    // inside the try as well: a bad `coreAtoms` is refused where the VM is built
+    const vm = getVM(coreAtoms)
 
     // Expression or statements? An expression is anything that parses as one — which a body
     // containing `return` inside an arrow does, so a `return` token alone cannot decide it.
@@ -401,6 +425,14 @@ export interface SafeFunctionOptions {
   maxDepth?: number
   /** Capabilities to inject (fetch, console, etc.) */
   capabilities?: SafeCapabilities
+  /**
+   * Which core atoms the code may call (`AgentVMOptions.coreAtoms`). The default is
+   * `EVAL_CORE_ATOMS`: the pure core plus `random` and `uuid`, which read the random source
+   * granted by default. A capability alone does not bring its atom: code that calls
+   * `httpFetch` needs `capabilities: { fetch }` AND `coreAtoms: ['pure', 'httpFetch']`.
+   * Since 0.15 (#5018).
+   */
+  coreAtoms?: AgentVMOptions['coreAtoms']
   /** The host's fetch policy for the run (see FetchPolicy); never visible to guest code. */
   fetchPolicy?: FetchPolicy
   /** Max bytes of `body` accepted, refused before transpilation. See EvalOptions. */
@@ -433,9 +465,10 @@ export async function SafeFunction(options: SafeFunctionOptions): Promise<
     maxSourceBytes = DEFAULT_MAX_SOURCE_BYTES,
     argsMaxBytes,
     fetchPolicy,
+    coreAtoms,
   } = options
 
-  const vm = getVM()
+  const vm = getVM(coreAtoms)
 
   // Build function source with parameters
   const paramList = params.join(', ')
@@ -445,7 +478,7 @@ export async function SafeFunction(options: SafeFunctionOptions): Promise<
   checkSourceSize(source, maxSourceBytes, 'SafeFunction source')
 
   // Pre-compile the AST (done once at creation time)
-  const { ast } = transpile(source, { atoms: getVM().atoms as any })
+  const { ast } = transpile(source, { atoms: vm.atoms as any })
 
   // Box return values for VM strict-return compliance
   wrapReturnValues(ast)

@@ -17,7 +17,7 @@ import { AgentVM } from '../vm'
 import { transpile } from '../lang/core'
 import { canonicalizePredicate } from '../lang/predicate-canonical'
 
-const VM = new AgentVM()
+const VM = new AgentVM({}, { coreAtoms: 'all' })
 
 const ADULT = `function isAdult(p) { return p.age >= 18 }`
 const ADULT_21 = `function isAdult(p) { return p.age >= 21 }`

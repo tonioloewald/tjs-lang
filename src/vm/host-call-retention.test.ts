@@ -40,7 +40,7 @@ describe('host calls leave nothing behind on the run', () => {
       },
       { effects: 'pure' }
     )
-    const vm = new AgentVM({ heap })
+    const vm = new AgentVM({ heap }, { coreAtoms: 'all' })
     const r = await vm.run(
       transpile(SRC, { atoms: vm.atoms } as any).ast,
       {},
@@ -70,7 +70,7 @@ describe('host calls leave nothing behind on the run', () => {
       const heap = defineAtom('heap', s.object({}), s.number, async () => {
         globalThis.gc(); return process.memoryUsage().heapUsed
       }, { effects: 'pure' })
-      const vm = new AgentVM({ heap })
+      const vm = new AgentVM({ heap }, { coreAtoms: 'all' })
       const r = await vm.run(transpile(${JSON.stringify(
         SRC
       )}, { atoms: vm.atoms }).ast, {}, { fuel: 1e7, timeoutMs: 120000 })
@@ -103,7 +103,7 @@ describe('an UNTIMED host call gets its own signal too (0.14.5 re-review)', () =
         if (call?.signal) seen.push(call.signal)
       },
     }
-    const r = await new AgentVM().run(
+    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
       transpile(`function f() {
   let i = 0
   while (i < 50) {

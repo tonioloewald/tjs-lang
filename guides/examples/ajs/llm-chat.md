@@ -112,7 +112,7 @@ function chat({ message = 'What is the capital of France?' }) {
 `
 
 const { ast } = transpile(source)
-const run = await new AgentVM().run(
+const run = await new AgentVM({}, { coreAtoms: ['pure', 'storeSet', 'llmPredict'] }).run(
   ast,
   { message: 'Name three rivers in Europe.' }, // becomes the agent's parameter object
   {

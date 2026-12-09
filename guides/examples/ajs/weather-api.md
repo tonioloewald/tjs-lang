@@ -149,7 +149,7 @@ run option:
 import { transpile } from 'tjs-lang/lang'
 import { AgentVM } from 'tjs-lang/vm-ast'
 
-const vm = new AgentVM()
+const vm = new AgentVM({}, { coreAtoms: ['pure', 'httpFetch'] })
 const { ast } = transpile(source, { atoms: vm.atoms }) // source: the getWeather agent above
 
 const run = await vm.run(ast, { lat: 51.5, lon: -0.12 }, {

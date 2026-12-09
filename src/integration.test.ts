@@ -4,7 +4,7 @@ import { AgentVM } from './vm'
 import { s } from 'tosijs-schema'
 
 describe('Agent99 Integration (Mocked Pipeline)', () => {
-  const VM = new AgentVM()
+  const VM = new AgentVM({}, { coreAtoms: 'all' })
 
   it('should execute a Credit Limit Check flow using Store and If/Else', async () => {
     // --- 1. Mock Capabilities ---

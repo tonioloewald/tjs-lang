@@ -15,7 +15,7 @@ const delayAtom = defineAtom(
 
 describe('Execution Timeout', () => {
   it('should timeout a slow loop with IO delays', async () => {
-    const vm = new AgentVM({ delay: delayAtom })
+    const vm = new AgentVM({ delay: delayAtom }, { coreAtoms: 'all' })
 
     // Loop with delays - each iteration takes 20ms but minimal fuel
     const ast = vm.Agent.varSet({ key: 'x', value: 0 })
@@ -49,7 +49,7 @@ describe('Execution Timeout', () => {
   })
 
   it('should timeout a slow map operation', async () => {
-    const vm = new AgentVM()
+    const vm = new AgentVM({}, { coreAtoms: 'all' })
 
     // Create a delay capability
     const slowCapabilities = {
@@ -89,7 +89,7 @@ describe('Execution Timeout', () => {
   })
 
   it('should complete fast operations within timeout', async () => {
-    const vm = new AgentVM()
+    const vm = new AgentVM({}, { coreAtoms: 'all' })
 
     const ast = vm.Agent.varSet({ key: 'x', value: 10 })
       .while('x > 0', {}, (b) =>
@@ -120,7 +120,7 @@ describe('Execution Timeout', () => {
   })
 
   it('should respect external abort signal', async () => {
-    const vm = new AgentVM({ delay: delayAtom })
+    const vm = new AgentVM({ delay: delayAtom }, { coreAtoms: 'all' })
 
     const controller = new AbortController()
 
@@ -160,7 +160,7 @@ describe('Execution Timeout', () => {
   })
 
   it('should run out of fuel before timeout for compute-bound work', async () => {
-    const vm = new AgentVM()
+    const vm = new AgentVM({}, { coreAtoms: 'all' })
 
     // With low fuel, fuel exhaustion is the backstop
     const ast = vm.Agent.varSet({ key: 'x', value: 0 })
@@ -184,7 +184,7 @@ describe('Execution Timeout', () => {
   })
 
   it('should timeout slow IO even with high fuel', async () => {
-    const vm = new AgentVM()
+    const vm = new AgentVM({}, { coreAtoms: 'all' })
 
     // Slow capability that takes 200ms per call
     const slowCapabilities = {

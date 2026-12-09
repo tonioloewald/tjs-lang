@@ -17,7 +17,7 @@ const capabilities = {
 }
 
 const run = (quotas: Record<string, number>) => {
-  const vm = new AgentVM(batteryAtoms)
+  const vm = new AgentVM(batteryAtoms, { coreAtoms: 'all' })
   return vm.run(
     transpile(
       `function f() {
@@ -59,7 +59,7 @@ describe('the llm quota group', () => {
 
   it('a refused call is counted against neither', async () => {
     const used: Record<string, number> = {}
-    const vm = new AgentVM(batteryAtoms)
+    const vm = new AgentVM(batteryAtoms, { coreAtoms: 'all' })
     await vm.run(
       transpile(
         `function f() { const a = llmPredict({ prompt: 'x' })\n return { a } }`,
@@ -82,7 +82,7 @@ describe('the llm quota group', () => {
 describe('a quota key that caps nothing is reported (0.14.5 pre-release review)', () => {
   // `{ LLM: 3 }` matched no op and no group, so every model call went uncapped and nothing said so.
   const run = (quotas: Record<string, number>) =>
-    new AgentVM().run(
+    new AgentVM({}, { coreAtoms: 'all' }).run(
       transpile(`function f() { return { ok: 1 } }`).ast,
       {},
       {

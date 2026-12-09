@@ -32,7 +32,7 @@ describe('B4 sibling sites: no atom builds an object by assigning a guest-chosen
   ]
   for (const [name, body] of table)
     it(name, async () => {
-      const r = await new AgentVM().run(
+      const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
         transpile(`function f() { ${body} }`).ast,
         {}
       )
@@ -43,7 +43,7 @@ describe('B4 sibling sites: no atom builds an object by assigning a guest-chosen
     const ast = JSON.parse(
       `{"op":"seq","steps":[{"op":"varSet","key":"x","value":1},{"op":"varsExport","keys":{"__proto__":"x"},"result":"r"}]}`
     )
-    const r = await new AgentVM().run(ast, {})
+    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(ast, {})
     expect(r.error?.message ?? '').toMatch(/__proto__/)
   })
 
@@ -54,7 +54,7 @@ describe('B4 sibling sites: no atom builds an object by assigning a guest-chosen
     // copied through setGuestKey. agentRun's setGuestKey stays as defence in depth, which no
     // route can reach to mutation-check (0.14.4 re-review 4). This row pins the end-to-end
     // guarantee. transpile() output.
-    const r = await new AgentVM().run(
+    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
       transpile(`function f() {
   const inp = JSON.parse('{"__proto__": {"hidden": 1}}')
   const out = agentRun({ agentId: { op: 'seq', steps: [] }, input: inp })
@@ -69,7 +69,7 @@ describe('B4 sibling sites: no atom builds an object by assigning a guest-chosen
     const ast = JSON.parse(
       `{"op":"seq","steps":[{"op":"return","value":{"o":{"__proto__":{"hidden":1}}}}]}`
     )
-    const r = await new AgentVM().run(ast, {})
+    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(ast, {})
     expect(r.error?.message ?? '').toMatch(/__proto__/)
   })
 
@@ -80,12 +80,12 @@ describe('B4 sibling sites: no atom builds an object by assigning a guest-chosen
     const ast = JSON.parse(
       `{"$ajs":2,"op":"seq","steps":[{"op":"echo","__proto__":{"hidden":1},"result":"r"}]}`
     )
-    const r = await new AgentVM({ echo }).run(ast, {})
+    const r = await new AgentVM({ echo }, { coreAtoms: 'all' }).run(ast, {})
     expect(r.error?.message ?? '').toMatch(/__proto__/)
   })
 
   it('pick reads OWN properties only — it never hands the guest an inherited host function', async () => {
-    const r = await new AgentVM().run(
+    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
       transpile(`function f() {
         let r = pick({ obj: { a: 1 }, keys: ['a', 'constructor', 'toString'] })
         return { vals: Object.values(r) }
@@ -132,13 +132,16 @@ describe('M1: an atom that runs nested steps does not run them under its resolve
   }
 
   it('nested steps resolve their values', async () => {
-    const r = await new AgentVM({ wrap }).run(program as any, {})
+    const r = await new AgentVM({ wrap }, { coreAtoms: 'all' }).run(
+      program as any,
+      {}
+    )
     expect(r.error).toBeUndefined()
     expect(r.result).toEqual({ seven: 7 })
   })
 
   it('nested writes count against the heap ceiling', async () => {
-    const r = await new AgentVM({ wrap }).run(
+    const r = await new AgentVM({ wrap }, { coreAtoms: 'all' }).run(
       program as any,
       {},
       {
@@ -172,7 +175,7 @@ describe('M1: a scope created under a resolved-inputs context runs steps normall
       },
       { effects: 'pure' }
     )
-    const r = await new AgentVM({ scoped }).run(
+    const r = await new AgentVM({ scoped }, { coreAtoms: 'all' }).run(
       {
         [AST_VERSION_KEY]: 2,
         op: 'seq',
@@ -190,7 +193,7 @@ describe('M1: a scope created under a resolved-inputs context runs steps normall
 
 describe("M2: runCode is its own program — the caller's scope is not on its chain", () => {
   const run = (guest: string) =>
-    new AgentVM().run(
+    new AgentVM({}, { coreAtoms: 'all' }).run(
       transpile(`function f({ src }) {
         let allowed = ['a']
         let secret = 'TOPSECRET'
@@ -251,7 +254,7 @@ describe("a sub-agent runs ITS OWN helpers, not the caller's", () => {
         { op: 'return', value: { out: 'out' } },
       ],
     }
-    const r = await new AgentVM().run(ast as any, {})
+    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(ast as any, {})
     expect(r.error).toBeUndefined()
     expect(r.result).toEqual({ out: { v: 'sub' } })
   })

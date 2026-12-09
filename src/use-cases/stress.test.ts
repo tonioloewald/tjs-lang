@@ -3,7 +3,7 @@ import { AgentVM } from '../vm'
 import { ajs } from '../transpiler'
 
 describe('Allocation Fuel Charging', () => {
-  const vm = new AgentVM()
+  const vm = new AgentVM({}, { coreAtoms: 'all' })
 
   it('should charge fuel proportional to string concatenation size', async () => {
     const ast = ajs`
@@ -68,7 +68,7 @@ describe('Allocation Fuel Charging', () => {
 })
 
 describe('Memory Pressure', () => {
-  const vm = new AgentVM()
+  const vm = new AgentVM({}, { coreAtoms: 'all' })
 
   it('should handle agents that accumulate large arrays', async () => {
     const ast = ajs`
@@ -192,7 +192,7 @@ describe('Memory Pressure', () => {
 
 describe('Capability Failure Modes', () => {
   it('should handle fetch throwing an error', async () => {
-    const vm = new AgentVM()
+    const vm = new AgentVM({}, { coreAtoms: 'all' })
 
     const failingFetch = mock(async () => {
       throw new Error('Network unreachable')
@@ -216,7 +216,7 @@ describe('Capability Failure Modes', () => {
   })
 
   it('should handle fetch returning non-ok status gracefully', async () => {
-    const vm = new AgentVM()
+    const vm = new AgentVM({}, { coreAtoms: 'all' })
 
     // A capability must return structured-cloneable DATA — the boundary membrane
     // (runtime.ts membraneValue) rejects a live Response carrying .text()/.json()
@@ -253,7 +253,7 @@ describe('Capability Failure Modes', () => {
   })
 
   it('should handle store.get throwing an error', async () => {
-    const vm = new AgentVM()
+    const vm = new AgentVM({}, { coreAtoms: 'all' })
 
     const failingStore = {
       get: mock(async () => {
@@ -281,7 +281,7 @@ describe('Capability Failure Modes', () => {
   })
 
   it('should handle store.set throwing an error', async () => {
-    const vm = new AgentVM()
+    const vm = new AgentVM({}, { coreAtoms: 'all' })
 
     const failingStore = {
       get: mock(async () => 'value'),
@@ -309,7 +309,7 @@ describe('Capability Failure Modes', () => {
   })
 
   it('should handle fetch timeout via AbortSignal', async () => {
-    const vm = new AgentVM()
+    const vm = new AgentVM({}, { coreAtoms: 'all' })
 
     const slowFetch = mock(async (url: string, options?: RequestInit) => {
       // Simulate slow network that respects abort signal
@@ -346,7 +346,7 @@ describe('Capability Failure Modes', () => {
   })
 
   it('should handle llm.predict throwing an error', async () => {
-    const vm = new AgentVM()
+    const vm = new AgentVM({}, { coreAtoms: 'all' })
 
     const failingLlm = {
       predict: mock(async () => {
@@ -373,7 +373,7 @@ describe('Capability Failure Modes', () => {
   })
 
   it('should handle llm.predict returning malformed response', async () => {
-    const vm = new AgentVM()
+    const vm = new AgentVM({}, { coreAtoms: 'all' })
 
     const badLlm = {
       predict: mock(async () => {
@@ -405,7 +405,7 @@ describe('Capability Failure Modes', () => {
   })
 
   it('should handle capability returning undefined', async () => {
-    const vm = new AgentVM()
+    const vm = new AgentVM({}, { coreAtoms: 'all' })
 
     const undefinedStore = {
       get: mock(async () => undefined),
@@ -432,7 +432,7 @@ describe('Capability Failure Modes', () => {
   })
 
   it('should handle partial capability objects', async () => {
-    const vm = new AgentVM()
+    const vm = new AgentVM({}, { coreAtoms: 'all' })
 
     // Only provide get, not set
     const partialStore = {
@@ -459,7 +459,7 @@ describe('Capability Failure Modes', () => {
   })
 
   it('should recover from errors in try/catch with failing capabilities', async () => {
-    const vm = new AgentVM()
+    const vm = new AgentVM({}, { coreAtoms: 'all' })
 
     let callCount = 0
     const flakyFetch = mock(async () => {

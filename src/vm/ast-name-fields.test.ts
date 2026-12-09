@@ -83,7 +83,7 @@ describe('every name field of a guest-built AST takes only a string', () => {
   for (const [field, [child, why]] of Object.entries(FIELDS))
     it(field, async () => {
       const t = performance.now()
-      const r = await new AgentVM().run(
+      const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
         program(child),
         {},
         { fuel: 1000, maxHeapBytes: 4 * 1024 * 1024 }
@@ -96,7 +96,7 @@ describe('every name field of a guest-built AST takes only a string', () => {
 
 describe('the same rule at the other key sinks', () => {
   it("pick's keys", async () => {
-    const r = await new AgentVM().run(
+    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
       transpile(`function f() {
   let d = ['x']
   let i = 0
@@ -112,7 +112,7 @@ describe('the same rule at the other key sinks', () => {
 
   it("filter's example is converted within the schema node cap", async () => {
     const t = performance.now()
-    const r = await new AgentVM().run(
+    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
       transpile(`function f() {
   let d = { a: 1 }
   let i = 0
@@ -136,7 +136,7 @@ describe('the same rule at the other key sinks', () => {
         { op: 'varAssign', key: ['c'], value: 2 },
       ],
     ]) {
-      const r = await new AgentVM().run(
+      const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
         { $ajs: 2, op: 'seq', steps } as any,
         {}
       )

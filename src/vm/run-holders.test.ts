@@ -10,7 +10,7 @@ import { transpile } from '../lang/core'
 import { AgentVM } from './ast'
 
 const run = (src: string, opts: Record<string, unknown> = {}) =>
-  new AgentVM().run(
+  new AgentVM({}, { coreAtoms: 'all' }).run(
     transpile(src).ast,
     {},
     {

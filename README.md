@@ -194,29 +194,29 @@ the multi-file examples that need it.
 
 ## Bundle Size
 
-The cost of "safe eval"—compare to a 200MB Docker image. **Measured at v0.14.5 (2026-12-07)**; each row is
+The cost of "safe eval"—compare to a 200MB Docker image. **Measured at v0.15.0-dev (2026-12-09)**; each row is
 a standalone entry point, not an increment (import only what you need):
 
 | Entry point                   | Bundle           | Size   | Gzipped   |
 | ----------------------------- | ---------------- | ------ | --------- |
-| `tjs-lang/vm-ast` (VM, no parser — recommended) | tjs-vm-ast.js | 166 KB | **53 KB** |
-| `tjs-lang/vm` (VM + transpiler) | tjs-vm.js | 366 KB | 112 KB |
-| `tjs-lang/eval` (safe eval)   | tjs-eval.js | 243 KB | 77 KB |
+| `tjs-lang/vm-ast` (VM, no parser — recommended) | tjs-vm-ast.js | 169 KB | **55 KB** |
+| `tjs-lang/vm` (VM + transpiler) | tjs-vm.js | 370 KB | 116 KB |
+| `tjs-lang/eval` (safe eval)   | tjs-eval.js | 247 KB | 79 KB |
 | `tjs-lang/batteries`          | tjs-batteries.js | 11 KB | 4 KB |
-| `tjs-lang/lang` (transpiler)  | tjs-lang.js | 519 KB | 168 KB |
-| `tjs-lang` (full, TS support) | index.js | 692 KB | 225 KB |
+| `tjs-lang/lang` (transpiler)  | tjs-lang.js | 519 KB | 170 KB |
+| `tjs-lang` (full, TS support) | index.js | 699 KB | 230 KB |
 | `tjs-lang/runtime` (runtime for emitted code) | tjs-runtime.js | 35 KB | 12 KB |
 | `tjs-lang/schema` (tosijs-schema + `$predicate`) | tjs-schema.js | 53 KB | 16 KB |
 | `tjs-lang/lang/from-ts` (TS converter; needs `typescript`) | tjs-from-ts.js | 50 KB | 16 KB |
-| `tjs-lang/browser` (self-contained, any CDN) | tjs-browser.js | 771 KB | 239 KB |
+| `tjs-lang/browser` (self-contained, any CDN) | tjs-browser.js | 772 KB | 243 KB |
 | `tjs-lang/browser/from-ts` (lazy-loads `typescript`) | tjs-browser-from-ts.js | 51 KB | 17 KB |
 | `tjs-lang/css` (CSS validators) | tjs-css.js | 83 KB | 25 KB |
 | `tjs-lang/linalg` (SIMD kernels) | tjs-linalg.js | 15 KB | 4 KB |
 | `tjs-lang/import-resolver` (bare imports, no bundler) | tjs-import-resolver.js | 8 KB | 3 KB |
 | `tjs-lang/rbac` (rule primitives) | tjs-rbac.js | 5 KB | 2 KB |
 
-0.14.5's security fixes added 6 to 7 KB gzipped to the VM bundles (46 KB to 53 KB without a parser;
-`tjs-lang/vm` 106 KB to 112 KB, `tjs-lang/eval` 70 KB to 77 KB): a declared cost for every
+0.14.5's security fixes added 9 to 10 KB gzipped to the VM bundles (46 KB to 55 KB without a parser;
+`tjs-lang/vm` 106 KB to 116 KB, `tjs-lang/eval` 70 KB to 79 KB): a declared cost for every
 guest-callable method, a lifecycle for every host call, checks on every name an AST can carry, and
 a measure of every value leaving the VM as the host will serialize it.
 

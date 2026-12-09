@@ -98,7 +98,7 @@ import { transpile } from 'tjs-lang/lang'
 import { AgentVM, batteryAtoms } from 'tjs-lang/vm-ast'
 import { getBatteries } from 'tjs-lang/batteries'
 
-const vm = new AgentVM(batteryAtoms)
+const vm = new AgentVM(batteryAtoms, { coreAtoms: ['pure', 'httpFetch'] })
 const batteries = await getBatteries() // probes the local model server (TJS_LLM_BASE_URL)
 // `atoms` tells the transpiler that llmVision exists, so it can check the call's inputs
 const { ast } = transpile(source, { atoms: vm.atoms })

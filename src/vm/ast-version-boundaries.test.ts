@@ -46,7 +46,7 @@ describe('behaviour: every boundary refuses a format it cannot read', () => {
   it('AgentVM.run() refuses', async () => {
     let message = ''
     try {
-      await new AgentVM().run(FUTURE as any, {})
+      await new AgentVM({}, { coreAtoms: 'all' }).run(FUTURE as any, {})
     } catch (e: any) {
       message = String(e?.message ?? e)
     }
@@ -71,7 +71,7 @@ describe('behaviour: every boundary refuses a format it cannot read', () => {
     // The worse of the two, and the reason to gate on the way in: storing an AST this build
     // cannot run defers the failure to whoever resolves the token later — a different person,
     // a different stack, no context for the error.
-    const vm = new AgentVM()
+    const vm = new AgentVM({}, { coreAtoms: 'all' })
     const result = await vm.run(
       {
         op: 'seq',
@@ -99,7 +99,7 @@ describe('behaviour: every boundary refuses a format it cannot read', () => {
         op: 'seq',
         steps: [{ op: 'return', value: { ran: 'yes' } }],
       }
-      const result = await new AgentVM().run(
+      const result = await new AgentVM({}, { coreAtoms: 'all' }).run(
         {
           op: 'seq',
           steps: [
@@ -120,7 +120,7 @@ describe('behaviour: every boundary refuses a format it cannot read', () => {
   it('runCode refuses a future-version AST from the host transpiler', async () => {
     // The capability's transpiler may be a DIFFERENT tjs-lang than this VM — a version
     // mismatch between producer and interpreter is exactly the case the field exists for.
-    const result = await new AgentVM().run(
+    const result = await new AgentVM({}, { coreAtoms: 'all' }).run(
       {
         op: 'seq',
         steps: [
@@ -147,7 +147,7 @@ describe('behaviour: every boundary refuses a format it cannot read', () => {
 
   it('and all three still accept a CURRENT AST — apparatus check', async () => {
     // Every assertion above is satisfied by a VM that refuses everything.
-    const ok = await new AgentVM().run(
+    const ok = await new AgentVM({}, { coreAtoms: 'all' }).run(
       { op: 'seq', steps: [{ op: 'return', value: { a: 1 } }] } as any,
       {}
     )

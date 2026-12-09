@@ -33,7 +33,7 @@ describe('a guest transpile is priced as transpiling', () => {
     const code = { transpile: (s: string) => transpile(s).ast }
     const fuel = async (body: string) =>
       (
-        await new AgentVM().run(
+        await new AgentVM({}, { coreAtoms: 'all' }).run(
           transpile(`function f() {
   const src = 'function g() { return { a: 1 } }' + ' '.repeat(4000)
   ${body}

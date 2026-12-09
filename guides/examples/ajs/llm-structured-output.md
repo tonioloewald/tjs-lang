@@ -284,7 +284,7 @@ function extractChecked({ text = 'Ada Lovelace, 36, mathematician, London.' }) {
 
 const { ast } = transpile(source)
 // {} passes no inputs, so the agent uses its default `text`
-const run = await new AgentVM().run(ast, {}, { fuel: 1000, capabilities: { llm } })
+const run = await new AgentVM({}, { coreAtoms: ['pure', 'llmPredict'] }).run(ast, {}, { fuel: 1000, capabilities: { llm } })
 console.log(run.result) // { error: 'reply does not match the schema', person: { … } }
 console.log(sent[0].options.responseFormat.json_schema.schema.properties.age) // { type: 'integer' }
 ```

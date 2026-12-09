@@ -24,7 +24,7 @@ const exprMultiplyMember = (var1: string, obj: string, prop: string) => ({
 })
 
 describe('Use Case: Recursive Agent', () => {
-  const VM = new AgentVM()
+  const VM = new AgentVM({}, { coreAtoms: 'all' })
   it('should implement a recursive factorial agent', async () => {
     // Defines a factorial agent that calls itself recursively using 'agent.run'
     // Factorial(n):

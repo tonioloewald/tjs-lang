@@ -4,7 +4,7 @@ import { AgentVM } from '../vm'
 import { s } from 'tosijs-schema'
 
 describe('Use Case: Client-Server', () => {
-  const VM = new AgentVM()
+  const VM = new AgentVM({}, { coreAtoms: 'all' })
   let server: any
   let URL = ''
 

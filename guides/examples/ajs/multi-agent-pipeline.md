@@ -100,7 +100,7 @@ const llm = {
 }
 
 const { ast } = transpile(source)
-const run = await new AgentVM().run(ast, {}, { fuel: 1000, capabilities: { llm } })
+const run = await new AgentVM({}, { coreAtoms: ['pure', 'llmPredict'] }).run(ast, {}, { fuel: 1000, capabilities: { llm } })
 console.log(run.result.firstDraft) // "reply 2 (… chars in)": the writer's call
 console.log(run.fuelUsed) // a little over 300: three calls plus the string work
 ```

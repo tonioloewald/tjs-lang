@@ -53,7 +53,7 @@ const source = `function lookup({ id = 'u1' }) {
 
 const data = new Map([['user:u1', { name: 'Ada', role: 'admin' }]])
 
-const vm = new AgentVM()
+const vm = new AgentVM({}, { coreAtoms: ['pure', 'storeGet', 'llmPredict'] })
 // atoms: vm.atoms lets the transpiler check every atom call (see Registering atoms)
 const { ast } = transpile(source, { atoms: vm.atoms })
 const run = await vm.run(ast, { id: 'u1' }, {

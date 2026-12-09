@@ -24,7 +24,10 @@ import { AgentVM, defineAtom } from './ast'
 import { createProcedureStore, type ProcedureStore } from './procedure-store'
 
 const run = (src: string, args: Record<string, unknown> = {}, opts = {}) =>
-  new AgentVM().run(transpile(src).ast, args, { fuel: 100_000, ...opts })
+  new AgentVM({}, { coreAtoms: 'all' }).run(transpile(src).ast, args, {
+    fuel: 100_000,
+    ...opts,
+  })
 
 // A guest builds an AST for agentRun's inline route whose literal holds one of its own values.
 const CHILD_WITH = (name: string) =>
@@ -63,7 +66,7 @@ describe("a literal's value is not frozen: it may be the guest's or the host's (
   it('a host object in a hand-built AST literal is not frozen by running it', async () => {
     // HAND-BUILT: only a host writes an object into a literal node.
     const tags = ['a']
-    const r = await new AgentVM().run(
+    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
       {
         op: 'seq',
         steps: [
@@ -94,7 +97,7 @@ describe('a host atom cannot change a guest Set: it receives a copy (0.14.5, M1)
       },
       { effects: 'pure' }
     )
-    const vm = new AgentVM({ freezeIt })
+    const vm = new AgentVM({ freezeIt }, { coreAtoms: 'all' })
     const { ast } = transpile(
       `function f() {
   const set = Set([1, 2])
@@ -224,13 +227,27 @@ describe('a v1 literal is copied, and the copy is paid for (re-review 3)', () =>
     } as any)
 
   it('the charge grows with what is copied', async () => {
-    const small = (await new AgentVM().run(v1(1), {}, { fuel: 100_000 }))
-      .fuelUsed
-    const large = (await new AgentVM().run(v1(100_000), {}, { fuel: 100_000 }))
-      .fuelUsed
+    const small = (
+      await new AgentVM({}, { coreAtoms: 'all' }).run(
+        v1(1),
+        {},
+        { fuel: 100_000 }
+      )
+    ).fuelUsed
+    const large = (
+      await new AgentVM({}, { coreAtoms: 'all' }).run(
+        v1(100_000),
+        {},
+        { fuel: 100_000 }
+      )
+    ).fuelUsed
     // Measured: about 0.3 and 140 (16 bytes a container, 8 a slot, as the heap counts them).
     expect(large - small).toBeGreaterThan(100)
-    const r = await new AgentVM().run(v1(100_000), {}, { fuel: 5 })
+    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
+      v1(100_000),
+      {},
+      { fuel: 5 }
+    )
     expect(r.error?.message).toBe('Out of Fuel')
   })
 
@@ -277,7 +294,7 @@ describe('every copy of AST data is charged as it is built (re-review 4)', () =>
   ])
     it(`a DAG in ${name} of agentRun's inline AST is refused before it is built`, async () => {
       const t = performance.now()
-      const r = await new AgentVM().run(
+      const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
         dagThrough(where),
         {},
         { fuel: 100_000, maxHeapBytes: 4 * 1024 * 1024 }
@@ -288,7 +305,7 @@ describe('every copy of AST data is charged as it is built (re-review 4)', () =>
     })
 
   it('a 1.1M-number v1 literal is copied, not refused (b)', async () => {
-    const r = await new AgentVM().run(
+    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
       {
         op: 'seq',
         steps: [
@@ -321,7 +338,7 @@ describe('every copy of AST data is charged as it is built (re-review 4)', () =>
 
   it('literals that share one large array are each charged, and refused at the ceiling (c)', async () => {
     const shared = Array.from({ length: 100_000 }, () => [])
-    const r = await new AgentVM().run(
+    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
       {
         op: 'seq',
         steps: Array.from({ length: 60 }, (_, i) => ({
@@ -342,7 +359,7 @@ describe('every copy of AST data is charged as it is built (re-review 4)', () =>
     // 3M references to one []: the printers' units counted it as ~30 MB, under the 64 MB
     // default, so it was copied (1.4 GB of RSS) and refused only at the bind.
     const empty: unknown[] = []
-    const r = await new AgentVM().run(
+    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
       {
         op: 'seq',
         steps: [
@@ -366,7 +383,7 @@ describe('every copy of AST data is charged as it is built (re-review 4)', () =>
   it('evaluating a bare array costs fuel that grows with it (d)', async () => {
     const fuel = async (n: number) =>
       (
-        await new AgentVM().run(
+        await new AgentVM({}, { coreAtoms: 'all' }).run(
           {
             $ajs: 2,
             op: 'seq',

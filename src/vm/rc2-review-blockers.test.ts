@@ -19,7 +19,7 @@ describe('B1: atoms whose input IS a variable name read the variable, in v2', ()
       let c = varsExport({ keys: { y: 'x' } })
       return { a, b, c }
     }`)
-    const r = await new AgentVM().run(ast, {})
+    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(ast, {})
     expect(r.error).toBeUndefined()
     expect(r.result).toEqual({ a: 42, b: { x: 42 }, c: { y: 42 } })
   })
@@ -40,7 +40,7 @@ describe("B2: runCode cannot assign to the caller's variables", () => {
     },
   })
   const run = (guest: string, name: string) =>
-    new AgentVM().run(
+    new AgentVM({}, { coreAtoms: 'all' }).run(
       transpile(`function f({ src }) {
         let target = 'https://safe.example'
         const fixed = 1
@@ -116,7 +116,10 @@ describe('B3: memoize holds across iterations of a v2 while', () => {
         { op: 'return', value: {} },
       ],
     }
-    const r = await new AgentVM({ tick }).run(ast as any, {})
+    const r = await new AgentVM({ tick }, { coreAtoms: 'all' }).run(
+      ast as any,
+      {}
+    )
     expect(r.error).toBeUndefined()
     expect(calls).toBe(1)
   })
@@ -155,7 +158,7 @@ describe('B4: __proto__ cannot be used as an object key to hide memory', () => {
         },
       ],
     }
-    const r = await new AgentVM().run(ast as any, {})
+    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(ast as any, {})
     expect(r.error?.message ?? '').toMatch(/__proto__/)
   })
 
@@ -165,7 +168,7 @@ describe('B4: __proto__ cannot be used as an object key to hide memory', () => {
       let out = Object.assign({}, src)
       return { out }
     }`)
-    const r = await new AgentVM().run(ast, {})
+    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(ast, {})
     expect(r.error?.message ?? '').toMatch(/__proto__/)
   })
 })
@@ -186,7 +189,7 @@ describe('B5: data shaped like code stays data, even in an atom that resolves it
       let r = echo({ v: data })
       return { r }
     }`)
-    const r = await new AgentVM({ echo }).run(ast, {})
+    const r = await new AgentVM({ echo }, { coreAtoms: 'all' }).run(ast, {})
     expect(r.error).toBeUndefined()
     expect(r.result.r).toEqual({ got: { $expr: 'ident', name: 'secret' } })
   })
@@ -211,7 +214,7 @@ describe('B5: data shaped like code stays data, even in an atom that resolves it
       let n = count({ items: xs })
       return { n }
     }`)
-    const r = await new AgentVM({ count }).run(ast, {})
+    const r = await new AgentVM({ count }, { coreAtoms: 'all' }).run(ast, {})
     expect(r.result).toEqual({ n: 3 })
     expect(seen).toEqual([[1, 2, 3]])
   })

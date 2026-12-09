@@ -80,7 +80,7 @@ describe('GuestKeySet behaves as a Set, losslessly', () => {
     expect(guestKeyWork(base)).toBe(7 * base.length) // ~20 ns a character hashed
   })
   it('a guest Set keeps two long strings that UTF-8 would merge apart', async () => {
-    const r = await new AgentVM().run(
+    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
       transpile(`function f() {
   const b = 'k'.repeat(${L + 600})
   const a = b + '\\uD800'
@@ -100,7 +100,7 @@ describe('GuestKeySet behaves as a Set, losslessly', () => {
 describe('a NAME past V8 hashing length ends the run where it enters (re-review 8)', () => {
   const longKey = `'n'.repeat(${L + 1})`
   const run = (body: string, capabilities: any = {}) =>
-    new AgentVM().run(
+    new AgentVM({}, { coreAtoms: 'all' }).run(
       transpile(`function f() {
   ${body}
   return { ok: 1 }
@@ -146,7 +146,7 @@ describe('a NAME past V8 hashing length ends the run where it enters (re-review 
   it('a battery collection name: refused at the store funnel', async () => {
     const { batteryAtoms } = await import('./atoms')
     const { getStoreCapability } = await import('../batteries/store')
-    const r = await new AgentVM(batteryAtoms).run(
+    const r = await new AgentVM(batteryAtoms, { coreAtoms: 'all' }).run(
       transpile(`function f() {
   storeCreateCollection({ collection: ${longKey}, dimension: 3 })
   return { ok: 1 }
@@ -163,7 +163,7 @@ describe('a NAME past V8 hashing length ends the run where it enters (re-review 
       { op: 'omit', obj: { a: 1 }, keys: [long], result: 'x' },
       { op: 'template', tmpl: `{{${long}}}`, vars: {}, result: 'x' },
     ]) {
-      const r = await new AgentVM().run(
+      const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
         { op: 'seq', steps: [step] } as any,
         {},
         { fuel: 1e5 }
@@ -188,7 +188,7 @@ describe('depth counts a shared subtree where it is reached (re-review 8, M-C)',
     expect(new JsonMeasure().measure([c, c])).not.toBe(JSON_TOO_DEEP)
   })
   it('the result door refuses it', async () => {
-    const r = await new AgentVM().run(
+    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
       transpile(`function f() {
   let c = []
   let i = 0
@@ -260,7 +260,7 @@ describe('under Node, against dist/, fuel tracks time at every long-key site', (
         const ast = transpile(src).ast
         const run = async (L) => {
           const t = performance.now()
-          const r = await new AgentVM().run(ast, { L }, { fuel: 1e7, maxHeapBytes: 1024 * 1024 * 1024, timeoutMs: 120000 })
+          const r = await new AgentVM({}, { coreAtoms: 'all' }).run(ast, { L }, { fuel: 1e7, maxHeapBytes: 1024 * 1024 * 1024, timeoutMs: 120000 })
           return { ms: performance.now() - t, fuel: r.fuelUsed, error: r.error?.message }
         }
         await run(16000) // warm
@@ -344,7 +344,7 @@ describe('a removed long member is not kept alive (re-review 9, B1)', () => {
       }
       globalThis.gc()
       const before = process.memoryUsage().heapUsed
-      const r = await new AgentVM().run(transpile(${JSON.stringify(
+      const r = await new AgentVM({}, { coreAtoms: 'all' }).run(transpile(${JSON.stringify(
         src
       )}).ast, {}, {
         fuel: 1e7, timeoutMs: 120000, capabilities: { store },
@@ -391,7 +391,7 @@ describe("storeOf is the host store; the VM's own atoms check guest names (re-re
         return { same: st === store, deleted: await st.delete(key) }
       }
     )
-    const r = await new AgentVM({ storeDelete }).run(
+    const r = await new AgentVM({ storeDelete }, { coreAtoms: 'all' }).run(
       transpile(`function f() {
   const r = storeDelete({ key: 'k' })
   return r
@@ -434,7 +434,7 @@ describe("storeOf is the host store; the VM's own atoms check guest names (re-re
       `storeQueryWhere({ collection: 'c', predicate: { key: 'k', canonical: ${long}, ast: {}, entry: 'e' } })`,
     ]
     for (const call of calls) {
-      const r = await new AgentVM(batteryAtoms).run(
+      const r = await new AgentVM(batteryAtoms, { coreAtoms: 'all' }).run(
         transpile(`function f() {
   const v = ${call}
   return { ok: 1 }
@@ -456,7 +456,7 @@ describe("storeOf is the host store; the VM's own atoms check guest names (re-re
       set: async () => {},
     }
     const run = (n: number) =>
-      new AgentVM().run(
+      new AgentVM({}, { coreAtoms: 'all' }).run(
         transpile(`function f() {
   const v = cache({ key: 'n'.repeat(${n}), steps: [] })
   return { ok: 1 }
@@ -501,7 +501,7 @@ describe("a guest Set's index is charged (re-review 10, M2)", () => {
         get: async () => undefined,
         set: async () => { globalThis.gc(); probes++; peak = Math.max(peak, process.memoryUsage().heapUsed - before) },
       }
-      const r = await new AgentVM().run(transpile(${JSON.stringify(
+      const r = await new AgentVM({}, { coreAtoms: 'all' }).run(transpile(${JSON.stringify(
         src
       )}).ast, {}, {
         fuel: 1e8, maxHeapBytes: 8 * 1024 * 1024, timeoutMs: 120000, capabilities: { store },

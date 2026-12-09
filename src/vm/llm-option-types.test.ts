@@ -9,7 +9,7 @@ import { admitTools, admitResponseFormat } from './runtime'
 
 const run = async (options: unknown) => {
   let seen: unknown
-  const r = await new AgentVM().run(
+  const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
     {
       $ajs: 2,
       op: 'seq',

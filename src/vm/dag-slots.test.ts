@@ -152,7 +152,7 @@ async function timedAt(
 /** How long a run with a k=23 DAG took, if it grows with the paths; undefined if it does not. */
 async function expands(
   build: (d: unknown) => { steps: unknown[]; caps?: object },
-  vm: AgentVM = new AgentVM()
+  vm: AgentVM = new AgentVM({}, { coreAtoms: 'all' })
 ): Promise<number | undefined> {
   const t23 = await timedAt(build, D, vm)
   if (t23 < FAST_MS) return undefined
@@ -430,7 +430,7 @@ describe('a shared-reference value a capability RETURNS is never expanded (re-re
   })
 
   it('every core and battery atom, against every data-bearing capability returning a DAG in each shape', async () => {
-    const vm = new AgentVM(batteryAtoms)
+    const vm = new AgentVM(batteryAtoms, { coreAtoms: 'all' })
     const atoms = [
       ...Object.entries(coreAtoms as Record<string, any>),
       ...Object.entries(batteryAtoms as Record<string, any>),
@@ -484,7 +484,7 @@ describe('a shared-reference value a capability RETURNS is never expanded (re-re
 describe('a shared-reference value in any battery input is never expanded', () => {
   it("the battery store's search, over a document a guest added (re-review R1)", async () => {
     const { createBatteries } = await import('../batteries')
-    const vm = new AgentVM(batteryAtoms)
+    const vm = new AgentVM(batteryAtoms, { coreAtoms: 'all' })
     const ms = await expands(() => {
       const batteries = createBatteries()
       return {
@@ -506,7 +506,7 @@ describe('a shared-reference value in any battery input is never expanded', () =
 
   it('every input of every battery atom, against the REAL battery store (and nested fields)', async () => {
     const { createBatteries } = await import('../batteries')
-    const vm = new AgentVM(batteryAtoms)
+    const vm = new AgentVM(batteryAtoms, { coreAtoms: 'all' })
     const atoms = Object.entries(batteryAtoms as Record<string, any>)
     expect(atoms.length).toBeGreaterThan(3) // apparatus
     const slow: string[] = []

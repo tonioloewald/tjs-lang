@@ -123,7 +123,7 @@ function chat({ message = 'Hello' }) {
   return { response }
 }
 `
-const result = await new AgentVM().run(
+const result = await new AgentVM({}, { coreAtoms: ['pure', 'llmPredict'] }).run(
   transpile(chat).ast,
   { message: 'Say hello in French, in one word.' },
   { fuel: 1000, capabilities: { llm } }
