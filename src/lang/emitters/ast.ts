@@ -3161,9 +3161,9 @@ function checkAtomInputs(
     Object.hasOwn(CORE_ATOM_INPUTS, name)
   )
     throw new TranspileError(
-      `'${name}' is a core atom this VM does not have. A VM has the pure core unless its host ` +
-        `names more: add it where the VM is built, coreAtoms: ['pure', '${name}'] ` +
-        `(new AgentVM(atoms, { coreAtoms }), or the same option of Eval and SafeFunction).`,
+      (ctx.options as any)?.missingAtom?.(name) ??
+        `'${name}' is a core atom this VM does not have. A VM has the pure core unless its host ` +
+          `names more: add it where the VM is built, new AgentVM(atoms, { coreAtoms: ['pure', '${name}'] }).`,
       getLocation(expr),
       ctx.source,
       ctx.filename

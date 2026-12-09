@@ -151,6 +151,12 @@ export interface TranspileOptions {
    */
   atoms?: Record<string, { op: string; inputSchema?: unknown }>
   /**
+   * What to say when the source calls a core atom that `atoms` (a VM's whole set) lacks. The
+   * default names `coreAtoms`; `Eval` and `SafeFunction` name the capability instead, because
+   * there the atoms follow the capabilities. Return `undefined` for the default.
+   */
+  missingAtom?: (name: string) => string | undefined
+  /**
    * Names the HOST puts in scope without a declaration in the source, such as `Eval`'s context
    * keys. A read of any other undeclared name is a transpile error (#4002).
    */

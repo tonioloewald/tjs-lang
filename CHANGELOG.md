@@ -30,23 +30,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Your own atoms need nothing: `new AgentVM({ myAtom })` is the pure core plus `myAtom`. A VM
   that already says `coreAtoms: 'pure'` or lists its atoms is unchanged.
 
-- **`Eval` and `SafeFunction` take the same option.** Code that calls `httpFetch` or
-  `llmPredict` needs the atom as well as the capability:
+- **`Eval` and `SafeFunction` need no change if you pass capabilities.** Their atoms follow
+  the capabilities: `capabilities: { fetch }` brings `httpFetch`, `llm` brings `llmPredict`,
+  and the random source they grant by default brings `random` and `uuid`. What changes is code
+  that called an atom WITHOUT its capability. It used to fail at run time (`Capability
+  'llm.predict' missing`); it is now refused before it runs (`'llmPredict' needs the 'llm'
+  capability, which this call was not given…`). Two cases need a line from you:
 
   ```js
-  await Eval({
-    code: "return httpFetch({ url: 'https://api.example.com/x' })",
-    capabilities: { fetch },
-    coreAtoms: ['pure', 'httpFetch'], // new in 0.15
-  })
-  ```
+  // a store atom with no store capability used the run's own in-memory store
+  await Eval({ code: "storeSet({ key: 'k', value: 1 })\nreturn 1", capabilities: { store } })
 
-  With no `coreAtoms` they have the pure core, `random` and `uuid`.
+  // an atom that reads no capability (memoize, the console atoms) is named;
+  // coreAtoms is then the whole list, so name the others the code calls too
+  await Eval({ code, capabilities: { fetch }, coreAtoms: ['pure', 'httpFetch', 'memoize'] })
+  ```
 
 - **What you will see if you miss one.** At run time: `Unknown Atom: httpFetch (a core atom this
   VM was built without: name it in coreAtoms)`. When the transpiler has the VM's atoms
-  (`createAgent`, `Eval`, `SafeFunction`, or `transpile(source, { atoms: vm.atoms })`), the
-  call is refused when the agent is compiled, with its line and the list to write.
+  (`createAgent`, or `transpile(source, { atoms: vm.atoms })`), the call is refused when the
+  agent is compiled, with its line and the list to write.
 
 ### Changed (BREAKING)
 
@@ -58,8 +61,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   could not have been reached through them.
 - **`coreAtoms` takes `'pure'` inside a list**: `['pure', 'httpFetch']` is the pure core plus
   `httpFetch`. A list without `'pure'` still means exactly the atoms it names.
-- **`Eval` and `SafeFunction` take `coreAtoms`**, defaulting to the pure core plus `random` and
-  `uuid` (`EVAL_CORE_ATOMS`), the two atoms that read the random source they grant by default.
+- **`Eval` and `SafeFunction` give code the atoms of the capabilities they are passed**, and
+  no others (the table is `ATOM_CAPABILITY`, held to what each atom really reads by a test).
+  The capability is the whole grant. They also take `coreAtoms`, which when passed is the whole
+  list, as it is for `AgentVM`.
 
 ### Fixed
 

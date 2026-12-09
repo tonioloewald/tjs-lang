@@ -32,12 +32,12 @@ code that calls it is not guaranteed to halt; the code inside it is.
 - An **atom** is a built-in operation the code can call, such as `httpFetch` or `llmPredict`.
   Atom calls look synchronous to the code: write `let data = httpFetch({ url })`, with no
   `await` (in `Eval` and `SafeFunction`, `await` is refused). Atoms take one object of named
-  inputs. The code has only the atoms you name: `coreAtoms: ['pure', 'httpFetch']` is the
-  pure core (the atoms that touch nothing outside the run) plus `httpFetch`. With no
-  `coreAtoms`, the code has the pure core, `random` and `uuid`.
-- A **capability** is a function you inject that an atom calls on the code's behalf. Without
-  it the atom fails, and without the atom the capability is out of the code's reach: reaching
-  the network or a model takes both. The atom names and the capability keys differ:
+  inputs. The code has the pure core (the atoms that touch nothing outside the run), plus the
+  atoms that go with the capabilities you pass.
+- A **capability** is a function you inject that an atom calls on the code's behalf. Passing
+  it is the whole grant: it brings its atom with it, and code that calls an atom whose
+  capability you did not pass is refused before it runs. The atom names and the capability
+  keys differ:
 
 | The code calls                 | Your capability                       | It receives                    |
 | ------------------------------ | ------------------------------------- | ------------------------------ |
@@ -180,7 +180,7 @@ but it cannot read a file, call a server or loop forever.
 | `fuel`           | yes    | yes (per call) | `1000`         | The work budget (see [Three words](#three-words-used-throughout)).       |
 | `timeoutMs`      | yes    | yes (per call) | 4 minutes      | Wall-clock limit (see [Nothing runs forever](#nothing-runs-forever)).    |
 | `capabilities`   | yes    | yes            | `clock`, `random` | `fetch`, `llm`, and any others the code may use. The real clock and random source are granted by default; pass `clock: undefined` or `random: undefined` to withhold one. |
-| `coreAtoms`      | yes    | yes            | `['pure', 'random', 'uuid']` | The atoms the code may call: `'pure'` plus the names you add, or `'all'`. Since 0.15; until then the code had every atom. |
+| `coreAtoms`      | yes    | yes            | follows `capabilities` | The atoms the code may call. Left out, they follow the capabilities you pass. Passed, it is the whole list (`['pure', 'httpFetch']`, or `'all'`): use it to narrow, or to name an atom that reads no capability (`memoize`). Since 0.15; until then the code had every atom. |
 | `fetchPolicy`    | yes    | yes            | none           | `{ domains, methods, headers, privateNetwork }` for `httpFetch` (see below). |
 | `maxSourceBytes` | yes    | yes            | 8192           | Source size cap, checked before transpiling; `0` disables it.            |
 | `argsMaxBytes`   | yes    | yes            | 4 MB           | Cap on the context or call arguments copied in.                          |
@@ -209,7 +209,6 @@ that is merely waiting, and cancels the request it was waiting on:
 
 ```js
 const slow = await Eval({
-  coreAtoms: ['pure', 'httpFetch'],
   code: "return httpFetch({ url: 'https://api.example.com/products' })",
   capabilities: {
     fetch: () => new Promise((resolve) => setTimeout(() => resolve([]), 500)),
@@ -250,11 +249,9 @@ you have already created, never throws, and the code inside cannot make it throw
 const nosy = await Eval({ code: 'cfg.constructor', context: { cfg: {} } })
 console.log(nosy.error.message) // → Security Error: Access to 'constructor' is forbidden
 
-const noModel = await Eval({
-  coreAtoms: ['pure', 'llmPredict'],
-  code: "return llmPredict({ prompt: 'hi' })",
-})
-console.log(noModel.error.message) // → Capability 'llm.predict' missing
+const noModel = await Eval({ code: "return llmPredict({ prompt: 'hi' })" })
+console.log(noModel.error.message)
+// → 'llmPredict' needs the 'llm' capability, which this call was not given: pass capabilities: { llm }. at <source>:2:7
 ```
 
 The code can catch some failures with `try`/`catch` and fall back. Others end the run, even
@@ -277,7 +274,6 @@ code, and the run stops (see [below](#nothing-reaches-out-unless-you-allow-it)).
 
 ```js
 const offline = await Eval({
-  coreAtoms: ['pure', 'httpFetch'],
   code: "try {\n  return httpFetch({ url: 'https://api.example.com/products' })\n} catch (e) {\n  return 'fallback: ' + e\n}",
   capabilities: {
     fetch: async () => {
@@ -297,10 +293,7 @@ The sandbox has no network, no file system and no host globals. What it does hav
 set of builtins: `Math`, `JSON`, and the usual methods on strings, arrays and objects. `console`
 calls are accepted and do nothing; to see a value, return it. There is no atom for reading files at all.
 
-Network access starts with the atom: `coreAtoms: ['pure', 'httpFetch']`. Code that calls
-`httpFetch` without it is refused before it runs (`'httpFetch' is a core atom this VM does not
-have…`). With the atom named, there are **two ways to grant network access**, and the code
-uses `httpFetch` in both:
+There are **two ways to grant network access**, and the code uses `httpFetch` in both:
 
 1. **Inject a `fetch` capability.** The code gets _your_ function, with whatever rules you put
    in it.
@@ -311,7 +304,8 @@ uses `httpFetch` in both:
    `app.localhost`), unless you also set `fetchPolicy.privateNetwork: true`: an allowlist entry
    alone does not open your internal network.
 
-With neither, `httpFetch` fails: `Fetch blocked: no allowedFetchDomains configured…`.
+With neither, code that calls `httpFetch` is refused before it runs: `'httpFetch' needs the
+'fetch' capability, which this call was not given…`.
 
 ### What your `fetch` capability receives and returns
 
@@ -367,7 +361,6 @@ const safeFetch = async (url, init) => {
 }
 
 const cheap = await Eval({
-  coreAtoms: ['pure', 'httpFetch'],
   code: `
     let products = httpFetch({ url: 'https://api.example.com/products' })
     return products.filter(x => x.price < budget)
@@ -378,7 +371,6 @@ const cheap = await Eval({
 console.log(JSON.stringify(cheap.result)) // → [{"name":"widget","price":40}]
 
 const blocked = await Eval({
-  coreAtoms: ['pure', 'httpFetch'],
   code: "return httpFetch({ url: 'https://evil.example.net/steal' })",
   capabilities: { fetch: safeFetch },
 })
@@ -398,7 +390,6 @@ limits, logging, rewriting). Using both is defence in depth.
 const neverCalled = async () => [] // the VM refuses both requests before this runs
 
 const policed = await Eval({
-  coreAtoms: ['pure', 'httpFetch'],
   code: "return httpFetch({ url: 'https://other.example.org/data' })",
   capabilities: { fetch: neverCalled },
   fetchPolicy: { domains: ['api.example.com'] },
@@ -406,7 +397,6 @@ const policed = await Eval({
 console.log(policed.error.message) // → Fetch blocked: domain not in allowlist. Allowed: api.example.com
 
 const posting = await Eval({
-  coreAtoms: ['pure', 'httpFetch'],
   code: "return httpFetch({ url: 'https://api.example.com/products', method: 'POST', body: { name: 'x' } })",
   capabilities: { fetch: neverCalled },
 })
@@ -422,7 +412,6 @@ code cannot keep retrying it:
 
 ```js
 const leaky = await Eval({
-  coreAtoms: ['pure', 'httpFetch'],
   code: "try {\n  let r = httpFetch({ url: 'https://api.example.com/products' })\n  return 'got it'\n} catch (e) {\n  return 'caught'\n}",
   capabilities: { fetch: async () => new Response('[]') }, // returns the Response: a host bug
 })
@@ -464,7 +453,6 @@ const withStatus = async (url, init) => {
 console.log({ ...new Response('') }) // → {}
 
 const lookup = await Eval({
-  coreAtoms: ['pure', 'httpFetch'],
   code: "let r = httpFetch({ url: 'https://api.example.com/products/9' })\nif (!r.ok) {\n  return 'HTTP ' + r.status\n}\nreturn r.body",
   capabilities: { fetch: withStatus },
 })
@@ -479,7 +467,6 @@ knowing which one, where it runs, or what key it uses:
 
 ```js
 const answered = await Eval({
-  coreAtoms: ['pure', 'llmPredict'],
   code: "return llmPredict({ prompt: 'Summarize: ' + text })",
   context: { text: 'Fuel bounds work.' },
   capabilities: {

@@ -8,6 +8,7 @@
  */
 
 import { AgentVM, type AgentVMOptions } from '../vm/vm'
+import { ATOM_CAPABILITY } from '../vm/atom-capabilities'
 import { setTranspiler } from '../vm/transpiler-slot'
 import { sourceBytesOver, DEFAULT_MAX_SOURCE_BYTES } from '../vm/admission'
 import { transpile } from './core'
@@ -26,24 +27,73 @@ import { BUILTIN_GLOBALS, BUILTIN_OBJECTS } from './emitters/ast'
 // for any path here that hands the VM a string.
 setTranspiler(transpile as (source: string) => { ast: unknown })
 
-// The pure-core VM (lazy), which is what Eval and SafeFunction run on unless told otherwise.
-let _vm: AgentVM<Record<string, never>> | null = null
 /**
- * The VM for a `coreAtoms` choice (`AgentVMOptions.coreAtoms`). Only the default is kept: a VM
- * holds nothing between runs, and a choice is the caller's to vary, so a table of them here
- * would be module state with caller-chosen keys.
+ * The VMs Eval and SafeFunction run on when the caller names no atoms, one per set of
+ * capabilities. The key is built from `ATOM_CAPABILITY`'s capability names, so there are
+ * finitely many (a table keyed by a caller's own `coreAtoms` list would not be: those VMs are
+ * built per call and kept nowhere).
  */
-const getVM = (coreAtoms?: AgentVMOptions['coreAtoms']) =>
-  coreAtoms === undefined
-    ? (_vm ??= new AgentVM({}, { coreAtoms: EVAL_CORE_ATOMS }))
-    : new AgentVM({}, { coreAtoms })
+const _vms = new Map<string, AgentVM<Record<string, never>>>()
 
 /**
- * What Eval and SafeFunction run on unless told otherwise: the pure core, and the two atoms
- * that read the random source these entries grant by default (`withSystemSources`, #4091).
- * Granting the source and withholding `random()` and `uuid()` would grant nothing.
+ * The atoms code gets when its caller names none: the pure core, and each effectful atom
+ * whose capability the caller handed over (owner, 2026-12-09). The capability IS the grant.
+ * `httpFetch` also comes with `fetchPolicy.domains`, which turns on the VM's own fetch for
+ * those domains with no `fetch` capability. An atom that reads no capability (`memoize`, the
+ * console atoms) is one the caller names with `coreAtoms`.
  */
-export const EVAL_CORE_ATOMS = ['pure', 'random', 'uuid'] as const
+function atomsFor(
+  capabilities: SafeCapabilities,
+  fetchPolicy: FetchPolicy | undefined
+): string[] {
+  const granted = (capability: string) =>
+    (capabilities as Record<string, unknown>)[capability] != null ||
+    (capability === 'fetch' &&
+      Array.isArray(fetchPolicy?.domains) &&
+      fetchPolicy.domains.length > 0)
+  return [
+    'pure',
+    ...Object.entries(ATOM_CAPABILITY)
+      .filter(([, needs]) => needs !== null && granted(needs))
+      .map(([op]) => op),
+  ]
+}
+
+/** The VM for a call: the caller's `coreAtoms` exactly, or the atoms its capabilities bring. */
+function getVM(
+  coreAtoms: AgentVMOptions['coreAtoms'] | undefined,
+  capabilities: SafeCapabilities,
+  fetchPolicy: FetchPolicy | undefined
+): AgentVM<Record<string, never>> {
+  if (coreAtoms !== undefined) return new AgentVM({}, { coreAtoms })
+  const names = atomsFor(capabilities, fetchPolicy)
+  const key = names.join(',')
+  let vm = _vms.get(key)
+  if (!vm) _vms.set(key, (vm = new AgentVM({}, { coreAtoms: names })))
+  return vm
+}
+
+/**
+ * What code is told when it calls a core atom the call did not bring. With no `coreAtoms`
+ * the atoms follow the capabilities, so the remedy is the capability; with `coreAtoms` it is
+ * the list.
+ */
+const missingAtom =
+  (coreAtoms: AgentVMOptions['coreAtoms'] | undefined) =>
+  (name: string): string | undefined => {
+    if (coreAtoms !== undefined)
+      return `'${name}' is not among the atoms this call names (coreAtoms). Add it: coreAtoms: ['pure', '${name}'].`
+    const needs = (ATOM_CAPABILITY as Record<string, string | null>)[name]
+    if (needs === undefined) return undefined
+    if (needs === null)
+      return `'${name}' is an atom a call has only by name: pass coreAtoms: ['pure', '${name}'] (with coreAtoms, name every atom the code calls).`
+    return (
+      `'${name}' needs the '${needs}' capability, which this call was not given: pass capabilities: { ${needs} }` +
+      (name === 'httpFetch'
+        ? ', or set fetchPolicy.domains to use the built-in fetch.'
+        : '.')
+    )
+  }
 
 /**
  * Walk an AST and wrap return values in { __result: value } objects.
@@ -229,11 +279,12 @@ export interface EvalOptions {
   /** Capabilities to inject (fetch, console, etc.) */
   capabilities?: SafeCapabilities
   /**
-   * Which core atoms the code may call (`AgentVMOptions.coreAtoms`). The default is
-   * `EVAL_CORE_ATOMS`: the pure core plus `random` and `uuid`, which read the random source
-   * granted by default. A capability alone does not bring its atom: code that calls
-   * `httpFetch` needs `capabilities: { fetch }` AND `coreAtoms: ['pure', 'httpFetch']`.
-   * Since 0.15 (#5018).
+   * Which core atoms the code may call (`AgentVMOptions.coreAtoms`). Leave it out and the
+   * atoms follow the capabilities: the pure core, plus each atom whose capability you pass
+   * (`fetch` brings `httpFetch`, `llm` brings `llmPredict`, the random source granted by
+   * default brings `random` and `uuid`; the table is `ATOM_CAPABILITY`). Pass it and it is the
+   * whole answer, as for `AgentVM`: use it to narrow, or to name an atom that reads no
+   * capability (`memoize`, the console atoms). Since 0.15 (#5018).
    */
   coreAtoms?: AgentVMOptions['coreAtoms']
   /** The host's fetch policy for the run (see FetchPolicy); never visible to guest code. */
@@ -321,7 +372,8 @@ export async function Eval(options: EvalOptions): Promise<{
     if (typeof code !== 'string') throw new Error('Eval code must be a string')
     checkSourceSize(code, maxSourceBytes, 'Eval source')
     // inside the try as well: a bad `coreAtoms` is refused where the VM is built
-    const vm = getVM(coreAtoms)
+    const granted = withSystemSources(capabilities)
+    const vm = getVM(coreAtoms, granted, fetchPolicy)
 
     // Expression or statements? An expression is anything that parses as one — which a body
     // containing `return` inside an arrow does, so a `return` token alone cannot decide it.
@@ -372,6 +424,7 @@ export async function Eval(options: EvalOptions): Promise<{
     const { ast } = transpile(wrappedCode, {
       parsed,
       atoms: vm.atoms as any,
+      missingAtom: missingAtom(coreAtoms),
       globals: keys,
     })
 
@@ -385,7 +438,7 @@ export async function Eval(options: EvalOptions): Promise<{
       fuel,
       timeoutMs,
       maxDepth,
-      capabilities: withSystemSources(capabilities),
+      capabilities: granted,
       argsMaxBytes,
       context: fetchContext(fetchPolicy),
     })
@@ -426,11 +479,12 @@ export interface SafeFunctionOptions {
   /** Capabilities to inject (fetch, console, etc.) */
   capabilities?: SafeCapabilities
   /**
-   * Which core atoms the code may call (`AgentVMOptions.coreAtoms`). The default is
-   * `EVAL_CORE_ATOMS`: the pure core plus `random` and `uuid`, which read the random source
-   * granted by default. A capability alone does not bring its atom: code that calls
-   * `httpFetch` needs `capabilities: { fetch }` AND `coreAtoms: ['pure', 'httpFetch']`.
-   * Since 0.15 (#5018).
+   * Which core atoms the code may call (`AgentVMOptions.coreAtoms`). Leave it out and the
+   * atoms follow the capabilities: the pure core, plus each atom whose capability you pass
+   * (`fetch` brings `httpFetch`, `llm` brings `llmPredict`, the random source granted by
+   * default brings `random` and `uuid`; the table is `ATOM_CAPABILITY`). Pass it and it is the
+   * whole answer, as for `AgentVM`: use it to narrow, or to name an atom that reads no
+   * capability (`memoize`, the console atoms). Since 0.15 (#5018).
    */
   coreAtoms?: AgentVMOptions['coreAtoms']
   /** The host's fetch policy for the run (see FetchPolicy); never visible to guest code. */
@@ -468,7 +522,8 @@ export async function SafeFunction(options: SafeFunctionOptions): Promise<
     coreAtoms,
   } = options
 
-  const vm = getVM(coreAtoms)
+  const granted = withSystemSources(capabilities)
+  const vm = getVM(coreAtoms, granted, fetchPolicy)
 
   // Build function source with parameters
   const paramList = params.join(', ')
@@ -478,7 +533,10 @@ export async function SafeFunction(options: SafeFunctionOptions): Promise<
   checkSourceSize(source, maxSourceBytes, 'SafeFunction source')
 
   // Pre-compile the AST (done once at creation time)
-  const { ast } = transpile(source, { atoms: vm.atoms as any })
+  const { ast } = transpile(source, {
+    atoms: vm.atoms as any,
+    missingAtom: missingAtom(coreAtoms),
+  })
 
   // Box return values for VM strict-return compliance
   wrapReturnValues(ast)
@@ -495,7 +553,7 @@ export async function SafeFunction(options: SafeFunctionOptions): Promise<
         fuel,
         timeoutMs,
         maxDepth,
-        capabilities: withSystemSources(capabilities),
+        capabilities: granted,
         argsMaxBytes,
         context: fetchContext(fetchPolicy),
       })
