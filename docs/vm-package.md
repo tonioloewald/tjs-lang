@@ -3,7 +3,8 @@
 
 # The AJS VM as its own package
 
-**Status: proposed (2026-12-09), for 0.15.0. Not built. Decisions marked OWNER are open.**
+**Status: proposed (2026-12-09), for 0.15.0. Not built. The package is `ajs-vm` (owner,
+2026-12-09). The decision marked OWNER is open.**
 
 Safe eval is what the rest stands on: `tosijs-schema`'s computed types and the whole
 capability model run on the AST-executing VM. Today that VM ships inside `tjs-lang`, next to a
@@ -74,12 +75,17 @@ for as long as both exist.
 The package exports a written list, and a snapshot test fails on any name added without
 review. Three groups:
 
-- **For a host:** `AgentVM`, the option and result types, `createProcedureStore`,
-  `ATOM_CAPABILITY`, `EFFECTFUL_CORE_OPS`, the AST types and version constants.
-- **For an atom author:** `defineAtom`, `AgentError`, `storeOf`, `egressValue`, and the types
-  an atom body names.
-- **Nothing else.** In particular not `guestStoreOf`, `admitName`, `resolveValue`, or the
-  budget internals. An atom that needs one of them is a core atom.
+- **For a host:** `AgentVM`, the option and result types, `createProcedureStore` and its
+  constants, `coreAtoms`, `EFFECTFUL_CORE_OPS`, `ATOM_CAPABILITY`, the system clock and random
+  source, `isBlockedUrl` and `admitFetchUrl` (what a host's own fetch asks before it connects).
+- **For an atom author:** `defineAtom`, `AgentError`, `storeOf`, `egressValue`, `allocate`, the
+  types an atom body names, and for an atom that runs steps: `seq`, `createChildScope`,
+  `releaseScope`, `resolveValue`.
+- **Nothing else.** In particular not `guestStoreOf`, `admitName`, `membraneValue`,
+  `newScopeState`, or the budget internals. An atom that needs one of them is a core atom.
+
+Done on the 0.15 branch: 161 names became 54 (`src/vm/public.ts`, held by
+`src/vm/export-surface.test.ts`).
 
 ## The effectful core atoms: OWNER
 
@@ -103,7 +109,7 @@ rewriting thirteen atoms that use VM internals and changing the API that 0.15 ha
 
 | Import | Is |
 | --- | --- |
-| the VM package | The VM. AST in, result out. |
+| `ajs-vm` | The VM. AST in, result out. |
 | `tjs-lang/vm-ast` | A re-export of the VM package, for 0.15 and 0.16. |
 | `tjs-lang/vm` | The same re-export. It no longer carries a transpiler. |
 | `tjs-lang/eval` | `Eval`, `SafeFunction`: the transpiler plus the VM package. |
@@ -140,10 +146,9 @@ Regular expressions leave the VM in 0.15 and we ship no regex module (owner, 202
 - The linear engine (`src/vm/regex.ts`) remains for `compilePredicate`, whose source is
   trusted, and moves under `src/lang`.
 
-## Name and versions: OWNER
+## Name and versions
 
-- **Name.** Free on npm on 2026-12-09: `tosijs-vm`, `ajs-vm`, `tjs-vm`, `tosijs-ajs`. The
-  ecosystem's prefix argues for `tosijs-vm`; `ajs-vm` says what it runs.
+- **Name: `ajs-vm`** (owner, 2026-12-09: the clearest; it says what it runs).
 - **Version.** Its own line, starting at `0.15.0` so the first release reads as the same
   event. After that it moves when the VM moves. `tjs-lang` depends on it with a caret range.
 - **The wire contract is the AST version (`$ajs`), not the package version.** A new AST

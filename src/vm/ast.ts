@@ -50,6 +50,7 @@
  * for the AJS parser split, because a guard that only checks what it expects to find cannot
  * see what it did not think of.
  */
-export * from './runtime'
-export * from './vm'
+// The VM's public surface is a written list (./public); the battery atoms ride along until
+// they move to `tjs-lang/batteries` (docs/vm-package.md).
+export * from './public'
 export * from './atoms'

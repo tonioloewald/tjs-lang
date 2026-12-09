@@ -18,6 +18,7 @@ import { transpile } from '../lang/core'
 // two builds is identical; this is what pulls the transpiler into the bundle.
 setTranspiler(transpile as (source: string) => { ast: unknown })
 
-export * from './runtime'
-export * from './vm'
+// The VM's public surface is a written list (./public); the battery atoms ride along until
+// they move to `tjs-lang/batteries` (docs/vm-package.md).
+export * from './public'
 export * from './atoms'

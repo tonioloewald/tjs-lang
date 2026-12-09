@@ -9,6 +9,7 @@
 import { describe, it, expect } from 'bun:test'
 import { existsSync } from 'fs'
 import { join } from 'path'
+import { transpile } from './lang/index'
 
 const ROOT = join(import.meta.dir, '..')
 const BUNDLE = join(ROOT, 'dist', 'tjs-vm-ast.js')
@@ -42,16 +43,33 @@ describe('membrane copies are fast-mode objects in V8', () => {
   })
 
   it('object and array copies, nested, are fast', () => {
+    // Through the VM's PUBLIC surface (the membrane itself is not exported, 0.15): the copy a
+    // host atom is handed, and the copy that comes back as the run's result. The AST is
+    // compiled here; the bundle under test has no parser.
+    const inputSchema = {
+      type: 'object',
+      properties: { v: {} },
+      required: ['v'],
+    }
+    const { ast } = transpile(
+      `function f(input: { x: { a: 1, b: { c: 2 }, list: [{ d: 3 }] } }) { const r = look({ v: input.x })\n return { out: input.x, r } }`,
+      { atoms: { look: { op: 'look', inputSchema } } as any }
+    )
     expect(
       probe(`
-        const r = m.membraneValue({ a: 1, b: { c: 2 }, list: [1, 2, { d: 3 }] }, 1e6)
-        console.log([
-          %HasFastProperties(r.value),
-          %HasFastProperties(r.value.b),
-          %HasFastProperties(r.value.list),
-          %HasFastProperties(r.value.list[2]),
-        ].join(','))
+        const seen = []
+        const fast = (v) => [%HasFastProperties(v), %HasFastProperties(v.b), %HasFastProperties(v.list), %HasFastProperties(v.list[1])]
+        const look = m.defineAtom('look', ${JSON.stringify(
+          inputSchema
+        )}, undefined, async ({ v }) => { seen.push(...fast(v)); return 1 }, { effects: 'pure' })
+        const run = await new m.AgentVM({ look }).run(
+          ${JSON.stringify(ast)},
+          { input: { x: { a: 1, b: { c: 2 }, list: [{ d: 3 }, { d: 4 }] } } },
+          { fuel: 1000 }
+        )
+        if (run.error) console.log('the run failed: ' + run.error.message)
+        else console.log(['ok', seen.length, ...seen, %HasFastProperties(run.result), ...fast(run.result.out)].join(','))
       `)
-    ).toBe('true,true,true,true')
+    ).toBe('ok,4,true,true,true,true,true,true,true,true,true')
   })
 })

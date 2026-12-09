@@ -46,6 +46,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   await Eval({ code, capabilities: { fetch }, coreAtoms: ['pure', 'httpFetch', 'memoize'] })
   ```
 
+- **The VM entries export a written list.** `tjs-lang/vm`, `tjs-lang/vm-ast` and the main
+  entry exported 161 names from the VM, its internals among them; they now export 54. What a
+  host or an atom author uses is still there (`AgentVM`, `defineAtom`, `coreAtoms`,
+  `createProcedureStore`, `storeOf`, `egressValue`, `allocate`, `seq`, `createChildScope`,
+  `releaseScope`, `resolveValue`, `AgentError`, the option and result types). If an import
+  now fails:
+  - a single core atom (`storeGet`, `map`, …): read it from `coreAtoms` (`coreAtoms.storeGet`);
+  - an internal (`membraneValue`, `guestStoreOf`, `admitName`, `evaluateExpr`, `JsonMeasure`,
+    the method and budget tables): it was never meant to be called from outside. Say what you
+    were using it for and we will look at what the public surface is missing.
+
 - **What you will see if you miss one.** At run time: `Unknown Atom: httpFetch (a core atom this
   VM was built without: name it in coreAtoms)`. When the transpiler has the VM's atoms
   (`createAgent`, or `transpile(source, { atoms: vm.atoms })`), the call is refused when the
@@ -65,6 +76,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   no others (the table is `ATOM_CAPABILITY`, held to what each atom really reads by a test).
   The capability is the whole grant. They also take `coreAtoms`, which when passed is the whole
   list, as it is for `AgentVM`.
+
+- **The VM's public surface is an explicit list** (#5021): `src/vm/public.ts`, in place of
+  `export * from './runtime'`. A test reads what each entry really exports, types included,
+  and fails on a name that is not on the list.
 
 ### Fixed
 
