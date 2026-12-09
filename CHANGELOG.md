@@ -120,7 +120,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   sub-agent's contracts through `agentRun`, and the guest's `Schema.isValid`. The capability
   membrane was not affected: values crossing were plain JSON copies throughout. A host atom
   that relied on its declared types inside a long collection was exposed to values of another
-  type.
+  type. **Affected: every version before 0.14.6.** Advisory:
+  https://github.com/tonioloewald/tjs-lang/security/advisories/GHSA-5rw7-g889-5jj4
   Every such call now passes one shared option (`WHOLE`). `src/vm/schema-whole.test.ts`
   parses every call the VM makes to the schema library and fails on one without it, and has a
   row per check with the one bad element at index 1 of 400; each fails on 0.14.5.
@@ -140,6 +141,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > replace a scope's prototype. A custom atom is now host code whatever its `effects` tag, and
 > crosses the boundary as a copy both ways. **BREAKING** in several places, all towards
 > correctness: read **Upgrading from 0.14.4** first. Every fix has a row that fails on 0.14.4.
+>
+> **Affected: every version before 0.14.5.** Advisories, published with this release:
+> GHSA-29ff-q2v6-qmvf (the batteries' store, high) and GHSA-fg58-f272-54w8 (the VM's budgets,
+> medium), both under https://github.com/tonioloewald/tjs-lang/security/advisories
 
 ### Upgrading from 0.14.4
 
