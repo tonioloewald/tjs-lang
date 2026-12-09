@@ -3,8 +3,8 @@
 
 # The AJS VM as its own package
 
-**Status: proposed (2026-12-09), for 0.15.0. Not built. The package is `ajs-vm` (owner,
-2026-12-09). The decision marked OWNER is open.**
+**Status: agreed in outline (owner, 2026-12-09), for 0.15.0. The package is `ajs-vm`, and
+the IO atoms leave it. Built so far: the pure-core default and the export list.**
 
 Safe eval is what the rest stands on: `tosijs-schema`'s computed types and the whole
 capability model run on the AST-executing VM. Today that VM ships inside `tjs-lang`, next to a
@@ -37,7 +37,7 @@ One package, published from this repository as a workspace package, with **no de
 | Expression evaluation and the method table | Every guest-callable method declares its cost. |
 | The budgets: fuel, heap, depth, quotas, timeout | |
 | The capability boundary (the membrane) | Every value in and out is a checked copy. |
-| The core atoms | 33 pure, present by default; 21 effectful, present when named. |
+| The core atoms | 33 pure, present by default; 11 that only the VM can run, present when named. |
 | `defineAtom` and what an atom author needs | An explicit list (below). |
 | Its own validator for the schema dialect it admits | Replaces the `tosijs-schema` import. |
 
@@ -46,6 +46,7 @@ One package, published from this repository as a workspace package, with **no de
 | Any parser or transpiler | `tjs-lang/lang`, on the caller's side. |
 | `Eval`, `SafeFunction`, `createAgent` | `tjs-lang` (they compile source in the host). |
 | Regular expressions | Nowhere of ours. See "Text search". |
+| The IO atoms (`httpFetch`, the store atoms, `llmPredict`, …) | `tjs-lang/atoms`, registered like a host's own. |
 | The LM Studio batteries and their atoms | `tjs-lang/batteries`. |
 | The Pattern battery | `tjs-lang/pattern` (opt-in). |
 | `tosijs-schema` | A consumer of the VM, not a part of it. |
@@ -87,23 +88,48 @@ review. Three groups:
 Done on the 0.15 branch: 161 names became 54 (`src/vm/public.ts`, held by
 `src/vm/export-surface.test.ts`).
 
-## The effectful core atoms: OWNER
+## The IO atoms leave the VM
 
-The 21 effectful atoms (`httpFetch`, the store atoms, `llmPredict`, `agentRun`, …) are where
-about a third of the 0.14.5 review's findings were. Two shapes:
+Owner, 2026-12-09. About a third of what the 0.14.5 review found was in the atoms that reach
+a capability. They are conveniences, and a careful host writes its own; so they are held to
+what a host's own atoms are held to, and an advisory on one of them is not an advisory on the
+VM.
 
-- **(a) They stay in the VM package, present only when named** (`coreAtoms: ['pure',
-  'httpFetch']`). This is what the 0.15 branch does today. An advisory on `httpFetch` still
-  names the VM package, though a host that never named it was not reachable.
-- **(b) The leaf IO atoms move out** (`httpFetch`, store, `llmPredict`, `xmlParse`, console,
-  `random`, `uuid`) into an atoms entry of `tjs-lang`, registered like a host's own:
-  `new AgentVM({ httpFetch })`. They then cross the boundary as any host atom does. The atoms
-  that run nested steps (`agentRun`, `memoize`, `cache`, `runCode`, the procedure atoms) cannot
-  move: holding guest values across nested execution is the VM's own business.
+**Ten atoms move to `tjs-lang/atoms`.** Each only calls a capability and returns what it
+gives: `httpFetch`, `storeGet`, `storeSet`, `storeQuery`, `storeQueryWhere`,
+`storeVectorSearch`, `llmPredict`, `xmlParse`, `random`, `uuid`. They are written on the
+atom author's list alone, registered like any host atom, and cross the boundary as one does:
+their inputs arrive as checked copies and their returns go back as copies.
 
-**Recommendation: (a) for 0.15, (b) as the shape of the Rust VM.** In a wasm VM an atom that
-calls the host is a host function by construction, so (b) arrives with it. Doing (b) now means
-rewriting thirteen atoms that use VM internals and changing the API that 0.15 has just introduced.
+```js
+import { AgentVM } from 'ajs-vm'
+import { httpFetch, storeGet } from 'tjs-lang/atoms'
+
+const vm = new AgentVM({ httpFetch, storeGet })
+```
+
+**Eleven stay in the VM, present when named** (`coreAtoms: ['pure', 'agentRun']`), because
+only the VM can run them:
+
+- `agentRun`, `runCode`, `transpileCode`, `memoize`, `cache`: they run nested steps or a
+  nested program, and holding guest values across nested execution is the VM's own business.
+- `storeProcedure`, `releaseProcedure`, `clearExpiredProcedures`: the procedure store holds
+  ASTs the VM later runs from a token.
+- `consoleLog`, `consoleWarn`, `consoleError`: they write the run's own trace.
+
+What follows from it:
+
+- **The run's default store goes.** A store atom with no `store` capability used to fall back
+  to a store the VM made for the run, whose memory the VM then had to account for. With the
+  store atoms outside, a store is always the host's. (`cache` asks for the capability too.)
+- **`Eval` and `SafeFunction` are unchanged for their callers**: the atoms still follow the
+  capabilities passed. They register the IO atoms themselves.
+- **The transpiler still knows these atoms** (it lives in `tjs-lang`): a call is checked
+  against the atom's declared inputs, and a VM whose atoms lack it is told what to register.
+- **The VM does not know them.** A run that reaches one it was not given says `Unknown Atom:
+  httpFetch` and no more. The upgrade note carries the remedy.
+- **The Rust VM gets this shape for free**: there, an atom that calls the host is a host
+  function by construction.
 
 ## Entry points after 0.15
 
@@ -158,15 +184,18 @@ Regular expressions leave the VM in 0.15 and we ship no regex module (owner, 202
 
 ## Order of work
 
-1. **The export list** and its snapshot test. It defines the edge everything else is cut to.
-2. **The VM's own validator** and JSON atom schemas, with the differential test. The largest
-   piece, and the one `tosijs-schema` is waiting on.
-3. **The source path out** (`vm.run(source)`, the transpiler slot); `tjs-lang/vm` becomes a
+1. **The export list** and its snapshot test. Done: it is the edge everything else is cut to.
+2. **The IO atoms out**: written again in `tjs-lang/atoms` on the public surface, then
+   removed from the core with the default store. It goes before the validator because it
+   takes their schemas out of the VM with them.
+3. **The VM's own validator** and JSON atom schemas, with the differential test. The piece
+   `tosijs-schema` is waiting on.
+4. **The source path out** (`vm.run(source)`, the transpiler slot); `tjs-lang/vm` becomes a
    re-export.
-4. **The Pattern battery**, then **regex out**, in that order, so the upgrade note has
+5. **The Pattern battery**, then **regex out**, in that order, so the upgrade note has
    something to point at.
-5. **The batteries** rewritten on the author's list and moved to `tjs-lang/batteries`.
-6. **The package cut:** the files move to the workspace package, the build emits it, the
+6. **The batteries** rewritten on the author's list and moved to `tjs-lang/batteries`.
+7. **The package cut:** the files move to the workspace package, the build emits it, the
    re-exports go in, both packages release.
 
 Each step is releasable on its own in a release candidate. The cut comes last because by then
