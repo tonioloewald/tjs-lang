@@ -60,14 +60,14 @@ const targets: BuildTarget[] = [
     name: 'tjs-vm',
     entry: './src/vm/index.ts',
     external: ['tosijs-schema'],
-    description: 'VM runtime only',
+    // The same VM as `tjs-vm-ast` since 0.15 (it wired a transpiler in until then).
+    description: 'VM (an AST in, a result out); the same as tjs-vm-ast',
   },
   {
     name: 'tjs-vm-ast',
     entry: './src/vm/ast.ts',
-    // Same AgentVM as `tjs-vm`, minus the one `setTranspiler(transpile)` call — so the
-    // transpiler and acorn are absent rather than tree-shaken, and `run()` takes an AST.
-    // 75% smaller, and no parser is reachable from guest input. See src/vm/ast.ts.
+    // The VM: `run()` takes an AST. No transpiler and no acorn are in the bundle, so no parser
+    // is reachable from guest input. See src/vm/ast.ts.
     external: ['tosijs-schema'],
     description: 'VM, AST-only (no parser)',
   },

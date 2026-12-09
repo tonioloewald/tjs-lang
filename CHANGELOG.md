@@ -57,6 +57,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     the method and budget tables): it was never meant to be called from outside. Say what you
     were using it for and we will look at what the public surface is missing.
 
+- **`vm.run(source)` is removed.** It was deprecated in 0.14.0. The VM takes an AST through
+  every entry, `tjs-lang/vm` included, and a string of source is refused with what to do:
+
+  ```js
+  // 0.14: worked through tjs-lang/vm and the main entry
+  await vm.run('function f({ n = 0 }) { return { n } }', { n: 1 })
+
+  // 0.15: transpile, then run
+  import { transpile } from 'tjs-lang/lang'
+  const { ast } = transpile('function f({ n = 0 }) { return { n } }', { atoms: vm.atoms })
+  await vm.run(ast, { n: 1 })
+  ```
+
+  `Eval` and `SafeFunction` (`tjs-lang/eval`) still take source: they transpile it in the host
+  and hand the VM an AST. If the source is not yours, transpile it somewhere you can afford to
+  lose, or cap it: `transpile(source, { maxSourceBytes })`.
+
 - **What you will see if you miss one.** At run time: `Unknown Atom: httpFetch (a core atom this
   VM was built without: name it in coreAtoms)`. When the transpiler has the VM's atoms
   (`createAgent`, or `transpile(source, { atoms: vm.atoms })`), the call is refused when the
@@ -77,6 +94,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The capability is the whole grant. They also take `coreAtoms`, which when passed is the whole
   list, as it is for `AgentVM`.
 
+- **The VM takes no source** (#5020). `vm.run(source)` and the internal slot through which
+  `tjs-lang/vm`, the main entry and `tjs-lang/eval` handed the VM a transpiler are gone.
+  `tjs-lang/vm` is now the same bundle as `tjs-lang/vm-ast` (58 KB gzipped; it was 119 KB),
+  and neither contains a parser.
 - **The VM's public surface is an explicit list** (#5021): `src/vm/public.ts`, in place of
   `export * from './runtime'`. A test reads what each entry really exports, types included,
   and fails on a name that is not on the list.
@@ -89,9 +110,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   no sampled mode to forget to turn off), and no format is decided by the host's regex engine
   or URL parser. One behaviour change at the edge: a schema whose numeric keyword is not a
   number (`minimum: '5'`) or whose `required` is not a list of strings now satisfies nothing,
-  where the library coerced it. The VM bundles are about 3 KB larger gzipped for now, because
-  the battery atoms still bring the library in; it leaves when they move to
-  `tjs-lang/batteries`.
+  where the library coerced it. The VM bundles are about 3 KB larger gzipped: the check is now
+  the VM's own code, where it was an import of the library (which those bundles leave
+  external). Only the battery atoms still import the library from the VM's entries.
 
 ### Fixed
 

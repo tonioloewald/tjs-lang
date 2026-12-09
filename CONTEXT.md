@@ -75,11 +75,10 @@ console.log(run.result, run.error) // { total: 120 } undefined
 console.log(run.fuelUsed < 1) // true: this agent spends under 1 of its 100 fuel
 ```
 
-`tjs-lang/vm` is the same `AgentVM` with the transpiler wired in, so it also accepts source.
-Passing source to `vm.run` is deprecated as of 0.14.0; `tjs-lang/vm-ast` refuses it and says
-where to transpile instead. On `tjs-lang/vm`, `vm.run(source)` refuses source over
-`maxSourceBytes` (8 KB by default). If you call `transpile` yourself on source you did not write,
-cap it the same way: `transpile(source, { maxSourceBytes: 64 * 1024 })`.
+`tjs-lang/vm` is the same `AgentVM` under another name. The VM takes an AST: `vm.run` refuses a
+string of source and says where to transpile instead (it accepted source through `tjs-lang/vm`
+until 0.15). If you call `transpile` on source you did not write, cap it:
+`transpile(source, { maxSourceBytes: 64 * 1024 })`.
 
 ### The builder
 

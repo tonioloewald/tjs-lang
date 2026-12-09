@@ -44,8 +44,8 @@ Every option is set per run, in the third argument to `vm.run`.
 | `quotaUsed` | a fresh counter per run | **The counter `quotas` counts against.** A quota counts calls within one run, so an agent that can start a nested run gets a fresh allowance there. To hold a cap across nested runs, pass the same `quotaUsed` object to each. It is trusted host state: never build it from anything a guest can write. |
 | `costOverrides` | each atom's own `cost` | **The fuel price of an atom** (`{ httpFetch: 5 }`). |
 
-`maxSourceBytes` belongs to the parser, not the run. The deprecated `vm.run(source)`, `Eval` and
-`SafeFunction` apply it at 8KB by default; `transpile` applies it only when you pass it
+`maxSourceBytes` belongs to the parser, not the run. `Eval` and `SafeFunction` apply it at 8KB
+by default (as do the `runCode` and `transpileCode` atoms, through the run option); `transpile` applies it only when you pass it
 (`transpile(source, { maxSourceBytes })`), so set it wherever the source comes from someone else.
 See [Safe Eval](/safe-eval/).
 

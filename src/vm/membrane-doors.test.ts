@@ -154,8 +154,8 @@ const ERROR_FIELD_READS_ALLOWED: Record<string, [number, string]> = {
     'host side, after the run: compared against a fixed string to rename the error the host receives',
   ],
   'vm.ts › run › e.message': [
-    3,
-    "host side: two test whether a thrown error was the deadline, one re-throws the transpiler's own error to the HOST from vm.run (source input, before any run exists); none is bound into guest scope",
+    2,
+    'host side: both test whether a thrown error was the deadline; neither is bound into guest scope',
   ],
 }
 

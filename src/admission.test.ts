@@ -93,19 +93,8 @@ const SOURCE_ENTRIES: Record<string, (expr: string) => Promise<unknown>> = {
       return err
     }
   },
-  'vm.run(source string)': async (e) => {
-    try {
-      return await new AgentVM({}, { coreAtoms: 'all' }).run(
-        `function f() { return { v: ${e} } }`,
-        {},
-        {
-          fuel: 10,
-        }
-      )
-    } catch (err) {
-      return err
-    }
-  },
+  // `vm.run(source string)` was an entry here until 0.15. The VM no longer takes source at
+  // all (see "vm.run takes no source" below), so it is not a way for source to reach a parser.
   'runCode (guest-built source)': (e) =>
     new AgentVM({}, { coreAtoms: 'all' }).run(
       {
@@ -234,13 +223,13 @@ describe('a hostile doc comment before the entry function is cheap through every
 
 describe('the source and argument caps are honoured at the value given', () => {
   const two = 'function f() { return { v: 1 } }\n' + '// x\n'.repeat(400) // ~2KB
-  it('vm.run: maxSourceBytes 1024 refuses 2KB; a higher cap admits it; 0 disables', async () => {
-    const vm = new AgentVM({}, { coreAtoms: 'all' })
-    expect(reasonOf(await vm.run(two, {}, { maxSourceBytes: 1024 }))).toMatch(
+  it('transpile: maxSourceBytes 1024 refuses 2KB; a higher cap admits it; 0 disables', () => {
+    // the in-process path a host uses now that the VM takes no source
+    expect(() => transpile(two, { maxSourceBytes: 1024 })).toThrow(
       /over the 1024-byte limit/
     )
-    expect(reasonOf(await vm.run(two, {}, { maxSourceBytes: 4096 }))).toBe('')
-    expect(reasonOf(await vm.run(two, {}, { maxSourceBytes: 0 }))).toBe('')
+    expect(() => transpile(two, { maxSourceBytes: 4096 })).not.toThrow()
+    expect(() => transpile(two, { maxSourceBytes: 0 })).not.toThrow()
   })
   it('Eval / SafeFunction: argsMaxBytes refuses, and raising it admits', async () => {
     const big = 'x'.repeat(3_000_000) // ~6MB at two bytes per character
@@ -620,41 +609,48 @@ describe('the work budget never refuses VALID AJS under the cap (re-review 9)', 
   })
 })
 
-describe('vm.run(source) is deprecated, noted once in the flight recorder', () => {
-  it('exactly one notice per process, none for ASTs, and it names where to parse', () => {
-    // Paths from `import.meta.dir`, which the dogfood harness rewrites to the real tree when it
-    // relocates this file; `require.resolve('./x')` it does not rewrite.
+describe('vm.run takes no source', () => {
+  // Deprecated in 0.14.0, removed in 0.15: a VM that cannot parse has no parser defect to
+  // reach. Every entry that exports AgentVM is the same VM, so the main entry's is tried too.
+  it('a string of source is refused, with what to do, by every entry', async () => {
     const SRC = import.meta.dir
-    // A fresh PROCESS: the once-flag is process-wide, and an in-process test passed even with
-    // the record call deleted (re-review 10).
-    const script = `
-      import { AgentVM } from ${JSON.stringify(SRC + '/vm/vm.ts')}
-      import { createRuntime } from ${JSON.stringify(SRC + '/lang/runtime.ts')}
-      import { transpile } from ${JSON.stringify(SRC + '/lang/index.ts')}
-      globalThis.__tjs = createRuntime()
-      const vm = new AgentVM({}, { coreAtoms: 'all' })
-      await vm.run(transpile('function f() { return { a: 0 } }').ast, {}, { fuel: 50 })
-      const before = globalThis.__tjs.records({ source: 'vm' }).length
-      const r = await vm.run('function f() { return { a: 1 } }', {}, { fuel: 50 })
-      await vm.run('function f() { return { a: 2 } }', {}, { fuel: 50 })
-      const notes = globalThis.__tjs.records({ source: 'vm' }).filter((x) => /deprecated/.test(x.message))
-      console.log(JSON.stringify({ before, n: notes.length, a: r.result.a, msg: notes[0]?.message }))
-    `
-    const out = Bun.spawnSync(['bun', '-e', script], {
-      cwd: import.meta.dir,
-      stdout: 'pipe',
-      stderr: 'pipe',
-    })
-    const res = JSON.parse(
-      new TextDecoder().decode(out.stdout).trim().split('\n').pop()!
-    )
-    expect(res.before).toBe(0)
-    expect(res.n).toBe(1)
-    expect(res.a).toBe(1)
-    expect(res.msg).toMatch(
-      /caller's machine, or in a worker or separate process/
-    )
-    expect(res.msg).toMatch(/maxSourceBytes/)
+    for (const entry of [
+      '/vm/vm.ts',
+      '/vm/index.ts',
+      '/vm/ast.ts',
+      '/index.ts',
+    ]) {
+      const { AgentVM: VM } = await import(SRC + entry)
+      const vm = new VM()
+      await expect(
+        vm.run('function f() { return { a: 1 } }', {}, { fuel: 50 })
+      ).rejects.toThrow(
+        /AgentVM runs an AST, not source[\s\S]*transpile\(source\)/
+      )
+      // an AST runs, on the same VM
+      const ok = await vm.run(
+        transpile('function f() { return { a: 1 } }').ast,
+        {},
+        { fuel: 50 }
+      )
+      expect(ok.result).toEqual({ a: 1 })
+    }
+  })
+
+  it('a refused string costs nothing: it is not parsed, whatever it holds', async () => {
+    const vm = new AgentVM()
+    const big = 'function f() { return { v: ' + '('.repeat(200_000) + ' } }'
+    const t = performance.now()
+    await expect(vm.run(big, {}, { fuel: 10 })).rejects.toThrow(/not source/)
+    expect(performance.now() - t).toBeLessThan(50)
+  })
+
+  it('a procedure token is still a string the VM takes', async () => {
+    // refused for want of a store, which is a different refusal from "not source"
+    const r = await new AgentVM()
+      .run('proc_nope', {}, { fuel: 10 })
+      .catch((e) => e)
+    expect(String(r?.error?.message ?? r?.message)).not.toMatch(/not source/)
   })
 })
 

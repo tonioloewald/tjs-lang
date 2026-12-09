@@ -133,10 +133,6 @@ const ALLOWED: Record<string, { n: number; why: string }> = {
     n: 1,
     why: "the HOST's coreAtoms option, at construction",
   },
-  'src/vm/vm.ts › run › template › e.message': {
-    n: 1,
-    why: "the transpiler's own error, re-thrown to the HOST",
-  },
   'src/vm/string-methods.ts › piece › String() › repl(...args)': {
     n: 1,
     why: 'repl is a HOST function (the predicate-regex adapter); a guest cannot hold a function',

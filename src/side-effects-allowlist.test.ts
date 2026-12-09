@@ -104,8 +104,9 @@ describe('sideEffects is derived, not remembered', () => {
 
   it('apparatus check: the scan finds the effects it must, and is blind to literals', () => {
     // A scan that finds nothing passes every assertion below vacuously.
-    expect(effectful.has('src/vm/index.ts')).toBe(true)
     expect(effectful.has('src/schema/index.ts')).toBe(true)
+    // and sees when one stops: this entry wired a transpiler into the VM until 0.15
+    expect(effectful.has('src/vm/index.ts')).toBe(false)
     // `differences.ts` holds programs inside template literals. Raw-text matching reported
     // `console.log(…)` lines from them as module-scope effects; masking must hide them.
     expect(effectful.has('src/lang/differences.ts')).toBe(false)

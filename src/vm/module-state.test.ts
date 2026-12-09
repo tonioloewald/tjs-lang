@@ -96,10 +96,6 @@ const ALLOWED: Record<string, string> = {
   'runtime.ts › methodBudgets': `${TABLE} (the method table)`,
   'runtime.ts › namespaceSet':
     'the builtin namespace objects, collected on first use; host objects, the same for every run',
-  'transpiler-slot.ts › transpileImpl':
-    "the host's transpiler, set once by the entry that bundles one; never guest data",
-  'vm.ts › deprecationNoted':
-    'a flag: the vm.run(source) deprecation was recorded once per process; a boolean',
 }
 
 const shipped = (f: string) =>

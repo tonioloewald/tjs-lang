@@ -100,8 +100,8 @@ await vm.run('function f() { return { a: 1 } }', {})
 
 Transpile on the caller's machine, in a worker or in a separate process, or, if you must
 transpile untrusted source in-process, behind `transpile(source, { maxSourceBytes })`, which
-throws before parsing anything over the cap. `vm.run(source)` on `tjs-lang/vm` still works and
-is deprecated. [Transpile where parsing is safe](/ajs-host/#transpile-where-parsing-is-safe) has
+throws before parsing anything over the cap. The VM itself never parses: `vm.run` takes an
+AST and refuses a string of source. [Transpile where parsing is safe](/ajs-host/#transpile-where-parsing-is-safe) has
 the setup.
 
 ASTs are versioned: the transpiler writes `"$ajs": 2` at the root. A VM refuses an AST newer

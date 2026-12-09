@@ -157,10 +157,10 @@ describe('Stored Procedures', () => {
       expect(result).toEqual({ product: 42 })
     })
 
-    it('rejects invalid AJS source', async () => {
-      // Now that runOn(vm, ) accepts AJS source, invalid source fails transpilation
+    it('rejects a string that is not a token: the VM takes no source', async () => {
+      // Until 0.15 a string that was no token was transpiled as AJS source. It is refused.
       await expect(runOn(vm, 'not-valid-ajs', {})).rejects.toThrow(
-        'AJS transpilation failed'
+        /AgentVM runs an AST, not source/
       )
     })
 

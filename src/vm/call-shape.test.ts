@@ -258,26 +258,25 @@ describe('every entry point that holds a VM checks against THAT VM’s atoms (tw
   )
   const vm = new FullVM({ greet, httpFetch, rawj } as any)
 
-  it('vm.run(source): a host override with a wider schema is accepted', async () => {
-    const r = await vm.run(
+  // `vm.run(source)` was one of these entry points until 0.15, when the VM stopped taking
+  // source. What it did, a host now does in one call: transpile against the VM's atoms.
+  it("transpile with the VM's atoms: a host override with a wider schema is accepted", async () => {
+    const { ast } = transpile(
       "function f() { const v = httpFetch({ url: 'x', cache: 5 })\n return { v } }",
-      {},
-      { fuel: 100 }
+      { atoms: vm.atoms as any }
     )
+    const r = await vm.run(ast, {}, { fuel: 100 })
     expect(r.error).toBeUndefined()
     expect(r.result).toEqual({ v: 'x:5' })
   })
 
-  it('vm.run(source): a misspelled host input is refused before running', async () => {
-    await expect(
-      vm.run(
+  it("transpile with the VM's atoms: a misspelled host input is refused before running", () => {
+    expect(() =>
+      transpile(
         "function f() { const v = greet({ nam: 'x' })\n return { v } }",
-        {},
-        { fuel: 100 }
+        { atoms: vm.atoms as any }
       )
-    ).rejects.toThrow(
-      /'greet' has no input 'nam'\. It takes greet\(\{ name \}\)/
-    )
+    ).toThrow(/'greet' has no input 'nam'\. It takes greet\(\{ name \}\)/)
   })
 
   it('createAgent: a misspelled host input is refused', () => {

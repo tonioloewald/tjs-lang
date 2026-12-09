@@ -1,23 +1,25 @@
 /**
- * `tjs-lang/vm-ast` contains no parser — asserted structurally, not by inspection.
+ * The VM contains no parser, through either of its entries: asserted structurally.
  *
- * The AST-only VM's whole value is a negative claim: *there is no parser in this bundle*, so
- * no parser defect is reachable from guest input. A negative claim needs a guard that fails
- * when it stops being true, or it decays into a comment.
+ * The VM's value here is a negative claim: *there is no parser in this bundle*, so no parser
+ * defect is reachable from guest input. A negative claim needs a guard that fails when it stops
+ * being true, or it decays into a comment. Until 0.15 the claim was `tjs-lang/vm-ast`'s alone
+ * (`tjs-lang/vm` wired a transpiler in and took source); now it is the VM's, whichever entry
+ * it is imported through.
  *
  * Three independent checks, because each can pass while another fails:
  *
- *   1. **The import graph** — walk it from `ast.ts` with acorn and assert nothing under
+ *   1. **The import graph** — walk it from each entry with acorn and assert nothing under
  *      `lang/` is reachable. PARSED, not grepped: a regex looking for `from '../lang/core'`
  *      sees neither `import('../lang/core')` nor a re-export, and the repo has already been
  *      bitten by a pin blind to its own first import (`eval-no-transpile-execution.test.ts`).
  *   2. **The behaviour** — source is refused, with a message that teaches the fix.
- *   3. **The built bundle** — no acorn, and materially smaller. The graph could be clean
- *      while the build config quietly points the target at the wrong entry.
+ *   3. **The built bundles** — no acorn in either. The graph could be clean while the build
+ *      config quietly points a target at the wrong entry.
  *
- * And the control that keeps the whole file honest: `tjs-lang/vm` must still ACCEPT source.
- * Every assertion here is satisfied by a VM that does nothing at all, so the pair matters —
- * this is the guard-both-directions rule the AJS parser split was pinned with.
+ * And the controls that keep the file honest, since every assertion above is satisfied by a
+ * walker that finds nothing and a VM that does nothing: the same walk FINDS the parser from
+ * `lang/eval.ts`, the eval bundle DOES contain acorn, and the VM still runs an AST.
  */
 import { describe, it, expect } from 'bun:test'
 import { readFileSync, existsSync } from 'node:fs'
@@ -86,60 +88,65 @@ function importGraph(entry: string): { files: Set<string>; bare: Set<string> } {
   return { files, bare }
 }
 
-describe('the AST-only entry reaches no parser', () => {
-  const { files, bare } = importGraph(join(VM_DIR, 'ast.ts'))
+for (const entry of ['ast.ts', 'index.ts'])
+  describe(`the VM entry ${entry} reaches no parser`, () => {
+    const { files, bare } = importGraph(join(VM_DIR, entry))
 
-  it('imports nothing under lang/', () => {
-    const langReaches = [...files]
-      .map((f) => f.slice(ROOT.length + 1))
-      .filter((f) => f.startsWith('src/lang/'))
-      .sort()
-    expect(langReaches).toEqual([])
+    it('imports nothing under lang/', () => {
+      const langReaches = [...files]
+        .map((f) => f.slice(ROOT.length + 1))
+        .filter((f) => f.startsWith('src/lang/'))
+        .sort()
+      expect(langReaches).toEqual([])
+    })
+
+    it('does not depend on acorn, in any import form', () => {
+      const parsers = [...bare].filter((b) => b.startsWith('acorn')).sort()
+      expect(parsers).toEqual([])
+    })
+
+    it('the graph is non-trivial — apparatus check', () => {
+      // Every assertion above is satisfied by an entry that imports nothing, including one
+      // broken by a bad path. Assert we actually walked the VM.
+      expect(files.size).toBeGreaterThan(3)
+      const names = [...files].map((f) => f.slice(ROOT.length + 1))
+      expect(names).toContain('src/vm/vm.ts')
+      expect(names).toContain('src/vm/runtime.ts')
+    })
   })
 
-  it('does not depend on acorn, in any import form', () => {
-    const parsers = [...bare].filter((b) => b.startsWith('acorn')).sort()
-    expect(parsers).toEqual([])
-  })
-
-  it('the graph is non-trivial — apparatus check', () => {
-    // Every assertion above is satisfied by an entry that imports nothing, including one
-    // broken by a bad path. Assert we actually walked the VM.
-    expect(files.size).toBeGreaterThan(3)
+describe('CONTROL: the walk finds a parser where there is one', () => {
+  it('lang/eval.ts reaches lang/ and acorn', () => {
+    const { files, bare } = importGraph(join(VM_DIR, '..', 'lang', 'eval.ts'))
     const names = [...files].map((f) => f.slice(ROOT.length + 1))
+    expect(names).toContain('src/lang/core.ts')
+    expect([...bare].some((b) => b.startsWith('acorn'))).toBe(true)
+    // and it reaches the VM too: eval is the transpiler plus the VM
     expect(names).toContain('src/vm/vm.ts')
-    expect(names).toContain('src/vm/runtime.ts')
   })
 })
 
 describe('behaviour: AST accepted, source refused with a teaching error', () => {
-  it('refuses source, and the message says what to do instead', () => {
-    // In a SUBPROCESS — required, not tidiness, and the reason is the documented caveat made
-    // concrete. The transpiler binding is module-level, so it is shared by everything in one
-    // process. Written as a plain in-process import this passed when the file ran alone and
-    // FAILED under `bun test`, because some other test file imports `src/index.ts`, which
-    // wires the transpiler for the whole process.
-    //
-    // That is not a flaw in the design; it is the guarantee stated accurately. The claim is
-    // "no parser is present in this BUNDLE", so the only honest way to test it is in a
-    // process where only this entry is loaded. A test that quietly depended on suite
-    // ordering would have been worse than no test.
-    const proc = Bun.spawnSync([
-      'bun',
-      '-e',
-      `import { AgentVM } from '${join(VM_DIR, 'ast.ts')}'
-       try {
-         await new AgentVM().run('function f() { return { a: 1 } }', {})
-         console.log('NO_ERROR')
-       } catch (e) { console.log(JSON.stringify(String(e.message))) }`,
-    ])
-    const message = new TextDecoder().decode(proc.stdout).trim()
-    expect(message).not.toBe('NO_ERROR')
-    expect(message).toContain('accepts an AST, not source')
-    // Errors-as-curriculum: naming the replacement is the point, not decoration.
-    expect(message).toContain('tjs-lang/lang')
-    expect(message).toContain('transpile')
-  })
+  for (const entry of ['ast.ts', 'index.ts'])
+    it(`${entry}: refuses source, and the message says what to do instead`, () => {
+      // In a SUBPROCESS, where only this entry is loaded: the claim is about what the entry
+      // brings with it, and another test file's imports are no part of that.
+      const proc = Bun.spawnSync([
+        'bun',
+        '-e',
+        `import { AgentVM } from '${join(VM_DIR, entry)}'
+         try {
+           await new AgentVM().run('function f() { return { a: 1 } }', {})
+           console.log('NO_ERROR')
+         } catch (e) { console.log(JSON.stringify(String(e.message))) }`,
+      ])
+      const message = new TextDecoder().decode(proc.stdout).trim()
+      expect(message).not.toBe('NO_ERROR')
+      expect(message).toContain('AgentVM runs an AST, not source')
+      // Errors-as-curriculum: naming the replacement is the point, not decoration.
+      expect(message).toContain('tjs-lang/lang')
+      expect(message).toContain('transpile')
+    })
 
   it('runs an AST perfectly well — the capability is intact', async () => {
     // The point of the whole entry: removing the parser must not remove the VM. Without
@@ -155,55 +162,42 @@ describe('behaviour: AST accepted, source refused with a teaching error', () => 
   })
 })
 
-describe('CONTROL: `tjs-lang/vm` still accepts source', () => {
-  it('the batteries-included entry is unchanged', async () => {
-    // In a SUBPROCESS, and that is the point rather than an inconvenience. The transpiler
-    // binding is module-level, so importing `./index` here would wire it for this whole
-    // process and make the "refuses source" test above pass or fail depending on import
-    // order. Isolating it proves the two entries differ without letting either contaminate
-    // the other — and demonstrates the documented caveat rather than just asserting it.
-    const proc = Bun.spawnSync([
-      'bun',
-      '-e',
-      `import { AgentVM } from '${join(VM_DIR, 'index.ts')}'
-       const r = await new AgentVM().run('function f() { return { ok: 1 } }', {})
-       console.log(JSON.stringify({ error: !!r.error, result: r.result }))`,
-    ])
-    const out = new TextDecoder().decode(proc.stdout).trim()
-    expect(proc.exitCode).toBe(0)
-    // It parsed the source and ran it — the capability this file removes elsewhere.
-    expect(out).toContain('"error":false')
-    expect(out).toContain('"ok":1')
-  })
-})
-
-describe('the built bundles differ in the way that matters', () => {
+describe('the built bundles contain no parser', () => {
   const dist = (n: string) => join(ROOT, 'dist', n)
   const built =
-    existsSync(dist('tjs-vm-ast.js')) && existsSync(dist('tjs-vm.js'))
+    existsSync(dist('tjs-vm-ast.js')) &&
+    existsSync(dist('tjs-vm.js')) &&
+    existsSync(dist('tjs-eval.js'))
 
-  it('tjs-vm-ast.js contains no acorn, and tjs-vm.js does', () => {
+  it('neither VM bundle contains acorn, and the eval bundle does', () => {
     if (!built) {
       // Absent is unknown, not passing — but CI builds before it tests (ci.yml step 2).
       expect(process.env.CI).toBeFalsy()
       return
     }
-    const astOnly = readFileSync(dist('tjs-vm-ast.js'), 'utf8')
-    const full = readFileSync(dist('tjs-vm.js'), 'utf8')
-    expect(astOnly.includes('acorn')).toBe(false)
-    // The control: if the full bundle ALSO lost acorn, the check above proves nothing.
-    expect(full.includes('acorn')).toBe(true)
+    expect(readFileSync(dist('tjs-vm-ast.js'), 'utf8').includes('acorn')).toBe(
+      false
+    )
+    expect(readFileSync(dist('tjs-vm.js'), 'utf8').includes('acorn')).toBe(
+      false
+    )
+    // The control: if no bundle mentioned acorn, the checks above would prove nothing.
+    expect(readFileSync(dist('tjs-eval.js'), 'utf8').includes('acorn')).toBe(
+      true
+    )
   })
 
-  it('is materially smaller — the size claim is a promise, so it is measured', () => {
+  it('the two VM bundles are the same VM, and far smaller than one with a parser', () => {
     if (!built) {
       expect(process.env.CI).toBeFalsy()
       return
     }
-    const astOnly = readFileSync(dist('tjs-vm-ast.js')).length
-    const full = readFileSync(dist('tjs-vm.js')).length
-    // Documented as ~56 KB vs ~221 KB. Asserting "less than half" rather than a byte count:
-    // a ratchet on the exact size would fail on every unrelated atom added.
-    expect(astOnly).toBeLessThan(full / 2)
+    const ast = readFileSync(dist('tjs-vm-ast.js')).length
+    const vm = readFileSync(dist('tjs-vm.js')).length
+    const withParser = readFileSync(dist('tjs-eval.js')).length
+    // one surface through two names: the sizes differ by an entry comment's worth at most
+    expect(Math.abs(ast - vm)).toBeLessThan(ast * 0.02)
+    // `tjs-lang/vm` was 2.1 times the AST-only bundle while it carried the transpiler
+    expect(vm).toBeLessThan(withParser * 0.8)
   })
 })

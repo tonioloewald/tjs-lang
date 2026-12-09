@@ -5,7 +5,7 @@
 
 **Status: agreed in outline (owner, 2026-12-09), for 0.15.0. The package is `ajs-vm`, and
 our IO atoms stay in it, present only when a host names them. Built so far: the pure-core
-default, the export list, and the VM's own validator.**
+default, the export list, the VM's own validator, and the source path's removal.**
 
 Safe eval is what the rest stands on: `tosijs-schema`'s computed types and the whole
 capability model run on the AST-executing VM. Today that VM ships inside `tjs-lang`, next to a

@@ -166,9 +166,8 @@ column, and the message says what to write instead. That is where an agent autho
 model you are prompting, gets help. The VM does not explain: it runs the AST as written, or
 refuses it.
 
-`vm.run(source)` on `tjs-lang/vm` still works and is deprecated. It parses inside the VM host,
-capped at 8 KB (`maxSourceBytes`), and notes the deprecation once in the flight recorder (the
-runtime's log of failures and near-misses, read with `__tjs.records()`). For agents you wrote
+`vm.run(source)` is gone (0.15; it was deprecated in 0.14.0): the VM takes an AST through
+every entry, and a string of source is refused with where to transpile. For agents you wrote
 yourself, the `ajs` tagged template (from `tjs-lang`) returns the AST in one step.
 
 Both VMs also accept a **procedure token** (`proc_…`) in place of an AST. The

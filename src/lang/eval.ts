@@ -9,7 +9,6 @@
 
 import { AgentVM, type AgentVMOptions } from '../vm/vm'
 import { ATOM_CAPABILITY } from '../vm/atom-capabilities'
-import { setTranspiler } from '../vm/transpiler-slot'
 import { sourceBytesOver, DEFAULT_MAX_SOURCE_BYTES } from '../vm/admission'
 import { transpile } from './core'
 import { parseAgentSource } from './parser-agent'
@@ -19,13 +18,8 @@ import { maskLiterals } from '../strip-comments'
 import { builtins, systemClock, systemRandom } from '../vm/runtime'
 import { BUILTIN_GLOBALS, BUILTIN_OBJECTS } from './emitters/ast'
 
-// This entry exists to execute SOURCE, so it must supply the transpiler the VM no longer
-// imports for itself (see `setTranspiler` in `../vm/transpiler-slot` — injected so `tjs-lang/vm-ast` can
-// ship without a parser). Done explicitly, and at module scope, rather than leaning on some
-// other module having been evaluated first: `src/index.ts` learned that lesson the hard way.
-// `Eval`/`SafeFunction` already transpile before calling `run()`, so this is belt-and-braces
-// for any path here that hands the VM a string.
-setTranspiler(transpile as (source: string) => { ast: unknown })
+// Eval and SafeFunction transpile here, in the host, and hand the VM an AST: the VM itself
+// takes no source (0.15).
 
 /**
  * The VMs Eval and SafeFunction run on when the caller names no atoms, one per set of

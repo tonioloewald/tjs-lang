@@ -20,7 +20,6 @@ import {
   isProcedureToken,
   resolveProcedureToken,
   membraneValueFrom,
-  recordVmEvent,
   newScopeState,
   admitGuestSchema,
   VALIDATION_FUEL_PER_STEP,
@@ -35,14 +34,11 @@ import {
   astVersionOf,
   AST_VERSION_LEGACY,
 } from './ast-version'
-import { getTranspiler } from './transpiler-slot'
 import {
   admitRunOptions,
   budgetOption,
   type RunOptions,
-  sourceBytesOver,
   timerMs,
-  DEFAULT_MAX_SOURCE_BYTES,
 } from './admission'
 
 /**
@@ -60,16 +56,10 @@ import {
  *     `eval-no-transpile-execution.test.ts`). That leak was closed; the shape that permitted
  *     it should not survive it.
  *
- * So the dependency is now supplied by the ENTRY POINT (`./transpiler-slot`, internal). `tjs-lang/vm` calls
- * `setTranspiler(transpile)` and behaves exactly as before; `tjs-lang/vm-ast` does not, and
- * is therefore a VM that cannot parse because it contains no parser.
- *
- * **What this guarantees, stated precisely:** *no parser is present in this bundle* — not
- * *this object refuses source even when a parser is loaded*. The binding is module-level, so
- * importing both entries into one bundle shares it. That is the guarantee worth having: a
- * consumer who imported `tjs-lang/vm` already has the parser, so a per-instance refusal would
- * protect nothing it does not already have. If a per-instance guard is ever wanted, a
- * constructor option is the shape — do not quietly reinterpret this one.
+ * 0.13.10 moved the dependency to the ENTRY POINT (a slot `tjs-lang/vm` filled and
+ * `tjs-lang/vm-ast` did not). 0.15 removes it: no entry hands the VM a transpiler, `vm.run`
+ * takes an AST or a procedure token, and a string of source is refused. A VM that cannot parse
+ * has no parser defect to reach, whichever entry it came through.
  */
 /**
  * Floor for the run-level default timeout. The actual default is derived from
@@ -85,9 +75,6 @@ const MIN_DEFAULT_RUN_TIMEOUT_MS = 60_000
  * and no work in a run is unbudgeted.
  */
 export const ARG_BYTES_PER_FUEL = 8000
-
-/** The source-parsing path's deprecation is noted once per process. */
-let deprecationNoted = false
 
 /**
  * Ceiling on run arguments whatever the fuel — the same 4MB the capability direction takes.
@@ -416,60 +403,19 @@ export class AgentVM<M extends Record<string, Atom<any, any>>> {
           'vm.run'
         )) as BaseNode
       } else {
-        // AJS source code - transpile to AST
-        const transpileImpl = getTranspiler()
-        if (!transpileImpl)
-          throw new Error(
-            `This VM accepts an AST, not source: no transpiler is wired in. ` +
-              `That is the point of the 'tjs-lang/vm-ast' build — it contains no parser, so ` +
-              `no parser defect is reachable through it. Transpile on the CALLER's side, ` +
-              `where the source is your own, and send the AST:\n\n` +
-              `    import { transpile } from 'tjs-lang/lang'\n` +
-              `    const { ast } = transpile(source)\n` +
-              `    await vm.run(ast, args)\n\n` +
-              `If you want the VM to parse for you, import 'tjs-lang/vm' instead.`
-          )
-        // Capped like every other source entry (Eval, SafeFunction, runCode): transpilation
-        // runs before fuel or timeout, and `tjs-lang/vm` documents that it accepts source.
-        const maxSource = admitted.maxSourceBytes ?? DEFAULT_MAX_SOURCE_BYTES
-        const over = sourceBytesOver(astOrToken, maxSource)
-        if (over !== null) {
-          const error = new AgentError(
-            `Source is ${over} bytes, over the ${maxSource}-byte limit. Transpilation runs ` +
-              `BEFORE fuel and timeout apply, so oversized source is refused rather than ` +
-              `metered. Raise maxSourceBytes if the source is trusted.`,
-            'vm.run'
-          )
-          return { result: error, error, fuelUsed: 0, warnings: undefined }
-        }
-        // DEPRECATED path (0.14.0): the VM should never be the thing that parses. Parsing is
-        // the one step whose worst case is caller-controlled and pre-budget, so a host serving
-        // untrusted callers transpiles SEPARATELY (a worker, a separate process, the caller's
-        // machine) and hands the AST to `tjs-lang/vm-ast`, which has no parser at all — a bad
-        // payload can then take down only the step that parsed it. Still works; noted once per
-        // process in the flight recorder (never on the console, never changing behaviour).
-        // Counted as noted only once something actually RECORDED it — with no recorder
-        // installed yet, the first call would otherwise spend it (re-review 10).
-        if (!deprecationNoted)
-          deprecationNoted = recordVmEvent({
-            source: 'vm',
-            severity: 'notice',
-            message:
-              'vm.run(source) is deprecated. Run ASTs with tjs-lang/vm-ast, and transpile ' +
-              "OUTSIDE the VM host: on the caller's machine, or in a worker or separate process " +
-              'you can afford to lose. A hostile payload then costs only the step that parsed it. ' +
-              'If you must transpile untrusted source in-process, cap it: ' +
-              'transpile(source, { maxSourceBytes: 8192 }) from tjs-lang/lang.',
-          })
-        try {
-          // checked against THIS VM's atoms (twenty-third re-review)
-          ast = transpileImpl(astOrToken, { atoms: this.atoms as any })
-            .ast as BaseNode
-        } catch (e: any) {
-          throw new Error(`AJS transpilation failed: ${e.message}`, {
-            cause: e,
-          })
-        }
+        // A string that is no token is source text, and this VM has no parser: it runs ASTs.
+        // (Until 0.15 an entry point could hand it a transpiler; `vm.run(source)` was
+        // deprecated in 0.14.0 and is gone. Parsing is the one step whose worst case the
+        // caller controls before any budget applies, so it is done somewhere the host can
+        // afford to lose: the caller's side, a worker, another process.)
+        throw new Error(
+          `AgentVM runs an AST, not source. Transpile first, on the caller's side or in a ` +
+            `step you can afford to lose, and pass the AST:\n\n` +
+            `    import { transpile } from 'tjs-lang/lang'\n` +
+            `    const { ast } = transpile(source)\n` +
+            `    await vm.run(ast, args)\n\n` +
+            `(Eval and SafeFunction, from 'tjs-lang/eval', do this for you.)`
+        )
       }
     } else {
       ast = astOrToken
