@@ -26,7 +26,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`localeCompare` costs 8 times what it did per character**, and `normalize` a little more
   than it did; both cost far more on text that carries many combining marks on one letter
   (the square of each run of four or more). Results are identical.
-- **Nothing to change in your code.**
+- **An agent's destructured parameter takes its examples in the pattern.**
+  `function agent({ a }: { a: 0 })` is refused. Write `function agent({ a: 0 })`, which is
+  checked.
+
+### Changed (BREAKING)
+
+- **AJS refuses a type annotation on a destructured parameter**, `({ a }: { a: 0 })` or
+  `([a]: [0])`. It was accepted and its type dropped, so the agent's input schema said `any`
+  for each member and a declared contract checked nothing. The native form, `({ a: 0 })`,
+  carries its types into the schema and is what the message says to write. TJS is unchanged:
+  there the annotation is checked.
 
 ### Fixed (security)
 
