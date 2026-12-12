@@ -104,7 +104,11 @@ import {
   transformExtensionCalls,
   extensionDispatchers,
 } from '../parser'
-import { DESTRUCTURED_SHAPE_MARK, TYPED_DEFAULT_MARK } from '../parser-params'
+import {
+  DESTRUCTURED_SHAPE_MARK,
+  TYPED_DEFAULT_MARK,
+  fromMarkerText,
+} from '../parser-params'
 
 import {
   transformTypeofKeyword,
@@ -5143,7 +5147,7 @@ function destructuredShapeMarker(
   if (!m || !m[1].startsWith(DESTRUCTURED_SHAPE_MARK)) return undefined
   const lead = m[0].indexOf('/*')
   return {
-    text: m[1].slice(DESTRUCTURED_SHAPE_MARK.length).trim(),
+    text: fromMarkerText(m[1].slice(DESTRUCTURED_SHAPE_MARK.length).trim()),
     start: pattern.end + lead,
     end: pattern.end + m[0].length,
     label: source.slice(pattern.start, pattern.end).replace(/\s+/g, ' '),
@@ -5165,7 +5169,7 @@ function typedDefaultMarker(
   if (!m || !m[1].startsWith(TYPED_DEFAULT_MARK)) return undefined
   const start = param.left.end + (m.index ?? 0)
   return {
-    text: m[1].slice(TYPED_DEFAULT_MARK.length).trim(),
+    text: fromMarkerText(m[1].slice(TYPED_DEFAULT_MARK.length).trim()),
     start,
     end: start + m[0].length,
   }

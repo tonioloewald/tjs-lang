@@ -233,6 +233,159 @@ function area({ w, h }: { w: number; h: number }): number { return w * h }`
  * spelling, which the compiler checks. Either way, converted code under TjsStrict refuses a
  * bad argument; before, every one of these was unchecked.
  */
+/**
+ * An annotation is NEVER dropped (#5184). It rides from the parser to the emitter in a marker
+ * comment, and a comment ends at the first `*\/`. An annotation that held one was erased, with
+ * no diagnostic, and the parameter was unchecked. The common case was not exotic: a member
+ * that is a function with a typed parameter, `say: (message: '') => {}`, is rewritten before
+ * the parameter holding it is read, and the rewrite leaves a comment in it.
+ *
+ * The rows compare the destructured spelling with the NAMED one, `(app: Shape)`, which never
+ * had the problem: the same shape has to mean the same thing in both.
+ */
+describe('an annotation is never dropped, whatever it holds (#5184)', () => {
+  const load = loaders.standalone
+  const meta = (src: string, name: string) =>
+    (tjs(src, { runTests: false }).types as any)[name].params
+
+  /** shape, a value that fits it, a value that does not, the member that is wrong */
+  const SHAPES: [string, string, string, string][] = [
+    // the card: a function member with a typed parameter
+    [
+      `{ shelf: {}, say: (message: '') => {} }`,
+      `{ shelf: {}, say: () => {} }`,
+      `{ shelf: {}, say: 3 }`,
+      'say',
+    ],
+    [`{ say: (m: '') => 0 }`, `{ say: () => 0 }`, `{ say: 'no' }`, 'say'],
+    [
+      `{ n: 0, say: (a: 0, b: '') => 0 }`,
+      `{ n: 1, say: () => 0 }`,
+      `{ n: 'x', say: () => 0 }`,
+      'n',
+    ],
+    // a comment terminator in an example STRING, and a percent sign (the escape character)
+    [
+      `{ glob: '*/', n: 0 }`,
+      `{ glob: 'a', n: 1 }`,
+      `{ glob: 'a', n: 'x' }`,
+      'n',
+    ],
+    [`{ pct: '100%', n: 0 }`, `{ pct: 'a', n: 1 }`, `{ pct: 2, n: 1 }`, 'pct'],
+    [
+      `{ both: '%2F */ %25', n: 0 }`,
+      `{ both: 'a', n: 1 }`,
+      `{ both: 'a', n: null }`,
+      'n',
+    ],
+    // a comment written inside the annotation
+    [
+      `{ n: 0 /* a count */, s: '' }`,
+      `{ n: 1, s: 'a' }`,
+      `{ n: 1, s: 2 }`,
+      's',
+    ],
+  ]
+
+  for (const [shape, good, bad, member] of SHAPES)
+    it(`${shape}`, () => {
+      const names = (
+        new Function(`return Object.keys(${good})`)() as string[]
+      ).join(', ')
+      const destructured = `function d({ ${names} }: ${shape}) { return 'ran' }`
+      const named = `function d(app: ${shape}) { return 'ran' }`
+      const value = (text: string) => new Function(`return ${text}`)()
+
+      // it is checked: a fitting value runs, a wrong one is refused at the wrong member
+      const d = load(destructured, 'd')
+      expect(d(value(good))).toBe('ran')
+      const err = d(value(bad))
+      expect(err?.name).toBe('MonadicError')
+      expect(err.path).toContain(`d.${member}`)
+
+      // and it is the same contract as the named spelling: each member's declared type
+      const viaPattern = meta(destructured, 'd')
+      const viaName = meta(named, 'd').app.type.shape
+      for (const key of Object.keys(viaName))
+        expect([key, viaPattern[key].type]).toEqual([key, viaName[key]])
+
+      // the marker is gone from the output, and the output is a module that parses
+      const code = tjs(destructured, { runTests: false }).code
+      expect(code).not.toContain('__tjs_shape')
+      expect(code).not.toContain('%2F')
+    })
+
+  it('the card, verbatim', () => {
+    const shaped = load(
+      `function shaped({ shelf, say }: { shelf: {}, say: (message: '') => {} }) { return [typeof shelf, typeof say] }`,
+      'shaped'
+    )
+    expect(shaped({ shelf: {}, say: () => ({}) })).toEqual([
+      'object',
+      'function',
+    ])
+    expect(shaped({ shelf: {} })?.name).toBe('MonadicError')
+    expect(shaped({ shelf: {}, say: 3 })?.name).toBe('MonadicError')
+  })
+
+  it('an array pattern, and a parameter beside others', () => {
+    const f = load(`function f([cb, n]: [(m: '') => 0, 0]) { return n }`, 'f')
+    expect(f([() => 0, 2])).toBe(2)
+    expect(f([() => 0, 'x'])?.name).toBe('MonadicError')
+    const g = load(
+      `function g(k: 0, { cb }: { cb: (m: '') => 0 }) { return k }`,
+      'g'
+    )
+    expect(g(1, { cb: () => 0 })).toBe(1)
+    expect(g(1, { cb: 'no' })?.name).toBe('MonadicError')
+  })
+
+  it('a typed default whose type holds one too: name: Type = default', () => {
+    const f = load(
+      `function f(cb: (m: '') => 0 = (m) => 0) { return typeof cb }`,
+      'f'
+    )
+    expect(f()).toBe('function')
+    expect(f(() => 1)).toBe('function')
+    expect(f('no')?.name).toBe('MonadicError')
+    const g = load(`function g(glob: '*/' = 'x') { return glob }`, 'g')
+    expect(g()).toBe('x')
+    expect(g(3)?.name).toBe('MonadicError')
+    // a literal union: the type is its members, so it has to arrive exactly as written
+    const h = load(
+      `function h(mode: '*/' | '100%' = '100%') { return mode }`,
+      'h'
+    )
+    expect(h()).toBe('100%')
+    expect(h('*/')).toBe('*/')
+    expect(h('*%2F')?.name).toBe('MonadicError')
+    expect(h('100%25')?.name).toBe('MonadicError')
+    expect(h('other')?.name).toBe('MonadicError')
+  })
+
+  it('markerText is reversible and never holds a comment terminator', async () => {
+    const { markerText, fromMarkerText } = await import('./parser-params')
+    let x = 11
+    const rnd = () => (x = (x * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff
+    const parts = ['*/', '*', '/', '%', '%2F', '%25', '*%2F', '%*/', 'a', ' ']
+    let escaped = 0
+    for (let k = 0; k < 20_000; k++) {
+      let text = ''
+      const len = Math.floor(rnd() * 8)
+      for (let m = 0; m < len; m++)
+        text += parts[Math.floor(rnd() * parts.length)]
+      const carried = markerText(text)
+      expect(carried.includes('*/')).toBe(false)
+      expect(fromMarkerText(carried)).toBe(text)
+      if (carried !== text) escaped++
+    }
+    expect(escaped).toBeGreaterThan(5_000)
+    // and it leaves ordinary annotations exactly as written
+    for (const plain of ['{ w: 0, h: 0 }', 'Shape', '[0, ""]', '(a) => 0'])
+      expect(markerText(plain)).toBe(plain)
+  })
+})
+
 describe('fromTS: destructured parameters', () => {
   const convert = async (ts: string) => {
     const { fromTS } = await import('./emitters/from-ts')

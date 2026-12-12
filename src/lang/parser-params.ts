@@ -42,6 +42,24 @@ import {
 export const DESTRUCTURED_SHAPE_MARK = '__tjs_shape:'
 
 /**
+ * An annotation as it rides in a marker comment (`markerText`), and as the emitter reads it
+ * back (`fromMarkerText`).
+ *
+ * A comment ends at the first `*\/`, and an annotation can hold one. The common case is not
+ * exotic: a function example with a typed parameter, `say: (message: '') => {}`, has ALREADY
+ * been rewritten to `(message = '' <required marker>) => {}` by the time the parameter that
+ * holds it is read, and the required marker is a comment. A string or a regex example can
+ * hold one too. Such an annotation used to be DROPPED, with no diagnostic, so
+ * `({ say }: { say: (message: '') => {} })` checked nothing (#5184).
+ *
+ * Reversible, and the identity on text with neither a `%` nor a `*\/`, which is nearly all of it.
+ */
+export const markerText = (annotation: string): string =>
+  annotation.replace(/%/g, '%25').replace(/\*\//g, '*%2F')
+export const fromMarkerText = (text: string): string =>
+  text.replace(/%(25|2F)/g, (_all, code) => (code === '25' ? '%' : '/'))
+
+/**
  * Marks the TYPE of `name: Type = default` (#3596), kept as a comment between the name and
  * its default so the emitter checks the parameter against Type. Read and removed by the JS
  * emitter.
@@ -2139,8 +2157,8 @@ function processParamString(
         const pattern =
           open === '{' ? `{ ${processedInner} }` : `[ ${processedInner} ]`
         // `: T` is a type annotation, kept in a marker for the emitter; `= v` is a real
-        // default and is kept as code. A `*/` inside the annotation could not ride in a
-        // comment, so that (pathological) case is erased as before.
+        // default and is kept as code. The annotation is written with `markerText`, so one
+        // that holds a `*/` rides too (it used to be erased, silently: #5184).
         if (rest.startsWith(':')) {
           // `{ a }: T = {}` — the default after the type is CODE and stays. (Erasing the
           // whole tail used to drop it too, so the parameter lost its default.)
@@ -2152,8 +2170,10 @@ function processParamString(
           // names the argument, checks it against this annotation, then destructures
           // (#3434, #3443, #3497).
           const consumed = open === '{' || open === '['
-          return consumed && annotation && !annotation.includes('*/')
-            ? `${pattern} /*${DESTRUCTURED_SHAPE_MARK}${annotation}*/${dflt}`
+          return consumed && annotation
+            ? `${pattern} /*${DESTRUCTURED_SHAPE_MARK}${markerText(
+                annotation
+              )}*/${dflt}`
             : `${pattern}${dflt}`
         }
         return rest ? `${pattern} ${rest}` : pattern
@@ -2256,7 +2276,7 @@ function processParamString(
             ctx
           )
           const dflt = afterColon.slice(eq + 1).trim()
-          if (annotation && dflt && !annotation.includes('*/')) {
+          if (annotation && dflt) {
             if (ctx.refuseTypedDefaults)
               throw new SyntaxError(
                 `AJS does not support a typed parameter with a default yet ` +
@@ -2269,7 +2289,9 @@ function processParamString(
               )
             checkDuplicate(tName)
             sawOptional = true
-            return `${tName} /*${TYPED_DEFAULT_MARK}${annotation}*/ = ${dflt}`
+            return `${tName} /*${TYPED_DEFAULT_MARK}${markerText(
+              annotation
+            )}*/ = ${dflt}`
           }
         }
       }
