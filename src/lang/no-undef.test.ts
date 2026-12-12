@@ -28,6 +28,32 @@ describe('the card (#4735)', () => {
     ])
   })
 
+  it('a name declared in another scope is not offered as its own correction (#5186)', async () => {
+    const src = [
+      'export function f(x = 0) {',
+      '  const a = () => { const div = 1; return div }',
+      '  const b = () => div',
+      '  return [a, b, x]',
+      '}',
+    ].join('\n')
+    expect(await undef(src)).toEqual([
+      [
+        3,
+        "'div' is not defined here (the 'div' this file declares is in another scope)",
+      ],
+    ])
+    // and a near miss of a name in another scope is still offered
+    const near = [
+      'export function g(x = 0) {',
+      '  const a = () => { const total = 1; return total }',
+      '  return [a, totl, x]',
+      '}',
+    ].join('\n')
+    expect(await undef(near)).toEqual([
+      [3, "'totl' is not defined (did you mean 'total'?)"],
+    ])
+  })
+
   it('a build-time flag one build forgot to define', async () => {
     const src = [
       'export function allowed(count: 0):! true {',
