@@ -443,6 +443,16 @@ export const CLOCK_SLICE_MS = 10
 export const CLOCK_EVERY_STEPS = 64
 
 /**
+ * ...and whenever this much fuel has been spent since it last read it. A step is not always
+ * microseconds: one that scans a long string costs hundreds of fuel and runs for as long as
+ * that pays for, and 64 of those went by between two looks at the clock, so a run could
+ * outlive its deadline by 64 long steps. 100 fuel is at most ~10 ms of work (the pace the
+ * budgets hold a unit of fuel to), and more than 64 ordinary steps spend, so an ordinary loop
+ * reads the clock exactly as often as before.
+ */
+export const CLOCK_EVERY_FUEL = 100
+
+/**
  * One MACROTASK turn of the event loop: what an `await` of a settled promise is not. Node and
  * Bun have setImmediate; a browser gets a MessageChannel tick (setTimeout(0) is clamped to
  * ~4ms after nesting there, which would cost 40% of a 10ms slice).
@@ -568,6 +578,8 @@ export interface RuntimeContext {
     expire: () => void
     /** Steps taken, so the clock is read every CLOCK_EVERY_STEPS (a power of two). */
     steps: number
+    /** Fuel left when the clock was last read (see CLOCK_EVERY_FUEL). Absent: steps only. */
+    fuelMark?: number
   }
   /** The allocation frame of the innermost step executing on this context (see `allocate`). */
   allocFrame?: { bytes: number }
@@ -3235,9 +3247,6 @@ export function admitName(
 
 const lengthOf = (x: unknown): number =>
   typeof x === 'string' || Array.isArray(x) ? x.length : 0
-/** Scans its receiver and its first argument. */
-const SCAN_RA = (r: unknown, a: unknown[]): number =>
-  lengthOf(r) + lengthOf(a[0])
 /** Scans its first argument. */
 const SCAN_A = (_r: unknown, a: unknown[]): number => lengthOf(a[0])
 /**
@@ -3435,17 +3444,15 @@ const SIGS: Record<string, Record<string, Sig>> = {
     },
     endsWith: scans(NONE_SIG('str', 'num?'), SCAN_A),
     startsWith: scans(NONE_SIG('str', 'num?'), SCAN_A),
-    includes: scans(NONE_SIG('str', 'num?'), SCAN_RA),
-    indexOf: scans(NONE_SIG('str', 'num?'), SCAN_RA),
-    // VM-implemented and charged per step: the engines' own is O(|s|·|p|)
+    // VM-implemented and charged per step: the engines' own searches, forward and backward,
+    // can take |s|·|p| (`searcher` in string-methods.ts)
+    includes: vmSig(['str', 'num?']),
+    indexOf: vmSig(['str', 'num?']),
     lastIndexOf: vmSig(['str', 'num?']),
-    localeCompare: scans(NONE_SIG('str'), SCAN_RA),
-    // NFKD expands one code point to as many as 18 (U+FDFA)
-    normalize: {
-      args: ['str?'],
-      bound: (r) => 18 * r.length * 2 + 64,
-      work: 'output: reads each character once; the bound charges 18 times the receiver',
-    },
+    // VM-charged: normalization reorders a run of combining marks by insertion, quadratic in
+    // the run, and collation normalizes as it compares (`reorderingWork`, string-methods.ts)
+    localeCompare: vmSig(['str']),
+    normalize: vmSig(['str?']),
     padStart: {
       args: ['num', 'str?'],
       bound: (r, a) => Math.max(r.length, count(a[0])) * 2 + 64,
@@ -4997,6 +5004,14 @@ function vmStringMethod(
         return stringMethods.search(s, args[0], meters)
       case 'split':
         return stringMethods.split(s, args[0], args[1], meters)
+      case 'normalize':
+        return stringMethods.normalize(s, args[0], meters)
+      case 'localeCompare':
+        return stringMethods.localeCompare(s, args[0], meters)
+      case 'indexOf':
+        return stringMethods.indexOf(s, args[0], args[1], meters)
+      case 'includes':
+        return stringMethods.indexOf(s, args[0], args[1], meters) !== -1
       case 'lastIndexOf':
         return stringMethods.lastIndexOf(s, args[0], args[1], meters)
     }
@@ -7198,7 +7213,14 @@ export function defineAtom<I extends Record<string, any>, O = any>(
         // Read every CLOCK_EVERY_STEPS steps, not every step: a clock read on every step cost
         // 24% of a tight loop; at 64 the overshoot is 64 steps (microseconds).
         const clock = ctx.clock
-        if (clock && (++clock.steps & (CLOCK_EVERY_STEPS - 1)) === 0) {
+        if (
+          clock &&
+          ((++clock.steps & (CLOCK_EVERY_STEPS - 1)) === 0 ||
+            // (an unmetered run's fuel is Infinity: NaN compares false, and steps decide)
+            (clock.fuelMark !== undefined &&
+              clock.fuelMark - ctx.fuel.current >= CLOCK_EVERY_FUEL))
+        ) {
+          if (clock.fuelMark !== undefined) clock.fuelMark = ctx.fuel.current
           const now = performance.now()
           if (now >= clock.deadline) {
             clock.expire()

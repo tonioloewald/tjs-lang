@@ -194,14 +194,14 @@ the multi-file examples that need it.
 
 ## Bundle Size
 
-The cost of "safe eval"—compare to a 200MB Docker image. **Measured at v0.14.5 (2026-12-07)**; each row is
+The cost of "safe eval"—compare to a 200MB Docker image. **Measured at v0.14.7 (2026-12-12)**; each row is
 a standalone entry point, not an increment (import only what you need):
 
 | Entry point                   | Bundle           | Size   | Gzipped   |
 | ----------------------------- | ---------------- | ------ | --------- |
-| `tjs-lang/vm-ast` (VM, no parser — recommended) | tjs-vm-ast.js | 166 KB | **53 KB** |
-| `tjs-lang/vm` (VM + transpiler) | tjs-vm.js | 366 KB | 112 KB |
-| `tjs-lang/eval` (safe eval)   | tjs-eval.js | 243 KB | 77 KB |
+| `tjs-lang/vm-ast` (VM, no parser — recommended) | tjs-vm-ast.js | 170 KB | **55 KB** |
+| `tjs-lang/vm` (VM + transpiler) | tjs-vm.js | 371 KB | 116 KB |
+| `tjs-lang/eval` (safe eval)   | tjs-eval.js | 247 KB | 80 KB |
 | `tjs-lang/batteries`          | tjs-batteries.js | 11 KB | 4 KB |
 | `tjs-lang/lang` (transpiler)  | tjs-lang.js | 519 KB | 168 KB |
 | `tjs-lang` (full, TS support) | index.js | 692 KB | 225 KB |

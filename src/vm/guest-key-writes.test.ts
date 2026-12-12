@@ -49,6 +49,8 @@ const ALLOWED: Record<string, string> = {
     'a module constant (the AST version key), in a probe',
   'string-methods.ts › lastIndexOf › fail[i]':
     "`i` is the function's own loop counter (1 to the pattern length) into the Int32Array it allocated; never a guest key",
+  'string-methods.ts › searcher › fail[i]':
+    "the same table for the forward search: `i` is the function's own loop counter into the Int32Array it allocated; never a guest key",
   'vm.ts › chooseCoreAtoms › kept[op]':
     '`op` is a name the HOST listed in `coreAtoms`, refused unless it is an own property of coreAtoms (so never __proto__ or toString)',
   'admission.ts › admitRunOptions › out[name]':

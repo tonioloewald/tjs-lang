@@ -9,8 +9,48 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-> Compiler fixes reported by the two projects written in native TJS (tosijs-native and
-> Viivat). Nothing in the VM changes.
+> **A security release**, with compiler fixes reported by the two projects written in native
+> TJS (tosijs-native and Viivat). **If you run AJS you did not write, upgrade.**
+
+### Upgrading from 0.14.6
+
+- **Searching a string now costs fuel for the search.** `replace`, `replaceAll` and `split`
+  with a string paid nothing for scanning the string they were called on; they now pay what
+  `indexOf` pays, 1 fuel per 10,000 characters. An agent that works on long strings may need
+  a larger `fuel`. Nothing changes for short strings, where the scan is a rounding error.
+- **A needle longer than 64 characters is found by the VM's own search**, which is slower per
+  character than the engine's on ordinary text (about 1.5 ns against 0.1) and cannot be made
+  slow by the choice of needle. Results are identical.
+- **`localeCompare` costs 8 times what it did per character**, and `normalize` a little more
+  than it did; both cost far more on text that carries many combining marks on one letter
+  (the square of each run of four or more). Results are identical.
+- **Nothing to change in your code.**
+
+### Fixed (security)
+
+- **A string search could run for seconds on almost no fuel, past the run's timeout.** A
+  string's `indexOf`, `includes`, `split`, `replace` and `replaceAll` handed the search to the
+  JavaScript engine, and both engines' search can take haystack × needle for a long needle
+  with its mismatch in the middle. The VM priced `indexOf`, `includes` and `split` by the
+  haystack's length alone and `replace` and `replaceAll` with a string not at all. Measured
+  through the VM, a 1M-character string and a 10,001-character needle: 1.1 s a call for 100
+  fuel, or for half a unit of fuel. The call cannot be interrupted, and the deadline was
+  looked at only every 64 steps, so a run with `timeoutMs: 300` making three such calls took
+  3.3 s and reported no timeout. An agent with about 1,000 fuel could hold its host's thread
+  for minutes.
+
+  Every one of those methods now uses one search that is linear in haystack plus needle and
+  charged for what it scans, and a run past its deadline stops at the next long step.
+
+- **`normalize` and `localeCompare` could do the same.** Unicode normalization sorts each run
+  of combining marks by insertion, so a run of L marks that are out of order costs L², and
+  collation normalizes as it compares. A string of 80,000 marks took 2.5 s on Node and 9 s on
+  Bun in one call, for a few hundred fuel. Both methods now pay for the reordering before
+  they run.
+
+  Affected: every version before this one. Both were found by timing every built-in the VM
+  calls on content chosen against it; the rest are linear. See `docs/vm-budgets.md`, "A string
+  search is the VM's own".
 
 ### Fixed
 

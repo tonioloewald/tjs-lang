@@ -285,6 +285,164 @@ function substitute(
   return out + s.slice(last)
 }
 
+// ---------------------------------------------------------------- the search
+
+/**
+ * A needle up to this long is found by the engine's own search; a longer one by the VM's.
+ *
+ * Both engines search for a long needle in time that can grow with |haystack| × |needle|: their
+ * skip tables cover a bounded suffix of the needle, and a needle with its mismatch in the
+ * middle defeats them. Up to 128 characters both stay within a few nanoseconds a haystack
+ * character on every needle tried; 64 leaves a margin under that.
+ */
+export const NATIVE_NEEDLE_MAX = 64
+
+/**
+ * Steps charged per haystack character a search passes: the method table's price for a scan
+ * (`STRING_FUEL_PER_CHAR`), in the unit this module's `steps` meter is priced in
+ * (`REGEX_FUEL_PER_STEP`). `string-search.test.ts` holds the three numbers together.
+ */
+export const SCAN_STEPS_PER_CHAR = 5
+
+/** `position` as JavaScript reads it for `indexOf` and `includes`: an integer within the string. */
+function searchStart(from: number | undefined, n: number): number {
+  const pos = from === undefined || Number.isNaN(from) ? 0 : Math.trunc(from)
+  return Math.min(Math.max(pos, 0), n)
+}
+
+/**
+ * A search for `p` in `s`, prepared ONCE per operation: `next(i)` is the first index of `p` at
+ * or after `i`, or -1. Its work is linear in |s| + |p| whatever the two strings hold, and paid
+ * for: a short needle pays for the rest of the haystack before the engine's search runs (which
+ * is linear for it), and a long one runs the VM's own search (Knuth-Morris-Pratt), charged as
+ * it goes. One searcher serves every match of a `split` or a `replaceAll`, so the haystack is
+ * paid for once however many matches there are.
+ *
+ * `p` is not empty: each caller gives the empty needle its own meaning.
+ */
+export function searcher(
+  s: string,
+  p: string,
+  from: number,
+  m: Meters
+): (i: number) => number {
+  const n = s.length
+  const k = p.length
+  if (k > n - from) return () => -1
+  if (k <= NATIVE_NEEDLE_MAX) {
+    m.steps((n - from) * SCAN_STEPS_PER_CHAR)
+    return (i) => s.indexOf(p, i)
+  }
+  // The failure table: fail[j] is the length of the longest proper prefix of p[0..j] that is
+  // also its suffix.
+  m.alloc(k * 4 + 16)
+  m.steps(k * SCAN_STEPS_PER_CHAR)
+  const fail = new Int32Array(k)
+  for (let i = 1, j = 0; i < k; i++) {
+    const c = p.charCodeAt(i)
+    while (j > 0 && c !== p.charCodeAt(j)) j = fail[j - 1]
+    if (c === p.charCodeAt(j)) j++
+    fail[i] = j
+  }
+  return (start) => {
+    let steps = 0
+    for (let i = start, j = 0; i < n; i++) {
+      // not enough haystack left for the rest of the needle
+      if (n - i < k - j) break
+      const c = s.charCodeAt(i)
+      while (j > 0 && c !== p.charCodeAt(j)) {
+        j = fail[j - 1]
+        steps++
+      }
+      if (c === p.charCodeAt(j)) j++
+      if (j === k) {
+        m.steps((steps + 1) * SCAN_STEPS_PER_CHAR)
+        return i - k + 1
+      }
+      if (++steps >= 4096) {
+        m.steps(steps * SCAN_STEPS_PER_CHAR)
+        steps = 0
+      }
+    }
+    m.steps(steps * SCAN_STEPS_PER_CHAR)
+    return -1
+  }
+}
+
+/** `s.indexOf(p, from)` as JavaScript computes it, in time linear in |s| + |p|, charged. */
+export function indexOf(
+  s: string,
+  p: string,
+  from: number | undefined,
+  m: Meters
+): number {
+  const start = searchStart(from, s.length)
+  if (p.length === 0) return start
+  return searcher(s, p, start, m)(start)
+}
+
+// ---------------------------------------------------------------- reordering
+
+/**
+ * Characters that are not combining marks themselves but turn into one under compatibility
+ * normalization (the halfwidth voiced sound marks become U+3099 and U+309A), so they take part
+ * in the same reordering. `string-reorder.test.ts` derives this set from the host and fails if
+ * the host knows another.
+ */
+export const COMPAT_NONSTARTERS = '\uFF9E\uFF9F'
+
+/** A run of four or more characters that normalization may have to reorder. */
+const NONSTARTER_RUN = /[\p{M}\uFF9E\uFF9F]{4,}/gu
+
+/**
+ * Units charged per character before anything looks at the string: the scan below (up to 30 ns
+ * a character on Node, for text that is all short runs), and the reordering of every run shorter
+ * than the four the scan reports (a run of L costs at most L², and L² ≤ 4·L there).
+ */
+export const REORDER_UNITS_PER_CHAR = 8
+
+/**
+ * Pay for what Unicode normalization can do to `s`, before it runs.
+ *
+ * Normalization sorts each run of combining marks into canonical order, and the engines' library
+ * (ICU, in both) does it by insertion: a run of L marks that are out of order costs L². 40,000
+ * acute accents followed by 40,000 graves-below took 2.5 s to normalize on Node 22 and 9 s on
+ * Bun 1.4, in one call nothing can interrupt, and `localeCompare` normalizes as it compares and
+ * took the same. The VM priced `normalize` by its output and `localeCompare` by the two lengths.
+ *
+ * So: a flat charge per character, then L² for every run of four or more, at the string rate
+ * (measured: 0.4 to 1.4 ns per unit of L²). The run is whatever the HOST calls a mark, so the
+ * count follows the Unicode version doing the work. An ordered run costs the library little
+ * and is charged the same; text that carries hundreds of marks on one letter is rare, and
+ * unordered it really is that slow.
+ */
+export function reorderingWork(s: string, m: Meters): void {
+  m.steps(s.length * REORDER_UNITS_PER_CHAR * SCAN_STEPS_PER_CHAR)
+  let units = 0
+  for (const run of s.matchAll(NONSTARTER_RUN))
+    units += run[0].length * run[0].length
+  if (units) m.steps(units * SCAN_STEPS_PER_CHAR)
+}
+
+/** `s.normalize(form)`, its reordering paid for first. NFKD expands one code point to as many
+ * as 18 (U+FDFA), which is what the allocation covers. */
+export function normalize(
+  s: string,
+  form: string | undefined,
+  m: Meters
+): string {
+  reorderingWork(s, m)
+  m.alloc(18 * s.length * 2 + 64)
+  return s.normalize(form)
+}
+
+/** `s.localeCompare(other)`: collation normalizes both strings as it goes. */
+export function localeCompare(s: string, other: string, m: Meters): number {
+  reorderingWork(s, m)
+  reorderingWork(other, m)
+  return s.localeCompare(other)
+}
+
 // ---------------------------------------------------------------- the methods
 
 export function replace(
@@ -294,7 +452,7 @@ export function replace(
   m: Meters
 ): string {
   if (!isGuestRegex(pattern)) {
-    const at = s.indexOf(pattern)
+    const at = indexOf(s, pattern, 0, m)
     if (at === -1) return s
     const end = at + pattern.length
     return substitute(
@@ -356,16 +514,19 @@ export function replaceAll(
     return replace(s, pattern, repl, m)
   }
   const subs: Substitution[] = []
-  const step = Math.max(1, pattern.length)
-  for (
-    let at = s.indexOf(pattern);
-    at !== -1;
-    at = s.indexOf(pattern, at + step)
-  ) {
+  if (pattern === '') {
+    // the empty string matches before every character, and at the end
+    for (let at = 0; at <= s.length; at++) {
+      m.alloc(64)
+      subs.push({ start: at, end: at, captures: [[at, at]], names: null })
+    }
+    return substitute(s, subs, repl, 0, false, m)
+  }
+  const next = searcher(s, pattern, 0, m)
+  for (let at = next(0); at !== -1; at = next(at + pattern.length)) {
     m.alloc(64)
     const end = at + pattern.length
     subs.push({ start: at, end, captures: [[at, end]], names: null })
-    if (at >= s.length) break
   }
   return substitute(s, subs, repl, 0, false, m)
 }
@@ -415,11 +576,8 @@ export function split(
       return out
     }
     let p = 0
-    for (
-      let at = s.indexOf(sep);
-      at !== -1 && out.length < lim;
-      at = s.indexOf(sep, p)
-    ) {
+    const next = searcher(s, sep, 0, m)
+    for (let at = next(0); at !== -1 && out.length < lim; at = next(p)) {
       push(s.slice(p, at))
       p = at + sep.length
     }

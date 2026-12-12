@@ -33,7 +33,7 @@ Every option is set per run, in the third argument to `vm.run`.
 | Option | Default | What it bounds |
 |---|---|---|
 | `fuel` | 1,000 | **Work.** Every step, expression node and allocated byte is charged (rates below). When fuel runs out the run ends with `Out of Fuel`. Fuel is the time budget for computation. |
-| `timeoutMs` | 60s, or twice the slowest registered atom's timeout if that is longer | **Wall-clock time**, including time spent waiting on a capability, which costs no fuel. The default does not depend on `fuel`. Whichever of the two runs out first ends the run. |
+| `timeoutMs` | 60s, or twice the slowest registered atom's timeout if that is longer | **Wall-clock time**, including time spent waiting on a capability, which costs no fuel. The default does not depend on `fuel`. Whichever of the two runs out first ends the run. A run that is computing is stopped between steps: the VM looks at the clock every 64 steps, and (0.14.7) whenever 100 fuel has been spent since it last looked, so a run of long steps stops at the next one. One step that is already running finishes first. |
 | `timeoutOverrides` | each atom's own `timeoutMs` (1s unless the atom says otherwise) | **One call's wall-clock time**, per atom (`{ httpFetch: 30_000 }`; `0` disables). |
 | `maxHeapBytes` | 64MB | **Peak live memory**: the bytes guest state holds at once. |
 | `membraneMaxBytes` | 4MB | **One value crossing the capability boundary**, in either direction: what an IO atom returns into the VM (the bytes copied), and what it hands out to a capability. Outbound (since 0.14.5) a value with a CYCLE is refused (JSON cannot express it), and what its shared references ADD when serialized (each shared object once per place it appears, measured as `JSON.stringify` writes it, in UTF-16 bytes) must fit this budget together with the copy, and what the fuel can pay; that excess is billed as fuel. That holds at every outbound door: a host store, `storeSet` and `cache` on the run's default store, every custom atom, a remote `agentRun`. With this and fuel both Infinity, the longest string a host can build still bounds it. (The run's result and trace do not read this budget: see the row below.) |
@@ -435,13 +435,41 @@ for work in step with what its bound charges (allocation pays the same rate per 
 `constant:` with the reason, or `'vm'` for a VM implementation. It was optional, and
 `isWellFormed` went unpriced. A priced entry declares its **work**, in characters or elements scanned, charged at the string rate (1 fuel per
 10,000) before the call: `parseInt`, `parseFloat`, `Date.parse` and a dated method's string
-argument, a string's `includes`, `indexOf`, `startsWith`, `endsWith`, `localeCompare` and
-`isWellFormed`, `Object.keys`, `values`, `entries` and `assign` (30 units a key), an
+argument, a string's `startsWith`, `endsWith` and `isWellFormed`, `Object.keys`, `values`, `entries` and `assign` (30 units a key), an
 array's `includes`, `indexOf`, `lastIndexOf`, `reverse`, `fill`, `copyWithin`, `shift` and
 `unshift`, a Set's `remove` and `clear`, and a sort (n·⌈log₂ n⌉ comparisons at 10 units each, plus
 the characters compared at 0.1 each, since a shared prefix makes every comparison long). The
 measured cost of these is 0.1 to 3.4 ns per unit on Node and Bun, so a unit at this rate is at
 most about 34 µs per fuel, the interpreter's own pace.
+
+**A string search is the VM's own** (0.14.7). A string's `indexOf`, `includes`, `lastIndexOf`,
+`split`, `replace` and `replaceAll` all look for a needle in a haystack, and the engines' search
+is not linear in the worst case. Their skip tables cover a bounded suffix of the needle, so a long
+needle with its mismatch in the middle (`a…a b a…a` against a run of `a`) costs haystack × needle:
+on Node 22 and Bun 1.4, a 4M-character haystack takes 0.5 s for a 1,000-character needle and
+8.9 s for a 20,000-character one, in one call that nothing interrupts. The needles `b a…a` and
+`a…a b` are fast on both, so measuring only those reads as linear. So one search serves all six
+(`searcher` and `lastIndexOf`, `src/vm/string-methods.ts`): for a needle of at most 64 characters
+the engine's own, which stayed within a few nanoseconds a character on every needle tried up to
+128, paid for at the string rate before it runs; for a longer one the VM's
+(Knuth-Morris-Pratt), linear in haystack plus needle and charged as it goes. Until 0.14.7
+`indexOf` and `includes` were priced by the haystack alone, and `replace`, `replaceAll` and
+`split` with a string paid nothing for their scan. `src/vm/string-search.test.ts` holds each to
+the pace of fuel, on Bun and on Node.
+
+**`normalize` and `localeCompare` pay for reordering** (0.14.7). Unicode normalization sorts each
+run of combining marks into canonical order, and the library both engines use sorts by
+insertion, so a run of L marks that are out of order costs L²: 40,000 acute accents followed by
+40,000 graves-below take 2.5 s to normalize on Node 22 and 9 s on Bun 1.4, and `localeCompare`
+normalizes as it compares and takes the same. Both now pay, before they run, 8 units a character
+plus L² for every run of four or more marks (`reorderingWork`), at the string rate. A mark is
+whatever the host's `\p{M}` says, so the count follows the Unicode version doing the work, plus
+the two halfwidth sound marks that become combining marks under NFKD and NFKC.
+`src/vm/string-reorder.test.ts` asks the host about every code point and fails if it reorders
+one the class misses. An ordered run costs the library little and is charged the same.
+
+These two and the search were found by timing every native the method table calls at n and at
+4n, on content chosen against it; every other row of that sweep grew fourfold.
 
 A guest Set is held as an array of its items (the VM keeps its membership index). To an agent it
 behaves as a Set for `has`, `add` and `size`, and `Array.isArray(set)` is true and

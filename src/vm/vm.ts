@@ -766,6 +766,8 @@ export class AgentVM<M extends Record<string, Atom<any, any>>> {
             : performance.now() + Math.max(0, armed),
         sliceEnd: performance.now() + CLOCK_SLICE_MS,
         steps: 0,
+        // read the clock by fuel spent too, so long steps cannot carry a run past its deadline
+        fuelMark: startFuel - admissionFuel - validationFuel,
         expire: () => {
           timedOut = true
           controller.abort()
