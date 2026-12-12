@@ -470,14 +470,28 @@ describe('fromTS: destructured parameters', () => {
  * refusal, not a silent change of meaning. The typed form without a default still works.
  */
 describe('AJS: a typed destructured parameter', () => {
-  it('is accepted without a default', async () => {
+  // It was ACCEPTED, with every member `any`: the shape rides in a marker only the JS emitter
+  // reads. An agent's declared input contract that checks nothing is worse than a refusal.
+  it('is refused, naming the native form, which is checked', async () => {
     const { transpile } = await import('./index')
-    expect(() =>
+    let said = ''
+    try {
       transpile('function agent({ a }: { a: 0 }) { return { a } }')
-    ).not.toThrow()
+    } catch (e: any) {
+      said = String(e.message)
+    }
+    expect(said).toContain(
+      'AJS does not support a type annotation on a destructured parameter'
+    )
+    expect(said).toContain(
+      'Write the examples in the pattern itself:  { a: 0 }'
+    )
+    // and the form it names carries the type into the contract
+    const native: any = transpile('function agent({ a: 0 }) { return { a } }')
+    expect(native.signature.parameters.a.type.kind).toBe('integer')
   })
 
-  it('with a default is refused, as the untyped form is, never silently dropped', async () => {
+  it('with a default is refused too, as the untyped form is: never silently dropped', async () => {
     const { transpile } = await import('./index')
     const refusal = (src: string) => {
       try {
@@ -487,13 +501,14 @@ describe('AJS: a typed destructured parameter', () => {
         return String(e.message).split(' at ')[0]
       }
     }
-    const typed = refusal(
-      'function agent({ a }: { a: 0 } = { a: 1 }) { return { a } }'
-    )
-    expect(typed).not.toBe('accepted')
-    expect(typed).toBe(
+    // the annotation is refused first, by its own name
+    expect(
+      refusal('function agent({ a }: { a: 0 } = { a: 1 }) { return { a } }')
+    ).toContain('AJS does not support a type annotation')
+    // and a default for the whole pattern is refused with or without one
+    expect(
       refusal('function agent({ a } = { a: 1 }) { return { a } }')
-    )
+    ).not.toBe('accepted')
   })
 })
 

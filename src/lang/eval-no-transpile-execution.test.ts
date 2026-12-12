@@ -511,6 +511,18 @@ describe('TJS constructs the AJS path does not accept (ratchet)', () => {
       'typed default, literal union',
       "function f(m: 'r' | 'w' = 'r') { return m }",
     ],
+    // The TypeScript spelling of a destructured parameter's type. Its shape rides in a marker
+    // only the JS emitter reads, so AJS accepted it with every member `any` (found 2026-12-12
+    // while fixing #5184). Refused, naming the native form, which is checked.
+    [
+      'typed destructured parameter',
+      'function f({ a }: { a: 0 }) { return { a } }',
+    ],
+    [
+      'typed destructured parameter, a function member',
+      "function f({ cb }: { cb: (m: '') => 0 }) { return { cb } }",
+    ],
+    ['typed array-pattern parameter', 'function f([a]: [0]) { return { a } }'],
     // TJS's safety markers, which AJS accepted and DISCARDED through the same shared code:
     // `function main(!apiKey: '')` got the opposite of what `!` documents (#2262).
     ['unsafe param marker', "function f(!a: '') { return { a } }"],

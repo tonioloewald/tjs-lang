@@ -85,6 +85,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and hand the VM an AST. If the source is not yours, transpile it somewhere you can afford to
   lose, or cap it: `transpile(source, { maxSourceBytes })`.
 
+- **An agent's destructured parameter takes its examples in the pattern.**
+  `function agent({ a }: { a: 0 })` is refused. Write `function agent({ a: 0 })`, which is
+  checked.
+
 - **What you will see if you miss one.** At run time: `Unknown Atom: httpFetch (a core atom this
   VM was built without: name it in coreAtoms)`. When the transpiler has the VM's atoms
   (`createAgent`, or `transpile(source, { atoms: vm.atoms })`), the call is refused when the
@@ -127,6 +131,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The capability is the whole grant. They also take `coreAtoms`, which when passed is the whole
   list, as it is for `AgentVM`.
 
+- **AJS refuses a type annotation on a destructured parameter**, `({ a }: { a: 0 })` or
+  `([a]: [0])`. It was accepted and its type dropped, so the agent's input schema said `any`
+  for each member and a declared contract checked nothing. The native form, `({ a: 0 })`,
+  carries its types into the schema and is what the message says to write. TJS is unchanged:
+  there the annotation is checked.
 - **A schema keyword the VM does not check is refused when the atom is defined.** A
   constraint written with `allOf`, `not`, `$ref`, `$predicate` and the like was declared and
   never enforced.

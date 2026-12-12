@@ -399,6 +399,12 @@ export function transformParenExpressions(
      */
     refuseTypedDefaults?: boolean
     /**
+     * Refuse a type annotation on a destructured parameter, `({ a }: { a: 0 })` (AJS). Its
+     * type rides in the same kind of marker, which only the JS emitter reads, so on the AJS
+     * path `a` was `any`: a declared input contract that checked nothing (0.15).
+     */
+    refuseShapeAnnotations?: boolean
+    /**
      * Refuse TJS's safety markers (AJS, #2262): `!`/`?` on a parameter list and `:!`/`:?` on a
      * return. They switch TJS validation off or on; the AST emitter has nothing to switch, so
      * on the AJS path they were accepted and DISCARDED, and `function main(!apiKey: '')` got
@@ -2072,6 +2078,7 @@ function processParamString(
     /** For locating an error in a parameter (every caller passes it). */
     originalSource?: string
     refuseTypedDefaults?: boolean
+    refuseShapeAnnotations?: boolean
     refuseSafetyMarkers?: boolean
     jsPatterns?: boolean
     nestedPatterns?: string[]
@@ -2091,6 +2098,7 @@ function processParamString(
     parenDepth: (ctx.parenDepth ?? 0) + 1,
     work: ctx.work,
     refuseTypedDefaults: ctx.refuseTypedDefaults,
+    refuseShapeAnnotations: ctx.refuseShapeAnnotations,
     refuseSafetyMarkers: ctx.refuseSafetyMarkers,
     jsPatterns: ctx.jsPatterns,
     nestedPatterns: ctx.nestedPatterns,
@@ -2170,6 +2178,24 @@ function processParamString(
           // names the argument, checks it against this annotation, then destructures
           // (#3434, #3443, #3497).
           const consumed = open === '{' || open === '['
+          if (consumed && annotation && ctx.refuseShapeAnnotations) {
+            const inline =
+              annotation.startsWith('{') || annotation.startsWith('[')
+            throw new SyntaxError(
+              `AJS does not support a type annotation on a destructured parameter ` +
+                `(\`${trimmed.slice(
+                  0,
+                  end + 1
+                )}: ${annotation}\`): the type would not ` +
+                `reach the agent's input schema, so it would check nothing.\n\n` +
+                (inline
+                  ? `  Write the examples in the pattern itself:  ${annotation}\n\n` +
+                    `That declares each member required, typed by its example.`
+                  : `  Write an example for each member in the pattern:  { name: '', count: 0 }`),
+              locAt(ctx.originalSource ?? params, 0),
+              ctx.originalSource ?? params
+            )
+          }
           return consumed && annotation
             ? `${pattern} /*${DESTRUCTURED_SHAPE_MARK}${markerText(
                 annotation
