@@ -312,7 +312,16 @@ function isSpace(ch: string): boolean {
  * be a different decision with a much wider blast radius (every transform would start acting
  * inside `${ … }`), and is not this.
  */
-function scanLiteralsUncached(source: string): LiteralRegion[] {
+function scanLiteralsUncached(
+  source: string,
+  /**
+   * TJS only: asked at each `/#` met in top-level CODE whether a doc comment starts there,
+   * and where it ends. A doc comment is skipped whole, as the comment it is: its text is
+   * never lexed, so an apostrophe or a `/*` in its prose cannot open a literal that runs on
+   * into the code after it (#5190).
+   */
+  docCommentAt?: (opener: number) => number | undefined
+): LiteralRegion[] {
   const regions: LiteralRegion[] = []
   /** (position, state) pairs proven to fail (see findRegexEnd). */
   const regexMemo: RegexScanMemo = {}
@@ -452,6 +461,17 @@ function scanLiteralsUncached(source: string): LiteralRegion[] {
           })
         i = close + 1
         sigTail = '/'
+        continue
+      }
+    }
+    // AFTER the regex check, so a regex keeps its reading: `/#.*$/` is a regex however many
+    // `#/` the rest of the file holds. A doc comment's opener line ends at once (the newline
+    // after `/#` is required), and no regex spans a newline, so the two do not compete there.
+    if (docCommentAt && report && ch === '/' && source[i + 1] === '#') {
+      const end = docCommentAt(i)
+      if (end !== undefined) {
+        i = end
+        if (!sigTail.endsWith(' ')) sigTail = extendTail(sigTail, ' ')
         continue
       }
     }
@@ -772,7 +792,12 @@ export function stripComments(source: string): string {
  */
 export const docScanWork = { steps: 0 }
 
+/** The last source scanned and its spans: one transpile asks several times for the same file. */
+let docSpanCache: { source: string; spans: Array<[number, number]> } | undefined
+
 export function findDocCommentSpans(source: string): Array<[number, number]> {
+  if (docSpanCache?.source === source)
+    return docSpanCache.spans.map(([start, end]) => [start, end])
   // Scanned on RAW text, with only the OPENING position validated against the lexer.
   //
   // A doc comment is lexically outermost — it is a comment — so its CONTENT must not be
@@ -785,26 +810,15 @@ export function findDocCommentSpans(source: string): Array<[number, number]> {
   // destroying the doc comment's own terminator. To know the `*/` is inside a doc comment you
   // must already know where the doc comment is, which is the thing being computed. So the
   // only lexing that happens here is on the OPENER: a `/#` that sits inside a string,
-  // template or comment is not an opener.
+  // template, comment or regex is not an opener. And the lexer that answers that skips each
+  // doc comment as it is found (the callback at the end), so it never reads one as code.
   //
   // LINEAR (0.14.0-rc.10 review). It used to rescan from every opener: a failed one scanned
   // toward EOF and the outer loop advanced by one, so `'/#'.repeat(k)` was quadratic, and
   // pre-fuel on the AJS path. Now the scan that STARTS at a position is computed once:
   // `match(p)` is what scanning from just after an opener finds, and a nested opener's scan is
   // the same scan as its parent's from that point, so the parent reuses it rather than walking
-  // it again. The result is identical to the old one (oracle in doc-comment-scan.test.ts).
-  const regions = scanLiterals(source)
-  // Queries arrive in increasing offset order, so a cursor replaces `regions.some`.
-  let cursor = 0
-  const insideLiteral = (offset: number): boolean => {
-    while (cursor < regions.length && regions[cursor].end <= offset) {
-      cursor++
-      docScanWork.steps++
-    }
-    const r = regions[cursor]
-    return r !== undefined && offset >= r.start && offset < r.end
-  }
-
+  // it again. Held to a plain find-blank-and-lex-again reference in doc-comment-scan.test.ts.
   /** Scanning from `p` (just after an opener) to the close that ends it. */
   type Match = { end: number; newline: boolean; earlyClose: boolean } | null
   const memo = new Map<number, Match>()
@@ -892,23 +906,22 @@ export function findDocCommentSpans(source: string): Array<[number, number]> {
     return memo.get(start)!
   }
 
+  // The lexer and this scan advance TOGETHER (#5190). Openers used to be validated against a
+  // lex of the whole raw source, so the text of an EARLIER doc comment was lexed as code: one
+  // apostrophe in its prose opened a string that ran to the next apostrophe in the file, and
+  // every doc comment in between was "inside a literal" and left in place for the parser to
+  // trip over. Now the lexer asks, at each `/#` it meets in code, whether a doc comment starts
+  // there, and skips it whole if so. One pass; `match` is still computed once per position.
   const spans: Array<[number, number]> = []
-  let i = 0
-  while (i < last) {
+  scanLiteralsUncached(source, (opener) => {
     docScanWork.steps++
-    if (source[i] !== '/' || source[i + 1] !== '#' || insideLiteral(i)) {
-      i++
-      continue
-    }
-    const m = match(i + 2)
-    if (m === null || !m.newline || m.earlyClose) {
-      i++
-      continue
-    }
-    spans.push([i, m.end])
-    i = m.end
-  }
-  return spans
+    const m = match(opener + 2)
+    if (m === null || !m.newline || m.earlyClose) return undefined
+    spans.push([opener, m.end])
+    return m.end
+  })
+  docSpanCache = { source, spans }
+  return spans.map(([start, end]) => [start, end])
 }
 
 /**

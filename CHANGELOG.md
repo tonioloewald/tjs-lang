@@ -158,6 +158,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Unknown Atom`. A host's own atoms passed alone (`{ atoms: { myAtom } }`) say nothing about
   the core, as before.
 
+## [0.14.7] — unreleased
+
+> Compiler fixes reported by the two projects written in native TJS (tosijs-native and
+> Viivat). Nothing in the VM changes.
+
+### Fixed
+
+- **A doc comment's text is never read as code** (#5190). An odd number of apostrophes in a
+  `/# … #/` doc comment (or one backtick, or a `/*`) hid every doc comment between it and the
+  next such character in the file, and `tjs check` reported a parse error at one of them. An
+  even number hid the bug, so it came and went as comments were edited.
+- **A description may be written with any quote, and may hold one** (#5185).
+  `description: 'it\'s'` and `description: "it's"` were syntax errors in `Type`, `Generic` and
+  `FunctionPredicate` blocks, and so was a double-quoted or backtick description holding an
+  apostrophe in every header form (`Type T "it's" { … }`, `Union`, `Enum`). A `description`
+  member inside a type's _example_ is the example's: it is no longer taken as the type's.
+- **A brace in a string, a regex or a comment no longer ends a block.** `Type`, `Generic`,
+  `FunctionPredicate` and `Enum` blocks found their closing brace by counting over the raw
+  source, so `description: 'ends with }'` or `Close = '}'` ended the block early.
+- **A parameter's annotation is never dropped** (#5184).
+  `({ shelf, say }: { shelf: {}, say: (message: '') => {} })` checked nothing and said
+  nothing: an annotation holding a function with a typed parameter was erased on its way to
+  the emitter. The same held for `name: Type = default`, and for an annotation holding the
+  characters `*/` in a string. **This turns on checks that were silently off**: a call that
+  passed such a function a wrong value now gets an error value back, as the annotation says.
+- **`no-undef` no longer offers a name as its own correction** (#5186).
+  `'div' is not defined (did you mean 'div'?)` appeared when `div` was declared in another
+  function. It now says the declaration is in another scope.
+
+### Documentation
+
+- **Which functions are checked** (#5183). The syntax reference and the dictionary-defaults
+  page now say that a function created inside another function's body is not checked, and
+  that its object-literal default is JavaScript's. Nothing said so, and moving such a
+  function to the top level changes what it does.
+
 ## [0.14.6] — 2026-12-09
 
 > **A security release, one fix.** Every schema check the VM makes now checks the whole value.

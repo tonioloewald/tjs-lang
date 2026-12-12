@@ -2685,7 +2685,7 @@ export function transformTypeDeclarations(
 
         if (nextChar === '=' || nextChar === '{') {
           // It's a description followed by = or { block
-          description = descInner
+          description = inSingleQuotes(descInner, descHeader!.text(1))
           descriptionWasExplicit = true
           j = afterString
         } else if (isEndOfStatement) {
@@ -2748,9 +2748,10 @@ export function transformTypeDeclarations(
         let depth = 1
         let k = bodyStart
 
-        // Find matching closing brace
+        // Find matching closing brace, over the MASKED view: a brace in a string, a regex or
+        // a comment (`description: 'a } here'`) is not the block's (#5185's neighbour)
         while (k < source.length && depth > 0) {
-          const char = source[k]
+          const char = masked[k]
           if (char === '{') depth++
           else if (char === '}') depth--
           k++
@@ -2767,11 +2768,9 @@ export function transformTypeDeclarations(
         const blockEnd = k
 
         // Parse block body for description (old syntax fallback), example, predicate
-        const descInsideMatch = blockBody.match(
-          /description\s*:\s*(['"`])([^]*?)\1/
-        )
-        if (descInsideMatch && !descriptionWasExplicit) {
-          description = descInsideMatch[2]
+        const descInside = memberString(blockBody, 'description')
+        if (descInside !== null && !descriptionWasExplicit) {
+          description = descInside
         }
 
         // Extract example value using state machine for nested structures
@@ -3128,6 +3127,66 @@ export function transformTypeDeclarations(
  */
 
 /**
+ * A description is a string literal in the source, written with any of the three quotes, and
+ * is emitted between SINGLE quotes. This is its text as it has to be written there, given the
+ * text between its own quotes: an apostrophe it could write bare is escaped, and a line break
+ * a template could hold is written `\\n`. Every escape is kept as written, because an escape
+ * means the same thing in all three kinds of string. A `${` stays text.
+ *
+ * Every declaration form spliced the source text between single quotes unchanged, so
+ * `"it's"` was emitted as `'it's'` (#5185). One function, for every site that emits one.
+ */
+export function inSingleQuotes(raw: string, quote: string): string {
+  if (quote === "'") return raw
+  let out = ''
+  for (let i = 0; i < raw.length; i++) {
+    const c = raw[i]
+    if (c === '\\') {
+      // the escape and what it escapes; a line continuation may be two characters long
+      const n = raw[i + 1] === '\r' && raw[i + 2] === '\n' ? 2 : 1
+      out += raw.slice(i, i + 1 + n)
+      i += n
+    } else if (c === "'") out += "\\'"
+    else if (quote === '`' && (c === '\n' || c === '\r')) {
+      if (c === '\r' && raw[i + 1] === '\n') i++
+      out += '\\n'
+    } else out += c
+  }
+  return out
+}
+
+/**
+ * The string literal that is member `key`'s value at the top level of a declaration's block
+ * (`description: 'it\\'s'`), as text for single quotes. Found by the literal scanner, so an
+ * escaped quote does not end it and a `key:` inside another member's value is not it. Each
+ * block form used a lazy regex over the raw body, which ended the string at its first quote
+ * character, escaped or not (#5185).
+ */
+function memberString(body: string, key: string): string | null {
+  const masked = maskLiterals(body)
+  let depth = 0
+  for (let i = 0; i < masked.length; i++) {
+    const c = masked[i]
+    if (c === '{' || c === '(' || c === '[') depth++
+    else if (c === '}' || c === ')' || c === ']') depth--
+    else if (depth === 0 && masked.startsWith(key, i)) {
+      if (i > 0 && /[A-Za-z0-9_$]/.test(masked[i - 1])) continue
+      const after = /^\s*:\s*/.exec(masked.slice(i + key.length))
+      if (!after) continue
+      const start = i + key.length + after[0].length
+      const literal = scanLiterals(body).find((r) => r.start === start)
+      if (literal?.kind !== 'string' && literal?.kind !== 'template')
+        return null
+      return inSingleQuotes(
+        body.slice(literal.innerStart, literal.innerEnd),
+        body[start]
+      )
+    }
+  }
+  return null
+}
+
+/**
  * A block member's value, found only at the TOP level of the block body.
  *
  * `blockBody.match(/returns\s*:\s*(.+?)/)` takes the first occurrence anywhere, and a
@@ -3193,12 +3252,12 @@ export function transformFunctionPredicateDeclarations(source: string): string {
 
       // Check for block form: FunctionPredicate Name { ... } or FunctionPredicate Name<T> { ... }
       if (source[j] === '{') {
-        // Find matching closing brace
+        // Find matching closing brace, over the MASKED view (a brace in a literal is not it)
         let depth = 1
         let k = j + 1
         while (k < source.length && depth > 0) {
-          if (source[k] === '{') depth++
-          else if (source[k] === '}') depth--
+          if (masked[k] === '{') depth++
+          else if (masked[k] === '}') depth--
           k++
         }
 
@@ -3215,10 +3274,7 @@ export function transformFunctionPredicateDeclarations(source: string): string {
           const contractMatch = contractValue
             ? /^['"](\w+)['"]/.exec(contractValue)
             : null
-          const descValue = topLevelMemberValue(blockBody, 'description')
-          const descMatch = descValue
-            ? /^(['"])([^]*?)\1/.exec(descValue)
-            : null
+          const descInside = memberString(blockBody, 'description')
 
           const spec: string[] = []
           if (paramsMatch) spec.push(`params: ${paramsMatch[1]}`)
@@ -3227,7 +3283,7 @@ export function transformFunctionPredicateDeclarations(source: string): string {
             spec.push(`returnContract: '${contractMatch[1]}'`)
           }
 
-          const desc = descMatch ? descMatch[2] : fpName
+          const desc = descInside ?? fpName
 
           if (typeParamsStr) {
             // Generic form — emit factory with type params
@@ -3349,9 +3405,9 @@ export function transformGenericDeclarations(
       let depth = 1
       let k = bodyStart
 
-      // Find matching closing brace
+      // Find matching closing brace, over the MASKED view (a brace in a literal is not it)
       while (k < source.length && depth > 0) {
-        const char = source[k]
+        const char = masked[k]
         if (char === '{') depth++
         else if (char === '}') depth--
         k++
@@ -3416,7 +3472,7 @@ export function transformGenericDeclarations(
         }
         genericExample = readExample(extracted.value)?.js ?? extracted.value
       }
-      const descMatch = parsedBody.match(/description\s*:\s*(['"`])([^]*?)\1/)
+      const descInside = memberString(parsedBody, 'description')
       // Same normalisation as the `Type` site. On a generic the type parameters follow
       // the value, so `predicate { return T(Box.value) }` becomes `predicate(Box, T) { … }` —
       // matching the function form's `predicate(x, T)`.
@@ -3439,7 +3495,7 @@ export function transformGenericDeclarations(
         i
       )
 
-      const description = descMatch ? descMatch[2] : genericName
+      const description = descInside ?? genericName
 
       if (predicateMatch) {
         const params = predicateMatch[1]
@@ -3560,7 +3616,10 @@ export function transformUnionDeclarations(
     if (unionMatch && unionHeader) {
       const unionName = unionMatch[1]
       // Blank in the masked view — read the description from the source.
-      const description = unionHeader.text(3)
+      const description = inSingleQuotes(
+        unionHeader.text(3),
+        unionHeader.text(2)
+      )
       const j = i + unionMatch[0].length
 
       // Check what follows: block or inline values
@@ -3730,15 +3789,15 @@ export function transformEnumDeclarations(
     if (enumMatch && enumHeader) {
       const enumName = enumMatch[1]
       // Blank in the masked view — read the description from the source.
-      const description = enumHeader.text(3)
+      const description = inSingleQuotes(enumHeader.text(3), enumHeader.text(2))
       const blockStart = i + enumMatch[0].length - 1
       const bodyStart = blockStart + 1
       let depth = 1
       let k = bodyStart
 
-      // Find matching closing brace
+      // Find matching closing brace, over the MASKED view (a brace in a literal is not it)
       while (k < source.length && depth > 0) {
-        const char = source[k]
+        const char = masked[k]
         if (char === '{') depth++
         else if (char === '}') depth--
         k++

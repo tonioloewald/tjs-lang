@@ -392,6 +392,11 @@ wherever the same source must keep its JavaScript meaning:
 | TypeScript converted with `fromTS` (or `tjs convert`) | JavaScript's atomic default, written as `LegacyDefault({ … })` |
 | converted TypeScript marked with the comment `/* @tjs TjsStrict */` | dictionary  |
 
+In a `.tjs` file the rule covers the functions the file declares at its top level and its
+classes' methods. A function created inside another function's body is not checked at all
+([Which functions are checked](/TJS-SYNTAX/#which-functions-are-checked)), and its
+object-literal default is JavaScript's atomic default.
+
 `TjsCompat` and `TjsStrict` are described under [TJS syntax](/TJS-SYNTAX/). Where the rule
 is off, the literal-only restriction is off too: `args = { at: Date.now() }` is legal
 JavaScript and stays legal. Converting TypeScript writes `LegacyDefault` explicitly,

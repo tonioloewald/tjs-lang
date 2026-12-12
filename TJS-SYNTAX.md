@@ -44,6 +44,31 @@ The numeric examples are ordinary JavaScript literals, read for what they show:
 - an integer example (`42`, `0`) accepts only integers;
 - a signed zero (`+0`) accepts only non-negative integers.
 
+### Which functions are checked
+
+The checks are added to the functions a module declares at its top level: function
+declarations, functions and arrows bound to a top-level `const` or `let`, the function
+members of a top-level object literal, and a class's methods. A function created inside
+another function's body, or inside a block, is **not** checked. Its examples still document
+it, but a wrong argument reaches its body:
+
+```tjs:inline
+function outer() {
+  const inner = (n: 0) => n     // inside outer's body: not checked
+  return inner
+}
+const top = (n: 0) => n         // top level: checked
+
+console.log(isMonadicError(top('x')))        // true
+console.log(isMonadicError(outer()('x')))    // false: 'x' reached inner's body
+```
+
+An object-literal default in such a function is JavaScript's atomic default, not a
+[dictionary](#object-shapes-and-dictionary-defaults). So moving a function from inside
+another to the top level turns its checks on, and can change what a partial argument
+gives it. `tjs check` lists the functions it checks; one that is missing from the list is
+not checked.
+
 ### Type names
 
 Each numeric example also has a name, for when you want the type without choosing a value.
@@ -127,7 +152,8 @@ This is the one place where the same source means something different in TJS and
 JavaScript, which treats the object as one atomic default. For JavaScript's behaviour on a
 single parameter, write `args = LegacyDefault({ x: 0, y: 0 })`. The full rules are in
 [Dictionary Defaults](/dictionary-defaults/). A typed default (`p: Point = { x: 1, y: 2 }`)
-is not a dictionary: a value passed for it must be a whole `Point`.
+is not a dictionary: a value passed for it must be a whole `Point`. Nor is the default of a
+function nested in another, which is [not checked](#which-functions-are-checked).
 
 ### Arrays and rest parameters
 

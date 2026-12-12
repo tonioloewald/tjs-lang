@@ -348,6 +348,9 @@ export function lint(source: string, options: LintOptions = {}): LintResult {
       let best: string | undefined
       let bestD = limit + 1
       for (const c of candidates) {
+        // never the name itself: a binding of that name in ANOTHER scope is a candidate, and
+        // "'div' is not defined (did you mean 'div'?)" helps nobody (#5186)
+        if (c === name) continue
         if (Math.abs(c.length - name.length) > limit) continue
         const d = editDistance(name, c)
         if (d < bestD) [best, bestD] = [c, d]
@@ -367,12 +370,19 @@ export function lint(source: string, options: LintOptions = {}): LintResult {
         typeNames.has(id)
       )
         continue
-      const near = suggestion(name)
+      // Declared somewhere in the file, but not where this reads it: say that, since the
+      // name is right and the scope is what is wrong.
+      const elsewhere = scopes.bindings.some((b) => b.name === name)
+      const near = elsewhere ? undefined : suggestion(name)
       report(
         id,
         opts.strict ? 'error' : 'warning',
         'no-undef',
-        `'${name}' is not defined${near ? ` (did you mean '${near}'?)` : ''}`
+        elsewhere
+          ? `'${name}' is not defined here (the '${name}' this file declares is in another scope)`
+          : `'${name}' is not defined${
+              near ? ` (did you mean '${near}'?)` : ''
+            }`
       )
     }
   }
