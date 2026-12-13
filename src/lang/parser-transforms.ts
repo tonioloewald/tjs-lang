@@ -5107,44 +5107,49 @@ export function transformPolymorphicFunctions(
     }
   }
 
-  // Phase 4: Build the transformed source
-  // Sort all variants by position (reverse order for safe replacement)
-  const allVariants: { name: string; variant: PolyVariant }[] = []
+  // Phase 4: the transformed source, as EDITS to the original text, applied together at the
+  // end. Each variant's HEAD is renamed (`function greet(` -> `function greet$1(`) and
+  // nothing else of it is rewritten, so a group declared inside another group's variant keeps
+  // its own edits. (Each variant's whole ORIGINAL text used to be spliced back in, latest
+  // first, which undid the renames of any group inside it.)
+  const edits: Array<{ start: number; end: number; text: string }> = []
   for (const [key, variants] of declarations) {
     const name = nameOfKey.get(key)!
     if (variants.length < 2) continue
-    for (const v of variants) {
-      allVariants.push({ name, variant: v })
-    }
-  }
-  allVariants.sort((a, b) => b.variant.start - a.variant.start)
-
-  // Replace each variant in reverse order (preserves positions)
-  let result = source
-  for (const { name, variant } of allVariants) {
-    const asyncPrefix = variant.isAsync ? 'async ' : ''
-    // Rename: function greet(...) -> function greet$1(...)
-    // Strip "export" from variants — only the dispatcher is exported
-    // A replacer function, so `$` in the name is literal; it keeps any line break the
-    // matched head spanned (#4564).
-    const renamed = variant.text.replace(
-      new RegExp(
+    for (const variant of variants) {
+      const asyncPrefix = variant.isAsync ? 'async ' : ''
+      // Strip "export" from variants — only the dispatcher is exported.
+      const head = new RegExp(
         `(?:export\\s+)?${
           asyncPrefix ? asyncPrefix.replace(/\s+$/, '\\s+') : ''
-        }function\\s+${name}\\s*\\(`
-      ),
-      (head) =>
-        keepLineCount(head, `${asyncPrefix}function ${name}$${variant.index}(`)
-    )
-    result =
-      result.slice(0, variant.start) + renamed + result.slice(variant.end)
+        }function\\s+${name.replace(/\$/g, '\\$')}\\s*\\(`
+      ).exec(variant.text)
+      if (!head) continue
+      edits.push({
+        start: variant.start + head.index,
+        end: variant.start + head.index + head[0].length,
+        // keeps any line break the matched head spanned (#4564)
+        text: keepLineCount(
+          head[0],
+          `${asyncPrefix}function ${name}$${variant.index}(`
+        ),
+      })
+    }
   }
 
-  // Phase 5: Append dispatcher functions
+  // Phase 5: the dispatcher functions. A top-level group's goes at the end of the file. A
+  // group declared INSIDE a function or a block gets its dispatcher in that same scope,
+  // straight after its last variant and on that line, so no line below it moves. It used to
+  // be appended to the file like the others, where `inner$1` is not in scope, and the first
+  // call threw `ReferenceError: inner$2 is not defined`.
+  let appended = ''
   for (const [key, variants] of declarations) {
     const name = nameOfKey.get(key)!
     if (variants.length < 2) continue
-    polymorphicNames.add(name)
+    const nested = !key.endsWith('@-1')
+    // The emitter looks a TOP-LEVEL function up in this set, by name, to know it is a
+    // dispatcher. A nested group's name is not one: a top-level function may share it.
+    if (!nested) polymorphicNames.add(name)
 
     const isAsync = variants[0].isAsync
     const isExported = variants.some((v) => v.exported)
@@ -5209,18 +5214,36 @@ export function transformPolymorphicFunctions(
       )
     }
 
-    const dispatcher = `
+    const noMatch = `return __tjs.typeError('${name}', 'no matching overload', __args, undefined, __args.find((__a) => __tjs.isMonadicError(__a)))`
+    if (nested) {
+      const last = variants.reduce((a, b) => (b.end > a.end ? b : a))
+      edits.push({
+        start: last.end,
+        end: last.end,
+        text: ` ${asyncPrefix}function ${name}(...__args) { ${branches
+          .map((branch) => branch.replace(/\s*\n\s*/g, ' ').trim())
+          .join('; ')}; ${noMatch} }`,
+      })
+      continue
+    }
+    appended += `
 ${exportPrefix}${asyncPrefix}function ${name}(...__args) {
 ${branches.join('\n')}
   // No overload matched: if an argument is already a MonadicError, THAT propagates — the
   // same rule every other failed check follows (decided in typeError, via its root arg).
-  return __tjs.typeError('${name}', 'no matching overload', __args, undefined, __args.find((__a) => __tjs.isMonadicError(__a)))
+  ${noMatch}
 }
 `
-    result += dispatcher
   }
 
-  return { source: result, polymorphicNames }
+  // Latest first, so an edit never moves one still to be applied; at one offset the rename
+  // (which has a length) goes before the insertion (which has none).
+  edits.sort((a, b) => b.start - a.start || b.end - a.end)
+  let result = source
+  for (const edit of edits)
+    result = result.slice(0, edit.start) + edit.text + result.slice(edit.end)
+
+  return { source: result + appended, polymorphicNames }
 }
 
 /**

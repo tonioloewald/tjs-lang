@@ -262,6 +262,10 @@ const CONSTRUCTS: Array<[label: string, source: string]> = [
     `function poly(a: 0) {\n  return a\n}\nfunction poly(\n  a: '',\n  b: ''\n) {\n  return a\n}`,
   ],
   [
+    'polymorphic functions, nested in a function',
+    `function holder() {\n  function poly(a: 0) {\n    return a\n  }\n  function poly(\n    a: '',\n    b: ''\n  ) {\n    return a\n  }\n  return poly\n}`,
+  ],
+  [
     'polymorphic constructors',
     `class P {\n  constructor(a: 0) {\n    this.a = a\n  }\n  constructor(\n    a: '',\n    b: ''\n  ) {\n    this.a = a\n  }\n}`,
   ],
