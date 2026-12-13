@@ -81,6 +81,20 @@ An object-literal default in such a function is JavaScript's atomic default, not
 it. `tjs check` reports a call that passes one a partial literal, because that is the call
 whose result changes if the function is moved to the top level.
 
+To have such a function checked when it is called, mark it with `?` at the start of its
+parameter list. It then gets what a top-level function gets, parameter checks and
+dictionary defaults, at the cost of running them on each call:
+
+```tjs:inline
+function outer() {
+  const inner = (? opts = { size: 0, label: 'none' }) => opts
+  return inner
+}
+
+console.log(outer()({ size: 2 }))                     // { size: 2, label: 'none' }: merged
+console.log(isMonadicError(outer()({ size: 'x' })))   // true: checked
+```
+
 ### Type names
 
 Each numeric example also has a name, for when you want the type without choosing a value.
@@ -283,9 +297,11 @@ Use it on hot internal functions whose inputs were checked at the boundary, neve
 functions that receive outside data. It disables every check in the function; to relax one
 parameter, give it a looser type (`x: any`).
 
-A `?` in the same position (`function f(? a: 0)`) is accepted for compatibility and has no
-effect: parameters are already checked by default, and in a file that turns checking off
-with `safety none` (below) a `?` does not turn it back on.
+A `?` in the same position turns validation ON for a function that is not checked by
+default: one created inside another function, or in a block
+([Which functions are checked](#which-functions-are-checked)). On a top-level function it
+changes nothing, since that is already checked. In a file that turns checking off with
+`safety none` (below) a `?` does not turn it back on.
 
 ### The `safety` directive
 

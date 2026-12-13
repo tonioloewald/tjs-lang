@@ -852,6 +852,11 @@ export function transformParenExpressions(
         source.slice(i, i + matchLen),
         declaredName ? `function${star} ${declaredName}(` : `function${star} (`
       )
+      // The `?` mark travels in the parameter list, as an arrow's does: a function inside
+      // another is checked at run time only where it is marked (#5183), and the name-keyed
+      // set above cannot say WHICH function of that name was marked. AJS never gets here:
+      // `refuseMarker` has already refused the mark.
+      if (afterParen === '?') result += '/* safe */ '
       i = paramStart
 
       // Find matching ) using balanced counting

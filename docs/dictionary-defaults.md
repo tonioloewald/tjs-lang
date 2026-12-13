@@ -398,7 +398,9 @@ run time ([Which functions are checked](/TJS-SYNTAX/#which-functions-are-checked
 object-literal default is JavaScript's atomic default: against
 `(opts = { size: 0, label: '' })`, `inner({ size: 2 })` is `{ size: 2 }` there. `tjs check`
 reports that call (`call-argument-missing`: `label` will be undefined), and a member of the
-wrong type (`call-argument-mismatch`).
+wrong type (`call-argument-mismatch`). Marked with `?`, `(? opts = { size: 0, label: '' })`,
+such a function gets dictionary defaults and member checks at run time, as a top-level
+function does.
 
 `TjsCompat` and `TjsStrict` are described under [TJS syntax](/TJS-SYNTAX/). Where the rule
 is off, the literal-only restriction is off too: `args = { at: Date.now() }` is legal

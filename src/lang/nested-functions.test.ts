@@ -1,20 +1,26 @@
 /**
- * A function created inside another is checked STATICALLY (#5183).
+ * A function created inside another is checked STATICALLY, and at run time only where its
+ * author marks it (#5183).
  *
  * The owner's rule (2026-12-13): "nested functions should be checked statically but not
- * dynamically", unless their author marks them for checking. The emitter validates a
+ * dynamically", "unless they are explicitly marked for checking". The emitter validates a
  * top-level function when it is called. One created in a function's body, or in a block, gets
  * no check there (it would be paid on every call of its parent), and until 0.15 nothing read
  * its examples at all: `inner({ size: 'x' })` passed `tjs check` and ran.
  *
- * Now `lint()` reads them (`call-argument-mismatch`, `call-argument-missing`), wherever the
- * source alone decides the question.
+ * Now:
+ *   - unmarked, `lint()` reads its examples (`call-argument-mismatch`,
+ *     `call-argument-missing`) wherever the source alone decides the question, and nothing
+ *     is added to it at run time;
+ *   - marked, `(? a: 0) => …`, it gets a top-level function's run-time checks and dictionary
+ *     defaults, and the static rule leaves its calls to them.
  *
- * The oracle is the RUN-TIME check, not this rule's own idea of a type: the same parameter and
- * the same argument, on a top-level function, through `tjs()` and the real runtime. The static
- * rule must report exactly the calls the run-time check refuses. One class differs on purpose
- * and has its own rows: a partial object literal passed to a `=` object default, which a
- * top-level function MERGES and a nested one does not.
+ * The oracle for both halves is the RUN-TIME check on a top-level function: the same
+ * parameter and the same argument, through `tjs()` and the real runtime. The static rule
+ * must report exactly the calls that check refuses, and a marked nested function must do
+ * exactly what the top-level one does. One class differs on purpose and has its own rows: a
+ * partial object literal passed to a `=` object default, which a top-level (or marked)
+ * function MERGES and an unmarked nested one does not.
  */
 import { describe, it, expect } from 'bun:test'
 import { lint, type LintDiagnostic } from './linter'
@@ -394,5 +400,180 @@ describe('where and how it is reported', () => {
     expect(ignored.suppressed?.map((d) => d.rule)).toEqual([
       'call-argument-mismatch',
     ])
+  })
+})
+
+describe('a MARKED nested function is checked at run time, as a top-level one is', () => {
+  const FORMS: Record<string, (p: string) => string> = {
+    'an arrow': (p) =>
+      `function outer(x) {\n  const inner = (? ${p}) => p\n  return inner(x)\n}\n`,
+    'a declaration': (p) =>
+      `function outer(x) {\n  function inner(? ${p}) { return p }\n  return inner(x)\n}\n`,
+    'a function expression': (p) =>
+      `function outer(x) {\n  const inner = function (? ${p}) { return p }\n  return inner(x)\n}\n`,
+  }
+  for (const [what, write] of Object.entries(FORMS))
+    it(`${what}: the same verdict and the same value, over every parameter × argument`, () => {
+      let rows = 0
+      let refusedRows = 0
+      const differences: string[] = []
+      for (const form of [':', '='] as const)
+        for (const example of EXAMPLES) {
+          if (form === '=' && ANNOTATION_ONLY.test(example)) continue
+          const top = binding(
+            `function f(${param(form, example)}) { return p }\n`,
+            'f'
+          )
+          const outer = binding(write(param(form, example)), 'outer')
+          for (const argument of ARGUMENTS) {
+            const value = new Function(`return (${argument})`)()
+            const expected = top(value)
+            const got = outer(value)
+            rows++
+            if (isMonadicError(expected)) refusedRows++
+            const same = isMonadicError(expected)
+              ? isMonadicError(got)
+              : !isMonadicError(got) && Bun.deepEquals(got, expected, true)
+            if (!same) differences.push(`p${form} ${example} <- ${argument}`)
+          }
+        }
+      expect(differences).toEqual([])
+      // Apparatus: the same table as the static half, with both verdicts in it.
+      expect({ rows, refusedRows }).toEqual({ rows: 1152, refusedRows: 964 })
+    })
+
+  it('a partial literal is MERGED into its object default, as at the top level', () => {
+    const outer = binding(
+      `function outer() {\n  const inner = (? opts = { size: 0, label: 'none' }) => opts\n  return inner({ size: 2 })\n}\n`,
+      'outer'
+    )
+    expect(outer()).toEqual({ size: 2, label: 'none' })
+  })
+
+  it('the error names the function and the parameter', () => {
+    const outer = binding(
+      `function outer(x) {\n  const inner = (? count: 0) => count\n  return inner(x)\n}\n`,
+      'outer'
+    )
+    const error = outer('seven')
+    expect(isMonadicError(error)).toBe(true)
+    expect(String(error.message)).toContain('inner.count')
+  })
+
+  it('the static rule leaves a marked function to its run-time check', () => {
+    const source = (mark: string) =>
+      `export function outer() {\n  const inner = (${mark}a: 0) => a\n  return inner('x')\n}\n`
+    expect(rules(source(''))).toEqual(['call-argument-mismatch'])
+    expect(rules(source('? '))).toEqual([])
+  })
+
+  it('a marked arrow in a default does not mark the function whose parameter it is', () => {
+    // `host` is unmarked: only the arrow in its first parameter's default carries the mark
+    const outer = binding(
+      `function outer(v) {\n  const host = (cb = (? x: 0) => x, n: 0) => [n, cb('no')]\n  return host(undefined, v)\n}\n`,
+      'outer'
+    )
+    const [n, fromCallback] = outer('not a number')
+    expect(n).toBe('not a number') // host checked nothing
+    expect(isMonadicError(fromCallback)).toBe(true) // the marked arrow did
+  })
+
+  it('a top-level function is checked anyway, and checked ONCE when it is also marked', () => {
+    const source = `function top(? a: 0) { return a }\nconst arrow = (? c: 0) => c\n`
+    const { code } = tjs(source)
+    for (const path of ['top.a', 'arrow.c'])
+      expect([path, code.split(`${path}'`).length - 1]).toEqual([path, 1])
+    const top = binding(source, 'top')
+    expect([top(1), isMonadicError(top('x'))]).toEqual([1, true])
+    const arrow = binding(source, 'arrow')
+    expect([arrow(2), isMonadicError(arrow('x'))]).toEqual([2, true])
+  })
+
+  it('a marked arrow inside a required parameter EXAMPLE is part of a type: nothing is added to it', () => {
+    // the example leaves the output, so a check put inside it would have nowhere to go
+    const outer = binding(
+      `function outer(x) {\n  const inner = (cb: (? n: 0) => 0) => cb\n  return inner(x)\n}\n`,
+      'outer'
+    )
+    const fn = () => 0
+    expect(outer(fn)).toBe(fn)
+  })
+
+  it('`safety none` still means none: the mark does not turn checks back on', () => {
+    const outer = binding(
+      `safety none\nfunction outer(x) {\n  const inner = (? a: 0) => a\n  return inner(x)\n}\n`,
+      'outer'
+    )
+    expect(outer('x')).toBe('x')
+  })
+})
+
+describe('an UNMARKED nested function has nothing added at run time', () => {
+  const FORMS: Record<string, (p: string) => string> = {
+    'an arrow': (p) =>
+      `function outer(...xs) {\n  const inner = (${p}) => p\n  return inner(...xs)\n}\n`,
+    'a declaration': (p) =>
+      `function outer(...xs) {\n  function inner(${p}) { return p }\n  return inner(...xs)\n}\n`,
+    'a function expression': (p) =>
+      `function outer(...xs) {\n  const inner = function (${p}) { return p }\n  return inner(...xs)\n}\n`,
+  }
+  for (const [what, write] of Object.entries(FORMS)) {
+    it(`${what}: every argument reaches the body as it was passed`, () => {
+      let rows = 0
+      for (const form of [':', '='] as const)
+        for (const example of EXAMPLES) {
+          if (form === '=' && ANNOTATION_ONLY.test(example)) continue
+          const outer = binding(write(param(form, example)), 'outer')
+          for (const argument of ARGUMENTS) {
+            if (argument === 'undefined') continue // a default's business, below
+            const value = new Function(`return (${argument})`)()
+            rows++
+            // identity: not a copy, not a merge, not an error value
+            expect([example, argument, outer(value) === value]).toEqual([
+              example,
+              argument,
+              true,
+            ])
+          }
+        }
+      expect(rows).toBe(1116)
+    })
+
+    it(`${what}: a required parameter's example is a type, never a default`, () => {
+      // `function inner(a: 7)` kept `a = 7` in a DECLARATION until 0.15: `inner()` was 7.
+      expect(binding(write('p: 7'), 'outer')()).toBe(undefined)
+      // An example that HOLDS an annotated function kept the whole example as a default in
+      // every form: the inner annotation's deletion was taken for the outer one's.
+      expect(binding(write('p: (x: 0) => 0'), 'outer')()).toBe(undefined)
+      expect(binding(write('p: { each: (x: 0) => 0 }'), 'outer')()).toBe(
+        undefined
+      )
+      // and a default is a default
+      expect(binding(write('p = 7'), 'outer')()).toBe(7)
+    })
+  }
+})
+
+describe("a method's required parameter whose example holds an annotated function", () => {
+  // Found by the table above. A method keeps its checks; this is the one shape where it
+  // also kept the example as a run-time DEFAULT, so `m()` passed its own check.
+  const C = () =>
+    binding(
+      `class C {\n  m(p: (x: 0) => 0) { return p }\n  static s(p: { each: (x: 0) => 0 }, q: 0) { return q }\n}\n`,
+      'C'
+    )
+
+  it('is required: nothing passed is refused, as on a top-level function', () => {
+    const top = binding(`function f(p: (x: 0) => 0) { return p }\n`, 'f')
+    expect(isMonadicError(top(undefined))).toBe(true)
+    expect(isMonadicError(new (C())().m(undefined))).toBe(true)
+    expect(isMonadicError(C().s(undefined, 1))).toBe(true)
+  })
+
+  it('and still takes what it took', () => {
+    const fn = () => 0
+    expect(new (C())().m(fn)).toBe(fn)
+    expect(C().s({ each: fn }, 1)).toBe(1)
+    expect(isMonadicError(new (C())().m(5))).toBe(true)
   })
 })

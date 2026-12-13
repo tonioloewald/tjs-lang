@@ -19,7 +19,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   checked. Each is a call the source shows to be wrong by the function's own examples: fix
   the call, or widen the example (`size = 9` takes integers only; `size = 9.0` takes any
   number). A suppression needs a reason: `// tjs-ignore call-argument-mismatch: <why>`.
-  Nothing changes at run time.
+  Nothing changes at run time for these.
+- **A required parameter's example is never a default.** Two shapes used the example when
+  nothing was passed, and now give `undefined` (or, where the function is checked, refuse the
+  call): a function DECLARATION inside another function (`function inner(a: 7)`, where
+  `inner()` was 7), and any method or nested function whose example holds a function with an
+  annotated parameter (`m(cb: (x: 0) => 0)`, where `m()` received the example arrow). If
+  you relied on it, write a default: `a = 7`.
 - **A VM built with no options has the pure core.** Name the IO atoms of ours your agents call,
   or take them all:
 
@@ -113,8 +119,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   or member left out (`call-argument-missing`), including a partial literal passed to an
   object default, which a nested function does not merge. Warnings; errors under
   `TjsStrict`. The verdicts are held to the run-time checker's, over 1,152 parameter and
-  argument pairs (`src/lang/nested-static-checks.test.ts`). Not yet: marking a nested
-  function for run-time checks, and running its return example.
+  argument pairs (`src/lang/nested-functions.test.ts`).
+- **`?` marks a function inside a function for run-time checks.**
+  `const inner = (? opts = { size: 0, label: '' }) => …` gets what a top-level function
+  gets: parameter checks and dictionary defaults, run on each call. `?` was accepted and did
+  nothing; on a top-level function it still changes nothing. A marked function does exactly
+  what the same function does at the top level, over the same 1,152 pairs, as an arrow, a
+  declaration and a function expression; the static rule leaves its calls to the run-time
+  check. Not yet: running a nested function's return example, and `:?` on its return.
 - **`tjs-lang/pattern`: text search for agents, as a battery a host opts in to.** Seven atoms
   (`patternMatches`, `patternOccursIn`, `patternFind`, `patternFindAll`, `patternReplaceAll`,
   `patternSplit`, `patternParse`) over [tosijs-pattern](https://pattern.tosijs.net), which is
@@ -180,6 +192,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A required parameter's example was a run-time default in two shapes.** In a function
+  declaration nested in another function, `function inner(a: 7)` compiled to
+  `function inner(a = 7)`: the annotation was stripped from nested arrows and function
+  expressions and not from declarations. And in a method or a nested function,
+  `m(cb: (x: 0) => 0)` kept the whole example as a default, because the deletion of the
+  inner arrow's own annotation was taken for the outer one's; such a method passed its own
+  check when called with nothing. Both now behave as a top-level function does.
 - **Overloads declared inside a function work.** Two declarations of one name inside a
   function's body compiled to a dispatcher at the END OF THE FILE, naming variants that are
   not in scope there, so the first call threw `ReferenceError: inner$2 is not defined`. The

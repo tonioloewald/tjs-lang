@@ -2612,14 +2612,33 @@ export function transpileToJS(
       // is a genuine default and `f(x: a | b)` is an annotation, and they are the same AST.
       // Only the parser knows which was written, and it says so by recording the offset.
       if (
-        (preprocessed.requiredValueOffsets.has(right.end) ||
-          preprocessed.typeNameValueOffsets.has(right.end)) &&
-        // A function the passes above already processed has its own deletion here (the
-        // whole annotation, or only a union suffix): leave that one alone.
-        !deletions.some((d) => d.start < right.end && param.left.end < d.end)
-      ) {
-        deletions.push({ start: param.left.end, end: right.end })
-      }
+        !preprocessed.requiredValueOffsets.has(right.end) &&
+        !preprocessed.typeNameValueOffsets.has(right.end)
+      )
+        continue
+      const from = param.left.end
+      // A function the passes above already processed has its OWN deletion here: the whole
+      // annotation (it starts where this one would) or only a union suffix (it ends where
+      // this one would). Leave that one alone.
+      if (
+        deletions.some(
+          (d) =>
+            d.start < right.end &&
+            from < d.end &&
+            (d.start <= from || right.end <= d.end)
+        )
+      )
+        continue
+      // Any other deletion in the span belongs to a function INSIDE the example:
+      // `cb: (x: 0) => 0` holds an arrow with an annotation of its own, deleted when that
+      // arrow was visited. It used to count as "already processed", so the outer annotation
+      // stayed, as a run-time default: `m()` received the example arrow, and a required
+      // parameter passed its own check when nothing was passed. This deletion contains
+      // those, so they go (two deletions may not overlap).
+      for (let k = deletions.length - 1; k >= 0; k--)
+        if (from <= deletions[k].start && deletions[k].end <= right.end)
+          deletions.splice(k, 1)
+      deletions.push({ start: from, end: right.end })
     }
   }
   // `||` in a parameter annotation's type positions is a compile error naming `|` (#3148).
@@ -2802,7 +2821,11 @@ export function transpileToJS(
     }
   }
 
+  // Every function that has its run-time checks: the top-level ones (the loop above) and
+  // each method or member validated below. A marked nested function is validated once.
+  const validatedFunctions = new Set<any>(functions)
   const validateMethodParams = (fn: any, displayName: string): void => {
+    validatedFunctions.add(fn)
     const { types } = extractFunctionTypeInfo(
       fn,
       originalSource,
@@ -2959,6 +2982,53 @@ export function transpileToJS(
     },
   })
 
+  // A function created inside another function, or in a block, is checked at run time only
+  // where its author MARKS it: `(? a: 0) => …` (#5183; the owner's rule, 2026-12-13).
+  // Unmarked, nothing is added to it (the cost would be paid on every call of the function
+  // it is in) and the linter reads its examples instead (`call-argument-mismatch`). Marked,
+  // it gets what a method gets: parameter checks and dictionary defaults.
+  //
+  // The mark is the `/* safe */` comment the parser leaves at the START of the parameter
+  // list. At the start, and not anywhere in it: a marked arrow in a parameter's default must
+  // not mark the function whose parameter it is.
+  if (preprocessed.moduleSafety !== 'none') {
+    const commentsKept = maskLiteralsKeepComments(preprocessed.source)
+    const MARKED = /^[^(]*\(\s*\/\* safe \*\//
+    const validateMarked = (fn: any, _state: unknown, ancestors: any[]) => {
+      if (validatedFunctions.has(fn) || !fn.body || !fn.params?.length) return
+      if (!MARKED.test(commentsKept.slice(fn.start, fn.body.start))) return
+      // A function in a REQUIRED parameter's example is part of a type, not code (#4586).
+      if (
+        ancestors.some(
+          (a: any) =>
+            a.type === 'AssignmentPattern' &&
+            a.right &&
+            a.right.start <= fn.start &&
+            fn.end <= a.right.end &&
+            preprocessed.requiredValueOffsets.has(a.right.end)
+        )
+      )
+        return
+      const parent = ancestors[ancestors.length - 2]
+      validateMethodParams(
+        fn,
+        fn.id?.name ??
+          (parent?.type === 'VariableDeclarator' &&
+          parent.id?.type === 'Identifier'
+            ? parent.id.name
+            : 'function')
+      )
+    }
+    walk.ancestor(
+      program as any,
+      {
+        FunctionDeclaration: validateMarked,
+        FunctionExpression: validateMarked,
+        ArrowFunctionExpression: validateMarked,
+      } as any
+    )
+  }
+
   // The same sentinels for a `const` an annotation named (`declared-binding`, #45). Only
   // those: every `const x = f()` in a file could be one, and none of the rest needs it.
   // Here, after every function and method has been read, so `used` is complete.
@@ -2976,6 +3046,13 @@ export function transpileToJS(
       stripMethodAnnotations(node.params)
     },
     FunctionExpression(node: any) {
+      stripMethodAnnotations(node.params)
+    },
+    // And a function DECLARATION inside another function. It was left out, so
+    // `function inner(a: 7)` kept `a = 7` as a run-time default: `inner()` was 7 where the
+    // same arrow gave undefined, and a required parameter was silently optional. (A
+    // top-level declaration has its own deletion already and is left alone.)
+    FunctionDeclaration(node: any) {
       stripMethodAnnotations(node.params)
     },
     PropertyDefinition(node: any) {

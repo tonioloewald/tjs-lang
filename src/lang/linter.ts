@@ -29,6 +29,7 @@ import { readExample } from './example-reader'
 import type { TypeDescriptor } from './types'
 import {
   maskLiterals,
+  maskLiteralsKeepComments,
   splitTopLevelTrimmed,
   commentRanges,
 } from '../strip-comments'
@@ -674,19 +675,36 @@ export function lint(source: string, options: LintOptions = {}): LintResult {
       : 'warning'
     const isFunctionValue = (n: any) =>
       n?.type === 'ArrowFunctionExpression' || n?.type === 'FunctionExpression'
+    // A function its author MARKED, `(? a: 0)`, is checked when it is called, like a
+    // top-level one, so a call to it is the run-time check's to judge and not this rule's.
+    // The mark is the `/* safe */` comment the parser leaves at the start of the parameter
+    // list (the emitter reads the same thing).
+    let commentsKept: string | undefined
+    const marked = (fn: any): boolean =>
+      !!fn.body &&
+      /^[^(]*\(\s*\/\* safe \*\//.test(
+        (commentsKept ??= maskLiteralsKeepComments(processedSource)).slice(
+          fn.start,
+          fn.body.start
+        )
+      )
     /** The one function `b` names, when no run-time check covers a call to it. */
     const uncheckedFunction = (b: Binding): any | null => {
       if (b.topLevel || b.written || b.outer) return null
       // Two declarations of one name never reach here today: preprocessing merges them into
       // a dispatcher (which takes `...__args`, so nothing is checked against it). The count
       // is held to one anyway, because with two no node is "the" function.
-      if (b.kind === 'function')
-        return b.functions?.length === 1 ? b.functions[0] : null
-      return b.kind === 'const' &&
-        b.declarator?.id === b.id &&
-        isFunctionValue(b.declarator.init)
-        ? b.declarator.init
-        : null
+      const fn =
+        b.kind === 'function'
+          ? b.functions?.length === 1
+            ? b.functions[0]
+            : null
+          : b.kind === 'const' &&
+            b.declarator?.id === b.id &&
+            isFunctionValue(b.declarator.init)
+          ? b.declarator.init
+          : null
+      return fn && !marked(fn) ? fn : null
     }
     /** A parameter's name, its declared type, and whether the call must supply it. */
     const declaredParam = (
