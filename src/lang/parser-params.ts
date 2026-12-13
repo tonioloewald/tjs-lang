@@ -856,15 +856,23 @@ export function transformParenExpressions(
       const funcName = declaredName || 'anonymous'
       const matchLen = funcMatch[0].length
 
-      // Check for safety marker right after opening paren: (? or (!
-      const afterParen = source[i + matchLen]
+      // A safety marker opens the parameter list: `(?` or `(!`. It may follow whitespace: a
+      // formatter puts a long list on its own lines, and `(\n  ! requests = …` was a syntax
+      // error because only the character right after the `(` was looked at (#5283). An arrow's
+      // list already allowed it.
+      let markerAt = i + matchLen
+      while (markerAt < source.length && /\s/.test(source[markerAt])) markerAt++
+      const afterParen = source[markerAt]
       let safetyMarker: '?' | '!' | null
       let paramStart = i + matchLen
+      // the whitespace before a marker stays, so the list keeps its line breaks (#4564)
+      let beforeMarker = ''
 
       if (afterParen === '?' || afterParen === '!') {
-        refuseMarker(afterParen, i + matchLen)
+        refuseMarker(afterParen, markerAt)
         safetyMarker = afterParen
-        paramStart++
+        beforeMarker = source.slice(i + matchLen, markerAt)
+        paramStart = markerAt + 1
         if (safetyMarker === '!') {
           ctx.unsafeFunctions.add(funcName)
         } else {
@@ -874,10 +882,13 @@ export function transformParenExpressions(
 
       // Rebuilt from its parts, so a line break inside the head (`function\nname(`) is
       // carried as a newline rather than dropped (#4564).
-      result += keepLineCount(
-        source.slice(i, i + matchLen),
-        declaredName ? `function${star} ${declaredName}(` : `function${star} (`
-      )
+      result +=
+        keepLineCount(
+          source.slice(i, i + matchLen),
+          declaredName
+            ? `function${star} ${declaredName}(`
+            : `function${star} (`
+        ) + beforeMarker
       i = paramStart
 
       // Find matching ) using balanced counting
