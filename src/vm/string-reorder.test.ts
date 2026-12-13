@@ -168,6 +168,30 @@ describe('the bound', () => {
     ).toContain(`(at index ${6 + MAX + 2})`)
   })
 
+  it('the limit counts marks, not UTF-16 units: one outside the basic plane is one mark', () => {
+    // U+1D165, a combining mark that takes two units
+    const astral = String.fromCodePoint(0x1d165)
+    expect(/^\p{M}$/u.test(astral)).toBe(true)
+    expect(astral.length).toBe(2)
+    for (const call of [
+      (text: string) => sm.normalize(text, 'NFC', free),
+      (text: string) => sm.localeCompare(text, 'x', free),
+      (text: string) => sm.localeCompare('x', text, free),
+    ]) {
+      expect(refusal(() => call('a' + astral.repeat(MAX)))).toBe('accepted')
+      expect(refusal(() => call('a' + astral.repeat(MAX + 1)))).toContain(
+        'refuses'
+      )
+      // mixed with ordinary marks: thirty marks in all, forty-five units
+      expect(
+        refusal(() => call('a' + ACUTE.repeat(15) + astral.repeat(15)))
+      ).toBe('accepted')
+      expect(
+        refusal(() => call('a' + ACUTE.repeat(16) + astral.repeat(15)))
+      ).toContain('refuses')
+    }
+  })
+
   it(`localeCompare takes ${sm.LOCALE_COMPARE_MAX} characters and not one more, either side`, () => {
     const at = 'x'.repeat(sm.LOCALE_COMPARE_MAX)
     const over = at + 'x'

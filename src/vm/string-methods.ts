@@ -462,6 +462,18 @@ export const COLLATE_UNITS_PER_RUN_MARK = 120
  * The run is whatever the HOST calls a mark, and `string-reorder.test.ts` times every one of
  * them, so a host whose library does worse says so.
  */
+/** How many code points a short string holds (a surrogate pair is one). */
+function codePoints(text: string): number {
+  let n = 0
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i)
+    // skip the low half of a pair
+    if (c >= 0xd800 && c <= 0xdbff && i + 1 < text.length) i++
+    n++
+  }
+  return n
+}
+
 function boundedMarks(
   s: string,
   what: string,
@@ -471,11 +483,14 @@ function boundedMarks(
   m.steps(s.length * REORDER_UNITS_PER_CHAR * SCAN_STEPS_PER_CHAR)
   let inRuns = 0
   for (const run of s.matchAll(NONSTARTER_RUN)) {
-    if (run[0].length > MARK_RUN_MAX)
+    const units = run[0].length
+    // The limit is in MARKS. One outside the basic plane (U+1D165) is two UTF-16 units, so
+    // the length alone refused sixteen of them as if they were thirty-two.
+    if (units > MARK_RUN_MAX && codePoints(run[0]) > MARK_RUN_MAX)
       throw new TypeError(
         `${what} refuses text with more than ${MARK_RUN_MAX} combining marks in a row (at index ${run.index})`
       )
-    inRuns += run[0].length
+    inRuns += units
   }
   if (inRuns) m.steps(inRuns * unitsPerRunMark * SCAN_STEPS_PER_CHAR)
 }
