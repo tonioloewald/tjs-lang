@@ -1,33 +1,48 @@
 /**
- * `normalize` and `localeCompare` take only text the Unicode library is quick on (0.14.7).
+ * `normalize` and `localeCompare` are bounded by LENGTH, and charged the worst the host's
+ * Unicode library does to any text of that length (0.14.7).
  *
- * The engines' library (ICU, in both) works on the stretch between two base characters, and
- * what it does to a stretch of L combining marks is not linear. Normalization sorts it by
- * insertion: 40,000 acute accents followed by 40,000 graves-below took 2.5 s on Node 22 and
- * 9 s on Bun 1.4, in ONE call nothing can interrupt. Collation is worse where a mark also
- * starts a contraction: 1,370 acutes and 1,370 U+0F71 against 1,370 U+0F71 took 4 to 5 s on
- * the default fuel, past a 100 ms timeout.
+ * Both methods are the engines' Unicode library (ICU, in both), and the VM has been wrong
+ * about what that library costs four times:
  *
- * The VM priced these from a formula for the library's algorithm three times, and each
- * formula was wrong (by length; by the square of a run; and the cube was waiting). So it does
- * not model the library any more. It BOUNDS THE INPUT: a run of more than 30 marks (the
- * Unicode stream-safe limit) is refused, and `localeCompare` takes no string over 4,096
- * characters. With every stretch at most 31 characters the work on one is bounded whatever
- * its exponent, so the whole string costs in proportion to its length, and the charge is the
- * worst the HOST does inside the bound, measured.
+ *   1. by length (0.14.5): 40,000 acute accents then 40,000 graves-below took 2.5 s on Node
+ *      and 9 s on Bun, in ONE call nothing can interrupt, because the library sorts a run of
+ *      combining marks by insertion;
+ *   2. by the square of each run of marks: collation is CUBIC where a mark also starts a
+ *      contraction (1,370 acutes and 1,370 U+0F71: 4 to 5 s on default fuel);
+ *   3. by refusing a run of more than 30 marks: the library composes across characters that
+ *      are not marks at all. 100,000 U+16D67 (a letter), or marks in runs of three joined by a
+ *      Hangul jamo, were still quadratic: 3.3 s for 541 fuel under a 100 ms timeout;
+ *   4. (the same mistake at another door: the URL parser, `string-natives.test.ts`).
+ *
+ * A formula for the library's algorithm and a class of "the slow characters" are one mistake:
+ * a guess about the insides of code the VM does not own. So nothing here depends on such a
+ * guess now:
+ *
+ *   - neither method takes text longer than `UNICODE_TEXT_MAX` characters, whatever it holds;
+ *   - `normalize` is charged the SQUARE of the length (what the library can do), and
+ *     `localeCompare` its worst rate per character;
+ *   - text that is entirely ASCII is not handed to the library by `normalize` at all: every
+ *     normalization form leaves ASCII alone, by the definition of the forms, so the VM answers.
  *
  * What is checked:
- *   - the class of characters that count as marks covers every one the host reorders, asked of
- *     the host for all 1.1M code points;
- *   - the bound: 30 taken, 31 refused, in either string; 4,096 taken, 4,097 refused; a refusal
- *     is an ordinary error a guest can catch; a million marks are refused at once;
- *   - results inside the bound are the engine's, unchanged;
- *   - THE STANDING SWEEP: every mark the host knows, in a full run, in the arrangement that
- *     costs most, on Bun and in a real `node`: the time each takes is covered by what is
- *     charged. A host whose library does worse on some mark fails here, by name;
- *   - the worst case costs the same per character at twice the length;
- *   - through the VM, marginal time per fuel on Bun and on Node against dist/;
- *   - the library's transient memory is bounded with the length.
+ *   - the bounds, to the character, and that a refusal is an ordinary error;
+ *   - results inside the bounds are the engine's, unchanged, in every form;
+ *   - the charge, counted, and that content does not lower it;
+ *   - THE STANDING SWEEP: every code point the host has (1.1 million), as a run of itself, after
+ *     a run of accents and as a JOINER between marks, on Bun and in a real `node`. Whatever is
+ *     slow is then measured at the limit in every arrangement and form, and the time must be
+ *     covered by the charge. A host whose library is slow on some character nobody thought of
+ *     fails here, by name;
+ *   - through the VM, marginal time per fuel on Bun and on Node against dist/, for the worst
+ *     cases found and for each shape a review measured;
+ *   - what the reviews measured is refused at once; a call the fuel cannot pay for never
+ *     reaches the library; the library's transient memory is bounded with the length.
+ *
+ * What the sweep cannot see: an arrangement of TWO OR MORE unusual characters that is slow
+ * where each alone is not (it pairs every code point with two accents only), and a host
+ * locale other than this machine's. The length limit is what bounds those: the worst any
+ * call can be is the worst the library does to 1,024 characters.
  */
 import { describe, it, expect, beforeAll } from 'bun:test'
 import { existsSync } from 'fs'
@@ -36,6 +51,25 @@ import { transpile } from '../lang/index'
 import { AgentVM } from './vm'
 import { REGEX_FUEL_PER_STEP } from './regex'
 import * as sm from './string-methods'
+
+const CAP = sm.UNICODE_TEXT_MAX
+const RUN_MAX = sm.MARK_RUN_MAX
+const ch = (...codes: number[]) => String.fromCodePoint(...codes)
+const ACUTE = ch(0x301)
+const BELOW = ch(0x316)
+const E_ACUTE = ch(0xe9)
+const TIBETAN_II = ch(0xf75) // a vowel sign that decomposes in two: the worst for normalize
+const TIBETAN_AA = ch(0xf71) // a mark that starts collation contractions: the worst to compare
+const KIRAT_RAI = ch(0x16d67) // a LETTER the library composes with its neighbour
+const JAMO_V = ch(0x1161)
+const JAMO_T = ch(0x11a8)
+const HALFWIDTH_VOICED = ch(0xff9e)
+const TILDE_OVERLAY = ch(0x334)
+const LIGATURE = ch(0xfdfa) // one character, eighteen under NFKD
+
+/** As many whole copies of `unit` as fit in `cap` UTF-16 units. */
+const fill = (unit: string, cap = CAP) =>
+  unit.repeat(Math.floor(cap / unit.length))
 
 const counting = () => {
   const m = { steps: 0, bytes: 0 }
@@ -48,200 +82,170 @@ const counting = () => {
   }
 }
 const free = { alloc: () => {}, steps: () => {} }
-/** Units charged to normalize `s` (a unit is what one character of a plain scan costs). */
-const normalizeUnits = (s: string) => {
-  const c = counting()
-  sm.normalize(s, 'NFC', c.meters)
-  return c.m.steps / sm.SCAN_STEPS_PER_CHAR
-}
-const compareUnits = (a: string, b: string) => {
-  const c = counting()
-  sm.localeCompare(a, b, c.meters)
-  return c.m.steps / sm.SCAN_STEPS_PER_CHAR
-}
-const refusal = (f: () => unknown): string => {
+const outcome = (f: () => unknown): string => {
   try {
     f()
     return 'accepted'
   } catch (e: any) {
-    return e instanceof TypeError ? e.message : `threw ${e?.constructor?.name}`
+    return `${e?.constructor?.name}: ${e?.message}`
   }
 }
 
-const ACUTE = '\u0301'
-const BELOW = '\u0316'
-const MAX = sm.MARK_RUN_MAX
+/** Units the VM charges (a unit is what one character of a plain scan costs). */
+const normalizeUnitsFor = (length: number) =>
+  length +
+  Math.ceil(
+    length * length * sm.NORMALIZE_UNITS_PER_CHAR_SQUARED +
+      length * sm.UNICODE_SCAN_UNITS_PER_CHAR
+  )
+const compareUnitsFor = (length: number, ascii: boolean) =>
+  length *
+  (1 + (ascii ? sm.UNICODE_SCAN_UNITS_PER_CHAR : sm.COLLATE_UNITS_PER_CHAR))
 
-describe('the class covers every character the host reorders', () => {
-  // A character is a NON-STARTER if normalization will move it past a mark of higher class.
-  // U+0345 has the highest class there is (240), so anything that moves in front of it, written
-  // after it, is one. Asked of the host for every code point, in the form that decomposes most.
-  const inClass = new RegExp(`^[\\p{M}${sm.COMPAT_NONSTARTERS}]$`, 'u')
-  const isMark = /^\p{M}$/u
-  let reordered = 0
-  const missed: string[] = []
-  const uncounted: string[] = []
-  const unbounded: string[] = []
-  const compat: string[] = []
-  beforeAll(() => {
-    for (let cp = 0; cp <= 0x10ffff; cp++) {
-      if (cp >= 0xd800 && cp <= 0xdfff) continue
-      const ch = String.fromCodePoint(cp)
-      const own = ch.normalize('NFKD')
-      const after = ('a\u0345' + ch).normalize('NFKD')
-      if (after === 'a\u0345' + own) continue
-      reordered++
-      const name = 'U+' + cp.toString(16).toUpperCase().padStart(4, '0')
-      if (!inClass.test(ch)) missed.push(name)
-      // ...and the scan that charges and refuses sees a run of them: the class above is built
-      // from the exported constant, and the scan's own pattern is written out beside it
-      const four = ch.repeat(4)
-      if (
-        normalizeUnits(four) !==
-        four.length * sm.REORDER_UNITS_PER_CHAR +
-          four.length * sm.NORMALIZE_UNITS_PER_RUN_MARK
+/** Runs `f` and reports the longest string the engine's own method was called on. */
+function longestSeenBy<T>(
+  method: 'normalize' | 'localeCompare',
+  f: () => T
+): { result: T; longest: number } {
+  const proto = String.prototype as any
+  const original = proto[method]
+  let longest = 0
+  proto[method] = function (this: string, ...args: unknown[]) {
+    longest = Math.max(longest, String(this).length)
+    return original.apply(this, args)
+  }
+  try {
+    return { result: f(), longest }
+  } finally {
+    proto[method] = original
+  }
+}
+
+describe('the bound: length, whatever the text holds', () => {
+  it(`normalize takes ${CAP} characters that are not plain ASCII, and not one more`, () => {
+    for (const unit of [E_ACUTE, ACUTE, KIRAT_RAI, JAMO_V, ch(0x4e00)]) {
+      const most = fill(unit)
+      expect(sm.normalize(most, 'NFC', free)).toBe(most.normalize('NFC'))
+      expect(outcome(() => sm.normalize(most + unit, 'NFC', free))).toBe(
+        `TypeError: normalize takes at most ${CAP} characters of text that is not plain ASCII (got ${
+          most.length + unit.length
+        })`
       )
-        uncounted.push(name)
-      if (
-        !refusal(() => sm.normalize(ch.repeat(MAX + 1), 'NFC', free)).includes(
-          'refuses'
-        )
-      )
-        unbounded.push(name)
-      if (!isMark.test(ch)) compat.push(ch)
     }
   })
 
-  it('no character the host reorders is outside it', () => {
-    expect(missed).toEqual([])
-    expect(uncounted).toEqual([])
-    expect(unbounded).toEqual([])
-    // Apparatus: the probe finds the marks (hundreds of them have a class below 240)
-    expect(reordered).toBeGreaterThan(500)
-  })
-
-  it('the compatibility members are exactly the ones the host has', () => {
-    expect(compat.join('')).toBe(sm.COMPAT_NONSTARTERS)
-  })
-})
-
-describe('the bound', () => {
-  const run = (n: number, mark = ACUTE) => 'a' + mark.repeat(n)
-
-  it(`a run of ${MAX} marks is taken and ${
-    MAX + 1
-  } is refused, by both methods`, () => {
-    expect(refusal(() => sm.normalize(run(MAX), 'NFC', free))).toBe('accepted')
-    expect(refusal(() => sm.normalize(run(MAX + 1), 'NFC', free))).toBe(
-      `normalize refuses text with more than ${MAX} combining marks in a row (at index 1)`
-    )
-    expect(refusal(() => sm.localeCompare(run(MAX), run(MAX), free))).toBe(
-      'accepted'
-    )
-    // in the string it is called on, and in its argument
-    for (const [a, b] of [
-      [run(MAX + 1), 'x'],
-      ['x', run(MAX + 1)],
+  it('one character that is not ASCII, anywhere, brings the limit', () => {
+    for (const s of [
+      E_ACUTE + 'a'.repeat(CAP),
+      'a'.repeat(CAP) + E_ACUTE,
+      'a'.repeat(CAP >> 1) + ch(0x80) + 'a'.repeat(CAP >> 1),
+      // a line break in the text does not end the look
+      'a\n'.repeat(CAP) + E_ACUTE,
     ])
-      expect(refusal(() => sm.localeCompare(a, b, free))).toBe(
-        `localeCompare refuses text with more than ${MAX} combining marks in a row (at index 1)`
+      expect(outcome(() => sm.normalize(s, 'NFC', free))).toContain(
+        'normalize takes at most'
       )
   })
 
-  it('the run is counted across different marks, and the halfwidth ones', () => {
-    const mixed = ACUTE.repeat(10) + BELOW.repeat(10) + '\uFF9E'.repeat(10)
-    expect(refusal(() => sm.normalize('a' + mixed, 'NFKD', free))).toBe(
-      'accepted'
-    )
-    expect(
-      refusal(() => sm.normalize('a' + mixed + '\u0334', 'NFKD', free))
-    ).toContain('refuses')
-    // a base character ends a run: any number of full runs is fine
-    expect(
-      refusal(() => sm.normalize(run(MAX).repeat(2_000), 'NFD', free))
-    ).toBe('accepted')
-    // the refusal says where
-    expect(
-      refusal(() =>
-        sm.normalize('plain ' + run(MAX) + run(MAX + 5), 'NFC', free)
-      )
-    ).toContain(`(at index ${6 + MAX + 2})`)
+  it('plain ASCII of any length is answered without the library', () => {
+    const s = 'The quick brown fox\n\t\x00\x7f'.repeat(40_000)
+    for (const form of [undefined, 'NFC', 'NFD', 'NFKC', 'NFKD']) {
+      const seen = longestSeenBy('normalize', () => sm.normalize(s, form, free))
+      // the VM's answer is the string itself, which is what the library would have said
+      expect(seen.result).toBe(s)
+      expect(seen.longest).toBe(0)
+    }
+    expect(s.normalize('NFKD')).toBe(s)
   })
 
-  it('the limit counts marks, not UTF-16 units: one outside the basic plane is one mark', () => {
-    // U+1D165, a combining mark that takes two units
-    const astral = String.fromCodePoint(0x1d165)
-    expect(/^\p{M}$/u.test(astral)).toBe(true)
-    expect(astral.length).toBe(2)
-    for (const call of [
-      (text: string) => sm.normalize(text, 'NFC', free),
-      (text: string) => sm.localeCompare(text, 'x', free),
-      (text: string) => sm.localeCompare('x', text, free),
-    ]) {
-      expect(refusal(() => call('a' + astral.repeat(MAX)))).toBe('accepted')
-      expect(refusal(() => call('a' + astral.repeat(MAX + 1)))).toContain(
-        'refuses'
+  it('that ASCII is its own normal form is true of every ASCII character, in every form', () => {
+    let all = ''
+    for (let c = 0; c < 128; c++) all += String.fromCharCode(c)
+    for (const form of ['NFC', 'NFD', 'NFKC', 'NFKD'])
+      for (const s of [all, all + all, [...all].reverse().join('')])
+        expect(s.normalize(form)).toBe(s)
+    // and 0x80 is where that stops being a fact the VM can use: U+00A0 changes under NFKC
+    expect(ch(0xa0).normalize('NFKC')).not.toBe(ch(0xa0))
+  })
+
+  it('a form that is not one is the engine own RangeError, whatever the text', () => {
+    for (const s of ['abc', E_ACUTE, '', 'a'.repeat(5_000)]) {
+      expect(outcome(() => sm.normalize(s, 'nope', free))).toStartWith(
+        'RangeError'
       )
-      // mixed with ordinary marks: thirty marks in all, forty-five units
-      expect(
-        refusal(() => call('a' + ACUTE.repeat(15) + astral.repeat(15)))
-      ).toBe('accepted')
-      expect(
-        refusal(() => call('a' + ACUTE.repeat(16) + astral.repeat(15)))
-      ).toContain('refuses')
+      expect(outcome(() => s.normalize('nope'))).toStartWith('RangeError')
     }
   })
 
-  it(`localeCompare takes ${sm.LOCALE_COMPARE_MAX} characters and not one more, either side`, () => {
-    const at = 'x'.repeat(sm.LOCALE_COMPARE_MAX)
-    const over = at + 'x'
-    expect(refusal(() => sm.localeCompare(at, at, free))).toBe('accepted')
-    expect(refusal(() => sm.localeCompare(over, 'x', free))).toBe(
-      `localeCompare refuses a string longer than ${sm.LOCALE_COMPARE_MAX} characters (${over.length}); compare long strings with < and ===`
+  it(`localeCompare takes ${CAP} characters and not one more, either side, ASCII or not`, () => {
+    for (const unit of ['a', E_ACUTE]) {
+      const most = fill(unit)
+      expect(sm.localeCompare(most, most, free)).toBe(0)
+      expect(sm.localeCompare(most, 'b', free)).toBe(most.localeCompare('b'))
+      expect(outcome(() => sm.localeCompare(most + unit, 'b', free))).toBe(
+        `TypeError: localeCompare takes a string of at most ${CAP} characters (got ${
+          CAP + 1
+        }); compare long strings with < and ===`
+      )
+      expect(outcome(() => sm.localeCompare('b', most + unit, free))).toBe(
+        `TypeError: localeCompare takes an argument of at most ${CAP} characters (got ${
+          CAP + 1
+        }); compare long strings with < and ===`
+      )
+    }
+  })
+
+  it(`localeCompare also refuses a run of more than ${RUN_MAX} marks, in either string`, () => {
+    const taken = 'a' + ACUTE.repeat(RUN_MAX)
+    const refused = 'a' + ACUTE.repeat(RUN_MAX + 1)
+    const message = `TypeError: localeCompare refuses text with more than ${RUN_MAX} combining marks in a row (at index 1)`
+    expect(sm.localeCompare(taken, 'b', free)).toBe(taken.localeCompare('b'))
+    expect(outcome(() => sm.localeCompare(refused, 'b', free))).toBe(message)
+    expect(outcome(() => sm.localeCompare('b', refused, free))).toBe(message)
+    // counted across different marks, and the halfwidth ones that become marks
+    const mixed =
+      'a' + (ACUTE + BELOW + TIBETAN_AA).repeat(RUN_MAX / 3) + HALFWIDTH_VOICED
+    expect(outcome(() => sm.localeCompare(mixed, 'b', free))).toContain(
+      'refuses text'
     )
-    expect(refusal(() => sm.localeCompare('x', over, free))).toBe(
-      `localeCompare refuses an argument longer than ${sm.LOCALE_COMPARE_MAX} characters (${over.length}); compare long strings with < and ===`
-    )
-    // normalize has no length limit: it is linear inside the run limit, and its output is paid
+    // and in MARKS, not UTF-16 units: one outside the basic plane is one mark
+    const astral = ch(0x1d167) // MUSICAL SYMBOL COMBINING TREMOLO-1
+    expect(astral.length).toBe(2)
     expect(
-      refusal(() => sm.normalize('x'.repeat(1_000_000), 'NFC', free))
+      outcome(() => sm.localeCompare('a' + astral.repeat(RUN_MAX), 'b', free))
     ).toBe('accepted')
+    expect(
+      outcome(() =>
+        sm.localeCompare('a' + astral.repeat(RUN_MAX + 1), 'b', free)
+      )
+    ).toContain('refuses text')
   })
 
-  it('a million marks are refused at once, for the price of looking', () => {
-    const huge = run(1_000_000)
-    const c = counting()
-    const t = performance.now()
-    expect(refusal(() => sm.normalize(huge, 'NFD', c.meters))).toContain(
-      'refuses'
+  it('a missing argument is the text "undefined", as in JavaScript', () => {
+    expect(sm.localeCompare('undefined', undefined, free)).toBe(0)
+    expect(sm.localeCompare('a', undefined, free)).toBe(
+      ('a' as any).localeCompare(undefined)
     )
-    expect(refusal(() => sm.localeCompare('x', run(4_000), free))).toContain(
-      'refuses'
-    )
-    // unbounded, that normalize is minutes
-    expect(performance.now() - t).toBeLessThan(1_000)
-    expect(c.m.steps).toBe(
-      huge.length * sm.REORDER_UNITS_PER_CHAR * sm.SCAN_STEPS_PER_CHAR
-    )
-    expect(c.m.bytes).toBe(0) // refused before the output was allocated for
   })
 
-  it('a refusal is an ordinary error: a guest can catch it, and the run goes on', async () => {
-    const source = (call: string) => `function f({ n }) {
-  const s = 'a' + '\\u0301'.repeat(n)
+  const guest = (call: string) =>
+    transpile(`function f({ s }) {
   let out = 'none'
   try { out = ${call} } catch (e) { out = 'caught' }
   return { out }
-}`
-    for (const call of ['s.normalize()', "s.localeCompare('b')"]) {
-      const ast = transpile(source(call)).ast
-      const refused = await new AgentVM().run(ast, { n: MAX + 1 })
+}`).ast
+
+  it('a refusal is an ordinary error: a guest can catch it, and the run goes on', async () => {
+    for (const call of ["s.normalize('NFC')", "s.localeCompare('b')"]) {
+      const refused = await new AgentVM().run(guest(call), {
+        s: fill(E_ACUTE) + E_ACUTE,
+      })
       expect([call, refused.error, refused.result]).toEqual([
         call,
         undefined,
         { out: 'caught' },
       ])
-      const taken = await new AgentVM().run(ast, { n: MAX })
+      const taken = await new AgentVM().run(guest(call), { s: fill(E_ACUTE) })
       expect([call, taken.error, taken.result?.out === 'caught']).toEqual([
         call,
         undefined,
@@ -252,182 +256,354 @@ describe('the bound', () => {
 
   it("uncaught, the refusal is the run's error, in our words", async () => {
     const ast = transpile(
-      `function f() { return { r: ('a' + '\\u0301'.repeat(40)).localeCompare('b') } }`
+      `function f({ s }) { return { r: s.normalize('NFD').length } }`
     ).ast
-    const r = await new AgentVM().run(ast, {})
-    expect(r.error?.message).toContain(
-      `localeCompare refuses text with more than ${MAX} combining marks in a row`
+    const r = await new AgentVM().run(ast, { s: fill(E_ACUTE) + E_ACUTE })
+    expect(r.error?.message).toBe(
+      `normalize takes at most ${CAP} characters of text that is not plain ASCII (got ${
+        CAP + 1
+      })`
     )
   })
 })
 
-describe('results inside the bound are the engine own', () => {
-  const TEXTS = [
+describe('the marks localeCompare counts are the ones the host reorders', () => {
+  // A character is a NON-STARTER if normalization will move it past a mark of higher class.
+  // U+0345 has the highest class there is (240), so anything that moves in front of it, written
+  // after it, is one. Asked of the host for every code point, in the form that decomposes most.
+  const inClass = new RegExp(`^[\\p{M}${sm.COMPAT_NONSTARTERS}]$`, 'u')
+  const isMark = /^\p{M}$/u
+  const high = 'a' + ch(0x345)
+  let reordered = 0
+  const missed: string[] = []
+  const unbounded: string[] = []
+  const compat: string[] = []
+  beforeAll(() => {
+    for (let cp = 0; cp <= 0x10ffff; cp++) {
+      if (cp >= 0xd800 && cp <= 0xdfff) continue
+      const c = String.fromCodePoint(cp)
+      const own = c.normalize('NFKD')
+      if ((high + c).normalize('NFKD') === high + own) continue
+      reordered++
+      const name = 'U+' + cp.toString(16).toUpperCase().padStart(4, '0')
+      if (!inClass.test(c)) missed.push(name)
+      if (
+        !outcome(() =>
+          sm.localeCompare('a' + c.repeat(RUN_MAX + 1), 'b', free)
+        ).includes('refuses text')
+      )
+        unbounded.push(name)
+      if (!isMark.test(c)) compat.push(c)
+    }
+  })
+
+  it('no character the host reorders is outside the class, or escapes the run limit', () => {
+    expect(missed).toEqual([])
+    expect(unbounded).toEqual([])
+    // Apparatus: the probe finds the marks (hundreds of them have a class below 240)
+    expect(reordered).toBeGreaterThan(500)
+  })
+
+  it('the compatibility members are exactly the ones the host has', () => {
+    expect(compat.join('')).toBe(sm.COMPAT_NONSTARTERS)
+  })
+})
+
+describe('results inside the bounds are the engine own', () => {
+  const CORPUS = [
     '',
     'plain ascii',
-    '\u00E9',
-    'e\u0301',
-    'a\u0301\u0316\u0316\u0316\u0301',
-    'a' + ACUTE.repeat(15) + BELOW.repeat(15),
-    ('a' + ACUTE.repeat(15) + '\u0F71'.repeat(15)).repeat(20),
-    '\uFF76\uFF9E\uFF9F\u0334',
-    '\uFDFA \u1EA5 \uAC00 \u1100\u1161\u11A8',
-    '\u{1F44D}\u{1F3FD} z\u0335\u0321\u0353',
+    'caf' + E_ACUTE,
+    'cafe' + ACUTE,
+    'a' + BELOW + ACUTE,
+    'a' + ACUTE + BELOW,
+    ch(0x1100) + JAMO_V + JAMO_T,
+    ch(0xac01),
+    LIGATURE,
+    HALFWIDTH_VOICED + TILDE_OVERLAY,
+    TIBETAN_II + ACUTE,
+    KIRAT_RAI + KIRAT_RAI,
+    ch(0xd800) + 'a' + ch(0xdc00),
+    fill('a' + ACUTE + BELOW, 300),
   ]
+
   it('normalize, every form', () => {
-    for (const s of TEXTS)
+    for (const s of CORPUS)
       for (const form of [undefined, 'NFC', 'NFD', 'NFKC', 'NFKD'])
-        expect([s, form, sm.normalize(s, form, free)]).toEqual([
-          s,
-          form,
-          s.normalize(form),
-        ])
+        expect(sm.normalize(s, form, free)).toBe(s.normalize(form))
   })
+
   it('localeCompare, every pair', () => {
-    for (const a of TEXTS)
-      for (const b of TEXTS)
-        expect([a, b, sm.localeCompare(a, b, free)]).toEqual([
-          a,
-          b,
-          a.localeCompare(b),
-        ])
+    for (const a of CORPUS)
+      for (const b of CORPUS)
+        expect(sm.localeCompare(a, b, free)).toBe(a.localeCompare(b))
   })
 })
 
 describe('the charge, counted', () => {
-  it('a flat rate for text with no run of four', () => {
-    for (const s of [
-      'the quick brown fox '.repeat(50),
-      '\u0431\u044B\u0441\u0442\u0440\u0430\u044F \u043B\u0438\u0441\u0430 '.repeat(
-        50
-      ),
-      'a\u0301\u0316\u0301'.repeat(200), // runs of three
-    ])
-      expect(normalizeUnits(s)).toBe(s.length * sm.REORDER_UNITS_PER_CHAR)
+  const normalizeCharge = (s: string) => {
+    const c = counting()
+    sm.normalize(s, 'NFC', c.meters)
+    return { units: c.m.steps / sm.SCAN_STEPS_PER_CHAR, bytes: c.m.bytes }
+  }
+  const compareCharge = (a: string, b: string) => {
+    const c = counting()
+    sm.localeCompare(a, b, c.meters)
+    return c.m.steps / sm.SCAN_STEPS_PER_CHAR
+  }
+
+  it('normalize: ASCII pays for the look and nothing else', () => {
+    expect(normalizeCharge('a'.repeat(5_000))).toEqual({
+      units: 5_000,
+      bytes: 0,
+    })
   })
 
-  it('and a rate for each mark in a run of four or more, on top', () => {
-    const run = (n: number) => 'a' + ACUTE.repeat(n)
-    for (const n of [4, 5, MAX])
-      expect(normalizeUnits(run(n))).toBe(
-        (n + 1) * sm.REORDER_UNITS_PER_CHAR +
-          n * sm.NORMALIZE_UNITS_PER_RUN_MARK
-      )
-    // two runs: their marks, added
-    expect(normalizeUnits(run(10) + run(20))).toBe(
-      32 * sm.REORDER_UNITS_PER_CHAR + 30 * sm.NORMALIZE_UNITS_PER_RUN_MARK
-    )
-    // the compatibility members count as part of a run
-    expect(normalizeUnits('a' + '\uFF9E'.repeat(5) + '\u0334'.repeat(5))).toBe(
-      11 * sm.REORDER_UNITS_PER_CHAR + 10 * sm.NORMALIZE_UNITS_PER_RUN_MARK
+  it('normalize: anything else pays the square of its length, and for its output', () => {
+    for (const length of [1, 8, 100, CAP]) {
+      const s = E_ACUTE.repeat(length)
+      expect(normalizeCharge(s)).toEqual({
+        units: normalizeUnitsFor(length),
+        bytes: 18 * length * 2 + 64,
+      })
+    }
+    // the square: twice the text is four times the charge, near enough
+    expect(normalizeUnitsFor(CAP) / normalizeUnitsFor(CAP / 2)).toBeGreaterThan(
+      3.9
     )
   })
 
-  it('localeCompare pays for both strings at its own rate; normalize for its output too', () => {
-    const a = 'a' + ACUTE.repeat(20)
-    const b = 'b' + BELOW.repeat(30)
-    expect(compareUnits(a, b)).toBe(
-      (21 + 31) * sm.REORDER_UNITS_PER_CHAR +
-        (20 + 30) * sm.COLLATE_UNITS_PER_RUN_MARK
+  it('normalize: what the text holds does not lower the charge', () => {
+    const charges = [
+      E_ACUTE,
+      ACUTE,
+      ch(0x4e00),
+      JAMO_V,
+      'a'.repeat(9) + E_ACUTE,
+      KIRAT_RAI,
+    ].map((unit) => normalizeCharge(fill(unit, 500)).units)
+    expect(new Set(charges).size).toBe(1)
+  })
+
+  it('localeCompare: both strings, at the plain rate for ASCII and the worst rate otherwise', () => {
+    expect(compareCharge('a'.repeat(700), 'b'.repeat(300))).toBe(
+      compareUnitsFor(1_000, true)
     )
-    const d = counting()
-    sm.normalize(a, 'NFKD', d.meters)
-    expect(d.m.bytes).toBe(18 * a.length * 2 + 64)
+    expect(compareCharge('a'.repeat(700), E_ACUTE.repeat(300))).toBe(
+      compareUnitsFor(1_000, false)
+    )
+    expect(compareCharge(ch(0x4e00).repeat(700), 'b'.repeat(300))).toBe(
+      compareUnitsFor(1_000, false)
+    )
+  })
+
+  it('the charge comes before the library runs', () => {
+    for (const [method, call] of [
+      ['normalize', (m: any) => sm.normalize(fill(TIBETAN_II), 'NFC', m)],
+      [
+        'localeCompare',
+        (m: any) => sm.localeCompare(fill(E_ACUTE), fill(E_ACUTE), m),
+      ],
+    ] as const) {
+      const broke = {
+        alloc: () => {},
+        steps: (n: number) => {
+          if (n > CAP * sm.SCAN_STEPS_PER_CHAR * 2) throw new Error('no fuel')
+        },
+      }
+      const seen = longestSeenBy(method, () => outcome(() => call(broke)))
+      expect([method, seen.result, seen.longest]).toEqual([
+        method,
+        'Error: no fuel',
+        0,
+      ])
+    }
   })
 })
 
 // ---------------------------------------------------------------- the standing sweep
 
-/** The pace the budgets hold a unit of fuel to, in microseconds. */
 const CEILING_US = 100
 /** Nanoseconds one charged unit may take at that pace. */
 const NS_PER_UNIT =
   CEILING_US * 1000 * sm.SCAN_STEPS_PER_CHAR * REGEX_FUEL_PER_STEP
 
 /**
- * The sweep, as source text, so the SAME code runs here and in a real `node`: for every mark
- * the host knows, a string of full runs (half acute accents, half the mark: out of order for
- * most, and for a contraction-starting mark the arrangement that was cubic), compared and
- * normalized, best of three. It returns each operation's worst nanoseconds per charged unit
- * and the marks that cost most, and the same for the costliest marks in six more arrangements.
+ * The sweep, as source text, so the SAME code runs here and in a real `node`.
+ *
+ * First pass: every code point, in short strings (128 characters), three arrangements for
+ * each method. Anything that costs more per character than linear work does is kept. Second
+ * pass: what was kept is timed again (a timer blip keeps hundreds), then measured at the
+ * limit and at half of it, in every arrangement and form, best of five. It returns the worst
+ * nanoseconds per CHARGED unit for each method, and what it was.
  */
 const SWEEP = `
-  const RUN = ${MAX}, CAP = ${sm.LOCALE_COMPARE_MAX}
-  const PER_CHAR = ${sm.REORDER_UNITS_PER_CHAR}
-  const RATE = { compare: ${sm.COLLATE_UNITS_PER_RUN_MARK}, normalize: ${sm.NORMALIZE_UNITS_PER_RUN_MARK} }
+  const CAP = ${CAP}, RUN = ${RUN_MAX}
+  const N_SQ = ${sm.NORMALIZE_UNITS_PER_CHAR_SQUARED}, SCAN = ${
+  sm.UNICODE_SCAN_UNITS_PER_CHAR
+}, COLLATE = ${sm.COLLATE_UNITS_PER_CHAR}
+  const COMPAT = ${JSON.stringify(sm.COMPAT_NONSTARTERS)}
   const now = () => performance.now() * 1e6
-  const best = (f) => { let b = Infinity; for (let i = 0; i < 3; i++) { const t = now(); f(); b = Math.min(b, now() - t) } return b }
-  const fill = (seg, cap) => { let s = ''; while (s.length + seg.length <= cap) s += seg; return s }
-  const marksIn = (s) => { let n = 0; for (const r of s.matchAll(/[\\p{M}\\uFF9E\\uFF9F]{4,}/gu)) n += r[0].length; return n }
-  const units = (s, rate) => s.length * PER_CHAR + marksIn(s) * rate
-  const L = '\\u0301', L2 = '\\u0316', half = RUN >> 1
-  const SHAPES = [
-    (m) => [fill('a' + L.repeat(half) + m.repeat(RUN - half), CAP), fill('A' + L2.repeat(half) + m.repeat(RUN - half), CAP)],
-    (m) => [fill('a' + m.repeat(half) + L.repeat(RUN - half), CAP), fill('A' + m.repeat(RUN), CAP)],
-    (m) => [fill('a' + (L + m).repeat(half), CAP), fill('a' + (m + L).repeat(half), CAP)],
-    (m) => [fill('a' + m.repeat(RUN), CAP), fill('a' + m.repeat(RUN - 1) + L, CAP)],
-    (m) => [fill('a' + L.repeat(half) + m.repeat(RUN - half), CAP), fill('a' + L.repeat(half) + m.repeat(RUN - half), CAP)],
-    (m) => [fill('a' + L.repeat(half) + m.repeat(RUN - half), CAP), fill('A' + m.repeat(RUN), CAP)],
-    (m) => [fill(L.repeat(half) + m.repeat(RUN - half) + 'a', CAP), fill(m.repeat(half) + L.repeat(RUN - half) + 'b', CAP)],
-  ]
+  const best = (f, reps) => { let b = Infinity; for (let i = 0; i < reps; i++) { const t = now(); f(); b = Math.min(b, now() - t) } return b }
+  const fill = (unit, cap) => unit.repeat(Math.floor(cap / unit.length))
+  const A = String.fromCharCode(0x301), B = String.fromCharCode(0x316)
+  const MARK = /^\\p{M}$/u
+  const isMark = (c) => MARK.test(c) || COMPAT.includes(c)
+  const hex = (cp) => 'U+' + cp.toString(16).toUpperCase().padStart(4, '0')
+  const normalizeUnits = (n) => n + Math.ceil(n * n * N_SQ + n * SCAN)
+  const compareUnits = (n, ascii) => n * (1 + (ascii ? SCAN : COLLATE))
   const FORMS = ['NFC', 'NFD', 'NFKC', 'NFKD']
-  const cost = (m, shape) => {
-    const [s, o] = shape(m)
-    let n = 0
-    for (const form of FORMS) n = Math.max(n, best(() => s.normalize(form)) / units(s, RATE.normalize))
-    return { compare: best(() => s.localeCompare(o)) / (units(s, RATE.compare) + units(o, RATE.compare)), normalize: n }
+  // one code point c, in a string of at most cap UTF-16 units
+  const N_SHAPES = {
+    'a run of itself': (c, cap) => fill(c, cap),
+    'after a run of accents': (c, cap) => { const h = fill(A, cap >> 1); return h + fill(c, cap - h.length) },
+    'joining single marks': (c, cap) => fill(A + c + B + c, cap),
+    'before a run of lower marks': (c, cap) => { const h = fill(c, cap >> 1); return h + fill(B, cap - h.length) },
+    'joining runs of three marks': (c, cap) => fill(A + A + A + c + B + B + B + c, cap),
+    'alternating with an accent': (c, cap) => 'a' + fill(c + A, cap - 1),
   }
-  const marks = []
-  for (let cp = 0; cp <= 0x10ffff; cp++) {
+  // two strings to compare, each at most cap units, neither with a run over the mark limit
+  const some = (c, m, k) => c.repeat(m ? k : 1)
+  const C_SHAPES = {
+    'runs of itself': (c, m, cap) => m ? [fill('a' + c.repeat(RUN), cap), fill('A' + c.repeat(RUN), cap)] : [fill(c, cap), fill(c, cap - c.length)],
+    'after accents | after lower marks': (c, m, cap) => [fill('a' + A.repeat(15) + some(c, m, 15), cap), fill('A' + B.repeat(15) + some(c, m, 15), cap)],
+    'joining single marks, both orders': (c, m, cap) => m ? [fill('a' + (A + c).repeat(15), cap), fill('a' + (c + A).repeat(15), cap)] : [fill(A + c + B + c, cap), fill(B + c + A + c, cap)],
+    'before accents | alone': (c, m, cap) => [fill('a' + some(c, m, 15) + A.repeat(15), cap), fill('A' + some(c, m, 30), cap)],
+    'identical': (c, m, cap) => { const s = fill('a' + A.repeat(15) + some(c, m, 15), cap); return [s, s] },
+    'equal until the last character': (c, m, cap) => { const s = fill((m ? 'a' : '') + some(c, m, RUN), cap - 1); return [s + 'x', s + 'y'] },
+  }
+  const SMALL = 128, LINEAR_NS_PER_CHAR = 40
+  const keptN = new Set(), keptC = new Set()
+  let scanned = 0
+  for (let cp = 1; cp <= 0x10ffff; cp++) {
     if (cp >= 0xd800 && cp <= 0xdfff) continue
-    const ch = String.fromCodePoint(cp)
-    if (/^[\\p{M}\\uFF9E\\uFF9F]$/u.test(ch)) marks.push(ch)
+    scanned++
+    const c = String.fromCodePoint(cp), m = isMark(c)
+    for (const shape of ['a run of itself', 'after a run of accents', 'joining single marks']) {
+      const s = N_SHAPES[shape](c, SMALL)
+      for (const form of ['NFKC', 'NFKD']) {
+        const t = now(); s.normalize(form)
+        if ((now() - t) / s.length > LINEAR_NS_PER_CHAR) keptN.add(cp)
+      }
+    }
+    for (const shape of ['runs of itself', 'after accents | after lower marks', 'joining single marks, both orders']) {
+      const [s, o] = C_SHAPES[shape](c, m, SMALL)
+      const t = now(); s.localeCompare(o)
+      if ((now() - t) / (s.length + o.length) > LINEAR_NS_PER_CHAR) keptC.add(cp)
+    }
   }
-  const hex = (ch) => 'U+' + ch.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')
-  const first = marks.map((m) => ({ m, ...cost(m, SHAPES[0]) }))
-  const top = (key) => [...first].sort((a, b) => b[key] - a[key]).slice(0, 12).map((r) => r.m)
-  const worst = { compare: [0, ''], normalize: [0, ''] }
-  const note = (key, ns, what) => { if (ns > worst[key][0]) worst[key] = [ns, what] }
-  for (const r of first) { note('compare', r.compare, hex(r.m) + ' shape 0'); note('normalize', r.normalize, hex(r.m) + ' shape 0') }
-  for (const m of new Set([...top('compare'), ...top('normalize')]))
-    SHAPES.forEach((shape, i) => { const c = cost(m, shape); note('compare', c.compare, hex(m) + ' shape ' + i); note('normalize', c.normalize, hex(m) + ' shape ' + i) })
-  // the worst mark, at twice the length: the same per character, or the bound is not doing its job
-  const wm = String.fromCodePoint(parseInt(worst.compare[1].slice(2), 16))
-  const perChar = (cap) => { const s = fill('a' + L.repeat(half) + wm.repeat(RUN - half), cap), o = fill('A' + L2.repeat(half) + wm.repeat(RUN - half), cap); return best(() => s.localeCompare(o)) / (s.length + o.length) }
-  const perCharN = (cap) => { const s = fill('a' + L.repeat(half) + wm.repeat(RUN - half), cap); return best(() => s.normalize('NFD')) / s.length }
-  const result = { marks: marks.length, worst, growth: { compare: perChar(8 * CAP) / perChar(CAP), normalize: perCharN(16 * CAP) / perCharN(2 * CAP) } }
+  const worst = { normalize: { nsPerUnit: 0 }, compare: { nsPerUnit: 0 }, asciiCompare: { nsPerUnit: 0 } }
+  const note = (key, nsPerUnit, ms, what) => { if (nsPerUnit > worst[key].nsPerUnit) worst[key] = { nsPerUnit, ms, what } }
+  let slowN = 0, slowC = 0, nsPerCharSquared = 0, nsPerChar = 0
+  // How many of the slow code points get the full treatment. All of them get one look at the
+  // limit, in the arrangement that cost each most when short; the costliest get every
+  // arrangement and form (about a thousand marks are "slow", and all of them at once is a minute).
+  const TOP = 40
+  const sawN = (cp, shape, form, s, ns) => {
+    nsPerCharSquared = Math.max(nsPerCharSquared, ns / (s.length * s.length))
+    note('normalize', ns / normalizeUnits(s.length), ns / 1e6, hex(cp) + ' ' + form + ' ' + shape + ' at ' + s.length)
+  }
+  const sawC = (cp, shape, s, o, ns) => {
+    nsPerChar = Math.max(nsPerChar, ns / (s.length + o.length))
+    note('compare', ns / compareUnits(s.length + o.length, false), ns / 1e6, hex(cp) + ' ' + shape + ' at ' + s.length)
+  }
+  const rankedN = []
+  for (const cp of keptN) {
+    const c = String.fromCodePoint(cp)
+    let again = 0, at = null
+    for (const [shape, make] of Object.entries(N_SHAPES)) { const s = make(c, SMALL); for (const form of FORMS) { const v = best(() => s.normalize(form), 3) / s.length; if (v > again) { again = v; at = [shape, form] } } }
+    if (again <= LINEAR_NS_PER_CHAR) continue
+    slowN++
+    const s = N_SHAPES[at[0]](c, CAP)
+    const ns = best(() => s.normalize(at[1]), 2)
+    sawN(cp, at[0], at[1], s, ns)
+    rankedN.push([ns, cp])
+  }
+  rankedN.sort((x, y) => y[0] - x[0]).slice(0, TOP).forEach(([, cp], i) => {
+    const c = String.fromCodePoint(cp)
+    for (const [shape, make] of Object.entries(N_SHAPES)) for (const form of FORMS) for (const cap of i < 5 ? [CAP, CAP >> 1] : [CAP]) {
+      const s = make(c, cap)
+      sawN(cp, shape, form, s, best(() => s.normalize(form), 3))
+    }
+  })
+  const rankedC = []
+  for (const cp of keptC) {
+    const c = String.fromCodePoint(cp), m = isMark(c)
+    let again = 0, at = null
+    for (const [shape, make] of Object.entries(C_SHAPES)) { const [s, o] = make(c, m, SMALL); const v = best(() => s.localeCompare(o), 3) / (s.length + o.length); if (v > again) { again = v; at = shape } }
+    if (again <= LINEAR_NS_PER_CHAR) continue
+    slowC++
+    const [s, o] = C_SHAPES[at](c, m, CAP)
+    const ns = best(() => s.localeCompare(o), 2)
+    sawC(cp, at, s, o, ns)
+    rankedC.push([ns, cp])
+  }
+  rankedC.sort((x, y) => y[0] - x[0]).slice(0, TOP).forEach(([, cp], i) => {
+    const c = String.fromCodePoint(cp), m = isMark(c)
+    for (const [shape, make] of Object.entries(C_SHAPES)) for (const cap of i < 5 ? [CAP, CAP >> 1] : [CAP]) {
+      const [s, o] = make(c, m, cap)
+      sawC(cp, shape, s, o, best(() => s.localeCompare(o), 3))
+    }
+  })
+  // the plain rate: every ASCII character against a few partners, three ways
+  for (let cp = 0; cp < 128; cp++) for (const d of ['a', 'A', '0', ' ', '-', String.fromCharCode(1), 'h', 'z']) {
+    const c = String.fromCharCode(cp)
+    for (const [s, o] of [
+      [fill(c + d, CAP), fill(d + c, CAP)],
+      [fill(c + d, CAP - 1) + 'x', fill(c + d, CAP - 1) + 'y'],
+      [fill(c + d, CAP), fill(c + d, CAP)],
+      [fill(c, CAP), fill(c.toUpperCase() === c ? c.toLowerCase() : c.toUpperCase(), CAP)],
+    ]) {
+      const ns = best(() => s.localeCompare(o), 2)
+      note('asciiCompare', ns / compareUnits(s.length + o.length, true), ns / 1e6, hex(cp) + ' with ' + hex(d.charCodeAt(0)))
+    }
+  }
+  const result = { scanned, kept: [keptN.size, keptC.size], slow: [slowN, slowC], nsPerCharSquared, nsPerChar, worst }
 `
 
+type Worst = { nsPerUnit: number; ms?: number; what?: string }
 type Sweep = {
-  marks: number
-  worst: { compare: [number, string]; normalize: [number, string] }
-  growth: { compare: number; normalize: number }
+  scanned: number
+  kept: [number, number]
+  slow: [number, number]
+  nsPerCharSquared: number
+  nsPerChar: number
+  worst: { normalize: Worst; compare: Worst; asciiCompare: Worst }
 }
 function judgeSweep(engine: string, r: Sweep) {
-  // Apparatus: the host's marks were found (Unicode 15 has about 2,500)
-  expect(r.marks).toBeGreaterThan(2_000)
-  // every mark, in every arrangement tried: what it takes is covered by what is charged
-  for (const op of ['compare', 'normalize'] as const)
+  // Apparatus: every code point was tried,
+  expect(r.scanned).toBe(0x10ffff - 0x800)
+  // and the sweep can SEE slow text: it found the quadratic normalize and the slow compare
+  // (the Tibetan vowel signs, on both engines). A sweep that timed nothing would pass below.
+  expect({
+    engine,
+    slow: r.slow,
+    found: r.slow[0] > 0 && r.slow[1] > 0,
+  }).toMatchObject({ found: true })
+  expect(r.nsPerCharSquared).toBeGreaterThan(0.2)
+  expect(r.nsPerChar).toBeGreaterThan(100)
+  // every code point, in every arrangement tried: what it takes is covered by what is charged
+  for (const op of ['normalize', 'compare', 'asciiCompare'] as const)
     expect({
       engine,
       op,
-      nsPerUnit: r.worst[op][0],
-      worstCase: r.worst[op][1],
-      covered: r.worst[op][0] < NS_PER_UNIT,
+      ...r.worst[op],
+      covered: r.worst[op].nsPerUnit < NS_PER_UNIT,
     }).toMatchObject({ covered: true })
-  // and the worst case does not grow with the length (unbounded, eight times the length was
-  // 64 times the time per character for the compare, and eight for the normalize)
-  expect(r.growth.compare).toBeLessThan(2)
-  expect(r.growth.normalize).toBeLessThan(2)
+  // and no call at the limit is long: milliseconds, where the unbounded ones took seconds
+  for (const op of ['normalize', 'compare'] as const)
+    expect({
+      engine,
+      op,
+      ...r.worst[op],
+      short: (r.worst[op].ms ?? 0) < 40,
+    }).toMatchObject({ short: true })
 }
 
-describe('every mark the host knows, in a full run, is covered by the charge', () => {
-  it('on Bun', () => {
-    const r: Sweep = new Function(`${SWEEP}\nreturn result`)()
-    judgeSweep('bun', r)
-  }, 300_000)
-
-  it('in a real node', async () => {
+describe('every code point the host has is covered by the charge, at the limit', () => {
+  let node: Promise<{ line: string; err: string }> | undefined
+  beforeAll(() => {
+    // started first, so it runs beside the in-process sweep
     const proc = Bun.spawn(
       [
         'node',
@@ -442,10 +618,21 @@ describe('every mark the host knows, in a full run, is covered by the charge', (
         killSignal: 'SIGKILL',
       }
     )
-    const out = await new Response(proc.stdout).text()
-    const err = await new Response(proc.stderr).text()
-    await proc.exited
-    const line = out.trim().split('\n').pop() ?? ''
+    node = (async () => {
+      const out = await new Response(proc.stdout).text()
+      const err = await new Response(proc.stderr).text()
+      await proc.exited
+      return { line: out.trim().split('\n').pop() ?? '', err }
+    })()
+  })
+
+  it('on Bun', () => {
+    const r: Sweep = new Function(`${SWEEP}\nreturn result`)()
+    judgeSweep('bun', r)
+  }, 300_000)
+
+  it('in a real node', async () => {
+    const { line, err } = await node!
     expect([line.startsWith('{'), err.slice(0, 400)]).toEqual([true, ''])
     judgeSweep('node', JSON.parse(line))
   }, 300_000)
@@ -453,84 +640,138 @@ describe('every mark the host knows, in a full run, is covered by the charge', (
 
 // ---------------------------------------------------------------- through the VM
 
-/** `step` k times on `n` full runs: `first` then `second`, the second sorting first. */
-const program = (first: string, second: string, step: string, k: number) =>
-  `function f({ n }) {
-  const s = ('a' + '${first}'.repeat(15) + '${second}'.repeat(15)).repeat(n)
-  const other = ('A' + '${second}'.repeat(15) + '${first}'.repeat(15)).repeat(n)
+const program = (step: string, k: number) =>
+  `function f({ s, o }) {
   let t = 0
   let j = 0
   while (j < ${k}) { ${step}; j = j + 1 }
   return { t }
 }`
 
-/** name -> [first mark, second mark, step, full runs] */
-const N_COMPARE = Math.floor(sm.LOCALE_COMPARE_MAX / 31)
-const N_NORMALIZE = 3_000
+const half = CAP >> 1
+/** name -> [s, o, step, the least fuel one call must cost] */
 const CASES: Record<string, [string, string, string, number]> = {
-  'normalize: marks out of order': [
-    '\\u0301',
-    '\\u0316',
-    't = t + s.normalize().length',
-    N_NORMALIZE,
+  'normalize NFC: Tibetan vowel signs after accents (the worst found)': [
+    ACUTE.repeat(half) + TIBETAN_II.repeat(half),
+    '',
+    "t = t + s.normalize('NFC').length",
+    normalizeUnitsFor(CAP),
   ],
-  'normalize NFD: the vowel signs that decompose in two': [
-    '\\u0301',
-    '\\u0F73',
+  'normalize NFKC: the same': [
+    ACUTE.repeat(half) + TIBETAN_II.repeat(half),
+    '',
+    "t = t + s.normalize('NFKC').length",
+    normalizeUnitsFor(CAP),
+  ],
+  'normalize NFC: a run of U+16D67, a letter (re-review R2-B1)': [
+    fill(KIRAT_RAI),
+    '',
+    "t = t + s.normalize('NFC').length",
+    normalizeUnitsFor(CAP),
+  ],
+  'normalize NFC: marks joined by Hangul jamo (re-review R2-B1)': [
+    fill(ACUTE + JAMO_V + BELOW + JAMO_T),
+    '',
+    "t = t + s.normalize('NFC').length",
+    normalizeUnitsFor(CAP),
+  ],
+  'normalize NFC: runs of three marks joined by a jamo': [
+    fill(ACUTE.repeat(3) + JAMO_V + BELOW.repeat(3) + JAMO_T),
+    '',
+    "t = t + s.normalize('NFC').length",
+    normalizeUnitsFor(CAP),
+  ],
+  'normalize NFD: marks out of order': [
+    ACUTE.repeat(half) + BELOW.repeat(half),
+    '',
     "t = t + s.normalize('NFD').length",
-    N_NORMALIZE,
+    normalizeUnitsFor(CAP),
   ],
   'normalize NFKD: halfwidth marks, then a lower class': [
-    '\\uFF9E',
-    '\\u0334',
+    HALFWIDTH_VOICED.repeat(half) + TILDE_OVERLAY.repeat(half),
+    '',
     "t = t + s.normalize('NFKD').length",
-    N_NORMALIZE,
+    normalizeUnitsFor(CAP),
   ],
-  'normalize NFKC: halfwidth marks, then a lower class': [
-    '\\uFF9E',
-    '\\u0334',
-    "t = t + s.normalize('NFKC').length",
-    N_NORMALIZE,
+  'normalize NFKD: the character that becomes eighteen': [
+    fill(LIGATURE),
+    '',
+    "t = t + s.normalize('NFKD').length",
+    normalizeUnitsFor(CAP),
   ],
-  'localeCompare: marks out of order': [
-    '\\u0301',
-    '\\u0316',
-    't = t + s.localeCompare(other)',
-    N_COMPARE,
+  'normalize NFC: eight characters': [
+    E_ACUTE.repeat(8),
+    '',
+    "t = t + s.normalize('NFC').length",
+    normalizeUnitsFor(8),
   ],
-  'localeCompare: a mark that starts contractions (U+0F71)': [
-    '\\u0301',
-    '\\u0F71',
-    't = t + s.localeCompare(other)',
-    N_COMPARE,
+  'normalize: 100,000 characters of ASCII, answered by the VM': [
+    'a'.repeat(100_000),
+    '',
+    't = t + s.normalize().length',
+    100_000,
+  ],
+  'localeCompare: U+0F71 after accents, against it after lower marks (the worst found)':
+    [
+      fill('a' + ACUTE.repeat(15) + TIBETAN_AA.repeat(15)),
+      fill('A' + BELOW.repeat(15) + TIBETAN_AA.repeat(15)),
+      't = t + s.localeCompare(o)',
+      compareUnitsFor(2 * fill('a'.repeat(31)).length, false),
+    ],
+  'localeCompare: U+0F71 joining accents, both orders': [
+    fill('a' + (ACUTE + TIBETAN_AA).repeat(15)),
+    fill('a' + (TIBETAN_AA + ACUTE).repeat(15)),
+    't = t + s.localeCompare(o)',
+    compareUnitsFor(2 * fill('a'.repeat(31)).length, false),
+  ],
+  'localeCompare: the character that becomes eighteen, equal to the end': [
+    fill(LIGATURE, CAP - 1) + 'x',
+    fill(LIGATURE, CAP - 1) + 'y',
+    't = t + s.localeCompare(o)',
+    compareUnitsFor(2 * CAP, false),
+  ],
+  'localeCompare: ASCII, equal until the last character': [
+    'a'.repeat(CAP - 1) + 'x',
+    'a'.repeat(CAP - 1) + 'y',
+    't = t + s.localeCompare(o)',
+    compareUnitsFor(2 * CAP, true),
+  ],
+  'localeCompare: eight characters': [
+    E_ACUTE.repeat(8),
+    E_ACUTE.repeat(7) + 'e',
+    't = t + s.localeCompare(o)',
+    compareUnitsFor(16, false),
   ],
 }
 const RUN = { fuel: 1e9, maxHeapBytes: 512 * 1024 * 1024, timeoutMs: 120_000 }
 const [K1, K2] = [20, 220]
+/** Fuel per charged unit: a unit is `SCAN_STEPS_PER_CHAR` steps of the regex meter. */
+const FUEL_PER_UNIT = sm.SCAN_STEPS_PER_CHAR * REGEX_FUEL_PER_STEP
 
-function judge(name: string, n: number, r1: any, r2: any) {
-  expect([r1.error, r2.error]).toEqual([undefined, undefined])
+function judge(name: string, units: number, r1: any, r2: any) {
+  expect([name, r1.error, r2.error]).toEqual([name, undefined, undefined])
   const usPerFuel = ((r2.ms - r1.ms) * 1000) / (r2.fuel - r1.fuel)
   expect({ name, usPerFuel, ok: usPerFuel < CEILING_US }).toMatchObject({
     ok: true,
   })
-  // and it is paid for at all: at least the flat rate for the string, each call
+  // and it is paid for: at least the charge for the text, each call
   const fuelPerCall = (r2.fuel - r1.fuel) / (K2 - K1)
-  const flat = n * 31 * sm.REORDER_UNITS_PER_CHAR * 0.0001
-  expect({ name, fuelPerCall, paid: fuelPerCall >= flat }).toMatchObject({
-    paid: true,
-  })
+  expect({
+    name,
+    fuelPerCall,
+    paid: fuelPerCall >= units * FUEL_PER_UNIT,
+  }).toMatchObject({ paid: true })
 }
 
 describe('bounded text is paid for at the pace of fuel (Bun)', () => {
-  for (const [name, [first, second, step, n]] of Object.entries(CASES))
+  for (const [name, [s, o, step, units]] of Object.entries(CASES))
     it(
       name,
       async () => {
         const run = async (k: number) => {
-          const ast = transpile(program(first, second, step, k)).ast
+          const ast = transpile(program(step, k)).ast
           const t = performance.now()
-          const r = await new AgentVM().run(ast, { n }, RUN)
+          const r = await new AgentVM().run(ast, { s, o }, RUN)
           return {
             ms: performance.now() - t,
             fuel: r.fuelUsed,
@@ -538,7 +779,7 @@ describe('bounded text is paid for at the pace of fuel (Bun)', () => {
           }
         }
         await run(K1) // warm
-        judge(name, n, await run(K1), await run(K2))
+        judge(name, units, await run(K1), await run(K2))
       },
       300_000
     )
@@ -553,13 +794,9 @@ describe('bounded text is paid for at the pace of fuel (Node, against dist/)', (
   beforeAll(async () => {
     if (!existsSync(dist)) return
     const cases = Object.fromEntries(
-      Object.entries(CASES).map(([name, [first, second, step, n]]) => [
+      Object.entries(CASES).map(([name, [s, o, step]]) => [
         name,
-        {
-          n,
-          k1: program(first, second, step, K1),
-          k2: program(first, second, step, K2),
-        },
+        { s, o, k1: program(step, K1), k2: program(step, K2) },
       ])
     )
     const script = `
@@ -571,7 +808,7 @@ describe('bounded text is paid for at the pace of fuel (Node, against dist/)', (
         const run = async (src) => {
           const ast = transpile(src).ast
           const t = performance.now()
-          const r = await new AgentVM().run(ast, { n: c.n }, ${JSON.stringify(
+          const r = await new AgentVM().run(ast, { s: c.s, o: c.o }, ${JSON.stringify(
             RUN
           )})
           return { ms: performance.now() - t, fuel: r.fuelUsed, error: r.error?.message }
@@ -595,7 +832,7 @@ describe('bounded text is paid for at the pace of fuel (Node, against dist/)', (
     if (line.startsWith('{')) results = JSON.parse(line)
     else failure = err.slice(0, 800)
   }, 600_000)
-  for (const [name, [, , , n]] of Object.entries(CASES))
+  for (const [name, [, , , units]] of Object.entries(CASES))
     it(name, () => {
       if (!existsSync(dist)) {
         // dist/ is built before the tests in CI; a skip there would read as a pass
@@ -603,48 +840,82 @@ describe('bounded text is paid for at the pace of fuel (Node, against dist/)', (
         return
       }
       expect(failure).toBe('')
-      judge(name, n, results[name].r1, results[name].r2)
+      judge(name, units, results[name].r1, results[name].r2)
     })
 })
 
-describe('what the review measured is refused, at once', () => {
-  // 1,370 acute accents and 1,370 U+0F71, against 1,370 U+0F71: 4 to 5 s for 943 fuel
-  it('the cubic compare, on default fuel and a 100 ms timeout', async () => {
-    const ast = transpile(
-      `function f() {
-  const s = 'a' + '\\u0301'.repeat(1370) + '\\u0F71'.repeat(1370)
-  const other = 'A' + '\\u0F71'.repeat(1370)
-  return { r: s.localeCompare(other) }
-}`
-    ).ast
-    const t = performance.now()
-    const r = await new AgentVM().run(ast, {}, { timeoutMs: 100 })
-    expect(r.error?.message).toContain('localeCompare refuses text')
-    expect(performance.now() - t).toBeLessThan(1_000)
-  })
-
-  // two strings of 400,000 U+FDFA made the library allocate 300 MB that no budget saw
-  it('the compare whose memory nothing counted', async () => {
-    const ast = transpile(
-      `function f() {
-  const s = '\\uFDFA'.repeat(400000)
-  return { r: s.localeCompare(s + 'x') }
-}`
-    ).ast
-    const r = await new AgentVM().run(ast, {}, { fuel: 100_000 })
-    expect(r.error?.message).toContain(
-      `localeCompare refuses a string longer than ${sm.LOCALE_COMPARE_MAX} characters`
-    )
-  })
+describe('what the reviews measured is refused, at once', () => {
+  const NORMALIZE = transpile(
+    `function f({ s }) { return { n: s.normalize('NFC').length } }`
+  ).ast
+  const COMPARE = transpile(
+    `function f({ s, o }) { return { r: s.localeCompare(o) } }`
+  ).ast
+  const tooLong = `at most ${CAP} characters`
+  /** name -> [ast, args, what the refusal says] */
+  const MEASURED: Record<string, [any, Record<string, string>, string]> = {
+    // 3.3 s for 541 fuel under a 100 ms timeout (re-review R2-B1, shape a)
+    '100,000 U+16D67, which is a letter and not a mark': [
+      NORMALIZE,
+      { s: KIRAT_RAI.repeat(100_000) },
+      tooLong,
+    ],
+    // re-review R2-B1, shape b: no run of marks is longer than three
+    'runs of three marks joined by a Hangul jamo, 100,000 characters': [
+      NORMALIZE,
+      {
+        s: (ACUTE.repeat(3) + JAMO_V + BELOW.repeat(3) + JAMO_T).repeat(12_500),
+      },
+      tooLong,
+    ],
+    // 2.5 s on Node, 9 s on Bun (the first finding)
+    '40,000 accents then 40,000 lower marks': [
+      NORMALIZE,
+      { s: ACUTE.repeat(40_000) + BELOW.repeat(40_000) },
+      tooLong,
+    ],
+    // 4 to 5 s for 943 fuel (review 1, B2)
+    'the cubic compare: 1,370 accents and 1,370 U+0F71 against 1,370 U+0F71': [
+      COMPARE,
+      {
+        s: 'a' + ACUTE.repeat(1370) + TIBETAN_AA.repeat(1370),
+        o: 'A' + TIBETAN_AA.repeat(1370),
+      },
+      tooLong,
+    ],
+    // 300 MB that no budget saw (review 1, M1)
+    'two strings of 400,000 U+FDFA': [
+      COMPARE,
+      { s: LIGATURE.repeat(400_000), o: LIGATURE.repeat(400_000) + 'x' },
+      tooLong,
+    ],
+    'inside the length, a run of 31 marks to compare': [
+      COMPARE,
+      { s: 'a' + TIBETAN_AA.repeat(31), o: 'b' },
+      `more than ${RUN_MAX} combining marks in a row`,
+    ],
+  }
+  for (const [name, [ast, args, says]] of Object.entries(MEASURED))
+    it(name, async () => {
+      await new AgentVM().run(ast, { s: 'warm', o: 'warm' })
+      const t = performance.now()
+      // default fuel, and the timeout the reviews used
+      const r = await new AgentVM().run(ast, args, { timeoutMs: 100 })
+      const ms = performance.now() - t
+      expect(r.error?.message).toContain(says)
+      expect({ name, ms, prompt: ms < 250 }).toMatchObject({ prompt: true })
+    })
 
   it('at the length limit, the library holds a few megabytes at most', () => {
-    const s = '\uFDFA'.repeat(sm.LOCALE_COMPARE_MAX)
-    const o = '\uFDFA'.repeat(sm.LOCALE_COMPARE_MAX - 1) + 'x'
+    const s = fill(LIGATURE)
+    const o = fill(LIGATURE, CAP - 1) + 'x'
     sm.localeCompare(s, o, free) // warm: the library's tables
+    sm.normalize(s, 'NFKD', free)
     const before = process.memoryUsage().rss
     let peak = before
     for (let i = 0; i < 50; i++) {
       sm.localeCompare(s, o, free)
+      sm.normalize(s, 'NFKD', free)
       peak = Math.max(peak, process.memoryUsage().rss)
     }
     expect(peak - before).toBeLessThan(32 * 1024 * 1024)
@@ -652,16 +923,43 @@ describe('what the review measured is refused, at once', () => {
 })
 
 describe('a call that cannot be paid for does not run', () => {
-  for (const [name, [first, second, step, n]] of Object.entries(CASES))
-    it(`${name}: out of fuel, at once`, async () => {
-      const ast = transpile(program(first, second, step, 100_000)).ast
+  for (const [name, [s, o, step, units]] of Object.entries(CASES)) {
+    const fuelPerCall = units * FUEL_PER_UNIT
+    // only the calls that cost real fuel can be starved of it
+    if (fuelPerCall < 5) continue
+    it(`${name}: out of fuel before the library sees the text`, async () => {
+      const ast = transpile(program(step, 100_000)).ast
+      const method = step.includes('normalize') ? 'normalize' : 'localeCompare'
       const t = performance.now()
-      const r = await new AgentVM().run(
-        ast,
-        { n },
-        { fuel: 50, maxHeapBytes: 512 * 1024 * 1024, timeoutMs: 120_000 }
+      const seen = await longestSeenByAsync(method, () =>
+        new AgentVM().run(
+          ast,
+          { s, o },
+          // less than one call costs, more than the arguments cost to bring in
+          { fuel: fuelPerCall * 0.6 + 2, timeoutMs: 120_000 }
+        )
       )
-      expect(r.error?.message).toBe('Out of Fuel')
+      expect(seen.result.error?.message).toBe('Out of Fuel')
+      expect(seen.longest).toBe(0)
       expect(performance.now() - t).toBeLessThan(5_000)
     })
+  }
 })
+
+async function longestSeenByAsync<T>(
+  method: 'normalize' | 'localeCompare',
+  f: () => Promise<T>
+): Promise<{ result: T; longest: number }> {
+  const proto = String.prototype as any
+  const original = proto[method]
+  let longest = 0
+  proto[method] = function (this: string, ...args: unknown[]) {
+    longest = Math.max(longest, String(this).length)
+    return original.apply(this, args)
+  }
+  try {
+    return { result: await f(), longest }
+  } finally {
+    proto[method] = original
+  }
+}

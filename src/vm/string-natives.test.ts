@@ -26,17 +26,31 @@
  * it mentions, at two sizes: a pattern that slows faster than its input fails, whatever the
  * reason beside it says.
  *
+ * And then the re-review found a third, where neither list looks (R2-B2, R2-M1): with the
+ * pattern gone, the URL PARSER itself was the slow thing. `new URL` runs a hostname through
+ * IDNA, which is quadratic in a hostname of combining marks or of distinct CJK characters: 3 s
+ * for 30 fuel, still with nothing configured. A String method and a regex literal are two
+ * ways the VM hands text to the host; a host FUNCTION or CONSTRUCTOR is the third. So those
+ * are enumerated too: every call or `new` of something the host declares (the engine's
+ * library, the DOM, Node, a dependency) that is given an argument the checker cannot prove is
+ * not a string. Each NAME is classified (it does not read text, with why; or its sites are
+ * listed), and each listed SITE has its reason. A new `new URL` fails by name.
+ *
  * What it cannot see: a method reached through an alias or `.call`, a scan a library does
- * internally, a RegExp built at run time (`regex-doors.test.ts` holds that there are none), and
- * code outside these two directories. `startsWith` and `endsWith` are not listed: they read at
- * most the length of their argument, once.
+ * internally, a RegExp built at run time (`regex-doors.test.ts` holds that there are none), a
+ * host function handed to a guest as a VALUE (those are the method table: `hostile-pace.test.ts`
+ * calls every one on hostile text), a method of a host OBJECT that is not a string
+ * (`headers.get(name)`), and code outside these two directories. `startsWith` and `endsWith`
+ * are not listed: they read at most the length of their argument, once.
  */
-import { describe, it, expect } from 'bun:test'
+import { describe, it, expect, beforeAll } from 'bun:test'
 import ts from 'typescript'
 import { transpile } from '../lang/index'
 import { AgentVM } from './vm'
-import { isBlockedUrl } from './runtime'
+import { isBlockedUrl, URL_MAX, DATE_TEXT_MAX, urlParseSteps } from './runtime'
+import { REGEX_FUEL_PER_STEP } from './regex'
 import {
+  existsSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -89,15 +103,15 @@ const ALLOWED: Record<string, { n: number; why: string }> = {
   },
   'src/vm/string-methods.ts › normalize › normalize › s': {
     n: 1,
-    why: 'THE bounded normalize: boundedMarks has refused a run of more than MARK_RUN_MAX marks and charged the rest (string-reorder.test.ts times every mark)',
+    why: 'THE bounded normalize: text of at most UNICODE_TEXT_MAX characters, charged the square of its length first; ASCII never gets here (string-reorder.test.ts times every code point at the limit)',
+  },
+  "src/vm/string-methods.ts › normalize › normalize › ''": {
+    n: 1,
+    why: 'the EMPTY string, normalized so that the engine itself judges the form argument (its own RangeError)',
   },
   'src/vm/string-methods.ts › localeCompare › localeCompare › s': {
-    n: 1,
-    why: 'THE bounded compare: both strings are at most LOCALE_COMPARE_MAX characters and hold no run over MARK_RUN_MAX, charged first',
-  },
-  'src/vm/string-methods.ts › boundedMarks › matchAll › s': {
-    n: 1,
-    why: 'the mark scan itself: one character class with a bounded count, so each character is read a bounded number of times; charged a flat rate per character first',
+    n: 2,
+    why: 'THE bounded compare, on its plain path and its other: both strings are at most UNICODE_TEXT_MAX characters and hold no run over MARK_RUN_MAX marks, charged first',
   },
   'src/vm/string-methods.ts › close › indexOf › repl': {
     n: 1,
@@ -256,11 +270,14 @@ const REGEXES: Record<string, { n: number; why: string }> = {
     n: 1,
     why: "a guest's flags: one class, anchored at both ends, so one pass and one failure",
   },
-  'src/vm/string-methods.ts › NONSTARTER_RUN › /[\\p{M}\\uFF9E\\uFF9F]{4,31}/gu':
-    {
-      n: 1,
-      why: "the mark scan over a guest's string: one class with a bounded count, so a character is read at most a fixed number of times; charged per character before it runs",
-    },
+  'src/vm/string-methods.ts › NONSTARTER_RUN › /[\\p{M}\\uFF9E\\uFF9F]{31}/u': {
+    n: 1,
+    why: 'the mark-run check, on a string of at most UNICODE_TEXT_MAX characters: one class with a fixed count, so a character is read at most 31 times; charged per character before it runs',
+  },
+  'src/vm/string-methods.ts › NON_ASCII › /[\\u0080-\\uffff]/': {
+    n: 1,
+    why: "is a guest's string all ASCII: ONE class and nothing else, so one pass that stops at the first character outside it; charged per character before it runs",
+  },
   'src/vm/runtime.ts › membraneValueFrom › /capability return/g': {
     n: 1,
     why: HOST_TEXT,
@@ -328,6 +345,253 @@ const REGEXES: Record<string, { n: number; why: string }> = {
   },
 }
 
+// ---------------------------------------------------------------- host functions
+
+/** The marker for a name whose every site is listed in HOST_SITES. */
+const BY_SITE = 'BY SITE'
+const NO_TEXT =
+  'looks at what kind of value it was given, or at a number; it reads no text'
+const KEEPS =
+  'keeps the message it is given and reads none of it (the text is the VM own, with guest values quoted and capped)'
+const ONE_KEY =
+  'one property looked up or defined by its key: the key is hashed once, and a name a guest uses as a key is capped (native-collections.test.ts)'
+const OWN_PROPERTIES =
+  "walks a value's own properties, linear in their number; given a string it would list its characters, never parse them"
+const DIAGNOSTIC =
+  "the host's own diagnostics: text of ours, written to the host's console"
+
+/**
+ * Every host function or constructor the VM calls with something that may be a string:
+ * why it does not READ that text, or `BY_SITE` (each call is then listed below).
+ */
+const HOST_NAMES: Record<string, string> = {
+  'new Error': KEEPS,
+  'new TypeError': KEEPS,
+  'new DOMException': KEEPS,
+  'new Event': 'names an event type with a literal of ours',
+  'Array.isArray': NO_TEXT,
+  'ArrayBuffer.isView': NO_TEXT,
+  'Number.isInteger': NO_TEXT,
+  'Number.isSafeInteger': NO_TEXT,
+  'Math.max': NO_TEXT,
+  clearTimeout: NO_TEXT,
+  'String.fromCharCode': NO_TEXT,
+  'String.fromCodePoint': NO_TEXT,
+  'Object.getPrototypeOf': NO_TEXT,
+  'Object.freeze': NO_TEXT,
+  'Object.getOwnPropertyDescriptor': ONE_KEY,
+  'Object.prototype.hasOwnProperty.call': ONE_KEY,
+  'Object.hasOwn': ONE_KEY,
+  'Object.defineProperty': ONE_KEY,
+  'Object.keys': OWN_PROPERTIES,
+  'Object.entries': OWN_PROPERTIES,
+  'Object.values': OWN_PROPERTIES,
+  'Object.assign': OWN_PROPERTIES,
+  'Object.fromEntries': OWN_PROPERTIES,
+  'Array.from':
+    "copies an iterable's items, linear in their number; the method table bounds and charges it",
+  'Array.of': 'makes an array of its arguments',
+  'new Set':
+    "the letters of a pattern's flags, already matched against a class",
+  String:
+    'a string comes back as it is; any other value is an implicit conversion, which implicit-conversions.test.ts lists site by site',
+  Symbol: 'a description of ours, kept',
+  'Promise.reject': 'carries a value; reads nothing',
+  isBuilder: "tosijs-schema's brand check on a value: one property read",
+  'console.log': DIAGNOSTIC,
+  'console.warn': DIAGNOSTIC,
+  'console.error': DIAGNOSTIC,
+  'process.stdout.write': DIAGNOSTIC,
+  // --- these read, parse or send text: every call is listed
+  'new URL': BY_SITE,
+  'new globalThis.Date': BY_SITE,
+  'JSON.parse': BY_SITE,
+  'JSON.stringify': BY_SITE,
+  Number: BY_SITE,
+  parseInt: BY_SITE,
+  btoa: BY_SITE,
+  fetch: BY_SITE,
+  'globalThis.fetch': BY_SITE,
+  'crypto.subtle.digest': BY_SITE,
+  structuredClone: BY_SITE,
+  validate: BY_SITE,
+  schemaFilter: BY_SITE,
+  'document.querySelector': BY_SITE,
+  'document.querySelectorAll': BY_SITE,
+  'localStorage.getItem': BY_SITE,
+  'localStorage.setItem': BY_SITE,
+  'window.localStorage.getItem': BY_SITE,
+  'window.localStorage.setItem': BY_SITE,
+}
+
+const FEW_DIGITS =
+  'a few digits a bounded pattern has already matched, read as a number'
+const SCHEMA_CHECK =
+  "tosijs-schema checking a value against an ADMITTED schema: the admitted dialect has no `pattern` and no `uri` format (guest-schema.test.ts, io-atom-schema.test.ts), so no host regex or parser sees a guest's string, and the walk is charged (chargeValidation, schema-whole.test.ts)"
+const HOST_GRANT =
+  'createBrowserCapabilities builds DOM and storage capabilities for a HOST that chooses to grant them; a guest reaches them only through that grant, and what a selector costs is in the page the host gave it'
+const MODEL_SERVER =
+  "the host's own model server: a URL the host configured, or a response body from it"
+const HOST_CACHE = "the batteries' own model-audit cache, written by this code"
+
+/** `file › fn › name` → how many such calls, and why no guest makes it slow. */
+const HOST_SITES: Record<string, { n: number; why: string }> = {
+  // --- URLs: the parser is quadratic in a hostile hostname, so its input is bounded
+  'src/vm/runtime.ts › admitFetchUrl › new URL': {
+    n: 1,
+    why: "THE parse of a guest's URL: at most URL_MAX characters, refused before the parser otherwise, and charged the square of its length first (urlParseSteps)",
+  },
+  'src/vm/runtime.ts › isHostlessRelative › new URL': {
+    n: 2,
+    why: "a guest's relative URL against a base, and that constant base alone: at most URL_MAX characters, each parse charged by admitFetchUrl before this runs",
+  },
+  'src/vm/runtime.ts › isBlockedUrl › new URL': {
+    n: 1,
+    why: "the exported check, for a host's own use: at most URL_MAX characters reach the parser (the VM judges the URL it already parsed, blockedDestination)",
+  },
+  'src/vm/runtime.ts › depthHeaderFor › new URL': {
+    n: 1,
+    why: 'the ADMITTED url, in a browser only: what admitFetchUrl returned, already normalized by the one charged parse (re-parsing that is linear) or a plain relative path',
+  },
+  'src/vm/runtime.ts › fetch › new URL': {
+    n: 1,
+    why: "a redirect's Location, which a guest's server can write: at most URL_MAX characters, charged like the guest's own URL; longer, it is returned unparsed",
+  },
+  'src/vm/runtime.ts › res › globalThis.fetch': {
+    n: 1,
+    why: 'the admitted URL handed to the engine fetch: the normalized form of at most URL_MAX characters',
+  },
+  // --- dates
+  'src/vm/runtime.ts › timestampOf › new globalThis.Date': {
+    n: 1,
+    why: "a guest's date text: at most DATE_TEXT_MAX characters reach the engine's date parser; longer text is not a date",
+  },
+  // --- JSON
+  'src/vm/runtime.ts › builtins › JSON.parse': {
+    n: 1,
+    why: "THE guest's JSON.parse: one pass over the text, charged by the method table for its length before the call (hostile-pace.test.ts holds its pace on nested, flat and malformed text)",
+  },
+  'src/vm/runtime.ts › builtins › JSON.stringify': {
+    n: 1,
+    why: "THE guest's JSON.stringify: what it writes is measured and charged by the method table before the call (JsonMeasure)",
+  },
+  'src/vm/runtime.ts › jsonOf › JSON.stringify': {
+    n: 1,
+    why: 'a request body leaving the VM: measured and charged at the egress door before it is written',
+  },
+  'src/vm/runtime.ts › unshareString › JSON.stringify': {
+    n: 1,
+    why: 'one string through a JSON round trip, to copy it: linear, and charged as the allocation it is (derived-strings.test.ts)',
+  },
+  'src/vm/runtime.ts › unshareString › JSON.parse': {
+    n: 1,
+    why: 'the other half of that round trip',
+  },
+  'src/vm/runtime.ts › fetch › JSON.parse': {
+    n: 1,
+    why: 'a response body of at most membraneMaxBytes: one linear pass, and what it builds crosses the membrane and is billed there',
+  },
+  'src/vm/runtime.ts › storeProcedure › JSON.stringify': {
+    n: 1,
+    why: 'forty characters of a token, quoted into an error',
+  },
+  'src/vm/admission.ts › describe › JSON.stringify': {
+    n: 1,
+    why: "a HOST's run option that was refused, quoted into the error the host reads",
+  },
+  'src/vm/ast-version.ts › describeRaw › JSON.stringify': {
+    n: 1,
+    why: "an AST's version field that was refused, quoted into the error: linear in a value AST admission has measured",
+  },
+  // --- numbers
+  'src/vm/regex.ts › parseQuantifier › Number': {
+    n: 2,
+    why: "the digits of a `{m,n}` in a guest's pattern: linear in them, and compileRegex charged for the pattern's length",
+  },
+  'src/vm/regex.ts › charEscape › parseInt': { n: 4, why: FEW_DIGITS },
+  'src/vm/regex.ts › unit › parseInt': { n: 1, why: FEW_DIGITS },
+  'src/vm/regex.ts › ds › parseInt': {
+    n: 1,
+    why: 'one entry of the generated case-fold table, a constant of ours',
+  },
+  'src/vm/string-methods.ts › nn › Number': { n: 1, why: FEW_DIGITS },
+  'src/vm/string-methods.ts › parseReplacement › Number': {
+    n: 3,
+    why: FEW_DIGITS,
+  },
+  'src/vm/runtime.ts › asIndex › Number': {
+    n: 1,
+    why: 'a key of a value crossing the membrane, read as an array index: linear in the key, which the walk has counted',
+  },
+  'src/vm/runtime.ts › n › Number': {
+    n: 1,
+    why: 'the same key, in isArrayIndex',
+  },
+  'src/vm/runtime.ts › out › parseInt': {
+    n: 1,
+    why: 'one group of an IPv6 literal from a parsed URL: at most four hex digits',
+  },
+  'src/vm/runtime.ts › declared › Number': {
+    n: 1,
+    why: "a response's content-length header: the world's text, bounded by the HTTP client's header limit, read as a number",
+  },
+  // --- bytes
+  'src/vm/runtime.ts › fetch › btoa': {
+    n: 1,
+    why: 'a response body of at most membraneMaxBytes, written as base64: linear',
+  },
+  'src/vm/runtime.ts › hashBuffer › crypto.subtle.digest': {
+    n: 1,
+    why: 'a hash of bytes the atom was charged for: linear, and off the thread',
+  },
+  // --- schemas
+  'src/vm/runtime.ts › GUEST_SCHEMA › structuredClone': {
+    n: 1,
+    why: "a schema constant of tosijs-schema's, copied once at load",
+  },
+  'src/vm/runtime.ts › admittedSchema › structuredClone': {
+    n: 1,
+    why: 'a guest schema after admission, which bounds its size and its depth',
+  },
+  'src/vm/runtime.ts › vmSchemaMethod › validate': { n: 1, why: SCHEMA_CHECK },
+  'src/vm/runtime.ts › ingressValue › validate': { n: 1, why: SCHEMA_CHECK },
+  'src/vm/runtime.ts › egressInput › validate': { n: 1, why: SCHEMA_CHECK },
+  'src/vm/runtime.ts › exec › validate': { n: 1, why: SCHEMA_CHECK },
+  'src/vm/runtime.ts › holdToContract › validate': { n: 1, why: SCHEMA_CHECK },
+  'src/vm/runtime.ts › result › schemaFilter': { n: 1, why: SCHEMA_CHECK },
+  'src/vm/runtime.ts › filterResult › schemaFilter': {
+    n: 1,
+    why: SCHEMA_CHECK,
+  },
+  'src/vm/vm.ts › run › validate': { n: 2, why: SCHEMA_CHECK },
+  // --- capabilities a host builds
+  'src/vm/atoms/browser.ts › createBrowserCapabilities › document.querySelector':
+    { n: 1, why: HOST_GRANT },
+  'src/vm/atoms/browser.ts › createBrowserCapabilities › document.querySelectorAll':
+    { n: 1, why: HOST_GRANT },
+  'src/vm/atoms/browser.ts › createBrowserCapabilities › localStorage.getItem':
+    { n: 1, why: HOST_GRANT },
+  'src/vm/atoms/browser.ts › createBrowserCapabilities › localStorage.setItem':
+    { n: 1, why: HOST_GRANT },
+  // --- the batteries' model server and cache
+  'src/batteries/llm.ts › j › JSON.parse': { n: 1, why: MODEL_SERVER },
+  'src/batteries/llm.ts › response › fetch': { n: 2, why: MODEL_SERVER },
+  'src/batteries/audit.ts › res › fetch': { n: 2, why: MODEL_SERVER },
+  'src/batteries/audit.ts › checkStructured › JSON.parse': {
+    n: 1,
+    why: MODEL_SERVER,
+  },
+  'src/batteries/audit.ts › data › JSON.parse': { n: 2, why: HOST_CACHE },
+  'src/batteries/audit.ts › cached › window.localStorage.getItem': {
+    n: 1,
+    why: HOST_CACHE,
+  },
+  'src/batteries/audit.ts › writeCache › window.localStorage.setItem': {
+    n: 1,
+    why: HOST_CACHE,
+  },
+}
+
 function enclosingName(node: ts.Node): string {
   for (let p: ts.Node | undefined = node.parent; p; p = p.parent) {
     if (
@@ -344,8 +608,9 @@ function enclosingName(node: ts.Node): string {
   return '<module>'
 }
 
-/** Every such call in `files`, as `file › fn › method › receiver` → count. */
-export function scan(files: string[], root = ROOT): Record<string, number> {
+/** The files, type-checked once (the two scans below share it). */
+const TYPED = new Map<string, ReturnType<typeof typecheck>>()
+function typecheck(files: string[], root: string) {
   const cfgPath = ts.findConfigFile(ROOT, ts.sys.fileExists, 'tsconfig.json')!
   const cfg = ts.parseJsonConfigFileContent(
     ts.readConfigFile(cfgPath, ts.sys.readFile).config,
@@ -357,7 +622,7 @@ export function scan(files: string[], root = ROOT): Record<string, number> {
     cfg.options
   )
   const checker = program.getTypeChecker()
-  // a receiver that IS a string, or that the checker cannot rule out as one
+  // an expression that IS a string, or that the checker cannot rule out as one
   const STRINGY =
     ts.TypeFlags.StringLike |
     ts.TypeFlags.Any |
@@ -369,6 +634,82 @@ export function scan(files: string[], root = ROOT): Record<string, number> {
       ? t.types.some((u) => u.flags & STRINGY)
       : !!(t.flags & STRINGY)
   }
+  return { program, checker, maybeString }
+}
+function typed(files: string[], root: string) {
+  const key = root + '\n' + files.join('\n')
+  if (!TYPED.has(key)) TYPED.set(key, typecheck(files, root))
+  return TYPED.get(key)!
+}
+
+/**
+ * Every call or `new` of something the HOST declares (the engine's library, the DOM, Node, a
+ * dependency in node_modules), given at least one argument that may be a string. Not methods
+ * of a local value: the callee is a global, or a property path from one (`JSON.parse`).
+ * Returns the names found, and for each a count per `file › fn › name`.
+ */
+export function hostCalls(
+  files: string[],
+  root = ROOT
+): { names: Record<string, number>; sites: Record<string, number> } {
+  const { program, checker, maybeString } = typed(files, root)
+  const hostDeclared = (sym: ts.Symbol | undefined): boolean => {
+    if (!sym) return false
+    if (sym.flags & ts.SymbolFlags.Alias) sym = checker.getAliasedSymbol(sym)
+    const decls = sym.declarations ?? []
+    return (
+      decls.length > 0 &&
+      decls.every((d) => {
+        const sf = d.getSourceFile()
+        return (
+          program.isSourceFileDefaultLibrary(sf) ||
+          sf.fileName.includes('/node_modules/')
+        )
+      })
+    )
+  }
+  const rootOf = (e: ts.Expression): ts.Expression => {
+    while (ts.isPropertyAccessExpression(e)) e = e.expression
+    return e
+  }
+  const names: Record<string, number> = {}
+  const sites: Record<string, number> = {}
+  for (const f of files) {
+    const sf = program.getSourceFile(join(root, f))!
+    const visit = (n: ts.Node) => {
+      if (
+        (ts.isCallExpression(n) || ts.isNewExpression(n)) &&
+        n.arguments?.length
+      ) {
+        const callee = n.expression
+        const base = rootOf(callee)
+        if (
+          ts.isIdentifier(base) &&
+          (base.text === 'globalThis' ||
+            hostDeclared(checker.getSymbolAtLocation(base))) &&
+          (ts.isIdentifier(callee) ||
+            (ts.isPropertyAccessExpression(callee) &&
+              hostDeclared(checker.getSymbolAtLocation(callee.name)))) &&
+          n.arguments.some((a) => ts.isSpreadElement(a) || maybeString(a))
+        ) {
+          const name =
+            (ts.isNewExpression(n) ? 'new ' : '') +
+            callee.getText(sf).replace(/\s+/g, '')
+          names[name] = (names[name] ?? 0) + 1
+          const key = `${f} › ${enclosingName(n)} › ${name}`
+          sites[key] = (sites[key] ?? 0) + 1
+        }
+      }
+      ts.forEachChild(n, visit)
+    }
+    visit(sf)
+  }
+  return { names, sites }
+}
+
+/** Every such call in `files`, as `file › fn › method › receiver` → count. */
+export function scan(files: string[], root = ROOT): Record<string, number> {
+  const { program, maybeString } = typed(files, root)
   const out: Record<string, number> = {}
   for (const f of files) {
     const sf = program.getSourceFile(join(root, f))!
@@ -558,20 +899,132 @@ describe('every regex literal in the VM is linear on what it is given', () => {
   }, 120_000)
 })
 
+describe('no host function is handed a guest string without a bound', () => {
+  const found = hostCalls(FILES)
+
+  it('the scan sees the calls (apparatus)', () => {
+    // the parse every httpFetch makes, and the guest's own JSON.parse
+    expect(found.sites['src/vm/runtime.ts › admitFetchUrl › new URL']).toBe(1)
+    expect(found.sites['src/vm/runtime.ts › builtins › JSON.parse']).toBe(1)
+    expect(Object.keys(found.names).length).toBeGreaterThan(30)
+  })
+
+  it('it tells a host function from a local one, and a string from a number (apparatus)', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'host-calls-'))
+    try {
+      writeFileSync(
+        join(dir, 'probe.ts'),
+        [
+          'const mine = (s: string) => s',
+          'export const a = (s: string, n: number, u: any) => [',
+          '  new URL(s), new URL(u, "http://x/"), JSON.parse(s), parseFloat(s), encodeURIComponent(u),',
+          '  Math.max(n, 2), mine(s), s.trim(), new Date(n), new Date(s), globalThis.decodeURI(s),',
+          ']',
+        ].join('\n')
+      )
+      const got = hostCalls(['probe.ts'], dir).names
+      expect(got).toEqual({
+        'new URL': 2,
+        'JSON.parse': 1,
+        parseFloat: 1,
+        encodeURIComponent: 1,
+        'new Date': 1,
+        'globalThis.decodeURI': 1,
+      })
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('every name is classified', () => {
+    expect(
+      Object.keys(found.names).filter((name) => !(name in HOST_NAMES))
+    ).toEqual([])
+    expect(
+      Object.keys(HOST_NAMES).filter((name) => !(name in found.names))
+    ).toEqual([])
+  })
+
+  it('every call of a name that reads text is listed, at its count', () => {
+    const bySite = Object.entries(found.sites).filter(
+      ([k]) => HOST_NAMES[k.split(' › ')[2]] === BY_SITE
+    )
+    expect(bySite.length).toBeGreaterThan(30)
+    expect(
+      bySite
+        .filter(([k, n]) => HOST_SITES[k]?.n !== n)
+        .map(([k, n]) => `${k} (${n})`)
+    ).toEqual([])
+    expect(
+      Object.keys(HOST_SITES).filter((k) => !bySite.some(([s]) => s === k))
+    ).toEqual([])
+  })
+
+  it('every reason is a reason', () => {
+    for (const [k, why] of [
+      ...Object.entries(HOST_NAMES),
+      ...Object.entries(HOST_SITES).map(([k, v]) => [k, v.why] as const),
+    ])
+      expect([k, why === BY_SITE || why.length > 25]).toEqual([k, true])
+  })
+
+  it('every URL admission in the VM and the batteries is metered', () => {
+    // admitFetchUrl charges each parse through its fifth argument; a call without it parses free
+    const { program } = typed(FILES, ROOT)
+    const unmetered: string[] = []
+    let calls = 0
+    for (const f of FILES) {
+      const sf = program.getSourceFile(join(ROOT, f))!
+      const visit = (n: ts.Node) => {
+        if (
+          ts.isCallExpression(n) &&
+          ts.isIdentifier(n.expression) &&
+          n.expression.text === 'admitFetchUrl'
+        ) {
+          calls++
+          if (n.arguments.length < 5)
+            unmetered.push(`${f} › ${enclosingName(n)}`)
+        }
+        ts.forEachChild(n, visit)
+      }
+      visit(sf)
+    }
+    expect(calls).toBeGreaterThanOrEqual(2)
+    expect(unmetered).toEqual([])
+  })
+})
+
+// ---------------------------------------------------------------- what the lists found
+
+/** Runs `f` (awaited) and reports the longest string handed to the URL parser meanwhile. */
+async function longestParsed<T>(
+  f: () => T | Promise<T>
+): Promise<{ result: T; longest: number }> {
+  const Real = globalThis.URL
+  let longest = 0
+  globalThis.URL = new Proxy(Real, {
+    construct(target, args) {
+      longest = Math.max(longest, String(args[0]).length)
+      return new (target as any)(...args)
+    },
+  })
+  try {
+    return { result: await f(), longest }
+  } finally {
+    globalThis.URL = Real
+  }
+}
+
 describe('what the list found: a URL whose hostname is a run of dots', () => {
   const dotted = (n: number) => `http://a${'.'.repeat(n)}b/`
 
   it('the check is one pass over the hostname', () => {
-    const time = (n: number) => {
-      const url = dotted(n)
-      const t = performance.now()
-      expect(isBlockedUrl(url)).toBe(false)
-      return performance.now() - t
-    }
-    time(1_000)
-    // 2.3 s at 80,000 before, and 14 s here; milliseconds now. (Not a million: with the
-    // pattern back, that row alone ran for six minutes before it could fail.)
-    expect(time(200_000)).toBeLessThan(500)
+    // 2.3 s at 80,000 dots before the pattern went; the limit now ends it far sooner
+    const url = dotted(URL_MAX - 10)
+    expect(url.length).toBe(URL_MAX)
+    const t = performance.now()
+    expect(isBlockedUrl(url)).toBe(false)
+    expect(performance.now() - t).toBeLessThan(50)
   })
 
   it('and it still strips them: a trailing dot is the same host', () => {
@@ -587,20 +1040,284 @@ describe('what the list found: a URL whose hostname is a run of dots', () => {
     ] as const)
       expect([url, isBlockedUrl(url)]).toEqual([url, blocked])
   })
+})
 
-  it('through the VM with nothing configured: refused at once, whatever the hostname', async () => {
-    const ast = transpile(`function f({ n }) {
-  const url = 'http://a' + '.'.repeat(n) + 'b/'
-  const r = httpFetch({ url })
-  return { r }
-}`).ast
+const ch = (...codes: number[]) => String.fromCodePoint(...codes)
+/** A hostname of `n` UTF-16 units that the URL parser is slow on. */
+const HOSTILE_HOSTS: Record<string, (n: number) => string> = {
+  // re-review R2-B2: 3.4 s at 80,000 on Node for 54 fuel
+  'combining marks out of order': (n) =>
+    'a' + ch(0x301).repeat(n >> 1) + ch(0x316).repeat(n >> 1),
+  // 450 ms at 20,000 on Node; the worst there at the limit
+  'distinct CJK characters': (n) => {
+    let s = 'a'
+    for (let i = 0; i < n; i++) s += String.fromCharCode(0x4e00 + (i % 20000))
+    return s
+  },
+  // the worst on Bun at the limit
+  'Tibetan vowel signs after accents': (n) =>
+    'a' + ch(0x301).repeat(n >> 1) + ch(0xf81).repeat(n >> 1),
+  'a run of dots': (n) => 'a' + '.'.repeat(n) + 'b',
+  'marks joined by Hangul jamo': (n) =>
+    'a' + (ch(0x301) + ch(0x1161) + ch(0x316) + ch(0x11a8)).repeat(n >> 2),
+}
+const urlOf = (host: string) => `http://${host}.com/`
+/** The hostile host that makes a URL of exactly `total` characters (the path pads it). */
+const urlOfLength = (make: (n: number) => string, total: number) => {
+  let n = total
+  let url = urlOf(make(n))
+  while (url.length > total) url = urlOf(make(--n))
+  return url + 'x'.repeat(total - url.length)
+}
+
+describe('the URL limit', () => {
+  it(`a URL of ${URL_MAX} characters is parsed, and one more is refused before the parser`, async () => {
+    const ast = transpile(
+      `function f({ url }) { const r = httpFetch({ url }); return { r } }`
+    ).ast
+    const run = (url: string) =>
+      new AgentVM({}, { coreAtoms: 'all' }).run(ast, { url })
+    const at = 'https://example.com/' + 'p'.repeat(URL_MAX - 20)
+    expect(at.length).toBe(URL_MAX)
+    const taken = await longestParsed(() => run(at))
+    expect(taken.result.error?.message).toContain(
+      'no allowedFetchDomains configured'
+    )
+    expect(taken.longest).toBe(URL_MAX)
+    const over = await longestParsed(() => run(at + 'p'))
+    expect(over.result.error?.message).toBe(
+      `Blocked URL: a URL may be at most ${URL_MAX} characters (got ${
+        URL_MAX + 1
+      }); send large data in the request body`
+    )
+    expect(over.longest).toBe(0)
+  })
+
+  it('the exported check refuses an overlong URL without parsing it', async () => {
+    const seen = await longestParsed(() =>
+      isBlockedUrl('https://example.com/' + 'p'.repeat(URL_MAX))
+    )
+    expect([seen.result, seen.longest]).toEqual([true, 0])
+  })
+
+  it('the limits are the ones the docs and the changelog name', () => {
+    expect([URL_MAX, DATE_TEXT_MAX]).toEqual([2048, 256])
+  })
+
+  it('a URL is charged the square of its length', () => {
+    expect(urlParseSteps(100) * REGEX_FUEL_PER_STEP).toBeLessThan(0.5)
+    expect(urlParseSteps(URL_MAX) / urlParseSteps(URL_MAX / 2)).toBeGreaterThan(
+      3.9
+    )
+  })
+
+  it('a date is given to the engine only if it is short', async () => {
+    const ast = transpile(
+      `function f({ s }) { return { t: Date.parse(s).timestamp } }`
+    ).ast
+    const run = async (s: string) => {
+      const r = await new AgentVM().run(ast, { s })
+      return r.error ? r.error.message.slice(0, 12) : r.result?.t
+    }
+    const iso = '2024-01-02T03:04:05.000Z'
+    expect(await run(iso)).toBe(Date.parse(iso))
+    // past the limit the engine's parser is never asked: the text is simply not a date
+    const Real = globalThis.Date
+    let longest = 0
+    globalThis.Date = new Proxy(Real, {
+      construct(target, args) {
+        if (typeof args[0] === 'string')
+          longest = Math.max(longest, args[0].length)
+        return new (target as any)(...args)
+      },
+    })
+    try {
+      expect(await run(iso)).toBe(Real.parse(iso))
+      expect(longest).toBe(iso.length)
+      longest = 0
+      expect(await run(iso + ' '.repeat(DATE_TEXT_MAX))).toBe('Invalid date')
+      expect(longest).toBe(0)
+    } finally {
+      globalThis.Date = Real
+    }
+  })
+})
+
+// A guest's httpFetch K times, each refused: the URL is parsed (and paid for) every time.
+const fetchProgram = (k: number) => `function f({ url }) {
+  let refused = 0
+  let j = 0
+  while (j < ${k}) {
+    try { const r = httpFetch({ url }) } catch (e) { refused = refused + 1 }
+    j = j + 1
+  }
+  return { refused }
+}`
+const CEILING_US = 100
+const [K1, K2] = [5, 45]
+const FETCH_RUN = { fuel: 1e9, timeoutMs: 120_000 }
+
+function judgeFetch(name: string, r1: any, r2: any) {
+  expect([name, r1.error, r2.error]).toEqual([name, undefined, undefined])
+  const usPerFuel = ((r2.ms - r1.ms) * 1000) / (r2.fuel - r1.fuel)
+  expect({ name, usPerFuel, ok: usPerFuel < CEILING_US }).toMatchObject({
+    ok: true,
+  })
+}
+
+describe('what the list found: a URL whose hostname the PARSER is slow on (Bun)', () => {
+  for (const [name, make] of Object.entries(HOSTILE_HOSTS)) {
+    it(`${name}: far over the limit, refused at once with nothing configured`, async () => {
+      const ast = transpile(fetchProgram(1)).ast
+      const url = urlOf(make(80_000))
+      await new AgentVM({}, { coreAtoms: 'all' }).run(ast, { url: 'http://w/' })
+      const t = performance.now()
+      const seen = await longestParsed(() =>
+        // default fuel, and the timeout the review used
+        new AgentVM({}, { coreAtoms: 'all' }).run(
+          ast,
+          { url },
+          { timeoutMs: 100 }
+        )
+      )
+      const r = seen.result
+      const ms = performance.now() - t
+      expect([r.error?.message, r.result]).toEqual([undefined, { refused: 1 }])
+      expect(seen.longest).toBe(0)
+      expect({ name, ms, prompt: ms < 250 }).toMatchObject({ prompt: true })
+    })
+
+    for (const [where, capabilities] of [
+      ['with nothing configured', {}],
+      ['with a host fetch', { fetch: async () => ({ ok: true }) }],
+    ] as const)
+      it(`${name}: at the limit, paid for at the pace of fuel, ${where}`, async () => {
+        const url = urlOfLength(make, URL_MAX)
+        expect(url.length).toBe(URL_MAX)
+        const run = async (k: number) => {
+          const ast = transpile(fetchProgram(k)).ast
+          const t = performance.now()
+          const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
+            ast,
+            { url },
+            { ...FETCH_RUN, capabilities }
+          )
+          return {
+            ms: performance.now() - t,
+            fuel: r.fuelUsed,
+            error: r.error?.message,
+          }
+        }
+        await run(K1) // warm
+        judgeFetch(name, await run(K1), await run(K2))
+      })
+  }
+})
+
+describe('a URL that is not absolute is parsed three times, and pays three times', () => {
+  // With a host fetch a relative URL is allowed, if it names no host. Finding that out resolves
+  // it against two bases: `//host/x` puts a hostile hostname through the parser twice more.
+  const host = HOSTILE_HOSTS['Tibetan vowel signs after accents'](URL_MAX - 8)
+  const url = '//' + host + '/' + 'x'.repeat(URL_MAX - host.length - 3)
+  const run = async (k: number) => {
+    const ast = transpile(fetchProgram(k)).ast
     const t = performance.now()
     const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
       ast,
-      { n: 100_000 },
-      { timeoutMs: 100 }
+      { url },
+      { ...FETCH_RUN, capabilities: { fetch: async () => ({ ok: true }) } }
     )
-    expect(r.error?.message).toContain('Fetch blocked')
-    expect(performance.now() - t).toBeLessThan(1_000)
+    return {
+      ms: performance.now() - t,
+      fuel: r.fuelUsed,
+      error: r.error?.message,
+      result: r.result,
+    }
+  }
+
+  it('refused, at the pace of fuel, each parse charged', async () => {
+    expect(url.length).toBe(URL_MAX)
+    await run(K1)
+    const [r1, r2] = [await run(K1), await run(K2)]
+    expect(r2.result).toEqual({ refused: K2 })
+    judgeFetch('network-path reference', r1, r2)
+    const fuelPerCall = (r2.fuel - r1.fuel) / (K2 - K1)
+    const oneParse = urlParseSteps(URL_MAX) * REGEX_FUEL_PER_STEP
+    expect({ fuelPerCall, paid: fuelPerCall >= 3 * oneParse }).toMatchObject({
+      paid: true,
+    })
   })
+})
+
+describe('what the list found: a URL whose hostname the PARSER is slow on (Node, against dist/)', () => {
+  const dist = join(ROOT, 'dist', 'tjs-vm-ast.js')
+  const lang = join(ROOT, 'dist', 'tjs-lang.js')
+  let results: Record<string, any> = {}
+  let failure = ''
+  const cases = Object.fromEntries(
+    Object.entries(HOSTILE_HOSTS).map(([name, make]) => [
+      name,
+      { over: urlOf(make(80_000)), at: urlOfLength(make, URL_MAX) },
+    ])
+  )
+  beforeAll(async () => {
+    if (!existsSync(dist)) return
+    const script = `
+      const { transpile } = await import(${JSON.stringify(lang)})
+      const { AgentVM } = await import(${JSON.stringify(dist)})
+      const cases = ${JSON.stringify(cases)}
+      const program = ${JSON.stringify([
+        fetchProgram(1),
+        fetchProgram(K1),
+        fetchProgram(K2),
+      ])}
+      const vm = () => new AgentVM({}, { coreAtoms: 'all' })
+      const out = {}
+      for (const [name, c] of Object.entries(cases)) {
+        const timed = async (src, url, opts) => {
+          const ast = transpile(src).ast
+          const t = performance.now()
+          const r = await vm().run(ast, { url }, opts)
+          return { ms: performance.now() - t, fuel: r.fuelUsed, error: r.error?.message, result: r.result }
+        }
+        await timed(program[0], 'http://w/', {})
+        const over = await timed(program[0], c.over, { timeoutMs: 100 })
+        await timed(program[1], c.at, ${JSON.stringify(FETCH_RUN)})
+        out[name] = {
+          over,
+          r1: await timed(program[1], c.at, ${JSON.stringify(FETCH_RUN)}),
+          r2: await timed(program[2], c.at, ${JSON.stringify(FETCH_RUN)}),
+        }
+      }
+      console.log(JSON.stringify(out))
+    `
+    const proc = Bun.spawn(['node', '--input-type=module', '-e', script], {
+      cwd: ROOT,
+      stdout: 'pipe',
+      stderr: 'pipe',
+      timeout: 120_000,
+      killSignal: 'SIGKILL',
+    })
+    const out = await new Response(proc.stdout).text()
+    const err = await new Response(proc.stderr).text()
+    await proc.exited
+    const line = out.trim().split('\n').pop() ?? ''
+    if (line.startsWith('{')) results = JSON.parse(line)
+    else failure = err.slice(0, 800)
+  }, 180_000)
+  for (const name of Object.keys(HOSTILE_HOSTS))
+    it(name, () => {
+      if (!existsSync(dist)) {
+        // dist/ is built before the tests in CI; a skip there would read as a pass
+        expect(process.env.CI).toBeUndefined()
+        return
+      }
+      expect(failure).toBe('')
+      const { over, r1, r2 } = results[name]
+      expect([over.error, over.result]).toEqual([undefined, { refused: 1 }])
+      expect({ name, ms: over.ms, prompt: over.ms < 250 }).toMatchObject({
+        prompt: true,
+      })
+      judgeFetch(name, r1, r2)
+    })
 })

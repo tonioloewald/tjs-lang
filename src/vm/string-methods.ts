@@ -401,67 +401,108 @@ export function indexOf(
   return searcher(s, p, start, m)(start)
 }
 
-// ---------------------------------------------------------------- reordering
+// ---------------------------------------------------------------- the Unicode library
+
+/**
+ * `normalize` and `localeCompare` are the host's Unicode library (ICU, in both engines), and
+ * the VM does not know what that library costs.
+ *
+ * It tried to. It priced the two by length (0.14.5), then by the square of each run of
+ * combining marks (0.14.7's first attempt: collation is cubic where a mark starts a
+ * contraction), then stopped pricing and REFUSED long runs of marks instead (its second: the
+ * library also composes across characters that are not marks, a Hangul jamo or U+16D67, so
+ * text with no long run of marks was still quadratic). A formula and a character class are the
+ * same mistake: both are a guess about the insides of code the VM does not own.
+ *
+ * So no guess decides the cost any more. What bounds a call is the LENGTH of what it is
+ * given, and what is charged is the worst the engines do to ANY text of that length:
+ *
+ *   - neither method takes text longer than `UNICODE_TEXT_MAX` characters. At that length
+ *     the worst `normalize` call found is 4 ms on Bun and 1 ms on Node, and the worst
+ *     `localeCompare` 1 ms, over every code point the host has, in six arrangements each
+ *     (measured 2026-12-13; `string-reorder.test.ts` measures it again on every run);
+ *   - `normalize` is charged the SQUARE of the length, because quadratic is what the library
+ *     can do; `localeCompare` a flat rate per character, its worst;
+ *   - text that is entirely ASCII never reaches the library through `normalize`: every
+ *     normalization form leaves ASCII as it is, which is a fact about Unicode and not about a
+ *     library, so the VM answers it. That is the only thing content decides.
+ *
+ * `localeCompare` also still refuses a run of more than `MARK_RUN_MAX` combining marks. That
+ * is one more refusal (the cubic case sits there), never a lower price.
+ */
+export const UNICODE_TEXT_MAX = 1024
+
+/** TEMPORARY (round 3): the predicate guard's old name for the limit, until its rewrite merges. */
+export const LOCALE_COMPARE_MAX = UNICODE_TEXT_MAX
+
+/** The longest run of combining marks `localeCompare` takes: the stream-safe limit, UAX #15. */
+export const MARK_RUN_MAX = 30
 
 /**
  * Characters that are not combining marks themselves but turn into one under compatibility
- * normalization (the halfwidth voiced sound marks become U+3099 and U+309A), so they take part
- * in the same reordering. `string-reorder.test.ts` derives this set from the host and fails if
- * the host knows another.
+ * normalization (the halfwidth voiced sound marks become U+3099 and U+309A). Part of the
+ * class of marks `localeCompare`'s run limit counts; `string-reorder.test.ts` derives the set
+ * from the host and fails if the host knows another.
  */
 export const COMPAT_NONSTARTERS = '\uFF9E\uFF9F'
 
 /**
- * The longest run of combining marks `normalize` and `localeCompare` take: the Unicode
- * stream-safe limit (UAX #15). Real text stays far under it; decorated ("Zalgo") text does not.
+ * A run of marks one past the limit, at most: a run of a million is one short match and a
+ * refusal, never a million-character match.
  */
-export const MARK_RUN_MAX = 30
+const NONSTARTER_RUN = /[\p{M}\uFF9E\uFF9F]{31}/u
 
-/** The longest string `localeCompare` takes, either side. */
-export const LOCALE_COMPARE_MAX = 4096
+/** One pass, to the first character that is not ASCII (a UTF-16 unit of 0x80 or more). */
+const NON_ASCII = /[\u0080-\uffff]/
+const asciiOnly = (s: string): boolean => !NON_ASCII.test(s)
 
-/**
- * A run of four or more characters that normalization may have to reorder. It stops at one
- * past the limit, so a run of a million marks is one short match and a refusal, never a
- * million-character match.
- */
-const NONSTARTER_RUN = /[\p{M}\uFF9E\uFF9F]{4,31}/gu
+/** Units charged per character for looking at a string before the library sees it. */
+export const UNICODE_SCAN_UNITS_PER_CHAR = 8
 
 /**
- * Units charged per character before anything looks at the string: the scan below (up to 30 ns
- * a character on Node, for text that is all short runs), and whatever the library does with a
- * run shorter than the four the scan reports.
+ * Units charged per character SQUARED to normalize text that is not ASCII. The worst found at
+ * the limit is 3.9 ns per character squared on Bun and 1.1 on Node (the Tibetan vowel signs
+ * that decompose in two, after a run of accents); a unit is paid for at 10 ns, so this leaves
+ * a factor of two on the slower engine.
  */
-export const REORDER_UNITS_PER_CHAR = 8
+export const NORMALIZE_UNITS_PER_CHAR_SQUARED = 0.8
 
 /**
- * Units charged for each mark in a run of four or more, on top of the flat charge. Set from
- * the worst the engines do INSIDE the limit, measured over every mark the host knows and seven
- * arrangements of a full run (2026-12-13): `normalize` 116 ns a character on Bun and 42 on
- * Node (the Tibetan vowel signs that decompose in two), `localeCompare` 550 and 390 (U+0F71,
- * which also starts collation contractions; every other mark is under 115). A unit is paid for
- * at 10 ns, so these leave a factor of two.
+ * Units charged per character to compare text that is not ASCII. The worst found inside the
+ * limits is 467 ns a character on Bun and 370 on Node (U+0F71, which also starts collation
+ * contractions), linear in the length; a unit is paid for at 10 ns.
  */
-export const NORMALIZE_UNITS_PER_RUN_MARK = 30
-export const COLLATE_UNITS_PER_RUN_MARK = 120
+export const COLLATE_UNITS_PER_CHAR = 120
 
 /**
- * Refuse text the Unicode library cannot be trusted with, and pay for the rest, before it runs.
- *
- * The engines' library (ICU, in both) works on the stretch between two base characters, and
- * what it does to a stretch of L marks is not linear: normalization sorts it by insertion (L²),
- * and collation is cubic when the marks include one that starts a contraction. 80,000 marks
- * took 2.5 to 9 s to normalize; 2,740 holding U+0F71 took 4 to 5 s to compare, on default fuel.
- *
- * The VM priced those from a formula for the library's algorithm three times (0.14.5, 0.14.7's
- * first attempt, and the review of it) and the formula was wrong each time. So it no longer
- * tries. It BOUNDS THE INPUT instead: a run longer than `MARK_RUN_MAX` is refused. With every
- * stretch at most 31 characters, the work on one is bounded whatever its exponent, and the
- * whole string costs in proportion to its length: measured at 1 K to 64 K characters, the
- * worst case is the same nanoseconds per character. The charge is that measured worst case.
- * The run is whatever the HOST calls a mark, and `string-reorder.test.ts` times every one of
- * them, so a host whose library does worse says so.
+ * `s.normalize(form)`. ASCII is returned as it is, without the library; anything else is
+ * limited to `UNICODE_TEXT_MAX` characters and charged the square of its length before the
+ * library runs. NFKD expands one code point to as many as 18 (U+FDFA), which is what the
+ * allocation covers.
  */
+export function normalize(
+  s: string,
+  form: string | undefined,
+  m: Meters
+): string {
+  // an invalid form is the engine's own RangeError, whatever the text is
+  ''.normalize(form)
+  m.steps(s.length * SCAN_STEPS_PER_CHAR)
+  if (asciiOnly(s)) return s
+  if (s.length > UNICODE_TEXT_MAX)
+    throw new TypeError(
+      `normalize takes at most ${UNICODE_TEXT_MAX} characters of text that is not plain ASCII (got ${s.length})`
+    )
+  m.steps(
+    Math.ceil(
+      s.length * s.length * NORMALIZE_UNITS_PER_CHAR_SQUARED +
+        s.length * UNICODE_SCAN_UNITS_PER_CHAR
+    ) * SCAN_STEPS_PER_CHAR
+  )
+  m.alloc(18 * s.length * 2 + 64)
+  return s.normalize(form)
+}
+
 /** How many code points a short string holds (a surrogate pair is one). */
 function codePoints(text: string): number {
   let n = 0
@@ -474,44 +515,11 @@ function codePoints(text: string): number {
   return n
 }
 
-function boundedMarks(
-  s: string,
-  what: string,
-  unitsPerRunMark: number,
-  m: Meters
-): void {
-  m.steps(s.length * REORDER_UNITS_PER_CHAR * SCAN_STEPS_PER_CHAR)
-  let inRuns = 0
-  for (const run of s.matchAll(NONSTARTER_RUN)) {
-    const units = run[0].length
-    // The limit is in MARKS. One outside the basic plane (U+1D165) is two UTF-16 units, so
-    // the length alone refused sixteen of them as if they were thirty-two.
-    if (units > MARK_RUN_MAX && codePoints(run[0]) > MARK_RUN_MAX)
-      throw new TypeError(
-        `${what} refuses text with more than ${MARK_RUN_MAX} combining marks in a row (at index ${run.index})`
-      )
-    inRuns += units
-  }
-  if (inRuns) m.steps(inRuns * unitsPerRunMark * SCAN_STEPS_PER_CHAR)
-}
-
-/** `s.normalize(form)`, bounded and paid for first. NFKD expands one code point to as many
- * as 18 (U+FDFA), which is what the allocation covers. */
-export function normalize(
-  s: string,
-  form: string | undefined,
-  m: Meters
-): string {
-  boundedMarks(s, 'normalize', NORMALIZE_UNITS_PER_RUN_MARK, m)
-  m.alloc(18 * s.length * 2 + 64)
-  return s.normalize(form)
-}
-
 /**
- * `s.localeCompare(other)`: collation normalizes both strings as it goes, so both are bounded
- * and paid for. Each is also held to `LOCALE_COMPARE_MAX` characters: comparing allocates up
- * to 355 bytes a character inside the library, which no budget sees (two strings of 400,000
- * U+FDFA took 300 MB), and a length limit bounds that without a model of the library's buffers.
+ * `s.localeCompare(other)`. Each string is limited to `UNICODE_TEXT_MAX` characters (that also
+ * bounds what the library allocates as it compares, up to 355 bytes a character, which no
+ * budget sees: two strings of 400,000 U+FDFA took 300 MB), neither may hold a run of more
+ * than `MARK_RUN_MAX` marks, and the comparison is charged at its worst rate before it runs.
  */
 export function localeCompare(
   s: string,
@@ -523,12 +531,27 @@ export function localeCompare(
     [s, 'a string'],
     [other, 'an argument'],
   ] as const)
-    if (text.length > LOCALE_COMPARE_MAX)
+    if (text.length > UNICODE_TEXT_MAX)
       throw new TypeError(
-        `localeCompare refuses ${which} longer than ${LOCALE_COMPARE_MAX} characters (${text.length}); compare long strings with < and ===`
+        `localeCompare takes ${which} of at most ${UNICODE_TEXT_MAX} characters (got ${text.length}); compare long strings with < and ===`
       )
-  boundedMarks(s, 'localeCompare', COLLATE_UNITS_PER_RUN_MARK, m)
-  boundedMarks(other, 'localeCompare', COLLATE_UNITS_PER_RUN_MARK, m)
+  const length = s.length + other.length
+  m.steps(length * SCAN_STEPS_PER_CHAR)
+  if (asciiOnly(s) && asciiOnly(other)) {
+    // no marks and no long contractions: the library's plain path
+    m.steps(length * UNICODE_SCAN_UNITS_PER_CHAR * SCAN_STEPS_PER_CHAR)
+    return s.localeCompare(other)
+  }
+  for (const text of [s, other]) {
+    const run = NONSTARTER_RUN.exec(text)
+    // The limit is in MARKS. One outside the basic plane is two UTF-16 units, and the
+    // pattern counts code points, so a match is always one mark too many.
+    if (run && codePoints(run[0]) > MARK_RUN_MAX)
+      throw new TypeError(
+        `localeCompare refuses text with more than ${MARK_RUN_MAX} combining marks in a row (at index ${run.index})`
+      )
+  }
+  m.steps(length * COLLATE_UNITS_PER_CHAR * SCAN_STEPS_PER_CHAR)
   return s.localeCompare(other)
 }
 

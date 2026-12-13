@@ -45,8 +45,8 @@ describe('a scan is charged by its length', () => {
     // at its length limit (0.14.7: longer strings are refused, string-reorder.test.ts)
     [
       'localeCompare',
-      'const c = s.slice(0, 4096)\n  const v = c.localeCompare(c)',
-      2 * 4096 * 0.0001,
+      'const c = s.slice(0, 1024)\n  const v = c.localeCompare(c)',
+      2 * 1024 * 0.0001,
     ],
     ['array includes', 'const v = xs.includes(1)', N * 0.0001],
     ['array lastIndexOf', 'const v = xs.lastIndexOf(1)', N * 0.0001],

@@ -1981,9 +1981,60 @@ function isBlockedIPv6(host: string): boolean {
  * (`allowedDomains`) or a capability that resolves and checks the address it connects to.
  */
 export function isBlockedUrl(urlString: string): boolean {
+  // An overlong URL is refused before the parser sees it (see URL_MAX).
+  if (typeof urlString !== 'string' || urlString.length > URL_MAX) return true
+  let url: URL
   try {
-    const url = new URL(urlString)
+    url = new URL(urlString)
+  } catch {
+    return true
+  }
+  return blockedDestination(url)
+}
 
+/**
+ * The longest URL the VM hands to a URL parser.
+ *
+ * `new URL` is the host's code, and it is not linear: it runs the hostname through IDNA
+ * (mapping, Unicode normalization, Punycode), and a hostname of combining marks out of order,
+ * or of distinct CJK characters, takes time in the SQUARE of its length. 0.14.7's first fix
+ * removed a slow pattern of the VM's own from this path and left the parser: a hostname of
+ * 80,000 marks still took 3 s on 30 fuel, in a VM with no fetch configured at all (re-review
+ * R2-B2). What the parser costs is not the VM's to model, so its input is bounded instead:
+ * nothing longer than this reaches it, and each parse of a guest's string is charged the worst
+ * measured for its length (`urlParseSteps`). At the limit the worst parse found is 5.2 ms on
+ * Bun and 4.4 ms on Node, over every code point in the hostname in five arrangements and 30
+ * structural shapes (2026-12-13); `string-natives.test.ts` holds the rows.
+ */
+export const URL_MAX = 2048
+
+/**
+ * Units charged per character SQUARED for one parse of a guest's URL: the worst found is 1.25
+ * ns per character squared on Bun (Tibetan vowel signs after a run of accents) and 1.06 on
+ * Node (distinct CJK), and a unit is paid for at 10 ns.
+ */
+export const URL_PARSE_UNITS_PER_CHAR_SQUARED = 0.25
+
+/** What one parse of a guest's URL of this length is charged, in the regex meter's steps. */
+export function urlParseSteps(length: number): number {
+  return (
+    Math.ceil(length * length * URL_PARSE_UNITS_PER_CHAR_SQUARED + length * 8) *
+    stringMethods.SCAN_STEPS_PER_CHAR
+  )
+}
+
+/** Charges this run for parsing a guest's URL of a given length. */
+export function urlMeter(
+  ctx: RuntimeContext,
+  op: string
+): (length: number) => void {
+  const charge = regexFuel(ctx, op)
+  return (length) => charge(urlParseSteps(length))
+}
+
+/** `isBlockedUrl` for a URL already parsed (one parse per request: see URL_MAX). */
+function blockedDestination(url: URL): boolean {
+  try {
     // Block non-http(s) protocols
     if (url.protocol !== 'http:' && url.protocol !== 'https:') {
       return true
@@ -2743,6 +2794,13 @@ export const SET_METHODS: Record<
 })
 
 /**
+ * The longest text handed to the engine's date parser. An ISO or RFC 2822 date is under 40
+ * characters; the parser takes time in the length of what it is given (4 ns a character on
+ * Node, measured 2026-12-13), so it is given no more than a date needs. Longer text is not a date.
+ */
+export const DATE_TEXT_MAX = 256
+
+/**
  * THE meaning of "a date value", for every door that takes one: the `dateLike` admission, the
  * `Date()` factory, `Date.parse`, and `diff`/`isBefore`/`isAfter`. A number (ms), a string that
  * parses, a guest Date, or a plain object with a finite numeric `timestamp` — a Date after JSON, a
@@ -2753,7 +2811,10 @@ export const SET_METHODS: Record<
 function timestampOf(v: unknown): number {
   let t = NaN
   if (typeof v === 'number') t = v
-  else if (typeof v === 'string') t = new globalThis.Date(v).getTime()
+  // The engine's date parser is the host's code: it sees no more than a date is long
+  // (DATE_TEXT_MAX). Longer text is not a date, as any other text that does not parse.
+  else if (typeof v === 'string')
+    t = v.length > DATE_TEXT_MAX ? NaN : new globalThis.Date(v).getTime()
   else if (isGuestDate(v)) t = v.timestamp
   else if (isPlainObject(v)) {
     const d = Object.getOwnPropertyDescriptor(v, 'timestamp')
@@ -8849,9 +8910,8 @@ function fetchEnvironment(): { server: boolean; origin: string | undefined } {
  * Check if a URL's domain is in the allowlist.
  * Supports exact matches and wildcard subdomains (*.example.com)
  */
-function isDomainAllowed(urlString: string, allowedDomains: string[]): boolean {
+function isDomainAllowed(url: URL, allowedDomains: string[]): boolean {
   try {
-    const url = new URL(urlString)
     const host = url.hostname.toLowerCase()
     // `new URL` writes the scheme's default port as '' (Tonio, 2026-10-03): an entry admits only
     // the default port unless it names one ('api.example.com:8443'). Matching the hostname alone
@@ -9020,14 +9080,24 @@ export function admitFetchUrl(
   destinationRequired = true,
   // The host's explicit opt-in to loopback/private/link-local destinations (#3991). An
   // allowlist entry alone does not open the private network.
-  allowPrivateNetwork = false
+  allowPrivateNetwork = false,
+  // Charges the run for each parse of the RAW string (`urlMeter`): one for an absolute URL,
+  // two more for one that is not. Every call in the VM and the batteries passes it
+  // (`string-natives.test.ts` parses for that).
+  parsing?: (length: number) => void
 ): string {
+  // Before ANY parser: see URL_MAX. The URL is not echoed; it is what was too long.
+  if (url.length > URL_MAX)
+    throw new Error(
+      `Blocked URL: a URL may be at most ${URL_MAX} characters (got ${url.length}); send large data in the request body`
+    )
   // Returns the URL that was ADMITTED, and that is the URL the caller sends. Admission and
   // forwarding used to act on different strings: a relative URL was checked after resolving it
   // against a made-up base, then the RAW input went to the host fetch, which resolved
   // `/\\api.example.com/x` against its real origin (a same-origin read, or `file:`/`capacitor:` on
   // an app shell) — rc.2 cumulative review 2. One string, decided once.
   let parsed: URL
+  parsing?.(url.length)
   try {
     parsed = new URL(url)
   } catch (e) {
@@ -9041,6 +9111,9 @@ export function admitFetchUrl(
     // its backslash and control-character forms) names a host but borrows the page's SCHEME,
     // which may be `file:` or an app shell's: refused on every path ("the shape is admitted
     // always"; cumulative reviews 3 and 4).
+    // resolved against two bases: two more parses of the same string
+    parsing?.(url.length)
+    parsing?.(url.length)
     if (!isHostlessRelative(url))
       throw new Error(
         `Fetch blocked: '${quoted(
@@ -9062,7 +9135,7 @@ export function admitFetchUrl(
       `Blocked URL: only http: or https: URLs may be fetched (got ${parsed.protocol})`
     )
   if (allowedDomains) {
-    if (!isDomainAllowed(parsed.href, allowedDomains))
+    if (!isDomainAllowed(parsed, allowedDomains))
       throw new Error(
         `Fetch blocked: domain not in allowlist. Allowed: ${allowedDomains.join(
           ', '
@@ -9071,7 +9144,7 @@ export function admitFetchUrl(
     // An allowlist was the WHOLE policy, so naming a loopback or private address (a typo, a
     // config copied from a dev setup) opened the internal network (#3991). That takes its own
     // opt-in now, on every path an allowlist governs.
-    if (!allowPrivateNetwork && isBlockedUrl(parsed.href))
+    if (!allowPrivateNetwork && blockedDestination(parsed))
       throw new Error(
         `Fetch blocked: '${quoted(
           parsed.host
@@ -9086,7 +9159,7 @@ export function admitFetchUrl(
   if (!destinationRequired) return parsed.href
   // No allowlist: nothing may be fetched. A private address gets the more specific message. (A
   // "localhost only" branch used to follow, unreachable: BLOCKED_HOSTS refuses localhost first.)
-  if (isBlockedUrl(parsed.href))
+  if (blockedDestination(parsed))
     throw new Error(
       `Blocked URL: private/internal addresses not allowed in default fetch`
     )
@@ -9196,7 +9269,8 @@ export const fetch = defineAtom(
       allowedDomains,
       !ctx.capabilities.fetch,
       // only a literal true: the host's deliberate choice, never a truthy accident
-      ctx.context?.allowPrivateNetwork === true
+      ctx.context?.allowPrivateNetwork === true,
+      urlMeter(ctx, 'httpFetch')
     )
     admitHeaders(headers as Record<string, string>, allowedHeaders)
     const verb = method === undefined ? undefined : String(method).toUpperCase()
@@ -9264,12 +9338,16 @@ export const fetch = defineAtom(
       ) {
         await res.body?.cancel().catch(() => undefined)
         let absolute: string | null = location
-        if (location !== null)
+        // A Location is a server's string, and a guest may own the server: the same limit and
+        // the same charge as its own URL. Past the limit it is returned as it came.
+        if (location !== null && location.length <= URL_MAX) {
+          urlMeter(ctx, 'httpFetch')(location.length)
           try {
             absolute = new URL(location, target).href
           } catch {
             absolute = location
           }
+        }
         return { redirect: true, status: res.status, location: absolute }
       }
 
