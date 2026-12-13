@@ -920,7 +920,12 @@ function typeToExample(
     }
 
     default:
-      return 'undefined'
+      // A type the converter cannot express (`readonly T[]`, `A & B`, `keyof T`, a conditional
+      // type). As a VALUE there is nothing to write but `undefined`. In an ANNOTATION that
+      // spelling means "must be undefined", so `(o: { xs: readonly string[] })` refused every
+      // call once TjsStrict validated: a type nobody can state is unchecked, which is `any`.
+      // (At the top of a parameter both spellings come out as a bare, unchecked name.)
+      return position === 'annotation' ? 'any' : 'undefined'
   }
 }
 

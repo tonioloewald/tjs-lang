@@ -257,6 +257,61 @@ function f({ map }: { map: ${type} }) { return map }`,
   })
 })
 
+describe('a member type the converter cannot express is unchecked, not "must be undefined" (TjsStrict)', () => {
+  // `readonly T[]`, `A & B`, `keyof T` and a conditional type have no TJS spelling. Inside an
+  // annotation they were written `undefined`, which refuses every value. That was already so
+  // for a NAMED parameter (`(o: { xs: readonly string[] })`), and keeping the TypeScript
+  // spelling for structured members (above) would have brought it to destructured ones.
+  const UNSAYABLE = [
+    'readonly string[]',
+    'string & { brand: 1 }',
+    'keyof Shape',
+    'Shape extends object ? string : number',
+  ]
+  for (const type of UNSAYABLE) {
+    it(`${type}: beside a structured member of a destructured parameter`, () => {
+      const f = load(
+        convert(
+          `interface Shape { a: number }
+function f({ xs, m }: { xs: number[]; m: ${type} }) { return m }`,
+          true
+        ),
+        'f'
+      )
+      for (const value of ['text', 7, ['a'], { any: 'thing' }])
+        expect(f({ xs: [1], m: value })).toBe(value)
+      // and the member beside it is still checked
+      expect(f({ xs: 'not an array', m: 'text' })?.name).toBe('MonadicError')
+    })
+
+    it(`${type}: inside a named parameter's object type`, () => {
+      const f = load(
+        convert(
+          `interface Shape { a: number }
+function f(o: { n: number; m: ${type} }) { return o.m }`,
+          true
+        ),
+        'f'
+      )
+      for (const value of ['text', 7, ['a']])
+        expect(f({ n: 1, m: value })).toBe(value)
+      expect(f({ n: 'x', m: 'text' })?.name).toBe('MonadicError')
+    })
+  }
+
+  it('a member that IS undefined still says so', () => {
+    const f = load(
+      convert(
+        `function f(o: { n: number; u: undefined }) { return o.n }`,
+        true
+      ),
+      'f'
+    )
+    expect(f({ n: 1, u: undefined })).toBe(1)
+    expect(f({ n: 1, u: 5 })?.name).toBe('MonadicError')
+  })
+})
+
 /**
  * A member with a default in the pattern already kept the TypeScript spelling (native syntax
  * has no room for a default beside an example), so these two rows HELD BEFORE the fix, unlike
