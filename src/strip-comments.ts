@@ -795,9 +795,62 @@ export const docScanWork = { steps: 0 }
 /** The last source scanned and its spans: one transpile asks several times for the same file. */
 let docSpanCache: { source: string; spans: Array<[number, number]> } | undefined
 
+/**
+ * For every offset `p`: what a scan for a doc comment's close finds, starting at `p` (just past
+ * an opener). Nested openers are matched with their own closes on the way.
+ *
+ *   - `end[p]`: the offset just past the `#/` that closes it, or 0 when the text runs out.
+ *   - `newlineFirst[p]`: 1 when a newline comes before the FIRST `#/` the scan meets (its own
+ *     or a nested one's). Without one, the text up to that `#/` is on the opener's line, which
+ *     is the single-line form JavaScript reads as a regex, and no doc comment.
+ *
+ * ONE pass, right to left, because the answer at `p` is the answer one token further on: at a
+ * `#/` the scan ends; at a `/#` it is whatever follows the nested comment's end; anywhere else
+ * it is the answer at `p + 1`. So every offset is computed once, whoever asks.
+ *
+ * It replaced a left-to-right scan memoized by where a scan STARTED (0.14.0-rc.10), which was
+ * linear only while every opener the lexer asked about had also been a nested opener of an
+ * earlier scan. In `#/#` it had not: the earlier scan read `#/` as a close and never saw the
+ * `/#` the lexer then asked about, so that scan started fresh and ran to the end of the text,
+ * once per line. `'a/# #/#\n'` repeated took 2.5s at 160KB, before any fuel on the AJS path
+ * (0.14.7 review). Remembering failed scans would not have been enough either: with one `#/`
+ * at the end of the file every one of those scans succeeds. Held to a plain
+ * find-blank-and-lex-again reference, and to counted work on both shapes, in
+ * doc-comment-scan.test.ts.
+ */
+function docCloses(source: string): {
+  end: Int32Array
+  newlineFirst: Uint8Array
+} {
+  const n = source.length
+  // Two past the end: a scan may start there (`/#` as the last two characters).
+  const end = new Int32Array(n + 2)
+  const newlineFirst = new Uint8Array(n + 2)
+  // A token is two characters, so the last offset one can start at is n - 2.
+  for (let p = n - 2; p >= 0; p--) {
+    docScanWork.steps++
+    const c = source.charCodeAt(p)
+    const next = source.charCodeAt(p + 1)
+    if (c === 35 /* # */ && next === 47 /* / */) {
+      end[p] = p + 2
+    } else if (c === 47 /* / */ && next === 35 /* # */) {
+      const nestedEnd = end[p + 2]
+      end[p] = nestedEnd === 0 ? 0 : end[nestedEnd]
+      newlineFirst[p] = newlineFirst[p + 2]
+    } else {
+      end[p] = end[p + 1]
+      newlineFirst[p] = c === 10 /* \n */ ? 1 : newlineFirst[p + 1]
+    }
+  }
+  return { end, newlineFirst }
+}
+
 export function findDocCommentSpans(source: string): Array<[number, number]> {
   if (docSpanCache?.source === source)
     return docSpanCache.spans.map(([start, end]) => [start, end])
+  // No `/#`, no opener. Most text a reader hands over is already blank (the compiler's own
+  // passes, and every file with no doc comment), and this is what makes asking again free.
+  if (!source.includes('/#')) return []
   // Scanned on RAW text, with only the OPENING position validated against the lexer.
   //
   // A doc comment is lexically outermost — it is a comment — so its CONTENT must not be
@@ -811,114 +864,24 @@ export function findDocCommentSpans(source: string): Array<[number, number]> {
   // must already know where the doc comment is, which is the thing being computed. So the
   // only lexing that happens here is on the OPENER: a `/#` that sits inside a string,
   // template, comment or regex is not an opener. And the lexer that answers that skips each
-  // doc comment as it is found (the callback at the end), so it never reads one as code.
+  // doc comment as it is found (the callback below), so it never reads one as code.
   //
-  // LINEAR (0.14.0-rc.10 review). It used to rescan from every opener: a failed one scanned
-  // toward EOF and the outer loop advanced by one, so `'/#'.repeat(k)` was quadratic, and
-  // pre-fuel on the AJS path. Now the scan that STARTS at a position is computed once:
-  // `match(p)` is what scanning from just after an opener finds, and a nested opener's scan is
-  // the same scan as its parent's from that point, so the parent reuses it rather than walking
-  // it again. Held to a plain find-blank-and-lex-again reference in doc-comment-scan.test.ts.
-  /** Scanning from `p` (just after an opener) to the close that ends it. */
-  type Match = { end: number; newline: boolean; earlyClose: boolean } | null
-  const memo = new Map<number, Match>()
-  const last = source.length - 1
-  const match = (start: number): Match => {
-    if (memo.has(start)) return memo.get(start)!
-    // An explicit stack: nesting depth is input-controlled.
-    type Frame = {
-      p: number
-      j: number
-      newline: boolean
-      closed: boolean
-      early: boolean
-    }
-    const stack: Frame[] = [
-      { p: start, j: start, newline: false, closed: false, early: false },
-    ]
-    let result: Match = null
-    let returning = false
-    while (stack.length) {
-      const f = stack[stack.length - 1]
-      if (returning) {
-        // A nested scan just finished: continue the parent after it.
-        returning = false
-        if (result === null) {
-          memo.set(f.p, null)
-          stack.pop()
-          returning = true
-          continue
-        }
-        // The FIRST close of the whole scan is the nested scan's first close, unless one was
-        // already seen; it was single-line if no newline came before it.
-        if (!f.closed) {
-          f.closed = true
-          f.early = !f.newline && result.earlyClose
-        }
-        f.newline = f.newline || result.newline
-        f.j = result.end
-      }
-      let pushed = false
-      while (f.j < last) {
-        docScanWork.steps++
-        const c = source[f.j]
-        if (c === '\n') f.newline = true
-        if (c === '/' && source[f.j + 1] === '#') {
-          const sub = f.j + 2
-          if (memo.has(sub)) {
-            result = memo.get(sub)!
-            returning = true
-            pushed = true
-            break
-          }
-          stack.push({
-            p: sub,
-            j: sub,
-            newline: false,
-            closed: false,
-            early: false,
-          })
-          pushed = true
-          break
-        }
-        if (c === '#' && source[f.j + 1] === '/') {
-          if (!f.closed) {
-            f.closed = true
-            f.early = !f.newline
-          }
-          result = { end: f.j + 2, newline: f.newline, earlyClose: f.early }
-          memo.set(f.p, result)
-          stack.pop()
-          returning = true
-          pushed = true
-          break
-        }
-        f.j++
-      }
-      if (!pushed) {
-        // EOF before the close: this scan, and every scan waiting on it, fails.
-        result = null
-        memo.set(f.p, null)
-        stack.pop()
-        returning = true
-      }
-    }
-    return memo.get(start)!
-  }
-
   // The lexer and this scan advance TOGETHER (#5190). Openers used to be validated against a
   // lex of the whole raw source, so the text of an EARLIER doc comment was lexed as code: one
   // apostrophe in its prose opened a string that ran to the next apostrophe in the file, and
   // every doc comment in between was "inside a literal" and left in place for the parser to
   // trip over. Now the lexer asks, at each `/#` it meets in code, whether a doc comment starts
-  // there, and skips it whole if so. One pass; `match` is still computed once per position.
+  // there, and skips it whole if so. One pass; where each scan ends is `docCloses`, computed
+  // once and only if the lexer asks.
+  let closes: ReturnType<typeof docCloses> | undefined
   const spans: Array<[number, number]> = []
   scanLiteralsUncached(source, (opener) => {
     docScanWork.steps++
-    const m = match(opener + 2)
-    if (m === null || !m.newline || m.earlyClose) return undefined
-    spans.push([opener, m.end])
-    return m.end
+    closes ??= docCloses(source)
+    const end = closes.end[opener + 2]
+    if (end === 0 || closes.newlineFirst[opener + 2] === 0) return undefined
+    spans.push([opener, end])
+    return end
   })
   docSpanCache = { source, spans }
   return spans.map(([start, end]) => [start, end])
