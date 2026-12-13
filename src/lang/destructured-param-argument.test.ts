@@ -229,9 +229,10 @@ function area({ w, h }: { w: number; h: number }): number { return w * h }`
 /**
  * The converter writes GOOD TJS where native syntax can say it (#3434):
  * `({ w, h }: { w: number; h?: string })` -> `({ w: 0.0, h: '' | undefined })`. Where it
- * cannot (a rename, a named type, a default in the pattern), it keeps the TypeScript
- * spelling, which the compiler checks. Either way, converted code under TjsStrict refuses a
- * bad argument; before, every one of these was unchecked.
+ * cannot (a rename, a named type, a default in the pattern, a member that is an object or
+ * an array), it keeps the TypeScript spelling, which the compiler checks. Either way,
+ * converted code under TjsStrict refuses a bad argument; before, every one of these was
+ * unchecked.
  */
 /**
  * An annotation is NEVER dropped (#5184). It rides from the parser to the emitter in a marker
@@ -418,7 +419,11 @@ describe('fromTS: destructured parameters', () => {
     {
       name: 'f',
       ts: 'function f({ xs, m }: { xs: number[]; m: { k: boolean } }): number { return xs.length }',
-      emits: `({ xs: [0.0], m: { k: false } })`,
+      // An object or array member: kept as TypeScript (0.14.7). It was written natively,
+      // `({ xs: [0.0], m: { k: false } })`, which a converted file reads as JavaScript reads
+      // it whenever it can: `{ m: {} }` is a pattern that binds nothing. See
+      // from-ts-destructured-members.test.ts.
+      emits: `({ xs, m }: { xs: [number], m: { k: boolean } })`,
       good: [{ xs: [1.5], m: { k: true } }],
       bad: [{ xs: ['a'], m: { k: true } }],
     },
