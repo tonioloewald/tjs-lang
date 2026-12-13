@@ -1818,14 +1818,6 @@ export function transpileToJS(
   // on the result is these as plain strings.
   const diagnostics: Diagnostic[] = []
 
-  // Strip single-line comments early — apostrophes in comments (e.g. "don't")
-  // confuse brace matching in test extraction and other transforms
-  source = stripLineComments(source)
-
-  // Extract source file annotation if present (from TS transpilation)
-  const sourceFileAnnotation = extractSourceFileAnnotation(source)
-  const effectiveFilename = sourceFileAnnotation || filename
-
   // Blank TJS doc comments BEFORE anything else reads the source.
   //
   // `preprocess` does this too, but it runs later — and `extractTests` below is earlier, so a
@@ -1834,12 +1826,26 @@ export function transpileToJS(
   // every scanner is hunting for; blanking it at the first point any pass touches the source
   // is what makes the other ~30 passes structurally unable to see into it.
   //
-  // Idempotent: blanked spans no longer contain `/#`, so `preprocess` doing it again is a
-  // no-op rather than a second edit.
+  // FIRST means first (0.14.7 review, M4). The line-comment strip below ran above this until
+  // then, on the raw text, where a doc comment's prose is code to the lexer: one apostrophe in
+  // it opened a string that ran to the next apostrophe in the file, so in
+  // `const url = 'https://x'` further down the `//` was outside every string and the rest of
+  // that line, closing quote included, was blanked ("Unterminated string constant"). A URL on
+  // the doc comment's own last line blanked its `#/` the same way.
+  //
+  // A blanked span holds no `/#`, so `preprocess` blanking again finds nothing left of it.
   // `dialect: 'js'` keeps plain-JS semantics, and in plain JS `/#…#/` is a regex. Blanking it
   // there would make legal JavaScript illegal — the subset invariant this syntax was
   // designed around (PRINCIPLES.md invariant 1).
   if (options.dialect !== 'js') source = blankDocComments(source)
+
+  // Strip single-line comments early — apostrophes in comments (e.g. "don't")
+  // confuse brace matching in test extraction and other transforms
+  source = stripLineComments(source)
+
+  // Extract source file annotation if present (from TS transpilation)
+  const sourceFileAnnotation = extractSourceFileAnnotation(source)
+  const effectiveFilename = sourceFileAnnotation || filename
 
   // Extract test/mock blocks before parsing (they're not valid JS)
   const { code: cleanSource, tests, mocks } = extractTests(source)

@@ -9,7 +9,7 @@
  * `.js` is never silently "improved" into different semantics.
  */
 
-import { maskLiteralsKeepComments } from '../strip-comments'
+import { blankDocComments, maskLiteralsKeepComments } from '../strip-comments'
 
 /** Source dialect understood by `tjs(src, { dialect })`. */
 export type Dialect = 'js' | 'tjs'
@@ -56,9 +56,17 @@ export function dialectForFilename(filename: string): Dialect {
  * means "this file has JavaScript semantics" (unless it also says `TjsStrict`). It is a COMMENT,
  * so the scan reads a view with string contents blanked and comments intact: a file that merely
  * MENTIONS the marker in a string is not converted (literal blindness). The parser uses this.
+ *
+ * Nor is a file that mentions it in a `/# … #/` doc comment, which is blanked first: the CLI
+ * and the Bun plugin ask this of a RAW file (`dialectForSource`), and read as code a doc
+ * comment did both kinds of harm. One that quoted the marker made a native file "converted";
+ * one apostrophe in one ABOVE the marker hid the marker in a string, and the converted file
+ * was compiled as native TJS (0.14.7 review, M4). A `.js` file is never asked.
  */
 export function hasConversionMarker(source: string): boolean {
-  return /\/\*\s*tjs\s*<-\s*\S+\s*\*\//.test(maskLiteralsKeepComments(source))
+  return /\/\*\s*tjs\s*<-\s*\S+\s*\*\//.test(
+    maskLiteralsKeepComments(blankDocComments(source))
+  )
 }
 
 /**

@@ -32,7 +32,11 @@
  */
 import * as acorn from 'acorn'
 import { parse as looseParse } from 'acorn-loose'
-import { commentRanges } from '../strip-comments'
+import {
+  blankDocComments,
+  commentRanges,
+  findDocCommentSpans,
+} from '../strip-comments'
 
 export interface SwitchToGivenResult {
   code: string
@@ -119,9 +123,16 @@ export function switchToGiven(source: string): SwitchToGivenResult {
   // which reads exactly like "there was nothing to convert". `acorn-loose` finds the switch
   // structure regardless, and every slice below comes from the real source, so an annotation
   // it misparses cannot corrupt what we emit.
+  //
+  // What it parses, and what comments are found in, is the text with `/# … #/` doc comments
+  // blank (offsets kept, so every node still indexes the real source). To acorn a doc comment
+  // is code: one backtick in it opened a template that ran to the end of the file, and nothing
+  // was converted, which again read as "nothing to convert"; a `switch` it QUOTED was found
+  // and rewritten inside the comment (0.14.7 review, M4).
+  const scanned = blankDocComments(source)
   let ast: acorn.Program
   try {
-    ast = looseParse(source, {
+    ast = looseParse(scanned, {
       ecmaVersion: 'latest',
       locations: true,
     }) as acorn.Program
@@ -130,7 +141,11 @@ export function switchToGiven(source: string): SwitchToGivenResult {
   }
 
   const edits: Array<{ start: number; end: number; text: string }> = []
-  const allComments = commentRanges(source)
+  // A doc comment between two arms is a comment between two arms: carried across with the rest.
+  const allComments = [
+    ...commentRanges(scanned),
+    ...findDocCommentSpans(source),
+  ].sort((a, b) => a[0] - b[0])
   let nested = 0
 
   const visit = (node: any): void => {

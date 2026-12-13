@@ -14,20 +14,32 @@
  * real one.
  *
  * Comments are found with `scanLiterals`, so `tjs-ignore` inside a string or a template is
- * text. Lines are the user's: diagnostics have already been located in the user's source.
+ * text. So is one inside a `/# … #/` doc comment, which exists to QUOTE syntax: the `#!` line
+ * and the doc comments are blanked HERE (offsets kept), where the text is read, so the three
+ * callers cannot read three texts. `tjs check` used to blank them itself and `tjs run` and
+ * `tjs emit` did not, so one apostrophe in a doc comment hid the `// tjs-ignore` below it from
+ * `run`, which then printed a warning `check` called suppressed (0.14.7 review, M4). Lines are
+ * the user's: diagnostics have already been located in the user's source.
  *
- * Shared by `lint()` (which judges only its own rules) and `tjs check` (which sees every
- * diagnostic, so it judges every code). A caller that does not have the complete set for a
- * code must not call a suppression of it stale, so `judges` says which codes it can rule on;
- * a suppression of any other known code is left for the caller that can.
+ * Shared by `lint()` (which judges only its own rules), `tjs check` (which sees every
+ * diagnostic, so it judges every code), and `tjs run` and `tjs emit` (which only leave out
+ * what is suppressed). A caller that does not have the complete set for a code must not call a
+ * suppression of it stale, so `judges` says which codes it can rule on; a suppression of any
+ * other known code is left for the caller that can.
  */
-import { maskLiterals, scanLiterals } from '../strip-comments'
+import {
+  blankDocComments,
+  hashbangOf,
+  maskLiterals,
+  scanLiterals,
+} from '../strip-comments'
 import {
   DIAGNOSTIC_CODES,
   SUPPRESSIBLE_CODES,
   isDiagnosticCode,
   type DiagnosticCodeInfo,
 } from './diagnostics'
+import type { Dialect } from './dialect'
 
 /** What a suppression needs to know about a diagnostic. */
 export interface Suppressible {
@@ -52,10 +64,20 @@ export interface SuppressionResult<D> {
 export function applySuppressions<D extends Suppressible>(
   diagnostics: D[],
   source: string,
-  judges: (code: string) => boolean = () => true
+  judges: (code: string) => boolean = () => true,
+  /**
+   * `'js'` for a plain JavaScript file, where `/#` does not open a comment and the text is
+   * read as it stands. Anything else is read as TJS, which is also what converted TypeScript
+   * and the linter's already-blanked text are.
+   */
+  dialect?: Dialect
 ): SuppressionResult<D> {
   const suppressed: Array<{ diagnostic: D; reason: string }> = []
   const problems: SuppressionProblem[] = []
+  const shebang = hashbangOf(source)
+  if (shebang)
+    source = ' '.repeat(shebang.length) + source.slice(shebang.length)
+  if (dialect !== 'js') source = blankDocComments(source)
   const comments = scanLiterals(source).filter(
     (r) =>
       (r.kind === 'line-comment' || r.kind === 'block-comment') &&

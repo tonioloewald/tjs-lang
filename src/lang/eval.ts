@@ -14,7 +14,7 @@ import { transpile } from './core'
 import { parseAgentSource } from './parser-agent'
 import { FORBIDDEN_KEYS_SET } from '../forbidden-keys'
 import { parse as parseJS } from 'acorn'
-import { maskLiterals } from '../strip-comments'
+import { blankDocComments, maskLiterals } from '../strip-comments'
 import { builtins, systemClock, systemRandom } from '../vm/runtime'
 import { BUILTIN_GLOBALS, BUILTIN_OBJECTS } from './emitters/ast'
 
@@ -302,8 +302,15 @@ export async function Eval(options: EvalOptions): Promise<{
     // Expression or statements? An expression is anything that parses as one — which a body
     // containing `return` inside an arrow does, so a `return` token alone cannot decide it.
     // Statement form only when it will NOT parse as an expression and does return.
+    //
+    // Decided on the code as the parser below reads it: with `/# … #/` doc comments blank (AJS
+    // has them, and `parseAgentSource` blanks them). Read as code, an apostrophe in one hid the
+    // `return` below it and the snippet was refused as a broken expression, and the word
+    // `return` in one turned an expression into statements that return nothing (0.14.7 review,
+    // M4). After the size gate, and linear (doc-comment-scan.test.ts).
+    const text = blankDocComments(code)
     const statements =
-      !parsesAsExpression(code) && /\breturn\b/.test(maskLiterals(code))
+      !parsesAsExpression(text) && /\breturn\b/.test(maskLiterals(text))
     // Statements run in their own BLOCK, so code may declare a local — `let` or `const` —
     // with a context key's name and shadow it.
     const wrappedCode = statements

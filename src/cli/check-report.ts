@@ -22,7 +22,7 @@ import {
   type DiagnosticSeverity,
 } from '../lang/diagnostics'
 import { applySuppressions } from '../lang/tjs-ignore'
-import { blankDocComments, hashbangOf } from '../strip-comments'
+import type { Dialect } from '../lang/dialect'
 import { tallyTestResults, type TestResultLike } from './test-report'
 import { needsAsyncRun, runTestsAsync } from './async-tests'
 
@@ -82,17 +82,13 @@ export async function checkSource(
   const dialect = dialectForSource(file, source)
   const found: Array<Omit<CheckDiagnostic, 'file'>> = []
   let signatures: string[] = []
-  // `tjs-ignore` comments are read with the hashbang blanked and, in .tjs, the doc comments
-  // too (offsets kept), as the linter reads them: a doc comment exists to QUOTE syntax, a
-  // `// tjs-ignore` example included, and `/# … #/` is not a comment to the scanner.
-  const shebang = hashbangOf(source)
-  const unbanged = shebang
-    ? ' '.repeat(shebang.length) + source.slice(shebang.length)
-    : source
-  const commentSource =
-    dialect === 'tjs' ? blankDocComments(unbanged) : unbanged
+  // `tjs-ignore` comments are read with the hashbang blanked and, unless the file is plain
+  // JavaScript, the doc comments too (offsets kept), as the linter reads them: a doc comment
+  // exists to QUOTE syntax, a `// tjs-ignore` example included, and `/# … #/` is not a comment
+  // to the scanner. `applySuppressions` does the blanking, so `tjs run` and `tjs emit`, which
+  // read the same comments through `reportWarnings`, read the same text.
   const report = (complete = true): FileReport =>
-    finish(file, commentSource, found, signatures, complete)
+    finish(file, source, dialect, found, signatures, complete)
 
   let result: ReturnType<typeof tjs>
   // `.js`/`.mjs` ⇒ plain-JS semantics preserved; `.tjs` ⇒ native modes.
@@ -193,6 +189,7 @@ export async function checkSource(
 function finish(
   file: string,
   source: string,
+  dialect: Dialect | undefined,
   found: Array<Omit<CheckDiagnostic, 'file'>>,
   signatures: string[],
   complete: boolean
@@ -200,7 +197,8 @@ function finish(
   const { kept, suppressed, problems } = applySuppressions(
     found,
     source,
-    () => complete
+    () => complete,
+    dialect
   )
   const diagnostics: CheckDiagnostic[] = [
     ...kept.map((d) => ({ file, ...d })),

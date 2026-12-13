@@ -12,6 +12,7 @@
  */
 
 import {
+  blankDocComments,
   commentRanges,
   isEscapedAt,
   maskLiterals,
@@ -121,6 +122,14 @@ function stripJSDocAsterisks(content: string): string {
  */
 export function generateDocs(source: string): DocResult {
   const items: DocItem[] = []
+
+  // A `/# … #/` doc comment is whitespace to everything below, as it is to the compiler
+  // (offsets kept). Its text is prose, and nothing here reads prose: to the JavaScript lexer
+  // one apostrophe in it opens a string that runs to the next apostrophe in the file, and the
+  // functions in between were missing from the page (0.14.7 review, M4); to the regexes below,
+  // a `function` it quotes was a declaration. Held for every reader of a file's text by
+  // src/doc-comment-readers.test.ts.
+  source = blankDocComments(source)
 
   // Build brace depth map to identify top-level constructs
   // This filters out doc blocks inside function bodies

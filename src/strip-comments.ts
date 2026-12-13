@@ -772,15 +772,28 @@ export function stripComments(source: string): string {
  * Hence the newline requirement below. It is not a style rule; it is the entire
  * subset-preservation argument, and a single-line `/#…#/` stays a regex forever.
  *
- * ## Why this scans the MASKED view
+ * ONE HOLE IN THAT ARGUMENT, measured and still open (0.14.7 review, M4): it holds where the
+ * lexer KNOWS a regex may start. After a `)` it guesses division (`isRegexStart`), so in
+ *
+ *     if (x) /#b/.test(s)       // valid JavaScript: a regex, as a statement
+ *     const route = '#/'
+ *
+ * the regex check never runs, the `/#` is taken for an opener, and the `#/` in the string
+ * closes a "doc comment" over the code between. `tjs()` refuses that file in both dialects.
+ * It is why the lexer below does not apply this rule to everything it reads (see
+ * `blankDocComments`), and it is pinned as a fact in doc-comment-readers.test.ts.
+ *
+ * ## Why the opener is checked against the lexer, and nothing else is
  *
  * Naively scanning raw text walks straight into this project's dominant defect class:
  *
  *     const a = /#/        // a legitimate single-line regex
  *     const s = "#/"       // a string that happens to contain #/
  *
- * A raw scan spans from the regex into the string and calls the result a doc comment. Over
- * `maskLiterals` it finds nothing, correctly.
+ * A raw scan spans from the regex into the string and calls the result a doc comment. So an
+ * opener counts only where the lexer is in CODE: not in a string, a template, a comment or a
+ * regex. The comment's own text is never lexed (see `findDocCommentSpans` for why masking the
+ * whole file first, which this once did, destroys a doc comment's terminator).
  *
  * Nesting is depth-counted because we own the delimiter and nothing inside competes for it —
  * which is the whole point: a TJS doc comment can quote `/*`, `*\/`, `/*# … *\/`, and other
@@ -948,24 +961,55 @@ export function trimTrailingWhitespace(code: string): string {
   return parts.join('')
 }
 
-/** Replace every TJS doc comment with equivalent whitespace, preserving offsets. */
+/**
+ * Replace every TJS doc comment with equivalent whitespace, preserving offsets.
+ *
+ * THE FIRST THING A READER OF A TJS OR AJS FILE DOES (0.14.7 review, M4). Everything else in
+ * this module is a JAVASCRIPT lexer: `scanLiterals` and every view built on it read a doc
+ * comment's text as code, as acorn does and as any regex over the text does. An apostrophe in
+ * the prose opens a string that runs to the next apostrophe in the file; a backtick, a block
+ * comment opener or a `//` does the same in its own way; and the syntax a doc comment QUOTES
+ * (that is what it is for) is found as if it were written. So a function that is handed a
+ * file's text calls this before anything else looks, and everything after it reads whitespace.
+ * `tjs()` did that from the start; the readers beside it (`generateDocs`, `generateDTS`,
+ * `tjs run`'s warnings, `graduate`, `Eval`, …) did not, and each was wrong in its own way.
+ * src/doc-comment-readers.test.ts holds every one of them to it, and lists who imports the
+ * lexer and where their text was blanked.
+ *
+ * Why the lexer does not simply skip doc comments itself: it also reads text that is NOT TJS,
+ * and there the rule claims valid JavaScript. In `if (x) /#b/.test(s)` the `/` follows a `)`,
+ * so `isRegexStart` takes it for a division and the regex check never runs; a `#/` on a later
+ * line (in a string, say) then closes a "doc comment" that swallows the code between. That is
+ * TypeScript in `fromTS`, somebody else's JavaScript in the import resolver, and the
+ * compiler's own rewritten text, where the rule would be applied again to text it was never
+ * written for. And acorn and the regexes do not ask the lexer anyway.
+ *
+ * AJS has doc comments too (`preprocessAgentSource` calls this, as its first step after the
+ * `#!` line), so AJS text is read the same way. Plain JavaScript has none: a caller that
+ * knows its file is `.js` does not call this (`transpileToJS`, `applySuppressions`).
+ *
+ * Remembered per source, so a reader that asks once per function pays once per file. A text
+ * with no doc comment comes back as the same string.
+ */
 export function blankDocComments(source: string): string {
-  const spans = findDocCommentSpans(source)
-  if (!spans.length) return source
-  // One pass (rc.10 review): rebuilding the string once per span was quadratic in the number
-  // of doc comments.
-  const parts: string[] = []
-  let at = 0
-  for (const [start, end] of spans) {
-    docScanWork.steps += end - at
-    parts.push(
-      source.slice(at, start),
-      source.slice(start, end).replace(/[^\n]/g, ' ')
-    )
-    at = end
-  }
-  parts.push(source.slice(at))
-  return parts.join('')
+  return memoizedMask('doc-comments', source, () => {
+    const spans = findDocCommentSpans(source)
+    if (!spans.length) return source
+    // One pass (rc.10 review): rebuilding the string once per span was quadratic in the number
+    // of doc comments.
+    const parts: string[] = []
+    let at = 0
+    for (const [start, end] of spans) {
+      docScanWork.steps += end - at
+      parts.push(
+        source.slice(at, start),
+        source.slice(start, end).replace(/[^\n]/g, ' ')
+      )
+      at = end
+    }
+    parts.push(source.slice(at))
+    return parts.join('')
+  })
 }
 
 export function maskLiterals(source: string): string {

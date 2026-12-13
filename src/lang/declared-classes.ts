@@ -19,7 +19,17 @@
  *
  * Two rules cannot agree by being written carefully twice. They agree by being one rule.
  */
-import { maskLiterals } from '../strip-comments'
+import { blankDocComments, maskLiterals } from '../strip-comments'
+
+/**
+ * The view both functions below scan when they are handed a file's text: literals and
+ * comments blank, and `/# … #/` doc comments too (offsets kept). `graduate` hands over a raw
+ * file, and a doc comment is prose there: one apostrophe in it hid every `class` up to the
+ * next, so its `new` survived and the graduated file was refused, and a `class Ghost` it
+ * quoted was a declaration, so `new Ghost()` was rewritten inside the comment (0.14.7 review,
+ * M4).
+ */
+const maskedView = (source: string) => maskLiterals(blankDocComments(source))
 
 /**
  * Names declared `class X` in this source, scanned over a masked view so a `class Foo` in
@@ -30,7 +40,7 @@ import { maskLiterals } from '../strip-comments'
  * vanishingly rare in the TypeScript this converts.
  */
 export function declaredClassNames(source: string, masked?: string): string[] {
-  const view = masked ?? maskLiterals(source)
+  const view = masked ?? maskedView(source)
   return [
     ...new Set(
       [...view.matchAll(/\bclass\s+([A-Z][A-Za-z0-9_$]*)/g)].map((m) => m[1])
@@ -106,7 +116,7 @@ export function constructsDeclaredClass(
  * `new X(…)` -> `X(…)`; a paren-less `new X` -> `X()`.
  */
 export function dropRedundantNew(code: string): string {
-  const masked = maskLiterals(code)
+  const masked = maskedView(code)
   const names = declaredClassNames(code, masked)
   if (!names.length) return code
 
