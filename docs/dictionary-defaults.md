@@ -393,9 +393,12 @@ wherever the same source must keep its JavaScript meaning:
 | converted TypeScript marked with the comment `/* @tjs TjsStrict */` | dictionary  |
 
 In a `.tjs` file the rule covers the functions the file declares at its top level and its
-classes' methods. A function created inside another function's body is not checked at all
-([Which functions are checked](/TJS-SYNTAX/#which-functions-are-checked)), and its
-object-literal default is JavaScript's atomic default.
+classes' methods. A function created inside another function's body gets nothing added at
+run time ([Which functions are checked](/TJS-SYNTAX/#which-functions-are-checked)), so its
+object-literal default is JavaScript's atomic default: against
+`(opts = { size: 0, label: '' })`, `inner({ size: 2 })` is `{ size: 2 }` there. `tjs check`
+reports that call (`call-argument-missing`: `label` will be undefined), and a member of the
+wrong type (`call-argument-mismatch`).
 
 `TjsCompat` and `TjsStrict` are described under [TJS syntax](/TJS-SYNTAX/). Where the rule
 is off, the literal-only restriction is off too: `args = { at: Date.now() }` is legal

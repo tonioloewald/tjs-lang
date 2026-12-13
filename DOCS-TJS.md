@@ -235,10 +235,13 @@ its meaning once published. Every **warning** code can be named by `tjs-ignore`.
 | `safe-assign-no-nullish` | lint | warning | `null` or `undefined` assigned to a `let` whose example does not allow it. |
 | `safe-assign-type-mismatch` | lint | warning | A value of another type assigned to an annotated `let` (`let n: 0 = 0` then `n = 'x'`). |
 | `dict-default-excess-key` | lint | warning | A key a dictionary-default parameter does not declare (usually a typo). |
+| `call-argument-mismatch` | lint | warning | An argument of another type passed to a function that is not top-level: `inner('x')` where `inner = (size: 0) => …` is created inside another function. Such a function is not checked at run time, so its examples are checked here. |
+| `call-argument-missing` | lint | warning | A required argument, or a member of an object argument, left out of a call to a function that is not top-level. |
 | `parse-error` | lint | error | `lint()` could not parse the source (`tjs check` reports `syntax-error` instead). |
 | `tjs-ignore` | suppression | warning | A `tjs-ignore` comment with no reason, an unknown code, a code that is an error, or nothing to suppress on its line. |
 
-Under `TjsStrict` the safe-assign rules and `dict-default-excess-key` are errors. `tjs()`
+Under `TjsStrict` the safe-assign rules, `dict-default-excess-key` and the two
+`call-argument` rules are errors. `tjs()`
 returns the compiler's warnings structured as `result.diagnostics` (code, severity, line,
 column, message, remedy) beside the plain-string `result.warnings`.
 

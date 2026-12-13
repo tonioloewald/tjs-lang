@@ -141,6 +141,14 @@ const CORPUS: Partial<Record<DiagnosticCode, [source: string, at: string]>> = {
     `function connect(url: '', opts = { retries: 3 }) { return url + opts.retries }\nconnect('x', { retryz: 9 })\n`,
     'retryz',
   ],
+  'call-argument-mismatch': [
+    `export function outer() {\n  const inner = (size: 0) => size\n  return inner('big')\n}\n`,
+    "'big'",
+  ],
+  'call-argument-missing': [
+    `export function outer() {\n  const inner = (size: 0, label: '') => size + label\n  return inner(1)\n}\n`,
+    'inner(1)',
+  ],
   'tjs-ignore': [
     `export const ok = 1 // tjs-ignore switch-advisory: there is no switch\n`,
     'export const ok',

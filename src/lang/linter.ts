@@ -22,6 +22,7 @@ import * as walk from 'acorn-walk'
 import { FORBIDDEN_KEYS_SET } from '../forbidden-keys'
 import { alignSources } from './source-align'
 import { letExampleAt, isWasmIntrinsic } from './parser-transforms'
+import { fromMarkerText } from './parser-params'
 import { inferTypeFromValue, typeToString, typeForName } from './inference'
 import { extractFunctionReturnType } from './emitters/js'
 import { readExample } from './example-reader'
@@ -112,6 +113,8 @@ export const LINT_RULES = [
   'safe-assign-no-nullish',
   'safe-assign-type-mismatch',
   'dict-default-excess-key',
+  'call-argument-mismatch',
+  'call-argument-missing',
 ] as const
 
 export interface LintOptions {
@@ -152,6 +155,12 @@ export interface LintOptions {
    */
   dictDefaultExcessKeys?: boolean
   /**
+   * Check calls to functions that are not checked at run time (one created inside another
+   * function, or in a block) against their parameters' examples: `call-argument-mismatch`
+   * and `call-argument-missing` (#5183). If undefined, on for native TJS.
+   */
+  staticCalls?: boolean
+  /**
    * Apply `// tjs-ignore` comments (default `true`). `tjs check` turns it off and applies
    * them itself, over the lint, compiler and test diagnostics together, so a suppression of
    * any of them is judged against all of them.
@@ -188,6 +197,7 @@ export function lint(source: string, options: LintOptions = {}): LintResult {
   let letAnnotations: Map<string, string> = new Map()
   let safeAssignMode: boolean
   let dictDefaultsMode: boolean
+  let requiredValueOffsets: Set<number>
   try {
     const result = parse(source, {
       filename: opts.filename,
@@ -203,6 +213,7 @@ export function lint(source: string, options: LintOptions = {}): LintResult {
     letAnnotations = result.letAnnotations
     safeAssignMode = result.tjsModes.tjsSafeAssign
     dictDefaultsMode = result.tjsModes.tjsDictDefaults
+    requiredValueOffsets = result.requiredValueOffsets
   } catch (error: any) {
     return {
       diagnostics: [
@@ -432,6 +443,54 @@ export function lint(source: string, options: LintOptions = {}): LintResult {
     })
   }
 
+  // What the source alone says about a value's type. Shared by the safe-assign rules and
+  // the static call checks below, so both read an annotation the same way.
+  const annotationOf = (id: Identifier): string | undefined => {
+    const at = alignment.userOffset(id.start, id.end)
+    return at === undefined
+      ? letAnnotations.get(id.name)
+      : letExampleAt(originalSource, at + id.name.length)
+  }
+
+  // An ANNOTATED let is checked against its annotation wherever the assigned value's type
+  // is known statically (#4588). The annotation is lint input: it is never checked at run
+  // time, so this is the only thing that reads it. Unannotated lets are not checked here
+  // (code that linted clean does not gain warnings), and a nullish value is the rule above.
+  const declaredTypeOf = (b: Binding) => {
+    if (b.kind !== 'let' || b.declarator?.id !== b.id) return null
+    const annotation = annotationOf(b.id)
+    if (annotation === undefined) return null
+    const type = typeOfExample(annotation)
+    return type && { annotation, type }
+  }
+  const knownType = (node: any): Known | null =>
+    literalType(node) ?? identifierOrCallType(node)
+  const identifierOrCallType = (node: any): Known | null => {
+    if (node.type === 'Identifier') {
+      const b = scopes.refs.get(node)
+      if (!b) return null
+      if (b.kind === 'parameter' && b.declarator?.type === 'AssignmentPattern')
+        return typeOfNode(b.declarator.right)
+      if (b.kind === 'const' && b.declarator?.id === b.id && b.declarator.init)
+        return literalType(b.declarator.init)
+      const declared = declaredTypeOf(b)
+      return declared && { type: declared.type }
+    }
+    if (node.type === 'CallExpression' && node.callee.type === 'Identifier') {
+      const b = scopes.refs.get(node.callee)
+      if (!b || b.kind !== 'function' || !b.topLevel) return null
+      // A polymorphic function's variants each have their own return example.
+      const decls = maskLiterals(originalSource).match(
+        new RegExp(`\\bfunction\\s+${b.name.replace(/\$/g, '\\$')}\\s*\\(`, 'g')
+      )
+      if (decls?.length !== 1) return null
+      const example = extractFunctionReturnType(originalSource, b.name)
+      const type = example === null ? null : typeOfExample(example)
+      return type && { type }
+    }
+    return null
+  }
+
   // TjsSafeAssign: lets need an initializer or `: <example>` annotation, and
   // typed lets must not be (re)assigned literal undefined/null/void 0 — unless the
   // annotation says they may be (`let timer: 0 | null = null`).
@@ -441,13 +500,6 @@ export function lint(source: string, options: LintOptions = {}): LintResult {
   // different `let t` count as annotated; it remains only as the fallback for a declaration
   // that could not be located.
   if (safeAssignEnabled) {
-    const annotationOf = (id: Identifier): string | undefined => {
-      const at = alignment.userOffset(id.start, id.end)
-      return at === undefined
-        ? letAnnotations.get(id.name)
-        : letExampleAt(originalSource, at + id.name.length)
-    }
-
     // Declaration-site rule: missing type information
     walk.simple(program, {
       VariableDeclaration(node: VariableDeclaration) {
@@ -510,54 +562,6 @@ export function lint(source: string, options: LintOptions = {}): LintResult {
       )
     }
 
-    // An ANNOTATED let is checked against its annotation wherever the assigned value's type
-    // is known statically (#4588). The annotation is lint input: it is never checked at run
-    // time, so this is the only thing that reads it. Unannotated lets are not checked here
-    // (code that linted clean does not gain warnings), and a nullish value is the rule above.
-    const declaredTypeOf = (b: Binding) => {
-      if (b.kind !== 'let' || b.declarator?.id !== b.id) return null
-      const annotation = annotationOf(b.id)
-      if (annotation === undefined) return null
-      const type = typeOfExample(annotation)
-      return type && { annotation, type }
-    }
-    const knownType = (node: any): Known | null =>
-      literalType(node) ?? identifierOrCallType(node)
-    const identifierOrCallType = (node: any): Known | null => {
-      if (node.type === 'Identifier') {
-        const b = scopes.refs.get(node)
-        if (!b) return null
-        if (
-          b.kind === 'parameter' &&
-          b.declarator?.type === 'AssignmentPattern'
-        )
-          return typeOfNode(b.declarator.right)
-        if (
-          b.kind === 'const' &&
-          b.declarator?.id === b.id &&
-          b.declarator.init
-        )
-          return literalType(b.declarator.init)
-        const declared = declaredTypeOf(b)
-        return declared && { type: declared.type }
-      }
-      if (node.type === 'CallExpression' && node.callee.type === 'Identifier') {
-        const b = scopes.refs.get(node.callee)
-        if (!b || b.kind !== 'function' || !b.topLevel) return null
-        // A polymorphic function's variants each have their own return example.
-        const decls = maskLiterals(originalSource).match(
-          new RegExp(
-            `\\bfunction\\s+${b.name.replace(/\$/g, '\\$')}\\s*\\(`,
-            'g'
-          )
-        )
-        if (decls?.length !== 1) return null
-        const example = extractFunctionReturnType(originalSource, b.name)
-        const type = example === null ? null : typeOfExample(example)
-        return type && { type }
-      }
-      return null
-    }
     const check = (anchor: Node, b: Binding, value: any) => {
       if (isLiteralNullish(value)) return
       const declared = declaredTypeOf(b)
@@ -649,6 +653,232 @@ export function lint(source: string, options: LintOptions = {}): LintResult {
         },
       })
     }
+  }
+
+  // Static checks for a call to a function nothing checks at run time (#5183). The owner's
+  // rule (2026-12-13): a function created inside another is checked statically, and at run
+  // time only where its author marks it. The emitter validates a TOP-LEVEL function when it
+  // is called; one created in a function's body or in a block gets no check there (it would
+  // be paid on every call of its parent), so its examples are read HERE, and a call the
+  // source alone shows to be wrong is reported.
+  //
+  // Decided only where it can be: the callee is a name that resolves, lexically, to ONE
+  // function that is never reassigned, and the argument's type is known from the source (a
+  // literal, a const holding one, an annotated let, a parameter's own example). Anything
+  // else is not reported. Native TJS only: under `dialect: 'js'` a default is only a default.
+  const staticCallsEnabled =
+    opts.staticCalls !== undefined ? opts.staticCalls : dictDefaultsMode
+  if (staticCallsEnabled) {
+    const severity: LintDiagnostic['severity'] = opts.strict
+      ? 'error'
+      : 'warning'
+    const isFunctionValue = (n: any) =>
+      n?.type === 'ArrowFunctionExpression' || n?.type === 'FunctionExpression'
+    /** The one function `b` names, when no run-time check covers a call to it. */
+    const uncheckedFunction = (b: Binding): any | null => {
+      if (b.topLevel || b.written || b.outer) return null
+      // Two declarations of one name never reach here today: preprocessing merges them into
+      // a dispatcher (which takes `...__args`, so nothing is checked against it). The count
+      // is held to one anyway, because with two no node is "the" function.
+      if (b.kind === 'function')
+        return b.functions?.length === 1 ? b.functions[0] : null
+      return b.kind === 'const' &&
+        b.declarator?.id === b.id &&
+        isFunctionValue(b.declarator.init)
+        ? b.declarator.init
+        : null
+    }
+    /** A parameter's name, its declared type, and whether the call must supply it. */
+    const declaredParam = (
+      p: any,
+      i: number
+    ): { name: string; type: TypeDescriptor; required: boolean } | null => {
+      if (p.type === 'AssignmentPattern') {
+        const known = typeOfNode(p.right)
+        return (
+          known && {
+            name:
+              p.left.type === 'Identifier' ? p.left.name : `argument ${i + 1}`,
+            type: known.type,
+            required: requiredValueOffsets.has(p.right.end),
+          }
+        )
+      }
+      // `({ a, b }: { a: 0, b: '' })`: the parser leaves the shape in a marker comment.
+      if (p.type === 'ObjectPattern' || p.type === 'ArrayPattern') {
+        const marker = /^\s*\/\*__tjs_shape:([\s\S]*?)\*\//.exec(
+          processedSource.slice(p.end, p.end + 4096)
+        )
+        const type = marker && typeOfExample(fromMarkerText(marker[1]))
+        return type ? { name: `argument ${i + 1}`, type, required: true } : null
+      }
+      return null
+    }
+    // `null` and `undefined` are two questions, as they are to the run-time check:
+    // `0 | null` takes null and not undefined, `0 | undefined` the reverse.
+    const admitsNull = (t: TypeDescriptor): boolean =>
+      !isKnown(t) ||
+      t.nullable === true ||
+      t.kind === 'null' ||
+      (t.kind === 'union' && (t.members ?? []).some(admitsNull))
+    const admitsUndefined = (t: TypeDescriptor): boolean =>
+      !isKnown(t) ||
+      t.kind === 'undefined' ||
+      (t.kind === 'union' && (t.members ?? []).some(admitsUndefined))
+    const describeType = (t: TypeDescriptor) =>
+      KIND_NAMES[t.kind] ?? typeToString(t)
+
+    // A diagnostic is located by the first WORD or string in its anchor (`source-align.ts`),
+    // and a number or `[]` holds neither: such a value is reported at the call's name.
+    const located = (value: any, call: any) =>
+      alignment.userOffset(value.start, value.end) === undefined
+        ? call.callee
+        : value
+
+    const checkValue = (
+      call: any,
+      fn: string,
+      what: string,
+      declared: TypeDescriptor,
+      value: any,
+      atomicDefault: boolean,
+      // `undefined` here means "left out": a `=` default then applies
+      optional = false
+    ): void => {
+      if (isLiteralNullish(value)) {
+        const isNull = value.type === 'Literal' && value.value === null
+        if (
+          isNull
+            ? admitsNull(declared)
+            : optional || atomicDefault || admitsUndefined(declared)
+        )
+          return
+        report(
+          located(value, call),
+          severity,
+          'call-argument-mismatch',
+          `${fn}'s '${what}' is ${describeType(
+            declared
+          )}, and this call passes ${
+            isNull ? 'null' : 'undefined'
+          }. ${fn} is not a top-level function, so its arguments are checked here and not at run time.`
+        )
+        return
+      }
+      const known = knownType(value)
+      if (!known) return
+      if (admits(declared, known) === false) {
+        report(
+          located(value, call),
+          severity,
+          'call-argument-mismatch',
+          `${fn}'s '${what}' is ${describeType(
+            declared
+          )}, and this call passes ${describeKnown(
+            known
+          )}. ${fn} is not a top-level function, so its arguments are checked here and not at run time.`
+        )
+        return
+      }
+      // An array literal against a declared element type: element by element.
+      if (
+        declared.kind === 'array' &&
+        declared.items &&
+        value.type === 'ArrayExpression'
+      ) {
+        value.elements.forEach((el: any, i: number) => {
+          if (el && el.type !== 'SpreadElement')
+            checkValue(call, fn, `${what}[${i}]`, declared.items!, el, false)
+        })
+        return
+      }
+      // An object literal against a declared shape: member by member.
+      if (
+        declared.kind !== 'object' ||
+        !declared.shape ||
+        value.type !== 'ObjectExpression'
+      )
+        return
+      const passed = new Map<string, any>()
+      for (const p of value.properties) {
+        // A spread or a computed key may supply any member: nothing is known.
+        if (p.type !== 'Property' || p.computed) return
+        const key = propKeyName(p.key)
+        if (key == null) return
+        passed.set(key, p.value)
+      }
+      for (const [key, member] of Object.entries(declared.shape)) {
+        if (passed.has(key)) {
+          checkValue(
+            call,
+            fn,
+            `${what}.${key}`,
+            member,
+            passed.get(key),
+            atomicDefault
+          )
+        } else if (!admitsUndefined(member)) {
+          report(
+            located(value, call),
+            severity,
+            'call-argument-missing',
+            atomicDefault
+              ? `this call leaves '${key}' out of ${fn}'s '${what}'. ${fn} is not a top-level function, so its object default is JavaScript's and is not merged: '${key}' will be undefined. Pass every member, or move ${fn} to the top level.`
+              : `${fn}'s '${what}' requires a member '${key}' (${describeType(
+                  member
+                )}), and this call leaves it out. ${fn} is not a top-level function, so its arguments are checked here and not at run time.`
+          )
+        }
+      }
+    }
+
+    walk.simple(program, {
+      CallExpression(node: any) {
+        if (node.callee.type !== 'Identifier') return
+        const b = scopes.refs.get(node.callee)
+        const fn = b && uncheckedFunction(b)
+        if (!fn) return
+        const spread = node.arguments.findIndex(
+          (a: any) => a.type === 'SpreadElement'
+        )
+        const positional = spread === -1 ? node.arguments.length : spread
+        for (let i = 0; i < fn.params.length; i++) {
+          const p = fn.params[i]
+          if (p.type === 'RestElement') break
+          const declared = declaredParam(p, i)
+          if (!declared) continue
+          if (i < positional) {
+            checkValue(
+              node,
+              b.name,
+              declared.name,
+              declared.type,
+              node.arguments[i],
+              // a `=` object default: JavaScript's, in a function that is not top-level
+              !declared.required && p.type === 'AssignmentPattern',
+              !declared.required
+            )
+          } else if (
+            spread === -1 &&
+            declared.required &&
+            !admitsUndefined(declared.type)
+          ) {
+            report(
+              node.callee,
+              severity,
+              'call-argument-missing',
+              `${b.name} requires '${declared.name}' (${describeType(
+                declared.type
+              )}), and this call passes ${positional} argument${
+                positional === 1 ? '' : 's'
+              }. ${
+                b.name
+              } is not a top-level function, so its arguments are checked here and not at run time.`
+            )
+          }
+        }
+      },
+    } as any)
   }
 
   // Locate every anchor in the user's source; drop what the user did not write.

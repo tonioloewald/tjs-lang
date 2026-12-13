@@ -46,28 +46,40 @@ The numeric examples are ordinary JavaScript literals, read for what they show:
 
 ### Which functions are checked
 
-The checks are added to the functions a module declares at its top level: function
+Every function's examples are checked. Where depends on where the function is.
+
+**At run time**: the functions a module declares at its top level. That is function
 declarations, functions and arrows bound to a top-level `const` or `let`, the function
-members of a top-level object literal, and a class's methods. A function created inside
-another function's body, or inside a block, is **not** checked. Its examples still document
-it, but a wrong argument reaches its body:
+members of a top-level object literal, and a class's methods.
+
+**By `tjs check`, and not at run time**: a function created inside another function's body,
+or inside a block. Run-time checks there would be paid for on every call of the function it
+is in, so nothing is added to it. Instead the checker reads its examples and reports a call
+that the source alone shows to be wrong:
 
 ```tjs:inline
 function outer() {
-  const inner = (n: 0) => n     // inside outer's body: not checked
+  const inner = (n: 0) => n     // inside outer's body
+  inner('x')                    // tjs check: call-argument-mismatch
   return inner
 }
-const top = (n: 0) => n         // top level: checked
+const top = (n: 0) => n         // top level
 
-console.log(isMonadicError(top('x')))        // true
+console.log(isMonadicError(top('x')))        // true: checked when it is called
 console.log(isMonadicError(outer()('x')))    // false: 'x' reached inner's body
 ```
 
+The checker decides a call when it names the function directly and the argument's type is
+written in the source: a literal, a `const` holding one, an annotated `let`, or a parameter
+with an example of its own. It reports an argument of another type
+(`call-argument-mismatch`) and a required argument or member left out
+(`call-argument-missing`). A call it cannot decide, like the last line above, is not
+reported and is not checked.
+
 An object-literal default in such a function is JavaScript's atomic default, not a
-[dictionary](#object-shapes-and-dictionary-defaults). So moving a function from inside
-another to the top level turns its checks on, and can change what a partial argument
-gives it. `tjs check` lists the functions it checks; one that is missing from the list is
-not checked.
+[dictionary](#object-shapes-and-dictionary-defaults): a partial argument is not merged with
+it. `tjs check` reports a call that passes one a partial literal, because that is the call
+whose result changes if the function is moved to the top level.
 
 ### Type names
 

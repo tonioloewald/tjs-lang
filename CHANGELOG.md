@@ -14,6 +14,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Upgrading from 0.14.6
 
+- **`tjs check` reads the examples of functions inside functions**, so a project may gain
+  warnings (`call-argument-mismatch`, `call-argument-missing`) at calls that were never
+  checked. Each is a call the source shows to be wrong by the function's own examples: fix
+  the call, or widen the example (`size = 9` takes integers only; `size = 9.0` takes any
+  number). A suppression needs a reason: `// tjs-ignore call-argument-mismatch: <why>`.
+  Nothing changes at run time.
 - **A VM built with no options has the pure core.** Name the IO atoms of ours your agents call,
   or take them all:
 
@@ -96,6 +102,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **A function inside a function is checked statically** (#5183). Until now only a module's
+  top-level functions were checked at all: a function created in another function's body, or
+  in a block, had its examples read by nobody, so `inner({ size: 'x' })` passed `tjs check`
+  and ran. The owner's rule: such a function is checked statically and not at run time
+  (run-time checks there are paid on every call of the function it is in). `tjs check` and
+  `lint()` now report a call that names the function directly with an argument whose type
+  the source states (a literal, a `const` holding one, an annotated `let`, a parameter's own
+  example): an argument of another type (`call-argument-mismatch`), and a required argument
+  or member left out (`call-argument-missing`), including a partial literal passed to an
+  object default, which a nested function does not merge. Warnings; errors under
+  `TjsStrict`. The verdicts are held to the run-time checker's, over 1,152 parameter and
+  argument pairs (`src/lang/nested-static-checks.test.ts`). Not yet: marking a nested
+  function for run-time checks, and running its return example.
 - **`tjs-lang/pattern`: text search for agents, as a battery a host opts in to.** Seven atoms
   (`patternMatches`, `patternOccursIn`, `patternFind`, `patternFindAll`, `patternReplaceAll`,
   `patternSplit`, `patternParse`) over [tosijs-pattern](https://pattern.tosijs.net), which is
@@ -161,6 +180,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Overloads declared inside a function work.** Two declarations of one name inside a
+  function's body compiled to a dispatcher at the END OF THE FILE, naming variants that are
+  not in scope there, so the first call threw `ReferenceError: inner$2 is not defined`. The
+  same cause made a file with a top-level function of that name fail to compile (a duplicate
+  declaration), and corrupted the output when the group sat inside a variant of another
+  overloaded function. The dispatcher now goes in the scope its variants are in. A top-level
+  group's output is unchanged, byte for byte.
 - **`transpile(source, { atoms: vm.atoms })` refuses a core atom the VM lacks** (#4947). A VM's
   atoms are a whole set (they include `seq`), so a core atom missing from them is one the VM
   was built without. It was checked as the core atom and accepted, and the run ended at

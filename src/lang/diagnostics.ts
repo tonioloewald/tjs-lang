@@ -251,6 +251,18 @@ export const DIAGNOSTIC_CODES = {
     description:
       'A key a dictionary-default parameter does not declare (usually a typo).',
   },
+  'call-argument-mismatch': {
+    kind: 'lint',
+    severity: 'warning',
+    description:
+      "An argument of another type passed to a function that is not top-level (its arguments are not checked at run time, so its parameters' examples are checked here).",
+  },
+  'call-argument-missing': {
+    kind: 'lint',
+    severity: 'warning',
+    description:
+      'A required argument, or a member of an object argument, left out of a call to a function that is not top-level.',
+  },
   'parse-error': {
     kind: 'lint',
     severity: 'error',

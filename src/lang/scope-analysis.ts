@@ -43,6 +43,11 @@ export interface Binding {
   topLevel: boolean
   exported: boolean
   declarator?: any
+  /**
+   * For a `function` binding: every declaration of that name in its scope. More than one is
+   * a polymorphic function (or a redeclaration), and then no single node is "the" function.
+   */
+  functions?: any[]
   /** Bound by `analyzeScopes`'s `outer` option, not by the program. */
   outer?: boolean
 }
@@ -230,6 +235,7 @@ export function analyzeScopes(
       ) {
         const kind = st.type === 'FunctionDeclaration' ? 'function' : 'class'
         const b = declare(s, st.id, kind, false)
+        if (kind === 'function') (b.functions ??= []).push(st)
         if (exported) b.exported = true
       } else if (st.type === 'VariableDeclaration') {
         declareVariables(st, s, exported)
