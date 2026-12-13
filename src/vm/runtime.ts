@@ -3515,8 +3515,8 @@ const SIGS: Record<string, Record<string, Sig>> = {
     includes: vmSig(['str', 'num?']),
     indexOf: vmSig(['str', 'num?']),
     lastIndexOf: vmSig(['str', 'num?']),
-    // VM-charged: normalization reorders a run of combining marks by insertion, quadratic in
-    // the run, and collation normalizes as it compares (`reorderingWork`, string-methods.ts)
+    // VM-charged and bounded by LENGTH: the host's Unicode library is not linear and the VM
+    // does not model it (UNICODE_TEXT_MAX, string-methods.ts)
     localeCompare: vmSig(['str']),
     normalize: vmSig(['str?']),
     padStart: {
