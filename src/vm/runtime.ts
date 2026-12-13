@@ -3606,7 +3606,8 @@ const SIGS: Record<string, Record<string, Sig>> = {
         64,
       work: `output: ${COPY}`,
     },
-    copyWithin: scans(NONE_SIG('num', 'num?', 'num?'), SCAN_R),
+    // an element moved is about 18 ns on Node, where an element scanned is charged 10
+    copyWithin: scans(NONE_SIG('num', 'num?', 'num?'), (r) => 3 * SCAN_R(r)),
     fill: scans(NONE_SIG('any', 'num?', 'num?'), SCAN_R),
     includes: scans(NONE_SIG('any', 'num?'), EQ_SCAN),
     indexOf: scans(NONE_SIG('any', 'num?'), EQ_SCAN),
@@ -8469,6 +8470,16 @@ Keeps items that match a condition.
 const adults = users.filter(u => u.age >= 18)
 ```
 */
+/**
+ * Steps charged for each element `filter` and `find` test (0.08 fuel). Each test runs its
+ * condition in a scope of its own, and making and releasing that scope is about 4 µs on Node
+ * and 0.7 on Bun. The condition was charged as an expression (0.01 fuel a node) and the scope
+ * was not charged at all, so `xs.filter((x) => true)` ran at 320 to 400 µs per fuel on Node,
+ * where `map` and `for...of`, whose bodies are steps, ran at 25 (found by
+ * `hostile-pace.test.ts`, 0.14.7).
+ */
+export const ELEMENT_TEST_STEPS = 4000
+
 export const filter = defineAtom(
   'filter',
   s.object({
@@ -8489,6 +8500,7 @@ export const filter = defineAtom(
       for (const item of resolvedItems) {
         // Check abort signal for clean cancellation
         if (ctx.signal?.aborted) throw new Error('Execution aborted')
+        regexFuel(ctx, 'filter')(ELEMENT_TEST_STEPS)
         const scopedCtx = createChildScope(ctx)
         try {
           if (!setStateVar(scopedCtx, as, item, 'filter', { alias: true }))
@@ -8613,6 +8625,7 @@ export const find = defineAtom(
       for (const item of resolvedItems) {
         // Check abort signal for clean cancellation
         if (ctx.signal?.aborted) throw new Error('Execution aborted')
+        regexFuel(ctx, 'find')(ELEMENT_TEST_STEPS)
         const scopedCtx = createChildScope(ctx)
         try {
           if (!setStateVar(scopedCtx, as, item, 'find', { alias: true }))
