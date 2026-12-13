@@ -21,7 +21,7 @@
  * its insides, BOUND THE INPUT so the work is linear whatever the library does. A run of more
  * than `MARK_RUN_MAX` combining marks is refused, `localeCompare` takes no string over
  * `LOCALE_COMPARE_MAX` characters, and a needle over `NATIVE_NEEDLE_MAX` characters is found
- * by a Knuth-Morris-Pratt search written here (1.5 to 3.7 ns a haystack character). Inside
+ * by a Knuth-Morris-Pratt search written here (1.4 to 4 ns a haystack character). Inside
  * those bounds the built-in itself runs, so every result is JavaScript's. A needle of at most
  * 64 is left to the engine for all three searches, the backward one included: over ten
  * needle shapes and four haystacks, the worst found was 16 ns a haystack character (Node,
