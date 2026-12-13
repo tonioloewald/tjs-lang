@@ -51,13 +51,42 @@ export const MAX_REGEX_SLOTS = 512
 /** Closure states (see `stateBase`) a program may have: Σ over instructions of 2^(optional
  * quantifiers enclosing it). Bounds the dedup table and the closure's work at one position. */
 export const MAX_REGEX_STATES = 200_000
-/** Fuel per unit of engine work: an instruction visited, a class probe, 8 capture slots copied. */
+/** Fuel per STEP of a run's meter. A step pays for 2 ns at the pace fuel is held to (100 µs a
+ * unit). The engine's own work is charged several steps a unit: see below. */
 export const REGEX_FUEL_PER_STEP = 0.00002
+
+/**
+ * Steps of the meter charged for one unit of the engine's WORK (an instruction visited, a class
+ * probe, eight capture slots copied; for the compiler, an instruction emitted or a quantifier
+ * iteration).
+ *
+ * Until 0.14.7 a unit of work was charged as one step, 2 ns, and a unit takes more than that:
+ * matching, 4 to 10 ns once warm on Bun 1.4 and Node 22 (a search for one letter in 16,000
+ * characters ran at 250 µs per fuel on Bun and 400 on Node, against a ceiling of 100); compiling,
+ * 6 to 40 ns (measured 2026-12-13; found by `hostile-pace.test.ts`, which calls everything a
+ * guest can call and compares time with fuel). Nothing was superlinear: the price was low, on
+ * every regex over a long string. These weights are applied where the VM hands its meter to
+ * the engine (`matchCharge`, `compileCharge`), never inside it: the engine's own caps and the
+ * transpiler's compile budget count WORK.
+ */
+export const REGEX_MATCH_STEPS_PER_WORK = 10
+export const REGEX_COMPILE_STEPS_PER_WORK = 20
 
 export class RegexError extends Error {}
 
 /** Where the engine's work is charged. Throws to stop the engine. */
 export type Charge = (steps: number) => void
+
+/** A meter's `steps`, as the charge for the engine's MATCHING work. */
+export const matchCharge =
+  (steps: Charge): Charge =>
+  (work) =>
+    steps(work * REGEX_MATCH_STEPS_PER_WORK)
+/** A meter's `steps`, as the charge for the engine's COMPILING work. */
+export const compileCharge =
+  (steps: Charge): Charge =>
+  (work) =>
+    steps(work * REGEX_COMPILE_STEPS_PER_WORK)
 const noCharge: Charge = () => {}
 
 // ---------------------------------------------------------------- characters

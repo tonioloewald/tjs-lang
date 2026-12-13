@@ -21,6 +21,7 @@ import {
 import { s, validate, isBuilder, filter as schemaFilter } from 'tosijs-schema'
 import {
   compileRegex,
+  compileCharge,
   isGuestRegex,
   RegexError,
   REGEX_FUEL_PER_STEP,
@@ -2024,12 +2025,9 @@ export function urlParseSteps(length: number): number {
 }
 
 /** Charges this run for parsing a guest's URL of a given length. */
-export function urlMeter(
-  ctx: RuntimeContext,
-  op: string
-): (length: number) => void {
+export function urlMeter(ctx: RuntimeContext, op: string) {
   const charge = regexFuel(ctx, op)
-  return (length) => charge(urlParseSteps(length))
+  return (length: number): void => charge(urlParseSteps(length))
 }
 
 /** `isBlockedUrl` for a URL already parsed (one parse per request: see URL_MAX). */
@@ -6350,7 +6348,7 @@ function evaluateCallable(node: ExprNode, ctx: RuntimeContext): any {
         re = compileRegex(
           node.pattern,
           node.flags,
-          regexFuel(ctx, 'expr.regex'),
+          compileCharge(regexFuel(ctx, 'expr.regex')),
           (bytes) => allocate(ctx, bytes, 'expr.regex')
         )
       } catch (e: any) {

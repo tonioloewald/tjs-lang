@@ -16,7 +16,9 @@
  */
 import {
   GROUP_NAME_MAX,
+  compileCharge,
   compileRegex,
+  matchCharge,
   execRegex,
   isGuestRegex,
   regexScratch,
@@ -45,12 +47,17 @@ export interface Prepared {
 
 export function prepare(p: Pattern, m: Meters): Prepared {
   // a string pattern is compiled here: its program charged as it is built, like a literal's
-  const re = isGuestRegex(p) ? p : compileRegex(String(p), '', m.steps, m.alloc)
+  const re = isGuestRegex(p)
+    ? p
+    : compileRegex(String(p), '', compileCharge(m.steps), m.alloc)
   m.alloc(threadBytes(re))
   const scratch = regexScratch(re)
+  // the engine's work, at what a unit of it costs (REGEX_MATCH_STEPS_PER_WORK)
+  const matching = matchCharge(m.steps)
   return {
     re,
-    exec: (s, from, sticky) => execRegex(re, s, from, m.steps, sticky, scratch),
+    exec: (s, from, sticky) =>
+      execRegex(re, s, from, matching, sticky, scratch),
   }
 }
 
