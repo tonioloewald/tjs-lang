@@ -159,7 +159,7 @@ export const DIAGNOSTIC_CODES = {
     kind: 'test',
     severity: 'warning',
     description:
-      'A signature example could not be evaluated here (an async function, or a module that could not execute).',
+      'A signature example could not be evaluated here (an async function, a module that could not execute, or a function declared inside another function, which cannot be called from outside it).',
   },
 
   // --- Errors -------------------------------------------------------------------------------

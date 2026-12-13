@@ -33,7 +33,7 @@ Every option is set per run, in the third argument to `vm.run`.
 | Option | Default | What it bounds |
 |---|---|---|
 | `fuel` | 1,000 | **Work.** Every step, expression node and allocated byte is charged (rates below). When fuel runs out the run ends with `Out of Fuel`. Fuel is the time budget for computation. |
-| `timeoutMs` | 60s, or twice the slowest registered atom's timeout if that is longer | **Wall-clock time**, including time spent waiting on a capability, which costs no fuel. The default does not depend on `fuel`. Whichever of the two runs out first ends the run. A run that is computing is stopped between steps: the VM looks at the clock every 64 steps, and (0.14.7) whenever 100 fuel has been spent since it last looked, so a run of long steps stops at the next one. One step that is already running finishes first. |
+| `timeoutMs` | 60s, or twice the slowest registered atom's timeout if that is longer | **Wall-clock time**, including time spent waiting on a capability, which costs no fuel. The default does not depend on `fuel`. Whichever of the two runs out first ends the run. A run that is computing is stopped between steps: the VM looks at the clock every 64 steps, and (0.14.7) whenever 100 fuel has been spent since it last looked, so a run of long steps stops at the next one. Two limits to that: with `fuel: Infinity` no fuel is spent, so only the 64-step look applies; and one step that is already running finishes first, where a single expression that makes many calls is ONE step, bounded by its fuel and not by the deadline. |
 | `timeoutOverrides` | each atom's own `timeoutMs` (1s unless the atom says otherwise) | **One call's wall-clock time**, per atom (`{ httpFetch: 30_000 }`; `0` disables). |
 | `maxHeapBytes` | 64MB | **Peak live memory**: the bytes guest state holds at once. |
 | `membraneMaxBytes` | 4MB | **One value crossing the capability boundary**, in either direction: what an IO atom returns into the VM (the bytes copied), and what it hands out to a capability. Outbound (since 0.14.5) a value with a CYCLE is refused (JSON cannot express it), and what its shared references ADD when serialized (each shared object once per place it appears, measured as `JSON.stringify` writes it, in UTF-16 bytes) must fit this budget together with the copy, and what the fuel can pay; that excess is billed as fuel. That holds at every outbound door: a host store, `storeSet` and `cache` on the run's default store, every custom atom, a remote `agentRun`. With this and fuel both Infinity, the longest string a host can build still bounds it. (The run's result and trace do not read this budget: see the row below.) |
@@ -457,19 +457,48 @@ the engine's own, which stayed within a few nanoseconds a character on every nee
 `split` with a string paid nothing for their scan. `src/vm/string-search.test.ts` holds each to
 the pace of fuel, on Bun and on Node.
 
-**`normalize` and `localeCompare` pay for reordering** (0.14.7). Unicode normalization sorts each
-run of combining marks into canonical order, and the library both engines use sorts by
-insertion, so a run of L marks that are out of order costs L²: 40,000 acute accents followed by
-40,000 graves-below take 2.5 s to normalize on Node 22 and 9 s on Bun 1.4, and `localeCompare`
-normalizes as it compares and takes the same. Both now pay, before they run, 8 units a character
-plus L² for every run of four or more marks (`reorderingWork`), at the string rate. A mark is
-whatever the host's `\p{M}` says, so the count follows the Unicode version doing the work, plus
-the two halfwidth sound marks that become combining marks under NFKD and NFKC.
-`src/vm/string-reorder.test.ts` asks the host about every code point and fails if it reorders
-one the class misses. An ordered run costs the library little and is charged the same.
+`lastIndexOf` is charged at the same rate, and a replacement template (`'$1 $<name>'`) is
+parsed in one pass: until 0.14.7 each `$<` looked for its `>` to the end of the template, so
+`'$<'.repeat(n)` was n scans of n.
 
-These two and the search were found by timing every native the method table calls at n and at
-4n, on content chosen against it; every other row of that sweep grew fourfold.
+**`normalize` and `localeCompare` take bounded text** (0.14.7). The Unicode library both engines
+use works on the stretch between two base characters, and what it does to a stretch of L
+combining marks is not linear. Normalization sorts it by insertion (L²): 40,000 acute accents
+followed by 40,000 graves-below take 2.5 s on Node 22 and 9 s on Bun 1.4. Collation is cubic when
+the marks include one that starts a contraction: 1,370 acutes and 1,370 U+0F71, compared with
+1,370 U+0F71, took 4 to 5 s on the default fuel. The VM priced these from a formula for the
+library's algorithm three times, and each formula was wrong.
+
+So it does not model the library. It **bounds the input**:
+
+- a run of more than 30 combining marks (the Unicode stream-safe limit, UAX #15) is refused by
+  both methods. With every stretch at most 31 characters, the work on one is bounded whatever
+  its exponent, and the whole string costs in proportion to its length: measured from 1,000 to
+  64,000 characters, the worst case takes the same time per character.
+- `localeCompare` takes no string over 4,096 characters, either side. Comparing allocates up to
+  355 bytes a character inside the library, which no budget sees (two strings of 400,000
+  U+FDFA took 300 MB); the limit bounds that without a model of the library's buffers.
+
+A refusal is an ordinary error the guest can catch. Inside the bound both pay, before they run,
+8 units a character plus a rate for each mark in a run of four or more (30 for `normalize`, 120
+for `localeCompare`), set from the worst the engines do there: 116 ns a character to normalize
+and 550 to compare, on Bun, for the worst mark in the worst of seven arrangements. A mark is
+whatever the host's `\p{M}` says, plus the two halfwidth sound marks that become combining marks
+under NFKD and NFKC. `src/vm/string-reorder.test.ts` asks the host about every code point,
+fails if it reorders one the class misses, and TIMES every mark in a full run on Bun and in a
+real `node`: a host whose library does worse on some mark fails there, by name.
+
+**Every engine string scan is on a list** (0.14.7). The search and the two above were found by
+timing every native the METHOD TABLE calls, at n and at 4n, on content chosen against it. That
+sweep cannot see what the VM calls on a guest's behalf, and it missed two: the replacement
+template above, and the URL check every `httpFetch` goes through, which stripped trailing dots
+with `/\.+$/` (a hostname of 80,000 dots and a letter: 2.3 s on 30 fuel, in a VM with no fetch
+configured). `src/vm/string-natives.test.ts` now parses `src/vm` and `src/batteries` for every
+call of a searching, replacing, normalizing or collating String method on a possible string,
+and every regex literal. Each is listed with why a guest cannot make it slow, and each pattern
+is also timed on long runs of the characters it mentions, at two sizes. Add a scan or a
+pattern and the test fails until it is listed; do not list one whose operand a guest chooses
+without a bound.
 
 A guest Set is held as an array of its items (the VM keeps its membership index). To an agent it
 behaves as a Set for `has`, `add` and `size`, and `Array.isArray(set)` is true and

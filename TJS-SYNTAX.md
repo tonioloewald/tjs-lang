@@ -46,15 +46,26 @@ The numeric examples are ordinary JavaScript literals, read for what they show:
 
 ### Which functions are checked
 
-The checks are added to the functions a module declares at its top level: function
-declarations, functions and arrows bound to a top-level `const` or `let`, the function
-members of a top-level object literal, and a class's methods. A function created inside
-another function's body, or inside a block, is **not** checked. Its examples still document
-it, but a wrong argument reaches its body:
+A parameter's example is checked **when the function is called**, for these:
+
+- a function declaration at the top level (`function f(n: 0) { … }`, exported or not)
+- an arrow or function expression bound to a top-level `const` or `let`
+- a class's methods, static ones too, wherever the class is declared
+- a function written as the value of an object member (`{ m: (n: 0) => … }`), wherever the object is
+
+It is **not checked at run time** for these:
+
+- a function declared inside another function
+- an arrow or function expression bound to a name inside another function
+- a function returned from, or passed to, another (`return (n: 0) => …`, `xs.map((n: 0) => …)`)
+- a function bound to a name inside a block at the top level (`if (x) { const f = … }`)
+
+Checking those would be paid for on every call of the function they are in. In this release
+their examples only document them:
 
 ```tjs:inline
 function outer() {
-  const inner = (n: 0) => n     // inside outer's body: not checked
+  const inner = (n: 0) => n     // inside outer's body: not checked at run time
   return inner
 }
 const top = (n: 0) => n         // top level: checked
@@ -63,11 +74,17 @@ console.log(isMonadicError(top('x')))        // true
 console.log(isMonadicError(outer()('x')))    // false: 'x' reached inner's body
 ```
 
-An object-literal default in such a function is JavaScript's atomic default, not a
-[dictionary](#object-shapes-and-dictionary-defaults). So moving a function from inside
-another to the top level turns its checks on, and can change what a partial argument
-gives it. `tjs check` lists the functions it checks; one that is missing from the list is
-not checked.
+Three things follow for a function in the second list. A wrong argument reaches its body. An
+object-literal default is JavaScript's atomic default, not a
+[dictionary](#object-shapes-and-dictionary-defaults), so a partial argument is not merged with
+it. And moving the function to the top level turns both on, which can change what it returns.
+
+From 0.15, `tjs check` reads these functions' examples and reports a call the source shows to
+be wrong, and a `?` at the start of the parameter list marks one for run-time checks. In
+0.14.7 a `?` there has no effect.
+
+One spelling is not accepted yet: the method shorthand with an example, `{ m(n: 0) { … } }`,
+is a syntax error. Write `m: (n: 0) => …` or `m: function (n: 0) { … }`.
 
 ### Type names
 
@@ -212,7 +229,10 @@ A return annotation is an example too, and an example of a _result_ is a **worke
 example**. During transpilation (by `tjs check`, `tjs test`, a build, or the `tjs()` API)
 the function is called with its parameter examples, and the result must equal the
 annotation: deep equality, not "the same type". That check is the function's **signature
-test**. Three spellings say how much checking you want:
+test**. It is run for a `function` declaration at the top level, and for a method of a class
+whose constructor has examples to build it with; the return example of an arrow, of a static
+method, or of a method of a class with no constructor is recorded and not run. Three
+spellings say how much checking you want:
 
 ```tjs:inline
 // `:`  a worked example: add(2, 3) runs during transpilation, and must be 5
@@ -241,7 +261,9 @@ function add(a: 2, b: 3): 0 { return a + b }   // add(2, 3) is 5, not 0
 
 Running your code during transpilation raises fair questions. A signature test whose call
 throws (because it needs a network, a host object or an import the transpiler cannot load)
-is **inconclusive**, not a failure; see [Test blocks](#test-blocks). For a function with
+is **inconclusive**, not a failure; see [Test blocks](#test-blocks). So is the return
+example of a function declared inside another function: it cannot be called from outside,
+so its example is reported as inconclusive whether it is right or wrong. For a function with
 side effects, or a result that would be awkward to write out, use `:!`, which runs nothing.
 Converted TypeScript uses `:!` for every `: string`-style return type.
 
@@ -622,7 +644,8 @@ console.log(slugify('Syntax Reference'))   // syntax-reference
 ```
 
 **When they run.** The `tjs(source, { runTests })` transpiler API runs the tests and the
-signature tests (every `:` return annotation) and throws if one fails, so the `tjs` CLI's
+signature tests (the `:` return annotations described under
+[Return annotations](#return-annotations)) and throws if one fails, so the `tjs` CLI's
 `check` and `test` commands and a build all stop on a failing test. Tests are removed from
 the emitted JavaScript. Pass `runTests: false` to skip them, or `runTests: 'report'` to
 collect the results in `testResults` without throwing. The Bun plugin does not run them on

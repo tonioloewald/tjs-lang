@@ -219,7 +219,7 @@ its meaning once published. Every **warning** code can be named by `tjs-ignore`.
 | `test-failed` | test | error | A `test` block ran and an expectation failed. |
 | `test-could-not-run` | test | warning | A `test` block could not run here: it names something only the page or host provides (or a typo), or its module could not execute. |
 | `signature-example-failed` | test | error | A function was called with its parameter examples and did not return its return example. |
-| `signature-example-inconclusive` | test | warning | A signature example could not be evaluated here (an async function, or a module that could not execute). |
+| `signature-example-inconclusive` | test | warning | A signature example could not be evaluated here (an async function, a module that could not execute, or a function declared inside another function, which cannot be called from outside it). |
 | `syntax-error` | error | error | The source does not parse. |
 | `compile-error` | error | error | TJS refuses a construct; the message names it and what to write instead. |
 | `var` | error | error | `var` is refused in .tjs; use `let` or `const`. |
