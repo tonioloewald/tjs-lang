@@ -16,29 +16,86 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Upgrading from 0.14.6
 
+**If you host AJS** (`AgentVM`, `Eval`, `SafeFunction`):
+
 - **Searching a string now costs fuel for the search.** `replace`, `replaceAll` and `split`
   with a string paid nothing for scanning the string they were called on; they now pay what
-  `indexOf` pays, 1 fuel per 10,000 characters. An agent that works on long strings may need
-  a larger `fuel`. Nothing changes for short strings, where the scan is a rounding error.
+  `indexOf` pays, 1 fuel per 10,000 characters, and `lastIndexOf` pays the same (it paid a
+  fifth). An agent that works on long strings may need a larger `fuel`. Nothing changes for
+  short strings, where the scan is a rounding error.
 - **A needle longer than 64 characters is found by the VM's own search**, which is slower per
-  character than the engine's on ordinary text (about 1.5 ns against 0.1) and cannot be made
-  slow by the choice of needle. Results are identical.
-- **`localeCompare` costs 8 times what it did per character**, and `normalize` a little more
-  than it did; both cost far more on text that carries many combining marks on one letter
-  (the square of each run of four or more). Results are identical.
-- **An agent's destructured parameter takes its examples in the pattern.**
-  `function agent({ a }: { a: 0 })` is refused. Write `function agent({ a: 0 })`, which is
-  checked.
+  character than the engine's on ordinary text (about 1.5 ns on Bun and 3 to 5 ns on Node,
+  against 0.1) and cannot be made slow by the choice of needle. Results are identical.
+- **`normalize` and `localeCompare` refuse text they cannot handle quickly.** A run of more
+  than 30 combining marks on one character (the Unicode stream-safe limit) is refused by
+  both, and `localeCompare` refuses a string longer than 4,096 characters, on either side.
+  The refusal is an ordinary error an agent can catch. Ordinary text in any script is far
+  inside the limit; heavily decorated ("Zalgo") text is not. Compare long strings with `<`
+  and `===`.
+- **Inside those limits, `localeCompare` costs 8 times what it did per character**, and both
+  cost more for a character carrying four or more marks. A replacement template
+  (`'$1 and $<name>'`) costs 24 times what it did to parse, which matters only for a template
+  thousands of characters long.
+- **BREAKING for AJS source: a typed destructured parameter and a typed rest parameter are
+  refused.** `function agent({ a }: { a: 0 })` was accepted with the type dropped, so the
+  agent's declared input checked nothing; write `function agent({ a: 0 })`, which is checked.
+  A callback's `(...xs: [0]) => …` was accepted and ignored; take the list as one parameter.
+  The message names the spelling that works.
+- Nothing else changes for a host. Results of every string method are identical inside the
+  limits.
+
+**If you write TJS:**
+
+- **Checks that were silently off are on.** Four fixes below make a declared type take effect
+  where it was being dropped, so a call that passed a wrong value now gets an error value
+  back, as the annotation says:
+  - a destructured parameter whose annotation holds a function with a typed parameter (#5184);
+  - a rest parameter (`...args: [0]`): each now has its own annotation, where every `...args`
+    in a file shared the first one, and one holding a `)` had none;
+  - a method whose required parameter's example holds an annotated function
+    (`on(say: (message: '') => {})`): calling it with nothing is refused, where it received
+    the example;
+  - `tjs convert` output under `TjsStrict`: an object or array member of a destructured
+    parameter is checked as a type.
+- **A function declared inside another no longer uses a required example as a default.**
+  `function inner(a: 7)` called with nothing gave 7; it gives `undefined`, as the same arrow
+  always did. If you relied on it, write the default: `a = 7`.
+- If a refusal is news to you, look for it in the result: a refused call RETURNS an error
+  value, it does not throw. In an app built with the bundler plugin, the error recorder and
+  `configure({ logTypeErrors })` need a runtime installed first (#5205, fixed in 0.15).
+
+**If you write predicates** (`compilePredicate`, `$predicate`, a TJS `Type` with a
+`predicate`):
+
+- **BREAKING: one call shape no longer verifies.** `includes`, `indexOf`, `lastIndexOf`,
+  `split`, `replace`, `replaceAll`, `normalize` or `localeCompare` called after an optional
+  link that does not guard the call itself, as in `x?.trim().split(',')`. Write
+  `x?.trim()?.split(',')`: the message says so. (These eight are now wrapped where they are
+  called, and that one shape cannot be wrapped without changing what it does when a link in
+  the middle is missing.) The name `__sr` is reserved.
+- `normalize` and `localeCompare` have the same limits as in AJS, and a string replacement
+  may build at most 16 times the string and the replacement together. Past a limit the
+  predicate fails as it does when it runs out of fuel: the value is not valid.
+- Bundles that carry the predicate engine grow by about 2.6 KB gzipped.
 
 ### Changed (BREAKING)
 
+- **A predicate calling one of eight string methods after an unguarded optional link no
+  longer verifies** (`x?.trim().split(',')`; write `x?.trim()?.split(',')`). See Upgrading.
 - **AJS refuses a type annotation on a destructured parameter**, `({ a }: { a: 0 })` or
   `([a]: [0])`. It was accepted and its type dropped, so the agent's input schema said `any`
   for each member and a declared contract checked nothing. The native form, `({ a: 0 })`,
   carries its types into the schema and is what the message says to write. TJS is unchanged:
   there the annotation is checked.
+- **AJS refuses a type annotation on a rest parameter**, `(...xs: [0])`. AJS has no rest
+  parameters: the agent's own was already refused, and a callback's or a helper's was
+  accepted with the annotation ignored.
 
 ### Fixed (security)
+
+One class, found four times: an operation on a guest's string that the JavaScript engine (or a
+pattern of ours) does in more than linear time, inside one call that nothing can interrupt,
+for a price that did not see it. **Affected: every version before 0.14.7.**
 
 - **A string search could run for seconds on almost no fuel, past the run's timeout.** A
   string's `indexOf`, `includes`, `split`, `replace` and `replaceAll` handed the search to the
@@ -46,23 +103,61 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with its mismatch in the middle. The VM priced `indexOf`, `includes` and `split` by the
   haystack's length alone and `replace` and `replaceAll` with a string not at all. Measured
   through the VM, a 1M-character string and a 10,001-character needle: 1.1 s a call for 100
-  fuel, or for half a unit of fuel. The call cannot be interrupted, and the deadline was
-  looked at only every 64 steps, so a run with `timeoutMs: 300` making three such calls took
-  3.3 s and reported no timeout. An agent with about 1,000 fuel could hold its host's thread
-  for minutes.
+  fuel (`indexOf`, `includes`, `split`), or for half a unit of fuel (`replace`, `replaceAll`).
+  The deadline was looked at only every 64 steps, so a run with `timeoutMs: 300` making three
+  such calls took 3.3 s and reported no timeout.
 
   Every one of those methods now uses one search that is linear in haystack plus needle and
-  charged for what it scans, and a run past its deadline stops at the next long step.
+  charged for what it scans, and the deadline is also read whenever 100 fuel has been spent.
 
-- **`normalize` and `localeCompare` could do the same.** Unicode normalization sorts each run
-  of combining marks by insertion, so a run of L marks that are out of order costs L², and
-  collation normalizes as it compares. A string of 80,000 marks took 2.5 s on Node and 9 s on
-  Bun in one call, for a few hundred fuel. Both methods now pay for the reordering before
-  they run.
+- **`normalize` and `localeCompare` could do the same, and no price for them holds.** The
+  Unicode library sorts each run of combining marks by insertion, so 80,000 marks took 2.5 s
+  on Node and 9 s on Bun in one `normalize`. Collation is worse where a mark also starts a
+  contraction: 2,740 marks including U+0F71 took 4 to 5 s to compare, on the default fuel and
+  a 100 ms timeout. `localeCompare` also made the library allocate up to 355 bytes a character
+  that no budget counted (two strings of 400,000 characters: 300 MB).
 
-  **Affected: every version before 0.14.7.** Both were found by timing every built-in the VM
-  calls on content chosen against it; the rest are linear. See `docs/vm-budgets.md`, "A string
-  search is the VM's own".
+  The VM had priced these from a formula for the library's algorithm, and the formula was
+  wrong each of the three times it was written. It no longer tries: both methods **bound
+  their input** (see Upgrading), which makes the work linear whatever the library does, and
+  charge the worst the engines do inside the bound, measured over every combining mark the
+  host knows.
+
+- **A replacement template was parsed in quadratic time.** The second argument of `replace`
+  and `replaceAll` was searched for the `>` closing each `$<`, to the end of the template,
+  every time: `'a'.replace(/(?<x>a)/, '$<'.repeat(1000000))` took 15 s for 641 fuel. It is one
+  pass now.
+
+- **`httpFetch` could be stalled by a hostname of dots, with nothing configured.** The check
+  for private addresses stripped trailing dots from the hostname with a pattern that retries
+  from every dot. It runs before the fetch policy is read, so it was reachable in a VM given
+  no fetch capability and no allowlist, the default: `http://a` followed by 80,000 dots and a
+  letter took 2.3 s for 30 fuel. It is a loop now.
+
+- **The class is closed by a list, not by these four fixes.** The first two were found by
+  timing every built-in the method table calls; that sweep cannot see what the VM calls on a
+  guest's behalf, which is where the other two were. `src/vm/string-natives.test.ts` now
+  parses the VM and the batteries for every engine string scan and every regex literal: each
+  is listed with the reason a guest cannot make it slow, and each pattern is also timed at two
+  sizes. The fourth fix above was found by filling in that list. See `docs/vm-budgets.md`,
+  "Every engine string scan is on a list".
+
+- **A certified predicate could be held for seconds, or made to build hundreds of megabytes,
+  by one value.** A verified predicate (`compilePredicate`, the `$predicate` schema keyword, a
+  TJS `Type` guard) pays fuel per function call, and called the engine's own string methods,
+  eight of which do not cost in proportion to their input. `(v) => v.normalize('NFC') === v`
+  on 80,000 combining marks ran for 9 s on Bun and 2.5 s on Node without
+  `PredicateFuelExhausted`; `includes`, `indexOf`, `lastIndexOf`, `split`, `replace` and
+  `replaceAll` took over a second on a million characters with a 10,001-character needle; and
+  `replaceAll('a', "$'")` made 20,000 characters into 200 million.
+
+  Those eight (with `localeCompare`) now run in a bounded form, in compiled predicates and in
+  emitted guards alike: a needle over 64 characters is found by tjs-lang's own linear search,
+  with the same answer; `normalize` and `localeCompare` have the limits described under
+  Upgrading; and a string replacement may build at most 16 times the string and the
+  replacement together. A refusal counts as running out of fuel, so the value is not valid;
+  `PredicateFuelExhausted` gains `refused`. See `docs/predicate-source-format.md`, "String
+  methods with a bound".
 
 ### Fixed
 
@@ -70,6 +165,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `/# … #/` doc comment (or one backtick, or a `/*`) hid every doc comment between it and the
   next such character in the file, and `tjs check` reported a parse error at one of them. An
   even number hid the bug, so it came and went as comments were edited.
+- **No reader of a file reads a doc comment's text as code.** The #5190 fix covered the
+  compiler's own scan only. With one apostrophe in a `/# … #/` comment, `tjs()` refused the
+  file if a string below it held `//` (any URL), a converted file was compiled as native TJS,
+  `tjs emit` wrote docs and a `.d.ts` with pieces missing, `tjs run` printed warnings
+  `// tjs-ignore` had silenced, and `Eval`, `graduate` and `switchToGiven` gave up or did
+  nothing. Syntax quoted in a doc comment is now inert to all of them
+  (`src/doc-comment-readers.test.ts` runs every exported reader of source text). Not yet:
+  `collectScopeSymbols` in `tjs-lang/editors`, whose build cannot import the scanner.
+- **The doc-comment scan is linear.** `'a/# #/#\n'` repeated took 2.5 s at 160 KB, on the AJS
+  path before any fuel; 1 MB now takes 55 ms.
 - **A description may be written with any quote, and may hold one** (#5185).
   `description: 'it\'s'` and `description: "it's"` were syntax errors in `Type`, `Generic` and
   `FunctionPredicate` blocks, and so was a double-quoted or backtick description holding an
@@ -77,23 +182,58 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   member inside a type's _example_ is the example's: it is no longer taken as the type's.
 - **A brace in a string, a regex or a comment no longer ends a block.** `Type`, `Generic`,
   `FunctionPredicate` and `Enum` blocks found their closing brace by counting over the raw
-  source, so `description: 'ends with }'` or `Close = '}'` ended the block early.
+  source, so `description: 'ends with }'` or `Close = '}'` ended the block early. A
+  `FunctionPredicate`'s `params` did the same, and took the first `params:` anywhere in the
+  block for its own.
 - **A parameter's annotation is never dropped** (#5184).
   `({ shelf, say }: { shelf: {}, say: (message: '') => {} })` checked nothing and said
   nothing: an annotation holding a function with a typed parameter was erased on its way to
   the emitter. The same held for `name: Type = default`, and for an annotation holding the
-  characters `*/` in a string. **This turns on checks that were silently off**: a call that
-  passed such a function a wrong value now gets an error value back, as the annotation says.
+  characters `*/` in a string.
+- **A rest parameter's annotation is its own, and is not dropped.** `...args: T` was looked up
+  again in the source by the parameter's name, up to the first `)`. So `...cbs: [(m: '') => 0]`
+  checked nothing, and every `...args` in a file got the first `...args` annotation in it
+  (another function's, or one where it had none), in functions, arrows, methods and object
+  members. The annotation now travels with its own parameter. One that cannot be read
+  (`...xs: Item[]`; write `[Item]`) warns `type-unresolved`. A function inside a `Type`
+  example no longer has its rest checked (its other parameters never were).
+- **A required parameter's example is never a default.** A function declaration nested in
+  another compiled `(a: 7)` to `(a = 7)`, and a method or nested function whose example holds
+  a function with an annotated parameter kept the whole example as a default, so a checked
+  method passed its own check when called with nothing.
+- **A safety marker opens a parameter list on any line** (#5283). `function f(\n  ! a = 1\n)`,
+  as a formatter writes a long signature, was a syntax error: only the character right after
+  the `(` was looked at.
+- **`tjs convert`: a destructured parameter with an object or array member binds it.**
+  `function f({ map }: { map: Record<string, number> })` converted to `function f({ map: {} })`,
+  which in a converted file is JavaScript's nested pattern and binds nothing: `map` was a
+  `ReferenceError`, or silently an outer `map`, while `tjs convert` and `tjs check` reported
+  success. The same went for `object`, `{}`, an index signature, an empty tuple, an interface
+  with only methods, and any of them nested. Such a parameter keeps the TypeScript spelling,
+  `({ map }: { map: {} })`. And a member type the converter cannot express (`readonly T[]`,
+  `A & B`, `keyof T`) is unchecked inside an annotation, where it was written `undefined` and
+  refused every value under `TjsStrict`.
 - **`no-undef` no longer offers a name as its own correction** (#5186).
   `'div' is not defined (did you mean 'div'?)` appeared when `div` was declared in another
   function. It now says the declaration is in another scope.
+- **A string search with no needle searches for the text "undefined"**, as JavaScript does:
+  `lastIndexOf()` returned an engine's error text.
 
 ### Documentation
 
-- **Which functions are checked** (#5183). The syntax reference and the dictionary-defaults
-  page now say that a function created inside another function's body is not checked, and
-  that its object-literal default is JavaScript's. Nothing said so, and moving such a
-  function to the top level changes what it does.
+- **Which functions are checked** (#5183), rewritten from a table the tests measure. Checked
+  when called: top-level function declarations and bound arrows, class methods wherever the
+  class is, and functions written as the value of an object member. Not checked at run time:
+  a plain function or arrow created inside another function or in a block; its object
+  default is JavaScript's, and moving it to the top level turns its checks on. The page also
+  says which return examples are run as tests (a top-level `function` declaration's, and a
+  method's when the class's constructor has examples) and which are only recorded.
+  `src/lang/which-functions-are-checked.test.ts` holds the page to the measurement. From 0.15
+  `tjs check` reads the examples of the functions that are not checked at run time, and `?`
+  marks one for run-time checks.
+- `docs/vm-budgets.md`: the two bounds, the list of string scans, and two limits of the
+  deadline (with `fuel: Infinity` it is read every 64 steps only; one expression that makes
+  many calls is one step).
 
 ## [0.14.6] — 2026-12-09
 
