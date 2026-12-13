@@ -16,6 +16,18 @@ function db() {
 }
 
 /*#
+## Trailing slashes
+
+Counted from the end, one pass. (A pattern anchored only at the end is tried again from every
+slash in a run that does not finish the text, so its time grows with the square of the run.)
+*/
+function withoutTrailingSlashes(text) {
+  let end = text.length
+  while (end > 0 && text.charCodeAt(end - 1) === 47) end--
+  return text.slice(0, end) || '/'
+}
+
+/*#
 ## URL Pattern Matching
 
 Matches URL paths against patterns like `/user/:id` or `/api/v1/:resource/:action`.
@@ -23,8 +35,8 @@ Returns extracted parameters if match succeeds, null otherwise.
 */
 export function matchUrlPattern(pattern, path) {
   // Normalize paths - remove trailing slashes
-  const normalizedPattern = pattern.replace(/\/+$/, '') || '/'
-  const normalizedPath = path.replace(/\/+$/, '') || '/'
+  const normalizedPattern = withoutTrailingSlashes(pattern)
+  const normalizedPath = withoutTrailingSlashes(path)
 
   const patternParts = normalizedPattern.split('/')
   const pathParts = normalizedPath.split('/')
