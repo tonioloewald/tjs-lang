@@ -151,6 +151,10 @@ export function preprocessAgentSource(
     // Likewise the type of `({ a }: { a: 0 })`: it rides in a marker the AST emitter never
     // reads, so `a` was unchecked. The native form, `({ a: 0 })`, is checked.
     refuseShapeAnnotations: true,
+    // And the type of a rest parameter, `...xs: [0]`, which rides in a marker too. AJS has no
+    // rest parameters: the AST emitter refuses the agent's own, but a callback's or a
+    // helper's was accepted with its annotation dropped.
+    refuseRestAnnotations: true,
     // TJS's safety markers mean nothing here; accepting and discarding them failed open (#2262).
     refuseSafetyMarkers: true,
   })

@@ -67,6 +67,25 @@ export const fromMarkerText = (text: string): string =>
 export const TYPED_DEFAULT_MARK = '__tjs_type:'
 
 /**
+ * Marks the TYPE of a rest parameter, `...xs: [0]`, kept as a comment between the `...` and
+ * the name so the emitter checks what the parameter collects against it. Read and removed by
+ * the JS emitter, from the parameter's own node.
+ *
+ * JavaScript allows no default on a rest parameter, so the annotation cannot become one, as an
+ * ordinary parameter's does. It used to be dropped here and searched for again by the emitter,
+ * in the ORIGINAL source, by the parameter's NAME and up to the first `)` (0.14.7 review, M5).
+ * So an annotation holding a `)` (a function element, `[(m: '') => 0]`) was lost, and every
+ * `...args` in a file was given the first `...args` annotation in it, another function's
+ * included. A marker is positional: each parameter carries its own.
+ *
+ * It sits INSIDE the rest element (after the `...`) rather than after the name. After the
+ * name it is the enclosing function's own text, and the emitter's expression rewrite leaves a
+ * node alone when a deletion touches its own text: an arrow that is itself a condition
+ * (`!((...xs: [0]) => …)`) then came out differently from the same arrow unannotated.
+ */
+export const REST_TYPE_MARK = '__tjs_rest:'
+
+/**
  * The offset of a default's `=` at the top level of `text` (a type annotation followed by
  * `= value`), or -1. Not `==`, `===`, `=>`, `<=`, `>=` or `!=`; literal-blind via masking.
  */
@@ -404,6 +423,13 @@ export function transformParenExpressions(
      * path `a` was `any`: a declared input contract that checked nothing (0.15).
      */
     refuseShapeAnnotations?: boolean
+    /**
+     * Refuse a type annotation on a rest parameter, `...xs: [0]` (AJS). Its type rides in a
+     * marker (`REST_TYPE_MARK`) only the JS emitter reads, and AJS has no rest parameters:
+     * the AST emitter refuses the agent's own and binds none in a callback or a helper, where
+     * `(...xs: [0]) => 1` was accepted with the annotation dropped (0.14.7 review, M5).
+     */
+    refuseRestAnnotations?: boolean
     /**
      * Refuse TJS's safety markers (AJS, #2262): `!`/`?` on a parameter list and `:!`/`:?` on a
      * return. They switch TJS validation off or on; the AST emitter has nothing to switch, so
@@ -2079,6 +2105,7 @@ function processParamString(
     originalSource?: string
     refuseTypedDefaults?: boolean
     refuseShapeAnnotations?: boolean
+    refuseRestAnnotations?: boolean
     refuseSafetyMarkers?: boolean
     jsPatterns?: boolean
     nestedPatterns?: string[]
@@ -2099,6 +2126,7 @@ function processParamString(
     work: ctx.work,
     refuseTypedDefaults: ctx.refuseTypedDefaults,
     refuseShapeAnnotations: ctx.refuseShapeAnnotations,
+    refuseRestAnnotations: ctx.refuseRestAnnotations,
     refuseSafetyMarkers: ctx.refuseSafetyMarkers,
     jsPatterns: ctx.jsPatterns,
     nestedPatterns: ctx.nestedPatterns,
@@ -2206,16 +2234,25 @@ function processParamString(
       }
     }
 
-    // Handle rest parameters: ...args: [0] -> ...args (strip type, JS forbids defaults on rest)
-    // The type annotation is still captured by extractFunctionTypeInfo for __tjs metadata
+    // A rest parameter: `...args: [0]` -> `...<marker holding "[0]">args`.
+    // JavaScript forbids a default on a rest parameter, so the annotation cannot become one
+    // the way an ordinary parameter's does; it rides to the emitter in a marker comment
+    // (`REST_TYPE_MARK`), as a destructured parameter's type does.
+    //
+    // AJS: REFUSED (`refuseRestAnnotations`, passed by `parseAgentSource`). AJS has no rest
+    // parameters and nothing on its path reads the marker, so the annotation would check
+    // nothing. Pinned by the construct ratchet in `eval-no-transpile-execution.test.ts`.
     if (trimmed.startsWith('...')) {
-      const restColonPos = findTopLevelColon(trimmed)
+      // The colon is looked for with comments and literals masked. Read raw, the colon of
+      // `...xs /* note: all */: [0]` was the one in the comment, and the parameter came out
+      // as an unterminated comment.
+      const restColonPos = findTopLevelColon(maskLiterals(trimmed))
       if (restColonPos !== -1) {
         const restName = trimmed.slice(0, restColonPos).trim()
         // A DEFAULT on a rest param is meaningless, and silently dropping it is the
         // "looks like it does something" failure this project treats as worse than an
         // error. JS rejects `...xs = [1]` outright — but the annotated form
-        // `...xs: number[] = [1]` slipped past, because the annotation is stripped here
+        // `...xs: number[] = [1]` slipped past, because the annotation leaves the code here
         // and the leftover `= [1]` went with it. `f()` returned `[]`, not `[1]`.
         //
         // A rest parameter is ALWAYS bound, to `[]` when no arguments are passed, so
@@ -2234,7 +2271,29 @@ function processParamString(
             locAt(trimmed, 0)
           )
         }
-        return restName
+        const type = annotation.trim()
+        if (ctx.refuseRestAnnotations) {
+          const name = restName.replace(/^\.\.\.\s*/, '')
+          throw new SyntaxError(
+            `AJS does not support a type annotation on a rest parameter ` +
+              `(\`${restName}: ${type}\`): AJS has no rest parameters, so the type ` +
+              `would check nothing.\n\n` +
+              `  Take the list as one parameter:  ${name}: ${
+                type || '[0]'
+              }\n\n` +
+              `That declares a required list, each item typed by the example.`,
+            locAt(ctx.originalSource ?? params, 0),
+            ctx.originalSource ?? params
+          )
+        }
+        // `...xs:` with nothing after the colon carries no type; as before, it is `...xs`.
+        if (!type) return restName
+        // `number[]` -> `[0.0]`, the rewrite an ordinary annotation gets (the emitter used to
+        // repeat it, because it read this annotation from the original source). The marker
+        // goes right after the `...` with no space, so removing it leaves `...args` exactly.
+        return `.../*${REST_TYPE_MARK}${markerText(
+          rewriteArraySuffix(type) ?? type
+        )}*/${restName.slice(3)}`
       }
       return param
     }
