@@ -123,6 +123,10 @@ const ALLOWED: Record<string, { n: number; why: string }> = {
     n: 1,
     why: "a replacement template searched for one '>': a hit is skipped past and a miss ends the looking (noClose), so the template is scanned once in total; this was the scan that ran once per `$<` (review B1)",
   },
+  'src/vm/runtime.ts › builtins › includes › text': {
+    n: 2,
+    why: 'the text given to JSON.parse, searched for two short literals (can it spell `__proto__`?): the engine is linear in the receiver there, and the method table charged 8 times its length',
+  },
   // --- the regex engine's own tables and a pattern's flags
   'src/vm/regex.ts › decodeFolds › split › text': {
     n: 1,
@@ -283,6 +287,10 @@ const REGEXES: Record<string, { n: number; why: string }> = {
   'src/vm/string-methods.ts › NON_ASCII › /[\\u0080-\\uffff]/': {
     n: 1,
     why: "is a guest's string all ASCII: ONE class and nothing else, so one pass that stops at the first character outside it; charged per character before it runs",
+  },
+  'src/vm/runtime.ts › ESCAPED_IN_JSON › /[\\u0000-\\u001f\\ud800-\\udfff]/': {
+    n: 1,
+    why: 'does a derived string hold a character JSON escapes: ONE class and nothing else, so one pass that stops at the first; the method that made the string charged its length',
   },
   'src/vm/runtime.ts › membraneValueFrom › /capability return/g': {
     n: 1,
@@ -473,7 +481,7 @@ const HOST_SITES: Record<string, { n: number; why: string }> = {
     why: "a guest's date text: at most DATE_TEXT_MAX characters reach the engine's date parser; longer text is not a date",
   },
   // --- JSON
-  'src/vm/runtime.ts › builtins › JSON.parse': {
+  'src/vm/runtime.ts › value › JSON.parse': {
     n: 1,
     why: "THE guest's JSON.parse: one pass over the text, charged by the method table for its length before the call (hostile-pace.test.ts holds its pace on nested, flat and malformed text)",
   },
@@ -911,7 +919,7 @@ describe('no host function is handed a guest string without a bound', () => {
   it('the scan sees the calls (apparatus)', () => {
     // the parse every httpFetch makes, and the guest's own JSON.parse
     expect(found.sites['src/vm/runtime.ts › admitFetchUrl › new URL']).toBe(1)
-    expect(found.sites['src/vm/runtime.ts › builtins › JSON.parse']).toBe(1)
+    expect(found.sites['src/vm/runtime.ts › value › JSON.parse']).toBe(1)
     expect(Object.keys(found.names).length).toBeGreaterThan(30)
   })
 
@@ -1184,6 +1192,80 @@ describe("what the sweep found: the hash atom's algorithm", () => {
     }
     expect(best).toBeLessThan(1)
     expect(await run(hostile)).toBe('refused')
+  })
+})
+
+describe('what the sweep found: JSON.parse ran a callback for every value', () => {
+  // The callback refused an own `__proto__` key. The text is parsed plain now, and the value
+  // is walked for that key only when the text can spell it.
+  const ast = transpile(`function f({ text }) {
+  let out = 'none'
+  try { out = JSON.parse(text) } catch (e) { out = 'refused' }
+  return { out }
+}`).ast
+  const BS = String.fromCharCode(92)
+  const U = BS + 'u005f' // an underscore, written as an escape
+  const run = async (text: string) => {
+    const Real = JSON.parse
+    let withCallback = 0
+    let plain = 0
+    JSON.parse = function (this: unknown, ...args: any[]) {
+      if (args[0] === text) {
+        if (args.length > 1) withCallback++
+        else plain++
+      }
+      return Real.apply(this, args as [string])
+    } as typeof JSON.parse
+    try {
+      const r = await new AgentVM().run(ast, { text })
+      return { out: r.result?.out, withCallback, plain }
+    } finally {
+      JSON.parse = Real
+    }
+  }
+
+  it('text that cannot spell the key is parsed plain, with the same answer', async () => {
+    for (const text of [
+      '{"a":[1,2,{"b":null}],"c":"x","d":1.5e3,"e":true}',
+      '[0,0,0,0]',
+      '"a string"',
+      '{"__proto_":1,"_proto__":2,"proto":3}',
+      '["__pro","to__"]',
+    ])
+      expect([text, await run(text)]).toEqual([
+        text,
+        { out: JSON.parse(text), withCallback: 0, plain: 1 },
+      ])
+  })
+
+  it('the key is refused however it is spelled, at any depth', async () => {
+    for (const text of [
+      '{"__proto__":{"polluted":1}}',
+      '{"a":[{"__proto__":1}]}',
+      `{"${U}_proto__":{"polluted":1}}`,
+      `{"a":{"_${U}proto_${U}":1}}`,
+      `{"${BS}u005F${BS}u005Fproto${BS}u005f${BS}u005f":1}`,
+    ]) {
+      // apparatus: the text really does hold that key
+      expect(Object.keys(JSON.parse(text)).concat(text).join(' ')).toContain(
+        'proto'
+      )
+      const got = await run(text)
+      expect([text, got.out, got.withCallback]).toEqual([text, 'refused', 0])
+    }
+    expect(({} as any).polluted).toBeUndefined()
+  })
+
+  it('text that could spell it and does not is checked, and answers the same', async () => {
+    for (const text of [
+      '{"a":"__proto__"}',
+      `{"a":"caf${BS}u00e9"}`,
+      `["${BS}u0041"]`,
+    ])
+      expect([text, await run(text)]).toEqual([
+        text,
+        { out: JSON.parse(text), withCallback: 0, plain: 1 },
+      ])
   })
 })
 

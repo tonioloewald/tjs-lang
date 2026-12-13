@@ -108,7 +108,7 @@ const ALLOWED: Record<string, string> = {
   'runtime.ts › <module> › JSON.parse':
     "the default fetch's body; it is an IO atom's return, so it enters guest data only through the membrane, which refuses an own '__proto__' key",
   'runtime.ts › parse › JSON.parse':
-    "guest JSON.parse: its reviver refuses an own '__proto__' key (refuseProtoKey) as each key is created",
+    "guest JSON.parse: the parsed value is refused if it holds an own '__proto__' key at any depth (refuseProtoKeysIn); text holding neither `__proto__` nor a `\\u` escape cannot spell that key and is not walked (0.14.7; string-natives.test.ts has the rows)",
   'runtime.ts › fromEntries › Object.fromEntries':
     "guest Object.fromEntries: the result is refused if it holds an own '__proto__' key",
   'runtime.ts › admittedSchema › structuredClone':

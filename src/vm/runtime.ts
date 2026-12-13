@@ -3018,11 +3018,18 @@ export const builtins: Record<string, any> = Object.assign(
     JSON: createBuiltinProxy('JSON', {
       // No guest object holds an own `__proto__` key (`setGuestKey`); JSON.parse would make one
       // from text the guest chose, so it is refused here, as `{ ...a }` refuses it (#4099).
-      parse: (text: string) =>
-        JSON.parse(text, (key, value) => {
-          if (key === '__proto__') refuseProtoKey()
-          return value
-        }),
+      // Parsed plain, then checked. The check used to be a reviver, a callback the engine runs
+      // for EVERY value parsed, which on V8 costs many times the parse (370 ns a value: a flat
+      // array of 128,000 numbers ran at 200 µs per fuel on Node; found by
+      // `hostile-pace.test.ts`, 0.14.7). And it is needed only when the text can spell that
+      // key: a JSON string holds those letters as themselves or as `\u` escapes, and nothing
+      // else, so text with neither is not walked at all.
+      parse: (text: string) => {
+        const value = JSON.parse(text)
+        if (text.includes('__proto__') || text.includes('\\u'))
+          refuseProtoKeysIn(value)
+        return value
+      },
       // No special cases: a guest value (a Date included) has ONE form, the same here as in every
       // host serializer and in the run result (rc.2 eighteenth re-review B1). `replacer` is
       // nullish by the method table's signature.
@@ -4636,7 +4643,7 @@ function guestCall(
       `'${quoted(method)}' is not a method of this value`,
       op
     )
-  return unshareDerived(receiver, method, fn.apply(receiver, args))
+  return unshareDerived(ctx, receiver, method, fn.apply(receiver, args))
 }
 
 /**
@@ -4773,6 +4780,7 @@ function vmMethod(
   return receiver === GUEST_SCHEMA
     ? vmSchemaMethod(ctx, method, args)
     : unshareDerived(
+        ctx,
         receiver,
         method,
         vmStringMethod(ctx, receiver, method, args)
@@ -4818,26 +4826,88 @@ export const SLICING_STRING_METHODS: ReadonlySet<string> = new Set([
   'trimStart',
 ])
 
+/**
+ * Refuses a parsed JSON value that holds an own `__proto__` key, at any depth. One pass with
+ * its own stack (the value came from `JSON.parse`: plain objects and arrays of data).
+ */
+function refuseProtoKeysIn(root: unknown): void {
+  if (root === null || typeof root !== 'object') return
+  const stack: object[] = [root]
+  while (stack.length) {
+    const o = stack.pop() as any
+    if (Array.isArray(o)) {
+      for (let i = 0; i < o.length; i++)
+        if (o[i] !== null && typeof o[i] === 'object') stack.push(o[i])
+      continue
+    }
+    if (Object.prototype.hasOwnProperty.call(o, '__proto__')) refuseProtoKey()
+    for (const k of Object.keys(o))
+      if (o[k] !== null && typeof o[k] === 'object') stack.push(o[k])
+  }
+}
+
+/**
+ * Steps charged per KEY when an arguments object is copied for a nested program (`runCode`,
+ * `agentRun`). The copy is made on every call, and a key copied into a fresh object is 100 to
+ * 200 ns on Node (more as the object grows); nothing charged it, so 64,000 keys cost 3.4 fuel a
+ * call and 13 to 18 ms (found by `hostile-pace.test.ts`, 0.14.7). 400 steps pay for 800 ns.
+ */
+export const KEY_COPY_STEPS = 400
+function chargeKeysCopied(ctx: RuntimeContext, value: unknown, op: string) {
+  if (value === null || typeof value !== 'object' || Array.isArray(value))
+    return
+  regexFuel(ctx, op)(Object.keys(value).length * KEY_COPY_STEPS)
+}
+
+/**
+ * Characters JSON writes as a six-character escape: the control characters and the
+ * surrogates. A derived string is copied by a JSON round trip (`unshareString`), and on V8 one
+ * of these costs about 40 ns to write and read back against 2 for a letter, so a slice of
+ * 64,000 lone surrogates ran at 350 µs per fuel on Node (found by `hostile-pace.test.ts`,
+ * 0.14.7). A string holding any is charged for its length at that rate before it is copied.
+ * (A surrogate in a pair is cheap and is charged the same: it is the simple test.)
+ */
+// eslint-disable-next-line no-control-regex -- the control characters ARE the class
+const ESCAPED_IN_JSON = /[\u0000-\u001f\ud800-\udfff]/
+export const UNSHARE_ESCAPED_UNITS_PER_CHAR = 7
+
 /** The ONE exit for a string method's result: pieces of the receiver come back as copies. */
 function unshareDerived(
+  ctx: RuntimeContext,
   receiver: unknown,
   method: string,
   result: unknown
 ): unknown {
   if (typeof receiver !== 'string' || !SLICING_STRING_METHODS.has(method))
     return result
-  return unsharePieces(result, receiver, 0)
+  return unsharePieces(ctx, result, receiver, 0)
 }
 
 /** A string, or the strings in a fresh array or match result (its elements, `groups`), copied. */
-function unsharePieces(v: unknown, receiver: string, depth: number): unknown {
-  if (typeof v === 'string')
-    return v === receiver || v.length < 2 ? v : unshareString(v)
+function unsharePieces(
+  ctx: RuntimeContext,
+  v: unknown,
+  receiver: string,
+  depth: number
+): unknown {
+  if (typeof v === 'string') {
+    if (v === receiver || v.length < 2) return v
+    if (ESCAPED_IN_JSON.test(v))
+      regexFuel(
+        ctx,
+        'expr.copy'
+      )(
+        v.length *
+          UNSHARE_ESCAPED_UNITS_PER_CHAR *
+          stringMethods.SCAN_STEPS_PER_CHAR
+      )
+    return unshareString(v)
+  }
   if (depth >= 3 || v === null || typeof v !== 'object') return v
   for (const k of Object.keys(v)) {
     const d = Object.getOwnPropertyDescriptor(v, k)
     if (d && 'value' in d && d.writable)
-      setGuestKey(v, k, unsharePieces(d.value, receiver, depth + 1))
+      setGuestKey(v, k, unsharePieces(ctx, d.value, receiver, depth + 1))
   }
   return v
 }
@@ -6514,7 +6584,7 @@ function evaluateCallable(node: ExprNode, ctx: RuntimeContext): any {
         return undefined
       if (assigns && !chargeInsertion(ctx, args.slice(1), 'expr.assign'))
         return undefined
-      const result = unshareDerived(obj, method, fn.apply(obj, args))
+      const result = unshareDerived(ctx, obj, method, fn.apply(obj, args))
       if (mutates) restampReceiver(ctx, node.object)
       if (assigns) restampReceiver(ctx, node.arguments[0])
       return result
@@ -8627,6 +8697,9 @@ export const join = defineAtom(
   },
   { docs: 'Join String', cost: 1 }
 )
+/** Steps charged for each placeholder the v1 `template` atom fills (200 ns). */
+export const TEMPLATE_PLACEHOLDER_STEPS = 100
+
 export const template = defineAtom(
   'template',
   s.object({ tmpl: s.string, vars: s.record(s.any) }),
@@ -8641,13 +8714,19 @@ export const template = defineAtom(
     // Each placeholder's value is resolved once, from the template's OWN vars — `{{constructor}}`
     // read the inherited `Object` and printed its source.
     const values = new Map<string, unknown>()
+    let placeholders = 0
     let bound = resolvedTmpl.length * 2 + 64
     for (const [, key] of resolvedTmpl.matchAll(/\{\{(\w+)\}\}/g)) {
       admitName(ctx, key, 'a placeholder name', 'template')
       if (!values.has(key))
         values.set(key, resolveValue(ownValue(vars, key), ctx) ?? '')
       bound += stringFormBound(ctx, values.get(key)) // every occurrence is a copy
+      placeholders++
     }
+    // A placeholder is a match, a name check, a lookup and then a replacement callback: 50 to
+    // 95 ns, where its five characters paid for 60 (12,800 of them ran at 115 to 150 µs per
+    // fuel; found by `hostile-pace.test.ts`, 0.14.7).
+    regexFuel(ctx, 'template')(placeholders * TEMPLATE_PLACEHOLDER_STEPS)
     allocate(ctx, bound, 'template')
     return resolvedTmpl.replace(/\{\{(\w+)\}\}/g, (_: string, key: string) =>
       String(values.get(key) ?? '')
@@ -8722,8 +8801,15 @@ export const omit = defineAtom(
   async ({ obj, keys }: { obj: Record<string, any>; keys: string[] }, ctx) => {
     const resolvedObj = resolveValue(obj, ctx)
     const keyList: unknown[] = resolveValue(keys, ctx) ?? []
-    // Unlike `pick`, `omit` copies up to the WHOLE source object.
-    allocate(ctx, 2 * shallowBytes(resolvedObj) + 64, 'omit')
+    // Unlike `pick`, `omit` copies up to the WHOLE source object. And it reads every key it is
+    // given, twice (a name check and a Set): the list is charged as `pick` charges its own.
+    // Charged by the object alone, 128,000 keys to omit from `{ a: 1 }` cost 1.6 fuel a call
+    // and 4 ms (found by `hostile-pace.test.ts`, 0.14.7).
+    allocate(
+      ctx,
+      2 * shallowBytes(resolvedObj) + 4 * shallowBytes(keyList) + 64,
+      'omit'
+    )
     for (const k of keyList) admitName(ctx, k, 'a key', 'omit')
     const resolvedKeys = new Set(keyList)
     const res: any = {}
@@ -9716,6 +9802,7 @@ export const agentRun = defineAtom(
     let resolvedInput = rawInput
     if (rawInput && typeof rawInput === 'object' && !Array.isArray(rawInput)) {
       // null-prototype, as vm.run's args are: an inherited name is never an argument (m5)
+      chargeKeysCopied(ctx, rawInput, 'agentRun')
       resolvedInput = Object.create(null)
       for (const k of Object.keys(rawInput))
         setGuestKey(resolvedInput, k, rawInput[k])
@@ -10014,6 +10101,7 @@ export const runCode = defineAtom(
 
     const resolvedCode = admitSource(ctx, resolveValue(code, ctx), 'runCode')
     const resolvedArgs = args ? resolveValue(args, ctx) : {}
+    chargeKeysCopied(ctx, resolvedArgs, 'runCode')
 
     // Transpile the code to AST
     let ast: { op: string; steps: any[] }
