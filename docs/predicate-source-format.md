@@ -12,7 +12,7 @@ the function.
 This page specifies that string. It is the canonical format: tosijs-schema treats the source
 as opaque and leaves its format to whichever evaluator is registered, and tjs-lang's
 `createPredicateEvaluator` is that evaluator. The page covers what a source looks like, what
-the body may do, how regular expressions and five string methods run, what a host must do
+the body may do, how regular expressions and eight string methods run, what a host must do
 before a source runs, and what every API does when it cannot run one. Every example on this
 page is run by `src/lang/predicate-source-format.test.ts`; the `// →` comments are the results
 it checks.
@@ -131,7 +131,7 @@ These are refused, with a diagnostic naming the line and column:
 | reading `constructor`, `__proto__` or `prototype`, by `.`, by `['…']` or by destructuring | they reach the host's constructors: `[].constructor.constructor` is `Function` | `Array.isArray`, `typeof`, `Object.getPrototypeOf(v) === Object.getPrototypeOf({})` |
 | naming an effectful global or atom (the list below) as a value, not only calling it: `[v].map(eval)`, `globalThis.x` | the value is the effect, wherever it is passed | (the right side of `instanceof` is allowed: `v instanceof Date`) |
 | a call outside the lists below, including a tagged template whose tag is not on them | it could do anything | |
-| `includes`, `indexOf`, `lastIndexOf`, `normalize` or `localeCompare` called without `?.` on a receiver that an earlier `?.` can skip (`a?.b.includes(x)`) | these five are compiled onto bounded forms, and the compiled call cannot keep that short-circuit (see [String methods with a bound](#string-methods-with-a-bound)) | `a?.b?.includes(x)` |
+| `includes`, `indexOf`, `lastIndexOf`, `split`, `replace`, `replaceAll`, `normalize` or `localeCompare` called without `?.` on a receiver that an earlier `?.` can skip (`a?.b.split(',')`) | these eight are compiled onto bounded forms, and the compiled call cannot keep that short-circuit (see [String methods with a bound](#string-methods-with-a-bound)) | `a?.b?.split(',')` |
 | the names `__fuel`, `__rx` and `__sr` | the compiled form uses them for its meter, its regex engine and its bounded string methods | |
 | any other syntax | the verifier lists every kind of syntax node as analyzed or refused, and refuses one it does not know rather than certifying it unread | |
 
@@ -157,8 +157,8 @@ These are refused, with a diagnostic naming the line and column:
   `some`, `map`, `filter`, `reduce`, `reduceRight`, `find`, `findIndex`, `findLast`,
   `findLastIndex`, `flat`, `flatMap`, `join`, `keys`, `entries`, `values`, `forEach`. Regular
   expressions: `test`, `exec`. Any value: `toFixed`, `toPrecision`, `toString`, `valueOf`,
-  `hasOwnProperty`. Five of the string methods run in a bounded form: `includes`, `indexOf`,
-  `lastIndexOf`, `normalize` and `localeCompare`
+  `hasOwnProperty`. Eight of the string methods run in a bounded form: `includes`, `indexOf`,
+  `lastIndexOf`, `split`, `replace`, `replaceAll`, `normalize` and `localeCompare`
   (see [String methods with a bound](#string-methods-with-a-bound)).
 
 Everything else is refused: effectful globals (`fetch`, `XMLHttpRequest`, `WebSocket`, `Date`,
@@ -210,19 +210,34 @@ certified. See [Predicate Types](/predicate-types/).
 ## String methods with a bound
 
 Fuel is charged per function call, so every built-in a predicate calls has to cost in
-proportion to its input. As the engines ship them, these five do not. `normalize` and
-`localeCompare` take time that grows with the square, or the cube, of a run of combining
-marks. `includes`, `indexOf` and `lastIndexOf` can take the length of the haystack times the
-length of the needle. Until 0.14.7 one string of 80,000 combining marks held a certified
-predicate for nine seconds without running out of fuel.
+proportion to its input, and build no more than in proportion to it. As the engines ship them,
+these eight do not:
 
-So a predicate does not call these five as the engine ships them. Inside the bounds below the
+- `normalize` and `localeCompare` take time that grows with the square, or the cube, of a run
+  of combining marks.
+- `includes`, `indexOf`, `lastIndexOf`, and `split`, `replace` and `replaceAll` with a string
+  pattern, can take the length of the haystack times the length of the needle.
+- `replace` and `replaceAll` can build far more than they are given: a replacement is copied
+  once per match, and `` $` `` and `$'` in it each copy the rest of the string.
+
+Until 0.14.7 one string of 80,000 combining marks held a certified predicate for nine seconds
+without running out of fuel, and 20,000 characters could be made into 200 million.
+
+So a predicate does not call these eight as the engine ships them. Inside the bounds below the
 engine's own method runs, and every result is JavaScript's. Outside them:
 
-- **`includes`, `indexOf`, `lastIndexOf`**: a needle longer than 64 characters is found by
-  tjs-lang's own search (Knuth-Morris-Pratt), which takes time in proportion to the two
-  strings whatever they hold. The answer is the same. An argument that is not a string is
-  measured as the text JavaScript converts it to.
+- **`includes`, `indexOf`, `lastIndexOf`, `split`, `replace`, `replaceAll`**: a needle longer
+  than 64 characters is found by tjs-lang's own search (Knuth-Morris-Pratt), which takes time
+  in proportion to the two strings whatever they hold. The answer is the same. An argument
+  that is not a string is measured as the text JavaScript converts it to. A regex is still
+  the regex engine's business ([Regular expressions](#regular-expressions)).
+- **`replace`, `replaceAll`** with a string pattern and a string replacement: the result may
+  be at most 16 times as long as the string and the replacement together, plus 4,096
+  characters. A result past that is refused before any of it is built. (The length is worked
+  out exactly, from where the matches are and what the replacement says, not estimated.)
+  Sixteen leaves ordinary replacements alone: an HTML entity for a character is at most six,
+  a tab to eight spaces is eight. A replacement FUNCTION is your own code and is not bounded
+  this way; each call of it costs fuel.
 - **`normalize`**: a string with more than 30 combining marks in a row is refused. Thirty is
   the Unicode stream-safe limit: real text stays far under it, and decorated ("Zalgo") text
   does not. The marks are the host's `\p{M}` and the two halfwidth sound marks, U+FF9E and
@@ -236,29 +251,35 @@ it was; the evaluator answers `false`; `compilePredicateSchema` reports a valida
 an emitted guard returns `false`. The refusal is raised inside the predicate, as a
 `RangeError`, so a predicate's own `try`/`catch` around the call sees it.
 
-The five are bounded wherever they run: on a string, on a String object (`Object(s)`), and on
-any object they were copied onto. An array's own `includes`, `indexOf` and `lastIndexOf`, and
-a method of your own that has one of these names, are called as written.
+The eight are bounded wherever a predicate CALLS them: on a string, on a String object
+(`Object(s)`), and on any object they were copied onto. An array's own `includes`, `indexOf`
+and `lastIndexOf`, and a method of your own that has one of these names, are called as
+written. A predicate carries the bounded forms of the methods it calls; one of the eight
+reached through an object under ANOTHER method's name, in a predicate that never calls that
+one by its own name, is refused rather than run.
 
 One call shape is refused at verification, because the compiled call cannot keep its meaning:
-one of the five called without `?.` on a receiver that an earlier `?.` can skip, as in
-`a?.b.includes(x)`. Make the last link optional too: `a?.b?.includes(x)`. A receiver with no
-earlier `?.` (`s?.includes(x)`), and a parenthesised one (`(a?.b).includes(x)`), compile
+one of the eight called without `?.` on a receiver that an earlier `?.` can skip, as in
+`a?.b.split(',')`. Make the last link optional too: `a?.b?.split(',')`. A receiver with no
+earlier `?.` (`s?.split(',')`), and a parenthesised one (`(a?.b).split(',')`), compile
 exactly as written.
 
 ```js
 import { compilePredicate, compilePredicateSchema, trustPredicate, verifyPredicate } from 'tjs-lang/lang'
 
-const { has, isNFC } = compilePredicate(`
+const { has, parts, isNFC, spaced } = compilePredicate(`
 function has(v) { return v.text.includes(v.word) }
+function parts(v) { return v.text.split(v.word).length }
 function isNFC(s) { return s.normalize('NFC') === s }
-`, ['has', 'isNFC'])
+function spaced(v) { return v.text.replaceAll(v.word, v.by).length }
+`, ['has', 'parts', 'isNFC', 'spaced'])
 
 // A needle over 64 characters is found by tjs-lang's search, with JavaScript's answer.
 const word = 'ab'.repeat(40) + 'c'
 has({ text: 'x' + word + 'y', word }) // → true
 has({ text: 'x' + word.slice(1), word }) // → false
 has({ text: ['a', 'b'], word: 'b' }) // → true
+parts({ text: word + '-' + word + '-', word }) // → 3
 
 // Thirty combining marks in a row are text. Thirty-one are refused.
 const accents = (n) => 'e' + String.fromCharCode(0x301).repeat(n)
@@ -268,17 +289,29 @@ let refused = ''
 try { isNFC(accents(31)) } catch (e) { refused = e.name + ': ' + e.refused }
 refused // → 'PredicateFuelExhausted: normalize takes at most 30 combining marks in a row'
 
+// A replacement builds what JavaScript builds, up to sixteen times what it was given.
+spaced({ text: 'a,b,c', word: ',', by: ' , ' }) // → 9
+spaced({ text: 'aaa', word: 'a', by: "[$&|$']" }) // → 15
+try { spaced({ text: 'a'.repeat(5000), word: 'a', by: "$'" }) } catch (e) { refused = e.refused }
+refused // → 'replaceAll may build at most 16 times the length of the string and the replacement together'
+
 // In a schema the value is invalid, and the error says why.
 const Text = { type: 'string', $predicate: trustPredicate("(s) => s.normalize('NFC') === s") }
 compilePredicateSchema(Text)(accents(31)).errors[0].message // → 'failed predicate at / (it refused the value: normalize takes at most 30 combining marks in a row)'
 
 // The one refused call shape, and the spelling that compiles.
-verifyPredicate('(v) => v.user?.name.includes("x")').safe // → false
-verifyPredicate('(v) => v.user?.name?.includes("x")').safe // → true
+verifyPredicate('(v) => v.user?.name.split(" ").length === 2').safe // → false
+verifyPredicate('(v) => v.user?.name?.split(" ").length === 2').safe // → true
 ```
 
 The bound is on the input, not on a model of the library: nothing here estimates what the
 engine's Unicode library does with a long run of marks, it only declines to hand it one.
+
+What is bounded is a CALL the predicate writes. A built-in read as a value and handed to the
+engine to call (as an object's `valueOf` or `toJSON`, or as `JSON.parse`'s reviver) is called
+by the engine as it is. That is the limit described under
+[What the body may do](#what-the-body-may-do): the checks catch an author's mistakes, and no
+author installs `''.normalize` as a `valueOf` by mistake.
 
 ## Fuel
 
@@ -501,18 +534,22 @@ requirement, and carrying predicates as a serialized AST rather than source. See
 
 ## Changes
 
-- **0.14.7**: `includes`, `indexOf`, `lastIndexOf`, `normalize` and `localeCompare` run in a
-  bounded form (see [String methods with a bound](#string-methods-with-a-bound)). Before, a
-  predicate called the engine's own, which are not linear in their input, and fuel is charged
-  per function call: `(v) => v.normalize('NFC') === v` on 40,000 acute accents followed by
-  40,000 graves-below ran for 9 s on Bun and 2.5 s on Node, a `localeCompare` of that string
-  for 3 s, and an `includes` of a 10,001-character needle in a million characters for over a
-  second, none of them running out of fuel. Now a needle over 64 characters is found by
-  tjs-lang's own linear search, `normalize` refuses more than 30 combining marks in a row, and
-  `localeCompare` also refuses a string over 4,096 characters. A refusal counts as running out
-  of fuel; `PredicateFuelExhausted` has a `refused` property that says which bound it was. One
-  call shape is newly refused, `a?.b.includes(x)` (write `a?.b?.includes(x)`), and the name
-  `__sr` is reserved. `emitVerifiedPredicate` takes `constantArrays`.
+- **0.14.7**: eight string methods run in a bounded form: `includes`, `indexOf`,
+  `lastIndexOf`, `split`, `replace`, `replaceAll`, `normalize` and `localeCompare` (see
+  [String methods with a bound](#string-methods-with-a-bound)). Before, a predicate called the
+  engine's own, which are not linear in their input, and fuel is charged per function call:
+  `(v) => v.normalize('NFC') === v` on 40,000 acute accents followed by 40,000 graves-below
+  ran for 9 s on Bun and 2.5 s on Node, a `localeCompare` of that string for 3 s, and an
+  `includes` or a `split` of a 10,001-character needle in a million characters for over a
+  second, none of them running out of fuel; and `replaceAll('a', "$'")` made 20,000
+  characters into 200 million. Now a needle over 64 characters is found by tjs-lang's own linear
+  search, `normalize` refuses more than 30 combining marks in a row, `localeCompare` also
+  refuses a string over 4,096 characters, and a string replacement may build at most 16 times
+  the string and the replacement together. A refusal counts as running out of fuel;
+  `PredicateFuelExhausted` has a `refused` property that says which bound it was. One call
+  shape is newly refused, one of the eight after an optional link that does not guard it:
+  `a?.b.split(',')` (write `a?.b?.split(',')`). The name `__sr` is reserved.
+  `emitVerifiedPredicate` takes `constantArrays`.
 - **0.14.2**: `predicateKey` and `canonicalizePredicate(…).key` are the SHA-256 of the canonical
   text (64 hex digits). Before, they were a 32-bit FNV-1a, which an offline search could
   collide. A store that saved keys must recompute them.

@@ -2,8 +2,9 @@
  * A certified predicate cannot be held by one value through a string built-in (0.14.7 review, M2).
  *
  * A verified predicate compiles to native JavaScript and pays fuel per function entry, so every
- * built-in it calls has to cost in proportion to its input. Five did not. Measured on the fix's
- * parent commit (2026-12-13, Bun 1.4.2 and Node 22.22):
+ * built-in it calls has to cost in proportion to its input, and build no more than in
+ * proportion to it. Eight did not. Measured before each was bounded (2026-12-13, Bun 1.4.2
+ * and Node 22.22):
  *
  *   - `(v) => v.normalize('NFC') === v` on 20,000 acute accents then 20,000 graves-below:
  *     2.3 s on Bun, 0.6 s on Node (quadratic: 9 s and 2.5 s at twice that), and no
@@ -12,31 +13,40 @@
  *   - `a.localeCompare(b)` on 800 acutes and 800 U+0F71 against 800 U+0F71 (1,601 characters):
  *     1 s on both (cubic).
  *   - `hay.includes(needle)`, a million characters and a 10,001-character needle with its
- *     mismatch in the middle: 1.1 s on both.
+ *     mismatch in the middle: 1.1 s on both. `hay.split(needle)`, `hay.replace(needle, 'x')`
+ *     and `hay.replaceAll(needle, 'x')` the same (554 ms at 500,000 characters).
+ *   - `s.replaceAll('a', "$'")` on 20,000 `a`s: 200 million characters in 26 ms, 852 MB
+ *     resident on Bun and 249 MB on Node once the result is read.
  *
- * The fix bounds the input (`predicate-strings.ts`): a call of one of the five names is
+ * The fix bounds the input (`predicate-strings.ts`): a call of one of the eight names is
  * compiled as `__sr(RECV,'m').m(ARGS)`, and `__sr` hands back the receiver itself unless the
- * function about to run is one of the five string built-ins, in which case the bounded form
+ * function about to run is one of the eight string built-ins, in which case the bounded form
  * runs. What this file checks:
  *
  *   - THE DIFFERENTIAL: a lowered call answers, or throws, exactly what JavaScript does, over
  *     generated receivers (strings either side of every threshold, arrays, typed arrays,
  *     numbers, null and undefined, objects with methods of their own, String objects),
- *     needles, positions and argument counts, in both compilers, on Bun and in a real `node`;
+ *     needles, positions, limits, every form of replacement and argument counts, in both
+ *     compilers, on Bun and in a real `node`. Where a replacement would build past the bound
+ *     the expected outcome is a refusal, decided from JavaScript's own answer, so the bound
+ *     is checked to the character;
  *   - chains: `a?.b?.includes(x)` and its neighbours answer and throw as written;
- *   - the three measured predicates answer or refuse at once, at two sizes, through every
- *     caller (`compilePredicate`, `compilePredicateSchema` at fuel 10, the evaluator, an
- *     emitted guard, a TJS `Type`), on Bun and in `node` against `dist/`;
+ *   - the measured predicates answer or refuse at once, at two sizes, through every caller
+ *     (`compilePredicate`, `compilePredicateSchema` at fuel 10, the evaluator, an emitted
+ *     guard, a TJS `Type`), on Bun and in `node` against `dist/`;
  *   - the bounds themselves: 30 marks taken and 31 refused, 4,096 characters taken and 4,097
- *     refused, a needle of 64 and of 65;
- *   - no receiver reaches a built-in unbounded: a String object, a method copied onto an
- *     object or an array, a needle that only becomes long when converted; and the one call
- *     the lowering never sees (a built-in handed to JSON as its reviver) is measured;
+ *     refused, a needle of 64 and of 65, a replacement of 4,368 characters taken and of 4,369
+ *     refused;
+ *   - no receiver of a call reaches a built-in unbounded: a String object, a method copied
+ *     onto an object or an array (under its own name, or under another's, with a literal
+ *     argument), a needle or a template that only becomes long when converted; and what the
+ *     guard does not see (a built-in the ENGINE calls) is pinned as open;
  *   - what the verifier refuses (the one call shape that cannot be compiled exactly, and every
  *     spelling that would call a built-in without going through the lowering) and what it must
  *     keep accepting beside each;
  *   - a refusal means "not valid" to every caller, never "valid";
- *   - the guard's text survives TJS's later passes byte for byte.
+ *   - the guard's text, whichever methods it is assembled for, survives TJS's later passes
+ *     byte for byte.
  *
  * Every row that takes a time takes it with a deterministic outcome beside it (refused, or
  * the right answer), and at sizes where the unfixed code needs about a second, so a
@@ -44,39 +54,49 @@
  *
  * ## What each part was shown to catch
  *
- * Each of these was seeded alone into the source (a copy kept aside), this file run, and the
- * source restored (2026-12-13):
+ * 63 mutants were seeded one at a time into the source (a copy kept aside), this file run,
+ * and the source restored (2026-12-13). Every one fails at least one row:
  *
- *   - THE FIX REVERTED (`lowerStringCalls` returns its input), `dist/` rebuilt: 41 rows fail,
- *     in half a minute with the build. All of "the measured predicates" (Bun) and its `node`
- *     row, three of four in "the bounds", eight of nine in "no receiver reaches", six of
- *     eight in "a refusal means", and the lowering's own rows.
- *   - A wrong guard is caught by the differentials: the forward or the backward search
- *     falling back to the start of the needle (also the `node` differential, with `dist/`
- *     rebuilt), a missing position read as 0 by `lastIndexOf`, a position truncated the wrong
- *     way, `includes` not asking the built-in about a regex, `normalize` dropping its form,
- *     `localeCompare` dropping its options or converting its argument with `String()`.
- *   - A guard for string receivers only (the design before the function was compared), or
- *     one that matches a copied built-in by its name: the String object and copied-method rows
- *     of "no receiver reaches".
- *   - A needle measured before it is converted, or every haystack treated as a short one: the
- *     search rows of "the measured predicates" and of "no receiver reaches". A long string
- *     normalized or compared without the check; a run limit of 40; a run not seen where it
- *     begins the text or follows a line break; a length limit or a run limit on the receiver
- *     only: the rows of "the bounds".
- *   - The verifier accepting `a?.b.includes(x)`: its eleven rows. The verifier refusing an
- *     optional last link, or walking into a parenthesised chain, or not reserving `__sr`:
- *     the rows of "accepts what is beside it" and the chain rows.
+ *   - THE FIX REVERTED. With no call lowered and `dist/` rebuilt, 65 rows fail, in 40 s with
+ *     the build. With only `split`, `replace` and `replaceAll` left as written, 31 fail in
+ *     10 s: their measured rows, the bound, the differentials that expect a refusal, the
+ *     verifier rows, and both `node` rows.
+ *   - A wrong guard is caught by the differentials: either search falling back to the start
+ *     of the needle, a missing position read as 0 by `lastIndexOf`, a position truncated the
+ *     wrong way, `includes` not asking the built-in about a regex, `normalize` dropping its
+ *     form, `localeCompare` dropping its options or converting with `String()`. For `split`:
+ *     the limit ignored, a limit of 0, a limit read as a number, overlapping matches, the
+ *     last piece dropped, a regex treated as text. For a replacement: `$$` as two dollars,
+ *     `` $` `` and `$'` swapped, `$&` missed, `$1` treated as a capture, overlapping matches,
+ *     `replace` replacing every match, a function handed its arguments in the wrong order,
+ *     a replacement not converted, a regex treated as text. (The forward search, overlapping
+ *     `split` and the swapped pair also in the `node` differential, with `dist/` rebuilt.)
+ *   - The bound on what a replacement builds: one character short, not applied, forgetting
+ *     what `$'` copies, a template with a `$` or a long replacement of a short needle left to
+ *     the engine, the wrong method named.
+ *   - A guard for string receivers only, one that matches a copied built-in by its name, or
+ *     one that knows only the built-ins it bounds: the String object, copied-method and
+ *     other-name rows of "no receiver reaches".
+ *   - A needle measured before it is converted, a separator that is not a string left to the
+ *     engine, a long needle found by the engine, or every haystack treated as a short one:
+ *     the search rows of "the measured predicates" and of "no receiver reaches". A long
+ *     string normalized or compared without the check; a run limit of 40; a run not seen
+ *     where it begins the text or follows a line break; a length limit or a run limit on the
+ *     receiver only: the rows of "the bounds".
+ *   - The verifier accepting `a?.b.includes(x)`; refusing an optional last link; walking
+ *     into a parenthesised chain; not reserving `__sr`.
  *   - An array literal, or a name shown to hold an array, being lowered; shadowing ignored
  *     when deciding that; `constantArrays` believed without `constants`; TJS not passing its
- *     array constants; a guard inlined where nothing was lowered; a sequence receiver not
- *     parenthesised; a tagged template not lowered; a refusal not turned into
- *     `PredicateFuelExhausted`, or reported by the schema as running out of fuel.
+ *     array constants; a guard inlined where nothing was lowered, or carried whole whatever
+ *     was called; a sequence receiver not parenthesised; a tagged template not lowered; a
+ *     refusal not turned into `PredicateFuelExhausted`, or reported by the schema as running
+ *     out of fuel.
  *
  * The rows that none of those fail are pins of what was already so, kept because the lowering
  * relies on it or must not disturb it: the spellings that were refused before this change,
- * the calls that are not one of the five, a member named like one of the five read as DATA,
- * and JavaScript's own TypeError for a built-in called with no receiver.
+ * the calls that are not one of the eight, a member named like one of the eight read as DATA,
+ * JavaScript's own TypeError for a built-in called with no receiver, and the row that pins
+ * what the guard does not see.
  */
 import { describe, it, expect, beforeAll } from 'bun:test'
 import { existsSync } from 'fs'
@@ -94,7 +114,10 @@ import { compilePredicateSchema } from './predicate-schema'
 import {
   GUARDED_STRING_METHODS,
   lowerStringCalls,
+  REPLACE_OUTPUT_FACTOR,
+  REPLACE_OUTPUT_SLACK,
   STRING_GUARD_SOURCE,
+  stringGuardSource,
 } from './predicate-strings'
 import { tjs } from './index'
 import * as sm from '../vm/string-methods'
@@ -156,15 +179,46 @@ describe('the guard is one text, and it is what it says', () => {
     expect(STRING_GUARD_SOURCE).toContain(`p.length>${sm.NATIVE_NEEDLE_MAX}?`)
     expect(STRING_GUARD_SOURCE).toContain(`s.length>${sm.LOCALE_COMPARE_MAX}`)
     expect(sm.COMPAT_NONSTARTERS).toBe(C(0xff9e, 0xff9f))
+    // what a replacement may build, and the replacement the engine is trusted with
+    expect([REPLACE_OUTPUT_FACTOR, REPLACE_OUTPUT_SLACK]).toEqual([16, 4096])
+    expect(STRING_GUARD_SOURCE).toContain('if(len>16*(n+r.length)+4096)no(')
+    expect(STRING_GUARD_SOURCE).toContain(
+      'r.length<=15*(p.length>0?p.length:1)'
+    )
   })
 
-  it('declares __sr and nothing else', () => {
-    const names = new Function(
-      `"use strict";${STRING_GUARD_SOURCE}return typeof __sr`
-    )()
-    expect(names).toBe('function')
-    expect(STRING_GUARD_SOURCE.startsWith('const __sr=(()=>{')).toBe(true)
-    expect(STRING_GUARD_SOURCE.endsWith('})();')).toBe(true)
+  /** Every way of choosing among the eight: the guard is assembled for the ones called. */
+  const SUBSETS: string[][] = [
+    [...GUARDED_STRING_METHODS],
+    ...GUARDED_STRING_METHODS.map((m) => [m]),
+    ['includes', 'split'],
+    ['normalize', 'localeCompare'],
+    ['replace', 'replaceAll'],
+    ['lastIndexOf', 'normalize', 'replaceAll'],
+  ]
+
+  it('declares __sr and nothing else, whichever methods it is assembled for', () => {
+    for (const methods of SUBSETS) {
+      const text = stringGuardSource(methods)
+      expect([methods, /^[\x20-\x7e]+$/.test(text)]).toEqual([methods, true])
+      const kind = new Function(`"use strict";${text}return typeof __sr`)()
+      expect([methods, kind]).toEqual([methods, 'function'])
+      expect(text.startsWith('const __sr=(()=>{')).toBe(true)
+      expect(text.endsWith('})();')).toBe(true)
+      // it always knows all eight built-ins, by function
+      expect(text).toContain(
+        "const nat=[''.includes,''.indexOf,''.lastIndexOf,''.split,''.normalize,''.localeCompare,''.replace,''.replaceAll];"
+      )
+    }
+    expect(stringGuardSource(GUARDED_STRING_METHODS)).toBe(STRING_GUARD_SOURCE)
+    expect(stringGuardSource()).toBe(STRING_GUARD_SOURCE)
+    // and is smaller for fewer: an emitted guard carries it
+    const size = (m: string[]) => stringGuardSource(m).length
+    expect(size(['normalize'])).toBeLessThan(1_000)
+    expect(size(['includes'])).toBeLessThan(1_600)
+    expect(size(['split'])).toBeLessThan(1_800)
+    expect(size(['replace'])).toBeLessThan(3_200)
+    expect(STRING_GUARD_SOURCE.length).toBeLessThan(4_700)
   })
 
   it('comes out of tjs() byte for byte: no later pass rewrites it', () => {
@@ -178,11 +232,25 @@ Type Clean 'abc' {
 }
 function accept(s: Clean) { return 'ok' }
 `)
-    expect(code).toContain(STRING_GUARD_SOURCE)
+    expect(code).toContain(stringGuardSource(['normalize']))
     expect(code).toContain("__sr(x,'normalize').normalize('NFC')")
+    // and every part of it: a predicate that calls all eight carries the whole text
+    const all = tjs(`
+Type Busy 'abc' {
+  description: 'every bounded method'
+  predicate(x) {
+    return typeof x === 'string' && x.includes(x) && x.indexOf(x) === 0 && x.lastIndexOf(x) === 0 &&
+      x.split(x).length === 2 && x.normalize() === x && x.localeCompare(x) === 0 &&
+      x.replace(x, '') === '' && x.replaceAll(x, '') === ''
+  }
+}
+function accept(s: Busy) { return 'ok' }
+`).code
+    expect(all).toContain(STRING_GUARD_SOURCE)
+    expect(new Function(`${all}\nreturn accept`)()('abc')).toBe('ok')
   })
 
-  it('is carried only by a predicate that calls one of the five', () => {
+  it('is carried only by a predicate that calls one of the eight, and only its part', () => {
     const plain = emitVerifiedPredicate('function p(x) { return x > 0 }', 'p')
     expect(plain.code).not.toContain('__sr')
     for (const m of GUARDED_STRING_METHODS) {
@@ -190,9 +258,35 @@ function accept(s: Clean) { return 'ok' }
         `function p(x) { return x.${m}('a') === 0 }`,
         'p'
       )
-      expect([m, r.code!.includes(STRING_GUARD_SOURCE)]).toEqual([m, true])
+      expect([m, r.code!.includes(stringGuardSource([m]))]).toEqual([m, true])
       expect(r.code).toContain(`__sr(x,'${m}').${m}('a')`)
     }
+    const two = emitVerifiedPredicate(
+      'function p(x) { return x.split(x).length > x.normalize().length }',
+      'p'
+    )
+    expect(two.code).toContain(stringGuardSource(['split', 'normalize']))
+  })
+
+  it('knows all eight built-ins, and refuses one whose bounded form it does not carry', () => {
+    // A guard assembled for `includes` alone meets `normalize` under the name `includes`.
+    // It cannot bound it, so it does not run it.
+    const p = compiled('v.o.includes(v.x)')
+    const o = { includes: ''.normalize, toString: () => 'e' + ACUTE }
+    expect(o.includes('NFC')).toBe(C(0xe9))
+    expect(timed(() => p({ o, x: 'NFC' })).out).toBe(
+      'refused: a string method reached through an object is not one this predicate bounds'
+    )
+    // The same call in a predicate that also calls `normalize` somewhere is bounded, and
+    // inside the bounds answers what the built-in does.
+    const both = compilePredicate(
+      `function other(x) { return x.normalize() }
+       function p(v) { return v.o.includes(v.x) }`,
+      ['p']
+    ).p
+    expect(both({ o, x: 'NFC' })).toBe(C(0xe9))
+    // a method called by its own name always carries its form
+    expect(p({ o: new String('abc'), x: 'b' })).toBe(true)
   })
 })
 
@@ -220,6 +314,17 @@ describe('the lowering wraps the receiver and keeps the call', () => {
       'x => s.localeCompare(t.normalize()) < 0',
       "x => __sr(s,'localeCompare').localeCompare(__sr(t,'normalize').normalize()) < 0",
     ],
+    // the three that take a string as plain text, whatever their arguments are
+    ["x => s.split(',')", "x => __sr(s,'split').split(',')"],
+    ["x => s.replace(/a/g, '')", "x => __sr(s,'replace').replace(/a/g, '')"],
+    [
+      'x => s?.replaceAll(p, (m) => m + m)',
+      "x => __sr(s,'replaceAll')?.replaceAll(p, (m) => m + m)",
+    ],
+    [
+      "x => s.split('.').map((y) => y.replaceAll('-', ''))",
+      "x => __sr(s,'split').split('.').map((y) => __sr(y,'replaceAll').replaceAll('-', ''))",
+    ],
     // an array literal's method is the array's
     ["x => ['a', 'b'].includes(x)", "x => ['a', 'b'].includes(x)"],
     // not one of the five
@@ -229,6 +334,17 @@ describe('the lowering wraps the receiver and keeps the call', () => {
     it(source, () => {
       expect(lowerStringCalls(source).source).toBe(want)
     })
+
+  it('says which methods it lowered: the guard is assembled for those', () => {
+    expect(
+      [
+        ...lowerStringCalls(
+          'x => s.split(x).length + t.normalize().indexOf(x) + [1].includes(x)'
+        ).methods,
+      ].sort()
+    ).toEqual(['indexOf', 'normalize', 'split'])
+    expect(lowerStringCalls('x => s.startsWith(x)').methods.size).toBe(0)
+  })
 
   it('leaves a name shown to hold an array, and only that name', () => {
     expect(
@@ -318,12 +434,22 @@ const outcome = (f: () => unknown) => {
   }
 }
 
+type Outcome = { value?: unknown; threw?: string }
+
 /**
  * One expression over `v`, three ways: as JavaScript runs it, compiled, and emitted. The
  * emitted guard answers a boolean, so it is given the JavaScript result to compare with
  * (`Object.is`), and must throw what JavaScript threw.
+ *
+ * `refuses` says when the guard is to REFUSE what JavaScript would answer (a replacement
+ * that would build past the bound): then `compilePredicate` throws `PredicateFuelExhausted`
+ * and the emitted guard answers false. It is given JavaScript's own answer to decide by, so
+ * the bound is checked against the engine, to the character.
  */
-function threeWays(expr: string) {
+function threeWays(
+  expr: string,
+  refuses?: (v: Record<string, unknown>, want: Outcome) => boolean
+) {
   const native = new Function('v', `"use strict"; return (${expr})`) as (
     v: unknown
   ) => unknown
@@ -332,22 +458,41 @@ function threeWays(expr: string) {
     `function p(v) { return Object.is((${expr}), v.want) }`
   )
   return (v: Record<string, unknown>) => {
-    const want = outcome(() => native(v))
+    const answer = outcome(() => native(v))
     const got = outcome(() => viaCompile(v))
     const emit =
-      'value' in want
-        ? outcome(() => viaEmit({ ...v, want: want.value }))
+      'value' in answer
+        ? outcome(() => viaEmit({ ...v, want: answer.value }))
         : outcome(() => viaEmit(v))
-    return {
-      want,
-      got,
-      emit,
-      wantEmit: 'value' in want ? { value: true } : want,
-    }
+    const refused = refuses !== undefined && refuses(v, answer)
+    const want: Outcome = refused ? { threw: 'PredicateFuelExhausted' } : answer
+    const wantEmit: Outcome = refused
+      ? { value: false }
+      : 'value' in answer
+      ? { value: true }
+      : answer
+    return { want, got, emit, wantEmit, refused }
   }
 }
 
-type Outcome = { value?: unknown; threw?: string }
+/** The text a value converts to, or '' where it converts to none. */
+const textOf = (x: unknown): string => {
+  try {
+    return `${x}`
+  } catch {
+    return ''
+  }
+}
+/**
+ * Would this replacement be past what a replacement may build? Only a STRING replacement is
+ * bounded (a function is the author's code), and JavaScript's own answer is the length.
+ */
+const pastTheBound = (recv: unknown, replacement: unknown, answer: Outcome) =>
+  typeof replacement !== 'function' &&
+  typeof answer.value === 'string' &&
+  answer.value.length >
+    REPLACE_OUTPUT_FACTOR * (textOf(recv).length + textOf(replacement).length) +
+      REPLACE_OUTPUT_SLACK
 /** The same value (NaN is NaN, -0 is not 0), or the same class of error. */
 const same = (a: Outcome, b: Outcome) =>
   'threw' in a || 'threw' in b
@@ -392,7 +537,7 @@ describe('a lowered search answers what JavaScript answers', () => {
   for (const m of ['includes', 'indexOf', 'lastIndexOf'] as const) {
     it(`${m}: strings either side of every threshold, every kind of position`, () => {
       const g = lcg(m.length * 7 + 3)
-      const run = Object.values(SHAPES(m)).map(threeWays)
+      const run = Object.values(SHAPES(m)).map((e) => threeWays(e))
       let rows = 0
       let long = 0
       let found = 0
@@ -524,6 +669,325 @@ describe('a lowered search answers what JavaScript answers', () => {
   })
 })
 
+/**
+ * Every form a replacement can take for a STRING pattern. There are no captures, so `$1`,
+ * `$10`, `$0` and `$<x>` are text; a `$` at the end, or before anything but `$ & \` '`, is a
+ * `$`; and `$$$&` is a dollar and then the match.
+ */
+const TEMPLATES = [
+  '',
+  'x',
+  '$',
+  '$$',
+  '$&',
+  '$`',
+  "$'",
+  '$$$&',
+  '$$&',
+  '$&$',
+  '$0',
+  '$1',
+  '$10',
+  '$99',
+  '$<x>',
+  '$<',
+  'a$',
+  '$$$',
+  '$$$$',
+  '$&$&',
+  "$'$`",
+  "[$`|$&|$']",
+  'pre$&post',
+  '$x',
+  '$ ',
+  '$$1$$<a>$$',
+  'ab'.repeat(40),
+  '-'.repeat(20) + '$&' + '-'.repeat(20),
+]
+/** A limit as `split` reads it: ToUint32, and no limit at all for undefined. */
+const LIMITS = [
+  undefined,
+  0,
+  1,
+  2,
+  3,
+  7,
+  -1,
+  2.7,
+  NaN,
+  Infinity,
+  '2',
+  null,
+  true,
+  4294967296,
+  4294967297,
+]
+
+describe('split, replace and replaceAll answer what JavaScript answers', () => {
+  /** A haystack and a needle: cut from it (a match is common), a near miss, or a stranger. */
+  const pairs = (seed: number) => {
+    const g = lcg(seed)
+    const out: Array<[string, string]> = []
+    for (const hl of HAY_LENGTHS)
+      for (const kl of NEEDLE_LENGTHS)
+        for (let rep = 0; rep < 4; rep++) {
+          const hay = text(g, hl)
+          const kind = g.int(3)
+          const from = g.int(Math.max(1, hl - kl + 1))
+          let needle =
+            kind === 0 || hl < kl ? text(g, kl) : hay.slice(from, from + kl)
+          if (kind === 1 && needle.length > 1) {
+            const at = g.int(needle.length)
+            needle =
+              needle.slice(0, at) +
+              (needle[at] === 'a' ? 'b' : 'a') +
+              needle.slice(at + 1)
+          }
+          out.push([hay, needle])
+          // and the needle several times over, so there is more than one match to find
+          if (rep === 0 && needle.length > 0 && hl > 0)
+            out.push([needle + hay + needle + needle + hay.slice(0, 7), needle])
+        }
+    return out
+  }
+
+  it('split: every limit, needles either side of 64', () => {
+    const shapes = [
+      'JSON.stringify(v.r.split(v.a))',
+      'JSON.stringify(v.r.split(v.a, v.b))',
+      'JSON.stringify(v.r?.split(v.a, v.b))',
+    ].map((e) => threeWays(e))
+    let rows = 0
+    let long = 0
+    let many = 0
+    for (const [hay, needle] of pairs(31)) {
+      if (
+        needle.length > sm.NATIVE_NEEDLE_MAX &&
+        hay.length > sm.NATIVE_NEEDLE_MAX
+      )
+        long++
+      for (const limit of LIMITS)
+        for (const f of shapes) {
+          const r = f({ r: hay, a: needle, b: limit })
+          rows++
+          if (typeof r.want.value === 'string' && r.want.value.includes('","'))
+            many++
+          if (!same(r.got, r.want) || !same(r.emit, r.wantEmit))
+            expect({ hay, needle, limit, got: r.got, emit: r.emit }).toEqual({
+              hay,
+              needle,
+              limit,
+              got: r.want,
+              emit: r.wantEmit,
+            })
+        }
+    }
+    // Apparatus: the guard's own search ran, and strings were split into several pieces
+    expect(rows).toBeGreaterThan(20_000)
+    expect(long).toBeGreaterThan(80)
+    expect(many).toBeGreaterThan(3_000)
+  })
+
+  for (const m of ['replace', 'replaceAll'] as const)
+    it(`${m}: every form of replacement, needles either side of 64, and the bound to the character`, () => {
+      const byTemplate = [`v.r.${m}(v.a, v.b)`, `v.r?.${m}(v.a, v.b)`].map(
+        (e) => threeWays(e, (v, answer) => pastTheBound(v.r, v.b, answer))
+      )
+      const byFunction = [
+        // written in the predicate: it is called with the match, where it is, and the string
+        `v.r.${m}(v.a, (m, i, w) => "<" + m.length + "@" + i + "/" + w.length + ">")`,
+        // handed in with the value: with exactly those three arguments, and no receiver
+        `v.r.${m}(v.a, v.f)`,
+      ].map((e) => threeWays(e))
+      const handed = function (this: unknown, ...args: unknown[]) {
+        return `{${args.length}:${typeof this}:${String(args[1])}}`
+      }
+      let rows = 0
+      let long = 0
+      let changed = 0
+      let refused = 0
+      let n = 0
+      for (const [hay, needle] of pairs(m.length)) {
+        if (
+          needle.length > sm.NATIVE_NEEDLE_MAX &&
+          hay.length > sm.NATIVE_NEEDLE_MAX
+        )
+          long++
+        // six templates a pair, so that every template meets every kind of pair
+        const templates = [0, 1, 2, 3, 4, 5].map(
+          (j) => TEMPLATES[(n * 7 + j) % TEMPLATES.length]
+        )
+        n++
+        const check = (
+          r: ReturnType<ReturnType<typeof threeWays>>,
+          template: unknown
+        ) => {
+          rows++
+          if (r.refused) refused++
+          else if (r.want.value !== hay) changed++
+          if (!same(r.got, r.want) || !same(r.emit, r.wantEmit))
+            expect({ hay, needle, template, got: r.got, emit: r.emit }).toEqual(
+              {
+                hay,
+                needle,
+                template,
+                got: r.want,
+                emit: r.wantEmit,
+              }
+            )
+        }
+        for (const template of templates)
+          for (const f of byTemplate)
+            check(f({ r: hay, a: needle, b: template }), template)
+        for (const f of byFunction)
+          check(f({ r: hay, a: needle, f: handed }), 'a function')
+      }
+      // Apparatus: the guard's own search ran, replacements happened, and some were refused
+      expect(rows).toBeGreaterThan(7_000)
+      expect(long).toBeGreaterThan(80)
+      expect(changed).toBeGreaterThan(2_000)
+      if (m === 'replaceAll') expect(refused).toBeGreaterThan(20)
+    })
+
+  it('a replacement that is not a string is converted as JavaScript converts it', () => {
+    const one = threeWays('v.r.replace(v.a, v.b)', (v, a) =>
+      pastTheBound(v.r, v.b, a)
+    )
+    const all = threeWays('v.r.replaceAll(v.a, v.b)', (v, a) =>
+      pastTheBound(v.r, v.b, a)
+    )
+    const hay = 'ab'.repeat(50) + 'c' + 'ab'.repeat(50)
+    for (const needle of ['b', 'ab'.repeat(40), 'ab'.repeat(20) + 'c'])
+      for (const replacement of [
+        undefined,
+        null,
+        5,
+        NaN,
+        true,
+        ['$&', 1],
+        { toString: () => "$'" },
+        new String('$$'),
+        1n,
+        Symbol('r'),
+      ])
+        for (const f of [one, all]) {
+          const r = f({ r: hay, a: needle, b: replacement })
+          if (!same(r.got, r.want) || !same(r.emit, r.wantEmit))
+            expect({ needle, got: r.got, emit: r.emit }).toEqual({
+              needle,
+              got: r.want,
+              emit: r.wantEmit,
+            })
+        }
+  })
+
+  it('matches do not overlap: a periodic needle, 1,500 of them', () => {
+    // haystack = the unit many times over; needle = the unit a few times. Where a match ends
+    // the next search begins, so `aaaa` split by `aa` is three pieces, not four.
+    const g = lcg(77)
+    const pieces = compiled('JSON.stringify(v.r.split(v.a, v.b))')
+    const all = compiled('v.r.replaceAll(v.a, v.b)')
+    const first = compiled('v.r.replace(v.a, v.b)')
+    let longNeedles = 0
+    for (let i = 0; i < 1_500; i++) {
+      let unit = ''
+      const period = 1 + g.int(5)
+      while (unit.length < period) unit += g.pick(['a', 'b'])
+      const needle = unit.repeat(1 + g.int(g.rnd() < 0.5 ? 6 : 60))
+      const hay =
+        unit.repeat(g.int(4)) +
+        needle.repeat(1 + g.int(5)) +
+        g.pick(['', 'a', 'b', unit]) +
+        needle.repeat(g.int(3))
+      if (needle.length > sm.NATIVE_NEEDLE_MAX) longNeedles++
+      const limit = g.pick([undefined, 1, 2, 5])
+      const template = g.pick(['', '-', '<$&>', '$$', "$`$'"])
+      const wantAll = hay.replaceAll(needle, template)
+      const tooLong = pastTheBound(hay, template, { value: wantAll })
+      expect({
+        needle,
+        hay,
+        pieces: pieces({ r: hay, a: needle, b: limit }),
+        all: timed(() => all({ r: hay, a: needle, b: template })).out,
+        first: first({ r: hay, a: needle, b: template }),
+      }).toEqual({
+        needle,
+        hay,
+        pieces: JSON.stringify(hay.split(needle, limit as number)),
+        all: tooLong
+          ? 'refused: replaceAll may build at most 16 times the length of the string and the replacement together'
+          : wantAll,
+        first: hay.replace(needle, template),
+      })
+    }
+    expect(longNeedles).toBeGreaterThan(300)
+  })
+
+  it('the empty string, as a haystack and as a pattern', () => {
+    const calls = [
+      'JSON.stringify(v.r.split(v.a))',
+      'JSON.stringify(v.r.split(v.a, 2))',
+      'v.r.replace(v.a, "<$&$`|$\'>")',
+      'v.r.replaceAll(v.a, "<$&$`|$\'>")',
+      'v.r.replaceAll(v.a, (m, i) => i)',
+    ].map((e) => threeWays(e, (v, a) => pastTheBound(v.r, "<$&$`|$'>", a)))
+    for (const hay of ['', 'a', 'abc', 'ab'.repeat(40)])
+      for (const needle of ['', 'a', hay, hay + 'x', 'ab'.repeat(40)])
+        for (const f of calls) {
+          const r = f({ r: hay, a: needle })
+          if (!same(r.got, r.want) || !same(r.emit, r.wantEmit))
+            expect({ hay, needle, got: r.got, emit: r.emit }).toEqual({
+              hay,
+              needle,
+              got: r.want,
+              emit: r.wantEmit,
+            })
+        }
+  })
+
+  it("a regex is still the engine's business, through the metered adapter", () => {
+    // compilePredicate lowers a regex literal onto the linear engine, and the bounded form
+    // hands a pattern with a Symbol.split or Symbol.replace method to the built-in, which
+    // hands it to that. (An emitted guard certifies no regex literal.)
+    const p = compilePredicate(
+      `const WORD = /b+/g
+       function pieces(s) { return s.split(/a+/).join('|') }
+       function limited(s) { return s.split(/a+/, 2).join('|') }
+       function one(s) { return s.replace(/(a)(b)/, '$2$1') }
+       function every(s) { return s.replaceAll(WORD, (m) => m.length) }
+       function named(s) { return s.replace(WORD, "[$&$']") }`,
+      ['pieces', 'limited', 'one', 'every', 'named']
+    )
+    for (const s of ['', 'xaaybz', 'ab'.repeat(50), 'abba'.repeat(30) + 'c'])
+      expect({
+        s,
+        pieces: p.pieces(s),
+        limited: p.limited(s),
+        one: p.one(s),
+        every: p.every(s),
+        named: p.named(s),
+      }).toEqual({
+        s,
+        pieces: s.split(/a+/).join('|'),
+        limited: s.split(/a+/, 2).join('|'),
+        one: s.replace(/(a)(b)/, '$2$1'),
+        every: s.replaceAll(/b+/g, (m) => String(m.length)),
+        named: s.replace(/b+/g, "[$&$']"),
+      })
+    // and a pattern handed in with the value keeps its own protocol and its own errors
+    const q = compilePredicate(
+      `function all(v) { return v.s.replaceAll(v.p, 'x') }
+       function parts(v) { return v.s.split(v.p).length }`,
+      ['all', 'parts']
+    )
+    const s = 'ab'.repeat(50)
+    expect(q.all({ s, p: /b/g })).toBe(s.replaceAll(/b/g, 'x'))
+    expect(timed(() => q.all({ s, p: /b/ })).out).toBe('threw TypeError')
+    expect(q.parts({ s, p: /b/ })).toBe(51)
+    expect(q.parts({ s, p: { [Symbol.split]: () => ['mine'] } })).toBe(1)
+  })
+})
+
 /** Receivers that are not strings, and what they must go on doing. */
 const own = {
   includes: (x: unknown) => `own includes ${String(x)}`,
@@ -531,6 +995,9 @@ const own = {
   lastIndexOf: () => 8,
   normalize: (f: unknown) => `own normalize ${String(f)}`,
   localeCompare: () => 3,
+  split: (x: unknown) => ['own split', String(x)],
+  replace: () => 'own replace',
+  replaceAll: (x: unknown, y: unknown) => `own replaceAll ${typeof y}`,
 }
 const OTHER_RECEIVERS: Array<[string, () => unknown]> = [
   ['an array of strings', () => ['a', 'b', 'ab', 'NFC']],
@@ -565,14 +1032,23 @@ const OTHER_RECEIVERS: Array<[string, () => unknown]> = [
       lastIndexOf: ''.lastIndexOf,
       normalize: ''.normalize,
       localeCompare: ''.localeCompare,
+      split: ''.split,
+      replace: ''.replace,
+      replaceAll: ''.replaceAll,
       toString: () => 'ab'.repeat(60) + 'c',
     }),
   ],
-  [
-    'a built-in copied under another of the five names',
-    () => ({ includes: ''.normalize, normalize: ''.lastIndexOf }),
-  ],
 ]
+/** A built-in under ANOTHER of the eight names: bounded only by a guard that carries it. */
+const CROSSED = () => ({
+  includes: ''.normalize,
+  normalize: ''.lastIndexOf,
+  split: ''.localeCompare,
+  replace: ''.indexOf,
+  indexOf: ''.replaceAll,
+  localeCompare: ''.split,
+  toString: () => 'ab'.repeat(60) + 'NFC' + 'en',
+})
 const ARGUMENTS: Array<[string, () => unknown]> = [
   ['undefined', () => undefined],
   ['null', () => null],
@@ -598,6 +1074,11 @@ const ARGUMENTS: Array<[string, () => unknown]> = [
   ['a String object', () => new String('ab')],
   ['a symbol', () => Symbol('a')],
   ['a bigint', () => 1n],
+  // what a replacement can hold
+  ['a template with the match', () => '[$&]'],
+  ['a template with the rest of the string', () => "$'|$`"],
+  ['a template of dollars', () => '$$$1$<n>$'],
+  ['a function', () => (m: string, i: number) => `<${m.length}@${i}>`],
 ]
 
 describe('a lowered call on anything answers, or throws, what JavaScript does', () => {
@@ -614,16 +1095,35 @@ describe('a lowered call on anything answers, or throws, what JavaScript does', 
     'Resume',
     'r' + 'e' + ACUTE + 'sume' + ACUTE,
   ]
+  /** Six call shapes of `m`, each with what it passes as the replacement (for the bound). */
+  const shapesOf = (m: string) => {
+    // an array is compared by its text
+    const show = (call: string) =>
+      m === 'split' ? `JSON.stringify(${call})` : call
+    const replaces = m === 'replace' || m === 'replaceAll'
+    const none = () => undefined
+    const second = (v: Record<string, unknown>) => v.b
+    return (
+      [
+        [`v.r.${m}()`, none],
+        [`v.r.${m}(v.a)`, none],
+        [`v.r.${m}(v.a, v.b)`, second],
+        [`v.r.${m}(v.a, v.b, v.c)`, second],
+        [`v.r?.${m}(v.a, v.b)`, second],
+        [`v.r.${m}?.(v.a)`, none],
+      ] as const
+    ).map(([call, replacement]) =>
+      threeWays(
+        show(call),
+        replaces
+          ? (v, answer) => pastTheBound(v.r, replacement(v), answer)
+          : undefined
+      )
+    )
+  }
   for (const m of GUARDED_STRING_METHODS) {
     it(`${m}: every receiver, every argument, five call shapes`, () => {
-      const shapes = [
-        `v.r.${m}()`,
-        `v.r.${m}(v.a)`,
-        `v.r.${m}(v.a, v.b)`,
-        `v.r.${m}(v.a, v.b, v.c)`,
-        `v.r?.${m}(v.a, v.b)`,
-        `v.r.${m}?.(v.a)`,
-      ].map(threeWays)
+      const shapes = shapesOf(m)
       const receivers: Array<[string, () => unknown]> = [
         ...OTHER_RECEIVERS,
         ...STRINGS.map((s, i): [string, () => unknown] => [
@@ -666,6 +1166,64 @@ describe('a lowered call on anything answers, or throws, what JavaScript does', 
       expect(answered).toBeGreaterThan(3_000)
     })
   }
+
+  it('a built-in under another of the eight names answers as the built-in does', () => {
+    // In a predicate that calls all eight, so the guard carries every form: `o.includes(x)`
+    // is `normalize`, `o.split(x)` is `localeCompare`, and so on round.
+    const every = `function every(x) { return [x.includes(x), x.indexOf(x), x.lastIndexOf(x), x.split(x), x.normalize(), x.localeCompare(x), x.replace(x, x), x.replaceAll(x, x)] }\n`
+    // [the call, and whether what it reaches is a replacement, which has a bound]
+    const calls: Array<[string, boolean]> = [
+      ['v.r.includes(v.a)', false],
+      ['v.r.normalize(v.a, v.b)', false],
+      ['v.r.split(v.a)', false],
+      ['v.r.replace(v.a, v.b)', false],
+      ['JSON.stringify(v.r.localeCompare(v.a, v.b))', false],
+      ['v.r.indexOf(v.a, v.b)', true],
+    ]
+    let rows = 0
+    let answered = 0
+    for (const [call, replaces] of calls) {
+      const native = new Function('v', `"use strict"; return (${call})`)
+      const viaCompile = compilePredicate(
+        `${every}function p(v) { return ${call} }`,
+        ['p']
+      ).p
+      const viaEmit = emitted(
+        `${every}function p(v) { return Object.is((${call}), v.want) }`
+      )
+      for (const [an, a] of ARGUMENTS)
+        for (const [bn, b] of ARGUMENTS) {
+          const v = { r: CROSSED(), a: a(), b: b() }
+          const answer = outcome(() => native(v))
+          const got = outcome(() => viaCompile(v))
+          const emit =
+            'value' in answer
+              ? outcome(() => viaEmit({ ...v, want: answer.value }))
+              : outcome(() => viaEmit(v))
+          const refused = replaces && pastTheBound(v.r, v.b, answer)
+          const want: Outcome = refused
+            ? { threw: 'PredicateFuelExhausted' }
+            : answer
+          const wantEmit: Outcome = refused
+            ? { value: false }
+            : 'value' in answer
+            ? { value: true }
+            : answer
+          rows++
+          if ('value' in want) answered++
+          if (!same(got, want) || !same(emit, wantEmit))
+            expect({ call, an, bn, got, emit }).toEqual({
+              call,
+              an,
+              bn,
+              got: want,
+              emit: wantEmit,
+            })
+        }
+    }
+    expect(rows).toBeGreaterThan(3_000)
+    expect(answered).toBeGreaterThan(500)
+  })
 
   it('a member that is DATA is still data: the receiver is handed back untouched', () => {
     const p = compiled('v.r.includes === v.r.includes && v.r.normalize')
@@ -711,6 +1269,14 @@ describe('chains answer and throw as written', () => {
     'v.s.localeCompare(v.t) < 0 ? v.s.lastIndexOf(v.x) : v.t.indexOf(v.x)',
     '[v.s, v.t].map((y) => y.includes(v.x)).join()',
     'v.s.includes(v.x) === v.t.includes(v.x) && !!v.a?.b?.includes(v.x)',
+    'JSON.stringify(v.a?.b?.split(v.x))',
+    'v.s?.split(v.x).join("|")',
+    'v.s.split(v.x).map((y) => y.replaceAll(v.t, "-")).join()',
+    'v.a?.b?.replace(v.x, "[$&]")',
+    'v.s?.replaceAll(v.x, v.t).length',
+    '(v.a?.b).replaceAll(v.x, (m) => m.length)',
+    'v.s.replace(v.x, v.t).split(v.t).length',
+    'v.s.split`ab`.length',
   ]
   for (const expr of EXPRESSIONS)
     it(expr, () => {
@@ -728,9 +1294,10 @@ describe('chains answer and throw as written', () => {
       }
       // Apparatus: these values make every one of these expressions throw at least once,
       // except the ones that guard every link
-      const total = /^\(?v\.a\?\.b\)?\?\.(includes|indexOf|lastIndexOf)/.test(
-        expr
-      )
+      const total =
+        /^(JSON\.stringify\()?\(?v\.a\?\.b\)?\?\.(includes|indexOf|lastIndexOf|split|replace)/.test(
+          expr
+        )
       if (!total) expect(threw).toBeGreaterThan(0)
     })
 })
@@ -832,6 +1399,120 @@ describe('the bounds', () => {
         ])
     }
   })
+
+  const TOO_MUCH = (m: string) =>
+    `${m} may build at most ${REPLACE_OUTPUT_FACTOR} times the length of the string and the replacement together`
+  const bound = (s: string, r: string) =>
+    REPLACE_OUTPUT_FACTOR * (s.length + r.length) + REPLACE_OUTPUT_SLACK
+  const all = compiled('v.s.replaceAll(v.p, v.r)')
+  const one = compiled('v.s.replace(v.p, v.r)')
+
+  it(`a replacement may build ${REPLACE_OUTPUT_FACTOR} times the string and the replacement together, and ${REPLACE_OUTPUT_SLACK} more: not one character past it`, () => {
+    // Every character a match, each replaced by seventeen: 17n against 16(n + 17) + 4096,
+    // which is 16n + 4368. So 4,368 characters are taken and 4,369 are not.
+    const r17 = 'x'.repeat(17)
+    for (const n of [4_368, 4_369]) {
+      const s = 'a'.repeat(n)
+      const want = s.replaceAll('a', r17)
+      const over = want.length > bound(s, r17)
+      expect([n, over]).toEqual([n, n === 4_369])
+      expect([n, refusal(() => all({ s, p: 'a', r: r17 }))]).toEqual([
+        n,
+        over ? TOO_MUCH('replaceAll') : 'accepted',
+      ])
+      if (!over) expect(all({ s, p: 'a', r: r17 })).toBe(want)
+    }
+    // The same with a needle the guard searches for itself, and `$&` doing the copying.
+    const needle = 'ab'.repeat(40)
+    for (const copies of [16, 17, 18]) {
+      const template = '$&'.repeat(copies)
+      const s = needle.repeat(400)
+      const want = s.replaceAll(needle, template)
+      const over = want.length > bound(s, template)
+      expect([
+        copies,
+        refusal(() => all({ s, p: needle, r: template })),
+      ]).toEqual([copies, over ? TOO_MUCH('replaceAll') : 'accepted'])
+      if (!over) expect(all({ s, p: needle, r: template })).toBe(want)
+      else expect(copies).toBeGreaterThan(16)
+    }
+  })
+
+  it("$' and $` copy the rest of the string at every match: refused, at two sizes, at once", () => {
+    // 'a' n times over, every 'a' replaced by what follows it: n(n - 1) / 2 characters.
+    // Natively that is 12 million from 5,000 characters, 50 million from 10,000 and 200
+    // million from 20,000 (852 MB resident on Bun); at 40,000 Node throws a RangeError.
+    for (const n of [5_000, 10_000])
+      for (const [template, p] of [
+        ["$'", 'a'],
+        ['$`', 'a'],
+        ["<$'>", 'aa'],
+      ]) {
+        const r = timed(() => all({ s: 'a'.repeat(n), p, r: template }))
+        expect({ n, template, out: r.out, quick: r.ms < LIMIT_MS }).toEqual({
+          n,
+          template,
+          out: `refused: ${TOO_MUCH('replaceAll')}`,
+          quick: true,
+        })
+      }
+    // ONE match can outgrow it too, with enough copies in the template
+    const s = 'a' + 'b'.repeat(999)
+    const template = "$'".repeat(5_000)
+    expect(s.length + 5_000 * 999 > bound(s, template)).toBe(true)
+    expect(refusal(() => one({ s, p: 'a', r: template }))).toBe(
+      TOO_MUCH('replace')
+    )
+    // and so can a string too short to make a search slow
+    const short = 'a'.repeat(sm.NATIVE_NEEDLE_MAX)
+    expect(refusal(() => all({ s: short, p: 'a', r: "$'".repeat(500) }))).toBe(
+      TOO_MUCH('replaceAll')
+    )
+  })
+
+  it('what an author writes is far inside it', () => {
+    const quotes = '"'.repeat(3_000)
+    expect(all({ s: quotes, p: '"', r: '&quot;' })).toBe(
+      quotes.replaceAll('"', '&quot;')
+    )
+    const tabs = 'a\tb\t'.repeat(1_000)
+    expect(all({ s: tabs, p: '\t', r: ' '.repeat(8) })).toBe(
+      tabs.replaceAll('\t', ' '.repeat(8))
+    )
+    const text = 'the cat sat on the mat. '.repeat(200)
+    for (const [p, r] of [
+      ['cat', 'dog'],
+      [' ', ''],
+      ['the', '<b>$&</b>'],
+      ['mat', '[$`]'],
+    ]) {
+      const viaAll = refusal(() => all({ s: text.slice(0, 600), p, r }))
+      expect([p, viaAll]).toEqual([p, 'accepted'])
+      expect(all({ s: text.slice(0, 600), p, r })).toBe(
+        text.slice(0, 600).replaceAll(p, r)
+      )
+      expect(one({ s: text, p, r })).toBe(text.replace(p, r))
+    }
+    // a small string is never refused for a few long words
+    expect(all({ s: 'a-b-c', p: '-', r: 'x'.repeat(1_000) })).toBe(
+      'a-b-c'.replaceAll('-', 'x'.repeat(1_000))
+    )
+  })
+
+  it("a replacement FUNCTION is the author's own code: called once a match, not bounded", () => {
+    const byFunction = compiled('v.s.replaceAll(v.p, (m) => v.r)')
+    const s = 'a'.repeat(1_000)
+    const r = 'x'.repeat(100)
+    expect(s.length * r.length).toBeGreaterThan(bound(s, r))
+    expect(byFunction({ s, p: 'a', r })).toBe(s.replaceAll('a', () => r))
+    // each call is a function entry, and fuel is what bounds those
+    const tight = compilePredicate(
+      'function p(v) { return v.s.replaceAll(v.p, (m) => v.r) }',
+      ['p'],
+      { fuel: 100 }
+    ).p
+    expect(refusal(() => tight({ s, p: 'a', r }))).toBe(undefined)
+  })
 })
 
 // ---------------------------------------------------------------- what was measured
@@ -844,6 +1525,8 @@ describe('the bounds', () => {
 const NORMALIZE_SIZES = [15_000, 30_000]
 const COMPARE_SIZES = [600, 1_200]
 const SEARCH_SIZES = [500_000, 1_000_000]
+/** `'a'.repeat(n).replaceAll('a', "$'")` is n(n - 1) / 2 characters: 12 MB and 50 MB. */
+const AMPLIFIED_SIZES = [5_000, 10_000]
 const midMiss = (k: number) => 'a'.repeat(k) + 'b' + 'a'.repeat(k)
 const contraction = (n: number) => ({
   a: 'a' + ACUTE.repeat(n) + TIBETAN.repeat(n),
@@ -920,6 +1603,41 @@ describe('the measured predicates answer or refuse at once (Bun)', () => {
     }
   })
 
+  it('split, replace and replaceAll with a long needle that is not a literal', () => {
+    // The same search, through the three methods that take a string as plain text. Measured
+    // before they were bounded: `(v) => v.hay.split(v.needle).length` 554 ms at 500,000
+    // characters and 1.1 s at a million, on both engines; replace and replaceAll the same.
+    const p = compilePredicate(
+      `function pieces(v) { return v.hay.split(v.needle).length }
+       function first(v) { return v.hay.replace(v.needle, 'x').length }
+       function all(v) { return v.hay.replaceAll(v.needle, 'x').length }`,
+      ['pieces', 'first', 'all']
+    )
+    const needle = midMiss(5_000)
+    for (const n of SEARCH_SIZES) {
+      const hay = 'a'.repeat(n)
+      // absent (the mismatch is in the middle), and present at both ends
+      const absent = { hay, needle }
+      const twice = { hay: needle + hay + needle, needle }
+      for (const [name, v, want] of [
+        ['pieces', absent, 1],
+        ['first', absent, n],
+        ['all', absent, n],
+        ['pieces', twice, 3],
+        ['first', twice, n + needle.length + 1],
+        ['all', twice, n + 2],
+      ] as const) {
+        const r = timed(() => p[name](v))
+        expect({ name, n, out: r.out, quick: r.ms < LIMIT_MS }).toEqual({
+          name,
+          n,
+          out: want,
+          quick: true,
+        })
+      }
+    }
+  })
+
   it('through compilePredicateSchema at fuel 10: invalid, and it says why', () => {
     const check = compilePredicateSchema(
       {
@@ -974,16 +1692,34 @@ describe('the measured predicates answer or refuse at once (Bun)', () => {
     }
     expect(guard('e' + ACUTE)).toBe(true)
     const search = emitted('function p(v) { return v.hay.includes(v.needle) }')
+    const pieces = emitted(
+      'function p(v) { return v.hay.split(v.needle).length === 2 }'
+    )
+    const swapped = emitted(
+      "function p(v) { return v.hay.replaceAll(v.needle, '<$&>').length === v.hay.length + 2 }"
+    )
     for (const n of SEARCH_SIZES) {
-      const r = timed(() =>
-        search({ hay: 'a'.repeat(n) + midMiss(5_000), needle: midMiss(5_000) })
-      )
-      expect({ n, out: r.out, quick: r.ms < LIMIT_MS }).toEqual({
-        n,
-        out: true,
-        quick: true,
-      })
+      const v = { hay: 'a'.repeat(n) + midMiss(5_000), needle: midMiss(5_000) }
+      for (const [name, guard] of [
+        ['includes', search],
+        ['split', pieces],
+        ['replaceAll', swapped],
+      ] as const) {
+        const r = timed(() => guard(v))
+        expect({ name, n, out: r.out, quick: r.ms < LIMIT_MS }).toEqual({
+          name,
+          n,
+          out: true,
+          quick: true,
+        })
+      }
     }
+    // and a replacement that would build too much is not a pass
+    const amplified = emitted(
+      'function p(v) { return v.s.replaceAll("a", v.r).length > 0 }'
+    )
+    expect(amplified({ s: 'aaa', r: "$'" })).toBe(true)
+    expect(amplified({ s: 'a'.repeat(5_000), r: "$'" })).toBe(false)
   })
 
   it('through a TJS Type whose predicate calls normalize', () => {
@@ -1009,11 +1745,13 @@ function accept(s: Clean) { return 'ok' }
 })
 
 describe('no receiver reaches a built-in unbounded', () => {
-  // Each of these verifies. Each calls a string built-in through something that is not a
+  // Each of these verifies. Each CALLS a string built-in through something that is not a
   // string, or hands it a needle that is only long once converted. The first size is the
   // deterministic check; a hostile value must not buy time either.
   const hostile = marks(NORMALIZE_SIZES[0])
   const REFUSED = `refused: normalize takes at most ${sm.MARK_RUN_MAX} combining marks in a row`
+  const UNBOUNDED =
+    'refused: a string method reached through an object is not one this predicate bounds'
   const rows: Array<[string, string, unknown, unknown]> = [
     [
       'a String object',
@@ -1028,10 +1766,30 @@ describe('no receiver reaches a built-in unbounded', () => {
       REFUSED,
     ],
     [
-      'a built-in put on an object under another of the five names',
-      '(v) => { const o = { includes: "".normalize, toString: () => v }; return o.includes("NFC") === v }',
+      'a built-in put on an object under another name, in a predicate that bounds it',
+      '(v) => { const o = { includes: "".normalize, toString: () => v }; return o.includes("NFC") === v.normalize("NFC") }',
       hostile,
       REFUSED,
+    ],
+    [
+      'a built-in put on an object under another name, in a predicate that does not',
+      '(v) => { const o = { includes: "".normalize, toString: () => v }; return o.includes("NFC") === v }',
+      hostile,
+      UNBOUNDED,
+    ],
+    // The call that looks safest: a short LITERAL argument. The name says `split`, the
+    // function is a collation of the value.
+    [
+      'a built-in under another name, called with a literal',
+      '(v) => { const o = { split: "".localeCompare, toString: () => v.a }; return o.split("b") === 0 }',
+      contraction(COMPARE_SIZES[0]),
+      UNBOUNDED,
+    ],
+    [
+      'the same, where the predicate bounds localeCompare',
+      '(v) => { const o = { split: "".localeCompare, toString: () => v.a }; return o.split("b") === v.a.localeCompare("b") }',
+      contraction(COMPARE_SIZES[0]),
+      `refused: localeCompare takes at most ${sm.MARK_RUN_MAX} combining marks in a row`,
     ],
     [
       'a tagged template is a call',
@@ -1063,6 +1821,36 @@ describe('no receiver reaches a built-in unbounded', () => {
       { hay: 'a'.repeat(SEARCH_SIZES[0]), needle: midMiss(5_000) },
       false,
     ],
+    [
+      'split by a needle that is an array',
+      '(v) => v.hay.split([v.needle]).length',
+      { hay: 'a'.repeat(SEARCH_SIZES[0]), needle: midMiss(5_000) },
+      1,
+    ],
+    [
+      'replaceAll of a needle that is a String object',
+      '(v) => v.hay.replaceAll(Object(v.needle), "x").length',
+      { hay: 'a'.repeat(SEARCH_SIZES[0]), needle: midMiss(5_000) },
+      SEARCH_SIZES[0],
+    ],
+    [
+      'replace on a haystack that is a String object',
+      '(v) => Object(v.hay).replace(v.needle, "x").length',
+      { hay: 'a'.repeat(SEARCH_SIZES[0]), needle: midMiss(5_000) },
+      SEARCH_SIZES[0],
+    ],
+    [
+      'split put on an array, by a key built at run time',
+      '(v) => { const k = ["sp", "lit"].join(""); const o = [v.hay]; o[k] = ""[k]; return o.split(v.needle).length }',
+      { hay: 'a'.repeat(SEARCH_SIZES[0]), needle: midMiss(5_000) },
+      1,
+    ],
+    [
+      'a replacement template that is an array: its text is the template',
+      '(v) => v.s.replaceAll("a", [v.r]).length',
+      { s: 'a'.repeat(5_000), r: "$'" },
+      'refused: replaceAll may build at most 16 times the length of the string and the replacement together',
+    ],
     // A built-in read as a value can be handed to a callback method, which calls it with
     // no receiver: JavaScript's own TypeError, at once.
     [
@@ -1083,61 +1871,34 @@ describe('no receiver reaches a built-in unbounded', () => {
       })
     })
 
-  it('a built-in handed to JSON as the reviver or replacer: measured, not closed', () => {
-    // The one place a built-in read as a value is called WITH a receiver the lowering never
-    // sees: JSON.parse and JSON.stringify call their second argument on the HOLDER, and a
-    // holder that is an array converts to its elements' text. Nothing refuses this, and no
-    // receiver is wrapped. It is here as a measurement: what the built-in is handed is the
-    // holder's text against a KEY (an index, or a short name), with the element as its
-    // third argument, and over these holders no call takes time. A row that goes slow here
-    // is a route to close in the verifier.
-    const long = marks(NORMALIZE_SIZES[0])
-    const cubic = contraction(COMPARE_SIZES[1]).a
-    const hay = 'a'.repeat(SEARCH_SIZES[0])
-    const needle = midMiss(5_000)
-    const holders: unknown[] = [
-      [long],
-      [0, long],
-      ['en', long],
-      [long, 'en'],
-      [true, cubic],
-      [{}, cubic, {}],
-      { NFC: long, NFD: [long] },
-      [[0, long]],
-      [['en', long], 'en'],
-      { a: [hay, needle] },
-      [hay, 0],
-      { [needle]: hay },
-      { [needle]: [hay] },
+  it('what the guard does not see: a built-in the ENGINE calls, not the predicate', () => {
+    // Everything above is a call the predicate WRITES, which is what is lowered. A built-in
+    // read as a value can also be handed to the engine to call: as an object's `valueOf` or
+    // `toJSON`, or as JSON's reviver, which the engine calls on an object whose `toString`
+    // supplies the text. No call of the predicate's is involved, so nothing is bounded.
+    //
+    // This is the same limit docs/predicate-source-format.md states for names ("The checks
+    // work on names and syntax"): enough to catch an author's mistakes, not to contain an
+    // author who is trying to get out, which is why only trusted sources run. It takes that
+    // author: nobody installs `''.normalize` as a `valueOf` by accident. The rows pin that
+    // these VERIFY and answer what the engine answers, so the day one is refused or bounded
+    // this fails, and the page has to change with it.
+    const rows: Array<[string, unknown]> = [
+      ['(v) => +{ valueOf: "".normalize, toString: () => v } > 0', '5'],
+      [
+        '(v) => JSON.stringify({ NFC: { toJSON: "".normalize, toString: () => v } })',
+        'e' + ACUTE,
+      ],
+      ['(v) => JSON.parse(v, "".replace)', JSON.stringify(["<$'>", '0ab'])],
     ]
-    let calls = 0
-    for (const m of GUARDED_STRING_METHODS) {
-      const parse = compilePredicateEntry(
-        `(text) => { try { return JSON.parse(text, "".${m}) } catch { return 'threw' } }`
-      )
-      const stringify = compilePredicateEntry(
-        `(value) => { try { return JSON.stringify(value, "".${m}) } catch { return 'threw' } }`
-      )
-      holders.forEach((holder, i) => {
-        const text = JSON.stringify(holder)
-        for (const [how, f, arg] of [
-          ['parse', parse, text],
-          ['stringify', stringify, holder],
-        ] as const) {
-          const t = performance.now()
-          f(arg)
-          const ms = performance.now() - t
-          calls++
-          expect({ m, how, i, quick: ms < LIMIT_MS }).toEqual({
-            m,
-            how,
-            i,
-            quick: true,
-          })
-        }
-      })
+    for (const [source, value] of rows) {
+      expect([source, verifyPredicate(source).safe]).toEqual([source, true])
+      const native = new Function(`"use strict"; return (${source})`)()
+      expect([source, compilePredicateEntry(source)(value)]).toEqual([
+        source,
+        native(value),
+      ])
     }
-    expect(calls).toBe(GUARDED_STRING_METHODS.length * holders.length * 2)
   })
 })
 
@@ -1163,6 +1924,10 @@ describe('the verifier', () => {
       '(v) => v.a?.b.includes?.(v.x)',
       'function h(x) { return x }\nfunction p(v) { return h?.(v).includes("a") }',
       '(v) => v.a?.slice(1).lastIndexOf(v.x)',
+      // a literal argument does not make the call safe to leave (see "no receiver reaches")
+      '(v) => v.a?.b.split(",").length',
+      '(v) => v.a?.trim().replaceAll("-", "")',
+      '(v) => v.a?.b.replace(/x/, "")',
     ])
       it(source, () => {
         expect(messages(source).join('\n')).toContain(
@@ -1179,17 +1944,21 @@ describe('the verifier', () => {
       '(v) => v.a.b?.c?.indexOf(v.x)',
       '(v) => v.s.includes?.(v.x)',
       '(v) => v.s?.normalize()?.includes(v.x)',
+      '(v) => v.a?.b?.split(",").length',
+      '(v) => v.a?.trim()?.replaceAll("-", "")',
+      '(v) => v.s?.replace(/x/, "")',
+      '(v) => (v.a?.b).split(v.x)',
       // the argument's chain is its own
       '(v) => v.s.includes(v.a?.b)',
       // not one of the five: nothing is compiled differently
       '(v) => v.a?.b.startsWith("x")',
       '(v) => v.a?.b.slice(1).length',
-      // A member with one of the five names is data until it is called. Reading one is NOT
-      // refused: a value named `includes` or `normalize` is ordinary in a configuration
-      // object. A built-in read as a value cannot be called bare or through `.call`; as a
-      // callback it has no receiver; put on an object and called there, the guard recognises
-      // it by the function. See "no receiver reaches", which also measures the one call
-      // nothing covers (JSON's reviver).
+      // A member with one of the eight names is data until it is called. Reading one is NOT
+      // refused: a value named `includes`, `normalize` or `replace` is ordinary in a
+      // configuration object. A built-in read as a value cannot be called bare or through
+      // `.call`; as a callback it has no receiver; put on an object and called there, the
+      // guard recognises it by the function. What is left is the engine calling it: see the
+      // last row of "no receiver reaches".
       '(cfg) => Array.isArray(cfg.includes) && cfg.normalize === true',
       '({ includes, normalize }) => Array.isArray(includes) && normalize === true',
     ])
@@ -1346,6 +2115,43 @@ function accept(s: Loose) { return 'ok' }
     expect(accept(value)?.name).toBe('MonadicError')
   })
 
+  it('a replacement that would build too much is refused the same way, by every caller', () => {
+    // The predicate would answer TRUE if the replacement were built: the result is not empty.
+    const source = "(v) => v.s.replaceAll('a', v.r).length > 0"
+    const big = { s: 'a'.repeat(5_000), r: "$'" }
+    const small = { s: 'aaa', r: "$'" }
+    const WHY =
+      'replaceAll may build at most 16 times the length of the string and the replacement together'
+    const p = compilePredicateEntry(source)
+    expect(p(small)).toBe(true)
+    let caught: any
+    try {
+      p(big)
+    } catch (e) {
+      caught = e
+    }
+    expect(caught).toBeInstanceOf(PredicateFuelExhausted)
+    expect(caught.refused).toBe(WHY)
+    const check = compilePredicateSchema({ $predicate: trustPredicate(source) })
+    expect(check(small).valid).toBe(true)
+    expect(check(big)).toEqual({
+      valid: false,
+      errors: [
+        {
+          path: '/',
+          message: `failed predicate at / (it refused the value: ${WHY})`,
+        },
+      ],
+    })
+    const evaluate = createPredicateEvaluator()
+    expect(evaluate(trustPredicate(source), small)).toBe(true)
+    expect(evaluate(trustPredicate(source), big)).toBe(false)
+    const guard = emitted(
+      "function p(v) { return v.s.replaceAll('a', v.r).length > 0 }"
+    )
+    expect([guard(small), guard(big)]).toEqual([true, false])
+  })
+
   it('a predicate that catches it has decided for itself', () => {
     // The refusal is thrown inside the predicate, like any error a built-in raises, so an
     // author's own `try` sees it. That is their decision about their own code; nothing ran long.
@@ -1379,10 +2185,10 @@ describe('in a real node, against dist/', () => {
         try { out = f() } catch (e) { out = e?.name === 'PredicateFuelExhausted' ? 'refused: ' + e.refused : 'threw ' + e?.constructor?.name }
         return { ms: performance.now() - t, out }
       }
-      const out = { measured: {}, differential: { rows: 0, long: 0, mismatches: [] } }
+      const out = { measured: {}, differential: { rows: 0, long: 0, refused: 0, mismatches: [] } }
       const norm = L.compilePredicate("function p(v) { return v.normalize('NFC') === v }", ['p']).p
       const cmp = L.compilePredicate('function p(v) { return v.a.localeCompare(v.b) === 0 }', ['p']).p
-      const search = L.compilePredicate('function has(v) { return v.hay.includes(v.needle) }\\nfunction last(v) { return v.hay.lastIndexOf(v.needle) }', ['has', 'last'])
+      const search = L.compilePredicate('function has(v) { return v.hay.includes(v.needle) }\\nfunction last(v) { return v.hay.lastIndexOf(v.needle) }\\nfunction pieces(v) { return v.hay.split(v.needle).length }\\nfunction first(v) { return v.hay.replace(v.needle, "x").length }\\nfunction all(v) { return v.hay.replaceAll(v.needle, "x").length }\\nfunction amplified(v) { return v.hay.replaceAll("a", v.needle).length }', ['has', 'last', 'pieces', 'first', 'all', 'amplified'])
       const schema = L.compilePredicateSchema({ $predicate: L.trustPredicate("(v) => v.normalize('NFC') === v") }, { fuel: 10 })
       const guard = new Function('return ' + L.emitVerifiedPredicate("function p(v) { return v.normalize('NFC') !== v }", 'p').code)()
       const accept = new Function(L.tjs(${JSON.stringify(`
@@ -1403,7 +2209,12 @@ function accept(s: Clean) { return 'ok' }
       for (const n of ${JSON.stringify(SEARCH_SIZES)}) {
         out.measured['includes ' + n] = timed(() => search.has({ hay: 'a'.repeat(n), needle: midMiss(5000) }))
         out.measured['lastIndexOf ' + n] = timed(() => search.last({ hay: 'a'.repeat(n), needle: midMiss(5000) }))
+        out.measured['split ' + n] = timed(() => search.pieces({ hay: 'a'.repeat(n), needle: midMiss(5000) }))
+        out.measured['replace ' + n] = timed(() => search.first({ hay: 'a'.repeat(n), needle: midMiss(5000) }))
+        out.measured['replaceAll ' + n] = timed(() => search.all({ hay: 'a'.repeat(n), needle: midMiss(5000) }))
       }
+      for (const n of ${JSON.stringify(AMPLIFIED_SIZES)})
+        out.measured['amplified ' + n] = timed(() => search.amplified({ hay: 'a'.repeat(n), needle: "$'" }))
       out.sane = [norm(C(0xe9)), cmp({ a: 'a', b: 'a' }), accept('abc'), guard('e' + ACUTE)]
 
       // The differential again, on this engine: its built-ins are the reference here.
@@ -1415,21 +2226,31 @@ function accept(s: Clean) { return 'ok' }
         while (s.length < length) s += 'ab'[int(2)].repeat(1 + int(rnd() < 0.3 ? 40 : 4))
         return s.slice(0, length)
       }
-      const outcome = (f) => { try { return { value: f() } } catch (e) { return { threw: e?.constructor?.name } } }
+      const outcome = (f) => { try { return { value: f() } } catch (e) { return { threw: e?.name } } }
       const others = [() => ['a', 'ab'], () => Uint8Array.of(1, 2), () => null, () => undefined, () => 5, () => ({}),
-        () => ({ includes: () => 'own', normalize: () => 'own' }), () => new String('ab'.repeat(50)),
-        () => ({ lastIndexOf: ''.lastIndexOf, includes: ''.indexOf, toString: () => 'ab'.repeat(50) })]
-      const args = [() => undefined, () => null, () => 2, () => 'NFD', () => 'de', () => ['ab'.repeat(40)], () => /a/, () => ({ toString: () => 'b' }), () => NaN, () => -1]
+        () => ({ includes: () => 'own', normalize: () => 'own', split: () => ['own'], replaceAll: () => 'own' }), () => new String('ab'.repeat(50)),
+        () => ({ lastIndexOf: ''.lastIndexOf, includes: ''.includes, split: ''.split, replace: ''.replace, replaceAll: ''.replaceAll, toString: () => 'ab'.repeat(50) })]
+      const args = [() => undefined, () => null, () => 2, () => 'NFD', () => 'de', () => ['ab'.repeat(40)], () => /a/, () => ({ toString: () => 'b' }), () => NaN, () => -1, () => '[$&]', () => "$'$\`", () => (m, i) => '<' + i + '>']
+      const textOf = (x) => { try { return \`\${x}\` } catch { return '' } }
+      const REFUSED = JSON.stringify({ threw: 'PredicateFuelExhausted' })
       for (const m of ${JSON.stringify([...GUARDED_STRING_METHODS])}) {
-        const shapes = ['v.r.' + m + '(v.a, v.b)', 'v.r?.' + m + '(v.a)', 'v.r.' + m + '?.(v.a, v.b)', 'v.r.' + m + '()']
-        const fns = shapes.map((e) => [e, new Function('v', '"use strict"; return (' + e + ')'), L.compilePredicate('function p(v) { return ' + e + ' }', ['p']).p])
+        const replaces = m === 'replace' || m === 'replaceAll'
+        // [the call, and what it passes as the replacement]
+        const shapes = [['v.r.' + m + '(v.a, v.b)', (v) => v.b], ['v.r?.' + m + '(v.a)', () => undefined], ['v.r.' + m + '?.(v.a, v.b)', (v) => v.b], ['v.r.' + m + '()', () => undefined]]
+        const fns = shapes.map(([e, repl]) => [e, repl, new Function('v', '"use strict"; return (' + e + ')'), L.compilePredicate('function p(v) { return ' + e + ' }', ['p']).p])
         const check = (v) => {
-          for (const [e, native, lowered] of fns) {
-            const want = JSON.stringify(outcome(() => native(v)))
+          for (const [e, repl, native, lowered] of fns) {
+            const answer = outcome(() => native(v))
+            // a string replacement that would build past the bound is refused, to the character
+            const r = repl(v)
+            const over = replaces && typeof r !== 'function' && typeof answer.value === 'string' &&
+              answer.value.length > ${REPLACE_OUTPUT_FACTOR} * (textOf(v.r).length + textOf(r).length) + ${REPLACE_OUTPUT_SLACK}
+            const want = over ? REFUSED : JSON.stringify(answer)
             const got = JSON.stringify(outcome(() => lowered(v)))
             out.differential.rows++
+            if (over) out.differential.refused++
             if (want !== got && out.differential.mismatches.length < 5)
-              out.differential.mismatches.push({ e, want, got, r: String(v.r).slice(0, 80), a: String(v.a).slice(0, 80) })
+              out.differential.mismatches.push({ e, want: want.slice(0, 200), got: got.slice(0, 200), r: String(v.r).slice(0, 80), a: String(v.a).slice(0, 80), b: String(v.b).slice(0, 40) })
           }
         }
         for (const hl of [0, 1, 63, 64, 65, 300, 1500])
@@ -1441,6 +2262,9 @@ function accept(s: Clean) { return 'ok' }
               if (needle.length > 64 && hay.length > 64) out.differential.long++
               for (const pos of [undefined, 0, -3, NaN, 2.7, hay.length - needle.length, hay.length + 9, Infinity])
                 check({ r: hay, a: needle, b: pos })
+              // and, for the two that replace, what a replacement can hold
+              if (replaces) for (const template of ['', '$&$&', "$'", '$\`|$$', '$1$<n>$', 'x'.repeat(20), (m, i) => i])
+                check({ r: hay, a: needle, b: template })
             }
         for (const r of others) for (const a of args) for (const b of args) check({ r: r(), a: a(), b: b() })
       }
@@ -1490,7 +2314,13 @@ function accept(s: Clean) { return 'ok' }
     for (const n of SEARCH_SIZES) {
       want[`includes ${n}`] = false
       want[`lastIndexOf ${n}`] = -1
+      want[`split ${n}`] = 1
+      want[`replace ${n}`] = n
+      want[`replaceAll ${n}`] = n
     }
+    for (const n of AMPLIFIED_SIZES)
+      want[`amplified ${n}`] =
+        'refused: replaceAll may build at most 16 times the length of the string and the replacement together'
     for (const [name, out] of Object.entries(want)) {
       const r = results.measured[name]
       expect({ name, out: r?.out, quick: r?.ms < LIMIT_MS }).toEqual({
@@ -1506,7 +2336,8 @@ function accept(s: Clean) { return 'ok' }
     if (!ready()) return
     expect(results.differential.mismatches).toEqual([])
     // Apparatus
-    expect(results.differential.rows).toBeGreaterThan(40_000)
-    expect(results.differential.long).toBeGreaterThan(100)
+    expect(results.differential.rows).toBeGreaterThan(80_000)
+    expect(results.differential.long).toBeGreaterThan(150)
+    expect(results.differential.refused).toBeGreaterThan(20)
   })
 })

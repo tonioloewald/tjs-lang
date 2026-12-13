@@ -26,15 +26,15 @@ import * as walk from 'acorn-walk'
 // refuses exactly what the engine refuses, and at compilation, where they RUN on it.
 import { RegexCompiler, RegexError, type GuestRegex } from '../vm/regex'
 import { hostRegex, PREDICATE_FUEL_PER_REGEX_STEP } from './predicate-regex'
-// Five string built-ins are not linear in their input, so their calls are lowered onto a
-// bounded form (0.14.7 review, M2).
+// Eight string built-ins are not linear in their input, or can build far more than they are
+// given, so their calls are lowered onto a bounded form (0.14.7 review, M2).
 import {
   chainHasOptional,
-  isGuardedStringMethod,
   lowerStringCalls,
+  needsStringGuard,
   PREDICATE_REFUSAL,
   STRING_GUARD,
-  STRING_GUARD_SOURCE,
+  stringGuardSource,
 } from './predicate-strings'
 import { budgetOption } from '../vm/admission'
 import { RT_NS } from './rt-namespace'
@@ -1040,7 +1040,7 @@ function verifyWith(
             callee.property
           )
         } else if (
-          isGuardedStringMethod(method) &&
+          needsStringGuard(callee, arrays) &&
           !callee.optional &&
           chainHasOptional(recv)
         ) {
@@ -1560,9 +1560,10 @@ const DEFAULT_PREDICATE_FUEL = 1_000_000
 /**
  * Thrown when a predicate exceeds its fuel budget (likely a pathological input), and when a
  * bounded string method refuses a value outright (`refused` says which bound: a run of more
- * than 30 combining marks given to `normalize` or `localeCompare`, or a string over 4,096
- * characters given to `localeCompare`). Both mean the same thing to a caller: this value costs
- * more than a predicate may spend, so it is not valid.
+ * than 30 combining marks given to `normalize` or `localeCompare`, a string over 4,096
+ * characters given to `localeCompare`, or a `replace`/`replaceAll` whose result would be more
+ * than 16 times its string and replacement). Both mean the same thing to a caller: this value
+ * costs more than a predicate may spend, so it is not valid.
  */
 export class PredicateFuelExhausted extends Error {
   /** Set when a bounded string method refused the value; undefined when fuel ran out. */
@@ -1744,9 +1745,9 @@ function compileVerified(
         `compilePredicate: '${name}' is not a predicate in the verified cluster`
       )
 
-  // The five string built-ins that are not linear in their input are called through `__sr`
+  // The eight string built-ins that are not linear in their input are called through `__sr`
   // (predicate-strings.ts). The guard is the same text an emitted predicate carries, placed in
-  // the factory beside the cluster, and only when the cluster calls one of the five.
+  // the factory beside the cluster, and only when the cluster has a call that needs it.
   const strings = lowerStringCalls(compiledText(source, result), result.arrays)
   const lowered = lowerRegexLiterals(strings.source, regexes)
   const instrumented = injectFuel(lowered.source)
@@ -1764,7 +1765,7 @@ function compileVerified(
     '__rx',
     ...shadowed,
     `"use strict";\n${
-      strings.count ? STRING_GUARD_SOURCE : ''
+      strings.methods.size ? stringGuardSource(strings.methods) : ''
     }\n${instrumented}\n;return { ${exportNames.join(', ')} };`
   )
 
@@ -1952,7 +1953,7 @@ export function emitVerifiedPredicate(
     }
 
   // The same lowering `compilePredicate` applies, and the same guard text, inlined: emitted
-  // output stands alone. Only a cluster that calls one of the five methods carries it.
+  // output stands alone. Only a cluster with a call that needs the guard carries it.
   const strings = lowerStringCalls(compiledText(source, result), result.arrays)
   const instrumented = injectFuel(strings.source)
   // A source ending in a `// comment` swallowed the `return` appended after it, leaving the IIFE
@@ -1973,7 +1974,7 @@ export function emitVerifiedPredicate(
     `(() => {` +
     `let __f = 0;` +
     `const __fuel = () => { if (--__f < 0) throw new RangeError('${PREDICATE_REFUSAL}'); };` +
-    (strings.count ? STRING_GUARD_SOURCE : '') +
+    (strings.methods.size ? stringGuardSource(strings.methods) : '') +
     `${instrumented}${endsInLineComment ? '\n' : ''}` +
     `return (...__a) => {` +
     `__f = ${budget};` +
