@@ -523,6 +523,16 @@ describe('TJS constructs the AJS path does not accept (ratchet)', () => {
       "function f({ cb }: { cb: (m: '') => 0 }) { return { cb } }",
     ],
     ['typed array-pattern parameter', 'function f([a]: [0]) { return { a } }'],
+    // An annotation holding `*/` used to be left unmarked, so it took another path through
+    // the shared code (#5184). It reaches the same refusals now.
+    [
+      'typed destructured parameter, holding a comment terminator',
+      "function f({ a }: { a: '*/' }) { return { a } }",
+    ],
+    [
+      'typed default, holding a comment terminator',
+      "function f(m: '*/' | 'w' = 'w') { return m }",
+    ],
     // TJS's safety markers, which AJS accepted and DISCARDED through the same shared code:
     // `function main(!apiKey: '')` got the opposite of what `!` documents (#2262).
     ['unsafe param marker', "function f(!a: '') { return { a } }"],
