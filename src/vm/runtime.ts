@@ -1992,7 +1992,14 @@ export function isBlockedUrl(urlString: string): boolean {
     // Trailing dots are the same host (a fully qualified name): WHATWG URL keeps them, so
     // `localhost.` and `metadata.google.internal.` matched neither the set nor the suffixes
     // (0.14.0 final review).
-    const host = url.hostname.toLowerCase().replace(/\.+$/, '')
+    //
+    // Stripped with a loop, not `/\.+$/`: that pattern retries from every dot when the run does
+    // not end the string, so a hostname of 80,000 dots and a letter took 2.3 s, on 30 fuel, in
+    // a VM with no fetch configured at all (found by `string-natives.test.ts`, 0.14.7).
+    let host = url.hostname.toLowerCase()
+    let end = host.length
+    while (end > 0 && host.charCodeAt(end - 1) === 46) end--
+    host = host.slice(0, end)
 
     // Block known dangerous hosts
     if (BLOCKED_HOSTS.has(host)) return true

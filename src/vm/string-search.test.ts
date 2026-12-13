@@ -261,6 +261,7 @@ const program = (step: string, k: number) =>
 const STEPS: Record<string, string> = {
   indexOf: 't = t + hay.indexOf(needle)',
   includes: 'if (hay.includes(needle)) { t = t + 1 }',
+  lastIndexOf: 't = t + hay.lastIndexOf(needle)',
   split: 't = t + hay.split(needle).length',
   replace: "t = t + hay.replace(needle, '').length",
   replaceAll: "t = t + hay.replaceAll(needle, '').length",
@@ -270,6 +271,7 @@ const NEEDLES: Record<string, number> = {
   'a 10,001-character needle': 5_000,
   'a needle just over the threshold (65)': 32,
   'a needle just under it (63)': 31,
+  'a one-character needle that is not there': 0,
 }
 const L = 1_000_000
 const RUN = { fuel: 1e8, maxHeapBytes: 512 * 1024 * 1024, timeoutMs: 120_000 }
@@ -436,4 +438,193 @@ describe('a run past its deadline stops at the next long step', () => {
     // fewer than 64 passes before a read)
     expect(CLOCK_EVERY_STEPS).toBe(64)
   })
+})
+
+describe('a search with no needle searches for "undefined", as JavaScript does', () => {
+  // 0.14.7's first build threw an engine's TypeError text for these (review, m4); and
+  // `lastIndexOf()` had always thrown it. Only a MISSING argument reaches here: an explicit
+  // `undefined` is refused by the method table, which takes a string or nothing.
+  const RECEIVERS = [
+    'abc',
+    'undefined x',
+    'x undefined',
+    '',
+    'undefinedundefined',
+  ]
+  const CALLS: Record<string, (s: string) => unknown> = {
+    'indexOf()': (s) => (s as any).indexOf(),
+    'includes()': (s) => (s as any).includes(),
+    'lastIndexOf()': (s) => (s as any).lastIndexOf(),
+    'localeCompare()': (s) => (s as any).localeCompare(),
+  }
+  for (const [call, native] of Object.entries(CALLS))
+    it(call, async () => {
+      const ast = transpile(`function f({ s }) { return { r: s.${call} } }`).ast
+      for (const s of RECEIVERS) {
+        const r = await new AgentVM().run(ast, { s })
+        expect([s, r.error?.message, r.result?.r]).toEqual([
+          s,
+          undefined,
+          native(s),
+        ])
+      }
+    })
+})
+
+// ---------------------------------------------------------------- a replacement template
+
+/**
+ * The scan INSIDE the VM's own code that the first sweep missed (0.14.7 review, B1): parsing a
+ * replacement template looked for the `>` that closes each `$<`, to the end of the template,
+ * every time. `'$<'.repeat(n)` was n scans of n: 15 s for 641 fuel on Node, with a 300 ms
+ * timeout reported afterwards. A scan that finds no `>` now ends the looking.
+ */
+const TEMPLATES: Record<string, string> = {
+  'no closer anywhere': `'$<'.repeat(n)`,
+  'one closer, at the very end': `'$<'.repeat(n) + '>'`,
+  'every reference closed': `'$<x>'.repeat(n)`,
+  'unknown names, each closed': `'$<nope>'.repeat(n)`,
+  'a closer early, then none': `'$<x>' + '$<'.repeat(n)`,
+}
+const templateProgram = (template: string, method: string, k: number) =>
+  `function f({ n }) {
+  const tpl = ${template}
+  let t = 0
+  let j = 0
+  while (j < ${k}) { t = t + 'a'.${method}(/(?<x>a)/g, tpl).length; j = j + 1 }
+  return { t }
+}`
+const TEMPLATE_N = 200_000
+const TEMPLATE_CASES = Object.entries(TEMPLATES).flatMap(([name, template]) =>
+  ['replace', 'replaceAll'].map(
+    (method) => [`${method}: ${name}`, template, method] as const
+  )
+)
+function judgeTemplate(name: string, r1: any, r2: any) {
+  expect([r1.error, r2.error]).toEqual([undefined, undefined])
+  const usPerFuel = ((r2.ms - r1.ms) * 1000) / (r2.fuel - r1.fuel)
+  expect({ name, usPerFuel, ok: usPerFuel < CEILING_US }).toMatchObject({
+    ok: true,
+  })
+}
+
+describe('a replacement template is parsed in one pass', () => {
+  it('and means what JavaScript says it means', async () => {
+    // small ones, against the engine: the looking stops, the meaning does not change
+    const cases = [
+      '$<',
+      '$<$<$<',
+      '$<x>',
+      '$<x$<x>',
+      '$<a$<x>$<',
+      '$<$<x>>$<x>',
+      'p$<x>q$<nope>r$<',
+      '$<>$<x>',
+      '$$<x>$<x>',
+    ]
+    for (const tpl of cases) {
+      const ast = transpile(
+        `function f({ tpl }) { return { r: 'za'.replace(/(?<x>a)/, tpl), all: 'aza'.replaceAll(/(?<x>a)/g, tpl) } }`
+      ).ast
+      const r = await new AgentVM().run(ast, { tpl })
+      expect([tpl, r.error, r.result]).toEqual([
+        tpl,
+        undefined,
+        {
+          r: 'za'.replace(/(?<x>a)/, tpl),
+          all: 'aza'.replaceAll(/(?<x>a)/g, tpl),
+        },
+      ])
+    }
+  })
+
+  for (const [name, template, method] of TEMPLATE_CASES)
+    it(`${name}: at the pace of fuel (Bun)`, async () => {
+      const run = async (k: number) => {
+        const ast = transpile(templateProgram(template, method, k)).ast
+        const t = performance.now()
+        const r = await new AgentVM().run(ast, { n: TEMPLATE_N }, RUN)
+        return {
+          ms: performance.now() - t,
+          fuel: r.fuelUsed,
+          error: r.error?.message,
+        }
+      }
+      await run(K1) // warm
+      judgeTemplate(name, await run(K1), await run(K2))
+    }, 300_000)
+
+  it('what the review measured: a million of them, on default fuel, is over in a moment', async () => {
+    const ast = transpile(
+      `function f() { return { n: 'a'.replace(/(?<x>a)/, '$<'.repeat(1000000)).length } }`
+    ).ast
+    const t = performance.now()
+    const r = await new AgentVM().run(ast, {}, { timeoutMs: 300 })
+    const ms = performance.now() - t
+    // 15 s, and the timeout reported afterwards; now it either finishes or runs out of fuel
+    expect(ms).toBeLessThan(2_000)
+    expect(r.error?.message ?? 'finished').toMatch(/^(finished|Out of Fuel)$/)
+  })
+})
+
+describe('a replacement template is parsed in one pass (Node, against dist/)', () => {
+  const root = join(import.meta.dir, '..', '..')
+  const dist = join(root, 'dist', 'tjs-vm-ast.js')
+  const lang = join(root, 'dist', 'tjs-lang.js')
+  let results: Record<string, any> = {}
+  let failure = ''
+  beforeAll(async () => {
+    if (!existsSync(dist)) return
+    const cases = Object.fromEntries(
+      TEMPLATE_CASES.map(([name, template, method]) => [
+        name,
+        {
+          k1: templateProgram(template, method, K1),
+          k2: templateProgram(template, method, K2),
+        },
+      ])
+    )
+    const script = `
+      const { transpile } = await import(${JSON.stringify(lang)})
+      const { AgentVM } = await import(${JSON.stringify(dist)})
+      const cases = ${JSON.stringify(cases)}
+      const out = {}
+      for (const [name, c] of Object.entries(cases)) {
+        const run = async (src) => {
+          const ast = transpile(src).ast
+          const t = performance.now()
+          const r = await new AgentVM().run(ast, { n: ${TEMPLATE_N} }, ${JSON.stringify(
+      RUN
+    )})
+          return { ms: performance.now() - t, fuel: r.fuelUsed, error: r.error?.message }
+        }
+        await run(c.k1)
+        out[name] = { r1: await run(c.k1), r2: await run(c.k2) }
+      }
+      console.log(JSON.stringify(out))
+    `
+    const proc = Bun.spawn(['node', '--input-type=module', '-e', script], {
+      cwd: root,
+      stdout: 'pipe',
+      stderr: 'pipe',
+      timeout: 300_000,
+      killSignal: 'SIGKILL',
+    })
+    const out = await new Response(proc.stdout).text()
+    const err = await new Response(proc.stderr).text()
+    await proc.exited
+    const line = out.trim().split('\n').pop() ?? ''
+    if (line.startsWith('{')) results = JSON.parse(line)
+    else failure = err.slice(0, 800)
+  }, 600_000)
+  for (const [name] of TEMPLATE_CASES)
+    it(name, () => {
+      if (!existsSync(dist)) {
+        // dist/ is built before the tests in CI; a skip there would read as a pass
+        expect(process.env.CI).toBeUndefined()
+        return
+      }
+      expect(failure).toBe('')
+      judgeTemplate(name, results[name].r1, results[name].r2)
+    })
 })

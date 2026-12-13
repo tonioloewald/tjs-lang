@@ -128,17 +128,26 @@ type Piece =
   | { group: number }
   | { name: string }
 
+/** Steps charged per character of a replacement template, to parse it. */
+export const REPLACEMENT_STEPS_PER_CHAR = 24
+
 function parseReplacement(
   repl: string,
   groupCount: number,
   hasNames: boolean,
   m: Meters
 ): Piece[] {
-  // linear in the template (a `$<` scans to its `>` once, then skips past it)
-  m.steps(repl.length + 1)
+  // Linear in the template: a `$<` scans to its `>` and skips past it, and once a scan finds
+  // no `>` there is none to find, so no later `$<` looks again. (Each one used to look, to
+  // the end of the template: `'$<'.repeat(n)` was n scans of n, 15 s for 641 fuel.)
+  // The loop below gathers literal text a character at a time, which costs up to 37 ns a
+  // character on Node 22 (measured on 400,000-character templates, 2026-12-13); its old price
+  // was one step, 2 ns. Charged for what it takes.
+  m.steps(repl.length * REPLACEMENT_STEPS_PER_CHAR + 1)
   m.alloc(repl.length * 2 + 64)
   const pieces: Piece[] = []
   let lit = ''
+  let noClose = false
   for (let i = 0; i < repl.length; i++) {
     const c = repl[i]
     if (c !== '$' || i + 1 >= repl.length) {
@@ -166,10 +175,12 @@ function parseReplacement(
       else if (Number(n) >= 1 && Number(n) <= groupCount)
         push({ group: Number(n) }, 1)
       else lit += '$'
-    } else if (n === '<' && hasNames) {
+    } else if (n === '<' && hasNames && !noClose) {
       const close = repl.indexOf('>', i + 2)
-      if (close === -1) lit += '$'
-      else push({ name: repl.slice(i + 2, close) }, close - i)
+      if (close === -1) {
+        noClose = true
+        lit += '$'
+      } else push({ name: repl.slice(i + 2, close) }, close - i)
     } else lit += '$'
   }
   if (lit) pieces.push({ lit })
@@ -369,13 +380,22 @@ export function searcher(
   }
 }
 
+/**
+ * A search with no needle searches for the text "undefined", as JavaScript does:
+ * `'abc'.indexOf()` is -1 and `'undefined x'.includes()` is true. (For one build these threw an
+ * engine's TypeError text instead; 0.14.7 review, m4.)
+ */
+const needleOf = (p: string | undefined): string =>
+  p === undefined ? 'undefined' : p
+
 /** `s.indexOf(p, from)` as JavaScript computes it, in time linear in |s| + |p|, charged. */
 export function indexOf(
   s: string,
-  p: string,
+  p: string | undefined,
   from: number | undefined,
   m: Meters
 ): number {
+  p = needleOf(p)
   const start = searchStart(from, s.length)
   if (p.length === 0) return start
   return searcher(s, p, start, m)(start)
@@ -391,55 +411,109 @@ export function indexOf(
  */
 export const COMPAT_NONSTARTERS = '\uFF9E\uFF9F'
 
-/** A run of four or more characters that normalization may have to reorder. */
-const NONSTARTER_RUN = /[\p{M}\uFF9E\uFF9F]{4,}/gu
+/**
+ * The longest run of combining marks `normalize` and `localeCompare` take: the Unicode
+ * stream-safe limit (UAX #15). Real text stays far under it; decorated ("Zalgo") text does not.
+ */
+export const MARK_RUN_MAX = 30
+
+/** The longest string `localeCompare` takes, either side. */
+export const LOCALE_COMPARE_MAX = 4096
+
+/**
+ * A run of four or more characters that normalization may have to reorder. It stops at one
+ * past the limit, so a run of a million marks is one short match and a refusal, never a
+ * million-character match.
+ */
+const NONSTARTER_RUN = /[\p{M}\uFF9E\uFF9F]{4,31}/gu
 
 /**
  * Units charged per character before anything looks at the string: the scan below (up to 30 ns
- * a character on Node, for text that is all short runs), and the reordering of every run shorter
- * than the four the scan reports (a run of L costs at most L², and L² ≤ 4·L there).
+ * a character on Node, for text that is all short runs), and whatever the library does with a
+ * run shorter than the four the scan reports.
  */
 export const REORDER_UNITS_PER_CHAR = 8
 
 /**
- * Pay for what Unicode normalization can do to `s`, before it runs.
- *
- * Normalization sorts each run of combining marks into canonical order, and the engines' library
- * (ICU, in both) does it by insertion: a run of L marks that are out of order costs L². 40,000
- * acute accents followed by 40,000 graves-below took 2.5 s to normalize on Node 22 and 9 s on
- * Bun 1.4, in one call nothing can interrupt, and `localeCompare` normalizes as it compares and
- * took the same. The VM priced `normalize` by its output and `localeCompare` by the two lengths.
- *
- * So: a flat charge per character, then L² for every run of four or more, at the string rate
- * (measured: 0.4 to 1.4 ns per unit of L²). The run is whatever the HOST calls a mark, so the
- * count follows the Unicode version doing the work. An ordered run costs the library little
- * and is charged the same; text that carries hundreds of marks on one letter is rare, and
- * unordered it really is that slow.
+ * Units charged for each mark in a run of four or more, on top of the flat charge. Set from
+ * the worst the engines do INSIDE the limit, measured over every mark the host knows and seven
+ * arrangements of a full run (2026-12-13): `normalize` 116 ns a character on Bun and 42 on
+ * Node (the Tibetan vowel signs that decompose in two), `localeCompare` 550 and 390 (U+0F71,
+ * which also starts collation contractions; every other mark is under 115). A unit is paid for
+ * at 10 ns, so these leave a factor of two.
  */
-export function reorderingWork(s: string, m: Meters): void {
+export const NORMALIZE_UNITS_PER_RUN_MARK = 30
+export const COLLATE_UNITS_PER_RUN_MARK = 120
+
+/**
+ * Refuse text the Unicode library cannot be trusted with, and pay for the rest, before it runs.
+ *
+ * The engines' library (ICU, in both) works on the stretch between two base characters, and
+ * what it does to a stretch of L marks is not linear: normalization sorts it by insertion (L²),
+ * and collation is cubic when the marks include one that starts a contraction. 80,000 marks
+ * took 2.5 to 9 s to normalize; 2,740 holding U+0F71 took 4 to 5 s to compare, on default fuel.
+ *
+ * The VM priced those from a formula for the library's algorithm three times (0.14.5, 0.14.7's
+ * first attempt, and the review of it) and the formula was wrong each time. So it no longer
+ * tries. It BOUNDS THE INPUT instead: a run longer than `MARK_RUN_MAX` is refused. With every
+ * stretch at most 31 characters, the work on one is bounded whatever its exponent, and the
+ * whole string costs in proportion to its length: measured at 1 K to 64 K characters, the
+ * worst case is the same nanoseconds per character. The charge is that measured worst case.
+ * The run is whatever the HOST calls a mark, and `string-reorder.test.ts` times every one of
+ * them, so a host whose library does worse says so.
+ */
+function boundedMarks(
+  s: string,
+  what: string,
+  unitsPerRunMark: number,
+  m: Meters
+): void {
   m.steps(s.length * REORDER_UNITS_PER_CHAR * SCAN_STEPS_PER_CHAR)
-  let units = 0
-  for (const run of s.matchAll(NONSTARTER_RUN))
-    units += run[0].length * run[0].length
-  if (units) m.steps(units * SCAN_STEPS_PER_CHAR)
+  let inRuns = 0
+  for (const run of s.matchAll(NONSTARTER_RUN)) {
+    if (run[0].length > MARK_RUN_MAX)
+      throw new TypeError(
+        `${what} refuses text with more than ${MARK_RUN_MAX} combining marks in a row (at index ${run.index})`
+      )
+    inRuns += run[0].length
+  }
+  if (inRuns) m.steps(inRuns * unitsPerRunMark * SCAN_STEPS_PER_CHAR)
 }
 
-/** `s.normalize(form)`, its reordering paid for first. NFKD expands one code point to as many
+/** `s.normalize(form)`, bounded and paid for first. NFKD expands one code point to as many
  * as 18 (U+FDFA), which is what the allocation covers. */
 export function normalize(
   s: string,
   form: string | undefined,
   m: Meters
 ): string {
-  reorderingWork(s, m)
+  boundedMarks(s, 'normalize', NORMALIZE_UNITS_PER_RUN_MARK, m)
   m.alloc(18 * s.length * 2 + 64)
   return s.normalize(form)
 }
 
-/** `s.localeCompare(other)`: collation normalizes both strings as it goes. */
-export function localeCompare(s: string, other: string, m: Meters): number {
-  reorderingWork(s, m)
-  reorderingWork(other, m)
+/**
+ * `s.localeCompare(other)`: collation normalizes both strings as it goes, so both are bounded
+ * and paid for. Each is also held to `LOCALE_COMPARE_MAX` characters: comparing allocates up
+ * to 355 bytes a character inside the library, which no budget sees (two strings of 400,000
+ * U+FDFA took 300 MB), and a length limit bounds that without a model of the library's buffers.
+ */
+export function localeCompare(
+  s: string,
+  other: string | undefined,
+  m: Meters
+): number {
+  other = needleOf(other)
+  for (const [text, which] of [
+    [s, 'a string'],
+    [other, 'an argument'],
+  ] as const)
+    if (text.length > LOCALE_COMPARE_MAX)
+      throw new TypeError(
+        `localeCompare refuses ${which} longer than ${LOCALE_COMPARE_MAX} characters (${text.length}); compare long strings with < and ===`
+      )
+  boundedMarks(s, 'localeCompare', COLLATE_UNITS_PER_RUN_MARK, m)
+  boundedMarks(other, 'localeCompare', COLLATE_UNITS_PER_RUN_MARK, m)
   return s.localeCompare(other)
 }
 
@@ -620,10 +694,11 @@ export function split(
  */
 export function lastIndexOf(
   s: string,
-  p: string,
+  p: string | undefined,
   from: number | undefined,
   m: Meters
 ): number {
+  p = needleOf(p)
   const n = s.length
   const k = p.length
   // ToIntegerOrInfinity, with NaN (and an absent position) as +Infinity
@@ -634,8 +709,10 @@ export function lastIndexOf(
   const last = Math.min(start, n - k)
   if (last < 0) return -1
   // The failure table of the reversed pattern: rp[j] = p[k - 1 - j].
+  // Charged at the forward search's rate. It was a fifth of that, which ran the scan at up to
+  // 260 microseconds a unit of fuel (0.14.7 review, m1).
   m.alloc(k * 4 + 16)
-  m.steps(k)
+  m.steps(k * SCAN_STEPS_PER_CHAR)
   const fail = new Int32Array(k)
   for (let i = 1, j = 0; i < k; i++) {
     const c = p.charCodeAt(k - 1 - i)
@@ -652,14 +729,14 @@ export function lastIndexOf(
     }
     if (c === p.charCodeAt(k - 1 - j)) j++
     if (j === k) {
-      m.steps(steps + 1)
+      m.steps((steps + 1) * SCAN_STEPS_PER_CHAR)
       return i
     }
     if (++steps >= 4096) {
-      m.steps(steps)
+      m.steps(steps * SCAN_STEPS_PER_CHAR)
       steps = 0
     }
   }
-  m.steps(steps)
+  m.steps(steps * SCAN_STEPS_PER_CHAR)
   return -1
 }
