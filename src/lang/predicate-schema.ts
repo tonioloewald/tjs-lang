@@ -93,9 +93,9 @@ function typeMatches(value: unknown, type: string): boolean {
  * unverifiable predicate throws here, at compile time.
  *
  * At validation a predicate passes a value only by returning `true`. Any other
- * result, a throw, or running out of fuel is a validation error at that path
- * (`failed predicate at /x`, with the reason for the last two); the validator
- * itself never throws on a value.
+ * result, a throw, running out of fuel, or a bounded string method refusing the
+ * value is a validation error at that path (`failed predicate at /x`, with the
+ * reason for the last three); the validator itself never throws on a value.
  */
 export function compilePredicateSchema(
   schema: PredicateSchema,
@@ -172,7 +172,10 @@ export function compilePredicateSchema(
       } catch (e) {
         why =
           e instanceof PredicateFuelExhausted
-            ? `failed predicate at ${at} (it ran out of fuel)`
+            ? e.refused === undefined
+              ? `failed predicate at ${at} (it ran out of fuel)`
+              : // a bounded string method refused the value (predicate-strings.ts)
+                `failed predicate at ${at} (it refused the value: ${e.refused})`
             : `failed predicate at ${at} (it threw: ${
                 e instanceof Error ? e.message : String(e)
               })`

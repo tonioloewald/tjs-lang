@@ -194,26 +194,31 @@ the multi-file examples that need it.
 
 ## Bundle Size
 
-The cost of "safe eval"—compare to a 200MB Docker image. **Measured at v0.14.7 (2026-12-12)**; each row is
+The cost of "safe eval"—compare to a 200MB Docker image. **Measured at v0.14.7 (2026-12-13)**; each row is
 a standalone entry point, not an increment (import only what you need):
 
 | Entry point                   | Bundle           | Size   | Gzipped   |
 | ----------------------------- | ---------------- | ------ | --------- |
-| `tjs-lang/vm-ast` (VM, no parser — recommended) | tjs-vm-ast.js | 170 KB | **55 KB** |
-| `tjs-lang/vm` (VM + transpiler) | tjs-vm.js | 371 KB | 116 KB |
-| `tjs-lang/eval` (safe eval)   | tjs-eval.js | 247 KB | 80 KB |
+| `tjs-lang/vm-ast` (VM, no parser — recommended) | tjs-vm-ast.js | 171 KB | **55 KB** |
+| `tjs-lang/vm` (VM + transpiler) | tjs-vm.js | 372 KB | 116 KB |
+| `tjs-lang/eval` (safe eval)   | tjs-eval.js | 249 KB | 80 KB |
 | `tjs-lang/batteries`          | tjs-batteries.js | 11 KB | 4 KB |
-| `tjs-lang/lang` (transpiler)  | tjs-lang.js | 519 KB | 168 KB |
-| `tjs-lang` (full, TS support) | index.js | 692 KB | 225 KB |
+| `tjs-lang/lang` (transpiler)  | tjs-lang.js | 525 KB | 172 KB |
+| `tjs-lang` (full, TS support) | index.js | 706 KB | 233 KB |
 | `tjs-lang/runtime` (runtime for emitted code) | tjs-runtime.js | 35 KB | 12 KB |
-| `tjs-lang/schema` (tosijs-schema + `$predicate`) | tjs-schema.js | 53 KB | 16 KB |
+| `tjs-lang/schema` (tosijs-schema + `$predicate`) | tjs-schema.js | 58 KB | 18 KB |
 | `tjs-lang/lang/from-ts` (TS converter; needs `typescript`) | tjs-from-ts.js | 50 KB | 16 KB |
-| `tjs-lang/browser` (self-contained, any CDN) | tjs-browser.js | 771 KB | 239 KB |
+| `tjs-lang/browser` (self-contained, any CDN) | tjs-browser.js | 779 KB | 246 KB |
 | `tjs-lang/browser/from-ts` (lazy-loads `typescript`) | tjs-browser-from-ts.js | 51 KB | 17 KB |
-| `tjs-lang/css` (CSS validators) | tjs-css.js | 83 KB | 25 KB |
+| `tjs-lang/css` (CSS validators) | tjs-css.js | 87 KB | 27 KB |
 | `tjs-lang/linalg` (SIMD kernels) | tjs-linalg.js | 15 KB | 4 KB |
 | `tjs-lang/import-resolver` (bare imports, no bundler) | tjs-import-resolver.js | 8 KB | 3 KB |
 | `tjs-lang/rbac` (rule primitives) | tjs-rbac.js | 5 KB | 2 KB |
+
+0.14.7 bounds five string methods a predicate calls
+([`docs/predicate-source-format.md`](docs/predicate-source-format.md)), which added about 4 KB
+(1.4 KB gzipped) to every entry that carries the predicate engine: `tjs-lang/schema` 54 KB to
+58 KB, `tjs-lang/css` 83 KB to 87 KB.
 
 0.14.5's security fixes added 6 to 7 KB gzipped to the VM bundles (46 KB to 53 KB without a parser;
 `tjs-lang/vm` 106 KB to 112 KB, `tjs-lang/eval` 70 KB to 77 KB): a declared cost for every

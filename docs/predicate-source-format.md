@@ -12,9 +12,10 @@ the function.
 This page specifies that string. It is the canonical format: tosijs-schema treats the source
 as opaque and leaves its format to whichever evaluator is registered, and tjs-lang's
 `createPredicateEvaluator` is that evaluator. The page covers what a source looks like, what
-the body may do, how regular expressions run, what a host must do before a source runs, and
-what every API does when it cannot run one. Every example on this page is run by
-`src/lang/predicate-source-format.test.ts`; the `// →` comments are the results it checks.
+the body may do, how regular expressions and five string methods run, what a host must do
+before a source runs, and what every API does when it cannot run one. Every example on this
+page is run by `src/lang/predicate-source-format.test.ts`; the `// →` comments are the results
+it checks.
 
 ## Summary
 
@@ -108,7 +109,9 @@ on (an alias, an argument) is not vouched for, and the warning names the line; r
 `NAMES.x`, `NAMES[k]`, `k in NAMES`, `for (… of NAMES)` and `[...NAMES]` keep the vouch. A
 `$predicate` source has no such binding to read: it declares its constants itself
 (`const LIMIT = 5`), and `compilePredicate` refuses `constants`, because its output runs in its
-own scope, where a vouched name would read a host global.
+own scope, where a vouched name would read a host global. `constantArrays` names the constants
+that are bound to array literals, so that `NAMES.includes(x)` is emitted as the array's own
+call (see [String methods with a bound](#string-methods-with-a-bound)).
 
 These are refused, with a diagnostic naming the line and column:
 
@@ -128,7 +131,8 @@ These are refused, with a diagnostic naming the line and column:
 | reading `constructor`, `__proto__` or `prototype`, by `.`, by `['…']` or by destructuring | they reach the host's constructors: `[].constructor.constructor` is `Function` | `Array.isArray`, `typeof`, `Object.getPrototypeOf(v) === Object.getPrototypeOf({})` |
 | naming an effectful global or atom (the list below) as a value, not only calling it: `[v].map(eval)`, `globalThis.x` | the value is the effect, wherever it is passed | (the right side of `instanceof` is allowed: `v instanceof Date`) |
 | a call outside the lists below, including a tagged template whose tag is not on them | it could do anything | |
-| the names `__fuel` and `__rx` | the compiled form uses them for its meter and its regex engine | |
+| `includes`, `indexOf`, `lastIndexOf`, `normalize` or `localeCompare` called without `?.` on a receiver that an earlier `?.` can skip (`a?.b.includes(x)`) | these five are compiled onto bounded forms, and the compiled call cannot keep that short-circuit (see [String methods with a bound](#string-methods-with-a-bound)) | `a?.b?.includes(x)` |
+| the names `__fuel`, `__rx` and `__sr` | the compiled form uses them for its meter, its regex engine and its bounded string methods | |
 | any other syntax | the verifier lists every kind of syntax node as analyzed or refused, and refuses one it does not know rather than certifying it unread | |
 
 **Calls.** A call is allowed when its callee is one of these. A tagged template,
@@ -153,7 +157,9 @@ These are refused, with a diagnostic naming the line and column:
   `some`, `map`, `filter`, `reduce`, `reduceRight`, `find`, `findIndex`, `findLast`,
   `findLastIndex`, `flat`, `flatMap`, `join`, `keys`, `entries`, `values`, `forEach`. Regular
   expressions: `test`, `exec`. Any value: `toFixed`, `toPrecision`, `toString`, `valueOf`,
-  `hasOwnProperty`.
+  `hasOwnProperty`. Five of the string methods run in a bounded form: `includes`, `indexOf`,
+  `lastIndexOf`, `normalize` and `localeCompare`
+  (see [String methods with a bound](#string-methods-with-a-bound)).
 
 Everything else is refused: effectful globals (`fetch`, `XMLHttpRequest`, `WebSocket`, `Date`,
 `console`, `setTimeout`, `setInterval`, `requestAnimationFrame`, `queueMicrotask`,
@@ -201,12 +207,86 @@ One exception: a `Type` predicate that TJS compiles into standalone output
 (`emitVerifiedPredicate`) cannot carry the engine with it, so a regex literal there is not
 certified. See [Predicate Types](/predicate-types/).
 
+## String methods with a bound
+
+Fuel is charged per function call, so every built-in a predicate calls has to cost in
+proportion to its input. As the engines ship them, these five do not. `normalize` and
+`localeCompare` take time that grows with the square, or the cube, of a run of combining
+marks. `includes`, `indexOf` and `lastIndexOf` can take the length of the haystack times the
+length of the needle. Until 0.14.7 one string of 80,000 combining marks held a certified
+predicate for nine seconds without running out of fuel.
+
+So a predicate does not call these five as the engine ships them. Inside the bounds below the
+engine's own method runs, and every result is JavaScript's. Outside them:
+
+- **`includes`, `indexOf`, `lastIndexOf`**: a needle longer than 64 characters is found by
+  tjs-lang's own search (Knuth-Morris-Pratt), which takes time in proportion to the two
+  strings whatever they hold. The answer is the same. An argument that is not a string is
+  measured as the text JavaScript converts it to.
+- **`normalize`**: a string with more than 30 combining marks in a row is refused. Thirty is
+  the Unicode stream-safe limit: real text stays far under it, and decorated ("Zalgo") text
+  does not. The marks are the host's `\p{M}` and the two halfwidth sound marks, U+FF9E and
+  U+FF9F.
+- **`localeCompare`**: refused when either string is longer than 4,096 characters, or has
+  such a run of marks. Compare long strings with `<` and `===`.
+
+A refusal counts exactly as running out of fuel does: the value is not valid.
+`compilePredicate` throws `PredicateFuelExhausted`, whose `refused` property says which bound
+it was; the evaluator answers `false`; `compilePredicateSchema` reports a validation error;
+an emitted guard returns `false`. The refusal is raised inside the predicate, as a
+`RangeError`, so a predicate's own `try`/`catch` around the call sees it.
+
+The five are bounded wherever they run: on a string, on a String object (`Object(s)`), and on
+any object they were copied onto. An array's own `includes`, `indexOf` and `lastIndexOf`, and
+a method of your own that has one of these names, are called as written.
+
+One call shape is refused at verification, because the compiled call cannot keep its meaning:
+one of the five called without `?.` on a receiver that an earlier `?.` can skip, as in
+`a?.b.includes(x)`. Make the last link optional too: `a?.b?.includes(x)`. A receiver with no
+earlier `?.` (`s?.includes(x)`), and a parenthesised one (`(a?.b).includes(x)`), compile
+exactly as written.
+
+```js
+import { compilePredicate, compilePredicateSchema, trustPredicate, verifyPredicate } from 'tjs-lang/lang'
+
+const { has, isNFC } = compilePredicate(`
+function has(v) { return v.text.includes(v.word) }
+function isNFC(s) { return s.normalize('NFC') === s }
+`, ['has', 'isNFC'])
+
+// A needle over 64 characters is found by tjs-lang's search, with JavaScript's answer.
+const word = 'ab'.repeat(40) + 'c'
+has({ text: 'x' + word + 'y', word }) // → true
+has({ text: 'x' + word.slice(1), word }) // → false
+has({ text: ['a', 'b'], word: 'b' }) // → true
+
+// Thirty combining marks in a row are text. Thirty-one are refused.
+const accents = (n) => 'e' + String.fromCharCode(0x301).repeat(n)
+isNFC(accents(30)) // → false
+isNFC(accents(30).normalize('NFC')) // → true
+let refused = ''
+try { isNFC(accents(31)) } catch (e) { refused = e.name + ': ' + e.refused }
+refused // → 'PredicateFuelExhausted: normalize takes at most 30 combining marks in a row'
+
+// In a schema the value is invalid, and the error says why.
+const Text = { type: 'string', $predicate: trustPredicate("(s) => s.normalize('NFC') === s") }
+compilePredicateSchema(Text)(accents(31)).errors[0].message // → 'failed predicate at / (it refused the value: normalize takes at most 30 combining marks in a row)'
+
+// The one refused call shape, and the spelling that compiles.
+verifyPredicate('(v) => v.user?.name.includes("x")').safe // → false
+verifyPredicate('(v) => v.user?.name?.includes("x")').safe // → true
+```
+
+The bound is on the input, not on a model of the library: nothing here estimates what the
+engine's Unicode library does with a long run of marks, it only declines to hand it one.
+
 ## Fuel
 
 Each top-level call gets a fresh budget, 1,000,000 by default (the `fuel` option on every
 API). Every function entry costs one unit, callbacks included, and the regex engine charges
 0.01 per step. A call that runs out throws `PredicateFuelExhausted` from the direct APIs and
-counts as a refusal in the evaluator; a stack overflow counts the same way.
+counts as a refusal in the evaluator; a stack overflow counts the same way, and so does a
+[string method refusing a value](#string-methods-with-a-bound).
 
 ## Trust
 
@@ -247,6 +327,10 @@ The direct APIs, `verifyPredicate`, `compilePredicate`, `emitVerifiedPredicate`,
 "Reported once" means the evaluator calls its `onUnsafe(source, error)` option for each
 failing source the first time it sees it, or `console.warn` if `onUnsafe` was not given. The
 evaluator never throws.
+
+A [bounded string method](#string-methods-with-a-bound) refusing a value is treated in every
+row as running out of fuel is. `compilePredicateSchema` words its error differently, so the
+reason can be read: `failed predicate at / (it refused the value: …)`.
 
 tosijs-schema adds two rules of its own. It runs a `$predicate` only on a value that already
 matched the node's structural keywords, so a predicate never sees `null` or `undefined` unless
@@ -417,6 +501,18 @@ requirement, and carrying predicates as a serialized AST rather than source. See
 
 ## Changes
 
+- **0.14.7**: `includes`, `indexOf`, `lastIndexOf`, `normalize` and `localeCompare` run in a
+  bounded form (see [String methods with a bound](#string-methods-with-a-bound)). Before, a
+  predicate called the engine's own, which are not linear in their input, and fuel is charged
+  per function call: `(v) => v.normalize('NFC') === v` on 40,000 acute accents followed by
+  40,000 graves-below ran for 9 s on Bun and 2.5 s on Node, a `localeCompare` of that string
+  for 3 s, and an `includes` of a 10,001-character needle in a million characters for over a
+  second, none of them running out of fuel. Now a needle over 64 characters is found by
+  tjs-lang's own linear search, `normalize` refuses more than 30 combining marks in a row, and
+  `localeCompare` also refuses a string over 4,096 characters. A refusal counts as running out
+  of fuel; `PredicateFuelExhausted` has a `refused` property that says which bound it was. One
+  call shape is newly refused, `a?.b.includes(x)` (write `a?.b?.includes(x)`), and the name
+  `__sr` is reserved. `emitVerifiedPredicate` takes `constantArrays`.
 - **0.14.2**: `predicateKey` and `canonicalizePredicate(…).key` are the SHA-256 of the canonical
   text (64 hex digits). Before, they were a 32-bit FNV-1a, which an offline search could
   collide. A store that saved keys must recompute them.

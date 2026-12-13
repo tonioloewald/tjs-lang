@@ -93,9 +93,17 @@ function verifiedGuardExpr(
   // Only a top-level declaration reads module constants: there a name cannot mean another
   // binding (see module-constants.ts).
   const vouched = constants?.topLevel ? constants.info.vouched : undefined
+  // A constant whose literal is an array is bound, in the guard, to an array: `NAMES.includes(x)`
+  // on it is the array's own method, and is emitted as written (see predicate-strings.ts).
+  const vouchedArrays = vouched
+    ? [...vouched].filter(([, literal]) => literal.trimStart().startsWith('['))
+    : []
   const r = emitVerifiedPredicate(fnSource, entry, {
     ...(knownPredicates ? { knownPredicates: new Set(knownPredicates) } : {}),
     ...(vouched?.size ? { constants: new Set(vouched.keys()) } : {}),
+    ...(vouchedArrays.length
+      ? { constantArrays: new Set(vouchedArrays.map(([name]) => name)) }
+      : {}),
   })
   if (r.safe) {
     report?.push({ name, kind, verified: true })
