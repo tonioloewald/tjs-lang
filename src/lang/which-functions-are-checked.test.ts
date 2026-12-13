@@ -17,8 +17,9 @@
  * to be checked. From 0.15 `tjs check` reads the examples of the functions in the second list,
  * and `?` marks one for run-time checks.
  */
-import { describe, it, expect } from 'bun:test'
-import { readFileSync } from 'fs'
+import { describe, it, expect, afterAll } from 'bun:test'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
+import { tmpdir } from 'os'
 import { join } from 'path'
 import { tjs } from './index'
 import { createRuntime, isMonadicError } from './runtime'
@@ -28,8 +29,10 @@ interface Form {
   doc: string
   /** Source declaring it, with `PARAMS` where its parameter list goes. */
   source: string
-  /** An expression that calls it with `ARG`. */
+  /** An expression that calls it with `ARG` (`DEFAULT` is a module's default export). */
   call: string
+  /** The source is a module with exports: it is written out and imported, not evaluated. */
+  module?: true
   checked: boolean
 }
 
@@ -54,35 +57,68 @@ const FORMS: Form[] = [
     checked: true,
   },
   {
-    doc: "a class's methods, static ones too, wherever the class is declared",
+    doc: "a class's methods (static and private ones too) and its constructor, wherever the class is declared",
     source: 'class C {\n  m(PARAMS) { return RESULT }\n}',
     call: 'new C().m(ARG)',
     checked: true,
   },
   {
-    doc: "a class's methods, static ones too, wherever the class is declared",
+    doc: "a class's methods (static and private ones too) and its constructor, wherever the class is declared",
     source: 'class C {\n  static m(PARAMS) { return RESULT }\n}',
     call: 'C.m(ARG)',
     checked: true,
   },
   {
-    doc: "a class's methods, static ones too, wherever the class is declared",
+    doc: "a class's methods (static and private ones too) and its constructor, wherever the class is declared",
     source:
       'function make() {\n  class C {\n    m(PARAMS) { return RESULT }\n  }\n  return C()\n}',
     call: 'make().m(ARG)',
     checked: true,
   },
   {
-    doc: 'a function written as the value of an object member (`{ m: (n: 0) => … }`), wherever the object is',
+    doc: 'a function written as the value of an object member under a plain or quoted key (`{ m: (n: 0) => … }`), wherever the object is',
     source: 'const o = { m: (PARAMS) => RESULT }',
     call: 'o.m(ARG)',
     checked: true,
   },
   {
-    doc: 'a function written as the value of an object member (`{ m: (n: 0) => … }`), wherever the object is',
+    doc: 'a function written as the value of an object member under a plain or quoted key (`{ m: (n: 0) => … }`), wherever the object is',
     source:
       'function make() {\n  return { m: function (PARAMS) { return RESULT } }\n}',
     call: 'make().m(ARG)',
+    checked: true,
+  },
+  {
+    doc: 'a function declaration at the top level (`function f(n: 0) { … }`, exported or not)',
+    source: 'async function f(PARAMS) { return RESULT }',
+    call: 'f(ARG)',
+    checked: true,
+  },
+  {
+    doc: 'a function declaration at the top level (`function f(n: 0) { … }`, exported or not)',
+    source: 'export default function (PARAMS) { return RESULT }',
+    call: 'DEFAULT(ARG)',
+    module: true,
+    checked: true,
+  },
+  {
+    doc: "a class's methods (static and private ones too) and its constructor, wherever the class is declared",
+    source:
+      'class C {\n  #m(PARAMS) { return RESULT }\n  go(x) { return this.#m(x) }\n}',
+    call: 'new C().go(ARG)',
+    checked: true,
+  },
+  {
+    // `new` on a refused argument answers the error value the constructor returned
+    doc: "a class's methods (static and private ones too) and its constructor, wherever the class is declared",
+    source: 'class C {\n  constructor(PARAMS) { this.v = RESULT }\n}',
+    call: '((made) => (made && made.v !== undefined ? made.v : made))(new C(ARG))',
+    checked: true,
+  },
+  {
+    doc: 'a function written as the value of an object member under a plain or quoted key (`{ m: (n: 0) => … }`), wherever the object is',
+    source: 'const o = { "m": (PARAMS) => RESULT, n: 1 }',
+    call: 'o.m(ARG)',
     checked: true,
   },
   // --- not checked at run time
@@ -126,19 +162,96 @@ const FORMS: Form[] = [
     call: 'f(ARG)',
     checked: false,
   },
+  {
+    doc: 'a function that is the value of a class field (`class C { f = (n: 0) => … }`)',
+    source: 'class C {\n  f = (PARAMS) => RESULT\n}',
+    call: 'new C().f(ARG)',
+    checked: false,
+  },
+  {
+    doc: 'a function that is the value of a class field (`class C { f = (n: 0) => … }`)',
+    source: 'class C {\n  static f = function (PARAMS) { return RESULT }\n}',
+    call: 'C.f(ARG)',
+    checked: false,
+  },
+  {
+    doc: 'a setter (`set v(n: 0) { … }`): what a setter returns is discarded, so a refusal would be lost',
+    source: 'class C {\n  set v(PARAMS) { this.kept = RESULT }\n}',
+    call: '((c) => { c.v = ARG; return c.kept })(new C())',
+    checked: false,
+  },
+  {
+    doc: 'a function under a computed key (`{ [name]: (n: 0) => … }`)',
+    source: 'const o = { ["m"]: (PARAMS) => RESULT }',
+    call: 'o.m(ARG)',
+    checked: false,
+  },
+  {
+    doc: 'a function assigned after its name or its object was declared (`f = (n: 0) => …`, `o.m = (n: 0) => …`)',
+    source: 'let f = null\nf = (PARAMS) => RESULT',
+    call: 'f(ARG)',
+    checked: false,
+  },
+  {
+    doc: 'a function assigned after its name or its object was declared (`f = (n: 0) => …`, `o.m = (n: 0) => …`)',
+    source: 'const o = {}\no.m = (PARAMS) => RESULT',
+    call: 'o.m(ARG)',
+    checked: false,
+  },
+  {
+    doc: "an arrow that is a module's default export (`export default (n: 0) => …`)",
+    source: 'export default (PARAMS) => RESULT',
+    call: 'DEFAULT(ARG)',
+    module: true,
+    checked: false,
+  },
+  {
+    doc: "a function written as any other value: an element of an array, a parameter's default, the result of a call",
+    source: 'const fs = [(PARAMS) => RESULT]',
+    call: 'fs[0](ARG)',
+    checked: false,
+  },
+  {
+    doc: "a function written as any other value: an element of an array, a parameter's default, the result of a call",
+    source: 'const f = (g = (PARAMS) => RESULT) => g',
+    call: 'f()(ARG)',
+    checked: false,
+  },
+  {
+    doc: "a function written as any other value: an element of an array, a parameter's default, the result of a call",
+    source: 'const f = (() => (PARAMS) => RESULT)()',
+    call: 'f(ARG)',
+    checked: false,
+  },
 ]
 
+const scratch = mkdtempSync(join(tmpdir(), 'tjs-forms-'))
+afterAll(() => rmSync(scratch, { recursive: true, force: true }))
+
 /** Compile a form with one parameter list and evaluate one call of it. */
-function run(form: Form, params: string, result: string, arg: string): unknown {
+async function run(
+  form: Form,
+  params: string,
+  result: string,
+  arg: string
+): Promise<unknown> {
   const g = globalThis as any
   const saved = g.__tjs
   g.__tjs = createRuntime()
   try {
     const source =
       form.source.replace('PARAMS', params).replace('RESULT', result) + '\n'
-    return new Function(
-      `${tjs(source).code}\nreturn ${form.call.replace('ARG', arg)}`
-    )()
+    const code = tjs(source).code
+    const call = form.call.replace('ARG', arg)
+    if (form.module) {
+      // its own directory each time: Bun lists a directory once, and a file written into it
+      // afterwards is not found
+      const file = join(mkdtempSync(join(scratch, 'm-')), 'form.mjs')
+      writeFileSync(file, code)
+      const mod = await import(file)
+      return await new Function('DEFAULT', `return ${call}`)(mod.default)
+    }
+    return await new Function(`${code}\nreturn ${call}`)()
   } finally {
     g.__tjs = saved
   }
@@ -148,15 +261,15 @@ describe('which functions are checked at run time', () => {
   for (const form of FORMS)
     it(`${form.checked ? 'checked' : 'not checked'}: ${form.source
       .replace(/\s+/g, ' ')
-      .slice(0, 70)}`, () => {
+      .slice(0, 70)}`, async () => {
       // a wrong argument
-      const wrong = run(form, 'n: 0', 'n', "'x'")
+      const wrong = await run(form, 'n: 0', 'n', "'x'")
       expect(isMonadicError(wrong)).toBe(form.checked)
       if (!form.checked) expect(wrong).toBe('x')
       // a right one arrives either way
-      expect(run(form, 'n: 0', 'n', '7')).toBe(7)
+      expect(await run(form, 'n: 0', 'n', '7')).toBe(7)
       // an object default: a dictionary exactly where the function is checked
-      const partial = run(
+      const partial = await run(
         form,
         "opts = { size: 0, label: 'none' }",
         'opts',
@@ -168,8 +281,8 @@ describe('which functions are checked at run time', () => {
     })
 
   it('the table holds both kinds (apparatus)', () => {
-    expect(FORMS.filter((f) => f.checked).length).toBeGreaterThan(5)
-    expect(FORMS.filter((f) => !f.checked).length).toBeGreaterThan(4)
+    expect(FORMS.filter((f) => f.checked).length).toBeGreaterThan(10)
+    expect(FORMS.filter((f) => !f.checked).length).toBeGreaterThan(12)
   })
 })
 

@@ -50,8 +50,8 @@ A parameter's example is checked **when the function is called**, for these:
 
 - a function declaration at the top level (`function f(n: 0) { … }`, exported or not)
 - an arrow or function expression bound to a top-level `const` or `let`
-- a class's methods, static ones too, wherever the class is declared
-- a function written as the value of an object member (`{ m: (n: 0) => … }`), wherever the object is
+- a class's methods (static and private ones too) and its constructor, wherever the class is declared
+- a function written as the value of an object member under a plain or quoted key (`{ m: (n: 0) => … }`), wherever the object is
 
 It is **not checked at run time** for these:
 
@@ -59,6 +59,18 @@ It is **not checked at run time** for these:
 - an arrow or function expression bound to a name inside another function
 - a function returned from, or passed to, another (`return (n: 0) => …`, `xs.map((n: 0) => …)`)
 - a function bound to a name inside a block at the top level (`if (x) { const f = … }`)
+- a function that is the value of a class field (`class C { f = (n: 0) => … }`)
+- a setter (`set v(n: 0) { … }`): what a setter returns is discarded, so a refusal would be lost
+- a function under a computed key (`{ [name]: (n: 0) => … }`)
+- a function assigned after its name or its object was declared (`f = (n: 0) => …`, `o.m = (n: 0) => …`)
+- an arrow that is a module's default export (`export default (n: 0) => …`)
+- a function written as any other value: an element of an array, a parameter's default, the result of a call
+
+The rule behind both lists: a function is checked where it is DECLARED as a function, a
+method, or the value of a name or a key written at the top level or in an object or class. A
+function that is only a value on its way somewhere is not. If you want one of the second list
+checked today, give it a top-level name (`const f = (n: 0) => …; export default f`) or make
+it a method.
 
 Checking those would be paid for on every call of the function they are in. In this release
 their examples only document them:
