@@ -284,12 +284,14 @@ function substitute(
   if (!subs.length) return s
   const pieces = parseReplacement(repl, groupCount, hasNames, m)
   const shape = shapeOf(pieces)
-  m.steps(pieces.length)
+  // A piece appended is about 20 ns, not the 2 ns of one step: charged as a character scanned
+  // is (0.14.7; 2,000 matches of a 40-piece template ran at 94 µs per fuel, at the ceiling).
+  m.steps(pieces.length * SCAN_STEPS_PER_CHAR)
   m.alloc(64)
   let out = ''
   let last = 0
   for (const sub of subs) {
-    m.steps(pieces.length + 1)
+    m.steps((pieces.length + 1) * SCAN_STEPS_PER_CHAR)
     m.alloc((sub.start - last + substitutionLength(shape, sub, s.length)) * 2)
     out += s.slice(last, sub.start)
     for (const p of pieces) {
