@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.14.7] — 2026-12-13
+
 > **A security release**, with compiler fixes reported by the two projects written in native
 > TJS (tosijs-native and Viivat). **If you run AJS you did not write, upgrade.**
 
@@ -48,7 +50,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Bun in one call, for a few hundred fuel. Both methods now pay for the reordering before
   they run.
 
-  Affected: every version before this one. Both were found by timing every built-in the VM
+  **Affected: every version before 0.14.7.** Both were found by timing every built-in the VM
   calls on content chosen against it; the rest are linear. See `docs/vm-budgets.md`, "A string
   search is the VM's own".
 
