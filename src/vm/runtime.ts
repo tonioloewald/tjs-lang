@@ -10417,6 +10417,36 @@ export const uuid = defineAtom(
   { docs: 'Generate UUID', cost: 1 }
 )
 
+/**
+ * The digests `hash` offers: the four WebCrypto has. A guest's `algorithm` is LOOKED UP here
+ * and the host is given the name from this table, never the guest's text: handed over as it
+ * was, `crypto.subtle.digest` converted and normalized the whole string before refusing it,
+ * for nothing (a million lone surrogates: 10 ms a call on Node for 1.8 fuel, in a loop; found
+ * by `hostile-pace.test.ts`, 0.14.7).
+ */
+const HASH_ALGORITHMS: Record<string, string> = Object.assign(
+  Object.create(null),
+  {
+    'SHA-1': 'SHA-1',
+    'SHA-256': 'SHA-256',
+    'SHA-384': 'SHA-384',
+    'SHA-512': 'SHA-512',
+  }
+)
+export function hashAlgorithm(name: unknown): string {
+  if (name === undefined || name === null || name === '') return 'SHA-256'
+  // the longest name is seven characters: longer text is not one, and is not looked at
+  const known =
+    typeof name === 'string' && name.length <= 7
+      ? HASH_ALGORITHMS[name.toUpperCase()]
+      : undefined
+  if (!known)
+    throw new Error(
+      'hash: algorithm must be one of SHA-1, SHA-256, SHA-384, SHA-512'
+    )
+  return known
+}
+
 /** The hex digest `hash` returns; shared with `cache`'s default key. */
 async function digestHex(str: string, algo: string): Promise<string> {
   if (typeof crypto !== 'undefined' && crypto.subtle) {
@@ -10445,11 +10475,13 @@ export const hash = defineAtom(
   }),
   s.string,
   async ({ value, algorithm }, ctx) => {
+    // judged first: a name that is not one costs nothing to refuse
+    const algo = hashAlgorithm(resolveValue(algorithm, ctx))
     const str = stringifyInput(ctx, resolveValue(value, ctx), 'hash')
     // The digest reads every byte, so charge for it. Flat-charged, `hash` cost 1.2 fuel for
     // 1KB and for 1MB alike.
     if (!chargeForSize(ctx, str, 'hash')) return undefined
-    return digestHex(str, resolveValue(algorithm, ctx) || 'SHA-256')
+    return digestHex(str, algo)
   },
   { docs: 'Hash a value', cost: 1 }
 )

@@ -47,7 +47,13 @@ import { describe, it, expect, beforeAll } from 'bun:test'
 import ts from 'typescript'
 import { transpile } from '../lang/index'
 import { AgentVM } from './vm'
-import { isBlockedUrl, URL_MAX, DATE_TEXT_MAX, urlParseSteps } from './runtime'
+import {
+  hashAlgorithm,
+  isBlockedUrl,
+  URL_MAX,
+  DATE_TEXT_MAX,
+  urlParseSteps,
+} from './runtime'
 import { REGEX_FUEL_PER_STEP } from './regex'
 import {
   existsSync,
@@ -542,7 +548,7 @@ const HOST_SITES: Record<string, { n: number; why: string }> = {
   },
   'src/vm/runtime.ts › hashBuffer › crypto.subtle.digest': {
     n: 1,
-    why: 'a hash of bytes the atom was charged for: linear, and off the thread',
+    why: 'a hash of bytes the atom was charged for (linear, and off the thread), under one of four algorithm names of OURS: a guest names one and hashAlgorithm looks it up',
   },
   // --- schemas
   'src/vm/runtime.ts › GUEST_SCHEMA › structuredClone': {
@@ -1140,6 +1146,44 @@ describe('the URL limit', () => {
     } finally {
       globalThis.Date = Real
     }
+  })
+})
+
+describe("what the sweep found: the hash atom's algorithm", () => {
+  const ast = transpile(`function f({ value, algorithm }) {
+  let out = 'none'
+  try { out = hash({ value, algorithm }) } catch (e) { out = 'refused' }
+  return { out }
+}`).ast
+  const run = async (algorithm: string) =>
+    (await new AgentVM().run(ast, { value: 'x', algorithm })).result?.out
+
+  it('a name is one of four, in any case, and the default is SHA-256', async () => {
+    const sha256 = await run('SHA-256')
+    expect(sha256).toMatch(/^[0-9a-f]{64}$/)
+    expect(await run('sha-256')).toBe(sha256)
+    expect(await run('')).toBe(sha256)
+    expect(await run('SHA-1')).toMatch(/^[0-9a-f]{40}$/)
+    expect(await run('SHA-384')).toMatch(/^[0-9a-f]{96}$/)
+    expect(await run('sha-512')).toMatch(/^[0-9a-f]{128}$/)
+    for (const not of ['MD5', 'SHA-257', 'sha256', '__proto__', 'constructor'])
+      expect([not, await run(not)]).toEqual([not, 'refused'])
+    for (const inherited of ['toString', 'valueOf', 'hasOwn'])
+      expect(() => hashAlgorithm(inherited)).toThrow('must be one of SHA-1')
+  })
+
+  it('text that is not a name is refused without the host seeing it', async () => {
+    // a million lone surrogates took 10 ms a call on Node, for 1.8 fuel, in a loop
+    const hostile = String.fromCharCode(0xd800).repeat(1_000_000)
+    await run('warm')
+    let best = Infinity
+    for (let i = 0; i < 3; i++) {
+      const t = performance.now()
+      expect(() => hashAlgorithm(hostile)).toThrow('must be one of SHA-1')
+      best = Math.min(best, performance.now() - t)
+    }
+    expect(best).toBeLessThan(1)
+    expect(await run(hostile)).toBe('refused')
   })
 })
 
