@@ -1477,6 +1477,9 @@ function dateTime(v: object): number | undefined {
   }
 }
 
+/** Captured at load, like the other intrinsics the membrane asks. */
+const OBJECT_TO_STRING = Object.prototype.toString
+
 /**
  * What kind of object the membrane admits, decided ONCE per object, before any branch builds:
  * - an array by BRAND (`Array.isArray`) whose prototype is `Array.prototype`, `Object.prototype` or
@@ -1511,6 +1514,21 @@ function admitKind(
     )
       return { kind: 'array' }
   } else {
+    // The Date probe THROWS for anything that is not a Date, and a caught exception costs
+    // microseconds on V8 (it captures a stack, and more of one the deeper the walk is): an
+    // object nested 1,600 deep, logged, ran at 3,400 µs per fuel on Node, and 300 such calls
+    // held the thread 3.5 s on a thousand fuel (found by `hostile-pace.test.ts`, 0.14.7). So a
+    // plain object, which is nearly every object that crosses, is first asked a question that
+    // cannot throw: `Object.prototype.toString` answers `[object Date]` for a Date by its
+    // internal slot, whatever its prototype. Only an own `Symbol.toStringTag` could change
+    // that answer (and could be a getter, which is never run), so an object with one takes the
+    // throwing probe as before. The verdicts are unchanged.
+    if (
+      (proto === OBJECT_PROTOTYPE || proto === null) &&
+      Object.getOwnPropertyDescriptor(v, Symbol.toStringTag) === undefined &&
+      OBJECT_TO_STRING.call(v) !== '[object Date]'
+    )
+      return { kind: 'plain', proto }
     const time = dateTime(v)
     if (time !== undefined)
       return proto === DATE_PROTOTYPE && Reflect.ownKeys(v).length === 0
