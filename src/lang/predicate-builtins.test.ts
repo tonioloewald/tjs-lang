@@ -1380,7 +1380,9 @@ function judgeMemory(engine: string, r: Memory) {
       bounded:
         r[name]?.outcome === 'out of fuel' &&
         r[name].grew < 32 &&
-        r[name].ms < 250,
+        // "at once" is not seconds. (250 ms failed when 450 suites shared the machine, in
+        // the dogfood lane; what the row guards is the memory, and building took 20 ms.)
+        r[name].ms < 2_000,
     }).toMatchObject({ bounded: true })
   // Apparatus: what the budget pays for IS built, and the measure sees it
   expect({

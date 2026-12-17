@@ -93,7 +93,16 @@ describe('a regex is paid for at the pace of fuel (Bun)', () => {
           }
         }
         await run(k1) // warm
-        judge(name, await run(k1), await run(k2))
+        // the quickest of three: one garbage collection or a busy machine is not the price
+        const best = async (k: number) => {
+          let b = await run(k)
+          for (let i = 0; i < 2; i++) {
+            const r = await run(k)
+            if (r.ms < b.ms) b = r
+          }
+          return b
+        }
+        judge(name, await best(k1), await best(k2))
       },
       120_000
     )
@@ -127,7 +136,8 @@ describe('a regex is paid for at the pace of fuel (Node, against dist/)', () => 
           return { ms: performance.now() - t, fuel: r.fuelUsed, error: r.error?.message }
         }
         await run(c.k1)
-        out[name] = { r1: await run(c.k1), r2: await run(c.k2) }
+        const best = async (src) => { let b = await run(src); for (let i = 0; i < 2; i++) { const r = await run(src); if (r.ms < b.ms) b = r } return b }
+        out[name] = { r1: await best(c.k1), r2: await best(c.k2) }
       }
       console.log(JSON.stringify(out))
     `

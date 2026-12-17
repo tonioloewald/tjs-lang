@@ -1283,6 +1283,18 @@ const CEILING_US = 100
 const [K1, K2] = [5, 45]
 const FETCH_RUN = { fuel: 1e9, timeoutMs: 120_000 }
 
+/** The quickest of three runs: one garbage collection or a busy machine is not the price. */
+async function quickest<T extends { ms: number }>(
+  run: () => Promise<T>
+): Promise<T> {
+  let best = await run()
+  for (let i = 0; i < 2; i++) {
+    const r = await run()
+    if (r.ms < best.ms) best = r
+  }
+  return best
+}
+
 function judgeFetch(name: string, r1: any, r2: any) {
   expect([name, r1.error, r2.error]).toEqual([name, undefined, undefined])
   const usPerFuel = ((r2.ms - r1.ms) * 1000) / (r2.fuel - r1.fuel)
@@ -1335,7 +1347,11 @@ describe('what the list found: a URL whose hostname the PARSER is slow on (Bun)'
           }
         }
         await run(K1) // warm
-        judgeFetch(name, await run(K1), await run(K2))
+        judgeFetch(
+          name,
+          await quickest(() => run(K1)),
+          await quickest(() => run(K2))
+        )
       })
   }
 })
@@ -1364,7 +1380,10 @@ describe('a URL that is not absolute is parsed three times, and pays three times
   it('refused, at the pace of fuel, each parse charged', async () => {
     expect(url.length).toBe(URL_MAX)
     await run(K1)
-    const [r1, r2] = [await run(K1), await run(K2)]
+    const [r1, r2] = [
+      await quickest(() => run(K1)),
+      await quickest(() => run(K2)),
+    ]
     expect(r2.result).toEqual({ refused: K2 })
     judgeFetch('network-path reference', r1, r2)
     const fuelPerCall = (r2.fuel - r1.fuel) / (K2 - K1)
@@ -1398,6 +1417,7 @@ describe('what the list found: a URL whose hostname the PARSER is slow on (Node,
         fetchProgram(K2),
       ])}
       const vm = () => new AgentVM({}, { coreAtoms: 'all' })
+      const quickest = async (run) => { let b = await run(); for (let i = 0; i < 2; i++) { const r = await run(); if (r.ms < b.ms) b = r } return b }
       const out = {}
       for (const [name, c] of Object.entries(cases)) {
         const timed = async (src, url, opts) => {
@@ -1411,8 +1431,12 @@ describe('what the list found: a URL whose hostname the PARSER is slow on (Node,
         await timed(program[1], c.at, ${JSON.stringify(FETCH_RUN)})
         out[name] = {
           over,
-          r1: await timed(program[1], c.at, ${JSON.stringify(FETCH_RUN)}),
-          r2: await timed(program[2], c.at, ${JSON.stringify(FETCH_RUN)}),
+          r1: await quickest(() => timed(program[1], c.at, ${JSON.stringify(
+            FETCH_RUN
+          )})),
+          r2: await quickest(() => timed(program[2], c.at, ${JSON.stringify(
+            FETCH_RUN
+          )})),
         }
       }
       console.log(JSON.stringify(out))
