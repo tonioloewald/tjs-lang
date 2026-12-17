@@ -4883,7 +4883,8 @@ function chargeKeysCopied(ctx: RuntimeContext, value: unknown, op: string) {
  * surrogates. A derived string is copied by a JSON round trip (`unshareString`), and on V8 one
  * of these costs about 40 ns to write and read back against 2 for a letter, so a slice of
  * 64,000 lone surrogates ran at 350 µs per fuel on Node (found by `hostile-pace.test.ts`,
- * 0.14.7). A string holding any is charged for its length at that rate before it is copied.
+ * 0.14.7). A string holding any is charged for its length at that rate, once it is copied
+ * (the copy is what is tested: see `unsharePieces`).
  * (A surrogate in a pair is cheap and is charged the same: it is the simple test.)
  */
 // eslint-disable-next-line no-control-regex -- the control characters ARE the class
@@ -4911,16 +4912,23 @@ function unsharePieces(
 ): unknown {
   if (typeof v === 'string') {
     if (v === receiver || v.length < 2) return v
-    if (ESCAPED_IN_JSON.test(v))
+    // The COPY is what is tested, never the piece: an engine keeps the last string a regex
+    // was run on (`RegExp.input`), and a piece shares its parent's characters, so testing the
+    // piece kept the whole parent alive until the next regex ran anywhere
+    // (`derived-strings.test.ts` saw it, some runs). The charge follows the copy for that
+    // reason; what goes unpaid if the fuel ends here is one copy the method already paid for
+    // at the plain rate.
+    const copy = unshareString(v)
+    if (ESCAPED_IN_JSON.test(copy))
       regexFuel(
         ctx,
         'expr.copy'
       )(
-        v.length *
+        copy.length *
           UNSHARE_ESCAPED_UNITS_PER_CHAR *
           stringMethods.SCAN_STEPS_PER_CHAR
       )
-    return unshareString(v)
+    return copy
   }
   if (depth >= 3 || v === null || typeof v !== 'object') return v
   for (const k of Object.keys(v)) {

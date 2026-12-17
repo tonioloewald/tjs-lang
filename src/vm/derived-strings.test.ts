@@ -118,8 +118,12 @@ const PRODUCERS: Record<string, { receiver: string; piece: string }> = {
     piece: 'r.substr(0, 21)',
   },
   trim: {
+    // 2M spaces a side, so the parent is 4 MB like every other row's. At 8 MB, two parents kept
+    // alive for a moment by a stale pointer on the stack (the engines scan it conservatively)
+    // reached the 16 MB line by themselves, and the row failed one run in six with nothing
+    // retained (0.14.7). Twenty parents really kept would still be 80 MB.
     receiver: flat(
-      `' '.repeat(4000000) + '${PIECE}' + i + ' '.repeat(4000000)`
+      `' '.repeat(2000000) + '${PIECE}' + i + ' '.repeat(2000000)`
     ),
     piece: 'r.trim()',
   },
