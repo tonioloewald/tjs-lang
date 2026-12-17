@@ -188,7 +188,8 @@ written to close the class. **Affected: every version before 0.14.7.**
   each was charged as 2 ns, and each takes 4 to 10 ns matching and 6 to 40 ns compiling. A
   search for one letter in 16,000 characters ran at 250 µs per fuel on Bun and 400 on Node,
   against the 100 the VM holds itself to, in every 0.14 release. Matching is now charged 10
-  times and compiling 20 times what it was per unit of work.
+  times and compiling 20 times what it was per unit of work, and each match attempt pays a
+  small fixed amount for what the engine's count does not see.
 
 - **`hash` handed its `algorithm` to the host's crypto as the guest wrote it.** The host
   converted and normalized the whole string before refusing it: a million characters took 10

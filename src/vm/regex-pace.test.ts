@@ -27,6 +27,7 @@ import {
   execRegex,
   REGEX_COMPILE_STEPS_PER_WORK,
   REGEX_MATCH_STEPS_PER_WORK,
+  REGEX_STEPS_PER_CALL,
 } from './regex'
 import * as sm from './string-methods'
 
@@ -180,9 +181,26 @@ describe("what is charged is the engine's work, times the weight", () => {
   }
 
   it('the weights are the ones the docs name', () => {
-    expect([REGEX_MATCH_STEPS_PER_WORK, REGEX_COMPILE_STEPS_PER_WORK]).toEqual([
-      10, 20,
-    ])
+    expect([
+      REGEX_MATCH_STEPS_PER_WORK,
+      REGEX_COMPILE_STEPS_PER_WORK,
+      REGEX_STEPS_PER_CALL,
+    ]).toEqual([10, 20, 150])
+  })
+
+  it('each call into the engine is charged, through the VM', async () => {
+    // a split at every character is one call a character: with a pattern that costs the
+    // engine almost nothing to match, the calls are most of what it does
+    const fuelOf = async (n: number) =>
+      (
+        await new AgentVM().run(
+          transpile(`function f({ r0 }) { return { n: r0.split(/a/).length } }`)
+            .ast,
+          { r0: 'a'.repeat(n) }
+        )
+      ).fuelUsed
+    const perCall = ((await fuelOf(4_000)) - (await fuelOf(2_000))) / 2_000
+    expect(perCall).toBeGreaterThan(REGEX_STEPS_PER_CALL * 0.00002)
   })
 
   it('matching', () => {

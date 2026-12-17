@@ -22,6 +22,7 @@ import { s, validate, isBuilder, filter as schemaFilter } from 'tosijs-schema'
 import {
   compileRegex,
   compileCharge,
+  REGEX_STEPS_PER_CALL,
   isGuestRegex,
   RegexError,
   REGEX_FUEL_PER_STEP,
@@ -5151,9 +5152,12 @@ function vmStringMethod(
   args: any[]
 ): unknown {
   const op = `expr.${method}`
+  const steps = regexFuel(ctx, op)
   const meters = {
     alloc: (bytes: number) => allocate(ctx, bytes, op),
-    steps: regexFuel(ctx, op),
+    steps,
+    // each call into the regex engine, beyond the work it counts
+    call: () => steps(REGEX_STEPS_PER_CALL),
   }
   try {
     switch (method) {

@@ -30,6 +30,12 @@ import {
 export interface Meters {
   alloc(bytes: number): void
   steps(n: number): void
+  /**
+   * Called once for each call into the regex engine, for what a call costs beyond the work
+   * the engine counts (`REGEX_STEPS_PER_CALL`). The VM's meters charge it; a caller that
+   * leaves it out pays for the engine's counted work only.
+   */
+  call?(): void
 }
 
 /** A string pattern, or a regex. A STRING passed to match/search is compiled as a pattern, as
@@ -56,8 +62,10 @@ export function prepare(p: Pattern, m: Meters): Prepared {
   const matching = matchCharge(m.steps)
   return {
     re,
-    exec: (s, from, sticky) =>
-      execRegex(re, s, from, matching, sticky, scratch),
+    exec: (s, from, sticky) => {
+      m.call?.()
+      return execRegex(re, s, from, matching, sticky, scratch)
+    },
   }
 }
 

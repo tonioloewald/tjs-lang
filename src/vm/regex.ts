@@ -72,6 +72,15 @@ export const REGEX_FUEL_PER_STEP = 0.00002
 export const REGEX_MATCH_STEPS_PER_WORK = 10
 export const REGEX_COMPILE_STEPS_PER_WORK = 20
 
+/**
+ * Steps of the meter charged for each CALL into the engine (one match attempt, from one
+ * position), on top of the work it counts. A call sets up its thread lists and builds a match
+ * result, about 300 ns whatever the pattern, and the engine's count does not see it: splitting
+ * 4,000 characters at every one is 4,000 calls of a few units each, and ran at 70 µs per fuel
+ * alone and over 100 inside a long test run (0.14.7). 150 steps pay for 300 ns.
+ */
+export const REGEX_STEPS_PER_CALL = 150
+
 export class RegexError extends Error {}
 
 /** Where the engine's work is charged. Throws to stop the engine. */

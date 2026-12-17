@@ -617,7 +617,10 @@ construction:
   2 to 5 times the pace fuel allows (a search for one letter in 16,000 characters: 250 µs per
   fuel on Bun, 400 on Node, against 100). Nothing was superlinear; the price was low. A short
   string costs what it did; a search over 16,000 characters costs about nine times more fuel
-  than in 0.14.6. The weights are applied where the VM hands its meter to the engine, because
+  than in 0.14.6. Each call into the engine (one match attempt from one position) also pays
+  150 steps, for the set-up and the match result the work count does not see: a split at every
+  character is one call a character. The weights are applied where the VM hands its meter to
+  the engine, because
   the caps above and the transpiler's budget count work. `src/vm/regex-pace.test.ts` holds ten
   cases to the pace on both engines;
 - worst-case thread memory (`threadBytes`) is charged once per operation;
