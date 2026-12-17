@@ -64,9 +64,10 @@
  * `predicate-builtins.test.ts` run, and the source restored (2026-12-17). Every one fails at
  * least two rows:
  *
- *   - THE FIX REVERTED. With no call lowered and `dist/` rebuilt, 88 rows fail. With the
- *     regex engine building at its old rate, both peak-memory rows. With a unit of fuel
- *     buying 800 bytes, or a meter that does not stop, 15 and 20.
+ *   - THE FIX REVERTED. With no call lowered and `dist/` rebuilt, 88 rows fail, in under a
+ *     minute with the build. With the regex engine building at its old rate, both
+ *     peak-memory rows. With a unit of fuel buying 800 bytes, or a meter that does not stop:
+ *     the charges, the peak-memory rows and what each review measured.
  *   - `normalize`: no length limit, a limit of 1,025, no charge, a charge by the length and
  *     not its square (the sweep over every code point fails), ASCII handed to the library,
  *     Latin-1 taken for ASCII, a form not judged before the text.
