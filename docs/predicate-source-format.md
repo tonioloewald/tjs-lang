@@ -111,7 +111,7 @@ on (an alias, an argument) is not vouched for, and the warning names the line; r
 (`const LIMIT = 5`), and `compilePredicate` refuses `constants`, because its output runs in its
 own scope, where a vouched name would read a host global. `constantArrays` names the constants
 that are bound to array literals, so that `NAMES.includes(x)` is emitted as the array's own
-call (see [String methods with a bound](#string-methods-with-a-bound)).
+call (see [Built-ins with a bound](#built-ins-with-a-bound)).
 
 These are refused, with a diagnostic naming the line and column:
 
@@ -131,8 +131,11 @@ These are refused, with a diagnostic naming the line and column:
 | reading `constructor`, `__proto__` or `prototype`, by `.`, by `['…']` or by destructuring | they reach the host's constructors: `[].constructor.constructor` is `Function` | `Array.isArray`, `typeof`, `Object.getPrototypeOf(v) === Object.getPrototypeOf({})` |
 | naming an effectful global or atom (the list below) as a value, not only calling it: `[v].map(eval)`, `globalThis.x` | the value is the effect, wherever it is passed | (the right side of `instanceof` is allowed: `v instanceof Date`) |
 | a call outside the lists below, including a tagged template whose tag is not on them | it could do anything | |
-| `includes`, `indexOf`, `lastIndexOf`, `split`, `replace`, `replaceAll`, `normalize` or `localeCompare` called without `?.` on a receiver that an earlier `?.` can skip (`a?.b.split(',')`) | these eight are compiled onto bounded forms, and the compiled call cannot keep that short-circuit (see [String methods with a bound](#string-methods-with-a-bound)) | `a?.b?.split(',')` |
-| the names `__fuel`, `__rx` and `__sr` | the compiled form uses them for its meter, its regex engine and its bounded string methods | |
+| `includes`, `indexOf`, `lastIndexOf`, `split`, `replace`, `replaceAll`, `normalize`, `localeCompare`, `repeat`, `padStart`, `padEnd` or `join` called without `?.` on a receiver that an earlier `?.` can skip (`a?.b.split(',')`) | these are compiled onto bounded forms, and the compiled call cannot keep that short-circuit (see [Built-ins with a bound](#built-ins-with-a-bound)) | `a?.b?.split(',')` |
+| `String.raw` called as a function or passed as a value (`String.raw({ raw: v })`) | it reads a `raw` list of whatever `length` the value claims, so it builds from a number | the tag: `` String.raw`…` `` |
+| `JSON.stringify` with a third argument, or with a spread | an indent grows the text with the square of how deep the value nests: 4,000 nested arrays, 8 KB of JSON, came out as 160 MB | `JSON.stringify(v)`, `JSON.stringify(v, replacer)` |
+| `Array.fromAsync`, called or passed | it answers a Promise at once and does its work afterwards, a step per microtask, where no fuel counts it | `Array.from` |
+| the names `__fuel`, `__rx`, `__sr` and `__pay` | the compiled form uses them for its meter, its regex engine, its bounded built-ins and what those spend fuel through | |
 | any other syntax | the verifier lists every kind of syntax node as analyzed or refused, and refuses one it does not know rather than certifying it unread | |
 
 **Calls.** A call is allowed when its callee is one of these. A tagged template,
@@ -145,7 +148,8 @@ These are refused, with a diagnostic naming the line and column:
   `Is`, `IsNot` and `TypeOf`, which TJS writes for `==`, `!=` and `typeof` when a predicate
   comes from a `.tjs` file.
 - A static method of `Math`, `JSON`, `Object`, `Array`, `String` or `Number`, except
-  `Math.random` and the ones that change an argument: `Object.assign` (allowed onto an object or
+  `Math.random`, `Array.fromAsync`, `String.raw` other than as a tag, a third argument to
+  `JSON.stringify`, and the ones that change an argument: `Object.assign` (allowed onto an object or
   array literal, as in `Object.assign({}, v)`), `Object.defineProperty`,
   `Object.defineProperties`, `Object.setPrototypeOf`, `Object.freeze`, `Object.seal` and
   `Object.preventExtensions`.
@@ -157,9 +161,10 @@ These are refused, with a diagnostic naming the line and column:
   `some`, `map`, `filter`, `reduce`, `reduceRight`, `find`, `findIndex`, `findLast`,
   `findLastIndex`, `flat`, `flatMap`, `join`, `keys`, `entries`, `values`, `forEach`. Regular
   expressions: `test`, `exec`. Any value: `toFixed`, `toPrecision`, `toString`, `valueOf`,
-  `hasOwnProperty`. Eight of the string methods run in a bounded form: `includes`, `indexOf`,
-  `lastIndexOf`, `split`, `replace`, `replaceAll`, `normalize` and `localeCompare`
-  (see [String methods with a bound](#string-methods-with-a-bound)).
+  `hasOwnProperty`. Twelve of these run in a bounded form, as do `Array(n)` and
+  `Array.from`: `includes`, `indexOf`, `lastIndexOf`, `split`, `replace`, `replaceAll`,
+  `normalize`, `localeCompare`, `repeat`, `padStart`, `padEnd` and `join`
+  (see [Built-ins with a bound](#built-ins-with-a-bound)).
 
 Everything else is refused: effectful globals (`fetch`, `XMLHttpRequest`, `WebSocket`, `Date`,
 `console`, `setTimeout`, `setInterval`, `requestAnimationFrame`, `queueMicrotask`,
@@ -207,72 +212,103 @@ One exception: a `Type` predicate that TJS compiles into standalone output
 (`emitVerifiedPredicate`) cannot carry the engine with it, so a regex literal there is not
 certified. See [Predicate Types](/predicate-types/).
 
-## String methods with a bound
+## Built-ins with a bound
 
-Fuel is charged per function call, so every built-in a predicate calls has to cost in
-proportion to its input, and build no more than in proportion to it. As the engines ship them,
-these eight do not:
+Fuel is charged per function call, so every built-in a predicate calls has to cost, in time
+and in what it builds, in proportion to what it was handed. As the engines ship them, these do
+not:
 
-- `normalize` and `localeCompare` take time that grows with the square, or the cube, of a run
-  of combining marks.
+- `normalize` and `localeCompare` hand text to the engine's Unicode library, whose work is
+  not in proportion to it. 40,000 acute accents and 40,000 graves-below took nine seconds to
+  normalize. So did text with no run of accents at all: 100,000 of U+16D67, a letter, took
+  3.5 seconds. `localeCompare` also takes a list of locales and an options object: a list
+  `{ length: 100000000 }` is a loop of that many steps, from 21 bytes of JSON.
 - `includes`, `indexOf`, `lastIndexOf`, and `split`, `replace` and `replaceAll` with a string
   pattern, can take the length of the haystack times the length of the needle.
-- `replace` and `replaceAll` can build far more than they are given: a replacement is copied
-  once per match, and `` $` `` and `$'` in it each copy the rest of the string.
+- `repeat`, `padStart`, `padEnd`, an array's `join`, `replace` and `replaceAll` BUILD, and
+  what they build is a product: a string times a number, a list times a separator, a count of
+  matches times a replacement. `(v) => v.s.repeat(v.n).length > 0` built 268 million
+  characters from a 37-byte value, for one unit of fuel. `Array(n)` and
+  `Array.from({ length: n })` build from a number alone.
 
-Until 0.14.7 one string of 80,000 combining marks held a certified predicate for nine seconds
-without running out of fuel, and 20,000 characters could be made into 200 million.
+So a predicate does not call these as the engine ships them. Each is bounded in one of three
+ways, and none of the three is a guess about what a library does with a text.
 
-So a predicate does not call these eight as the engine ships them. Inside the bounds below the
-engine's own method runs, and every result is JavaScript's. Outside them:
+**A length limit, and the worst case paid for.** `normalize` and `localeCompare` take at most
+1,024 characters, and pay before they run what the slowest text of that length was measured
+to cost:
 
-- **`includes`, `indexOf`, `lastIndexOf`, `split`, `replace`, `replaceAll`**: a needle longer
-  than 64 characters is found by tjs-lang's own search (Knuth-Morris-Pratt), which takes time
-  in proportion to the two strings whatever they hold. The answer is the same. An argument
-  that is not a string is measured as the text JavaScript converts it to. A regex is still
-  the regex engine's business ([Regular expressions](#regular-expressions)).
-- **`replace`, `replaceAll`** with a string pattern and a string replacement: the result may
-  be at most 16 times as long as the string and the replacement together, plus 4,096
-  characters. A result past that is refused before any of it is built. (The length is worked
-  out exactly, from where the matches are and what the replacement says, not estimated.)
-  Sixteen leaves ordinary replacements alone: an HTML entity for a character is at most six,
-  a tab to eight spaces is eight. A replacement FUNCTION is your own code and is not bounded
-  this way; each call of it costs fuel.
-- **`normalize`**: a string with more than 30 combining marks in a row is refused. Thirty is
-  the Unicode stream-safe limit: real text stays far under it, and decorated ("Zalgo") text
-  does not. The marks are the host's `\p{M}` and the two halfwidth sound marks, U+FF9E and
-  U+FF9F.
-- **`localeCompare`**: refused when either string is longer than 4,096 characters, or has
-  such a run of marks. Compare long strings with `<` and `===`.
+- **`normalize`**: text over 1,024 characters is refused, unless it is all ASCII. Other text
+  costs 0.04 units of fuel times the SQUARE of its length, and 0.45 a character: 42,404 units
+  at the limit. What the text holds changes nothing, with one exception that is a fact about
+  Unicode and not about a library: text that is all ASCII is its own normal form in every
+  form, so it is answered without the library, at any length, for nothing.
+- **`localeCompare`**: refused when either string is longer than 1,024 characters, or has
+  more than 30 combining marks in a row (the host's `\p{M}` and the two halfwidth sound marks,
+  U+FF9E and U+FF9F). It costs 6.05 units for each character of the two strings together,
+  or 0.45 when both are ASCII. A locale is a tag of at most 64 characters or a real array of
+  at most eight of them, and costs 40 units and 8 a character; any other object with a
+  `length` is refused. An options object costs 64 units, and its `usage`, `localeMatcher`,
+  `collation`, `caseFirst` and `sensitivity` are at most 64 characters each. Compare long
+  strings with `<` and `===`.
+
+**Its own search.** For `includes`, `indexOf`, `lastIndexOf`, `split`, `replace` and
+`replaceAll`, a needle longer than 64 characters is found by tjs-lang's own search
+(Knuth-Morris-Pratt), which takes time in proportion to the two strings whatever they hold.
+The answer is the same. An argument that is not a string is measured as the text JavaScript
+converts it to. A regex is still the regex engine's business
+([Regular expressions](#regular-expressions)).
+
+**Fuel for what is built.** Whatever builds pays for the size of its result before any of it
+is built: a unit of fuel for every 32 characters, or every 8 array slots (64 bytes). The
+default budget of 1,000,000 units builds 32 million characters, 64 MB. A predicate whose fuel
+cannot pay stops as one that has run out of fuel does.
+
+- **`repeat`, `padStart`, `padEnd`**: the length of the result.
+- **`join`**: 0.05 units for each slot of the list, and the length of the result. A number
+  among the elements is counted at its longest, 25 characters.
+- **`replace`, `replaceAll`** with a string pattern: the length of the result, worked out
+  exactly from where the matches are and what the replacement says, and 0.05 units for each
+  piece of the replacement at each match. A replacement FUNCTION is called for every match
+  first, and what its answers add up to is paid for before they are joined. With a regex, the
+  regex engine charges what it builds at the same rate.
+- **`Array(n)`**, and **`Array.from`** of something with a `length` and no iterator: 8 bytes
+  a slot. `Array.from` of a string, an array or any other iterable costs what it holds, and a
+  mapping function is a call for each element.
 
 A refusal counts exactly as running out of fuel does: the value is not valid.
-`compilePredicate` throws `PredicateFuelExhausted`, whose `refused` property says which bound
-it was; the evaluator answers `false`; `compilePredicateSchema` reports a validation error;
-an emitted guard returns `false`. The refusal is raised inside the predicate, as a
-`RangeError`, so a predicate's own `try`/`catch` around the call sees it.
+`compilePredicate` throws `PredicateFuelExhausted`, whose `refused` property says which limit
+it was (it is undefined when fuel ran out); the evaluator answers `false`;
+`compilePredicateSchema` reports a validation error; an emitted guard returns `false`. The
+refusal is raised inside the predicate, so a predicate's own `try`/`catch` around the call
+sees it. Catching "out of fuel" does not buy more: the budget stays spent, and the next
+function entry stops the predicate.
 
-The eight are bounded wherever a predicate CALLS them: on a string, on a String object
-(`Object(s)`), and on any object they were copied onto. An array's own `includes`, `indexOf`
-and `lastIndexOf`, and a method of your own that has one of these names, are called as
-written. A predicate carries the bounded forms of the methods it calls; one of the eight
-reached through an object under ANOTHER method's name, in a predicate that never calls that
-one by its own name, is refused rather than run.
+These are bounded wherever a predicate CALLS them: on a string, on a String object
+(`Object(s)`), on an array, a typed array or a list with only a `length`, and on any object
+they were copied onto. An array's own `includes`, `indexOf` and `lastIndexOf`, and a method of
+your own that has one of these names, are called as written. A predicate carries the bounded
+forms of the calls it makes; one of these built-ins reached through an object under ANOTHER
+method's name, in a predicate that never calls that one by its own name, is refused rather
+than run.
 
 One call shape is refused at verification, because the compiled call cannot keep its meaning:
-one of the eight called without `?.` on a receiver that an earlier `?.` can skip, as in
-`a?.b.split(',')`. Make the last link optional too: `a?.b?.split(',')`. A receiver with no
+one of the twelve methods called without `?.` on a receiver that an earlier `?.` can skip, as
+in `a?.b.split(',')`. Make the last link optional too: `a?.b?.split(',')`. A receiver with no
 earlier `?.` (`s?.split(',')`), and a parenthesised one (`(a?.b).split(',')`), compile
 exactly as written.
 
 ```js
 import { compilePredicate, compilePredicateSchema, trustPredicate, verifyPredicate } from 'tjs-lang/lang'
 
-const { has, parts, isNFC, spaced } = compilePredicate(`
+const { has, parts, isNFC, spaced, padded, listed } = compilePredicate(`
 function has(v) { return v.text.includes(v.word) }
 function parts(v) { return v.text.split(v.word).length }
 function isNFC(s) { return s.normalize('NFC') === s }
 function spaced(v) { return v.text.replaceAll(v.word, v.by).length }
-`, ['has', 'parts', 'isNFC', 'spaced'])
+function padded(v) { return v.text.padStart(v.width, v.fill).length }
+function listed(v) { return v.items.join(v.between).length }
+`, ['has', 'parts', 'isNFC', 'spaced', 'padded', 'listed'])
 
 // A needle over 64 characters is found by tjs-lang's search, with JavaScript's answer.
 const word = 'ab'.repeat(40) + 'c'
@@ -281,45 +317,79 @@ has({ text: 'x' + word.slice(1), word }) // → false
 has({ text: ['a', 'b'], word: 'b' }) // → true
 parts({ text: word + '-' + word + '-', word }) // → 3
 
-// Thirty combining marks in a row are text. Thirty-one are refused.
-const accents = (n) => 'e' + String.fromCharCode(0x301).repeat(n)
-isNFC(accents(30)) // → false
-isNFC(accents(30).normalize('NFC')) // → true
+// normalize: 1,024 characters of text that is not ASCII, and ASCII of any length.
+const accented = (n) => ('e' + String.fromCharCode(0x301)).repeat(n / 2)
+isNFC(accented(1024)) // → false
+isNFC(accented(1024).normalize('NFC')) // → true
+isNFC('plain text, '.repeat(100000)) // → true
 let refused = ''
-try { isNFC(accents(31)) } catch (e) { refused = e.name + ': ' + e.refused }
-refused // → 'PredicateFuelExhausted: normalize takes at most 30 combining marks in a row'
+try { isNFC(accented(1026)) } catch (e) { refused = e.name + ': ' + e.refused }
+refused // → 'PredicateFuelExhausted: normalize takes text of at most 1024 characters, unless it is all ASCII'
 
-// A replacement builds what JavaScript builds, up to sixteen times what it was given.
+// What builds, builds what JavaScript builds, and pays for it first.
 spaced({ text: 'a,b,c', word: ',', by: ' , ' }) // → 9
 spaced({ text: 'aaa', word: 'a', by: "[$&|$']" }) // → 15
-try { spaced({ text: 'a'.repeat(5000), word: 'a', by: "$'" }) } catch (e) { refused = e.refused }
-refused // → 'replaceAll may build at most 16 times the length of the string and the replacement together'
+padded({ text: '7', width: 3, fill: '0' }) // → 3
+listed({ items: ['a', 'b', 'c'], between: ', ' }) // → 7
+const outOfFuel = (f) => { try { return f() } catch (e) { return e.message } }
+outOfFuel(() => padded({ text: '7', width: 1e9, fill: '0' })) // → 'predicate exceeded its fuel budget (1000000)'
+outOfFuel(() => spaced({ text: 'a'.repeat(10000), word: 'a', by: "$'" })) // → 'predicate exceeded its fuel budget (1000000)'
+outOfFuel(() => listed({ items: Array(20000).fill('a'), between: 'x'.repeat(20000) })) // → 'predicate exceeded its fuel budget (1000000)'
 
 // In a schema the value is invalid, and the error says why.
 const Text = { type: 'string', $predicate: trustPredicate("(s) => s.normalize('NFC') === s") }
-compilePredicateSchema(Text)(accents(31)).errors[0].message // → 'failed predicate at / (it refused the value: normalize takes at most 30 combining marks in a row)'
+compilePredicateSchema(Text)(accented(1026)).errors[0].message // → 'failed predicate at / (it refused the value: normalize takes text of at most 1024 characters, unless it is all ASCII)'
+const Wide = { $predicate: trustPredicate('(v) => v.s.repeat(v.n).length > 0') }
+compilePredicateSchema(Wide, { fuel: 10 })({ s: 'ab', n: 3 }).valid // → true
+compilePredicateSchema(Wide, { fuel: 10 })({ s: 'a', n: 268435456 }).errors[0].message // → 'failed predicate at / (it ran out of fuel)'
 
 // The one refused call shape, and the spelling that compiles.
 verifyPredicate('(v) => v.user?.name.split(" ").length === 2').safe // → false
 verifyPredicate('(v) => v.user?.name?.split(" ").length === 2').safe // → true
 ```
 
-The bound is on the input, not on a model of the library: nothing here estimates what the
-engine's Unicode library does with a long run of marks, it only declines to hand it one.
+The limits are on what goes in and what comes out, not on a model of the library: nothing
+here estimates what the engine's Unicode library does with a text, it only declines to hand
+it a long one, and charges for the worst a short one was measured to cost (every code point
+the host has, in six arrangements, on Bun and on Node; the test suite measures it again on
+every run).
 
-What is bounded is a CALL the predicate writes. A built-in read as a value and handed to the
-engine to call (as an object's `valueOf` or `toJSON`, or as `JSON.parse`'s reviver) is called
-by the engine as it is. That is the limit described under
-[What the body may do](#what-the-body-may-do): the checks catch an author's mistakes, and no
-author installs `''.normalize` as a `valueOf` by mistake.
+**What a bound does not cover.** Three things, which hold for every built-in:
 
+- What is bounded is a CALL the predicate writes. A built-in read as a value and handed to
+  the engine to call (as an object's `valueOf` or `toJSON`, as `JSON.parse`'s reviver, or as
+  the callback of `reduce`) is called by the engine as it is. That is the limit described
+  under [What the body may do](#what-the-body-may-do): the checks catch an author's mistakes,
+  and no author installs `''.normalize` as a `valueOf` by mistake.
+- Every other built-in costs what it is handed, each time it is called. A predicate that
+  calls `v.text.includes(x)` once for each of ten thousand items reads `v.text` ten thousand
+  times, for ten thousand units of fuel. Fuel bounds a predicate to a multiple of the size of
+  what it holds, not to a time: give a predicate that loops a budget to match the values you
+  expect.
+- What is charged by size is what a built-in builds. `s + s`, `xs.concat(xs)` and
+  `[...xs, ...xs]` build the sum of what they are handed and cost nothing, so a predicate
+  that hands the result back to itself in a recursion doubles it at every call, a unit of
+  fuel a time: 25 calls made a gigabyte from a 17-byte value. That takes a predicate written
+  to grow what it holds. Do not write one over a count that comes from the value.
+- A value is taken to be a tree, as JSON is. A value in which one object is reachable by
+  many paths is walked once for each path by `flat`, `join`, `toString` and
+  `JSON.stringify`, and an array whose `length` is larger than what it holds (a sparse array,
+  which JSON cannot write) is walked to its length.
 ## Fuel
 
 Each top-level call gets a fresh budget, 1,000,000 by default (the `fuel` option on every
-API). Every function entry costs one unit, callbacks included, and the regex engine charges
-0.01 per step. A call that runs out throws `PredicateFuelExhausted` from the direct APIs and
-counts as a refusal in the evaluator; a stack overflow counts the same way, and so does a
-[string method refusing a value](#string-methods-with-a-bound).
+API). Fuel pays for three things:
+
+- every function entry, callbacks included: one unit;
+- the regex engine's work: 0.01 a step of its meter, which is 0.1 for an instruction it runs;
+- what a [bounded built-in](#built-ins-with-a-bound) builds, at a unit for every 32
+  characters or 8 array slots, and what `normalize` and `localeCompare` cost at their worst.
+
+A unit is held to about 200 nanoseconds of work wherever fuel is charged by amount (a function
+entry is far less), so a predicate that spends the default budget on such work ends within a
+fraction of a second. A call that runs out throws `PredicateFuelExhausted` from the direct
+APIs and counts as a refusal in the evaluator; a stack overflow counts the same way, and so
+does a [built-in refusing a value](#built-ins-with-a-bound).
 
 ## Trust
 
@@ -361,7 +431,7 @@ The direct APIs, `verifyPredicate`, `compilePredicate`, `emitVerifiedPredicate`,
 failing source the first time it sees it, or `console.warn` if `onUnsafe` was not given. The
 evaluator never throws.
 
-A [bounded string method](#string-methods-with-a-bound) refusing a value is treated in every
+A [bounded built-in](#built-ins-with-a-bound) refusing a value is treated in every
 row as running out of fuel is. `compilePredicateSchema` words its error differently, so the
 reason can be read: `failed predicate at / (it refused the value: …)`.
 
@@ -534,22 +604,25 @@ requirement, and carrying predicates as a serialized AST rather than source. See
 
 ## Changes
 
-- **0.14.7**: eight string methods run in a bounded form: `includes`, `indexOf`,
-  `lastIndexOf`, `split`, `replace`, `replaceAll`, `normalize` and `localeCompare` (see
-  [String methods with a bound](#string-methods-with-a-bound)). Before, a predicate called the
-  engine's own, which are not linear in their input, and fuel is charged per function call:
+- **0.14.7**: the built-ins whose cost is not in proportion to what they are handed run in a
+  bounded form (see [Built-ins with a bound](#built-ins-with-a-bound)). Before, a predicate
+  called the engine's own, and fuel is charged per function call:
   `(v) => v.normalize('NFC') === v` on 40,000 acute accents followed by 40,000 graves-below
   ran for 9 s on Bun and 2.5 s on Node, a `localeCompare` of that string for 3 s, and an
   `includes` or a `split` of a 10,001-character needle in a million characters for over a
-  second, none of them running out of fuel; and `replaceAll('a', "$'")` made 20,000
-  characters into 200 million. Now a needle over 64 characters is found by tjs-lang's own linear
-  search, `normalize` refuses more than 30 combining marks in a row, `localeCompare` also
-  refuses a string over 4,096 characters, and a string replacement may build at most 16 times
-  the string and the replacement together. A refusal counts as running out of fuel;
-  `PredicateFuelExhausted` has a `refused` property that says which bound it was. One call
-  shape is newly refused, one of the eight after an optional link that does not guard it:
-  `a?.b.split(',')` (write `a?.b?.split(',')`). The name `__sr` is reserved.
-  `emitVerifiedPredicate` takes `constantArrays`.
+  second, none of them running out of fuel; `replaceAll('a', "$'")` made 20,000 characters
+  into 200 million; and `(v) => v.s.repeat(v.n)` built 268 million characters from a 37-byte
+  value. Now `normalize` and `localeCompare` take at most 1,024 characters (ASCII of any
+  length, for `normalize`) and pay for the worst case at their length; a needle over 64
+  characters is found by tjs-lang's own linear search; and `repeat`, `padStart`, `padEnd`,
+  `join`, `replace`, `replaceAll`, `Array(n)` and `Array.from` pay fuel for the size of what
+  they build before they build it, a unit for every 32 characters. A refusal counts as
+  running out of fuel; `PredicateFuelExhausted` has a `refused` property that says which
+  limit it was. Newly refused at verification: one of the twelve bounded methods after an
+  optional link that does not guard it, `a?.b.split(',')` (write `a?.b?.split(',')`);
+  `String.raw` other than as a tag; a third argument to `JSON.stringify`; and
+  `Array.fromAsync`. The names `__sr` and `__pay` are reserved. `emitVerifiedPredicate` takes
+  `constantArrays`.
 - **0.14.2**: `predicateKey` and `canonicalizePredicate(…).key` are the SHA-256 of the canonical
   text (64 hex digits). Before, they were a 32-bit FNV-1a, which an offline search could
   collide. A store that saved keys must recompute them.

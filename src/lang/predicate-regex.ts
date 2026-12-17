@@ -30,6 +30,17 @@ import * as stringMethods from '../vm/string-methods'
  * tens of nanoseconds; a regex step is a few nanoseconds. */
 export const PREDICATE_FUEL_PER_REGEX_STEP = 0.01
 
+/**
+ * The engine's meters, and one more: `built(bytes)` is charged for what a REPLACEMENT builds.
+ * A replacement's result is the one thing a regex method builds out of proportion to its
+ * input (`$'` copies the rest of the string for every match), so it is charged at the rate
+ * everything else a predicate builds is (`PREDICATE_BYTES_PER_FUEL`, predicate-strings.ts)
+ * and not at the engine's rate for its own working memory. Without `built`, `alloc` is used.
+ */
+export interface PredicateMeters extends Meters {
+  built?(bytes: number): void
+}
+
 /** A RegExp-protocol object over a compiled VM regex, charging `m` for its work. A class, so the
  * per-evaluation cost of a literal is one small object, not a dozen closures. */
 class HostRegex {
@@ -39,9 +50,15 @@ class HostRegex {
   // could write `r.m = { steps: Math.abs, … }` and run unmetered (rc.2 twelfth re-review M1).
   readonly #re: GuestRegex
   readonly #m: Meters
-  constructor(re: GuestRegex, m: Meters) {
+  /** The meters a replacement is built under: `built` in the place of `alloc`. */
+  readonly #out: Meters
+  constructor(re: GuestRegex, m: PredicateMeters) {
     this.#re = re
     this.#m = m
+    const built = m.built
+    this.#out = built
+      ? { steps: (n) => m.steps(n), alloc: (bytes) => built(bytes) }
+      : m
     Object.seal(this) // lastIndex stays writable, as JavaScript's is; nothing can be added
   }
   get source() {
@@ -117,7 +134,7 @@ class HostRegex {
       const hit = this.execRaw(s)
       hits = hit ? [hit] : []
     }
-    return replaceHits(s, hits, repl, this.#m)
+    return replaceHits(s, hits, repl, this.#out)
   }
   [Symbol.matchAll](input: unknown) {
     // As JavaScript does, AT THE CALL: refuse a non-global regex, and take the start from this
@@ -137,5 +154,5 @@ class HostRegex {
 }
 
 /** A RegExp-protocol object over a compiled VM regex, charging `m` for its work. */
-export const hostRegex = (re: GuestRegex, m: Meters): object =>
+export const hostRegex = (re: GuestRegex, m: PredicateMeters): object =>
   new HostRegex(re, m)
