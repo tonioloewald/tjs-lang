@@ -524,13 +524,14 @@ Four calls take text of a limited length, because the work is done by code the V
 
 | Call | Takes at most | Past it |
 | --- | --- | --- |
-| `s.normalize(form)` | 1,024 characters of text that is not plain ASCII (ASCII of any length is fine) | an error you can catch |
+| `s.normalize(form)` | 1,024 characters of text that is not plain ASCII (ASCII of any length is fine) | an error you can catch; normalize long text in pieces, cut just before a space or other ASCII character |
 | `a.localeCompare(b)` | 1,024 characters each, and no run of more than 30 combining marks | an error you can catch; compare long strings with `<` and `===` |
 | a URL (`httpFetch`, an image URL) | 2,048 characters | an error you can catch; send data in the request body |
 | date text (`Date(text)`, `Date.parse`, `isBefore`…) | 256 characters | it is not a date, like any text that does not parse |
 
 A regex costs fuel in proportion to the text it reads: about 2.2 fuel per 1,000 characters for a
-simple pattern. `hash` takes `SHA-1`, `SHA-256` (the default), `SHA-384` or `SHA-512`.
+simple pattern. `hash` takes `SHA-1`, `SHA-256` (the default), `SHA-384` or `SHA-512` (and `SHA-224` or a `SHA3-`
+digest where the host has it).
 
 Why the list is closed (every method has a declared bound on what it may allocate):
 [VM budgets](/vm-budgets/).

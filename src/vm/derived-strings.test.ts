@@ -20,6 +20,8 @@
  *     generous (256 MB) so the rows measure what is HELD, not whether a run is refused.
  */
 import { describe, it, expect, beforeAll } from 'bun:test'
+import { transpile } from '../lang/index'
+import { AgentVM } from './vm'
 import { existsSync } from 'fs'
 import { join } from 'path'
 import {
@@ -290,3 +292,73 @@ for (const engine of ['bun', 'node'] as const)
         })
       })
   })
+
+/**
+ * What the copy COSTS, counted in fuel with no clock (0.14.7 second re-review, R3-M1).
+ *
+ * A copy of text JSON writes with six-character escapes (a lone surrogate, a control character
+ * with no short escape) is slow, and is charged for. The first version of that charge took any
+ * control character and any surrogate, so a newline, a tab or an emoji tripled what a slice
+ * cost, and no pace test saw it: a price that is too HIGH reads green on every clock. These
+ * rows hold both directions. Five texts of one length and one shape, four calls each.
+ */
+describe('what the copy of a derived string costs', () => {
+  const BODY = 9_996 // divisible by every unit's length below
+  const text = (unit: string) => {
+    const body = unit.repeat(BODY / unit.length)
+    return 'Q' + body + '|' + body + ' '.repeat(10)
+  }
+  const at = (code: number) => String.fromCodePoint(code)
+  const ORDINARY: Record<string, string> = {
+    'new lines, tabs and returns': text('x\n\t\r' + at(8) + at(12)),
+    emoji: text(at(0x1f600)),
+    'accents and CJK': text(at(0xe9) + at(0x4e00)),
+  }
+  const SLOW: Record<string, string> = {
+    'lone surrogates': text(at(0xd800)),
+    'a control character with no short escape': text(at(1)),
+    'one lone surrogate among letters': text('x'.repeat(5) + at(0xdc00)),
+  }
+  const CALLS = [
+    'r0.slice(1)',
+    'r0.trimEnd()',
+    "r0.split('|')",
+    "r0.replace('Q', 'q')",
+  ]
+  const fuelOf = async (call: string, r0: string) => {
+    const r = await new AgentVM().run(
+      transpile(`function f({ r0 }) { const y = ${call}; return { n: 1 } }`)
+        .ast,
+      { r0 },
+      { fuel: 1e6 }
+    )
+    expect(r.error).toBeUndefined()
+    return r.fuelUsed
+  }
+  const plain = text('x')
+
+  it('the texts are one length, so only what they hold differs', () => {
+    for (const t of [...Object.values(ORDINARY), ...Object.values(SLOW)])
+      expect(t.length).toBe(plain.length)
+  })
+
+  for (const call of CALLS) {
+    it(`${call}: ordinary text costs what plain letters cost`, async () => {
+      const base = await fuelOf(call, plain)
+      for (const [name, t] of Object.entries(ORDINARY))
+        expect([name, await fuelOf(call, t)]).toEqual([name, base])
+    })
+
+    it(`${call}: text that is slow to copy pays for it`, async () => {
+      const base = await fuelOf(call, plain)
+      // nearly the whole text is copied by each call, at seven units (0.0007 fuel) a character
+      const surcharge = plain.length * 0.0007 * 0.9
+      for (const [name, t] of Object.entries(SLOW)) {
+        const extra = (await fuelOf(call, t)) - base
+        expect({ name, extra, paid: extra >= surcharge }).toMatchObject({
+          paid: true,
+        })
+      }
+    })
+  }
+})

@@ -737,6 +737,54 @@ describe('the membrane builds its copy: checked = forwarded (cumulative review 1
     }
   })
 
+  it('the question asked before the Date probe changes no verdict (0.14.7)', () => {
+    // A plain object is first asked `Object.prototype.toString`, which cannot throw for a
+    // plain object and answers `[object Date]` for a Date whatever its prototype. These are
+    // the values that could have made that question give a different verdict from the probe.
+    // 1. a Date behind a plain prototype that also claims, by its own tag, to be an Object
+    const tagged = new Date(7)
+    Object.setPrototypeOf(tagged, Object.prototype)
+    Object.defineProperty(tagged, Symbol.toStringTag, { value: 'Object' })
+    expect(crossed({ tagged }).ok).toBe(false)
+    // 2. a plain object that claims to be a Date: still plain data (its tag is a symbol key,
+    //    which the copy does not carry)
+    const liar = { x: 1, [Symbol.toStringTag]: 'Date' }
+    const lied = crossed({ liar })
+    expect([lied.ok, lied.value?.liar?.x]).toEqual([true, 1])
+    // 3. a Proxy whose `get` trap answers 'Date' for the tag, and counts: plain data as before,
+    //    asked at most once for the tag
+    let asked = 0
+    const lying = new Proxy(
+      { x: 2 },
+      {
+        get(target, key, receiver) {
+          if (key === Symbol.toStringTag) {
+            asked++
+            return 'Date'
+          }
+          return Reflect.get(target, key, receiver)
+        },
+      }
+    )
+    const viaLying = crossed({ lying })
+    expect([viaLying.ok, viaLying.value?.lying?.x]).toEqual([true, 2])
+    expect(asked).toBeLessThanOrEqual(1)
+    // 4. a Proxy whose `get` trap THROWS: the throw is not a refusal; it crosses as it did
+    const throwing = new Proxy(
+      { x: 3 },
+      {
+        get() {
+          throw new Error('a trap that throws')
+        },
+      }
+    )
+    const viaThrowing = crossed({ throwing })
+    expect([viaThrowing.ok, viaThrowing.value?.throwing?.x]).toEqual([true, 3])
+    // 5. an ordinary Date and an ordinary object, for the record
+    expect(crossed({ d: new Date(5) }).value.d.getTime()).toBe(5)
+    expect(crossed({ o: { a: 1 } }).value.o).toEqual({ a: 1 })
+  })
+
   it('the copy is never the input, at any depth; cycles and sharing are preserved', () => {
     const shared = { s: 1 }
     const input: any = { a: [shared, shared], n: Object.create(null) }

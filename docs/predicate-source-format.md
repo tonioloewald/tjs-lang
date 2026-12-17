@@ -354,7 +354,7 @@ it a long one, and charges for the worst a short one was measured to cost (every
 the host has, in six arrangements, on Bun and on Node; the test suite measures it again on
 every run).
 
-**What a bound does not cover.** Three things, which hold for every built-in:
+**What a bound does not cover.** These hold for every built-in:
 
 - What is bounded is a CALL the predicate writes. A built-in read as a value and handed to
   the engine to call (as an object's `valueOf` or `toJSON`, as `JSON.parse`'s reviver, or as

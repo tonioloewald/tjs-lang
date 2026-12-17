@@ -326,6 +326,12 @@ written from a model of its algorithm, and each was wrong.
   marginal fuel for every callable did, on its first run.
 - **Sweep the deployed tree too.** The pattern removed from the VM's URL check was also in
   `functions/`, on a path that runs before any check of who is calling.
+- **A price fails in two directions, and a pace test sees one.** A charge that is too LOW runs
+  ahead of fuel and a clock catches it. A charge that is too HIGH reads green on every clock:
+  the surcharge for strings that are slow to copy took any newline, tab or emoji, tripled what
+  a slice of ordinary text cost, and passed every lane until a reviewer chunked a document on
+  the default fuel. Every new charge gets a COUNTED row beside its pace row: ordinary input
+  costs what it did, and only the input the charge is for pays it.
 
 ---
 

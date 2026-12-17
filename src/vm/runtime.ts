@@ -1523,13 +1523,22 @@ function admitKind(
     // cannot throw: `Object.prototype.toString` answers `[object Date]` for a Date by its
     // internal slot, whatever its prototype. Only an own `Symbol.toStringTag` could change
     // that answer (and could be a getter, which is never run), so an object with one takes the
-    // throwing probe as before. The verdicts are unchanged.
-    if (
-      (proto === OBJECT_PROTOTYPE || proto === null) &&
-      Object.getOwnPropertyDescriptor(v, Symbol.toStringTag) === undefined &&
-      OBJECT_TO_STRING.call(v) !== '[object Date]'
-    )
-      return { kind: 'plain', proto }
+    // throwing probe as before. The verdicts are unchanged (`membrane-halt.test.ts` has the
+    // rows: a swapped Date, an own tag, a Proxy whose trap lies or throws).
+    // Asked inside a try: on a Proxy the question runs its `getOwnPropertyDescriptor` and `get`
+    // traps (the walk that follows runs the first anyway), and a trap that throws must not
+    // become a new refusal. Whatever goes wrong here, the throwing probe decides, as before.
+    if (proto === OBJECT_PROTOTYPE || proto === null) {
+      let plainByTag: boolean
+      try {
+        plainByTag =
+          Object.getOwnPropertyDescriptor(v, Symbol.toStringTag) ===
+            undefined && OBJECT_TO_STRING.call(v) !== '[object Date]'
+      } catch {
+        plainByTag = false
+      }
+      if (plainByTag) return { kind: 'plain', proto }
+    }
     const time = dateTime(v)
     if (time !== undefined)
       return proto === DATE_PROTOTYPE && Reflect.ownKeys(v).length === 0
@@ -4880,16 +4889,31 @@ function chargeKeysCopied(ctx: RuntimeContext, value: unknown, op: string) {
 }
 
 /**
- * Characters JSON writes as a six-character escape: the control characters and the
- * surrogates. A derived string is copied by a JSON round trip (`unshareString`), and on V8 one
- * of these costs about 40 ns to write and read back against 2 for a letter, so a slice of
+ * Is this string slow to copy? A derived string is copied by a JSON round trip
+ * (`unshareString`), and JSON writes two kinds of character as a six-character escape, which
+ * V8 takes 15 to 40 ns to write and read back against 2 for a letter: a LONE surrogate, and a
+ * control character other than the five with a short escape (`\b \t \n \f \r`). A slice of
  * 64,000 lone surrogates ran at 350 µs per fuel on Node (found by `hostile-pace.test.ts`,
- * 0.14.7). A string holding any is charged for its length at that rate, once it is copied
+ * 0.14.7). A string holding either is charged for its length at that rate, once it is copied
  * (the copy is what is tested: see `unsharePieces`).
- * (A surrogate in a pair is cheap and is charged the same: it is the simple test.)
+ *
+ * The class is no wider than that on purpose. Its first version took every control character
+ * and every surrogate, so a newline, a tab or an emoji tripled what a slice cost, and a
+ * program cutting a 900,000-character document into chunks ran out of the default fuel
+ * (0.14.7 second re-review, R3-M1): text with those is copied at the ordinary speed.
  */
 // eslint-disable-next-line no-control-regex -- the control characters ARE the class
-const ESCAPED_IN_JSON = /[\u0000-\u001f\ud800-\udfff]/
+const SIX_CHARACTER_ESCAPE = /[\u0000-\u0007\u000b\u000e-\u001f]/
+/** For an engine without `String.prototype.isWellFormed`. */
+const LONE_SURROGATE =
+  /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/
+const wellFormed: (s: string) => boolean =
+  typeof (String.prototype as any).isWellFormed === 'function'
+    ? (s) => (s as any).isWellFormed()
+    : (s) => !LONE_SURROGATE.test(s)
+export function slowToCopy(s: string): boolean {
+  return SIX_CHARACTER_ESCAPE.test(s) || !wellFormed(s)
+}
 export const UNSHARE_ESCAPED_UNITS_PER_CHAR = 7
 
 /** The ONE exit for a string method's result: pieces of the receiver come back as copies. */
@@ -4920,7 +4944,7 @@ function unsharePieces(
     // reason; what goes unpaid if the fuel ends here is one copy the method already paid for
     // at the plain rate.
     const copy = unshareString(v)
-    if (ESCAPED_IN_JSON.test(copy))
+    if (slowToCopy(copy))
       regexFuel(
         ctx,
         'expr.copy'
@@ -10549,11 +10573,12 @@ export const uuid = defineAtom(
 )
 
 /**
- * The digests `hash` offers: the four WebCrypto has. A guest's `algorithm` is LOOKED UP here
- * and the host is given the name from this table, never the guest's text: handed over as it
- * was, `crypto.subtle.digest` converted and normalized the whole string before refusing it,
- * for nothing (a million lone surrogates: 10 ms a call on Node for 1.8 fuel, in a loop; found
- * by `hostile-pace.test.ts`, 0.14.7).
+ * The digests `hash` may ask the host for: the four WebCrypto has, and four more that some
+ * hosts have (Bun; Node refuses them, with its own error, as it always did). A guest's
+ * `algorithm` is LOOKED UP here and the host is given the name from this table, never the
+ * guest's text: handed over as it was, `crypto.subtle.digest` converted and normalized the
+ * whole string before refusing it, for nothing (a million lone surrogates: 10 ms a call on
+ * Node for 1.8 fuel, in a loop; found by `hostile-pace.test.ts`, 0.14.7).
  */
 const HASH_ALGORITHMS: Record<string, string> = Object.assign(
   Object.create(null),
@@ -10562,18 +10587,23 @@ const HASH_ALGORITHMS: Record<string, string> = Object.assign(
     'SHA-256': 'SHA-256',
     'SHA-384': 'SHA-384',
     'SHA-512': 'SHA-512',
+    // where the host has them
+    'SHA-224': 'SHA-224',
+    'SHA3-256': 'SHA3-256',
+    'SHA3-384': 'SHA3-384',
+    'SHA3-512': 'SHA3-512',
   }
 )
 export function hashAlgorithm(name: unknown): string {
   if (name === undefined || name === null || name === '') return 'SHA-256'
-  // the longest name is seven characters: longer text is not one, and is not looked at
+  // the longest name is eight characters: longer text is not one, and is not looked at
   const known =
-    typeof name === 'string' && name.length <= 7
+    typeof name === 'string' && name.length <= 8
       ? HASH_ALGORITHMS[name.toUpperCase()]
       : undefined
   if (!known)
     throw new Error(
-      'hash: algorithm must be one of SHA-1, SHA-256, SHA-384, SHA-512'
+      'hash: algorithm must be one of SHA-1, SHA-256, SHA-384, SHA-512 (or SHA-224, SHA3-256, SHA3-384, SHA3-512 where the host has them)'
     )
   return known
 }

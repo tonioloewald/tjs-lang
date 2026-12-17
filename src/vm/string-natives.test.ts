@@ -288,10 +288,16 @@ const REGEXES: Record<string, { n: number; why: string }> = {
     n: 1,
     why: "is a guest's string all ASCII: ONE class and nothing else, so one pass that stops at the first character outside it; charged per character before it runs",
   },
-  'src/vm/runtime.ts › ESCAPED_IN_JSON › /[\\u0000-\\u001f\\ud800-\\udfff]/': {
-    n: 1,
-    why: 'does a derived string hold a character JSON escapes: ONE class and nothing else, so one pass that stops at the first; the method that made the string charged its length',
-  },
+  'src/vm/runtime.ts › SIX_CHARACTER_ESCAPE › /[\\u0000-\\u0007\\u000b\\u000e-\\u001f]/':
+    {
+      n: 1,
+      why: 'does a derived string hold a control character JSON writes as six: ONE class and nothing else, so one pass that stops at the first; the method that made the string charged its length',
+    },
+  'src/vm/runtime.ts › LONE_SURROGATE › /[\\ud800-\\udbff](?![\\udc00-\\udfff])|(?<![\\ud800-\\udbff])[\\udc00-\\udfff]/':
+    {
+      n: 1,
+      why: 'a lone surrogate, for an engine without isWellFormed: each alternative reads one character and looks one character to a side, so one pass',
+    },
   'src/vm/runtime.ts › membraneValueFrom › /capability return/g': {
     n: 1,
     why: HOST_TEXT,
@@ -1176,6 +1182,21 @@ describe("what the sweep found: the hash atom's algorithm", () => {
     expect(await run('sha-512')).toMatch(/^[0-9a-f]{128}$/)
     for (const not of ['MD5', 'SHA-257', 'sha256', '__proto__', 'constructor'])
       expect([not, await run(not)]).toEqual([not, 'refused'])
+    // Four more names are passed on for a host that has them (Bun does, Node does not): what
+    // the guest gets is what that host gave before, a digest or the host's own refusal.
+    for (const [name, hex] of [
+      ['SHA-224', 56],
+      ['sha3-256', 64],
+      ['SHA3-384', 96],
+      ['SHA3-512', 128],
+    ] as const) {
+      expect(hashAlgorithm(name)).toBe(name.toUpperCase())
+      const got = await run(name)
+      expect([name, got === 'refused' || got.length === hex]).toEqual([
+        name,
+        true,
+      ])
+    }
     for (const inherited of ['toString', 'valueOf', 'hasOwn'])
       expect(() => hashAlgorithm(inherited)).toThrow('must be one of SHA-1')
   })

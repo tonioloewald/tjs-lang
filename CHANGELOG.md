@@ -31,7 +31,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   error an agent can catch. Plain ASCII of any length is still normalized (it is its own
   normal form, so the VM answers without the Unicode library). `localeCompare` also refuses a
   run of more than 30 combining marks. Compare long strings with `<` and `===`, and normalize
-  long text in pieces.
+  long text in pieces, cutting just before a space or any other ASCII character (a cut
+  between a letter and its accent would give a different result).
 - **Inside the limit they cost more.** `normalize` on text that is not ASCII costs the square
   of its length: 0.02 fuel at 10 characters, 0.9 at 100, 85 at 1,024. `localeCompare` costs
   1.2 fuel per 100 characters compared (0.09 when both strings are ASCII).
@@ -47,16 +48,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A replacement template (`'$1 and $<name>'`) costs 24 times what it did to parse, and each
   piece it appends five times what it did; both matter only for a template thousands of
   characters long or thousands of matches.
-- **`hash` takes one of four algorithm names**: `SHA-1`, `SHA-256` (the default), `SHA-384`,
-  `SHA-512`, in any case. Anything else is refused with a message that lists them; it used
-  to be whatever error the host's crypto gave.
+- **`hash` takes an algorithm by name from a list**: `SHA-1`, `SHA-256` (the default),
+  `SHA-384`, `SHA-512`, and `SHA-224` and `SHA3-256`/`384`/`512` where the host has them (Bun
+  does, Node does not), in any case. Any other text is refused with a message that lists
+  them; it used to be whatever error the host's crypto gave.
 - **`filter` and `find` with a callback cost 0.08 fuel more for each element they test**: a
   filter over 1,000 elements costs about 90 fuel where it cost 11 (a `map` over the same costs
   210). An agent that filters long arrays may need a larger `fuel`.
 - **Four calls cost more when they are given something large**: `omit` for a long list of
   keys, `runCode` and `agentRun` for an arguments object of many keys (0.008 fuel a key),
-  the v1 `template` atom for each placeholder, and a slice of a string made of control
-  characters or surrogates. Ordinary calls cost what they did.
+  the v1 `template` atom for each placeholder, and a slice of a string holding a lone
+  surrogate or a control character other than tab, newline and the like. Ordinary calls,
+  and slices of ordinary text (multi-line and emoji included), cost what they did.
 - **`JSON.parse` is faster**, several times over on Node for a long array, and costs the same
   fuel. A key spelled `__proto__` is refused as before, once the text is parsed.
 - **BREAKING for AJS source: a typed destructured parameter and a typed rest parameter are
@@ -64,6 +67,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   agent's declared input checked nothing; write `function agent({ a: 0 })`, which is checked.
   A callback's `(...xs: [0]) => …` was accepted and ignored; take the list as one parameter.
   The message names the spelling that works.
+- The exported `isBlockedUrl` answers "blocked" for a URL over 2,048 characters, and for a
+  value that is not a string.
 - Nothing else changes for a host. Results of every string method are identical inside the
   limits.
 
@@ -113,6 +118,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Past a limit, or out of fuel, the predicate fails: the value is not valid, to every caller.
 - Bundles that carry the predicate engine grow by a few KB gzipped (see the README's table).
 - Type guards emitted by an earlier version keep their old text until they are re-transpiled.
+- Each emitted Type guard that calls a bounded method carries its own copy of the guard for
+  that method, about 1.8 KB a Type.
 
 ### Changed (BREAKING)
 
@@ -207,20 +214,20 @@ written to close the class. **Affected: every version before 0.14.7.**
   capability, ran at 60 times the pace on Node (22 ms for 3.7 fuel), and 300 calls with an
   object nested near the depth limit held the thread 3.5 s on a thousand fuel. A plain object
   is now asked a question that cannot throw first. What crosses, and what is refused, is
-  unchanged.
+  unchanged; a host `Proxy` among the values has its `get` trap asked once more than before.
 
 - **Six calls did work that a flat price did not see.** Linear, like the regex price, and
   found by the same sweep: `omit` read its key list for nothing (128,000 keys: 4 ms for 1.6
   fuel); `runCode` and `agentRun` copied their arguments object on every call for nothing
-  (64,000 keys: 13 ms for 3.4 fuel on Node); a slice of control characters or lone
-  surrogates was copied at 350 µs per fuel on Node; the v1 `template` atom ran at 150; a
+  (64,000 keys: 13 ms for 3.4 fuel on Node); a slice of lone surrogates, or of the control
+  characters JSON writes as six, was copied at 350 µs per fuel on Node; the v1 `template` atom ran at 150; a
   replacement appended each piece for a fifth of its cost; and `JSON.parse` ran a callback
   for every value it parsed, 200 µs per fuel on Node for a long array of numbers. Each is
   charged for what it does now, and `JSON.parse` parses plain and walks the result for an own
   `__proto__` key only when the text can spell one.
 
 - **Known and not fixed in this release.** The same sweep found three more places where time
-  runs ahead of fuel, each linear or bounded, between 1.05 and 3 times the pace the VM holds
+  runs ahead of fuel, each linear or bounded, up to about 4 times the pace the VM holds
   itself to. They need a price for a value's STRUCTURE where the VM prices its bytes, which
   is 0.15 work, and they are listed by name in `src/vm/hostile-pace.test.ts` so that they
   cannot grow or be joined by another unnoticed:

@@ -138,7 +138,7 @@ describe('the functions sources hold no pattern that retries from every characte
     const BUILT: Record<string, { n: number; why: string }> = {
       'schema.tjs': {
         n: 1,
-        why: "the `pattern` of a schema in a security rule, which only an administrator can write; the DATA it is tested on is a caller's, so a careless pattern there is the administrator's to avoid",
+        why: "the `pattern` of a schema in a security rule, which only an administrator can write",
       },
     }
     const found: Record<string, number> = {}
