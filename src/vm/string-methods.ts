@@ -441,9 +441,6 @@ export function indexOf(
  */
 export const UNICODE_TEXT_MAX = 1024
 
-/** TEMPORARY (round 3): the predicate guard's old name for the limit, until its rewrite merges. */
-export const LOCALE_COMPARE_MAX = UNICODE_TEXT_MAX
-
 /** The longest run of combining marks `localeCompare` takes: the stream-safe limit, UAX #15. */
 export const MARK_RUN_MAX = 30
 
