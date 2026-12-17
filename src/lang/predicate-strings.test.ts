@@ -175,6 +175,20 @@ const emitted = (source: string, entry = 'p'): ((v: unknown) => boolean) => {
 
 // ---------------------------------------------------------------- the guard's text
 
+/**
+ * A function sent to another process as its own text (`fn.toString()`) leaves its module
+ * behind. Converted by our own toolchain (the dogfood lane runs this file that way), such a
+ * function calls per-module helpers that are identities over JavaScript's own behaviour, and
+ * the other process has none of them. The script below declares them, so the text runs
+ * anywhere. Remove this when the emitter compiles those calls away (board #5502).
+ */
+const CONVERTED_HELPERS = `
+  const LegacyDefault = (v) => v
+  const LegacyDate = (...a) => new Date(...a)
+  const LegacyTypeOf = (v) => typeof v
+  const TypeOf = (v) => (v === null ? 'null' : typeof v)
+`
+
 describe('the guard is one text, and it is what it says', () => {
   it('is plain ASCII, with the mark class in escapes', () => {
     // An invisible character pasted into this text would be a different class, silently.
@@ -3082,6 +3096,7 @@ function accept(s: Clean) { return 'ok' }
         () => ({ lastIndexOf: ''.lastIndexOf, includes: ''.includes, split: ''.split, replace: ''.replace, replaceAll: ''.replaceAll, normalize: ''.normalize, localeCompare: ''.localeCompare, repeat: ''.repeat, padStart: ''.padStart, padEnd: ''.padEnd, toString: () => 'ab'.repeat(50) }),
         () => E.repeat(600), () => E.repeat(1100), () => 'a'.repeat(1100), () => 'a' + ACUTE.repeat(40)]
       const args = [() => undefined, () => null, () => 2, () => 'NFD', () => 'de', () => ['ab'.repeat(40)], () => /a/, () => ({ toString: () => 'b' }), () => NaN, () => -1, () => '[$&]', () => "$'$\`", () => (m, i) => '<' + i + '>', () => E.repeat(1100), () => ({ sensitivity: 'base' }), () => ({ length: 3 })]
+      ${CONVERTED_HELPERS}
       const textOf = ${textOf.toString()}
       const reaches = ${reaches.toString()}
       const refusalOf = ${refusalOf.toString()}

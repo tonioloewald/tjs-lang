@@ -3012,6 +3012,20 @@ function describeRow(
   ].join('\n')
 }
 
+/**
+ * A function sent to another process as its own text (`fn.toString()`) leaves its module
+ * behind. Converted by our own toolchain (the dogfood lane runs this file that way), such a
+ * function calls per-module helpers that are identities over JavaScript's own behaviour, and
+ * the other process has none of them. The script below declares them, so the text runs
+ * anywhere. Remove this when the emitter compiles those calls away (board #5502).
+ */
+const CONVERTED_HELPERS = `
+  const LegacyDefault = (v) => v
+  const LegacyDate = (...a) => new Date(...a)
+  const LegacyTypeOf = (v) => typeof v
+  const TypeOf = (v) => (v === null ? 'null' : typeof v)
+`
+
 describe('every call a guest can make keeps pace with its fuel on hostile content', () => {
   let table: Table
   let selected: Table
@@ -3059,6 +3073,7 @@ describe('every call a guest can make keeps pace with its fuel on hostile conten
         const vm = await import(${JSON.stringify(DIST)})
         const { s } = await import('tosijs-schema')
         const input = JSON.parse(readFileSync(${JSON.stringify(file)}, 'utf8'))
+        ${CONVERTED_HELPERS}
         const pool = (${hostilePool.toString()})(input.formats)
         const sweep = ${sweep.toString()}
         const out = await sweep(
