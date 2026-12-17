@@ -328,7 +328,7 @@ The atoms an author reaches for most:
 | `storeSet({ key, value })`                                     | nothing                                                                                  |
 | `agentRun({ agentId, input })`                                 | the other agent's result object                                                          |
 | `random()`, `uuid()`                                           | a number from 0 up to 1; a UUID string (from the host's random source)                   |
-| `hash({ value, algorithm? })`                                  | a hex digest string, SHA-256 unless `algorithm` says otherwise                           |
+| `hash({ value, algorithm? })`                                  | a hex digest string, SHA-256 unless `algorithm` names SHA-1, SHA-384 or SHA-512                           |
 
 `httpFetch` goes through the host's `fetch` capability, `llmPredict` through its model, and the
 store atoms through its store. An `agentId` is an AST (for example one passed in as an argument),
@@ -518,6 +518,19 @@ under [Expression Builtins](#expression-builtins). Three rules apply to every ca
   transpile error, `'i' is not defined`), and a destructured callback parameter is refused the
   same way (`({ qty }) => qty`); use `for...of` with a counter. `some`, `every`, `findIndex`, `flatMap` and a `sort` comparator are
   not available; use `for...of`, or `filter(...).length`. `sort()` with no comparator works.
+
+Four calls take text of a limited length, because the work is done by code the VM does not own
+(the engine's Unicode library and its URL and date parsers) and is not linear:
+
+| Call | Takes at most | Past it |
+| --- | --- | --- |
+| `s.normalize(form)` | 1,024 characters of text that is not plain ASCII (ASCII of any length is fine) | an error you can catch |
+| `a.localeCompare(b)` | 1,024 characters each, and no run of more than 30 combining marks | an error you can catch; compare long strings with `<` and `===` |
+| a URL (`httpFetch`, an image URL) | 2,048 characters | an error you can catch; send data in the request body |
+| date text (`Date(text)`, `Date.parse`, `isBefore`…) | 256 characters | it is not a date, like any text that does not parse |
+
+A regex costs fuel in proportion to the text it reads: about 1.6 fuel per 1,000 characters for a
+simple pattern. `hash` takes `SHA-1`, `SHA-256` (the default), `SHA-384` or `SHA-512`.
 
 Why the list is closed (every method has a declared bound on what it may allocate):
 [VM budgets](/vm-budgets/).

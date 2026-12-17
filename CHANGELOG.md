@@ -26,16 +26,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A needle longer than 64 characters is found by the VM's own search**, which is slower per
   character than the engine's on ordinary text (about 1.5 ns on Bun and 3 to 5 ns on Node,
   against 0.1) and cannot be made slow by the choice of needle. Results are identical.
-- **`normalize` and `localeCompare` refuse text they cannot handle quickly.** A run of more
-  than 30 combining marks on one character (the Unicode stream-safe limit) is refused by
-  both, and `localeCompare` refuses a string longer than 4,096 characters, on either side.
-  The refusal is an ordinary error an agent can catch. Ordinary text in any script is far
-  inside the limit; heavily decorated ("Zalgo") text is not. Compare long strings with `<`
-  and `===`.
-- **Inside those limits, `localeCompare` costs 8 times what it did per character**, and both
-  cost more for a character carrying four or more marks. A replacement template
-  (`'$1 and $<name>'`) costs 24 times what it did to parse, which matters only for a template
-  thousands of characters long.
+- **`normalize` and `localeCompare` take at most 1,024 characters.** `normalize` on text that
+  is not plain ASCII, `localeCompare` on either side; longer text is refused, with an ordinary
+  error an agent can catch. Plain ASCII of any length is still normalized (it is its own
+  normal form, so the VM answers without the Unicode library). `localeCompare` also refuses a
+  run of more than 30 combining marks. Compare long strings with `<` and `===`, and normalize
+  long text in pieces.
+- **Inside the limit they cost more.** `normalize` on text that is not ASCII costs the square
+  of its length: 0.02 fuel at 10 characters, 0.9 at 100, 85 at 1,024. `localeCompare` costs
+  1.2 fuel per 100 characters compared (0.09 when both strings are ASCII).
+- **A URL longer than 2,048 characters is refused** by `httpFetch`, and as an image URL,
+  before anything parses it: send large data in the request body. A URL costs the square of
+  its length to admit: 0.3 fuel at 100 characters, 7 at 500, 107 at 2,048.
+- **Date text longer than 256 characters is not a date** (`Date()`, `Date.parse`, `isBefore`
+  and the rest answer as they do for any text that does not parse).
+- **A regex over a long string costs more fuel.** The engine's work was charged at about a
+  fifth of the time it takes. A call on a short string costs what it did (0.57 fuel became
+  0.58); a search over 16,000 characters costs about nine times more (3.1 fuel became 26).
+  An agent that runs regexes over long text may need a larger `fuel`.
+- A replacement template (`'$1 and $<name>'`) costs 24 times what it did to parse, and each
+  piece it appends five times what it did; both matter only for a template thousands of
+  characters long or thousands of matches.
+- **`hash` takes one of four algorithm names**: `SHA-1`, `SHA-256` (the default), `SHA-384`,
+  `SHA-512`, in any case. Anything else is refused with a message that lists them; it used
+  to be whatever error the host's crypto gave.
+- **`filter` and `find` with a callback cost 0.08 fuel more for each element they test**: a
+  filter over 1,000 elements costs about 90 fuel where it cost 11 (a `map` over the same costs
+  210). An agent that filters long arrays may need a larger `fuel`.
+- **Four calls cost more when they are given something large**: `omit` for a long list of
+  keys, `runCode` and `agentRun` for an arguments object of many keys (0.008 fuel a key),
+  the v1 `template` atom for each placeholder, and a slice of a string made of control
+  characters or surrogates. Ordinary calls cost what they did.
+- **`JSON.parse` is faster**, several times over on Node for a long array, and costs the same
+  fuel. A key spelled `__proto__` is refused as before, once the text is parsed.
 - **BREAKING for AJS source: a typed destructured parameter and a typed rest parameter are
   refused.** `function agent({ a }: { a: 0 })` was accepted with the type dropped, so the
   agent's declared input checked nothing; write `function agent({ a: 0 })`, which is checked.
@@ -67,21 +90,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 **If you write predicates** (`compilePredicate`, `$predicate`, a TJS `Type` with a
 `predicate`):
 
-- **BREAKING: one call shape no longer verifies.** `includes`, `indexOf`, `lastIndexOf`,
-  `split`, `replace`, `replaceAll`, `normalize` or `localeCompare` called after an optional
-  link that does not guard the call itself, as in `x?.trim().split(',')`. Write
-  `x?.trim()?.split(',')`: the message says so. (These eight are now wrapped where they are
-  called, and that one shape cannot be wrapped without changing what it does when a link in
-  the middle is missing.) The name `__sr` is reserved.
-- `normalize` and `localeCompare` have the same limits as in AJS, and a string replacement
-  may build at most 16 times the string and the replacement together. Past a limit the
-  predicate fails as it does when it runs out of fuel: the value is not valid.
-- Bundles that carry the predicate engine grow by about 2.6 KB gzipped.
+- **BREAKING: one call shape no longer verifies.** A bounded method called after an optional
+  link that does not guard the call itself, as in `x?.trim().split(',')` or `a?.b.join(',')`.
+  Write `x?.trim()?.split(',')`: the message says so. The bounded methods are `includes`,
+  `indexOf`, `lastIndexOf`, `split`, `replace`, `replaceAll`, `normalize`, `localeCompare`,
+  `repeat`, `padStart`, `padEnd` and `join`. (They are wrapped where they are called, and that
+  one shape cannot be wrapped without changing what it does when a link in the middle is
+  missing.) The names `__sr` and `__pay` are reserved.
+- **Also refused when a predicate is verified:** `String.raw` other than as a template tag, a
+  third argument to `JSON.stringify`, and `Array.fromAsync`.
+- **What a predicate builds, it pays for.** `repeat`, `padStart`, `padEnd`, `join`, `replace`,
+  `replaceAll`, `Array(n)` and `Array.from({ length: n })` pay fuel for the size of their
+  result before they build it: one unit per 32 characters or 8 array slots, so the default
+  budget builds at most 64 MB. A regex replacement pays the same, 12.5 times what it did for
+  its output. `replace` and `replaceAll` are no longer limited to 16 times their input.
+- **`normalize` and `localeCompare` have the same limits as in AJS**: 1,024 characters
+  (`normalize` answers all-ASCII text of any length itself), and `localeCompare` takes a
+  locale tag or option of at most 64 characters and a list of at most eight.
+- **A regex costs ten times the fuel it did**, as in AJS. The validators in `tjs-lang/css` are
+  unaffected on ordinary values; the largest input the default budget covers is smaller (a
+  style object of about 4,300 declarations, where it was 6,900).
+- Past a limit, or out of fuel, the predicate fails: the value is not valid, to every caller.
+- Bundles that carry the predicate engine grow by a few KB gzipped (see the README's table).
+- Type guards emitted by an earlier version keep their old text until they are re-transpiled.
 
 ### Changed (BREAKING)
 
-- **A predicate calling one of eight string methods after an unguarded optional link no
-  longer verifies** (`x?.trim().split(',')`; write `x?.trim()?.split(',')`). See Upgrading.
+- **A predicate calling a bounded method after an unguarded optional link no longer
+  verifies** (`x?.trim().split(',')`; write `x?.trim()?.split(',')`), and neither do
+  `String.raw` as a function, a third argument to `JSON.stringify`, or `Array.fromAsync`. See
+  Upgrading.
 - **AJS refuses a type annotation on a destructured parameter**, `({ a }: { a: 0 })` or
   `([a]: [0])`. It was accepted and its type dropped, so the agent's input schema said `any`
   for each member and a declared contract checked nothing. The native form, `({ a: 0 })`,
@@ -93,9 +131,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed (security)
 
-One class, found four times: an operation on a guest's string that the JavaScript engine (or a
-pattern of ours) does in more than linear time, inside one call that nothing can interrupt,
-for a price that did not see it. **Affected: every version before 0.14.7.**
+One class, found five times in three rounds of review: text a guest chose, handed to code the
+VM does not own (the JavaScript engine's search, its Unicode library, its URL parser) or to a
+pattern of ours, which takes more than linear time on it, inside one call that nothing can
+interrupt, for a price that did not see it. And one plain under-price, found by the test
+written to close the class. **Affected: every version before 0.14.7.**
 
 - **A string search could run for seconds on almost no fuel, past the run's timeout.** A
   string's `indexOf`, `includes`, `split`, `replace` and `replaceAll` handed the search to the
@@ -110,54 +150,127 @@ for a price that did not see it. **Affected: every version before 0.14.7.**
   Every one of those methods now uses one search that is linear in haystack plus needle and
   charged for what it scans, and the deadline is also read whenever 100 fuel has been spent.
 
-- **`normalize` and `localeCompare` could do the same, and no price for them holds.** The
+- **`normalize` and `localeCompare` could do the same, and no model of them holds.** The
   Unicode library sorts each run of combining marks by insertion, so 80,000 marks took 2.5 s
   on Node and 9 s on Bun in one `normalize`. Collation is worse where a mark also starts a
   contraction: 2,740 marks including U+0F71 took 4 to 5 s to compare, on the default fuel and
   a 100 ms timeout. `localeCompare` also made the library allocate up to 355 bytes a character
   that no budget counted (two strings of 400,000 characters: 300 MB).
 
-  The VM had priced these from a formula for the library's algorithm, and the formula was
-  wrong each of the three times it was written. It no longer tries: both methods **bound
-  their input** (see Upgrading), which makes the work linear whatever the library does, and
-  charge the worst the engines do inside the bound, measured over every combining mark the
-  host knows.
+  The VM stated what these cost from a model of the library four times, and each was wrong:
+  a price by length; a price by the square of a run of marks; and then a refusal of any run
+  of more than 30 marks, which the library walked past by composing across characters that
+  are not marks (100,000 U+16D67, a letter, or marks in threes joined by a Hangul jamo: 3.3 s
+  for 541 fuel). A formula and a list of slow characters are the same guess. Neither is used
+  now: both methods are **bounded by length** (see Upgrading) and charged the worst the
+  engines do to any text of that length, measured over every code point the host has, on
+  every test run. The worst call at the limit is 4 ms.
 
 - **A replacement template was parsed in quadratic time.** The second argument of `replace`
   and `replaceAll` was searched for the `>` closing each `$<`, to the end of the template,
   every time: `'a'.replace(/(?<x>a)/, '$<'.repeat(1000000))` took 15 s for 641 fuel. It is one
   pass now.
 
-- **`httpFetch` could be stalled by a hostname of dots, with nothing configured.** The check
-  for private addresses stripped trailing dots from the hostname with a pattern that retries
-  from every dot. It runs before the fetch policy is read, so it was reachable in a VM given
-  no fetch capability and no allowlist, the default: `http://a` followed by 80,000 dots and a
-  letter took 2.3 s for 30 fuel. It is a loop now.
+- **`httpFetch` could be stalled by a hostname, with nothing configured.** Two causes at one
+  door, both before the fetch policy is read, so both reachable in a VM given no fetch
+  capability and no allowlist, the default. The check for private addresses stripped trailing
+  dots with a pattern that retries from every dot: `http://a` followed by 80,000 dots and a
+  letter took 2.3 s for 30 fuel. And the URL parser itself runs a hostname through the
+  Unicode library, in the square of its length for a hostname of combining marks or of
+  distinct CJK characters: 3 s for 30 fuel at 80,000 characters.
 
-- **The class is closed by a list, not by these four fixes.** The first two were found by
-  timing every built-in the method table calls; that sweep cannot see what the VM calls on a
-  guest's behalf, which is where the other two were. `src/vm/string-natives.test.ts` now
-  parses the VM and the batteries for every engine string scan and every regex literal: each
-  is listed with the reason a guest cannot make it slow, and each pattern is also timed at two
-  sizes. The fourth fix above was found by filling in that list. See `docs/vm-budgets.md`,
-  "Every engine string scan is on a list".
+  The pattern is a loop. A URL longer than 2,048 characters is refused before any parser sees
+  it, the URL is parsed once, and each parse is charged the square of the length. The worst
+  URL found at the limit takes 5 ms.
 
-- **A certified predicate could be held for seconds, or made to build hundreds of megabytes,
-  by one value.** A verified predicate (`compilePredicate`, the `$predicate` schema keyword, a
-  TJS `Type` guard) pays fuel per function call, and called the engine's own string methods,
-  eight of which do not cost in proportion to their input. `(v) => v.normalize('NFC') === v`
-  on 80,000 combining marks ran for 9 s on Bun and 2.5 s on Node without
-  `PredicateFuelExhausted`; `includes`, `indexOf`, `lastIndexOf`, `split`, `replace` and
-  `replaceAll` took over a second on a million characters with a 10,001-character needle; and
-  `replaceAll('a', "$'")` made 20,000 characters into 200 million.
+- **A regex over a long string ran at two to five times the pace fuel allows.** Not the same
+  class: nothing here was more than linear. The VM's regex engine counts its work in units,
+  each was charged as 2 ns, and each takes 4 to 10 ns matching and 6 to 40 ns compiling. A
+  search for one letter in 16,000 characters ran at 250 µs per fuel on Bun and 400 on Node,
+  against the 100 the VM holds itself to, in every 0.14 release. Matching is now charged 10
+  times and compiling 20 times what it was per unit of work.
 
-  Those eight (with `localeCompare`) now run in a bounded form, in compiled predicates and in
-  emitted guards alike: a needle over 64 characters is found by tjs-lang's own linear search,
-  with the same answer; `normalize` and `localeCompare` have the limits described under
-  Upgrading; and a string replacement may build at most 16 times the string and the
-  replacement together. A refusal counts as running out of fuel, so the value is not valid;
-  `PredicateFuelExhausted` gains `refused`. See `docs/predicate-source-format.md`, "String
-  methods with a bound".
+- **`hash` handed its `algorithm` to the host's crypto as the guest wrote it.** The host
+  converted and normalized the whole string before refusing it: a million characters took 10
+  ms a call on Node for 1.8 fuel, in a loop. The name is now looked up in a list of four.
+
+- **`filter` and `find` ran at three to four times the pace on Node**, in ordinary code:
+  `xs.filter((x) => true)` at 320 to 400 µs per fuel. Each element is tested in a scope of
+  its own, about 4 µs on Node, and only the condition's expression was charged. Each element
+  tested is charged now.
+
+- **Every plain object that crossed the membrane cost microseconds on Node.** The membrane asks
+  each object whether it is a `Date` with a probe that throws for anything else, and a caught
+  exception is expensive on V8. A value of 4,000 small objects, logged or handed to a
+  capability, ran at 60 times the pace on Node (22 ms for 3.7 fuel), and 300 calls with an
+  object nested near the depth limit held the thread 3.5 s on a thousand fuel. A plain object
+  is now asked a question that cannot throw first. What crosses, and what is refused, is
+  unchanged.
+
+- **Six calls did work that a flat price did not see.** Linear, like the regex price, and
+  found by the same sweep: `omit` read its key list for nothing (128,000 keys: 4 ms for 1.6
+  fuel); `runCode` and `agentRun` copied their arguments object on every call for nothing
+  (64,000 keys: 13 ms for 3.4 fuel on Node); a slice of control characters or lone
+  surrogates was copied at 350 µs per fuel on Node; the v1 `template` atom ran at 150; a
+  replacement appended each piece for a fifth of its cost; and `JSON.parse` ran a callback
+  for every value it parsed, 200 µs per fuel on Node for a long array of numbers. Each is
+  charged for what it does now, and `JSON.parse` parses plain and walks the result for an own
+  `__proto__` key only when the text can spell one.
+
+- **Known and not fixed in this release.** The same sweep found three more places where time
+  runs ahead of fuel, each linear or bounded, between 1.05 and 3 times the pace the VM holds
+  itself to. They need a price for a value's STRUCTURE where the VM prices its bytes, which
+  is 0.15 work, and they are listed by name in `src/vm/hostile-pace.test.ts` so that they
+  cannot grow or be joined by another unnoticed:
+  - a value made of thousands of small arrays or objects, handed to a capability or logged
+    (up to 4 times);
+  - `join`, `toString` or `JSON.stringify` of an array nested near the depth limit of 2,000,
+    on Node (up to 4 times);
+  - `Schema.tuple`, `Schema.union` and `filter` given thousands of members (up to 2 times).
+
+- **How the class is closed: two lists and two sweeps, each written after a hole the one
+  before could not see.**
+  - `src/vm/string-natives.test.ts` parses the VM and the batteries for every call that hands
+    a possible string to the host: String methods that search, replace, normalize or compare;
+    every regex literal (each also timed at two sizes); and every host function or
+    constructor (`new URL`, `JSON.parse`, `new Date`, a dependency's). Each is listed with the
+    reason a guest cannot make it slow. The pattern in the URL check was found by filling in
+    the first list, and the URL parser by the review of that fix, which is why the third
+    exists.
+  - `src/vm/string-reorder.test.ts` times every code point the host has, at the limits, on Bun
+    and in a real `node`, so a host whose library is slow on a character nobody thought of
+    fails a test.
+  - `src/vm/hostile-pace.test.ts` calls everything a guest can call (the method table and the
+    core atoms: 272 callables, 32,000 rows) on values chosen against algorithms, at two sizes
+    or more, on both engines, and fails if any call it has not listed runs at more than TWICE
+    the pace. (Twice, because a row measured inside a sweep of 130,000 runs reads up to 1.7
+    times what it does alone; the focused tests beside it hold the pace itself.) It found the
+    regex price on its first run, then `hash`, `filter` and `find`, the membrane's Date probe,
+    and the six calls above.
+
+  The rule, in `docs/vm-budgets.md` and `docs/review-lenses.md`: code the VM does not own gets
+  a bounded input and a standing measurement, never a price from a model of its insides.
+
+- **A verified predicate could be held, or made to build without limit, by one small value.**
+  A predicate (`compilePredicate`, the `$predicate` schema keyword, a TJS `Type` guard) pays
+  fuel per function call, and several built-ins do not cost in proportion to what they are
+  handed. `normalize` and `localeCompare` ran for seconds on a few thousand characters (9 s
+  for 80,000 combining marks; 3.5 s for 100,000 of a letter the library composes). A search
+  for a long needle took the product of the two strings. And `repeat`, `padStart`, `padEnd`,
+  `join`, `replace`, `replaceAll`, `Array(n)` and `Array.from({ length: n })` built from a
+  number: `(v) => v.s.repeat(v.n)` made 268 million characters from a 37-byte value for one
+  unit of fuel, and `compilePredicateSchema` answered `valid: true`.
+
+  Now `normalize` and `localeCompare` are bounded by length and pay for the worst case before
+  they run; a needle over 64 characters is found by tjs-lang's own linear search; and whatever
+  builds pays fuel for the size of its result before building it. Every method, global and
+  namespace function a predicate may call is classified in `predicate-builtins.test.ts` (what
+  bounds its time and what it builds), and an unclassified one fails. See
+  `docs/predicate-source-format.md`, "Built-ins with a bound".
+
+  **Not covered:** a predicate that feeds what it builds back into itself, `s + s` or
+  `xs.concat(xs)` in a recursion, still doubles it at each call for one unit of fuel. Do not
+  write one whose depth comes from the value being checked.
 
 ### Fixed
 
