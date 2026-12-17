@@ -72,6 +72,9 @@ const RUN = { fuel: 1e9, timeoutMs: 120_000 }
 function judge(name: string, r1: any, r2: any) {
   expect([name, r1.error, r2.error]).toEqual([name, undefined, undefined])
   const usPerFuel = ((r2.ms - r1.ms) * 1000) / (r2.fuel - r1.fuel)
+  // REGEX_PACE_STATS=1 prints every row's figure, passing or not
+  if (process.env.REGEX_PACE_STATS)
+    console.log(`  ${usPerFuel.toFixed(0).padStart(4)} us/fuel  ${name}`)
   expect({ name, usPerFuel, ok: usPerFuel < CEILING_US }).toMatchObject({
     ok: true,
   })

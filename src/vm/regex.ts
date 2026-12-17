@@ -81,6 +81,16 @@ export const REGEX_COMPILE_STEPS_PER_WORK = 20
  */
 export const REGEX_STEPS_PER_CALL = 150
 
+/**
+ * Work counted for each input position the engine steps through, beside one unit per live
+ * thread. A position makes two thread lists and (when a new attempt may start there) a fresh
+ * capture array, and reports to the meter twice: 45 ns on Bun and 75 on Node however little
+ * the pattern does there. Counted as one unit, a pattern that dies at once at every position
+ * (`/$/gm`, `/b/` over a run of `a`) ran at half the pace of the rest, and past the line in a
+ * long-lived process (0.14.7).
+ */
+const POSITION_WORK = 4
+
 export class RegexError extends Error {}
 
 /** Where the engine's work is charged. Throws to stop the engine. */
@@ -1278,7 +1288,7 @@ export function execRegex(
     // Nothing alive: done if something matched (or no new attempt may begin); otherwise keep
     // walking — a new attempt starts at the next position even when every thread here died.
     if (curPc.length === 0 && (matched || !restart)) break
-    work += curPc.length + 1
+    work += curPc.length + POSITION_WORK
     flush()
     const cp =
       pos < input.length

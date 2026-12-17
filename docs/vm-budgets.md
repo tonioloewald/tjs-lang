@@ -616,8 +616,10 @@ construction:
   takes 4 to 10 ns matching and 6 to 40 ns compiling, so every regex over a long string ran at
   2 to 5 times the pace fuel allows (a search for one letter in 16,000 characters: 250 µs per
   fuel on Bun, 400 on Node, against 100). Nothing was superlinear; the price was low. A short
-  string costs what it did; a search over 16,000 characters costs about nine times more fuel
-  than in 0.14.6. Each call into the engine (one match attempt from one position) also pays
+  string costs what it did; a search over 16,000 characters costs about twelve times more
+  fuel than in 0.14.6. Each position the engine steps through counts four units beside one a
+  live thread (it makes two thread lists and a capture array there, 45 to 75 ns however
+  little the pattern does). Each call into the engine (one match attempt from one position) also pays
   150 steps, for the set-up and the match result the work count does not see: a split at every
   character is one call a character. The weights are applied where the VM hands its meter to
   the engine, because

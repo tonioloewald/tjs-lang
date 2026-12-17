@@ -529,7 +529,7 @@ Four calls take text of a limited length, because the work is done by code the V
 | a URL (`httpFetch`, an image URL) | 2,048 characters | an error you can catch; send data in the request body |
 | date text (`Date(text)`, `Date.parse`, `isBefore`…) | 256 characters | it is not a date, like any text that does not parse |
 
-A regex costs fuel in proportion to the text it reads: about 1.6 fuel per 1,000 characters for a
+A regex costs fuel in proportion to the text it reads: about 2.2 fuel per 1,000 characters for a
 simple pattern. `hash` takes `SHA-1`, `SHA-256` (the default), `SHA-384` or `SHA-512`.
 
 Why the list is closed (every method has a declared bound on what it may allocate):

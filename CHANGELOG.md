@@ -42,7 +42,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and the rest answer as they do for any text that does not parse).
 - **A regex over a long string costs more fuel.** The engine's work was charged at about a
   fifth of the time it takes. A call on a short string costs what it did (0.57 fuel became
-  0.58); a search over 16,000 characters costs about nine times more (3.1 fuel became 26).
+  0.59); a search over 16,000 characters costs about twelve times more (3.1 fuel became 36).
   An agent that runs regexes over long text may need a larger `fuel`.
 - A replacement template (`'$1 and $<name>'`) costs 24 times what it did to parse, and each
   piece it appends five times what it did; both matter only for a template thousands of
@@ -107,9 +107,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`normalize` and `localeCompare` have the same limits as in AJS**: 1,024 characters
   (`normalize` answers all-ASCII text of any length itself), and `localeCompare` takes a
   locale tag or option of at most 64 characters and a list of at most eight.
-- **A regex costs ten times the fuel it did**, as in AJS. The validators in `tjs-lang/css` are
-  unaffected on ordinary values; the largest input the default budget covers is smaller (a
-  style object of about 4,300 declarations, where it was 6,900).
+- **A regex costs ten times the fuel it did, or more**, as in AJS. The validators in
+  `tjs-lang/css` are unaffected on ordinary values; the largest input the default budget
+  covers is smaller, though a style object of several thousand declarations still fits.
 - Past a limit, or out of fuel, the predicate fails: the value is not valid, to every caller.
 - Bundles that carry the predicate engine grow by a few KB gzipped (see the README's table).
 - Type guards emitted by an earlier version keep their old text until they are re-transpiled.
@@ -188,8 +188,9 @@ written to close the class. **Affected: every version before 0.14.7.**
   each was charged as 2 ns, and each takes 4 to 10 ns matching and 6 to 40 ns compiling. A
   search for one letter in 16,000 characters ran at 250 µs per fuel on Bun and 400 on Node,
   against the 100 the VM holds itself to, in every 0.14 release. Matching is now charged 10
-  times and compiling 20 times what it was per unit of work, and each match attempt pays a
-  small fixed amount for what the engine's count does not see.
+  times and compiling 20 times what it was per unit of work; each position the engine steps
+  through counts for the lists it makes there; and each match attempt pays a small fixed
+  amount for what the engine's count does not see.
 
 - **`hash` handed its `algorithm` to the host's crypto as the guest wrote it.** The host
   converted and normalized the whole string before refusing it: a million characters took 10
