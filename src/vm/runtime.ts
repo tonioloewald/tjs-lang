@@ -875,7 +875,17 @@ const MEMBRANE_MAX_BYTES = 4 * 1024 * 1024 // 4MB — generous for data, cheap t
 export const DEFAULT_MAX_DEPTH = 2000
 
 export type MembraneResult =
-  | { ok: true; value: unknown; bytes?: number }
+  | {
+      ok: true
+      value: unknown
+      bytes?: number
+      /**
+       * Characters of the strings this crossing COPIED that are slow to copy (`slowToCopy`):
+       * counted only where strings are copied (`unshare`, values coming in), and billed by the
+       * inbound door on top of the bytes.
+       */
+      slowChars?: number
+    }
   | {
       ok: false
       reason: string
@@ -947,10 +957,13 @@ export function membraneValue(
     // the same refusal and bill as the same string nested in a value
     if ((value as string).length * 2 > maxBytes)
       return overBudget(maxBytes, (value as string).length * 2)
+    const copy = unshare ? unshareString(value as string) : value
     return {
       ok: true,
-      value: unshare ? unshareString(value as string) : value,
+      value: copy,
       bytes: (value as string).length * 2,
+      slowChars:
+        unshare && slowToCopy(copy as string) ? (copy as string).length : 0,
     }
   }
   if (t === 'function' || t === 'symbol' || t === 'bigint') {
@@ -970,6 +983,7 @@ export function membraneValue(
   // another). Shared references and cycles are preserved through `copies`, as `structuredClone`
   // preserved them; a repeat costs one slot.
   let bytes = 0
+  let slowChars = 0
   const copies = new WeakMap<object, unknown>()
   const root: { value?: unknown } = Object.create(null)
   // No copy is ever written through `[[Set]]` on an object with a prototype, so no inherited
@@ -991,7 +1005,12 @@ export function membraneValue(
       if (cost >= 0) {
         bytes += cost
         if (bytes > maxBytes) return overBudget(maxBytes, bytes)
-        put(slot, unshare && typeof v === 'string' ? unshareString(v) : v)
+        if (unshare && typeof v === 'string') {
+          // the COPY is tested (see `unsharePieces`), and what it costs is counted
+          const copy = unshareString(v)
+          if (slowToCopy(copy)) slowChars += copy.length
+          put(slot, copy)
+        } else put(slot, v)
         continue
       }
       const vt = typeof v
@@ -1140,7 +1159,7 @@ export function membraneValue(
   }
   admit?.(bytes)
   for (const [copy, proto] of prototypes) Object.setPrototypeOf(copy, proto)
-  return { ok: true, value: root.value, bytes }
+  return { ok: true, value: root.value, bytes, slowChars }
 }
 
 /**
@@ -4911,6 +4930,18 @@ const wellFormed: (s: string) => boolean =
   typeof (String.prototype as any).isWellFormed === 'function'
     ? (s) => (s as any).isWellFormed()
     : (s) => !LONE_SURROGATE.test(s)
+/**
+ * The slow-copy charge for one character, as bytes of the membrane's bill (`chargeWalkFuel`).
+ * A function, because the constants it reads are declared further down the module.
+ */
+function slowCopyBytesPerChar(): number {
+  return (
+    (UNSHARE_ESCAPED_UNITS_PER_CHAR *
+      stringMethods.SCAN_STEPS_PER_CHAR *
+      REGEX_FUEL_PER_STEP) /
+    FUEL_PER_ALLOCATED_BYTE
+  )
+}
 export function slowToCopy(s: string): boolean {
   return SIX_CHARACTER_ESCAPE.test(s) || !wellFormed(s)
 }
@@ -6859,9 +6890,16 @@ function ingressValue(
     ctx.membraneMaxBytes ?? MEMBRANE_MAX_BYTES
   )
   const crossed = membraneValue(result, budget, undefined, ctx.maxDepth, true)
+  // The bytes copied, and for the strings among them that are slow to copy (a lone surrogate, a
+  // control character JSON writes as six: `slowToCopy`), what that copy takes. The second was
+  // not billed, so a `storeGet` loop over a million lone surrogates ran at 3.7 times the pace
+  // on Node (0.14.7 second re-review, R3-M3). Billed after the copy, like the bytes: the copy
+  // is bounded by `membraneMaxBytes` whether or not the fuel can pay.
   const exhausted = chargeWalkFuel(
     ctx,
-    crossed.ok ? crossed.bytes ?? 0 : crossed.walked
+    crossed.ok
+      ? (crossed.bytes ?? 0) + (crossed.slowChars ?? 0) * slowCopyBytesPerChar()
+      : crossed.walked
   )
   if (!crossed.ok) {
     const error = new AgentError(
