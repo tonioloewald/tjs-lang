@@ -1,49 +1,49 @@
 {
   "version": "0.14.7",
-  "tree": "1ec3e6a52d9589d2900f5f8f75c7fb7e07b5fe24",
-  "commit": "f9ae3f900e1503d4bda345c0388b1b67ebaa0a39",
+  "tree": "efb5f5820a8d65e71e3d8ac01cd87c631130b9d4",
+  "commit": "05cff748a01e9aaaa2e8db86b5f07c52b51cb92d",
   "bun": "1.4.2",
   "lanes": {
     "test:full": {
       "command": "bun test",
       "exitCode": 0,
-      "durationMs": 994326,
-      "tail": "\n 15197 pass\n 6 skip\n 0 fail\n 219888 expect() calls\nRan 15203 tests across 497 files. [994.14s]"
+      "durationMs": 1029465,
+      "tail": "\n 15197 pass\n 6 skip\n 0 fail\n 219888 expect() calls\nRan 15203 tests across 497 files. [1029.31s]"
     },
     "test:fast": {
       "command": "SKIP_LLM_TESTS=1 SKIP_BENCHMARKS=1 SKIP_AUDIT=1 bun test",
       "exitCode": 0,
-      "durationMs": 312278,
-      "tail": "\n 15175 pass\n 31 skip\n 0 fail\n 219799 expect() calls\nRan 15206 tests across 497 files. [312.11s]"
+      "durationMs": 311921,
+      "tail": "\n 15175 pass\n 31 skip\n 0 fail\n 219799 expect() calls\nRan 15206 tests across 497 files. [311.81s]"
     },
     "test:dogfood": {
       "command": "SKIP_LLM_TESTS=1 SKIP_AUDIT=1 bun test src/lang/dogfood-convert.test.ts src/lang/dogfood-tests.test.ts",
       "exitCode": 0,
-      "durationMs": 646765,
-      "tail": "src/lang/dogfood-convert.test.ts:\n\n 4 pass\n 0 fail\n 12 expect() calls\nRan 4 tests across 2 files. [646.74s]"
+      "durationMs": 625366,
+      "tail": "src/lang/dogfood-convert.test.ts:\n\n 4 pass\n 0 fail\n 12 expect() calls\nRan 4 tests across 2 files. [625.34s]"
     },
     "test:functions": {
       "command": "bun test functions/",
       "exitCode": 0,
-      "durationMs": 567,
-      "tail": "$ bun test functions/\n\n 26 pass\n 0 fail\n 52 expect() calls\nRan 26 tests across 5 files. [557.00ms]"
+      "durationMs": 493,
+      "tail": "$ bun test functions/\n\n 26 pass\n 0 fail\n 52 expect() calls\nRan 26 tests across 5 files. [483.00ms]"
     },
     "test:llm": {
       "command": "bun test src/batteries/models.integration.test.ts",
       "exitCode": 0,
-      "durationMs": 7650,
-      "tail": "src/batteries/models.integration.test.ts:\n\n 3 pass\n 0 fail\n 9 expect() calls\nRan 3 tests across 1 file. [7.64s]"
+      "durationMs": 7384,
+      "tail": "src/batteries/models.integration.test.ts:\n\n 3 pass\n 0 fail\n 9 expect() calls\nRan 3 tests across 1 file. [7.37s]"
     },
     "test:compat": {
       "command": "bun scripts/compat-all.ts",
       "exitCode": 0,
-      "durationMs": 39840,
+      "durationMs": 37695,
       "tail": "  ✓ superstruct    pass  ok\n  ✓ ts-pattern     pass  ok\n  ✓ zod            pass  ok\n\n  7 passed, 0 failed, 0 skipped\n$ bun scripts/compat-all.ts"
     },
     "test:compat-scan": {
       "command": "bun scripts/compat-scan.ts",
       "exitCode": 0,
-      "durationMs": 16083,
+      "durationMs": 15299,
       "tail": "  SKIP  460KB  effect/packages/effect/src/Effect.ts   (preprocess is quadratic)\n  SKIP  791KB  effect/packages/ai/openai/src/Generated.ts   (preprocess is quadratic)\n\n  ratchet holds: 0 known failures, no drift\n\n$ bun scripts/compat-scan.ts"
     }
   },
@@ -281,8 +281,8 @@
     "dist/tjs-batteries.js.map": "bc670b9c1482a781306f878ad47068700465558120fc7fc67023c784666c1832",
     "dist/tjs-browser-from-ts.js": "d174bd22b18f476fb9ba92839066cdae343c77f042c230ea696a36cf31c7a25d",
     "dist/tjs-browser-from-ts.js.map": "cdd88ae784f967784aa128ff2c119d32bdb5ad435d9bc362acf52279893acbd4",
-    "dist/tjs-browser.js": "68fb0d2b06ef8b21e1d78c4269ec3acc1cf452e52d78136f21f664db16c4c568",
-    "dist/tjs-browser.js.map": "6bfbd9b666a14e2c725d99556aa4a94d2b418a1adf38626aaadfa29ab4cfc658",
+    "dist/tjs-browser.js": "b1992ed1a09518d1792b252e4b70713e9e089fb5886b2d4671642381b5014989",
+    "dist/tjs-browser.js.map": "2467ddfe77237a295178ef3bb8c793babef9ca409b858f1aa352929d0f0eca35",
     "dist/tjs-css.js": "94f068829c48c4091651b1961eefea8eecdde9bf20945c74be38bc11437fdb51",
     "dist/tjs-css.js.map": "988a1e67f34b856aa733404f7500ecd43137fafb3a9ab5d9047d66ae95fc6e2a",
     "dist/tjs-eval.js": "642f89c779d17822ee111f1ab44e7bbca64040393e09d717928c45c55ebdafaa",
