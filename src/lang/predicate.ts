@@ -24,7 +24,7 @@ import * as acorn from 'acorn'
 import * as walk from 'acorn-walk'
 // Regex literals are compiled by the VM's own linear engine — at verification, so the verifier
 // refuses exactly what the engine refuses, and at compilation, where they RUN on it.
-import { RegexCompiler, RegexError, type GuestRegex } from '../vm/regex'
+import { RegexCompiler, RegexError, type GuestRegex } from './regex'
 import { hostRegex, PREDICATE_FUEL_PER_REGEX_STEP } from './predicate-regex'
 // Eight string built-ins are not linear in their input, or can build far more than they are
 // given, so their calls are lowered onto a bounded form (0.14.7 review, M2).

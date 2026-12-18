@@ -49,7 +49,6 @@ import { existsSync } from 'fs'
 import { join } from 'path'
 import { transpile } from '../lang/index'
 import { AgentVM } from './vm'
-import { REGEX_FUEL_PER_STEP } from './regex'
 import * as sm from './string-methods'
 
 const CAP = sm.UNICODE_TEXT_MAX
@@ -426,7 +425,7 @@ describe('the charge, counted', () => {
 const CEILING_US = 100
 /** Nanoseconds one charged unit may take at that pace. */
 const NS_PER_UNIT =
-  CEILING_US * 1000 * sm.SCAN_STEPS_PER_CHAR * REGEX_FUEL_PER_STEP
+  CEILING_US * 1000 * sm.SCAN_STEPS_PER_CHAR * sm.FUEL_PER_METER_STEP
 
 /**
  * The sweep, as source text, so the SAME code runs here and in a real `node`.
@@ -746,7 +745,7 @@ const CASES: Record<string, [string, string, string, number]> = {
 const RUN = { fuel: 1e9, maxHeapBytes: 512 * 1024 * 1024, timeoutMs: 120_000 }
 const [K1, K2] = [20, 220]
 /** Fuel per charged unit: a unit is `SCAN_STEPS_PER_CHAR` steps of the regex meter. */
-const FUEL_PER_UNIT = sm.SCAN_STEPS_PER_CHAR * REGEX_FUEL_PER_STEP
+const FUEL_PER_UNIT = sm.SCAN_STEPS_PER_CHAR * sm.FUEL_PER_METER_STEP
 
 function judge(name: string, units: number, r1: any, r2: any) {
   expect([name, r1.error, r2.error]).toEqual([name, undefined, undefined])

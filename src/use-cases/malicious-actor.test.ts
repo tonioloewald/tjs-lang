@@ -206,94 +206,70 @@ describe('Use Case: Malicious Actor', () => {
     expect(customFetch).toHaveBeenCalled()
   })
 
-  it("runs ReDoS patterns in LINEAR time, on the VM's own regex engine", async () => {
+  it('has no regular expressions to attack: a ReDoS pattern is refused, never run', async () => {
     // These used to be REFUSED by a screen (and shapes the screen missed ran for seconds to
-    // hours on the host's backtracking engine — docs/reviews/0.14.0-rc.2-rereview-7.md B8).
-    // Guest regexes now run on a Pike VM: linear in input × pattern, whatever the pattern, so
-    // they are not refused — they answer, correctly, and fast.
+    // hours on the host's backtracking engine: docs/reviews/0.14.0-rc.2-rereview-7.md B8),
+    // then ran in linear time on the VM's own engine (0.14.0), which 0.14.7 found priced at a
+    // fifth of its work. Since 0.15 the VM has no regex engine at all. A step that asks for
+    // one (hand-built: the builder has no such method and the transpiler refuses the source)
+    // is told why, at once, whatever the pattern.
     const VM = new AgentVM({}, { coreAtoms: 'all' })
-    const input = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaa!'
-    const cases: Array<[string, boolean]> = [
-      ['(a+)+b', false], // nested quantifiers
-      ['(.*)+', true],
-      ['(.+)+', true],
-      ['([a-z]+)+', true],
-      ['(a+){2,}', true],
-      ['((a+))+$', false], // star-height 2 through a nested group
-      ['(([a-z]+))*', true],
-      ['(a|a)+', true], // alternation overlap
-      ['a*a*a*c', false], // polynomial — the screen never caught this class
-    ]
-    for (const [pattern, expected] of cases) {
+    const input = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaa!'.repeat(100)
+    for (const pattern of [
+      '(a+)+b', // nested quantifiers
+      '((a+))+$', // star-height 2 through a nested group
+      '(a|a)+', // alternation overlap
+      'a*a*a*c', // polynomial: the screen never caught this class
+      '^[a-z]+$', // and an ordinary one: there is no "safe" regex either
+    ]) {
       const t = performance.now()
       const result = await VM.run(
-        Agent.take(s.object({ input: s.string }))
-          .regexMatch({ pattern, value: 'args.input' })
-          .as('matched')
-          .return(s.object({ matched: s.boolean }))
-          .toJSON(),
-        { input: input.repeat(100) } // 2900 characters: hours, for a backtracking engine
+        {
+          op: 'seq',
+          steps: [
+            { op: 'regexMatch', pattern, value: input, result: 'matched' },
+            { op: 'return', schema: { type: 'object' } },
+          ],
+        } as any,
+        {},
+        { fuel: 1000 }
       )
       expect({ pattern, error: result.error?.message }).toEqual({
         pattern,
-        error: undefined,
+        error:
+          'Unknown Atom: regexMatch (Regular expressions left the VM in 0.15: this AST was compiled before that, and this VM has no regex engine)',
       })
-      expect({ pattern, matched: result.result.matched }).toEqual({
-        pattern,
-        matched: expected,
-      })
-      expect(performance.now() - t).toBeLessThan(500)
+      expect(performance.now() - t).toBeLessThan(100)
     }
+    expect((Agent.take(s.object({})) as any).regexMatch).toBeUndefined()
   })
 
-  it('bounds a regex by its compiled size, and charges its input as fuel', async () => {
+  it('searches text for text, in time its fuel pays for', async () => {
+    // what an agent has instead: the search argument is text, found by a linear scan
     const VM = new AgentVM({}, { coreAtoms: 'all' })
-    const run = (pattern: string, input: string, fuel = 1000) =>
+    const run = (sep: string, input: string, fuel = 1000) =>
       VM.run(
         Agent.take(s.object({ input: s.string }))
-          .regexMatch({ pattern, value: 'args.input' })
-          .as('m')
-          .return(s.object({ m: s.boolean }))
+          .split({ str: 'args.input', sep })
+          .as('pieces')
+          .len({ list: 'pieces' })
+          .as('n')
+          .return(s.object({ n: s.number }))
           .toJSON(),
         { input },
         { fuel }
       )
-    // a pattern whose program would be too large is refused before it runs
-    expect((await run('(a{1000}){30}', 'x')).error?.message).toMatch(
-      /too large/
-    )
-    // a long input is not capped — it is CHARGED: plenty of fuel completes it…
-    expect((await run('^a+$', 'a'.repeat(100_001), 100_000)).result).toEqual({
-      m: true,
+    // a pattern's metacharacters are just characters
+    expect((await run('(a+)+b', 'x(a+)+by')).result).toEqual({ n: 2 })
+    expect((await run('a*a*a*c', 'aaaa')).result).toEqual({ n: 1 })
+    // a long input is not capped: it is CHARGED. Plenty of fuel completes it…
+    expect((await run('ab', 'a'.repeat(100_001), 100_000)).result).toEqual({
+      n: 1,
     })
     // …and a small budget stops it
-    expect((await run('^a+$', 'a'.repeat(100_001), 1)).error?.message).toMatch(
+    expect((await run('ab', 'a'.repeat(100_001), 1)).error?.message).toMatch(
       /Out of Fuel/
     )
-  })
-
-  it('should allow safe regex patterns', async () => {
-    const VM = new AgentVM({}, { coreAtoms: 'all' })
-
-    // Safe patterns that should work
-    const safePatterns = [
-      '^[a-z]+$', // Simple character class
-      '\\d{3}-\\d{4}', // Phone number pattern
-      '^hello.*world$', // Simple wildcards
-      '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+', // Email-like (simplified)
-    ]
-
-    for (const pattern of safePatterns) {
-      const agent = Agent.take(s.object({ input: s.string }))
-        .regexMatch({ pattern, value: 'args.input' })
-        .as('matched')
-        .return(s.object({ matched: s.boolean }))
-
-      const result = await VM.run(agent.toJSON(), { input: 'hello world' })
-
-      expect(result.error).toBeUndefined()
-      expect(typeof result.result.matched).toBe('boolean')
-    }
   })
 
   // Scope variables can't be named a forbidden property — assigning to a

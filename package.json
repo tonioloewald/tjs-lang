@@ -446,7 +446,7 @@
     "   qs ^6.17.0          GHSA-6pq8-jhm2-2vcw (<=6.16.0, moderate: stringify DoS); was ^6.16.0.",
     "   re2js ^2.8.7        GHSA-gg6h-894w-4m9c (>=2.2.0 <2.8.7, high: quadratic-time",
     "                       lookbehind). firebase > @firebase/firestore > re2js (the client SDK);",
-    "                       NOT the VM's guest-regex engine, which is our own src/vm/regex.ts.",
+    "                       NOT our own regex engine (src/lang/regex.ts, for predicates).",
     "                       Inside firestore's ^2.8.3, so this only holds the floor.",
     "",
     "   cross-spawn ^8.0.0  GHSA-ghv9-86vm-4v8m (critical, 7.0.0-7.0.6: command injection on",

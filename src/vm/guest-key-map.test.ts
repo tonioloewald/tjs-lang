@@ -236,11 +236,16 @@ describe('under Node, against dist/, fuel tracks time at every long-key site', (
   const x = s.intersection(a)
   const y = s.diff(a)`
     ),
-    'replace with $<name> references to no group': program(
+    // Until 0.15 this row was a regex's `$<name>` references, which were looked up in a Map
+    // of group names (and so a long-key site). A string pattern has no groups: the VM's
+    // template reads `$<…>` as text and keys nothing. The row stays, on the same template,
+    // so that a name Map coming back here would show; the predicates' parser, which does
+    // key names, has its own row (`src/lang/regex-string-methods.test.ts`).
+    'replace with a template of long $<name> texts': program(
       1500,
       `const names = a.map((s) => '$<' + s + '>')
   const repl = names.join('')
-  const out = 'x'.replace(/(?<g>x)/, repl)`
+  const out = 'x'.replace('x', repl)`
     ),
     'returned through the result door': program(1500, `const r = a`).replace(
       'return { n: a.length }',

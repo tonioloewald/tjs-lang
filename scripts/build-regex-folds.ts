@@ -1,5 +1,5 @@
 /**
- * Generates `src/vm/regex-folds.ts`: the case-insensitive equivalence classes the VM regex engine
+ * Generates `src/lang/regex-folds.ts`: the case-insensitive equivalence classes the VM regex engine
  * uses for the `i` flag, with and without `u`.
  *
  * JavaScript's Canonicalize is not "compare upper and lower case": without `u` it is the
@@ -10,12 +10,12 @@
  * one-character literal pattern built here, so it cannot backtrack.
  *
  * `render()` is pure; the write happens only when this file is run directly. The committed
- * table is checked against a fresh `render()` by `src/vm/regex-folds.test.ts`, so a host whose
+ * table is checked against a fresh `render()` by `src/lang/regex-folds.test.ts`, so a host whose
  * Unicode data moved fails a test rather than matching differently in silence.
  */
 import { writeFileSync } from 'fs'
 import { join } from 'path'
-export { decodeFolds } from '../src/vm/regex'
+export { decodeFolds } from '../src/lang/regex'
 
 const escape = (s: string) => s.replace(/[\\^$.*+?()[\]{}|/-]/g, '\\$&')
 
@@ -105,7 +105,7 @@ export const FOLDS_IU =
 }
 
 if (import.meta.main) {
-  const out = join(import.meta.dir, '..', 'src', 'vm', 'regex-folds.ts')
+  const out = join(import.meta.dir, '..', 'src', 'lang', 'regex-folds.ts')
   writeFileSync(out, render())
   console.log(`wrote ${out}`)
 }

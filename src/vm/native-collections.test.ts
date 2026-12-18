@@ -10,10 +10,14 @@
  * `new Map`/`new Set` in every shipped file of src/vm and src/batteries (readdir), parsed. An entry
  * covers a COUNT of sites, and a stale entry fails.
  *
+ * The regex engine is scanned too, where it has lived since 0.15 (four named files of
+ * `src/lang`: `ENGINE_FILES`). It left the VM, and what it runs on did not change kind: a
+ * predicate's input is a string its author does not control.
  *
  * What it cannot see: a constructor reached through an alias (`const M = Map; new M()`), a
  * collection built by a library or a builtin (`Map.groupBy`, `Object.groupBy`), and code outside
- * src/vm and src/batteries. A hand check at re-review 8 found none of these holding guest strings.
+ * those directories and files. A hand check at re-review 8 found none of these holding guest
+ * strings.
  */
 import { describe, it, expect } from 'bun:test'
 import ts from 'typescript'
@@ -22,17 +26,32 @@ import { join } from 'path'
 
 const ROOT = join(import.meta.dir, '..', '..')
 const SHIPPED_DIRS = ['src/vm', 'src/batteries']
-const FILES = SHIPPED_DIRS.flatMap((dir) =>
-  (readdirSync(join(ROOT, dir), { recursive: true }) as string[])
-    .filter(
-      (f) =>
-        f.endsWith('.ts') &&
-        !f.endsWith('.d.ts') &&
-        !/\.(test|probe|bench)\.ts$/.test(f) &&
-        !f.includes('ast-fixtures')
-    )
-    .map((f) => `${dir}/${f}`)
-)
+/**
+ * The regex engine and the door to it, where they have lived since 0.15. Four NAMED files of
+ * `src/lang`, not the directory: the rest of it is the compiler, which reads source its author
+ * wrote. These four run on a predicate's INPUT, which is hostile by this project's own
+ * guardrail (`redos-lint.test.ts`), as a guest's value is.
+ */
+const ENGINE_FILES = [
+  'src/lang/regex.ts',
+  'src/lang/regex-folds.ts',
+  'src/lang/regex-string-methods.ts',
+  'src/lang/predicate-regex.ts',
+]
+const FILES = [
+  ...SHIPPED_DIRS.flatMap((dir) =>
+    (readdirSync(join(ROOT, dir), { recursive: true }) as string[])
+      .filter(
+        (f) =>
+          f.endsWith('.ts') &&
+          !f.endsWith('.d.ts') &&
+          !/\.(test|probe|bench)\.ts$/.test(f) &&
+          !f.includes('ast-fixtures')
+      )
+      .map((f) => `${dir}/${f}`)
+  ),
+  ...ENGINE_FILES,
+]
 
 const OBJECTS = 'keyed by objects (identity), never strings'
 const HOST = 'a fixed set of names the VM or the host wrote, not a guest'
@@ -80,31 +99,6 @@ const ALLOWED: Record<string, { n: number; why: string }> = {
     why: 'template placeholder names: capped at V8 hashing length (admitName)',
   },
   'src/vm/runtime.ts › heights › Map': { n: 1, why: OBJECTS },
-  'src/vm/regex.ts › foldsOf › Map': {
-    n: 1,
-    why: 'keyed by code points (numbers), from the generated fold table',
-  },
-  'src/vm/regex.ts › st › Map': {
-    n: 1,
-    why: "group names, at most GROUP_NAME_MAX (257) characters (one bounded look-ahead): never past V8's hashing length",
-  },
-  'src/vm/regex.ts › U_IDENTITY_ESCAPES › Set': {
-    n: 1,
-    why: 'single characters, constant',
-  },
-  'src/vm/regex.ts › compileRegex › Set': {
-    n: 1,
-    why: 'the flag characters, checked against /^[gimsuy]*$/ first',
-  },
-  'src/vm/regex.ts › cs › Map': { n: 2, why: OBJECTS },
-  'src/vm/regex.ts › cache › Map': {
-    n: 1,
-    why: "RegexCompiler (the transpiler and the predicate verifier, outside the VM's boundary), keyed by pattern sources its compile budget bounds",
-  },
-  'src/vm/string-methods.ts › t › Map': {
-    n: 2,
-    why: 'group numbers, and `$<name>` references of at most GROUP_NAME_MAX characters (a longer one names no group and is never keyed)',
-  },
   'src/vm/guest-methods.ts › GUEST_METHODS › Set': { n: 1, why: HOST },
   'src/vm/runtime.ts › sizes › Map': { n: 1, why: OBJECTS },
   'src/vm/runtime.ts › strings › Map': {
@@ -179,6 +173,34 @@ const ALLOWED: Record<string, { n: number; why: string }> = {
   'src/vm/vm.ts › ctx › Set': { n: 1, why: NAMES },
   'src/vm/vm.ts › ctx › Map': { n: 1, why: NAMES },
   'src/vm/deep-freeze.ts › seen › Set': { n: 1, why: OBJECTS },
+  // --- the regex engine, in src/lang since 0.15 (ENGINE_FILES). What it is handed is a
+  // predicate's INPUT, hostile as a guest's string is; its PATTERN is the predicate's own
+  // source, which is trusted.
+  'src/lang/regex.ts › foldsOf › Map': {
+    n: 1,
+    why: 'keyed by code points (numbers), from the generated fold table',
+  },
+  'src/lang/regex.ts › st › Map': {
+    n: 1,
+    why: "a pattern's group names, at most GROUP_NAME_MAX (257) characters (one bounded look-ahead): never past V8's hashing length, and the pattern's, never the input's",
+  },
+  'src/lang/regex.ts › U_IDENTITY_ESCAPES › Set': {
+    n: 1,
+    why: 'single characters, constant',
+  },
+  'src/lang/regex.ts › compileRegex › Set': {
+    n: 1,
+    why: 'the flag characters, checked against /^[gimsuy]*$/ first',
+  },
+  'src/lang/regex.ts › cs › Map': { n: 2, why: OBJECTS },
+  'src/lang/regex.ts › cache › Map': {
+    n: 1,
+    why: "RegexCompiler (the predicate verifier and compiler): keyed by the regex literals of the predicate's own SOURCE, which is trusted and bounded by its compile budget; never by a predicate's input",
+  },
+  'src/lang/regex-string-methods.ts › t › Map': {
+    n: 2,
+    why: "group numbers, and the `$<name>` references of a replacement template, which CAN be a predicate's input: only names of at most GROUP_NAME_MAX characters are keyed (a longer one names no group), and regex-string-methods.test.ts times 1,500 long ones in node, with the mutant that keys them all",
+  },
 }
 
 function enclosingName(node: ts.Node): string {
@@ -227,6 +249,12 @@ describe('no native collection is keyed by a long guest string', () => {
     expect(FILES).toContain('src/vm/guest-key-map.ts')
     expect(FILES).toContain('src/batteries/store.ts')
     expect(Object.keys(found).length).toBeGreaterThan(20)
+  })
+  it('and it reads the regex engine where it lives now (apparatus)', () => {
+    for (const file of ENGINE_FILES) expect(FILES).toContain(file)
+    // the two the engine really has, by name: the compiler's cache and the template's shape
+    expect(found['src/lang/regex.ts › cache › Map']).toBe(1)
+    expect(found['src/lang/regex-string-methods.ts › t › Map']).toBe(2)
   })
   it('every site is listed, at its count', () => {
     const unlisted = Object.entries(found)

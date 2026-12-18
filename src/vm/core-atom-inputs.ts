@@ -58,7 +58,6 @@ export const CORE_ATOM_INPUTS: Readonly<Record<string, AtomInputs>> = {
     keys: ['items', 'as', 'accumulator', 'initial', 'steps'],
     required: ['items', 'as', 'accumulator', 'initial', 'steps'],
   },
-  regexMatch: { keys: ['pattern', 'value'], required: ['pattern', 'value'] },
   releaseProcedure: { keys: ['token'], required: ['token'] },
   runCode: { keys: ['code', 'args'], required: ['code'] },
   scope: { keys: ['steps'], required: ['steps'] },

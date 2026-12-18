@@ -1,8 +1,13 @@
 /**
- * The VM's own regular-expression engine: a Pike VM, linear in input × pattern, every unit of
- * whose work is metered.
+ * Our own regular-expression engine: a Pike VM, linear in input × pattern, every unit of whose
+ * work is metered. It runs the regex literals of a compiled predicate (`compilePredicate`,
+ * through `predicate-regex.ts`) and checks the ones the predicate verifier is shown.
  *
- * Guest regexes never run on the host's engine. JavaScript's RegExp backtracks, and backtracking
+ * Until 0.15 it lived in the AJS VM (`src/vm/regex.ts`) and ran a guest's regexes too. Regular
+ * expressions left the VM (an agent searches with string methods and the pattern atoms), so
+ * the engine moved here, beside its one remaining caller, and the VM bundle no longer holds it.
+ *
+ * A regex given to it never runs on the host's engine. JavaScript's RegExp backtracks, and backtracking
  * is opaque to the fuel counter: a synchronous `match` cannot be interrupted, and patterns like
  * `/(a+)+$/` (exponential) or `/a*a*c/` (polynomial) run for seconds to hours on short inputs. A
  * screen can only refuse the shapes it recognises — the rc.2 reviews found both kinds past it
@@ -51,23 +56,21 @@ export const MAX_REGEX_SLOTS = 512
 /** Closure states (see `stateBase`) a program may have: Σ over instructions of 2^(optional
  * quantifiers enclosing it). Bounds the dedup table and the closure's work at one position. */
 export const MAX_REGEX_STATES = 200_000
-/** Fuel per STEP of a run's meter. A step pays for 2 ns at the pace fuel is held to (100 µs a
- * unit). The engine's own work is charged several steps a unit: see below. */
-export const REGEX_FUEL_PER_STEP = 0.00002
-
 /**
- * Steps of the meter charged for one unit of the engine's WORK (an instruction visited, a class
- * probe, eight capture slots copied; for the compiler, an instruction emitted or a quantifier
- * iteration).
+ * Steps of the caller's meter charged for one unit of the engine's WORK (an instruction
+ * visited, a class probe, eight capture slots copied; for the compiler, an instruction emitted
+ * or a quantifier iteration). A STEP is what a meter is held to 2 ns for: a predicate pays
+ * `PREDICATE_FUEL_PER_REGEX_STEP` of its fuel for one (`predicate-regex.ts`), and the VM's own
+ * step meter is the same unit (`FUEL_PER_METER_STEP`, `src/vm/string-methods.ts`).
  *
  * Until 0.14.7 a unit of work was charged as one step, 2 ns, and a unit takes more than that:
  * matching, 4 to 10 ns once warm on Bun 1.4 and Node 22 (a search for one letter in 16,000
  * characters ran at 250 µs per fuel on Bun and 400 on Node, against a ceiling of 100); compiling,
  * 6 to 40 ns (measured 2026-12-13; found by `hostile-pace.test.ts`, which calls everything a
  * guest can call and compares time with fuel). Nothing was superlinear: the price was low, on
- * every regex over a long string. These weights are applied where the VM hands its meter to
+ * every regex over a long string. These weights are applied where a caller hands its meter to
  * the engine (`matchCharge`, `compileCharge`), never inside it: the engine's own caps and the
- * transpiler's compile budget count WORK.
+ * verifier's compile budget count WORK.
  */
 export const REGEX_MATCH_STEPS_PER_WORK = 10
 export const REGEX_COMPILE_STEPS_PER_WORK = 20
@@ -77,7 +80,12 @@ export const REGEX_COMPILE_STEPS_PER_WORK = 20
  * position), on top of the work it counts. A call sets up its thread lists and builds a match
  * result, about 300 ns whatever the pattern, and the engine's count does not see it: splitting
  * 4,000 characters at every one is 4,000 calls of a few units each, and ran at 70 µs per fuel
- * alone and over 100 inside a long test run (0.14.7). 150 steps pay for 300 ns.
+ * alone and over 100 inside a long test run in the VM (0.14.7). 150 steps pay for 300 ns.
+ *
+ * A caller charges it by giving its meters a `call` (`regex-string-methods.ts`). The VM did,
+ * until regex left it in 0.15. A predicate does not: at its rate (200 ns a unit of its fuel)
+ * what the work weights charge leaves room for the call, which `regex-pace.test.ts` measures
+ * on the two shapes that make a call a character.
  */
 export const REGEX_STEPS_PER_CALL = 150
 
@@ -1025,9 +1033,8 @@ export function compileRegex(
       bytes: cs.bytes,
     } satisfies Compiled,
   })
-  // DATA: no function lives on a guest regex; `re.toString()` is the VM's intrinsic
-  // (REGEX_METHODS in runtime.ts), so the value is plain data: JSON and the membrane copy it as
-  // what it is
+  // DATA: no function lives on a compiled regex, so the value is plain and frozen. What a
+  // predicate holds is `predicate-regex.ts`'s RegExp-protocol object around it
   return Object.freeze(re) as GuestRegex
 }
 
@@ -1040,8 +1047,9 @@ export const REGEX_COMPILE_WORK_FLOOR = 250_000
 
 /**
  * Compiles the regex literals of ONE source against a budget proportional to its length, and
- * compiles each distinct literal once. Used where regexes are compiled before any run has a fuel
- * budget: the AJS transpiler (validating literals) and the predicate verifier and compiler.
+ * compiles each distinct literal once. Used where regexes are compiled before any call has a
+ * fuel budget: the predicate verifier and compiler. (The AJS transpiler used it too, to validate
+ * literals, until AJS lost regex in 0.15.)
  */
 export class RegexCompiler {
   private used = 0

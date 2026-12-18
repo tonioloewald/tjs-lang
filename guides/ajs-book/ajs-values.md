@@ -532,22 +532,18 @@ random source, so the same run gives the same answer every time; see
 In logic you want to check or replay, you often do not need them at all: use fixed dates like the
 ones above, and when the answer depends on the time, take "now" as an argument from the caller.
 
-### Regular expressions
+### Searching text
 
-A regex literal is a value: you can write it inline or keep it in a variable
-(`const dash = /-/`). It works as a search pattern in `replace`, `replaceAll`, `split`, `match`
-and `search`, with the flags `g`, `i`, `m`, `s`, `u` and `y`:
+AJS has no regular expressions: a regex literal is refused when the agent is transpiled, and so
+are `match`, `matchAll` and `search`. The search methods take text, and look for it as written:
 
-- `'a-b c'.split(/[- ]/)` gives `['a', 'b', 'c']`.
-- `'aba'.replace(/a/g, 'x')` gives `'xbx'`.
+- `'a-b c'.replaceAll('-', ' ').split(' ')` gives `['a', 'b', 'c']`.
+- `'aba'.replaceAll('a', 'x')` gives `'xbx'`.
+- `'order 42'.includes('42')` is `true`, and `'order 42'.indexOf('42')` is `6`.
 
-A regex has no methods of its own: `re.test(text)` is refused when the line runs. Write
-`text.search(re) != -1` instead. The VM's regex engine supports no backreferences and no
-lookaround; a pattern using them is refused at transpile time. The details are under
-[Regular expressions](/DOCS-AJS/#regular-expressions).
-
-Use regex today where a plain string method will not do. It is deprecated in AJS in favour of
-[Pattern](/pattern/), which will replace it but is not in the VM yet.
+For a shape and not a fixed text (digits, a quoted string), a host can add the pattern atoms,
+where a pattern is data built by name. The details are under
+[Searching text](/DOCS-AJS/#searching-text).
 
 ### Schema
 
@@ -576,7 +572,7 @@ The constructs from this chapter that AJS refuses, and the one that silently dif
 | `String(n)`, `Number(s)`                        | `` `${n}` ``, `parseFloat(s)`                               |
 | `new Set(xs)`, `new Date(s)`                    | `Set(xs)`, `Date(s)`                                        |
 | `tags.delete(x)`, `tags.difference(ys)`, `tags.push(x)` on a set | `tags.remove(x)`, `tags.diff(ys)`, `tags.add(x)` |
-| `re.test(text)`                                 | `text.search(re) != -1`                                     |
+| `/abc/.test(text)`, `text.match(/abc/)`          | `text.includes('abc')` (text, not a pattern)                |
 | `[1, 2] == [1, 2]` to compare contents          | compare fields, or `JSON.stringify` both sides              |
 
 The full list for the language is the [What's Forbidden](/DOCS-AJS/#whats-forbidden) table, and

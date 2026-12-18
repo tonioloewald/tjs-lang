@@ -73,10 +73,6 @@ const ALLOWED: Record<string, { n: number; why: string }> = {
     n: 1,
     why: 'every occurrence was charged by stringFormBound and allocate() before the string is built',
   },
-  'src/vm/runtime.ts › regexMatch › String() › resolvedValue': {
-    n: 1,
-    why: 'after primitiveOperand refused an object',
-  },
   'src/vm/runtime.ts › fetch › String() › method': {
     n: 1,
     why: "validated a string by the IO atom's input schema before the body runs",
@@ -132,10 +128,6 @@ const ALLOWED: Record<string, { n: number; why: string }> = {
   'src/vm/vm.ts › chooseCoreAtoms › String() › op': {
     n: 1,
     why: "the HOST's coreAtoms option, at construction",
-  },
-  'src/vm/string-methods.ts › piece › String() › repl(...args)': {
-    n: 1,
-    why: 'repl is a HOST function (the predicate-regex adapter); a guest cannot hold a function',
   },
   'src/vm/ast-version.ts › describeRaw › String() › raw': {
     n: 1,

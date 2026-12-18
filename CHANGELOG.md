@@ -91,6 +91,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and hand the VM an AST. If the source is not yours, transpile it somewhere you can afford to
   lose, or cap it: `transpile(source, { maxSourceBytes })`.
 
+- **AJS has no regular expressions.** A regex literal, the `regexMatch` atom and the three
+  string methods that read their argument as a pattern (`match`, `matchAll`, `search`) are
+  refused when an agent is transpiled, with what to write instead. `replace`, `replaceAll` and
+  `split` stay and take text:
+
+  | 0.14 | 0.15 |
+  | --- | --- |
+  | `s.replace(/-/g, ' ')` | `s.replaceAll('-', ' ')` |
+  | `s.split(/,\s*/)` | `s.split(',')`, then `trim()` each piece |
+  | `s.search(/abc/) != -1` | `s.includes('abc')` |
+  | `regexMatch({ pattern: 'abc', value: s })` | `s.includes('abc')` |
+  | `s.match(/\d+/g)` | `patternFindAll({ pattern: pattern.digits(), text: s })` |
+
+  The last line needs the pattern atoms, which a host opts in to (`tjs-lang/pattern`, under
+  Added below). **A string given to `replace`, `replaceAll` or `split` was always text and
+  still is; a string given to `match` or `search` was compiled as a pattern, as JavaScript
+  does, and that is what is gone.** Three things to check on a host:
+
+  - **Stored ASTs.** An AST compiled by 0.14 that holds a regex literal, a `regexMatch` step or
+    a call of `match`/`search` is refused when the run reaches it: `Regular expressions left
+    the VM in 0.15: this AST was compiled before that, and this VM has no regex engine`
+    (for the atom, `Unknown Atom: regexMatch (…)`). Compile the source again; the transpiler
+    shows each place. ASTs with no regex run as before.
+  - **The builder.** `Agent.take(…).regexMatch(…)` no longer exists (the builder's methods are
+    the atoms).
+  - **If you need real regex,** write an atom of your own that runs it, and name it what you
+    like: a VM whose host registers a `regexMatch` atom runs that one, and the transpiler
+    accepts the call when given the VM's atoms. Run the match where you can stop it (a worker):
+    a synchronous regex on the VM's thread is not interrupted by the run's timeout.
+    `docs/pattern.md`, "For hosts".
+
 - **What you will see if you miss one.** At run time: `Unknown Atom: httpFetch (a core atom this
   VM was built without: name it in coreAtoms)`. When the transpiler has the VM's atoms
   (`createAgent`, or `transpile(source, { atoms: vm.atoms })`), the call is refused when the
@@ -144,8 +175,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed (BREAKING)
 
-- **`new AgentVM()` has the pure core, not every core atom** (#5018). 21 of the 54 core atoms
-  reach a capability or have an effect outside the run (`EFFECTFUL_CORE_OPS`: fetch, store,
+- **`new AgentVM()` has the pure core, not every core atom** (#5018). 21 of the core atoms (53
+  now; 54 before `regexMatch` left, below) reach a capability or have an effect outside the run (`EFFECTFUL_CORE_OPS`: fetch, store,
   LLM, sub-agents, procedures, code, `random`, `uuid`, console, `cache`, `memoize`,
   `xmlParse`). They are now on a VM only when its host names them. About a third of what the
   0.14.5 security review found was in atoms like these, and a host that had not asked for them
@@ -157,12 +188,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The capability is the whole grant. They also take `coreAtoms`, which when passed is the whole
   list, as it is for `AgentVM`.
 
+- **Regular expressions leave the VM** (the owner's decision, 2026-12-09). Regex was deprecated
+  in 0.14: its cost is hard to bound and its mistakes are quiet. 0.14.0 moved guest regexes off
+  the host's backtracking engine onto a linear one of our own, three review rounds went into
+  charging that engine for all of its work, and 0.14.7 found its unit of work still priced at
+  a fifth of what it takes, in every 0.14 release. So the class is closed by removing it:
+  - the transpiler refuses a regex literal, `regexMatch`, and `match`/`matchAll`/`search`, each
+    with the same message (what to write for a fixed piece of text, and the pattern atoms);
+  - the VM has no regex engine: no `regex` node, no `regexMatch` atom (53 core atoms, 32 of
+    them pure), no argument position that takes a pattern. An AST that still holds one is
+    refused with the reason. The AST FORMAT is otherwise unchanged (the golden fixtures never
+    held a regex, and are as they were);
+  - a guest schema's `pattern` and an atom schema's are refused as before; the messages now
+    point at string methods and the pattern atoms;
+  - the linear engine itself is not gone: it runs the regex literals of a compiled predicate
+    (`compilePredicate`), whose source is the host's own, and lives in `src/lang`. Nothing in
+    the VM imports it, which a test holds by parsing. The VM bundle is 29 KB smaller for it
+    (184 KB to 155 KB; 59 KB to 52 KB gzipped).
+  Predicates are unchanged: same engine, same fuel.
 - **A schema keyword the VM does not check is refused when the atom is defined.** A
   constraint written with `allOf`, `not`, `$ref`, `$predicate` and the like was declared and
   never enforced.
 - **The VM takes no source** (#5020). `vm.run(source)` and the internal slot through which
   `tjs-lang/vm`, the main entry and `tjs-lang/eval` handed the VM a transpiler are gone.
-  `tjs-lang/vm` is now the same bundle as `tjs-lang/vm-ast` (58 KB gzipped; it was 119 KB),
+  `tjs-lang/vm` is now the same bundle as `tjs-lang/vm-ast` (52 KB gzipped, with regex gone too;
+  it was 119 KB),
   and neither contains a parser.
 - **The VM's public surface is an explicit list** (#5021): `src/vm/public.ts`, in place of
   `export * from './runtime'`. A test reads what each entry really exports, types included,

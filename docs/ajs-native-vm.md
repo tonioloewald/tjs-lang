@@ -85,9 +85,9 @@ end state is **one VM**, not two, unless a JS fallback is kept for strict CSP
   recur: transpiling untrusted source ran part of it, because a `test` block in the source was
   executed with `new Function` while the AST was being built (see CHANGELOG.md, 0.13.7). With no
   parser in the VM, the attack surface is the AST validator plus the interpreter.
-- **ReDoS stays gone as a category.** Since 0.14 the JS VM runs guest regexes on its own
-  linear-time engine (`src/vm/regex.ts`); the native VM keeps that property with a linear Rust
-  engine (`regex`/`regex-lite`) instead of a port.
+- **ReDoS stays gone as a category.** In 0.14 the JS VM ran guest regexes on its own
+  linear-time engine; since 0.15 it runs none (an agent searches for text, or uses the Pattern
+  battery), so the native VM has no regex engine to carry at all.
 - **JS-engine JIT bugs no longer apply to guest execution.** Today guest programs drive the host
   engine's JIT-compiled code, so a bug in V8's or JavaScriptCore's JIT is reachable from a guest,
   and nothing in the JS VM defends against it. Under the native VM, guest execution is wasm.
@@ -188,9 +188,9 @@ These are the only things the initial release must do to keep this option open. 
 
 ### 1. Do not document JS builtin behaviour as AJS behaviour
 
-[The language guide](/DOCS-AJS/) promises little about builtins, but it now documents the regex
-flavour (the VM's linear engine: no backreferences or lookaround, a fixed flag set). That is a
-conformance obligation the native VM must meet, and a linear Rust engine can. Keep the rest
+[The language guide](/DOCS-AJS/) promises little about builtins. (In 0.14 it documented a regex
+flavour, which would have been a conformance obligation; regex left AJS in 0.15, and the
+obligation with it.) Keep the rest
 unpromised: anything said about string `.length`, Date formatting or number-to-string becomes an
 obligation too.
 
@@ -256,7 +256,7 @@ clock and a seeded source replays exactly on either.
    format stabilises; it does not exist yet.
 1. **Spike:** Rust interpreter for the core atoms and expressions, no builtins, driven by the
    golden fixtures. Measure wasm size and suspend/resume ergonomics. Kill or continue.
-2. **Parity:** builtins, Date subset, regex, tosijs-schema core. Full conformance against the JS
+2. **Parity:** builtins, Date subset, tosijs-schema core (no regex: it left AJS in 0.15). Full conformance against the JS
    VM. Resolve string semantics.
 3. **Swap:** the Rust VM becomes the `Eval`/`SafeFunction` engine on the client and the VM on the
    server. The JS VM is retired from the untrusted path, or kept strictly as a CSP fallback held to
@@ -281,7 +281,7 @@ The second one fired in 0.14.0-rc.2 (see [Status](#status)). Kept for the record
   behind the same `vm.run` promise? The intent is that embedders do not change how they call the
   VM, but this is not designed yet.
 - Boundary encoding: what byte format values cross in (JSON text, or a binary encoding).
-- Regex engine: `regex-lite` (small, linear) or full `regex` (Unicode classes, larger)?
+- ~~Regex engine: `regex-lite` or full `regex`?~~ Settled by 0.15: AJS has no regex.
 - Date: which subset is actually promised?
 - String semantics: code points, UTF-8 bytes, or JS-compatible UTF-16 units?
 - How much of tosijs-schema must be in Rust for atom I/O: all of it, or a core subset with the

@@ -119,7 +119,7 @@ describe('ATOM_CAPABILITY', () => {
     const pure = Object.keys(coreAtoms).filter(
       (op) => !(EFFECTFUL_CORE_OPS as readonly string[]).includes(op)
     )
-    expect(pure.length).toBe(33)
+    expect(pure.length).toBe(32)
     for (const op of ['jsonParse', 'template', 'varSet'].filter((o) =>
       pure.includes(o)
     ))

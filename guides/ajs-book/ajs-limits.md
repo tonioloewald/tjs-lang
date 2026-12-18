@@ -76,7 +76,7 @@ What things cost:
 
 Copying arguments costs more per byte than allocating, because the copy also visits every value
 in them, and that walk is charged node by node. Other work that grows with its input is charged
-in proportion too: building a string, running a regex, validating against a schema. The full
+in proportion too: building a string, searching one, validating against a schema. The full
 list is [What a run costs](/DOCS-AJS/#what-a-run-costs), and every atom's cost is in the Fuel
 column of the [Atom Reference](/ajs-atoms/#how-to-read-the-tables).
 

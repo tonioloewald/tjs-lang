@@ -11,8 +11,9 @@
  *   3. The result is DATA: `structuredClone` keeps it unchanged (no wrapper, no host object).
  *   4. Wall time is bounded by the fuel paid (the VM's declared rate, `fuel × 10ms`).
  *
- * Programs are generated from a seeded PRNG over the guest surface — Set, Date, regex, the
- * builtins, every method name in `GUEST_METHODS`, member names that have bitten before — and
+ * Programs are generated from a seeded PRNG over the guest surface — Set, Date, the builtins,
+ * every method name in `GUEST_METHODS`, member names that have bitten before (no regex
+ * literal since 0.15: the transpiler refuses one, so it would only thin the programs) — and
  * most are refused somewhere; a refusal is a pass, as long as it is RETURNED. On failure the
  * seed and the source are printed: `FUZZ_SEED=<n> FUZZ_N=1 bun test src/vm/guest-fuzz.test.ts`
  * replays one program.
@@ -111,7 +112,6 @@ function generate(seed: number): string {
       () => `{ a: ${expr()}, b: ${expr()} }`,
       () => `Set([${Array.from({ length: r.int(4) }, expr).join(', ')}])`,
       () => `Date(${r.pick(["'2024-01-15'", "'2020-02-29T12:00:00Z'", ''])})`,
-      () => r.pick(['/a+b/g', '/[0-9]+/', '/(x)(y)?/i', '/,/']),
       () => r.pick(VALUE_IDENTS),
       () => `${expr()}.${r.pick(MEMBERS)}`,
       () => `${expr()}[${expr()}]`,

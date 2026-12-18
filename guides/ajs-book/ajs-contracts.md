@@ -366,18 +366,19 @@ To drop the extra keys rather than allow them, use `filter` (below).
 function`. Write the keyword: `{ type: 'string', minLength: 3 }`.
 
 **A guest schema is a closed dialect.** It may use only the keywords listed under
-[Schema](/DOCS-AJS/#schema) in the language guide, and `pattern` is not one of them. A schema
-library checks `pattern` with JavaScript's own regex engine, outside the VM, where a badly
-shaped pattern can take seconds or hang on a long string and none of that time is charged as
-fuel. Instead, validate the structure first, then match the field with the atom `regexMatch`
-(called with named inputs, as in [Calling Atoms](/ajs-calling-atoms/)), which runs on the VM's
-own regex engine and is metered:
+[Schema](/DOCS-AJS/#schema) in the language guide, and `pattern` is not one of them. A `pattern`
+is a regular expression, and the VM runs none: a badly shaped one can take seconds or hang on a
+long string, and that time is hard to charge as fuel. Instead, validate the structure first,
+then check the field with string methods (or, for a full shape, a pattern atom the host
+provides: [Searching text](/DOCS-AJS/#searching-text)):
 
 ```ajs:inline {"args": {"input": {"code": "AB-12"}}}
 function checkCode({ input }) {
   let ok = Schema.isValid(input, { code: '' })
   if (!ok) return { ok: false }
-  let shaped = regexMatch({ pattern: /^[A-Z]{2}-\d{2}$/, value: input.code })
+  let code = input.code
+  let shaped =
+    code.length == 5 && code.charAt(2) == '-' && code == code.toUpperCase()
   return { ok: shaped }
 }
 ```

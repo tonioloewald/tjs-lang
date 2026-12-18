@@ -7,18 +7,18 @@ An **atom** is one operation the AJS VM can perform: a loop, a variable write, a
 model call. A compiled agent is a tree of atom steps, and every step is charged fuel, checked
 against the atom's declared inputs, and run under the atom's timeout.
 
-This page lists every atom the VM can register: 54 core atoms, plus 6 battery atoms when the host
-passes `batteryAtoms`. A VM built with no options has the 33 of them that are pure; the other 21
+This page lists every atom the VM can register: 53 core atoms, plus 6 battery atoms when the host
+passes `batteryAtoms`. A VM built with no options has the 32 of them that are pure; the other 21
 reach a capability or have an effect outside the run, and a host names the ones it grants
 (`coreAtoms`, see [Embedding the AJS VM](/ajs-host/)). A host can list what its own VM has:
 
 ```javascript
 import { AgentVM, batteryAtoms } from 'tjs-lang/vm-ast'
 
-Object.keys(new AgentVM().atoms).length // 33: the pure core
-Object.keys(new AgentVM({}, { coreAtoms: ['pure', 'httpFetch'] }).atoms).length // 34
-Object.keys(new AgentVM({}, { coreAtoms: 'all' }).atoms).length // 54
-Object.keys(new AgentVM(batteryAtoms, { coreAtoms: 'all' }).atoms).length // 60
+Object.keys(new AgentVM().atoms).length // 32: the pure core
+Object.keys(new AgentVM({}, { coreAtoms: ['pure', 'httpFetch'] }).atoms).length // 33
+Object.keys(new AgentVM({}, { coreAtoms: 'all' }).atoms).length // 53
+Object.keys(new AgentVM(batteryAtoms, { coreAtoms: 'all' }).atoms).length // 59
 ```
 
 `AgentVM` and `batteryAtoms` come from `tjs-lang/vm-ast`, the VM without a parser (they are also
@@ -60,7 +60,7 @@ objects), `hash` (Utilities), `httpFetch` (Network), `if` (Flow control), `join`
 objects), `jsonParse`, `jsonStringify` (Text, JSON and XML), `keys`, `len` (Arrays and objects),
 `llmPredict` (AI: llmPredict), `llmPredictBattery`, `llmVision` (AI: battery atoms), `map` (Arrays
 and objects), `memoize` (Utilities), `merge`, `omit`, `pick`, `push` (Arrays and objects),
-`random` (Utilities), `reduce` (Arrays and objects), `regexMatch` (Text, JSON and XML),
+`random` (Utilities), `reduce` (Arrays and objects),
 `releaseProcedure` (Stored procedures), `return` (Flow control), `runCode` (Code and agents),
 `scope`, `seq` (Flow control), `split` (Arrays and objects), `storeCreateCollection` (AI: battery
 atoms), `storeGet` (Store), `storeProcedure` (Stored procedures), `storeQuery`, `storeQueryWhere`
@@ -109,7 +109,7 @@ These rules apply to every call:
   `x = atom({ … })`, or a bare `atom({ … })`, and bind `let ys = xs.filter((x) => …)` before
   using `ys`. Both mistakes are refused when the agent is transpiled: a callback method inside a
   larger expression (`xs.filter(…).length`), and an atom call inside one
-  (`return { id: uuid() }`, `if (regexMatch({ … }))`), which says
+  (`return { id: uuid() }`, `if (storeGet({ … }))`), which says
   `Atom 'uuid' cannot be called inside an expression`.
 - **There is no `await`.** Every atom call is awaited for you.
 - **`console.log`, `console.warn` and `console.error` do nothing.** They are accepted and record
@@ -127,7 +127,7 @@ and the other builtins (`Math.max(a, b)`, `JSON.parse(s)`) take positional argum
 | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Inputs**   | The input names the atom declares. `?` marks an optional one. Every core atom's input object is closed (except `return` and `varsLet`): any other name is an error.                                                                                                                      |
 | **Returns**  | The declared output. "nothing" means the atom returns no value; "message" is an OpenAI-style chat message, `{ role, content, tool_calls }`.                                                                                                              |
-| **Fuel**     | The base cost, charged before the atom runs. Work that grows with the input (copying, building strings, a regex, validating against a schema, the steps a loop runs) is charged on top. A host can change the base with `costOverrides: { op: n }`. |
+| **Fuel**     | The base cost, charged before the atom runs. Work that grows with the input (copying, building strings, a search, validating against a schema, the steps a loop runs) is charged on top. A host can change the base with `costOverrides: { op: n }`. |
 | **Timeout**  | The per-call wall-clock limit. "none" means the atom has no limit of its own; the run's overall timeout still applies. A host can change it with `timeoutOverrides: { op: ms }`.                                                                        |
 | **Effects**  | `pure`: deterministic, touches no capability, no side effects. `io`: anything else, which includes nondeterministic atoms (`random`, `uuid`) and atoms with a side effect beyond the step (`memoize`, `consoleLog`) as well as those that call a capability (`storeProcedure` calls `procedures`). An `io` atom's inputs and result cross the membrane as checked copies, and a verified predicate (a pure function the toolchain certifies) cannot call it. |
 | **Needs**    | The capability the atom calls. `store.get` means the `store` capability's `get` method; a bare name such as `llmBattery` means the atom uses that capability's methods. "—" means none.                                                                 |
@@ -265,7 +265,6 @@ keep.
 | Atom            | Inputs           | Returns | Fuel | Timeout | Effects | Needs       | From AJS            |
 | --------------- | ---------------- | ------- | ---- | ------- | ------- | ----------- | ------------------- |
 | `template`      | `tmpl, vars`     | string  | 1    | 1 s     | pure    | —           | call (v1 data atom) |
-| `regexMatch`    | `pattern, value` | boolean | 2    | 1 s     | pure    | —           | call                |
 | `jsonParse`     | `str`            | any     | 1    | 1 s     | pure    | —           | call (v1 data atom) |
 | `jsonStringify` | `value`          | string  | 1    | 1 s     | pure    | —           | call (v1 data atom) |
 | `xmlParse`      | `str`            | any     | 1    | 1 s     | io      | `xml.parse` | call                |
@@ -285,24 +284,10 @@ function greet({ name = 'Ann', tmpl = 'Hi {{name}}, welcome back, {{name}}!' }) 
 
 Returns `{ fromData: 'Hi Ann, welcome back, Ann!', literal: 'Hi Ann' }`.
 
-`regexMatch` returns `true` if `value` contains a match for `pattern`, a string or a regex
-literal. It runs on the VM's own linear-time regex engine, so no pattern can hang a run; the
-price is that backreferences (`\1`) and lookaround (`(?=…)`, `(?<=…)`) are refused with an error. The
-string methods (`replace`, `split`, `match`, `search`) take the same patterns; use them when you
-need the matched text, and `regexMatch` when you need a yes or no:
-
-```ajs
-function check({ code = 'abc123' }) {
-  let endsInDigits = regexMatch({ pattern: '\\d+$', value: code })
-  let lettersOnly = regexMatch({ pattern: /^[a-z]+$/, value: code })
-  return { endsInDigits, lettersOnly }
-}
-```
-
-Returns `{ endsInDigits: true, lettersOnly: false }`. A pattern given as a string is a JavaScript
-string first, so a backslash is doubled (`'\\d+$'`); a regex literal (`/\d+$/`) needs no
-doubling. What the engine supports is listed under
-Regular expressions in [The AJS Language](/DOCS-AJS/).
+There is no regex atom. `regexMatch` left with regular expressions in 0.15; to look for a fixed
+piece of text use a string method (`value.includes('abc')`), and for a shape use a pattern atom,
+which a host adds from [`tjs-lang/pattern`](/pattern/). See
+Searching text in [The AJS Language](/DOCS-AJS/).
 
 `jsonParse` and `jsonStringify` are v1 data atoms; write `JSON.parse(s)` and `JSON.stringify(v)`.
 

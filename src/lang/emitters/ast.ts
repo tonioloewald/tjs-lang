@@ -40,7 +40,6 @@ import type {
 import { parse as parseJS } from 'acorn'
 import { AST_VERSION, AST_VERSION_KEY } from '../../vm/ast-version'
 import { GUEST_METHODS } from '../../vm/guest-methods'
-import { RegexCompiler, RegexError } from '../../vm/regex'
 import type { BaseNode } from '../../builder'
 import type { ExprNode } from '../../runtime'
 import type {
@@ -80,7 +79,7 @@ function agentRefusal(type: TypeDescriptor): string {
       return (
         `a regex example (${type.pattern}) cannot be part of an agent's contract: ` +
         `guest schemas may not carry host regex patterns. Take a string ('') and check ` +
-        `it in the body with regexMatch.`
+        `it in the body (a string method, or a pattern atom).`
       )
     case 'bigint':
     case 'literal-union':
@@ -279,7 +278,7 @@ export function transformFunction(
           (param as any).left?.name ?? '?'
         }': a regex example cannot be part of an ` +
           `agent's input contract (guest schemas may not carry host regex patterns). Take a ` +
-          `string ('') and check it in the body with regexMatch.`,
+          `string ('') and check it in the body (a string method, or a pattern atom).`,
         getLocation(param as any),
         source,
         options.filename || '<source>'
@@ -379,7 +378,6 @@ export function transformFunction(
     helperSteps: helpers ? new Map() : undefined,
     helperReturnTypes,
     helperTransforming: helpers ? new Set() : undefined,
-    regexCompiler: new RegexCompiler(source.length),
     builderCalls: { n: 0 },
   }
 
@@ -665,24 +663,27 @@ function remedyFor(type: string): string {
  * lookahead, a count over the cap — is a TranspileError at its source location rather than a
  * failure deep inside a run.
  */
+/**
+ * What an agent writes where it would have written a regular expression. Regex left AJS in
+ * 0.15: its cost is hard to bound and its mistakes are quiet. Said wherever a regex turns up.
+ */
+export const REGEX_GONE =
+  'Regular expressions are not part of AJS (since 0.15). For a fixed piece of text, use the ' +
+  "string methods: text.includes('abc'), text.indexOf('abc'), text.startsWith('a'), " +
+  "text.endsWith('c'), text.split(','), text.replaceAll('a', 'b'). " +
+  'To search with a pattern, build one and call a pattern atom: ' +
+  'const digits = pattern.digits(); let found = patternFindAll({ pattern: digits, text }). ' +
+  "The host registers the pattern atoms from 'tjs-lang/pattern'."
+
+/** A regex literal is refused, with what to write instead; any other literal is not one. */
 function regexNode(lit: Literal, ctx: TransformContext): any {
-  const rx = (lit as any).regex as
-    | { pattern: string; flags: string }
-    | undefined
-  if (!rx) return undefined
-  try {
-    // every literal in this source shares one budget, proportional to the source (M2)
-    ctx.regexCompiler.compile(rx.pattern, rx.flags)
-  } catch (e: any) {
-    if (!(e instanceof RegexError)) throw e
-    throw new TranspileError(
-      e.message,
-      getLocation(lit),
-      ctx.source,
-      ctx.filename
-    )
-  }
-  return { $expr: 'regex', pattern: rx.pattern, flags: rx.flags }
+  if (!(lit as any).regex) return undefined
+  throw new TranspileError(
+    REGEX_GONE,
+    getLocation(lit),
+    ctx.source,
+    ctx.filename
+  )
 }
 
 /**
@@ -1744,7 +1745,8 @@ function isBuiltinMemberAccess(expr: MemberExpression): boolean {
 
 // Error messages for unsupported builtins
 const UNSUPPORTED_BUILTIN_MESSAGES: Record<string, string> = {
-  RegExp: 'RegExp is not available. Use string methods or the regexMatch atom.',
+  RegExp:
+    'RegExp is not available. Use string methods, or a pattern atom (patternFindAll, …).',
   Promise: 'Promise is not needed. All operations are implicitly async.',
   Map: 'Map is not available. Use plain objects instead.',
   WeakSet: 'WeakSet is not available.',
@@ -1809,7 +1811,7 @@ function getNewExpressionSuggestion(constructorName: string): string {
     Object: ' Use object literals like { key: value } instead.',
     Error:
       " Use Error('message') instead - no 'new' needed; it raises an error a try can catch.",
-    RegExp: ' Use string methods or the regexMatch atom.',
+    RegExp: ' Use string methods, or a pattern atom (patternFindAll, …).',
     Promise: ' Not needed - all operations are implicitly async.',
     WeakSet: ' WeakSet is not available.',
     WeakMap: ' WeakMap is not available.',
@@ -2183,7 +2185,6 @@ function ensureHelperTransformed(
       ),
       atoms: ctx.atoms,
       warnings: ctx.warnings,
-      regexCompiler: ctx.regexCompiler,
       builderCalls: ctx.builderCalls,
       source: ctx.source,
       filename: ctx.filename,
@@ -2480,6 +2481,26 @@ function methodNotAvailable(
   location: { line: number; column: number },
   ctx: TransformContext
 ): TranspileError {
+  // JavaScript compiles the argument of these three as a regular expression, even a string
+  // (`'a.c'.search('.')` is 0), so they left with regex (0.15)
+  if (method === 'match' || method === 'matchAll' || method === 'search')
+    return new TranspileError(
+      `Method '${method}' is not available in AsyncJS: it reads its argument as a regular ` +
+        `expression. ${REGEX_GONE}`,
+      location,
+      ctx.source,
+      ctx.filename
+    )
+  // ...and these two are a regular expression's own (`re.test(s)`): the most common way a
+  // regex is written, whether the receiver is a literal or a variable holding one
+  if (method === 'test' || method === 'exec')
+    return new TranspileError(
+      `Method '${method}' is not available in AsyncJS: it is a regular expression's. ` +
+        REGEX_GONE,
+      location,
+      ctx.source,
+      ctx.filename
+    )
   return new TranspileError(
     `Method '${method}' is not available in AsyncJS` +
       ([
@@ -2941,6 +2962,16 @@ function expressionToExprNode(
           )
         }
 
+        // the regex atom left with regex (0.15); a host's own atom of that name was refused
+        // just above, as any atom is here
+        if (funcName === 'regexMatch')
+          throw new TranspileError(
+            REGEX_GONE,
+            getLocation(expr),
+            ctx.source,
+            ctx.filename
+          )
+
         return {
           $expr: 'call',
           callee: funcName,
@@ -3245,6 +3276,14 @@ function checkAtomInputs(
         ctx.filename
       )
   if (POSITIONAL_BUILTINS.has(name)) return
+  // the regex atom left with regex (0.15), unless a host has put an atom of its own there
+  if (name === 'regexMatch' && !(ctx.options as any)?.atoms?.regexMatch)
+    throw new TranspileError(
+      REGEX_GONE,
+      getLocation(expr),
+      ctx.source,
+      ctx.filename
+    )
   // Atoms that include `seq` are a VM's WHOLE set (every VM has it, and a host's own atoms
   // never do): a core atom they lack is one that VM was built without, and the run would end
   // at `Unknown Atom`. Said here, with the line and the remedy. Since 0.15 a VM has the pure

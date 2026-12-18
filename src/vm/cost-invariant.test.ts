@@ -384,12 +384,6 @@ describe('cost invariant: every atom is accounted for', () => {
     // O(1) amortised: mutates the array in place, no copy.
     push: 'Array.prototype.push mutates in place — no traversal, no copy',
 
-    // Bounded by construction rather than by fuel: pattern and input length are hard-
-    // capped and dangerous shapes rejected, because backtracking is opaque to the fuel
-    // counter and no per-character charge could bound it. See MAX_REGEX_* / redos.ts.
-    regexMatch:
-      'input and pattern are hard-capped; ReDoS shapes rejected outright',
-
     // O(names requested), which the guest writes out literally in the step — it cannot be
     // large without the program itself being large.
     varsExport:

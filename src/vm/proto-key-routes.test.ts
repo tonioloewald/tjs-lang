@@ -116,9 +116,10 @@ describe('ordinary data still crosses (the other direction)', () => {
  * Two more routes, found by the 0.14.0 final review (B1): a custom atom tagged `pure` skips the
  * membrane, and its return was checked for non-data but not for this key, so a host `JSON.parse`
  * of guest text reached the host's result; and a regex named group `(?<__proto__>…)` gave
- * `match().groups` an own `__proto__` key. Both now refuse it where the value enters guest data.
+ * `match().groups` an own `__proto__` key. The first refuses it where the value enters guest
+ * data; the second route is gone (regex left the VM in 0.15).
  */
-describe('routes through host code and the regex engine', () => {
+describe('routes through host code', () => {
   const parseJson = defineAtom(
     'parseJson',
     schema.object({ text: schema.string }),
@@ -148,18 +149,22 @@ describe('routes through host code and the regex engine', () => {
     expect(r.error).toBeUndefined()
     expect(r.result).toEqual({ o: { proto: { a: 1 } } })
   })
-  it('a regex named group, as a literal (refused at transpile time)', () => {
+  it('a regex named group: that route left with regex (0.15)', async () => {
+    // `match().groups` was an object keyed by group names. The VM has no regex now: a literal
+    // and `match` are refused where they are written, and the engine (in src/lang, for
+    // predicates) still refuses the name when a pattern compiles (the last line here).
     expect(() =>
       transpile(
         `function f({ s = 'a' }) { let m = s.match(/(?<__proto__>a)/) \n return { m } }`
       )
-    ).toThrow(/'__proto__' is not allowed as a group name/)
-  })
-  it('a regex named group, from a string at run time', async () => {
-    const r = await run(
-      `function f({ p = '(?<__proto__>a)' }) { let m = 'a'.match(p) \n return { m } }`
-    )
-    expect(r.error?.message).toMatch(
+    ).toThrow(/Regular expressions are not part of AJS/)
+    expect(() =>
+      transpile(
+        `function f({ p = '(?<__proto__>a)' }) { let m = 'a'.match(p) \n return { m } }`
+      )
+    ).toThrow(/Regular expressions are not part of AJS/)
+    const { compileRegex } = await import('../lang/regex')
+    expect(() => compileRegex('(?<__proto__>a)', '')).toThrow(
       /'__proto__' is not allowed as a group name/
     )
   })

@@ -91,11 +91,11 @@ What then remains trusted:
 
 The core is small: the expression nodes, the control-flow atoms (`seq`, `if`, `while`,
 `try`), capability calls, fuel. Most of the work is the **method table** (the string, array and
-other methods a guest program may call) and the string builtins, and above all the **regex
-engine** (`src/vm/regex.ts`). No effort estimate exists yet; producing one is part of what the
-spike is for. Pattern (`docs/pattern.md`, also proposed) would replace regex with a small grammar
-run as data, which removes the hardest part to model. That is the argument for doing Pattern
-first.
+other methods a guest program may call) and the string builtins. When this note was written
+the hardest part was the **regex engine**; regex left the VM in 0.15, replaced for agents by
+Pattern (`docs/pattern.md`: a small grammar run as data, in an opt-in battery), so the model no
+longer has one to describe. No effort estimate exists yet; producing one is part of what the
+spike is for.
 
 The same approach is proposed for Pattern itself, in tosijs-pattern (`docs-src/formal.md`): it is
 smaller and pure, every claim it makes is precise, and it becomes this VM's matching builtin, so
