@@ -294,7 +294,7 @@ function isSpace(ch) {
     return c === 32 || c >= 9 && c <= 13;
   return /\s/.test(ch);
 }
-function scanLiteralsUncached(source) {
+function scanLiteralsUncached(source, docCommentAt) {
   const regions = [];
   const regexMemo = {};
   const templates = [];
@@ -421,6 +421,15 @@ function scanLiteralsUncached(source) {
         continue;
       }
     }
+    if (docCommentAt && report && ch === "/" && source[i + 1] === "#") {
+      const end = docCommentAt(i);
+      if (end !== undefined) {
+        i = end;
+        if (!sigTail.endsWith(" "))
+          sigTail = extendTail(sigTail, " ");
+        continue;
+      }
+    }
     if (template !== undefined) {
       if (ch === "{")
         braces++;
@@ -513,123 +522,62 @@ function blankRegions(source, pick) {
   return out.join("");
 }
 var docScanWork = { steps: 0 };
-function findDocCommentSpans(source) {
-  const regions = scanLiterals(source);
-  let cursor = 0;
-  const insideLiteral = (offset) => {
-    while (cursor < regions.length && regions[cursor].end <= offset) {
-      cursor++;
-      docScanWork.steps++;
-    }
-    const r = regions[cursor];
-    return r !== undefined && offset >= r.start && offset < r.end;
-  };
-  const memo = new Map;
-  const last = source.length - 1;
-  const match = (start) => {
-    if (memo.has(start))
-      return memo.get(start);
-    const stack = [
-      { p: start, j: start, newline: false, closed: false, early: false }
-    ];
-    let result = null;
-    let returning = false;
-    while (stack.length) {
-      const f = stack[stack.length - 1];
-      if (returning) {
-        returning = false;
-        if (result === null) {
-          memo.set(f.p, null);
-          stack.pop();
-          returning = true;
-          continue;
-        }
-        if (!f.closed) {
-          f.closed = true;
-          f.early = !f.newline && result.earlyClose;
-        }
-        f.newline = f.newline || result.newline;
-        f.j = result.end;
-      }
-      let pushed = false;
-      while (f.j < last) {
-        docScanWork.steps++;
-        const c = source[f.j];
-        if (c === `
-`)
-          f.newline = true;
-        if (c === "/" && source[f.j + 1] === "#") {
-          const sub = f.j + 2;
-          if (memo.has(sub)) {
-            result = memo.get(sub);
-            returning = true;
-            pushed = true;
-            break;
-          }
-          stack.push({
-            p: sub,
-            j: sub,
-            newline: false,
-            closed: false,
-            early: false
-          });
-          pushed = true;
-          break;
-        }
-        if (c === "#" && source[f.j + 1] === "/") {
-          if (!f.closed) {
-            f.closed = true;
-            f.early = !f.newline;
-          }
-          result = { end: f.j + 2, newline: f.newline, earlyClose: f.early };
-          memo.set(f.p, result);
-          stack.pop();
-          returning = true;
-          pushed = true;
-          break;
-        }
-        f.j++;
-      }
-      if (!pushed) {
-        result = null;
-        memo.set(f.p, null);
-        stack.pop();
-        returning = true;
-      }
-    }
-    return memo.get(start);
-  };
-  const spans = [];
-  let i = 0;
-  while (i < last) {
+var docSpanCache;
+function docCloses(source) {
+  const n = source.length;
+  const end = new Int32Array(n + 2);
+  const newlineFirst = new Uint8Array(n + 2);
+  for (let p = n - 2;p >= 0; p--) {
     docScanWork.steps++;
-    if (source[i] !== "/" || source[i + 1] !== "#" || insideLiteral(i)) {
-      i++;
-      continue;
+    const c = source.charCodeAt(p);
+    const next = source.charCodeAt(p + 1);
+    if (c === 35 && next === 47) {
+      end[p] = p + 2;
+    } else if (c === 47 && next === 35) {
+      const nestedEnd = end[p + 2];
+      end[p] = nestedEnd === 0 ? 0 : end[nestedEnd];
+      newlineFirst[p] = newlineFirst[p + 2];
+    } else {
+      end[p] = end[p + 1];
+      newlineFirst[p] = c === 10 ? 1 : newlineFirst[p + 1];
     }
-    const m = match(i + 2);
-    if (m === null || !m.newline || m.earlyClose) {
-      i++;
-      continue;
-    }
-    spans.push([i, m.end]);
-    i = m.end;
   }
-  return spans;
+  return { end, newlineFirst };
+}
+function findDocCommentSpans(source) {
+  if (docSpanCache?.source === source)
+    return docSpanCache.spans.map(([start, end]) => [start, end]);
+  if (!source.includes("/#"))
+    return [];
+  let closes;
+  const spans = [];
+  scanLiteralsUncached(source, (opener) => {
+    docScanWork.steps++;
+    closes ??= docCloses(source);
+    const end = closes.end[opener + 2];
+    if (end === 0 || closes.newlineFirst[opener + 2] === 0)
+      return;
+    spans.push([opener, end]);
+    return end;
+  });
+  docSpanCache = { source, spans };
+  return spans.map(([start, end]) => [start, end]);
 }
 function blankDocComments(source) {
-  const spans = findDocCommentSpans(source);
-  if (!spans.length)
-    return source;
-  const parts = [];
-  let at = 0;
-  for (const [start, end] of spans) {
-    docScanWork.steps += end - at;
-    parts.push(source.slice(at, start), source.slice(start, end).replace(/[^\n]/g, " "));
-    at = end;
-  }
-  parts.push(source.slice(at));
-  return parts.join("");
+  return memoizedMask("doc-comments", source, () => {
+    const spans = findDocCommentSpans(source);
+    if (!spans.length)
+      return source;
+    const parts = [];
+    let at = 0;
+    for (const [start, end] of spans) {
+      docScanWork.steps += end - at;
+      parts.push(source.slice(at, start), source.slice(start, end).replace(/[^\n]/g, " "));
+      at = end;
+    }
+    parts.push(source.slice(at));
+    return parts.join("");
+  });
 }
 function maskLiterals(source) {
   return memoizedMask("literals", source, () => blankRegions(source, (r) => r.kind === "line-comment" || r.kind === "block-comment" ? [r.start, r.end] : [r.innerStart, r.innerEnd]));
@@ -6658,9 +6606,15 @@ var MAX_REGEX_COMPILE_WORK = 1e6;
 var MAX_REGEX_SLOTS = 512;
 var MAX_REGEX_STATES = 200000;
 var REGEX_FUEL_PER_STEP = 0.00002;
+var REGEX_MATCH_STEPS_PER_WORK = 10;
+var REGEX_COMPILE_STEPS_PER_WORK = 20;
+var REGEX_STEPS_PER_CALL = 150;
+var POSITION_WORK = 4;
 
 class RegexError extends Error {
 }
+var matchCharge = (steps) => (work) => steps(work * REGEX_MATCH_STEPS_PER_WORK);
+var compileCharge = (steps) => (work) => steps(work * REGEX_COMPILE_STEPS_PER_WORK);
 var noCharge = () => {};
 var MAX_CP = 1114111;
 var isWordChar2 = (c) => c >= 48 && c <= 57 || c >= 65 && c <= 90 || c >= 97 && c <= 122 || c === 95;
@@ -7480,7 +7434,7 @@ function execRegex(re, input, from, charge, stickyOverride, scratch) {
   while (true) {
     if (curPc.length === 0 && (matched || !restart))
       break;
-    work += curPc.length + 1;
+    work += curPc.length + POSITION_WORK;
     flush();
     const cp = pos < input.length ? unicode ? input.codePointAt(pos) : input.charCodeAt(pos) : -1;
     const next = pos + (cp > 65535 ? 2 : 1);
@@ -7521,12 +7475,16 @@ function execRegex(re, input, from, charge, stickyOverride, scratch) {
 
 // node_modules/tjs-lang/src/vm/string-methods.ts
 function prepare(p, m) {
-  const re = isGuestRegex(p) ? p : compileRegex(String(p), "", m.steps, m.alloc);
+  const re = isGuestRegex(p) ? p : compileRegex(String(p), "", compileCharge(m.steps), m.alloc);
   m.alloc(threadBytes(re));
   const scratch = regexScratch(re);
+  const matching = matchCharge(m.steps);
   return {
     re,
-    exec: (s, from, sticky) => execRegex(re, s, from, m.steps, sticky, scratch)
+    exec: (s, from, sticky) => {
+      m.call?.();
+      return execRegex(re, s, from, matching, sticky, scratch);
+    }
   };
 }
 function advance(s, i, unicode) {
@@ -7560,11 +7518,13 @@ function matchArray(hit, s, m) {
   out.groups = hit.names.size ? Object.assign(Object.create(null), Object.fromEntries([...hit.names].map(([name, g]) => [name, text(hit.captures[g])]))) : undefined;
   return out;
 }
+var REPLACEMENT_STEPS_PER_CHAR = 24;
 function parseReplacement(repl, groupCount, hasNames, m) {
-  m.steps(repl.length + 1);
+  m.steps(repl.length * REPLACEMENT_STEPS_PER_CHAR + 1);
   m.alloc(repl.length * 2 + 64);
   const pieces = [];
   let lit = "";
+  let noClose = false;
   for (let i = 0;i < repl.length; i++) {
     const c = repl[i];
     if (c !== "$" || i + 1 >= repl.length) {
@@ -7597,11 +7557,12 @@ function parseReplacement(repl, groupCount, hasNames, m) {
         push({ group: Number(n) }, 1);
       else
         lit += "$";
-    } else if (n === "<" && hasNames) {
+    } else if (n === "<" && hasNames && !noClose) {
       const close = repl.indexOf(">", i + 2);
-      if (close === -1)
+      if (close === -1) {
+        noClose = true;
         lit += "$";
-      else
+      } else
         push({ name: repl.slice(i + 2, close) }, close - i);
     } else
       lit += "$";
@@ -7663,12 +7624,12 @@ function substitute(s, subs, repl, groupCount, hasNames, m) {
     return s;
   const pieces = parseReplacement(repl, groupCount, hasNames, m);
   const shape = shapeOf(pieces);
-  m.steps(pieces.length);
+  m.steps(pieces.length * SCAN_STEPS_PER_CHAR);
   m.alloc(64);
   let out = "";
   let last = 0;
   for (const sub of subs) {
-    m.steps(pieces.length + 1);
+    m.steps((pieces.length + 1) * SCAN_STEPS_PER_CHAR);
     m.alloc((sub.start - last + substitutionLength(shape, sub, s.length)) * 2);
     out += s.slice(last, sub.start);
     for (const p of pieces) {
@@ -7681,9 +7642,119 @@ function substitute(s, subs, repl, groupCount, hasNames, m) {
   m.alloc((s.length - last) * 2);
   return out + s.slice(last);
 }
+var NATIVE_NEEDLE_MAX = 64;
+var SCAN_STEPS_PER_CHAR = 5;
+function searchStart(from, n) {
+  const pos = from === undefined || Number.isNaN(from) ? 0 : Math.trunc(from);
+  return Math.min(Math.max(pos, 0), n);
+}
+function searcher(s, p, from, m) {
+  const n = s.length;
+  const k = p.length;
+  if (k > n - from)
+    return () => -1;
+  if (k <= NATIVE_NEEDLE_MAX) {
+    m.steps((n - from) * SCAN_STEPS_PER_CHAR);
+    return (i) => s.indexOf(p, i);
+  }
+  m.alloc(k * 4 + 16);
+  m.steps(k * SCAN_STEPS_PER_CHAR);
+  const fail = new Int32Array(k);
+  for (let i = 1, j = 0;i < k; i++) {
+    const c = p.charCodeAt(i);
+    while (j > 0 && c !== p.charCodeAt(j))
+      j = fail[j - 1];
+    if (c === p.charCodeAt(j))
+      j++;
+    fail[i] = j;
+  }
+  return (start) => {
+    let steps = 0;
+    for (let i = start, j = 0;i < n; i++) {
+      if (n - i < k - j)
+        break;
+      const c = s.charCodeAt(i);
+      while (j > 0 && c !== p.charCodeAt(j)) {
+        j = fail[j - 1];
+        steps++;
+      }
+      if (c === p.charCodeAt(j))
+        j++;
+      if (j === k) {
+        m.steps((steps + 1) * SCAN_STEPS_PER_CHAR);
+        return i - k + 1;
+      }
+      if (++steps >= 4096) {
+        m.steps(steps * SCAN_STEPS_PER_CHAR);
+        steps = 0;
+      }
+    }
+    m.steps(steps * SCAN_STEPS_PER_CHAR);
+    return -1;
+  };
+}
+var needleOf = (p) => p === undefined ? "undefined" : p;
+function indexOf(s, p, from, m) {
+  p = needleOf(p);
+  const start = searchStart(from, s.length);
+  if (p.length === 0)
+    return start;
+  return searcher(s, p, start, m)(start);
+}
+var UNICODE_TEXT_MAX = 1024;
+var MARK_RUN_MAX = 30;
+var NONSTARTER_RUN = /[\p{M}\uFF9E\uFF9F]{31}/u;
+var NON_ASCII = /[\u0080-\uffff]/;
+var asciiOnly = (s) => !NON_ASCII.test(s);
+var UNICODE_SCAN_UNITS_PER_CHAR = 8;
+var NORMALIZE_UNITS_PER_CHAR_SQUARED = 0.8;
+var COLLATE_UNITS_PER_CHAR = 120;
+function normalize2(s, form, m) {
+  "".normalize(form);
+  m.steps(s.length * SCAN_STEPS_PER_CHAR);
+  if (asciiOnly(s))
+    return s;
+  if (s.length > UNICODE_TEXT_MAX)
+    throw new TypeError(`normalize takes at most ${UNICODE_TEXT_MAX} characters of text that is not plain ASCII (got ${s.length})`);
+  m.steps(Math.ceil(s.length * s.length * NORMALIZE_UNITS_PER_CHAR_SQUARED + s.length * UNICODE_SCAN_UNITS_PER_CHAR) * SCAN_STEPS_PER_CHAR);
+  m.alloc(18 * s.length * 2 + 64);
+  return s.normalize(form);
+}
+function codePoints(text) {
+  let n = 0;
+  for (let i = 0;i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    if (c >= 55296 && c <= 56319 && i + 1 < text.length)
+      i++;
+    n++;
+  }
+  return n;
+}
+function localeCompare(s, other, m) {
+  other = needleOf(other);
+  for (const [text, which] of [
+    [s, "a string"],
+    [other, "an argument"]
+  ])
+    if (text.length > UNICODE_TEXT_MAX)
+      throw new TypeError(`localeCompare takes ${which} of at most ${UNICODE_TEXT_MAX} characters (got ${text.length}); compare long strings with < and ===`);
+  const length = s.length + other.length;
+  m.steps(length * SCAN_STEPS_PER_CHAR);
+  if (asciiOnly(s) && asciiOnly(other)) {
+    m.steps(length * UNICODE_SCAN_UNITS_PER_CHAR * SCAN_STEPS_PER_CHAR);
+    return s.localeCompare(other);
+  }
+  for (const text of [s, other]) {
+    const run = NONSTARTER_RUN.exec(text);
+    if (run && codePoints(run[0]) > MARK_RUN_MAX)
+      throw new TypeError(`localeCompare refuses text with more than ${MARK_RUN_MAX} combining marks in a row (at index ${run.index})`);
+  }
+  m.steps(length * COLLATE_UNITS_PER_CHAR * SCAN_STEPS_PER_CHAR);
+  return s.localeCompare(other);
+}
 function replace(s, pattern, repl, m) {
   if (!isGuestRegex(pattern)) {
-    const at = s.indexOf(pattern);
+    const at = indexOf(s, pattern, 0, m);
     if (at === -1)
       return s;
     const end = at + pattern.length;
@@ -7718,13 +7789,18 @@ function replaceAll(s, pattern, repl, m) {
     return replace(s, pattern, repl, m);
   }
   const subs = [];
-  const step = Math.max(1, pattern.length);
-  for (let at = s.indexOf(pattern);at !== -1; at = s.indexOf(pattern, at + step)) {
+  if (pattern === "") {
+    for (let at = 0;at <= s.length; at++) {
+      m.alloc(64);
+      subs.push({ start: at, end: at, captures: [[at, at]], names: null });
+    }
+    return substitute(s, subs, repl, 0, false, m);
+  }
+  const next = searcher(s, pattern, 0, m);
+  for (let at = next(0);at !== -1; at = next(at + pattern.length)) {
     m.alloc(64);
     const end = at + pattern.length;
     subs.push({ start: at, end, captures: [[at, end]], names: null });
-    if (at >= s.length)
-      break;
   }
   return substitute(s, subs, repl, 0, false, m);
 }
@@ -7764,7 +7840,8 @@ function split(s, sep, limit, m) {
       return out;
     }
     let p = 0;
-    for (let at = s.indexOf(sep);at !== -1 && out.length < lim; at = s.indexOf(sep, p)) {
+    const next = searcher(s, sep, 0, m);
+    for (let at = next(0);at !== -1 && out.length < lim; at = next(p)) {
       push(s.slice(p, at));
       p = at + sep.length;
     }
@@ -7802,6 +7879,7 @@ function split(s, sep, limit, m) {
   return out;
 }
 function lastIndexOf(s, p, from, m) {
+  p = needleOf(p);
   const n = s.length;
   const k = p.length;
   const pos = from === undefined || Number.isNaN(from) ? Infinity : Math.trunc(from);
@@ -7812,7 +7890,7 @@ function lastIndexOf(s, p, from, m) {
   if (last < 0)
     return -1;
   m.alloc(k * 4 + 16);
-  m.steps(k);
+  m.steps(k * SCAN_STEPS_PER_CHAR);
   const fail = new Int32Array(k);
   for (let i = 1, j = 0;i < k; i++) {
     const c = p.charCodeAt(k - 1 - i);
@@ -7832,15 +7910,15 @@ function lastIndexOf(s, p, from, m) {
     if (c === p.charCodeAt(k - 1 - j))
       j++;
     if (j === k) {
-      m.steps(steps + 1);
+      m.steps((steps + 1) * SCAN_STEPS_PER_CHAR);
       return i;
     }
     if (++steps >= 4096) {
-      m.steps(steps);
+      m.steps(steps * SCAN_STEPS_PER_CHAR);
       steps = 0;
     }
   }
-  m.steps(steps);
+  m.steps(steps * SCAN_STEPS_PER_CHAR);
   return -1;
 }
 
@@ -7906,7 +7984,9 @@ function ternaryColons(source) {
 
 // node_modules/tjs-lang/src/lang/parser-params.ts
 var DESTRUCTURED_SHAPE_MARK = "__tjs_shape:";
+var markerText = (annotation) => annotation.replace(/%/g, "%25").replace(/\*\//g, "*%2F");
 var TYPED_DEFAULT_MARK = "__tjs_type:";
+var REST_TYPE_MARK = "__tjs_rest:";
 function topLevelDefaultEquals(text) {
   const m = maskLiterals(text);
   let depth = 0;
@@ -8306,20 +8386,25 @@ function transformParenExpressions(source, ctx) {
       const star = funcMatch[0].includes("*") ? "*" : "";
       const funcName = declaredName || "anonymous";
       const matchLen = funcMatch[0].length;
-      const afterParen = source[i + matchLen];
+      let markerAt = i + matchLen;
+      while (markerAt < source.length && /\s/.test(source[markerAt]))
+        markerAt++;
+      const afterParen = source[markerAt];
       let safetyMarker;
       let paramStart = i + matchLen;
+      let beforeMarker = "";
       if (afterParen === "?" || afterParen === "!") {
-        refuseMarker(afterParen, i + matchLen);
+        refuseMarker(afterParen, markerAt);
         safetyMarker = afterParen;
-        paramStart++;
+        beforeMarker = source.slice(i + matchLen, markerAt);
+        paramStart = markerAt + 1;
         if (safetyMarker === "!") {
           ctx.unsafeFunctions.add(funcName);
         } else {
           ctx.safeFunctions.add(funcName);
         }
       }
-      result += keepLineCount(source.slice(i, i + matchLen), declaredName ? `function${star} ${declaredName}(` : `function${star} (`);
+      result += keepLineCount(source.slice(i, i + matchLen), declaredName ? `function${star} ${declaredName}(` : `function${star} (`) + beforeMarker;
       i = paramStart;
       const paramsResult = extractBalancedContent(source, i, "(", ")", parenMemo, work, ctx.originalSource, regexMemo);
       if (!paramsResult) {
@@ -8941,6 +9026,8 @@ function processParamString(params, ctx, trackRequired) {
     parenDepth: (ctx.parenDepth ?? 0) + 1,
     work: ctx.work,
     refuseTypedDefaults: ctx.refuseTypedDefaults,
+    refuseShapeAnnotations: ctx.refuseShapeAnnotations,
+    refuseRestAnnotations: ctx.refuseRestAnnotations,
     refuseSafetyMarkers: ctx.refuseSafetyMarkers,
     jsPatterns: ctx.jsPatterns,
     nestedPatterns: ctx.nestedPatterns
@@ -8988,13 +9075,21 @@ function processParamString(params, ctx, trackRequired) {
           const annotation = (eq === -1 ? tail : tail.slice(0, eq)).trim();
           const dflt = eq === -1 ? "" : ` ${tail.slice(eq).trim()}`;
           const consumed = open === "{" || open === "[";
-          return consumed && annotation && !annotation.includes("*/") ? `${pattern} /*${DESTRUCTURED_SHAPE_MARK}${annotation}*/${dflt}` : `${pattern}${dflt}`;
+          if (consumed && annotation && ctx.refuseShapeAnnotations) {
+            const inline = annotation.startsWith("{") || annotation.startsWith("[");
+            throw new SyntaxError2(`AJS does not support a type annotation on a destructured parameter ` + `(\`${trimmed.slice(0, end + 1)}: ${annotation}\`): the type would not ` + `reach the agent's input schema, so it would check nothing.
+
+` + (inline ? `  Write the examples in the pattern itself:  ${annotation}
+
+` + `That declares each member required, typed by its example.` : `  Write an example for each member in the pattern:  { name: '', count: 0 }`), locAt(ctx.originalSource ?? params, 0), ctx.originalSource ?? params);
+          }
+          return consumed && annotation ? `${pattern} /*${DESTRUCTURED_SHAPE_MARK}${markerText(annotation)}*/${dflt}` : `${pattern}${dflt}`;
         }
         return rest ? `${pattern} ${rest}` : pattern;
       }
     }
     if (trimmed.startsWith("...")) {
-      const restColonPos = findTopLevelColon(trimmed);
+      const restColonPos = findTopLevelColon(maskLiterals(trimmed));
       if (restColonPos !== -1) {
         const restName = trimmed.slice(0, restColonPos).trim();
         const annotation = trimmed.slice(restColonPos + 1);
@@ -9006,7 +9101,18 @@ function processParamString(params, ctx, trackRequired) {
 
 ` + `JavaScript rejects \`${restName} = …\` for the same reason; only the ` + `annotated spelling slipped through.`, locAt(trimmed, 0));
         }
-        return restName;
+        const type = annotation.trim();
+        if (ctx.refuseRestAnnotations) {
+          const name = restName.replace(/^\.\.\.\s*/, "");
+          throw new SyntaxError2(`AJS does not support a type annotation on a rest parameter ` + `(\`${restName}: ${type}\`): AJS has no rest parameters, so the type ` + `would check nothing.
+
+` + `  Take the list as one parameter:  ${name}: ${type || "[0]"}
+
+` + `That declares a required list, each item typed by the example.`, locAt(ctx.originalSource ?? params, 0), ctx.originalSource ?? params);
+        }
+        if (!type)
+          return restName;
+        return `.../*${REST_TYPE_MARK}${markerText(rewriteArraySuffix(type) ?? type)}*/${restName.slice(3)}`;
       }
       return param;
     }
@@ -9043,7 +9149,7 @@ function processParamString(params, ctx, trackRequired) {
         if (eq !== -1) {
           const annotation = rewriteTypeArguments(afterColon.slice(0, eq).trim(), ctx);
           const dflt = afterColon.slice(eq + 1).trim();
-          if (annotation && dflt && !annotation.includes("*/")) {
+          if (annotation && dflt) {
             if (ctx.refuseTypedDefaults)
               throw new SyntaxError2(`AJS does not support a typed parameter with a default yet ` + `(\`${tName}: ${annotation} = ${dflt}\`): the type would not reach the ` + `agent's input schema, so it would check nothing.
 
@@ -9052,7 +9158,7 @@ function processParamString(params, ctx, trackRequired) {
 ` + `That declares the parameter optional, typed by its default.`, locAt(ctx.originalSource ?? params, 0), ctx.originalSource ?? params);
             checkDuplicate(tName);
             sawOptional = true;
-            return `${tName} /*${TYPED_DEFAULT_MARK}${annotation}*/ = ${dflt}`;
+            return `${tName} /*${TYPED_DEFAULT_MARK}${markerText(annotation)}*/ = ${dflt}`;
           }
         }
       }
@@ -9392,6 +9498,7 @@ function extractTDoc(source, func) {
   };
   if (!func.loc)
     return result;
+  source = blankDocComments(source);
   const blocks = docComments(source);
   const tdoc = docCommentBefore(blocks, func.start, "tdoc");
   if (tdoc) {
@@ -9485,6 +9592,8 @@ function preprocessAgentSource(source, _options = {}) {
     unsafeFunctions: new Set,
     safeFunctions: new Set,
     refuseTypedDefaults: true,
+    refuseShapeAnnotations: true,
+    refuseRestAnnotations: true,
     refuseSafetyMarkers: true
   });
   source = transformed;
@@ -12585,6 +12694,7 @@ var guestNow = (ctx, op) => readSource(ctx, "clock", "now", (v) => Number.isFini
 var guestRandom = (ctx, op) => readSource(ctx, "random", "next", (v) => v >= 0 && v < 1, op === "Math.random" ? "Math.random()" : `the ${op} atom`, op);
 var CLOCK_SLICE_MS = 10;
 var CLOCK_EVERY_STEPS = 64;
+var CLOCK_EVERY_FUEL = 100;
 var channelYield;
 function yieldToHost() {
   if (typeof setImmediate === "function")
@@ -12656,10 +12766,12 @@ function membraneValue(value, maxBytes, admit, maxDepth = DEFAULT_MAX_DEPTH, uns
   if (t === "string") {
     if (value.length * 2 > maxBytes)
       return overBudget(maxBytes, value.length * 2);
+    const copy = unshare ? unshareString(value) : value;
     return {
       ok: true,
-      value: unshare ? unshareString(value) : value,
-      bytes: value.length * 2
+      value: copy,
+      bytes: value.length * 2,
+      slowChars: unshare && slowToCopy(copy) ? copy.length : 0
     };
   }
   if (t === "function" || t === "symbol" || t === "bigint") {
@@ -12671,6 +12783,7 @@ function membraneValue(value, maxBytes, admit, maxDepth = DEFAULT_MAX_DEPTH, uns
     };
   }
   let bytes = 0;
+  let slowChars = 0;
   const copies = new WeakMap;
   const root = Object.create(null);
   const prototypes = [];
@@ -12685,7 +12798,13 @@ function membraneValue(value, maxBytes, admit, maxDepth = DEFAULT_MAX_DEPTH, uns
         bytes += cost;
         if (bytes > maxBytes)
           return overBudget(maxBytes, bytes);
-        put(slot, unshare && typeof v === "string" ? unshareString(v) : v);
+        if (unshare && typeof v === "string") {
+          const copy = unshareString(v);
+          if (slowToCopy(copy))
+            slowChars += copy.length;
+          put(slot, copy);
+        } else
+          put(slot, v);
         continue;
       }
       const vt = typeof v;
@@ -12808,7 +12927,7 @@ function membraneValue(value, maxBytes, admit, maxDepth = DEFAULT_MAX_DEPTH, uns
   admit?.(bytes);
   for (const [copy, proto] of prototypes)
     Object.setPrototypeOf(copy, proto);
-  return { ok: true, value: root.value, bytes };
+  return { ok: true, value: root.value, bytes, slowChars };
 }
 function inlineCost(x) {
   if (x === null || x === undefined)
@@ -13053,12 +13172,23 @@ function dateTime(v) {
     return;
   }
 }
+var OBJECT_TO_STRING = Object.prototype.toString;
 function admitKind(v) {
   const proto = Object.getPrototypeOf(v);
   if (IS_ARRAY(v)) {
     if (proto === ARRAY_PROTOTYPE || proto === OBJECT_PROTOTYPE || proto === null)
       return { kind: "array" };
   } else {
+    if (proto === OBJECT_PROTOTYPE || proto === null) {
+      let plainByTag;
+      try {
+        plainByTag = Object.getOwnPropertyDescriptor(v, Symbol.toStringTag) === undefined && OBJECT_TO_STRING.call(v) !== "[object Date]";
+      } catch {
+        plainByTag = false;
+      }
+      if (plainByTag)
+        return { kind: "plain", proto };
+    }
     const time = dateTime(v);
     if (time !== undefined)
       return proto === DATE_PROTOTYPE && Reflect.ownKeys(v).length === 0 ? { kind: "date", time } : {
@@ -13320,13 +13450,25 @@ function isBlockedIPv6(host) {
     return true;
   return false;
 }
-function isBlockedUrl(urlString) {
+var URL_MAX = 2048;
+var URL_PARSE_UNITS_PER_CHAR_SQUARED = 0.25;
+function urlParseSteps(length) {
+  return Math.ceil(length * length * URL_PARSE_UNITS_PER_CHAR_SQUARED + length * 8) * SCAN_STEPS_PER_CHAR;
+}
+function urlMeter(ctx, op) {
+  const charge = regexFuel(ctx, op);
+  return (length) => charge(urlParseSteps(length));
+}
+function blockedDestination(url) {
   try {
-    const url = new URL(urlString);
     if (url.protocol !== "http:" && url.protocol !== "https:") {
       return true;
     }
-    const host = url.hostname.toLowerCase().replace(/\.+$/, "");
+    let host = url.hostname.toLowerCase();
+    let end = host.length;
+    while (end > 0 && host.charCodeAt(end - 1) === 46)
+      end--;
+    host = host.slice(0, end);
     if (BLOCKED_HOSTS.has(host))
       return true;
     if (host.endsWith(".internal") || host.endsWith(".local") || host.endsWith(".localhost"))
@@ -13669,12 +13811,13 @@ var SET_METHODS = Object.assign(Object.create(null), {
     return makeGuestSet(this.filter((x) => !o.has(x)));
   }
 });
+var DATE_TEXT_MAX = 256;
 function timestampOf(v) {
   let t = NaN;
   if (typeof v === "number")
     t = v;
   else if (typeof v === "string")
-    t = new globalThis.Date(v).getTime();
+    t = v.length > DATE_TEXT_MAX ? NaN : new globalThis.Date(v).getTime();
   else if (isGuestDate(v))
     t = v.timestamp;
   else if (isPlainObject(v)) {
@@ -13844,11 +13987,12 @@ var builtins = Object.assign(Object.create(null), {
     }
   }),
   JSON: createBuiltinProxy("JSON", {
-    parse: (text) => JSON.parse(text, (key, value) => {
-      if (key === "__proto__")
-        refuseProtoKey();
+    parse: (text) => {
+      const value = JSON.parse(text);
+      if (text.includes("__proto__") || text.includes("\\u"))
+        refuseProtoKeysIn(value);
       return value;
-    }),
+    },
     stringify: (value, replacer, space) => JSON.stringify(value, replacer, space)
   }),
   console: createBuiltinProxy("console", {
@@ -13972,7 +14116,6 @@ function admitName(ctx, name, what, op) {
     throw haltRun(ctx, new AgentError(`'${op}': ${what} is ${name.length} characters; a key is a name, at most ${V8_HASHED_LENGTH} (key long content by hash({ value }) instead)`, op));
 }
 var lengthOf = (x) => typeof x === "string" || Array.isArray(x) ? x.length : 0;
-var SCAN_RA = (r, a) => lengthOf(r) + lengthOf(a[0]);
 var SCAN_A = (_r, a) => lengthOf(a[0]);
 var KEYS_A = (_r, a) => {
   const x = a[0];
@@ -14098,15 +14241,11 @@ var SIGS = {
     },
     endsWith: scans(NONE_SIG("str", "num?"), SCAN_A),
     startsWith: scans(NONE_SIG("str", "num?"), SCAN_A),
-    includes: scans(NONE_SIG("str", "num?"), SCAN_RA),
-    indexOf: scans(NONE_SIG("str", "num?"), SCAN_RA),
+    includes: vmSig(["str", "num?"]),
+    indexOf: vmSig(["str", "num?"]),
     lastIndexOf: vmSig(["str", "num?"]),
-    localeCompare: scans(NONE_SIG("str"), SCAN_RA),
-    normalize: {
-      args: ["str?"],
-      bound: (r) => 18 * r.length * 2 + 64,
-      work: "output: reads each character once; the bound charges 18 times the receiver"
-    },
+    localeCompare: vmSig(["str"]),
+    normalize: vmSig(["str?"]),
     padStart: {
       args: ["num", "str?"],
       bound: (r, a) => Math.max(r.length, count(a[0])) * 2 + 64,
@@ -14176,7 +14315,7 @@ var SIGS = {
       bound: (r, a) => 16 + r.length * SLOT_BYTES + sumOf(a, (x) => Array.isArray(x) ? x.length * SLOT_BYTES : SLOT_BYTES) + 64,
       work: `output: ${COPY}`
     },
-    copyWithin: scans(NONE_SIG("num", "num?", "num?"), SCAN_R),
+    copyWithin: scans(NONE_SIG("num", "num?", "num?"), (r) => 3 * SCAN_R(r)),
     fill: scans(NONE_SIG("any", "num?", "num?"), SCAN_R),
     includes: scans(NONE_SIG("any", "num?"), EQ_SCAN),
     indexOf: scans(NONE_SIG("any", "num?"), EQ_SCAN),
@@ -14814,7 +14953,7 @@ function guestCall(ctx, receiver, method, args, op) {
   const fn = intrinsicMethod(receiver, method);
   if (typeof fn !== "function")
     throw new AgentError(`'${quoted(method)}' is not a method of this value`, op);
-  return unshareDerived(receiver, method, fn.apply(receiver, args));
+  return unshareDerived(ctx, receiver, method, fn.apply(receiver, args));
 }
 function admitResponseFormat(format, op) {
   if (format === undefined || format === null)
@@ -14888,7 +15027,7 @@ var LLM_OPTION_TYPES = {
   stop: (v) => typeof v === "string" || Array.isArray(v) && v.length <= 16 && v.every((x) => typeof x === "string")
 };
 function vmMethod(ctx, receiver, method, args) {
-  return receiver === GUEST_SCHEMA ? vmSchemaMethod(ctx, method, args) : unshareDerived(receiver, method, vmStringMethod(ctx, receiver, method, args));
+  return receiver === GUEST_SCHEMA ? vmSchemaMethod(ctx, method, args) : unshareDerived(ctx, receiver, method, vmStringMethod(ctx, receiver, method, args));
 }
 function unshareString(s) {
   return s.length < 2 ? s : JSON.parse(JSON.stringify(s));
@@ -14911,20 +15050,61 @@ var SLICING_STRING_METHODS = new Set([
   "trimRight",
   "trimStart"
 ]);
-function unshareDerived(receiver, method, result) {
+function refuseProtoKeysIn(root) {
+  if (root === null || typeof root !== "object")
+    return;
+  const stack = [root];
+  while (stack.length) {
+    const o = stack.pop();
+    if (Array.isArray(o)) {
+      for (let i = 0;i < o.length; i++)
+        if (o[i] !== null && typeof o[i] === "object")
+          stack.push(o[i]);
+      continue;
+    }
+    if (Object.prototype.hasOwnProperty.call(o, "__proto__"))
+      refuseProtoKey();
+    for (const k of Object.keys(o))
+      if (o[k] !== null && typeof o[k] === "object")
+        stack.push(o[k]);
+  }
+}
+var KEY_COPY_STEPS = 400;
+function chargeKeysCopied(ctx, value, op) {
+  if (value === null || typeof value !== "object" || Array.isArray(value))
+    return;
+  regexFuel(ctx, op)(Object.keys(value).length * KEY_COPY_STEPS);
+}
+var SIX_CHARACTER_ESCAPE = /[\u0000-\u0007\u000b\u000e-\u001f]/;
+var LONE_SURROGATE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/;
+var wellFormed = typeof String.prototype.isWellFormed === "function" ? (s) => s.isWellFormed() : (s) => !LONE_SURROGATE.test(s);
+function slowCopyBytesPerChar() {
+  return UNSHARE_ESCAPED_UNITS_PER_CHAR * SCAN_STEPS_PER_CHAR * REGEX_FUEL_PER_STEP / FUEL_PER_ALLOCATED_BYTE;
+}
+function slowToCopy(s) {
+  return SIX_CHARACTER_ESCAPE.test(s) || !wellFormed(s);
+}
+var UNSHARE_ESCAPED_UNITS_PER_CHAR = 7;
+function unshareDerived(ctx, receiver, method, result) {
   if (typeof receiver !== "string" || !SLICING_STRING_METHODS.has(method))
     return result;
-  return unsharePieces(result, receiver, 0);
+  return unsharePieces(ctx, result, receiver, 0);
 }
-function unsharePieces(v, receiver, depth) {
-  if (typeof v === "string")
-    return v === receiver || v.length < 2 ? v : unshareString(v);
+function unsharePieces(ctx, v, receiver, depth) {
+  if (typeof v === "string") {
+    if (v === receiver || v.length < 2)
+      return v;
+    const copy = unshareString(v);
+    if (slowToCopy(copy))
+      regexFuel(ctx, "expr.copy")(copy.length * UNSHARE_ESCAPED_UNITS_PER_CHAR * SCAN_STEPS_PER_CHAR);
+    return copy;
+  }
   if (depth >= 3 || v === null || typeof v !== "object")
     return v;
   for (const k of Object.keys(v)) {
     const d = Object.getOwnPropertyDescriptor(v, k);
     if (d && "value" in d && d.writable)
-      setGuestKey(v, k, unsharePieces(d.value, receiver, depth + 1));
+      setGuestKey(v, k, unsharePieces(ctx, d.value, receiver, depth + 1));
   }
   return v;
 }
@@ -15055,9 +15235,11 @@ function regexFuel(ctx, op) {
 }
 function vmStringMethod(ctx, s, method, args) {
   const op = `expr.${method}`;
+  const steps = regexFuel(ctx, op);
   const meters = {
     alloc: (bytes) => allocate(ctx, bytes, op),
-    steps: regexFuel(ctx, op)
+    steps,
+    call: () => steps(REGEX_STEPS_PER_CALL)
   };
   try {
     switch (method) {
@@ -15071,6 +15253,14 @@ function vmStringMethod(ctx, s, method, args) {
         return search(s, args[0], meters);
       case "split":
         return split(s, args[0], args[1], meters);
+      case "normalize":
+        return normalize2(s, args[0], meters);
+      case "localeCompare":
+        return localeCompare(s, args[0], meters);
+      case "indexOf":
+        return indexOf(s, args[0], args[1], meters);
+      case "includes":
+        return indexOf(s, args[0], args[1], meters) !== -1;
       case "lastIndexOf":
         return lastIndexOf(s, args[0], args[1], meters);
     }
@@ -15719,7 +15909,7 @@ function evaluateCallable(node, ctx) {
         throw new Error("A regex node needs a string pattern and flags");
       let re;
       try {
-        re = compileRegex(node.pattern, node.flags, regexFuel(ctx, "expr.regex"), (bytes) => allocate(ctx, bytes, "expr.regex"));
+        re = compileRegex(node.pattern, node.flags, compileCharge(regexFuel(ctx, "expr.regex")), (bytes) => allocate(ctx, bytes, "expr.regex"));
       } catch (e) {
         if (e instanceof AgentError)
           throw e;
@@ -15811,7 +16001,7 @@ function evaluateCallable(node, ctx) {
         return;
       if (assigns && !chargeInsertion(ctx, args.slice(1), "expr.assign"))
         return;
-      const result = unshareDerived(obj, method, fn.apply(obj, args));
+      const result = unshareDerived(ctx, obj, method, fn.apply(obj, args));
       if (mutates)
         restampReceiver(ctx, node.object);
       if (assigns)
@@ -15897,7 +16087,7 @@ function egressValue(ctx, op, value, subject = `the input to '${op}'`) {
 function ingressValue(ctx, op, result, outputSchema) {
   const { budget, boundBy } = crossingBudget(ctx.membraneMaxBytes ?? MEMBRANE_MAX_BYTES);
   const crossed = membraneValue(result, budget, undefined, ctx.maxDepth, true);
-  const exhausted = chargeWalkFuel(ctx, crossed.ok ? crossed.bytes ?? 0 : crossed.walked);
+  const exhausted = chargeWalkFuel(ctx, crossed.ok ? (crossed.bytes ?? 0) + (crossed.slowChars ?? 0) * slowCopyBytesPerChar() : crossed.walked);
   if (!crossed.ok) {
     const error = new AgentError(`Capability boundary rejected the return of '${op}': ${boundReason(crossed, boundBy)}`, op);
     if (crossed.kind === "shape")
@@ -16162,7 +16352,9 @@ function defineAtom(op, inputSchema, outputSchema, fn, options = {}) {
           return;
         }
         const clock = ctx.clock;
-        if (clock && (++clock.steps & CLOCK_EVERY_STEPS - 1) === 0) {
+        if (clock && ((++clock.steps & CLOCK_EVERY_STEPS - 1) === 0 || clock.fuelMark !== undefined && clock.fuelMark - ctx.fuel.current >= CLOCK_EVERY_FUEL)) {
+          if (clock.fuelMark !== undefined)
+            clock.fuelMark = ctx.fuel.current;
           const now = performance.now();
           if (now >= clock.deadline) {
             clock.expire();
@@ -16687,6 +16879,7 @@ var map = defineAtom("map", Ue.object({
   }
   return results;
 }, { docs: "Map Array", timeoutMs: 0, cost: 1 });
+var ELEMENT_TEST_STEPS = 4000;
 var filter = defineAtom("filter", Ue.object({
   items: Ue.array(Ue.any),
   as: Ue.string,
@@ -16701,6 +16894,7 @@ var filter = defineAtom("filter", Ue.object({
     for (const item of resolvedItems) {
       if (ctx.signal?.aborted)
         throw new Error("Execution aborted");
+      regexFuel(ctx, "filter")(ELEMENT_TEST_STEPS);
       const scopedCtx = createChildScope(ctx);
       try {
         if (!setStateVar(scopedCtx, as, item, "filter", { alias: true }))
@@ -16773,6 +16967,7 @@ var find = defineAtom("find", Ue.object({
     for (const item of resolvedItems) {
       if (ctx.signal?.aborted)
         throw new Error("Execution aborted");
+      regexFuel(ctx, "find")(ELEMENT_TEST_STEPS);
       const scopedCtx = createChildScope(ctx);
       try {
         if (!setStateVar(scopedCtx, as, item, "find", { alias: true }))
@@ -16813,18 +17008,22 @@ var split2 = defineAtom("split", Ue.object({ str: Ue.string, sep: Ue.string }), 
 var join = defineAtom("join", Ue.object({ list: Ue.array(Ue.string), sep: Ue.string }), Ue.string, async ({ list, sep }, ctx) => {
   return guestCall(ctx, resolveValue(list, ctx), "join", [resolveValue(sep, ctx)], "join");
 }, { docs: "Join String", cost: 1 });
+var TEMPLATE_PLACEHOLDER_STEPS = 100;
 var template = defineAtom("template", Ue.object({ tmpl: Ue.string, vars: Ue.record(Ue.any) }), Ue.string, async ({ tmpl, vars }, ctx) => {
   const resolvedTmpl = resolveValue(tmpl, ctx);
   if (typeof resolvedTmpl !== "string")
     throw new AgentError("template's tmpl must be a string", "template");
   const values = new Map;
+  let placeholders = 0;
   let bound = resolvedTmpl.length * 2 + 64;
   for (const [, key] of resolvedTmpl.matchAll(/\{\{(\w+)\}\}/g)) {
     admitName(ctx, key, "a placeholder name", "template");
     if (!values.has(key))
       values.set(key, resolveValue(ownValue(vars, key), ctx) ?? "");
     bound += stringFormBound(ctx, values.get(key));
+    placeholders++;
   }
+  regexFuel(ctx, "template")(placeholders * TEMPLATE_PLACEHOLDER_STEPS);
   allocate(ctx, bound, "template");
   return resolvedTmpl.replace(/\{\{(\w+)\}\}/g, (_, key) => String(values.get(key) ?? ""));
 }, { docs: "String Template", cost: 1 });
@@ -16864,7 +17063,7 @@ var pick = defineAtom("pick", Ue.object({ obj: Ue.record(Ue.any), keys: Ue.array
 var omit = defineAtom("omit", Ue.object({ obj: Ue.record(Ue.any), keys: Ue.array(Ue.string) }), Ue.record(Ue.any), async ({ obj, keys }, ctx) => {
   const resolvedObj = resolveValue(obj, ctx);
   const keyList = resolveValue(keys, ctx) ?? [];
-  allocate(ctx, 2 * shallowBytes(resolvedObj) + 64, "omit");
+  allocate(ctx, 2 * shallowBytes(resolvedObj) + 4 * shallowBytes(keyList) + 64, "omit");
   for (const k of keyList)
     admitName(ctx, k, "a key", "omit");
   const resolvedKeys = new Set(keyList);
@@ -16929,9 +17128,8 @@ function fetchEnvironment() {
   const server = !!(g.process?.versions?.node || g.Bun || g.Deno);
   return { server, origin: g.location?.origin };
 }
-function isDomainAllowed(urlString, allowedDomains) {
+function isDomainAllowed(url, allowedDomains) {
   try {
-    const url = new URL(urlString);
     const host = url.hostname.toLowerCase();
     const port = url.port;
     for (const entry of allowedDomains) {
@@ -17023,13 +17221,18 @@ function policyList(value, name) {
     throw new Error(`${name} must be an array of strings`);
   return value;
 }
-function admitFetchUrl(url, allowedDomains, destinationRequired = true, allowPrivateNetwork = false) {
+function admitFetchUrl(url, allowedDomains, destinationRequired = true, allowPrivateNetwork = false, parsing) {
+  if (url.length > URL_MAX)
+    throw new Error(`Blocked URL: a URL may be at most ${URL_MAX} characters (got ${url.length}); send large data in the request body`);
   let parsed;
+  parsing?.(url.length);
   try {
     parsed = new URL(url);
   } catch (e) {
     if (destinationRequired)
       throw new Error(`Invalid URL: ${quoted(url)}`, { cause: e });
+    parsing?.(url.length);
+    parsing?.(url.length);
     if (!isHostlessRelative(url))
       throw new Error(`Fetch blocked: '${quoted(url)}' is not a plain relative path (it names a host, or contains characters a URL parser rewrites); write an absolute http(s) URL`, { cause: e });
     if (allowedDomains)
@@ -17039,15 +17242,15 @@ function admitFetchUrl(url, allowedDomains, destinationRequired = true, allowPri
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:")
     throw new Error(`Blocked URL: only http: or https: URLs may be fetched (got ${parsed.protocol})`);
   if (allowedDomains) {
-    if (!isDomainAllowed(parsed.href, allowedDomains))
+    if (!isDomainAllowed(parsed, allowedDomains))
       throw new Error(`Fetch blocked: domain not in allowlist. Allowed: ${allowedDomains.join(", ")}`);
-    if (!allowPrivateNetwork && isBlockedUrl(parsed.href))
+    if (!allowPrivateNetwork && blockedDestination(parsed))
       throw new Error(`Fetch blocked: '${quoted(parsed.host)}' is a loopback or private address. An allowlist entry ` + `alone does not open the private network; the host can allow it with ` + `allowPrivateNetwork: true in the run context (fetchPolicy.privateNetwork for Eval).`);
     return parsed.href;
   }
   if (!destinationRequired)
     return parsed.href;
-  if (isBlockedUrl(parsed.href))
+  if (blockedDestination(parsed))
     throw new Error(`Blocked URL: private/internal addresses not allowed in default fetch`);
   throw new Error(`Fetch blocked: no allowedFetchDomains configured. ` + `The host lists them in the run options, vm.run(ast, args, { context: { allowedFetchDomains: ['api.example.com'] } }), ` + `or passes a fetch capability.`);
 }
@@ -17106,7 +17309,7 @@ var fetch2 = defineAtom("httpFetch", Ue.object({
   const allowedDomains = policyList(ctx.context?.allowedFetchDomains, "allowedFetchDomains");
   const allowedMethods = policyList(ctx.context?.allowedFetchMethods, "allowedFetchMethods");
   const allowedHeaders = policyList(ctx.context?.allowedRequestHeaders, "allowedRequestHeaders");
-  const target = admitFetchUrl(url, allowedDomains, !ctx.capabilities.fetch, ctx.context?.allowPrivateNetwork === true);
+  const target = admitFetchUrl(url, allowedDomains, !ctx.capabilities.fetch, ctx.context?.allowPrivateNetwork === true, urlMeter(ctx, "httpFetch"));
   admitHeaders(headers, allowedHeaders);
   const verb = method === undefined ? undefined : String(method).toUpperCase();
   if (verb !== undefined && !admitsMethod(verb, allowedMethods))
@@ -17147,12 +17350,14 @@ var fetch2 = defineAtom("httpFetch", Ue.object({
         return;
       });
       let absolute = location;
-      if (location !== null)
+      if (location !== null && location.length <= URL_MAX) {
+        urlMeter(ctx, "httpFetch")(location.length);
         try {
           absolute = new URL(location, target).href;
         } catch {
           absolute = location;
         }
+      }
       return { redirect: true, status: res.status, location: absolute };
     }
     const cap = ctx.membraneMaxBytes ?? MEMBRANE_MAX_BYTES;
@@ -17276,6 +17481,7 @@ var agentRun = defineAtom("agentRun", Ue.object({ agentId: Ue.any, input: Ue.any
   const rawInput = resolveValue(input, ctx);
   let resolvedInput = rawInput;
   if (rawInput && typeof rawInput === "object" && !Array.isArray(rawInput)) {
+    chargeKeysCopied(ctx, rawInput, "agentRun");
     resolvedInput = Object.create(null);
     for (const k of Object.keys(rawInput))
       setGuestKey(resolvedInput, k, rawInput[k]);
@@ -17406,6 +17612,7 @@ var runCode = defineAtom("runCode", Ue.object({
   }
   const resolvedCode = admitSource(ctx, resolveValue(code, ctx), "runCode");
   const resolvedArgs = args ? resolveValue(args, ctx) : {};
+  chargeKeysCopied(ctx, resolvedArgs, "runCode");
   let ast;
   try {
     ast = ctx.capabilities.code.transpile(resolvedCode);
@@ -17566,6 +17773,24 @@ var uuid = defineAtom("uuid", Ue.object({}), Ue.string, async (_input, ctx) => {
   const hex = bytes.map((b) => b.toString(16).padStart(2, "0")).join("");
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }, { docs: "Generate UUID", cost: 1 });
+var HASH_ALGORITHMS = Object.assign(Object.create(null), {
+  "SHA-1": "SHA-1",
+  "SHA-256": "SHA-256",
+  "SHA-384": "SHA-384",
+  "SHA-512": "SHA-512",
+  "SHA-224": "SHA-224",
+  "SHA3-256": "SHA3-256",
+  "SHA3-384": "SHA3-384",
+  "SHA3-512": "SHA3-512"
+});
+function hashAlgorithm(name) {
+  if (name === undefined || name === null || name === "")
+    return "SHA-256";
+  const known = typeof name === "string" && name.length <= 8 ? HASH_ALGORITHMS[name.toUpperCase()] : undefined;
+  if (!known)
+    throw new Error("hash: algorithm must be one of SHA-1, SHA-256, SHA-384, SHA-512 (or SHA-224, SHA3-256, SHA3-384, SHA3-512 where the host has them)");
+  return known;
+}
 async function digestHex(str, algo) {
   if (typeof crypto !== "undefined" && crypto.subtle) {
     const encoder = new TextEncoder;
@@ -17586,10 +17811,11 @@ var hash = defineAtom("hash", Ue.object({
   value: Ue.any,
   algorithm: Ue.string.optional
 }), Ue.string, async ({ value, algorithm }, ctx) => {
+  const algo = hashAlgorithm(resolveValue(algorithm, ctx));
   const str = stringifyInput(ctx, resolveValue(value, ctx), "hash");
   if (!chargeForSize(ctx, str, "hash"))
     return;
-  return digestHex(str, resolveValue(algorithm, ctx) || "SHA-256");
+  return digestHex(str, algo);
 }, { docs: "Hash a value", cost: 1 });
 var consoleLog = defineAtom("consoleLog", Ue.object({ message: Ue.any }), undefined, async ({ message }, ctx) => {
   const msg = resolveValue(message, ctx);
@@ -18462,6 +18688,7 @@ class AgentVM {
         deadline: armed === undefined ? Infinity : performance.now() + Math.max(0, armed),
         sliceEnd: performance.now() + CLOCK_SLICE_MS,
         steps: 0,
+        fuelMark: startFuel - admissionFuel - validationFuel,
         expire: () => {
           timedOut = true;
           controller.abort();
@@ -18724,7 +18951,8 @@ async function Eval(options) {
     if (typeof code !== "string")
       throw new Error("Eval code must be a string");
     checkSourceSize(code, maxSourceBytes, "Eval source");
-    const statements = !parsesAsExpression(code) && /\breturn\b/.test(maskLiterals(code));
+    const text = blankDocComments(code);
+    const statements = !parsesAsExpression(text) && /\breturn\b/.test(maskLiterals(text));
     const wrappedCode = statements ? `function __eval() { {
 ${code}
 } }` : `function __eval() { return (
@@ -18773,7 +19001,7 @@ import { onRequest } from "firebase-functions/v2/https";
 import { onCall as onCall2, HttpsError as HttpsError2 } from "firebase-functions/v2/https";
 
 // src/version.js
-var TJS_LANG_VERSION = "0.14.6";
+var TJS_LANG_VERSION = "0.14.7";
 
 // src/index.js
 import { initializeApp } from "firebase-admin/app";
@@ -19069,9 +19297,27 @@ db.__tjs = {
   unsafe: true,
   source: "routing.tjs:13"
 };
+function withoutTrailingSlashes(text) {
+  let end = text.length;
+  while (end > 0 && text.charCodeAt(end - 1) === 47)
+    end--;
+  return __tjs_lt2(text.slice(0, end)) ? __tjs_lv2 : "/";
+}
+withoutTrailingSlashes.__tjs = {
+  params: {
+    text: {
+      type: {
+        kind: "any"
+      },
+      required: false
+    }
+  },
+  unsafe: true,
+  source: "routing.tjs:24"
+};
 function matchUrlPattern(pattern, path) {
-  const normalizedPattern = __tjs_lt2(pattern.replace(/\/+$/, "")) ? __tjs_lv2 : "/";
-  const normalizedPath = __tjs_lt2(path.replace(/\/+$/, "")) ? __tjs_lv2 : "/";
+  const normalizedPattern = withoutTrailingSlashes(pattern);
+  const normalizedPath = withoutTrailingSlashes(path);
   const patternParts = normalizedPattern.split("/");
   const pathParts = normalizedPath.split("/");
   if (patternParts.length !== pathParts.length) {
@@ -19106,7 +19352,7 @@ matchUrlPattern.__tjs = {
     }
   },
   unsafe: true,
-  source: "routing.tjs:24"
+  source: "routing.tjs:36"
 };
 var storedFunctionsCache = {
   data: null,
@@ -19130,7 +19376,7 @@ async function getStoredFunctions() {
 getStoredFunctions.__tjs = {
   params: {},
   unsafe: true,
-  source: "routing.tjs:67"
+  source: "routing.tjs:79"
 };
 
 // src/demo-llm.js
