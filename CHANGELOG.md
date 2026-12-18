@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.14.7] — 2026-12-13
+## [0.14.7] — 2026-12-18
 
 > **A security release**, with compiler fixes reported by the two projects written in native
 > TJS (tosijs-native and Viivat). **If you run AJS you did not write, upgrade.**
