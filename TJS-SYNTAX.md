@@ -46,16 +46,34 @@ The numeric examples are ordinary JavaScript literals, read for what they show:
 
 ### Which functions are checked
 
-Every function's examples are checked. Where depends on where the function is.
+A parameter's example is checked **when the function is called**, for these:
 
-**At run time**: the functions a module declares at its top level. That is function
-declarations, functions and arrows bound to a top-level `const` or `let`, the function
-members of a top-level object literal, and a class's methods.
+- a function declaration at the top level (`function f(n: 0) { … }`, exported or not)
+- an arrow or function expression bound to a top-level `const` or `let`
+- a class's methods (static and private ones too) and its constructor, wherever the class is declared
+- a function written as the value of an object member under a plain or quoted key (`{ m: (n: 0) => … }`), wherever the object is
 
-**By `tjs check`, and not at run time**: a function created inside another function's body,
-or inside a block. Run-time checks there would be paid for on every call of the function it
-is in, so nothing is added to it. Instead the checker reads its examples and reports a call
-that the source alone shows to be wrong:
+It is **not checked at run time** for these:
+
+- a function declared inside another function
+- an arrow or function expression bound to a name inside another function
+- a function returned from, or passed to, another (`return (n: 0) => …`, `xs.map((n: 0) => …)`)
+- a function bound to a name inside a block at the top level (`if (x) { const f = … }`)
+- a function that is the value of a class field (`class C { f = (n: 0) => … }`)
+- a setter (`set v(n: 0) { … }`): what a setter returns is discarded, so a refusal would be lost
+- a function under a computed key (`{ [name]: (n: 0) => … }`)
+- a function assigned after its name or its object was declared (`f = (n: 0) => …`, `o.m = (n: 0) => …`)
+- an arrow that is a module's default export (`export default (n: 0) => …`)
+- a function written as any other value: an element of an array, a parameter's default, the result of a call
+
+The rule behind both lists: a function is checked where it is DECLARED as a function, a
+method, or the value of a name or a key written at the top level or in an object or class. A
+function that is only a value on its way somewhere is not. Checking one of the second list when
+it is called would be paid for on every call of the function it is in, so nothing is added to
+it.
+
+**`tjs check` reads the examples of a function created inside another function's body, or
+inside a block**, and reports a call that the source alone shows to be wrong:
 
 ```tjs:inline
 function outer() {
@@ -94,6 +112,9 @@ function outer() {
 console.log(outer()({ size: 2 }))                     // { size: 2, label: 'none' }: merged
 console.log(isMonadicError(outer()({ size: 'x' })))   // true: checked
 ```
+
+One spelling is not accepted yet: the method shorthand with an example, `{ m(n: 0) { … } }`,
+is a syntax error. Write `m: (n: 0) => …` or `m: function (n: 0) { … }`.
 
 ### Type names
 
@@ -238,7 +259,10 @@ A return annotation is an example too, and an example of a _result_ is a **worke
 example**. During transpilation (by `tjs check`, `tjs test`, a build, or the `tjs()` API)
 the function is called with its parameter examples, and the result must equal the
 annotation: deep equality, not "the same type". That check is the function's **signature
-test**. Three spellings say how much checking you want:
+test**. It is run for a `function` declaration at the top level, and for a method of a class
+whose constructor has examples to build it with; the return example of an arrow, of a static
+method, or of a method of a class with no constructor is recorded and not run. Three
+spellings say how much checking you want:
 
 ```tjs:inline
 // `:`  a worked example: add(2, 3) runs during transpilation, and must be 5
@@ -267,7 +291,9 @@ function add(a: 2, b: 3): 0 { return a + b }   // add(2, 3) is 5, not 0
 
 Running your code during transpilation raises fair questions. A signature test whose call
 throws (because it needs a network, a host object or an import the transpiler cannot load)
-is **inconclusive**, not a failure; see [Test blocks](#test-blocks). For a function with
+is **inconclusive**, not a failure; see [Test blocks](#test-blocks). So is the return
+example of a function declared inside another function: it cannot be called from outside,
+so its example is reported as inconclusive whether it is right or wrong. For a function with
 side effects, or a result that would be awkward to write out, use `:!`, which runs nothing.
 Converted TypeScript uses `:!` for every `: string`-style return type.
 
@@ -650,7 +676,8 @@ console.log(slugify('Syntax Reference'))   // syntax-reference
 ```
 
 **When they run.** The `tjs(source, { runTests })` transpiler API runs the tests and the
-signature tests (every `:` return annotation) and throws if one fails, so the `tjs` CLI's
+signature tests (the `:` return annotations described under
+[Return annotations](#return-annotations)) and throws if one fails, so the `tjs` CLI's
 `check` and `test` commands and a build all stop on a failing test. Tests are removed from
 the emitted JavaScript. Pass `runTests: false` to skip them, or `runTests: 'report'` to
 collect the results in `testResults` without throwing. The Bun plugin does not run them on

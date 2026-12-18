@@ -27,7 +27,7 @@
  * constructors (`RangeError`, `Proxy`). A blocklist of what the transforms emit today is a
  * second copy of the transforms that drifts the first time one changes.
  */
-import { maskLiterals, scanLiterals } from '../strip-comments'
+import { blankDocComments, maskLiterals, scanLiterals } from '../strip-comments'
 
 interface Token {
   text: string
@@ -103,8 +103,18 @@ export interface SourceAlignment {
   unmatchedUserNames: Set<string>
 }
 
-/** Align `user` with `processed`. */
+/**
+ * Align `user` with `processed`.
+ *
+ * `user` is read with its `/# … #/` doc comments blank (offsets kept, so the offsets handed
+ * back are still the user's). The linter and the emitter pass text `preprocess` blanked; a
+ * raw file gets the same alignment. Read as code, every word of a doc comment is a token the
+ * user "wrote" with no counterpart in the processed source, so it lands in
+ * `unmatchedUserNames`, where a variable that shares a name with a word of prose counts as
+ * read (0.14.7 review, M4). `processed` is the compiler's own text and has none.
+ */
 export function alignSources(user: string, processed: string): SourceAlignment {
+  user = blankDocComments(user)
   const a = tokenize(user)
   const b = tokenize(processed)
   // A token whose text never occurs on the other side cannot align, so it is dropped before

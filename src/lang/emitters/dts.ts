@@ -28,6 +28,7 @@ import { inferTypeFromValue } from '../inference'
 import { isDictDefaultParam } from '../types'
 import type { TJSTranspileResult, TJSTypeInfo } from './js'
 import {
+  blankDocComments,
   maskLiterals,
   splitTopLevelTrimmed,
   matchingBrace,
@@ -1365,6 +1366,13 @@ export function generateDTS(
   options: GenerateDTSOptions = {}
 ): string {
   const lines: string[] = []
+  // A `/# … #/` doc comment is whitespace to everything below, as it was to the compiler that
+  // produced `result` (offsets kept). To the JavaScript lexer its text is code: one apostrophe
+  // in it opened a string that ran to the next apostrophe in the file, and every JSDoc and
+  // `Type` description in between was missing from the declarations (0.14.7 review, M4). And
+  // the regexes below read the raw text, so an `export function` it quotes was declared.
+  // Held for every reader of a file's text by src/doc-comment-readers.test.ts.
+  source = blankDocComments(source)
   const exports = detectExports(source)
   const typeDecls = detectTypeDeclarations(source)
   // Imports and re-exports (#3587, #3588), and the Type names this module knows (#3589).

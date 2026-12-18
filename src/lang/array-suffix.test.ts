@@ -11,9 +11,13 @@
  *
  * This also closes what was filed as "rest params are not validated". That was a
  * misdiagnosis: `...xs: [0]` item-checked correctly the whole time. The failing case was
- * `...xs: number[]`, and it failed because of `T[]` — the rest annotation is read from the
- * ORIGINAL source (JS forbids defaults on rest params, so it is stripped rather than
+ * `...xs: number[]`, and it failed because of `T[]` — the rest annotation was read from the
+ * ORIGINAL source (JS forbids defaults on rest params, so it was stripped rather than
  * rewritten), so it needed the rewrite applied at that site too.
+ *
+ * (Since the 0.14.7 review, M5, a rest annotation rides to the emitter in a marker comment
+ * and gets the `T[]` rewrite in the parser, beside the ordinary one. These rows are what
+ * hold that: nothing else in the suite spells a rest as `T[]`.)
  */
 import { describe, it, expect } from 'bun:test'
 import { tjs } from './index'
@@ -91,8 +95,8 @@ describe('rest params enforce their element type', () => {
  * A rest parameter cannot have a default, and saying so beats dropping it.
  *
  * JavaScript rejects `...xs = [1]` outright, and TJS inherited that — but the ANNOTATED
- * spelling `...xs: number[] = [1]` slipped through, because the annotation is stripped at
- * this point (JS forbids the default, so the type is read from the original source later)
+ * spelling `...xs: number[] = [1]` slipped through, because the annotation was stripped at
+ * this point (JS forbids the default, so the type was read from the original source later)
  * and the leftover `= [1]` was stripped along with it. The result compiled, looked like it
  * set a default, and `f()` returned `[]`.
  *

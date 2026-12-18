@@ -51,13 +51,61 @@ export const MAX_REGEX_SLOTS = 512
 /** Closure states (see `stateBase`) a program may have: Σ over instructions of 2^(optional
  * quantifiers enclosing it). Bounds the dedup table and the closure's work at one position. */
 export const MAX_REGEX_STATES = 200_000
-/** Fuel per unit of engine work: an instruction visited, a class probe, 8 capture slots copied. */
+/** Fuel per STEP of a run's meter. A step pays for 2 ns at the pace fuel is held to (100 µs a
+ * unit). The engine's own work is charged several steps a unit: see below. */
 export const REGEX_FUEL_PER_STEP = 0.00002
+
+/**
+ * Steps of the meter charged for one unit of the engine's WORK (an instruction visited, a class
+ * probe, eight capture slots copied; for the compiler, an instruction emitted or a quantifier
+ * iteration).
+ *
+ * Until 0.14.7 a unit of work was charged as one step, 2 ns, and a unit takes more than that:
+ * matching, 4 to 10 ns once warm on Bun 1.4 and Node 22 (a search for one letter in 16,000
+ * characters ran at 250 µs per fuel on Bun and 400 on Node, against a ceiling of 100); compiling,
+ * 6 to 40 ns (measured 2026-12-13; found by `hostile-pace.test.ts`, which calls everything a
+ * guest can call and compares time with fuel). Nothing was superlinear: the price was low, on
+ * every regex over a long string. These weights are applied where the VM hands its meter to
+ * the engine (`matchCharge`, `compileCharge`), never inside it: the engine's own caps and the
+ * transpiler's compile budget count WORK.
+ */
+export const REGEX_MATCH_STEPS_PER_WORK = 10
+export const REGEX_COMPILE_STEPS_PER_WORK = 20
+
+/**
+ * Steps of the meter charged for each CALL into the engine (one match attempt, from one
+ * position), on top of the work it counts. A call sets up its thread lists and builds a match
+ * result, about 300 ns whatever the pattern, and the engine's count does not see it: splitting
+ * 4,000 characters at every one is 4,000 calls of a few units each, and ran at 70 µs per fuel
+ * alone and over 100 inside a long test run (0.14.7). 150 steps pay for 300 ns.
+ */
+export const REGEX_STEPS_PER_CALL = 150
+
+/**
+ * Work counted for each input position the engine steps through, beside one unit per live
+ * thread. A position makes two thread lists and (when a new attempt may start there) a fresh
+ * capture array, and reports to the meter twice: 45 ns on Bun and 75 on Node however little
+ * the pattern does there. Counted as one unit, a pattern that dies at once at every position
+ * (`/$/gm`, `/b/` over a run of `a`) ran at half the pace of the rest, and past the line in a
+ * long-lived process (0.14.7).
+ */
+const POSITION_WORK = 4
 
 export class RegexError extends Error {}
 
 /** Where the engine's work is charged. Throws to stop the engine. */
 export type Charge = (steps: number) => void
+
+/** A meter's `steps`, as the charge for the engine's MATCHING work. */
+export const matchCharge =
+  (steps: Charge): Charge =>
+  (work) =>
+    steps(work * REGEX_MATCH_STEPS_PER_WORK)
+/** A meter's `steps`, as the charge for the engine's COMPILING work. */
+export const compileCharge =
+  (steps: Charge): Charge =>
+  (work) =>
+    steps(work * REGEX_COMPILE_STEPS_PER_WORK)
 const noCharge: Charge = () => {}
 
 // ---------------------------------------------------------------- characters
@@ -1240,7 +1288,7 @@ export function execRegex(
     // Nothing alive: done if something matched (or no new attempt may begin); otherwise keep
     // walking — a new attempt starts at the next position even when every thread here died.
     if (curPc.length === 0 && (matched || !restart)) break
-    work += curPc.length + 1
+    work += curPc.length + POSITION_WORK
     flush()
     const cp =
       pos < input.length

@@ -26,6 +26,18 @@ import * as walk from 'acorn-walk'
 // refuses exactly what the engine refuses, and at compilation, where they RUN on it.
 import { RegexCompiler, RegexError, type GuestRegex } from '../vm/regex'
 import { hostRegex, PREDICATE_FUEL_PER_REGEX_STEP } from './predicate-regex'
+// Eight string built-ins are not linear in their input, or can build far more than they are
+// given, so their calls are lowered onto a bounded form (0.14.7 review, M2).
+import {
+  chainHasOptional,
+  lowerStringCalls,
+  needsStringGuard,
+  PREDICATE_BYTES_PER_FUEL,
+  PREDICATE_REFUSAL,
+  STRING_GUARD,
+  STRING_GUARD_PAY,
+  stringGuardSource,
+} from './predicate-strings'
 import { budgetOption } from '../vm/admission'
 import { RT_NS } from './rt-namespace'
 import { brandPredicate } from '../types/predicate-brand'
@@ -75,12 +87,20 @@ export interface VerifyPredicateOptions {
    * its constants itself.
    */
   constants?: Set<string>
+  /**
+   * The names among `constants` that the caller binds to ARRAY literals. `NAMES.includes(x)` on
+   * one calls the array's own method, so `emitVerifiedPredicate` writes that call as it stands
+   * instead of through the bounded string methods (predicate-strings.ts), and a guard that
+   * only does that carries no helper. A name that is not also in `constants`, or that the source
+   * declares itself (it would then mean the source's binding), is ignored.
+   */
+  constantArrays?: Set<string>
 }
 
 // --- the safe substrate -----------------------------------------------------
 
 /** Pure deterministic globals callable by bare name. */
-const PURE_GLOBALS = new Set([
+export const PURE_GLOBALS = new Set([
   'parseInt',
   'parseFloat',
   'isNaN',
@@ -105,7 +125,7 @@ const PURE_GLOBALS = new Set([
 ])
 
 /** Namespaces whose static methods are pure (with effectful exceptions below). */
-const PURE_NAMESPACES = new Set([
+export const PURE_NAMESPACES = new Set([
   'Math',
   'JSON',
   'Object',
@@ -228,7 +248,35 @@ const CALLBACK_METHODS: ReadonlySet<string> = new Set([
 ])
 
 /** Static members that are NOT pure even on a pure namespace. */
-const EFFECTFUL_STATICS = new Set(['Math.random', 'Date.now'])
+export const EFFECTFUL_STATICS = new Set(['Math.random', 'Date.now'])
+
+/**
+ * Statics of a pure namespace a predicate may not use at all, and why. `Array.fromAsync`
+ * returns a Promise at once and does its work afterwards, a step per microtask, in the host's
+ * queue: no fuel sees it, and `Array.fromAsync({ length: 1e8 })` is that many steps.
+ */
+export const REFUSED_STATICS: ReadonlyMap<string, string> = new Map([
+  [
+    'Array.fromAsync',
+    'is asynchronous — a predicate must be synchronous, and what this starts runs after the predicate has answered, where no fuel counts it',
+  ],
+])
+
+/**
+ * `String.raw` reads its first argument's `raw` as a list of whatever `length` it claims, so
+ * called as a function on a value it builds from a NUMBER (`String.raw({ raw: { length: n } })`
+ * is n times "undefined"). As a tag its list is the template's own text.
+ */
+const STRING_RAW_REFUSAL =
+  "'String.raw' can only tag a template (String.raw`…`): called on a value, it reads a `raw` list of whatever length the value claims"
+
+/**
+ * `JSON.stringify`'s third argument indents every line by its depth, so the text grows with
+ * the SQUARE of how deep the value nests: 4,000 nested arrays (8 KB of JSON) came out as
+ * 160 MB.
+ */
+const JSON_INDENT_REFUSAL =
+  "'JSON.stringify' takes a value and a replacer in a predicate, and no indent: indented, the text grows with the square of how deep the value nests"
 
 /**
  * Statics of a pure namespace that MUTATE an argument. `Object.assign(TABLE, v)` writes a module
@@ -237,7 +285,7 @@ const EFFECTFUL_STATICS = new Set(['Math.random', 'Date.now'])
  * because `Object` is on the pure list. `Object.assign` onto an object or array LITERAL writes
  * only the fresh value, so that one form stays allowed.
  */
-const MUTATING_STATICS = new Set([
+export const MUTATING_STATICS = new Set([
   'Object.assign',
   'Object.defineProperty',
   'Object.defineProperties',
@@ -443,7 +491,7 @@ const PURE_RT_HELPERS = new Set([
  * whose method name isn't here (and whose receiver isn't a pure namespace) is
  * flagged — so `x.then()`, `obj.fetch()`, `arr.push()` (mutates) don't pass.
  */
-const PURE_INSTANCE_METHODS = new Set([
+export const PURE_INSTANCE_METHODS = new Set([
   // string
   'startsWith',
   'endsWith',
@@ -509,7 +557,12 @@ const PURE_INSTANCE_METHODS = new Set([
 const PATTERN_METHODS = new Set(['match', 'matchAll', 'search'])
 
 /** Names the compiled form injects; a predicate may not use them (see `verifyWith`). */
-const RESERVED_INJECTED = new Set(['__fuel', '__rx'])
+const RESERVED_INJECTED = new Set([
+  '__fuel',
+  '__rx',
+  STRING_GUARD,
+  STRING_GUARD_PAY,
+])
 
 /** JS globals that perform IO / are nondeterministic / have side effects. */
 const EFFECTFUL_GLOBALS = [
@@ -639,6 +692,14 @@ function statementKind(node: any): string {
 interface Verified extends PredicateVerifyResult {
   /** The arrow form: the compiled text binds the arrow to `entry` (see `compiledText`). */
   arrow: boolean
+  /**
+   * Names that hold an ARRAY wherever a safe source mentions them, so `NAME.includes(x)` is the
+   * array's method and is not lowered: a top-level binding initialised to an array literal and
+   * declared once in the whole source (no parameter or local can be the one meant), which a
+   * safe source cannot write, write through or put a method on; and a `constantArrays` name the
+   * source does not declare.
+   */
+  arrays: Set<string>
 }
 
 /**
@@ -670,11 +731,11 @@ export function verifyPredicate(
   source: string,
   opts: VerifyPredicateOptions = {}
 ): PredicateVerifyResult {
-  const { arrow: _arrow, ...result } = verifyWith(
-    source,
-    opts,
-    new RegexCompiler(source.length)
-  )
+  const {
+    arrow: _arrow,
+    arrays: _arrays,
+    ...result
+  } = verifyWith(source, opts, new RegexCompiler(source.length))
   return result
 }
 
@@ -696,6 +757,7 @@ function verifyWith(
       safe: false,
       predicates: [],
       arrow: false,
+      arrays: new Set(),
       diagnostics: [
         {
           predicate: '<source>',
@@ -836,6 +898,8 @@ function verifyWith(
   // `const p = Object.getPrototypeOf({}); p.x = v` wrote the host's prototype.
   const rebound = new Set<string>()
   const literalBound = new Set<string>()
+  /** The names among them bound to an ARRAY literal (see `ARRAY_GROWTH` below). */
+  const arrayLiteralBound = new Set<string>()
   walk.simple(ast, {
     AssignmentExpression: (n: any) => collectPattern(n.left, rebound),
     UpdateExpression: (n: any) => collectPattern(n.argument, rebound),
@@ -847,6 +911,8 @@ function verifyWith(
           (n.init?.type === 'Literal' && !!n.init.regex)) // a regex literal is a new object too
       )
         literalBound.add(n.id.name)
+      if (n.id.type === 'Identifier' && n.init?.type === 'ArrayExpression')
+        arrayLiteralBound.add(n.id.name)
     },
   })
   const holdsFresh = (name: string) =>
@@ -858,6 +924,19 @@ function verifyWith(
         'itself: const LIMIT = 5'
     )
   const constants = opts.constants ?? new Set<string>()
+  const arrays = new Set<string>()
+  for (const node of ast.body)
+    if (node.type === 'VariableDeclaration')
+      for (const d of node.declarations)
+        if (
+          d.id.type === 'Identifier' &&
+          d.init?.type === 'ArrayExpression' &&
+          declarations.get(d.id.name) === 1 &&
+          !moduleMutable.has(d.id.name)
+        )
+          arrays.add(d.id.name)
+  for (const name of opts.constantArrays ?? [])
+    if (constants.has(name) && !declarations.has(name)) arrays.add(name)
 
   const isRegexValue = (arg: any) =>
     (arg.type === 'Literal' && !!arg.regex) ||
@@ -867,9 +946,10 @@ function verifyWith(
       regexConsts.has(arg.name) &&
       declarations.get(arg.name) === 1)
 
-  // The compiled form injects `__fuel` (the meter) and `__rx` (the regex constructor) by name. A
-  // predicate that declares or reassigns either would replace the meter with its own function
-  // (rc.2 ninth re-review m2), so both names are reserved.
+  // The compiled form injects `__fuel` (the meter), `__rx` (the regex constructor), `__sr` (the
+  // bounded built-ins) and `__pay` (what they spend fuel through) by name. A predicate that
+  // declares or reassigns one would replace the meter with its own function (rc.2 ninth
+  // re-review m2), and one that could CALL `__pay` could pay itself, so the names are reserved.
   walk.full(ast, (n: any) => {
     if (n.type === 'Identifier' && RESERVED_INJECTED.has(n.name))
       diagnostics.push({
@@ -928,7 +1008,7 @@ function verifyWith(
      * check never saw, so ``Math.random`` ``, ``console.log`x` `` and
      * ``[].constructor.constructor`…` `` verified while their parenthesised forms were refused.
      */
-    const checkCall = (callee: any, args: any[]) => {
+    const checkCall = (callee: any, args: any[], tag = false) => {
       // Bare call: f(...)
       if (callee.type === 'Identifier') {
         const name = callee.name
@@ -978,25 +1058,54 @@ function verifyWith(
           const name = `${recv.name}.${method}`
           if (EFFECTFUL_STATICS.has(name))
             flag(`'${name}' is nondeterministic`, callee)
+          else if (REFUSED_STATICS.has(name))
+            flag(`'${name}' ${REFUSED_STATICS.get(name)}`, callee)
+          else if (name === 'String.raw' && !tag)
+            flag(STRING_RAW_REFUSAL, callee)
+          else if (
+            name === 'JSON.stringify' &&
+            (args.length > 2 || args.some((a) => a.type === 'SpreadElement'))
+          )
+            flag(JSON_INDENT_REFUSAL, args[2] ?? callee)
           else if (
             MUTATING_STATICS.has(name) &&
-            !(
-              name === 'Object.assign' &&
-              (args[0]?.type === 'ObjectExpression' ||
-                args[0]?.type === 'ArrayExpression')
-            )
+            !(name === 'Object.assign' && args[0]?.type === 'ObjectExpression')
           )
             flag(
-              `'${name}' mutates its argument — a side effect, and a predicate must be pure` +
-                (name === 'Object.assign'
-                  ? ' (`Object.assign({}, …)` onto a literal is fine)'
-                  : ''),
+              name === 'Object.assign' && args[0]?.type === 'ArrayExpression'
+                ? // onto an array it copies a `length` key too, so the value decides how long
+                  // the array is (0.14.7 second re-review, R3-M2)
+                  "'Object.assign' onto an array literal copies whatever keys its source has, " +
+                    'a `length` among them, so the value decides how long the array is — ' +
+                    'spread the items (`[...v.items]`) or assign onto an object ' +
+                    '(`Object.assign({}, v)`)'
+                : `'${name}' mutates its argument — a side effect, and a predicate must be pure` +
+                    (name === 'Object.assign'
+                      ? ' (`Object.assign({}, …)` onto an object literal is fine)'
+                      : ''),
               callee
             )
           // else pure namespace method — OK
         } else if (!PURE_INSTANCE_METHODS.has(method)) {
           flag(
             `method '.${method}()' is not a known pure method`,
+            callee.property
+          )
+        } else if (
+          needsStringGuard(callee, arrays) &&
+          !callee.optional &&
+          chainHasOptional(recv)
+        ) {
+          // The call is compiled as `__sr(RECV,'m').m(…)`, and `RECV` is then a chain of its own:
+          // where JavaScript would skip the whole call (`a` is nullish in `a?.b.m(x)`), the
+          // compiled form would call `.m` on undefined and throw. No rewrite keeps both that and
+          // the TypeError JavaScript raises when `a` exists and `a.b` does not, so the shape is
+          // refused, and the spelling that compiles exactly is named.
+          flag(
+            `'.${method}()' is called on a receiver that an earlier \`?.\` can skip ` +
+              `(\`a?.b.${method}(x)\`), and a predicate's \`${method}\` is compiled onto a ` +
+              'bounded form that cannot keep that short-circuit — make the last link optional ' +
+              `too: \`a?.b?.${method}(x)\``,
             callee.property
           )
         } else if (
@@ -1073,7 +1182,7 @@ function verifyWith(
         checkCall(n.callee, n.arguments)
       },
       TaggedTemplateExpression(n: any) {
-        checkCall(n.tag, [n.quasi])
+        checkCall(n.tag, [n.quasi], true)
       },
     })
 
@@ -1176,7 +1285,41 @@ function verifyWith(
           )
           return
         }
-        if (holdsFresh(root.name)) return
+        if (holdsFresh(root.name)) {
+          // An ARRAY's length follows its highest index: `a[1e9] = 1`, `a.length = n` and
+          // `a[i]++` make it as long as a number says, and every built-in that then reads it
+          // (`includes`, `join`, `String(a)`) walks that length. When the number comes from the
+          // value being checked, a 33-byte value held a predicate for 11.8 s at fuel 10 (0.14.7
+          // second re-review, R3-M2). So the length of an array a predicate makes comes from
+          // what was put in it (a literal, a spread, `concat`, `map`), or from an index written
+          // as a literal; never from a computed one. (`push` is not a predicate method.)
+          if (arrayLiteralBound.has(root.name) && verb !== 'deleting') {
+            const prop = target.property
+            const names = (name: string) =>
+              target.computed
+                ? prop.type === 'Literal' && prop.value === name
+                : prop.type === 'Identifier' && prop.name === name
+            if (names('length'))
+              flag(
+                `${verb} the length of '${root.name}' makes the array as long as a number says, ` +
+                  'and every built-in that reads it walks that length — build the array from ' +
+                  `what goes in it: a literal, a spread (\`[...${root.name}, x]\`), \`concat\` or \`map\``,
+                target
+              )
+            else if (
+              target.computed &&
+              !(prop.type === 'Literal' && typeof prop.value === 'number')
+            )
+              flag(
+                `${verb} '${root.name}' at a computed index makes the array as long as the ` +
+                  'index says (an index of a billion is a billion slots to whatever reads the ' +
+                  `array) — build it with \`map\`, \`concat\` or a spread (\`[...${root.name}, x]\`), ` +
+                  'or use an object when the keys come from the value (`const o = {}; o[key] = x`)',
+                target
+              )
+          }
+          return
+        }
         flag(
           `'${root.name}' does not hold an object this predicate created — ${verb} its property ` +
             'changes whatever it holds (the argument, a constant, a host object); build a literal ' +
@@ -1199,6 +1342,9 @@ function verifyWith(
      * to calls it, on whatever it passes. */
     const staticAsValue = (name: string, at: any) => {
       if (EFFECTFUL_STATICS.has(name)) flag(`'${name}' is nondeterministic`, at)
+      else if (REFUSED_STATICS.has(name))
+        flag(`'${name}' ${REFUSED_STATICS.get(name)}`, at)
+      else if (name === 'String.raw') flag(STRING_RAW_REFUSAL, at)
       else if (MUTATING_STATICS.has(name))
         flag(
           `'${name}' mutates its argument — a side effect, and a predicate must be pure ` +
@@ -1356,6 +1502,7 @@ function verifyWith(
     predicates: [...predicateNames],
     entry,
     arrow: !!arrow,
+    arrays,
     diagnostics,
   }
 }
@@ -1499,11 +1646,26 @@ export function suggest(
 /** Default fuel per top-level predicate call. */
 const DEFAULT_PREDICATE_FUEL = 1_000_000
 
-/** Thrown when a predicate exceeds its fuel budget (likely a pathological input). */
+/**
+ * Thrown when a predicate exceeds its fuel budget (likely a pathological input: fuel pays for
+ * function calls, regex work, and the size of what `repeat`, the pads, `join`, a replacement,
+ * `Array(n)` and `Array.from` build), and when a bounded built-in refuses a value outright
+ * (`refused` says which bound: text over 1,024 characters that is not ASCII given to
+ * `normalize`; a string over 1,024 characters, a run of more than 30 combining marks, or a
+ * locale or option past its limit, given to `localeCompare`). Both mean the same thing to a
+ * caller: this value costs more than a predicate may spend, so it is not valid.
+ */
 export class PredicateFuelExhausted extends Error {
-  constructor(budget: number) {
-    super(`predicate exceeded its fuel budget (${budget})`)
+  /** Set when a bounded string method refused the value; undefined when fuel ran out. */
+  readonly refused?: string
+  constructor(budget: number, refused?: string) {
+    super(
+      refused === undefined
+        ? `predicate exceeded its fuel budget (${budget})`
+        : `predicate refused a value it cannot check in bounded time: ${refused}`
+    )
     this.name = 'PredicateFuelExhausted'
+    if (refused !== undefined) this.refused = refused
   }
 }
 
@@ -1673,7 +1835,12 @@ function compileVerified(
         `compilePredicate: '${name}' is not a predicate in the verified cluster`
       )
 
-  const lowered = lowerRegexLiterals(compiledText(source, result), regexes)
+  // The built-ins whose cost is not in proportion to what they are handed are called through
+  // `__sr` (predicate-strings.ts). The guard is the same text an emitted predicate carries,
+  // placed in the factory beside the cluster, and only when the cluster has a call that needs
+  // it. It spends this predicate's fuel through `__pay`.
+  const strings = lowerStringCalls(compiledText(source, result), result.arrays)
+  const lowered = lowerRegexLiterals(strings.source, regexes)
   const instrumented = injectFuel(lowered.source)
 
   // Shadow the effectful globals to undefined (defense-in-depth under the
@@ -1687,15 +1854,27 @@ function compileVerified(
   const factory = new Function(
     '__fuel',
     '__rx',
+    STRING_GUARD_PAY,
     ...shadowed,
-    `"use strict";\n${instrumented}\n;return { ${exportNames.join(', ')} };`
+    `"use strict";\n${
+      strings.methods.size ? stringGuardSource(strings.methods) : ''
+    }\n${instrumented}\n;return { ${exportNames.join(', ')} };`
   )
 
   let fuel = 0
   const fuelHook = () => {
     if (--fuel < 0) throw new PredicateFuelExhausted(budget)
   }
-  // regex work and the bytes regex methods build, charged to the same budget
+  // A charge by AMOUNT, for what a bounded built-in is about to build or do. An amount that is
+  // not a number of units empties the budget: subtracting NaN would leave `fuel` NaN, and
+  // `--fuel < 0` is never true of NaN, so the meter would be off for the rest of the call.
+  const pay = (units: number) => {
+    if (!(units >= 0)) units = Infinity
+    if ((fuel -= units) < 0) throw new PredicateFuelExhausted(budget)
+  }
+  // regex work and the bytes regex methods build, charged to the same budget. What a regex
+  // REPLACEMENT builds (`built`) is charged at the rate everything else a predicate builds is,
+  // `PREDICATE_BYTES_PER_FUEL`; the engine's own working memory keeps its rate.
   const regexMeters = {
     steps: (n: number) => {
       if ((fuel -= n * PREDICATE_FUEL_PER_REGEX_STEP) < 0)
@@ -1705,6 +1884,7 @@ function compileVerified(
       if ((fuel -= (bytes / 8) * PREDICATE_FUEL_PER_REGEX_STEP) < 0)
         throw new PredicateFuelExhausted(budget)
     },
+    built: (bytes: number) => pay(bytes / PREDICATE_BYTES_PER_FUEL),
   }
   const rx = (k: number) => hostRegex(lowered.regexes[k], regexMeters)
   // `Date` and `Function` are effectful globals, so they are shadowed, but the verifier admits
@@ -1715,6 +1895,7 @@ function compileVerified(
   const raw = factory(
     fuelHook,
     rx,
+    pay,
     ...shadowed.map((g) => INSTANCEOF_STAND_INS[g])
   )
 
@@ -1729,8 +1910,22 @@ function compileVerified(
       try {
         return fn(...args)
       } catch (e) {
-        if (e instanceof RangeError && /stack/i.test(e.message))
-          throw new PredicateFuelExhausted(budget)
+        if (e instanceof RangeError) {
+          if (/stack/i.test(e.message)) throw new PredicateFuelExhausted(budget)
+          // A bounded string method refused its input (predicate-strings.ts): the value costs
+          // more than a predicate may spend on it, which is what running out of fuel means.
+          // (A predicate can `throw` a value it was handed, so the message is not assumed to
+          // be a string.)
+          const message: unknown = e.message
+          if (
+            typeof message === 'string' &&
+            message.startsWith(PREDICATE_REFUSAL)
+          )
+            throw new PredicateFuelExhausted(
+              budget,
+              message.slice(PREDICATE_REFUSAL.length + 2)
+            )
+        }
         throw e
       }
     }
@@ -1860,7 +2055,10 @@ export function emitVerifiedPredicate(
       })),
     }
 
-  const instrumented = injectFuel(compiledText(source, result))
+  // The same lowering `compilePredicate` applies, and the same guard text, inlined: emitted
+  // output stands alone. Only a cluster with a call that needs the guard carries it.
+  const strings = lowerStringCalls(compiledText(source, result), result.arrays)
+  const instrumented = injectFuel(strings.source)
   // A source ending in a `// comment` swallowed the `return` appended after it, leaving the IIFE
   // unparseable. Only that case gets a newline: the transpiler splices this guard into a line of
   // its output, and a later pass that hoists by LINE (`const Box_int = Box(…)`) would land inside
@@ -1878,7 +2076,13 @@ export function emitVerifiedPredicate(
   const code =
     `(() => {` +
     `let __f = 0;` +
-    `const __fuel = () => { if (--__f < 0) throw new RangeError('tjs:predicate-fuel'); };` +
+    `const __fuel = () => { if (--__f < 0) throw new RangeError('${PREDICATE_REFUSAL}'); };` +
+    // the guard, and what it spends this counter through (see `pay` in `compileVerified`)
+    (strings.methods.size
+      ? `const ${STRING_GUARD_PAY} = (n) => { if ((n >= 0) !== true) n = 1 / 0; ` +
+        `if ((__f -= n) < 0) throw new RangeError('${PREDICATE_REFUSAL}'); };` +
+        stringGuardSource(strings.methods)
+      : '') +
     `${instrumented}${endsInLineComment ? '\n' : ''}` +
     `return (...__a) => {` +
     `__f = ${budget};` +

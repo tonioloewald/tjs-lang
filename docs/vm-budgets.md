@@ -33,7 +33,7 @@ Every option is set per run, in the third argument to `vm.run`.
 | Option | Default | What it bounds |
 |---|---|---|
 | `fuel` | 1,000 | **Work.** Every step, expression node and allocated byte is charged (rates below). When fuel runs out the run ends with `Out of Fuel`. Fuel is the time budget for computation. |
-| `timeoutMs` | 60s, or twice the slowest registered atom's timeout if that is longer | **Wall-clock time**, including time spent waiting on a capability, which costs no fuel. The default does not depend on `fuel`. Whichever of the two runs out first ends the run. |
+| `timeoutMs` | 60s, or twice the slowest registered atom's timeout if that is longer | **Wall-clock time**, including time spent waiting on a capability, which costs no fuel. The default does not depend on `fuel`. Whichever of the two runs out first ends the run. A run that is computing is stopped between steps: the VM looks at the clock every 64 steps, and (0.14.7) whenever 100 fuel has been spent since it last looked, so a run of long steps stops at the next one. Two limits to that: with `fuel: Infinity` no fuel is spent, so only the 64-step look applies; and one step that is already running finishes first, where a single expression that makes many calls is ONE step, bounded by its fuel and not by the deadline. |
 | `timeoutOverrides` | each atom's own `timeoutMs` (1s unless the atom says otherwise) | **One call's wall-clock time**, per atom (`{ httpFetch: 30_000 }`; `0` disables). |
 | `maxHeapBytes` | 64MB | **Peak live memory**: the bytes guest state holds at once. |
 | `membraneMaxBytes` | 4MB | **One value crossing the capability boundary**, in either direction: what an IO atom returns into the VM (the bytes copied), and what it hands out to a capability. Outbound (since 0.14.5) a value with a CYCLE is refused (JSON cannot express it), and what its shared references ADD when serialized (each shared object once per place it appears, measured as `JSON.stringify` writes it, in UTF-16 bytes) must fit this budget together with the copy, and what the fuel can pay; that excess is billed as fuel. That holds at every outbound door: a host store, `storeSet` and `cache` on the run's default store, every custom atom, a remote `agentRun`. With this and fuel both Infinity, the longest string a host can build still bounds it. (The run's result and trace do not read this budget: see the row below.) |
@@ -397,7 +397,7 @@ thinner](#atoms-fewer-thinner)).
 | Door | What allocates | Gate |
 |---|---|---|
 | Expressions: method calls, builtin functions, `+` | builtin methods and statics, concatenation | the **typed** method table: argument types first, then `allocate()` with a bound computed from those operands |
-| Regular expressions | guest patterns and the work of matching them | the VM's own linear engine (`src/vm/regex.ts`), fuel per step; `replace`, `split` and the rest charged exactly |
+| Regular expressions | guest patterns and the work of matching them | the VM's own linear engine (`src/vm/regex.ts`), fuel per unit of its work (10 steps a unit matching, 20 compiling, since 0.14.7); `replace`, `split` and the rest charged exactly |
 | Implicit coercion (operators, computed keys, primitive-taking methods) | the string form of an object | **refused** (above) |
 | Atoms | data atoms (v1 ASTs only), VM services | data atoms delegate to the same gated primitives; every atom is listed in a test table saying how its allocation is bounded, and a new atom without an entry fails it |
 | Capability returns | IO atoms | the membrane (`membraneMaxBytes`), then I2 at the bind |
@@ -435,13 +435,97 @@ for work in step with what its bound charges (allocation pays the same rate per 
 `constant:` with the reason, or `'vm'` for a VM implementation. It was optional, and
 `isWellFormed` went unpriced. A priced entry declares its **work**, in characters or elements scanned, charged at the string rate (1 fuel per
 10,000) before the call: `parseInt`, `parseFloat`, `Date.parse` and a dated method's string
-argument, a string's `includes`, `indexOf`, `startsWith`, `endsWith`, `localeCompare` and
-`isWellFormed`, `Object.keys`, `values`, `entries` and `assign` (30 units a key), an
+argument, a string's `startsWith`, `endsWith` and `isWellFormed`, `Object.keys`, `values`, `entries` and `assign` (30 units a key), an
 array's `includes`, `indexOf`, `lastIndexOf`, `reverse`, `fill`, `copyWithin`, `shift` and
 `unshift`, a Set's `remove` and `clear`, and a sort (n·⌈log₂ n⌉ comparisons at 10 units each, plus
 the characters compared at 0.1 each, since a shared prefix makes every comparison long). The
 measured cost of these is 0.1 to 3.4 ns per unit on Node and Bun, so a unit at this rate is at
 most about 34 µs per fuel, the interpreter's own pace.
+
+**A string search is the VM's own** (0.14.7). A string's `indexOf`, `includes`, `lastIndexOf`,
+`split`, `replace` and `replaceAll` all look for a needle in a haystack, and the engines' search
+is not linear in the worst case. Their skip tables cover a bounded suffix of the needle, so a long
+needle with its mismatch in the middle (`a…a b a…a` against a run of `a`) costs haystack × needle:
+on Node 22 and Bun 1.4, a 4M-character haystack takes 0.5 s for a 1,000-character needle and
+8.9 s for a 20,000-character one, in one call that nothing interrupts. The needles `b a…a` and
+`a…a b` are fast on both, so measuring only those reads as linear. So one search serves all six
+(`searcher` and `lastIndexOf`, `src/vm/string-methods.ts`): for a needle of at most 64 characters
+the engine's own, which stayed within a few nanoseconds a character on every needle tried up to
+128, paid for at the string rate before it runs; for a longer one the VM's
+(Knuth-Morris-Pratt), linear in haystack plus needle and charged as it goes. Until 0.14.7
+`indexOf` and `includes` were priced by the haystack alone, and `replace`, `replaceAll` and
+`split` with a string paid nothing for their scan. `src/vm/string-search.test.ts` holds each to
+the pace of fuel, on Bun and on Node.
+
+`lastIndexOf` is charged at the same rate, and a replacement template (`'$1 $<name>'`) is
+parsed in one pass: until 0.14.7 each `$<` looked for its `>` to the end of the template, so
+`'$<'.repeat(n)` was n scans of n.
+
+**Text handed to the host's own code is bounded by length** (0.14.7). Four things the VM calls
+are the host's and are not linear: `normalize`, `localeCompare`, the URL parser and (nearly) the
+date parser. The Unicode library both engines use (ICU) sorts a run of combining marks by
+insertion, composes across characters that are not marks at all (a Hangul jamo, U+16D67), and
+is cubic where a mark starts a collation contraction; the URL parser runs a hostname through
+the same library (IDNA). 40,000 acute accents followed by 40,000 graves-below take 2.5 s to
+normalize on Node 22 and 9 s on Bun 1.4, and `new URL` took 3 s on a hostname of 80,000 marks,
+for 30 fuel, in a VM with no fetch configured.
+
+The VM priced the first two from a model of the library four times (by length; by the square of
+a run of marks; then by refusing runs of more than 30 marks, which text with no long run of
+marks walked past), and each model was wrong. A formula and a class of "slow characters" are
+the same mistake: a guess about the insides of code the VM does not own. So nothing here
+depends on such a guess now. The input is bounded by LENGTH, and the charge is the worst the
+engines do to any text of that length:
+
+| Call | Takes at most | Charged | Worst found at the limit |
+| --- | --- | --- | --- |
+| `normalize` | 1,024 characters of text that is not plain ASCII | the square of the length | 4.1 ms (Bun), 1.1 ms (Node) |
+| `localeCompare` | 1,024 characters a side, no run of more than 30 marks | 120 units a character (8 when both are ASCII) | 0.96 ms (Bun), 0.76 ms (Node) |
+| a URL (`httpFetch`, an image URL) | 2,048 characters, checked before any parser | the square of the length, per parse | 5.2 ms (Bun), 4.4 ms (Node) |
+| date text (`Date()`, `Date.parse`, `isBefore`…) | 256 characters; longer text is not a date | by length | under a microsecond |
+
+Measured 2026-12-13 over every code point the host has, in five or six arrangements each. One
+thing content does decide, and it is a fact about Unicode, not about a library: every
+normalization form leaves ASCII as it is, so `normalize` answers plain ASCII of any length
+itself and never calls the library. A refusal is an ordinary error a guest can catch. The
+length limit also bounds what the library allocates as it compares (up to 355 bytes a
+character, which no budget sees: two strings of 400,000 U+FDFA took 300 MB).
+
+`src/vm/string-reorder.test.ts` runs the sweep again on every test run, on Bun and in a real
+`node`: every code point as a run of itself, after a run of accents and as a joiner between
+marks; whatever is slow is then measured at the limit in every arrangement and form, and the
+time must be covered by the charge. A host whose library is slow on a character nobody thought
+of fails there, by name. **Do not replace a length limit with a price, and do not raise one
+without running the sweep.**
+
+**Every call the VM makes into the host with a guest's text is on a list** (0.14.7).
+`src/vm/string-natives.test.ts` parses `src/vm` and `src/batteries` for three things: every
+call of a searching, replacing, normalizing or collating String method on a possible string;
+every regex literal (each is also timed on long runs of the characters it mentions, at two
+sizes); and every call or `new` of a host function or constructor given a possible string
+(`new URL`, `JSON.parse`, `Number`, `new Date`, a dependency's function). Each has its reason
+beside it. Add one and the test fails until it is listed; do not list one whose operand a
+guest chooses without a bound. The lists were each written after a hole the one before could
+not see: the replacement template (the VM's own scan, 15 s for 641 fuel), a pattern in the URL
+check (`/\.+$/`, 2.3 s for 30 fuel), then the URL parser itself.
+
+**And every call a GUEST can make is timed on hostile text** (0.14.7).
+`src/vm/hostile-pace.test.ts` goes down the method table and the core atoms, calls each on
+text chosen against algorithms (long needles with the mismatch in the middle, marks out of
+order, hostile hostnames, nested and flat JSON, repeated `$<`), at two sizes, on Bun and on
+Node against `dist/` (272 callables, 32,000 rows), and fails if any call runs at more than
+TWICE the pace. Twice, because a row inside a sweep of 130,000 runs reads up to 1.7 times
+what it does measured alone; the focused tests (`regex-pace`, `string-search`,
+`string-reorder`, `string-natives`) hold the pace itself. It is the test that should have
+existed before any of the above was found by hand. On its first runs it found that the regex
+engine's steps were priced at a fifth of what they take (below), that `filter` and `find`
+charged nothing for the scope each element is tested in, that every plain object crossing the
+membrane paid for a caught exception, and six smaller flat prices. Three places where time
+still runs ahead of fuel are listed in it by name (`KNOWN_OVERSHOOTS`) and are not fixed in
+0.14.7: a value of thousands of small containers handed to a capability or logged (up to 4
+times), printing an array nested near the depth limit on Node (up to 4 times), and the Schema
+builders given thousands of members (up to 2 times). Each needs a price for a value's
+STRUCTURE where the VM prices its bytes.
 
 A guest Set is held as an array of its items (the VM keeps its membership index). To an agent it
 behaves as a Set for `has`, `add` and `size`, and `Array.isArray(set)` is true and
@@ -527,6 +611,20 @@ construction:
 - a compiled regex's program (`regexBytes`) is charged through `allocate` when the regex is built
   and counted by the heap walk wherever it is held. The matching state table belongs to one
   operation, never to the regex;
+- a unit of the engine's work is charged at what it takes (0.14.7): 10 steps of the meter for
+  matching and 20 for compiling, where a step pays for 2 ns. It was one step a unit, and a unit
+  takes 4 to 10 ns matching and 6 to 40 ns compiling, so every regex over a long string ran at
+  2 to 5 times the pace fuel allows (a search for one letter in 16,000 characters: 250 µs per
+  fuel on Bun, 400 on Node, against 100). Nothing was superlinear; the price was low. A short
+  string costs what it did; a search over 16,000 characters costs about twelve times more
+  fuel than in 0.14.6. Each position the engine steps through counts four units beside one a
+  live thread (it makes two thread lists and a capture array there, 45 to 75 ns however
+  little the pattern does). Each call into the engine (one match attempt from one position) also pays
+  150 steps, for the set-up and the match result the work count does not see: a split at every
+  character is one call a character. The weights are applied where the VM hands its meter to
+  the engine, because
+  the caps above and the transpiler's budget count work. `src/vm/regex-pace.test.ts` holds ten
+  cases to the pace on both engines;
 - worst-case thread memory (`threadBytes`) is charged once per operation;
 - `replace` charges each substitution at its exact length, from the template's shape, before
   building it.

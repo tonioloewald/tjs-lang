@@ -17,6 +17,7 @@
 
 import type { Diagnostic } from '../lang/diagnostics'
 import { applySuppressions } from '../lang/tjs-ignore'
+import { dialectForSource } from '../lang/dialect'
 
 /**
  * Print transpile warnings to stderr. Returns how many were printed.
@@ -25,6 +26,9 @@ import { applySuppressions } from '../lang/tjs-ignore'
  * `line N: message (code)` (#4585). Plain strings (the converter's) print as they are. With
  * the `source`, a warning its `// tjs-ignore` silences is not printed; judging a BAD
  * suppression (no reason, stale) is `tjs check`'s job, since only it sees every diagnostic.
+ *
+ * The comments are read as `tjs check` reads them: by the same function, told the same
+ * dialect, worked out from the same file name and text.
  */
 export function reportWarnings(
   file: string,
@@ -36,7 +40,12 @@ export function reportWarnings(
     const structured = warnings.filter(
       (w): w is Diagnostic => typeof w !== 'string'
     )
-    const { kept } = applySuppressions(structured, source)
+    const { kept } = applySuppressions(
+      structured,
+      source,
+      undefined,
+      dialectForSource(file, source)
+    )
     warnings = warnings.filter((w) => typeof w === 'string' || kept.includes(w))
   }
   for (const w of warnings) {

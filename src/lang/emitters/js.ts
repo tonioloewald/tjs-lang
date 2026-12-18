@@ -106,8 +106,10 @@ import {
 } from '../parser'
 import {
   DESTRUCTURED_SHAPE_MARK,
+  REST_TYPE_MARK,
   TYPED_DEFAULT_MARK,
   fromMarkerText,
+  stripParamMarkers,
 } from '../parser-params'
 
 import {
@@ -126,7 +128,6 @@ import { isDictDefaultParam, SyntaxError as TJSSyntaxError } from '../types'
 import {
   inferTypeFromValue,
   parseParameter,
-  typeNameExample,
   checkType as valueMatchesDescriptor,
 } from '../inference'
 import { FORBIDDEN_KEYS } from '../../forbidden-keys'
@@ -451,18 +452,6 @@ function sentinelName(typeName: string): string {
 /**
  * Extract type info for a single function declaration
  */
-/** `number[]` -> `[0.0]` for a rest annotation; `null` when not an array suffix. */
-function restTypeSuffix(type: string): string | null {
-  const t = type.trim()
-  if (!t.endsWith('[]')) return null
-  const inner = t.slice(0, -2).trim()
-  if (!inner) return null
-  const nested = restTypeSuffix(inner)
-  if (nested !== null) return `[${nested}]`
-  const example = typeNameExample(inner)
-  return example ? `[${example}]` : null
-}
-
 function extractFunctionTypeInfo(
   func: FunctionDeclaration,
   originalSource: string,
@@ -787,51 +776,39 @@ function extractFunctionTypeInfo(
         param.type === 'RestElement' &&
         param.argument?.type === 'Identifier'
       ) {
-        // Handle rest parameters: ...args: [0]
-        // The type annotation was stripped by preprocessing (JS forbids
-        // defaults on rest params), so extract it from the original source
+        // A rest parameter, `...args: [0]`. JavaScript forbids a default on one, so the
+        // parser moves the annotation into a marker inside the rest element
+        // (`REST_TYPE_MARK`), with `T[]` already rewritten to `[T]`, and it is read HERE,
+        // from this parameter's own node.
+        //
+        // It used to be searched for in the ORIGINAL source, by the parameter's NAME and up
+        // to the first `)` (0.14.7 review, M5). An annotation holding a `)` was dropped, so
+        // `...cbs: [(m: '') => 0]` checked nothing, and every `...args` in a file was given
+        // the first `...args` annotation in it: `a(...args: [0])` made `b(...args: [''])`
+        // refuse strings, and made an unannotated `...args` refuse them too.
         const restName = param.argument.name
-        const restTypeMatch = originalSource.match(
-          new RegExp(`\\.\\.\\.${restName}\\s*:\\s*([^)]+?)\\s*\\)`)
-        )
-        if (restTypeMatch) {
-          try {
-            // `T[]` needs the same rewrite the param transform applies to ordinary
-            // annotations. A rest param's type is read from the ORIGINAL source (JS
-            // forbids defaults on rest params, so the annotation is stripped rather than
-            // rewritten), which meant `...xs: number[]` arrived here unrewritten, failed
-            // to parse, and fell through to the bare-`array` catch — accepting `['x']`.
-            // `...xs: [0]` worked all along, so this was never a rest-param gap: it was
-            // `T[]`.
-            const restSrc =
-              restTypeSuffix(restTypeMatch[1].trim()) ?? restTypeMatch[1].trim()
-            const typeExpr = parseExpressionAt(restSrc, 0, {
-              ecmaVersion: 2022,
-            })
-            const restItemType = inferTypeFromValue(typeExpr as any)
-            params[restName] = {
-              name: restName,
-              type: restItemType,
-              required: false,
-              description: tdoc.params[restName],
-            }
-          } catch {
-            // If we can't parse the type, emit as any array
-            params[restName] = {
-              name: restName,
-              type: { kind: 'array' },
-              required: false,
-              description: tdoc.params[restName],
-            }
-          }
-        } else {
-          // No type annotation — bare rest param
-          params[restName] = {
-            name: restName,
-            type: { kind: 'array' },
-            required: false,
-            description: tdoc.params[restName],
-          }
+        const mark = preprocessedSource
+          ? restTypeMarker(param, preprocessedSource)
+          : undefined
+        const declared = mark ? annotationType(mark.text) : undefined
+        // Unread, it used to become "an array" in silence. It still does, and says so. (The
+        // text is as the parser left it: a function element's own parameters are rewritten
+        // by then, and carry the parser's required markers, which are not shown.)
+        if (mark && !declared)
+          warn(
+            'type-unresolved',
+            param,
+            `'...${restName}: ${stripParamMarkers(
+              mark.text
+            )}' could not be read as a type, so the rest parameter is unchecked. ` +
+              `Write an example of one argument, in brackets:`,
+            `  ...${restName}: [0]`
+          )
+        params[restName] = {
+          name: restName,
+          type: declared ?? { kind: 'array' },
+          required: false,
+          description: tdoc.params[restName],
         }
       }
     }
@@ -1841,14 +1818,6 @@ export function transpileToJS(
   // on the result is these as plain strings.
   const diagnostics: Diagnostic[] = []
 
-  // Strip single-line comments early — apostrophes in comments (e.g. "don't")
-  // confuse brace matching in test extraction and other transforms
-  source = stripLineComments(source)
-
-  // Extract source file annotation if present (from TS transpilation)
-  const sourceFileAnnotation = extractSourceFileAnnotation(source)
-  const effectiveFilename = sourceFileAnnotation || filename
-
   // Blank TJS doc comments BEFORE anything else reads the source.
   //
   // `preprocess` does this too, but it runs later — and `extractTests` below is earlier, so a
@@ -1857,12 +1826,26 @@ export function transpileToJS(
   // every scanner is hunting for; blanking it at the first point any pass touches the source
   // is what makes the other ~30 passes structurally unable to see into it.
   //
-  // Idempotent: blanked spans no longer contain `/#`, so `preprocess` doing it again is a
-  // no-op rather than a second edit.
+  // FIRST means first (0.14.7 review, M4). The line-comment strip below ran above this until
+  // then, on the raw text, where a doc comment's prose is code to the lexer: one apostrophe in
+  // it opened a string that ran to the next apostrophe in the file, so in
+  // `const url = 'https://x'` further down the `//` was outside every string and the rest of
+  // that line, closing quote included, was blanked ("Unterminated string constant"). A URL on
+  // the doc comment's own last line blanked its `#/` the same way.
+  //
+  // A blanked span holds no `/#`, so `preprocess` blanking again finds nothing left of it.
   // `dialect: 'js'` keeps plain-JS semantics, and in plain JS `/#…#/` is a regex. Blanking it
   // there would make legal JavaScript illegal — the subset invariant this syntax was
   // designed around (PRINCIPLES.md invariant 1).
   if (options.dialect !== 'js') source = blankDocComments(source)
+
+  // Strip single-line comments early — apostrophes in comments (e.g. "don't")
+  // confuse brace matching in test extraction and other transforms
+  source = stripLineComments(source)
+
+  // Extract source file annotation if present (from TS transpilation)
+  const sourceFileAnnotation = extractSourceFileAnnotation(source)
+  const effectiveFilename = sourceFileAnnotation || filename
 
   // Extract test/mock blocks before parsing (they're not valid JS)
   const { code: cleanSource, tests, mocks } = extractTests(source)
@@ -3062,6 +3045,30 @@ export function transpileToJS(
         v?.type === 'FunctionExpression'
       ) {
         stripMethodAnnotations(v.params)
+      }
+    },
+  })
+
+  // A rest parameter's type marker (`REST_TYPE_MARK`) is not code, and it leaves the output
+  // of EVERY function: a callback, a nested function, a method, an unsafe one, whether or not
+  // the function is checked. One walk over the whole program rather than a deletion beside
+  // each reader, so a function no pass above visits cannot keep its marker. Before the
+  // boolean rewrite below, which takes the deletions inside the expressions it rewrites.
+  //
+  // Not a marker already inside a span being deleted: a function in a required parameter's
+  // EXAMPLE (`cb: (...xs: [0]) => 0`) leaves the output with the example, and a second edit
+  // inside that span is an overlap `applyEdits` refuses (as a preamble there was, #4586).
+  // Every deletion that can hold one is pushed above; a destructured parameter being
+  // relocated drops the edits inside it (`relocateDestructured`).
+  walk.simple(program as any, {
+    Function(node: any) {
+      for (const param of node.params ?? []) {
+        const mark = restTypeMarker(param, preprocessed.source)
+        if (
+          mark &&
+          !deletions.some((d) => d.start <= mark.start && mark.end <= d.end)
+        )
+          deletions.push({ start: mark.start, end: mark.end })
       }
     },
   })
@@ -5249,6 +5256,26 @@ function typedDefaultMarker(
     text: fromMarkerText(m[1].slice(TYPED_DEFAULT_MARK.length).trim()),
     start,
     end: start + m[0].length,
+  }
+}
+
+/**
+ * The marker the parser leaves in a rest parameter, `...<marker "__tjs_rest:[0]">xs`: its text
+ * and span. Looked for between the `...` and what it collects, so inside this parameter's own
+ * node: it is this parameter's and no other's.
+ */
+function restTypeMarker(
+  param: any,
+  source: string
+): { text: string; start: number; end: number } | undefined {
+  if (param?.type !== 'RestElement' || !param.argument) return undefined
+  const from = param.start + '...'.length
+  const m = /^\/\*([^]*?)\*\//.exec(source.slice(from, param.argument.start))
+  if (!m || !m[1].startsWith(REST_TYPE_MARK)) return undefined
+  return {
+    text: fromMarkerText(m[1].slice(REST_TYPE_MARK.length)),
+    start: from,
+    end: from + m[0].length,
   }
 }
 

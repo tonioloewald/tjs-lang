@@ -31,6 +31,30 @@ db.__tjs = {
 }
 
 /*#
+## Trailing slashes
+
+Counted from the end, one pass. (A pattern anchored only at the end is tried again from every
+slash in a run that does not finish the text, so its time grows with the square of the run.)
+*/
+function withoutTrailingSlashes(text) {
+  let end = text.length
+  while (end > 0 && text.charCodeAt(end - 1) === 47) end--
+  return __tjs_lt(text.slice(0, end))?__tjs_lv:('/')
+}
+withoutTrailingSlashes.__tjs = {
+  "params": {
+    "text": {
+      "type": {
+        "kind": "any"
+      },
+      "required": false
+    }
+  },
+  "unsafe": true,
+  "source": "routing.tjs:24"
+}
+
+/*#
 ## URL Pattern Matching
 
 Matches URL paths against patterns like `/user/:id` or `/api/v1/:resource/:action`.
@@ -38,8 +62,8 @@ Returns extracted parameters if match succeeds, null otherwise.
 */
 export function matchUrlPattern(pattern, path) {
 
-  const normalizedPattern = __tjs_lt(pattern.replace(/\/+$/, ''))?__tjs_lv:('/')
-  const normalizedPath = __tjs_lt(path.replace(/\/+$/, ''))?__tjs_lv:('/')
+  const normalizedPattern = withoutTrailingSlashes(pattern)
+  const normalizedPath = withoutTrailingSlashes(path)
 
   const patternParts = normalizedPattern.split('/')
   const pathParts = normalizedPath.split('/')
@@ -82,7 +106,7 @@ matchUrlPattern.__tjs = {
     }
   },
   "unsafe": true,
-  "source": "routing.tjs:24"
+  "source": "routing.tjs:36"
 }
 
 /*#
@@ -119,5 +143,5 @@ export async function getStoredFunctions() {
 getStoredFunctions.__tjs = {
   "params": {},
   "unsafe": true,
-  "source": "routing.tjs:67"
+  "source": "routing.tjs:79"
 }

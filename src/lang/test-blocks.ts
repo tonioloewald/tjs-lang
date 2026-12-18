@@ -71,7 +71,12 @@ export function findEmbeddedTests(source: string): EmbeddedTestSpan[] {
   // reading comments, so we cannot mask them, but we must not read a `/*test` that is
   // merely quoted inside a string (documentation about this syntax does exactly that).
   // Offsets are preserved, so every index below still points into the real source.
-  const scanned = maskLiteralsKeepComments(source)
+  //
+  // `/# … #/` doc comments are blanked first, as `findTestBlocks` does: one is the likeliest
+  // place in a file to QUOTE this syntax, and its prose is code to the lexer (one backtick in
+  // it hid every embedded test below; 0.14.7 review, M4). `extractTests` used to do this for
+  // its own call and the parser relied on `preprocess`; a finder that needs it does it.
+  const scanned = maskLiteralsKeepComments(blankDocComments(source))
 
   // Match: /*test 'description' { ... }*/  or  /*test { ... }*/
   // Each quote type gets its own alternative so the description can contain

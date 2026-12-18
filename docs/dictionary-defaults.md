@@ -392,9 +392,11 @@ wherever the same source must keep its JavaScript meaning:
 | TypeScript converted with `fromTS` (or `tjs convert`) | JavaScript's atomic default, written as `LegacyDefault({ … })` |
 | converted TypeScript marked with the comment `/* @tjs TjsStrict */` | dictionary  |
 
-In a `.tjs` file the rule covers the functions the file declares at its top level and its
-classes' methods. A function created inside another function's body gets nothing added at
-run time ([Which functions are checked](/TJS-SYNTAX/#which-functions-are-checked)), so its
+In a `.tjs` file the rule covers every function that is checked when it is called: the
+functions and arrows the file binds at its top level, its classes' methods, and functions
+written as the value of an object member
+([Which functions are checked](/TJS-SYNTAX/#which-functions-are-checked)). A plain function
+or arrow created inside another function's body gets nothing added at run time, so its
 object-literal default is JavaScript's atomic default: against
 `(opts = { size: 0, label: '' })`, `inner({ size: 2 })` is `{ size: 2 }` there. `tjs check`
 reports that call (`call-argument-missing`: `label` will be undefined), and a member of the

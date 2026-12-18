@@ -35,7 +35,7 @@
  * plain JavaScript by construction, is read with acorn. Linear in the module.
  */
 import { parseExpressionAt } from 'acorn'
-import { maskLiterals, scanLiterals } from '../strip-comments'
+import { blankDocComments, maskLiterals, scanLiterals } from '../strip-comments'
 import { FORBIDDEN_KEYS_SET as FORBIDDEN } from '../forbidden-keys'
 
 /** A primitive literal as one line of JavaScript, or null if `node` is not one. */
@@ -315,9 +315,16 @@ function compute(source: string): Computed {
 }
 
 // The Type and Generic transforms each ask, over the same source.
+//
+// A `/# … #/` doc comment is whitespace here (offsets kept, so `depth` and the line numbers
+// are the caller's). The transforms hand over text `preprocess` already blanked, where this
+// costs one search for `/#`; a caller with a raw file gets the same answer. Read as code, a
+// doc comment that NAMES a constant refused it ("line 2 passes it on", line 2 being prose),
+// and one apostrophe in it hid every write up to the next (0.14.7 review, M4).
 let last: { source: string; computed: Computed } | undefined
 const computed = (source: string): Computed => {
-  if (last?.source !== source) last = { source, computed: compute(source) }
+  if (last?.source !== source)
+    last = { source, computed: compute(blankDocComments(source)) }
   return last.computed
 }
 

@@ -25,6 +25,8 @@ import { s, isSchemaBuilder, EMOJI_PATTERN } from './schema-kit'
 import { checkSchema, stripToSchema } from './schema-check'
 import {
   compileRegex,
+  compileCharge,
+  REGEX_STEPS_PER_CALL,
   isGuestRegex,
   RegexError,
   REGEX_FUEL_PER_STEP,
@@ -447,6 +449,16 @@ export const CLOCK_SLICE_MS = 10
 export const CLOCK_EVERY_STEPS = 64
 
 /**
+ * ...and whenever this much fuel has been spent since it last read it. A step is not always
+ * microseconds: one that scans a long string costs hundreds of fuel and runs for as long as
+ * that pays for, and 64 of those went by between two looks at the clock, so a run could
+ * outlive its deadline by 64 long steps. 100 fuel is at most ~10 ms of work (the pace the
+ * budgets hold a unit of fuel to), and more than 64 ordinary steps spend, so an ordinary loop
+ * reads the clock exactly as often as before.
+ */
+export const CLOCK_EVERY_FUEL = 100
+
+/**
  * One MACROTASK turn of the event loop: what an `await` of a settled promise is not. Node and
  * Bun have setImmediate; a browser gets a MessageChannel tick (setTimeout(0) is clamped to
  * ~4ms after nesting there, which would cost 40% of a 10ms slice).
@@ -572,6 +584,8 @@ export interface RuntimeContext {
     expire: () => void
     /** Steps taken, so the clock is read every CLOCK_EVERY_STEPS (a power of two). */
     steps: number
+    /** Fuel left when the clock was last read (see CLOCK_EVERY_FUEL). Absent: steps only. */
+    fuelMark?: number
   }
   /** The allocation frame of the innermost step executing on this context (see `allocate`). */
   allocFrame?: { bytes: number }
@@ -865,7 +879,17 @@ const MEMBRANE_MAX_BYTES = 4 * 1024 * 1024 // 4MB — generous for data, cheap t
 export const DEFAULT_MAX_DEPTH = 2000
 
 export type MembraneResult =
-  | { ok: true; value: unknown; bytes?: number }
+  | {
+      ok: true
+      value: unknown
+      bytes?: number
+      /**
+       * Characters of the strings this crossing COPIED that are slow to copy (`slowToCopy`):
+       * counted only where strings are copied (`unshare`, values coming in), and billed by the
+       * inbound door on top of the bytes.
+       */
+      slowChars?: number
+    }
   | {
       ok: false
       reason: string
@@ -937,10 +961,13 @@ export function membraneValue(
     // the same refusal and bill as the same string nested in a value
     if ((value as string).length * 2 > maxBytes)
       return overBudget(maxBytes, (value as string).length * 2)
+    const copy = unshare ? unshareString(value as string) : value
     return {
       ok: true,
-      value: unshare ? unshareString(value as string) : value,
+      value: copy,
       bytes: (value as string).length * 2,
+      slowChars:
+        unshare && slowToCopy(copy as string) ? (copy as string).length : 0,
     }
   }
   if (t === 'function' || t === 'symbol' || t === 'bigint') {
@@ -960,6 +987,7 @@ export function membraneValue(
   // another). Shared references and cycles are preserved through `copies`, as `structuredClone`
   // preserved them; a repeat costs one slot.
   let bytes = 0
+  let slowChars = 0
   const copies = new WeakMap<object, unknown>()
   const root: { value?: unknown } = Object.create(null)
   // No copy is ever written through `[[Set]]` on an object with a prototype, so no inherited
@@ -981,7 +1009,12 @@ export function membraneValue(
       if (cost >= 0) {
         bytes += cost
         if (bytes > maxBytes) return overBudget(maxBytes, bytes)
-        put(slot, unshare && typeof v === 'string' ? unshareString(v) : v)
+        if (unshare && typeof v === 'string') {
+          // the COPY is tested (see `unsharePieces`), and what it costs is counted
+          const copy = unshareString(v)
+          if (slowToCopy(copy)) slowChars += copy.length
+          put(slot, copy)
+        } else put(slot, v)
         continue
       }
       const vt = typeof v
@@ -1130,7 +1163,7 @@ export function membraneValue(
   }
   admit?.(bytes)
   for (const [copy, proto] of prototypes) Object.setPrototypeOf(copy, proto)
-  return { ok: true, value: root.value, bytes }
+  return { ok: true, value: root.value, bytes, slowChars }
 }
 
 /**
@@ -1468,6 +1501,9 @@ function dateTime(v: object): number | undefined {
   }
 }
 
+/** Captured at load, like the other intrinsics the membrane asks. */
+const OBJECT_TO_STRING = Object.prototype.toString
+
 /**
  * What kind of object the membrane admits, decided ONCE per object, before any branch builds:
  * - an array by BRAND (`Array.isArray`) whose prototype is `Array.prototype`, `Object.prototype` or
@@ -1502,6 +1538,30 @@ function admitKind(
     )
       return { kind: 'array' }
   } else {
+    // The Date probe THROWS for anything that is not a Date, and a caught exception costs
+    // microseconds on V8 (it captures a stack, and more of one the deeper the walk is): an
+    // object nested 1,600 deep, logged, ran at 3,400 µs per fuel on Node, and 300 such calls
+    // held the thread 3.5 s on a thousand fuel (found by `hostile-pace.test.ts`, 0.14.7). So a
+    // plain object, which is nearly every object that crosses, is first asked a question that
+    // cannot throw: `Object.prototype.toString` answers `[object Date]` for a Date by its
+    // internal slot, whatever its prototype. Only an own `Symbol.toStringTag` could change
+    // that answer (and could be a getter, which is never run), so an object with one takes the
+    // throwing probe as before. The verdicts are unchanged (`membrane-halt.test.ts` has the
+    // rows: a swapped Date, an own tag, a Proxy whose trap lies or throws).
+    // Asked inside a try: on a Proxy the question runs its `getOwnPropertyDescriptor` and `get`
+    // traps (the walk that follows runs the first anyway), and a trap that throws must not
+    // become a new refusal. Whatever goes wrong here, the throwing probe decides, as before.
+    if (proto === OBJECT_PROTOTYPE || proto === null) {
+      let plainByTag: boolean
+      try {
+        plainByTag =
+          Object.getOwnPropertyDescriptor(v, Symbol.toStringTag) ===
+            undefined && OBJECT_TO_STRING.call(v) !== '[object Date]'
+      } catch {
+        plainByTag = false
+      }
+      if (plainByTag) return { kind: 'plain', proto }
+    }
     const time = dateTime(v)
     if (time !== undefined)
       return proto === DATE_PROTOTYPE && Reflect.ownKeys(v).length === 0
@@ -1973,9 +2033,57 @@ function isBlockedIPv6(host: string): boolean {
  * (`allowedDomains`) or a capability that resolves and checks the address it connects to.
  */
 export function isBlockedUrl(urlString: string): boolean {
+  // An overlong URL is refused before the parser sees it (see URL_MAX).
+  if (typeof urlString !== 'string' || urlString.length > URL_MAX) return true
+  let url: URL
   try {
-    const url = new URL(urlString)
+    url = new URL(urlString)
+  } catch {
+    return true
+  }
+  return blockedDestination(url)
+}
 
+/**
+ * The longest URL the VM hands to a URL parser.
+ *
+ * `new URL` is the host's code, and it is not linear: it runs the hostname through IDNA
+ * (mapping, Unicode normalization, Punycode), and a hostname of combining marks out of order,
+ * or of distinct CJK characters, takes time in the SQUARE of its length. 0.14.7's first fix
+ * removed a slow pattern of the VM's own from this path and left the parser: a hostname of
+ * 80,000 marks still took 3 s on 30 fuel, in a VM with no fetch configured at all (re-review
+ * R2-B2). What the parser costs is not the VM's to model, so its input is bounded instead:
+ * nothing longer than this reaches it, and each parse of a guest's string is charged the worst
+ * measured for its length (`urlParseSteps`). At the limit the worst parse found is 5.2 ms on
+ * Bun and 4.4 ms on Node, over every code point in the hostname in five arrangements and 30
+ * structural shapes (2026-12-13); `string-natives.test.ts` holds the rows.
+ */
+export const URL_MAX = 2048
+
+/**
+ * Units charged per character SQUARED for one parse of a guest's URL: the worst found is 1.25
+ * ns per character squared on Bun (Tibetan vowel signs after a run of accents) and 1.06 on
+ * Node (distinct CJK), and a unit is paid for at 10 ns.
+ */
+export const URL_PARSE_UNITS_PER_CHAR_SQUARED = 0.25
+
+/** What one parse of a guest's URL of this length is charged, in the regex meter's steps. */
+export function urlParseSteps(length: number): number {
+  return (
+    Math.ceil(length * length * URL_PARSE_UNITS_PER_CHAR_SQUARED + length * 8) *
+    stringMethods.SCAN_STEPS_PER_CHAR
+  )
+}
+
+/** Charges this run for parsing a guest's URL of a given length. */
+export function urlMeter(ctx: RuntimeContext, op: string) {
+  const charge = regexFuel(ctx, op)
+  return (length: number): void => charge(urlParseSteps(length))
+}
+
+/** `isBlockedUrl` for a URL already parsed (one parse per request: see URL_MAX). */
+function blockedDestination(url: URL): boolean {
+  try {
     // Block non-http(s) protocols
     if (url.protocol !== 'http:' && url.protocol !== 'https:') {
       return true
@@ -1984,7 +2092,14 @@ export function isBlockedUrl(urlString: string): boolean {
     // Trailing dots are the same host (a fully qualified name): WHATWG URL keeps them, so
     // `localhost.` and `metadata.google.internal.` matched neither the set nor the suffixes
     // (0.14.0 final review).
-    const host = url.hostname.toLowerCase().replace(/\.+$/, '')
+    //
+    // Stripped with a loop, not `/\.+$/`: that pattern retries from every dot when the run does
+    // not end the string, so a hostname of 80,000 dots and a letter took 2.3 s, on 30 fuel, in
+    // a VM with no fetch configured at all (found by `string-natives.test.ts`, 0.14.7).
+    let host = url.hostname.toLowerCase()
+    let end = host.length
+    while (end > 0 && host.charCodeAt(end - 1) === 46) end--
+    host = host.slice(0, end)
 
     // Block known dangerous hosts
     if (BLOCKED_HOSTS.has(host)) return true
@@ -2728,6 +2843,13 @@ export const SET_METHODS: Record<
 })
 
 /**
+ * The longest text handed to the engine's date parser. An ISO or RFC 2822 date is under 40
+ * characters; the parser takes time in the length of what it is given (4 ns a character on
+ * Node, measured 2026-12-13), so it is given no more than a date needs. Longer text is not a date.
+ */
+export const DATE_TEXT_MAX = 256
+
+/**
  * THE meaning of "a date value", for every door that takes one: the `dateLike` admission, the
  * `Date()` factory, `Date.parse`, and `diff`/`isBefore`/`isAfter`. A number (ms), a string that
  * parses, a guest Date, or a plain object with a finite numeric `timestamp` — a Date after JSON, a
@@ -2738,7 +2860,10 @@ export const SET_METHODS: Record<
 function timestampOf(v: unknown): number {
   let t = NaN
   if (typeof v === 'number') t = v
-  else if (typeof v === 'string') t = new globalThis.Date(v).getTime()
+  // The engine's date parser is the host's code: it sees no more than a date is long
+  // (DATE_TEXT_MAX). Longer text is not a date, as any other text that does not parse.
+  else if (typeof v === 'string')
+    t = v.length > DATE_TEXT_MAX ? NaN : new globalThis.Date(v).getTime()
   else if (isGuestDate(v)) t = v.timestamp
   else if (isPlainObject(v)) {
     const d = Object.getOwnPropertyDescriptor(v, 'timestamp')
@@ -2851,8 +2976,8 @@ export function intrinsicMethod(obj: any, method: string): unknown {
 }
 
 /**
- * The guest `Schema` namespace: frozen plain JSON schemas, copied out of tosijs-schema's
- * builders once, at load. Its methods are not here — they are VM-implemented (`vmSchemaMethod`),
+ * The guest `Schema` namespace: frozen plain JSON schemas, copied out of the VM's own schema
+ * kit (`schema-kit.ts`) once, at load. Its methods are not here — they are VM-implemented (`vmSchemaMethod`),
  * so reading `Schema.object` as a value finds nothing to steal.
  */
 export const GUEST_SCHEMA: Readonly<Record<string, unknown>> = deepFreeze(
@@ -2944,11 +3069,18 @@ export const builtins: Record<string, any> = Object.assign(
     JSON: createBuiltinProxy('JSON', {
       // No guest object holds an own `__proto__` key (`setGuestKey`); JSON.parse would make one
       // from text the guest chose, so it is refused here, as `{ ...a }` refuses it (#4099).
-      parse: (text: string) =>
-        JSON.parse(text, (key, value) => {
-          if (key === '__proto__') refuseProtoKey()
-          return value
-        }),
+      // Parsed plain, then checked. The check used to be a reviver, a callback the engine runs
+      // for EVERY value parsed, which on V8 costs many times the parse (370 ns a value: a flat
+      // array of 128,000 numbers ran at 200 µs per fuel on Node; found by
+      // `hostile-pace.test.ts`, 0.14.7). And it is needed only when the text can spell that
+      // key: a JSON string holds those letters as themselves or as `\u` escapes, and nothing
+      // else, so text with neither is not walked at all.
+      parse: (text: string) => {
+        const value = JSON.parse(text)
+        if (text.includes('__proto__') || text.includes('\\u'))
+          refuseProtoKeysIn(value)
+        return value
+      },
       // No special cases: a guest value (a Date included) has ONE form, the same here as in every
       // host serializer and in the run result (rc.2 eighteenth re-review B1). `replacer` is
       // nullish by the method table's signature.
@@ -3238,9 +3370,6 @@ export function admitName(
 
 const lengthOf = (x: unknown): number =>
   typeof x === 'string' || Array.isArray(x) ? x.length : 0
-/** Scans its receiver and its first argument. */
-const SCAN_RA = (r: unknown, a: unknown[]): number =>
-  lengthOf(r) + lengthOf(a[0])
 /** Scans its first argument. */
 const SCAN_A = (_r: unknown, a: unknown[]): number => lengthOf(a[0])
 /**
@@ -3438,17 +3567,15 @@ const SIGS: Record<string, Record<string, Sig>> = {
     },
     endsWith: scans(NONE_SIG('str', 'num?'), SCAN_A),
     startsWith: scans(NONE_SIG('str', 'num?'), SCAN_A),
-    includes: scans(NONE_SIG('str', 'num?'), SCAN_RA),
-    indexOf: scans(NONE_SIG('str', 'num?'), SCAN_RA),
-    // VM-implemented and charged per step: the engines' own is O(|s|·|p|)
+    // VM-implemented and charged per step: the engines' own searches, forward and backward,
+    // can take |s|·|p| (`searcher` in string-methods.ts)
+    includes: vmSig(['str', 'num?']),
+    indexOf: vmSig(['str', 'num?']),
     lastIndexOf: vmSig(['str', 'num?']),
-    localeCompare: scans(NONE_SIG('str'), SCAN_RA),
-    // NFKD expands one code point to as many as 18 (U+FDFA)
-    normalize: {
-      args: ['str?'],
-      bound: (r) => 18 * r.length * 2 + 64,
-      work: 'output: reads each character once; the bound charges 18 times the receiver',
-    },
+    // VM-charged and bounded by LENGTH: the host's Unicode library is not linear and the VM
+    // does not model it (UNICODE_TEXT_MAX, string-methods.ts)
+    localeCompare: vmSig(['str']),
+    normalize: vmSig(['str?']),
     padStart: {
       args: ['num', 'str?'],
       bound: (r, a) => Math.max(r.length, count(a[0])) * 2 + 64,
@@ -3529,7 +3656,8 @@ const SIGS: Record<string, Record<string, Sig>> = {
         64,
       work: `output: ${COPY}`,
     },
-    copyWithin: scans(NONE_SIG('num', 'num?', 'num?'), SCAN_R),
+    // an element moved is about 18 ns on Node, where an element scanned is charged 10
+    copyWithin: scans(NONE_SIG('num', 'num?', 'num?'), (r) => 3 * SCAN_R(r)),
     fill: scans(NONE_SIG('any', 'num?', 'num?'), SCAN_R),
     includes: scans(NONE_SIG('any', 'num?'), EQ_SCAN),
     indexOf: scans(NONE_SIG('any', 'num?'), EQ_SCAN),
@@ -4568,7 +4696,7 @@ function guestCall(
       `'${quoted(method)}' is not a method of this value`,
       op
     )
-  return unshareDerived(receiver, method, fn.apply(receiver, args))
+  return unshareDerived(ctx, receiver, method, fn.apply(receiver, args))
 }
 
 /**
@@ -4705,6 +4833,7 @@ function vmMethod(
   return receiver === GUEST_SCHEMA
     ? vmSchemaMethod(ctx, method, args)
     : unshareDerived(
+        ctx,
         receiver,
         method,
         vmStringMethod(ctx, receiver, method, args)
@@ -4750,26 +4879,123 @@ export const SLICING_STRING_METHODS: ReadonlySet<string> = new Set([
   'trimStart',
 ])
 
+/**
+ * Refuses a parsed JSON value that holds an own `__proto__` key, at any depth. One pass with
+ * its own stack (the value came from `JSON.parse`: plain objects and arrays of data).
+ */
+function refuseProtoKeysIn(root: unknown): void {
+  if (root === null || typeof root !== 'object') return
+  const stack: object[] = [root]
+  while (stack.length) {
+    const o = stack.pop() as any
+    if (Array.isArray(o)) {
+      for (let i = 0; i < o.length; i++)
+        if (o[i] !== null && typeof o[i] === 'object') stack.push(o[i])
+      continue
+    }
+    if (Object.prototype.hasOwnProperty.call(o, '__proto__')) refuseProtoKey()
+    for (const k of Object.keys(o))
+      if (o[k] !== null && typeof o[k] === 'object') stack.push(o[k])
+  }
+}
+
+/**
+ * Steps charged per KEY when an arguments object is copied for a nested program (`runCode`,
+ * `agentRun`). The copy is made on every call, and a key copied into a fresh object is 100 to
+ * 200 ns on Node (more as the object grows); nothing charged it, so 64,000 keys cost 3.4 fuel a
+ * call and 13 to 18 ms (found by `hostile-pace.test.ts`, 0.14.7). 400 steps pay for 800 ns.
+ */
+export const KEY_COPY_STEPS = 400
+function chargeKeysCopied(ctx: RuntimeContext, value: unknown, op: string) {
+  if (value === null || typeof value !== 'object' || Array.isArray(value))
+    return
+  regexFuel(ctx, op)(Object.keys(value).length * KEY_COPY_STEPS)
+}
+
+/**
+ * Is this string slow to copy? A derived string is copied by a JSON round trip
+ * (`unshareString`), and JSON writes two kinds of character as a six-character escape, which
+ * V8 takes 15 to 40 ns to write and read back against 2 for a letter: a LONE surrogate, and a
+ * control character other than the five with a short escape (`\b \t \n \f \r`). A slice of
+ * 64,000 lone surrogates ran at 350 µs per fuel on Node (found by `hostile-pace.test.ts`,
+ * 0.14.7). A string holding either is charged for its length at that rate, once it is copied
+ * (the copy is what is tested: see `unsharePieces`).
+ *
+ * The class is no wider than that on purpose. Its first version took every control character
+ * and every surrogate, so a newline, a tab or an emoji tripled what a slice cost, and a
+ * program cutting a 900,000-character document into chunks ran out of the default fuel
+ * (0.14.7 second re-review, R3-M1): text with those is copied at the ordinary speed.
+ */
+// eslint-disable-next-line no-control-regex -- the control characters ARE the class
+const SIX_CHARACTER_ESCAPE = /[\u0000-\u0007\u000b\u000e-\u001f]/
+/** For an engine without `String.prototype.isWellFormed`. */
+const LONE_SURROGATE =
+  /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/
+const wellFormed: (s: string) => boolean =
+  typeof (String.prototype as any).isWellFormed === 'function'
+    ? (s) => (s as any).isWellFormed()
+    : (s) => !LONE_SURROGATE.test(s)
+/**
+ * The slow-copy charge for one character, as bytes of the membrane's bill (`chargeWalkFuel`).
+ * A function, because the constants it reads are declared further down the module.
+ */
+function slowCopyBytesPerChar(): number {
+  return (
+    (UNSHARE_ESCAPED_UNITS_PER_CHAR *
+      stringMethods.SCAN_STEPS_PER_CHAR *
+      REGEX_FUEL_PER_STEP) /
+    FUEL_PER_ALLOCATED_BYTE
+  )
+}
+export function slowToCopy(s: string): boolean {
+  return SIX_CHARACTER_ESCAPE.test(s) || !wellFormed(s)
+}
+export const UNSHARE_ESCAPED_UNITS_PER_CHAR = 7
+
 /** The ONE exit for a string method's result: pieces of the receiver come back as copies. */
 function unshareDerived(
+  ctx: RuntimeContext,
   receiver: unknown,
   method: string,
   result: unknown
 ): unknown {
   if (typeof receiver !== 'string' || !SLICING_STRING_METHODS.has(method))
     return result
-  return unsharePieces(result, receiver, 0)
+  return unsharePieces(ctx, result, receiver, 0)
 }
 
 /** A string, or the strings in a fresh array or match result (its elements, `groups`), copied. */
-function unsharePieces(v: unknown, receiver: string, depth: number): unknown {
-  if (typeof v === 'string')
-    return v === receiver || v.length < 2 ? v : unshareString(v)
+function unsharePieces(
+  ctx: RuntimeContext,
+  v: unknown,
+  receiver: string,
+  depth: number
+): unknown {
+  if (typeof v === 'string') {
+    if (v === receiver || v.length < 2) return v
+    // The COPY is what is tested, never the piece: an engine keeps the last string a regex
+    // was run on (`RegExp.input`), and a piece shares its parent's characters, so testing the
+    // piece kept the whole parent alive until the next regex ran anywhere
+    // (`derived-strings.test.ts` saw it, some runs). The charge follows the copy for that
+    // reason; what goes unpaid if the fuel ends here is one copy the method already paid for
+    // at the plain rate.
+    const copy = unshareString(v)
+    if (slowToCopy(copy))
+      regexFuel(
+        ctx,
+        'expr.copy'
+      )(
+        copy.length *
+          UNSHARE_ESCAPED_UNITS_PER_CHAR *
+          stringMethods.SCAN_STEPS_PER_CHAR
+      )
+    return copy
+  }
   if (depth >= 3 || v === null || typeof v !== 'object') return v
   for (const k of Object.keys(v)) {
     const d = Object.getOwnPropertyDescriptor(v, k)
     if (d && 'value' in d && d.writable)
-      setGuestKey(v, k, unsharePieces(d.value, receiver, depth + 1))
+      setGuestKey(v, k, unsharePieces(ctx, d.value, receiver, depth + 1))
   }
   return v
 }
@@ -4979,9 +5205,12 @@ function vmStringMethod(
   args: any[]
 ): unknown {
   const op = `expr.${method}`
+  const steps = regexFuel(ctx, op)
   const meters = {
     alloc: (bytes: number) => allocate(ctx, bytes, op),
-    steps: regexFuel(ctx, op),
+    steps,
+    // each call into the regex engine, beyond the work it counts
+    call: () => steps(REGEX_STEPS_PER_CALL),
   }
   try {
     switch (method) {
@@ -4995,6 +5224,14 @@ function vmStringMethod(
         return stringMethods.search(s, args[0], meters)
       case 'split':
         return stringMethods.split(s, args[0], args[1], meters)
+      case 'normalize':
+        return stringMethods.normalize(s, args[0], meters)
+      case 'localeCompare':
+        return stringMethods.localeCompare(s, args[0], meters)
+      case 'indexOf':
+        return stringMethods.indexOf(s, args[0], args[1], meters)
+      case 'includes':
+        return stringMethods.indexOf(s, args[0], args[1], meters) !== -1
       case 'lastIndexOf':
         return stringMethods.lastIndexOf(s, args[0], args[1], meters)
     }
@@ -6265,7 +6502,7 @@ function evaluateCallable(node: ExprNode, ctx: RuntimeContext): any {
         re = compileRegex(
           node.pattern,
           node.flags,
-          regexFuel(ctx, 'expr.regex'),
+          compileCharge(regexFuel(ctx, 'expr.regex')),
           (bytes) => allocate(ctx, bytes, 'expr.regex')
         )
       } catch (e: any) {
@@ -6431,7 +6668,7 @@ function evaluateCallable(node: ExprNode, ctx: RuntimeContext): any {
         return undefined
       if (assigns && !chargeInsertion(ctx, args.slice(1), 'expr.assign'))
         return undefined
-      const result = unshareDerived(obj, method, fn.apply(obj, args))
+      const result = unshareDerived(ctx, obj, method, fn.apply(obj, args))
       if (mutates) restampReceiver(ctx, node.object)
       if (assigns) restampReceiver(ctx, node.arguments[0])
       return result
@@ -6651,9 +6888,16 @@ function ingressValue(
     ctx.membraneMaxBytes ?? MEMBRANE_MAX_BYTES
   )
   const crossed = membraneValue(result, budget, undefined, ctx.maxDepth, true)
+  // The bytes copied, and for the strings among them that are slow to copy (a lone surrogate, a
+  // control character JSON writes as six: `slowToCopy`), what that copy takes. The second was
+  // not billed, so a `storeGet` loop over a million lone surrogates ran at 3.7 times the pace
+  // on Node (0.14.7 second re-review, R3-M3). Billed after the copy, like the bytes: the copy
+  // is bounded by `membraneMaxBytes` whether or not the fuel can pay.
   const exhausted = chargeWalkFuel(
     ctx,
-    crossed.ok ? crossed.bytes ?? 0 : crossed.walked
+    crossed.ok
+      ? (crossed.bytes ?? 0) + (crossed.slowChars ?? 0) * slowCopyBytesPerChar()
+      : crossed.walked
   )
   if (!crossed.ok) {
     const error = new AgentError(
@@ -7256,7 +7500,14 @@ export function defineAtom<I extends Record<string, any>, O = any>(
         // Read every CLOCK_EVERY_STEPS steps, not every step: a clock read on every step cost
         // 24% of a tight loop; at 64 the overshoot is 64 steps (microseconds).
         const clock = ctx.clock
-        if (clock && (++clock.steps & (CLOCK_EVERY_STEPS - 1)) === 0) {
+        if (
+          clock &&
+          ((++clock.steps & (CLOCK_EVERY_STEPS - 1)) === 0 ||
+            // (an unmetered run's fuel is Infinity: NaN compares false, and steps decide)
+            (clock.fuelMark !== undefined &&
+              clock.fuelMark - ctx.fuel.current >= CLOCK_EVERY_FUEL))
+        ) {
+          if (clock.fuelMark !== undefined) clock.fuelMark = ctx.fuel.current
           const now = performance.now()
           if (now >= clock.deadline) {
             clock.expire()
@@ -8379,6 +8630,16 @@ Keeps items that match a condition.
 const adults = users.filter(u => u.age >= 18)
 ```
 */
+/**
+ * Steps charged for each element `filter` and `find` test (0.08 fuel). Each test runs its
+ * condition in a scope of its own, and making and releasing that scope is about 4 µs on Node
+ * and 0.7 on Bun. The condition was charged as an expression (0.01 fuel a node) and the scope
+ * was not charged at all, so `xs.filter((x) => true)` ran at 320 to 400 µs per fuel on Node,
+ * where `map` and `for...of`, whose bodies are steps, ran at 25 (found by
+ * `hostile-pace.test.ts`, 0.14.7).
+ */
+export const ELEMENT_TEST_STEPS = 4000
+
 export const filter = defineAtom(
   'filter',
   s.object({
@@ -8399,6 +8660,7 @@ export const filter = defineAtom(
       for (const item of resolvedItems) {
         // Check abort signal for clean cancellation
         if (ctx.signal?.aborted) throw new Error('Execution aborted')
+        regexFuel(ctx, 'filter')(ELEMENT_TEST_STEPS)
         const scopedCtx = createChildScope(ctx)
         try {
           if (!setStateVar(scopedCtx, as, item, 'filter', { alias: true }))
@@ -8523,6 +8785,7 @@ export const find = defineAtom(
       for (const item of resolvedItems) {
         // Check abort signal for clean cancellation
         if (ctx.signal?.aborted) throw new Error('Execution aborted')
+        regexFuel(ctx, 'find')(ELEMENT_TEST_STEPS)
         const scopedCtx = createChildScope(ctx)
         try {
           if (!setStateVar(scopedCtx, as, item, 'find', { alias: true }))
@@ -8607,6 +8870,9 @@ export const join = defineAtom(
   },
   { docs: 'Join String', cost: 1 }
 )
+/** Steps charged for each placeholder the v1 `template` atom fills (200 ns). */
+export const TEMPLATE_PLACEHOLDER_STEPS = 100
+
 export const template = defineAtom(
   'template',
   s.object({ tmpl: s.string, vars: s.record(s.any) }),
@@ -8621,13 +8887,19 @@ export const template = defineAtom(
     // Each placeholder's value is resolved once, from the template's OWN vars — `{{constructor}}`
     // read the inherited `Object` and printed its source.
     const values = new Map<string, unknown>()
+    let placeholders = 0
     let bound = resolvedTmpl.length * 2 + 64
     for (const [, key] of resolvedTmpl.matchAll(/\{\{(\w+)\}\}/g)) {
       admitName(ctx, key, 'a placeholder name', 'template')
       if (!values.has(key))
         values.set(key, resolveValue(ownValue(vars, key), ctx) ?? '')
       bound += stringFormBound(ctx, values.get(key)) // every occurrence is a copy
+      placeholders++
     }
+    // A placeholder is a match, a name check, a lookup and then a replacement callback: 50 to
+    // 95 ns, where its five characters paid for 60 (12,800 of them ran at 115 to 150 µs per
+    // fuel; found by `hostile-pace.test.ts`, 0.14.7).
+    regexFuel(ctx, 'template')(placeholders * TEMPLATE_PLACEHOLDER_STEPS)
     allocate(ctx, bound, 'template')
     return resolvedTmpl.replace(/\{\{(\w+)\}\}/g, (_: string, key: string) =>
       String(values.get(key) ?? '')
@@ -8702,8 +8974,15 @@ export const omit = defineAtom(
   async ({ obj, keys }: { obj: Record<string, any>; keys: string[] }, ctx) => {
     const resolvedObj = resolveValue(obj, ctx)
     const keyList: unknown[] = resolveValue(keys, ctx) ?? []
-    // Unlike `pick`, `omit` copies up to the WHOLE source object.
-    allocate(ctx, 2 * shallowBytes(resolvedObj) + 64, 'omit')
+    // Unlike `pick`, `omit` copies up to the WHOLE source object. And it reads every key it is
+    // given, twice (a name check and a Set): the list is charged as `pick` charges its own.
+    // Charged by the object alone, 128,000 keys to omit from `{ a: 1 }` cost 1.6 fuel a call
+    // and 4 ms (found by `hostile-pace.test.ts`, 0.14.7).
+    allocate(
+      ctx,
+      2 * shallowBytes(resolvedObj) + 4 * shallowBytes(keyList) + 64,
+      'omit'
+    )
     for (const k of keyList) admitName(ctx, k, 'a key', 'omit')
     const resolvedKeys = new Set(keyList)
     const res: any = {}
@@ -8888,9 +9167,8 @@ function fetchEnvironment(): { server: boolean; origin: string | undefined } {
  * Check if a URL's domain is in the allowlist.
  * Supports exact matches and wildcard subdomains (*.example.com)
  */
-function isDomainAllowed(urlString: string, allowedDomains: string[]): boolean {
+function isDomainAllowed(url: URL, allowedDomains: string[]): boolean {
   try {
-    const url = new URL(urlString)
     const host = url.hostname.toLowerCase()
     // `new URL` writes the scheme's default port as '' (Tonio, 2026-10-03): an entry admits only
     // the default port unless it names one ('api.example.com:8443'). Matching the hostname alone
@@ -9059,14 +9337,24 @@ export function admitFetchUrl(
   destinationRequired = true,
   // The host's explicit opt-in to loopback/private/link-local destinations (#3991). An
   // allowlist entry alone does not open the private network.
-  allowPrivateNetwork = false
+  allowPrivateNetwork = false,
+  // Charges the run for each parse of the RAW string (`urlMeter`): one for an absolute URL,
+  // two more for one that is not. Every call in the VM and the batteries passes it
+  // (`string-natives.test.ts` parses for that).
+  parsing?: (length: number) => void
 ): string {
+  // Before ANY parser: see URL_MAX. The URL is not echoed; it is what was too long.
+  if (url.length > URL_MAX)
+    throw new Error(
+      `Blocked URL: a URL may be at most ${URL_MAX} characters (got ${url.length}); send large data in the request body`
+    )
   // Returns the URL that was ADMITTED, and that is the URL the caller sends. Admission and
   // forwarding used to act on different strings: a relative URL was checked after resolving it
   // against a made-up base, then the RAW input went to the host fetch, which resolved
   // `/\\api.example.com/x` against its real origin (a same-origin read, or `file:`/`capacitor:` on
   // an app shell) — rc.2 cumulative review 2. One string, decided once.
   let parsed: URL
+  parsing?.(url.length)
   try {
     parsed = new URL(url)
   } catch (e) {
@@ -9080,6 +9368,9 @@ export function admitFetchUrl(
     // its backslash and control-character forms) names a host but borrows the page's SCHEME,
     // which may be `file:` or an app shell's: refused on every path ("the shape is admitted
     // always"; cumulative reviews 3 and 4).
+    // resolved against two bases: two more parses of the same string
+    parsing?.(url.length)
+    parsing?.(url.length)
     if (!isHostlessRelative(url))
       throw new Error(
         `Fetch blocked: '${quoted(
@@ -9101,7 +9392,7 @@ export function admitFetchUrl(
       `Blocked URL: only http: or https: URLs may be fetched (got ${parsed.protocol})`
     )
   if (allowedDomains) {
-    if (!isDomainAllowed(parsed.href, allowedDomains))
+    if (!isDomainAllowed(parsed, allowedDomains))
       throw new Error(
         `Fetch blocked: domain not in allowlist. Allowed: ${allowedDomains.join(
           ', '
@@ -9110,7 +9401,7 @@ export function admitFetchUrl(
     // An allowlist was the WHOLE policy, so naming a loopback or private address (a typo, a
     // config copied from a dev setup) opened the internal network (#3991). That takes its own
     // opt-in now, on every path an allowlist governs.
-    if (!allowPrivateNetwork && isBlockedUrl(parsed.href))
+    if (!allowPrivateNetwork && blockedDestination(parsed))
       throw new Error(
         `Fetch blocked: '${quoted(
           parsed.host
@@ -9125,7 +9416,7 @@ export function admitFetchUrl(
   if (!destinationRequired) return parsed.href
   // No allowlist: nothing may be fetched. A private address gets the more specific message. (A
   // "localhost only" branch used to follow, unreachable: BLOCKED_HOSTS refuses localhost first.)
-  if (isBlockedUrl(parsed.href))
+  if (blockedDestination(parsed))
     throw new Error(
       `Blocked URL: private/internal addresses not allowed in default fetch`
     )
@@ -9235,7 +9526,8 @@ export const fetch = defineAtom(
       allowedDomains,
       !ctx.capabilities.fetch,
       // only a literal true: the host's deliberate choice, never a truthy accident
-      ctx.context?.allowPrivateNetwork === true
+      ctx.context?.allowPrivateNetwork === true,
+      urlMeter(ctx, 'httpFetch')
     )
     admitHeaders(headers as Record<string, string>, allowedHeaders)
     const verb = method === undefined ? undefined : String(method).toUpperCase()
@@ -9303,12 +9595,16 @@ export const fetch = defineAtom(
       ) {
         await res.body?.cancel().catch(() => undefined)
         let absolute: string | null = location
-        if (location !== null)
+        // A Location is a server's string, and a guest may own the server: the same limit and
+        // the same charge as its own URL. Past the limit it is returned as it came.
+        if (location !== null && location.length <= URL_MAX) {
+          urlMeter(ctx, 'httpFetch')(location.length)
           try {
             absolute = new URL(location, target).href
           } catch {
             absolute = location
           }
+        }
         return { redirect: true, status: res.status, location: absolute }
       }
 
@@ -9679,6 +9975,7 @@ export const agentRun = defineAtom(
     let resolvedInput = rawInput
     if (rawInput && typeof rawInput === 'object' && !Array.isArray(rawInput)) {
       // null-prototype, as vm.run's args are: an inherited name is never an argument (m5)
+      chargeKeysCopied(ctx, rawInput, 'agentRun')
       resolvedInput = Object.create(null)
       for (const k of Object.keys(rawInput))
         setGuestKey(resolvedInput, k, rawInput[k])
@@ -9977,6 +10274,7 @@ export const runCode = defineAtom(
 
     const resolvedCode = admitSource(ctx, resolveValue(code, ctx), 'runCode')
     const resolvedArgs = args ? resolveValue(args, ctx) : {}
+    chargeKeysCopied(ctx, resolvedArgs, 'runCode')
 
     // Transpile the code to AST
     let ast: { op: string; steps: any[] }
@@ -10380,6 +10678,42 @@ export const uuid = defineAtom(
   { docs: 'Generate UUID', cost: 1 }
 )
 
+/**
+ * The digests `hash` may ask the host for: the four WebCrypto has, and four more that some
+ * hosts have (Bun; Node refuses them, with its own error, as it always did). A guest's
+ * `algorithm` is LOOKED UP here and the host is given the name from this table, never the
+ * guest's text: handed over as it was, `crypto.subtle.digest` converted and normalized the
+ * whole string before refusing it, for nothing (a million lone surrogates: 10 ms a call on
+ * Node for 1.8 fuel, in a loop; found by `hostile-pace.test.ts`, 0.14.7).
+ */
+const HASH_ALGORITHMS: Record<string, string> = Object.assign(
+  Object.create(null),
+  {
+    'SHA-1': 'SHA-1',
+    'SHA-256': 'SHA-256',
+    'SHA-384': 'SHA-384',
+    'SHA-512': 'SHA-512',
+    // where the host has them
+    'SHA-224': 'SHA-224',
+    'SHA3-256': 'SHA3-256',
+    'SHA3-384': 'SHA3-384',
+    'SHA3-512': 'SHA3-512',
+  }
+)
+export function hashAlgorithm(name: unknown): string {
+  if (name === undefined || name === null || name === '') return 'SHA-256'
+  // the longest name is eight characters: longer text is not one, and is not looked at
+  const known =
+    typeof name === 'string' && name.length <= 8
+      ? HASH_ALGORITHMS[name.toUpperCase()]
+      : undefined
+  if (!known)
+    throw new Error(
+      'hash: algorithm must be one of SHA-1, SHA-256, SHA-384, SHA-512 (or SHA-224, SHA3-256, SHA3-384, SHA3-512 where the host has them)'
+    )
+  return known
+}
+
 /** The hex digest `hash` returns; shared with `cache`'s default key. */
 async function digestHex(str: string, algo: string): Promise<string> {
   if (typeof crypto !== 'undefined' && crypto.subtle) {
@@ -10408,11 +10742,13 @@ export const hash = defineAtom(
   }),
   s.string,
   async ({ value, algorithm }, ctx) => {
+    // judged first: a name that is not one costs nothing to refuse
+    const algo = hashAlgorithm(resolveValue(algorithm, ctx))
     const str = stringifyInput(ctx, resolveValue(value, ctx), 'hash')
     // The digest reads every byte, so charge for it. Flat-charged, `hash` cost 1.2 fuel for
     // 1KB and for 1MB alike.
     if (!chargeForSize(ctx, str, 'hash')) return undefined
-    return digestHex(str, resolveValue(algorithm, ctx) || 'SHA-256')
+    return digestHex(str, algo)
   },
   { docs: 'Hash a value', cost: 1 }
 )

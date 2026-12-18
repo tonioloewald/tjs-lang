@@ -300,6 +300,39 @@ it. **Every native collection keyed by guest strings, measured on NODE**: V8 has
 16,383 characters by its length alone, and Bun does not, so the hazard is invisible to a Bun
 suite (ASSUMPTIONS.md S7). A guard for it runs `node` against `dist/`.
 
+## 12. Host code on hostile content — bound its input, and keep measuring
+
+Derived from 0.14.7, where three review rounds each found one more call in which the VM handed
+a guest's text to code it does not own (the engines' string search, ICU normalization and
+collation, the URL parser's IDNA step, a pattern of our own) for a price that did not see what
+the code does on text chosen against it. Four prices and bounds for the Unicode library were
+written from a model of its algorithm, and each was wrong.
+
+- **Does this hand a guest's value to a host built-in, a host constructor, or a dependency?**
+  String methods, `new URL`, `new Date`, `JSON.parse`, a regex literal of ours, a library's
+  validator. Each of those is a door, and the question is asked of what the VM calls on a
+  guest's behalf as well as what a guest may call: the sweeps that found the first defects went
+  down the method table and missed the VM's own calls twice.
+- **Is the cost stated from a MODEL of the host's code?** A formula for its algorithm and a
+  class of "the slow characters" are the same guess. Bound the input by LENGTH, small enough
+  that the worst measured is milliseconds, and charge the worst for that length. Content may
+  lower a charge only on a fact that is not about the library (ASCII is its own normal form).
+- **Is there a standing measurement, derived from the host?** Every code point, on both
+  engines, at the limit; every callable, on text chosen against algorithms, at two sizes. A
+  one-off sweep by hand finds today's defect and guards nothing.
+- **Does the measurement compare TIME with FUEL, on ordinary content too?** The regex engine
+  was priced at a fifth of what its work takes for the whole 0.14 line. It was never
+  superlinear, so no hostile-input probe saw it; the first test that divided marginal time by
+  marginal fuel for every callable did, on its first run.
+- **Sweep the deployed tree too.** The pattern removed from the VM's URL check was also in
+  `functions/`, on a path that runs before any check of who is calling.
+- **A price fails in two directions, and a pace test sees one.** A charge that is too LOW runs
+  ahead of fuel and a clock catches it. A charge that is too HIGH reads green on every clock:
+  the surcharge for strings that are slow to copy took any newline, tab or emoji, tripled what
+  a slice of ordinary text cost, and passed every lane until a reviewer chunked a document on
+  the default fuel. Every new charge gets a COUNTED row beside its pace row: ordinary input
+  costs what it did, and only the input the charge is for pays it.
+
 ---
 
 ## Why "anything you'd like to double-check?" works

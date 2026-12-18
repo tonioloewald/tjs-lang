@@ -48,6 +48,16 @@ describe('assumptions ledger is anchored to reality', () => {
     expect(rows().length).toBeGreaterThan(10)
   })
 
+  it('every row is a whole row: one that starts like a row and does not parse is a failure', () => {
+    // Rows S8 and S9 once had three cells (no Evidence), so the parser above skipped them and
+    // every check below passed without looking at them (0.14.7 review, m7).
+    const parsed = new Set(rows().map((r) => r.id))
+    const skipped = LEDGER.split('\n')
+      .map((line) => line.match(/^\|\s*([A-Z]\d+)\s*\|/)?.[1])
+      .filter((id): id is string => !!id && !parsed.has(id))
+    expect(skipped).toEqual([])
+  })
+
   it('every claim carries one of the four verdicts', () => {
     for (const r of rows()) {
       const hasVerdict = /supported|refuted|nuanced|untested/i.test(r.verdict)

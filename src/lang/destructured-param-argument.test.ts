@@ -229,9 +229,10 @@ function area({ w, h }: { w: number; h: number }): number { return w * h }`
 /**
  * The converter writes GOOD TJS where native syntax can say it (#3434):
  * `({ w, h }: { w: number; h?: string })` -> `({ w: 0.0, h: '' | undefined })`. Where it
- * cannot (a rename, a named type, a default in the pattern), it keeps the TypeScript
- * spelling, which the compiler checks. Either way, converted code under TjsStrict refuses a
- * bad argument; before, every one of these was unchecked.
+ * cannot (a rename, a named type, a default in the pattern, a member that is an object or
+ * an array), it keeps the TypeScript spelling, which the compiler checks. Either way,
+ * converted code under TjsStrict refuses a bad argument; before, every one of these was
+ * unchecked.
  */
 /**
  * An annotation is NEVER dropped (#5184). It rides from the parser to the emitter in a marker
@@ -363,6 +364,431 @@ describe('an annotation is never dropped, whatever it holds (#5184)', () => {
     expect(h('other')?.name).toBe('MonadicError')
   })
 
+  /**
+   * A REST parameter's annotation rides in a marker too (0.14.7 review, M5). It was the one
+   * annotation still read from the ORIGINAL source, by a regex keyed on the parameter's NAME
+   * that stopped at the first `)`. So an annotation holding a `)` was dropped (the type became
+   * "an array", with no diagnostic), and every `...args` in a file got the FIRST `...args`
+   * annotation in it: another function's, or one where it had none of its own.
+   *
+   * The rows compare the rest spelling with a LIST parameter, `(xs: [T])`: what a rest
+   * parameter collects has to mean what the same annotation means on a list.
+   */
+  /** annotation, arguments that fit, arguments that do not, the index that is wrong */
+  const RESTS: [string, string, string, number][] = [
+    // the finding: a function element, so the annotation holds a `)`
+    [`[(m: '') => 0]`, `[() => 0, () => 1]`, `[() => 0, 3]`, 1],
+    [
+      `[{ n: 0, say: (a: 0, b: '') => 0 }]`,
+      `[{ n: 1, say: () => 0 }]`,
+      `[{ n: 1, say: () => 0 }, { n: 'x', say: () => 0 }]`,
+      1,
+    ],
+    // a `)` in an example string
+    [`[':)' | ':(']`, `[':)', ':(']`, `[':)', ':|']`, 1],
+    // a comment terminator and a percent sign (the marker's escape character)
+    [
+      `['*/' | '100%' | '%2F' | '(%25)']`,
+      `['*/', '100%', '%2F', '(%25)']`,
+      `['*/', '*%2F']`,
+      1,
+    ],
+    [`['*/' | '(100%)']`, `['*/', '(100%)']`, `['*/', '(100%25)']`, 1],
+    // a comment written inside the annotation
+    [`[0 /* a count (or more) */]`, `[1, 2]`, `[1, 'x']`, 1],
+  ]
+
+  for (const [annotation, good, bad, index] of RESTS)
+    it(`a rest parameter: ...xs: ${annotation}`, () => {
+      const rest = `function r(...xs: ${annotation}) { return xs.length }`
+      const list = `function r(xs: ${annotation}) { return xs.length }`
+      const value = (text: string) =>
+        new Function(`return ${text}`)() as unknown[]
+
+      // it is checked: fitting arguments run, a wrong one is refused at its own index
+      const r = load(rest, 'r')
+      expect(r(...value(good))).toBe(value(good).length)
+      const err = r(...value(bad))
+      expect(err?.name).toBe('MonadicError')
+      expect(err.path).toContain(`r.xs[${index}]`)
+
+      // and its type is the one the same annotation gives a list parameter
+      expect(meta(rest, 'r').xs.type).toEqual(meta(list, 'r').xs.type)
+      expect(meta(rest, 'r').xs.type.items).toBeDefined()
+
+      // the marker is gone from the output
+      expect(tjs(rest, { runTests: false }).code).not.toContain('__tjs_rest')
+    })
+
+  it('functions that share a rest name each keep their own annotation', () => {
+    /** name, parameter, arguments that fit, arguments that do not, the type */
+    const FUNCTIONS: [string, string, unknown[], unknown[] | null, object][] = [
+      [
+        'ints',
+        `...args: [0]`,
+        [1, 2],
+        ['x'],
+        { kind: 'array', items: { kind: 'integer' } },
+      ],
+      [
+        'strs',
+        `...args: ['']`,
+        ['a', 'b'],
+        [1],
+        { kind: 'array', items: { kind: 'string' } },
+      ],
+      // no annotation: anything goes, whatever its neighbours say
+      ['bare', `...args`, ['a', 1, null], null, { kind: 'array' }],
+    ]
+    // In every order: the old reader gave them all the FIRST `...args:` in the file.
+    for (let turn = 0; turn < FUNCTIONS.length; turn++) {
+      const order = [...FUNCTIONS.slice(turn), ...FUNCTIONS.slice(0, turn)]
+      const src = order
+        .map(([name, param]) => `function ${name}(${param}) { return args }`)
+        .join('\n')
+      const types = tjs(src, { runTests: false }).types as any
+      for (const [name, , fits, wrong, type] of FUNCTIONS) {
+        const at = `${name}, declared #${order.findIndex((f) => f[0] === name)}`
+        const f = load(src, name)
+        expect([at, f(...fits)]).toEqual([at, fits])
+        if (wrong) expect([at, f(...wrong)?.name]).toEqual([at, 'MonadicError'])
+        expect([at, types[name].params.args.type]).toEqual([at, type])
+      }
+    }
+  })
+
+  it('a rest in an arrow, a function expression, an async function and a method', async () => {
+    const src = `const arrowInts = (...args: [0]) => args.length
+const arrowStrs = (...args: ['']) => args.length
+const arrowBare = (...args) => args.length
+const exprStrs = function (...args: ['']) { return args.length }
+async function asyncStrs(...args: ['']) { return args.length }
+const literal = {
+  strs: (...args: ['']) => { return args.length },
+  calls: function (...args: [(m: '') => 0]) { return args.length }
+}
+class Kinds {
+  ints(...args: [0]) { return args.length }
+  strs(...args: ['']) { return args.length }
+  calls(...args: [(m: '') => 0]) { return args.length }
+  bare(...args) { return args.length }
+  static strs(...args: ['']) { return args.length }
+}`
+    const refused = (v: any) => v?.name === 'MonadicError'
+    const get = (name: string) => load(src, name)
+
+    expect(get('arrowInts')(1, 2)).toBe(2)
+    expect(refused(get('arrowInts')('x'))).toBe(true)
+    for (const name of ['arrowStrs', 'exprStrs']) {
+      expect([name, get(name)('a', 'b')]).toEqual([name, 2])
+      expect([name, refused(get(name)(1))]).toEqual([name, true])
+    }
+    expect(get('arrowBare')('a', 1, null)).toBe(3)
+    expect(await get('asyncStrs')('a')).toBe(1)
+    expect(refused(await get('asyncStrs')(1))).toBe(true)
+
+    const literal = get('literal')
+    expect(literal.strs('a', 'b')).toBe(2)
+    expect(refused(literal.strs(1))).toBe(true)
+    expect(literal.calls(() => 0)).toBe(1)
+    expect(refused(literal.calls(3))).toBe(true)
+
+    const Kinds = get('Kinds')
+    const k = new Kinds()
+    expect(k.ints(1, 2)).toBe(2)
+    expect(refused(k.ints('x'))).toBe(true)
+    expect(k.strs('a', 'b')).toBe(2)
+    expect(refused(k.strs(1))).toBe(true)
+    expect(k.calls(() => 0)).toBe(1)
+    expect(refused(k.calls(3))).toBe(true)
+    expect(k.bare('a', 1, null)).toBe(3)
+    expect(Kinds.strs('a')).toBe(1)
+    expect(refused(Kinds.strs(1))).toBe(true)
+
+    const types = tjs(src, { runTests: false }).types as any
+    const item = (name: string) => types[name].params.args.type.items?.kind
+    expect(
+      ['arrowInts', 'arrowStrs', 'arrowBare', 'exprStrs', 'asyncStrs'].map(item)
+    ).toEqual(['integer', 'string', undefined, 'string', 'string'])
+    expect(tjs(src, { runTests: false }).code).not.toContain('__tjs_rest')
+  })
+
+  it("an inner function's rest annotation is not the outer function's", () => {
+    const src = `function outer(...args) {
+  const inner = (...args: [0]) => args.length
+  function named(...args: ['']) { return args.length }
+  return [args.length, inner(1, 2), named('a')]
+}`
+    expect(load(src, 'outer')('a', null)).toEqual([2, 2, 1])
+    expect(meta(src, 'outer').args.type).toEqual({ kind: 'array' })
+  })
+
+  it("an author's comment between a rest's name and its annotation", () => {
+    for (const comment of ['/* the rest */', '/* note: all of them */']) {
+      const src = `function r(...xs ${comment}: [0]) { return xs.length }`
+      expect([comment, load(src, 'r')(1, 2)]).toEqual([comment, 2])
+      expect([comment, load(src, 'r')(1, 'x')?.name]).toEqual([
+        comment,
+        'MonadicError',
+      ])
+      // the author's comment stays; the marker does not
+      const code = tjs(src, { runTests: false }).code
+      expect(code).toContain(comment)
+      expect(code).not.toContain('__tjs_rest')
+    }
+  })
+
+  it('a rest annotation that cannot be read says so, and takes nothing from a neighbour', () => {
+    const src = `Type Item { example: { id: 0 } }
+function listed(...xs: Item[]) { return xs.length }
+function fine(...xs: [Item]) { return xs.length }`
+    const r = tjs(src, { runTests: false }) as any
+    const warned = (r.diagnostics ?? []).filter(
+      (d: any) => d.code === 'type-unresolved'
+    )
+    expect(warned.map((d: any) => d.line)).toEqual([2])
+    expect(warned[0].message).toContain('...xs: Item[]')
+    // unread, so unchecked, as the warning says
+    expect(r.types.listed.params.xs.type).toEqual({ kind: 'array' })
+    expect(load(src, 'listed')(1, 'x')).toBe(2)
+    // its neighbour of the same name is read, and checked
+    const fine = load(src, 'fine')
+    expect(fine({ id: 1 })).toBe(1)
+    expect(fine(1)?.name).toBe('MonadicError')
+  })
+
+  it("a rest's marker leaves the output of every function, checked or not", () => {
+    // None of these functions is checked (a callback, a nested function, a function in a
+    // default or in an expression), so the annotation leaves no trace at all: the output is
+    // the output of the same source without it.
+    const UNCHECKED: [(annotation: string) => string, string][] = [
+      [(t) => `const r = [1].map((...xs${t}) => xs.length)`, `: ['*/']`],
+      [
+        (t) =>
+          `function outer() { function inner(...xs${t}) { return xs }\n return inner }`,
+        `: [0]`,
+      ],
+      [
+        (t) => `function f(cb = (...xs${t}) => xs.length) { return cb(1) }`,
+        `: [(m: '') => 0]`,
+      ],
+      [(t) => `const pick = true && ((...xs${t}) => xs.length)`, `: [0]`],
+      // An arrow that is itself the condition. This row is why the marker sits INSIDE the
+      // rest element: written after the name it was the arrow's own text, and the boolean
+      // rewrite leaves a node alone when a deletion touches its own text, so the annotated
+      // arrow came out without the `toBool` its unannotated twin gets.
+      [(t) => `const not = !((...xs${t}) => xs.length)`, `: ['100%']`],
+      [
+        (t) => `class C { set v(x) { [x].forEach((...xs${t}) => xs) } }`,
+        `: [0]`,
+      ],
+      [(t) => `function* gen() { yield (...xs${t}) => xs }`, `: [\n  0\n]`],
+    ]
+    for (const [make, annotation] of UNCHECKED) {
+      const code = tjs(make(annotation), { runTests: false }).code
+      expect(code).not.toContain('__tjs_rest')
+      expect(code).toBe(tjs(make(''), { runTests: false }).code)
+    }
+    // An unsafe function keeps its metadata and gets no checks.
+    const src = `function loose(! ...xs: [0]) { return xs.length }`
+    expect(tjs(src, { runTests: false }).code).not.toContain('__tjs_rest')
+    expect(load(src, 'loose')('x', null)).toBe(2)
+    expect(meta(src, 'loose').xs.type.items).toEqual({ kind: 'integer' })
+  })
+
+  it('a typed rest inside another annotation leaves with it', () => {
+    // A function EXAMPLE that has a typed rest of its own. The example is a type, so it
+    // leaves the output, and the marker inside it leaves with it. Deleting the marker as well
+    // is two edits to one span, which the emitter refuses ("Overlapping source edits"): the
+    // first version of this fix did exactly that, and no other test noticed.
+    /** source, what to load, a call that fits, a call that does not */
+    const NESTED: [string, string, (f: any) => unknown, (f: any) => any][] = [
+      [
+        `function f(cb: (...xs: [0]) => 0) { return typeof cb }`,
+        'f',
+        (f) => f(() => 0),
+        (f) => f(3),
+      ],
+      [
+        `const f = (cb: (...xs: ['']) => 0) => typeof cb`,
+        'f',
+        (f) => f(() => 0),
+        (f) => f(3),
+      ],
+      [
+        `function f(cbs: [(...xs: [0]) => 0]) { return typeof cbs }`,
+        'f',
+        (f) => f([() => 0]),
+        (f) => f([3]),
+      ],
+      [
+        `function f(o: { on: (...xs: ['']) => 0, n: 0 }) { return typeof o }`,
+        'f',
+        (f) => f({ on: () => 0, n: 1 }),
+        (f) => f({ on: 3, n: 1 }),
+      ],
+      [
+        `function f({ on: (...xs: ['']) => 0, n: 0 }) { return typeof on }`,
+        'f',
+        (f) => f({ on: () => 0, n: 1 }),
+        (f) => f({ on: 3, n: 1 }),
+      ],
+      [
+        `function f({ on, n }: { on: (...xs: ['']) => 0, n: 0 }) { return typeof on }`,
+        'f',
+        (f) => f({ on: () => 0, n: 1 }),
+        (f) => f({ on: 3, n: 1 }),
+      ],
+      [
+        `function f(cb: (...xs: [0]) => 0 = (...ys: ['']) => 1) { return typeof cb }`,
+        'f',
+        (f) => f(),
+        (f) => f(3),
+      ],
+      // a rest of functions that take a rest: a marker inside a marker
+      [
+        `function f(...cbs: [(...xs: [0]) => 0]) { return typeof cbs }`,
+        'f',
+        (f) => f(() => 0),
+        (f) => f(3),
+      ],
+      [
+        `class C { m(cb: (...xs: [0]) => 0) { return typeof cb } }`,
+        'C',
+        (C) => new C().m(() => 0),
+        (C) => new C().m(3),
+      ],
+    ]
+    for (const [src, name, fits, wrong] of NESTED) {
+      let code = ''
+      expect(
+        () => (code = tjs(src, { runTests: false }).code),
+        src
+      ).not.toThrow()
+      expect([src, code.includes('__tjs_rest')]).toEqual([src, false])
+      const f = load(src, name)
+      expect([src, typeof fits(f)]).toEqual([src, 'string'])
+      expect([src, wrong(f)?.name]).toEqual([src, 'MonadicError'])
+    }
+  })
+
+  it('a typed rest compiles, and leaves no marker, wherever a function can sit', () => {
+    // The sweep the row above came from. The marker is text in the source the emitter
+    // edits, so every pass that deletes, moves or rewrites a span around a function is a
+    // place it can collide with or be left behind: one row per such place.
+    const R = `...xs: [0]`
+    const ARROW = `(${R}) => xs.length`
+    const FN = `function (${R}) { return xs.length }`
+    const POSITIONS = [
+      // declarations
+      `function f(a: 0, b = 1, ${R}) { return xs.length }`,
+      `async function f(${R}) { return xs.length }`,
+      `function* f(${R}) { yield xs.length }`,
+      `export default function (${R}) { return xs.length }`,
+      `export const f = ${ARROW}`,
+      `const a = 1, f = ${ARROW}`,
+      `function f(${R}): 0 { return xs.length }`,
+      `const f = (${R}): 0 => xs.length`,
+      `function f(? ${R}) { return xs.length }`,
+      `const f = (! ${R}) => xs.length`,
+      // nesting
+      `const f = (a: 0) => ${ARROW}`,
+      `const r = [1].map((x, ${R}) => xs.length)`,
+      `const r = (${ARROW})(1, 2)`,
+      `const r = (${FN})(1, 2)`,
+      // inside another parameter
+      `function f(cb: ${FN}) { return cb }`,
+      `function f(cb?: ${ARROW}) { return cb }`,
+      `function f(cb: (a: 0) => 0 = ${ARROW}) { return cb }`,
+      `function f(cb: ${ARROW} = (a) => 0) { return cb }`,
+      `function f(o: { inner: { on: ${ARROW} }, n: 0 }) { return o }`,
+      `function f({ on = ${ARROW}, n: 0 }) { return n }`,
+      `function f([on, n]: [${ARROW}, 0]) { return n }`,
+      `function f(cb: (${ARROW}) | null) { return cb }`,
+      `function f(cb = (g = ${ARROW}) => g) { return cb }`,
+      `function f(n: 0):! { on: ${ARROW} } { return { on: () => n } }`,
+      // classes
+      `class C { constructor(${R}) { this.n = xs.length } }`,
+      `class C { #m(${R}) { return xs.length }\n go() { return this.#m(1) } }`,
+      `class C { async m(${R}) { return xs.length } }`,
+      `class C { *m(${R}) { yield xs.length } }`,
+      `class C { f = ${ARROW} }`,
+      `class C { static f = ${ARROW} }`,
+      `class C { get g() { return ${ARROW} } }`,
+      `class C { static { C.f = ${ARROW} } }`,
+      `const C = class { m() { return ${ARROW} } }`,
+      `class B {}\nclass C extends B { constructor(${R}) { super()\n this.n = xs.length } }`,
+      `class P {\n  constructor(a: 0) { this.f = ${ARROW} }\n  constructor(a: '') { this.a = a }\n}`,
+      // object literals
+      `const o = { m: (${R}) => { return xs.length } }`,
+      `const o = { get g() { return ${ARROW} } }`,
+      `const k = 'm'\nconst o = { [k]: ${ARROW} }`,
+      `const fs = [${ARROW}]`,
+      // expressions the emitter rewrites
+      `const f = null || (${ARROW})`,
+      `const f = null ?? (${ARROW})`,
+      `const c = 1\nconst f = c ? ${ARROW} : null`,
+      `const f = (${ARROW}) ? 1 : 2`,
+      `if (${ARROW}) { console.log(1) }`,
+      `const g = null\nconst f = g == (${ARROW})`,
+      `const f = Boolean(${ARROW})`,
+      `const g = null\nconst f = g Is (${ARROW})`,
+      'const s = `${(' + ARROW + ')(1)}`',
+      `function f(o: { list: [0] }) { return o!.list!.map(${ARROW}) }`,
+      `async function f() { return await (${ARROW})(1) }`,
+      `function mk() { return ${ARROW} }`,
+      `const f = (0, ${ARROW})`,
+      // TJS constructs
+      `Type H { example: { on: ${ARROW} } }\nfunction f(h: H) { return h }`,
+      `Type Even {\n  example: 2\n  predicate(x) { const g = ${ARROW}\n return x % 2 === 0 }\n}`,
+      `Generic Box<T> {\n  description: 'a box'\n  predicate(x, T) { const g = ${ARROW}\n return true }\n}`,
+      `extend String {\n  shout() { const g = ${ARROW}\n return this.toUpperCase() }\n}`,
+      `function f(x: '') {\n  given x {\n    'a' { return (${ARROW})(1) }\n  }\n  return 0\n}`,
+      `const! fs = { f: ${ARROW} }`,
+      `function p(a: 0) { return (${ARROW})(a) }\nfunction p(a: '') { return a }`,
+      `wasm function add(a: 0.0, b: 0.0): 0.0 { return a + b }\nconst f = ${ARROW}`,
+      `function f() {\n  try { return (${ARROW})(1) }\n  return 2\n}`,
+      `function f(o = { a: 1, b: 2 }, ${R}) { return o.a + xs.length }`,
+      `/* tjs <- a.ts */\nfunction f(${R}) { return xs.length }`,
+      // layout
+      `function f(\n  a: 0,\n  ${R} // the rest\n) {\n  return xs.length\n}`,
+      `function f(a: 0, ${R} /* all of it */) { return xs.length }`,
+      `function f(... xs : [0]) { return xs.length }`,
+      `function f(...[a, b]: [0, 0]) { return a + b }`,
+    ]
+    for (const src of POSITIONS) {
+      let code = ''
+      expect(
+        () => (code = tjs(src, { runTests: false }).code),
+        src
+      ).not.toThrow()
+      expect([src, code.includes('__tjs_rest')]).toEqual([src, false])
+    }
+  })
+
+  it('what the parser writes for a rest annotation is what the emitter reads', () => {
+    // The round trip below, through the compiler: a literal union's members are its type, so
+    // each has to arrive exactly as written.
+    let x = 7
+    const rnd = () => (x = (x * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff
+    const parts = ['*/', '*', '/', '%', '%2F', '%25', '*%2F', '%*/', 'a', ' ']
+    for (let k = 0; k < 150; k++) {
+      let text = ''
+      const len = 1 + Math.floor(rnd() * 6)
+      for (let m = 0; m < len; m++)
+        text += parts[Math.floor(rnd() * parts.length)]
+      // the `)` makes the old reader drop it, whatever else it holds
+      const members = [`${text})`, 'other']
+      const src = `function r(...xs: [${members
+        .map((s) => JSON.stringify(s))
+        .join(' | ')}]) { return xs }`
+      expect([text, meta(src, 'r').xs.type]).toEqual([
+        text,
+        { kind: 'array', items: { kind: 'literal-union', values: members } },
+      ])
+    }
+  })
+
   it('markerText is reversible and never holds a comment terminator', async () => {
     const { markerText, fromMarkerText } = await import('./parser-params')
     let x = 11
@@ -418,7 +844,11 @@ describe('fromTS: destructured parameters', () => {
     {
       name: 'f',
       ts: 'function f({ xs, m }: { xs: number[]; m: { k: boolean } }): number { return xs.length }',
-      emits: `({ xs: [0.0], m: { k: false } })`,
+      // An object or array member: kept as TypeScript (0.14.7). It was written natively,
+      // `({ xs: [0.0], m: { k: false } })`, which a converted file reads as JavaScript reads
+      // it whenever it can: `{ m: {} }` is a pattern that binds nothing. See
+      // from-ts-destructured-members.test.ts.
+      emits: `({ xs, m }: { xs: [number], m: { k: boolean } })`,
       good: [{ xs: [1.5], m: { k: true } }],
       bad: [{ xs: ['a'], m: { k: true } }],
     },

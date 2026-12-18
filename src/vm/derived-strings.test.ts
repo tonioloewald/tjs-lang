@@ -20,6 +20,8 @@
  *     generous (256 MB) so the rows measure what is HELD, not whether a run is refused.
  */
 import { describe, it, expect, beforeAll } from 'bun:test'
+import { transpile } from '../lang/index'
+import { AgentVM } from './vm'
 import { existsSync } from 'fs'
 import { join } from 'path'
 import {
@@ -118,8 +120,12 @@ const PRODUCERS: Record<string, { receiver: string; piece: string }> = {
     piece: 'r.substr(0, 21)',
   },
   trim: {
+    // 2M spaces a side, so the parent is 4 MB like every other row's. At 8 MB, two parents kept
+    // alive for a moment by a stale pointer on the stack (the engines scan it conservatively)
+    // reached the 16 MB line by themselves, and the row failed one run in six with nothing
+    // retained (0.14.7). Twenty parents really kept would still be 80 MB.
     receiver: flat(
-      `' '.repeat(4000000) + '${PIECE}' + i + ' '.repeat(4000000)`
+      `' '.repeat(2000000) + '${PIECE}' + i + ' '.repeat(2000000)`
     ),
     piece: 'r.trim()',
   },
@@ -286,3 +292,225 @@ for (const engine of ['bun', 'node'] as const)
         })
       })
   })
+
+/**
+ * What the copy COSTS, counted in fuel with no clock (0.14.7 second re-review, R3-M1).
+ *
+ * A copy of text JSON writes with six-character escapes (a lone surrogate, a control character
+ * with no short escape) is slow, and is charged for. The first version of that charge took any
+ * control character and any surrogate, so a newline, a tab or an emoji tripled what a slice
+ * cost, and no pace test saw it: a price that is too HIGH reads green on every clock. These
+ * rows hold both directions. Five texts of one length and one shape, four calls each.
+ */
+describe('what the copy of a derived string costs', () => {
+  const BODY = 9_996 // divisible by every unit's length below
+  const text = (unit: string) => {
+    const body = unit.repeat(BODY / unit.length)
+    return 'Q' + body + '|' + body + ' '.repeat(10)
+  }
+  const at = (code: number) => String.fromCodePoint(code)
+  const ORDINARY: Record<string, string> = {
+    'new lines, tabs and returns': text('x\n\t\r' + at(8) + at(12)),
+    emoji: text(at(0x1f600)),
+    'accents and CJK': text(at(0xe9) + at(0x4e00)),
+  }
+  const SLOW: Record<string, string> = {
+    'lone surrogates': text(at(0xd800)),
+    'a control character with no short escape': text(at(1)),
+    'one lone surrogate among letters': text('x'.repeat(5) + at(0xdc00)),
+  }
+  const CALLS = [
+    'r0.slice(1)',
+    'r0.trimEnd()',
+    "r0.split('|')",
+    "r0.replace('Q', 'q')",
+  ]
+  const fuelOf = async (call: string, r0: string) => {
+    const r = await new AgentVM().run(
+      transpile(`function f({ r0 }) { const y = ${call}; return { n: 1 } }`)
+        .ast,
+      { r0 },
+      { fuel: 1e6 }
+    )
+    expect(r.error).toBeUndefined()
+    return r.fuelUsed
+  }
+  const plain = text('x')
+
+  it('the texts are one length, so only what they hold differs', () => {
+    for (const t of [...Object.values(ORDINARY), ...Object.values(SLOW)])
+      expect(t.length).toBe(plain.length)
+  })
+
+  for (const call of CALLS) {
+    it(`${call}: ordinary text costs what plain letters cost`, async () => {
+      const base = await fuelOf(call, plain)
+      for (const [name, t] of Object.entries(ORDINARY))
+        expect([name, await fuelOf(call, t)]).toEqual([name, base])
+    })
+
+    it(`${call}: text that is slow to copy pays for it`, async () => {
+      const base = await fuelOf(call, plain)
+      // nearly the whole text is copied by each call, at seven units (0.0007 fuel) a character
+      const surcharge = plain.length * 0.0007 * 0.9
+      for (const [name, t] of Object.entries(SLOW)) {
+        const extra = (await fuelOf(call, t)) - base
+        expect({ name, extra, paid: extra >= surcharge }).toMatchObject({
+          paid: true,
+        })
+      }
+    })
+  }
+})
+
+/**
+ * The other place a string is copied: a capability's RETURN, by the membrane (0.14.7 second
+ * re-review, R3-M3). The slice path was charged for a slow copy and this one was not, so a
+ * `storeGet` loop over a million lone surrogates ran at 3.7 times the pace on Node. Counted
+ * rows hold the charge in both directions, and pace rows hold it to the clock on both engines.
+ */
+describe('what the copy of a capability return costs', () => {
+  const at = (code: number) => String.fromCodePoint(code)
+  const LENGTH = 20_000
+  const of = (unit: string) => unit.repeat(LENGTH / unit.length)
+  const AST = transpile(
+    `function f() { const v = storeGet({ key: 'k' }); return { n: v.length } }`
+  ).ast
+  const fuelOf = async (returned: unknown) => {
+    const r = await new AgentVM({}, { coreAtoms: ['pure', 'storeGet'] }).run(
+      AST,
+      {},
+      {
+        fuel: 1e6,
+        capabilities: {
+          store: { get: async () => returned, set: async () => {} },
+        },
+      }
+    )
+    expect(r.error).toBeUndefined()
+    return r.fuelUsed
+  }
+  const plain = of('x')
+
+  it('ordinary text costs what plain letters cost, alone or inside a value', async () => {
+    const base = await fuelOf(plain)
+    for (const unit of ['x\n\t\r', at(0x1f600), at(0xe9) + at(0x4e00)])
+      expect([unit.length, await fuelOf(of(unit))]).toEqual([unit.length, base])
+    const nested = await fuelOf({ rows: [plain, plain] })
+    expect(await fuelOf({ rows: [of('x\n'), of(at(0x1f600))] })).toBe(nested)
+  })
+
+  it('text that is slow to copy pays for it, where it is copied', async () => {
+    const base = await fuelOf(plain)
+    const surcharge = LENGTH * 0.0007 * 0.99
+    for (const unit of [at(0xd800), at(1), 'xxxx' + at(0xdc00)]) {
+      const extra = (await fuelOf(of(unit))) - base
+      expect({
+        unit: unit.length,
+        extra,
+        paid: extra >= surcharge,
+      }).toMatchObject({ paid: true })
+    }
+    // A string INSIDE a returned object or array is handed over as it is, not copied (only a
+    // string returned by itself is), so there is no slow copy to pay for there.
+    const nested = await fuelOf({ rows: [plain, plain] })
+    expect(await fuelOf({ rows: [of(at(0xd800)), plain] })).toBe(nested)
+  })
+})
+
+describe('a capability return that is slow to copy keeps pace with its fuel', () => {
+  const root = join(import.meta.dir, '..', '..')
+  const dist = join(root, 'dist', 'tjs-vm-ast.js')
+  const lang = join(root, 'dist', 'tjs-lang.js')
+  const CEILING_US = 100
+  const [K1, K2] = [2, 8]
+  // code points, so the script below can rebuild the strings without carrying a megabyte
+  const HOSTILE: Record<string, number> = {
+    'a million lone surrogates': 0xd800,
+    'a million control characters': 1,
+    'a million letters (the ordinary case)': 0x78,
+  }
+  /** The measure, as source text: the same code here and in a real `node`. */
+  const measure = (langPath: string, vmPath: string) => `
+    const { transpile } = await import(${JSON.stringify(langPath)})
+    const { AgentVM } = await import(${JSON.stringify(vmPath)})
+    const program = (k) => 'function f() { let n = 0; let j = 0; while (j < ' + k + ') { const v = storeGet({ key: "k" }); n = n + v.length; j = j + 1 } return { n } }'
+    const out = {}
+    for (const [name, code] of Object.entries(${JSON.stringify(HOSTILE)})) {
+      const text = String.fromCharCode(code).repeat(1000000)
+      const run = async (k) => {
+        const t = performance.now()
+        const r = await new AgentVM({}, { coreAtoms: ['pure', 'storeGet'] }).run(transpile(program(k)).ast, {}, {
+          fuel: 1e9, timeoutMs: 120000,
+          capabilities: { store: { get: async () => text, set: async () => {} } },
+        })
+        return { ms: performance.now() - t, fuel: r.fuelUsed, error: r.error?.message }
+      }
+      const quickest = async (k) => { let b = await run(k); for (let i = 0; i < 2; i++) { const r = await run(k); if (r.ms < b.ms) b = r } return b }
+      await run(${K1})
+      out[name] = { r1: await quickest(${K1}), r2: await quickest(${K2}) }
+    }
+    console.log(JSON.stringify(out))
+  `
+  const spawnMeasure = async (cmd: string[]) => {
+    const proc = Bun.spawn(cmd, {
+      cwd: root,
+      stdout: 'pipe',
+      stderr: 'pipe',
+      timeout: 240_000,
+      killSignal: 'SIGKILL',
+    })
+    const out = await new Response(proc.stdout).text()
+    const err = await new Response(proc.stderr).text()
+    await proc.exited
+    const line = out.trim().split('\n').pop() ?? ''
+    return line.startsWith('{')
+      ? { results: JSON.parse(line), failure: '' }
+      : { results: {}, failure: err.slice(0, 800) }
+  }
+  const judge = (engine: string, name: string, r: any) => {
+    expect([engine, name, r.r1.error, r.r2.error]).toEqual([
+      engine,
+      name,
+      undefined,
+      undefined,
+    ])
+    const usPerFuel = ((r.r2.ms - r.r1.ms) * 1000) / (r.r2.fuel - r.r1.fuel)
+    expect({
+      engine,
+      name,
+      usPerFuel,
+      ok: usPerFuel < CEILING_US,
+    }).toMatchObject({ ok: true })
+  }
+
+  for (const engine of ['bun', 'node'] as const)
+    describe(engine === 'bun' ? 'on Bun' : 'on Node, against dist/', () => {
+      let got: { results: Record<string, any>; failure: string }
+      beforeAll(async () => {
+        if (engine === 'node' && !existsSync(dist)) return
+        got = await spawnMeasure(
+          engine === 'bun'
+            ? [
+                process.execPath,
+                '-e',
+                measure(
+                  join(root, 'src', 'lang', 'index.ts'),
+                  join(root, 'src', 'vm', 'vm.ts')
+                ),
+              ]
+            : ['node', '--input-type=module', '-e', measure(lang, dist)]
+        )
+      }, 300_000)
+      for (const name of Object.keys(HOSTILE))
+        it(name, () => {
+          if (engine === 'node' && !existsSync(dist)) {
+            // dist/ is built before the tests in CI; a skip there would read as a pass
+            expect(process.env.CI).toBeUndefined()
+            return
+          }
+          expect(got.failure).toBe('')
+          judge(engine, name, got.results[name])
+        })
+    })
+})

@@ -154,6 +154,11 @@ describe('a block ends at its OWN brace', () => {
       "Generic X<T> {\n  description: 'box'\n  predicate(x, T) { return x.k !== '{' && T(x.v) }\n}",
     'FunctionPredicate: a comment':
       'FunctionPredicate X {\n  // takes a }\n  params: { a: 0 }\n  returns: 0\n}',
+    // a member's own braces were counted over the raw text too (0.14.7 review, m5)
+    'FunctionPredicate: a closing brace in a params string':
+      "FunctionPredicate X {\n  params: { close: '}', n: 0 }\n  returns: 0\n}",
+    'FunctionPredicate: an opening brace in a params string':
+      "FunctionPredicate X {\n  params: { open: '{', n: 0 }\n  returns: 0\n}",
     'Enum: braces as values': "Enum X 'e' {\n  Open = '{',\n  Close = '}'\n}",
     // unbalanced, so a count over the raw text ends the block inside the string
     'Enum: one closing brace as a value':
@@ -167,6 +172,25 @@ describe('a block ends at its OWN brace', () => {
       expect(binding(out.code, 'after')).toBe('still here')
       expect(typeof binding(out.code, 'X')).toBe('function')
     })
+})
+
+describe("a FunctionPredicate's params are its own", () => {
+  it('whole, with a brace in a string', () => {
+    const { code } = tjs(
+      "FunctionPredicate X {\n  params: { close: '}', n: 0 }\n  returns: 0\n}\n"
+    )
+    expect(code).toContain("params: { close: '}', n: 0 }, returns: 0")
+  })
+
+  it('the top-level member, not a `params:` nested in another member', () => {
+    // the first `params: {` anywhere in the block used to be taken
+    const { code } = tjs(
+      "FunctionPredicate X {\n  returns: { params: { inner: true } }\n  params: { outer: '' }\n}\n"
+    )
+    expect(code).toContain(
+      "params: { outer: '' }, returns: { params: { inner: true } }"
+    )
+  })
 })
 
 describe('inSingleQuotes agrees with JavaScript', () => {

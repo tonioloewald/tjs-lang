@@ -8,6 +8,7 @@ import {
   admitTools,
   guestStoreOf,
   admitFetchUrl,
+  urlMeter,
   policyList,
   reduceThrown,
   searchCount,
@@ -289,7 +290,8 @@ function admitImageUrls(images: unknown, ctx: any, op: string): string[] {
           img,
           policyList(ctx.context?.allowedFetchDomains, 'allowedFetchDomains'),
           true,
-          ctx.context?.allowPrivateNetwork === true
+          ctx.context?.allowPrivateNetwork === true,
+          urlMeter(ctx, op)
         )
       )
     } catch (e: any) {

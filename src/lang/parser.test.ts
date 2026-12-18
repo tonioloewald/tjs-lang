@@ -2,6 +2,7 @@ import { describe, it, expect } from 'bun:test'
 import { transpile, ajs, tjs } from './index'
 import { preprocess, parse, jsdocDescription } from './parser'
 import { createRuntime, isMonadicError } from './runtime'
+import { stripComments } from '../strip-comments'
 
 describe('Transpiler', () => {
   describe('Parser preprocessing', () => {
@@ -60,18 +61,32 @@ describe('Transpiler', () => {
     })
 
     it('should strip type annotation from rest params', () => {
-      // JS forbids default values on rest params, so : annotation must be stripped
+      // JS forbids default values on rest params, so the `:` annotation cannot become one.
+      // As CODE the parameter is a plain `...nums`; the annotation rides in a marker comment
+      // inside the rest element, which the JS emitter reads and removes (0.14.7 review, M5:
+      // it used to be dropped here and searched for again by name).
       const result = preprocess(`function sum(...nums: [0]) { }`)
-      expect(result.source).toContain('...nums)')
+      expect(stripComments(result.source)).toContain('...nums)')
       expect(result.source).not.toContain('...nums =')
+      expect(result.source).toContain('(.../*__tjs_rest:[0]*/nums)')
     })
 
     it('should handle rest param with array type example', () => {
       const result = preprocess(
         `function mean(...values: [1.0, 2.0, 3.0]): 2.0 { return 0 }`
       )
-      expect(result.source).toContain('...values)')
-      expect(result.source).not.toContain('[1.0')
+      expect(stripComments(result.source)).toContain('...values)')
+      expect(stripComments(result.source)).not.toContain('[1.0')
+      expect(result.source).toContain('/*__tjs_rest:[1.0, 2.0, 3.0]*/')
+    })
+
+    it('a rest param without an annotation is left exactly as written', () => {
+      for (const src of [
+        `function sum(...nums) { }`,
+        `function sum(a = 1, ...nums) { }`,
+        `function sum(... nums /* all: of them */) { }`,
+      ])
+        expect(preprocess(src).source).toBe(src)
     })
 
     it('should allow required params after optional params', () => {

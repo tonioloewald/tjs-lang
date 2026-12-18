@@ -123,7 +123,7 @@ const ALLOWED: Record<string, { n: number; why: string }> = {
     why: "an IO atom's input, validated a string by its schema before the body runs (and no entry imports this module)",
   },
   'src/vm/runtime.ts › STRING › arith › r.length': { n: 1, why: CHECKED_KIND },
-  'src/vm/runtime.ts › SIGS › arith › r.length': { n: 5, why: CHECKED_KIND },
+  'src/vm/runtime.ts › SIGS › arith › r.length': { n: 4, why: CHECKED_KIND },
   'src/vm/runtime.ts › SIGS › arith › a[0].length': { n: 2, why: CHECKED_KIND },
   'src/vm/runtime.ts › GLOBAL_SIGS › arith › a[0].length': {
     n: 4,

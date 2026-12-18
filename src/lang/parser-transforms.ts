@@ -40,33 +40,6 @@ import {
 import { readExample, readExampleAt } from './example-reader'
 import type { TypeDescriptor } from './types'
 
-/**
- * Extract a brace-balanced value from source after a regex match.
- * Returns a match-like object with [1] being the balanced { ... } content,
- * or null if no match. Handles nested braces.
- */
-function extractBalancedValue(
-  source: string,
-  startRe: RegExp
-): RegExpMatchArray | null {
-  const m = source.match(startRe)
-  if (!m) return null
-
-  const braceStart = m.index! + m[0].length - 1 // position of opening {
-  let depth = 1
-  let j = braceStart + 1
-  while (j < source.length && depth > 0) {
-    if (source[j] === '{') depth++
-    else if (source[j] === '}') depth--
-    j++
-  }
-  if (depth !== 0) return null
-
-  const balanced = source.slice(braceStart, j) // includes { and }
-  const result = [m[0].slice(0, -1) + balanced, balanced] as RegExpMatchArray
-  result.index = m.index
-  return result
-}
 import type {
   WasmBlock,
   TestBlock,
@@ -120,9 +93,17 @@ function verifiedGuardExpr(
   // Only a top-level declaration reads module constants: there a name cannot mean another
   // binding (see module-constants.ts).
   const vouched = constants?.topLevel ? constants.info.vouched : undefined
+  // A constant whose literal is an array is bound, in the guard, to an array: `NAMES.includes(x)`
+  // on it is the array's own method, and is emitted as written (see predicate-strings.ts).
+  const vouchedArrays = vouched
+    ? [...vouched].filter(([, literal]) => literal.trimStart().startsWith('['))
+    : []
   const r = emitVerifiedPredicate(fnSource, entry, {
     ...(knownPredicates ? { knownPredicates: new Set(knownPredicates) } : {}),
     ...(vouched?.size ? { constants: new Set(vouched.keys()) } : {}),
+    ...(vouchedArrays.length
+      ? { constantArrays: new Set(vouchedArrays.map(([name]) => name)) }
+      : {}),
   })
   if (r.safe) {
     report?.push({ name, kind, verified: true })
@@ -3264,8 +3245,18 @@ export function transformFunctionPredicateDeclarations(source: string): string {
         if (depth === 0) {
           const blockBody = source.slice(j + 1, k - 1).trim()
 
-          // Extract params: { ... } (brace-balanced for nested objects like { el: {} })
-          const paramsMatch = extractBalancedValue(blockBody, /params\s*:\s*\{/)
+          // `params: { … }`, read like the other members: at the TOP level of the block, and
+          // with its closing brace found over the masked view. It was the first `params: {`
+          // anywhere in the body and a count over the raw text, so `params: { close: '}' }`
+          // ended at the brace in the string (0.14.7 review, m5).
+          const paramsValue = topLevelMemberValue(blockBody, 'params')
+          const paramsEnd = paramsValue?.startsWith('{')
+            ? matchingBrace(maskLiterals(paramsValue), 0)
+            : -1
+          const paramsObject =
+            paramsValue && paramsEnd > 0
+              ? paramsValue.slice(0, paramsEnd + 1)
+              : null
           // Members are read at the TOP LEVEL only — a `FunctionPredicate` value nests the
           // same key names, and matching anywhere grabbed the inner one. See
           // `topLevelMemberValue`.
@@ -3277,7 +3268,7 @@ export function transformFunctionPredicateDeclarations(source: string): string {
           const descInside = memberString(blockBody, 'description')
 
           const spec: string[] = []
-          if (paramsMatch) spec.push(`params: ${paramsMatch[1]}`)
+          if (paramsObject) spec.push(`params: ${paramsObject}`)
           if (returnsValue) spec.push(`returns: ${returnsValue}`)
           if (contractMatch) {
             spec.push(`returnContract: '${contractMatch[1]}'`)

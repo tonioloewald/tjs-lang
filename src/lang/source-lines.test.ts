@@ -86,6 +86,23 @@ const CONSTRUCTS: Array<[label: string, source: string]> = [
     'rest param, multi-line',
     `function wide(\n  a: 0,\n  ...xs: [0]\n) {\n  return a\n}`,
   ],
+  // The rest annotation rides in a marker comment (0.14.7 review, M5), which holds its lines.
+  [
+    'rest param annotation, multi-line',
+    `function wide(\n  a: 0,\n  ...xs: [\n    [0]\n  ]\n) {\n  return a\n}`,
+  ],
+  [
+    'rest param annotation with a typed arrow, multi-line',
+    `function wide(\n  ...xs: [\n    (\n      m: '',\n      n: 0\n    ) => 0\n  ]\n) {\n  return xs\n}`,
+  ],
+  [
+    'rest param annotation in an arrow, multi-line',
+    `const wide = (\n  a: 0,\n  ...xs: [\n    0\n  ]\n) => a`,
+  ],
+  [
+    'rest param annotation in a class method, multi-line',
+    `class Wide {\n  m(\n    ...xs: [\n      ''\n    ]\n  ) {\n    return xs\n  }\n}`,
+  ],
   [
     'dictionary default, multi-line',
     `function wide(opts = {\n  x: 0,\n  y: 0\n}) {\n  return opts\n}`,

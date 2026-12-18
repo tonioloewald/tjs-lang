@@ -523,6 +523,47 @@ describe('TJS constructs the AJS path does not accept (ratchet)', () => {
       "function f({ cb }: { cb: (m: '') => 0 }) { return { cb } }",
     ],
     ['typed array-pattern parameter', 'function f([a]: [0]) { return { a } }'],
+    // An annotation holding `*/` used to be left unmarked, so it took another path through
+    // the shared code (#5184). It reaches the same refusals now.
+    [
+      'typed destructured parameter, holding a comment terminator',
+      "function f({ a }: { a: '*/' }) { return { a } }",
+    ],
+    [
+      'typed default, holding a comment terminator',
+      "function f(m: '*/' | 'w' = 'w') { return m }",
+    ],
+    // A rest parameter's type rides in a marker only the JS emitter reads too (0.14.7 review,
+    // M5), and AJS has no rest parameters. The agent's own was refused by the AST emitter
+    // (so the first row was refused before, by another layer); a callback's, a helper's and
+    // one in a parameter's example were ACCEPTED with the annotation dropped. The parser
+    // refuses them all now, wherever the parameter is.
+    ['typed rest parameter', 'function f(...xs: [0]) { return { n: 1 } }'],
+    [
+      'typed rest parameter in a callback',
+      "function f(a: [0]) { const g = a.map((...xs: ['']) => 1)\n return { g } }",
+    ],
+    [
+      'typed rest parameter in a callback, after another parameter',
+      "function f(a: [0]) { const g = a.map((x, ...xs: ['']) => x)\n return { g } }",
+    ],
+    [
+      'typed rest parameter in a helper function',
+      'function helper(...xs: [0]) { return 1 }\nfunction f(a: [0]) { return { a } }',
+    ],
+    [
+      'typed rest parameter, the TypeScript spelling',
+      'function f(a: [0]) { const g = a.map((...xs: number[]) => 1)\n return { g } }',
+    ],
+    [
+      'typed rest parameter, holding a comment terminator',
+      "function f(a: [0]) { const g = a.map((...xs: ['*/']) => 1)\n return { g } }",
+    ],
+    // a colon with nothing after it is not JavaScript either; it was stripped and accepted
+    [
+      'rest parameter with a colon and no type',
+      'function f(a: [0]) { const g = a.map((...xs: ) => 1)\n return { g } }',
+    ],
     // TJS's safety markers, which AJS accepted and DISCARDED through the same shared code:
     // `function main(!apiKey: '')` got the opposite of what `!` documents (#2262).
     ['unsafe param marker', "function f(!a: '') { return { a } }"],
@@ -562,6 +603,33 @@ describe('TJS constructs the AJS path does not accept (ratchet)', () => {
     // Both directions. A NEW leak is a regression; a leak that closes must be delisted, so a
     // fix cannot rot here unnoticed — the same rule as the compat and dogfood ratchets.
     expect(accepted.sort()).toEqual([...KNOWN_LEAKS].sort())
+  })
+
+  it('a typed rest parameter is refused by the parser, which names the fix', () => {
+    // WHICH layer refuses matters: the AST emitter's "Unsupported parameter pattern" reaches
+    // only the agent's own parameters, and a callback's rest is not a pattern it reads at
+    // all. The last two sources reach the rest through the parameter list's own re-entry
+    // into the transform, which has to carry the option.
+    for (const src of [
+      'function f(...xs: [0]) { return { n: 1 } }',
+      "function f(a: [0]) { const g = a.map((...xs: ['']) => 1)\n return { g } }",
+      'function helper(...xs: [0]) { return 1 }\nfunction f(a: [0]) { return { a } }',
+      "function f(a: [0], cb: (...xs: ['']) => 1) { return { a } }",
+      'function f(a: [0], cb = (...xs: [0]) => 1) { return { a } }',
+    ]) {
+      let message = 'accepted'
+      try {
+        transpile(src)
+      } catch (e: any) {
+        message = String(e?.message)
+      }
+      expect([src, message]).toEqual([
+        src,
+        expect.stringMatching(
+          /^AJS does not support a type annotation on a rest parameter \(`\.\.\.xs: \[[^\]]*\]`\)[^]*Take the list as one parameter: {2}xs: \[/
+        ),
+      ])
+    }
   })
 
   it('AJS itself still transpiles', () => {

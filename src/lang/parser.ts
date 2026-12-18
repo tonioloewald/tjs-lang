@@ -1251,6 +1251,11 @@ export function extractTDoc(
 
   if (!func.loc) return result
 
+  // `/# … #/` doc comments are blank here (offsets kept, so `func` still indexes the text).
+  // The emitters pass the text `preprocess` blanked; this is public, and on a raw file a doc
+  // comment was code to the lexer: one apostrophe in it hid the block comments below it, and
+  // the function lost its description (0.14.7 review, M4).
+  source = blankDocComments(source)
   const blocks = docComments(source)
 
   // TJS doc comment: /*# … */ immediately above the function. Located by binary search

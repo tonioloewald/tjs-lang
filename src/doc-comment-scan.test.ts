@@ -121,6 +121,13 @@ const HAND = [
   // an opener inside a template (text or substitution) or an unterminated one is data
   'const t = `${ 1 /#\n x\n#/ }`\n',
   '` /#\n x\n#/',
+  // A nested opener on the opener's own line, its first close below: the newline that makes
+  // the OUTER one a doc comment is inside the nested one. Neither the corpus above nor the
+  // 20,000 generated sources held this shape (a mutant that dropped it passed both), and a
+  // scan that gets it wrong claims the inner comment and leaves the outer's ends as code.
+  'a/#/#\n#/#/',
+  'a /# /#\n x #/ #/',
+  'a /# /# x #/\n #/',
 ]
 
 /** Seeded generator over the scan's alphabet, so every overlap shape is reached. */
@@ -179,6 +186,15 @@ describe('its work grows linearly', () => {
     ['many real doc comments', (n) => '/# d\n#/ '.repeat(n)],
     ['doc comments holding a quote', (n) => "/#\nit's\n#/ ".repeat(n)],
     ['a regex opening with a hash', (n) => 'x = /#a/\n'.repeat(n)],
+    // 0.14.7 review: in `#/#` the lexer's opener shares its `/` with a close, so no scan that
+    // started earlier ever began one there, and each ran to the end of the file on its own:
+    // 160KB took 2.5s. The second shape is the same with every one of those scans SUCCEEDING
+    // (and being refused for closing on its own line), so remembering failures is not enough.
+    ['a close that is also an opener', (n) => 'a/# #/#\n'.repeat(n)],
+    [
+      'the same, every scan reaching one far close',
+      (n) => 'a/# #/#[ /# #/\n'.repeat(n) + '#/',
+    ],
   ]
   for (const [what, make] of shapes)
     it(what, () => {

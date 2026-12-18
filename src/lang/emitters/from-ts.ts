@@ -920,7 +920,12 @@ function typeToExample(
     }
 
     default:
-      return 'undefined'
+      // A type the converter cannot express (`readonly T[]`, `A & B`, `keyof T`, a conditional
+      // type). As a VALUE there is nothing to write but `undefined`. In an ANNOTATION that
+      // spelling means "must be undefined", so `(o: { xs: readonly string[] })` refused every
+      // call once TjsStrict validated: a type nobody can state is unchecked, which is `any`.
+      // (At the top of a parameter both spellings come out as a bare, unchecked name.)
+      return position === 'annotation' ? 'any' : 'undefined'
   }
 }
 
@@ -2885,6 +2890,34 @@ function initializerSource(
 }
 
 /**
+ * Is a member's example an object or an array, or a union with one: `{}`, `[0.0]`,
+ * `{ a: 0.0 } | null`, `'' | [0.0]`?
+ *
+ * Such a member cannot be written into a native pattern (`{ map: {} }`), for two reasons.
+ *
+ * It may not be BOUND. Converted TypeScript keeps JavaScript's reading of a nested pattern
+ * in a parameter (#4741), and to JavaScript `{ map: {} }` is one: it binds nothing, `{ map:
+ * [] }` binds nothing, and `{ map: { a: undefined } }` binds `undefined`. So
+ * `function f({ map }: { map: Record<string, number> }) { return map }` converted to a
+ * function whose `map` was a ReferenceError, or silently an outer `map`, and `tjs convert`
+ * and `tjs check` both reported success (0.14.7 review, M6). `Record`, `object`, `{}`, an
+ * index signature, an empty tuple, an interface with only methods and a `T extends {}` all
+ * have such an example, alone or nested (`Empty[]`, `{ a: {} }`).
+ *
+ * And where it is bound, it is a VALUE standing in for a type, which loses what a value
+ * cannot say: `any` becomes `null` ("must be null") and an optional member becomes required,
+ * so `({ o }: { o: { a?: number } })` refused `{ o: {} }` under TjsStrict.
+ *
+ * The test is on how each union member BEGINS, on purpose. Whether JavaScript reads a given
+ * literal as a pattern depends on every leaf in it (the parser asks acorn), and a rule that
+ * tried to agree with that would be a second copy of it. A member value that begins with
+ * neither bracket cannot be a nested pattern, so this cannot miss one.
+ */
+function isStructuredExample(example: string): boolean {
+  return splitTopLevelTrimmed(example, '|').some((part) => /^[{[]/.test(part))
+}
+
+/**
  * `({ w, h }: { w: number; h?: string })` as a native TJS pattern, `({ w: 0.0, h: '' |
  * undefined })`, or `undefined` when native syntax cannot say it, in which case the caller
  * keeps the TypeScript spelling, which the compiler checks too (#3434).
@@ -2896,7 +2929,9 @@ function initializerSource(
  *   (`2` is an integer; TypeScript's `number` is not);
  * - a named type (`: Props`), or a member whose example is a bare identifier (a type name
  *   reads as a rename);
- * - a member the type does not declare.
+ * - a member the type does not declare;
+ * - a member whose example is an object or an array, or a union with one (`map: {}`,
+ *   `xs: [0.0]`, `o: {} | undefined`). See `isStructuredExample`.
  */
 function nativeDestructured(
   param: ts.ParameterDeclaration,
@@ -2925,6 +2960,7 @@ function nativeDestructured(
       continue
     }
     if (/^[A-Za-z_$][\w$]*$/.test(example.trim())) return undefined
+    if (isStructuredExample(example)) return undefined
     members.push(
       `${el.name.text}: ${
         sig.questionToken ? `${example} | undefined` : example
