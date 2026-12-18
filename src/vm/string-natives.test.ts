@@ -13,7 +13,7 @@
  * (15 s for 641 fuel). A sweep of what guests may call does not see what the VM calls on their
  * behalf. So this scan enumerates by CONSTRUCTION: every call of a searching, replacing,
  * normalizing or collating String method, on a receiver the type checker cannot prove is not a
- * string, in every shipped file of src/vm and src/batteries (readdir). Each is listed with the
+ * string, in every shipped file of src/vm, src/batteries and src/pattern (readdir). Each is listed with the
  * reason its operands are bounded or are the host's. An entry covers a COUNT of sites, and a
  * stale entry fails.
  *
@@ -36,12 +36,19 @@
  * not a string. Each NAME is classified (it does not read text, with why; or its sites are
  * listed), and each listed SITE has its reason. A new `new URL` fails by name.
  *
+ * The fourth list (0.15) is what the third said it could not see: a METHOD of a host value
+ * that is not a string. The Pattern battery (`src/pattern`, scanned since then) hands a guest's
+ * text to tosijs-pattern through `p.findAll(text)`, a method of a local value, so that call
+ * was on none of the three. Every such call (`Receiver.method`: a RegExp's `test`, an
+ * encoder's `encode`, a Pattern's seven) is classified by kind. Strings, arrays and the native
+ * collections keep their own lists (the first here; `native-collections.test.ts`).
+ *
  * What it cannot see: a method reached through an alias or `.call`, a scan a library does
  * internally, a RegExp built at run time (`regex-doors.test.ts` holds that there are none), a
  * host function handed to a guest as a VALUE (those are the method table: `hostile-pace.test.ts`
- * calls every one on hostile text), a method of a host OBJECT that is not a string
- * (`headers.get(name)`), and code outside these two directories. `startsWith` and `endsWith`
- * are not listed: they read at most the length of their argument, once.
+ * calls every one on hostile text), a method of a value typed `any`, and code outside these
+ * three directories. `startsWith` and `endsWith` are not listed: they read at most the length
+ * of their argument, once.
  */
 import { describe, it, expect, beforeAll } from 'bun:test'
 import ts from 'typescript'
@@ -67,7 +74,7 @@ import { tmpdir } from 'os'
 import { join } from 'path'
 
 const ROOT = join(import.meta.dir, '..', '..')
-const SHIPPED_DIRS = ['src/vm', 'src/batteries']
+const SHIPPED_DIRS = ['src/vm', 'src/batteries', 'src/pattern']
 const FILES = SHIPPED_DIRS.flatMap((dir) =>
   (readdirSync(join(ROOT, dir), { recursive: true }) as string[])
     .filter(
@@ -429,6 +436,8 @@ const HOST_NAMES: Record<string, string> = {
   String:
     'a string comes back as it is; any other value is an implicit conversion, which implicit-conversions.test.ts lists site by site',
   Symbol: 'a description of ours, kept',
+  fromJSON:
+    "tosijs-pattern reading a pattern's JSON: it refuses what is over its own limits on size, depth and text, and the atom charges for every node of it before it is read (FUEL_PER_PATTERN_NODE)",
   'Symbol.for':
     "a registry key of ours, written in schema-kit.ts (the schema builders' brand); no guest text",
   'Promise.reject': 'carries a value; reads nothing',
@@ -615,6 +624,41 @@ const HOST_SITES: Record<string, { n: number; why: string }> = {
   },
 }
 
+const OWN_PATTERN =
+  'one of our own patterns, on text the VM is given: every regex literal in these directories is on the second list, where it is timed, and nothing here builds a RegExp from a string (regex-doors.test.ts)'
+const PATTERN_ENGINE =
+  "tosijs-pattern's engine on a guest's text, under `maxSteps`: no more steps than the fuel left can pay for and at most MAX_STEPS_PER_CALL, every step it takes charged; pattern-atoms.test.ts holds the time per fuel on patterns and text chosen against the engine, on Bun and on Node"
+
+/**
+ * `Receiver.method` → why no guest makes it slow: the methods of a LOCAL value whose type the
+ * host or a dependency declares (the fourth list; `hostMethodCalls`).
+ */
+const HOST_METHODS: Record<string, string> = {
+  'RegExp.test': OWN_PATTERN,
+  'RegExp.exec': OWN_PATTERN,
+  'TextEncoder.encode':
+    'one pass over the text: a source no longer than its cap (sourceBytesOver checks the length first), and the text `hash` and `cache` digest, which hostile-pace.test.ts times on long text',
+  'Function.apply':
+    'THE call of a guest-callable method: only a function the method table admits, on arguments the table has typed and charged for (vm-budgets.test.ts probes every one)',
+  'AbortSignal.addEventListener': "the event's name, written there",
+  'AbortSignal.removeEventListener': "the event's name, written there",
+  'AbortController.abort':
+    'a reason of ours, a constant; nothing reads it as text',
+  'Headers.get':
+    "a header's name, written there, on the world's response; what comes back is listed where it is used",
+  'path.join': HOST_CACHE,
+  'fs.readFile': HOST_CACHE,
+  'fs.mkdir': HOST_CACHE,
+  'fs.writeFile': HOST_CACHE,
+  'Pattern.matches': PATTERN_ENGINE,
+  'Pattern.occursIn': PATTERN_ENGINE,
+  'Pattern.find': PATTERN_ENGINE,
+  'Pattern.findAll': PATTERN_ENGINE,
+  'Pattern.replaceAll': PATTERN_ENGINE,
+  'Pattern.split': PATTERN_ENGINE,
+  'Pattern.parse': PATTERN_ENGINE,
+}
+
 function enclosingName(node: ts.Node): string {
   for (let p: ts.Node | undefined = node.parent; p; p = p.parent) {
     if (
@@ -728,6 +772,109 @@ export function hostCalls(
     visit(sf)
   }
   return { names, sites }
+}
+
+/** Receivers with lists of their own: the first list here, and native-collections.test.ts. */
+const LISTED_ELSEWHERE = new Set([
+  'Array',
+  'ReadonlyArray',
+  'Map',
+  'ReadonlyMap',
+  'Set',
+  'ReadonlySet',
+  'WeakMap',
+  'WeakSet',
+])
+
+/**
+ * Every call of a METHOD of a local value whose type the host or a dependency declares, given
+ * at least one argument that may be a string: `p.findAll(text)` on a tosijs-pattern Pattern,
+ * `encoder.encode(s)`, `re.test(s)`. The third list reads globals and property paths from
+ * them, so the call that hands a guest's text to tosijs-pattern was on no list (0.15).
+ * Strings, arrays and the native collections are left to their own lists.
+ * Returns `Receiver.method` → count, and each site as `file:line`.
+ */
+export function hostMethodCalls(
+  files: string[],
+  root = ROOT
+): { kinds: Record<string, number>; sites: Record<string, string[]> } {
+  const { program, checker, maybeString } = typed(files, root)
+  const hostDeclared = (sym: ts.Symbol | undefined): boolean => {
+    if (!sym) return false
+    if (sym.flags & ts.SymbolFlags.Alias) sym = checker.getAliasedSymbol(sym)
+    const decls = sym.declarations ?? []
+    return (
+      decls.length > 0 &&
+      decls.every((d) => {
+        const sf = d.getSourceFile()
+        return (
+          program.isSourceFileDefaultLibrary(sf) ||
+          sf.fileName.includes('/node_modules/')
+        )
+      })
+    )
+  }
+  const rootOf = (e: ts.Expression): ts.Expression => {
+    while (ts.isPropertyAccessExpression(e)) e = e.expression
+    return e
+  }
+  /** The receiver's type by name, or null where another list has it. */
+  const receiverName = (e: ts.Expression): string | null => {
+    const t = checker.getNonNullableType(checker.getTypeAtLocation(e))
+    const parts = t.isUnion() ? t.types : [t]
+    if (parts.every((u) => u.flags & ts.TypeFlags.StringLike)) return null
+    if (parts.every((u) => checker.isArrayType(u) || checker.isTupleType(u)))
+      return null
+    const names = [
+      ...new Set(
+        parts.map(
+          (u) =>
+            u.aliasSymbol?.name ?? u.symbol?.name ?? checker.typeToString(u)
+        )
+      ),
+    ]
+    if (names.every((n) => LISTED_ELSEWHERE.has(n))) return null
+    // a module's namespace has no name of its own: use the one the code gives it (`path`, `fs`)
+    return names.some((n) => n.startsWith('__'))
+      ? e.getText().replace(/\s+/g, '')
+      : names.join('|')
+  }
+  const kinds: Record<string, number> = {}
+  const sites: Record<string, string[]> = {}
+  for (const f of files) {
+    const sf = program.getSourceFile(join(root, f))!
+    const visit = (n: ts.Node) => {
+      if (
+        ts.isCallExpression(n) &&
+        n.arguments.length &&
+        (ts.isPropertyAccessExpression(n.expression) ||
+          ts.isPropertyAccessChain(n.expression))
+      ) {
+        const callee = n.expression
+        const base = rootOf(callee)
+        const fromGlobal =
+          ts.isIdentifier(base) &&
+          (base.text === 'globalThis' ||
+            hostDeclared(checker.getSymbolAtLocation(base)))
+        if (
+          !fromGlobal &&
+          hostDeclared(checker.getSymbolAtLocation(callee.name)) &&
+          n.arguments.some((a) => ts.isSpreadElement(a) || maybeString(a))
+        ) {
+          const receiver = receiverName(callee.expression)
+          if (receiver !== null) {
+            const kind = `${receiver}.${callee.name.text}`
+            kinds[kind] = (kinds[kind] ?? 0) + 1
+            const { line } = sf.getLineAndCharacterOfPosition(n.getStart())
+            ;(sites[kind] ??= []).push(`${f}:${line + 1}`)
+          }
+        }
+      }
+      ts.forEachChild(n, visit)
+    }
+    visit(sf)
+  }
+  return { kinds, sites }
 }
 
 /** Every such call in `files`, as `file › fn › method › receiver` → count. */
@@ -1037,6 +1184,61 @@ async function longestParsed<T>(
     globalThis.URL = Real
   }
 }
+
+describe('no method of a host value is handed a guest string without a bound', () => {
+  // The third list reads globals and property paths from them. A method of a LOCAL value is
+  // host code all the same: `p.findAll(text)` is where the Pattern battery hands a guest's
+  // text to tosijs-pattern, and it was on no list (0.15).
+  const found = hostMethodCalls(FILES)
+
+  it('the scan sees the calls (apparatus)', () => {
+    expect(found.kinds['Pattern.findAll']).toBe(1)
+    expect(found.sites['Pattern.findAll'][0]).toMatch(
+      /^src\/pattern\/index\.ts:\d+$/
+    )
+    expect(found.kinds['Function.apply']).toBe(2)
+  })
+
+  it('it tells a host value from ours, and leaves strings, arrays and collections to their lists (apparatus)', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'host-methods-'))
+    try {
+      writeFileSync(
+        join(dir, 'probe.ts'),
+        [
+          'class Mine { read(s: string) { return s } }',
+          'export const a = (s: string, n: number, m: Map<string, number>, xs: string[]) => {',
+          '  const enc = new TextEncoder(), mine = new Mine(), re = /x/, url = new URL("http://x/")',
+          '  return [enc.encode(s), mine.read(s), re.test(s), url.searchParams.get(s),',
+          '    s.indexOf(s), xs.includes(s), m.get(s), n.toFixed(2), JSON.parse(s)]',
+          '}',
+        ].join('\n')
+      )
+      expect(hostMethodCalls(['probe.ts'], dir).kinds).toEqual({
+        'TextEncoder.encode': 1,
+        'RegExp.test': 1,
+        'URLSearchParams.get': 1,
+      })
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('every kind is classified, and none is stale', () => {
+    expect(
+      Object.keys(found.kinds)
+        .filter((kind) => !(kind in HOST_METHODS))
+        .map((kind) => `${kind} (${found.sites[kind].join(', ')})`)
+    ).toEqual([])
+    expect(
+      Object.keys(HOST_METHODS).filter((kind) => !(kind in found.kinds))
+    ).toEqual([])
+  })
+
+  it('every reason is a reason', () => {
+    for (const [kind, why] of Object.entries(HOST_METHODS))
+      expect([kind, why.length > 30]).toEqual([kind, true])
+  })
+})
 
 describe('what the list found: a URL whose hostname is a run of dots', () => {
   const dotted = (n: number) => `http://a${'.'.repeat(n)}b/`

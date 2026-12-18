@@ -368,6 +368,342 @@ describe('the pace: work per fuel stays under the ceiling the VM holds itself to
     })
 })
 
+/**
+ * The pace on patterns and text CHOSEN AGAINST THE ENGINE (0.15, after 0.14.7).
+ *
+ * The rows above time seven shapes on one ordinary text with one atom. 0.14.7 is the record of
+ * what that kind of row misses: every under-priced call it fixed had a row like those, green.
+ * So each row here is a pattern and a text picked to make the engine or the atom do the most
+ * for its fuel (a near miss at every position, a match at every character, a shape whose step
+ * count is quadratic), on every atom that returns what it found, judged by MARGINAL time over
+ * marginal fuel between two sizes (a whole-run figure is diluted by what admitting the
+ * arguments costs), the quickest of three, on Bun and in a real `node` against dist/.
+ *
+ * Two lines, because the rows are two kinds:
+ *   - `engine`: the answer is one value. Held to the ceiling the VM holds its own string work
+ *     to. Measured under 20 µs a fuel.
+ *   - `results`: the answer is an array with an entry for every character or line. Measured
+ *     alone, 20 to 150 µs a fuel on both engines (2026-12-18): over the ceiling, by the same
+ *     cause as the first family in hostile-pace.test.ts's KNOWN_OVERSHOOTS. What the engine
+ *     counts is steps, and building a result takes none, though it costs what 30 to 180 steps
+ *     do; then the array crosses back from the atom with its STRUCTURE priced as its bytes.
+ *     Held to THREE times the ceiling: inside the whole suite a row reads up to 1.7 times
+ *     what it does alone (the match-per-character row read 215 there), and a line a loaded
+ *     machine crosses teaches people to ignore it. Lower the line when results are counted
+ *     (an ask on tosijs-pattern's board) or structure is priced (0.15's budget work).
+ * A shape whose steps are quadratic is charged for every one and stopped at
+ * MAX_STEPS_PER_CALL: the `capped` rows hold that the refusal arrives at the pace too.
+ */
+type PaceRow = {
+  name: string
+  kind: 'engine' | 'results' | 'capped'
+  atom: 'occursIn' | 'find' | 'findAll' | 'replaceAll' | 'split' | 'parse'
+  shape: () => any
+  /** the text is this, repeated to the size */
+  unit: string
+}
+const NEAR_MISS = 'a'.repeat(63) + 'b'
+const HOSTILE_ROWS: PaceRow[] = [
+  // --- the engine: a near miss at every position, classes, and characters outside the BMP
+  {
+    name: 'a 64-character literal that almost matches everywhere',
+    kind: 'engine',
+    atom: 'occursIn',
+    shape: () => pattern.text(NEAR_MISS),
+    unit: 'a',
+  },
+  {
+    name: 'the same literal, any case',
+    kind: 'engine',
+    atom: 'findAll',
+    shape: () => pattern.anyCase(NEAR_MISS),
+    unit: 'A',
+  },
+  {
+    name: 'a look-behind for a 64-character near miss',
+    kind: 'engine',
+    atom: 'occursIn',
+    shape: () =>
+      pattern.letter().ifPrecededBy(pattern.text('b' + 'a'.repeat(63))),
+    unit: 'a',
+  },
+  {
+    name: 'a look-ahead refusing a 64-character near miss, replaced',
+    kind: 'engine',
+    atom: 'replaceAll',
+    shape: () => pattern.letter().ifNotFollowedBy(pattern.text(NEAR_MISS)),
+    unit: 'a',
+  },
+  {
+    name: 'a class of 200 characters, none there',
+    kind: 'engine',
+    atom: 'occursIn',
+    shape: () =>
+      pattern.charsIn(
+        Array.from({ length: 200 }, (_, i) =>
+          String.fromCharCode(0x400 + i)
+        ).join('')
+      ),
+    unit: 'a',
+  },
+  {
+    name: 'letters, on lone surrogates',
+    kind: 'engine',
+    atom: 'occursIn',
+    shape: () => pattern.letters(),
+    unit: String.fromCharCode(0xd800),
+  },
+  {
+    name: 'word boundaries, on text outside the BMP',
+    kind: 'engine',
+    atom: 'split',
+    shape: () => pattern.wordBoundary().letters(),
+    unit: String.fromCodePoint(0x1f600) + 'a ',
+  },
+  {
+    name: 'a list of digits, parsed',
+    kind: 'engine',
+    atom: 'parse',
+    shape: () => pattern.listOf(pattern.digits(), { separatedBy: ',' }),
+    unit: '1,',
+  },
+  // --- many small results
+  {
+    name: 'a match at every character',
+    kind: 'results',
+    atom: 'findAll',
+    shape: () => pattern.letter(),
+    unit: 'a',
+  },
+  {
+    name: 'a capture at every character',
+    kind: 'results',
+    atom: 'findAll',
+    shape: () => pattern.digit().as('d'),
+    unit: '7',
+  },
+  {
+    name: 'a match at every line end',
+    kind: 'results',
+    atom: 'findAll',
+    shape: () => pattern.restOfLine(),
+    unit: '\n',
+  },
+  {
+    name: 'a piece between every two characters',
+    kind: 'results',
+    atom: 'split',
+    shape: () => pattern.letter(),
+    unit: 'a ',
+  },
+  // --- quadratic in steps: charged, and stopped
+  {
+    name: 'everything up to a delimiter that never comes, from every position',
+    kind: 'capped',
+    atom: 'occursIn',
+    shape: () => pattern.until(NEAR_MISS),
+    unit: 'a',
+  },
+  {
+    name: 'a quoted string of escapes that never closes',
+    kind: 'capped',
+    atom: 'occursIn',
+    shape: () => pattern.quoted('"', { escape: '\\' }),
+    unit: '\\"',
+  },
+  {
+    name: 'nested optional repetition before a character that never comes',
+    kind: 'capped',
+    atom: 'occursIn',
+    shape: () =>
+      pattern.zeroOrMore(pattern.optional(pattern.letter())).text('!'),
+    unit: 'a',
+  },
+]
+/**
+ * Sizes: the first for `engine` and `results` rows (and four times it); one for `capped`. The
+ * look-behind row takes about 130 steps a character, so 12,000 characters is what stays under
+ * MAX_STEPS_PER_CALL.
+ */
+const PACE_N = 3_000
+const CAPPED_N = 40_000
+/**
+ * The measure, as source text, so that it is the same code here and in `node`: for each row
+ * `[kind, atom, pattern JSON, unit]`, µs per fuel (marginal between n and 4n; for a capped
+ * row, of the one refused call) and the error of the larger call.
+ *
+ * And HOW SLOW THE MACHINE IS, as hostile-pace.test.ts asks it: the pace of the VM's own bare
+ * loop, before and after the rows. The verdicts are times, and a CI runner is two or three
+ * times slower than the machine the lines were set on, so each line is scaled by how far over
+ * its reference that loop runs (never under: a fast machine tightens nothing).
+ */
+const LOOP_AST = compile(
+  `function f({ k = 0 }) { let j = 0\n while (j < k) { j = j + 1 }\n return { j } }`
+)
+/** The bare loop's pace where the lines were set, µs a fuel (hostile-pace.test.ts's own). */
+const LOOP_REFERENCE_US: Record<string, number> = { bun: 3.5, node: 8 }
+const PACE_MEASURE = `async (vm, agents, rows, n, cappedN, loopAst) => {
+  const loopPace = async () => {
+    const run = async (k) => {
+      const start = performance.now()
+      const r = await vm.run(loopAst, { k }, { fuel: 1e7 })
+      return { ms: performance.now() - start, fuel: r.fuelUsed }
+    }
+    let pace = Infinity
+    for (let i = 0; i < 3; i++) {
+      const a = await run(2000)
+      const b = await run(22000)
+      const us = ((b.ms - a.ms) * 1000) / (b.fuel - a.fuel)
+      // a pause in the short run makes the difference negative: that pair says nothing
+      if (us > 0) pace = Math.min(pace, us)
+    }
+    return pace
+  }
+  const loopBefore = await loopPace()
+  const flat = (s) => JSON.parse(JSON.stringify(s))
+  const text = (unit, size) =>
+    flat(unit.repeat(Math.ceil(size / unit.length)).slice(0, size))
+  const once = async (atom, p, t) => {
+    let ms = Infinity
+    let r
+    for (let i = 0; i < 3; i++) {
+      const start = performance.now()
+      r = await vm.run(agents[atom], atom === 'replaceAll' ? { p, t, w: 'x' } : { p, t }, {
+        fuel: 1e9,
+        timeoutMs: 120000,
+        argsMaxBytes: 64 * 1024 * 1024,
+        membraneMaxBytes: 64 * 1024 * 1024,
+      })
+      ms = Math.min(ms, performance.now() - start)
+    }
+    return { ms, fuel: r.fuelUsed, error: r.error ? String(r.error.message) : '' }
+  }
+  const out = []
+  for (const [kind, atom, p, unit] of rows) {
+    if (kind === 'capped') {
+      const c = await once(atom, p, text(unit, cappedN))
+      out.push({ us: (c.ms * 1000) / c.fuel, fuel: c.fuel, error: c.error })
+      continue
+    }
+    const a = await once(atom, p, text(unit, n))
+    const b = await once(atom, p, text(unit, 4 * n))
+    out.push({
+      us: ((b.ms - a.ms) * 1000) / (b.fuel - a.fuel),
+      fuel: b.fuel - a.fuel,
+      error: b.error,
+    })
+  }
+  return { rows: out, loop: Math.max(loopBefore, await loopPace()) }
+}`
+const paceRows = () =>
+  HOSTILE_ROWS.map((r) => [r.kind, r.atom, r.shape().toJSON(), r.unit])
+/** A row's verdict: what it measured against the line for its kind. */
+function judgePace(
+  engine: string,
+  measured: {
+    rows: Array<{ us: number; fuel: number; error: string }>
+    loop: number
+  }
+) {
+  const CEILING_US = 100
+  // a loop that could not be timed (Infinity) scales nothing: the lines stand as written
+  const slow = Number.isFinite(measured.loop)
+    ? Math.max(1, measured.loop / LOOP_REFERENCE_US[engine])
+    : 1
+  const verdicts = HOSTILE_ROWS.map((row, i) => {
+    const m = measured.rows[i]
+    const line = (row.kind === 'results' ? 3 : 1) * CEILING_US * slow
+    const stopped = /more than \d+ steps/.test(m.error)
+    return {
+      engine,
+      row: `${row.name} (${row.atom})`,
+      us: Math.round(m.us),
+      line: Math.round(line),
+      // a row that measured nothing (no fuel between the two sizes) proves nothing
+      ok:
+        m.fuel > 20 &&
+        m.us < line &&
+        (row.kind === 'capped' ? stopped : m.error === ''),
+      error: m.error.slice(0, 80),
+    }
+  })
+  expect(verdicts.filter((v) => !v.ok)).toEqual([])
+  return verdicts
+}
+
+describe('the pace on patterns and text chosen against the engine', () => {
+  it('every atom that returns what it found has a row, and each kind has rows (apparatus)', () => {
+    const atoms = new Set(HOSTILE_ROWS.map((r) => r.atom))
+    for (const atom of ['occursIn', 'findAll', 'replaceAll', 'split', 'parse'])
+      expect([atom, atoms.has(atom as any)]).toEqual([atom, true])
+    for (const kind of ['engine', 'results', 'capped'])
+      expect(
+        HOSTILE_ROWS.filter((r) => r.kind === kind).length
+      ).toBeGreaterThanOrEqual(3)
+  })
+
+  it('on Bun', async () => {
+    const measure = new Function(`return ${PACE_MEASURE}`)()
+    const measured = await measure(
+      vm,
+      AGENTS,
+      paceRows(),
+      PACE_N,
+      CAPPED_N,
+      LOOP_AST
+    )
+    const verdicts = judgePace('bun', measured)
+    if (process.env.PATTERN_PACE_STATS)
+      console.log(
+        verdicts
+          .map((v) => `${v.us} µs/fuel (line ${v.line})  ${v.row}`)
+          .join('\n')
+      )
+  }, 120_000)
+
+  const ROOT = join(import.meta.dir, '..', '..')
+  const built = existsSync(join(ROOT, 'dist', 'tjs-pattern.js'))
+  const hasNode = Bun.spawnSync(['node', '--version']).exitCode === 0
+  // dist/ is built before the tests in CI; the rows above it say so by name there
+  it.skipIf(!built || !hasNode)(
+    'on Node, against dist/',
+    () => {
+      const r = Bun.spawnSync(
+        [
+          'node',
+          '--input-type=module',
+          '-e',
+          `
+          import { AgentVM } from 'tjs-lang/vm-ast'
+          import { patternAtoms } from 'tjs-lang/pattern'
+          const vm = new AgentVM(patternAtoms)
+          const measure = ${PACE_MEASURE}
+          const out = await measure(vm, ${JSON.stringify(
+            AGENTS
+          )}, ${JSON.stringify(
+            paceRows()
+          )}, ${PACE_N}, ${CAPPED_N}, ${JSON.stringify(LOOP_AST)})
+          console.log(JSON.stringify(out))
+          `,
+        ],
+        { cwd: ROOT }
+      )
+      const line = r.stdout.toString().trim().split('\n').pop() ?? ''
+      expect([line.startsWith('{'), r.stderr.toString().slice(0, 400)]).toEqual(
+        [true, '']
+      )
+      const verdicts = judgePace('node', JSON.parse(line))
+      if (process.env.PATTERN_PACE_STATS)
+        console.log(
+          verdicts
+            .map((v) => `${v.us} µs/fuel (line ${v.line})  ${v.row}`)
+            .join('\n')
+        )
+    },
+    120_000
+  )
+})
+
 describe('the published bundle, in real node', () => {
   // The bundle keeps the VM external, by its package name. What that buys is checked where it
   // is true: in `node`, against dist/, where `tjs-lang/vm`, `tjs-lang/vm-ast` and the VM the

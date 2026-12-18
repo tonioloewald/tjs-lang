@@ -125,6 +125,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   set by measurement to the ceiling the VM holds its own string work to), and a call takes no
   more steps than the fuel left can pay for. Register it with `new AgentVM(patternAtoms)`.
   It is what replaces regex, which leaves the VM in this release. `docs/pattern.md`.
+  The time a call takes for its fuel is held on patterns and text chosen against the engine (a
+  near miss at every position; shapes whose step count is quadratic, which are charged and
+  stopped), on Bun and on Node. Known: `patternFindAll` or `patternSplit` returning an entry
+  for every character runs at up to 1.5 times the ceiling, because a returned value's
+  structure is priced as its bytes (the first family listed as known under 0.14.7).
 - **Compile-time builders: an agent's source can build its patterns in place.**
   `transpile(source, { builders: patternBuilders })` lets a chain such as
   `pattern.text('$').number().as('amount')` be run when the agent is compiled; the agent
