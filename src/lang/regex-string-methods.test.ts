@@ -6,7 +6,14 @@
  * string-argument half of the file stayed with the VM in 0.15 (`src/vm/string-methods.test.ts`).
  */
 import { describe, it, expect } from 'bun:test'
-import { compileRegex, threadBytes, type GuestRegex } from './regex'
+import { existsSync } from 'fs'
+import { join } from 'path'
+import {
+  compileRegex,
+  GROUP_NAME_MAX,
+  threadBytes,
+  type GuestRegex,
+} from './regex'
 import * as vm from './regex-string-methods'
 
 /** `s.replace(re, repl)` as the predicate adapter computes it: every match, then the template. */
@@ -243,4 +250,77 @@ describe('a replacement template with named references is parsed in one pass', (
         ok: big.ms < 8 * Math.max(small.ms, 1),
       }).toMatchObject({ ok: true })
     })
+})
+
+/**
+ * A `$<name>` reference is looked up in a Map of group names, and V8 hashes a string of 16,384
+ * characters or more by its LENGTH alone: 1,500 references of that length were one collision
+ * chain, 1 to 3 ms a unit of fuel (0.14.5 re-review 8, when a guest's regex reached this code
+ * through the VM). A name longer than any group name (`GROUP_NAME_MAX`) names no group, so it is
+ * never keyed. The text a predicate replaces WITH can be the value it is checking, so the row
+ * is still worth its time: in a real `node` (Bun does not hash by length), through a compiled
+ * predicate, at 16,000 characters a name and at 16,384.
+ */
+describe('a template naming groups by long names keys nothing (V8 hashes a long string by its length)', () => {
+  const root = join(import.meta.dir, '..', '..')
+  const lang = join(root, 'dist', 'tjs-lang.js')
+
+  it('a name longer than a group name can be is not a group', () => {
+    const long = 'n'.repeat(GROUP_NAME_MAX + 1)
+    const tpl = `[$<${long}>][$<x>]`
+    expect(replace('a', compileRegex('(?<x>a)', ''), tpl, meter())).toBe(
+      'a'.replace(/(?<x>a)/, tpl)
+    )
+  })
+
+  it('in node, against dist/: 1,500 references of 16,384 characters cost what 16,000 do', async () => {
+    if (!existsSync(lang)) {
+      // dist/ is built before the tests in CI; a skip there would read as a pass
+      expect(process.env.CI).toBeUndefined()
+      return
+    }
+    const script = `
+      const { compilePredicate } = await import(${JSON.stringify(lang)})
+      const p = compilePredicate(
+        "function entry(v) { return 'x'.replace(/(?<g>x)/, v).length >= 0 }",
+        ['entry'],
+        { fuel: 1e12 }
+      ).entry
+      const template = (L) => {
+        const base = 'x'.repeat(L - 5)
+        let out = ''
+        for (let i = 0; i < 1500; i++) out += '$<' + base + (10000 + i) + '>'
+        return JSON.parse(JSON.stringify(out))
+      }
+      const time = (L) => {
+        const t = template(L)
+        let best = Infinity
+        for (let i = 0; i < 3; i++) {
+          const start = performance.now()
+          p(t)
+          best = Math.min(best, performance.now() - start)
+        }
+        return best
+      }
+      time(16000) // warm
+      console.log(JSON.stringify({ short: time(16000), long: time(16384) }))
+    `
+    const proc = Bun.spawn(['node', '--input-type=module', '-e', script], {
+      cwd: root,
+      stdout: 'pipe',
+      stderr: 'pipe',
+      timeout: 120_000,
+      killSignal: 'SIGKILL',
+    })
+    const out = await new Response(proc.stdout).text()
+    const err = await new Response(proc.stderr).text()
+    await proc.exited
+    const line = out.trim().split('\n').pop() ?? ''
+    expect([line.startsWith('{'), err.slice(0, 400)]).toEqual([true, ''])
+    const { short, long } = JSON.parse(line)
+    // a collision chain was 10 to 345 times the control; one pass is the same within noise
+    expect({ short, long, ok: long < 5 * Math.max(short, 1) }).toMatchObject({
+      ok: true,
+    })
+  }, 180_000)
 })

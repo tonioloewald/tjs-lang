@@ -396,7 +396,7 @@ describe('nested and lazy quantifiers over empty-matchable bodies agree with Jav
 describe('the predicate verifier refuses an unsupported regex literal at its source', () => {
   it('a backreference is a verifier diagnostic, not a failure when the predicate runs', async () => {
     // (Until 0.15 this row was the AJS transpiler's. AJS has no regex now: see
-    // `ajs-no-regex.test.ts`. The verifier is the engine's front end that remains.)
+    // `src/vm/regex-doors.test.ts`. The verifier is the engine's front end that remains.)
     const { verifyPredicate, formatPredicateDiagnostics } = await import(
       './predicate'
     )

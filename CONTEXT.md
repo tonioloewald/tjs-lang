@@ -171,7 +171,7 @@ There is no `eval` anywhere in the VM. Arithmetic and logic are AST nodes, evalu
 | `array`, `object` | literals                                                                    |
 | `call`            | a builtin (`Math.max`) or one of the agent's own [helper functions](/DOCS-AJS/#local-helper-functions) |
 | `methodCall`      | a method the VM's method table lists (`name.trim()`)                        |
-| `regex`           | a regex literal, run on the VM's own engine, whose running time cannot blow up on crafted input |
+| `regex`           | REFUSED since 0.15 (the VM has no regex engine). An AST compiled by 0.14 may hold one; it gets the reason |
 
 Each node costs 0.01 fuel. `__proto__`, `constructor` and `prototype` are refused as property
 names, read or written. `new` and `this` do not exist. A method can be called only if the
@@ -226,7 +226,7 @@ return plain data.
 call goes through a capability the host passed. See [Capabilities](/ajs-capabilities/).
 
 **Bounded work.** Every step costs fuel; at zero the run ends with `Out of Fuel`. Work that grows
-with its input (copying, string building, a regex) is charged in proportion. See
+with its input (copying, string building, a search) is charged in proportion. See
 [VM budgets](/vm-budgets/).
 
 **Bounded time.** Each run has a timeout. The default is the larger of 60 seconds and twice the
@@ -246,7 +246,7 @@ in a run, which fuel cannot express. See [Quotas](/ajs-host/#quotas-across-neste
 [What a capability may return](/ajs-capabilities/#what-a-capability-may-return).
 
 **No host code from the agent.** No `eval`, no function values, no prototype keys; only listed
-methods; regexes on the VM's own engine. See [AJS: The Agent Language](/DOCS-AJS/).
+methods; no regular expressions (a search argument is text). See [AJS: The Agent Language](/DOCS-AJS/).
 
 **Errors are values.** Failures are returned as `AgentError`, never thrown into the host. Inside
 the agent, AJS's `try`/`catch` can catch a failure of the outside world: a fetch that returns an

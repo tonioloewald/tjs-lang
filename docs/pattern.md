@@ -3,7 +3,7 @@
 
 # Pattern: text search in AJS, without regex
 
-Regex is leaving the AJS VM in 0.15 (decided 2026-12-09). What replaces it for an agent that
+Regex left the AJS VM in 0.15 (decided 2026-12-09). What replaces it for an agent that
 searches text is `Pattern`, from the library [tosijs-pattern](https://pattern.tosijs.net)
 ([source](https://github.com/tonioloewald/tosijs-pattern)), offered to agents as a battery a
 host opts in to: `tjs-lang/pattern`. This page says how to use it, what it costs, and what
@@ -108,7 +108,7 @@ the default 1,000 fuel searches roughly 100,000 to 250,000 characters.
 | --- | --- | --- |
 | The replacement | The Pattern battery, `tjs-lang/pattern`. | Built, on the 0.15 branch. |
 | The builder in AJS source | `pattern.….` in an agent's source, turned into data when it is compiled (`transpile(source, { builders })`). | Built, on the 0.15 branch. |
-| Removal | Regex leaves the VM: literals, `regexMatch`, and regex arguments to `match`/`search`/`replace`/`replaceAll`/`split`. The transpiler refuses them and names the alternatives. | Decided for 0.15; not built yet. |
+| Removal | Regex left the VM: literals, `regexMatch`, the methods `match`/`matchAll`/`search`, and regex arguments to `replace`/`replaceAll`/`split` (which take text). The transpiler refuses them and names the alternatives; a VM given an AST compiled before 0.15 that still holds one refuses it with the reason. The engine moved to `src/lang`, where it runs a compiled predicate's regex literals. | Built, on the 0.15 branch. |
 
 The deprecation release that was once planned (a warning on every regex use) is skipped: 0.15
 removes regex outright.
@@ -122,8 +122,8 @@ removes regex outright.
 
 ## Migrating a regex: an example
 
-The variation in [String Processing](../guides/examples/ajs/string-processing.md) uses three
-regexes:
+Until 0.15 the variation in [String Processing](../guides/examples/ajs/string-processing.md)
+used three regexes:
 
 ```javascript
 let words = text.toLowerCase().match(/[a-z]+/g)
@@ -457,9 +457,10 @@ by a differential test, the same arrangement as predicates.
 
 ### Regex as an opt-in
 
-The two options are described under [For hosts](#for-hosts-keeping-regex-after-it-leaves-the-core)
-above: `regexAtoms` on the linear engine (`src/vm/regex.ts`, moved out of the core), or the host's
-own atom running native `RegExp`.
+As planned then: `regexAtoms` on the linear engine, or the host's own atom running native
+`RegExp`. What was decided (2026-12-09) is the second only: tjs-lang ships no regex module, the
+linear engine stays in `src/lang` for predicates, and
+[For hosts](#for-hosts-if-you-still-want-regex) above says how a host writes its own.
 
 ### Migration: the transpiler converts what it can prove (Tonio, 2026-10-02)
 
@@ -576,7 +577,7 @@ backtracking host engine is the door the 0.14.0 reviews kept closing. The direct
   Stack Overflow.
 
 Until then, schemas that would run a `pattern` on guest strings are refused; see the end of
-[For hosts](#for-hosts-keeping-regex-after-it-leaves-the-core).
+[For hosts](#for-hosts-if-you-still-want-regex).
 
 ### Out of scope for now: predicates
 

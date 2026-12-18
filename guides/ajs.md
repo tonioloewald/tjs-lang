@@ -204,10 +204,10 @@ where it runs, with no size cap, so use it only for agents you wrote. The full v
 9. **Internals.** [VM budgets](/vm-budgets/) (how fuel and the heap ceiling stay true) and
    [Technical Context](/CONTEXT/) (the VM's architecture).
 
-**Design notes, not yet shipped:** the [native VM](/ajs-native-vm/) (Rust compiled to wasm),
-the [Lean specification](/ajs-lean-spec/), and [Pattern](/pattern/), the planned replacement
-for regex. AJS supports regex today, on the VM's own linear-time engine; see [Regular
-expressions](/DOCS-AJS/#regular-expressions).
+**Design notes, not yet shipped:** the [native VM](/ajs-native-vm/) (Rust compiled to wasm)
+and the [Lean specification](/ajs-lean-spec/). AJS has no regular expressions (since 0.15): an
+agent searches text with string methods, or with the pattern atoms a host adds; see
+[Searching text](/DOCS-AJS/#searching-text) and [Pattern](/pattern/).
 
 To run the model examples on your own machine, see [Running a local model (LM
 Studio)](/lm-studio-setup/) or [Local models with MLX](/mlx-setup/).

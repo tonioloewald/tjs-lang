@@ -39,7 +39,7 @@ One package, published from this repository as a workspace package, with **no de
 | Expression evaluation and the method table | Every guest-callable method declares its cost. |
 | The budgets: fuel, heap, depth, quotas, timeout | |
 | The capability boundary (the membrane) | Every value in and out is a checked copy. |
-| The core atoms | 33 pure, present by default; 21 effectful, present when named. |
+| The core atoms | 32 pure, present by default; 21 effectful, present when named. |
 | `defineAtom` and what an atom author needs | An explicit list (below). |
 | Its own validator for the schema dialect it admits | Replaces the `tosijs-schema` import. |
 
@@ -142,7 +142,7 @@ the same boundary as a host's.
 
 ## Text search
 
-Regular expressions leave the VM in 0.15 and we ship no regex module (owner, 2026-12-09).
+Regular expressions left the VM in 0.15 and we ship no regex module (owner, 2026-12-09; done on the 0.15 branch, 2026-12-18).
 
 - **In the core:** the string methods, with string arguments (`includes`, `indexOf`,
   `startsWith`, `split(',')`, `replaceAll('a', 'b')`).
@@ -155,10 +155,13 @@ Regular expressions leave the VM in 0.15 and we ship no regex module (owner, 202
   recipe runs the regex in a worker that the atom terminates on `ctx.signal`. Measured: a
   `RegExp` called on the VM's thread is not cut short by any timeout, because it blocks the
   timers that would end it.
-- The transpiler refuses a regex literal, `regexMatch` and a regex argument, and names the
-  first two alternatives. The VM refuses a `regex` node.
-- The linear engine (`src/vm/regex.ts`) remains for `compilePredicate`, whose source is
-  trusted, and moves under `src/lang`.
+- The transpiler refuses a regex literal, `regexMatch`, and the methods that read their
+  argument as a pattern (`match`, `matchAll`, `search`), and names the first two alternatives.
+  The VM refuses a `regex` node, a `regexMatch` step and a call of those methods in an AST
+  compiled earlier, each with the reason.
+- The linear engine remains for `compilePredicate`, whose source is trusted, and lives under
+  `src/lang` (`regex.ts`, `regex-string-methods.ts`). Nothing under `src/vm` imports from
+  `src/lang`: `regex-doors.test.ts` parses for it.
 
 ## Name and versions
 

@@ -199,22 +199,27 @@ a standalone entry point, not an increment (import only what you need):
 
 | Entry point                   | Bundle           | Size   | Gzipped   |
 | ----------------------------- | ---------------- | ------ | --------- |
-| `tjs-lang/vm-ast` (the VM: an AST in, no parser) | tjs-vm-ast.js | 184 KB | **59 KB** |
-| `tjs-lang/vm` (the same file, older name) | tjs-vm-ast.js | 184 KB | 59 KB |
-| `tjs-lang/eval` (safe eval)   | tjs-eval.js | 271 KB | 87 KB |
+| `tjs-lang/vm-ast` (the VM: an AST in, no parser) | tjs-vm-ast.js | 155 KB | **52 KB** |
+| `tjs-lang/vm` (the same file, older name) | tjs-vm-ast.js | 155 KB | 52 KB |
+| `tjs-lang/eval` (safe eval)   | tjs-eval.js | 242 KB | 80 KB |
 | `tjs-lang/batteries`          | tjs-batteries.js | 11 KB | 4 KB |
 | `tjs-lang/pattern` (text search atoms; needs `tosijs-pattern`) | tjs-pattern.js | 3 KB | 1 KB |
 | `tjs-lang/lang` (transpiler)  | tjs-lang.js | 544 KB | 177 KB |
-| `tjs-lang` (full, TS support) | index.js | 739 KB | 242 KB |
+| `tjs-lang` (full, TS support) | index.js | 740 KB | 242 KB |
 | `tjs-lang/runtime` (runtime for emitted code) | tjs-runtime.js | 35 KB | 12 KB |
-| `tjs-lang/schema` (tosijs-schema + `$predicate`) | tjs-schema.js | 66 KB | 21 KB |
+| `tjs-lang/schema` (tosijs-schema + `$predicate`) | tjs-schema.js | 65 KB | 20 KB |
 | `tjs-lang/lang/from-ts` (TS converter; needs `typescript`) | tjs-from-ts.js | 50 KB | 16 KB |
 | `tjs-lang/browser` (self-contained, any CDN) | tjs-browser.js | 798 KB | 250 KB |
 | `tjs-lang/browser/from-ts` (lazy-loads `typescript`) | tjs-browser-from-ts.js | 52 KB | 17 KB |
-| `tjs-lang/css` (CSS validators) | tjs-css.js | 95 KB | 30 KB |
+| `tjs-lang/css` (CSS validators) | tjs-css.js | 94 KB | 29 KB |
 | `tjs-lang/linalg` (SIMD kernels) | tjs-linalg.js | 15 KB | 4 KB |
 | `tjs-lang/import-resolver` (bare imports, no bundler) | tjs-import-resolver.js | 8 KB | 3 KB |
 | `tjs-lang/rbac` (rule primitives) | tjs-rbac.js | 5 KB | 2 KB |
+
+0.15 takes regular expressions out of the AJS VM (an agent searches for text, or uses the
+pattern atoms a host opts in to), and the regex engine with them: the VM is 184 KB to 155 KB
+(59 KB to 52 KB gzipped) and `tjs-lang/eval` 271 KB to 242 KB (87 KB to 80 KB). The engine is
+still in `tjs-lang/lang`, where it runs a compiled predicate's regex literals.
 
 0.14.7 bounds the built-ins a predicate calls
 ([`docs/predicate-source-format.md`](docs/predicate-source-format.md)), which added about 12 KB
@@ -238,8 +243,8 @@ it). The VM without a parser roughly DOUBLED since rc.1 (21 KB to 41 KB gzipped,
 published rc.1; with the transpiler 71 KB to 93 KB; the regex engine is about 7 KB) for its budgets
 and its two membranes: every method guest
 code can call declares the exact type of each argument and what a call may allocate, and is
-charged for it before it runs; and guest regexes run on the VM's own linear-time engine instead
-of the host's backtracking one, so no pattern can hang a run
+charged for it before it runs; and guest regexes ran on the VM's own linear-time engine instead
+of the host's backtracking one (until 0.15, when regex left the VM altogether)
 ([`docs/vm-budgets.md`](docs/vm-budgets.md)). The VM and
 eval bundles got **23%** and **40%** smaller in 0.13.10, and not by optimising anything: giving AJS its own parser (`parseAgentSource`, see the CHANGELOG) meant the VM
 stopped bundling ~26 TJS-only source transforms it had no business running. Less code on the

@@ -567,8 +567,9 @@ returns `'hello-world'` for `'Hello, World!'`.
 
 The regexes here run on the host's engine over a string the agent chose, and that is fine: they
 are your code, and simple enough to run in linear time. Keep any regex in an atom's body that
-way, because a synchronous match cannot be interrupted by a timeout. (The `pattern` ban on atom
-schemas, below, is about regexes the VM itself would run during validation.)
+way, because a synchronous match cannot be interrupted by a timeout. (AJS itself has no regular
+expressions, and the `pattern` ban on atom schemas, below, keeps it so: a schema's `pattern` is
+one the VM would have to run on strings the agent chose.)
 
 Mark an atom `'pure'` only when all three hold: it reads no capability, it gives the same output
 for the same input, and it has no side effects. What depends on the tag:
@@ -661,9 +662,9 @@ Three rules are enforced when you call `defineAtom`:
 
 - **An IO atom needs an input schema.** Write `s.object({})` for an atom that takes nothing.
 - **No `pattern` or `patternProperties` in an input or output schema**, of any atom you define,
-  IO or pure. The VM validates against the schema itself, outside fuel, and that would compile
-  the pattern on the host's regex engine and run it over strings the agent chose. Check the
-  format in the atom's body instead.
+  IO or pure. The VM checks a value against the schema itself, and it runs no regular
+  expressions: not its own (it has none) and not the host's, over strings the agent chose. Check
+  the format in the atom's body instead.
 - **No `format: 'uri'` (`s.url`) either**, for the same reason: it is checked by the host's URL
   parser, whose cost grows faster than the string. Declare `s.string` and check the URL in the
   body.

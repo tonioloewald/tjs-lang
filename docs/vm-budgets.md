@@ -196,8 +196,8 @@ The rules:
 - **Computed keys** (`obj[k]`) are primitives.
 - **Method arguments are primitives**, except where the method uses an argument as a value: it
   stores it, compares it by identity, or copies it. `arr.includes(obj)`, `arr.concat(other)` and
-  `Object.keys(obj)` take objects; `'s'.includes(arr)` and `Math.max(arr)` do not. The one object
-  a string method accepts is a regex, as a search pattern.
+  `Object.keys(obj)` take objects; `'s'.includes(arr)` and `Math.max(arr)` do not. A string
+  method's search argument is text: no method takes a pattern (0.15).
 - **A sort with no comparator** compares string forms, so its elements must be primitives:
   `[3, 1, 2].sort()` works, `[[3], [1]].sort()` is refused.
 
@@ -397,7 +397,7 @@ thinner](#atoms-fewer-thinner)).
 | Door | What allocates | Gate |
 |---|---|---|
 | Expressions: method calls, builtin functions, `+` | builtin methods and statics, concatenation | the **typed** method table: argument types first, then `allocate()` with a bound computed from those operands |
-| Regular expressions | guest patterns and the work of matching them | the VM's own linear engine (`src/vm/regex.ts`), fuel per unit of its work (10 steps a unit matching, 20 compiling, since 0.14.7); `replace`, `split` and the rest charged exactly |
+| Text search | the scan for a needle, and what `replace`, `replaceAll` and `split` build | the VM's own search (`src/vm/string-methods.ts`): one pass, charged per character read; each result charged at its exact length before it is built. There is no regex engine in the VM (0.15) |
 | Implicit coercion (operators, computed keys, primitive-taking methods) | the string form of an object | **refused** (above) |
 | Atoms | data atoms (v1 ASTs only), VM services | data atoms delegate to the same gated primitives; every atom is listed in a test table saying how its allocation is bounded, and a new atom without an entry fails it |
 | Capability returns | IO atoms | the membrane (`membraneMaxBytes`), then I2 at the bind |
@@ -499,11 +499,12 @@ of fails there, by name. **Do not replace a length limit with a price, and do no
 without running the sweep.**
 
 **Every call the VM makes into the host with a guest's text is on a list** (0.14.7).
-`src/vm/string-natives.test.ts` parses `src/vm` and `src/batteries` for three things: every
-call of a searching, replacing, normalizing or collating String method on a possible string;
-every regex literal (each is also timed on long runs of the characters it mentions, at two
-sizes); and every call or `new` of a host function or constructor given a possible string
-(`new URL`, `JSON.parse`, `Number`, `new Date`, a dependency's function). Each has its reason
+`src/vm/string-natives.test.ts` parses `src/vm`, `src/batteries` and `src/pattern` for four
+things: every call of a searching, replacing, normalizing or collating String method on a
+possible string; every regex literal of OURS (each is also timed on long runs of the characters
+it mentions, at two sizes); every call or `new` of a host function or constructor given a
+possible string (`new URL`, `JSON.parse`, `Number`, `new Date`, a dependency's function); and
+every method of a host-typed local value given one (`re.test(s)`, a Pattern's). Each has its reason
 beside it. Add one and the test fails until it is listed; do not list one whose operand a
 guest chooses without a bound. The lists were each written after a hole the one before could
 not see: the replacement template (the VM's own scan, 15 s for 641 fuel), a pattern in the URL
@@ -513,10 +514,10 @@ check (`/\.+$/`, 2.3 s for 30 fuel), then the URL parser itself.
 `src/vm/hostile-pace.test.ts` goes down the method table and the core atoms, calls each on
 text chosen against algorithms (long needles with the mismatch in the middle, marks out of
 order, hostile hostnames, nested and flat JSON, repeated `$<`), at two sizes, on Bun and on
-Node against `dist/` (272 callables, 32,000 rows), and fails if any call runs at more than
-TWICE the pace. Twice, because a row inside a sweep of 130,000 runs reads up to 1.7 times
-what it does measured alone; the focused tests (`regex-pace`, `string-search`,
-`string-reorder`, `string-natives`) hold the pace itself. It is the test that should have
+Node against `dist/` (268 callables and 29,000 rows since regex left in 0.15; 272 and 32,000
+before), and fails if any call runs at more than TWICE the pace. Twice, because a row inside a
+sweep of 120,000 runs reads up to 1.7 times what it does measured alone; the focused tests
+(`string-search`, `string-reorder`, `string-natives`) hold the pace itself. It is the test that should have
 existed before any of the above was found by hand. On its first runs it found that the regex
 engine's steps were priced at a fifth of what they take (below), that `filter` and `find`
 charged nothing for the scope each element is tested in, that every plain object crossing the
@@ -568,29 +569,34 @@ several scales, including the amplifying ones (large counts, long separators, lo
 nested arrays), and fails if any result exceeds its declared bound. A table checked only against
 itself proves nothing.
 
-## The VM's own regex engine
+## No regex engine
 
-Guest regexes run on the VM's own engine, never the host's. What that means for an agent:
+Regular expressions left the VM in 0.15 (owner, 2026-12-09). What that means for an agent:
 
-- It supports classes, `.`, anchors, `\b`, groups (capturing, non-capturing, named), alternation
-  and every quantifier, greedy and lazy, with flags `gimsuy`. It refuses backreferences,
-  lookaround, `\p{…}` and the `d` and `v` flags.
-- A match cannot hang. Shapes that hang a backtracking engine, exponential (`(a+)+$`) and
-  polynomial (`a*a*c`), are ordinary work, charged as fuel.
-- `replace`, `replaceAll`, `match`, `search` and `split` are implemented by the VM over it and
-  charge exactly what they build.
-- Regex is deprecated in AJS in favour of [Pattern](/pattern/).
+- A search argument is text. `split`, `replace`, `replaceAll`, `indexOf`, `includes` and
+  `lastIndexOf` look for it as it is written, in one pass (the engine's search for a needle of
+  up to 64 characters, the VM's own Knuth-Morris-Pratt past that), charged per character read.
+- `match`, `matchAll` and `search`, which JavaScript defines as compiling their argument, are
+  not guest methods, and there is no `regexMatch` atom. The transpiler refuses each, and a regex
+  literal, with what to write instead.
+- An AST compiled before 0.15 that still holds a `regex` node, a `regexMatch` step or a call of
+  one of those methods is refused by the VM with the reason (`REGEX_LEFT`).
+- A schema's `pattern` keyword is a regular expression, so a guest-supplied one is refused,
+  and so is one in an atom's schema.
+- To search for a shape, a host adds the pattern atoms ([Pattern](/pattern/)).
 
-The engine (`src/vm/regex.ts`) is a Pike VM: instead of trying one path and backtracking, it
-advances every possible match in lockstep and merges duplicates at each position, so a match takes
-time proportional to input × pattern whatever the pattern. A test runs it and native `RegExp` on
-the same inputs and requires the same answers.
+`src/vm/regex-doors.test.ts` holds it by parsing (nothing under `src/vm` imports a regex engine
+or anything else from `src/lang`, calls one, or constructs a host `RegExp`) and
+`regex-doors-behaviour.test.ts` by running guest programs with the host's regex entry points
+instrumented.
 
-A schema's `pattern` keyword would run on the host's engine when the schema validates, so a
-guest-supplied one is refused.
+The linear engine itself (a Pike VM: it advances every possible match in lockstep and merges
+duplicates at each position, so a match takes time proportional to input × pattern whatever the
+pattern) lives on in `src/lang/regex.ts`, where it runs the regex literals of a compiled
+predicate. A test runs it and native `RegExp` on the same inputs and requires the same answers.
 
 <details>
-<summary>How the regex engine is metered (for VM maintainers)</summary>
+<summary>How the regex engine is metered (it runs predicates now; history from when it ran in the VM)</summary>
 
 Linear is not bounded unless the work is charged. The first version charged one step per thread
 per input position and did everything else for free: following zero-width instructions, copying a
@@ -603,14 +609,13 @@ construction:
   quantifier iteration goes through the caller's `charge`;
 - every quantity that grows with the pattern is capped: counts (`{10000}`), nesting depth, program
   size, compile work, capture slots, closure states. One regex's compile is capped at 1M steps
-  (about 20ms). Where no run has a fuel budget yet (the transpiler validating literals, the
-  predicate verifier), a source gets one compile budget proportional to its length
+  (about 20ms). Where no run has a fuel budget yet (the predicate verifier), a source gets one
+  compile budget proportional to its length
   (`RegexCompiler`), and each distinct literal is compiled once;
 - the parser and compiler charge each allocation as they make it, and every byte allocated also
   counts as compile work, so a pre-run compile budget bounds memory too;
-- a compiled regex's program (`regexBytes`) is charged through `allocate` when the regex is built
-  and counted by the heap walk wherever it is held. The matching state table belongs to one
-  operation, never to the regex;
+- a compiled regex's program is charged through the caller's `alloc` when the regex is built.
+  The matching state table belongs to one operation, never to the regex;
 - a unit of the engine's work is charged at what it takes (0.14.7): 10 steps of the meter for
   matching and 20 for compiling, where a step pays for 2 ns. It was one step a unit, and a unit
   takes 4 to 10 ns matching and 6 to 40 ns compiling, so every regex over a long string ran at
@@ -621,10 +626,10 @@ construction:
   live thread (it makes two thread lists and a capture array there, 45 to 75 ns however
   little the pattern does). Each call into the engine (one match attempt from one position) also pays
   150 steps, for the set-up and the match result the work count does not see: a split at every
-  character is one call a character. The weights are applied where the VM hands its meter to
-  the engine, because
-  the caps above and the transpiler's budget count work. `src/vm/regex-pace.test.ts` holds ten
-  cases to the pace on both engines;
+  character is one call a character (the VM charged that; a predicate's rate leaves room for
+  it, measured). The weights are applied where a caller hands its meter to the engine, because
+  the caps above and the verifier's budget count work. `src/lang/regex-pace.test.ts` holds ten
+  cases to a predicate's pace on both engines;
 - worst-case thread memory (`threadBytes`) is charged once per operation;
 - `replace` charges each substitution at its exact length, from the template's shape, before
   building it.
@@ -632,8 +637,8 @@ construction:
 Correctness rides on the same structure. Thread deduplication is keyed on the program counter
 **and** on which enclosing optional quantifiers began at the current position, because
 JavaScript's empty-iteration check makes those part of a thread's future. Case folding uses
-equivalence classes derived from the host engine (`regex-folds.ts`, generated and
-freshness-tested). Predicates compiled by `compilePredicate` use the same engine, through a
+equivalence classes derived from the host engine (`src/lang/regex-folds.ts`, generated and
+freshness-tested). Predicates compiled by `compilePredicate` reach the engine through a
 RegExp-protocol adapter (`src/lang/predicate-regex.ts`).
 
 </details>
@@ -641,7 +646,7 @@ RegExp-protocol adapter (`src/lang/predicate-regex.ts`).
 ## Other closed doors
 
 - **Guest values are data.** A guest value is JSON-shaped: a Set is an array of its items (its
-  membership index is held by the VM), a Date or regex a frozen plain object of its fields. No
+  membership index is held by the VM), a Date a frozen plain object of its fields. No
   guest value is a host function or carries a method; method calls dispatch on the receiver's
   kind. This is checked where values enter guest state, inside the same walk that charges binds,
   and an insertion is checked before it happens, so a refused value is never left inside a

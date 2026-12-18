@@ -224,24 +224,26 @@ the VM checks it before using it. It admits only keywords it can check while met
 `title`, `description`, `default` and `examples`. The full list is under Schema in the
 [AJS guide](/DOCS-AJS/).
 
-`pattern` is refused. Checking it would run the host's regex engine, which the VM does not meter,
-so a hostile pattern could hang the host. The message says so and names the replacement:
+`pattern` is refused: a pattern is a regular expression, and the VM runs none. The message says
+so and names what to do instead:
 
 ```text
-This schema is not available in AsyncJS (.properties.z.pattern: a 'pattern' is compiled by the host's regex engine). Guest schemas may use only the validation keywords the VM admits; for a pattern, use regexMatch (it runs on the VM's regex engine).
+This schema is not available in AsyncJS (.properties.z.pattern: a 'pattern' is a regular expression, and the VM runs none). Guest schemas may use only the validation keywords the VM admits; to check text against a pattern, use string methods or a pattern atom (tjs-lang/pattern) in the agent's body.
 ```
 
 Like the `responseFormat` refusal, this is an ordinary error, and a `try` around the call that
 used the schema (`Schema.isValid` here) catches it.
 
-To check a field against a pattern, parse the reply and test the field with
-`regexMatch({ pattern, value })`, which runs on the VM's own regex engine and returns `true` or
-`false`:
+To check a field's shape, parse the reply and test the field with string methods:
 
 ```javascript
 let order = JSON.parse(reply)
-let codeOk = regexMatch({ pattern: /^[A-Z]{2}-\d{4}$/, value: order.code }) // true for 'AB-1234'
+let code = order.code // 'AB-1234'
+let codeOk = code.length == 7 && code.charAt(2) == '-' && code == code.toUpperCase()
 ```
+
+For a full shape (two capitals, a hyphen, four digits) a host can add the pattern atoms of
+[`tjs-lang/pattern`](/pattern/); see [Searching text](/DOCS-AJS/#searching-text).
 
 ## Testing an agent without a model
 

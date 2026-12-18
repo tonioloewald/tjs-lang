@@ -669,7 +669,8 @@ function remedyFor(type: string): string {
  */
 export const REGEX_GONE =
   'Regular expressions are not part of AJS (since 0.15). For a fixed piece of text, use the ' +
-  "string methods: includes, indexOf, startsWith, endsWith, split(','), replaceAll('a', 'b'). " +
+  "string methods: text.includes('abc'), text.indexOf('abc'), text.startsWith('a'), " +
+  "text.endsWith('c'), text.split(','), text.replaceAll('a', 'b'). " +
   'To search with a pattern, build one and call a pattern atom: ' +
   'const digits = pattern.digits(); let found = patternFindAll({ pattern: digits, text }). ' +
   "The host registers the pattern atoms from 'tjs-lang/pattern'."
@@ -2486,6 +2487,16 @@ function methodNotAvailable(
     return new TranspileError(
       `Method '${method}' is not available in AsyncJS: it reads its argument as a regular ` +
         `expression. ${REGEX_GONE}`,
+      location,
+      ctx.source,
+      ctx.filename
+    )
+  // ...and these two are a regular expression's own (`re.test(s)`): the most common way a
+  // regex is written, whether the receiver is a literal or a variable holding one
+  if (method === 'test' || method === 'exec')
+    return new TranspileError(
+      `Method '${method}' is not available in AsyncJS: it is a regular expression's. ` +
+        REGEX_GONE,
       location,
       ctx.source,
       ctx.filename

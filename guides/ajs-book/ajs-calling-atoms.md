@@ -138,12 +138,12 @@ It may not sit inside a larger expression. Each of these is refused:
 
 ```javascript
 return { id: uuid() }                                 // (refused)
-if (regexMatch({ pattern: /a/, value: s })) { … }     // (refused)
+if (storeGet({ key: 'ready' })) { … }                 // (refused)
 let x = ready ? uuid() : 'none'                       // (refused)
 ```
 
 with `Atom 'uuid' cannot be called inside an expression. Assign its result to a variable first: …`
-(naming `regexMatch` for the second).
+(naming `storeGet` for the second).
 
 The reason is that every atom call is a **step**, the unit the VM meters. Each step is charged
 **fuel**, the run's budget of work: every step costs some, and the run stops when the budget is
@@ -158,23 +158,24 @@ also covers helper calls and callbacks. Lifting the call out is always the fix:
 
 ```ajs:inline
 function pick({ s = 'abc123' }) {
-  let hasDigits = regexMatch({ pattern: /\d/, value: s })
+  let label = template({ tmpl: 'item {{s}}', vars: { s } })
   let id = uuid()
-  if (hasDigits) {
-    return { s, id, kind: 'code' }
+  if (s.includes('1')) {
+    return { label, id, kind: 'code' }
   }
-  return { s, id, kind: 'word' }
+  return { label, id, kind: 'word' }
 }
 ```
 
-This returns `kind: 'code'` with a fresh `id`. `regexMatch` reports whether `value` matches
-`pattern`, which may be a regex literal, as here, or a string such as `'\\d'`.
+This returns `label: 'item abc123'` and `kind: 'code'` with a fresh `id`. `template` fills the
+`{{name}}` placeholders of `tmpl` from `vars`. (`s.includes('1')` is a method call, not an
+atom: it may sit inside the `if`.)
 
 ## Atoms that need the host
 
 Every atom on this page is a **core atom**: it comes with the VM. The VM has no IO of its own,
 though, so some core atoms work only through a **capability**, an object the host passes for the
-run. `uuid`, `hash` and `regexMatch` need none. These do:
+run. `uuid`, `hash` and `template` need none. These do:
 
 | Atom                      | Needs                                                                                                     |
 | ------------------------- | --------------------------------------------------------------------------------------------------------- |

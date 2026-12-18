@@ -362,17 +362,19 @@ export const examples: Example[] = [
 
   // Clean up code - remove markdown fences, fix escapes, extract function
   let code = response
-  code = code.replace(/\\\`\\\`\\\`(?:javascript|js|asyncjs)?\\n?/g, '')
-  code = code.replace(/\\n?\\\`\\\`\\\`/g, '')
-  code = code.replace(/\\\\n/g, '\\n')
-  code = code.replace(/\\\\t/g, '\\t')
-  code = code.replace(/\\\\"/g, '"')
+  for (const fence of ['\`\`\`javascript', '\`\`\`asyncjs', '\`\`\`js', '\`\`\`']) {
+    code = code.replaceAll(fence, '')
+  }
+  code = code.replaceAll('\\\\n', '\\n')
+  code = code.replaceAll('\\\\t', '\\t')
+  code = code.replaceAll('\\\\"', '"')
   code = code.trim()
 
   // Try to extract just the function if there's extra text
-  let funcMatch = code.match(/function\\s+solve\\s*\\([^)]*\\)\\s*\\{[\\s\\S]*\\}/)
-  if (funcMatch) {
-    code = funcMatch[0]
+  let from = code.indexOf('function solve')
+  let to = code.lastIndexOf('}')
+  if (from != -1 && to > from) {
+    code = code.slice(from, to + 1)
   }
 
   // Validate it looks like a function before running
@@ -416,10 +418,11 @@ export const examples: Example[] = [
 
   // Clean up any markdown fences and fix escaped newlines
   let code = result.code
-  code = code.replace(/\\\`\\\`\\\`(?:javascript|js)?\\n?/g, '')
-  code = code.replace(/\\n?\\\`\\\`\\\`/g, '')
-  code = code.replace(/\\\\n/g, '\\n')
-  code = code.replace(/\\\\t/g, '\\t')
+  for (const fence of ['\`\`\`javascript', '\`\`\`js', '\`\`\`']) {
+    code = code.replaceAll(fence, '')
+  }
+  code = code.replaceAll('\\\\n', '\\n')
+  code = code.replaceAll('\\\\t', '\\t')
   code = code.trim()
 
   return {

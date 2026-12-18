@@ -1033,9 +1033,8 @@ export function compileRegex(
       bytes: cs.bytes,
     } satisfies Compiled,
   })
-  // DATA: no function lives on a guest regex; `re.toString()` is the VM's intrinsic
-  // (REGEX_METHODS in runtime.ts), so the value is plain data: JSON and the membrane copy it as
-  // what it is
+  // DATA: no function lives on a compiled regex, so the value is plain and frozen. What a
+  // predicate holds is `predicate-regex.ts`'s RegExp-protocol object around it
   return Object.freeze(re) as GuestRegex
 }
 

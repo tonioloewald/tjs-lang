@@ -471,30 +471,34 @@ time.
 programs: `vm.run` never throws, no function reaches a result or a capability, and wall time
 tracks fuel).
 
-## Regex runs on the VM's own engine
+## The VM runs no regular expressions
 
-**The guarantee.** No pattern and no input can make a match take unbounded time, and a guest
-pattern never reaches the host's regex engine.
+**The guarantee.** No pattern can make a search take unbounded time, because an agent has no
+patterns: what it searches for is text. A guest's string never reaches a regex engine, the
+host's or any other.
 
-**How it holds today.** Guest regexes run on the VM's own engine, a Pike VM that advances every
-possible match in lockstep, so a match takes time proportional to input times pattern whatever
-the pattern. Regex denial of service is gone as a class, not screened for. Every step, capture
-copy and compiled instruction is charged as fuel. The pattern below is the textbook catastrophic
-case: a backtracking engine's time roughly doubles with each extra `a`, and forty of them is far
-beyond what it can finish:
+**How it holds today.** Regular expressions left AJS in 0.15. Until 0.14 a guest's regex ran on
+the host's backtracking engine behind a screen, which the textbook catastrophic shapes walked
+past; from 0.14.0 it ran on the VM's own linear-time engine, which was correct, and whose work
+turned out to be priced at a fifth of what it took (0.14.7). The class is closed by removing it:
+a regex literal, the `regexMatch` atom and the methods that read their argument as a pattern
+(`match`, `matchAll`, `search`) are refused when an agent is transpiled, and an AST compiled
+earlier that still holds one is refused by the VM with the reason. The methods that remain take
+text and scan for it, in time proportional to what they read, charged as fuel:
 
 ```ajs:inline
 function evil({ n = 40 }) {
   let input = 'a'.repeat(n) + 'b'
-  let found = input.search(/^(a+)+$/)
-  return { found }
+  let found = input.indexOf('(a+)+$')
+  let pieces = input.split('a+')
+  return { found, pieces: pieces.length }
 }
 ```
 
-**Result:** `{ found: -1 }`, for about 2 fuel.
+**Result:** `{ found: -1, pieces: 1 }`, for about 1 fuel: `(a+)+$` and `a+` are looked for as the
+characters they are, and are not there.
 
-A JSON-Schema `pattern` would be compiled by the host's engine when the schema validates, so a
-guest schema may not carry one:
+A JSON-Schema `pattern` is a regular expression too, so a guest schema may not carry one:
 
 ```ajs:inline
 function shaped({ code = 'AB-12' }) {
@@ -507,16 +511,20 @@ function shaped({ code = 'AB-12' }) {
 }
 ```
 
-**Result:** `{ refused: "This schema is not available in AsyncJS (.pattern: a 'pattern' is
-compiled by the host's regex engine). …" }`, a catchable error. An IO atom's input schema may
+**Result:** `{ refused: "This schema is not available in AsyncJS (.pattern: a 'pattern' is a
+regular expression, and the VM runs none). …" }`, a catchable error. An IO atom's input schema may
 not use `pattern` either (see [Custom atoms](#custom-atoms-are-the-hosts-responsibility)).
 
-Regex is deprecated in AJS in favour of [Pattern](/pattern/), a grammar built as data.
+To search for a shape, a host can add the pattern atoms of [`tjs-lang/pattern`](/pattern/): a
+pattern there is data, run by an engine with no backtracking, every step of which is charged. A
+host that wants real regex writes its own atom, and owns its cost: a synchronous regex on the
+VM's thread cannot be stopped by the run's timeout, so run it where it can be (a worker).
 
-**Pinned by:** `src/vm/regex-doors.test.ts` (nothing in the VM constructs a host `RegExp`),
-`src/vm/regex-doors-behaviour.test.ts` (with the host `RegExp` and string methods instrumented,
-a generated corpus supplies patterns through every door, and no guest-chosen string may reach
-the host engine).
+**Pinned by:** `src/vm/regex-doors.test.ts` (parsed: nothing in the VM imports a regex engine,
+calls one or constructs a host `RegExp`; the tables hold no pattern; a persisted AST with a
+regex is refused with the reason), `src/vm/regex-doors-behaviour.test.ts` (with the host
+`RegExp` and string methods instrumented, a generated corpus supplies patterns through every
+door, and no guest-chosen string may reach the host engine).
 
 ## Forbidden keys and missing constructs
 

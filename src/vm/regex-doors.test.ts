@@ -277,6 +277,8 @@ describe('the tables hold no pattern', () => {
       "return { r: s.match('a') }",
       "return { r: s.search('a') }",
       "return { r: s.matchAll('a') }",
+      'return { r: /a+/.test(s) }',
+      'const re = 1\n return { r: re.exec(s) }',
       "return { r: regexMatch({ pattern: 'a', value: s }) }",
     ]) {
       const message = refused(`function f({ s = '' }) { ${body} }`)

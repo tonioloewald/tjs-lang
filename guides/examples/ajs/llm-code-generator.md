@@ -56,14 +56,16 @@ function generateCode({ task = 'Calculate the factorial of n' }) {
     Error('The model returned no code field')
   }
 
-  // Strip Markdown fences: models add them however firmly you ask them not to
-  code = code.replace(/```(?:javascript|js|ajs)?\n?/g, '')
-  code = code.replace(/\n?```/g, '')
+  // Strip Markdown fences: models add them however firmly you ask them not to.
+  // The longer openers first, so that what is left of one is never a shorter one.
+  for (const fence of ['```javascript', '```ajs', '```js', '```']) {
+    code = code.replaceAll(fence, '')
+  }
   // Undo newlines the model escaped twice. This also turns a \n inside a string
   // literal of the generated code into a line break: delete these two lines
   // if your model's structured output is clean.
-  code = code.replace(/\\n/g, '\n')
-  code = code.replace(/\\t/g, '\t')
+  code = code.replaceAll('\\n', '\n')
+  code = code.replaceAll('\\t', '\t')
   code = code.trim()
 
   return {

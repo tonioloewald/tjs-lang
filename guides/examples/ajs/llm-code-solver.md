@@ -52,21 +52,26 @@ function solveWithCode({ problem = 'Calculate the 10th Fibonacci number' }) {
     rules + '\n\nWrite a function called "solve" that: ' + problem
   let response = llmPredict({ prompt }) // the reply text, as a string
 
-  // Models wrap code in Markdown fences however firmly you ask them not to
-  let code = response.replace(/```(?:javascript|js|ajs|asyncjs)?\n?/g, '')
+  // Models wrap code in Markdown fences however firmly you ask them not to.
+  // The longer openers first, so that what is left of one is never a shorter one.
+  let code = response
+  for (const fence of ['```javascript', '```asyncjs', '```ajs', '```js', '```']) {
+    code = code.replaceAll(fence, '')
+  }
   code = code.trim()
 
   // Some models answer with the code as an escaped string, all on one line
   if (!code.includes('\n')) {
-    code = code.replace(/\\n/g, '\n').replace(/\\"/g, '"')
+    code = code.replaceAll('\\n', '\n').replaceAll('\\"', '"')
   }
 
   // Keep only the function: from "function solve" up to the LAST closing brace
-  let found = code.match(/function\s+solve\s*\([^)]*\)\s*\{[\s\S]*\}/)
-  if (!found) {
+  let from = code.indexOf('function solve')
+  let to = code.lastIndexOf('}')
+  if (from == -1 || to < from) {
     return { problem, error: 'No solve function in the reply', reply: response }
   }
-  code = found[0]
+  code = code.slice(from, to + 1)
 
   try {
     let output = runCode({ code, args: {} })
@@ -95,12 +100,13 @@ With a model that answers the default problem with a working loop, the result lo
   arguments, and not the [helper functions](/DOCS-AJS/#local-helper-functions) declared beside
   it (calling one is `Unknown function: twice`). Whatever the generated function returns becomes
   `runCode`'s result, here `{ result: 55 }`.
-- **Cleanup is ordinary string work.** `replace` and `match` run on the VM's own regex engine,
-  not the host's `RegExp`, so a pattern that would backtrack catastrophically in JavaScript only
-  spends fuel; every string method is charged as fuel. The engine has no backreferences and no
-  lookaround ([Regular expressions](/DOCS-AJS/#regular-expressions) lists its limits).
-- **The match is greedy.** It runs to the last `}` in the reply, so an explanation after the
-  function that contains a brace is kept, and the generated program then fails to transpile.
+- **Cleanup is ordinary string work.** `replaceAll`, `indexOf`, `lastIndexOf` and `slice` take
+  text and look for it as written, and each is charged as fuel in proportion to what it reads.
+  AJS has no regular expressions ([Searching text](/DOCS-AJS/#searching-text)); a reply is cleaned
+  up the way you would with a text editor's plain search.
+- **The cut is greedy.** It runs to the last `}` in the reply, so an explanation after the
+  function that contains a brace is kept, and the generated program then fails to transpile. It
+  also looks for the words `function solve` with one space between them.
 - **The escape fix is a heuristic.** It runs only on one-line replies, and repairs a reply that
   arrived as one escaped string. A string literal inside such a reply can still be damaged:
   one written `"a\\nb"` in the escaped reply comes out as `"ab"`. A reply with real newlines is never touched, which is

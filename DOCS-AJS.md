@@ -499,7 +499,7 @@ These are the methods a guest may call. Anything else is refused, and the error 
 
 | Receiver        | Methods                                                                                                                                                                                                                                                                         |
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| string          | `at` `charAt` `charCodeAt` `codePointAt` `concat` `endsWith` `startsWith` `includes` `indexOf` `lastIndexOf` `localeCompare` `normalize` `padStart` `padEnd` `repeat` `slice` `substring` `substr` `split` `replace` `replaceAll` `match` `search` `toLowerCase` `toUpperCase` `trim` `trimStart` `trimEnd` `toString` |
+| string          | `at` `charAt` `charCodeAt` `codePointAt` `concat` `endsWith` `startsWith` `includes` `indexOf` `lastIndexOf` `localeCompare` `normalize` `padStart` `padEnd` `repeat` `slice` `substring` `substr` `split` `replace` `replaceAll` `toLowerCase` `toUpperCase` `trim` `trimStart` `trimEnd` `toString` |
 | number          | `toFixed` `toExponential` `toPrecision` `toString`                                                                                                                                                                                                                              |
 | array           | `map` `filter` `find` `reduce` (with an arrow), `at` `concat` `copyWithin` `fill` `includes` `indexOf` `lastIndexOf` `join` `pop` `shift` `reverse` `push` `unshift` `slice` `sort` `toSorted` `toReversed` `splice` `toSpliced` `with` `flat` `toString`                         |
 | object          | `hasOwnProperty` `propertyIsEnumerable` `toString`                                                                                                                                                                                                                              |
@@ -529,46 +529,56 @@ Four calls take text of a limited length, because the work is done by code the V
 | a URL (`httpFetch`, an image URL) | 2,048 characters | an error you can catch; send data in the request body |
 | date text (`Date(text)`, `Date.parse`, `isBefore`…) | 256 characters | it is not a date, like any text that does not parse |
 
-A regex costs fuel in proportion to the text it reads: about 2.2 fuel per 1,000 characters for a
-simple pattern. `hash` takes `SHA-1`, `SHA-256` (the default), `SHA-384` or `SHA-512` (and `SHA-224` or a `SHA3-`
+A search (`indexOf`, `includes`, `split`, `replace`, `replaceAll`) costs fuel in proportion to the
+text it reads: about 0.1 fuel per 1,000 characters. `hash` takes `SHA-1`, `SHA-256` (the default), `SHA-384` or `SHA-512` (and `SHA-224` or a `SHA3-`
 digest where the host has it).
 
 Why the list is closed (every method has a declared bound on what it may allocate):
 [VM budgets](/vm-budgets/).
 
-### Regular expressions
+### Searching text
 
-Regex is **deprecated in AJS 0.14**. Its planned replacement, `Pattern` (a grammar built as data;
-see [Pattern](/pattern/)), is not in the VM yet, so regex is what you use today. It works within
-the limits below, and is planned to leave the core VM no earlier than 0.15.
+AJS has **no regular expressions** (since 0.15). Regex was deprecated in 0.14: its cost is hard
+to bound, and its mistakes are quiet. A regex literal, the `regexMatch` atom and the three
+methods JavaScript defines as reading their argument as a pattern (`match`, `matchAll`,
+`search`) are refused when an agent is transpiled, and the message says what to write instead.
 
-Regex literals work as search patterns in `replace`, `replaceAll`, `split`, `match` and
-`search`, and as the `pattern` of the `regexMatch` atom:
+The search methods take **text**, and look for it as it is written:
 
 ```ajs
-function regexes({ text = 'order 10-20, ref 7' }) {
-  let dashed = text.replace(/\d+/g, '#')
-  let parts = text.split(/,\s*/)
-  let found = text.match(/(?<lo>\d+)-(?<hi>\d+)/)
-  let hasRef = regexMatch({ pattern: /ref \d/, value: text })
-  return { dashed, parts, lo: found.groups.lo, hasRef }
+function parts({ text = 'order 10-20, ref 7' }) {
+  let pieces = text.split(', ')
+  let dashed = pieces[0].replaceAll('-', ' to ')
+  let hasRef = text.includes('ref ')
+  let at = text.indexOf('ref ')
+  let ref = at == -1 ? '' : text.slice(at + 4)
+  return { pieces, dashed, hasRef, ref }
 }
 ```
 
-Returns `dashed: 'order #-#, ref #'`, `parts: ['order 10-20', 'ref 7']`, `lo: '10'` and
-`hasRef: true`. Regex objects have no methods of their own: `re.test(s)` is refused, so use
-`regexMatch`, or `s.search(re) != -1`.
+Returns `pieces: ['order 10-20', 'ref 7']`, `dashed: 'order 10 to 20'`, `hasRef: true` and
+`ref: '7'`. A character that a pattern would read specially is an ordinary character here:
+`'a.b'.split('.')` is `['a', 'b']`. In `replace` and `replaceAll` the replacement is a template,
+as it is in JavaScript for a string: `$&` is the text that was found, `` $` `` and `$'` what
+stands before and after it, and `$$` a dollar sign.
 
-Guest regexes run on the VM's own linear-time engine, never the host's, so no pattern can hang a
-run; the work is charged as fuel. The engine supports classes, `.`, anchors, `\b`, groups
-(capturing, non-capturing, named), alternation and every quantifier, greedy and lazy, with flags
-`g i m s u y`.
+| If you would have written | Write |
+| --- | --- |
+| `s.replace(/-/g, ' ')` | `s.replaceAll('-', ' ')` |
+| `s.split(/,\s*/)` | `s.split(',')`, then `trim()` each piece |
+| `s.search(/abc/) != -1`, or `regexMatch({ pattern: 'abc', value: s })` | `s.includes('abc')` |
+| `/^https:/.test(url)` | `url.startsWith('https:')` |
+| a SHAPE and not a fixed text (`/\d+/`, a quoted string, a list) | a pattern atom, below |
 
-It does **not** support backreferences (`\1`, `\k<n>`), lookahead or lookbehind, `\p{…}`, or the
-`d` and `v` flags; a regex literal using one is a transpile error at its location. Very large
-patterns are refused too. As a rule of thumb, keep repeat counts in the low thousands:
-`{10000}` is the hard limit for a fixed count, and an optional range is refused well before it
-(`\w{0,5000}` is too big).
+**Patterns.** To search for a shape, a host can give its agents the pattern atoms of
+[`tjs-lang/pattern`](/pattern/): `patternMatches`, `patternOccursIn`, `patternFind`,
+`patternFindAll`, `patternReplaceAll`, `patternSplit` and `patternParse`. A pattern is data, built
+by name (`pattern.digits()`, `pattern.text('$').number().as('amount')`), and every step its
+engine takes is charged to the run's fuel. They are a battery the host opts in to, not part of
+the core: on a VM without them a call ends in `Unknown Atom`.
+
+An AST compiled by 0.14 may still hold a regular expression. The VM refuses it, with the
+reason; compile the source again and the transpiler will show each place to change.
 
 ---
 
@@ -853,12 +863,15 @@ JSON value type:
 - **Annotations:** `title`, `description`, `default`, `examples`.
 - **Size:** at most 10,000 nodes and 64 levels deep.
 
-`pattern` is refused. To check a field's shape, validate first and match the field afterwards:
+`pattern` is refused. To check a field's shape, validate first and check the field afterwards,
+with string methods (or a pattern atom, where the host provides them):
 
 ```ajs
 function checkCode({ input = { code: 'AB-12' } }) {
   let ok = Schema.isValid(input, { code: '' })
-  let shaped = regexMatch({ pattern: /^[A-Z]{2}-\d{2}$/, value: input.code })
+  let code = input.code
+  let shaped =
+    code.length == 5 && code.charAt(2) == '-' && code == code.toUpperCase()
   return { ok: ok && shaped }
 }
 ```
@@ -1013,7 +1026,7 @@ Most agents are cheap except for their model calls: the `applyDiscounts` rule en
 about 2 fuel, and `repoSummary` about 7, most of it the fetch. A budget of 1000 buys fewer than ten
 `llmPredict` calls.
 
-Work that grows with its input (copying, string building, a regex, a validation) is charged on top,
+Work that grows with its input (copying, string building, a search, a validation) is charged on top,
 in proportion to the work. A `while (true)` loop simply runs out. Hosts also set a wall-clock
 timeout, a live-memory ceiling and per-atom call quotas; see [Embedding the AJS VM](/ajs-host/).
 
