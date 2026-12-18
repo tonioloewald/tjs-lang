@@ -215,10 +215,11 @@ a standalone entry point, not an increment (import only what you need):
 | `tjs-lang/import-resolver` (bare imports, no bundler) | tjs-import-resolver.js | 8 KB | 3 KB |
 | `tjs-lang/rbac` (rule primitives) | tjs-rbac.js | 5 KB | 2 KB |
 
-0.14.7 bounds eight string methods a predicate calls
-([`docs/predicate-source-format.md`](docs/predicate-source-format.md)), which added about 7 KB
-(2.6 KB gzipped) to every entry that carries the predicate engine: `tjs-lang/schema` 54 KB to
-61 KB, `tjs-lang/css` 83 KB to 90 KB.
+0.14.7 bounds the built-ins a predicate calls
+([`docs/predicate-source-format.md`](docs/predicate-source-format.md)), which added about 12 KB
+(under 5 KB gzipped) to every entry that carries the predicate engine: `tjs-lang/schema` 53 KB to
+66 KB, `tjs-lang/css` 83 KB to 95 KB (measured against the published 0.14.6; this said 7 KB, from
+before the release's last round of fixes).
 
 0.14.7's string bounds added under 1 KB gzipped to the VM bundles (54.5 KB to 55.2 KB without a
 parser, measured against the published 0.14.6).
