@@ -2,8 +2,10 @@
  * An IO atom's input schema is checked when the atom is DEFINED (Tonio, 2026-10-04): it must
  * exist, and it may not contain a regex. The outbound membrane validates every call against it,
  * so a missing schema meant "copied, never checked", and a `pattern` ran on the host's regex engine
- * over guest-chosen strings, outside fuel. Refused at registration so the host hears about it
- * before any guest runs.
+ * over guest-chosen strings, outside fuel (a schema library validated then). Since 0.15 the VM
+ * checks schemas itself and runs no regular expressions, so a pattern could not be satisfied;
+ * the refusal says that. Refused at registration so the host hears about it before any guest
+ * runs.
  */
 import { describe, it, expect } from 'bun:test'
 import { s } from 'tosijs-schema'
@@ -58,6 +60,18 @@ describe('IO atom input schemas, refused at defineAtom', () => {
       )
     })
   }
+  it('the refusal says what is true of this VM, and what to do', () => {
+    let message = ''
+    try {
+      defineAtom('withRegex', withRegex[0][1], s.any, body)
+    } catch (e: any) {
+      message = String(e.message)
+    }
+    // the VM has no regex engine and asks no host engine: it does not say one would run
+    expect(message).toMatch(/the VM runs no regular expressions/)
+    expect(message).not.toMatch(/host's regex engine/)
+    expect(message).toMatch(/check the pattern in the atom's body/)
+  })
 
   // Cumulative review 7: round 32 refused `pattern` only as a STRING, so a RegExp passed and ran
   // on the host engine. Presence is refused, whatever the value, at every schema position.

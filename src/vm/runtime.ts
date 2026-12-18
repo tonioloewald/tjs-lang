@@ -7145,10 +7145,12 @@ const SCHEMA_DATA_KEYWORDS = new Set([
  *   "takes nothing");
  * - it becomes plain JSON, copied: a builder is unwrapped at any depth, and any other non-JSON
  *   value (a RegExp, a function, a class instance, a getter, a cycle) is REFUSED, not converted;
- * - a `pattern` or `patternProperties` keyword is refused if PRESENT, whatever its value: tosijs-
- *   schema compiles it on the HOST's regex engine and runs it on strings the guest chose, outside
- *   fuel. Guest schemas already refuse it; an atom checks a pattern in its body (the JSON Schema
- *   direction is Pattern: `docs/pattern.md`).
+ * - a `pattern` or `patternProperties` keyword is refused if PRESENT, whatever its value. When
+ *   this was written a schema library validated for the VM, and compiled the pattern on the
+ *   HOST's regex engine and ran it on strings the guest chose, outside fuel. Since 0.15 the VM
+ *   checks schemas itself and runs no regular expressions at all, so a pattern could not be
+ *   satisfied: refused here, where the host hears of it. Guest schemas refuse it too; an atom
+ *   checks a pattern in its body (the JSON Schema direction is Pattern: `docs/pattern.md`).
  *
  * Round 32 inspected the host's schema in place, recognised `pattern` only as a STRING, and then
  * validated against the same live object: a `pattern: /re/` passed, and a later mutation would
@@ -7216,8 +7218,8 @@ function admitIoInputSchema(
           Object.prototype.hasOwnProperty.call(v, 'patternProperties'))
       )
         refuse(
-          "uses a regex ('pattern'/'patternProperties'): it would run on the host's regex " +
-            "engine over guest-chosen strings; check the pattern in the atom's body instead"
+          "uses a regex ('pattern'/'patternProperties'): the VM runs no regular expressions, " +
+            "so no value could satisfy it; check the pattern in the atom's body instead"
         )
       if (
         asSchema &&

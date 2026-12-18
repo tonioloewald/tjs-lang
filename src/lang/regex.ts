@@ -1047,8 +1047,9 @@ export const REGEX_COMPILE_WORK_FLOOR = 250_000
 
 /**
  * Compiles the regex literals of ONE source against a budget proportional to its length, and
- * compiles each distinct literal once. Used where regexes are compiled before any run has a fuel
- * budget: the AJS transpiler (validating literals) and the predicate verifier and compiler.
+ * compiles each distinct literal once. Used where regexes are compiled before any call has a
+ * fuel budget: the predicate verifier and compiler. (The AJS transpiler used it too, to validate
+ * literals, until AJS lost regex in 0.15.)
  */
 export class RegexCompiler {
   private used = 0

@@ -1,6 +1,8 @@
 /**
  * Every write of a COMPUTED key in the VM goes through `setGuestKey`, or is listed here with
- * the reason its key cannot be guest-chosen.
+ * the reason its key cannot be guest-chosen. The same for the regex engine, which left the VM
+ * for `src/lang` in 0.15 and is scanned where it lives (`ENGINE_FILES`): what reaches it is a
+ * predicate's input, and that is the same kind of data.
  *
  * `obj[k] = v` with `k === '__proto__'` does not add a property: it replaces the object's
  * prototype, hiding the payload from the heap walk (own properties only) while the guest can
@@ -101,6 +103,45 @@ const ALLOWED: Record<string, string> = {
     '`builtins` / `unsupportedBuiltins`: host object literals onto Object.create(null)',
   'admission.ts › admitRunOptions › table[op]':
     '`table` is null-prototype, where __proto__ is an ordinary own key, and frozen after',
+  // --- the regex engine, in src/lang since 0.15 (ENGINE_FILES below). What it is handed is a
+  // predicate's INPUT, hostile as a guest's value is; its PATTERN is the predicate's own
+  // source, which is trusted. None of these keys comes from the input.
+  '../lang/regex.ts › <module> › {[PROGRAM]}':
+    "a module symbol (the compiled program's slot)",
+  '../lang/regex.ts › compileRegex › Object.defineProperty':
+    "the engine's own PROGRAM symbol, on a regex object the engine just built",
+  '../lang/regex.ts › add › mark[state]':
+    'an Int32Array indexed by closure state (engine-internal)',
+  '../lang/regex.ts › add › stackPc[sp]':
+    "the closure stack's own array, indexed by its depth (engine-internal)",
+  '../lang/regex.ts › add › stackCaps[sp++]':
+    "the closure stack's own array, indexed by its depth (engine-internal)",
+  '../lang/regex.ts › compileRegex › stateBase[pc + 1]':
+    'an Int32Array indexed by program counter (engine-internal)',
+  '../lang/regex.ts › foldsOf › foldTables[k]':
+    '`k` is 0 or 1 (the `u` flag), into a module-internal array',
+  '../lang/regex.ts › add › n[ins.n]':
+    "a thread's capture slots (a numeric array), indexed by the compiled program",
+  '../lang/regex.ts › add › n[g * 2]':
+    "a thread's capture slots, indexed by group number",
+  '../lang/regex.ts › add › n[g * 2 + 1]':
+    "a thread's capture slots, indexed by group number",
+  '../lang/regex.ts › add › n[capSlots + ins.r]':
+    "a thread's empty-check registers (engine-internal)",
+  '../lang/regex-string-methods.ts › matchArray › Object.assign':
+    "named groups onto Object.create(null): the names are the PATTERN's (the predicate's own source, never its input), and a group named '__proto__' is refused when the pattern compiles (regex.ts), since the groups object is handed to the predicate's code",
+  '../lang/regex-string-methods.ts › matchArray › Object.fromEntries':
+    "the same group names: the pattern's, refused '__proto__' when it compiles (regex.ts)",
+  '../lang/predicate-regex.ts › <module> › {[Symbol.match]}':
+    'a well-known symbol written in the class body: a method NAME of the RegExp protocol, never data',
+  '../lang/predicate-regex.ts › <module> › {[Symbol.search]}':
+    'a well-known symbol written in the class body: a method NAME of the RegExp protocol, never data',
+  '../lang/predicate-regex.ts › <module> › {[Symbol.split]}':
+    'a well-known symbol written in the class body: a method NAME of the RegExp protocol, never data',
+  '../lang/predicate-regex.ts › <module> › {[Symbol.replace]}':
+    'a well-known symbol written in the class body: a method NAME of the RegExp protocol, never data',
+  '../lang/predicate-regex.ts › <module> › {[Symbol.matchAll]}':
+    'a well-known symbol written in the class body: a method NAME of the RegExp protocol, never data',
 }
 
 const SETTING_CALLS = new Set([
@@ -247,9 +288,27 @@ function computedWrites(file: string): string[] {
   return found
 }
 
-const files = (readdirSync(VM_DIR, { recursive: true }) as string[]).filter(
-  (f) => f.endsWith('.ts') && !f.endsWith('.test.ts') && !f.endsWith('.d.ts')
-)
+/**
+ * The regex engine and the door to it, where they have lived since 0.15 (`src/lang`). Four
+ * NAMED files, not the directory: the rest of `src/lang` is the compiler, which reads source
+ * its author wrote. These four run on a predicate's INPUT, which is hostile by this project's
+ * own guardrail (`redos-lint.test.ts`), exactly as a guest's value is: `regex.ts` (the
+ * engine), `regex-folds.ts` (its table), `regex-string-methods.ts` (the methods over it) and
+ * `predicate-regex.ts` (the adapter a predicate's value comes in through).
+ */
+const ENGINE_FILES = [
+  '../lang/regex.ts',
+  '../lang/regex-folds.ts',
+  '../lang/regex-string-methods.ts',
+  '../lang/predicate-regex.ts',
+]
+
+const files = [
+  ...(readdirSync(VM_DIR, { recursive: true }) as string[]).filter(
+    (f) => f.endsWith('.ts') && !f.endsWith('.test.ts') && !f.endsWith('.d.ts')
+  ),
+  ...ENGINE_FILES,
+]
 
 describe('guest-keyed writes go through setGuestKey', () => {
   const all = files.flatMap(computedWrites)
@@ -258,6 +317,22 @@ describe('guest-keyed writes go through setGuestKey', () => {
     expect(files).toContain('runtime.ts')
     // The guarded write itself must be found — a scan that finds nothing passes vacuously.
     expect(all).toContain('runtime.ts › setGuestKey › obj[key]')
+  })
+
+  it('and it reads the regex engine where it lives now (apparatus check)', () => {
+    // each of the four files is read (a missing one throws in readFileSync), and the three
+    // that write a computed key are seen doing it
+    for (const file of ENGINE_FILES)
+      expect(() => computedWrites(file)).not.toThrow()
+    expect(all).toContain('../lang/regex.ts › add › n[g * 2]')
+    expect(all).toContain(
+      '../lang/regex-string-methods.ts › matchArray › Object.assign'
+    )
+    expect(all).toContain(
+      '../lang/predicate-regex.ts › <module> › {[Symbol.replace]}'
+    )
+    // regex-folds.ts is a table: it writes no key, and the scan agrees
+    expect(computedWrites('../lang/regex-folds.ts')).toEqual([])
   })
 
   it('no unlisted computed-key write', () => {

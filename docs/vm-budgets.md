@@ -285,8 +285,8 @@ input is copied out through the membrane and validated against that schema; its 
 in, capped by `membraneMaxBytes`, then charged at the bind like any other value. Return JSON data
 plus `Date`, nothing else. `defineAtom` refuses an IO atom with no input schema (use `s.object({})`
 for none), and refuses `pattern`, `patternProperties` or `format: 'uri'` in any atom's input or
-output schema, IO or pure, because those would run the host's regex engine or URL parser on guest strings,
-work the boundary cannot charge.
+output schema, IO or pure: the VM checks schemas itself, runs no regular expressions, and will
+not hand a guest's string to the host's URL parser, whose work the boundary cannot charge.
 
 An oversized return is caused by the outside world, not by a bug in the agent, so the agent can
 catch it. (`s` is from `tosijs-schema`, which `tjs-lang/schema` re-exports. The `atoms` option lets

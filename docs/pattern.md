@@ -197,8 +197,8 @@ Two things to know before you do.
   running a slow match returned only when the match finished. An atom that must be stoppable
   runs the regex in a worker and terminates the worker when `ctx.signal` aborts.
 
-An atom's input schema may not carry a `pattern` (`defineAtom` refuses it): the check would run
-on the host's regex engine, over strings the guest chose. Check a pattern in the atom's body.
+An atom's input schema may not carry a `pattern` (`defineAtom` refuses it): the VM checks the
+schema itself and runs no regular expressions. Check a pattern in the atom's body.
 
 ---
 

@@ -1,6 +1,7 @@
 /**
  * Nothing in the VM keeps guest data at module scope, where it outlives the run (#4940, the
- * #4897 class).
+ * #4897 class). Nor does the regex engine (in `src/lang` since 0.15, scanned where it lives:
+ * `ENGINE_FILES`) keep a predicate's input there.
  *
  * #4897: the procedure store was a module-level map that any guest wrote, with no capability,
  * under limits the guest chose, shared by every VM in the process. It passed every review until a
@@ -88,6 +89,18 @@ const ALLOWED: Record<string, string> = {
   'runtime.ts › methodBudgets': `${TABLE} (the method table)`,
   'runtime.ts › namespaceSet':
     'the builtin namespace objects, collected on first use; host objects, the same for every run',
+  // --- the regex engine, in src/lang since 0.15 (ENGINE_FILES): nothing of a predicate's
+  // input, or of one predicate's pattern, is kept where the next call would find it
+  'lang/regex.ts › DIGIT': `${TABLE} (character class ranges)`,
+  'lang/regex.ts › LINE_TERMINATORS': `${TABLE} (character class ranges)`,
+  'lang/regex.ts › SPACE': `${TABLE} (character class ranges)`,
+  'lang/regex.ts › WORD': `${TABLE} (character class ranges)`,
+  'lang/regex.ts › WORD_IU': `${TABLE} (character class ranges)`,
+  'lang/regex.ts › U_IDENTITY_ESCAPES': `${TABLE} (what u mode lets a backslash escape)`,
+  'lang/regex.ts › foldTables':
+    "the case-fold tables, decoded from generated data on first use; the same for every call, never a pattern's or an input's data",
+  'lang/regex.ts › classWork':
+    "a probe counter, set to zero when a match starts and read inside that one synchronous match (the engine's only callback is the caller's meter, which does not come back in); a number, never a predicate's input",
 }
 
 const shipped = (f: string) =>
@@ -98,17 +111,34 @@ const shipped = (f: string) =>
 // src/vm, and src/batteries: the batteries' store was one per process too (0.14.5 pre-release
 // review M-B), and a guard has to look where the defect lived
 const BATTERIES_DIR = join(VM_DIR, '..', 'batteries')
+/**
+ * ...and the regex engine with the door to it, where they have lived since 0.15: four NAMED
+ * files of `src/lang`, not the directory (the rest of it is the compiler, which keeps no
+ * state for anyone's data). The engine runs on a predicate's INPUT, which its author does not
+ * control, and one process compiles and runs many predicates: state at module scope there
+ * would outlive a call the way the procedure store outlived a run.
+ */
+const LANG_DIR = join(VM_DIR, '..', 'lang')
+const ENGINE_FILES = [
+  'lang/regex.ts',
+  'lang/regex-folds.ts',
+  'lang/regex-string-methods.ts',
+  'lang/predicate-regex.ts',
+]
 const files = [
   ...(readdirSync(VM_DIR, { recursive: true }) as string[]).filter(shipped),
   ...(readdirSync(BATTERIES_DIR) as string[])
     .filter(shipped)
     .map((f) => `batteries/${f}`),
+  ...ENGINE_FILES,
 ]
 
 function moduleState(file: string): string[] {
   const src = readFileSync(
     file.startsWith('batteries/')
       ? join(BATTERIES_DIR, file.slice('batteries/'.length))
+      : file.startsWith('lang/')
+      ? join(LANG_DIR, file.slice('lang/'.length))
       : join(VM_DIR, file),
     'utf8'
   )
@@ -149,6 +179,20 @@ describe('module-scope state in the VM is listed, with why it outlives no run', 
     // a known table and a known WeakMap must be found, or the scan passes vacuously
     expect(all).toContain('runtime.ts › SIGS')
     expect(all).toContain('runtime.ts › STATE_LEDGERS')
+  })
+
+  it('and it reads the regex engine where it lives now (apparatus check)', () => {
+    for (const file of ENGINE_FILES) {
+      expect(files).toContain(file)
+      // read without error (a moved file would throw here, not pass as "nothing found")
+      expect(() => moduleState(file)).not.toThrow()
+    }
+    // the engine's one module `let` and one of its tables, found by name
+    expect(all).toContain('lang/regex.ts › classWork')
+    expect(all).toContain('lang/regex.ts › foldTables')
+    // the other three keep nothing at module scope, and the scan agrees
+    for (const file of ENGINE_FILES.slice(1))
+      expect([file, moduleState(file)]).toEqual([file, []])
   })
 
   it('no unlisted module-scope container', () => {

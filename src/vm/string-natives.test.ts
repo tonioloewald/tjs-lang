@@ -36,6 +36,12 @@
  * not a string. Each NAME is classified (it does not read text, with why; or its sites are
  * listed), and each listed SITE has its reason. A new `new URL` fails by name.
  *
+ * The regex engine left the VM in 0.15, and these lists followed it: four named files of
+ * `src/lang` (`ENGINE_FILES`: the engine, its table, the methods over it, and the adapter a
+ * predicate's value comes in through) are scanned beside the directories. What the engine runs
+ * on is a predicate's input, which its author does not control; its pattern is the
+ * predicate's own source. The rest of `src/lang` is the compiler and is not on this path.
+ *
  * The fourth list (0.15) is what the third said it could not see: a METHOD of a host value
  * that is not a string. The Pattern battery (`src/pattern`, scanned since then) hands a guest's
  * text to tosijs-pattern through `p.findAll(text)`, a method of a local value, so that call
@@ -47,7 +53,7 @@
  * internally, a RegExp built at run time (`regex-doors.test.ts` holds that there are none), a
  * host function handed to a guest as a VALUE (those are the method table: `hostile-pace.test.ts`
  * calls every one on hostile text), a method of a value typed `any`, and code outside these
- * three directories. `startsWith` and `endsWith` are not listed: they read at most the length
+ * three directories and four files. `startsWith` and `endsWith` are not listed: they read at most the length
  * of their argument, once.
  */
 import { describe, it, expect, beforeAll } from 'bun:test'
@@ -75,17 +81,34 @@ import { join } from 'path'
 
 const ROOT = join(import.meta.dir, '..', '..')
 const SHIPPED_DIRS = ['src/vm', 'src/batteries', 'src/pattern']
-const FILES = SHIPPED_DIRS.flatMap((dir) =>
-  (readdirSync(join(ROOT, dir), { recursive: true }) as string[])
-    .filter(
-      (f) =>
-        f.endsWith('.ts') &&
-        !f.endsWith('.d.ts') &&
-        !/\.(test|probe|bench)\.ts$/.test(f) &&
-        !f.includes('ast-fixtures')
-    )
-    .map((f) => `${dir}/${f}`)
-)
+/**
+ * The regex engine and the door to it, where they have lived since 0.15: four NAMED files of
+ * `src/lang`, not the directory (the rest of it is the compiler, which reads source its author
+ * wrote). These four are handed a predicate's INPUT, which is hostile by this project's own
+ * guardrail (`redos-lint.test.ts`): `regex.ts` (the engine), `regex-folds.ts` (its table),
+ * `regex-string-methods.ts` (the methods over it) and `predicate-regex.ts` (the adapter a
+ * predicate's value comes in through). The engine's PATTERN is the predicate's own source.
+ */
+const ENGINE_FILES = [
+  'src/lang/regex.ts',
+  'src/lang/regex-folds.ts',
+  'src/lang/regex-string-methods.ts',
+  'src/lang/predicate-regex.ts',
+]
+const FILES = [
+  ...SHIPPED_DIRS.flatMap((dir) =>
+    (readdirSync(join(ROOT, dir), { recursive: true }) as string[])
+      .filter(
+        (f) =>
+          f.endsWith('.ts') &&
+          !f.endsWith('.d.ts') &&
+          !/\.(test|probe|bench)\.ts$/.test(f) &&
+          !f.includes('ast-fixtures')
+      )
+      .map((f) => `${dir}/${f}`)
+  ),
+  ...ENGINE_FILES,
+]
 
 /** The String methods whose cost depends on more than the length of what they are called on. */
 const SCANS = new Set([
@@ -142,6 +165,34 @@ const ALLOWED: Record<string, { n: number; why: string }> = {
   'src/vm/schema-check.ts › EMOJI_RANGES › split › EMOJI_RANGES_HEX': {
     n: 1,
     why: 'the generated table of pictographic code points (emoji-ranges.ts), a constant of ours, split once when the module loads',
+  },
+  // --- the regex engine, in src/lang since 0.15 (ENGINE_FILES). Its PATTERN is the
+  // predicate's own source; what it runs on, and a replacement template, can be the
+  // predicate's input
+  'src/lang/regex-string-methods.ts › close › indexOf › repl': {
+    n: 1,
+    why: "a replacement template (which can be a predicate's input) searched for one '>': a hit is skipped past and a miss ends the looking (noClose), so the template is scanned once in total; this was the scan that ran once per `$<` (0.14.7 review B1). regex-string-methods.test.ts counts and times it, with the mutant",
+  },
+  'src/lang/regex.ts › decodeFolds › split › text': {
+    n: 1,
+    why: 'the generated case-fold table (regex-folds.ts), a constant of ours',
+  },
+  'src/lang/regex.ts › ds › split › cls': {
+    n: 1,
+    why: 'one entry of that same generated table',
+  },
+  // (the key is the literal's SOURCE text, which writes its backslash twice)
+  "src/lang/regex.ts › U_IDENTITY_ESCAPES › split › '^$\\\\.*+?()[]{}|/'": {
+    n: 1,
+    why: 'a string literal of ours, split once at load',
+  },
+  'src/lang/regex.ts › flags › includes › flagText': {
+    n: 6,
+    why: "a pattern's flags (the pattern's, never the input's) searched for one letter: linear in the flags, which compileRegex has already matched against /^[gimsuy]*$/ and charged",
+  },
+  'src/lang/regex.ts › re › includes › flagText': {
+    n: 1,
+    why: "a pattern's flags searched for one letter: linear in the flags, which compileRegex has already matched against /^[gimsuy]*$/ and charged",
   },
   // --- the fetch destination checks: a guest's URL, searched for short literals
   'src/vm/runtime.ts › halves › split › h': {
@@ -235,6 +286,8 @@ const ALLOWED: Record<string, { n: number; why: string }> = {
   },
 }
 
+const BOUNDED_AHEAD =
+  "the regex PARSER looking at most a fixed number of characters ahead in a PATTERN (`ahead(st, i, n)`), anchored at its start. The pattern is the predicate's own source since 0.15 (a guest's before), never its input"
 const HOST_TEXT =
   "matched against the VM's or the host's own text, not a guest's string"
 const PREFIX =
@@ -242,6 +295,37 @@ const PREFIX =
 
 /** `file › enclosing › /source/flags` → how many, and why it is linear on what it is given. */
 const REGEXES: Record<string, { n: number; why: string }> = {
+  // --- the regex engine's own parser (src/lang since 0.15): each reads a PATTERN
+  'src/lang/regex.ts › m › /^\\{(\\d+)(,(\\d*))?\\}/': {
+    n: 1,
+    why: BOUNDED_AHEAD,
+  },
+  'src/lang/regex.ts › parseAtom › /^\\{\\d+(,\\d*)?\\}/': {
+    n: 1,
+    why: BOUNDED_AHEAD,
+  },
+  'src/lang/regex.ts › m › /^\\?<([A-Za-z_$][\\w$]*)>/': {
+    n: 1,
+    why: BOUNDED_AHEAD,
+  },
+  'src/lang/regex.ts › m › /^[0-9a-fA-F]{2}/': { n: 1, why: BOUNDED_AHEAD },
+  'src/lang/regex.ts › m › /^\\{([0-9a-fA-F]{1,6})\\}/': {
+    n: 1,
+    why: BOUNDED_AHEAD,
+  },
+  'src/lang/regex.ts › m › /^[0-9a-fA-F]{4}/': { n: 1, why: BOUNDED_AHEAD },
+  'src/lang/regex.ts › low › /^\\\\u([dD][c-fC-F][0-9a-fA-F]{2})/': {
+    n: 1,
+    why: BOUNDED_AHEAD,
+  },
+  'src/lang/regex.ts › charEscape › /[1-9]/': {
+    n: 1,
+    why: 'tested against ONE character',
+  },
+  'src/lang/regex.ts › compileRegex › /^[gimsuy]*$/': {
+    n: 1,
+    why: "a pattern's flags: one class, anchored at both ends, so one pass and one failure",
+  },
   'src/vm/string-methods.ts › NONSTARTER_RUN › /[\\p{M}\\uFF9E\\uFF9F]{31}/u': {
     n: 1,
     why: 'the mark-run check, on a string of at most UNICODE_TEXT_MAX characters: one class with a fixed count, so a character is read at most 31 times; charged per character before it runs',
@@ -376,6 +460,10 @@ const HOST_NAMES: Record<string, string> = {
   String:
     'a string comes back as it is; any other value is an implicit conversion, which implicit-conversions.test.ts lists site by site',
   Symbol: 'a description of ours, kept',
+  'new Set':
+    "the letters of a pattern's flags, already matched against a class",
+  'Object.seal':
+    "seals the regex adapter's own object, so that a predicate can add nothing to it; reads no text",
   fromJSON:
     "tosijs-pattern reading a pattern's JSON: it refuses what is over its own limits on size, depth and text, and the atom charges for every node of it before it is read (FUEL_PER_PATTERN_NODE)",
   'Symbol.for':
@@ -405,6 +493,8 @@ const HOST_NAMES: Record<string, string> = {
   'window.localStorage.setItem': BY_SITE,
 }
 
+const FEW_DIGITS =
+  'a few digits a bounded pattern has already matched, read as a number'
 const HOST_GRANT =
   'createBrowserCapabilities builds DOM and storage capabilities for a HOST that chooses to grant them; a guest reaches them only through that grant, and what a selector costs is in the page the host gave it'
 const MODEL_SERVER =
@@ -481,6 +571,24 @@ const HOST_SITES: Record<string, { n: number; why: string }> = {
     why: "an AST's version field that was refused, quoted into the error: linear in a value AST admission has measured",
   },
   // --- numbers
+  'src/lang/regex.ts › parseQuantifier › Number': {
+    n: 2,
+    why: "the digits of a `{m,n}` in a pattern (the predicate's own source): linear in them, and compileRegex charged for the pattern's length",
+  },
+  'src/lang/regex.ts › charEscape › parseInt': { n: 4, why: FEW_DIGITS },
+  'src/lang/regex.ts › unit › parseInt': { n: 1, why: FEW_DIGITS },
+  'src/lang/regex.ts › ds › parseInt': {
+    n: 1,
+    why: 'one entry of the generated case-fold table, a constant of ours',
+  },
+  'src/lang/regex-string-methods.ts › nn › Number': {
+    n: 1,
+    why: "two digit characters of a replacement template (which can be a predicate's input), read as a number: `$10`",
+  },
+  'src/lang/regex-string-methods.ts › parseReplacement › Number': {
+    n: 3,
+    why: "one or two digit characters of a replacement template (which can be a predicate's input), read as a number",
+  },
   'src/vm/schema-check.ts › EMOJI_RANGES › parseInt': {
     n: 1,
     why: 'one entry of the generated table of pictographic code points, a constant of ours, read once when the module loads',
@@ -895,6 +1003,25 @@ describe('no engine string scan takes a guest string without a bound', () => {
       true
     )
     expect(Object.keys(found).length).toBeGreaterThan(20)
+  })
+
+  it('all four lists read the regex engine where it lives now (apparatus)', () => {
+    for (const file of ENGINE_FILES) expect(FILES).toContain(file)
+    // one site of each list, by name: a scan, a regex literal, a host function, a host method
+    expect(
+      found['src/lang/regex-string-methods.ts › close › indexOf › repl']
+    ).toBe(1)
+    expect(
+      regexLiterals(FILES)['src/lang/regex.ts › compileRegex › /^[gimsuy]*$/']
+    ).toBe(1)
+    expect(
+      hostCalls(FILES).sites['src/lang/regex.ts › charEscape › parseInt']
+    ).toBe(4)
+    expect(
+      hostMethodCalls(FILES).sites['RegExp.exec'].some((at) =>
+        at.startsWith('src/lang/regex.ts:')
+      )
+    ).toBe(true)
   })
 
   it('it tells a string from an array (apparatus)', () => {
