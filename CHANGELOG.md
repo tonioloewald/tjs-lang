@@ -102,6 +102,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `repeat`, `padStart`, `padEnd` and `join`. (They are wrapped where they are called, and that
   one shape cannot be wrapped without changing what it does when a link in the middle is
   missing.) The names `__sr` and `__pay` are reserved.
+- **BREAKING: an array a predicate makes is written only by a literal index.** `a[i] = x` and
+  `a[i]++` with a computed index, `a.length = n`, and `Object.assign([], v)` no longer verify:
+  an array is as long as its highest index, so each let a number in the value decide how long
+  the array is. Build the array from what goes in it (`map`, `concat`, a spread), or use an
+  object when the keys come from the value (`const o = {}; o[key] = x`); the message says
+  so. `a[0] = x` and writes to an object by any key are unchanged.
 - **Also refused when a predicate is verified:** `String.raw` other than as a template tag, a
   third argument to `JSON.stringify`, and `Array.fromAsync`.
 - **What a predicate builds, it pays for.** `repeat`, `padStart`, `padEnd`, `join`, `replace`,
@@ -127,6 +133,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   verifies** (`x?.trim().split(',')`; write `x?.trim()?.split(',')`), and neither do
   `String.raw` as a function, a third argument to `JSON.stringify`, or `Array.fromAsync`. See
   Upgrading.
+- **A predicate may not write an array it made by a computed index, set its `length`, or
+  `Object.assign` onto it.** See Upgrading.
 - **AJS refuses a type annotation on a destructured parameter**, `({ a }: { a: 0 })` or
   `([a]: [0])`. It was accepted and its type dropped, so the agent's input schema said `any`
   for each member and a declared contract checked nothing. The native form, `({ a: 0 })`,
@@ -272,7 +280,10 @@ written to close the class. **Affected: every version before 0.14.7.**
 
   Now `normalize` and `localeCompare` are bounded by length and pay for the worst case before
   they run; a needle over 64 characters is found by tjs-lang's own linear search; and whatever
-  builds pays fuel for the size of its result before building it. Every method, global and
+  builds pays fuel for the size of its result before building it. An array a predicate makes
+  can no longer be given a length by a number in the value (`counts[x.bucket] = 1` with a
+  bucket of a billion held a predicate for 11.8 s on a 33-byte value): those writes are
+  refused when the predicate is verified. Every method, global and
   namespace function a predicate may call is classified in `predicate-builtins.test.ts` (what
   bounds its time and what it builds), and an unclassified one fails. See
   `docs/predicate-source-format.md`, "Built-ins with a bound".

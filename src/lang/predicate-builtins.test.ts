@@ -2017,3 +2017,126 @@ describe('what fuel does NOT bound, stated: time and memory go with fuel TIMES s
     expect(ms).toBeLessThan(2_000)
   })
 })
+
+/**
+ * An array a predicate makes is as long as what was put in it (0.14.7 second re-review, R3-M2).
+ *
+ * An array's length follows its highest index. `counts[x.bucket] = 1`, `a.length = v.n`,
+ * `a[v.i]++` and `Object.assign([], v)` make an array as long as a NUMBER IN THE VALUE says, and
+ * every built-in that then reads it walks that length: the 33-byte value
+ * `{"items":[{"bucket":1000000000}]}` held a predicate for 11.8 s at fuel 10, and printing such
+ * an array took 700 MB. Nothing a predicate pays for sees it, so the verifier refuses the three
+ * shapes and names what to write. A write by a LITERAL index, a write to an OBJECT by a
+ * computed key, and every way of building an array from what goes in it stay legal.
+ */
+describe('an array a predicate makes is as long as what was put in it', () => {
+  /** name -> [the source, something the message must name as the fix] */
+  const REFUSED: Record<string, [string, string]> = {
+    'a write at an index that comes from the value': [
+      `(v) => { const counts = []; v.items.forEach((x) => { counts[x.bucket] = 1 }); return counts.includes(2) }`,
+      'use an object when the keys come from the value',
+    ],
+    'a compound assignment at a computed index': [
+      `(v) => { const a = [0]; a[v.i] += 1; return a.includes(2) }`,
+      '[...a, x]',
+    ],
+    'an update at a computed index': [
+      `(v) => { const a = [0]; a[v.i]++; return a.includes(2) }`,
+      '[...a, x]',
+    ],
+    'the length, set from the value': [
+      `(v) => { const a = []; a.length = v.n; return a.includes(1) }`,
+      'concat',
+    ],
+    'the length, by a quoted key': [
+      `(v) => { const a = []; a['length'] = v.n; return a.includes(1) }`,
+      'concat',
+    ],
+    'Object.assign onto an array literal': [
+      `(v) => Object.assign([], v).includes(1)`,
+      '[...v.items]',
+    ],
+    // not a number at all: a key built at run time, used to hang a built-in on the array
+    'a write to an array by a key built at run time': [
+      `(v) => { const k = ["norm", "alize"].join(""); const o = [v]; o[k] = ""[k]; return o.normalize("NFC") === v }`,
+      'use an object when the keys come from the value',
+    ],
+  }
+  /** name -> [the source, a value, what it answers] */
+  const ACCEPTED: Record<string, [string, unknown, boolean]> = {
+    'an object keyed by the value (the rewrite the message names)': [
+      `(v) => { const o = {}; v.items.forEach((x) => { o[x.bucket] = 1 }); return Object.keys(o).length < 10 }`,
+      { items: [{ bucket: 1000000000 }] },
+      true,
+    ],
+    'an array built with map': [
+      `(v) => v.items.map((x) => x.bucket).length < 10`,
+      { items: [{ bucket: 1000000000 }] },
+      true,
+    ],
+    'an array built with concat': [
+      `(v) => v.items.reduce((a, x) => a.concat([x.bucket]), []).length < 10`,
+      { items: [{ bucket: 1000000000 }] },
+      true,
+    ],
+    'a spread literal': [
+      `(v) => [...v.items, 1].length === 2`,
+      { items: [0] },
+      true,
+    ],
+    'a write at a literal index': [
+      `(v) => { const a = [0, 0]; a[0] = v.n; a[1] = 2; return a[0] > a[1] }`,
+      { n: 5 },
+      true,
+    ],
+    'Object.assign onto an object literal': [
+      `(v) => Object.assign({}, v).n > 0`,
+      { n: 1 },
+      true,
+    ],
+    'a delete at a computed index (it cannot lengthen anything)': [
+      `(v) => { const a = [1, 2]; delete a[v.i]; return a.length === 2 }`,
+      { i: 0 },
+      true,
+    ],
+    'a named property on an array': [
+      `(v) => { const a = []; a.note = v.n; return a.length === 0 }`,
+      { n: 1 },
+      true,
+    ],
+  }
+
+  for (const [name, [source, fix]] of Object.entries(REFUSED))
+    it(`refused: ${name}`, () => {
+      const r = verifyPredicate(source)
+      expect(r.safe).toBe(false)
+      const message = String(r.diagnostics[0]?.message ?? r.diagnostics[0])
+      expect([name, message.includes(fix)]).toEqual([name, true])
+      expect(() => compilePredicateEntry(source)).toThrow('Not predicate-safe')
+    })
+
+  for (const [name, [source, value, answer]] of Object.entries(ACCEPTED))
+    it(`accepted: ${name}`, () => {
+      expect([name, verifyPredicate(source).diagnostics]).toEqual([name, []])
+      const t = performance.now()
+      // fuel 10: the budget the review used, which the refused shapes ran past for seconds
+      expect(compilePredicateEntry(source, { fuel: 100 })(value)).toBe(answer)
+      expect(performance.now() - t).toBeLessThan(500)
+    })
+
+  it('every spelling a message names is one that verifies', () => {
+    // the fixes named above, each as a predicate of its own
+    for (const source of [
+      `(v) => { const a = [1]; return [...a, v.x].length === 2 }`,
+      `(v) => [1].concat([v.x]).length === 2`,
+      `(v) => v.items.map((x) => x).length >= 0`,
+      `(v) => [...v.items].length >= 0`,
+      `(v) => Object.assign({}, v) !== null`,
+      `(v) => { const o = {}; o[v.key] = 1; return Object.keys(o).length === 1 }`,
+    ])
+      expect([source, verifyPredicate(source).diagnostics]).toEqual([
+        source,
+        [],
+      ])
+  })
+})

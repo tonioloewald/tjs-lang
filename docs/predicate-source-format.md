@@ -124,6 +124,7 @@ These are refused, with a diagnostic naming the line and column:
 | `import()`, `with`, `debugger` | `import()` loads a module and runs it; `with` makes every name dynamic, so nothing inside can be checked | |
 | assigning to, `++`/`--` on, or `delete` of anything not declared inside the predicate (a global, a module binding, a property of either, or a property of a call's result), including through destructuring (`[count] = [1]`) | a side effect | a local copy |
 | writing a property of anything but an object or array literal the predicate created: its argument (`v.seen = true`), a local holding an outside object (`const p = Object.getPrototypeOf({}); p.x = 1`), a local that was rebound, or a property of a property (`o.t.x = 1`) | it changes the caller's value, a constant, or a host object | `const o = { ...v }; o.seen = true` |
+| writing an ARRAY the predicate created by a computed index (`a[i] = x`, `a[i]++`), setting its `length`, or `Object.assign` onto an array literal | an array is as long as its highest index, so a number in the value decides how long it is, and every built-in that reads it walks that length (a 33-byte value held a predicate for 11.8 s) | build the array from what goes in it: `map`, `concat`, a spread (`[...a, x]`); or use an object when the keys come from the value (`const o = {}; o[key] = x`). A write at a literal index (`a[0] = x`) is fine |
 | a name the source does not declare that is not a pure built-in (`Bun`, `Reflect`, `Deno`, `RegExp`, a host's own globals) | it reaches whatever the host put there | declare it in the source (`const LIMIT = 5`) |
 | `Math.random`, or an `Object` static that changes its argument, used as a value (`[0].map(Math.random)`, `[T].map(Object.freeze)`, `const { assign } = Object`), and a namespace member chosen at run time (`Object[k]`) | the method it is passed to calls it all the same | call it directly, where the call rules apply |
 | a `thisArg` (`[1].map(f, x)`, `Array.from(xs, f, x)`) | a predicate has no `this`, and a builtin passed as the callback can read it: `[1].map(Array.of, C)` constructs `new C(1)` | |
@@ -149,8 +150,8 @@ These are refused, with a diagnostic naming the line and column:
   comes from a `.tjs` file.
 - A static method of `Math`, `JSON`, `Object`, `Array`, `String` or `Number`, except
   `Math.random`, `Array.fromAsync`, `String.raw` other than as a tag, a third argument to
-  `JSON.stringify`, and the ones that change an argument: `Object.assign` (allowed onto an object or
-  array literal, as in `Object.assign({}, v)`), `Object.defineProperty`,
+  `JSON.stringify`, and the ones that change an argument: `Object.assign` (allowed onto an object
+  literal, as in `Object.assign({}, v)`), `Object.defineProperty`,
   `Object.defineProperties`, `Object.setPrototypeOf`, `Object.freeze`, `Object.seal` and
   `Object.preventExtensions`.
 - A method called by one of these names, whatever the receiver. Strings: `startsWith`,
@@ -373,8 +374,10 @@ every run).
   to grow what it holds. Do not write one over a count that comes from the value.
 - A value is taken to be a tree, as JSON is. A value in which one object is reachable by
   many paths is walked once for each path by `flat`, `join`, `toString` and
-  `JSON.stringify`, and an array whose `length` is larger than what it holds (a sparse array,
-  which JSON cannot write) is walked to its length.
+  `JSON.stringify`, and an array whose `length` is larger than what it holds (a sparse array)
+  is walked to its length. JSON cannot write one, and a predicate cannot make one from a
+  number in the value: `Array(n)` pays for its length, and a write by a computed index, a
+  write to `length` and `Object.assign` onto an array are refused when it is verified.
 ## Fuel
 
 Each top-level call gets a fresh budget, 1,000,000 by default (the `fuel` option on every
@@ -622,7 +625,7 @@ requirement, and carrying predicates as a serialized AST rather than source. See
   optional link that does not guard it, `a?.b.split(',')` (write `a?.b?.split(',')`);
   `String.raw` other than as a tag; a third argument to `JSON.stringify`; and
   `Array.fromAsync`. The names `__sr` and `__pay` are reserved. `emitVerifiedPredicate` takes
-  `constantArrays`.
+  `constantArrays`. An array the predicate made may no longer be written by a computed index, have its `length` set, or be the target of `Object.assign` (BREAKING): its length would come from a number in the value.
 - **0.14.2**: `predicateKey` and `canonicalizePredicate(…).key` are the SHA-256 of the canonical
   text (64 hex digits). Before, they were a 32-bit FNV-1a, which an offline search could
   collide. A store that saved keys must recompute them.

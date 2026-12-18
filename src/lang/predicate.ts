@@ -898,6 +898,8 @@ function verifyWith(
   // `const p = Object.getPrototypeOf({}); p.x = v` wrote the host's prototype.
   const rebound = new Set<string>()
   const literalBound = new Set<string>()
+  /** The names among them bound to an ARRAY literal (see `ARRAY_GROWTH` below). */
+  const arrayLiteralBound = new Set<string>()
   walk.simple(ast, {
     AssignmentExpression: (n: any) => collectPattern(n.left, rebound),
     UpdateExpression: (n: any) => collectPattern(n.argument, rebound),
@@ -909,6 +911,8 @@ function verifyWith(
           (n.init?.type === 'Literal' && !!n.init.regex)) // a regex literal is a new object too
       )
         literalBound.add(n.id.name)
+      if (n.id.type === 'Identifier' && n.init?.type === 'ArrayExpression')
+        arrayLiteralBound.add(n.id.name)
     },
   })
   const holdsFresh = (name: string) =>
@@ -1065,17 +1069,20 @@ function verifyWith(
             flag(JSON_INDENT_REFUSAL, args[2] ?? callee)
           else if (
             MUTATING_STATICS.has(name) &&
-            !(
-              name === 'Object.assign' &&
-              (args[0]?.type === 'ObjectExpression' ||
-                args[0]?.type === 'ArrayExpression')
-            )
+            !(name === 'Object.assign' && args[0]?.type === 'ObjectExpression')
           )
             flag(
-              `'${name}' mutates its argument — a side effect, and a predicate must be pure` +
-                (name === 'Object.assign'
-                  ? ' (`Object.assign({}, …)` onto a literal is fine)'
-                  : ''),
+              name === 'Object.assign' && args[0]?.type === 'ArrayExpression'
+                ? // onto an array it copies a `length` key too, so the value decides how long
+                  // the array is (0.14.7 second re-review, R3-M2)
+                  "'Object.assign' onto an array literal copies whatever keys its source has, " +
+                    'a `length` among them, so the value decides how long the array is — ' +
+                    'spread the items (`[...v.items]`) or assign onto an object ' +
+                    '(`Object.assign({}, v)`)'
+                : `'${name}' mutates its argument — a side effect, and a predicate must be pure` +
+                    (name === 'Object.assign'
+                      ? ' (`Object.assign({}, …)` onto an object literal is fine)'
+                      : ''),
               callee
             )
           // else pure namespace method — OK
@@ -1278,7 +1285,41 @@ function verifyWith(
           )
           return
         }
-        if (holdsFresh(root.name)) return
+        if (holdsFresh(root.name)) {
+          // An ARRAY's length follows its highest index: `a[1e9] = 1`, `a.length = n` and
+          // `a[i]++` make it as long as a number says, and every built-in that then reads it
+          // (`includes`, `join`, `String(a)`) walks that length. When the number comes from the
+          // value being checked, a 33-byte value held a predicate for 11.8 s at fuel 10 (0.14.7
+          // second re-review, R3-M2). So the length of an array a predicate makes comes from
+          // what was put in it (a literal, a spread, `concat`, `map`), or from an index written
+          // as a literal; never from a computed one. (`push` is not a predicate method.)
+          if (arrayLiteralBound.has(root.name) && verb !== 'deleting') {
+            const prop = target.property
+            const names = (name: string) =>
+              target.computed
+                ? prop.type === 'Literal' && prop.value === name
+                : prop.type === 'Identifier' && prop.name === name
+            if (names('length'))
+              flag(
+                `${verb} the length of '${root.name}' makes the array as long as a number says, ` +
+                  'and every built-in that reads it walks that length — build the array from ' +
+                  `what goes in it: a literal, a spread (\`[...${root.name}, x]\`), \`concat\` or \`map\``,
+                target
+              )
+            else if (
+              target.computed &&
+              !(prop.type === 'Literal' && typeof prop.value === 'number')
+            )
+              flag(
+                `${verb} '${root.name}' at a computed index makes the array as long as the ` +
+                  'index says (an index of a billion is a billion slots to whatever reads the ' +
+                  `array) — build it with \`map\`, \`concat\` or a spread (\`[...${root.name}, x]\`), ` +
+                  'or use an object when the keys come from the value (`const o = {}; o[key] = x`)',
+                target
+              )
+          }
+          return
+        }
         flag(
           `'${root.name}' does not hold an object this predicate created — ${verb} its property ` +
             'changes whatever it holds (the argument, a constant, a host object); build a literal ' +

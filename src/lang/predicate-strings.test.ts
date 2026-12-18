@@ -2398,9 +2398,19 @@ describe('no receiver reaches a built-in unbounded', () => {
       hostile,
       REFUSED,
     ],
+    // (An ARRAY written by a key built at run time no longer verifies at all, since 0.14.7:
+    // `predicate-builtins.test.ts`, "an array a predicate makes is as long as what was put in
+    // it". The two halves of that row are kept: an array carrying the built-in under its own
+    // name, and an object given it by a key built at run time.)
     [
-      'a built-in put on an array, by a key built at run time',
-      '(v) => { const k = ["norm", "alize"].join(""); const o = [v]; o[k] = ""[k]; return o.normalize("NFC") === v }',
+      'a built-in put on an array, under its own name',
+      '(v) => { const o = [v]; o.normalize = "".normalize; return o.normalize("NFC") === v }',
+      hostile,
+      REFUSED,
+    ],
+    [
+      'a built-in put on an object, by a key built at run time',
+      '(v) => { const k = ["norm", "alize"].join(""); const o = { toString: () => v }; o[k] = ""[k]; return o.normalize("NFC") === v }',
       hostile,
       REFUSED,
     ],
@@ -2479,8 +2489,14 @@ describe('no receiver reaches a built-in unbounded', () => {
       SEARCH_SIZES[0],
     ],
     [
-      'split put on an array, by a key built at run time',
-      '(v) => { const k = ["sp", "lit"].join(""); const o = [v.hay]; o[k] = ""[k]; return o.split(v.needle).length }',
+      'split put on an array, under its own name',
+      '(v) => { const o = [v.hay]; o.split = "".split; return o.split(v.needle).length }',
+      { hay: 'a'.repeat(SEARCH_SIZES[0]), needle: midMiss(5_000) },
+      1,
+    ],
+    [
+      'split put on an object, by a key built at run time',
+      '(v) => { const k = ["sp", "lit"].join(""); const o = { toString: () => v.hay }; o[k] = ""[k]; return o.split(v.needle).length }',
       { hay: 'a'.repeat(SEARCH_SIZES[0]), needle: midMiss(5_000) },
       1,
     ],
