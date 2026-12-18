@@ -305,8 +305,13 @@ const report = (label: string, st: Stage, total: number) => {
  * Raised to 169 on 2026-12-18: `src/lang/builders.ts` and `src/pattern/index.ts` (0.15) and
  * `src/lang/predicate-strings.ts` (0.14.7, merged) joined the corpus, and every file of it
  * (169) graduates.
+ *
+ * Raised to 170 on 2026-12-18: regex left the VM, and its engine's files moved from `src/vm`
+ * to `src/lang` with one more beside them (`regex-string-methods.ts`, the regex half of the
+ * VM's string methods); every file of the corpus (170) graduates. Raised by hand: one file is
+ * under the ratchet's slack.
  */
-const GRADUATION_FLOOR = 169
+const GRADUATION_FLOOR = 170
 
 /** Improve by this much and the test asks for the floor to be raised. */
 const RATCHET_SLACK = 2
