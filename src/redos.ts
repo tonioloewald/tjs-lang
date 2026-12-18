@@ -1,13 +1,15 @@
 /**
- * ReDoS risk detection — a single, dependency-free star-height analyzer shared
- * by the predicate verifier (`src/lang/predicate.ts`) and the VM's `regexMatch`
- * atom (`src/vm/runtime.ts`). Both need to reject the same catastrophic
- * exponential-backtracking regex shapes; keeping ONE rigorous implementation
- * (rather than a second hand-rolled heuristic in the VM) means a shape the repo
- * knows how to catch can't be admitted in one place and rejected in the other.
+ * ReDoS risk detection — a single, dependency-free star-height analyzer.
  *
- * Zero imports on purpose: it must be safe to bundle into the lean standalone
- * `tjs-lang/vm` bundle.
+ * It was written to be shared by the predicate verifier (`src/lang/predicate.ts`) and the
+ * VM's `regexMatch` atom, so that a catastrophic exponential-backtracking shape could not be
+ * admitted in one place and rejected in the other. Neither uses it now: since 0.14.0 a
+ * predicate's regexes run on the linear engine (`src/lang/regex.ts`), which needs no screen
+ * (shape recognition is never complete: `/a*a*c/` passed this one), and since 0.15 the VM has
+ * no regex at all. What it guards is OUR OWN regexes, the ones this repo's source runs on the
+ * host's engine (`self-redos.test.ts`).
+ *
+ * Zero imports on purpose.
  */
 
 /**

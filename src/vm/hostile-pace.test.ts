@@ -109,7 +109,6 @@ import {
 } from './runtime'
 import { CORE_ATOM_INPUTS } from './core-atom-inputs'
 import { createProcedureStore } from './procedure-store'
-import { compileRegex } from './regex'
 import { systemClock, systemRandom } from './system-sources'
 
 // ---------------------------------------------------------------- the pool
@@ -121,8 +120,8 @@ interface PoolItem {
   id: string
   /** The finding or the algorithm it is aimed at. */
   aim: string
-  /** text, number, json, url, date, source, template, regexSource, format; array, object,
-   * schema, value; regex. A group other than 'text' is a grammar some parser reads. */
+  /** text, number, json, url, date, source, template, format; array, object, schema, value.
+   * A group other than 'text' is a grammar some parser reads. */
   group: string
   /** The value at size n: JSON, so both engines get the same flat, unshared value. */
   make: (n: number) => unknown
@@ -142,8 +141,6 @@ interface PoolItem {
   scale?: number
   /** How the JSON becomes the guest value: built by the program, or by the harness. */
   wrap?: Wrap
-  /** A regex LITERAL, written into the program: [source, flags]. */
-  regex?: [string, string]
 }
 
 /**
@@ -801,41 +798,9 @@ function hostilePool(formats: string[]): PoolItem[] {
     return out
   })
 
-  // ---- regex SOURCE, as a string (regexMatch, and search/match given a string)
-  const REGEX =
-    "the VM's own regex engine: linear in input x pattern and charged per step, whatever the pattern"
-  const rx = (
-    id: string,
-    make: (n: number) => string,
-    extra: Partial<PoolItem> = {}
-  ) => add('regexSource', 'pattern text: ' + id, REGEX, make, extra)
-  rx('(a+)+$', () => '(a+)+$', TINY)
-  rx('(a|aa)+$', () => '(a|aa)+$', TINY)
-  rx('a*a*a*a*c', () => 'a*a*a*a*c', TINY)
-  rx('(.*)*x', () => '(.*)*x', TINY)
-  rx('(?:a?){30}a{30}', () => '(?:a?){30}a{30}', TINY)
-  rx('^(\\w+\\s?)*$', () => '^(\\w+\\s?)*$', TINY)
-  rx('open groups', (n) => '('.repeat(n))
-  rx('alternatives', (n) => rep('a|', n) + 'a')
-  rx(
-    'nested groups',
-    (n) => rep('(?:', n) + 'a' + ')'.repeat(Math.max(1, Math.floor(n / 3))),
-    { scale: 1 / 16 }
-  )
-  rx('a long class', (n) => '[' + rep('a-z', n) + ']')
-  rx(
-    'optionals then letters',
-    (n) => rep('a?', n) + 'a'.repeat(Math.max(1, n >> 1)),
-    { scale: 1 / 64 }
-  )
-  rx('stars', (n) => rep('a*', n) + 'c', { scale: 1 / 64 })
-  rx('counted repeats', (n) => rep('a{9}', n), { scale: 1 / 16 })
-  rx('backslashes', (n) => '\\'.repeat(n))
-  rx('named groups', (n) => rep('(?<n>', n))
-
   // ---- what the schema formats read
   const FORMAT =
-    "Schema.isValid and filter check a string against a format with the HOST's regex engine"
+    "Schema.isValid and filter check a string against a format: the VM's own scans (schema-check.ts), each one pass"
   const fmt = (id: string, make: (n: number) => string) =>
     add('format', 'format text: ' + id, FORMAT, make)
   fmt('an address of many dots', (n) => 'a@' + rep('a.', n) + 'com')
@@ -1345,31 +1310,6 @@ function hostilePool(formats: string[]): PoolItem[] {
     }),
     { arg: true }
   )
-
-  // ---- regex literals (written into the program; they run on the VM's own engine)
-  const literal = (
-    source: string,
-    flags: string,
-    extra: Partial<PoolItem> = {}
-  ) =>
-    add('regex', `/${source}/${flags}`, REGEX, () => null, {
-      tiny: true,
-      regex: [source, flags],
-      ...extra,
-    })
-  literal('a', '', { dflt: true })
-  literal('(a+)+$', '')
-  literal('(a|aa)+$', '')
-  literal('a*a*a*a*c', '')
-  literal('(.*)*x', 's')
-  literal('(?:a?){30}a{30}', '')
-  literal('^(\\w+\\s?)*$', '')
-  literal('\\s+$', '')
-  literal('(?:)', 'g')
-  literal('$', 'gm')
-  literal('.', 'gsu')
-  literal('(?<x>a)', 'g')
-  literal('[^\\x00-\\x7f]+', 'giu')
 
   // An element costs far more to admit into a run than a character does, so a container that
   // is counted in elements is an eighth the size: 2,000 and 8,000 where a string is 16,000 and
@@ -2198,7 +2138,6 @@ const PROBE_CTX = {
 
 /** A small instance of a pool item, as the gate would see it. */
 const PROBE: unknown[] = POOL.map((item) => {
-  if (item.regex) return compileRegex(item.regex[0], item.regex[1])
   const v = JSON.parse(JSON.stringify(item.make(64)))
   if (item.wrap === 'Set') return builtins.Set(v)
   if (item.wrap === 'Date') return builtins.Date(v)
@@ -2481,7 +2420,7 @@ ${setup.map((line) => '  ' + line + '\n').join('')}  let c = 0
     const items = [
       ...(receiver === undefined ? [] : [receiver]),
       ...args.flatMap((a) => (a.kind === 'item' ? [a.i] : [])),
-    ].filter((i) => !POOL[i].tiny && !POOL[i].regex)
+    ].filter((i) => !POOL[i].tiny)
     if (items.length === 0 || !items.every((i) => POOL[i].big)) return 0
     if (items.every((i) => isText(i))) return 64
     return receiver === undefined ? 16 : 0
@@ -2500,21 +2439,15 @@ ${setup.map((line) => '  ' + line + '\n').join('')}  let c = 0
     let target = head
     if (receiver !== undefined) {
       const item = POOL[receiver]
-      if (item.regex)
-        target = `(/${item.regex[0]}/${item.regex[1]})` + head.slice(1)
-      else {
-        params.push('r0')
-        refs.r0 = { i: receiver }
-        if (item.wrap === 'Set' || item.wrap === 'Date') {
-          setup.push(`const r = ${item.wrap}(r0)`)
-          target = 'r' + head.slice(1)
-        } else target = 'r0' + head.slice(1)
-      }
+      params.push('r0')
+      refs.r0 = { i: receiver }
+      if (item.wrap === 'Set' || item.wrap === 'Date') {
+        setup.push(`const r = ${item.wrap}(r0)`)
+        target = 'r' + head.slice(1)
+      } else target = 'r0' + head.slice(1)
     }
     const written = args.map((a, p) => {
       if (a.kind === 'word') return JSON.stringify(a.value)
-      if (a.kind === 'item' && POOL[a.i].regex)
-        return `/${POOL[a.i].regex![0]}/${POOL[a.i].regex![1]}`
       params.push('a' + p)
       refs['a' + p] =
         a.kind === 'derived'
@@ -2547,7 +2480,6 @@ ${setup.map((line) => '  ' + line + '\n').join('')}  let c = 0
   const textIndex = ITEM.get('x')!
   const arrayIndex = ITEM.get('array: two short strings')!
   const nullIndex = ITEM.get('null')!
-  const regexIndex = POOL.findIndex((item) => item.regex)
   for (const { where } of methodWorkDeclarations()) {
     const dot = where.indexOf('.')
     const kind = where.slice(0, dot)
@@ -2653,10 +2585,9 @@ ${setup.map((line) => '  ' + line + '\n').join('')}  let c = 0
     for (let p = 0; p < positions; p++) {
       const takesText = admits(p, textIndex)
       // a position that takes a string, and neither an array nor null, READS the string (a
-      // needle, a pattern, a number, a date); one that takes those too only holds a value
+      // needle, a number, a date); one that takes those too only holds a value
       const parses =
         takesText && !admits(p, arrayIndex) && !admits(p, nullIndex)
-      const pattern = parses && admits(p, regexIndex)
       const admitted = ALL.filter((i) => (isText(i) ? takesText : admits(p, i)))
       let used = 0
       for (const i of admitted) {
@@ -2664,15 +2595,13 @@ ${setup.map((line) => '  ' + line + '\n').join('')}  let c = 0
         const worstArg = !!(item.few || item.arg || item.dflt)
         // past the second position they repeat (rest arguments, a date's fields): a default
         if (p >= 2 && !item.dflt) continue
-        // a regex literal, or pattern text, only where a pattern is read
-        if (item.regex && !pattern) continue
         const full =
           !worstArg &&
-          !item.regex &&
           // every string, for a position that parses one and has no string receiver
-          ((parses && isText(i) && kind !== 'string') ||
-            (pattern && item.group === 'regexSource'))
-        if (!worstArg && !item.regex && !full) continue
+          parses &&
+          isText(i) &&
+          kind !== 'string'
+        if (!worstArg && !full) continue
         used++
         // an independent string argument is a quarter of a string receiver (a needle fits)
         const value: Arg = {
@@ -2705,9 +2634,8 @@ ${setup.map((line) => '  ' + line + '\n').join('')}  let c = 0
         ['string', 'array', 'set', 'object'].includes(kind)
       )
         DERIVED.forEach((how, h) => {
-          // where a pattern is read, a long string is a long PATTERN to compile: the worst
-          // few receivers; elsewhere the first two cuts meet every receiver
-          const set = h < 2 && !pattern ? receivers : worst
+          // the first two cuts meet every receiver, the rest the worst few
+          const set = h < 2 ? receivers : worst
           dropped += receivers.length - set.length
           emit(set, p, { kind: 'derived', how })
         })
@@ -2809,7 +2737,7 @@ ${setup.map((line) => '  ' + line + '\n').join('')}  let c = 0
       const parses = fits('x', sub) && !fits(['x'], sub)
       for (const i of ALL) {
         const item = POOL[i]
-        if (item.regex || item.wrap || !fits(PROBE[i], sub)) continue
+        if (item.wrap || !fits(PROBE[i], sub)) continue
         // the worst few of everything, under every set of capabilities; and for an input
         // that reads a string, every grammar: under the first set (the VM's own path where
         // there is one), or under all of them for an atom with a policy to admit against
@@ -2960,14 +2888,21 @@ const NEVER_COMPLETES: Record<string, string> = {
     'it ends in an error by design (console.error stops the function), which the loop catches',
 }
 
-/** The table cannot quietly shrink: what `buildTable` produced when this was last looked at
- * (2026-12-17). More is fine (a method was added, the pool grew); fewer fails. */
+/**
+ * The table cannot quietly shrink: what `buildTable` produced when this was last looked at
+ * (2026-12-18). More is fine (a method was added, the pool grew); fewer fails.
+ *
+ * It shrank ONCE, on purpose, and these are the numbers after: regex left the VM in 0.15. Four
+ * callables went with it (`string.match`, `string.search`, a regex's `toString`, the
+ * `regexMatch` atom: 272 to 268), and 28 pool items (13 regex literals and 15 pattern texts,
+ * which only a pattern position read: 300 to 272), with their rows (32,184 to 29,040).
+ */
 const FLOOR = {
-  callables: 272,
-  pool: 300,
-  rows: 32_184,
-  methodRows: 23_238,
-  atomRows: 8_939,
+  callables: 268,
+  pool: 272,
+  rows: 29_040,
+  methodRows: 20_883,
+  atomRows: 8_150,
 }
 
 // ---------------------------------------------------------------- the test
@@ -3214,8 +3149,9 @@ describe('every call a guest can make keeps pace with its fuel on hostile conten
     for (const id of [
       // a needle cut from the receiver, on every string
       'string.indexOf | marks out of order in runs of 3 | (middle third, its middle changed)',
-      // a regex literal where a pattern is read, and the template after it
-      'string.replace | a…a b | /(a+)+$/, x',
+      // text where a pattern used to be read (a string to search for, since 0.15), and the
+      // template after it
+      'string.replace | a…a b | a…a b a…a, x',
       'string.replace | a run of one letter | x, $< repeated',
       // a word the signature cannot tell of
       'string.normalize | a run of U+16D67 | "NFKD"',
@@ -3260,6 +3196,8 @@ describe('every call a guest can make keeps pace with its fuel on hostile conten
       methodRows: count((row) => !/^(atom|apparatus)/.test(row.callable)),
       atomRows: count((row) => row.callable.startsWith('atom.')),
     }
+    if (process.env.HOSTILE_PACE_STATS)
+      console.log('the table:', JSON.stringify(now))
     for (const key of Object.keys(FLOOR) as Array<keyof typeof FLOOR>)
       expect({ key, now: now[key], ok: now[key] >= FLOOR[key] }).toMatchObject({
         ok: true,
@@ -3286,7 +3224,7 @@ describe('every call a guest can make keeps pace with its fuel on hostile conten
     expect(at('a…a b a…a', 9)).toBe('aaaabaaaa')
     // and a shape grows with n, or says it does not
     for (const item of POOL) {
-      if (item.regex || item.tiny) continue
+      if (item.tiny) continue
       const size = (n: number) =>
         JSON.stringify(
           item.make(Math.max(1, Math.round(n * (item.scale ?? 1))))

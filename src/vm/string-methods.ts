@@ -1,168 +1,61 @@
 /**
- * `replace`, `replaceAll`, `match`, `search` and `split` — implemented by the VM over its own
- * regex engine (`regex.ts`), instead of handed to the host's.
+ * The VM's own string methods: the searches (`indexOf`, `includes`, `lastIndexOf`), `replace`,
+ * `replaceAll` and `split` with a STRING argument, and `normalize` and `localeCompare`.
  *
- * Two reasons. The host's versions run the host's backtracking engine (and compile a string
- * pattern into one), which no budget can interrupt. And their OUTPUT could only be bounded in
- * advance, from a model of what they would produce — the rc.2 reviews found that model wrong
- * three ways (one `$'` per match where there were fifty; O(n²) for `$1`; capture groups).
- * Here the output is computed by the VM, so it is charged EXACTLY: each method knows the length
- * of what it is about to build before it builds it. Semantics follow the specification
- * (GetSubstitution, AdvanceStringIndex, the RegExp split algorithm), and are held to the native
- * methods by `string-methods.test.ts`.
+ * Each is here because the host's version does not cost in proportion to what it is given, or
+ * builds a result no bound could state in advance. A search is the engine's for a short needle
+ * and the VM's own (Knuth-Morris-Pratt) past that. A replacement is computed by the VM, so it
+ * is charged EXACTLY: each method knows the length of what it is about to build before it
+ * builds it (a model of what the host would build was wrong three ways in the rc.2 reviews:
+ * one `$'` per match where there were fifty, and more). The Unicode pair is bounded by length.
  *
- * The caller supplies the meters: `alloc(bytes)` before an allocation, `steps(n)` for regex work.
- * Both throw to refuse. This module imports nothing from the VM.
+ * There is no pattern here. Regular expressions left the VM in 0.15: a search argument is
+ * text, searched for literally, and `match`, `matchAll` and `search` (which JavaScript defines
+ * as compiling their argument) are not guest methods. The linear regex engine and the methods
+ * over it live in `src/lang` (`regex.ts`, `regex-string-methods.ts`), for `compilePredicate`.
+ *
+ * The caller supplies the meters: `alloc(bytes)` before an allocation, `steps(n)` for work.
+ * Both throw to refuse. This module imports nothing.
  */
-import {
-  GROUP_NAME_MAX,
-  compileCharge,
-  compileRegex,
-  matchCharge,
-  execRegex,
-  isGuestRegex,
-  regexScratch,
-  threadBytes,
-  type GuestRegex,
-  type RegexMatch,
-} from './regex'
 
 export interface Meters {
   alloc(bytes: number): void
   steps(n: number): void
-  /**
-   * Called once for each call into the regex engine, for what a call costs beyond the work
-   * the engine counts (`REGEX_STEPS_PER_CALL`). The VM's meters charge it; a caller that
-   * leaves it out pays for the engine's counted work only.
-   */
-  call?(): void
 }
 
-/** A string pattern, or a regex. A STRING passed to match/search is compiled as a pattern, as
- * JavaScript does (`'a.c'.search('.')` is 0); to replace/replaceAll/split it is literal. */
-export type Pattern = string | GuestRegex
-
-/** A regex prepared for ONE operation: its compile work charged, its worst-case thread memory
- * (including the visited-state table) charged once, and one scratch table shared by every match
- * the operation runs — so a split that matches at each position does not rebuild it each time,
- * and nothing outlives the operation (rc.2 eighth re-review B1, ninth re-review B1). */
-export interface Prepared {
-  re: GuestRegex
-  exec(s: string, from: number, sticky?: boolean): RegexMatch | null
-}
-
-export function prepare(p: Pattern, m: Meters): Prepared {
-  // a string pattern is compiled here: its program charged as it is built, like a literal's
-  const re = isGuestRegex(p)
-    ? p
-    : compileRegex(String(p), '', compileCharge(m.steps), m.alloc)
-  m.alloc(threadBytes(re))
-  const scratch = regexScratch(re)
-  // the engine's work, at what a unit of it costs (REGEX_MATCH_STEPS_PER_WORK)
-  const matching = matchCharge(m.steps)
-  return {
-    re,
-    exec: (s, from, sticky) => {
-      m.call?.()
-      return execRegex(re, s, from, matching, sticky, scratch)
-    },
-  }
-}
-
-/** AdvanceStringIndex: past an empty match by one code unit, or one code point with `u`. */
-export function advance(s: string, i: number, unicode: boolean): number {
-  if (!unicode || i + 1 >= s.length) return i + 1
-  const c = s.charCodeAt(i)
-  const d = s.charCodeAt(i + 1)
-  return c >= 0xd800 && c <= 0xdbff && d >= 0xdc00 && d <= 0xdfff
-    ? i + 2
-    : i + 1
-}
-
-/** Every match from 0, as `matchAll`/global methods find them; one match for a non-global regex.
- * The ONE copy of this loop: the predicate adapter reuses it (a second copy advanced one code
- * unit past an empty `u` match and looped — rc.2 ninth re-review M1). */
-export function allMatches(
-  p: Prepared,
-  s: string,
-  m: Meters,
-  all = p.re.global,
-  start = 0
-): RegexMatch[] {
-  const out: RegexMatch[] = []
-  let from = start
-  while (from <= s.length) {
-    const hit = p.exec(s, from)
-    if (!hit) break
-    m.alloc(64 + hit.captures.length * 24) // the match record, a slot per group
-    out.push(hit)
-    if (!all) break
-    // past an empty match by one character, so the scan always advances
-    from = hit.end === hit.index ? advance(s, hit.end, p.re.unicode) : hit.end
-  }
-  return out
-}
-
-/** JavaScript's match array for one hit — `index`, `input` and `groups` — charged first. */
-export function matchArray(hit: RegexMatch, s: string, m: Meters): any {
-  m.alloc(
-    hit.captures.reduce((n, c) => n + (c ? (c[1] - c[0]) * 2 : 0) + 16, 0) +
-      hit.names.size * 48 +
-      128
-  )
-  const text = (c: [number, number] | undefined) =>
-    c ? s.slice(c[0], c[1]) : undefined
-  const out: any = hit.captures.map(text)
-  out.index = hit.index
-  out.input = s
-  out.groups = hit.names.size
-    ? Object.assign(
-        Object.create(null),
-        Object.fromEntries(
-          [...hit.names].map(([name, g]) => [name, text(hit.captures[g])])
-        )
-      )
-    : undefined
-  return out
-}
+/**
+ * Fuel per STEP of a run's meter. A step pays for 2 ns at the pace fuel is held to (100 µs a
+ * unit). Every charge this module makes, and every charge the runtime makes through its step
+ * meter (`stepFuel`), is a count of these.
+ */
+export const FUEL_PER_METER_STEP = 0.00002
 
 // ---------------------------------------------------------------- substitution
 
-/** A match, as RANGES of the input: nothing is sliced until it is charged and appended. */
+/** A match of a string, as a RANGE of the input: nothing is sliced until it is charged. */
 interface Substitution {
   start: number
   end: number
-  captures: Array<[number, number] | undefined>
-  names: Map<string, number> | null
 }
 
-/** Parse a replacement template once into pieces: literal text, or a reference. */
-type Piece =
-  | { lit: string }
-  | { ref: 'match' | 'before' | 'after' }
-  | { group: number }
-  | { name: string }
+/**
+ * A replacement template, parsed once into pieces: literal text, or a reference to the match
+ * (`$&`), to what precedes it or to what follows it. With a string pattern there are no
+ * groups, so `$1` and `$<name>` are the text they are written as, as in JavaScript.
+ */
+type Piece = { lit: string } | { ref: 'match' | 'before' | 'after' }
 
 /** Steps charged per character of a replacement template, to parse it. */
 export const REPLACEMENT_STEPS_PER_CHAR = 24
 
-function parseReplacement(
-  repl: string,
-  groupCount: number,
-  hasNames: boolean,
-  m: Meters
-): Piece[] {
-  // Linear in the template: a `$<` scans to its `>` and skips past it, and once a scan finds
-  // no `>` there is none to find, so no later `$<` looks again. (Each one used to look, to
-  // the end of the template: `'$<'.repeat(n)` was n scans of n, 15 s for 641 fuel.)
-  // The loop below gathers literal text a character at a time, which costs up to 37 ns a
+function parseReplacement(repl: string, m: Meters): Piece[] {
+  // One pass. The loop gathers literal text a character at a time, which costs up to 37 ns a
   // character on Node 22 (measured on 400,000-character templates, 2026-12-13); its old price
   // was one step, 2 ns. Charged for what it takes.
   m.steps(repl.length * REPLACEMENT_STEPS_PER_CHAR + 1)
   m.alloc(repl.length * 2 + 64)
   const pieces: Piece[] = []
   let lit = ''
-  let noClose = false
   for (let i = 0; i < repl.length; i++) {
     const c = repl[i]
     if (c !== '$' || i + 1 >= repl.length) {
@@ -170,33 +63,19 @@ function parseReplacement(
       continue
     }
     const n = repl[i + 1]
-    const push = (p: Piece, skip: number) => {
+    const push = (p: Piece) => {
       if (lit) pieces.push({ lit })
       lit = ''
       pieces.push(p)
-      i += skip
+      i++
     }
     if (n === '$') {
       lit += '$'
       i++
-    } else if (n === '&') push({ ref: 'match' }, 1)
-    else if (n === '`') push({ ref: 'before' }, 1)
-    else if (n === "'") push({ ref: 'after' }, 1)
-    else if (n >= '0' && n <= '9') {
-      // two digits if that names a group, else one (GetSubstitution)
-      const two = repl[i + 2]
-      const nn = two >= '0' && two <= '9' ? Number(n + two) : -1
-      if (nn >= 1 && nn <= groupCount) push({ group: nn }, 2)
-      else if (Number(n) >= 1 && Number(n) <= groupCount)
-        push({ group: Number(n) }, 1)
-      else lit += '$'
-    } else if (n === '<' && hasNames && !noClose) {
-      const close = repl.indexOf('>', i + 2)
-      if (close === -1) {
-        noClose = true
-        lit += '$'
-      } else push({ name: repl.slice(i + 2, close) }, close - i)
-    } else lit += '$'
+    } else if (n === '&') push({ ref: 'match' })
+    else if (n === '`') push({ ref: 'before' })
+    else if (n === "'") push({ ref: 'after' })
+    else lit += '$'
   }
   if (lit) pieces.push({ lit })
   return pieces
@@ -207,26 +86,14 @@ function pieceSource(
   p: Piece,
   sub: Substitution,
   s: string
-): string | [number, number] | undefined {
+): string | [number, number] {
   if ('lit' in p) return p.lit
-  if ('ref' in p)
-    return p.ref === 'match'
-      ? [sub.start, sub.end]
-      : p.ref === 'before'
-      ? [0, sub.start]
-      : [sub.end, s.length]
-  if ('group' in p) return sub.captures[p.group]
-  // a name longer than any group name names no group (and is never a native key)
-  const g = p.name.length <= GROUP_NAME_MAX ? sub.names?.get(p.name) : undefined
-  return g === undefined ? undefined : sub.captures[g]
+  return p.ref === 'match'
+    ? [sub.start, sub.end]
+    : p.ref === 'before'
+    ? [0, sub.start]
+    : [sub.end, s.length]
 }
-
-const substitutionOf = (hit: RegexMatch): Substitution => ({
-  start: hit.index,
-  end: hit.end,
-  captures: hit.captures,
-  names: hit.names.size ? hit.names : null,
-})
 
 /** A template's shape, summed once: its literal length and how often each reference occurs. */
 interface TemplateShape {
@@ -234,47 +101,22 @@ interface TemplateShape {
   match: number
   before: number
   after: number
-  groups: Map<number, number>
-  /** `$<name>` references that can name a group (at most GROUP_NAME_MAX characters): a longer
-   * one never matches, so it is never keyed (V8 hashes a long string by its length alone) */
-  names: Map<string, number>
 }
 
 function shapeOf(pieces: Piece[]): TemplateShape {
-  const t: TemplateShape = {
-    literal: 0,
-    match: 0,
-    before: 0,
-    after: 0,
-    groups: new Map(),
-    names: new Map(),
-  }
+  const t: TemplateShape = { literal: 0, match: 0, before: 0, after: 0 }
   for (const p of pieces)
     if ('lit' in p) t.literal += p.lit.length
-    else if ('ref' in p) t[p.ref]++
-    else if ('group' in p)
-      t.groups.set(p.group, (t.groups.get(p.group) ?? 0) + 1)
-    else if (p.name.length <= GROUP_NAME_MAX)
-      t.names.set(p.name, (t.names.get(p.name) ?? 0) + 1)
+    else t[p.ref]++
   return t
 }
 
-const spanLength = (c: [number, number] | undefined) => (c ? c[1] - c[0] : 0)
-
-/** The exact length one substitution produces, in O(distinct references), without building it. */
-function substitutionLength(t: TemplateShape, sub: Substitution, n: number) {
-  let length =
-    t.literal +
-    t.match * (sub.end - sub.start) +
-    t.before * sub.start +
-    t.after * (n - sub.end)
-  for (const [g, k] of t.groups) length += k * spanLength(sub.captures[g])
-  for (const [name, k] of t.names) {
-    const g = sub.names?.get(name)
-    if (g !== undefined) length += k * spanLength(sub.captures[g])
-  }
-  return length
-}
+/** The exact length one substitution produces, without building it. */
+const substitutionLength = (t: TemplateShape, sub: Substitution, n: number) =>
+  t.literal +
+  t.match * (sub.end - sub.start) +
+  t.before * sub.start +
+  t.after * (n - sub.end)
 
 /**
  * Build `s` with each substitution applied. Each substitution is charged BEFORE it is built (M4):
@@ -285,12 +127,10 @@ function substitute(
   s: string,
   subs: Substitution[],
   repl: string,
-  groupCount: number,
-  hasNames: boolean,
   m: Meters
 ): string {
   if (!subs.length) return s
-  const pieces = parseReplacement(repl, groupCount, hasNames, m)
+  const pieces = parseReplacement(repl, m)
   const shape = shapeOf(pieces)
   // A piece appended is about 20 ns, not the 2 ns of one step: charged as a character scanned
   // is (0.14.7; 2,000 matches of a 40-piece template ran at 94 µs per fuel, at the ceiling).
@@ -304,8 +144,7 @@ function substitute(
     out += s.slice(last, sub.start)
     for (const p of pieces) {
       const from = pieceSource(p, sub, s)
-      if (from !== undefined)
-        out += typeof from === 'string' ? from : s.slice(from[0], from[1])
+      out += typeof from === 'string' ? from : s.slice(from[0], from[1])
     }
     last = sub.end
   }
@@ -328,7 +167,7 @@ export const NATIVE_NEEDLE_MAX = 64
 /**
  * Steps charged per haystack character a search passes: the method table's price for a scan
  * (`STRING_FUEL_PER_CHAR`), in the unit this module's `steps` meter is priced in
- * (`REGEX_FUEL_PER_STEP`). `string-search.test.ts` holds the three numbers together.
+ * (`FUEL_PER_METER_STEP`). `string-search.test.ts` holds the three numbers together.
  */
 export const SCAN_STEPS_PER_CHAR = 5
 
@@ -571,169 +410,73 @@ export function localeCompare(
 
 // ---------------------------------------------------------------- the methods
 
+/** `s.replace(pattern, repl)` for a string pattern: the first occurrence, literally. */
 export function replace(
   s: string,
-  pattern: Pattern,
+  pattern: string,
   repl: string,
   m: Meters
 ): string {
-  if (!isGuestRegex(pattern)) {
-    const at = indexOf(s, pattern, 0, m)
-    if (at === -1) return s
-    const end = at + pattern.length
-    return substitute(
-      s,
-      [{ start: at, end, captures: [[at, end]], names: null }],
-      repl,
-      0,
-      false,
-      m
-    )
-  }
-  return replaceHits(s, allMatches(prepare(pattern, m), s, m), repl, m)
+  const at = indexOf(s, pattern, 0, m)
+  if (at === -1) return s
+  return substitute(s, [{ start: at, end: at + pattern.length }], repl, m)
 }
 
-/** Apply a replacement to matches already found: a template (`$1`, `$<name>`, …) charged
- * before it is built, or a function called per match as JavaScript calls it, each piece
- * charged before it is appended. Shared with the predicate adapter. */
-export function replaceHits(
-  s: string,
-  hits: RegexMatch[],
-  repl: string | ((...args: any[]) => unknown),
-  m: Meters
-): string {
-  if (typeof repl !== 'function') {
-    const groups = hits[0] ? hits[0].captures.length - 1 : 0
-    return substitute(
-      s,
-      hits.map(substitutionOf),
-      repl,
-      groups,
-      !!hits[0]?.names.size,
-      m
-    )
-  }
-  let out = ''
-  let last = 0
-  for (const hit of hits) {
-    const a = matchArray(hit, s, m)
-    const args = [...a, hit.index, s]
-    if (a.groups) args.push(a.groups)
-    const piece = String(repl(...args))
-    m.alloc((hit.index - last + piece.length) * 2)
-    out += s.slice(last, hit.index) + piece
-    last = hit.end
-  }
-  m.alloc((s.length - last) * 2)
-  return out + s.slice(last)
-}
-
+/** `s.replaceAll(pattern, repl)` for a string pattern: every occurrence, none overlapping. */
 export function replaceAll(
   s: string,
-  pattern: Pattern,
+  pattern: string,
   repl: string,
   m: Meters
 ): string {
-  if (isGuestRegex(pattern)) {
-    if (!pattern.global)
-      throw new TypeError('replaceAll must be called with a global RegExp')
-    return replace(s, pattern, repl, m)
-  }
   const subs: Substitution[] = []
   if (pattern === '') {
     // the empty string matches before every character, and at the end
     for (let at = 0; at <= s.length; at++) {
       m.alloc(64)
-      subs.push({ start: at, end: at, captures: [[at, at]], names: null })
+      subs.push({ start: at, end: at })
     }
-    return substitute(s, subs, repl, 0, false, m)
+    return substitute(s, subs, repl, m)
   }
   const next = searcher(s, pattern, 0, m)
   for (let at = next(0); at !== -1; at = next(at + pattern.length)) {
     m.alloc(64)
-    const end = at + pattern.length
-    subs.push({ start: at, end, captures: [[at, end]], names: null })
+    subs.push({ start: at, end: at + pattern.length })
   }
-  return substitute(s, subs, repl, 0, false, m)
+  return substitute(s, subs, repl, m)
 }
 
-export function search(s: string, pattern: Pattern, m: Meters): number {
-  const hit = prepare(pattern, m).exec(s, 0)
-  return hit ? hit.index : -1
-}
-
-/** JavaScript's match result: an array with `index`, `input` and `groups`, or every match. */
-export function match(s: string, pattern: Pattern, m: Meters): unknown {
-  const p = prepare(pattern, m)
-  if (!p.re.global) {
-    const hit = p.exec(s, 0)
-    return hit ? matchArray(hit, s, m) : null
-  }
-  const hits = allMatches(p, s, m)
-  if (!hits.length) return null
-  m.alloc(hits.reduce((n, h) => n + (h.end - h.index) * 2 + 8, 0) + 64)
-  return hits.map((h) => s.slice(h.index, h.end))
-}
-
-/** `split(separator, limit)` — a string separator literally, a regex by the specification's
- * algorithm (a match at each position, captures spliced in, empty matches not splitting at the
- * position they were found). Every piece is charged as it is made. */
+/** `split(separator, limit)` with a string separator, literally. Every piece is charged as it
+ * is made. */
 export function split(
   s: string,
-  sep: Pattern | undefined,
+  sep: string | undefined,
   limit: number | undefined,
   m: Meters
 ): string[] {
   const lim = limit === undefined ? 2 ** 32 - 1 : limit >>> 0
   const out: string[] = []
-  const push = (piece: string | undefined) => {
-    m.alloc((piece?.length ?? 0) * 2 + 32)
-    out.push(piece as string)
+  const push = (piece: string) => {
+    m.alloc(piece.length * 2 + 32)
+    out.push(piece)
   }
   if (lim === 0) return out
   if (sep === undefined) {
     push(s)
     return out
   }
-  if (!isGuestRegex(sep)) {
-    if (sep === '') {
-      // by code UNIT, as JavaScript splits a string on ''
-      for (let i = 0; i < s.length && out.length < lim; i++) push(s[i])
-      return out
-    }
-    let p = 0
-    const next = searcher(s, sep, 0, m)
-    for (let at = next(0); at !== -1 && out.length < lim; at = next(p)) {
-      push(s.slice(p, at))
-      p = at + sep.length
-    }
-    if (out.length < lim) push(s.slice(p))
-    return out
-  }
-  const sepRe = prepare(sep, m)
-  if (s.length === 0) {
-    if (!sepRe.exec(s, 0, true)) push(s)
+  if (sep === '') {
+    // by code UNIT, as JavaScript splits a string on ''
+    for (let i = 0; i < s.length && out.length < lim; i++) push(s[i])
     return out
   }
   let p = 0
-  let q = 0
-  while (q < s.length) {
-    const hit = sepRe.exec(s, q, true)
-    if (!hit || hit.end === p) {
-      q = advance(s, q, sepRe.re.unicode)
-      continue
-    }
-    push(s.slice(p, q))
-    if (out.length === lim) return out
-    p = hit.end
-    for (let g = 1; g < hit.captures.length; g++) {
-      const c = hit.captures[g]
-      push(c ? s.slice(c[0], c[1]) : undefined)
-      if (out.length === lim) return out
-    }
-    q = p
+  const next = searcher(s, sep, 0, m)
+  for (let at = next(0); at !== -1 && out.length < lim; at = next(p)) {
+    push(s.slice(p, at))
+    p = at + sep.length
   }
-  push(s.slice(p))
+  if (out.length < lim) push(s.slice(p))
   return out
 }
 

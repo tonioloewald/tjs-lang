@@ -80,31 +80,6 @@ const ALLOWED: Record<string, { n: number; why: string }> = {
     why: 'template placeholder names: capped at V8 hashing length (admitName)',
   },
   'src/vm/runtime.ts › heights › Map': { n: 1, why: OBJECTS },
-  'src/vm/regex.ts › foldsOf › Map': {
-    n: 1,
-    why: 'keyed by code points (numbers), from the generated fold table',
-  },
-  'src/vm/regex.ts › st › Map': {
-    n: 1,
-    why: "group names, at most GROUP_NAME_MAX (257) characters (one bounded look-ahead): never past V8's hashing length",
-  },
-  'src/vm/regex.ts › U_IDENTITY_ESCAPES › Set': {
-    n: 1,
-    why: 'single characters, constant',
-  },
-  'src/vm/regex.ts › compileRegex › Set': {
-    n: 1,
-    why: 'the flag characters, checked against /^[gimsuy]*$/ first',
-  },
-  'src/vm/regex.ts › cs › Map': { n: 2, why: OBJECTS },
-  'src/vm/regex.ts › cache › Map': {
-    n: 1,
-    why: "RegexCompiler (the transpiler and the predicate verifier, outside the VM's boundary), keyed by pattern sources its compile budget bounds",
-  },
-  'src/vm/string-methods.ts › t › Map': {
-    n: 2,
-    why: 'group numbers, and `$<name>` references of at most GROUP_NAME_MAX characters (a longer one names no group and is never keyed)',
-  },
   'src/vm/guest-methods.ts › GUEST_METHODS › Set': { n: 1, why: HOST },
   'src/vm/runtime.ts › sizes › Map': { n: 1, why: OBJECTS },
   'src/vm/runtime.ts › strings › Map': {

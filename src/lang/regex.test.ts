@@ -1,7 +1,7 @@
 /**
- * The VM's regex engine agrees with JavaScript's — a DIFFERENTIAL test.
+ * Our regex engine agrees with JavaScript's — a DIFFERENTIAL test.
  *
- * `regex.ts` replaces the host's backtracking engine for guest regexes, so its answers must be the
+ * `regex.ts` replaces the host's backtracking engine for a predicate's regexes, so its answers must be the
  * native ones: for every pattern in the corpus and every input (hand-picked edge cases plus seeded
  * random strings over the pattern's alphabet), the match position, end and every capture group
  * must equal native `RegExp#exec`. And it must stay linear on the shapes that make backtracking
@@ -13,9 +13,9 @@ import {
   execRegex,
   RegexCompiler,
   RegexError,
-  REGEX_FUEL_PER_STEP,
   threadBytes,
 } from './regex'
+import { FUEL_PER_METER_STEP } from '../vm/string-methods'
 
 const noCharge = () => {}
 
@@ -98,7 +98,7 @@ const CORPUS: Array<[string, string, string]> = [
   ['[😀a]', 'u', 'a😀b'],
 ]
 
-describe('the VM regex engine matches JavaScript (differential)', () => {
+describe('the regex engine matches JavaScript (differential)', () => {
   for (const [src, flags, alphabet] of CORPUS) {
     it(`/${src}/${flags}`, () => {
       const r = rng(src.length * 7919 + flags.length)
@@ -264,7 +264,8 @@ describe('every unit of engine work is charged (rc.2 eighth re-review B1–B3)',
       const re = compileRegex(src, flags, (n) => (work += n))
       execRegex(re, input, 0, (n) => (work += n))
       const ms = performance.now() - t
-      const fuel = work * REGEX_FUEL_PER_STEP
+      // a unit of work against the step unit a meter is held to (2 ns): 0.00002 of the VM's fuel
+      const fuel = work * FUEL_PER_METER_STEP
       expect({ ms, fuel, ok: ms <= 10 * fuel + 50 }).toMatchObject({ ok: true })
       expect(threadBytes(re)).toBeGreaterThan(0)
       // The assertion above is the check: wall time per unit of fuel, a ratio. Bun's default
@@ -392,15 +393,19 @@ describe('nested and lazy quantifiers over empty-matchable bodies agree with Jav
     }, 30_000)
 })
 
-describe('the transpiler refuses an unsupported regex literal at its source', () => {
-  it('a backreference is a TranspileError with a location, not a failure inside a run', async () => {
-    const { transpile } = await import('../lang/index')
-    expect(() =>
-      transpile('function f(s: "") { return s.search(/(a)\\1/) }')
-    ).toThrow(/Backreferences are not supported.*:1:\d+/)
-    expect(() =>
-      transpile('function f(s: "") { return s.search(/a+/) }')
-    ).not.toThrow()
+describe('the predicate verifier refuses an unsupported regex literal at its source', () => {
+  it('a backreference is a verifier diagnostic, not a failure when the predicate runs', async () => {
+    // (Until 0.15 this row was the AJS transpiler's. AJS has no regex now: see
+    // `ajs-no-regex.test.ts`. The verifier is the engine's front end that remains.)
+    const { verifyPredicate, formatPredicateDiagnostics } = await import(
+      './predicate'
+    )
+    const bad = verifyPredicate('(s) => /(a)\\1/.test(s)')
+    expect(bad.safe).toBe(false)
+    expect(formatPredicateDiagnostics(bad.diagnostics)).toMatch(
+      /Backreferences are not supported/
+    )
+    expect(verifyPredicate('(s) => /a+/.test(s)').safe).toBe(true)
   })
 })
 

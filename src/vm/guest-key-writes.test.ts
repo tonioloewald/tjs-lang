@@ -43,8 +43,6 @@ const ALLOWED: Record<string, string> = {
     'a module constant (the header name)',
   'runtime.ts › <module> › {[AGENT_DEPTH_HEADER]}':
     'a module constant (the header name)',
-  'regex.ts › <module> › {[PROGRAM]}':
-    "a module symbol (the compiled program's slot)",
   'helper-args-heap.probe.ts › <module> › {[AST_VERSION_KEY]}':
     'a module constant (the AST version key), in a probe',
   'string-methods.ts › lastIndexOf › fail[i]':
@@ -75,10 +73,6 @@ const ALLOWED: Record<string, string> = {
     "the literal key 'error' on a VM context",
   'runtime.ts › sigTable › out[name]':
     'method names from the VM source (the table literals), onto Object.create(null)',
-  'regex.ts › compileRegex › Object.defineProperty':
-    'the VM-owned PROGRAM symbol, on a regex object the VM built',
-  'regex.ts › add › mark[state]':
-    'an Int32Array indexed by closure state (VM-internal)',
   'runtime.ts › egressInput › Object.assign':
     'a membrane copy of the resolved input onto Object.create(null): with no prototype, a `__proto__` key is an ordinary own property',
   'runtime.ts › egressInput › out[key]':
@@ -87,26 +81,6 @@ const ALLOWED: Record<string, string> = {
     'the admitted (membrane-copied) arguments onto Object.create(null): with no prototype there is no __proto__ setter, so the key is an ordinary own property',
   'runtime.ts › rollback › target[key]':
     "setStateVar's rollback restores the binding it just wrote; `key` passed assertSafeProperty at the top of setStateVar",
-  'regex.ts › add › stackPc[sp]':
-    "the closure stack's own array, indexed by its depth (VM-internal)",
-  'regex.ts › add › stackCaps[sp++]':
-    "the closure stack's own array, indexed by its depth (VM-internal)",
-  'regex.ts › compileRegex › stateBase[pc + 1]':
-    'an Int32Array indexed by program counter (VM-internal)',
-  'regex.ts › foldsOf › foldTables[k]':
-    '`k` is 0 or 1 (the `u` flag), into a module-internal array',
-  'regex.ts › add › n[ins.n]':
-    "a thread's capture slots, indexed by the compiled program",
-  'regex.ts › add › n[g * 2]':
-    "a thread's capture slots, indexed by group number",
-  'regex.ts › add › n[g * 2 + 1]':
-    "a thread's capture slots, indexed by group number",
-  'regex.ts › add › n[capSlots + ins.r]':
-    "a thread's empty-check registers (VM-internal)",
-  'string-methods.ts › matchArray › Object.assign':
-    "named groups onto Object.create(null); a group named '__proto__' is refused when the pattern compiles (regex.ts), since the groups object reaches the host's result",
-  'string-methods.ts › matchArray › Object.fromEntries':
-    "the group names, refused '__proto__' when the pattern compiles (regex.ts)",
   'runtime.ts › <module> › Object.fromEntries':
     'static tables (GUEST_SCHEMA, method signatures, the Math/Schema/console namespaces) keyed by literals in the VM source; module scope runs at import, before any guest exists',
   'runtime.ts › <module> › structuredClone':

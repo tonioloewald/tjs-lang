@@ -42,16 +42,6 @@ const ALLOWED: Record<string, string> = {
   'deep-freeze.ts › DEEP_FROZEN':
     'a WeakSet of host tables deep-frozen at load (GUEST_SCHEMA, admitted IO schemas); never a guest value',
   'guest-methods.ts › GUEST_METHODS': TABLE,
-  'regex.ts › DIGIT': `${TABLE} (character class ranges)`,
-  'regex.ts › LINE_TERMINATORS': `${TABLE} (character class ranges)`,
-  'regex.ts › SPACE': `${TABLE} (character class ranges)`,
-  'regex.ts › WORD': `${TABLE} (character class ranges)`,
-  'regex.ts › WORD_IU': `${TABLE} (character class ranges)`,
-  'regex.ts › U_IDENTITY_ESCAPES': `${TABLE} (what u mode lets a backslash escape)`,
-  'regex.ts › foldTables':
-    'the case-fold tables, decoded from generated data on first use; the same for every run, never guest data',
-  'regex.ts › classWork':
-    'a probe counter, reset and read inside one synchronous match (the engine is never re-entered); a number, never guest data',
   'runtime.ts › ALLOWED_FETCH_METHODS': TABLE,
   'runtime.ts › ALLOWED_REQUEST_HEADERS': TABLE,
   'runtime.ts › ARG_NAMES': TABLE,

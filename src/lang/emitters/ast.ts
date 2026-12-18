@@ -2480,6 +2480,16 @@ function methodNotAvailable(
   location: { line: number; column: number },
   ctx: TransformContext
 ): TranspileError {
+  // JavaScript compiles the argument of these three as a regular expression, even a string
+  // (`'a.c'.search('.')` is 0), so they left with regex (0.15)
+  if (method === 'match' || method === 'matchAll' || method === 'search')
+    return new TranspileError(
+      `Method '${method}' is not available in AsyncJS: it reads its argument as a regular ` +
+        `expression. ${REGEX_GONE}`,
+      location,
+      ctx.source,
+      ctx.filename
+    )
   return new TranspileError(
     `Method '${method}' is not available in AsyncJS` +
       ([
@@ -2940,6 +2950,16 @@ function expressionToExprNode(
             ctx.filename
           )
         }
+
+        // the regex atom left with regex (0.15); a host's own atom of that name was refused
+        // just above, as any atom is here
+        if (funcName === 'regexMatch')
+          throw new TranspileError(
+            REGEX_GONE,
+            getLocation(expr),
+            ctx.source,
+            ctx.filename
+          )
 
         return {
           $expr: 'call',

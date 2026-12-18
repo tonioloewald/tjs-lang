@@ -412,7 +412,6 @@ describe('every atom has an allocation story (a RATCHET: a new atom must add one
     split: 'gated: guestCall split',
     join: 'gated: guestCall join',
     template: 'gated: every placeholder occurrence bounded before building',
-    regexMatch: 'a boolean',
     pick: 'gated: bounded by the key list',
     omit: 'gated: bounded by the source object',
     merge: 'gated: bounded by both operands',
@@ -713,9 +712,10 @@ describe('round 2 (docs/reviews/0.14.0-rc.2-rereview-6.md), through transpile()'
       })
   })
 
-  describe("guest regexes run on the VM's own engine: linear, whatever the pattern (B4/B8)", () => {
+  describe('guest regexes (B4/B8): the VM runs none (0.15)', () => {
     // These ran for seconds to hours on the host's backtracking engine (exponential and
-    // polynomial shapes). On the VM's Pike VM they are linear in input × pattern, and charged.
+    // polynomial shapes), and from rc.2 on the VM's own linear engine. Since 0.15 the VM has
+    // no engine: each is refused where it is written, and the same search on TEXT is a scan.
     for (const [name, body] of [
       [
         'match(string), exponential',
@@ -734,45 +734,40 @@ describe('round 2 (docs/reviews/0.14.0-rc.2-rereview-6.md), through transpile()'
         'polynomial, digits',
         `let r = '1'.repeat(1000).search('\\d+\\d+\\d+x')`,
       ],
+      ['held in a list', `let r = [/a{10000}/, /(?:(?:){10000}){99}/]`],
     ] as const)
-      it(name, async () => {
+      it(`${name}: refused where it is written`, () => {
         const t = performance.now()
-        const r = await run(`function f() { ${body}; return { ok: true } }`, {
-          maxHeapBytes: 64_000_000,
-        })
-        expect(r.error).toBeUndefined()
-        expect(performance.now() - t).toBeLessThan(1500)
+        expect(() =>
+          transpile(`function f() { ${body}; return { ok: true } }`)
+        ).toThrow(/Regular expressions are not part of AJS/)
+        expect(performance.now() - t).toBeLessThan(500)
       })
+
+    it('the same pattern text, given to a method that takes text, is searched for as written', async () => {
+      const r = await run(
+        `function f() { let s = 'a'.repeat(2000) + '!'\n return { split: s.split('^(a+)+$').length, replaced: s.replace('a*a*c', 'x').length, at: s.indexOf('(a|a)*b') } }`,
+        { maxHeapBytes: 64_000_000 }
+      )
+      expect(r.error).toBeUndefined()
+      expect(r.result).toEqual({ split: 1, replaced: 2001, at: -1 })
+    })
 
     it('a long input is charged, not capped (200k characters)', async () => {
       const r = await run(
-        `function f() { let r = 'a'.repeat(200000).replace(/a/g, 'b'); return { n: r.length } }`,
+        `function f() { let r = 'a'.repeat(200000).replaceAll('a', 'b'); return { n: r.length } }`,
         { maxHeapBytes: 64_000_000 }
       )
       expect(r.error).toBeUndefined()
       expect(r.result).toEqual({ n: 200000 })
     })
 
-    it('regex work is fuel: a tiny budget stops a long match', async () => {
+    it('the work is fuel: a tiny budget stops a long replacement', async () => {
       const r = await run(
-        `function f() { let r = 'a'.repeat(200000).search(/(a|a)*b/); return { r } }`,
+        `function f() { let r = 'a'.repeat(200000).replaceAll('a', 'b'); return { r } }`,
         { fuel: 5, maxHeapBytes: 64_000_000 }
       )
       expect(r.error?.message ?? 'completed').toMatch(/Out of Fuel/)
-    })
-
-    it('a regex literal is DATA in the AST, and works', async () => {
-      const { ast } = transpile(
-        `function f({ s }) { return { t: s.replace(/b+/g, '-') } }`
-      )
-      expect(JSON.stringify(ast)).toContain('"$expr":"regex"')
-      const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
-        JSON.parse(JSON.stringify(ast)),
-        {
-          s: 'abbcbd',
-        }
-      )
-      expect(r.result).toEqual({ t: 'a-c-d' })
     })
   })
 
@@ -1014,7 +1009,7 @@ describe('round 3 (docs/reviews/0.14.0-rc.2-rereview-7.md): one view of every op
       [
         'a pattern in isValid',
         `let v = Schema.isValid('aaa', { type: 'string', pattern: '^(a+)+$' })`,
-        /'pattern' is compiled by the host/,
+        /'pattern' is a regular expression, and the VM runs none/,
       ],
       [
         'a pattern via meta',
@@ -1044,32 +1039,26 @@ describe('round 3 (docs/reviews/0.14.0-rc.2-rereview-7.md): one view of every op
   })
 })
 
-describe('round 4: the regex engine and the methods over it are metered by construction', () => {
+describe('round 4: the string methods the VM implements are metered by construction', () => {
   // docs/reviews/0.14.0-rc.2-rereview-8.md. Each row is a measured attack: a few fuel bought
   // seconds of work. The exchange rate the VM promises is its default timeout, 10ms per fuel;
   // every row must stay within it (with slack for a busy machine), whether it completes or not.
+  // (The rows that attacked the regex engine, M3 and B1 to B3, went with it in 0.15: the
+  // engine's own tests hold them, `src/lang/regex.test.ts`.)
   const rows: Array<[string, string]> = [
     [
       'M4: a huge replacement template',
       `let s = 'a'.repeat(5000).replaceAll('a', '$&'.repeat(500000))`,
     ],
     [
-      'M4: a long template of empty references',
-      `let s = 'a'.repeat(5000).replace(/(x?)/g, '$1'.repeat(200000))`,
+      'M4: a long template of references a string pattern does not have',
+      `let s = 'a'.repeat(5000).replaceAll('a', '$1'.repeat(200000))`,
     ],
     [
-      'M3: split with a large program, once per position',
-      `let s = 'a'.repeat(100000).split(/z${'q'.repeat(19000)}/)`,
+      'M4: the text after the match, at every match',
+      `let s = 'a'.repeat(100000).replaceAll('a', "$'")`,
     ],
-    [
-      'B1: zero-width closures',
-      `let s = 'a'.repeat(3000).search(/(?:a?){0,2000}b/)`,
-    ],
-    ['B2: an empty body repeated', `let s = 'a'.search(/(?:){10000}/)`],
-    [
-      'B3: a wide class',
-      `let s = 'b'.repeat(50000).search(/[${'a'.repeat(400000)}]/)`,
-    ],
+    ['a split at every character', `let s = 'a'.repeat(200000).split('')`],
   ]
   for (const [name, body] of rows)
     it(name, async () => {
@@ -1099,96 +1088,11 @@ describe('round 4: the regex engine and the methods over it are metered by const
     })
 })
 
-describe('round 5: every resource a regex uses is charged (rc.2 ninth re-review)', () => {
-  // Every cost of a regex is a function of its program size (charged once, where it is created,
-  // and counted wherever it is held) and of the input it runs on (charged per match).
-  const nested = '(?:'.repeat(15) + 'a' + ')?'.repeat(15)
-  const hold = (re: string) =>
-    new AgentVM({}, { coreAtoms: 'all' }).run(
-      transpile(
-        `function f() { let rs = []\n let i = 0\n while (i < 1000) { rs.push(${re})\n i = i + 1 }\n return { n: rs.length } }`
-      ).ast,
-      {},
-      { fuel: 100_000, maxHeapBytes: 8 * 1024 * 1024, timeoutMs: 600_000 }
-    )
-
-  it('B1: a held regex does not retain its matching state (it was ~690MB for 1000)', async () => {
-    const before = process.memoryUsage().rss
-    const r = await hold(`/${nested}/`)
-    const grew = process.memoryUsage().rss - before
-    expect(r.error).toBeUndefined() // nothing large is retained, so nothing to refuse
-    expect(grew).toBeLessThan(150 * 1024 * 1024)
-  })
-
-  it('B1: a held regex is charged for its program, so many large ones are refused', async () => {
-    const r = await hold('/a{10000}/')
-    expect(r.error?.message ?? 'completed').toMatch(/Heap limit/)
-  })
-
-  it('B1/I1: a regex is charged for its program where it is created, even if never held', async () => {
-    // ~1.1MB of program, created and dropped without running: no match charges it and the heap
-    // walk never sees it, so only the charge at creation can refuse it under a 256KB ceiling
-    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
-      transpile(`function f() { return { n: [/a{10000}/].length } }`).ast,
-      {},
-      { fuel: 100_000, maxHeapBytes: 256 * 1024 }
-    )
-    expect(r.error?.message ?? 'completed').toMatch(/Heap limit/)
-  })
-
-  it('M2: a source of many costly regex literals is refused at transpile, promptly', () => {
-    const lits = Array.from(
-      { length: 100 },
-      () => '/(?:(?:){10000}){99}/'
-    ).join(', ')
-    const t = performance.now()
-    expect(() =>
-      transpile(`function f() { let a = [${lits}]\n return { n: a.length } }`)
-    ).toThrow(/too large to compile/)
-    expect(performance.now() - t).toBeLessThan(500)
-  })
-
-  it('M2 (tenth re-review M1): helper functions share the source budget', () => {
-    // one costly literal per helper: each helper used to get a fresh budget of its own
-    const source = (lit: (i: number) => string) =>
-      Array.from(
-        { length: 80 },
-        (_, i) => `function h${i}() { return { r: ${lit(i)} } }`
-      ).join('\n') +
-      '\nfunction f() {\n' +
-      Array.from({ length: 80 }, (_, i) => `let a${i} = h${i}()`).join('\n') +
-      '\nreturn { n: 1 } }'
-    // apparatus: the same shape with an ordinary literal transpiles
-    expect(() => transpile(source(() => '/a/'))).not.toThrow()
-    const t = performance.now()
-    expect(() =>
-      transpile(source((i) => `/(?:(?:){10000}){${50 + i}}/`))
-    ).toThrow(/too large to compile/)
-    expect(performance.now() - t).toBeLessThan(500)
-  })
-
-  it('M2: a repeated literal is compiled once per source', () => {
-    // 400 × ~3000 steps is over this source's budget unless each distinct literal compiles once
-    const lits = Array.from({ length: 400 }, () => '/a{3000}b/').join(', ')
-    expect(() =>
-      transpile(`function f() { let a = [${lits}]\n return { n: a.length } }`)
-    ).not.toThrow()
-  })
-})
-
-describe('round 7: a guest string pattern of class escapes (rc.2 eleventh re-review M1)', () => {
-  it('stays inside the default heap ceiling (it grew RSS by ~600MB)', async () => {
-    const before = process.memoryUsage().rss
-    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
-      transpile(`function f(p: '') { return { m: 'x'.match(p) } }`).ast,
-      { p: '[' + '\\S'.repeat(450_000) + ']' },
-      { fuel: 1_000_000, argsMaxBytes: 4 * 1024 * 1024, timeoutMs: 600_000 }
-    )
-    const grew = process.memoryUsage().rss - before
-    void r // charged and admitted, or refused: either way, bounded
-    expect(grew).toBeLessThan(200 * 1024 * 1024)
-  })
-})
+// Rounds 5 and 7 (rc.2 ninth and eleventh re-reviews) were about what a guest's regex HOLDS:
+// its program, its matching state, a pattern of 450,000 class escapes. A guest holds no regex
+// since 0.15 (`regex-doors.test.ts`); the engine's own tests keep those rows for predicates
+// (`src/lang/regex.test.ts`: "allocation is charged as it is made", "sizes that grow with the
+// pattern are capped", the per-source compile budget).
 
 describe("round 8: a guest AST's schemas are admitted before tosijs-schema sees them (rc.2 twelfth re-review B1)", () => {
   const evil = 'a'.repeat(26) + '!'

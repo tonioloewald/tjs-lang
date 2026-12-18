@@ -44,7 +44,6 @@ const NOT_SLICING: Record<string, string> = {
   indexOf: NOT_A_STRING,
   lastIndexOf: NOT_A_STRING,
   localeCompare: NOT_A_STRING,
-  search: NOT_A_STRING,
   isWellFormed: NOT_A_STRING,
   concat: NEW_STRING,
   repeat: NEW_STRING,
@@ -149,13 +148,11 @@ const PRODUCERS: Record<string, { receiver: string; piece: string }> = {
     receiver: flat(`'${PIECE},' + ${big('i')}`),
     piece: "r.split(',')[0]",
   },
-  match: {
-    receiver: flat(`'${PIECE}' + ${big('i')}`),
-    piece: 'r.match(/A[A-U]+/)[0]',
-  },
   replace: {
+    // what is replaced is the long part, so what is left is a piece: the pattern is that
+    // long part again (text: since 0.15 a pattern is a string), built apart from the receiver
     receiver: flat(`'${PIECE}' + ${big('i')}`),
-    piece: "r.replace(/X+/, '')",
+    piece: `r.replace(${flat("'x'.repeat(4000000)")}, '')`,
   },
   replaceAll: {
     receiver: flat(`'${PIECE}' + ${big('i')}`),

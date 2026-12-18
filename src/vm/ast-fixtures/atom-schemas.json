@@ -582,22 +582,6 @@
     },
     "output": {}
   },
-  "regexMatch": {
-    "input": {
-      "type": "object",
-      "properties": {
-        "pattern": {
-          "type": "string"
-        },
-        "value": {}
-      },
-      "required": ["pattern", "value"],
-      "additionalProperties": false
-    },
-    "output": {
-      "type": "boolean"
-    }
-  },
   "releaseProcedure": {
     "input": {
       "type": "object",

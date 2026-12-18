@@ -35,7 +35,6 @@ import { join } from 'path'
 import { transpile } from '../lang/index'
 import { AgentVM } from './vm'
 import { defineAtom, CLOCK_EVERY_FUEL, CLOCK_EVERY_STEPS } from './runtime'
-import { REGEX_FUEL_PER_STEP } from './regex'
 import { s } from 'tosijs-schema'
 import * as sm from './string-methods'
 
@@ -241,7 +240,10 @@ describe('its work is linear, counted', () => {
 
   it('the three rates are one rate', () => {
     // SCAN_STEPS_PER_CHAR steps at the step price is the method table's price for a character
-    expect(sm.SCAN_STEPS_PER_CHAR * REGEX_FUEL_PER_STEP).toBeCloseTo(0.0001, 10)
+    expect(sm.SCAN_STEPS_PER_CHAR * sm.FUEL_PER_METER_STEP).toBeCloseTo(
+      0.0001,
+      10
+    )
   })
 })
 
@@ -477,7 +479,13 @@ describe('a search with no needle searches for "undefined", as JavaScript does',
  * The scan INSIDE the VM's own code that the first sweep missed (0.14.7 review, B1): parsing a
  * replacement template looked for the `>` that closes each `$<`, to the end of the template,
  * every time. `'$<'.repeat(n)` was n scans of n: 15 s for 641 fuel on Node, with a 300 ms
- * timeout reported afterwards. A scan that finds no `>` now ends the looking.
+ * timeout reported afterwards.
+ *
+ * Since 0.15 the VM's patterns are text, a string pattern has no groups, and `$<` is the two
+ * characters it is written as: the VM's parser looks for no closer at all. (The parser that
+ * still reads `$<name>` is the predicates', `src/lang/regex-string-methods.ts`; its one pass is
+ * held in `regex-string-methods.test.ts`.) These rows stay, on the same templates and two more:
+ * they are what "one pass, at the pace of fuel" means for the template the VM does parse.
  */
 const TEMPLATES: Record<string, string> = {
   'no closer anywhere': `'$<'.repeat(n)`,
@@ -485,13 +493,15 @@ const TEMPLATES: Record<string, string> = {
   'every reference closed': `'$<x>'.repeat(n)`,
   'unknown names, each closed': `'$<nope>'.repeat(n)`,
   'a closer early, then none': `'$<x>' + '$<'.repeat(n)`,
+  'the match, over and over': `'$&'.repeat(n)`,
+  dollars: `'$$'.repeat(n)`,
 }
 const templateProgram = (template: string, method: string, k: number) =>
   `function f({ n }) {
   const tpl = ${template}
   let t = 0
   let j = 0
-  while (j < ${k}) { t = t + 'a'.${method}(/(?<x>a)/g, tpl).length; j = j + 1 }
+  while (j < ${k}) { t = t + 'a'.${method}('a', tpl).length; j = j + 1 }
   return { t }
 }`
 const TEMPLATE_N = 200_000
@@ -521,18 +531,22 @@ describe('a replacement template is parsed in one pass', () => {
       'p$<x>q$<nope>r$<',
       '$<>$<x>',
       '$$<x>$<x>',
+      '$1$2$0$10',
+      "[$&][$`][$'][$$]",
+      '$',
+      '$$$',
     ]
     for (const tpl of cases) {
       const ast = transpile(
-        `function f({ tpl }) { return { r: 'za'.replace(/(?<x>a)/, tpl), all: 'aza'.replaceAll(/(?<x>a)/g, tpl) } }`
+        `function f({ tpl }) { return { r: 'za'.replace('a', tpl), all: 'aza'.replaceAll('a', tpl) } }`
       ).ast
       const r = await new AgentVM().run(ast, { tpl })
       expect([tpl, r.error, r.result]).toEqual([
         tpl,
         undefined,
         {
-          r: 'za'.replace(/(?<x>a)/, tpl),
-          all: 'aza'.replaceAll(/(?<x>a)/g, tpl),
+          r: 'za'.replace('a', tpl),
+          all: 'aza'.replaceAll('a', tpl),
         },
       ])
     }
@@ -556,7 +570,7 @@ describe('a replacement template is parsed in one pass', () => {
 
   it('what the review measured: a million of them, on default fuel, is over in a moment', async () => {
     const ast = transpile(
-      `function f() { return { n: 'a'.replace(/(?<x>a)/, '$<'.repeat(1000000)).length } }`
+      `function f() { return { n: 'a'.replace('a', '$<'.repeat(1000000)).length } }`
     ).ast
     const t = performance.now()
     const r = await new AgentVM().run(ast, {}, { timeoutMs: 300 })

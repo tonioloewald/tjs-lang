@@ -44,7 +44,6 @@ describe('atom effects classification (predicate-safety keystone)', () => {
       'pick',
       'omit',
       'merge',
-      'regexMatch',
       'jsonParse',
       'callLocal',
       'if',

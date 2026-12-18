@@ -23,17 +23,6 @@ import {
 import { s, isSchemaBuilder, EMOJI_PATTERN } from './schema-kit'
 // ...and so are the check and the strip (schema-check.ts): every element, and no host regex.
 import { checkSchema, stripToSchema } from './schema-check'
-import {
-  compileRegex,
-  compileCharge,
-  REGEX_STEPS_PER_CALL,
-  isGuestRegex,
-  RegexError,
-  REGEX_FUEL_PER_STEP,
-  regexBytes,
-  type Charge,
-  type GuestRegex,
-} from './regex'
 import * as stringMethods from './string-methods'
 import {
   checkAstVersion,
@@ -2067,7 +2056,7 @@ export const URL_MAX = 2048
  */
 export const URL_PARSE_UNITS_PER_CHAR_SQUARED = 0.25
 
-/** What one parse of a guest's URL of this length is charged, in the regex meter's steps. */
+/** What one parse of a guest's URL of this length is charged, in the step meter's steps. */
 export function urlParseSteps(length: number): number {
   return (
     Math.ceil(length * length * URL_PARSE_UNITS_PER_CHAR_SQUARED + length * 8) *
@@ -2077,7 +2066,7 @@ export function urlParseSteps(length: number): number {
 
 /** Charges this run for parsing a guest's URL of a given length. */
 export function urlMeter(ctx: RuntimeContext, op: string) {
-  const charge = regexFuel(ctx, op)
+  const charge = stepFuel(ctx, op)
   return (length: number): void => charge(urlParseSteps(length))
 }
 
@@ -2570,7 +2559,7 @@ export type ExprNode =
       arguments: ExprNode[]
       optional?: boolean
     }
-  // a regex literal: the VM builds the RegExp, after its ReDoS screen
+  // a regex literal, in an AST compiled before 0.15: REFUSED (the VM has no regex engine)
   | { $expr: 'regex'; pattern: string; flags: string }
 
 // --- Built-in Objects (Proxy-based) ---
@@ -2946,18 +2935,10 @@ export const DATE_METHODS: Record<
   },
 })
 
-/** A guest regex's methods: it carries no function of its own. */
-const REGEX_METHODS: Record<string, (this: GuestRegex) => unknown> =
-  Object.assign(Object.create(null), {
-    toString(this: GuestRegex) {
-      return `/${this.source}/${this.flags}`
-    },
-  })
-
 /**
  * The function a method call runs: the INTRINSIC for the receiver's kind, never a property the
  * guest owns (`{ hasOwnProperty: f }.hasOwnProperty(x)` dispatched to the guest's property —
- * rc.2 fifteenth re-review B1). Sets, Dates and regexes are data; their methods are the VM's.
+ * rc.2 fifteenth re-review B1). Sets and Dates are data; their methods are the VM's.
  */
 export function intrinsicMethod(obj: any, method: string): unknown {
   // `Date` is the one namespace that is itself a function (`Date.now()`)
@@ -2969,7 +2950,6 @@ export function intrinsicMethod(obj: any, method: string): unknown {
   if (isGuestSet(obj)) return SET_METHODS[method]
   if (Array.isArray(obj)) return (Array.prototype as any)[method]
   if (isGuestDate(obj)) return DATE_METHODS[method]
-  if (isGuestRegex(obj)) return REGEX_METHODS[method]
   if (NAMESPACE_OBJECTS.has(obj)) return obj[method]
   if (obj instanceof Date) return (Date.prototype as any)[method]
   return (Object.prototype as any)[method]
@@ -3294,7 +3274,6 @@ type ArgType =
   | 'num' // a number (NaN and ±Infinity included: natives read them without allocating)
   | 'prim' // a string, number, boolean or null
   | 'nullish' // null or undefined
-  | 'pattern' // a string or a VM regex
   | 'objOrArr' // a plain object or an array
   | 'array'
   | 'setLike' // a guest Set or an array
@@ -3607,12 +3586,11 @@ const SIGS: Record<string, Record<string, Sig>> = {
       bound: (r, a) => substrRange(r.length, a[0], a[1]) * 2 + 64,
       work: `output: ${COPY}`,
     },
-    // the VM's own implementations, over its own regex engine, charged exactly
-    split: vmSig(['pattern?', 'num?']),
-    replace: vmSig(['pattern', 'str']),
-    replaceAll: vmSig(['pattern', 'str']),
-    match: vmSig(['pattern']),
-    search: vmSig(['pattern']),
+    // the VM's own implementations, charged exactly; the argument is text, searched for as
+    // it is written (`match`, `matchAll` and `search` compile theirs, so they are not here)
+    split: vmSig(['str?', 'num?']),
+    replace: vmSig(['str', 'str']),
+    replaceAll: vmSig(['str', 'str']),
     // case mapping can lengthen a string (ß → SS, ΐ → three characters)
     toLowerCase: STRING(3),
     toUpperCase: STRING(3),
@@ -3870,12 +3848,6 @@ const SIGS: Record<string, Record<string, Sig>> = {
       ].map((n) => [n, fixed(CONST_SIG(256), 'prints one date')])
     )
   ),
-  regex: {
-    toString: built(
-      { args: [], bound: (r: GuestRegex) => r.source.length * 2 + 64 },
-      COPY
-    ),
-  },
   'ns:Math': Object.fromEntries(
     [
       'abs',
@@ -4159,7 +4131,6 @@ function kindOf(r: unknown): string {
     for (const ns of NAMESPACES)
       if (r === (builtins as any)[ns]) return 'ns:' + ns
     if (isGuestDate(r)) return 'date'
-    if (isGuestRegex(r)) return 'regex'
     if (r instanceof Date) return 'native-date'
     return 'object'
   }
@@ -4199,8 +4170,7 @@ const isPlainObject = (x: unknown): x is Record<string, unknown> =>
   !Array.isArray(x) &&
   (Object.getPrototypeOf(x) === Object.prototype ||
     Object.getPrototypeOf(x) === null) &&
-  !isGuestDate(x) &&
-  !isGuestRegex(x)
+  !isGuestDate(x)
 
 const isPrimitive = (x: unknown) =>
   x === null || (typeof x !== 'object' && typeof x !== 'function')
@@ -4219,8 +4189,6 @@ function argOk(type: string, v: unknown): boolean {
       return isPrimitive(v) && v !== undefined
     case 'nullish':
       return v === null || v === undefined
-    case 'pattern':
-      return typeof v === 'string' || isGuestRegex(v)
     case 'objOrArr':
       return Array.isArray(v) || isPlainObject(v)
     case 'array':
@@ -4274,7 +4242,6 @@ const KIND_NAMES: Record<string, string> = {
   set: 'a Set',
   date: 'a Date',
   'native-date': 'a Date',
-  regex: 'a regex',
   function: 'a function',
 }
 
@@ -4340,7 +4307,6 @@ const ARG_NAMES: Record<string, string> = {
   num: 'a number',
   prim: 'a string, number, boolean or null',
   nullish: 'null',
-  pattern: 'a string or a regex',
   objOrArr: 'an object or an array',
   array: 'an array',
   setLike: 'a Set or an array',
@@ -4352,9 +4318,10 @@ const ARG_NAMES: Record<string, string> = {
 }
 
 /**
- * A schema's `pattern` runs on the HOST's regex engine when it validates — so a guest-supplied
- * pattern is refused (use `regexMatch`, which runs on the VM's). The library's own patterns
- * (emoji) are linear and allowed. `Schema.isValid(s, Schema.pattern('^(a+)+$'))` ran 386ms past
+ * A schema's `pattern` runs on the HOST's regex engine when a schema library validates — so a
+ * guest-supplied pattern is refused (text is checked in the agent's body: string methods, or
+ * the pattern atoms of `tjs-lang/pattern`). The library's own pattern (emoji) is admitted by
+ * the identity of its text, and the VM checks it with a scan of its own. `Schema.isValid(s, Schema.pattern('^(a+)+$'))` ran 386ms past
  * a 50ms timeout (rc.2 seventh re-review B7).
  */
 const LIBRARY_PATTERNS = new Set<string>([EMOJI_PATTERN])
@@ -4422,7 +4389,7 @@ function refuseSchema(w: SchemaWalk, why: string): never {
   throw new AgentError(
     `This schema is not available in AsyncJS (${
       w.trail.join('') || 'the schema'
-    }: ${why}). Guest schemas may use only the validation keywords the VM admits; for a pattern, use regexMatch (it runs on the VM's regex engine).`,
+    }: ${why}). Guest schemas may use only the validation keywords the VM admits; to check text against a pattern, use string methods or a pattern atom (tjs-lang/pattern) in the agent's body.`,
     w.op
   )
 }
@@ -4524,8 +4491,8 @@ const aString = (w: SchemaWalk, x: unknown) =>
 /**
  * The closed guest-schema dialect: every admitted keyword and exactly its value type. The
  * keywords are those tosijs-schema ENFORCES (`ENFORCED_KEYWORDS`; `guest-schema.test.ts` checks
- * this table is a subset of it), minus the ones that run host code (`$predicate`) or the host's
- * regex engine (`pattern`, except the library's own), plus annotations that do nothing.
+ * this table is a subset of it), minus the ones that run host code (`$predicate`) or a regular
+ * expression (`pattern`, except the library's own), plus annotations that do nothing.
  */
 const GUEST_SCHEMA_KEYWORDS: Record<
   string,
@@ -4582,7 +4549,10 @@ const GUEST_SCHEMA_KEYWORDS: Record<
   pattern: (w: SchemaWalk, v: unknown) =>
     typeof v === 'string' && LIBRARY_PATTERNS.has(v)
       ? undefined
-      : refuseSchema(w, "a 'pattern' is compiled by the host's regex engine"),
+      : refuseSchema(
+          w,
+          "a 'pattern' is a regular expression, and the VM runs none"
+        ),
   title: aString,
   description: aString,
   default: (w: SchemaWalk, v: unknown, d: number) => admitJson(w, v, d + 1),
@@ -4823,7 +4793,7 @@ const LLM_OPTION_TYPES: Record<string, (v: unknown) => boolean> = {
       v.every((x) => typeof x === 'string')),
 }
 
-/** A VM-implemented method: the string methods over the VM's regex engine, or Schema's. */
+/** A VM-implemented method: the VM's own string methods (`string-methods.ts`), or Schema's. */
 function vmMethod(
   ctx: RuntimeContext,
   receiver: any,
@@ -4862,7 +4832,6 @@ export function unshareString(s: string): string {
 export const SLICING_STRING_METHODS: ReadonlySet<string> = new Set([
   'at',
   'charAt',
-  'match',
   // a long filler argument is cut to fit: the result can hold a slice of the FILLER
   'padEnd',
   'padStart',
@@ -4909,7 +4878,7 @@ export const KEY_COPY_STEPS = 400
 function chargeKeysCopied(ctx: RuntimeContext, value: unknown, op: string) {
   if (value === null || typeof value !== 'object' || Array.isArray(value))
     return
-  regexFuel(ctx, op)(Object.keys(value).length * KEY_COPY_STEPS)
+  stepFuel(ctx, op)(Object.keys(value).length * KEY_COPY_STEPS)
 }
 
 /**
@@ -4943,7 +4912,7 @@ function slowCopyBytesPerChar(): number {
   return (
     (UNSHARE_ESCAPED_UNITS_PER_CHAR *
       stringMethods.SCAN_STEPS_PER_CHAR *
-      REGEX_FUEL_PER_STEP) /
+      stringMethods.FUEL_PER_METER_STEP) /
     FUEL_PER_ALLOCATED_BYTE
   )
 }
@@ -4964,7 +4933,7 @@ function unshareDerived(
   return unsharePieces(ctx, result, receiver, 0)
 }
 
-/** A string, or the strings in a fresh array or match result (its elements, `groups`), copied. */
+/** A string, or the strings in a fresh array (`split`'s pieces), copied. */
 function unsharePieces(
   ctx: RuntimeContext,
   v: unknown,
@@ -4981,7 +4950,7 @@ function unsharePieces(
     // at the plain rate.
     const copy = unshareString(v)
     if (slowToCopy(copy))
-      regexFuel(
+      stepFuel(
         ctx,
         'expr.copy'
       )(
@@ -5188,11 +5157,20 @@ function vmSchemaMethod(
   throw new AgentError(`'${quoted(method)}' is not a Schema method`, op)
 }
 
-/** The regex engine's meter for this run: its work, as fuel, refused when the fuel runs out. */
-function regexFuel(ctx: RuntimeContext, op: string): Charge {
+/** Where counted work is charged. Throws to stop it. */
+type Charge = (steps: number) => void
+
+/**
+ * The run's STEP METER: work counted in steps of 2 ns (`FUEL_PER_METER_STEP`), as fuel,
+ * refused when the fuel runs out. The VM's own string methods count their scans in it, and so
+ * does everything priced by a count of small things: a URL's parse, the keys of a copied
+ * object, an element a `filter` tests, a template's placeholders, a slow copy's characters.
+ * (Until 0.15 it was the regex engine's meter, and was named for it.)
+ */
+function stepFuel(ctx: RuntimeContext, op: string): Charge {
   return (n: number) => {
     if (!ctx.fuel) return
-    if ((ctx.fuel.current -= n * REGEX_FUEL_PER_STEP) <= 0)
+    if ((ctx.fuel.current -= n * stringMethods.FUEL_PER_METER_STEP) <= 0)
       throw new AgentError('Out of Fuel', op)
   }
 }
@@ -5205,12 +5183,9 @@ function vmStringMethod(
   args: any[]
 ): unknown {
   const op = `expr.${method}`
-  const steps = regexFuel(ctx, op)
   const meters = {
     alloc: (bytes: number) => allocate(ctx, bytes, op),
-    steps,
-    // each call into the regex engine, beyond the work it counts
-    call: () => steps(REGEX_STEPS_PER_CALL),
+    steps: stepFuel(ctx, op),
   }
   try {
     switch (method) {
@@ -5218,10 +5193,6 @@ function vmStringMethod(
         return stringMethods.replace(s, args[0], args[1], meters)
       case 'replaceAll':
         return stringMethods.replaceAll(s, args[0], args[1], meters)
-      case 'match':
-        return stringMethods.match(s, args[0], meters)
-      case 'search':
-        return stringMethods.search(s, args[0], meters)
       case 'split':
         return stringMethods.split(s, args[0], args[1], meters)
       case 'normalize':
@@ -5236,8 +5207,7 @@ function vmStringMethod(
         return stringMethods.lastIndexOf(s, args[0], args[1], meters)
     }
   } catch (e: any) {
-    if (e instanceof RegexError || e instanceof TypeError)
-      throw new AgentError(reduceThrown(e), op)
+    if (e instanceof TypeError) throw new AgentError(reduceThrown(e), op)
     throw e
   }
   throw new AgentError(`'${quoted(method)}' is not a VM string method`, op)
@@ -5251,7 +5221,7 @@ const unsupportedBuiltins: Record<string, string> = Object.assign(
   Object.create(null),
   {
     RegExp:
-      'RegExp is not available. Use string methods or the regexMatch atom.',
+      'RegExp is not available. Use string methods, or a pattern atom (patternFindAll, …).',
     Promise: 'Promise is not needed. All operations are implicitly async.',
     Map: 'Map is not available. Use plain objects instead.',
     WeakSet: 'WeakSet is not available.',
@@ -5403,8 +5373,6 @@ function estimateBytes(
     // own cost, and each member's entry in the slot loop below (re-review 10, M2)
     const setIndex = isGuestSet(v)
     if (setIndex) bytes += SET_INDEX_BYTES
-    // a compiled regex retains its program behind a hidden symbol the key walk cannot see
-    if (isGuestRegex(v)) bytes += regexBytes(v)
     if (ArrayBuffer.isView(v)) {
       bytes += (v as ArrayBufferView).byteLength
     } else if (v instanceof ArrayBuffer) {
@@ -6197,7 +6165,7 @@ function chargeForSize(ctx: RuntimeContext, value: any, op: string): boolean {
  */
 /**
  * Evaluate an expression to a GUEST VALUE. The guest value domain is closed: data (JSON-like
- * values, with Set, Date and regex as data) — never a host function or a builtin
+ * values, with Set and Date as data) — never a host function or a builtin
  * namespace. Enforced HERE, where every expression's value is produced, not at the read sites
  * where an instance was once observed: the `member` guard alone left idents (`parseInt`),
  * namespace copies (`Object.values(Math)`), `toJSON` and dot-paths open (rc.2 fifteenth
@@ -6376,13 +6344,13 @@ function evaluateCallable(node: ExprNode, ctx: RuntimeContext): any {
       // a value to hold. Held, it could be called on another receiver or spliced onto a harmless
       // object — a stolen builder `validate` ran a smuggled pattern on the host's regex engine
       // (rc.2 fourteenth re-review B1), and `'a'.toUpperCase` was the same hole, carded earlier.
-      // A Set, Date or regex is DATA with VM-supplied methods (round 13): reading one of those
+      // A Set or a Date is DATA with VM-supplied methods (round 13): reading one of those
       // methods gets the same instructive refusal, not a silent `undefined`.
       if (
         typeof value === 'function' ||
         (value === undefined &&
           typeof prop === 'string' &&
-          (isGuestSet(obj) || isGuestDate(obj) || isGuestRegex(obj)) &&
+          (isGuestSet(obj) || isGuestDate(obj)) &&
           typeof intrinsicMethod(obj, prop) === 'function')
       )
         throw new AgentError(
@@ -6489,28 +6457,11 @@ function evaluateCallable(node: ExprNode, ctx: RuntimeContext): any {
       }
     }
 
-    case 'regex': {
-      // A regex literal: compiled by the VM's OWN engine (regex.ts), from data — the host's
-      // backtracking engine never sees a guest pattern
-      if (typeof node.pattern !== 'string' || typeof node.flags !== 'string')
-        throw new Error('A regex node needs a string pattern and flags')
-      let re: GuestRegex
-      try {
-        // A compiled regex HOLDS its program for as long as it lives: each piece is charged as
-        // it is built (I1; rc.2 tenth re-review), and the heap walk counts the whole program
-        // (`regexBytes`) wherever the regex is held (ninth re-review B1).
-        re = compileRegex(
-          node.pattern,
-          node.flags,
-          compileCharge(regexFuel(ctx, 'expr.regex')),
-          (bytes) => allocate(ctx, bytes, 'expr.regex')
-        )
-      } catch (e: any) {
-        if (e instanceof AgentError) throw e
-        throw new AgentError(reduceThrown(e), 'expr.regex')
-      }
-      return re
-    }
+    case 'regex':
+      // Regular expressions left the VM in 0.15. The transpiler refuses one where it is
+      // written; this is an AST compiled before that (ASTs are persisted), and it gets a
+      // reason, never another meaning.
+      throw new AgentError(REGEX_LEFT, 'expr.regex')
 
     case 'conditional': {
       const test = evaluateExpr(node.test, ctx)
@@ -6602,6 +6553,10 @@ function evaluateCallable(node: ExprNode, ctx: RuntimeContext): any {
       // SAFE_METHOD_NAMES — this rejects call/apply/bind and any non-standard
       // method, so a leaked host reference can't be used to re-enter host code.
       if (!SAFE_METHOD_NAMES.has(method)) {
+        // The three methods JavaScript defines as compiling their argument left with regex
+        // (0.15). An AST compiled before that may call one: it gets the reason.
+        if (method === 'match' || method === 'matchAll' || method === 'search')
+          throw new AgentError(REGEX_LEFT, 'expr.methodCall')
         throw new Error(
           `Security Error: method '${quoted(
             method
@@ -7199,8 +7154,9 @@ const SCHEMA_DATA_KEYWORDS = new Set([
  * validated against the same live object: a `pattern: /re/` passed, and a later mutation would
  * have been validated as well (cumulative review 7). Own a copy; screen the copy; use the copy.
  *
- * The `pattern` ban is a WORKAROUND, filed upstream as tosijs-schema#12 (an injectable pattern
- * engine); see UPSTREAM.md. When the slot ships, fill it with `src/vm/regex.ts` and lift the ban.
+ * The `pattern` ban was filed upstream as tosijs-schema#12 (an injectable pattern engine; see
+ * UPSTREAM.md). Since 0.15 the VM checks schemas itself and has no regex engine to put in such
+ * a slot, so the ban is how it is: a pattern is checked in the atom's body.
  *
  * `format` stays allowed except `uri`: the other format validators are linear (fixed anchored
  * regexes; `email` is a hand-written scan) and run over input already paid for. `uri` is the
@@ -7881,7 +7837,17 @@ const unknownAtom = (op: unknown): string =>
   `Unknown Atom: ${quoted(op)}` +
   (typeof op === 'string' && own(coreAtoms, op)
     ? ' (a core atom this VM was built without: name it in coreAtoms)'
+    : op === 'regexMatch'
+    ? ` (${REGEX_LEFT})`
     : '')
+
+/**
+ * What an AST that still holds a regular expression is told: a `regex` node, or a `regexMatch`
+ * step on a VM whose host has registered no atom of that name. One fixed sentence about the
+ * VM; what to write instead is the transpiler's to say, where the source is.
+ */
+export const REGEX_LEFT =
+  'Regular expressions left the VM in 0.15: this AST was compiled before that, and this VM has no regex engine'
 
 export const seq = defineAtom(
   'seq',
@@ -8660,7 +8626,7 @@ export const filter = defineAtom(
       for (const item of resolvedItems) {
         // Check abort signal for clean cancellation
         if (ctx.signal?.aborted) throw new Error('Execution aborted')
-        regexFuel(ctx, 'filter')(ELEMENT_TEST_STEPS)
+        stepFuel(ctx, 'filter')(ELEMENT_TEST_STEPS)
         const scopedCtx = createChildScope(ctx)
         try {
           if (!setStateVar(scopedCtx, as, item, 'filter', { alias: true }))
@@ -8785,7 +8751,7 @@ export const find = defineAtom(
       for (const item of resolvedItems) {
         // Check abort signal for clean cancellation
         if (ctx.signal?.aborted) throw new Error('Execution aborted')
-        regexFuel(ctx, 'find')(ELEMENT_TEST_STEPS)
+        stepFuel(ctx, 'find')(ELEMENT_TEST_STEPS)
         const scopedCtx = createChildScope(ctx)
         try {
           if (!setStateVar(scopedCtx, as, item, 'find', { alias: true }))
@@ -8899,40 +8865,13 @@ export const template = defineAtom(
     // A placeholder is a match, a name check, a lookup and then a replacement callback: 50 to
     // 95 ns, where its five characters paid for 60 (12,800 of them ran at 115 to 150 µs per
     // fuel; found by `hostile-pace.test.ts`, 0.14.7).
-    regexFuel(ctx, 'template')(placeholders * TEMPLATE_PLACEHOLDER_STEPS)
+    stepFuel(ctx, 'template')(placeholders * TEMPLATE_PLACEHOLDER_STEPS)
     allocate(ctx, bound, 'template')
     return resolvedTmpl.replace(/\{\{(\w+)\}\}/g, (_: string, key: string) =>
       String(values.get(key) ?? '')
     )
   },
   { docs: 'String Template', cost: 1 }
-)
-
-export const regexMatch = defineAtom(
-  'regexMatch',
-  s.object({
-    pattern: s.string,
-    value: s.any,
-  }),
-  s.boolean,
-  async ({ pattern, value }, ctx: RuntimeContext) => {
-    // Resolved: a v2 program may pass the pattern in a variable, which arrived here as its
-    // expression NODE — and `new RegExp` stringified that to '[object Object]'.
-    const source = resolveValue(pattern, ctx)
-    const resolvedValue = resolveValue(value, ctx)
-    if (typeof source !== 'string' && !isGuestRegex(source))
-      throw new AgentError(
-        "regexMatch's pattern must be a string or a regex",
-        'regexMatch'
-      )
-    primitiveOperand(resolvedValue, "regexMatch's value", 'regexMatch')
-    // on the VM's own engine: linear in input × pattern, every step charged
-    return vmStringMethod(ctx, String(resolvedValue), 'search', [source]) !== -1
-  },
-  {
-    docs: 'Returns true if the value matches the regex pattern.',
-    cost: 2,
-  }
 )
 
 // 7. Object (Cost 1)
@@ -10998,7 +10937,6 @@ export const coreAtoms = {
   split,
   join,
   template,
-  regexMatch,
   pick,
   omit,
   merge,

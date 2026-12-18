@@ -275,14 +275,18 @@ describe('Simple Examples', () => {
     expect(result.result.result).toBe('catch succeeded')
   })
 
-  it('should match regex', async () => {
+  it('should find text in a string', async () => {
+    // (This example used to match a regex, with the regexMatch atom that left in 0.15.)
+    // For a fixed piece of text: split on it and count the pieces.
     const logic = Agent.take(s.object({}))
-      .regexMatch({ pattern: '(\\w+)', value: 'hello world' })
-      .as('matches')
-      .return(s.object({ matches: s.boolean }))
+      .split({ str: 'hello world', sep: 'lo w' })
+      .as('pieces')
+      .len({ list: 'pieces' })
+      .as('count')
+      .return(s.object({ count: s.number }))
 
     const result = await VM.run(logic.toJSON(), {})
-    expect(result.result.matches).toBe(true)
+    expect(result.result.count).toBe(2)
   })
 
   it('should support crypto and random atoms', async () => {

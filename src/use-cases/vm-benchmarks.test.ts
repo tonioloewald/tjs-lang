@@ -102,9 +102,13 @@ benchmarks('VM Benchmarks ($run)', ({ run }) => {
       const ast = VM.Agent.varSet({ key: 'data', value: Agent.args('records') })
         .map('data', 'item', (b) =>
           b
-            .regexMatch({ pattern: 'record-5', value: 'item.s10' })
-            .as('match')
-            .if('match == true', { match: 'match' }, (b) =>
+            // does the text hold 'record-5': more than one piece when split on it (there is
+            // no regex atom since 0.15; the v1 data atoms have `split` and `len`)
+            .split({ str: 'item.s10', sep: 'record-5' })
+            .as('pieces')
+            .len({ list: 'pieces' })
+            .as('count')
+            .if('count > 1', { count: 'count' }, (b) =>
               b
                 .pick({
                   obj: 'item',
@@ -168,9 +172,13 @@ benchmarks('VM Benchmarks ($run)', ({ run }) => {
         .varSet({ key: 'filtered', value: [] })
         .map('data', 'item', (b) =>
           b
-            .regexMatch({ pattern: 'record-5', value: 'item.s10' })
-            .as('match')
-            .if('match == true', { match: 'match' }, (b) =>
+            // does the text hold 'record-5': more than one piece when split on it (there is
+            // no regex atom since 0.15; the v1 data atoms have `split` and `len`)
+            .split({ str: 'item.s10', sep: 'record-5' })
+            .as('pieces')
+            .len({ list: 'pieces' })
+            .as('count')
+            .if('count > 1', { count: 'count' }, (b) =>
               b.push({ list: 'filtered', item: 'item' })
             )
         )
@@ -270,9 +278,13 @@ benchmarks('VM Benchmarks ($run)', ({ run }) => {
       const ast = VM.Agent.varSet({ key: 'data', value: Agent.args('records') })
         .map('data', 'item', (b) =>
           b
-            .regexMatch({ pattern: 'record-5', value: 'item.s10' })
-            .as('match')
-            .if('match == true', { match: 'match' }, (b) =>
+            // does the text hold 'record-5': more than one piece when split on it (there is
+            // no regex atom since 0.15; the v1 data atoms have `split` and `len`)
+            .split({ str: 'item.s10', sep: 'record-5' })
+            .as('pieces')
+            .len({ list: 'pieces' })
+            .as('count')
+            .if('count > 1', { count: 'count' }, (b) =>
               b.pick({ obj: 'item', keys: keysToPick }).as('result')
             )
         )

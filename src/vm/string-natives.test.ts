@@ -53,6 +53,7 @@
 import { describe, it, expect, beforeAll } from 'bun:test'
 import ts from 'typescript'
 import { transpile } from '../lang/index'
+import { FUEL_PER_METER_STEP } from './string-methods'
 import { AgentVM } from './vm'
 import {
   hashAlgorithm,
@@ -61,7 +62,6 @@ import {
   DATE_TEXT_MAX,
   urlParseSteps,
 } from './runtime'
-import { REGEX_FUEL_PER_STEP } from './regex'
 import {
   existsSync,
   mkdtempSync,
@@ -126,10 +126,6 @@ const ALLOWED: Record<string, { n: number; why: string }> = {
     n: 2,
     why: 'THE bounded compare, on its plain path and its other: both strings are at most UNICODE_TEXT_MAX characters and hold no run over MARK_RUN_MAX marks, charged first',
   },
-  'src/vm/string-methods.ts › close › indexOf › repl': {
-    n: 1,
-    why: "a replacement template searched for one '>': a hit is skipped past and a miss ends the looking (noClose), so the template is scanned once in total; this was the scan that ran once per `$<` (review B1)",
-  },
   'src/vm/runtime.ts › builtins › includes › text': {
     n: 2,
     why: 'the text given to JSON.parse, searched for two short literals (can it spell `__proto__`?): the engine is linear in the receiver there, and the method table charged 8 times its length',
@@ -146,28 +142,6 @@ const ALLOWED: Record<string, { n: number; why: string }> = {
   'src/vm/schema-check.ts › EMOJI_RANGES › split › EMOJI_RANGES_HEX': {
     n: 1,
     why: 'the generated table of pictographic code points (emoji-ranges.ts), a constant of ours, split once when the module loads',
-  },
-  // --- the regex engine's own tables and a pattern's flags
-  'src/vm/regex.ts › decodeFolds › split › text': {
-    n: 1,
-    why: 'the generated case-fold table (regex-folds.ts), a constant of ours',
-  },
-  'src/vm/regex.ts › ds › split › cls': {
-    n: 1,
-    why: 'one entry of that same generated table',
-  },
-  // (the key is the literal's SOURCE text, which writes its backslash twice)
-  "src/vm/regex.ts › U_IDENTITY_ESCAPES › split › '^$\\\\.*+?()[]{}|/'": {
-    n: 1,
-    why: 'a string literal of ours, split once at load',
-  },
-  'src/vm/regex.ts › flags › includes › flagText': {
-    n: 6,
-    why: "a pattern's flags searched for one letter: linear in the flags, which compileRegex has already matched against /^[gimsuy]*$/ and charged",
-  },
-  'src/vm/regex.ts › re › includes › flagText': {
-    n: 1,
-    why: "a pattern's flags searched for one letter: linear in the flags, which compileRegex has already matched against /^[gimsuy]*$/ and charged",
   },
   // --- the fetch destination checks: a guest's URL, searched for short literals
   'src/vm/runtime.ts › halves › split › h': {
@@ -261,8 +235,6 @@ const ALLOWED: Record<string, { n: number; why: string }> = {
   },
 }
 
-const BOUNDED_AHEAD =
-  "the regex PARSER looking at most a fixed number of characters ahead in a guest's pattern (`ahead(st, i, n)`), anchored at its start"
 const HOST_TEXT =
   "matched against the VM's or the host's own text, not a guest's string"
 const PREFIX =
@@ -270,36 +242,6 @@ const PREFIX =
 
 /** `file › enclosing › /source/flags` → how many, and why it is linear on what it is given. */
 const REGEXES: Record<string, { n: number; why: string }> = {
-  'src/vm/regex.ts › m › /^\\{(\\d+)(,(\\d*))?\\}/': {
-    n: 1,
-    why: BOUNDED_AHEAD,
-  },
-  'src/vm/regex.ts › parseAtom › /^\\{\\d+(,\\d*)?\\}/': {
-    n: 1,
-    why: BOUNDED_AHEAD,
-  },
-  'src/vm/regex.ts › m › /^\\?<([A-Za-z_$][\\w$]*)>/': {
-    n: 1,
-    why: BOUNDED_AHEAD,
-  },
-  'src/vm/regex.ts › m › /^[0-9a-fA-F]{2}/': { n: 1, why: BOUNDED_AHEAD },
-  'src/vm/regex.ts › m › /^\\{([0-9a-fA-F]{1,6})\\}/': {
-    n: 1,
-    why: BOUNDED_AHEAD,
-  },
-  'src/vm/regex.ts › m › /^[0-9a-fA-F]{4}/': { n: 1, why: BOUNDED_AHEAD },
-  'src/vm/regex.ts › low › /^\\\\u([dD][c-fC-F][0-9a-fA-F]{2})/': {
-    n: 1,
-    why: BOUNDED_AHEAD,
-  },
-  'src/vm/regex.ts › charEscape › /[1-9]/': {
-    n: 1,
-    why: 'tested against ONE character',
-  },
-  'src/vm/regex.ts › compileRegex › /^[gimsuy]*$/': {
-    n: 1,
-    why: "a guest's flags: one class, anchored at both ends, so one pass and one failure",
-  },
   'src/vm/string-methods.ts › NONSTARTER_RUN › /[\\p{M}\\uFF9E\\uFF9F]{31}/u': {
     n: 1,
     why: 'the mark-run check, on a string of at most UNICODE_TEXT_MAX characters: one class with a fixed count, so a character is read at most 31 times; charged per character before it runs',
@@ -431,8 +373,6 @@ const HOST_NAMES: Record<string, string> = {
   'Array.from':
     "copies an iterable's items, linear in their number; the method table bounds and charges it",
   'Array.of': 'makes an array of its arguments',
-  'new Set':
-    "the letters of a pattern's flags, already matched against a class",
   String:
     'a string comes back as it is; any other value is an implicit conversion, which implicit-conversions.test.ts lists site by site',
   Symbol: 'a description of ours, kept',
@@ -465,8 +405,6 @@ const HOST_NAMES: Record<string, string> = {
   'window.localStorage.setItem': BY_SITE,
 }
 
-const FEW_DIGITS =
-  'a few digits a bounded pattern has already matched, read as a number'
 const HOST_GRANT =
   'createBrowserCapabilities builds DOM and storage capabilities for a HOST that chooses to grant them; a guest reaches them only through that grant, and what a selector costs is in the page the host gave it'
 const MODEL_SERVER =
@@ -543,24 +481,9 @@ const HOST_SITES: Record<string, { n: number; why: string }> = {
     why: "an AST's version field that was refused, quoted into the error: linear in a value AST admission has measured",
   },
   // --- numbers
-  'src/vm/regex.ts › parseQuantifier › Number': {
-    n: 2,
-    why: "the digits of a `{m,n}` in a guest's pattern: linear in them, and compileRegex charged for the pattern's length",
-  },
-  'src/vm/regex.ts › charEscape › parseInt': { n: 4, why: FEW_DIGITS },
-  'src/vm/regex.ts › unit › parseInt': { n: 1, why: FEW_DIGITS },
-  'src/vm/regex.ts › ds › parseInt': {
-    n: 1,
-    why: 'one entry of the generated case-fold table, a constant of ours',
-  },
   'src/vm/schema-check.ts › EMOJI_RANGES › parseInt': {
     n: 1,
     why: 'one entry of the generated table of pictographic code points, a constant of ours, read once when the module loads',
-  },
-  'src/vm/string-methods.ts › nn › Number': { n: 1, why: FEW_DIGITS },
-  'src/vm/string-methods.ts › parseReplacement › Number': {
-    n: 3,
-    why: FEW_DIGITS,
   },
   'src/vm/runtime.ts › asIndex › Number': {
     n: 1,
@@ -1330,7 +1253,7 @@ describe('the URL limit', () => {
   })
 
   it('a URL is charged the square of its length', () => {
-    expect(urlParseSteps(100) * REGEX_FUEL_PER_STEP).toBeLessThan(0.5)
+    expect(urlParseSteps(100) * FUEL_PER_METER_STEP).toBeLessThan(0.5)
     expect(urlParseSteps(URL_MAX) / urlParseSteps(URL_MAX / 2)).toBeGreaterThan(
       3.9
     )
@@ -1613,7 +1536,7 @@ describe('a URL that is not absolute is parsed three times, and pays three times
     expect(r2.result).toEqual({ refused: K2 })
     judgeFetch('network-path reference', r1, r2)
     const fuelPerCall = (r2.fuel - r1.fuel) / (K2 - K1)
-    const oneParse = urlParseSteps(URL_MAX) * REGEX_FUEL_PER_STEP
+    const oneParse = urlParseSteps(URL_MAX) * FUEL_PER_METER_STEP
     expect({ fuelPerCall, paid: fuelPerCall >= 3 * oneParse }).toMatchObject({
       paid: true,
     })

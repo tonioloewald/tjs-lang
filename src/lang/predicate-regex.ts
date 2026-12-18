@@ -1,30 +1,30 @@
 /**
- * Regex literals in a compiled predicate run on the VM's linear engine, not the host's.
+ * Regex literals in a compiled predicate run on our own linear engine, not the host's.
  *
  * `compilePredicate` turns a verified cluster into native JavaScript, and a native regex literal
  * runs on the host's backtracking engine, whose work no fuel can see: `/a*a*c/.test(s)` took
  * seconds on a few thousand characters, inside a `$predicate` that travels as DATA (rc.2 eighth
  * re-review M5). So each regex literal is lowered to a call that returns a fresh object (a
  * literal evaluates to a new RegExp each time, with its own `lastIndex`) over a program compiled
- * once by `src/vm/regex.ts`.
+ * once by `regex.ts`.
  *
  * The object speaks JavaScript's RegExp protocol — `test`, `exec`, `lastIndex` (global and sticky
  * semantics), and `Symbol.match` / `replace` / `search` / `split` / `matchAll` — so native
  * `s.match(re)` and friends dispatch into the linear engine. It keeps NO matching logic of its
- * own: every loop, match array and replacement comes from `src/vm/string-methods.ts`, which the
- * VM uses too. (It used to carry a second copy of the global-match loop, and that copy advanced
- * one code unit past an empty `u` match and looped — rc.2 ninth re-review M1, m4.) Every unit of
- * work, and every byte built, is charged to the predicate's fuel.
+ * own: every loop, match array and replacement comes from `regex-string-methods.ts`. (It used
+ * to carry a second copy of the global-match loop, and that copy advanced one code unit past an
+ * empty `u` match and looped — rc.2 ninth re-review M1, m4.) Every unit of work, and every byte
+ * built, is charged to the predicate's fuel.
  */
-import { type GuestRegex } from '../vm/regex'
+import { type GuestRegex } from './regex'
 import {
   allMatches,
   matchArray,
   prepare,
   replaceHits,
   type Meters,
-} from '../vm/string-methods'
-import * as stringMethods from '../vm/string-methods'
+} from './regex-string-methods'
+import * as stringMethods from './regex-string-methods'
 
 /** Predicate fuel per unit of regex work. A unit of predicate fuel is one function entry, a few
  * tens of nanoseconds; a regex step is a few nanoseconds. */
