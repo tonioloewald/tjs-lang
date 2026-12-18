@@ -301,8 +301,12 @@ const report = (label: string, st: Stage, total: number) => {
  * Raised to 166 on 2026-12-10: 0.15 added `src/vm/public.ts`, `atom-capabilities.ts`,
  * `schema-kit.ts`, `schema-check.ts` and `emoji-ranges.ts` and removed `transpiler-slot.ts`;
  * every file of the corpus (166) graduates.
+ *
+ * Raised to 169 on 2026-12-18: `src/lang/builders.ts` and `src/pattern/index.ts` (0.15) and
+ * `src/lang/predicate-strings.ts` (0.14.7, merged) joined the corpus, and every file of it
+ * (169) graduates.
  */
-const GRADUATION_FLOOR = 166
+const GRADUATION_FLOOR = 169
 
 /** Improve by this much and the test asks for the floor to be raised. */
 const RATCHET_SLACK = 2
