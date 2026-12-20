@@ -3,7 +3,7 @@ import { Agent } from '../builder'
 import { defineAtom, resolveValue, type Capabilities } from '../runtime'
 import { AgentVM } from '../vm'
 import { s } from 'tosijs-schema'
-import { llmPredictBattery } from '../atoms/batteries'
+import { llmPredictBattery } from '../batteries/atoms'
 
 // Custom search atom definition
 const searchAtom = defineAtom(

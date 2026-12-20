@@ -1,7 +1,7 @@
 /**
  * The real wall clock and random source, for `capabilities.clock` / `capabilities.random`
- * (#4091). A dependency-free leaf so a host can grant them without importing the VM (the
- * batteries do), and re-exported from the VM entries.
+ * (#4091). A dependency-free leaf, re-exported from the VM entries (the batteries read them
+ * from there).
  */
 /** The real wall clock, for `capabilities.clock` (#4091). */
 export const systemClock: { readonly now: () => number } = Object.freeze({

@@ -3,7 +3,7 @@ import { readFileSync, readdirSync } from 'fs'
 import { join } from 'path'
 import { commentRanges, maskLiterals } from '../strip-comments'
 import { coreAtoms, type AtomDef } from './runtime'
-import { batteryAtoms } from './atoms/index'
+import { batteryAtoms } from '../batteries/atoms'
 import { STORE_ACCESSOR_CALL } from './capability-calls.probe'
 
 /** Effective tags, as the VM sees them at run time. */
@@ -34,6 +34,8 @@ const ATOM_SOURCES = [
   ...readdirSync(join(import.meta.dir, 'atoms'))
     .filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts'))
     .map((f) => join('atoms', f)),
+  // the battery atoms, `tjs-lang/batteries` since 0.15 (they were in ./atoms)
+  join('..', 'batteries', 'atoms.ts'),
 ]
 
 /** Markers that make an atom effectful. Extend when a new escape from purity appears. */
@@ -131,6 +133,15 @@ describe('effects tags match what the atom body does', () => {
     expect(ALL_SITES.length).toBeGreaterThan(50)
     expect(ALL_SITES.map((s) => s.op)).toContain('httpFetch')
     expect(ALL_SITES.map((s) => s.op)).toContain('xmlParse')
+  })
+
+  it('every registered atom was read: its body is among the sites', () => {
+    // The battery atoms moved out of this directory in 0.15 and the scan, which listed
+    // directories, went on passing without them. A registered atom whose source the scan
+    // did not find is an atom nobody checked.
+    const seen = new Set(ALL_SITES.map((s) => s.op))
+    expect(Object.keys(REGISTERED).filter((op) => !seen.has(op))).toEqual([])
+    expect(Object.keys(batteryAtoms).length).toBe(6)
   })
 
   it('every store atom is SEEN as effectful (apparatus: the markers reach storeOf)', () => {

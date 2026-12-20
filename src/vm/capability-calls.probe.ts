@@ -1,5 +1,5 @@
 /**
- * The capability calls in the VM's shipped source, PARSED: for `capability-signal.test.ts` (every
+ * The capability calls in the VM's shipped source and the battery atoms', PARSED: for `capability-signal.test.ts` (every
  * call passes its signal) and `egress-expansion.test.ts` (every capability method is exercised).
  * A probe, not shipped (package.json files excludes every .probe.ts), so the scans that read
  * shipped files skip it.
@@ -17,18 +17,27 @@ export const STORE_ACCESSORS = /^(storeOf|guestStoreOf|procedureStoreOf)$/
 export const STORE_ACCESSOR_CALL =
   /\b(?:storeOf|guestStoreOf|procedureStoreOf)\s*\(/
 
-// every shipped file of src/vm, by readdir (a hand list is where a new call would be missed)
-export const FILES = (
-  readdirSync(import.meta.dir, { recursive: true }) as string[]
-)
-  .filter(
-    (f) =>
-      f.endsWith('.ts') &&
-      !f.endsWith('.d.ts') &&
-      !/\.(test|probe|bench)\.ts$/.test(f) &&
-      !f.includes('.test.')
+// every shipped file of src/vm, by readdir (a hand list is where a new call would be missed),
+// and of src/batteries, where the battery atoms have lived since 0.15 (named relative to
+// src/vm: `../batteries/atoms.ts`). They left the VM's files, not the lists.
+const shipped = (f: string) =>
+  f.endsWith('.ts') &&
+  !f.endsWith('.d.ts') &&
+  !/\.(test|probe|bench)\.ts$/.test(f) &&
+  !f.includes('.test.')
+export const FILES = [
+  ...(readdirSync(import.meta.dir, { recursive: true }) as string[])
+    .filter(shipped)
+    .sort(),
+  ...(
+    readdirSync(join(import.meta.dir, '..', 'batteries'), {
+      recursive: true,
+    }) as string[]
   )
-  .sort()
+    .filter(shipped)
+    .sort()
+    .map((f) => `../batteries/${f}`),
+]
 
 function enclosingName(node: ts.Node): string {
   for (let p: ts.Node | undefined = node.parent; p; p = p.parent) {

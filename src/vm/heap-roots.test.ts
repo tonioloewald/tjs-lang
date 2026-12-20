@@ -14,6 +14,7 @@ import { describe, it, expect } from 'bun:test'
 import ts from 'typescript'
 import { readdirSync, readFileSync } from 'fs'
 import { join } from 'path'
+import { BATTERY_ATOM_FILES } from './battery-atom-files.probe'
 
 const VM_DIR = import.meta.dir
 
@@ -53,9 +54,14 @@ function scopeStateBuilds(file: string): { site: string; ok: boolean }[] {
   return out
 }
 
-const files = (readdirSync(VM_DIR, { recursive: true }) as string[]).filter(
-  (f) => f.endsWith('.ts') && !f.endsWith('.test.ts') && !f.endsWith('.d.ts')
-)
+const files = [
+  ...(readdirSync(VM_DIR, { recursive: true }) as string[]).filter(
+    (f) => f.endsWith('.ts') && !f.endsWith('.test.ts') && !f.endsWith('.d.ts')
+  ),
+  // the battery atoms (host atoms since 0.15; `atoms/batteries.ts` here before): an atom
+  // that built a scope state of its own would be an unregistered root wherever it lives
+  ...BATTERY_ATOM_FILES,
+]
 
 describe('scope states are heap roots', () => {
   const all = files.flatMap(scopeStateBuilds)

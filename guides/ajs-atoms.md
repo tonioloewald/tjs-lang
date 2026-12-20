@@ -13,7 +13,8 @@ reach a capability or have an effect outside the run, and a host names the ones 
 (`coreAtoms`, see [Embedding the AJS VM](/ajs-host/)). A host can list what its own VM has:
 
 ```javascript
-import { AgentVM, batteryAtoms } from 'tjs-lang/vm-ast'
+import { AgentVM } from 'tjs-lang/vm-ast'
+import { batteryAtoms } from 'tjs-lang/batteries'
 
 Object.keys(new AgentVM().atoms).length // 32: the pure core
 Object.keys(new AgentVM({}, { coreAtoms: ['pure', 'httpFetch'] }).atoms).length // 33
@@ -21,10 +22,10 @@ Object.keys(new AgentVM({}, { coreAtoms: 'all' }).atoms).length // 53
 Object.keys(new AgentVM(batteryAtoms, { coreAtoms: 'all' }).atoms).length // 59
 ```
 
-`AgentVM` and `batteryAtoms` come from `tjs-lang/vm-ast`, the VM without a parser (they are also
-exported by `tjs-lang/vm` and `tjs-lang`). The transpiler is `transpile` from `tjs-lang/lang`, the
-model-server connection is `getBatteries` from `tjs-lang/batteries`, and the fluent builder `Agent`
-comes from the main `tjs-lang` entry.
+`AgentVM` comes from `tjs-lang/vm-ast`, the VM without a parser (it is also exported by
+`tjs-lang/vm` and `tjs-lang`). `batteryAtoms` and the model-server connection, `getBatteries`,
+come from `tjs-lang/batteries`, and since 0.15 from nowhere else. The transpiler is `transpile`
+from `tjs-lang/lang`, and the fluent builder `Agent` comes from the main `tjs-lang` entry.
 
 Hosts can add atoms of their own; [Capabilities and Custom Atoms](/ajs-capabilities/) covers that.
 How to give a run its budgets and capabilities is in [Hosting the VM](/ajs-host/).
@@ -451,8 +452,8 @@ match, usually from `getBatteries()`, which connects to a local OpenAI-compatibl
 
 ```javascript
 // On the host
-import { AgentVM, batteryAtoms } from 'tjs-lang/vm-ast'
-import { getBatteries } from 'tjs-lang/batteries'
+import { AgentVM } from 'tjs-lang/vm-ast'
+import { batteryAtoms, getBatteries } from 'tjs-lang/batteries'
 import { transpile } from 'tjs-lang/lang'
 
 const vm = new AgentVM(batteryAtoms)

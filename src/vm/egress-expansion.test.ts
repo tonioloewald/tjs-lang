@@ -22,7 +22,7 @@ import { coreAtoms } from './runtime'
 // the spies measure with an INDEPENDENT oracle, never the function under test (re-review 3:
 // measuring with expandedBytes itself could not see expandedBytes undercount a cycle)
 import { oracleBytes } from './expansion-oracle.probe'
-import { batteryAtoms } from './atoms'
+import { batteryAtoms } from '../batteries/atoms'
 import { systemClock, systemRandom } from './system-sources'
 import { capabilityCalls, FILES } from './capability-calls.probe'
 import { getLLMCapability } from '../batteries/llm'

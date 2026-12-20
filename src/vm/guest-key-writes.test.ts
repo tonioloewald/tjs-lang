@@ -19,6 +19,7 @@ import { describe, it, expect } from 'bun:test'
 import ts from 'typescript'
 import { readdirSync, readFileSync } from 'fs'
 import { join } from 'path'
+import { BATTERY_ATOM_FILES } from './battery-atom-files.probe'
 
 const VM_DIR = import.meta.dir
 
@@ -101,6 +102,8 @@ const ALLOWED: Record<string, string> = {
     "`field` iterates the literal tuple ['error', 'output']",
   'runtime.ts › <module> › Object.assign':
     '`builtins` / `unsupportedBuiltins`: host object literals onto Object.create(null)',
+  '../batteries/guest-admission.ts › <module> › Object.assign':
+    "the battery's copy of the VM's `GUEST_SCHEMA_KEYWORDS` (held to its text by guest-admission.test.ts): a host object literal of keyword names onto Object.create(null)",
   'admission.ts › admitRunOptions › table[op]':
     '`table` is null-prototype, where __proto__ is an ordinary own key, and frozen after',
   // --- the regex engine, in src/lang since 0.15 (ENGINE_FILES below). What it is handed is a
@@ -308,10 +311,26 @@ const files = [
     (f) => f.endsWith('.ts') && !f.endsWith('.test.ts') && !f.endsWith('.d.ts')
   ),
   ...ENGINE_FILES,
+  // the battery atoms: host atoms since 0.15, still handed a guest's values (they were
+  // `atoms/batteries.ts` in this directory, and so on this list)
+  ...BATTERY_ATOM_FILES,
 ]
 
 describe('guest-keyed writes go through setGuestKey', () => {
   const all = files.flatMap(computedWrites)
+
+  it('and it reads the battery atoms where they live now (apparatus check)', () => {
+    for (const file of BATTERY_ATOM_FILES) {
+      expect(files).toContain(file)
+      // read without error (a moved file would throw here, not pass as "nothing found")
+      expect(() => computedWrites(file)).not.toThrow()
+    }
+    // the atoms write no computed key; the copied dialect builds its one table at load
+    expect(computedWrites('../batteries/atoms.ts')).toEqual([])
+    expect(all).toContain(
+      '../batteries/guest-admission.ts › <module> › Object.assign'
+    )
+  })
 
   it('the scan sees the corpus (apparatus check)', () => {
     expect(files).toContain('runtime.ts')

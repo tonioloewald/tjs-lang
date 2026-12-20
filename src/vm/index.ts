@@ -7,7 +7,6 @@
  * whichever entry it is imported through. Transpile with `tjs-lang/lang`, or use
  * `tjs-lang/eval`, which does it for you.
  */
-// The VM's public surface is a written list (./public); the battery atoms ride along until
-// they move to `tjs-lang/batteries` (docs/vm-package.md).
+// The VM's public surface is a written list (./public), and nothing else: the battery atoms
+// are `tjs-lang/batteries` (0.15; docs/vm-package.md).
 export * from './public'
-export * from './atoms'

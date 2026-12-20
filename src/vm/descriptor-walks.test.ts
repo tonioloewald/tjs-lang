@@ -9,17 +9,21 @@ import { describe, it, expect } from 'bun:test'
 import ts from 'typescript'
 import { readdirSync, readFileSync } from 'fs'
 import { join } from 'path'
+import { BATTERY_ATOM_FILES } from './battery-atom-files.probe'
 
 describe('no bulk descriptor reads in the VM', () => {
-  it('Object.getOwnPropertyDescriptors is never called in src/vm', () => {
+  it('Object.getOwnPropertyDescriptors is never called in src/vm or the battery atoms', () => {
     const found: string[] = []
-    const files = (
-      readdirSync(import.meta.dir, { recursive: true }) as string[]
-    ).filter(
-      (f) =>
-        f.endsWith('.ts') && !f.endsWith('.test.ts') && !f.endsWith('.d.ts')
-    )
+    const files = [
+      ...(readdirSync(import.meta.dir, { recursive: true }) as string[]).filter(
+        (f) =>
+          f.endsWith('.ts') && !f.endsWith('.test.ts') && !f.endsWith('.d.ts')
+      ),
+      // host atoms since 0.15, and still handed a guest's values
+      ...BATTERY_ATOM_FILES,
+    ]
     expect(files).toContain('runtime.ts') // apparatus
+    expect(files).toContain('../batteries/atoms.ts')
     for (const f of files) {
       const src = readFileSync(join(import.meta.dir, f), 'utf8')
       const sf = ts.createSourceFile(f, src, ts.ScriptTarget.Latest, true)

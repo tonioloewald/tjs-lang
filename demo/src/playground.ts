@@ -32,11 +32,10 @@ import {
   transpile,
   type TranspileResult,
   coreAtoms,
-  batteryAtoms,
   systemClock,
   systemRandom,
 } from '../../src'
-import { getStoreCapabilityDefault } from '../../src/batteries'
+import { batteryAtoms, getStoreCapabilityDefault } from '../../src/batteries'
 import {
   buildLLMCapability,
   buildLLMBattery,

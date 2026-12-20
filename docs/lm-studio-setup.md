@@ -141,10 +141,10 @@ Register the battery atoms on the VM and pass the batteries as the capabilities:
 
 ```javascript
 import { transpile } from 'tjs-lang/lang'
-// batteryAtoms are atom definitions, so they ship with the VM; tjs-lang/batteries
-// holds the capabilities they call.
-import { AgentVM, batteryAtoms } from 'tjs-lang/vm-ast'
-import { getBatteries } from 'tjs-lang/batteries'
+// tjs-lang/batteries holds both halves: the atoms an agent calls and the
+// capabilities those atoms reach.
+import { AgentVM } from 'tjs-lang/vm-ast'
+import { batteryAtoms, getBatteries } from 'tjs-lang/batteries'
 
 const source = `
 function ask({ question = 'Name one planet.' }) {

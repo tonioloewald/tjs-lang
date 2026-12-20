@@ -194,18 +194,18 @@ the multi-file examples that need it.
 
 ## Bundle Size
 
-The cost of "safe eval"—compare to a 200MB Docker image. **Measured at v0.15.0-dev (2026-12-18)**; each row is
+The cost of "safe eval"—compare to a 200MB Docker image. **Measured at v0.15.0-dev (2026-12-21)**; each row is
 a standalone entry point, not an increment (import only what you need):
 
 | Entry point                   | Bundle           | Size   | Gzipped   |
 | ----------------------------- | ---------------- | ------ | --------- |
-| `tjs-lang/vm-ast` (the VM: an AST in, no parser) | tjs-vm-ast.js | 155 KB | **52 KB** |
-| `tjs-lang/vm` (the same file, older name) | tjs-vm-ast.js | 155 KB | 52 KB |
-| `tjs-lang/eval` (safe eval)   | tjs-eval.js | 242 KB | 80 KB |
-| `tjs-lang/batteries`          | tjs-batteries.js | 11 KB | 4 KB |
+| `tjs-lang/vm-ast` (the VM: an AST in, no parser) | tjs-vm-ast.js | 150 KB | **50 KB** |
+| `tjs-lang/vm` (the same file, older name) | tjs-vm-ast.js | 150 KB | 50 KB |
+| `tjs-lang/eval` (safe eval)   | tjs-eval.js | 243 KB | 80 KB |
+| `tjs-lang/batteries` (LM Studio capabilities and their atoms; the VM is not in it) | tjs-batteries.js | 22 KB | 8 KB |
 | `tjs-lang/pattern` (text search atoms; needs `tosijs-pattern`) | tjs-pattern.js | 3 KB | 1 KB |
 | `tjs-lang/lang` (transpiler)  | tjs-lang.js | 544 KB | 177 KB |
-| `tjs-lang` (full, TS support) | index.js | 740 KB | 242 KB |
+| `tjs-lang` (full, TS support) | index.js | 723 KB | 237 KB |
 | `tjs-lang/runtime` (runtime for emitted code) | tjs-runtime.js | 35 KB | 12 KB |
 | `tjs-lang/schema` (tosijs-schema + `$predicate`) | tjs-schema.js | 65 KB | 20 KB |
 | `tjs-lang/lang/from-ts` (TS converter; needs `typescript`) | tjs-from-ts.js | 50 KB | 16 KB |
@@ -220,6 +220,12 @@ a standalone entry point, not an increment (import only what you need):
 pattern atoms a host opts in to), and the regex engine with them: the VM is 184 KB to 155 KB
 (59 KB to 52 KB gzipped) and `tjs-lang/eval` 271 KB to 242 KB (87 KB to 80 KB). The engine is
 still in `tjs-lang/lang`, where it runs a compiled predicate's regex literals.
+
+0.15 also moves the LM Studio batteries out of the VM and the main entry: the six battery atoms
+are exported by `tjs-lang/batteries` alone, with the capabilities they call. The VM went from
+155 KB to 150 KB (52 KB to 50 KB gzipped) and the main entry from 740 KB to 723 KB (242 KB to
+237 KB); `tjs-lang/batteries` went from 11 KB to 22 KB (4 KB to 8 KB), the atoms and the rule
+for what they may send a model server. It imports the VM by name and holds none of it.
 
 0.14.7 bounds the built-ins a predicate calls
 ([`docs/predicate-source-format.md`](docs/predicate-source-format.md)), which added about 12 KB

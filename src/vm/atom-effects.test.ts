@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'bun:test'
 import { coreAtoms, EFFECTFUL_CORE_OPS, type AtomDef } from './runtime'
-import { batteryAtoms } from './atoms/index'
+import { batteryAtoms } from '../batteries/atoms'
 
 const allAtoms = { ...coreAtoms, ...batteryAtoms } as Record<string, AtomDef>
 

@@ -8,7 +8,7 @@ import {
   storeVectorize,
   storeSearch,
   llmPredictBattery,
-} from '../atoms/batteries'
+} from '../batteries/atoms'
 
 // Store Mocks
 

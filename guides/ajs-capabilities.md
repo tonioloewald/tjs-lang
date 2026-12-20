@@ -333,8 +333,8 @@ for chat and embeddings, plus an in-memory key-value and vector store. The batte
 registered on the VM; the capabilities come from `getBatteries()`:
 
 ```javascript
-import { AgentVM, batteryAtoms } from 'tjs-lang/vm-ast' // also exported by tjs-lang/vm
-import { getBatteries } from 'tjs-lang/batteries'
+import { AgentVM } from 'tjs-lang/vm-ast' // also exported by tjs-lang/vm
+import { batteryAtoms, getBatteries } from 'tjs-lang/batteries' // and by no other entry
 
 const vm = new AgentVM(batteryAtoms)
 const batteries = await getBatteries() // probes the local server once, then caches the audit

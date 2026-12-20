@@ -30,7 +30,7 @@
 import { describe, it, expect } from 'bun:test'
 import { validate } from 'tosijs-schema'
 import { AgentVM } from '../vm'
-import { llmPredictBattery, llmVision } from './batteries'
+import { llmPredictBattery, llmVision } from './atoms'
 
 /** A response from a provider that is ahead of us. */
 const FUTURE_MESSAGE = {

@@ -44,13 +44,13 @@ describe('the VM does not import the schema library', () => {
   )
 
   /**
-   * Files under src/vm that still import it, and why each is not the VM's: they are atoms that
-   * leave for `tjs-lang/batteries` (docs/vm-package.md), where importing the library is fine.
+   * Files under src/vm that still import it, and why each is not the VM's. The LM Studio
+   * battery atoms were the other one; they are `src/batteries/atoms.ts` since 0.15
+   * (`tjs-lang/batteries`, where importing the library is fine).
    */
   const NOT_THE_VM: Record<string, string> = {
-    'atoms/batteries.ts':
-      'the LM Studio battery atoms, which move to tjs-lang/batteries',
-    'atoms/browser.ts': 'browser atoms, which move out with the batteries',
+    'atoms/browser.ts':
+      'browser atoms no entry exports; they leave the VM directory with the package cut',
   }
 
   /** Every module a file imports from, by any form of import or re-export. */
@@ -112,7 +112,11 @@ describe('the VM does not import the schema library', () => {
   })
 
   it('no file of the VM imports it', () => {
-    expect(files.length).toBeGreaterThan(20)
+    // the corpus is the VM's files (19 since the battery atoms left; the two the VM is
+    // written in are named, so a scan of the wrong directory cannot pass)
+    expect(files.length).toBeGreaterThan(15)
+    expect(files).toContain(join(DIR, 'runtime.ts'))
+    expect(files).toContain(join(DIR, 'vm.ts'))
     const importing = files
       .filter((f) => usesLibrary(importsOf(f)))
       .map((f) => f.slice(DIR.length + 1))

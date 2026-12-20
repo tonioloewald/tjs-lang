@@ -1,19 +1,73 @@
+/**
+ * The battery atoms: vector search and the local model server, as AJS atoms.
+ *
+ * Ordinary host atoms, written on the VM's public surface alone, the way a host writes its own
+ * (they were part of the VM's own files until 0.15, and reached into it). What the surface does
+ * not carry they do themselves: a collection name is checked here, and what may be sent to a
+ * model server is admitted by `./guest-admission`.
+ *
+ * Register them to use them: `new AgentVM(batteryAtoms)`, with `await getBatteries()` as the
+ * run's capabilities.
+ */
 import { s } from 'tosijs-schema'
-import { isNumberVector } from '../../number-vector'
+import { isNumberVector } from '../number-vector'
+// The VM by its package name, as a host imports it: the bundle keeps it EXTERNAL, so the atoms
+// are defined by the one VM the host's AgentVM comes from, never by a second copy.
 import {
   AgentError,
   defineAtom,
   resolveValue,
-  admitResponseFormat,
-  admitTools,
-  guestStoreOf,
+  storeOf,
   admitFetchUrl,
-  urlMeter,
-  policyList,
-  reduceThrown,
-  searchCount,
-  quoted,
-} from '../runtime'
+  type RuntimeContext,
+} from 'tjs-lang/vm-ast'
+import { admitResponseFormat, admitTools, quoted } from './guest-admission'
+
+/**
+ * A collection name is a NAME, at most this long, and a longer one ENDS THE RUN: the rule the
+ * VM's own store atoms apply to every key and collection name. V8 hashes a string past 16,383
+ * characters by its length alone, so equal-length long names share one chain in every native
+ * Map that holds them, the battery store's and a host's alike.
+ */
+export const COLLECTION_NAME_MAX = 16383
+
+/**
+ * The collection name an agent passed, checked where it is handed to the store. A name past
+ * the limit ends the run (the run's `halt` record, as the VM's own refusal does): it is not an
+ * error an agent can catch and try again.
+ */
+function collectionName(
+  ctx: RuntimeContext,
+  collection: string,
+  op: string
+): string {
+  if (
+    typeof collection === 'string' &&
+    collection.length > COLLECTION_NAME_MAX
+  ) {
+    const error = new AgentError(
+      `'${op}': the collection name is ${collection.length} characters; a key is a name, at most ${COLLECTION_NAME_MAX} (key long content by hash({ value }) instead)`,
+      op
+    )
+    if (ctx.halt && !ctx.halt.error) ctx.halt.error = error
+    throw ctx.halt?.error ?? error
+  }
+  return collection
+}
+
+/**
+ * A vector search's result count, as its cost reads it. The cost is computed BEFORE the input is
+ * validated, so it cannot trust `k`: anything but a count of at least one is priced as the
+ * default, and the schema refuses it after.
+ */
+const searchCount = (k: unknown): number =>
+  typeof k === 'number' && k >= 1 ? k : 5
+
+/** Why `admitFetchUrl` refused: its errors carry a text message; anything else says nothing. */
+function refusalText(e: unknown): string {
+  const message = e instanceof Error ? e.message : undefined
+  return typeof message === 'string' ? message.slice(0, 8192) : 'refused'
+}
 
 // --- Interfaces ---
 
@@ -90,7 +144,7 @@ export const storeCreateCollection = defineAtom(
   }),
   undefined,
   async ({ collection, dimension }, ctx) => {
-    const storeCap = guestStoreOf(ctx) as unknown as StoreBattery
+    const storeCap = storeOf(ctx) as unknown as StoreBattery | undefined
     if (!storeCap?.createCollection)
       throw new Error(
         "Capability 'store' missing or does not support createCollection."
@@ -99,9 +153,12 @@ export const storeCreateCollection = defineAtom(
     const resolvedColl = resolveValue(collection, ctx)
     const resolvedDim = resolveValue(dimension, ctx)
 
-    return storeCap.createCollection(resolvedColl, undefined, resolvedDim, {
-      signal: ctx.signal,
-    })
+    return storeCap.createCollection(
+      collectionName(ctx, resolvedColl, 'createCollection'),
+      undefined,
+      resolvedDim,
+      { signal: ctx.signal }
+    )
   },
   { docs: 'Create a vector store collection', cost: 5 }
 )
@@ -115,7 +172,7 @@ export const storeVectorAdd = defineAtom(
   }),
   undefined,
   async ({ collection, doc }, ctx) => {
-    const storeCap = guestStoreOf(ctx) as unknown as StoreBattery
+    const storeCap = storeOf(ctx) as unknown as StoreBattery | undefined
     if (!storeCap?.vectorAdd)
       throw new Error(
         "Capability 'store' missing or does not support vectorAdd."
@@ -132,7 +189,11 @@ export const storeVectorAdd = defineAtom(
         'storeVectorAdd'
       )
 
-    return storeCap.vectorAdd(resolvedColl, resolvedDoc, { signal: ctx.signal })
+    return storeCap.vectorAdd(
+      collectionName(ctx, resolvedColl, 'vectorAdd'),
+      resolvedDoc,
+      { signal: ctx.signal }
+    )
   },
   // May embed the doc via the store (network IO); allow for a cold model.
   {
@@ -154,7 +215,7 @@ export const storeSearch = defineAtom(
   }),
   s.array(s.any),
   async ({ collection, queryVector, k, filter }, ctx) => {
-    const storeCap = guestStoreOf(ctx) as unknown as StoreBattery
+    const storeCap = storeOf(ctx) as unknown as StoreBattery | undefined
     if (!storeCap?.vectorSearch)
       throw new Error(
         "Capability 'store' missing or does not support vectorSearch."
@@ -166,7 +227,7 @@ export const storeSearch = defineAtom(
     const resolvedFilter = resolveValue(filter, ctx)
 
     return storeCap.vectorSearch(
-      resolvedColl,
+      collectionName(ctx, resolvedColl, 'vectorSearch'),
       resolvedVec,
       resolvedK,
       resolvedFilter,
@@ -255,7 +316,11 @@ export const llmPredictBattery = defineAtom(
  * without one (rc.2 cumulative review M2). ONE helper for every atom that forwards images:
  * `llmPredictBattery` bypassed it with a `{ text, images }` user (cumulative review 2 M1).
  */
-function admitImageUrls(images: unknown, ctx: any, op: string): string[] {
+function admitImageUrls(
+  images: unknown,
+  ctx: RuntimeContext,
+  op: string
+): string[] {
   // RETURNS what may be forwarded, and the caller forwards exactly that: an admitted http(s) image
   // is its normalised `href`, never the guest's string. Checking one string and forwarding another
   // let `http://a.test\\@169.254.169.254/` pass a WHATWG allowlist check and reach a Python backend
@@ -286,19 +351,14 @@ function admitImageUrls(images: unknown, ctx: any, op: string): string[] {
     }
     try {
       admitted.push(
-        admitFetchUrl(
-          img,
-          policyList(ctx.context?.allowedFetchDomains, 'allowedFetchDomains'),
-          true,
-          ctx.context?.allowPrivateNetwork === true,
-          urlMeter(ctx, op)
-        )
+        // the run's allowlist and private-network opt-in, each parse charged to the run
+        admitFetchUrl(img, ctx, op)
       )
     } catch (e: any) {
       // the fetch message suggests a custom fetch capability, which a model server never uses
       throw new Error(
         `${op}: image URL refused (${
-          reduceThrown(e).split('.')[0]
+          refusalText(e).split('.')[0]
         }). Pass inline image data, or ` +
           `list the image host in allowedFetchDomains.`,
         { cause: e }
@@ -316,7 +376,7 @@ function admitImageUrls(images: unknown, ctx: any, op: string): string[] {
  * `audio_url` through to backends that fetch them (cumulative review 3); the `{ text, images }`
  * vision form is refused too (use `llmVision`).
  */
-function admitLlmUser(user: unknown, ctx: any): string | any[] {
+function admitLlmUser(user: unknown, ctx: RuntimeContext): string | any[] {
   if (typeof user === 'string') return user
   const refuse = (why: string): never => {
     throw new Error(
@@ -473,3 +533,13 @@ for (const atom of [
   llmVision,
 ])
   atom.resolveInputs = true
+
+/** The battery atoms, to register: `new AgentVM(batteryAtoms)`. */
+export const batteryAtoms = {
+  storeCreateCollection,
+  storeSearch,
+  storeVectorAdd,
+  storeVectorize,
+  llmPredictBattery,
+  llmVision,
+}

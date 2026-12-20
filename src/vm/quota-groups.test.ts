@@ -6,7 +6,7 @@
 import { describe, it, expect } from 'bun:test'
 import { transpile } from '../lang/core'
 import { AgentVM } from './vm'
-import { batteryAtoms } from './atoms'
+import { batteryAtoms } from '../batteries/atoms'
 
 const capabilities = {
   llm: { predict: async () => 'a' },

@@ -12,8 +12,7 @@ A local model is useful while you build a host or write agents: calls cost nothi
 and data never leave your machine, and it works offline. It is also what tjs-lang's own live
 LLM tests run against.
 
-The capabilities come from the **batteries** (`tjs-lang/batteries`, re-exported from
-`tjs-lang`): an optional module that supplies ready-made LLM, embedding and store capabilities
+The capabilities come from the **batteries** (`tjs-lang/batteries`): an optional module that supplies ready-made LLM, embedding and store capabilities
 (`getBatteries()`) plus the atoms that read them (`batteryAtoms`), so a host does not have to
 write its own. The batteries speak plain OpenAI-compatible HTTP to a local server, so which
 server is a configuration choice, not a code change. The intended local backend is **MLX**
@@ -140,7 +139,7 @@ the tool's own environment comes first.
 
 None of the code in this section runs on this site: it needs a model server on your machine.
 
-`getBatteries()` (from `tjs-lang`) runs the audit, or takes the named models, and returns the
+`getBatteries()` (from `tjs-lang/batteries`) runs the audit, or takes the named models, and returns the
 capabilities the battery atoms read. The audit runs once per process: later calls return the
 same capabilities without asking the server again, so restart the host after you change the
 environment variables or start the server.
@@ -169,7 +168,8 @@ host runs an agent that asks the chat model a question, then embeds the answer.
 `llmPredictBattery` returns an OpenAI-style chat message, so the text is in `.content`:
 
 ```javascript
-import { AgentVM, batteryAtoms, getBatteries, transpile } from 'tjs-lang'
+import { AgentVM, transpile } from 'tjs-lang'
+import { batteryAtoms, getBatteries } from 'tjs-lang/batteries'
 
 // The agent, as AJS source text.
 const source = `

@@ -39,6 +39,7 @@ import { AgentVM } from './vm'
 import { AgentVM as AstVM } from './ast'
 import { GUEST_METHODS } from './guest-methods'
 import { coreAtoms, REGEX_LEFT } from './runtime'
+import { BATTERY_ATOM_FILES } from './battery-atom-files.probe'
 
 const SRC = join(import.meta.dir, '..')
 
@@ -53,6 +54,13 @@ const COMPILE_SITES: Record<string, { args: number; why: string }> = {
     why: "a string compiled as a pattern for one operation, under the caller's meters (a predicate's fuel)",
   },
 }
+
+/**
+ * The battery atoms: host atoms since 0.15, where they were `vm/atoms/batteries.ts`. They are
+ * still handed a guest's text, so no host RegExp may be constructed in them either.
+ */
+const BATTERY_ATOMS = (file: string) =>
+  BATTERY_ATOM_FILES.includes(`../${file}`)
 
 /** The predicate surface: no host RegExp may be constructed here either. */
 const PREDICATE_SURFACE = (file: string) =>
@@ -145,14 +153,17 @@ function scan(): Found {
             args: n.arguments.length,
           })
         if (n.expression.text === 'execRegex') found.execs.push(file)
-        if (n.expression.text === 'RegExp' && (inVm || PREDICATE_SURFACE(file)))
+        if (
+          n.expression.text === 'RegExp' &&
+          (inVm || PREDICATE_SURFACE(file) || BATTERY_ATOMS(file))
+        )
           found.hostRegExp.push(at(n))
       }
       if (
         ts.isNewExpression(n) &&
         ts.isIdentifier(n.expression) &&
         n.expression.text === 'RegExp' &&
-        (inVm || PREDICATE_SURFACE(file))
+        (inVm || PREDICATE_SURFACE(file) || BATTERY_ATOMS(file))
       )
         found.hostRegExp.push(at(n))
       ts.forEachChild(n, visit)
@@ -237,8 +248,15 @@ describe('nothing in the VM reaches a regex engine (parsed)', () => {
     expect([...new Set(found.execs)]).toEqual(['lang/regex-string-methods.ts'])
   })
 
-  it('no host RegExp is constructed in the VM or in the predicate surface', () => {
+  it('no host RegExp is constructed in the VM, the battery atoms or the predicate surface', () => {
     expect(found.hostRegExp).toEqual([])
+    // apparatus: the battery atom files are among the sources the scan read
+    const read = [...sources(SRC)].map((p) => relative(SRC, p))
+    for (const f of BATTERY_ATOM_FILES)
+      expect([
+        f,
+        read.some((r) => BATTERY_ATOMS(r) && `../${r}` === f),
+      ]).toEqual([f, true])
   })
 })
 

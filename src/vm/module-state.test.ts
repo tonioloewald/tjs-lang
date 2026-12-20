@@ -38,7 +38,11 @@ const ALLOWED: Record<string, string> = {
   'batteries/index.ts › initializationAttempted': 'a flag: the audit ran once',
   'batteries/audit.ts › announcedCachePath':
     'a flag: the audit cache path was logged once',
-  'atoms/index.ts › batteryAtoms': `${TABLE} (atom definitions)`,
+  'batteries/atoms.ts › batteryAtoms': `${TABLE} (atom definitions)`,
+  // the battery's copies of the VM's tables (guest-admission.test.ts holds each to its text)
+  'batteries/guest-admission.ts › LIBRARY_PATTERNS': TABLE,
+  'batteries/guest-admission.ts › SCHEMA_TYPES': TABLE,
+  'batteries/guest-admission.ts › GUEST_FORMATS': TABLE,
   'core-atom-inputs.ts › CORE_ATOM_INPUTS': `${TABLE} (generated)`,
   'deep-freeze.ts › DEEP_FROZEN':
     'a WeakSet of host tables deep-frozen at load (GUEST_SCHEMA, admitted IO schemas); never a guest value',
