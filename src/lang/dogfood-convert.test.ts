@@ -310,8 +310,14 @@ const report = (label: string, st: Stage, total: number) => {
  * to `src/lang` with one more beside them (`regex-string-methods.ts`, the regex half of the
  * VM's string methods); every file of the corpus (170) graduates. Raised by hand: one file is
  * under the ratchet's slack.
+ *
+ * LOWERED to 169 on 2026-12-21, because the corpus got smaller, not because a file stopped
+ * graduating: the battery atoms left the VM's entries, which deleted three re-export files
+ * (`src/atoms/batteries.ts`, `src/atoms/index.ts`, `src/vm/atoms/index.ts`) and added two
+ * (`src/batteries/guest-admission.ts`, `src/vm/battery-atom-files.probe.ts`). Every file of
+ * the corpus (169) graduates, so the floor is the whole corpus again.
  */
-const GRADUATION_FLOOR = 170
+const GRADUATION_FLOOR = 169
 
 /** Improve by this much and the test asks for the floor to be raised. */
 const RATCHET_SLACK = 2

@@ -13,6 +13,7 @@ import { describe, it, expect } from 'bun:test'
 import ts from 'typescript'
 import { readdirSync, readFileSync, statSync } from 'fs'
 import { join, relative } from 'path'
+import { BATTERY_ATOM_FILES } from './battery-atom-files.probe'
 
 const VM = import.meta.dir
 const WALKS = new Set(['membraneValue', 'membraneValueFrom'])
@@ -29,10 +30,10 @@ const CROSSINGS: Record<string, string> = {
     'run ARGUMENTS: refused before the run exists, so the run is never started (nothing to halt)',
 }
 
-function files(dir: string, out: string[] = []): string[] {
+function vmFiles(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
     const full = join(dir, name)
-    if (statSync(full).isDirectory()) files(full, out)
+    if (statSync(full).isDirectory()) vmFiles(full, out)
     else if (
       name.endsWith('.ts') &&
       !name.endsWith('.test.ts') &&
@@ -41,6 +42,14 @@ function files(dir: string, out: string[] = []): string[] {
       out.push(full)
   }
   return out
+}
+/**
+ * Every shipped file of `src/vm`, and the battery atoms: host atoms since 0.15, where they
+ * were `atoms/batteries.ts` in this directory. They are still atoms, an error they throw still
+ * reaches a guest's `catch`, and they stay on these lists (named `../batteries/…`).
+ */
+function files(dir: string): string[] {
+  return [...vmFiles(dir), ...BATTERY_ATOM_FILES.map((f) => join(dir, f))]
 }
 
 function enclosingName(node: ts.Node): string {
@@ -156,6 +165,10 @@ const ERROR_FIELD_READS_ALLOWED: Record<string, [number, string]> = {
   'vm.ts › run › e.message': [
     2,
     'host side: both test whether a thrown error was the deadline; neither is bound into guest scope',
+  ],
+  '../batteries/atoms.ts › refusalText › e.message': [
+    1,
+    "the battery's own reducer (the VM's is not public): the message of an Error thrown by admitFetchUrl, read once, kept only if it is a string, capped at 8,192 characters, and built into the text of a new Error, which the VM reduces where it enters guest scope",
   ],
 }
 
@@ -279,6 +292,10 @@ describe('the capability boundary is a closed set of crossings', () => {
   it('the apparatus finds the crossings (a parse that found nothing would pass vacuously)', () => {
     expect(sites).toContain('runtime.ts › egressValue')
     expect(sites).toContain('runtime.ts › ingressValue')
+    // and the battery atoms are read where they live now
+    expect(files(VM).map((f) => relative(VM, f))).toContain(
+      '../batteries/atoms.ts'
+    )
   })
 
   it('every caller of the membrane walk is a listed crossing', () => {

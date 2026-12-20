@@ -1,7 +1,8 @@
 import { getStoreCapability as getStoreCapabilityDefault } from './store'
 import { getLLMCapability } from './llm'
 import { LocalModels } from './models'
-import { systemClock, systemRandom } from '../vm/system-sources'
+// the VM by its package name, as a host imports it (see ./atoms)
+import { systemClock, systemRandom } from 'tjs-lang/vm-ast'
 
 // Check if we're in a browser on HTTPS (can't connect to local HTTP endpoints)
 const isBrowser = typeof window !== 'undefined'
@@ -55,6 +56,18 @@ export async function getStandardCapabilities() {
 
 // For non-async access (after initialization)
 export { LocalModels, getLLMCapability, getStoreCapabilityDefault }
+
+// The atoms that reach these capabilities from an agent: `new AgentVM(batteryAtoms)`. Since
+// 0.15 this entry is the only one that exports them (they were on `tjs-lang` and `tjs-lang/vm`).
+export {
+  batteryAtoms,
+  storeVectorize,
+  storeCreateCollection,
+  storeVectorAdd,
+  storeSearch,
+  llmPredictBattery,
+  llmVision,
+} from './atoms'
 
 /**
  * A batteries object built now, synchronously, with its OWN store and no model server (for

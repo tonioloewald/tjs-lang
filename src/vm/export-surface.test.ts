@@ -36,7 +36,6 @@ const PUBLIC = {
     'admitFetchUrl',
     'allocate',
     'atomsOfCapability',
-    'batteryAtoms',
     'coreAtoms',
     'createChildScope',
     'createProcedureStore',
@@ -121,13 +120,14 @@ describe("the VM's public surface", () => {
 
   it('the list is the size it was reviewed at', () => {
     // 161 before the list. A number, so that growth is seen as growth.
-    expect(PUBLIC.values.length + PUBLIC.types.length).toBe(54)
+    // 54 until the battery atoms left for `tjs-lang/batteries` (0.15): `batteryAtoms` went.
+    expect(PUBLIC.values.length + PUBLIC.types.length).toBe(53)
     expect([...PUBLIC.values].sort()).toEqual(PUBLIC.values)
     expect([...PUBLIC.types].sort()).toEqual(PUBLIC.types)
   })
 
   it('no entry re-exports a VM module whole', () => {
-    // `export *` from the list and from the battery atoms; from nothing else under src/vm
+    // `export *` from the list, and from nothing else under src/vm
     const stars = (file: string) => {
       const source = ts.createSourceFile(
         file,
@@ -142,15 +142,17 @@ describe("the VM's public surface", () => {
         )
         .map((s) => (s.moduleSpecifier as ts.StringLiteral).text)
     }
-    expect(stars('src/vm/ast.ts')).toEqual(['./public', './atoms'])
-    expect(stars('src/vm/index.ts')).toEqual(['./public', './atoms'])
+    expect(stars('src/vm/ast.ts')).toEqual(['./public'])
+    expect(stars('src/vm/index.ts')).toEqual(['./public'])
     expect(stars('src/vm/public.ts')).toEqual([])
     const main = stars('src/index.ts')
     expect(
       main.filter(
         (m) => m.startsWith('./vm') || m === './runtime' || m === './atoms'
       )
-    ).toEqual(['./vm/public', './vm/atoms'])
+    ).toEqual(['./vm/public'])
+    // ...and no batteries (0.15): the main entry is the language and the VM's list
+    expect(main.filter((m) => m.includes('batteries'))).toEqual([])
   })
 
   it('the main entry leaks no VM value past the list', async () => {
@@ -184,7 +186,94 @@ describe("the VM's public surface", () => {
       'methodBudgets',
       'recordVmEvent',
       'JsonMeasure',
+      // what the battery atoms imported until 0.15, when they were rewritten on the list:
+      // the first three they now do themselves, the rest `admitFetchUrl(url, ctx, op)` does
+      'admitTools',
+      'admitResponseFormat',
+      'admitGuestSchema',
+      'urlMeter',
+      'policyList',
+      'reduceThrown',
+      'quoted',
+      'searchCount',
     ])
       expect(PUBLIC.values).not.toContain(internal)
+  })
+})
+
+describe('the batteries are their own entry (0.15)', () => {
+  // The LM Studio capabilities AND the atoms that reach them: `tjs-lang/batteries`, and no
+  // other entry. They are a development convenience, and code a host does not ask for should
+  // not be in the VM it runs untrusted programs on.
+  const BATTERY_ATOMS = [
+    'batteryAtoms',
+    'llmPredictBattery',
+    'llmVision',
+    'storeCreateCollection',
+    'storeSearch',
+    'storeVectorAdd',
+    'storeVectorize',
+  ]
+  const CAPABILITIES = [
+    'LocalModels',
+    'createBatteries',
+    'getBatteries',
+    'getLLMCapability',
+    'getStandardCapabilities',
+    'getStoreCapabilityDefault',
+  ]
+  const found = exportsOf([
+    'src/batteries/index.ts',
+    'src/vm/ast.ts',
+    'src/vm/index.ts',
+    'src/index.ts',
+  ])
+
+  it('tjs-lang/batteries exports the capabilities and the atoms, and nothing else', () => {
+    expect(found['src/batteries/index.ts'].values).toEqual(
+      [...BATTERY_ATOMS, ...CAPABILITIES].sort()
+    )
+    expect(found['src/batteries/index.ts'].types).toEqual([])
+  })
+
+  it('no other entry exports a battery', () => {
+    for (const entry of ['src/vm/ast.ts', 'src/vm/index.ts', 'src/index.ts'])
+      expect([
+        entry,
+        found[entry].values.filter((name) =>
+          [...BATTERY_ATOMS, ...CAPABILITIES].includes(name)
+        ),
+      ]).toEqual([entry, []])
+    // the apparatus: the main entry's exports were read (it has the VM's and the language's)
+    expect(found['src/index.ts'].values).toContain('AgentVM')
+    expect(found['src/index.ts'].values).toContain('transpile')
+  })
+
+  it('the battery atoms are defined by the VM the host imports, not a second copy', async () => {
+    // the atoms import the VM by its package name; here that is the same module the entries
+    // re-export, so an atom's errors are the VM's AgentError (in the built bundle the name
+    // stays external: the next row reads dist/)
+    const { batteryAtoms } = await import('../batteries')
+    const vm = await import('./ast')
+    const viaName: any = await import('tjs-lang/vm-ast')
+    expect(viaName.AgentVM).toBe(vm.AgentVM)
+    expect(viaName.defineAtom).toBe(vm.defineAtom)
+    expect(Object.keys(batteryAtoms).length).toBe(6)
+  })
+
+  it('the built batteries bundle imports the VM by name and holds none of it', () => {
+    const path = join(ROOT, 'dist', 'tjs-batteries.js')
+    let bundle: string
+    try {
+      bundle = readFileSync(path, 'utf8')
+    } catch {
+      // no build here: CI builds before it tests, and requires dist/ (bundle-size.test.ts)
+      if (process.env.CI) throw new Error('dist/tjs-batteries.js is missing')
+      return
+    }
+    expect(bundle).toMatch(/from\s*["']tjs-lang\/vm-ast["']/)
+    // names only the VM's runtime has: a second copy would bring them along
+    for (const internal of ['Out of Fuel', 'membraneMaxBytes', 'maxHeapBytes'])
+      expect([internal, bundle.includes(internal)]).toEqual([internal, false])
   })
 })

@@ -13,7 +13,7 @@ import { join } from 'node:path'
 import { s as lib, isBuilder } from 'tosijs-schema'
 import { s as kit, isSchemaBuilder, EMOJI_PATTERN } from './schema-kit'
 import { coreAtoms } from './runtime'
-import { batteryAtoms } from './atoms/index'
+import { batteryAtoms } from '../batteries/atoms'
 
 const json = (b: { schema: unknown }) => JSON.parse(JSON.stringify(b.schema))
 

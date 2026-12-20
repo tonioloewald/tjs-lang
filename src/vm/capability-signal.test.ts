@@ -31,7 +31,17 @@ describe('every capability call passes its signal', () => {
     expect(calls.map((c) => c.key)).toContain(
       'runtime.ts › storeGet › guestStoreOf(ctx).get'
     )
-    expect(FILES).toContain('atoms/batteries.ts')
+    // the battery atoms, where they live since 0.15, and their calls
+    expect(FILES).toContain('../batteries/atoms.ts')
+    for (const call of [
+      '../batteries/atoms.ts › storeVectorize › vectorCap.embed',
+      '../batteries/atoms.ts › storeCreateCollection › storeCap.createCollection',
+      '../batteries/atoms.ts › storeVectorAdd › storeCap.vectorAdd',
+      '../batteries/atoms.ts › storeSearch › storeCap.vectorSearch',
+      '../batteries/atoms.ts › llmPredictBattery › llmCap.predict',
+      '../batteries/atoms.ts › llmVision › llmCap.predict',
+    ])
+      expect(calls.map((c) => c.key)).toContain(call)
   })
 
   it('no capability call without the signal, unless listed with a reason', () => {

@@ -6,7 +6,7 @@ import {
   llmPredictBattery,
   storeSearch,
   storeVectorize,
-} from '../atoms/batteries'
+} from '../batteries/atoms'
 
 describe('Use Case: Sophisticated Agents', () => {
   it('should implement a Robust MCQ Agent (Retry on Invalid Output)', async () => {

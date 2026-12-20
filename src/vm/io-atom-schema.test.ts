@@ -10,7 +10,7 @@
 import { describe, it, expect } from 'bun:test'
 import { s } from 'tosijs-schema'
 import { defineAtom, coreAtoms, type AtomDef } from './runtime'
-import { batteryAtoms } from './atoms'
+import { batteryAtoms } from '../batteries/atoms'
 import { AgentVM } from './vm'
 import { transpile } from '../lang/core'
 

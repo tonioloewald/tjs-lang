@@ -124,6 +124,16 @@ const ALLOWED: Record<string, { n: number; why: string }> = {
   'src/vm/runtime.ts › LIBRARY_PATTERNS › Set': { n: 1, why: HOST },
   'src/vm/runtime.ts › SCHEMA_TYPES › Set': { n: 1, why: HOST },
   'src/vm/runtime.ts › GUEST_FORMATS › Set': { n: 1, why: HOST },
+  // the battery's copies of those three tables (guest-admission.test.ts holds each to its text)
+  'src/batteries/guest-admission.ts › LIBRARY_PATTERNS › Set': {
+    n: 1,
+    why: HOST,
+  },
+  'src/batteries/guest-admission.ts › SCHEMA_TYPES › Set': { n: 1, why: HOST },
+  'src/batteries/guest-admission.ts › GUEST_FORMATS › Set': {
+    n: 1,
+    why: HOST,
+  },
   'src/vm/runtime.ts › methodBudgets › Set': { n: 1, why: HOST },
   'src/vm/runtime.ts › LLM_OPTION_KEYS › Set': { n: 1, why: HOST },
   'src/vm/runtime.ts › SAFE_METHOD_NAMES › Set': { n: 1, why: HOST },

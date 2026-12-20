@@ -18,7 +18,7 @@ import ts from 'typescript'
 import { readFileSync, readdirSync, statSync } from 'fs'
 import { join, relative } from 'path'
 import { coreAtoms, type AtomDef } from './runtime'
-import { batteryAtoms } from './atoms'
+import { batteryAtoms } from '../batteries/atoms'
 import { STORE_ACCESSORS } from './capability-calls.probe'
 
 /** op → the atom body's own calls to `egressValue`. */
@@ -262,7 +262,9 @@ describe('every IO atom is on the egress path', () => {
   it('the atom files are derived, and include every file that defines atoms', () => {
     const rel = SOURCES.map((f) => relative(SRC, f)).sort()
     expect(rel).toContain('vm/runtime.ts')
-    expect(rel).toContain('vm/atoms/batteries.ts')
+    // the battery atoms left the VM's files in 0.15; the walk is of all of src, so they are
+    // still here
+    expect(rel).toContain('batteries/atoms.ts')
     expect(rel).toContain('vm/atoms/browser.ts')
   })
 

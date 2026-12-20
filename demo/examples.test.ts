@@ -34,7 +34,8 @@ function trackTestEnd() {
   activeTests--
 }
 import { examples } from './src/examples'
-import { AgentVM, transpile, coreAtoms, batteryAtoms, tjs } from '../src'
+import { AgentVM, transpile, coreAtoms, tjs } from '../src'
+import { batteryAtoms } from '../src/batteries'
 import { withRetry } from '../src/test-utils'
 
 import {

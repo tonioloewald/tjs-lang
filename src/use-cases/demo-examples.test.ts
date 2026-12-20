@@ -6,7 +6,7 @@
 import { describe, it, expect } from 'bun:test'
 import { transpile } from '../transpiler'
 import { AgentVM, coreAtoms } from '../index'
-import { batteryAtoms } from '../atoms'
+import { batteryAtoms } from '../batteries/atoms'
 
 // Import examples from demo
 import { examples } from '../../demo/src/examples'

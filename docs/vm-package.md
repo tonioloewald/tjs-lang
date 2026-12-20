@@ -73,8 +73,9 @@ for as long as both exist.
 
 Done on the 0.15 branch: `src/vm/schema-check.ts` (check and strip), `src/vm/schema-kit.ts`
 (the builders the core atoms are written with), and no import of the library from the VM's
-files. The two battery and browser atom files still import it; they are not the VM's and
-leave with the batteries.
+files. The battery atoms, which imported it, left for `tjs-lang/batteries` (below). What
+remains: `atoms/browser.ts`, which no entry exports, and the fluent builder (`src/builder.ts`,
+`vm.Agent`), which imports `isBuilder` to recognize a library builder a host passes.
 
 ### The public surface is a list
 
@@ -91,8 +92,13 @@ review. Three groups:
 - **Nothing else.** In particular not `guestStoreOf`, `admitName`, `membraneValue`,
   `newScopeState`, or the budget internals. An atom that needs one of them is a core atom.
 
-Done on the 0.15 branch: 161 names became 54 (`src/vm/public.ts`, held by
-`src/vm/export-surface.test.ts`).
+Done on the 0.15 branch: 161 names became 54, and 53 when `batteryAtoms` left for
+`tjs-lang/batteries` (`src/vm/public.ts`, held by `src/vm/export-surface.test.ts`).
+
+`admitFetchUrl` has two forms. A fetch capability, which has no run context, passes the policy:
+`admitFetchUrl(url, allowedDomains, …)`. An atom passes its run context,
+`admitFetchUrl(url, ctx, op)`, and the function reads the run's allowlist and private-network
+opt-in and charges each parse to the run, as the VM's own `httpFetch` does.
 
 ## The effectful core atoms stay, and are named
 
@@ -135,10 +141,25 @@ What (b) would involve, worked out so that it is not worked out twice:
 entry point hand the VM a transpiler. `runCode` and `transpileCode` already take the
 transpiler as a `code` capability.
 
-The battery atoms import nine internals today (`guestStoreOf`, `admitFetchUrl`,
-`admitTools`, …). They are rewritten on the atom author's list alone. That is the same work a
-host does to write its own, so it proves the list is enough, and it puts our batteries behind
-the same boundary as a host's.
+The battery atoms imported nine internals (`guestStoreOf`, `admitFetchUrl`, `admitTools`, …).
+They are rewritten on the atom author's list alone. That is the same work a host does to write
+its own, so it shows whether the list is enough, and it puts our batteries behind the same
+boundary as a host's.
+
+Done on the 0.15 branch (`src/batteries/atoms.ts`; the entries, the bundle and the guards
+followed). What the rewrite found, internal by internal:
+
+| The atoms used | Now |
+| --- | --- |
+| `guestStoreOf` (a store that refuses a long name) | `storeOf(ctx)`, and the atom checks the collection name itself: the VM's limit, and it ends the run by the run's `halt` record, which is on the public `RuntimeContext` type. |
+| `urlMeter`, `policyList` (to call `admitFetchUrl`) | `admitFetchUrl(url, ctx, op)`: the public function reads the policy and the meter from the run. No new name. |
+| `reduceThrown`, `searchCount`, `quoted` | The battery's own: small, and about its own messages and costs. |
+| `admitTools`, `admitResponseFormat` | **Not on the list, and they need what is not on it either.** Both admit a schema an agent wrote (a tool's `parameters`, a response format's `schema`) with the VM's closed dialect, and the core `llmPredict` uses them too, so they could not move. The battery carries a copy of the dialect and of the two functions (`src/batteries/guest-admission.ts`), and `guest-admission.test.ts` holds the copy to the VM's text and verdicts. |
+
+So the list was enough for everything but one thing: **a host atom that forwards an agent's
+schema to a model server has no public way to admit it.** A host writing its own LLM atom is
+where our battery was. Open: whether the list gains a function for it (the copy is then
+deleted), or the copy stays.
 
 ## Text search
 

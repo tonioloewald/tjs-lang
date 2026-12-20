@@ -8,7 +8,7 @@
  * - index.js          - Everything (VM + lang + fromTS)
  * - tjs-vm-ast.js     - the VM (AgentVM, atoms); `tjs-lang/vm` and `tjs-lang/vm-ast`
  * - tjs-pattern.js    - the Pattern battery (VM and tosijs-pattern external)
- * - tjs-batteries.js  - LLM, vector, store ops
+ * - tjs-batteries.js  - LM Studio capabilities and their atoms (VM external)
  * - tjs-lang.js       - TJS/AJS transpiler (no TS compiler)
  * - tjs-eval.js       - Safe eval (VM + transpiler)
  * - tjs-from-ts.js    - TS→TJS converter (needs typescript)
@@ -92,8 +92,11 @@ const targets: BuildTarget[] = [
     //
     // Enumerating them meant the build broke on the next `node:` import anyone added, at a
     // time and place unrelated to the change. `node:*` is the actual rule.
-    external: ['tosijs-schema', 'node:*'],
-    description: 'LLM, vector, store ops',
+    //
+    // The VM stays EXTERNAL too, by its package name (as for the Pattern battery): the battery
+    // atoms must be defined by the VM the host's AgentVM comes from, not by a second copy.
+    external: ['tjs-lang/vm-ast', 'tosijs-schema', 'node:*'],
+    description: 'LM Studio capabilities and their atoms (VM external)',
   },
   {
     name: 'tjs-lang',
@@ -401,7 +404,7 @@ function main() {
   console.log('tjs-lang/lang      → TJS/AJS transpiler (no TS compiler)')
   console.log('tjs-lang/eval      → Safe eval (VM + transpiler)')
   console.log('tjs-lang/lang/from-ts → TS→TJS (needs typescript)')
-  console.log('tjs-lang/batteries → LLM, vector, store ops')
+  console.log('tjs-lang/batteries → LM Studio capabilities and their atoms')
   console.log(
     'tjs-lang/import-resolver → Bundler-free bare imports (+ /worker asset)'
   )

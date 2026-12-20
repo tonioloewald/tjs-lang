@@ -6,7 +6,7 @@ import {
   storeVectorize,
   storeSearch,
   llmPredictBattery,
-} from '../atoms/batteries'
+} from '../batteries/atoms'
 
 // Mock Batteries for Server
 // We mock these to avoid heavy downloads/execution during test,

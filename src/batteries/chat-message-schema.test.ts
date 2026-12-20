@@ -6,7 +6,7 @@
  */
 import { describe, it, expect } from 'bun:test'
 import { validate } from 'tosijs-schema'
-import { batteryAtoms } from './index'
+import { batteryAtoms } from './atoms'
 
 describe('LLM battery output: named fields, open to additions', () => {
   for (const op of ['llmPredictBattery', 'llmVision'] as const) {

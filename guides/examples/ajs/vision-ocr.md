@@ -95,8 +95,8 @@ a domain the run allows. In the code below, `source` is the agent above, as a st
 
 ```javascript
 import { transpile } from 'tjs-lang/lang'
-import { AgentVM, batteryAtoms } from 'tjs-lang/vm-ast'
-import { getBatteries } from 'tjs-lang/batteries'
+import { AgentVM } from 'tjs-lang/vm-ast'
+import { batteryAtoms, getBatteries } from 'tjs-lang/batteries'
 
 const vm = new AgentVM(batteryAtoms, { coreAtoms: ['pure', 'httpFetch'] })
 const batteries = await getBatteries() // probes the local model server (TJS_LLM_BASE_URL)

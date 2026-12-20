@@ -144,7 +144,7 @@ describe('a NAME past V8 hashing length ends the run where it enters (re-review 
     expect(seen[0].length).toBe(L)
   })
   it('a battery collection name: refused at the store funnel', async () => {
-    const { batteryAtoms } = await import('./atoms')
+    const { batteryAtoms } = await import('../batteries/atoms')
     const { getStoreCapability } = await import('../batteries/store')
     const r = await new AgentVM(batteryAtoms, { coreAtoms: 'all' }).run(
       transpile(`function f() {
@@ -409,7 +409,7 @@ describe("storeOf is the host store; the VM's own atoms check guest names (re-re
     expect(removed).toEqual(['k'])
   })
   it('a 16,384-character name is refused through every store method the VM calls', async () => {
-    const { batteryAtoms } = await import('./atoms')
+    const { batteryAtoms } = await import('../batteries/atoms')
     const seen: Array<[string, number]> = []
     const note = (m: string) => async (x: any) => {
       const name =
@@ -537,7 +537,13 @@ describe("a guest Set's index is charged (re-review 10, M2)", () => {
 })
 
 describe("the VM's own atoms reach a store only through guestStoreOf (re-review 10, m2)", () => {
-  it('no call of storeOf in src/vm or src/batteries outside guestStoreOf (parsed)', async () => {
+  // The battery atoms are host atoms since 0.15, written on the public surface: they read the
+  // store with `storeOf`, as a host's atoms do, and check the names themselves. So the rule has
+  // two halves: in src/vm nothing calls `storeOf` outside the funnel; in the battery atoms every
+  // call of a store method takes its collection name through `collectionName`, the battery's
+  // own check (the same limit, and it ends the run: `src/batteries/atoms.test.ts`).
+  const BATTERY_ATOMS = 'src/batteries/atoms.ts'
+  it('no call of storeOf in src/vm or src/batteries outside guestStoreOf and the battery atoms (parsed)', async () => {
     const ts = (await import('typescript')).default
     const { readFileSync, readdirSync } = await import('fs')
     const root = join(import.meta.dir, '..', '..')
@@ -552,9 +558,11 @@ describe("the VM's own atoms reach a store only through guestStoreOf (re-review 
         )
         .map((f) => `${dir}/${f}`)
     )
+    expect(files).toContain(BATTERY_ATOMS)
     const offenders: string[] = []
     let funnelSeen = false
     for (const file of files) {
+      if (file === BATTERY_ATOMS) continue // held by the next row
       const sf = ts.createSourceFile(
         file,
         readFileSync(join(root, file), 'utf8'),
@@ -580,5 +588,77 @@ describe("the VM's own atoms reach a store only through guestStoreOf (re-review 
     }
     expect(funnelSeen).toBe(true) // apparatus: the scan found the funnel itself
     expect(offenders).toEqual([])
+  })
+
+  it('the battery atoms hand a store no collection name they have not checked (parsed)', async () => {
+    const ts = (await import('typescript')).default
+    const { readFileSync } = await import('fs')
+    const root = join(import.meta.dir, '..', '..')
+    const sf = ts.createSourceFile(
+      BATTERY_ATOMS,
+      readFileSync(join(root, BATTERY_ATOMS), 'utf8'),
+      ts.ScriptTarget.Latest,
+      true
+    )
+    // every value read from `storeOf(…)` is bound to a name; every call of a method on such a
+    // name passes `collectionName(…)` first; and the store goes nowhere else
+    const stores = new Set<string>()
+    const unbound: number[] = []
+    const lineOf = (n: any) =>
+      sf.getLineAndCharacterOfPosition(n.getStart()).line + 1
+    const strip = (n: any): any =>
+      ts.isAsExpression(n) || ts.isParenthesizedExpression(n)
+        ? strip(n.expression)
+        : n
+    const find = (n: any) => {
+      if (ts.isCallExpression(n) && n.expression.getText(sf) === 'storeOf') {
+        let up = n.parent
+        while (ts.isAsExpression(up) || ts.isParenthesizedExpression(up))
+          up = up.parent
+        if (ts.isVariableDeclaration(up) && ts.isIdentifier(up.name))
+          stores.add(up.name.text)
+        else unbound.push(lineOf(n))
+      }
+      ts.forEachChild(n, find)
+    }
+    find(sf)
+    expect(unbound).toEqual([])
+    expect([...stores]).toEqual(['storeCap'])
+    const calls: string[] = []
+    const unchecked: string[] = []
+    const escapes: number[] = []
+    const visit = (n: any) => {
+      if (ts.isIdentifier(n) && stores.has(n.text)) {
+        const up = n.parent
+        const declared = ts.isVariableDeclaration(up) && up.name === n
+        // `storeCap?.method` (the presence check) or `storeCap.method(…)`
+        const member = ts.isPropertyAccessExpression(up) && up.expression === n
+        if (!declared && !member) escapes.push(lineOf(n))
+        if (
+          member &&
+          ts.isCallExpression(up.parent) &&
+          up.parent.expression === up
+        ) {
+          const method = up.name.text
+          calls.push(method)
+          const first = strip(up.parent.arguments[0])
+          if (
+            !first ||
+            !ts.isCallExpression(first) ||
+            first.expression.getText(sf) !== 'collectionName'
+          )
+            unchecked.push(`${method}:${lineOf(up.parent)}`)
+        }
+      }
+      ts.forEachChild(n, visit)
+    }
+    visit(sf)
+    expect(calls.sort()).toEqual([
+      'createCollection',
+      'vectorAdd',
+      'vectorSearch',
+    ])
+    expect(unchecked).toEqual([])
+    expect(escapes).toEqual([])
   })
 })

@@ -77,7 +77,7 @@ This file is a navigation index for AI agents. It does not contain the docs them
 - `tjs-lang/vm` → `src/vm/index.ts` — the same VM under its older name: both names resolve to ONE bundle file (until 0.15 this entry wired a transpiler in and accepted source; that is removed).
 - `tjs-lang/pattern` → `src/pattern/index.ts` — **the Pattern battery**: text search atoms for agents (`patternFind`, `patternFindAll`, `patternReplaceAll`, …) over [tosijs-pattern](https://pattern.tosijs.net), which is an optional peer dependency. Register with `new AgentVM(patternAtoms)`; a pattern reaches the agent as JSON. Regex leaves the VM in 0.15, and this is what replaces it. See `docs/pattern.md`.
 - `tjs-lang/eval` → `src/lang/eval.ts` — `Eval`, `SafeFunction`.
-- `tjs-lang/batteries` → `src/batteries/index.ts` — LM Studio integration (lazy, local-only).
+- `tjs-lang/batteries` → `src/batteries/index.ts` — LM Studio integration (lazy, local-only): the capabilities (`getBatteries`) AND the atoms that reach them (`batteryAtoms`). Since 0.15 the only entry that exports either.
 - `tjs-lang/linalg` → `src/linalg/index.tjs` — SIMD linear-algebra kernels (`dot`, `norm_sq`, `dot_at`, `norm_sq_at`).
 - `tjs-lang/css` → `src/css/index.ts` — CSS validators built from verified-safe predicates: colors (`isColor`, `isColorValue`), dimensions (`isLength`, `isAngle`, `isTime`, …), order-flexible shorthands (`isAnimation`, `isTransition`), style objects (`isStyleObject`, `isStyleValueFor`, `isCssProperty` over a generated closed set of property names, `src/css/property-names.ts`), plus `suggestColor` and `verifyCss`. The predicate-types thesis made real.
 - `tjs-lang/schema` → `src/schema/index.ts` — tosijs-schema pre-wired with `$predicate` support (auto-registers the predicate engine on import; since 0.14.0 it runs only `$predicate` source registered with `trustPredicate`). Drop-in for `tosijs-schema`; needs `tosijs-schema@^1.12.0` (see CLAUDE.md for why the floor is where it is).
@@ -139,7 +139,7 @@ This file is a navigation index for AI agents. It does not contain the docs them
 - `src/vm/vm.ts` — `AgentVM` class (`coreAtoms`: `'pure'` by default since 0.15, `['pure', 'httpFetch', …]` to add IO atoms, an exact list, or `'all'`).
 - `src/vm/guest-key-map.ts` — `GuestKeySet`: the guest Set's index, a long member keyed by a SHA-256 of its UTF-16 code units (V8 hashes strings over 16,383 characters by length alone); names used as keys are capped at that length instead.
 - `src/vm/procedure-store.ts` — the `procedures` capability: `ProcedureStore` and `createProcedureStore` (stored procedures live in a store the host passes, with its ceilings).
-- `src/vm/atoms/` — individual atom definitions; `batteries.ts` has LLM/vector/store atoms.
+- `src/batteries/atoms.ts` — the six battery atoms (LLM, vector, store), host atoms on the VM's public surface since 0.15; `src/batteries/guest-admission.ts` is their copy of the VM's rule for what a model server may be sent.
 - `src/builder.ts` — fluent `TypedBuilder` API for constructing AST without source.
 - `src/cli/tjs.ts` — CLI: `check`, `run`, `types`, `emit`, `convert`, `test`.
 

@@ -48,6 +48,10 @@ const ALLOWED: Record<string, { n: number; why: string }> = {
     n: 1,
     why: 'a primitive here: an object or function returned a placeholder above',
   },
+  'src/batteries/guest-admission.ts › quoted › String() › x': {
+    n: 1,
+    why: "the battery's copy of that function, word for word (guest-admission.test.ts): a primitive here, as there",
+  },
   'src/vm/runtime.ts › jsonOf › String() › v': {
     n: 1,
     why: 'after allocate() charged its bound; String() only when JSON.stringify gave undefined',

@@ -271,18 +271,18 @@ const ALLOWED: Record<string, { n: number; why: string }> = {
     why: "an error's message searched for a short literal of ours: linear, and the message was capped where it entered",
   },
   // --- the vision battery's image URLs
-  'src/vm/atoms/batteries.ts › comma › indexOf › img': {
+  'src/batteries/atoms.ts › comma › indexOf › img': {
     n: 1,
     why: "a guest's data URL searched for ',': a one-character needle, linear, on a string the egress copy already bounded",
   },
-  "src/vm/atoms/batteries.ts › params › split › (comma < 0 ? '' : img.slice(5, comma))":
+  "src/batteries/atoms.ts › params › split › (comma < 0 ? '' : img.slice(5, comma))":
     {
       n: 1,
       why: "the media-type part of that data URL split on ';': linear in it",
     },
-  'src/vm/atoms/batteries.ts › admitImageUrls › split › reduceThrown(e)': {
+  'src/batteries/atoms.ts › admitImageUrls › split › refusalText(e)': {
     n: 1,
-    why: 'an error message already reduced to a capped string, split on a short literal',
+    why: "admitFetchUrl's own error message, capped at 8,192 characters by refusalText, split on a short literal",
   },
 }
 
@@ -396,7 +396,7 @@ const REGEXES: Record<string, { n: number; why: string }> = {
     n: 1,
     why: HOST_TEXT,
   },
-  'src/vm/atoms/batteries.ts › admitImageUrls › /^image\\/[a-z0-9.+-]+$/': {
+  'src/batteries/atoms.ts › admitImageUrls › /^image\\/[a-z0-9.+-]+$/': {
     n: 1,
     why: "the media type of a guest's data URL: one class, anchored at both ends, so one pass and one failure",
   },
@@ -1189,10 +1189,13 @@ describe('no host function is handed a guest string without a bound', () => {
   })
 
   it('every URL admission in the VM and the batteries is metered', () => {
-    // admitFetchUrl charges each parse through its fifth argument; a call without it parses free
-    const { program } = typed(FILES, ROOT)
+    // admitFetchUrl charges each parse through its fifth argument, or (the form an atom calls,
+    // 0.15) reads the meter from the run context it is handed; a call with neither parses free.
+    // The context form is recognized by the TYPE of its second argument: an `any` is not one.
+    const { program, checker } = typed(FILES, ROOT)
     const unmetered: string[] = []
-    let calls = 0
+    let byMeter = 0
+    let byContext = 0
     for (const f of FILES) {
       const sf = program.getSourceFile(join(ROOT, f))!
       const visit = (n: ts.Node) => {
@@ -1201,16 +1204,70 @@ describe('no host function is handed a guest string without a bound', () => {
           ts.isIdentifier(n.expression) &&
           n.expression.text === 'admitFetchUrl'
         ) {
-          calls++
-          if (n.arguments.length < 5)
-            unmetered.push(`${f} › ${enclosingName(n)}`)
+          const second = n.arguments[1]
+          if (n.arguments.length >= 5) byMeter++
+          else if (
+            second !== undefined &&
+            checker.typeToString(checker.getTypeAtLocation(second)) ===
+              'RuntimeContext'
+          )
+            byContext++
+          else unmetered.push(`${f} › ${enclosingName(n)}`)
         }
         ts.forEachChild(n, visit)
       }
       visit(sf)
     }
-    expect(calls).toBeGreaterThanOrEqual(2)
+    // the VM's own httpFetch passes its meter; the battery atoms pass the run context
+    expect(byMeter).toBeGreaterThanOrEqual(1)
+    expect(byContext).toBeGreaterThanOrEqual(1)
     expect(unmetered).toEqual([])
+  })
+
+  it('apparatus: a URL admission with no meter and no run context is found', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'tjs-admit-'))
+    try {
+      writeFileSync(
+        join(dir, 'probe.ts'),
+        `interface RuntimeContext { fuel: number }
+declare function admitFetchUrl(url: string, policy: RuntimeContext | string[] | undefined, a?: unknown, b?: unknown, meter?: unknown): string
+export function free(u: string) { return admitFetchUrl(u, ['a.test']) }
+export function loose(u: string, ctx: any) { return admitFetchUrl(u, ctx, 'x') }
+export function metered(u: string, m: () => void) { return admitFetchUrl(u, undefined, true, false, m) }
+export function byContext(u: string, ctx: RuntimeContext) { return admitFetchUrl(u, ctx, 'x') }
+`
+      )
+      const { program, checker } = typed(['probe.ts'], dir)
+      const sf = program.getSourceFile(join(dir, 'probe.ts'))!
+      const verdicts: Record<string, string> = {}
+      const visit = (n: ts.Node) => {
+        if (
+          ts.isCallExpression(n) &&
+          ts.isIdentifier(n.expression) &&
+          n.expression.text === 'admitFetchUrl'
+        ) {
+          const second = n.arguments[1]
+          verdicts[enclosingName(n)] =
+            n.arguments.length >= 5
+              ? 'meter'
+              : second !== undefined &&
+                checker.typeToString(checker.getTypeAtLocation(second)) ===
+                  'RuntimeContext'
+              ? 'context'
+              : 'unmetered'
+        }
+        ts.forEachChild(n, visit)
+      }
+      visit(sf)
+      expect(verdicts).toEqual({
+        free: 'unmetered',
+        loose: 'unmetered',
+        metered: 'meter',
+        byContext: 'context',
+      })
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 })
 

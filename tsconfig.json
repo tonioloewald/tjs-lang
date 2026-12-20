@@ -13,7 +13,16 @@
     "allowSyntheticDefaultImports": true,
     "forceConsistentCasingInFileNames": true,
     "allowJs": true,
-    "types": ["bun-types", "@types/jsdom"]
+    "types": ["bun-types", "@types/jsdom"],
+    // The batteries and the Pattern battery import the VM by its PACKAGE NAME, so that their
+    // bundles keep it external (one VM, the host's). Without this the checker resolves that
+    // name through package.json `exports` to `dist/` (stale, or absent on a fresh clone, where
+    // it falls back to whatever published tjs-lang a dependency installed): the source would
+    // be checked against another version's VM. Bun reads this too; the bundler's `external`
+    // list is matched on the import as written, before any path mapping.
+    "paths": {
+      "tjs-lang/vm-ast": ["./src/vm/ast.ts"]
+    }
   },
   // `editors/**` used to be excluded wholesale, so the editor sources — including
   // the CodeMirror integration and the scope extractor we now publish — were

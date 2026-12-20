@@ -480,7 +480,7 @@ describe('every atom has an allocation story (a RATCHET: a new atom must add one
     // guest is what crosses the membrane, which is size-checked before it is copied, then
     // charged at its bind. That holds only for `io` atoms — a battery atom that is not `io`
     // would hand its allocation in unmeasured.
-    const { batteryAtoms } = await import('./atoms')
+    const { batteryAtoms } = await import('../batteries/atoms')
     const ops = Object.keys(batteryAtoms)
     expect(ops.length).toBeGreaterThan(3) // apparatus
     expect(

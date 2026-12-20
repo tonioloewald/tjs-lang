@@ -53,7 +53,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ```
 
 - **The VM entries export a written list.** `tjs-lang/vm`, `tjs-lang/vm-ast` and the main
-  entry exported 161 names from the VM, its internals among them; they now export 54. What a
+  entry exported 161 names from the VM, its internals among them; they now export 53. What a
   host or an atom author uses is still there (`AgentVM`, `defineAtom`, `coreAtoms`,
   `createProcedureStore`, `storeOf`, `egressValue`, `allocate`, `seq`, `createChildScope`,
   `releaseScope`, `resolveValue`, `AgentError`, the option and result types). If an import
@@ -62,6 +62,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - an internal (`membraneValue`, `guestStoreOf`, `admitName`, `evaluateExpr`, `JsonMeasure`,
     the method and budget tables): it was never meant to be called from outside. Say what you
     were using it for and we will look at what the public surface is missing.
+
+- **The batteries are their own entry (BREAKING).** `batteryAtoms`, the six battery atoms and
+  the LM Studio capabilities (`getBatteries`, `createBatteries`, `LocalModels`, …) are exported
+  by `tjs-lang/batteries` and by no other entry. The atoms were also on `tjs-lang/vm`,
+  `tjs-lang/vm-ast` and the main entry, and the capabilities on the main entry. One line:
+
+  ```js
+  // 0.14
+  import { AgentVM, batteryAtoms } from 'tjs-lang/vm-ast'
+  import { getBatteries } from 'tjs-lang'
+
+  // 0.15
+  import { AgentVM } from 'tjs-lang/vm-ast'
+  import { batteryAtoms, getBatteries } from 'tjs-lang/batteries'
+  ```
+
+  Nothing else changes: the atoms take the same inputs, return the same values and refuse the
+  same things. `tjs-lang/batteries` imports the VM by its package name (`tjs-lang/vm-ast`), so
+  its atoms are defined by the VM your `AgentVM` comes from; a page that loads the bundle file
+  directly, with no bundler, needs an import map entry for that name.
 
 - **An atom's schema may use only keywords the VM checks.** `defineAtom` now refuses an input
   or output schema that carries `allOf`, `not`, `if`/`then`, `$ref`, `$defs`, `uniqueItems`,
@@ -169,6 +189,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   line, and the library's own complaints (a misspelled method, a bad capture name) arrive at
   compile time. The mechanism is general: any object with methods that build data will do
   (`src/lang/builders.ts`). `createAgent` takes the builders as a fourth argument.
+- **`admitFetchUrl(url, ctx, op)`: the form an atom calls.** An atom that forwards a URL an
+  agent chose (a fetch of its own, an image for a model server) passes its run context, and
+  the function does what the VM's own `httpFetch` does: it reads the host's allowlist
+  (`context.allowedFetchDomains`) and private-network opt-in (`context.allowPrivateNetwork`)
+  from the run, charges each parse of the agent's string to the run's fuel, and returns the
+  URL to send. A fourth argument, `false`, is for an atom that owns its destination policy.
+  The earlier form, `admitFetchUrl(url, allowedDomains, …)`, is unchanged; it is for a fetch
+  capability, which has no run context. The two give one answer over the same policy
+  (`src/vm/admit-fetch-url-context.test.ts`).
 - **`tjs-lang/vm` and `tjs-lang/vm-ast` are one bundle file.** They were two files with the
   same contents, which made them two VMs: an atom defined through one name could be
   registered on a VM built through the other.
@@ -206,6 +235,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     the VM imports it, which a test holds by parsing. The VM bundle is 29 KB smaller for it
     (184 KB to 155 KB; 59 KB to 52 KB gzipped).
   Predicates are unchanged: same engine, same fuel.
+- **The batteries leave the VM and the main entry.** The six battery atoms (`storeVectorize`,
+  `storeCreateCollection`, `storeVectorAdd`, `storeSearch`, `llmPredictBattery`, `llmVision`)
+  were files of the VM and imported nine of its internals. They are now host atoms, written
+  on the VM's public surface the way a host writes its own, and exported with the LM Studio
+  capabilities by `tjs-lang/batteries` alone (they are a development convenience, and a VM
+  that runs untrusted programs should hold only what its host asked for). What the surface
+  does not carry they do themselves: a collection name past 16,383 characters still ends the
+  run, checked in the atom; an image URL is admitted through `admitFetchUrl(url, ctx, op)`
+  (above). One thing has no public function yet: admitting a SCHEMA an agent wrote before it
+  is sent to a model server (a tool's `parameters`, a response format's `schema`). The
+  battery carries its own copy of the VM's rule for that, and a test holds the copy to the
+  VM's text and to its verdicts over 86 shapes (`src/batteries/guest-admission.test.ts`). The
+  VM bundle is 5 KB smaller (155 KB to 150 KB; 52 KB to 50 KB gzipped), the main entry 17 KB
+  (740 KB to 723 KB), and `tjs-lang/batteries` is 22 KB (8 KB gzipped) and holds no copy of
+  the VM.
 - **A schema keyword the VM does not check is refused when the atom is defined.** A
   constraint written with `allOf`, `not`, `$ref`, `$predicate` and the like was declared and
   never enforced.
@@ -228,7 +272,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   number (`minimum: '5'`) or whose `required` is not a list of strings now satisfies nothing,
   where the library coerced it. The VM bundles are about 3 KB larger gzipped: the check is now
   the VM's own code, where it was an import of the library (which those bundles leave
-  external). Only the battery atoms still import the library from the VM's entries.
+  external). The battery atoms, which were written with the library's builders, are
+  `tjs-lang/batteries` now; what the VM bundle still imports from the library is one function,
+  `isBuilder`, with which the fluent builder (`vm.Agent`) recognizes a library builder a host
+  passes.
 
 ### Fixed
 
