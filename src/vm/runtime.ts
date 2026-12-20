@@ -9272,18 +9272,68 @@ export function policyList(value: unknown, name: string): string[] | undefined {
   return value
 }
 
+/**
+ * Admits a URL an agent asked for, and returns the URL to send (never the agent's string).
+ *
+ * Two forms. An ATOM passes its run context: the allowlist (`context.allowedFetchDomains`) and
+ * the private-network opt-in (`context.allowPrivateNetwork`) are read from the run, and each
+ * parse of the agent's string is charged to the run's fuel:
+ *
+ *     const url = admitFetchUrl(input.url, ctx, 'myFetch')
+ *
+ * A fetch CAPABILITY, which has no run context, passes the policy itself:
+ *
+ *     const url = admitFetchUrl(raw, ['api.example.com'])
+ *
+ * `destinationRequired: false` is for a caller that owns its destination policy (it resolves a
+ * relative URL against its own origin): then only the URL's shape is admitted, unless an
+ * allowlist is set.
+ */
+export function admitFetchUrl(
+  url: string,
+  ctx: RuntimeContext,
+  op: string,
+  destinationRequired?: boolean
+): string
 export function admitFetchUrl(
   url: string,
   allowedDomains: string[] | undefined,
-  destinationRequired = true,
-  // The host's explicit opt-in to loopback/private/link-local destinations (#3991). An
-  // allowlist entry alone does not open the private network.
-  allowPrivateNetwork = false,
+  destinationRequired?: boolean,
+  allowPrivateNetwork?: boolean,
+  parsing?: (length: number) => void
+): string
+export function admitFetchUrl(
+  url: string,
+  policy: RuntimeContext | string[] | undefined,
+  third?: string | boolean,
+  fourth?: boolean,
   // Charges the run for each parse of the RAW string (`urlMeter`): one for an absolute URL,
-  // two more for one that is not. Every call in the VM and the batteries passes it
-  // (`string-natives.test.ts` parses for that).
+  // two more for one that is not. Every call in the VM and the batteries is metered: it passes
+  // this, or the run context (`string-natives.test.ts` parses for that).
   parsing?: (length: number) => void
 ): string {
+  let allowedDomains: string[] | undefined
+  let destinationRequired: boolean
+  // The host's explicit opt-in to loopback/private/link-local destinations (#3991). An
+  // allowlist entry alone does not open the private network.
+  let allowPrivateNetwork: boolean
+  // The context form: an allowlist is an array (or absent), a run context never is.
+  if (policy !== undefined && !Array.isArray(policy)) {
+    if (typeof third !== 'string')
+      throw new Error('admitFetchUrl(url, ctx, op): op is the name of the atom')
+    allowedDomains = policyList(
+      policy.context?.allowedFetchDomains,
+      'allowedFetchDomains'
+    )
+    destinationRequired = fourth === undefined ? true : fourth
+    // only a literal true: the host's deliberate choice, never a truthy accident
+    allowPrivateNetwork = policy.context?.allowPrivateNetwork === true
+    parsing = urlMeter(policy, third)
+  } else {
+    allowedDomains = policy
+    destinationRequired = third === undefined ? true : (third as boolean)
+    allowPrivateNetwork = fourth === undefined ? false : fourth
+  }
   // Before ANY parser: see URL_MAX. The URL is not echoed; it is what was too long.
   if (url.length > URL_MAX)
     throw new Error(
