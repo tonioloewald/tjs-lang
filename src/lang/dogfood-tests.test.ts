@@ -473,6 +473,9 @@ function relocate(code: string, originalPath: string): string {
 }
 
 /** Run `bun test` over some paths and read the summary counts. */
+/** Up to this many broken converted tests are printed by name, each with its error. */
+const NAMED_FAILURES = 25
+
 function runSuite(paths: string[], cwd: string) {
   const proc = Bun.spawnSync(['bun', 'test', ...paths], {
     cwd,
@@ -670,6 +673,22 @@ describe('dogfood: our own test suites survive conversion', () => {
               .map(([s, n]) => `    ${String(n).padStart(3)}  ${s}`)
               .join('\n')
         )
+        // A FEW broken tests are named, each with its error. With the gap at zero, what
+        // breaks is a test that fails some runs and not others (seven in one suite, twice in
+        // December 2026), and a count by suite is all two failed release gates left behind:
+        // the run that could say which tests, and why, was the one that had just ended.
+        if (after.fail <= NAMED_FAILURES) {
+          let error = ''
+          const named: string[] = []
+          for (const line of after.out.split('\n')) {
+            if (line.startsWith('error:')) error = line
+            else if (line.startsWith('(fail)')) {
+              named.push(`    ${line}\n        ${error || '(no error line)'}`)
+              error = ''
+            } else if (line.startsWith('(pass)')) error = ''
+          }
+          console.log(`  BROKEN, BY NAME:\n${named.join('\n')}`)
+        }
       }
 
       // RATES, not counts. An absolute floor is not a ratchet over a growing corpus:
