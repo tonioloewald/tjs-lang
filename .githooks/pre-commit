@@ -1,45 +1,51 @@
 #!/bin/sh
+# Before every commit, whoever makes it (a person, Claude, any other agent): the fast gates pass,
+# or nothing is committed. From tosijs-coding-practices templates/pre-commit (testing.md "Judge a
+# run by its exit code"). One app's red commits stopped when its owner added this hook.
 #
-# Staged-files-only quality gate.
+# Install: copy to .githooks/pre-commit, chmod +x, and add to package.json
+#   "scripts": { "prepare": "git config core.hooksPath .githooks" }
+# so `bun install` installs it in every clone. Say in CLAUDE.md that the hook runs and that
+# --no-verify is never the fix: fix what fails.
 #
-# Deliberately NOT repo-wide: pre-existing problems in files you aren't touching
-# must never block your commit (practices/code-quality.md). For the full sweep,
-# run `bun run format:check`.
+# GATES: this repo's fast lanes, one command per line. A `bun run <name>` whose script
+# package.json doesn't have is skipped. A lane longer than a minute or two belongs in
+# release-doctor's attested lanes, not here (tjs-lang's 900-second dogfood test).
 #
-# This catches the class of mistake that motivated it: a file committed without
-# ever passing through Prettier. (tjs-lang's CHANGELOG went in unformatted, and
-# with it a `+` bullet that CommonMark was silently eating.)
-#
-# Never bypass with --no-verify. Fix the cause.
+# tjs-lang: `bun run lint` plus Prettier is `format:check` without running ESLint twice. Not
+# `test:fast`: it takes five minutes (0.14.7's attestation), so push CI and the attested lanes
+# run it. These four take about 15 seconds together.
+GATES='bun run typecheck
+bun run lint
+bun prettier --check .
+bun run test:functions'
+# A commit of records only skips the gates: no test reads them.
+RECORDS='^(reviews/|checks/answers/)'
 
-set -e
-
-staged=$(git diff --cached --name-only --diff-filter=ACMR)
+staged=$(git diff --cached --name-only)
 [ -z "$staged" ] && exit 0
+echo "$staged" | grep -qvE "$RECORDS" || exit 0
 
-fail() {
-  echo ""
-  echo "  pre-commit: $1"
-  echo "  Fix with:  bun run format    (then re-stage)"
-  echo ""
-  exit 1
-}
-
-# Prettier — every staged file it can parse. Files in .prettierignore are skipped
-# by prettier itself, even when named explicitly.
-formattable=$(printf '%s\n' "$staged" |
-  grep -E '\.(ts|tsx|js|jsx|mjs|cjs|json|md|css|scss|html|yml|yaml)$' || true)
-if [ -n "$formattable" ]; then
-  printf '%s\n' "$formattable" | xargs bun prettier --check ||
-    fail "staged files are not Prettier-clean (see above)"
+if ! git diff --quiet; then
+  echo "pre-commit: the working tree differs from what is staged; the gates ran on the working tree" >&2
 fi
 
-# ESLint — staged TypeScript under src/ only (that's what eslint.config.js covers).
-# Exits non-zero on errors, not warnings, so the existing warning backlog is fine.
-lintable=$(printf '%s\n' "$staged" | grep -E '^src/.*\.tsx?$' || true)
-if [ -n "$lintable" ]; then
-  printf '%s\n' "$lintable" | xargs bun eslint ||
-    fail "staged files have ESLint errors (see above)"
-fi
-
+out=$(mktemp)
+trap 'rm -f "$out"' EXIT
+old_ifs=$IFS
+IFS='
+'
+for gate in $GATES; do
+  IFS=$old_ifs
+  script=$(echo "$gate" | sed -n 's/^bun run \([A-Za-z0-9:_-]*\)$/\1/p')
+  if [ -n "$script" ] && ! grep -q "\"$script\"[[:space:]]*:" package.json; then
+    continue
+  fi
+  if ! sh -c "$gate" >"$out" 2>&1; then
+    grep -E '^\(fail\)|error' "$out" | head -20 >&2
+    tail -5 "$out" >&2
+    echo "pre-commit: $gate failed; nothing committed" >&2
+    exit 1
+  fi
+done
 exit 0

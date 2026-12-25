@@ -33,11 +33,13 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 # Development
 bun run format              # ESLint fix + Prettier
 bun run format:check        # Same checks, no writes (CI / verification)
-                            #   A pre-commit hook (.githooks/pre-commit, wired up by the
-                            #   `prepare` script) runs these on STAGED FILES ONLY, so it
-                            #   can't block you on pre-existing issues elsewhere. It's a
-                            #   backstop for "committed without running format" — it does
-                            #   not typecheck or test. Never bypass it with --no-verify.
+                            #   A pre-commit hook (.githooks/pre-commit, the practices'
+                            #   template, wired up by the `prepare` script) runs the fast
+                            #   gates on the WORKING TREE before every commit: typecheck,
+                            #   lint, Prettier and test:functions, about 15 s. A red gate
+                            #   refuses the commit. Not test:fast (five minutes): push CI
+                            #   and the attested lanes run that. Never bypass it with
+                            #   --no-verify: fix what fails.
 bun run test:fast           # Core tests (skips LLM & benchmarks)
 bun run make                # Full build (clean, format, docs, grammars, editors, tsc, esbuild)
                             #   Named `make`, NOT `build`, on purpose: `bun build` is a Bun
