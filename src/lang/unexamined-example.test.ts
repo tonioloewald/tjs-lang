@@ -85,7 +85,8 @@ describe('an expression as a return example', () => {
       const ds = found(src)
       expect(ds.length).toBe(1)
       expect(ds[0].message).toContain(
-        member ? `so '${member}' is unchecked` : 'so the result is unchecked'
+        (member ? `so '${member}' is` : 'so the result is') +
+          ' unchecked and no signature test runs'
       )
     })
 

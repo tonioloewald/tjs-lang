@@ -918,10 +918,11 @@ function extractFunctionTypeInfo(
       message:
         `${namedInDiagnostic(func.id?.name)}: its return example ` +
         `'${text}' is an expression, and examples are not evaluated, so ` +
+        // One such member leaves the whole example untested: the test compares all of it.
         `${
           member ? `'${member}'` : 'the result'
-        } is unchecked. Write the value it stands ` +
-        'for, or `:!` with a type to check nothing.',
+        } is unchecked and no signature ` +
+        'test runs. Write the value it stands for, or `:!` with a type to check nothing.',
     })
   }
   for (const [name, descriptor] of Object.entries(params)) {

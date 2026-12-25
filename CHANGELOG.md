@@ -15,7 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   not evaluated, so no signature test ran, `:?` had nothing to check against, and `tjs check`
   printed a tick whether or not the example was right. It now warns (`example-not-evaluated`),
   as it has for a parameter's example since 0.14.0. `:!`, which asks for no check, does not
-  warn. Class methods are not covered yet: no compiler warning is reported for one.
+  warn. Not covered yet: methods, generators, a default-exported arrow, and a function inside
+  another.
 
 ## [0.14.7] — 2026-12-18
 
