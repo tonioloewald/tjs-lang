@@ -71,7 +71,7 @@ import {
   UNICODE_FUEL_PER_CHAR,
 } from './predicate-strings'
 import * as sm from '../vm/string-methods'
-import { PACE_TAG, withinPace } from '../vm/pace-verdict.probe'
+import { PACE_JUDGED, PACE_TAG, withinPace } from '../vm/pace-verdict.probe'
 
 const C = (...codes: number[]) => String.fromCodePoint(...codes)
 const ACUTE = C(0x301)
@@ -1713,8 +1713,9 @@ function judgeSweep(engine: string, r: Sweep) {
  * on GitHub's runner they run and say the pace is not judged (`pace-verdict.probe.ts`; building
  * a collator for a new locale read 283 ns a unit of fuel there against the 200 here).
  */
+const PACED = ['normalize', 'compare', 'asciiCompare', 'locale'] as const
 function judgePace(engine: string, r: Sweep) {
-  for (const op of ['normalize', 'compare', 'asciiCompare', 'locale'] as const)
+  for (const op of PACED)
     expect({
       engine,
       op,
@@ -1724,11 +1725,31 @@ function judgePace(engine: string, r: Sweep) {
     }).toMatchObject({ measured: true, covered: true })
 }
 
+/**
+ * A pause of the machine is one long call, and reads as a slow text: beside the whole suite the
+ * Bun row was over its ceiling once in the four times the release lanes ran it on 2026-12-25,
+ * and alone it reads 101 against 200 every time. So a sweep over the ceiling is made again, and
+ * an operation is slow when three sweeps say so: each keeps its quickest worst.
+ */
+async function settled(
+  first: Sweep,
+  again: () => Sweep | Promise<Sweep>
+): Promise<Sweep> {
+  const quicker = (a: Worst, b: Worst): Worst =>
+    Math.min(a.nsPerFuel, b.nsPerFuel) === b.nsPerFuel ? b : a
+  const worst = { ...first.worst }
+  const over = () =>
+    PACED.some((op) => !withinPace(worst[op].nsPerFuel, NS_PER_FUEL))
+  for (let more = 2; more > 0 && over(); more--) {
+    const next = await again()
+    for (const op of PACED) worst[op] = quicker(worst[op], next.worst[op])
+  }
+  return { ...first, worst }
+}
+
 describe('every code point the host has is covered by what the guard charges, at the limit', () => {
-  let node: Promise<{ line: string; err: string }> | undefined
-  beforeAll(() => {
-    // started first, so it runs beside the in-process sweep
-    node = spawned(
+  const sweepNode = () =>
+    spawned(
       [
         'node',
         '--input-type=module',
@@ -1737,6 +1758,40 @@ describe('every code point the host has is covered by what the guard charges, at
       ],
       root
     )
+  let node: ReturnType<typeof sweepNode> | undefined
+  beforeAll(() => {
+    // started first, so it runs beside the in-process sweep
+    node = sweepNode()
+  })
+
+  it('apparatus: a sweep over the ceiling is made again, and three over it are slow', async () => {
+    const reads = (nsPerFuel: number) =>
+      ({
+        worst: Object.fromEntries(PACED.map((op) => [op, { nsPerFuel }])),
+      } as unknown as Sweep)
+    const run = async (...readings: number[]) => {
+      let made = 1
+      const r = await settled(reads(readings[0]), () => reads(readings[made++]))
+      return [made, r.worst.locale.nsPerFuel]
+    }
+    const over = NS_PER_FUEL * 2
+    expect([
+      await run(101),
+      await run(NaN, 101, 101),
+      ...(PACE_JUDGED
+        ? [await run(over, 101), await run(over, over + 1, over + 2)]
+        : []),
+    ]).toEqual([
+      [1, 101],
+      // a sweep that measured nothing stays one that measured nothing
+      [PACE_JUDGED ? 3 : 1, NaN],
+      ...(PACE_JUDGED
+        ? [
+            [2, 101],
+            [3, over],
+          ]
+        : []),
+    ])
   })
 
   it('a unit of fuel is held to 200 ns: a hundred steps of the regex meter', () => {
@@ -1745,10 +1800,10 @@ describe('every code point the host has is covered by what the guard charges, at
 
   // one sweep for both of an engine's rows
   let here: Sweep | undefined
-  const onBun = (): Sweep =>
-    (here ??= new Function(`${SWEEP}\nreturn result`)())
-  const onNode = async (): Promise<Sweep> => {
-    const { line, err } = await node!
+  const sweepBun = (): Sweep => new Function(`${SWEEP}\nreturn result`)()
+  const onBun = (): Sweep => (here ??= sweepBun())
+  const onNode = async (from = node!): Promise<Sweep> => {
+    const { line, err } = await from
     expect([line.startsWith('{'), err.slice(0, 400)]).toEqual([true, ''])
     return JSON.parse(line)
   }
@@ -1762,7 +1817,7 @@ describe('every code point the host has is covered by what the guard charges, at
 
   it(
     `on Bun: what it takes is covered by what it paid${PACE_TAG}`,
-    () => judgePace('bun', onBun()),
+    async () => judgePace('bun', await settled(onBun(), sweepBun)),
     300_000
   )
 
@@ -1775,7 +1830,11 @@ describe('every code point the host has is covered by what the guard charges, at
 
   it(
     `in a real node: what it takes is covered by what it paid${PACE_TAG}`,
-    async () => judgePace('node', await onNode()),
+    async () =>
+      judgePace(
+        'node',
+        await settled(await onNode(), () => onNode(sweepNode()))
+      ),
     300_000
   )
 })
