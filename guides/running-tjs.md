@@ -173,13 +173,12 @@ console.log(add(2, 3))
 $ tjs check broken.tjs
 5
 ✗ broken.tjs
-  Transpile-time test failures:
-  Function signature example is inconsistent:
-    Expected 0 at 'add', got 5
+  line 2: The signature example of add failed: Expected 0 at 'add', got 5 (signature-example-failed)
 ```
 
 and it exits with status 1. The `5` at the top is the file's own `console.log`: running the
-tests means running the module, so top-level code executes during a check.
+tests means running the module, so top-level code executes during a check. Every problem is
+printed with its line and, in parentheses, its code.
 
 Exit status is 0 when every file compiles and nothing fails, and 1 when a file does not
 compile, an example or test fails, or the warnings exceed `--max-warnings`.
@@ -193,6 +192,16 @@ current count and ratchet down:
 ```bash
 tjs check src/ --max-warnings 0
 ```
+
+A warning you have looked at and mean to keep can be silenced where it is, by its code and
+with a reason: `// tjs-ignore no-unused-vars: kept for the next commit`, at the end of the
+line or alone on the line above. An error cannot be silenced, a suppression with no reason
+or with nothing to silence is itself a warning, and `check` prints how many it honoured.
+
+For a tool, `tjs check src/ --json` writes the same findings as JSON Lines: one record per
+problem (file, line, column, severity, code, message), then one summary record, with the
+same exit status. The [TJS language guide](/DOCS-TJS/) has the record format and the table
+of codes.
 
 A missing or non-numeric value (`--max-warnings` alone) is a usage error: it exits with
 status 2, so a typo cannot pass for a lint failure. So is a flag the command does not take, a
@@ -438,7 +447,7 @@ $ TJS_RUN_TESTS=1 bun broken.tjs
 5
 …
 error: Transpile-time test failures:
-  Function signature example is inconsistent:
+  Function signature example is inconsistent (line 2):
     Expected 0 at 'add', got 5
 …
 ```

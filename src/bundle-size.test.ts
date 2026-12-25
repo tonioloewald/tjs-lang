@@ -22,6 +22,7 @@ import { describe, it, expect } from 'bun:test'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { gzipSync } from 'node:zlib'
 import { join } from 'node:path'
+import { tjs } from './lang'
 
 const ROOT = join(import.meta.dir, '..')
 const DIST = join(ROOT, 'dist')
@@ -189,5 +190,43 @@ describe('no bundle carries package.json (0.14.1 review M8)', () => {
       return text.includes('test:dogfood') || text.includes('comment:overrides')
     })
     expect(carriers).toEqual([])
+  })
+})
+
+/**
+ * The other size claim: what ONE emitted file costs, stated in CLAUDE.md ("Standalone JS
+ * Output"). It read 3.7KB / 1.5KB "measured 2026-11-14" while the emitter had grown it to
+ * 4.0KB / 1.6KB: a dated figure ages honestly and still ages (0.14.2 review, #4697). So it
+ * is measured here, from a fresh transpile, and the sentence must agree.
+ */
+describe('the emitted size CLAUDE.md states for one validated function', () => {
+  const ONE_FUNCTION =
+    'export function add(a: 0, b: 0): 0 {\n  return a + b\n}\n'
+  /** Allowed drift before the sentence is stale. */
+  const DRIFT = 0.05
+
+  it('matches a fresh transpile, raw and gzipped', () => {
+    const md = readFileSync(join(ROOT, 'CLAUDE.md'), 'utf8')
+    const claim = md.match(
+      /one basic validated function is about ([\d.]+)KB, ([\d.]+)KB gzipped/
+    )
+    // apparatus: the sentence is there to be checked
+    expect(claim?.length).toBe(3)
+    const code = tjs(ONE_FUNCTION).code
+    const measured = {
+      raw: code.length / 1000,
+      gz: gzipSync(code).length / 1000,
+    }
+    const off = (stated: string, actual: number) =>
+      Math.abs(Number(stated) - actual) / actual
+    expect({
+      stated: `${claim![1]}KB, ${claim![2]}KB gzipped`,
+      measured: `${measured.raw.toFixed(2)}KB, ${measured.gz.toFixed(
+        2
+      )}KB gzipped`,
+      current:
+        off(claim![1], measured.raw) <= DRIFT &&
+        off(claim![2], measured.gz) <= DRIFT,
+    }).toMatchObject({ current: true })
   })
 })

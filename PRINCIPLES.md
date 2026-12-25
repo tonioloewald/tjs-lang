@@ -293,18 +293,25 @@ the rule above:
 - Self-contained, executable, self-consistent function → test runs; mismatch is
   a hard error. ✅
 - Function **uses** a name TJS can't resolve at build time — an AJS atom
-  (`httpFetch`, `llm`, `store`), or an imported binding it actually calls → the
-  test is **inconclusive**, recorded as such in the transpile result's
-  `testResults`, and **never** a transpile error.
+  (`httpFetch`, `llm`, `store`), or an imported binding it actually calls when
+  the import cannot be loaded → the test is **inconclusive**, recorded as such
+  in the transpile result's `testResults`, and **never** a transpile error.
+  (Since 0.14.1 the `tjs` commands and the Bun plugins load a file's imports
+  before its tests run, so there a function that calls an import is tested
+  like any other; a bare `tjs(source)` call has no loader and stays
+  inconclusive.)
 
 Several top-level functions in one file each get their own test, and all of them
 run, as do exported ones; an `import` the function does not use costs nothing.
 Only _using_ an unresolvable name makes a test inconclusive.
 
-Two shapes get **no signature test at all**, which is a coverage gap rather than
-an inconclusive result: **class methods** and **arrow-function consts**. Worth
-knowing before relying on signature tests as a guarantee, and tracked on the
-[Virta board](https://virta.tosijs.net/host/#?virta.scope=tjs-lang).
+Some shapes get **no signature test at all**, which is a coverage gap rather than
+an inconclusive result: an **arrow function**, a **static method**, and a method
+of a **class with no constructor** (a method of a class whose constructor has
+examples to build it with is tested). So does a return example written as a call.
+Worth knowing before relying on signature tests as a guarantee;
+[TJS syntax](TJS-SYNTAX.md) lists which functions are checked, and the gaps are
+tracked on the [Virta board](https://virta.tosijs.net/host/#?virta.scope=tjs-lang).
 
 Without this, AJS agents (which call atoms and may declare return types) and
 multi-function helper sources would be illegal TJS — breaking invariant 2.

@@ -160,7 +160,7 @@ async function serveStatic(root: string, sha: string) {
     dir: checklistDirFor(repo, process.env.DEV_CHECKLIST_DIR),
     // Only a loopback Host: listening on 127.0.0.1 does not stop a DNS-rebound page, which the
     // browser treats as same-origin (see loopback-host.ts). The handler also refuses a
-    // cross-origin request before asking.
+    // cross-origin request before asking. (UPSTREAM.md, tosijs-ui #4756.)
     admit: (request: Request) => isLoopbackHost(request, PREVIEW_PORT),
   })
   try {
@@ -196,6 +196,7 @@ function startStatic(
         const file = Bun.file(join(root, candidate))
         if (!(await file.exists()) || candidate.endsWith('/')) continue
         if (!candidate.endsWith('.html')) return new Response(file, { headers })
+        // our own copy of tosijs-ui's page mark, until it exports one (UPSTREAM.md, #4757)
         const html = (await file.text()).replace(
           /<head(\s[^>]*)?>/i,
           (head: string) => head + checklistMark
