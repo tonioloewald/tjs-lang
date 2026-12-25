@@ -282,6 +282,10 @@ Converted TypeScript uses `:!` for every `: string`-style return type.
 With a literal-union parameter, the signature test calls the function with the union's
 first member, so `function pick(x: 'yes' | 'no'): 'yes'` passes and `: ''` would fail.
 
+A return example is a value. One written as an expression, such as `: double(6)`, is not
+evaluated: no signature test runs, the result is unchecked, and `tjs check` warns
+(`example-not-evaluated`). Write the value it stands for.
+
 A return example is read the way a `Type`'s example is, so whatever one accepts the other
 does: a union of objects (`:! { id: '' } | { error: '' }`), and an object of functions whose
 parameters carry examples (`:! { get: (key: '') => null }`). The one form only a return

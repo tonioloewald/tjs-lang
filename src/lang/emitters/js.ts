@@ -472,7 +472,9 @@ function extractFunctionTypeInfo(
   /** The user's line and column of a node (1-based); defaults to the node's own `loc`. */
   locate: (node: any) => { line?: number; column?: number } = nodeLoc,
   /** Where the return example is, in the user's source, for a diagnostic about it. */
-  returnSite?: { line: number; column: number }
+  returnSite?: { line: number; column: number },
+  /** Its marker: `unsafe` (`:!`) asks for no check, so nothing unchecked is reported. */
+  returnSafety?: 'safe' | 'unsafe'
 ): { types: TJSTypeInfo; warnings: Diagnostic[] } {
   const warnings: Diagnostic[] = []
   // Each warning names the user's line (#4585): the parameter it is about when it has a node,
@@ -901,6 +903,26 @@ function extractFunctionTypeInfo(
             .split('.')
             .pop()}: 1.0), a type (number), or a declared Type name.`
       )
+  }
+  // The RETURN example too (#5933): no signature test runs for one that is not a value, and a
+  // `:?` check has no type to check against. Not under `:!`, which asks for neither.
+  const unexaminedReturn =
+    returnSafety === 'unsafe' ? null : unexamined(returns, '')
+  if (unexaminedReturn) {
+    const [path, text] = unexaminedReturn
+    const member = path.replace(/^\./, '')
+    warnings.push({
+      code: 'example-not-evaluated',
+      severity: 'warning',
+      ...(returnSite ?? locate(func)),
+      message:
+        `${namedInDiagnostic(func.id?.name)}: its return example ` +
+        `'${text}' is an expression, and examples are not evaluated, so ` +
+        `${
+          member ? `'${member}'` : 'the result'
+        } is unchecked. Write the value it stands ` +
+        'for, or `:!` with a type to check nothing.',
+    })
   }
   for (const [name, descriptor] of Object.entries(params)) {
     promoteNested(descriptor.type)
@@ -1453,6 +1475,14 @@ export function extractFunctionReturnType(
   return findSignatureReturn(source, funcName).type
 }
 
+/** A function as its author knows it: an anonymous default export's binding is the emitter's. */
+const namedInDiagnostic = (name: string | undefined): string =>
+  name === ANONYMOUS_DEFAULT
+    ? 'The default export'
+    : name
+    ? `'${name}'`
+    : 'A function'
+
 /** The diagnostic for a return example the reader could not read: where, and what it costs. */
 function unreadReturnDiagnostic(
   name: string | undefined,
@@ -1465,9 +1495,7 @@ function unreadReturnDiagnostic(
     severity: 'warning',
     ...at,
     message:
-      `${
-        name ? `'${name}'` : 'A function'
-      }: its return example \`${shown}\` could not ` +
+      `${namedInDiagnostic(name)}: its return example \`${shown}\` could not ` +
       `be read as an example, so the return is unchecked.`,
     remedy:
       `A return example is a value, a type name, or a union of them, as in a Type: ` +
@@ -2169,7 +2197,8 @@ export function transpileToJS(
       preprocessed.source,
       typeBindings,
       locate,
-      returnSite
+      returnSite,
+      signatureReturn.safety
     )
     // The shape marker is not code: it leaves the output whether or not checks are emitted.
     // (Inside a defaulted parameter it falls within the span a relocation replaces, and

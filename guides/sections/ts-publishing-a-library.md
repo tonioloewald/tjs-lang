@@ -561,6 +561,6 @@ Each is a defect, not a design decision.
   functions and classes. The doc blocks of a class and its members do not reach the `.d.ts`
   either.
 - **A return example written as a call is not evaluated.** `function total(n: 3): double(6)`
-  compiles under `tjs check` and `tjs emit` whether or not `total(3)` equals `double(6)`: no
-  signature test runs, the return is declared `any`, and nothing reports it. Write the value
-  the call stands for (`: 12`), or `:!` with a type.
+  compiles whether or not `total(3)` equals `double(6)`: no signature test runs and the return
+  is declared `any`. `tjs check` warns about it. Write the value the call stands for (`: 12`),
+  or `:!` with a type.

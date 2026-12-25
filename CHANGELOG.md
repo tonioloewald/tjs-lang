@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **A return example written as an expression is reported.** `function f(n: 3): double(6)` is
+  not evaluated, so no signature test ran, `:?` had nothing to check against, and `tjs check`
+  printed a tick whether or not the example was right. It now warns (`example-not-evaluated`),
+  as it has for a parameter's example since 0.14.0. `:!`, which asks for no check, does not
+  warn. Class methods are not covered yet: no compiler warning is reported for one.
+
 ## [0.14.7] — 2026-12-18
 
 > **A security release**, with compiler fixes reported by the two projects written in native
