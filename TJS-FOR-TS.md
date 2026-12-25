@@ -916,9 +916,10 @@ function isEmail(s: string): s is Email {
 The TJS version below checks the address with string methods instead of the regex. That
 is a choice, not a limitation: TJS verifies a predicate written this way as pure (no side
 effects) and bounded (it always finishes, whatever string it is given), which it cannot
-prove of a regex literal. So a verified predicate is safe to run on any input, however
-hostile, without a slow or runaway case. A regex works too; `tjs check` only warns that it
-cannot verify it.
+prove of a regex literal. The bound is a step budget, called fuel, and fuel limits steps, not
+time: a predicate that reads a text once per item takes time in the number of items times the
+length of the text, so cap both. A regex works too; `tjs check` only warns that it cannot
+verify it.
 
 ```tjs:inline
 Type Email {

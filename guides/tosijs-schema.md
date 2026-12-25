@@ -9,7 +9,7 @@ You are an expert in `tosijs-schema`, a lightweight, schema-first, LLM-native re
 - **Schema-First:** The primary artifact is a standard JSON Schema object. `tosijs-schema` is a fluent API to generate these schemas.
 - **LLM-Native:** The generated schemas are optimized for LLM consumption (cleaner, flatter, fewer tokens than Zod-to-JSON-Schema adapters).
 - **Strict by Default:** Objects automatically set `additionalProperties: false` and mark all keys as `required` to satisfy OpenAI Structured Output requirements out-of-the-box.
-- **Performance:** Uses "Ghost Constraints" for expensive checks (like `maxProperties` on large objects) and a "prime-jump" strategy for validating large arrays in O(1) time.
+- **Whole-value checks:** since 1.16.0 `validate` and `filter` check every item of a list or dictionary, so they take time in proportion to the data. `{ strict: false }` samples collections of more than 193 items, for large data you already trust. Earlier versions sampled by default.
 - **Validation Separation:** Separates "Is this valid?" (fast, boolean return) from "Why is it invalid?" (detailed debugging).
 
 ## 2. Basic Setup & Syntax
@@ -128,13 +128,9 @@ const result = pipeline
 
 ## 6. Advanced Features
 
-### Ghost Constraints
+### Limits come first
 
-Constraints that are computationally expensive (O(N)) are documented in the schema but skipped by the runtime validator for performance (O(1)).
-
-- **Example:** `.max(n)` on Objects/Records.
-- `minProperties` is strictly validated.
-- `maxProperties` is a "Ghost" constraint (documentation only).
+`minProperties` and `maxProperties` are both enforced, and since 1.16.0 `type`, `maxLength`, `maxItems` and `maxProperties` are checked before a node's `anyOf` or `oneOf`, so they cap what the branches have to do. Put them on anything you receive from outside.
 
 ### Metadata & LLM Optimization
 

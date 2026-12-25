@@ -35,6 +35,21 @@ import {
 // did, for a whole release cycle. `./Timestamp` imports nothing, so this is a leaf edge.
 import * as TS from './Timestamp'
 
+/**
+ * A Type's check of a long list or dictionary looks at a SAMPLE of it (owner, 2026-12-23, #5088):
+ * this is a program checking its own values, on every call, and what a sample misses is found
+ * later. Said out loud, because tosijs-schema's default is its own to change (1.16.0 checks every
+ * item). The AJS VM's checks are whole (`src/vm/schema-whole.test.ts`).
+ */
+const SAMPLED = { strict: false }
+
+/**
+ * `strip` looks at EVERY item (owner, 2026-12-23, #5088). What a sample misses here is not found
+ * later: under a union it chose the branch from the sample and cut every row down to it, so good
+ * data was gone and what was left still passed the check.
+ */
+const WHOLE = { strict: true }
+
 /** JSON Schema object type (simplified) */
 type JSONSchema = {
   type?: string
@@ -421,7 +436,7 @@ export function Type<T = unknown>(
       return predicate(value)
     }
     if (schema) {
-      const structural = validate(value, schema)
+      const structural = validate(value, schema, SAMPLED)
       if (structural !== true) return structural
       // Structure held, so a nested type may assume the shape. First failure wins, and it
       // names the path — `kind: expected exactly 'circle'` beats a bare `false`.
@@ -470,7 +485,7 @@ export function Type<T = unknown>(
         // cannot do that against a schema that permits them.
         const stripSchema = closedSchema ?? schema
         if (stripSchema) {
-          return schemaFilter(value, stripSchema)
+          return schemaFilter(value, stripSchema, WHOLE)
         }
         // No schema — can't strip, return as-is
         return value
@@ -1063,11 +1078,11 @@ function typeParamToCheck(param: TypeParam): (value: unknown) => boolean {
   }
   // A schema builder (branded — not merely an object with a `schema` key)
   if (isBuilder(param)) {
-    return (v) => validate(v, param as Base<any>)
+    return (v) => validate(v, param as Base<any>, SAMPLED)
   }
   // It's an example value - infer schema using s.infer
   const schema = s.infer(param)
-  return (v) => validate(v, schema)
+  return (v) => validate(v, schema, SAMPLED)
 }
 
 /**

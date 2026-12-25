@@ -80,7 +80,8 @@ real boolean.
 
 Ordinary expression code is allowed: operators, local `const`/`let`/`var`, destructuring,
 default and rest parameters, template literals, optional chaining (`?.`, `??`), `if`/`else`,
-`switch`, `try`/`catch`, `throw` (of a value; `new Error` is refused because `new` is), nested
+`switch`, `try`/`catch`/`finally` (the error itself cannot be read: the name in `catch (e)` is
+not one the body may use), `throw` (of a value; `new Error` is refused because `new` is), nested
 arrow and function expressions, and recursion. A predicate may rebind variables it declared
 itself, such as a local counter, and write properties of an object or array literal it created
 (`const o = {}; o.k = v`), but no other object.
@@ -136,7 +137,7 @@ These are refused, with a diagnostic naming the line and column:
 | `String.raw` called as a function or passed as a value (`String.raw({ raw: v })`) | it reads a `raw` list of whatever `length` the value claims, so it builds from a number | the tag: `` String.raw`…` `` |
 | `JSON.stringify` with a third argument, or with a spread | an indent grows the text with the square of how deep the value nests: 4,000 nested arrays, 8 KB of JSON, came out as 160 MB | `JSON.stringify(v)`, `JSON.stringify(v, replacer)` |
 | `Array.fromAsync`, called or passed | it answers a Promise at once and does its work afterwards, a step per microtask, where no fuel counts it | `Array.from` |
-| the names `__fuel`, `__rx`, `__sr` and `__pay` | the compiled form uses them for its meter, its regex engine, its bounded built-ins and what those spend fuel through | |
+| the names `__fuel`, `__watch`, `__rx`, `__sr` and `__pay` | the compiled form uses them for its meter, its note that the predicate was stopped, its regex engine, its bounded built-ins and what those spend fuel through | |
 | any other syntax | the verifier lists every kind of syntax node as analyzed or refused, and refuses one it does not know rather than certifying it unread | |
 
 **Calls.** A call is allowed when its callee is one of these. A tagged template,
@@ -282,8 +283,9 @@ A refusal counts exactly as running out of fuel does: the value is not valid.
 it was (it is undefined when fuel ran out); the evaluator answers `false`;
 `compilePredicateSchema` reports a validation error; an emitted guard returns `false`. The
 refusal is raised inside the predicate, so a predicate's own `try`/`catch` around the call
-sees it. Catching "out of fuel" does not buy more: the budget stays spent, and the next
-function entry stops the predicate.
+sees it, and can answer. A schema does not take that answer (0.14.8): a predicate that was
+stopped has [not judged the value](#no-answer-is-not-no). Catching "out of fuel" does not buy
+more: the budget stays spent, and the next function entry stops the predicate.
 
 These are bounded wherever a predicate CALLS them: on a string, on a String object
 (`Object(s)`), on an array, a typed array or a list with only a `length`, and on any object
@@ -425,7 +427,7 @@ The direct APIs, `verifyPredicate`, `compilePredicate`, `emitVerifiedPredicate`,
 
 | API | source not trusted | source not verifiable | throws or runs out of fuel on a value | returns a non-boolean |
 | --- | --- | --- | --- | --- |
-| `createPredicateEvaluator()`, and tosijs-schema's `validate` through it | `false`, reported once | `false`, reported once | `false` | `false`: only `true` passes |
+| `createPredicateEvaluator()`, and tosijs-schema's `validate` through it | `false`, reported once; [not judged](#no-answer-is-not-no) | the same | `false`; not judged | `false`: only `true` passes. A truthy value that is not `true` is not judged |
 | `compilePredicateSchema`, `validatePredicateSchema` | throws when the schema is compiled | throws when the schema is compiled | a validation error at that path, saying it ran out of fuel or threw; the validator call does not throw | a validation error: only `true` passes |
 | `compilePredicate` | not checked | throws | throws | returned unchanged |
 | `emitVerifiedPredicate` | not checked | `{ safe: false, diagnostics }` | the emitted guard returns `false` when fuel or stack runs out; other errors propagate | coerced with `!!` |
@@ -438,10 +440,61 @@ A [bounded built-in](#built-ins-with-a-bound) refusing a value is treated in eve
 row as running out of fuel is. `compilePredicateSchema` words its error differently, so the
 reason can be read: `failed predicate at / (it refused the value: …)`.
 
-tosijs-schema adds two rules of its own. It runs a `$predicate` only on a value that already
-matched the node's structural keywords, so a predicate never sees `null` or `undefined` unless
-`type` admits them. And with no evaluator registered, `validate` ignores `$predicate`, while
-its contract gate refuses writes to a contracted schema that carries one.
+tosijs-schema adds two rules of its own. It runs a `$predicate` last, and only on a value that
+matched the node's other keywords (since 1.15.0; before, only `type`, `const`, `enum` and the
+unions came first), and never on `null` or `undefined`: a null check inside a predicate never runs
+there, and a node with no `type` accepts both without asking. So **give every node that carries a
+`$predicate` a `type`**. And with no evaluator registered, `validate` ignores `$predicate`, while its contract gate
+refuses writes to a contracted schema that carries one.
+
+### No answer is not "no"
+
+`oneOf` counts the branches that match, so a schema can say "exactly one of these, and the first
+is what we refuse". If the first branch's predicate is stopped before it answers, `false` would
+count as "did not match", and the value would be valid. So the evaluator says that it did not
+judge the value, and why, and that makes the whole validation false (0.14.8). A value is not
+judged when its predicate:
+
+- is not trusted, or does not verify;
+- runs out of fuel, is refused a [bounded built-in](#built-ins-with-a-bound), or meets a limit of
+  the engine, even if it answers all the same, from a `catch` or a `finally`;
+- throws anything, `TypeError` on a value of an unexpected shape included;
+- answers with something truthy that is not `true`. (`(o) => o.banned` answers `1` for
+  `{ banned: 1 }`.) Something falsy that is not `false` is a no.
+
+A `TypeError` a predicate catches is its own business, and so is a value it throws itself. A
+`RangeError` is not, because it is how engines report their own limits: a predicate that catches
+one for a bad argument, as in `v.price.toFixed(v.digits)` with 101 digits, has not judged the value
+either. Check the argument first (`v.digits <= 100 && …`).
+
+Two things follow for a schema with a union. **Give a branch that carries a `$predicate` a `type`**
+and whatever else tells it apart: its predicate is then never asked about another branch's
+values, on which it might throw. And **write a predicate that answers `true` or `false`** for every
+value its node admits.
+
+```js
+import { validate, trustPredicate } from 'tjs-lang/schema'
+
+const isAdmin = trustPredicate("(u) => u.roles.some((r) => r.toLowerCase() === 'admin')")
+const notAdmin = { oneOf: [{ type: 'object', $predicate: isAdmin }, { type: 'object' }] }
+validate({ roles: ['editor'] }, notAdmin) // → true
+validate({ roles: ['admin'] }, notAdmin) // → false
+let why = ''
+validate({ roles: [1, 'admin'] }, notAdmin, (path, message) => { why = message }) // → false
+why // → 'Not judged by its $predicate: the predicate threw, and gave no answer'
+
+// A `type` keeps a predicate from being asked about another branch's values.
+const longList = trustPredicate('(v) => v.items.length > 2')
+validate(7, { anyOf: [{ type: 'object', $predicate: longList }, { type: 'number' }] }) // → true
+validate(7, { anyOf: [{ $predicate: longList }, { type: 'number' }] }) // → false
+```
+
+This needs tosijs-schema 1.15.0, which tells the evaluator which validation it is part of. With an
+older one everything answers as it did before 0.14.8, and `tjs-lang/schema` says so with
+`console.warn` when it is imported. `npm ls tosijs-schema tjs-lang` (or `bun pm ls --all`) shows
+which versions a project has; have one of each, tosijs-schema 1.15.0 or later. Each copy of
+tosijs-schema keeps its own evaluator, `tjs-lang/schema` installs one in the copy it uses, and an
+older tjs-lang loaded later puts its own in that place.
 
 ## Worked examples
 
@@ -552,7 +605,15 @@ evaluate(trustPredicate('(s) => s.length'), 'abc') // → false
 
 **Failing closed in `compilePredicateSchema`.** It refuses an untrusted or unverifiable source
 when the schema is compiled, not on the first value. On a value, only `true` passes, and a
-predicate that throws or runs out of fuel fails that value with a validation error:
+predicate that throws or runs out of fuel fails that value with a validation error.
+
+It reads four keywords, `type`, `properties`, `required` and `items`, and it will not compile a
+schema with a rule it would never run: a `$predicate` under any other keyword, or a `$ref` in a
+schema that has a `$predicate`. For a predicate under `oneOf`, `anyOf`, `additionalProperties` or a
+tuple's `items`, use `validate` from `tjs-lang/schema`, which runs it. Under `allOf`, `not`, `if`,
+`patternProperties`, `prefixItems`, `contains` or `$defs`, neither validator does, so write the
+rule on a node that is read. The two differ on one more point: this one asks a predicate about
+`null` when the node has no `type`, and `validate` never does.
 
 ```js
 import { compilePredicateSchema, trustPredicate } from 'tjs-lang/lang'
@@ -584,6 +645,26 @@ as a script, find the entry by the two rules above, call it with the value, and 
 example) accepts more than this page allows, so check a schema with `verifyPredicate` before
 you publish it.
 
+An evaluator is called with a third argument, `scope`: one object for one validation. Set
+`scope.refused` to a reason when you did not judge the value
+([No answer is not "no"](#no-answer-is-not-no)), and pass it on if you wrap another evaluator. A
+wrapper of two arguments drops it, and a `oneOf` then counts a predicate that never answered.
+
+```js
+import { setPredicateEvaluator, createPredicateEvaluator, installPredicateSupport, validate } from 'tjs-lang/schema'
+
+const known = new Map([['positive', (v) => v > 0]]) // not an object: 'toString' is `in` every one
+const inner = createPredicateEvaluator({ onUnsafe: () => {} })
+setPredicateEvaluator((source, value, scope) => {
+  if (known.has(source)) return known.get(source)(value)
+  return inner(source, value, scope)
+})
+validate(1, { oneOf: [{ $predicate: 'positive' }, { type: 'string' }] }) // → true
+// `inner` does not trust this source, and says so.
+validate(1, { oneOf: [{ $predicate: '(v) => v === 1' }, { type: 'number' }] }) // → false
+installPredicateSupport()
+```
+
 Two predicates that differ only in formatting, comments or the names of their parameters and
 locals have the same canonical form, which makes a usable cache key:
 
@@ -607,6 +688,15 @@ requirement, and carrying predicates as a serialized AST rather than source. See
 
 ## Changes
 
+- **0.14.8**: a predicate that gave no answer makes the whole validation false (see
+  [No answer is not "no"](#no-answer-is-not-no)). Before, the evaluator answered `false` for it, and a
+  `oneOf` counted that as a branch that did not match, so the value could be valid.
+  `compilePredicateSchema` stops at the first error, a hole in a list is one where `items` is
+  checked, and what a predicate throws is reported by its kind when it is not a text or an Error.
+  It reads `properties` and `items` whether or not `type` stands beside them, and `required`
+  whether or not `properties` does, and throws, when the schema is compiled, for a `$predicate`
+  under a keyword it does not read (`oneOf`, `additionalProperties`, …) and for a `$ref` beside a
+  predicate, both of which it used to ignore.
 - **0.14.7**: the built-ins whose cost is not in proportion to what they are handed run in a
   bounded form (see [Built-ins with a bound](#built-ins-with-a-bound)). Before, a predicate
   called the engine's own, and fuel is charged per function call:

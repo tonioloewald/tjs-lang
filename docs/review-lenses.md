@@ -333,6 +333,26 @@ written from a model of its algorithm, and each was wrong.
   the default fuel. Every new charge gets a COUNTED row beside its pace row: ordinary input
   costs what it did, and only the input the charge is for pays it.
 
+## 13. A check that only needs to KNOW must not change what it watches
+
+0.14.8 had one question to answer: was this predicate stopped before it answered? Its fifth design
+answered it by changing the predicate (limits were thrown past the author's `catch`, `finally` was
+refused), and every caller got the changed one. The callers with a place to say "not judged" were
+right. The ones without, where `false` is an answer, gave some values the opposite answer, and a
+caught error came out of the caller's own function. Two blockers, and three majors, from one rule.
+
+- **Is this a question of bookkeeping or of behaviour?** If a caller needs to know something, record
+  it and hand it over. Change what runs only when every caller needs it to run differently.
+- **List who else gets the changed thing.** One shared function (`injectFuel`) fed the evaluator,
+  the direct API and the guard emitted into users' modules. Only the first had been thought about.
+- **Run the new version against every OLDER dependency the range still admits**, and compare with
+  the last release's answers. "With an older one nothing changes" was in the changelog, the spec and
+  a test's title, and was false: the test used a stand-in, and three rows that happened to agree.
+- **Hold an unchanged behaviour to a reference, not to examples.** The defect was in what the change
+  was not about. Generated programs against the last release found it in seconds.
+- **`JSON.stringify` writes a function as `null`.** A row that expects `[null]` passes for anything
+  that cannot be serialized. Compare before you serialize.
+
 ---
 
 ## Why "anything you'd like to double-check?" works

@@ -2868,7 +2868,7 @@ export function transformTypeDeclarations(
           // expression into a position that will be wrapped is not safe here.
           const schemaGate = emptyExample
             ? 'true'
-            : `(globalThis.__tjs?.validate ? globalThis.__tjs.validate(${params}, __schema()) : true)`
+            : `(globalThis.__tjs?.validate ? globalThis.__tjs.validate(${params}, __schema(), { strict: false }) : true)`
           // `infer` sees VALUES, so a marked example cannot go through it: it narrowed `0.0`
           // to integer exactly as the matcher used to, and — worse — an inferred schema cannot
           // express a `ref`, so a recursive member degraded to `{}` and a predicate that
@@ -2879,7 +2879,8 @@ export function transformTypeDeclarations(
           // gate only a MARKED example, so whether a predicate Type enforced its example
           // standalone depended on `0` vs `0.0`, and a predicate that narrowed nothing widened
           // the type. The inferred schema stays as an EXTRA check when a runtime is installed
-          // (never for a marked example: `infer` sees values and cannot express a `ref`).
+          // (never for a marked example: `infer` sees values and cannot express a `ref`). It
+          // samples a long list, as it always did: `__match` has looked at every item already.
           const marked = markExampleKinds(example)
           const schemaMemo = emptyExample
             ? ''

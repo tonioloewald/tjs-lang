@@ -30,7 +30,11 @@
  * to opt back out, or `installPredicateSupport(opts)` to re-install with custom
  * options (fuel budget, atom-aware effects, etc.).
  */
-import { setPredicateEvaluator, getPredicateEvaluator } from 'tosijs-schema'
+import {
+  setPredicateEvaluator,
+  getPredicateEvaluator,
+  validate,
+} from 'tosijs-schema'
 import {
   createPredicateEvaluator,
   type PredicateEvaluatorOptions,
@@ -58,8 +62,34 @@ let installed = false
 export function installPredicateSupport(
   opts?: PredicateEvaluatorOptions
 ): void {
+  if (!installed) warnIfScopeless()
   setPredicateEvaluator(createPredicateEvaluator(opts))
   installed = true
+}
+
+/**
+ * Does this tosijs-schema hand its evaluator a scope (1.15.0)? Without one an evaluator can only
+ * answer `false` for a value it did not judge, and a `oneOf` counts that as a branch that did
+ * not match. Asked of the copy in use, by validating once: a range or a lockfile can hold back an
+ * older one, and nothing else would say so.
+ */
+function warnIfScopeless(): void {
+  const before = setPredicateEvaluator(
+    (_source, _value, ...scope: unknown[]) => {
+      if (scope.length === 0)
+        console.warn(
+          '[tjs-lang] tosijs-schema 1.15.0 or later is needed: with this one, a $predicate that ' +
+            'cannot judge a value can make a `oneOf` accept it. Update tosijs-schema.'
+        )
+      return true
+    }
+  )
+  try {
+    validate(0, { $predicate: 'probe' })
+  } finally {
+    // (a host's `console.warn` can throw, and the probe says yes to everything)
+    setPredicateEvaluator(before)
+  }
 }
 
 /** True once predicate support has been installed (and not since cleared). */

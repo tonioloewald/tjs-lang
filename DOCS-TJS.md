@@ -564,6 +564,12 @@ function greet(name: Name):! '' {
 }
 ```
 
+A `Type` in a `.tjs` file checks every item of a list. The library's own `Type(…)`, called from
+JavaScript, checks every item up to 193, and about a hundred of a longer list or dictionary, evenly
+spread, the first and the last among them. Its `.strip` looks at every item. To check every item of
+a long list from JavaScript, use `validate(value, MyType.toJSONSchema())` from `tjs-lang/schema`
+with tosijs-schema 1.16.0 or later.
+
 ### Generic()
 
 Runtime-checkable generics:

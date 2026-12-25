@@ -522,8 +522,9 @@ inside it, the type's own name stands for the value being checked.
 
 A predicate that is pure and synchronous (no loops, `await`, `new`, or effectful calls; use
 `every`, `some`, `map` or recursion) is **verified** during transpilation and compiled to a
-check with a step budget (fuel), so a hostile input cannot hang validation; recursion is
-bounded by the same budget. One that cannot be verified still works, as a plain function.
+check with a step budget (fuel); recursion is bounded by the same budget. Fuel limits steps, not
+time: a predicate that reads a text once per item takes time in the number of items times the
+length of the text, so cap both. One that cannot be verified still works, as a plain function.
 
 `Type Box<T>` is a shape whose example mentions `T`; you fill `T` in a signature
 (`b: Box<int>`). A `Generic` is a check that takes other checks as arguments when it runs:

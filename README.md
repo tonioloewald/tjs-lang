@@ -194,26 +194,31 @@ the multi-file examples that need it.
 
 ## Bundle Size
 
-The cost of "safe eval"—compare to a 200MB Docker image. **Measured at v0.14.7 (2026-12-18)**; each row is
+The cost of "safe eval"—compare to a 200MB Docker image. **Measured at v0.14.8 (2026-12-24)**; each row is
 a standalone entry point, not an increment (import only what you need):
 
 | Entry point                   | Bundle           | Size   | Gzipped   |
 | ----------------------------- | ---------------- | ------ | --------- |
 | `tjs-lang/vm-ast` (VM, no parser — recommended) | tjs-vm-ast.js | 173 KB | **56 KB** |
-| `tjs-lang/vm` (VM + transpiler) | tjs-vm.js | 375 KB | 116 KB |
-| `tjs-lang/eval` (safe eval)   | tjs-eval.js | 252 KB | 80 KB |
+| `tjs-lang/vm` (VM + transpiler) | tjs-vm.js | 375 KB | 117 KB |
+| `tjs-lang/eval` (safe eval)   | tjs-eval.js | 252 KB | 81 KB |
 | `tjs-lang/batteries`          | tjs-batteries.js | 11 KB | 4 KB |
-| `tjs-lang/lang` (transpiler)  | tjs-lang.js | 534 KB | 174 KB |
-| `tjs-lang` (full, TS support) | index.js | 718 KB | 235 KB |
+| `tjs-lang/lang` (transpiler)  | tjs-lang.js | 537 KB | 176 KB |
+| `tjs-lang` (full, TS support) | index.js | 721 KB | 238 KB |
 | `tjs-lang/runtime` (runtime for emitted code) | tjs-runtime.js | 35 KB | 12 KB |
-| `tjs-lang/schema` (tosijs-schema + `$predicate`) | tjs-schema.js | 66 KB | 21 KB |
+| `tjs-lang/schema` (tosijs-schema + `$predicate`) | tjs-schema.js | 67 KB | 22 KB |
 | `tjs-lang/lang/from-ts` (TS converter; needs `typescript`) | tjs-from-ts.js | 50 KB | 16 KB |
-| `tjs-lang/browser` (self-contained, any CDN) | tjs-browser.js | 788 KB | 247 KB |
+| `tjs-lang/browser` (self-contained, any CDN) | tjs-browser.js | 793 KB | 251 KB |
 | `tjs-lang/browser/from-ts` (lazy-loads `typescript`) | tjs-browser-from-ts.js | 52 KB | 17 KB |
-| `tjs-lang/css` (CSS validators) | tjs-css.js | 95 KB | 30 KB |
+| `tjs-lang/css` (CSS validators) | tjs-css.js | 96 KB | 30 KB |
 | `tjs-lang/linalg` (SIMD kernels) | tjs-linalg.js | 15 KB | 4 KB |
 | `tjs-lang/import-resolver` (bare imports, no bundler) | tjs-import-resolver.js | 8 KB | 3 KB |
 | `tjs-lang/rbac` (rule primitives) | tjs-rbac.js | 5 KB | 2 KB |
+
+0.14.8's fix to `$predicate` schemas added about 1 KB gzipped to every entry that carries the
+predicate engine, and 2.4 KB to the browser bundle (248.5 KB to 250.9 KB), of which part is
+tosijs-schema 1.16.0; the VM bundles are the size they were. (All gzipped sizes here are as the build
+prints them. Some for 0.14.7 were measured another way and read up to 2 KB low.)
 
 0.14.7 bounds the built-ins a predicate calls
 ([`docs/predicate-source-format.md`](docs/predicate-source-format.md)), which added about 12 KB

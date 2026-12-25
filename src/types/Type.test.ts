@@ -725,3 +725,51 @@ describe('predicate reason strings', () => {
     expect(PositiveArray.check([1, -1, 3])).toBe(false)
   })
 })
+
+describe('what a check of a long list looks at (#5088)', () => {
+  // The owner's choice, 2026-12-23: a program checking its own values looks at a sample. It is
+  // written out in Type.ts, because tosijs-schema's own default changes with its versions.
+  const looked = (T: { check(v: unknown): unknown }, n: number) => {
+    const items = new Set<string>()
+    const list = new Proxy(Array(n).fill(1), {
+      get: (t, k, r) => {
+        if (typeof k === 'string' && /^\d+$/.test(k)) items.add(k)
+        return Reflect.get(t, k, r)
+      },
+    })
+    expect(T.check(list)).toBe(true)
+    expect([items.has('0'), items.has(String(n - 1))]).toEqual([true, true])
+    return items.size
+  }
+  it('all of up to 193 items, and about a hundred of more, the first and the last among them', () => {
+    const Numbers = Type('numbers', s.array(s.number))
+    expect([looked(Numbers, 100), looked(Numbers, 193)]).toEqual([100, 193])
+    for (const n of [194, 500, 5000, 50_000]) {
+      expect(looked(Numbers, n)).toBeGreaterThanOrEqual(97)
+      expect(looked(Numbers, n)).toBeLessThanOrEqual(145)
+    }
+  })
+  it('strip looks at every item: a field good rows need is never cut from a long list', () => {
+    // Every row but one also fits the first branch, which has no `note`: strip has to see that one
+    // to know that the list is not of that kind.
+    const Rows = Type(
+      'rows',
+      s.union([
+        s.array(s.object({ id: s.number })),
+        s.array(
+          s.object({ id: s.union([s.number, s.string]), note: s.string })
+        ),
+      ]) as any
+    )
+    for (const n of [100, 193, 194, 500, 5000]) {
+      const rows = Array.from({ length: n }, (_, i) => ({
+        id: i === 3 ? 'three' : i,
+        note: 'kept',
+        extra: 'cut',
+      }))
+      const out = Rows.strip(rows) as Record<string, unknown>[]
+      expect(out.filter((r) => r.note === 'kept')).toHaveLength(n)
+      expect(out.some((r) => 'extra' in r)).toBe(false)
+    }
+  })
+})

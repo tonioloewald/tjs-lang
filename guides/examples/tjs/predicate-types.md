@@ -102,7 +102,7 @@ what it needs: no IO, no clock, no randomness, no loops, no `await`, no `new`. A
 passes gets three things:
 
 1. **It compiles to plain JavaScript with a fuel budget**, so validation costs a function
-   call, and a hostile input cannot make it hang. Fuel is a step budget: the compiled code
+   call, and what it can do is limited. Fuel is a step budget: the compiled code
    spends one unit each time a function in the cluster is entered (including each call of an
    `every` callback), and when the budget runs out the check stops. The default is 1,000,000
    per top-level call. What happens then is covered under "Limits worth knowing" below.
@@ -190,7 +190,9 @@ iterate with recursion or array methods (every/some/map/filter/reduce) so work s
 fuel-bounded
 ```
 
-Prefer the verifiable style for anything that will see untrusted data.
+Prefer the verifiable style for anything that will see untrusted data, and limit the size of that
+data. Fuel limits steps, not time: a predicate that reads a text once per item takes time in the
+number of items times the length of the text, so cap both.
 
 ## Regular expressions: two different paths
 
@@ -335,6 +337,11 @@ yourself, as above.
   runs out of fuel answers `false`, and a `compilePredicateSchema` validator reports a
   validation error; a function from `compilePredicate` throws `PredicateFuelExhausted`
   (exported from `tjs-lang/lang`), so catch it if you call one on untrusted input.
+- **In a schema, no answer is not "no".** When a `$predicate` throws, runs out of fuel or is
+  stopped another way, `validate` returns `false` for the whole value, not only for the branch of
+  the `anyOf` or `oneOf` it stands in. Give a branch that carries a `$predicate` a `type`, so that
+  it is not asked about another branch's values
+  ([the details](/predicate-source-format/#no-answer-is-not-no)).
 
 ## Which one to use
 
