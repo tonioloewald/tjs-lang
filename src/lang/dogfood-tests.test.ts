@@ -731,5 +731,9 @@ describe('dogfood: our own test suites survive conversion', () => {
         rmSync(tmp, { recursive: true, force: true })
       }
     }
-  }, 900_000)
+    // The limit is a number written here (Prettier re-indents the whole test for anything
+    // else). 625 s on the release machine; GitHub's runner is about two and a half times
+    // slower and its speed moves: 915 s on one run and 1,523 s on the next (2026-12-25), so
+    // the limit is for a hang.
+  }, 2_400_000)
 })

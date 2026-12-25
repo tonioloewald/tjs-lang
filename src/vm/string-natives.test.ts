@@ -55,6 +55,7 @@ import {
   urlParseSteps,
 } from './runtime'
 import { REGEX_FUEL_PER_STEP } from './regex'
+import { PACE_TAG, withinPace } from './pace-verdict.probe'
 import {
   existsSync,
   mkdtempSync,
@@ -1319,7 +1320,11 @@ async function quickest<T extends { ms: number }>(
 function judgeFetch(name: string, r1: any, r2: any) {
   expect([name, r1.error, r2.error]).toEqual([name, undefined, undefined])
   const usPerFuel = ((r2.ms - r1.ms) * 1000) / (r2.fuel - r1.fuel)
-  expect({ name, usPerFuel, ok: usPerFuel < CEILING_US }).toMatchObject({
+  expect({
+    name,
+    usPerFuel,
+    ok: withinPace(usPerFuel, CEILING_US),
+  }).toMatchObject({
     ok: true,
   })
 }
@@ -1350,7 +1355,7 @@ describe('what the list found: a URL whose hostname the PARSER is slow on (Bun)'
       ['with nothing configured', {}],
       ['with a host fetch', { fetch: async () => ({ ok: true }) }],
     ] as const)
-      it(`${name}: at the limit, paid for at the pace of fuel, ${where}`, async () => {
+      it(`${name}: at the limit, paid for at the pace of fuel, ${where}${PACE_TAG}`, async () => {
         const url = urlOfLength(make, URL_MAX)
         expect(url.length).toBe(URL_MAX)
         const run = async (k: number) => {
@@ -1373,7 +1378,8 @@ describe('what the list found: a URL whose hostname the PARSER is slow on (Bun)'
           await quickest(() => run(K1)),
           await quickest(() => run(K2))
         )
-      })
+        // seven runs of it: 3.8 s of the default 5 on GitHub's runner
+      }, 60_000)
   }
 })
 
@@ -1398,7 +1404,7 @@ describe('a URL that is not absolute is parsed three times, and pays three times
     }
   }
 
-  it('refused, at the pace of fuel, each parse charged', async () => {
+  it(`refused, at the pace of fuel, each parse charged${PACE_TAG}`, async () => {
     expect(url.length).toBe(URL_MAX)
     await run(K1)
     const [r1, r2] = [
@@ -1480,7 +1486,7 @@ describe('what the list found: a URL whose hostname the PARSER is slow on (Node,
     else failure = err.slice(0, 800)
   }, 180_000)
   for (const name of Object.keys(HOSTILE_HOSTS))
-    it(name, () => {
+    it(`${name}${PACE_TAG}`, () => {
       if (!existsSync(dist)) {
         // dist/ is built before the tests in CI; a skip there would read as a pass
         expect(process.env.CI).toBeUndefined()

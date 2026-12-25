@@ -51,6 +51,7 @@ import { transpile } from '../lang/index'
 import { AgentVM } from './vm'
 import { REGEX_FUEL_PER_STEP } from './regex'
 import * as sm from './string-methods'
+import { PACE_TAG, withinPace } from './pace-verdict.probe'
 
 const CAP = sm.UNICODE_TEXT_MAX
 const RUN_MAX = sm.MARK_RUN_MAX
@@ -588,7 +589,7 @@ function judgeSweep(engine: string, r: Sweep) {
       engine,
       op,
       ...r.worst[op],
-      covered: r.worst[op].nsPerUnit < NS_PER_UNIT,
+      covered: withinPace(r.worst[op].nsPerUnit, NS_PER_UNIT),
     }).toMatchObject({ covered: true })
   // and no call at the limit is long: milliseconds, where the unbounded ones took seconds
   for (const op of ['normalize', 'compare'] as const)
@@ -600,7 +601,7 @@ function judgeSweep(engine: string, r: Sweep) {
     }).toMatchObject({ short: true })
 }
 
-describe('every code point the host has is covered by the charge, at the limit', () => {
+describe(`every code point the host has is covered by the charge, at the limit${PACE_TAG}`, () => {
   let node: Promise<{ line: string; err: string }> | undefined
   beforeAll(() => {
     // started first, so it runs beside the in-process sweep
@@ -751,7 +752,11 @@ const FUEL_PER_UNIT = sm.SCAN_STEPS_PER_CHAR * REGEX_FUEL_PER_STEP
 function judge(name: string, units: number, r1: any, r2: any) {
   expect([name, r1.error, r2.error]).toEqual([name, undefined, undefined])
   const usPerFuel = ((r2.ms - r1.ms) * 1000) / (r2.fuel - r1.fuel)
-  expect({ name, usPerFuel, ok: usPerFuel < CEILING_US }).toMatchObject({
+  expect({
+    name,
+    usPerFuel,
+    ok: withinPace(usPerFuel, CEILING_US),
+  }).toMatchObject({
     ok: true,
   })
   // and it is paid for: at least the charge for the text, each call
@@ -763,7 +768,7 @@ function judge(name: string, units: number, r1: any, r2: any) {
   }).toMatchObject({ paid: true })
 }
 
-describe('bounded text is paid for at the pace of fuel (Bun)', () => {
+describe(`bounded text is paid for at the pace of fuel (Bun)${PACE_TAG}`, () => {
   for (const [name, [s, o, step, units]] of Object.entries(CASES))
     it(
       name,
@@ -794,7 +799,7 @@ describe('bounded text is paid for at the pace of fuel (Bun)', () => {
     )
 })
 
-describe('bounded text is paid for at the pace of fuel (Node, against dist/)', () => {
+describe(`bounded text is paid for at the pace of fuel (Node, against dist/)${PACE_TAG}`, () => {
   const root = join(import.meta.dir, '..', '..')
   const dist = join(root, 'dist', 'tjs-vm-ast.js')
   const lang = join(root, 'dist', 'tjs-lang.js')

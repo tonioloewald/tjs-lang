@@ -38,6 +38,7 @@ import { defineAtom, CLOCK_EVERY_FUEL, CLOCK_EVERY_STEPS } from './runtime'
 import { REGEX_FUEL_PER_STEP } from './regex'
 import { s } from 'tosijs-schema'
 import * as sm from './string-methods'
+import { PACE_TAG, withinPace } from './pace-verdict.probe'
 
 /** Meters that count, and refuse nothing. */
 const counting = () => {
@@ -288,7 +289,11 @@ const CEILING_US = 100
 function judge(name: string, r1: any, r2: any) {
   expect([r1.error, r2.error]).toEqual([undefined, undefined])
   const usPerFuel = ((r2.ms - r1.ms) * 1000) / (r2.fuel - r1.fuel)
-  expect({ name, usPerFuel, ok: usPerFuel < CEILING_US }).toMatchObject({
+  expect({
+    name,
+    usPerFuel,
+    ok: withinPace(usPerFuel, CEILING_US),
+  }).toMatchObject({
     ok: true,
   })
   // and the scan is paid for at all: at least the table's rate for the haystack, each call
@@ -298,7 +303,7 @@ function judge(name: string, r1: any, r2: any) {
   })
 }
 
-describe('each method is paid for at the pace of fuel (Bun)', () => {
+describe(`each method is paid for at the pace of fuel (Bun)${PACE_TAG}`, () => {
   for (const [name, step, half] of CASES)
     it(
       name,
@@ -320,7 +325,7 @@ describe('each method is paid for at the pace of fuel (Bun)', () => {
     )
 })
 
-describe('each method is paid for at the pace of fuel (Node, against dist/)', () => {
+describe(`each method is paid for at the pace of fuel (Node, against dist/)${PACE_TAG}`, () => {
   const root = join(import.meta.dir, '..', '..')
   const dist = join(root, 'dist', 'tjs-vm-ast.js')
   const lang = join(root, 'dist', 'tjs-lang.js')
@@ -503,7 +508,11 @@ const TEMPLATE_CASES = Object.entries(TEMPLATES).flatMap(([name, template]) =>
 function judgeTemplate(name: string, r1: any, r2: any) {
   expect([r1.error, r2.error]).toEqual([undefined, undefined])
   const usPerFuel = ((r2.ms - r1.ms) * 1000) / (r2.fuel - r1.fuel)
-  expect({ name, usPerFuel, ok: usPerFuel < CEILING_US }).toMatchObject({
+  expect({
+    name,
+    usPerFuel,
+    ok: withinPace(usPerFuel, CEILING_US),
+  }).toMatchObject({
     ok: true,
   })
 }
@@ -539,7 +548,7 @@ describe('a replacement template is parsed in one pass', () => {
   })
 
   for (const [name, template, method] of TEMPLATE_CASES)
-    it(`${name}: at the pace of fuel (Bun)`, async () => {
+    it(`${name}: at the pace of fuel (Bun)${PACE_TAG}`, async () => {
       const run = async (k: number) => {
         const ast = transpile(templateProgram(template, method, k)).ast
         const t = performance.now()
@@ -567,7 +576,7 @@ describe('a replacement template is parsed in one pass', () => {
   })
 })
 
-describe('a replacement template is parsed in one pass (Node, against dist/)', () => {
+describe(`a replacement template is parsed in one pass (Node, against dist/)${PACE_TAG}`, () => {
   const root = join(import.meta.dir, '..', '..')
   const dist = join(root, 'dist', 'tjs-vm-ast.js')
   const lang = join(root, 'dist', 'tjs-lang.js')
