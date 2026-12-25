@@ -1291,12 +1291,17 @@ describe('the charge comes first: what cannot be paid for is never built, and ne
 // ---------------------------------------------------------------- peak memory
 
 /**
- * Each amplifier on the input the review used, in a process of its own: the outcome, and how
- * much the process's PEAK resident memory grew while the predicate ran. Then a control, last
- * (the peak only rises): something the default budget does pay for, which must be built and
- * must show.
+ * Each amplifier on the input the review used, EACH IN A PROCESS OF ITS OWN: the outcome, and
+ * how much the process's PEAK resident memory grew while the predicate ran. Then a control:
+ * something the default budget does pay for, which must be built and must show.
  *
- * [name, the predicate, the value as source text, megabytes it built before it was bounded]
+ * One process for all the rows read the control as nothing built on Linux, on both engines:
+ * the peak only rises, an earlier row may build what the budget pays for (sixteen megabytes of
+ * array slots), and where freed memory goes back to the system the control then fits under
+ * that peak. macOS keeps freed memory resident, so the same run passed there (push CI,
+ * 2026-12-18 to 12-25).
+ *
+ * [name, the predicate, the value as source text]
  */
 const AMPLIFIERS: Array<[string, string, string]> = [
   [
@@ -1346,31 +1351,32 @@ const AMPLIFIERS: Array<[string, string, string]> = [
   ],
   ['Array(n), read', '(v) => [...Array(v.n)].length > 0', '{ n: 30000000 }'],
 ]
-/** 24 million characters: 750,000 units of a million. */
+/** 24 million characters: 750,000 units of a million. Two bytes each, so 48 megabytes. */
 const CONTROL: [string, string, string] = [
   'control',
   '(v) => v.s.repeat(v.n).charCodeAt(v.n - 1) > 0',
-  "{ s: 'a', n: 24000000 }",
+  "{ s: '\u3042', n: 24000000 }",
 ]
+/** One row, named by PREDICATE_MEMORY_ROW: megabytes, with the peak before for a failure to show. */
 const memoryScript = (module: string) => `
   const L = await import(${JSON.stringify(module)})
   const peak = () => process.resourceUsage().maxRSS / 1024
-  const out = {}
-  for (const [name, source, value] of ${JSON.stringify([
+  const [name, source, value] = ${JSON.stringify([
     ...AMPLIFIERS,
     CONTROL,
-  ])}) {
-    const p = L.compilePredicate('function p(v) { return ' + source.slice(source.indexOf('=>') + 3) + ' }', ['p']).p
-    const v = (0, eval)('(' + value + ')')
-    const before = peak()
-    const t = performance.now()
-    let outcome
-    try { outcome = String(p(v)) } catch (e) { outcome = e?.name === 'PredicateFuelExhausted' ? 'out of fuel' : 'threw ' + e?.name + ': ' + e?.message }
-    out[name] = { outcome, ms: performance.now() - t, grew: peak() - before }
-  }
-  console.log(JSON.stringify(out))
+  ])}.find((row) => row[0] === process.env.PREDICATE_MEMORY_ROW)
+  const p = L.compilePredicate('function p(v) { return ' + source.slice(source.indexOf('=>') + 3) + ' }', ['p']).p
+  const v = (0, eval)('(' + value + ')')
+  const before = peak()
+  const t = performance.now()
+  let outcome
+  try { outcome = String(p(v)) } catch (e) { outcome = e?.name === 'PredicateFuelExhausted' ? 'out of fuel' : 'threw ' + e?.name + ': ' + e?.message }
+  console.log(JSON.stringify({ outcome, ms: performance.now() - t, grew: peak() - before, before }))
 `
-type Memory = Record<string, { outcome: string; ms: number; grew: number }>
+type Memory = Record<
+  string,
+  { outcome: string; ms: number; grew: number; before: number }
+>
 function judgeMemory(engine: string, r: Memory) {
   for (const [name] of AMPLIFIERS)
     expect({
@@ -1391,9 +1397,14 @@ function judgeMemory(engine: string, r: Memory) {
     seen: r.control?.outcome === 'true' && r.control.grew > 16,
   }).toMatchObject({ seen: true })
 }
-const spawned = async (cmd: string[], cwd: string) => {
+const spawned = async (
+  cmd: string[],
+  cwd: string,
+  env: Record<string, string> = {}
+) => {
   const proc = Bun.spawn(cmd, {
     cwd,
+    env: { ...process.env, ...env },
     stdout: 'pipe',
     stderr: 'pipe',
     timeout: 240_000,
@@ -1415,35 +1426,42 @@ const haveDist = () => {
 }
 
 describe('one small value does not make a predicate build: peak memory', () => {
-  let bun: Promise<{ line: string; err: string }>
-  let node: Promise<{ line: string; err: string }> | undefined
+  /** Every row in a process of its own, one after another: what ran, or what the process said. */
+  const measured = async (cmd: string[]) => {
+    const rows: Memory = {}
+    const failed: string[] = []
+    for (const [name] of [...AMPLIFIERS, CONTROL]) {
+      const { line, err } = await spawned(cmd, root, {
+        PREDICATE_MEMORY_ROW: name,
+      })
+      if (line.startsWith('{')) rows[name] = JSON.parse(line)
+      else failed.push(`${name}: ${err.slice(0, 300)}`)
+    }
+    return { rows, failed }
+  }
+  let bun: ReturnType<typeof measured>
+  let node: ReturnType<typeof measured> | undefined
   beforeAll(() => {
-    bun = spawned(
-      [
-        process.execPath,
-        '-e',
-        memoryScript(join(import.meta.dir, 'predicate.ts')),
-      ],
-      root
-    )
+    bun = measured([
+      process.execPath,
+      '-e',
+      memoryScript(join(import.meta.dir, 'predicate.ts')),
+    ])
     if (existsSync(dist))
-      node = spawned(
-        ['node', '--input-type=module', '-e', memoryScript(dist)],
-        root
-      )
+      node = measured(['node', '--input-type=module', '-e', memoryScript(dist)])
   })
 
   it('on Bun', async () => {
-    const { line, err } = await bun
-    expect([line.startsWith('{'), err.slice(0, 600)]).toEqual([true, ''])
-    judgeMemory('bun', JSON.parse(line))
+    const { rows, failed } = await bun
+    expect(failed).toEqual([])
+    judgeMemory('bun', rows)
   }, 300_000)
 
   it('in a real node, against dist/', async () => {
     if (!haveDist()) return
-    const { line, err } = await node!
-    expect([line.startsWith('{'), err.slice(0, 600)]).toEqual([true, ''])
-    judgeMemory('node', JSON.parse(line))
+    const { rows, failed } = await node!
+    expect(failed).toEqual([])
+    judgeMemory('node', rows)
   }, 300_000)
 })
 
