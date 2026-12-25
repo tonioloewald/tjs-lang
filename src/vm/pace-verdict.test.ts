@@ -2,10 +2,10 @@
  * A PACE IS JUDGED WHERE IT WAS MEASURED, and every pace verdict goes through one function.
  *
  * The pace rows hold a clock to a ceiling fixed on the release machine. On GitHub's shared
- * runner the same rows read 101 to 118 against 100, a different handful on every run: six runs
- * in a row were red on 2026-12-25, across seven files (board #5931). Leaving them out one row
- * at a time did not converge (two rows were skipped by name, and the next three runs failed on
- * eleven others), so it is a rule: a comparison of a time per unit of work with a ceiling is
+ * runner the same rows read 101 to 118 against 100, a different handful on every run (board
+ * #5931). Leaving them out by name did not converge: a sweep and two rows were skipped, and the
+ * next three runs, all of one commit, were red on 2026-12-25, each on a different set of rows.
+ * So it is a rule: a comparison of a time per unit of work with a ceiling is
  * made by `withinPace` (`pace-verdict.probe.ts`), which makes it everywhere but on that runner,
  * and a row that relies on it says so in its title there.
  *

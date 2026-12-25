@@ -3032,9 +3032,9 @@ describe('every call a guest can make keeps pace with its fuel on hostile conten
   // machine the prices were measured on (`pace-verdict.probe.ts`). The other pace rows still
   // run on the shared runner with their pace not judged; this sweep cannot: its Bun half does
   // not finish inside its budget there (18,000 of 32,000 rows not run), and on a run where it
-  // did, the known overshoots read worse and the apparatus rows flipped (push CI, 2026-12-18
-  // to 12-25: red on every run, for a reason that was not the code). It runs wherever else
-  // `test:fast` does, which is where a release is attested.
+  // did, the known overshoots read worse and the apparatus rows flipped (push CI on main,
+  // 2026-12-18 to 12-25: no run ended green, and this sweep was among the reasons). It runs
+  // wherever else `test:fast` does, which is where a release is attested.
   if (!PACE_JUDGED) {
     console.log(
       '::notice title=hostile-pace::the pace sweep is not run on this runner; ' +

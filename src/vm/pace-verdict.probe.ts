@@ -5,9 +5,9 @@
  * the host. The ceilings were measured on the machine the releases are attested on, and the
  * verdict means something only on a machine like it. GitHub's shared runner is about two and a
  * half times slower and its speed moves from run to run: there the same rows read 101 to 118
- * against a ceiling of 100, a different handful each time, and every push CI run from
- * 2026-12-18 to 2026-12-25 was red for a reason that was not the code (board #5931). A red run
- * that reports how busy the runner was is a run people learn not to read.
+ * against a ceiling of 100, a different handful each time: three runs in a row of one commit
+ * were red on 2026-12-25, each on a different set (board #5931). A red run that reports how busy
+ * the runner was is a run people learn not to read, and it hides the ones that report a defect.
  *
  * So on that runner a pace row still RUNS. That it starts at all on Linux, its errors, its
  * refusals and the fuel it is charged are checked there (three files' Node rows had never

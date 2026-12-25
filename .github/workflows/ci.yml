@@ -95,9 +95,9 @@ jobs:
       # THE PACE IS NOT JUDGED HERE. About 160 rows hold a clock to a ceiling measured on
       # the release machine (a unit of fuel buys at most so many microseconds). This shared
       # runner is about two and a half times slower and its speed moves, so those rows read
-      # just under or just over their ceiling at random: six runs in a row were red on
-      # 2026-12-25, each on different rows. They still RUN here (errors, refusals and the
-      # fuel charged are checked on Linux), their titles say "pace not judged on GitHub's
+      # just under or just over their ceiling at random: three runs in a row of one commit
+      # were red on 2026-12-25, each on a different set. They still RUN here (errors, refusals
+      # and the fuel charged are checked on Linux), their titles say "pace not judged on GitHub's
       # runner", and the one sweep too slow to finish here is skipped by name. The pace is
       # judged by `test:fast` everywhere else, the attested release lanes included.
       # See `src/vm/pace-verdict.probe.ts`.
