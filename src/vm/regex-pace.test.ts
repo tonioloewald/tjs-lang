@@ -145,7 +145,10 @@ describe('a regex is paid for at the pace of fuel (Node, against dist/)', () => 
       }
       console.log(JSON.stringify(out))
     `
-    const proc = Bun.spawn(['node', '--input-type=module', '-e', script], {
+    // The script goes in on stdin: Linux refuses a single argument over 128 KB (E2BIG), which
+    // macOS does not. This one is 92 KB and grows with its cases; two others were already over.
+    const proc = Bun.spawn(['node', '--input-type=module', '-'], {
+      stdin: new Blob([script]),
       cwd: ROOT,
       stdout: 'pipe',
       stderr: 'pipe',

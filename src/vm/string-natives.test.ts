@@ -1462,7 +1462,10 @@ describe('what the list found: a URL whose hostname the PARSER is slow on (Node,
       }
       console.log(JSON.stringify(out))
     `
-    const proc = Bun.spawn(['node', '--input-type=module', '-e', script], {
+    // The script goes in on stdin: Linux refuses a single argument over 128 KB (E2BIG), which
+    // macOS does not, so with `-e` these rows never started on a Linux machine.
+    const proc = Bun.spawn(['node', '--input-type=module', '-'], {
+      stdin: new Blob([script]),
       cwd: ROOT,
       stdout: 'pipe',
       stderr: 'pipe',

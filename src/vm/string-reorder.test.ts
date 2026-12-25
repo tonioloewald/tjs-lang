@@ -828,7 +828,10 @@ describe('bounded text is paid for at the pace of fuel (Node, against dist/)', (
       }
       console.log(JSON.stringify(out))
     `
-    const proc = Bun.spawn(['node', '--input-type=module', '-e', script], {
+    // The script goes in on stdin: Linux refuses a single argument over 128 KB (E2BIG), which
+    // macOS does not, so with `-e` these rows never started on a Linux machine.
+    const proc = Bun.spawn(['node', '--input-type=module', '-'], {
+      stdin: new Blob([script]),
       cwd: root,
       stdout: 'pipe',
       stderr: 'pipe',
