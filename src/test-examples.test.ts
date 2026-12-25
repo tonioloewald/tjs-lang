@@ -11,7 +11,9 @@ import { describe, test, expect } from 'bun:test'
 import { loadExamples, loadExample } from './test-examples'
 import { tjs } from './lang'
 import { transpile } from './index'
-import { join } from 'path'
+import { existsSync } from 'fs'
+import { dirname, join } from 'path'
+import { moduleLoaderFor } from './lang/module-loader'
 
 const ROOT = join(import.meta.dir, '..')
 
@@ -55,59 +57,73 @@ describe('TJS examples transpile', () => {
 })
 
 describe('TJS examples with inline tests', () => {
-  // Examples that use imports can't run inline tests.
+  // An example's tests run with its imports loaded, as `tjs check` and the page run them
+  // (`moduleLoaderFor`, 0.14.1).
   //
-  // EVERY entry must actually match that reason. Four of the original ten had no imports at
-  // all — and one of them, 'Schema Validation', was hiding a real signature-test failure
-  // that shipped to the live playground, where a user found it. A skip list whose stated
-  // justification does not hold for its entries is worse than no list: it reads as
-  // "checked and exempt" while meaning "unchecked".
+  // Until 2026-12-25 six pages were skipped here as "uses imports". That stopped being a
+  // reason when imports became loadable: Built-in Types and Predicate Types have tests that
+  // pass once `tjs-lang` is loaded, two of the six have no tests at all, and without a
+  // loader the other tests were not failing anyway, only inconclusive (#4628). A skip list
+  // has hidden a real failure here before: 'Schema Validation' sat on it with no imports
+  // at all, and shipped a failing signature example to the live playground.
   //
-  // Verified by grepping each entry's code block for a top-level `import` at the time of
-  // writing. If you add one, confirm the reason applies — or say what the real reason is.
-  const skipTests = new Set([
-    'Date Formatting (with import)',
-    'Lodash Utilities (with import)',
-    'tosijs Todo App',
-    'The Universal Endpoint',
-    'Predicate Types',
-    'Built-in Types and Dates',
-  ])
+  // What is left is a page whose import is a package this repository does not install. Its
+  // tests cannot run here, so they are inconclusive. Each is listed with the package, and
+  // the list is held to its reason both ways.
+  const NOT_INSTALLED: Record<string, string> = {
+    'Date Formatting (with import)': 'date-fns',
+    'Lodash Utilities (with import)': 'lodash-es',
+  }
 
-  // The skip list must match its own stated reason.
-  //
-  // This is the check that was missing: four of ten entries had no imports, and one of
-  // those was hiding a real failure that reached the live playground. An exemption nobody
-  // re-derives becomes a place defects go to live.
-  test('every skipped example actually uses imports', () => {
-    const unjustified = [...skipTests].filter((title) => {
+  test('every page listed as unrunnable imports a package that is not installed', () => {
+    const stale = Object.entries(NOT_INSTALLED).filter(([title, pkg]) => {
       const ex = tjsExamples.find((e) => e.title === title)
-      // A stale entry naming an example that no longer exists is also worth catching.
+      // an entry naming a page that no longer exists is stale too
       if (!ex?.code) return true
-      return !/^\s*import\s/m.test(ex.code)
+      const imported = new RegExp(
+        `^\\s*import\\s[^\\n]*from\\s+['"]${pkg}['"]`,
+        'm'
+      ).test(ex.code)
+      return !imported || existsSync(join(ROOT, 'node_modules', pkg))
     })
-    expect(
-      unjustified,
-      `these are skipped as "uses imports" but do not: ${unjustified.join(
-        ', '
-      )}. ` + `Either remove them from skipTests, or record the real reason.`
-    ).toEqual([])
+    expect(stale.map(([title]) => title)).toEqual([])
   })
 
   for (const ex of tjsExamples) {
     if (ex.language !== 'tjs') continue
-    if (skipTests.has(ex.title)) continue
 
     test(`${ex.title} tests pass`, () => {
-      const result = tjs(ex.code, { runTests: 'report' })
+      // a label beside the page, so a relative import resolves from where the page is
+      const file = join(dirname(ex.path), 'example.tjs')
+      // the module runs during the test run, and what it prints is not this lane's output
+      const log = console.log
+      console.log = () => {}
+      let results: any[]
+      try {
+        results =
+          tjs(ex.code, {
+            runTests: 'report',
+            filename: file,
+            moduleLoader: moduleLoaderFor(file, ex.code, file),
+          }).testResults || []
+      } finally {
+        console.log = log
+      }
       // inconclusive is not a failure: an async signature example runs on the page (#3826)
-      const failures = (result.testResults || []).filter(
-        (t: any) => !t.passed && !t.inconclusive
-      )
+      const failures = results.filter((t: any) => !t.passed && !t.inconclusive)
       if (failures.length > 0) {
         const msgs = failures.map((f: any) => `${f.description}: ${f.error}`)
         throw new Error(`Test failures:\n${msgs.join('\n')}`)
       }
+      // A test that could not run because an IMPORT could not be loaded is one this lane
+      // should have run, unless the page is listed above (and a listed page must be one).
+      const unloaded = results.some(
+        (t: any) => t.inconclusive && /could not be loaded/.test(t.error ?? '')
+      )
+      expect({ title: ex.title, unloaded }).toEqual({
+        title: ex.title,
+        unloaded: ex.title in NOT_INSTALLED,
+      })
     })
   }
 })
