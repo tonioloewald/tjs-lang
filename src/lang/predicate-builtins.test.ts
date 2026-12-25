@@ -1295,11 +1295,13 @@ describe('the charge comes first: what cannot be paid for is never built, and ne
  * how much the process's PEAK resident memory grew while the predicate ran. Then a control:
  * something the default budget does pay for, which must be built and must show.
  *
- * One process for all the rows read the control as nothing built on Linux, on both engines:
- * the peak only rises, an earlier row may build what the budget pays for (sixteen megabytes of
- * array slots), and where freed memory goes back to the system the control then fits under
- * that peak. macOS keeps freed memory resident, so the same run passed there (push CI,
- * 2026-12-18 to 12-25).
+ * THE PEAK IS THE PROCESS'S OWN. On Linux `resourceUsage().maxRSS` is not: a process starts
+ * with the high-water mark of the one that started it, here the test runner's (7.2 GB on the
+ * CI runner), so every row read as nothing built there, the control included, on both
+ * engines (push CI, 2026-12-18 to 12-25). There the peak is `VmHWM` in /proc/self/status,
+ * which starts again with the program. And each row has its own process because the peak
+ * only rises: two rows build what the budget pays for (15 and 27 MB), and where freed memory
+ * goes back to the system a later row would fit under that.
  *
  * [name, the predicate, the value as source text]
  */
@@ -1360,7 +1362,11 @@ const CONTROL: [string, string, string] = [
 /** One row, named by PREDICATE_MEMORY_ROW: megabytes, with the peak before for a failure to show. */
 const memoryScript = (module: string) => `
   const L = await import(${JSON.stringify(module)})
-  const peak = () => process.resourceUsage().maxRSS / 1024
+  const { readFileSync } = await import('node:fs')
+  const peak = () =>
+    process.platform === 'linux'
+      ? Number(/VmHWM:\\s+(\\d+) kB/.exec(readFileSync('/proc/self/status', 'utf8'))[1]) / 1024
+      : process.resourceUsage().maxRSS / 1024
   const [name, source, value] = ${JSON.stringify([
     ...AMPLIFIERS,
     CONTROL,
