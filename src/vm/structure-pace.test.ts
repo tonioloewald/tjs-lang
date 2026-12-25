@@ -12,6 +12,10 @@
  * known shapes, and the pace rows time every shape at both doors, on Bun and in `node` against
  * `dist/`. The value is an argument, so the marginal time and fuel between a few calls and many
  * are the crossings' alone.
+ *
+ * The last suite holds the two other places where structure was not paid for (the rest of
+ * 0.14.7's list): PRINTING a value nested deep, where Node looks back through every list a list
+ * stands in, and the schema builders and `filter` given thousands of members.
  */
 import { describe, it, expect, beforeAll } from 'bun:test'
 import { existsSync } from 'fs'
@@ -232,8 +236,9 @@ const ast = Object.fromEntries(
 )
 type Read = Record<string, { us: number; error?: string }>
 
-function judge(read: Read) {
-  expect(Object.keys(read).length).toBe(24) // apparatus: twelve shapes at two doors
+/** `rows`: apparatus, that every one was measured (twelve shapes at two doors, by default). */
+function judge(read: Read, rows = 24) {
+  expect(Object.keys(read).length).toBe(rows)
   if (process.env.STRUCTURE_PACE_STATS)
     for (const [row, r] of Object.entries(read))
       console.log(`  ${r.us.toFixed(0).padStart(4)} us/fuel  ${row}`)
@@ -279,5 +284,108 @@ describe(`every shape crosses at the pace of its fuel${PACE_TAG}`, () => {
       expect([line.startsWith('{'), stderr.slice(0, 400)]).toEqual([true, ''])
       judge(JSON.parse(line))
     }
+  )
+})
+
+// ---------------------------------------------------------------- printing, and wide schemas
+
+/** Expressions over an argument `v`, each called a few times and many, as above. */
+const EXPRESSIONS: Record<string, string> = {
+  'join, 1,600 deep': "v.join(',')",
+  'toString, 1,600 deep': 'v.toString()',
+  'JSON.stringify, 1,600 deep': 'JSON.stringify(v)',
+  'join, 1,600 deep and 2,000 wide': "v.join(',')",
+  'JSON.stringify, objects 1,600 deep': 'JSON.stringify(v)',
+  'Schema.union of 8,000 strings': 'Schema.union(v)',
+  'Schema.tuple of 8,000 strings': 'Schema.tuple(v)',
+  'Schema.object of 8,000 keys': 'Schema.object(v)',
+  'filter by a schema of 4,000 keys': 'filter({ s1: 1 }, v)',
+}
+const EXPRESSION_MEASURE = `(async ({ AgentVM, ast }) => {
+  const strings = (n) => Array.from({ length: n }, (_, i) => 's' + i)
+  const nest = (n, wrap, v) => { for (let i = 0; i < n; i++) v = wrap(v); return v }
+  const deep = (inner) => nest(1600, (v) => [v], inner)
+  const keyed = (n, x) => Object.fromEntries(strings(n).map((k) => [k, x]))
+  const VALUES = {
+    'join, 1,600 deep': deep([1]),
+    'toString, 1,600 deep': deep([1]),
+    'JSON.stringify, 1,600 deep': deep([1]),
+    'join, 1,600 deep and 2,000 wide': deep(strings(2000).map(() => [1])),
+    'JSON.stringify, objects 1,600 deep': nest(1600, (v) => ({ a: v }), {}),
+    'Schema.union of 8,000 strings': strings(8000),
+    'Schema.tuple of 8,000 strings': strings(8000),
+    'Schema.object of 8,000 keys': keyed(8000, 'x'),
+    'filter by a schema of 4,000 keys': { type: 'object', properties: keyed(4000, { type: 'number' }) },
+  }
+  const vm = new AgentVM()
+  const out = {}
+  for (const [name, program] of Object.entries(ast)) {
+    const at = async (n) => {
+      let ms = Infinity, r
+      for (let i = 0; i < 5; i++) {
+        const t = performance.now()
+        r = await vm.run(program, { v: VALUES[name], n }, { fuel: 1e8, argsMaxBytes: 1e8, maxHeapBytes: 1e9 })
+        ms = Math.min(ms, performance.now() - t)
+      }
+      return { ms, fuel: r.fuelUsed, error: r.error?.message }
+    }
+    let us = Infinity, error
+    for (let i = 0; i < 3 && us >= ${CEILING_US}; i++) {
+      const few = await at(2), more = await at(10)
+      error = few.error ?? more.error
+      if (error) break
+      us = Math.min(us, ((more.ms - few.ms) * 1000) / (more.fuel - few.fuel))
+    }
+    out[name] = { us, error }
+  }
+  return out
+})`
+
+describe(`printing at depth and wide schemas keep pace with their fuel${PACE_TAG}`, () => {
+  const ast = Object.fromEntries(
+    Object.entries(EXPRESSIONS).map(([name, e]) => [
+      name,
+      transpile(`function f({ v, n }) {
+        let k = 0
+        let x = 0
+        while (k < n) { x = ${e}; k = k + 1 }
+        return { k }
+      }`).ast,
+    ])
+  )
+  const names = Object.keys(EXPRESSIONS)
+
+  it('on Bun', async () => {
+    judge(
+      await new Function(`return ${EXPRESSION_MEASURE}`)()({ AgentVM, ast }),
+      names.length
+    )
+  }, 120_000)
+
+  const ROOT = join(import.meta.dir, '..', '..')
+  const dist = join(ROOT, 'dist', 'tjs-vm-ast.js')
+  it.skipIf(!existsSync(dist) && !process.env.CI)(
+    'in a real node, against dist/',
+    async () => {
+      const proc = Bun.spawn(['node', '--input-type=module', '-'], {
+        stdin: new Blob([
+          `const { AgentVM } = await import(${JSON.stringify(dist)})
+          const measure = ${EXPRESSION_MEASURE}
+          console.log(JSON.stringify(await measure({ AgentVM, ast: ${JSON.stringify(
+            ast
+          )} })))`,
+        ]),
+        cwd: ROOT,
+        stdout: 'pipe',
+        stderr: 'pipe',
+      })
+      const [out, err] = await Promise.all([
+        new Response(proc.stdout).text(),
+        new Response(proc.stderr).text(),
+      ])
+      expect([out.startsWith('{'), err.slice(0, 400)]).toEqual([true, ''])
+      judge(JSON.parse(out), names.length)
+    },
+    120_000
   )
 })

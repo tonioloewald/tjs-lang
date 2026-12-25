@@ -2826,41 +2826,13 @@ interface Known {
  * in `still`, fails too, and the failure says to delete it. And a covered row over its entry's
  * `upTo` fails: the list records what was measured, it does not excuse what was not.
  *
- * All of these are LINEAR (or bounded by the depth limit), between one and four times the
- * ceiling, on ordinary content as much as hostile. None is a call whose time grows faster than
- * its fuel without bound: those the sweep found are fixed (see the header).
+ * EMPTY since 0.15 (#5549). 0.14.7 shipped with three families, each a place where a value's
+ * structure was not paid for: values of many small containers at the capability doors, printing
+ * at depth on Node, and schemas of thousands of members. They are priced now, and
+ * `structure-pace.test.ts` holds each at the ceiling. The mechanism stays, for a release that
+ * must ship with one known: an entry is a decision of the owner's, with its measurement.
  */
-const KNOWN_OVERSHOOTS: Known[] = [
-  // 1. (Structure priced as bytes at the capability doors: priced in 0.15, #5549, and deleted
-  //    from here. `structure-pace.test.ts` holds it.)
-  // 2. PRINTING A DEEPLY NESTED ARRAY, on Node (finding 6). Four times the depth is 8.6 times
-  //    the time for 2.4 times the fuel; bounded by the depth limit of 2,000. Not fixed in
-  //    0.14.7 by the owner's decision.
-  {
-    rows: /^(array\.(join|toString|toLocaleString)|ns:JSON\.stringify|atom\.jsonStringify\.value) \| array: nested deep/,
-    why: 'the work per level grows with the depth and the charge per level does not; capped by the depth limit',
-    measured:
-      '2026-12-13, f41168de, by hand, an array 1,600 deep, µs/fuel Node / Bun: join 325 / 60 (1.005 ms for 3.095 fuel a call on Node), toString 297 / 72, JSON.stringify 166 / 40. In the sweep on Node: 300 to 330.',
-    still: ['node'],
-    // by hand Bun is under the ceiling; inside a sweep it has measured 448 at 400 deep
-    may: ['bun'],
-    upTo: 650,
-  },
-  // 3. SCHEMAS OF THOUSANDS OF MEMBERS, on Node (finding 7): at the ceiling by hand, over
-  //    the failing line some runs inside the sweep. Not fixed in 0.14.7 by the owner's
-  //    decision. The global `filter` with an example of thousands of keys belongs to this
-  //    finding too (115 to 198 µs/fuel by hand on both engines), but every such call is
-  //    refused and caught, and a refusal is held to twice the line, so no row of it fails.
-  {
-    rows: /^ns:Schema\.(union|tuple) \| (array|set): n short distinct strings$/,
-    why: 'building a schema of thousands of members costs about 0.46 µs a member on Node for 0.0042 fuel',
-    measured:
-      '2026-12-13, f41168de, by hand, µs/fuel Node / Bun: Schema.union of 8,000 short strings 116 / 36 (3.926 ms for 33.878 fuel a call on Node), of 2,000: 105 / 40; Schema.tuple 109 / 39 at 8,000 (at 4fd92a8f). In the sweep on Node: up to 259.',
-    still: [],
-    may: ['node'],
-    upTo: 400,
-  },
-]
+const KNOWN_OVERSHOOTS: Known[] = []
 
 /** Callables whose every call is refused, each with why. An unlisted one fails, and so does a
  * listed one that completes a call. */

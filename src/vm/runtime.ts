@@ -4120,6 +4120,7 @@ const GLOBAL_SIGS: Record<string, Sig> = {
         'filter'
       )
       chargeValidation(ctx, shape, a[0], 'filter')
+      chargeSchemaCopy(ctx, shape.nodes * FILTER_SCHEMA_NODE_FUEL, 'filter')
       return 2 * treeBytes(ctx, a[0]).bytes + 64
     },
     work: 'output: the validation is charged inside the bound (chargeValidation), and the copy by it',
@@ -5139,8 +5140,12 @@ function vmSchemaMethod(
       : 4 * treeBytes(ctx, args).bytes + 512,
     op
   )
-  const each = (list: unknown[]) =>
-    list.map((x) => admittedSchema(x, op).schema)
+  // each schema is admitted and copied on its own, and pays for that
+  const admitted = (x: unknown) => {
+    chargeSchemaCopy(ctx, SCHEMA_COPY_FUEL, op)
+    return admittedSchema(x, op)
+  }
+  const each = (list: unknown[]) => list.map((x) => admitted(x).schema)
   const primitives = (list: unknown[]) => {
     for (const v of list)
       if (
@@ -5166,7 +5171,7 @@ function vmSchemaMethod(
         if (!('value' in d))
           throw new AgentError(`${op}: '${quoted(k)}' is an accessor`, op)
         assertSafeProperty(k)
-        const schema = admittedSchema(d.value, op).schema
+        const schema = admitted(d.value).schema
         setGuestKey(properties, k, schema)
         const type = schema?.type
         if (!(Array.isArray(type) && type.includes('null'))) required.push(k)
@@ -5179,11 +5184,11 @@ function vmSchemaMethod(
       }
     }
     case 'array':
-      return { type: 'array', items: admittedSchema(args[0], op).schema }
+      return { type: 'array', items: admitted(args[0]).schema }
     case 'record':
       return {
         type: 'object',
-        additionalProperties: admittedSchema(args[0], op).schema,
+        additionalProperties: admitted(args[0]).schema,
       }
     case 'union':
       return { anyOf: each(args[0]) }
@@ -5207,18 +5212,18 @@ function vmSchemaMethod(
       return { const: primitives([args[0]])[0] }
     case 'fromExample':
     case 'infer':
-      return admittedSchema(args[0], op).schema
+      return admitted(args[0]).schema
     case 'response':
       return {
         type: 'json_schema',
         json_schema: {
           name: args[0],
           strict: true,
-          schema: admittedSchema(args[1], op).schema,
+          schema: admitted(args[1]).schema,
         },
       }
     case 'isValid': {
-      const { schema, shape } = admittedSchema(args[1], op)
+      const { schema, shape } = admitted(args[1])
       chargeValidation(ctx, shape, args[0], op)
       return checkSchema(args[0], schema)
     }
@@ -5396,6 +5401,27 @@ const MAX_HEAP_BYTES = 64 * 1024 * 1024 // 64MB
  * becomes the bypass.
  */
 const HEAP_WALK_FUEL_PER_NODE = 0.001
+
+/**
+ * What a container costs to PRINT for each level it stands under, in walk units. V8 looks for a
+ * cycle by going back through every list (`join`) or object (`JSON.stringify`) the one being
+ * printed stands in, about 0.8 ns a level, so a value nested 1,600 deep printed at four times
+ * the pace of its fuel (0.14.7, Known and not fixed). At a hundredth of a unit it is nothing for
+ * ordinary data and holds the deepest value the VM admits under two thirds of the ceiling
+ * (0.15, #5549; `structure-pace.test.ts`).
+ */
+const PRINT_UNITS_PER_LEVEL = 0.01
+
+/**
+ * A guest schema's admission and its copy, beyond the walk of the arguments: fuel for each
+ * schema copied on its own (a member of a union or a tuple is copied by itself, at about half a
+ * microsecond on Node), and for each node of a schema `filter` compiles and strips against.
+ */
+const SCHEMA_COPY_FUEL = 0.003
+const FILTER_SCHEMA_NODE_FUEL = 0.004
+function chargeSchemaCopy(ctx: RuntimeContext, fuel: number, op: string): void {
+  if ((ctx.fuel.current -= fuel) <= 0) throw new AgentError('Out of Fuel', op)
+}
 
 /**
  * Bounded, cycle-safe byte estimate for a guest value.
@@ -5903,6 +5929,7 @@ function treeBytes(
     ancestors.add(v)
     stack.push([v, true, d])
     bytes += 8
+    work += d * PRINT_UNITS_PER_LEVEL
     const contents = v
     if (Array.isArray(contents)) {
       slots += contents.length

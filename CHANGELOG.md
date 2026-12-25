@@ -19,7 +19,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   copies, on top of its bytes, because that is where its time goes. A thousand objects of four
   keys cost 14.9 to hand over, where they cost 4.4. A string costs what it did, and so do a run's
   arguments. If an agent that moves large lists now ends `Out of Fuel`, raise `fuel`, or send
-  less.
+  less. Two smaller prices came with it: printing a value nested hundreds deep (1,600 deep costs
+  about 16 fuel, where it cost 3; ordinary data is unchanged), and `Schema.union`, `Schema.tuple`,
+  `Schema.object` and `filter` with thousands of members (0.003 to 0.004 a member). With these
+  the three places 0.14.7 listed as known, where an agent's work ran at up to four times the pace
+  of its fuel, are closed.
 - **`tjs check` reads the examples of functions inside functions**, so a project may gain
   warnings (`call-argument-mismatch`, `call-argument-missing`) at calls that were never
   checked. Each is a call the source shows to be wrong by the function's own examples: fix

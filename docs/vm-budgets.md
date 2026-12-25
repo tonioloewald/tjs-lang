@@ -525,12 +525,15 @@ existed before any of the above was found by hand. On its first runs it found th
 engine's steps were priced at a fifth of what they take (below), that `filter` and `find`
 charged nothing for the scope each element is tested in, that every plain object crossing the
 membrane paid for a caught exception, and six smaller flat prices. 0.14.7 shipped with three
-places where time still ran ahead of fuel, listed in it by name (`KNOWN_OVERSHOOTS`). The
-largest, a value of thousands of small containers handed to a capability (up to 4 times), is
-priced in 0.15: a crossing's walk is charged for each slot and container it reads, and stops
-where the fuel can pay for no more (`WALK_SLOT_FUEL`, `WALK_CONTAINER_FUEL`;
-`structure-pace.test.ts`). Two are left: printing an array nested near the depth limit on Node
-(up to 4 times), and the Schema builders given thousands of members (up to 2 times).
+places where time still ran ahead of fuel, up to 4 times, listed in it by name
+(`KNOWN_OVERSHOOTS`). In each, a value's STRUCTURE was not paid for, and 0.15 prices it, so the
+list is empty. A value crossing the capability boundary is charged for each slot and container
+the walk reads, and the walk stops where the fuel can pay for no more (`WALK_SLOT_FUEL`,
+`WALK_CONTAINER_FUEL`). Printing (`join`, `toString`, `JSON.stringify`) charges each container a
+little for every level it stands under, because V8 looks back through all of them for a cycle:
+an array nested 1,600 deep costs about 16 fuel to print, not 3, and ordinary data costs what it
+did. And each schema a builder copies, and each node of one that `filter` uses, has a price.
+`structure-pace.test.ts` holds all three.
 
 A guest Set is held as an array of its items (the VM keeps its membership index). To an agent it
 behaves as a Set for `has`, `add` and `size`, and `Array.isArray(set)` is true and
