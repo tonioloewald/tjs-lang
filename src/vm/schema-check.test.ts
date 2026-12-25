@@ -443,6 +443,92 @@ describe('schema-check agrees with tosijs-schema told to check everything', () =
       }
   })
 
+  // Three answers the library changed in 1.15 and 1.16. The generated rows meet them too; these
+  // say what the answer IS, so that a change on the library's side is seen for what it is.
+  const both = (value: unknown, schema: any) => {
+    const told = (check: (on: (p: string, m: string) => void) => boolean) => {
+      let first = ''
+      const ok = check((p, m) => (first ||= `${p}: ${m}`))
+      return ok ? 'valid' : first
+    }
+    const ours = told((on) => checkSchema(value, schema, on))
+    const theirs = told((on) =>
+      validate(value, schema, { strict: true, onError: on })
+    )
+    expect([show(value), show(schema), ours]).toEqual([
+      show(value),
+      show(schema),
+      theirs,
+    ])
+    return ours
+  }
+
+  it('a date-time bounds its offset, and judges a leap second in UTC', () => {
+    const at = (v: string) => both(v, { type: 'string', format: 'date-time' })
+    for (const v of [
+      '2020-01-01T10:00:00+23:59',
+      '1998-12-31T23:59:60Z',
+      '1998-12-31T15:59:60-08:00',
+      '1999-01-01T05:29:60.5+05:30',
+      '1999-01-01T00:00:00-00:00',
+    ])
+      expect([v, at(v)]).toEqual([v, 'valid'])
+    for (const v of [
+      '2020-01-01T10:00:00+24:00',
+      '1990-12-31T10:00:00+10:60',
+      '1998-12-31T23:59:60-08:00',
+      '1998-12-31T23:59:60+05:30',
+      '1998-12-31T23:59:61Z',
+    ])
+      expect([v, at(v)]).toEqual([v, 'root: Format invalid'])
+  })
+
+  it('what a node pins and caps is asked before its union, whose branches may be costly', () => {
+    const anyOf = [{ type: 'string', minLength: 9 }, { type: 'number' }]
+    expect([
+      both('abcd', { maxLength: 3, anyOf }),
+      both('abcd', { type: 'number', anyOf }),
+      both(true, { type: ['string', 'null'], oneOf: anyOf }),
+      both('abcd', { type: 'null', anyOf }),
+      both([1, 2, 3], { maxItems: 2, anyOf }),
+      both({ a: 1, b: 2 }, { maxProperties: 1, oneOf: anyOf }),
+      both('abcd', { const: 'x', anyOf }),
+      both('abcd', { enum: ['x'], oneOf: anyOf }),
+      // what is too SMALL is asked after, with the rest of the node
+      both('abcd', { minLength: 5, anyOf }),
+      both('abcdefghi', { maxLength: 9, anyOf }),
+    ]).toEqual([
+      'root: Len > max',
+      'root: Expected number',
+      'root: Expected string',
+      'root: Expected null',
+      'root: Array too long',
+      'root: Too many props',
+      'root: Const mismatch',
+      'root: Enum mismatch',
+      'root: Union mismatch',
+      'valid',
+    ])
+  })
+
+  it('undefined passes an enum only by its type, or by being listed', () => {
+    expect([
+      both(undefined, { enum: ['a'] }),
+      both({ m: undefined }, { properties: { m: { enum: ['a'] } } }),
+      both(undefined, { enum: ['a', undefined] }),
+      both(undefined, { type: ['string', 'null'], enum: ['a'] }),
+      both(undefined, { type: 'string', enum: ['a'] }),
+      both(null, { enum: ['a'] }),
+    ]).toEqual([
+      'root: Enum mismatch',
+      'm: Enum mismatch',
+      'valid',
+      'valid',
+      'root: Expected value, got undefined',
+      'root: Enum mismatch',
+    ])
+  })
+
   it('every format, over strings built from the characters that matter to it', () => {
     const r = rng(SEED + 2)
     const ALPHABETS: Record<string, string> = {
@@ -501,23 +587,26 @@ describe('schema-check agrees with tosijs-schema told to check everything', () =
   })
 })
 
-describe('what the VM needs that the library does not do unasked', () => {
+describe('what the VM needs whatever the library does', () => {
   it('a long list is checked whole', () => {
     const xs = Array.from({ length: 400 }, (_, i) =>
       i === 1 ? 'not a number' : i
     )
     const schema = { type: 'array', items: { type: 'number' } }
-    // the reason this module exists: the library, unasked, does not look at element 1
-    expect(validate(xs, schema)).toBe(true)
+    // The library can be told to look at a spread of a long list, and did so by default until
+    // 1.16.0. That default is how 0.14.5's contracts went unenforced; this has no such option.
+    const sampled = { strict: false }
+    expect(validate(xs, schema, sampled)).toBe(true)
     let at = ''
     expect(checkSchema(xs, schema, (p) => (at = p))).toBe(false)
     expect(at).toBe('1')
     const dict = Object.fromEntries(xs.map((v, i) => [`k${i}`, v]))
     expect(
-      validate(dict, {
-        type: 'object',
-        additionalProperties: { type: 'number' },
-      })
+      validate(
+        dict,
+        { type: 'object', additionalProperties: { type: 'number' } },
+        sampled
+      )
     ).toBe(true)
     expect(
       checkSchema(dict, {

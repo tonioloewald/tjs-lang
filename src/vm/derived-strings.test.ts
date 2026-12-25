@@ -24,6 +24,7 @@ import { transpile } from '../lang/index'
 import { AgentVM } from './vm'
 import { existsSync } from 'fs'
 import { join } from 'path'
+import { PACE_TAG, withinPace } from './pace-verdict.probe'
 import {
   SLICING_STRING_METHODS,
   methodWorkDeclarations,
@@ -415,7 +416,7 @@ describe('what the copy of a capability return costs', () => {
   })
 })
 
-describe('a capability return that is slow to copy keeps pace with its fuel', () => {
+describe(`a capability return that is slow to copy keeps pace with its fuel${PACE_TAG}`, () => {
   const root = join(import.meta.dir, '..', '..')
   const dist = join(root, 'dist', 'tjs-vm-ast.js')
   const lang = join(root, 'dist', 'tjs-lang.js')
@@ -477,7 +478,7 @@ describe('a capability return that is slow to copy keeps pace with its fuel', ()
       engine,
       name,
       usPerFuel,
-      ok: usPerFuel < CEILING_US,
+      ok: withinPace(usPerFuel, CEILING_US),
     }).toMatchObject({ ok: true })
   }
 

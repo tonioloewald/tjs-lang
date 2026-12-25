@@ -27,7 +27,10 @@ jobs:
     runs-on: ubuntu-latest
     # 0.14.4's green run took 14.5 of 15 minutes (fast lane 4.4, dogfood 8.8), and 0.14.5's rows
     # add ~3 to the fast lane, so v0.14.5's first push was cut off in dogfood (2026-12-08).
-    timeout-minutes: 30
+    # 0.14.7: fast lane 13 minutes and dogfood past 15.5, so every run to 2026-12-25 ended
+    # red or was cut off at 30. The runner's speed moves by half as much again from run to
+    # run: whole runs took 25 and 40 minutes on the same commit that day. 70 is for a hang.
+    timeout-minutes: 70
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
@@ -88,6 +91,16 @@ jobs:
       # Runs AFTER the build so the `dist/`-gated guards actually execute.
       # `bundle-size.test.ts` asserts that they did whenever CI is set, so a
       # future reorder fails loudly instead of going quiet.
+      #
+      # THE PACE IS NOT JUDGED HERE. About 160 rows hold a clock to a ceiling measured on
+      # the release machine (a unit of fuel buys at most so many microseconds). This shared
+      # runner is about two and a half times slower and its speed moves, so those rows read
+      # just under or just over their ceiling at random: three runs in a row of one commit
+      # were red on 2026-12-25, each on a different set. They still RUN here (errors, refusals
+      # and the fuel charged are checked on Linux), their titles say "pace not judged on GitHub's
+      # runner", and the one sweep too slow to finish here is skipped by name. The pace is
+      # judged by `test:fast` everywhere else, the attested release lanes included.
+      # See `src/vm/pace-verdict.probe.ts`.
       - name: Test (fast lane)
         if: always()
         run: bun run test:fast

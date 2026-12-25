@@ -200,7 +200,9 @@ describe('the help text describes what commands actually do', () => {
  */
 describe('--max-warnings', () => {
   const CLI = join(import.meta.dir, 'tjs.ts')
-  const tmp = join(process.env.TMPDIR ?? '/tmp', `tjs-maxwarn-${process.pid}`)
+  // A directory of its own, removed afterwards: two files a run used to leave in TMPDIR (#4945).
+  const tmp = mkdtempSync(join(tmpdir(), 'tjs-maxwarn-'))
+  afterAll(() => rmSync(tmp, { recursive: true, force: true }))
 
   const run = async (file: string, ...flags: string[]) => {
     const proc = Bun.spawn(['bun', CLI, 'check', file, ...flags], {
@@ -214,12 +216,12 @@ describe('--max-warnings', () => {
     return { code: await proc.exited, text: out + err }
   }
 
-  const clean = `${tmp}-clean.tjs`
-  const warns = `${tmp}-warns.tjs`
-  Bun.write(clean, 'function ok(n: 0): 0 { return n * 2 }\n')
+  const clean = join(tmp, 'clean.tjs')
+  const warns = join(tmp, 'warns.tjs')
+  writeFileSync(clean, 'function ok(n: 0): 0 { return n * 2 }\n')
   // An unresolvable annotation degrades to unchecked WITH a warning — the exact thing the
   // flag exists to gate on.
-  Bun.write(warns, 'function warn(x: NotAType): 0 { return 0 }\n')
+  writeFileSync(warns, 'function warn(x: NotAType): 0 { return 0 }\n')
 
   it('a clean file passes at zero', async () => {
     expect((await run(clean, '--max-warnings', '0')).code).toBe(0)

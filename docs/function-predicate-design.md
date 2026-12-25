@@ -14,8 +14,9 @@ not._
 > - `FunctionPredicate` declares a named function type. Its runtime check is only "can this
 >   value be called?"; its parameters and return example are metadata for docs, `.d.ts`
 >   output and introspection.
-> - `function run(fn: Formatter)`, with `Formatter` a `FunctionPredicate`, checks **nothing**,
->   not even callability. See [What did not ship](#what-did-not-ship).
+> - `function run(fn: Formatter)`, with `Formatter` a `FunctionPredicate`, checks that the
+>   argument can be called, and nothing about its parameters or result (since 0.14.1; before
+>   that it checked nothing). See [What did not ship](#what-did-not-ship).
 
 This began as a proposal; most of it shipped in a smaller form. For day-to-day use, see
 [Declarations](/declarations/) and [Higher-order functions](/higher-order-functions/); this

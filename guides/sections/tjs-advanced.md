@@ -23,7 +23,7 @@ Each chapter stands alone, and all three assume the [Basics](/tjs-basics/).
    by an example value (TJS's usual `name: 'Alice'` form): a CSS colour, say, which no
    example can describe. The same predicate can be mined for autocomplete suggestions.
    The compiler checks that the predicate is pure (no side effects) and fuel-bounded (it
-   cannot hang), so it is safe to run on untrusted *input*.
+   runs on a budget of steps), so you can run it on untrusted *input* of a limited size.
    It is not a sandbox for untrusted *source*: a verified predicate compiles to native
    JavaScript, so run only predicates you trust. Untrusted code belongs in the AJS VM, as
    in the first chapter.

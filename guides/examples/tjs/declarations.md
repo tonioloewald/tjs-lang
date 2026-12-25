@@ -197,9 +197,10 @@ test 'the function form takes the value as a parameter' {
 ```
 
 Keep predicates pure (no side effects, the same answer for the same input) and synchronous,
-and avoid regex literals. Then TJS compiles the predicate to a guard with a step budget, so
-no input can make validation hang. A predicate that breaks those rules still works, as a
-plain function, and `tjs check` warns that it is not bounded.
+and avoid regex literals. Then TJS compiles the predicate to a guard with a step budget, called
+fuel. (Fuel limits steps, not time. A predicate that reads a text once per item takes time in
+the number of items times the length of the text, so cap both.) A predicate that breaks those
+rules still works, as a plain function, and `tjs check` warns that it is not bounded.
 
 A predicate is checked on its own, so the only module bindings it can read are top-level
 `const`s, declared once, holding a flat JSON literal (strings, numbers, booleans, `null`, or a

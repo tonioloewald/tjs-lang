@@ -324,16 +324,20 @@ describe('reclaiming is refused by default', () => {
   })
 
   it('reports a free port as free', async () => {
-    const { port, stop } = listen()
-    stop()
     // `stop(true)` releases the socket asynchronously. A fixed 100ms was not always enough
     // under load: the dogfood lane runs this suite while another copy of it runs, and
     // 0.14.3's release:ready saw the port still listed. Poll, bounded; without `force`,
-    // reclaimPort only looks.
-    let result = await reclaimPort(port)
-    for (let i = 0; i < 50 && !result.free; i++) {
-      await new Promise((r) => setTimeout(r, 100))
-      result = await reclaimPort(port)
+    // reclaimPort only looks. And on a FRESH port each time: polling one for 8.8 s still found
+    // it listed (0.14.8's dogfood lane), as it would be if the other copy, whose servers ask for
+    // any free port, had been given this one.
+    let result = { free: false } as Awaited<ReturnType<typeof reclaimPort>>
+    for (let tries = 0; tries < 5 && !result.free; tries++) {
+      const { port, stop } = listen()
+      stop()
+      for (let i = 0; i < 10 && !result.free; i++) {
+        if (i > 0) await new Promise((r) => setTimeout(r, 100))
+        result = await reclaimPort(port)
+      }
     }
     expect(result.free).toBe(true)
   }, 15_000)

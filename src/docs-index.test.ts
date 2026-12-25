@@ -238,6 +238,48 @@ describe('demo/docs.json is fresh and contains only our documentation', () => {
 })
 
 /**
+ * llms.txt's source map keeps up with CLAUDE.md's Key Source Files.
+ *
+ * CLAUDE.md says to update both when a key source file is added or moved, and nothing held
+ * the second: three new files were missing from llms.txt at 0.14.2 and added by hand, and by
+ * 2026-12-25 twenty-one more were (the 0.14.2 review, #4698). llms.txt ships in the package
+ * and is what an agent reads first, so a file it does not name is a file that agent greps for.
+ * It may name MORE than CLAUDE.md does; it may not name fewer.
+ */
+describe('llms.txt names every Key Source File CLAUDE.md lists (#4698)', () => {
+  /** A Key Source File deliberately absent from llms.txt, and why. */
+  const NOT_IN_LLMS: Record<string, string> = {}
+
+  const keySourceFiles = (): string[] => {
+    const text = readFileSync(join(ROOT, 'CLAUDE.md'), 'utf8')
+    const start = text.indexOf('### Key Source Files')
+    const end = text.indexOf('\n### ', start + 1)
+    return [
+      ...text
+        .slice(start, end)
+        .matchAll(/^- `((?:src|editors|scripts|bin)\/[^`]+)`/gm),
+    ].map((m) => m[1])
+  }
+
+  it('finds the list (apparatus)', () => {
+    expect(keySourceFiles().length).toBeGreaterThan(60)
+  })
+
+  it('every one is named in llms.txt, or listed here with a reason', () => {
+    const listed = keySourceFiles()
+    expect(
+      listed.filter((f) => !llms.includes(f) && !(f in NOT_IN_LLMS))
+    ).toEqual([])
+    // an exemption for a file that is named after all, or no longer listed, is stale
+    expect(
+      Object.keys(NOT_IN_LLMS).filter(
+        (f) => llms.includes(f) || !listed.includes(f)
+      )
+    ).toEqual([])
+  })
+})
+
+/**
  * Every test file CLAUDE.md names actually exists, and every review report the CHANGELOG
  * links to resolves.
  *

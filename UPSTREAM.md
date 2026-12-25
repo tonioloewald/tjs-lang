@@ -174,6 +174,27 @@ from cdnjs. **Worked around** in `site/entry.ts` (`keepPlaceholder`: the child i
 element's background until the shadow root has an `<svg>`). **Delete when:** the element
 slots its children until the animation has drawn.
 
+## tosijs-ui — the test checklist, served by our own preview server
+
+**Virta:** #4755 (ours) · tosijs-ui #4734 (fixed upstream), #4756 and #4757 (open)
+
+**Filed 2026-12-04**, adopting the checklist rollout with tosijs-ui 1.20.2. `preview:site`
+(`bin/deploy-site.ts`) mounts tosijs-ui's `checklistHandler` on its own server, and three
+seams show there:
+
+1. **`tosijs-checklist post` prints "no dev server is running"** although the preview serves
+   the list (#4734). Fixed upstream in 4ab1d280a, after 1.20.2, which is the version pinned
+   here. **Worked around** by a sentence in CLAUDE.md ("ignore it"). **Delete that sentence
+   when** the tosijs-ui pin moves past 1.20.2.
+2. **The preview passes its own `admit` to `checklistHandler`** (`isLoopbackHost`,
+   `src/cli/local-server.ts`), so its endpoints answer a loopback Host only. #4756 asks
+   tosijs-ui for that as the default, or for an exported helper. **Keep ours until** one of
+   those ships; then use tosijs-ui's.
+3. **Nothing exported marks a page for the checklist** (#4757). The preview puts
+   `CHECKLIST_ENDPOINT_SNIPPET` first in `<head>` with its own pattern (which once matched
+   `<header>`; fixed in 0.14.3). A page with no `<head>` is served unmarked. **Keep the copy
+   until** tosijs-ui exports `injectFirst` or `markChecklistPage(html)`; then call that.
+
 ## tosijs-ui — live-example gaps found by sweeping the site (tosijs-ui#210)
 
 **Virta:** #3081

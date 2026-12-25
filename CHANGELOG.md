@@ -266,8 +266,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   imports `tosijs-schema` (the library is meant to stand on the VM). For the schema dialect the
   VM admits it answers exactly as the library does when told `strict`: the same verdict, the
   same first error and path, the same stripped value, held by a comparison over generated
-  schemas and values. Two things differ by design: every element is always checked (there is
-  no sampled mode to forget to turn off), and no format is decided by the host's regex engine
+  schemas and values. That is tosijs-schema 1.16.2's answer, which differs from 0.14's (1.14.0
+  and earlier) in three places: a `date-time` offset runs to 23:59 and a leap second is judged
+  in UTC; `undefined` no longer passes an `enum` that has no `type`; and a node's `type`, `const`,
+  `enum` and size caps are asked before its `anyOf` or `oneOf`, so the reason reported can be
+  `Len > max` where it was `Union mismatch`. Two things differ by design: every element is
+  always checked (there is no sampled mode), and no format is decided by the host's regex engine
   or URL parser. One behaviour change at the edge: a schema whose numeric keyword is not a
   number (`minimum: '5'`) or whose `required` is not a list of strings now satisfies nothing,
   where the library coerced it. The VM bundles are about 3 KB larger gzipped: the check is now
@@ -291,6 +295,117 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   was built without. It was checked as the core atom and accepted, and the run ended at
   `Unknown Atom`. A host's own atoms passed alone (`{ atoms: { myAtom } }`) say nothing about
   the core, as before.
+
+## [0.14.8] — 2026-12-25
+
+> **A security release for schemas with a `$predicate` inside a `oneOf`.** If you have one, upgrade
+> tjs-lang AND tosijs-schema (to 1.15.0 or later): the fix needs both.
+
+### Upgrading from 0.14.7
+
+- **Update tosijs-schema to 1.15.0 or later, too.** `npm update tosijs-schema`, or
+  `bun update tosijs-schema`; updating tjs-lang alone leaves the version your lockfile holds. With
+  an older one every answer is what it was, so the hole below stays open, and importing
+  `tjs-lang/schema` warns. A project should have one copy of each package:
+  `npm ls tosijs-schema tjs-lang`, or `bun pm ls --all`. If your `package.json` pins an exact
+  version, `update` does nothing: `npm install tosijs-schema@^1.16.2`, or
+  `bun add tosijs-schema@^1.16.2`. The update brings 1.16.2 or later; 1.16.0 had a breaking change of its
+  own: `validate` and `filter` check every item of a long list, where they used to look at a
+  sample. See its `UPGRADING.md`.
+- **Rebuild your `.tjs` output.** The guard a verified `Type` compiles to is written into the module,
+  and this release changes it (see Fixed).
+- **A predicate that throws inside an `anyOf` or `oneOf` now makes the whole union false**, and not
+  only its branch. If a branch's predicate can meet another branch's values, give the branch a
+  `type` (or the `required` or `const` that tells it apart), so that it is not asked about them.
+- **In a schema, a predicate that was stopped has not answered, whatever its `catch` returns.** That
+  is when it ran out of fuel, was refused a value, or met a limit of the engine. A bad argument that
+  raises a `RangeError`, such as `n.toFixed(101)`, looks the same and counts too: check the argument
+  first. A `TypeError` it catches, and what it throws itself, are its own business as before.
+- **Answer `true` or `false`.** A predicate that answers with something truthy that is not `true`
+  was a no, and in a schema is now no answer: the validation is false.
+- **`compilePredicateSchema` and `validatePredicateSchema`** (these two only):
+  - stop at the first error. `errors` holds at most one, the one that used to be first;
+  - throw, when the schema is compiled, for a `$predicate` under a keyword they do not read. They
+    used to ignore it, and the value was valid. Under `oneOf`, `anyOf`, `additionalProperties` and
+    a tuple's `items`, `validate` from `tjs-lang/schema` runs the predicate, and the error says so.
+    Under any other keyword (`allOf`, `not`, `if`, `patternProperties`, `prefixItems`, `contains`,
+    `$defs`) no validator of ours runs it: move the rule to a node that is read.
+    `unenforcedKeywords(schema)` from `tjs-lang/schema` lists what its `validate` skips;
+  - throw for a `$ref` in a schema that has a `$predicate`: neither validator follows one;
+  - read `properties` and `items` on a node with no `type`, and `required` on a node with no
+    `properties`, which they used to skip;
+  - ask a predicate about `null` on a node with no `type`, where `validate` accepts `null` and
+    `undefined` without asking. If you move a schema to `validate`, give each such node a `type`.
+- **If you wrote or wrap a `$predicate` evaluator**, take its third argument, `scope`, and pass it on:
+  see [the spec](docs/predicate-source-format.md#for-other-evaluators).
+
+### Security
+
+- **A value could be VALID because a predicate gave no answer about it.** The `$predicate`
+  evaluator answered `false` when a predicate ran out of fuel, was refused a value, threw, or was
+  never run because its source was not trusted, and a `oneOf` counted that as a branch that did not
+  match. So a schema that says "exactly one of these, and the first is what we refuse" let such a value
+  through: `{"roles": [1, "admin"]}` passed a rule against admins whose predicate calls
+  `toLowerCase`, and 1.1 million list elements exhausted any rule that visits them. The value always fully
+  matched another branch of the same `oneOf`. No answer now makes the whole validation false, with
+  the reason in the error, and a predicate that was stopped has given none even if its `catch`
+  answered. Reached through `validate`, `filter`, `agentContract` and a builder's `.validate` with
+  `tjs-lang/schema` loaded, and an atom's input and output schemas in the AJS VM. **Affected: tjs-lang
+  0.9.0 to 0.14.7 with any tosijs-schema from 1.8.0, and tjs-lang 0.14.8 with tosijs-schema before
+  1.15.0.** Advisory:
+  https://github.com/tonioloewald/tjs-lang/security/advisories/GHSA-m4x5-j4c8-g8p7
+
+### Changed (BREAKING)
+
+- **What a predicate that gave no answer means, and what `compilePredicateSchema` reads and
+  reports**: see Upgrading, and
+  [`docs/predicate-source-format.md`](docs/predicate-source-format.md#no-answer-is-not-no).
+  `compilePredicate`, and the guard a `Type` in a `.tjs` file compiles to, answer as they did.
+
+### Added
+
+- **A third argument to the evaluator `createPredicateEvaluator` makes**, `scope`, on which it sets
+  `refused` when it did not judge the value. tosijs-schema 1.15.0 passes it.
+
+### Size
+
+- Every entry that carries the predicate engine is about 1 KB larger gzipped, and `tjs-lang/browser`
+  2.4 KB. The VM bundles (`vm`, `vm-ast`, `eval`) are unchanged.
+
+### Fixed
+
+- **`compilePredicateSchema` walked a list to the length it claimed**, held one object to a node once
+  for every place it stands in, and kept every error. It now stops at the first error or hole, and
+  holds each object to a node once.
+- **`compilePredicateSchema` could throw on a value.** A predicate that threw the value it was given
+  had it converted to a text for the error, and `{"toString": 1}` cannot be. The error now says what
+  kind of value was thrown, and repeats at most 200 characters of a text.
+- **A verified guard in Firefox could throw where it answers `false` elsewhere**, when a predicate
+  recursed until the stack ran out: Firefox reports that with an error of its own kind.
+- **`compilePredicateSchema` could not compile a schema that holds itself**: compiling it ran out of
+  stack. It compiles, and a value nested deeper than the stack under one is an error in the
+  result, not a throw.
+- **The guides promised too much of a verified predicate.** Fuel limits steps, not time. A predicate
+  that reads a text once per item takes time in the number of items times the length of the text, so
+  cap both.
+- **What a library `Type`'s check of a long list looks at is ours to say.** `Type(…).check` from
+  `tjs-lang` looks at every item of a list or dictionary of up to 193, and at about a hundred of a
+  longer one, evenly spread, the first and the last among them. That is what it did, by
+  tosijs-schema's default, which tosijs-schema 1.16.0 changes. A `Type` in a `.tjs` file checks
+  every item, and so does the AJS VM. (`DOCS-TJS.md` says so now.)
+- **`Type(…).strip` could delete a field from every row of a long list.** On a list or dictionary
+  of 194 or more items inside a union, it chose the branch from a sample and cut every item down to
+  that branch, and the result still passed `check`. It now looks at every item, so stripping a long
+  list takes time in proportion to it.
+- **The `$predicate` spec said a predicate sees `null` where `type` admits it.** tosijs-schema never
+  asks one about `null` or `undefined`, so a node with a `$predicate` and no `type` accepts both. Give
+  such a node a `type`.
+- **A return example written as an expression is reported.** `function f(n: 3): double(6)` is
+  not evaluated, so no signature test ran, `:?` had nothing to check against, and `tjs check`
+  printed a tick whether or not the example was right. It now warns (`example-not-evaluated`),
+  as it has for a parameter's example since 0.14.0. `:!`, which asks for no check, does not
+  warn. Not covered yet: methods, generators, a default-exported arrow, and a function inside
+  another.
 
 ## [0.14.7] — 2026-12-18
 

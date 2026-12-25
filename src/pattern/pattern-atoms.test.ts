@@ -18,6 +18,7 @@ import { join } from 'node:path'
 import { pattern } from 'tosijs-pattern'
 import { transpile } from '../lang/index'
 import { AgentVM } from '../vm/index'
+import { PACE_TAG, withinPace } from '../vm/pace-verdict.probe'
 import {
   patternAtoms,
   counted,
@@ -317,7 +318,7 @@ describe('what is not a pattern', () => {
   })
 })
 
-describe('the pace: work per fuel stays under the ceiling the VM holds itself to', () => {
+describe(`the pace: work per fuel stays under the ceiling the VM holds itself to${PACE_TAG}`, () => {
   /** µs of wall time per fuel for one call, the median of five. */
   const usPerFuel = async (p: any, t: string) => {
     const samples: number[] = []
@@ -363,7 +364,7 @@ describe('the pace: work per fuel stays under the ceiling the VM holds itself to
       expect({
         name,
         pace: Math.round(pace),
-        ok: pace < CEILING_US,
+        ok: withinPace(pace, CEILING_US),
       }).toMatchObject({ ok: true })
     })
 })
@@ -622,7 +623,7 @@ function judgePace(
       // a row that measured nothing (no fuel between the two sizes) proves nothing
       ok:
         m.fuel > 20 &&
-        m.us < line &&
+        withinPace(m.us, line) &&
         (row.kind === 'capped' ? stopped : m.error === ''),
       error: m.error.slice(0, 80),
     }
@@ -631,7 +632,7 @@ function judgePace(
   return verdicts
 }
 
-describe('the pace on patterns and text chosen against the engine', () => {
+describe(`the pace on patterns and text chosen against the engine${PACE_TAG}`, () => {
   it('every atom that returns what it found has a row, and each kind has rows (apparatus)', () => {
     const atoms = new Set(HOSTILE_ROWS.map((r) => r.atom))
     for (const atom of ['occursIn', 'findAll', 'replaceAll', 'split', 'parse'])
@@ -741,7 +742,7 @@ describe('the published bundle, in real node', () => {
     expect(out).toBe(JSON.stringify({ same: true, found: ['12', '345'] }))
   })
 
-  it('the pace holds on V8 too', () => {
+  it(`the pace holds on V8 too${PACE_TAG}`, () => {
     const SHAPES = {
       'a class that never matches': pattern.digits(),
       'a choice of words, none there': pattern.oneOf(
@@ -781,7 +782,7 @@ describe('the published bundle, in real node', () => {
     const pace = JSON.parse(out) as Record<string, number>
     expect(Object.keys(pace).length).toBe(4)
     for (const [name, us] of Object.entries(pace))
-      expect({ name, us, ok: us < 100 }).toMatchObject({ ok: true })
+      expect({ name, us, ok: withinPace(us, 100) }).toMatchObject({ ok: true })
   })
 })
 

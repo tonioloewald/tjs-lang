@@ -231,9 +231,9 @@ console.log(PasswordChange.check({ password: 'short', confirm: 'short' }))      
 
 A predicate written in the pure style (no loops, no `await`, no IO, no regex; iterate with
 `every`, `some` and `map`) is verified when it is transpiled and compiled to a fuel-bounded
-guard. Fuel is a step budget, so evaluation always stops: a hostile input cannot make the
-check hang. Both predicates above are verified. That is why `Slug` tests characters with
-`includes` instead of a regex: a native regex match is one call the budget cannot see inside.
+guard. Fuel limits steps, not time: a predicate that reads a text once per item takes time in the
+number of items times the length of the text, so cap both. Both predicates above are verified.
+That is why `Slug` tests characters with `includes` instead of a regex: a native regex match is one call the budget cannot see inside.
 A predicate that is not in the pure style still runs, but it is not bounded, and the
 transpiler prints a warning that says so and names the construct that stopped verification.
 See [Predicate Types](/predicate-types/).

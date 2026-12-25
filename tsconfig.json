@@ -13,7 +13,7 @@
     "allowSyntheticDefaultImports": true,
     "forceConsistentCasingInFileNames": true,
     "allowJs": true,
-    "types": ["bun-types", "@types/jsdom"],
+    "types": ["bun-types"],
     // The batteries and the Pattern battery import the VM by its PACKAGE NAME, so that their
     // bundles keep it external (one VM, the host's). Without this the checker resolves that
     // name through package.json `exports` to `dist/` (stale, or absent on a fresh clone, where

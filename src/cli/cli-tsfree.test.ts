@@ -76,7 +76,17 @@ function consumerTree(): string {
   )
   writeFileSync(
     join(root, 't.tjs'),
-    `function add(a: 1, b: 2): 3 { return a + b }\n`
+    `export function add(a: 1, b: 2): 3 { return a + b }\n`
+  )
+  // A file that IMPORTS another: `run` loads it through the Bun plugin, and `check`, `test`
+  // and `emit` load it through the module loader and the host's own import (0.14.1). Those
+  // paths did not exist when this guard was written, so it could not see them (#4631).
+  writeFileSync(
+    join(root, 'm.tjs'),
+    `import { add } from './t.tjs'\n` +
+      `export function twice(n: 2): 4 { return add(n, n) }\n` +
+      `test 'twice' { expect(twice(3)).toBe(6) }\n` +
+      `console.log('twice(5) is', twice(5))\n`
   )
   return root
 }
@@ -104,13 +114,32 @@ describe('the tjs CLI runs without the TypeScript compiler', () => {
     expect(existsSync(join(root, 'node_modules', 'acorn'))).toBe(true)
   })
 
-  for (const args of [['--help'], ['--version'], ['check', 't.tjs']]) {
+  for (const args of [
+    ['--help'],
+    ['--version'],
+    ['check', 't.tjs'],
+    ['types', 't.tjs'],
+    ['check', 'm.tjs'],
+    ['run', 'm.tjs'],
+    ['test', 'm.tjs'],
+    ['emit', 'm.tjs', '-o', 'm.js'],
+  ]) {
     it(`\`tjs ${args.join(' ')}\` works`, async () => {
       const r = await cli(root, ...args)
       expect(r.text).not.toContain("Cannot find package 'typescript'")
-      expect(r.code).toBe(0)
+      expect([args.join(' '), r.code, r.code ? r.text : '']).toEqual([
+        args.join(' '),
+        0,
+        '',
+      ])
     })
   }
+
+  it('and the import was really loaded: the program ran, and its test passed', async () => {
+    // Apparatus for the rows above: an exit of 0 from a run that loaded nothing proves little.
+    expect((await cli(root, 'run', 'm.tjs')).text).toContain('twice(5) is 10')
+    expect((await cli(root, 'test', 'm.tjs')).text).toMatch(/✓ 'twice'/)
+  })
 
   it('`convert` still reaches the compiler — and says so clearly', async () => {
     // The other direction. Making the CLI ts-free by DELETING `convert` would satisfy

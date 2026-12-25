@@ -119,9 +119,13 @@ describe('a host atom cannot change a guest Set: it receives a copy (0.14.5, M1)
 describe('what a run costs is what fuel says (R1)', () => {
   it('fresh wrappers over one large array cost what fuel says', async () => {
     const big = Array.from({ length: 300_000 }, (_, i) => i)
-    const t = performance.now()
-    const r = await run(
-      `function f(input: { big: [0] }) {
+    // The quickest of three: a busy machine is not the price (1,531 ms once on GitHub's runner,
+    // under the dogfood lane's load). A run that freezes the array is slow every time.
+    let quickest = Infinity
+    for (let reading = 0; reading < 3 && quickest >= 1500; reading++) {
+      const t = performance.now()
+      const r = await run(
+        `function f(input: { big: [0] }) {
   const big = input.big
   let i = 0
   while (i < 30) {
@@ -130,12 +134,14 @@ describe('what a run costs is what fuel says (R1)', () => {
   }
   return { i }
 }`,
-      { input: { big } },
-      { argsMaxBytes: 8 * 1024 * 1024 }
-    )
-    expect(r.error?.message).toBeUndefined()
+        { input: { big } },
+        { argsMaxBytes: 8 * 1024 * 1024 }
+      )
+      expect(r.error?.message).toBeUndefined()
+      quickest = Math.min(quickest, performance.now() - t)
+    }
     // Measured: well under 100ms. With each evaluation freezing the array: about 3s.
-    expect(performance.now() - t).toBeLessThan(1500)
+    expect(quickest).toBeLessThan(1500)
   })
 
   it('what a host store returns is not frozen (re-review 2, F1)', async () => {

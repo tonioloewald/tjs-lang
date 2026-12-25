@@ -110,6 +110,7 @@ import {
 import { CORE_ATOM_INPUTS } from './core-atom-inputs'
 import { createProcedureStore } from './procedure-store'
 import { systemClock, systemRandom } from './system-sources'
+import { PACE_JUDGED } from './pace-verdict.probe'
 
 // ---------------------------------------------------------------- the pool
 
@@ -2963,6 +2964,21 @@ const CONVERTED_HELPERS = `
 `
 
 describe('every call a guest can make keeps pace with its fuel on hostile content', () => {
+  // NOT ON GITHUB'S RUNNER, and it says so there. The verdicts are a clock over fuel on the
+  // machine the prices were measured on (`pace-verdict.probe.ts`). The other pace rows still
+  // run on the shared runner with their pace not judged; this sweep cannot: its Bun half does
+  // not finish inside its budget there (18,000 of 32,000 rows not run), and on a run where it
+  // did, the known overshoots read worse and the apparatus rows flipped (push CI on main,
+  // 2026-12-18 to 12-25: no run ended green, and this sweep was among the reasons). It runs
+  // wherever else `test:fast` does, which is where a release is attested.
+  if (!PACE_JUDGED) {
+    console.log(
+      '::notice title=hostile-pace::the pace sweep is not run on this runner; ' +
+        'the attested lanes run it on the machine its prices were measured on'
+    )
+    it.skip("not run on GitHub's runner: the attested lanes run it", () => {})
+    return
+  }
   let table: Table
   let selected: Table
   const results: Partial<Record<Engine, SweepResult>> = {}
@@ -3003,7 +3019,11 @@ describe('every call a guest can make keeps pace with its fuel on hostile conten
         file,
         JSON.stringify({ formats: FORMATS, table: input, opts: OPTS })
       )
-      const script = `
+      let out: string
+      let err: string
+      // removed whatever happens to the run (#5548): a failed one used to leave it behind
+      try {
+        const script = `
         const { readFileSync } = await import('node:fs')
         const { transpile } = await import(${JSON.stringify(LANG)})
         const vm = await import(${JSON.stringify(DIST)})
@@ -3028,19 +3048,21 @@ describe('every call a guest can make keeps pace with its fuel on hostile conten
         )
         process.stdout.write(JSON.stringify(out) + '\\n')
       `
-      const proc = Bun.spawn(['node', '--input-type=module', '-e', script], {
-        cwd: ROOT,
-        stdout: 'pipe',
-        stderr: 'pipe',
-        timeout: OPTS.budgetMs + 60_000,
-        killSignal: 'SIGKILL',
-      })
-      const [out, err] = await Promise.all([
-        new Response(proc.stdout).text(),
-        new Response(proc.stderr).text(),
-      ])
-      await proc.exited
-      rmSync(file, { force: true })
+        const proc = Bun.spawn(['node', '--input-type=module', '-e', script], {
+          cwd: ROOT,
+          stdout: 'pipe',
+          stderr: 'pipe',
+          timeout: OPTS.budgetMs + 60_000,
+          killSignal: 'SIGKILL',
+        })
+        ;[out, err] = await Promise.all([
+          new Response(proc.stdout).text(),
+          new Response(proc.stderr).text(),
+        ])
+        await proc.exited
+      } finally {
+        rmSync(file, { force: true })
+      }
       const line = out.trim().split('\n').pop() ?? ''
       if (line.startsWith('{')) return JSON.parse(line) as SweepResult
       nodeFailure = err.slice(0, 1500) || 'node printed nothing'

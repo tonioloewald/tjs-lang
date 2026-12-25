@@ -1,6 +1,6 @@
 {
   "name": "tjs-lang",
-  "version": "0.14.7",
+  "version": "0.14.8",
   "description": "Type-safe JavaScript dialect with runtime validation, sandboxed VM execution, and AI agent orchestration. Transpiles TypeScript to validated JS with fuel-metered execution for untrusted code.",
   "keywords": [
     "typescript",
@@ -239,7 +239,9 @@
     "securityEntries": [
       "src/vm/ast.ts",
       "src/vm/index.ts",
-      "src/lang/eval.ts"
+      "src/lang/eval.ts",
+      "src/schema/index.ts",
+      "src/lang/predicate-schema.ts"
     ],
     "securityGuards": [
       "src/vm/regex-doors.test.ts",
@@ -255,7 +257,10 @@
       "src/vm/atom-effects.test.ts",
       "src/vm/atom-effects-scan.test.ts",
       "src/vm/heap-roots.test.ts",
-      "src/vm/equality-no-host-code.test.ts"
+      "src/vm/equality-no-host-code.test.ts",
+      "src/lang/predicate-judged.test.ts",
+      "src/lang/predicate-schema.test.ts",
+      "src/lang/predicate-builtins.test.ts"
     ],
     "securityDocs": [
       "DOCS-AJS.md",
@@ -296,7 +301,6 @@
     "@lezer/highlight": "^1.2.3",
     "@resvg/resvg-js": "^2.6.2",
     "@types/bun": "^1.3.5",
-    "@types/jsdom": "^21.1.7",
     "@types/prismjs": "^1.26.6",
     "acorn-walk": "^8.3.4",
     "chokidar": "^4.0.3",
@@ -312,6 +316,8 @@
     "prismjs": "^1.30.0",
     "tosijs": "^1.10.9",
     "tosijs-pattern": "0.1.1",
+    "tosijs-schema-1.12": "npm:tosijs-schema@1.12.0",
+    "tosijs-schema-1.14": "npm:tosijs-schema@1.14.0",
     "tosijs-ui": "1.20.2",
     "typescript": "^5.6.2",
     "typescript-eslint": "^8.61.0"

@@ -21,6 +21,7 @@ import { existsSync } from 'fs'
 import { join } from 'path'
 import { transpile } from '../lang/index'
 import { AgentVM } from './vm'
+import { PACE_TAG, withinPace } from './pace-verdict.probe'
 
 /** n flat strings of length L that differ only in their last characters, a probe of that length
  * not among them, then `step` k times. */
@@ -90,12 +91,16 @@ const CEILING_US = 100
 function judge(name: string, r1: any, r2: any) {
   expect([r1.error, r2.error]).toEqual([undefined, undefined])
   const usPerFuel = ((r2.ms - r1.ms) * 1000) / (r2.fuel - r1.fuel)
-  expect({ name, usPerFuel, ok: usPerFuel < CEILING_US }).toMatchObject({
+  expect({
+    name,
+    usPerFuel,
+    ok: withinPace(usPerFuel, CEILING_US),
+  }).toMatchObject({
     ok: true,
   })
 }
 
-describe('string comparisons are charged by what they read (Bun)', () => {
+describe(`string comparisons are charged by what they read (Bun)${PACE_TAG}`, () => {
   for (const [name, [src, L, k1, k2]] of Object.entries(CASES))
     it(
       name,
@@ -117,7 +122,7 @@ describe('string comparisons are charged by what they read (Bun)', () => {
     )
 })
 
-describe('string comparisons are charged by what they read (Node, against dist/)', () => {
+describe(`string comparisons are charged by what they read (Node, against dist/)${PACE_TAG}`, () => {
   const root = join(import.meta.dir, '..', '..')
   const dist = join(root, 'dist', 'tjs-vm-ast.js')
   const lang = join(root, 'dist', 'tjs-lang.js')

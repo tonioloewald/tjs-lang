@@ -556,9 +556,34 @@ export const PURE_INSTANCE_METHODS = new Set([
  * string literally, so they compile nothing.) */
 const PATTERN_METHODS = new Set(['match', 'matchAll', 'search'])
 
+/**
+ * Did an engine stop the work (stack, string length, a bounded built-in's refusal), and not the
+ * predicate's own logic? Every engine says so with a `RangeError`, but for Firefox's stack
+ * overflow, an `InternalError`.
+ */
+const isEngineLimit = (e: unknown): e is Error => {
+  const Internal = (globalThis as any).InternalError
+  return (
+    e instanceof RangeError ||
+    (typeof Internal === 'function' && e instanceof Internal)
+  )
+}
+/** The same, as text, for a guard that stands alone. */
+const ENGINE_LIMIT_SOURCE =
+  "(e instanceof RangeError || (typeof InternalError === 'function' && e instanceof InternalError))"
+
+/** Does an engine's message say the stack ran out? Each engine words it its own way. */
+const saysOutOfStack = (message: unknown): boolean =>
+  typeof message === 'string' &&
+  (message.includes('stack') || message === 'too much recursion')
+/** The same, as text. `m` is the message. */
+const OUT_OF_STACK_SOURCE =
+  "(m.includes('stack') || m === 'too much recursion')"
+
 /** Names the compiled form injects; a predicate may not use them (see `verifyWith`). */
 const RESERVED_INJECTED = new Set([
   '__fuel',
+  '__watch',
   '__rx',
   STRING_GUARD,
   STRING_GUARD_PAY,
@@ -1707,6 +1732,97 @@ function injectFuel(source: string): string {
 }
 
 /**
+ * WAS IT STOPPED BEFORE IT ANSWERED? A predicate out of fuel, refused a value or at an engine's
+ * limit can still answer, from a `catch` or a `finally`, and a validator must not count that as a
+ * judgment (`docs/predicate-source-format.md`, "No answer is not no"). So a caller that can report
+ * it compiles the predicate WATCHED: `n` goes up whenever such an error passes a place that could
+ * swallow it.
+ *
+ * **It records and never interferes.** The predicate answers, throws and catches exactly what it
+ * would unwatched; there is a differential test. (A 0.14.8 draft had the `catch` throw the limit
+ * on and refused `finally`: a changed predicate for every caller, among them the ones with
+ * nowhere to say "not judged", where `false` is an answer.)
+ */
+interface PredicateWatch {
+  n: number
+  /** What the predicate itself threw in this run. (A `Set`, so `NaN` is found.) */
+  thrown: Set<unknown>
+  /** Runs under way: a getter of the value can validate again, with this same predicate. */
+  runs: number
+  ordinary: (e: unknown) => boolean
+  /** Notes a value the predicate is about to throw, and hands it back. */
+  threw: <T>(value: T) => T
+}
+
+/** The errors no engine reports a limit of its own with. By NAME and not `instanceof`: a value
+ * from another realm throws that realm's errors. Everything not listed counts as a limit: a
+ * `RangeError` says both "bad argument" and "out of stack", and Firefox's is an `InternalError`,
+ * or the text "out of memory". */
+const ORDINARY_ERRORS = new Set([
+  'TypeError',
+  'ReferenceError',
+  'SyntaxError',
+  'URIError',
+])
+
+function predicateWatch(): PredicateWatch {
+  const watch: PredicateWatch = {
+    n: 0,
+    thrown: new Set(),
+    runs: 0,
+    ordinary: (e) => {
+      try {
+        return watch.thrown.has(e) || ORDINARY_ERRORS.has((e as Error).name)
+      } catch {
+        return false
+      }
+    },
+    threw: (value) => {
+      watch.thrown.add(value)
+      return value
+    },
+  }
+  return watch
+}
+
+/**
+ * Splice the watch in: around the body of every `try`, and around the whole `try … catch` where a
+ * `finally` can answer over what the `catch` throws. Each passes on the error it caught, the same
+ * one. It counts FIRST and takes that back for an ordinary error, because at the end of the stack
+ * the question can itself overflow.
+ */
+function injectWatch(source: string): string {
+  const ast = acorn.parse(source, { ecmaVersion: 'latest' }) as any
+  // [offset, text], in the order texts at one offset must stand (`walk.simple` is inside out)
+  const edits: Array<[number, string]> = []
+  const watched = (start: number, end: number) =>
+    edits.push(
+      [start, 'try {'],
+      [
+        end,
+        '} catch (__e) { __watch.n++; if (__watch.ordinary(__e)) __watch.n--; throw __e; }',
+      ]
+    )
+  walk.simple(ast, {
+    TryStatement(n: any) {
+      watched(n.block.start + 1, n.block.end - 1)
+      if (n.handler && n.finalizer) watched(n.start, n.handler.end)
+    },
+    ThrowStatement(n: any) {
+      edits.push([n.argument.start, '__watch.threw('], [n.argument.end, ')'])
+    },
+  })
+  const parts: string[] = []
+  let at = 0
+  // (a stable sort: equal offsets keep their order)
+  for (const [offset, text] of edits.sort((a, b) => a[0] - b[0])) {
+    parts.push(source.slice(at, offset), text)
+    at = offset
+  }
+  return parts.join('') + source.slice(at)
+}
+
+/**
  * Lower every regex literal to `__rx(k)`, compiling each with the VM's linear engine (M5).
  * Splices by source offset, as `injectFuel` does; the literal's text is not otherwise read.
  */
@@ -1796,19 +1912,34 @@ export function compilePredicateEntry(
   opts: CompilePredicateOptions = {},
   entry?: string
 ): (...args: any[]) => any {
+  return compileEntry(source, opts, entry)
+}
+
+function compileEntry(
+  source: string,
+  opts: CompilePredicateOptions,
+  entry?: string,
+  watch?: PredicateWatch
+): (...args: any[]) => any {
   let name = ''
-  const mod = compileVerified(source, opts, (verified) => {
-    name = entry ?? verified.entry ?? ''
-    if (!name) throw new Error(NO_FUNCTION)
-    return [name]
-  })
+  const mod = compileVerified(
+    source,
+    opts,
+    (verified) => {
+      name = entry ?? verified.entry ?? ''
+      if (!name) throw new Error(NO_FUNCTION)
+      return [name]
+    },
+    watch
+  )
   return mod[name]
 }
 
 function compileVerified(
   source: string,
   opts: CompilePredicateOptions,
-  pick: (verified: PredicateVerifyResult) => string[]
+  pick: (verified: PredicateVerifyResult) => string[],
+  watch?: PredicateWatch
 ): Record<string, (...args: any[]) => any> {
   // Through the funnel, FIRST: `--fuel < 0` is never true for NaN, so an unvalidated budget
   // was no budget at all (0.14.0 final re-review 12, B-1).
@@ -1841,7 +1972,8 @@ function compileVerified(
   // it. It spends this predicate's fuel through `__pay`.
   const strings = lowerStringCalls(compiledText(source, result), result.arrays)
   const lowered = lowerRegexLiterals(strings.source, regexes)
-  const instrumented = injectFuel(lowered.source)
+  const fueled = injectFuel(lowered.source)
+  const instrumented = watch ? injectWatch(fueled) : fueled
 
   // Shadow the effectful globals to undefined (defense-in-depth under the
   // verifier), and inject the fuel hook. `new Function` params shadow globals.
@@ -1853,6 +1985,7 @@ function compileVerified(
   const shadowed = EFFECTFUL_GLOBALS.filter((g) => !UNSHADOWABLE_NAMES.has(g))
   const factory = new Function(
     '__fuel',
+    '__watch',
     '__rx',
     STRING_GUARD_PAY,
     ...shadowed,
@@ -1894,6 +2027,7 @@ function compileVerified(
   // reaches neither the clock nor the code constructor.
   const raw = factory(
     fuelHook,
+    watch,
     rx,
     pay,
     ...shadowed.map((g) => INSTANCEOF_STAND_INS[g])
@@ -1907,11 +2041,13 @@ function compileVerified(
     const fn = raw[name]
     const guarded = (...args: any[]) => {
       fuel = budget
+      if (watch) watch.runs++
       try {
         return fn(...args)
       } catch (e) {
-        if (e instanceof RangeError) {
-          if (/stack/i.test(e.message)) throw new PredicateFuelExhausted(budget)
+        if (isEngineLimit(e)) {
+          if (saysOutOfStack(e.message))
+            throw new PredicateFuelExhausted(budget)
           // A bounded string method refused its input (predicate-strings.ts): the value costs
           // more than a predicate may spend on it, which is what running out of fuel means.
           // (A predicate can `throw` a value it was handed, so the message is not assumed to
@@ -1927,6 +2063,8 @@ function compileVerified(
             )
         }
         throw e
+      } finally {
+        if (watch && --watch.runs === 0) watch.thrown.clear()
       }
     }
     // The wrapper stands in for `fn` everywhere, so it carries `fn`'s introspection. Arity
@@ -2088,7 +2226,8 @@ export function emitVerifiedPredicate(
     `__f = ${budget};` +
     `try { return !!${entryName}(...__a); }` +
     `catch (e) {` +
-    `if (e instanceof RangeError && /tjs:predicate-fuel|stack/i.test(e.message)) return false;` +
+    `if (${ENGINE_LIMIT_SOURCE}) { const m = e.message; ` +
+    `if (typeof m === 'string' && (m.includes('${PREDICATE_REFUSAL}') || ${OUT_OF_STACK_SOURCE})) return false; }` +
     `throw e;` +
     `}` +
     `};` +
@@ -2147,6 +2286,28 @@ export function assertTrustedPredicate(source: string, trustAll = false): void {
     )
 }
 
+/**
+ * `compilePredicateEntry`, watched: `watch.n` differs after a run that was stopped, whatever `run`
+ * answered. For the callers that can report "not judged". Not exported from the package.
+ */
+export function compileWatchedEntry(
+  source: string,
+  opts: CompilePredicateOptions = {}
+): { run: (value: unknown) => unknown; watch: { readonly n: number } } {
+  const watch = predicateWatch()
+  return { run: compileEntry(source, opts, undefined, watch), watch }
+}
+
+/**
+ * One validation, as the validator hands it to every evaluator call it makes (tosijs-schema's
+ * `PredicateScope`, 1.15.0). `refused` is how an evaluator says a value was NOT JUDGED: the
+ * validator makes that the answer to the whole validation, where a bare `false` would be a "no"
+ * that a `oneOf` counts.
+ */
+export interface PredicateScope {
+  refused?: string
+}
+
 export interface PredicateEvaluatorOptions extends CompilePredicateOptions {
   /** Run every source, trusted or not. Only when no `$predicate` this evaluator sees can come
    * from untrusted data. Default false: unregistered sources fail closed. */
@@ -2160,7 +2321,7 @@ export interface PredicateEvaluatorOptions extends CompilePredicateOptions {
 }
 
 /**
- * Build a pluggable `$predicate` evaluator: `(source, value) => boolean`.
+ * Build a pluggable `$predicate` evaluator: `(source, value, scope?) => boolean`.
  *
  * This is the bridge for a predicate-aware JSON-Schema validator that lives in
  * another package (e.g. `tosijs-schema`, which cannot depend on `tjs-lang` — the
@@ -2177,11 +2338,11 @@ export interface PredicateEvaluatorOptions extends CompilePredicateOptions {
  */
 export function createPredicateEvaluator(
   opts: PredicateEvaluatorOptions = {}
-): (source: string, value: unknown) => boolean {
+): (source: string, value: unknown, scope?: PredicateScope) => boolean {
   const { onUnsafe, trustAllPredicates, ...compileOpts } = opts
   // Bounded: a long-lived evaluator sees sources from data, and each compiled entry holds its
   // programs (rc.2 twelfth re-review M3). First in, first out.
-  const cache = new Map<string, ((value: unknown) => boolean) | null>()
+  const cache = new Map<string, ReturnType<typeof compileWatchedEntry> | null>()
   const warned = new Set<string>()
 
   const fail = (source: string, e: unknown): false => {
@@ -2197,22 +2358,35 @@ export function createPredicateEvaluator(
     }
     return false
   }
-  return (source: string, value: unknown): boolean => {
+  return (source: string, value: unknown, scope?: PredicateScope): boolean => {
     // Trust is checked on EVERY call, before the cache: an untrusted source never occupies a slot,
     // and a source trusted later (a schema builder called after a first validation) runs at once
     // — a cached "untrusted" verdict made the result depend on call order (thirteenth review M1).
     try {
       assertTrustedPredicate(source, trustAllPredicates)
     } catch (e) {
+      if (scope) scope.refused ??= 'its source is not trusted'
       return fail(source, e)
     }
     let fn = cache.get(source)
     if (fn === undefined) {
       try {
-        fn = compilePredicateEntry(source, compileOpts) as (
-          value: unknown
-        ) => boolean
+        fn = compileWatchedEntry(source, compileOpts)
       } catch (e) {
+        // No room left to compile it HERE says nothing about the source: the next call tries again.
+        // (By the message: the verifier reports an overflow in the parser as a parse error, and
+        // acorn words its own.)
+        const message: unknown = (e as Error)?.message
+        if (
+          typeof message === 'string' &&
+          (message.includes('Maximum call stack') ||
+            message.includes('too much recursion') ||
+            message.includes('Not enough stack space') ||
+            message.includes('Stack overflow'))
+        ) {
+          if (scope) scope.refused ??= 'there was no room to compile it'
+          return false
+        }
         fn = null // fail closed: an unverifiable TRUSTED source stays refused
         fail(source, e)
       }
@@ -2220,11 +2394,35 @@ export function createPredicateEvaluator(
         cache.delete(cache.keys().next().value as string)
       cache.set(source, fn)
     }
-    if (fn === null) return false
+    if (fn === null) {
+      if (scope) scope.refused ??= 'its source does not verify'
+      return false
+    }
     try {
-      return fn(value) === true
-    } catch {
-      return false // fuel exhaustion / runtime miss → not valid
+      const { run, watch } = fn
+      const before = watch.n
+      const answer = run(value)
+      // Stopped, and it answered all the same, from a `catch` or a `finally`. (With no scope there
+      // is nowhere to say so, and its answer stands: a `false` would be the opposite answer.)
+      if (scope && watch.n !== before) {
+        scope.refused ??=
+          'the predicate was stopped, and answered from a `catch` or a `finally`'
+        return false
+      }
+      if (answer === true) return true
+      // `(o) => o.banned` on `{ banned: 1 }`: only `true` is a yes, and this is not a no either
+      if (answer && scope)
+        scope.refused ??= 'the predicate answered neither true nor false'
+      return false
+    } catch (e) {
+      // Whatever stopped it, it gave no answer. (Assigned and not called: this can be a stack
+      // overflow, with no room for another call.)
+      if (scope && scope.refused === undefined)
+        scope.refused =
+          e instanceof PredicateFuelExhausted
+            ? e.refused ?? 'the predicate ran out of fuel'
+            : 'the predicate threw, and gave no answer'
+      return false
     }
   }
 }

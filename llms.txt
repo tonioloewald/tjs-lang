@@ -80,7 +80,7 @@ This file is a navigation index for AI agents. It does not contain the docs them
 - `tjs-lang/batteries` → `src/batteries/index.ts` — LM Studio integration (lazy, local-only): the capabilities (`getBatteries`) AND the atoms that reach them (`batteryAtoms`). Since 0.15 the only entry that exports either.
 - `tjs-lang/linalg` → `src/linalg/index.tjs` — SIMD linear-algebra kernels (`dot`, `norm_sq`, `dot_at`, `norm_sq_at`).
 - `tjs-lang/css` → `src/css/index.ts` — CSS validators built from verified-safe predicates: colors (`isColor`, `isColorValue`), dimensions (`isLength`, `isAngle`, `isTime`, …), order-flexible shorthands (`isAnimation`, `isTransition`), style objects (`isStyleObject`, `isStyleValueFor`, `isCssProperty` over a generated closed set of property names, `src/css/property-names.ts`), plus `suggestColor` and `verifyCss`. The predicate-types thesis made real.
-- `tjs-lang/schema` → `src/schema/index.ts` — tosijs-schema pre-wired with `$predicate` support (auto-registers the predicate engine on import; since 0.14.0 it runs only `$predicate` source registered with `trustPredicate`). Drop-in for `tosijs-schema`; needs `tosijs-schema@^1.12.0` (see CLAUDE.md for why the floor is where it is).
+- `tjs-lang/schema` → `src/schema/index.ts` — tosijs-schema pre-wired with `$predicate` support (auto-registers the predicate engine on import; since 0.14.0 it runs only `$predicate` source registered with `trustPredicate`). Drop-in for `tosijs-schema`; needs `tosijs-schema@^1.12.0` (see CLAUDE.md for why the floor is where it is), and 1.15.0 or later for a `$predicate` in a union to be judged safely.
 - `tjs-lang/rbac` — RBAC rule primitives (`interpretRuleResult`); a non-boolean rule result denies, never coerces
 - `tjs-lang/import-resolver` → `src/import-resolver/index.ts` — bundler-free bare imports in the browser (#20): `rewriteImports` bare specifiers to a same-origin prefix, `registerImportResolver` a service worker that resolves them to a CDN (JSDelivr `/+esm` default, esm.sh allowlist, `jsdelivr/`·`esmsh/`·`unpkg/`·`github/` hints) and caches. Powers the playground; see `guides/playground-imports.md`.
 - `tjs-lang/import-resolver/worker` → `dist/import-resolver-worker.js` — the service worker itself, as a raw classic-script asset. Copy it to your origin's public root (a SW is origin-scoped; from a subdirectory you also need `Service-Worker-Allowed: /`).
@@ -100,9 +100,12 @@ This file is a navigation index for AI agents. It does not contain the docs them
 - `src/lang/emitters/js.ts` — emits JavaScript with `__tjs` metadata.
 - `src/lang/emitters/from-ts.ts` — TypeScript → TJS/JS, including class metadata.
 - `src/lang/emitters/dts.ts` — `.d.ts` generation.
+- `src/lang/emitters/ast.ts` — emits the AJS AST from parsed source. The checks on an atom call (named inputs, declared inputs) and their explanations live here, in the transpiler, never in the VM.
 - `src/lang/runtime.ts` — TJS runtime: monadic errors, `checkType`, `createRuntime`.
 - `src/lang/inference.ts` — infer `TypeDescriptor` from example values.
 - `src/lang/json-schema.ts` — JSON Schema from `TypeDescriptor`.
+- `src/lang/schema.ts` — `Schema(x)`: infer-by-example over tosijs-schema, plus the fixed `typeof` (`null` is `'null'`).
+- `src/lang/example-reader.ts` — the ONE reader for an example expression (`readExample`, `readExampleAt`): Type, Generic, Union and return examples, signature tests and the linter all read examples through it.
 - `src/lang/predicate.ts` — the predicate-safety verifier: certifies a cluster of pure, synchronous, composable predicates (reads each atom's `effects` tag), compiles verified ones to native JS, and mines them for autocomplete via `suggest()`. Exported from `tjs-lang/lang`.
 - `src/lang/predicate-canonical.ts` — canonical form for verified predicates: the identity that makes one object a cache key, a `store.query` pushdown payload, an auth object, and a macro-splice substrate. Verification is a precondition (an impure predicate can't have an identity).
 - `src/lang/predicate-strings.ts` — the bounded forms of the built-ins a verified predicate may not hand to the engine as they are: search past a 64-character needle, `normalize` and `localeCompare` (1,024 characters, worst case paid first), and everything that builds (`repeat`, `padStart`, `padEnd`, `join`, `replace`, `replaceAll`, `Array(n)`, `Array.from`), which pays fuel for the size of its result. Source text injected into compiled predicates and inlined into emitted guards.
@@ -115,6 +118,14 @@ This file is a navigation index for AI agents. It does not contain the docs them
 - `src/lang/test-imports.ts` — collects the modules a file imports so its signature examples and `test` blocks can call them, and why any could not be loaded (#40, #4583); pure, the host supplies the loader. Evaluated in `emitters/js-tests.ts` (`bindTestImports`); the CLI's async run uses `prepareTestImports` from `emitters/js.ts`.
 - `src/lang/known-globals.ts` — GENERATED (`bun run build:globals`): the global names the linter's `no-undef` accepts (browser, worker, Node, Bun, from their type declarations). A file declares a name its build or page supplies with `/* global NAME */` (#4735).
 - `src/lang/test-blocks.ts` — the ONE recognizer for `test` and `mock` blocks (`findTestBlocks`), used by `tests.ts` (what `tjs()` runs) and the parser (what `parse()`, the linter and `tjs check` run), so the two cannot disagree about what a block is (#4719).
+- `src/lang/tests.ts` — inline `test '…' { }` block extraction and runner generation.
+- `src/lang/docs.ts` — doc generation: walks the source in order; the signature is the documentation.
+- `src/lang/given-transform.ts` — `given`, the fixed dispatch construct: lowered to a `switch` with explicit breaks before acorn sees it (native `.tjs` only).
+- `src/lang/switch-to-given.ts` — rewrites a C `switch` to `given` only where it provably means the same thing.
+- `src/lang/graduate.ts` — graduation: a converted file becomes native TJS (drops the `/* tjs <- … */` annotation, then applies the rewrites that are only correct without it), and refuses what no spelling preserves.
+- `src/lang/source-align.ts` — aligns the user's source with the preprocessed source token by token, so a diagnostic reports the line the user wrote.
+- `src/lang/metadata-cache.ts` — IndexedDB cache of transpile results (the playground and autocomplete fast path).
+- `src/lang/wasm-runtime.ts` — the public WASM API (`wasmReady`, `setWasmEnabled`, `isWasmEnabled`, `wasmStatus`), dependency-free.
 - `src/linalg/index.tjs` — `tjs-lang/linalg` stdlib source (v0.8.0).
 - `src/lang/linter.ts` — static analysis over the user's source (scope-correct unused vars, unreachable code, safe-assign for annotated `let`s, `dict-default-excess-key`) and `// tjs-ignore <rule>: <reason>`. `no-explicit-new` was retired in 0.14.1.
 - `src/lang/diagnostics.ts` — `DIAGNOSTIC_CODES`, the one table of diagnostic codes (compiler, lint, test, error), and the structured `Diagnostic` every warning site builds.
@@ -140,15 +151,23 @@ This file is a navigation index for AI agents. It does not contain the docs them
 - `src/vm/guest-key-map.ts` — `GuestKeySet`: the guest Set's index, a long member keyed by a SHA-256 of its UTF-16 code units (V8 hashes strings over 16,383 characters by length alone); names used as keys are capped at that length instead.
 - `src/vm/procedure-store.ts` — the `procedures` capability: `ProcedureStore` and `createProcedureStore` (stored procedures live in a store the host passes, with its ceilings).
 - `src/batteries/atoms.ts` — the six battery atoms (LLM, vector, store), host atoms on the VM's public surface since 0.15; `src/batteries/guest-admission.ts` is their copy of the VM's rule for what a model server may be sent.
+- `src/vm/public.ts` — the VM's public surface, a written list: what `tjs-lang/vm`, `tjs-lang/vm-ast` and the main entry export from it. A new name is a decision, made here and in `export-surface.test.ts`.
+- `src/vm/atom-capabilities.ts` — `ATOM_CAPABILITY`: the capability each effectful core atom reads; `Eval`/`SafeFunction` grant atoms from it.
+- `src/vm/schema-check.ts` — the VM's own schema check and strip (every element, no host regex or URL parser); `src/vm/schema-kit.ts` — the builders its own atoms' schemas are written with; `src/vm/emoji-ranges.ts` — GENERATED ranges for the `emoji` format.
+- `src/lang/builders.ts` — compile-time builders: `transpile(source, { builders: { pattern } })` runs a chain whose arguments are all written out and compiles its JSON as a literal.
+- `src/vm/core-atom-inputs.ts` — GENERATED table of every core atom's declared inputs, dependency-free, so the AJS transpiler checks atom calls without importing the VM.
 - `src/builder.ts` — fluent `TypedBuilder` API for constructing AST without source.
 - `src/cli/tjs.ts` — CLI: `check`, `run`, `types`, `emit`, `convert`, `test`.
+- `src/cli/tjsx.ts` — JSX/component runner; `src/cli/playground.ts` — local playground server; `src/cli/create-app.ts` — project scaffolding.
+- `src/bun-plugin/transpile-file.ts` — the ONE function that compiles a `.tjs` file for Bun: the plugin's loader and `tjs run` both call it, so a file cannot get two meanings.
+- `src/transpiler/` — the AJS transpiler (source → AST). `src/types/` — the runtime type system (`Type.ts`: `Type`, `Union`, `Generic`, `Enum`, `FunctionPredicate`; `Timestamp.ts`, `LegalDate.ts`). `src/store/` — store implementations (memory, IndexedDB). `src/rbac/` — access-control rules (`tjs-lang/rbac` exports the rule layer, `rules.tjs`, only). `src/use-cases/` — integration tests and worked examples.
 
 ## Common gotchas
 
 - `tjs(source)` returns `{ code, types, metadata, testResults, ... }`. Use `.code` for the transpiled JS string.
 - Errors are `MonadicError` (check with `isMonadicError()`), not native `Error`. Errors are returned, not thrown.
 - AJS: `null.foo.bar` returns `undefined` (uses `?.` semantics) — does NOT throw like JS.
-- AJS: computed member access with variables (`items[i]`) is a transpile-time error; use `.map`/`.reduce` atoms.
+- AJS: computed member access works (`items[i]`, `obj[key]`). The key must be a primitive: an array or object used as a key is refused, not converted to a string.
 - Native TJS has all safety modes ON by default. `TjsCompat` disables them. `fromTS` output has them OFF unless `TjsStrict` is added.
 
 ## Tracking and process

@@ -307,9 +307,9 @@ integer.
 The same holds for a `Type` with a `predicate`, for an `Enum` given a string that is not a
 member, and for any value whose shape is wrong at runtime because it came from
 `JSON.parse` or a cast, where `tsc` believed the static type. The `.d.ts` is what
-TypeScript can check. The runtime check is the contract, with one exception: a parameter
-typed as a `FunctionPredicate` is not checked at runtime at all (`tjs check` warns about
-it), and its declaration is `any`. See [Current gaps](#current-gaps).
+TypeScript can check. The runtime check is the contract. One declaration says less than
+its check does: a parameter typed as a `FunctionPredicate` is declared `any`, and at runtime
+it refuses whatever is not a function. See [Current gaps](#current-gaps).
 
 ## Handling a rejected call from TypeScript
 
@@ -553,11 +553,14 @@ Each is a defect, not a design decision.
   does not compile.
 - **A class called without `new` is declared as returning `any`.** Use `new` from
   TypeScript.
-- **A `FunctionPredicate` used as a parameter type is declared `any`.** It is also not
-  checked at runtime; `tjs check` warns about this.
+- **A `FunctionPredicate` used as a parameter type is declared `any`.** At runtime the
+  parameter refuses a value that is not a function, and checks nothing about the function's
+  own parameters or result.
 - **Descriptions do not reach the generated `.md`.** A `Type`'s or `Enum`'s description
   is available at runtime and in the `.d.ts`, but the `.md` shows only doc blocks,
   functions and classes. The doc blocks of a class and its members do not reach the `.d.ts`
   either.
-- **A return example that calls an import fails `tjs emit`**, though `tjs check` passes it.
-  Use `:!` on such a function.
+- **A return example written as a call is not evaluated.** `function total(n: 3): double(6)`
+  compiles whether or not `total(3)` equals `double(6)`: no signature test runs and the return
+  is declared `any`. `tjs check` warns about it. Write the value the call stands for (`: 12`),
+  or `:!` with a type.

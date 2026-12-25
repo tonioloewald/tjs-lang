@@ -226,7 +226,8 @@ describe('#4619: an unknown flag is an error, on every command', () => {
         }
       }
     }
-  })
+    // It starts the CLI once per flag: 1.5 s here, 4.0 s of the default 5 on GitHub's runner.
+  }, 30_000)
 })
 
 describe('--help works before or after the command', () => {

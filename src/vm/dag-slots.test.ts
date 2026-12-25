@@ -154,10 +154,18 @@ async function expands(
   build: (d: unknown) => { steps: unknown[]; caps?: object },
   vm: AgentVM = new AgentVM({}, { coreAtoms: 'all' })
 ): Promise<number | undefined> {
-  const t23 = await timedAt(build, D, vm)
-  if (t23 < FAST_MS) return undefined
-  const t20 = await timedAt(build, D20, vm)
-  return t23 >= 3 * t20 ? Math.round(t23) : undefined
+  // A run that grows with the paths does so every time it is taken; one the machine made slow
+  // (a collection, a busy shared runner: 231 ms once on GitHub's, for a slot that takes 2) does
+  // not. So a slow reading counts only if it comes back slow twice more.
+  let slow: number | undefined
+  for (let reading = 0; reading < 3; reading++) {
+    const t23 = await timedAt(build, D, vm)
+    if (t23 < FAST_MS) return undefined
+    const t20 = await timedAt(build, D20, vm)
+    if (t23 < 3 * t20) return undefined
+    slow = Math.round(t23)
+  }
+  return slow
 }
 
 /** The old shape: steps holding the DAG (built per depth) or the `d` reference. */

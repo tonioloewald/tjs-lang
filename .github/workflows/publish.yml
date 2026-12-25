@@ -7,13 +7,16 @@
 #   2. (anyone) Actions → Publish → Run workflow with the tag, or `gh workflow run publish.yml -f tag=vX.Y.Z`
 #   3. (build)  check everything and pack, read-only; hand the tarball to the stage job
 #      (stage)  the ONLY job holding the OIDC credential, running no repo or practices code:
-#               re-derive name/version/integrity from the tarball, `npm stage publish` it
-#   4. (human)  approve with 2FA: npmjs.com → package → Staged Packages (works from a phone)
-#   5. (verify) read-only: wait for the registry, prove what shipped is what was staged
+#               re-derive name/version/integrity from the tarball, `npm stage publish` it,
+#               wait for npm's validation, then say "Ready for approval" and end
+#   4. (human)  approve with 2FA: npmjs.com → package → Staged Packages (works from a phone);
+#               tools/publish-watch.ts asks the maintainer at the Ready step, not before
+#   5. (verify) read-only: wait up to ~5½ h for the approval, prove what shipped is what was
+#               staged, close the maintainer's card. Not approved in time ends red.
 #
 # Before tagging, run it with `dry_run` on the branch: every check, no staging, no tag to move.
 #
-# Approved after the 60-minute wait? Run it again with `verify_only` — a re-run starts over and
+# Approved after the run gave up waiting? Run it again with `verify_only` — a re-run starts over and
 # stops at "already published". npm pack is deterministic, so verify_only re-packs the tag. Its
 # build reports the dependency audit rather than failing on it: what shipped cannot change.
 #
@@ -38,7 +41,7 @@ on:
         type: boolean
         default: false
       verify_only:
-        description: 'Only verify an already-approved publish (use when approval came after the 60-minute wait)'
+        description: 'Only verify an already-approved publish (use when approval came after the run gave up waiting)'
         required: false
         type: boolean
         default: false
@@ -67,6 +70,9 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    permissions:
+      contents: read
+      actions: read # reads the CI runs on the commit being published; nothing else
     outputs:
       name: ${{ steps.meta.outputs.name }}
       version: ${{ steps.meta.outputs.version }}
@@ -137,6 +143,15 @@ jobs:
           # minutes after a publish).
           LATEST_BEFORE=$(curl -fsS -H 'Cache-Control: no-cache' "https://registry.npmjs.org/$NAME" \
             | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const d=JSON.parse(s);const has=!!(d.versions&&d.versions[process.argv[1]]);const verify=process.argv[2]==='true';const dry=process.argv[3]==='true';if(has&&dry){console.error('::warning::'+process.argv[1]+' is already published — fine for a dry run, not for a real one')}else if(has&&!verify){console.error('::error::'+process.argv[1]+' is already published — to verify it, run with verify_only');process.exit(1)}if(!has&&verify){console.error('::error::'+process.argv[1]+' is not published — nothing to verify');process.exit(1)}console.log(d['dist-tags'].latest)})" "$VERSION" "${{ inputs.verify_only }}" "${{ inputs.dry_run }}")
+          # >>> maintenance dist-tag (identical in the build and stage jobs; tools/publish-template.test.ts)
+          # A stable version below the current latest is a release on an older line (1.1.1 after
+          # 2.0.0, 2.0.1 after 2.1.0): it goes out as latest-<line>, never latest, or every new
+          # install would move backwards (practices #4833). Below latest in the same minor line
+          # is a downgrade, and is refused.
+          if [ "$DIST_TAG" = latest ] && [ -n "$LATEST_BEFORE" ] && [ "$LATEST_BEFORE" != undefined ]; then
+            DIST_TAG=$(node -e 'const [v,l]=process.argv.slice(1).map(s=>s.split("-")[0].split(".").map(Number));const c=v[0]-l[0]||v[1]-l[1]||v[2]-l[2];if(c>=0)console.log("latest");else if(v[0]!==l[0])console.log("latest-"+v[0]);else if(v[1]!==l[1])console.log("latest-"+v[0]+"."+v[1]);else{console.error("::error::"+process.argv[1]+" is below latest "+process.argv[2]+" in the same minor line: refusing to stage a downgrade");process.exit(1)}' "$VERSION" "$LATEST_BEFORE")
+          fi
+          # <<< maintenance dist-tag
           {
             echo "version=$VERSION"
             echo "name=$NAME"
@@ -237,6 +252,42 @@ jobs:
           DRY_RUN: ${{ inputs.dry_run }}
         run: bun .practices/tools/attest.ts --verify-shipped "${{ steps.pack.outputs.tarball }}"
 
+      # An attestation stands in for the lanes CI can't run; it doesn't overrule a CI run that
+      # failed on this very commit. tjs-lang 91877dc2 was red in CI (green locally only through
+      # a bunfig preload) while a local attestation could have covered it (practices #4636).
+      # Refuses on a failed push run; warns when CI is still running or never ran here.
+      - name: CI on this commit is not red
+        if: ${{ !inputs.verify_only }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          SHA=$(git rev-parse HEAD)
+          RUNS=$(gh api "repos/$REPO/actions/runs?head_sha=$SHA&event=push&per_page=100" --jq '
+            [.workflow_runs[] | select(.path != ".github/workflows/publish.yml")]
+            | group_by(.workflow_id) | map(sort_by(.created_at) | last) | .[]
+            | [.name, .status, (.conclusion // ""), .html_url] | @tsv')
+          if [ -z "$RUNS" ]; then
+            echo "::warning::no push-triggered CI run on $SHA: nothing here vouches for it but the attestation"
+            exit 0
+          fi
+          RED=0
+          while IFS=$'\t' read -r NAME STATUS CONCLUSION URL; do
+            if [ "$STATUS" != "completed" ]; then
+              echo "::warning::$NAME is still $STATUS on $SHA: $URL"
+            elif [ "$CONCLUSION" = "failure" ] || [ "$CONCLUSION" = "timed_out" ]; then
+              echo "::error::$NAME failed on $SHA: $URL"
+              RED=1
+            else
+              echo "$NAME: $CONCLUSION"
+            fi
+          done <<< "$RUNS"
+          if [ "$RED" = 1 ]; then
+            echo "::error::CI is red on the commit being published. Fix it and tag a new version; an attestation doesn't overrule it"
+            exit 1
+          fi
+
       # What an adopter's install exercises, against the exact bytes about to ship. Uses the
       # repo's own `test-consumer` if it has one (it must print the tarball path), else a
       # generic install + entry-point + typecheck.
@@ -280,13 +331,15 @@ jobs:
     if: ${{ !inputs.verify_only && !inputs.dry_run }}
     runs-on: ubuntu-latest
     # Includes up to an hour waiting for the human approval.
-    timeout-minutes: 75
+    # Stage, wait for npm's validation, say "ready". The wait for the human approval is in the
+    # verify job, which holds no credential, so this job's token lives minutes, not hours.
+    timeout-minutes: 30
+    # id-token and nothing else: no checkout, and download-artifact reads this run's artifact
+    # through the Actions runtime, not the contents API. Every other permission is none.
     permissions:
-      contents: read
       id-token: write # mints the OIDC token npm trusted publishing exchanges for publish rights
     outputs:
-      approved: ${{ steps.wait.outputs.approved }}
-      verification: ${{ steps.wait.outputs.verification }}
+      stage_id: ${{ steps.ready.outputs.stage_id }}
       integrity: ${{ steps.derive.outputs.integrity }}
       name: ${{ steps.derive.outputs.name }}
       version: ${{ steps.derive.outputs.version }}
@@ -296,6 +349,7 @@ jobs:
       # The hash the build job's Pack step recorded. A later build step can't rewrite a step's
       # outputs, so this is the packed bytes' identity even if something after Pack tampered.
       PACKED_INTEGRITY: ${{ needs.build.outputs.integrity }}
+      BUILD_DIST_TAG: ${{ needs.build.outputs.dist_tag }}
     steps:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -364,6 +418,22 @@ jobs:
               ;;
             *) DIST_TAG=latest ;;
           esac
+          # latest as the registry has it now. No -f: a package never published has no latest.
+          LATEST_BEFORE=$(curl -sS -H 'Cache-Control: no-cache' "https://registry.npmjs.org/$NAME" \
+            | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{try{console.log((JSON.parse(s)['dist-tags']||{}).latest||'')}catch{console.log('')}})")
+          # >>> maintenance dist-tag (identical in the build and stage jobs; tools/publish-template.test.ts)
+          # A stable version below the current latest is a release on an older line (1.1.1 after
+          # 2.0.0, 2.0.1 after 2.1.0): it goes out as latest-<line>, never latest, or every new
+          # install would move backwards (practices #4833). Below latest in the same minor line
+          # is a downgrade, and is refused.
+          if [ "$DIST_TAG" = latest ] && [ -n "$LATEST_BEFORE" ] && [ "$LATEST_BEFORE" != undefined ]; then
+            DIST_TAG=$(node -e 'const [v,l]=process.argv.slice(1).map(s=>s.split("-")[0].split(".").map(Number));const c=v[0]-l[0]||v[1]-l[1]||v[2]-l[2];if(c>=0)console.log("latest");else if(v[0]!==l[0])console.log("latest-"+v[0]);else if(v[1]!==l[1])console.log("latest-"+v[0]+"."+v[1]);else{console.error("::error::"+process.argv[1]+" is below latest "+process.argv[2]+" in the same minor line: refusing to stage a downgrade");process.exit(1)}' "$VERSION" "$LATEST_BEFORE")
+          fi
+          # <<< maintenance dist-tag
+          if [ "$DIST_TAG" != "$BUILD_DIST_TAG" ]; then
+            echo "::error::the dist-tag is now '$DIST_TAG', but the build derived '$BUILD_DIST_TAG' (latest moved since the build?) — refusing to stage"
+            exit 1
+          fi
           {
             echo "tarball=$TARBALL"
             echo "name=$NAME"
@@ -393,55 +463,81 @@ jobs:
             cat "$RUNNER_TEMP/stage.txt"
             echo '```'
             echo
-            echo "This run waits up to 60 minutes for the approval, then verifies."
+            echo "npm validates it first; the next step says when the Approve button works. Approve any"
+            echo "time in the next ~5½ hours and this run verifies it on its own."
           } >> "$GITHUB_STEP_SUMMARY"
 
-      # A timeout is NOT a failure: the version is staged and simply not approved yet (approval
-      # often comes later, from a phone). It ends green with a warning and a summary saying
-      # "run verify_only after approving"; the verification steps then skip. A red run here
-      # emailed the maintainer a CI failure for something that had gone exactly right.
-      #
-      # But green must not read as VERIFIED (practices #2495): the timeout annotation is titled
-      # "Verification owed" and the job output `verification` says owed, so the outcome is
-      # distinguishable from a run that checked the published bytes. And an hour in which the
-      # registry never answered is an outage, not "not approved yet": that is red.
-      - name: Wait for approval
-        id: wait
+      # Ask only when npm can take the approval (owner, 2026-12-23: a request that arrived while npm
+      # was still validating got forgotten). npm validates a staged package before its Approve
+      # button works. This polls the staged entry until validation is done, and only then does
+      # this step pass: that is the moment a watching agent files the owner's card
+      # (tools/publish-watch.ts). npm's entry is printed to the summary, because its field names
+      # weren't documented when this was written; the check reads them defensively and, when it
+      # can't tell, says so and announces ready rather than holding the release.
+      - name: Ready for approval
+        id: ready
         env:
           NAME: ${{ steps.derive.outputs.name }}
           VERSION: ${{ steps.derive.outputs.version }}
         run: |
           set -euo pipefail
-          REACHED=0
-          for i in $(seq 1 120); do
-            if curl -fsS -H 'Cache-Control: no-cache' -o "$RUNNER_TEMP/packument.json" "https://registry.npmjs.org/$NAME"; then
-              REACHED=$((REACHED + 1))
-              if node -e "process.exit(JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')).versions?.[process.argv[2]]?0:1)" "$RUNNER_TEMP/packument.json" "$VERSION"; then
-                echo "listed by the registry after ~$((i * 30))s"
-                echo "approved=true" >> "$GITHUB_OUTPUT"
-                exit 0
-              fi
+          STATE=unknown
+          ID=
+          for i in $(seq 1 40); do
+            if npm stage list "$NAME" --json > "$RUNNER_TEMP/staged.json" 2> "$RUNNER_TEMP/staged.err"; then
+              read -r STATE ID < <(node -e '
+                const fs = require("fs"); const [f, v] = process.argv.slice(1)
+                let d; try { d = JSON.parse(fs.readFileSync(f, "utf8")) } catch { console.log("unknown -"); process.exit(0) }
+                const list = Array.isArray(d) ? d : d.objects || d.items || d.stages || d.packages || Object.values(d)
+                const e = (Array.isArray(list) ? list : []).find((x) => x && typeof x === "object" &&
+                  (x.version === v || x.packageVersion === v || String(x.spec || x.package || x.name || "").endsWith("@" + v)))
+                if (!e) { console.log("notfound -"); process.exit(0) }
+                fs.writeFileSync(f + ".entry", JSON.stringify(e, null, 2))
+                const s = String(e.status || e.state || e.validationStatus || (e.validation && (e.validation.status || e.validation.state)) || "").toLowerCase()
+                const id = String(e.id || e.stageId || e.stage_id || "-")
+                const state = /fail|reject|invalid|error/.test(s) ? "failed"
+                  : /approv|ready|validated|passed/.test(s) ? "ready"
+                  : /valid|process|queue|scan|pending/.test(s) ? "validating"
+                  : s ? "ready" : "unknown"
+                console.log(state + " " + id)
+              ' "$RUNNER_TEMP/staged.json" "$VERSION")
+            else
+              STATE=unreadable
+              break
             fi
+            case "$STATE" in ready|failed) break ;; esac
             sleep 30
           done
-          if [ "$REACHED" -eq 0 ]; then
-            echo "::error::the registry did not answer once in 60 minutes, so this run cannot say whether $NAME@$VERSION was approved. Check npmjs.com, then run verify_only for this tag."
-            exit 1
-          fi
-          echo "approved=false" >> "$GITHUB_OUTPUT"
-          echo "verification=owed" >> "$GITHUB_OUTPUT"
-          echo "::warning title=Verification owed::$NAME@$VERSION is staged but was not approved within 60 minutes, so NOTHING has been verified. Approve it, then run this workflow again for the same tag with verify_only ticked (a re-run would start over and stop at 'already published')."
+          echo "stage_id=${ID:-}" >> "$GITHUB_OUTPUT"
           {
-            echo "## ⏸ $NAME@$VERSION is staged, awaiting approval — verification owed"
+            if [ -f "$RUNNER_TEMP/staged.json.entry" ]; then
+              echo "<details><summary>npm's staged entry (last read)</summary>"
+              echo
+              echo '```json'
+              head -c 4000 "$RUNNER_TEMP/staged.json.entry"
+              echo
+              echo '```'
+              echo "</details>"
+              echo
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          case "$STATE" in
+            failed)
+              echo "::error::npm's validation refused $NAME@$VERSION (see npm's entry in the summary): nothing to approve"
+              exit 1
+              ;;
+            ready) echo "npm's validation passed: $NAME@$VERSION can be approved now" ;;
+            unreadable)
+              echo "::notice::npm stage list isn't available to this job's credential ($(head -c 200 "$RUNNER_TEMP/staged.err" | tr '\n' ' ')); announcing ready at staging, so npm may still be validating for a few minutes"
+              ;;
+            *)
+              echo "::notice::couldn't confirm npm's validation finished (last state: $STATE); announcing ready"
+              ;;
+          esac
+          {
+            echo "## ✅ Ready: approve $NAME@$VERSION"
             echo
-            echo "Nothing is published yet and nothing has been verified. After approving on npmjs.com, run:"
-            echo
-            echo '```'
-            # $TAG (job env), never the inputs.tag EXPRESSION inline: an expression is pasted
-            # into the script before bash runs it (comments included), so a crafted tag would
-            # be code, not text.
-            echo "gh workflow run publish.yml -f tag=$TAG -f verify_only=true"
-            echo '```'
+            echo "npmjs.com → **$NAME** → **Staged Packages** → Approve (2FA). This run verifies it as soon as it's approved."
           } >> "$GITHUB_STEP_SUMMARY"
 
   # Read-only again: checking the registry, and the smoke test (which runs practices code and
@@ -449,9 +545,11 @@ jobs:
   # job saw, or on its own for verify_only.
   verify:
     needs: [build, stage]
-    if: ${{ always() && !inputs.dry_run && needs.build.result == 'success' && (inputs.verify_only || needs.stage.outputs.approved == 'true') }}
+    if: ${{ always() && !inputs.dry_run && needs.build.result == 'success' && (inputs.verify_only || needs.stage.result == 'success') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # Up to ~5½ hours waiting for the approval (public repos pay nothing for the minutes), then
+    # the checks. GitHub stops any job at 6 hours.
+    timeout-minutes: 360
     env:
       # From the stage job, which derived them from the bytes it staged; the build job (which
       # ran repo code) stands in only for verify_only, where nothing was staged in this run.
@@ -464,7 +562,44 @@ jobs:
       # deterministic, so it reproduces the published shasum).
       INTEGRITY: ${{ needs.stage.outputs.integrity || needs.build.outputs.integrity }}
       VERIFY_ONLY: ${{ inputs.verify_only }}
+      TAG: ${{ inputs.tag }}
     steps:
+      # The wait for the human approval, here rather than in the stage job: this job holds no
+      # credential, so it can wait for hours. Approve any time in the window and the run verifies
+      # itself; nobody has to come back for it. Not approved in time ends RED (practices #4763): a
+      # green run means published and verified, never "still waiting". An hour in which the
+      # registry never answered is an outage, reported as such.
+      - name: Wait for approval
+        if: ${{ inputs.verify_only != true }}
+        run: |
+          set -euo pipefail
+          REACHED=0
+          for i in $(seq 1 330); do
+            if curl -fsS -H 'Cache-Control: no-cache' -o "$RUNNER_TEMP/packument.json" "https://registry.npmjs.org/$NAME"; then
+              REACHED=$((REACHED + 1))
+              if node -e "process.exit(JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')).versions?.[process.argv[2]]?0:1)" "$RUNNER_TEMP/packument.json" "$VERSION"; then
+                echo "approved and listed by the registry after ~${i} min"
+                exit 0
+              fi
+            fi
+            sleep 60
+          done
+          if [ "$REACHED" -eq 0 ]; then
+            echo "::error::the registry never answered, so this run cannot say whether $NAME@$VERSION was approved. Check npmjs.com, then run verify_only for this tag."
+            exit 1
+          fi
+          echo "::error title=Not approved in time::$NAME@$VERSION is staged but was not approved within ~5½ hours. Nothing is published or verified. Approve it, then run this workflow for the same tag with verify_only ticked."
+          {
+            echo "## ⏸ $NAME@$VERSION is staged, not approved: nothing published"
+            echo
+            echo "After approving on npmjs.com, run:"
+            echo
+            echo '```'
+            echo "gh workflow run publish.yml -f tag=$TAG -f verify_only=true"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit 1
+
       # The repo too: the smoke test reads its package.json and runs its own `test-consumer`
       # script when it has one. Safe here: this job holds no credential.
       - name: Check out the tag
@@ -529,7 +664,7 @@ jobs:
               if (tags.latest === version) fail(`a ${distTag} publish is \`latest\``)
               else if (process.env.VERIFY_ONLY !== "true" && tags.latest !== latestBefore)
                 fail(`a ${distTag} publish MOVED latest: ${latestBefore} → ${tags.latest}`)
-              else console.log(`✅ latest is not the prerelease (${tags.latest})`)
+              else console.log(`✅ latest is unchanged (${tags.latest})`)
             }
           ' "$RUNNER_TEMP/packument.json"
 

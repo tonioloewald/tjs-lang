@@ -316,8 +316,12 @@ const report = (label: string, st: Stage, total: number) => {
  * (`src/atoms/batteries.ts`, `src/atoms/index.ts`, `src/vm/atoms/index.ts`) and added two
  * (`src/batteries/guest-admission.ts`, `src/vm/battery-atom-files.probe.ts`). Every file of
  * the corpus (169) graduates, so the floor is the whole corpus again.
+ *
+ * Raised to 170 on 2026-12-25: `src/vm/pace-verdict.probe.ts` (#5931, merged with 0.14.8)
+ * joined the corpus, and every file of it (170) graduates. Raised by hand: one file is under
+ * the ratchet's slack.
  */
-const GRADUATION_FLOOR = 169
+const GRADUATION_FLOOR = 170
 
 /** Improve by this much and the test asks for the floor to be raised. */
 const RATCHET_SLACK = 2

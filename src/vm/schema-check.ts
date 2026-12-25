@@ -3,9 +3,10 @@
  *
  * The VM enforced its contracts with tosijs-schema's `validate` and `filter`. That library is
  * meant to stand ON the VM (`docs/vm-package.md`), so the VM cannot import it; and the VM
- * needs two things the library does not promise it. EVERY element is checked: the library
- * looks at a spread of a long list unless asked otherwise, which is how 0.14.5's contracts
- * went unenforced past 97 elements. And nothing here calls the host's regex engine or URL
+ * needs two things the library does not promise it. EVERY element is checked, with no option
+ * not to: the library can be told to look at a spread of a long list, and did so by default
+ * until its 1.16.0, which is how 0.14.5's contracts went unenforced past 97 elements. And
+ * nothing here calls the host's regex engine or URL
  * parser: the formats are plain scans over the string, each linear in it.
  *
  * It decides the dialect the VM admits (`admitGuestSchema`, and an atom's own schema), and for
@@ -182,6 +183,7 @@ const FORMATS: Record<string, (v: string) => boolean> = Object.assign(
         if (i === start) return false
       }
       const z = v.charCodeAt(i)
+      let offset = 0 // in minutes; `Z` is +00:00
       if (z === 90 || z === 122) i++
       else if (z === 43 || z === 45) {
         if (
@@ -190,6 +192,10 @@ const FORMATS: Record<string, (v: string) => boolean> = Object.assign(
           !digitsAt(v, i + 4, i + 6)
         )
           return false
+        const oh = +v.slice(i + 1, i + 3)
+        const om = +v.slice(i + 4, i + 6)
+        if (oh > 23 || om > 59) return false
+        offset = (oh * 60 + om) * (z === 45 ? -1 : 1)
         i += 6
       } else return false
       if (i !== v.length) return false
@@ -197,8 +203,12 @@ const FORMATS: Record<string, (v: string) => boolean> = Object.assign(
       const mm = +v.slice(14, 16)
       const ss = +v.slice(17, 19)
       if (hh > 23 || mm > 59) return false
-      // a leap second is legal only at 23:59
-      return ss <= 59 || (ss === 60 && hh === 23 && mm === 59)
+      // a leap second is legal only at 23:59 UTC, whatever the local time reads (a day is
+      // added so that the remainder is never negative)
+      return (
+        ss <= 59 ||
+        (ss === 60 && (hh * 60 + mm - offset + 1440) % 1440 === 1439)
+      )
     },
     // holds at least one pictographic character
     emoji: (v: string) => {
@@ -258,6 +268,35 @@ const readProp = (o: any, k: string): unknown => {
 }
 
 /**
+ * Does a node's own type, or a cap on size, already refuse this value? Asked before its
+ * unions, whose branches may read the whole of it. `null` and `undefined` are the walk's.
+ */
+function capRefusal(v: unknown, s: Record<string, any>): string | undefined {
+  if (v === null || v === undefined) return undefined
+  const types = (Array.isArray(s.type) ? s.type : [s.type]).filter(
+    (ty: unknown): ty is string => typeof ty === 'string'
+  )
+  if (types.length && !types.some((ty) => matchesType(v, ty)))
+    return `Expected ${
+      types.filter((ty) => ty !== 'null').join(' | ') || 'null'
+    }`
+  // a bound that is not a number is the walk's to refuse, as an invalid schema
+  const over = (n: number, cap: ReturnType<typeof numberAt>): boolean =>
+    typeof cap === 'number' && n > cap
+  if (typeof v === 'string')
+    return over(v.length, numberAt(s, 'maxLength')) ? 'Len > max' : undefined
+  if (Array.isArray(v))
+    return over(v.length, numberAt(s, 'maxItems'))
+      ? 'Array too long'
+      : undefined
+  if (typeof v === 'object' && s.maxProperties !== undefined)
+    return over(ownKeys(v as object).length, numberAt(s, 'maxProperties'))
+      ? 'Too many props'
+      : undefined
+  return undefined
+}
+
+/**
  * Does `value` satisfy `schema`? Checks all of it. `onError` is told the FIRST failure.
  * Never throws for a schema that was admitted.
  */
@@ -277,6 +316,21 @@ export function checkSchema(
     if (s === false) return err('Schema forbids value')
     // not a schema at all: nothing can be shown to satisfy it
     if (!isObject(s)) return err('Invalid schema')
+
+    // What the node pins, before anything else: null passes an enum only if the enum lists it.
+    // undefined is left to the type, unless there is none to decide it.
+    if (s.const !== undefined && v !== s.const) return err('Const mismatch')
+    if (
+      Array.isArray(s.enum) &&
+      (v !== undefined || s.type === undefined) &&
+      !s.enum.includes(v)
+    )
+      return err('Enum mismatch')
+
+    if (Array.isArray(s.anyOf) || Array.isArray(s.oneOf)) {
+      const refusal = capRefusal(v, s)
+      if (refusal) return err(refusal)
+    }
 
     if (Array.isArray(s.anyOf)) {
       let matched = false
@@ -299,12 +353,6 @@ export function checkSchema(
       if (matches !== 1)
         return err(`oneOf: matched ${matches} branches, need exactly 1`)
     }
-
-    if (s.const !== undefined && v !== s.const) return err('Const mismatch')
-
-    // before the null case: null passes an enum only if the enum lists it
-    if (Array.isArray(s.enum) && v !== undefined && !s.enum.includes(v))
-      return err('Enum mismatch')
 
     if (v === null) {
       const expectsNull = s.type === 'null' && !s['x-tjs-undefined']

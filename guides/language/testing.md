@@ -79,7 +79,7 @@ function add(a: 2, b: 3): 0 {
 
 ```text
 Transpile-time test failures:
-  Function signature example is inconsistent:
+  Function signature example is inconsistent (line 1):
     Expected 0 at 'add', got 5
 ```
 
@@ -600,14 +600,14 @@ test 'slugify ignores surrounding spaces' {
 
 `tjs check file.tjs` runs every signature test and `test` block and exits with status 1 if
 any fails. For a passing file it prints ✓ and the file's function signatures; for a failing
-one it prints the failures in detail:
+one it prints each failure with its line and its code, and an example that could not run as
+a warning:
 
 ```text
 $ tjs check slug.tjs
+⚠ slug.tjs: line 5: The signature example of pageWidth could not run: document is not defined (signature-example-inconclusive)
 ✗ slug.tjs
-  Transpile-time test failures:
-  Test 'slugify ignores surrounding spaces' (line 9) failed:
-    Expected "hi-there" but got "-hi-there-"
+  line 9: Test 'slugify ignores surrounding spaces' failed: Expected "hi-there" but got "-hi-there-" (test-failed)
 ```
 
 This is the command for CI and before a commit.
@@ -622,10 +622,11 @@ $ tjs test slug.tjs
   ? Signature: pageWidth signature example:5 — inconclusive: document is not defined
   ✗ 'slugify ignores surrounding spaces':9 — Expected "hi-there" but got "-hi-there-"
 
-slug.tjs: 1 passed, 1 failed, 1 inconclusive
+/…/slug.tjs: 1 passed, 1 failed, 1 inconclusive
 ```
 
-The number after each name is its line. The `?` line is a signature example that could not
+The number after each name is its line, and the last line names the file by its full path.
+The `?` line is a signature example that could not
 run, which `tjs check` reports as a warning.
 
 A `test` block that could not run is a **failure** here, shown as

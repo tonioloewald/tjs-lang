@@ -40,6 +40,7 @@ import {
   REGEX_STEPS_PER_CALL,
 } from './regex'
 import * as sm from './regex-string-methods'
+import { PACE_TAG, withinPace } from '../vm/pace-verdict.probe'
 
 const ROOT = join(import.meta.dir, '..', '..')
 /** Nanoseconds a unit of predicate fuel is held to: a hundred steps of 2 ns. */
@@ -142,12 +143,16 @@ function judge(name: string, r: any) {
     console.log(`  ${nsPerFuel.toFixed(0).padStart(4)} ns/fuel  ${name}`)
   // the row measured something: four times the text is about four times the fuel
   expect(r.r2.fuel / r.r1.fuel).toBeGreaterThan(3)
-  expect({ name, nsPerFuel, ok: nsPerFuel < CEILING_NS }).toMatchObject({
+  expect({
+    name,
+    nsPerFuel,
+    ok: withinPace(nsPerFuel, CEILING_NS),
+  }).toMatchObject({
     ok: true,
   })
 }
 
-describe("a predicate's regex is paid for at the pace of its fuel (Bun)", () => {
+describe(`a predicate's regex is paid for at the pace of its fuel (Bun)${PACE_TAG}`, () => {
   let results: Record<string, any> = {}
   beforeAll(() => {
     results = new Function(`return ${MEASURE}`)()(compilePredicate, CASES)
@@ -159,7 +164,7 @@ describe("a predicate's regex is paid for at the pace of its fuel (Bun)", () => 
     it(name, () => judge(name, results[name]))
 })
 
-describe("a predicate's regex is paid for at the pace of its fuel (Node, against dist/)", () => {
+describe(`a predicate's regex is paid for at the pace of its fuel (Node, against dist/)${PACE_TAG}`, () => {
   const lang = join(ROOT, 'dist', 'tjs-lang.js')
   let results: Record<string, any> = {}
   let failure = ''
