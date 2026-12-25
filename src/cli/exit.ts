@@ -7,12 +7,14 @@
  * exited: a green `tjs check src` in CI hung until the job timed out. Those commands now end by
  * calling this, and `run` (whose program may be a server meant to keep running) does not.
  *
- * `process.exit` does not wait for a stream that is still writing. Under Bun a write to a pipe
- * blocks, so there is nothing pending and this exits at once, synchronously (no turn of the event
- * loop in which a timer the user's code left behind could write after the last record). Where a
- * stream does buffer (Node, a future Bun), it waits until everything written so far is flushed,
- * so a large `--json` run read by a slow consumer is not cut off. A stream whose reader went
- * away (`| head -1`) does not hold the exit.
+ * `process.exit` does not wait for a stream that is still writing. What must arrive whole (the
+ * records of `--json`, an artifact printed to stdout) is written synchronously before this is
+ * called (`writeAll`), and Bun's `console.log` is synchronous too, so there is nothing pending
+ * and this exits at once (no turn of the event loop in which a timer the user's code left behind
+ * could write after the last record). Where a stream says it has something queued, it waits for
+ * that. It cannot be the only guard: Bun on Linux queues a `process.stdout.write` without the
+ * stream saying so (board #5945). A stream whose reader went away (`| head -1`) does not hold
+ * the exit.
  */
 
 /** The part of a stream the exit looks at. */

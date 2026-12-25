@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **`tjs check --json` could lose records on Linux, and still exit 0** (#5945). When whatever read
+  its output was slow, some of it was still queued when the command exited: in 17 of 500 runs on a
+  Linux machine, up to half the records, the summary among them. The same went for `tjs emit`,
+  `types` and `convert` printing to stdout. macOS was not affected. If a CI step reads `--json`, a
+  missing `summary` record is the sign that it happened.
+
 ## [0.14.8] — 2026-12-25
 
 > **A security release for schemas with a `$predicate` inside a `oneOf`.** If you have one, upgrade
