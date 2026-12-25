@@ -297,8 +297,12 @@ const report = (label: string, st: Stage, total: number) => {
  *
  * Raised to 162 on 2026-12-08: `src/cli/local-server.ts`, `src/number-vector.ts` and
  * `src/vm/guest-key-map.ts` joined the corpus in 0.14.5, and every file of it (162) graduates.
+ *
+ * Raised to 164 on 2026-12-25: `src/lang/predicate-strings.ts` (0.14.7) and
+ * `src/vm/pace-verdict.probe.ts` (#5931) joined the corpus, and every file of it (164)
+ * graduates. Promoted because the ratchet asked.
  */
-const GRADUATION_FLOOR = 162
+const GRADUATION_FLOOR = 164
 
 /** Improve by this much and the test asks for the floor to be raised. */
 const RATCHET_SLACK = 2

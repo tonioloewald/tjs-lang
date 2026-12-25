@@ -30,6 +30,7 @@ import {
   REGEX_STEPS_PER_CALL,
 } from './regex'
 import * as sm from './string-methods'
+import { PACE_TAG, withinPace } from './pace-verdict.probe'
 
 const ROOT = join(import.meta.dir, '..', '..')
 const CEILING_US = 100
@@ -75,12 +76,16 @@ function judge(name: string, r1: any, r2: any) {
   // REGEX_PACE_STATS=1 prints every row's figure, passing or not
   if (process.env.REGEX_PACE_STATS)
     console.log(`  ${usPerFuel.toFixed(0).padStart(4)} us/fuel  ${name}`)
-  expect({ name, usPerFuel, ok: usPerFuel < CEILING_US }).toMatchObject({
+  expect({
+    name,
+    usPerFuel,
+    ok: withinPace(usPerFuel, CEILING_US),
+  }).toMatchObject({
     ok: true,
   })
 }
 
-describe('a regex is paid for at the pace of fuel (Bun)', () => {
+describe(`a regex is paid for at the pace of fuel (Bun)${PACE_TAG}`, () => {
   for (const [name, [step, r0]] of Object.entries(CASES))
     it(
       name,
@@ -112,7 +117,7 @@ describe('a regex is paid for at the pace of fuel (Bun)', () => {
     )
 })
 
-describe('a regex is paid for at the pace of fuel (Node, against dist/)', () => {
+describe(`a regex is paid for at the pace of fuel (Node, against dist/)${PACE_TAG}`, () => {
   const dist = join(ROOT, 'dist', 'tjs-vm-ast.js')
   const lang = join(ROOT, 'dist', 'tjs-lang.js')
   let results: Record<string, any> = {}
