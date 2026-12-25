@@ -13,7 +13,7 @@
     "allowSyntheticDefaultImports": true,
     "forceConsistentCasingInFileNames": true,
     "allowJs": true,
-    "types": ["bun-types", "@types/jsdom"]
+    "types": ["bun-types"]
   },
   // `editors/**` used to be excluded wholesale, so the editor sources — including
   // the CodeMirror integration and the scope extractor we now publish — were
