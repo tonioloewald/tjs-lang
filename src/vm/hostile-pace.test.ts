@@ -3067,8 +3067,8 @@ describe('every call a guest can make keeps pace with its fuel on hostile conten
         file,
         JSON.stringify({ formats: FORMATS, table: input, opts: OPTS })
       )
-      let out = ''
-      let err = ''
+      let out: string
+      let err: string
       // removed whatever happens to the run (#5548): a failed one used to leave it behind
       try {
         const script = `
