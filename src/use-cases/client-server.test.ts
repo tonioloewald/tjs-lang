@@ -11,6 +11,9 @@ describe('Use Case: Client-Server', () => {
   beforeAll(() => {
     server = Bun.serve({
       port: 0,
+      // one address, so that the port is ours there: a server on every address can share its
+      // number with a program listening on this one alone, and that program gets the call
+      hostname: '127.0.0.1',
       async fetch(req) {
         // console.log(`[Server] ${req.method} ${req.url}`)
         if (req.method === 'POST') {

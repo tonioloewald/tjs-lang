@@ -21,6 +21,9 @@ import { auditModels } from './audit'
 function substitutingServer(loaded: string, ids: string[]) {
   return Bun.serve({
     port: 0,
+    // one address, so that the port is ours there: a server on every address can share its
+    // number with a program listening on this one alone, and that program gets the call
+    hostname: '127.0.0.1',
     fetch: async (req) => {
       const path = new URL(req.url).pathname
       if (path.endsWith('/models')) {
@@ -57,7 +60,7 @@ beforeAll(() => {
   priorCacheDir = process.env.TJS_CACHE_DIR
   process.env.TJS_CACHE_DIR = '/tmp/tjs-audit-classification-test'
   server = substitutingServer(CHAT, [CHAT, EMBED])
-  baseUrl = `http://localhost:${server.port}/v1`
+  baseUrl = `http://127.0.0.1:${server.port}/v1`
 })
 
 afterAll(() => {
