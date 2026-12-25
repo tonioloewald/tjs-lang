@@ -265,10 +265,10 @@ inconclusive results and how to test code that depends on imports, and
 
 A `wasm function` declared at module scope can be imported by another file and composed into
 that file's WebAssembly module, so the two compile to one module and call each other
-directly. This is the one place where compiling a file loads another file's code, and today
-it happens only when the caller of `tjs()` passes a `ModuleLoader` option. `tjs run`,
-`tjs emit` and the Bun plugins do not pass one yet. [Inline WebAssembly](/inline-wasm/)
-covers it.
+directly. This is the one place where compiling a file loads another file's code, and it
+happens only when the transpiler is given a `ModuleLoader`. The `tjs` commands and both Bun
+plugins pass one for any file that mentions `wasm`; a direct call to `tjs()` composes only
+if you pass one. [Inline WebAssembly](/inline-wasm/) covers it.
 
 ## Running a graph of modules
 
