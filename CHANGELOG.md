@@ -293,6 +293,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`tjs check --json` could lose records on Linux, and still exit 0** (#5945). When whatever read
+  its output was slow, some of it was still queued when the command exited: in 17 of 500 runs on a
+  Linux machine, up to half the records, the summary among them. The same went for `tjs emit`,
+  `types` and `convert` printing to stdout. macOS was not affected. If a CI step reads `--json`, a
+  missing `summary` record is the sign that it happened.
 - **Overloads declared inside a function work.** Two declarations of one name inside a
   function's body compiled to a dispatcher at the END OF THE FILE, naming variants that are
   not in scope there, so the first call threw `ReferenceError: inner$2 is not defined`. The
@@ -305,6 +310,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   was built without. It was checked as the core atom and accepted, and the run ended at
   `Unknown Atom`. A host's own atoms passed alone (`{ atoms: { myAtom } }`) say nothing about
   the core, as before.
+
 
 ## [0.14.8] — 2026-12-25
 
