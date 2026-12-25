@@ -3067,7 +3067,11 @@ describe('every call a guest can make keeps pace with its fuel on hostile conten
         file,
         JSON.stringify({ formats: FORMATS, table: input, opts: OPTS })
       )
-      const script = `
+      let out = ''
+      let err = ''
+      // removed whatever happens to the run (#5548): a failed one used to leave it behind
+      try {
+        const script = `
         const { readFileSync } = await import('node:fs')
         const { transpile } = await import(${JSON.stringify(LANG)})
         const vm = await import(${JSON.stringify(DIST)})
@@ -3092,19 +3096,21 @@ describe('every call a guest can make keeps pace with its fuel on hostile conten
         )
         process.stdout.write(JSON.stringify(out) + '\\n')
       `
-      const proc = Bun.spawn(['node', '--input-type=module', '-e', script], {
-        cwd: ROOT,
-        stdout: 'pipe',
-        stderr: 'pipe',
-        timeout: OPTS.budgetMs + 60_000,
-        killSignal: 'SIGKILL',
-      })
-      const [out, err] = await Promise.all([
-        new Response(proc.stdout).text(),
-        new Response(proc.stderr).text(),
-      ])
-      await proc.exited
-      rmSync(file, { force: true })
+        const proc = Bun.spawn(['node', '--input-type=module', '-e', script], {
+          cwd: ROOT,
+          stdout: 'pipe',
+          stderr: 'pipe',
+          timeout: OPTS.budgetMs + 60_000,
+          killSignal: 'SIGKILL',
+        })
+        ;[out, err] = await Promise.all([
+          new Response(proc.stdout).text(),
+          new Response(proc.stderr).text(),
+        ])
+        await proc.exited
+      } finally {
+        rmSync(file, { force: true })
+      }
       const line = out.trim().split('\n').pop() ?? ''
       if (line.startsWith('{')) return JSON.parse(line) as SweepResult
       nodeFailure = err.slice(0, 1500) || 'node printed nothing'
