@@ -708,13 +708,29 @@ describe('every built-in a predicate may call is classified', () => {
             const p = compilePredicateEntry(source)
             const [small, big] = [make(PROBE_N), make(4 * PROBE_N)]
             p(make(64))
-            const t1 = bestOf(() => p(small))
-            const t4 = bestOf(() => p(big))
+            let t1 = bestOf(() => p(small))
+            let t4 = bestOf(() => p(big))
+            const linear = () => t4 < LINEAR_MS && t4 < 8 * t1 + 5
+            // A reading the machine made slow is not what the call costs (`split('')` of
+            // 400,000 characters failed this once on GitHub's runner, under the dogfood
+            // lane's load, and passed in every other run). So a reading that is not linear is
+            // taken twice more, the best of all of them counting; a call that is not linear
+            // stays so however often it is timed.
+            for (let again = 0; again < 2 && !linear(); again++) {
+              t1 = Math.min(
+                t1,
+                bestOf(() => p(small))
+              )
+              t4 = Math.min(
+                t4,
+                bestOf(() => p(big))
+              )
+            }
             expect({
               name,
               t1: +t1.toFixed(2),
               t4: +t4.toFixed(2),
-              linear: t4 < LINEAR_MS && t4 < 8 * t1 + 5,
+              linear: linear(),
             }).toMatchObject({ linear: true })
           })
         )
