@@ -120,8 +120,11 @@ describe('Cost Overrides', () => {
     )
 
     expect(result.error).toBeUndefined()
-    // seq (0.1) + httpFetch (0.1) + return (0.1) = 0.3
-    expect(result.fuelUsed).toBeCloseTo(0.3, 1)
+    // seq (0.1) + httpFetch (0.1) + return (0.1) = 0.3, and a little for what crosses each
+    // way: the bytes and the structure of the request and the answer. By default the one
+    // httpFetch costs 5.
+    expect(result.fuelUsed).toBeGreaterThanOrEqual(0.3)
+    expect(result.fuelUsed).toBeLessThan(0.5)
   })
 
   it('should only override specified atoms', async () => {

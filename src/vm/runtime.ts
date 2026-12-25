@@ -878,10 +878,14 @@ export type MembraneResult =
        * inbound door on top of the bytes.
        */
       slowChars?: number
+      /** What the walk's STRUCTURE costs, in bytes of the allocation rate (`WalkMeter.work`). */
+      work?: number
     }
   | {
       ok: false
       reason: string
+      /** The structure read before it refused, like `walked`, and REQUIRED for the same reason. */
+      work: number
       /**
        * Bytes the walk read before it refused: REQUIRED, so a refusal path that does not report its
        * work does not compile. The outbound membrane bills exactly this (cumulative review 7).
@@ -911,19 +915,42 @@ export function membraneValueFrom(
   subject: string,
   value: unknown,
   maxBytes: number,
-  admit?: (bytes: number) => void,
+  admit?: (bytes: number, work: number) => void,
   maxDepth = DEFAULT_MAX_DEPTH,
-  unshare = false
+  unshare = false,
+  payable = Infinity
 ): MembraneResult {
-  const r = membraneValue(value, maxBytes, admit, maxDepth, unshare)
+  const r = membraneValue(value, maxBytes, admit, maxDepth, unshare, payable)
   return r.ok
     ? r
     : {
         ok: false,
         reason: r.reason.replace(/capability return/g, subject),
         walked: r.walked,
+        work: r.work,
         kind: r.kind,
       }
+}
+
+/**
+ * What one crossing has done, against what it may do. Two limits: `maxBytes` is the door's, on
+ * the bytes copied; `payable` is what the fuel can pay, for those bytes AND the structure walked.
+ * Both are in bytes of the allocation rate, so one comparison covers a bill made of two prices,
+ * and the walk stops where the fuel can pay for no more.
+ */
+class WalkMeter {
+  /** Structure walked so far, in bytes of the allocation rate. */
+  work = 0
+  constructor(readonly maxBytes: number, readonly payable: number) {}
+  slot(): void {
+    this.work += WALK_SLOT_FUEL / FUEL_PER_ALLOCATED_BYTE
+  }
+  container(): void {
+    this.work += WALK_CONTAINER_FUEL / FUEL_PER_ALLOCATED_BYTE
+  }
+  over(bytes: number): boolean {
+    return bytes > this.maxBytes || bytes + this.work > this.payable
+  }
 }
 
 export function membraneValue(
@@ -933,23 +960,26 @@ export function membraneValue(
    * Called with the size of the copy once it is built, so a caller can charge for it (the outbound
    * membrane passes `allocate`). The copy is built INSIDE `maxBytes`, which the outbound caller
    * derives from the fuel the run can pay, so what it allocates is bounded by what it can pay.
-   * It may throw, and the copy is then garbage.
+   * It may throw, and the copy is then garbage. `work` is the structure walked, owed as well.
    */
-  admit?: (bytes: number) => void,
+  admit?: (bytes: number, work: number) => void,
   /** At most this many nested containers (the `maxDepth` run option). */
   maxDepth = DEFAULT_MAX_DEPTH,
   /** Copy each string so it shares no storage with a longer host string (`unshareString`): set for
    * values coming IN, which guest state will hold (re-review 10, M1). */
-  unshare = false
+  unshare = false,
+  /** What the run's fuel can pay for the bytes and the structure together, in bytes. */
+  payable = Infinity
 ): MembraneResult {
+  const meter = new WalkMeter(maxBytes, payable)
   // Fast path: primitives are pure data with no reachable reference.
   if (value === null || value === undefined) return { ok: true, value }
   const t = typeof value
   if (t === 'boolean' || t === 'number') return { ok: true, value }
   if (t === 'string') {
     // the same refusal and bill as the same string nested in a value
-    if ((value as string).length * 2 > maxBytes)
-      return overBudget(maxBytes, (value as string).length * 2)
+    if (meter.over((value as string).length * 2))
+      return overBudget(meter, (value as string).length * 2)
     const copy = unshare ? unshareString(value as string) : value
     return {
       ok: true,
@@ -964,6 +994,7 @@ export function membraneValue(
       ok: false,
       kind: 'shape',
       walked: 0,
+      work: meter.work,
       reason: `a ${t} cannot cross the capability boundary into guest state`,
     }
   }
@@ -997,7 +1028,7 @@ export function membraneValue(
       const cost = inlineCost(v)
       if (cost >= 0) {
         bytes += cost
-        if (bytes > maxBytes) return overBudget(maxBytes, bytes)
+        if (meter.over(bytes)) return overBudget(meter, bytes)
         if (unshare && typeof v === 'string') {
           // the COPY is tested (see `unsharePieces`), and what it costs is counted
           const copy = unshareString(v)
@@ -1013,6 +1044,7 @@ export function membraneValue(
           ok: false,
           kind: 'shape',
           walked: bytes,
+          work: meter.work,
           reason: `capability return contains a ${vt}, which cannot cross into guest state`,
         }
       }
@@ -1023,6 +1055,7 @@ export function membraneValue(
           ok: false,
           kind: 'limit', // JSON nests: '['.repeat(10050) is 10KB of valid JSON
           walked: bytes,
+          work: meter.work,
           reason: 'the value exceeds the membrane depth limit',
         }
       }
@@ -1030,19 +1063,21 @@ export function membraneValue(
       // shares its target as the original did.
       if (copies.has(v)) {
         bytes += 8
-        if (bytes > maxBytes) return overBudget(maxBytes, bytes)
+        if (meter.over(bytes)) return overBudget(meter, bytes)
         if (constructorHazard(slot.key, copies.get(v)))
           return {
             ok: false,
             kind: 'limit',
             walked: bytes,
+            work: meter.work,
             reason: `capability return contains an object with ${CONSTRUCTOR_HAZARD}`,
           }
         put(slot, copies.get(v))
         continue
       }
       bytes += 16
-      if (bytes > maxBytes) return overBudget(maxBytes, bytes)
+      meter.container()
+      if (meter.over(bytes)) return overBudget(meter, bytes)
       // ONE admission step for every object, before any branch builds anything: the prototype is
       // read once, and only an EXACT array, an exact Date or a plain object is admitted. Each
       // branch used to apply its own rule, and the array branch applied none, so an Array subclass
@@ -1054,13 +1089,14 @@ export function membraneValue(
           ok: false,
           kind: 'shape',
           walked: bytes,
+          work: meter.work,
           reason: admitted.reason,
         }
       if (admitted.kind === 'array') {
         const own = readArrayData(
           v,
           bytes,
-          maxBytes,
+          meter,
           stack,
           depth,
           copies,
@@ -1073,6 +1109,7 @@ export function membraneValue(
             ok: false,
             kind: 'limit',
             walked: bytes,
+            work: meter.work,
             reason: `capability return contains an object with ${CONSTRUCTOR_HAZARD}`,
           }
         put(slot, own.copy)
@@ -1080,14 +1117,14 @@ export function membraneValue(
       }
       if (admitted.kind === 'date') {
         bytes += 32
-        if (bytes > maxBytes) return overBudget(maxBytes, bytes)
+        if (meter.over(bytes)) return overBudget(meter, bytes)
         const copy = new MembraneDate(admitted.time)
         copies.set(v, copy)
         put(slot, copy)
         continue
       }
       const proto = admitted.proto
-      const own = readOwnData(v, bytes, maxBytes)
+      const own = readOwnData(v, bytes, meter)
       if (!own.ok) return own
       // An own `__proto__` key is valid JSON (JSON.parse makes one), and a host that merges the
       // value naively (`Object.assign({}, v)`) has its target's prototype replaced. No guest object
@@ -1100,11 +1137,12 @@ export function membraneValue(
             ok: false,
             kind: 'limit',
             walked: bytes,
+            work: meter.work,
             reason: `capability return contains an object with ${hazard}`,
           }
       }
       bytes += own.bytes
-      if (bytes > maxBytes) return overBudget(maxBytes, bytes)
+      if (meter.over(bytes)) return overBudget(meter, bytes)
       // An object copy is built on its REAL prototype and written with `defineProperty` (an own
       // data property: no inherited setter runs, a read-only inherited property does not
       // refuse it). Building it on a null prototype and switching later left V8 copies in
@@ -1121,7 +1159,7 @@ export function membraneValue(
         const cost = inlineCost(child)
         if (cost >= 0) {
           bytes += cost
-          if (bytes > maxBytes) return overBudget(maxBytes, bytes)
+          if (meter.over(bytes)) return overBudget(meter, bytes)
           putSlot(copy, key, child)
         } else {
           putSlot(copy, key, undefined)
@@ -1135,6 +1173,7 @@ export function membraneValue(
           ok: false,
           kind: 'limit',
           walked: bytes,
+          work: meter.work,
           reason: `capability return contains an object with ${CONSTRUCTOR_HAZARD}`,
         }
       put(slot, copy)
@@ -1147,12 +1186,13 @@ export function membraneValue(
       ok: false,
       kind: 'shape',
       walked: bytes,
+      work: meter.work,
       reason: `capability return could not be read as data: ${reduceThrown(e)}`,
     }
   }
-  admit?.(bytes)
+  admit?.(bytes, meter.work)
   for (const [copy, proto] of prototypes) Object.setPrototypeOf(copy, proto)
-  return { ok: true, value: root.value, bytes, slowChars }
+  return { ok: true, value: root.value, bytes, slowChars, work: meter.work }
 }
 
 /**
@@ -1608,12 +1648,13 @@ const IS_ARRAY = Array.isArray
 const DEFINE_PROPERTY = Object.defineProperty
 
 function overBudget(
-  maxBytes: number,
+  meter: WalkMeter,
   walked: number
 ): {
   ok: false
   reason: string
   walked: number
+  work: number
   kind: 'limit'
 } {
   return {
@@ -1621,7 +1662,8 @@ function overBudget(
     kind: 'limit',
     // the bytes actually tallied when it stopped: one definition of `walked` on every path
     walked,
-    reason: `the value exceeds the ${maxBytes}-byte membrane budget`,
+    work: meter.work,
+    reason: `the value exceeds the ${meter.maxBytes}-byte membrane budget`,
   }
 }
 
@@ -1681,14 +1723,20 @@ export function constructorHazard(
 function readArrayData(
   v: unknown[],
   startBytes: number,
-  maxBytes: number,
+  meter: WalkMeter,
   stack: Slot[],
   depth: number,
   copies: WeakMap<object, unknown>,
   prototypes: Array<[object, object]>
 ):
   | { ok: true; bytes: number; copy: unknown[] }
-  | { ok: false; reason: string; walked: number; kind: 'limit' | 'shape' } {
+  | {
+      ok: false
+      reason: string
+      walked: number
+      work: number
+      kind: 'limit' | 'shape'
+    } {
   let bytes = startBytes
   /** Values queued for the walk. Each will cost at least 8: the early-bail lower bound. */
   let pushed = 0
@@ -1711,6 +1759,7 @@ function readArrayData(
       ok: false,
       kind: 'shape',
       walked: startBytes,
+      work: meter.work,
       reason:
         'capability return has an array whose length is not a valid array length',
     }
@@ -1720,7 +1769,10 @@ function readArrayData(
   copy.length = len
   prototypes.push([copy, ARRAY_PROTOTYPE])
   copies.set(v, copy)
-  const probeCap = Math.max(1024, Math.floor((maxBytes - startBytes) / 8) * 4)
+  const probeCap = Math.max(
+    1024,
+    Math.floor((meter.maxBytes - startBytes) / 8) * 4
+  )
   const scanned = Math.min(len, probeCap)
   // Collected here and pushed REVERSED at the end, so they pop in source order: non-index own
   // properties keep their order in the copy (review 14).
@@ -1730,6 +1782,10 @@ function readArrayData(
 
   let i = 0
   for (; i < scanned; i++) {
+    // a hole is read too: stepping over it takes what an element does
+    meter.slot()
+    if (meter.over(bytes + pushed * 8))
+      return overBudget(meter, bytes + pushed * 8)
     const d = Object.getOwnPropertyDescriptor(v, i)
     if (!d) continue // a hole: it stays a hole, and carries nothing
     if (d.get || d.set) {
@@ -1737,6 +1793,7 @@ function readArrayData(
         ok: false,
         kind: 'shape',
         walked: bytes + pushed * 8,
+        work: meter.work,
         reason: `capability return has an accessor at index ${i}; the boundary takes plain data only, because reading an accessor would execute host code`,
       }
     }
@@ -1747,20 +1804,21 @@ function readArrayData(
     const cost = inlineCost(d.value)
     if (cost >= 0) {
       bytes += cost
-      if (bytes + pushed * 8 > maxBytes)
-        return overBudget(maxBytes, bytes + pushed * 8)
+      if (meter.over(bytes + pushed * 8))
+        return overBudget(meter, bytes + pushed * 8)
       copy[i] = d.value
       continue
     }
     queue(d.value, i)
     pushed++
-    if (bytes + pushed * 8 > maxBytes)
-      return overBudget(maxBytes, bytes + pushed * 8)
+    if (meter.over(bytes + pushed * 8))
+      return overBudget(meter, bytes + pushed * 8)
   }
 
   for (const k of Object.keys(v)) {
     const asIndex = isArrayIndex(k) ? Number(k) : -1
     if (asIndex >= 0 && asIndex < i) continue // already handled above
+    meter.slot()
     // A genuine array has no index at or past its length; a Proxy can report one, which grew the
     // copy to length 2^32-1 with a negative hole bill (cumulative review 18, C1).
     if (asIndex >= len)
@@ -1768,6 +1826,7 @@ function readArrayData(
         ok: false,
         kind: 'shape',
         walked: bytes + pushed * 8,
+        work: meter.work,
         reason: `capability return has an array reporting index ${k} past its length ${len}`,
       }
     const d = Object.getOwnPropertyDescriptor(v, k)
@@ -1776,6 +1835,7 @@ function readArrayData(
         ok: false,
         kind: 'shape',
         walked: bytes + pushed * 8,
+        work: meter.work,
         reason: `capability return has an accessor ${
           asIndex >= 0 ? `at index ${k}` : `property '${k}'`
         }; the boundary takes plain data only, because reading an accessor would execute host code`,
@@ -1790,13 +1850,14 @@ function readArrayData(
         ok: false,
         kind: 'limit',
         walked: bytes + pushed * 8,
+        work: meter.work,
         reason: `capability return contains an array with ${hazard}`,
       }
     const cost = inlineCost(value)
     if (cost >= 0) {
       bytes += cost
-      if (bytes + pushed * 8 > maxBytes)
-        return overBudget(maxBytes, bytes + pushed * 8)
+      if (meter.over(bytes + pushed * 8))
+        return overBudget(meter, bytes + pushed * 8)
       putSlot(copy, asIndex >= 0 ? asIndex : k, value)
       continue
     }
@@ -1804,14 +1865,14 @@ function readArrayData(
     if (asIndex < 0) putSlot(copy, k, undefined)
     queue(value, asIndex >= 0 ? asIndex : k)
     pushed++
-    if (bytes + pushed * 8 > maxBytes)
-      return overBudget(maxBytes, bytes + pushed * 8)
+    if (meter.over(bytes + pushed * 8))
+      return overBudget(meter, bytes + pushed * 8)
   }
 
   const holes = len - indexCount
   if (holes > 0) {
     bytes += holes * 8
-    if (bytes > maxBytes) return overBudget(maxBytes, bytes)
+    if (meter.over(bytes)) return overBudget(meter, bytes)
   }
 
   for (let q = queued.length - 1; q >= 0; q--) stack.push(queued[q])
@@ -1836,29 +1897,37 @@ function isArrayIndex(k: string): boolean {
 function readOwnData(
   v: object,
   startBytes: number,
-  maxBytes: number
+  meter: WalkMeter
 ):
   | { ok: true; entries: Array<[string, unknown]>; bytes: number }
-  | { ok: false; reason: string; walked: number; kind: 'limit' | 'shape' } {
+  | {
+      ok: false
+      reason: string
+      walked: number
+      work: number
+      kind: 'limit' | 'shape'
+    } {
   const entries: Array<[string, unknown]> = []
   let bytes = 0
   const keys = Object.keys(v)
   const enumerated = keys.length * 8
   for (const k of keys) {
+    meter.slot()
     const d = Object.getOwnPropertyDescriptor(v, k)
     if (d && (d.get || d.set)) {
       return {
         ok: false,
         kind: 'shape',
         walked: startBytes + Math.max(bytes, enumerated),
+        work: meter.work,
         reason: `capability return has an accessor property '${k}'; the boundary takes plain data only, because reading an accessor would execute host code`,
       }
     }
     bytes += k.length * 2 + 8
     // Stop at the budget per key (each costs at least 8) instead of reading every descriptor of
     // a huge object first. Only the KEY bytes are counted here, so what is accepted is unchanged.
-    if (startBytes + bytes > maxBytes)
-      return overBudget(maxBytes, startBytes + Math.max(bytes, enumerated))
+    if (meter.over(startBytes + bytes))
+      return overBudget(meter, startBytes + Math.max(bytes, enumerated))
     entries.push([k, d ? d.value : undefined])
   }
   return { ok: true, entries, bytes }
@@ -5258,6 +5327,18 @@ const STRING_FUEL_PER_CHAR = 0.0001
  */
 export const FUEL_PER_ALLOCATED_BYTE = STRING_FUEL_PER_CHAR / 2
 
+/**
+ * What a crossing's walk costs beyond the bytes it moves (0.15, #5549): fuel for each SLOT it
+ * reads (an element, a hole it steps over, a key) and each CONTAINER it copies. A crossing was
+ * priced as its bytes, and its time follows its structure: a list of one-element lists ran at
+ * four times the pace of its fuel. Fitted to the slower of Bun and Node for each shape with
+ * room to spare: the worst reads 77 µs of the 100 a unit is held to, alone (2026-12-25). At
+ * 0.001 and 0.002 the worst read 89 alone, and three went over beside the rest of the suite. Held
+ * by `structure-pace.test.ts`.
+ */
+export const WALK_SLOT_FUEL = 0.0015
+export const WALK_CONTAINER_FUEL = 0.003
+
 /** Fuel cost per element for array allocation operations */
 const ARRAY_FUEL_PER_ELEMENT = 0.001
 
@@ -6722,6 +6803,8 @@ export function egressValue(
   const payable = ctx.fuel
     ? Math.max(0, ctx.fuel.current) / FUEL_PER_ALLOCATED_BYTE
     : Infinity
+  // the fuel bounds the bytes alone here (it names the refusal), and the walk's meter holds the
+  // bytes and the structure together to it
   const { budget, boundBy } = crossingBudget(cap, payable)
   // A refused crossing is billed the WORK IT DID, reported on every exit of the walk (`walked` is
   // a required field of a refusal, so a path that does not report cannot compile), less what
@@ -6734,6 +6817,7 @@ export function egressValue(
   // fuel used could exceed fuel granted and any refusal under low fuel read "Out of Fuel"
   // (cumulative reviews 6 and 7). A bill must never depend on the refusal's reason or outcome.
   const fuelAtEntry = ctx.fuel?.current ?? 0
+  // (bytes and structure together, in bytes of the allocation rate)
   let walked = 0
   // Every refusal here ENDS THE RUN (`haltRun`): see `RuntimeContext.halt`.
   const bill = (error: unknown): never => {
@@ -6757,18 +6841,21 @@ export function egressValue(
       subject,
       value,
       budget,
-      (bytes) => {
-        walked = bytes
+      (bytes, work) => {
+        walked = bytes + work
         allocate(ctx, bytes, op)
+        if (chargeWalkFuel(ctx, work)) throw new AgentError('Out of Fuel', op)
       },
-      ctx.maxDepth
+      ctx.maxDepth,
+      false,
+      payable
     )
   } catch (e) {
     // `allocate` refused the copy (the heap ceiling, or fuel): the walk happened either way
     return bill(e)
   }
   if (!crossed.ok) {
-    walked = crossed.walked
+    walked = crossed.walked + crossed.work
     return bill(new AgentError(`'${op}': ${boundReason(crossed, boundBy)}`, op))
   }
   // Measured as the capability will see it (owner, 2026-12-07): a CYCLE is refused (JSON cannot
@@ -6792,7 +6879,8 @@ export function egressValue(
     expanded === Infinity ||
     (crossed.bytes ?? 0) + excess > doorBudget
   ) {
-    walked = crossed.bytes ?? walked
+    // a top-level string crosses without a copy, so nothing was charged for it above
+    walked = Math.max(walked, crossed.bytes ?? 0)
     const why =
       expanded === JSON_CYCLE
         ? 'contains a cycle (a reference back to an enclosing object), which JSON cannot express'
@@ -6851,8 +6939,10 @@ function ingressValue(
   const exhausted = chargeWalkFuel(
     ctx,
     crossed.ok
-      ? (crossed.bytes ?? 0) + (crossed.slowChars ?? 0) * slowCopyBytesPerChar()
-      : crossed.walked
+      ? (crossed.bytes ?? 0) +
+          (crossed.work ?? 0) +
+          (crossed.slowChars ?? 0) * slowCopyBytesPerChar()
+      : crossed.walked + crossed.work
   )
   if (!crossed.ok) {
     const error = new AgentError(

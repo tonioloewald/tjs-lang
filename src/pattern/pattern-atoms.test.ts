@@ -380,18 +380,13 @@ describe(`the pace: work per fuel stays under the ceiling the VM holds itself to
  * marginal fuel between two sizes (a whole-run figure is diluted by what admitting the
  * arguments costs), the quickest of three, on Bun and in a real `node` against dist/.
  *
- * Two lines, because the rows are two kinds:
- *   - `engine`: the answer is one value. Held to the ceiling the VM holds its own string work
- *     to. Measured under 20 µs a fuel.
- *   - `results`: the answer is an array with an entry for every character or line. Measured
- *     alone, 20 to 150 µs a fuel on both engines (2026-12-18): over the ceiling, by the same
- *     cause as the first family in hostile-pace.test.ts's KNOWN_OVERSHOOTS. What the engine
- *     counts is steps, and building a result takes none, though it costs what 30 to 180 steps
- *     do; then the array crosses back from the atom with its STRUCTURE priced as its bytes.
- *     Held to THREE times the ceiling: inside the whole suite a row reads up to 1.7 times
- *     what it does alone (the match-per-character row read 215 there), and a line a loaded
- *     machine crosses teaches people to ignore it. Lower the line when results are counted
- *     (an ask on tosijs-pattern's board) or structure is priced (0.15's budget work).
+ * One line, the ceiling the VM holds its own string work to, and two kinds of row under it:
+ *   - `engine`: the answer is one value. Measured under 20 µs a fuel.
+ *   - `results`: the answer is an array with an entry for every character or line. The engine
+ *     counts steps, and building a result takes none; what pays for it is the array's STRUCTURE
+ *     when it crosses back from the atom (0.15, `structure-pace.test.ts`). Measured 72 at most
+ *     (2026-12-25). Before that price these rows read up to 215, and were held to three times
+ *     the ceiling.
  * A shape whose steps are quadratic is charged for every one and stopped at
  * MAX_STEPS_PER_CALL: the `capped` rows hold that the refusal arrives at the pace too.
  */
@@ -613,7 +608,7 @@ function judgePace(
     : 1
   const verdicts = HOSTILE_ROWS.map((row, i) => {
     const m = measured.rows[i]
-    const line = (row.kind === 'results' ? 3 : 1) * CEILING_US * slow
+    const line = CEILING_US * slow
     const stopped = /more than \d+ steps/.test(m.error)
     return {
       engine,

@@ -54,6 +54,9 @@ What fuel costs:
 - an atom call: its `cost`, 1 for most atoms;
 - an expression node (an operator, a name, a member read): 0.01;
 - an allocation: 1 per 20,000 bytes;
+- a value crossing the capability boundary, in either direction (0.15): its bytes, as an
+  allocation, plus 0.0015 for each element or key and 0.003 for each object or array in it. A
+  thousand objects of four keys cost about 15 to hand to a capability;
 - the run's arguments: 1 per 8,000 bytes. Copying them in visits every value, and that walk is
   charged per node at the rate binding the same data costs, which works out higher than a flat
   allocation.
@@ -521,12 +524,13 @@ sweep of 120,000 runs reads up to 1.7 times what it does measured alone; the foc
 existed before any of the above was found by hand. On its first runs it found that the regex
 engine's steps were priced at a fifth of what they take (below), that `filter` and `find`
 charged nothing for the scope each element is tested in, that every plain object crossing the
-membrane paid for a caught exception, and six smaller flat prices. Three places where time
-still runs ahead of fuel are listed in it by name (`KNOWN_OVERSHOOTS`) and are not fixed in
-0.14.7: a value of thousands of small containers handed to a capability or logged (up to 4
-times), printing an array nested near the depth limit on Node (up to 4 times), and the Schema
-builders given thousands of members (up to 2 times). Each needs a price for a value's
-STRUCTURE where the VM prices its bytes.
+membrane paid for a caught exception, and six smaller flat prices. 0.14.7 shipped with three
+places where time still ran ahead of fuel, listed in it by name (`KNOWN_OVERSHOOTS`). The
+largest, a value of thousands of small containers handed to a capability (up to 4 times), is
+priced in 0.15: a crossing's walk is charged for each slot and container it reads, and stops
+where the fuel can pay for no more (`WALK_SLOT_FUEL`, `WALK_CONTAINER_FUEL`;
+`structure-pace.test.ts`). Two are left: printing an array nested near the depth limit on Node
+(up to 4 times), and the Schema builders given thousands of members (up to 2 times).
 
 A guest Set is held as an array of its items (the VM keeps its membership index). To an agent it
 behaves as a Set for `has`, `add` and `size`, and `Array.isArray(set)` is true and

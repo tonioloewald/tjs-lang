@@ -2830,26 +2830,9 @@ interface Known {
  * ceiling, on ordinary content as much as hostile. None is a call whose time grows faster than
  * its fuel without bound: those the sweep found are fixed (see the header).
  */
-/** The atoms that hand a value OUT: to a capability, or to the trace. */
-const HANDS_OUT =
-  'atom\\.(consoleLog|consoleWarn|consoleError|agentRun|httpFetch|storeProcedure|storeQuery|storeQueryWhere|storeSet)\\.[A-Za-z]+'
 const KNOWN_OVERSHOOTS: Known[] = [
-  // 1. STRUCTURE IS PRICED AS BYTES, on the way out (findings 5 and 10). A value made of many
-  //    small containers (thousands of pairs, of short strings, of small objects, an array or
-  //    an object nested hundreds deep) is cheap to pay for and slow to walk, at every atom
-  //    that hands a value to a capability or to the trace. Linear. Not fixed in 0.14.7 by
-  //    the owner's decision: pricing structure is the 0.15 budget work. (A plain object's
-  //    extra cost, 6,100 µs/fuel on Node, was a probe that threw for each one; beb7c23b.)
-  {
-    rows: new RegExp(
-      `^${HANDS_OUT} \\| (array: |object: |schema: an? |program: n )`
-    ),
-    why: 'the outbound copy and its measure are charged by bytes; a value of many small containers costs 0.2 to 0.9 µs a container (owner: 0.15, price structure)',
-    measured:
-      '2026-12-17, beb7c23b, consoleLog of 4,000 values, by hand, µs/fuel Bun / Node: 4,000 x [i] 373 / 292 (1.967 and 1.540 ms for 5.274 fuel a call); 4,000 x {} 248 / 227; 4,000 [key, value] pairs 210 / 217; 4,000 x { a: i } 153 / 185; one object of 4,000 keys 91 / 154; an array nested 1,600 deep 249 / 272; an object nested 1,600 deep 117 / 209. In the sweep: up to 406 on Bun and 407 on Node (an array nested 1,600 deep, through agentRun and consoleLog).',
-    still: ['bun', 'node'],
-    upTo: 600,
-  },
+  // 1. (Structure priced as bytes at the capability doors: priced in 0.15, #5549, and deleted
+  //    from here. `structure-pace.test.ts` holds it.)
   // 2. PRINTING A DEEPLY NESTED ARRAY, on Node (finding 6). Four times the depth is 8.6 times
   //    the time for 2.4 times the fuel; bounded by the depth limit of 2,000. Not fixed in
   //    0.14.7 by the owner's decision.

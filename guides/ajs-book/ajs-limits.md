@@ -73,6 +73,7 @@ What things cost:
 | `llmPredict`                                            | 100                |
 | Allocating memory                                       | 1 per 20,000 bytes |
 | Copying in the run's arguments                          | 1 per 8,000 bytes  |
+| A value handed to a capability, or returned by one      | its bytes, plus 1.5 per 1,000 elements and keys, and 3 per 1,000 objects and arrays |
 
 Copying arguments costs more per byte than allocating, because the copy also visits every value
 in them, and that walk is charged node by node. Other work that grows with its input is charged
@@ -324,9 +325,10 @@ agent may catch it. If not, it is a bug, and the run ends.
 - **Coming in, too large**: catchable. A server can send back too much, so it is the world's
   doing, and the agent's `catch` receives `Capability boundary rejected the return of
   'httpFetch': the value exceeds the 4194304-byte membrane budget`. The copy is charged by the
-  size of the answer, about one unit per 20,000 bytes, whether it is accepted or refused. A
-  6 MB answer costs about 300 units even though the agent never gets it, so retrying in a loop
-  burns fuel fast.
+  size of the answer, about one unit per 20,000 bytes, plus 1.5 per thousand elements and keys
+  and 3 per thousand objects and arrays in it, whether it is accepted or refused. A 6 MB
+  answer that is one string costs about 300 units even though the agent never gets it, so
+  retrying in a loop burns fuel fast.
 - **Coming in, not plain data**: the run ends. If a host's capability hands back something JSON
   cannot express, such as a `Map`, the message is `Capability boundary rejected the return of
   '…': … only plain data (and Date) crosses …`. That is the host's bug, not the agent's.

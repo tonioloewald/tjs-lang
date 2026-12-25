@@ -14,7 +14,12 @@
 import { describe, it, expect } from 'bun:test'
 import { transpile } from '../lang/core'
 import { AgentVM } from './vm'
-import { egressValue, membraneValue } from './runtime'
+import {
+  egressValue,
+  membraneValue,
+  WALK_CONTAINER_FUEL,
+  WALK_SLOT_FUEL,
+} from './runtime'
 
 const big = (n: number) => Array.from({ length: n }, (_, i) => ({ i }))
 
@@ -193,20 +198,28 @@ describe('a refused walk is billed whatever refused it (cumulative review 6, B-1
     ],
     ['a class instance', wideThen(new Thing())],
   ]
+  // The structure of the wide part: 5,000 objects of one key, each in a slot of the list. The
+  // whole byte budget is 50 fuel (1MB at 20,000 bytes), and billing it instead of what was read
+  // is the defect these rows are for: that comes to `structure + 50` at least.
+  const structure = 5_000 * (2 * WALK_SLOT_FUEL + WALK_CONTAINER_FUEL)
   for (const [label, value] of kinds) {
     it(`a refusal for ${label} is billed what it walked, no more`, () => {
       const ctx: any = { fuel: { current: 1e6 }, membraneMaxBytes: 1e6 }
       expect(() => egressValue(ctx, 'op', value)).toThrow()
-      // the wide part (~170KB at 20,000 bytes per fuel) was read; the 1MB budget was not
+      // the wide part (~170KB, and its structure) was read, and in the first row a chain of
+      // about 2,000 lists after it; the 1MB budget was not
       const spent = 1e6 - ctx.fuel.current
-      expect(spent).toBeGreaterThan(5)
-      expect(spent).toBeLessThan(50)
+      expect(spent).toBeGreaterThan(structure + 5)
+      expect(spent).toBeLessThan(structure + 25)
     })
 
     it(`a refusal for ${label} under low fuel keeps its own reason`, () => {
-      // 40 fuel pays for ~800KB: more than the walk (~430KB with the depth chain), well under the
-      // 1MB cap. Round 32 billed the whole budget, so any refusal here read "Out of Fuel".
-      const ctx: any = { fuel: { current: 40 }, membraneMaxBytes: 1e6 }
+      // more than the walk costs (the row above), and less than the whole budget would. Round 32
+      // billed the whole budget, so any refusal here read "Out of Fuel".
+      const ctx: any = {
+        fuel: { current: structure + 30 },
+        membraneMaxBytes: 1e6,
+      }
       let message = ''
       try {
         egressValue(ctx, 'op', value)

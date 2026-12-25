@@ -14,6 +14,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Upgrading from 0.14.7
 
+- **Handing structured data to a capability costs more fuel, and so does taking it back.** A
+  crossing is charged for each element or key (0.0015) and each object or array (0.003) it
+  copies, on top of its bytes, because that is where its time goes. A thousand objects of four
+  keys cost 14.9 to hand over, where they cost 4.4. A string costs what it did, and so do a run's
+  arguments. If an agent that moves large lists now ends `Out of Fuel`, raise `fuel`, or send
+  less.
 - **`tjs check` reads the examples of functions inside functions**, so a project may gain
   warnings (`call-argument-mismatch`, `call-argument-missing`) at calls that were never
   checked. Each is a call the source shows to be wrong by the function's own examples: fix
