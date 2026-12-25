@@ -27,7 +27,9 @@ jobs:
     runs-on: ubuntu-latest
     # 0.14.4's green run took 14.5 of 15 minutes (fast lane 4.4, dogfood 8.8), and 0.14.5's rows
     # add ~3 to the fast lane, so v0.14.5's first push was cut off in dogfood (2026-12-08).
-    timeout-minutes: 30
+    # 0.14.7: fast lane 13 minutes and dogfood past 15.5, so every run to 2026-12-25 ended
+    # red or was cut off at 30.
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
