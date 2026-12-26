@@ -21,6 +21,7 @@ import { tjs } from '../../lang'
 import { tallyTestResults, testLabel } from '../test-report'
 import { moduleLoaderFor } from '../../lang/module-loader'
 import { divertStdoutToStderr } from '../divert-output'
+import { print, printError } from '../print'
 
 export interface ConvertOptions {
   output?: string
@@ -43,8 +44,8 @@ export async function convert(
   } else if (stats.isDirectory()) {
     // Directory conversion
     if (!output) {
-      console.error('Error: Output directory required for directory conversion')
-      console.error('Usage: tjs convert <dir> -o <outdir>')
+      printError('Error: Output directory required for directory conversion')
+      printError('Usage: tjs convert <dir> -o <outdir>')
       process.exit(1)
     }
     const tally = await convertDirectory(
@@ -58,7 +59,7 @@ export async function convert(
     // reporting it: a CI step goes green while its output is incomplete.
     if (tally.failed > 0) process.exit(1)
   } else {
-    console.error(`Error: ${input} is not a file or directory`)
+    printError(`Error: ${input} is not a file or directory`)
     process.exit(1)
   }
 }
@@ -169,26 +170,23 @@ async function convertFile(
         const { passed, inconclusive, failed } = tallyTestResults(testResults)
 
         if (failed.length > 0) {
-          console.error(
-            `${inputPath}: ${passed} passed, ${failed.length} failed`
-          )
-          for (const f of failed)
-            console.error(`  ✗ ${testLabel(f)}: ${f.error}`)
+          printError(`${inputPath}: ${passed} passed, ${failed.length} failed`)
+          for (const f of failed) printError(`  ✗ ${testLabel(f)}: ${f.error}`)
         }
         // On stdout and never counted as a failure — visible, but not alarming, so the `✗`
         // lines above stay worth reading. Detail only when it is likely to be wanted.
         if (inconclusive.length > 0) {
-          console.log(
+          print(
             `${inputPath}: ${passed} passed, ${inconclusive.length} inconclusive` +
               ` (not run — the harness could not execute them` +
               (verbose || failed.length > 0 ? ')' : '; --verbose for detail)')
           )
           if (verbose || failed.length > 0) {
             for (const s of inconclusive)
-              console.log(`  ? ${testLabel(s)}: ${s.error}`)
+              print(`  ? ${testLabel(s)}: ${s.error}`)
           }
         } else if (failed.length === 0 && verbose) {
-          console.error(`  ✓ ${testResults.length} tests passed`)
+          printError(`  ✓ ${testResults.length} tests passed`)
         }
       }
 
@@ -202,7 +200,7 @@ async function convertFile(
       // the migration docs point TypeScript users at, so it is the one most likely to meet
       // a real bin script.
       writeEmitted(outputPath, code, hashbang, root)
-      console.log(`✓ ${inputPath} -> ${outputPath}`)
+      print(`✓ ${inputPath} -> ${outputPath}`)
     } else {
       // Same as `emit`: stdout is an artifact sink and carries the `#!` line too.
       const out = diversion!.write
@@ -211,7 +209,7 @@ async function convertFile(
     }
     return true
   } catch (error: any) {
-    console.error(`✗ ${inputPath}: ${error.message}`)
+    printError(`✗ ${inputPath}: ${error.message}`)
     return false
   } finally {
     diversion?.restore()
@@ -262,7 +260,7 @@ async function convertDirectory(
       if (entry.endsWith('.test.ts') || entry.endsWith('.d.ts')) {
         skipped++
         if (verbose) {
-          console.log(`- Skipping ${inputPath}`)
+          print(`- Skipping ${inputPath}`)
         }
         continue
       }
@@ -275,7 +273,7 @@ async function convertDirectory(
   }
 
   if (verbose || converted > 0 || failed > 0) {
-    console.log(
+    print(
       `\nDirectory ${inputDir}: ${converted} converted, ${failed} failed, ${skipped} skipped`
     )
   }

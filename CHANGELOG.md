@@ -11,16 +11,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.14.9] — 2026-12-26
 
-> **A fix for the `tjs` command on Linux.** The library, the VM and the compiler's output are
+> **A fix for the `tjs` and `tjsx` commands.** The library, the VM and the compiler's output are
 > 0.14.8's: there is nothing to change or rebuild.
 
 ### Fixed
 
-- **`tjs check --json` could lose records on Linux, and still exit 0** (#5945). When whatever read
-  its output was slow, some of it was still queued when the command exited: in 17 of 500 runs on a
-  Linux machine, up to half the records, the summary among them. The same went for `tjs emit`,
-  `types` and `convert` printing to stdout. macOS was not affected. If a CI step reads `--json`, a
-  missing `summary` record is the sign that it happened.
+- **`tjs` could print part of its answer and still exit 0** (#5945). Through a pipe, on macOS and
+  Linux:
+  - `tjs types` stopped at exactly 65,536 bytes whenever its JSON was longer than that.
+  - `tjs check --json`, `emit` and `convert` could lose the end when the reader was slow, the
+    `summary` record included.
+  - `tjs check`, `tjs test` and `tjsx` could, when the code they ran had looked at
+    `process.stdout`, to ask how wide the terminal is, say.
+
+  Output written to a file, or with `-o`, was always whole. Everything these commands print
+  themselves now arrives before they exit. If a script reads `tjs types` or `--json` through a
+  pipe, look for JSON that does not parse or a missing `summary`: those runs reported success.
 
 ## [0.14.8] — 2026-12-25
 

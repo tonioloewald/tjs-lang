@@ -15,8 +15,10 @@
  */
 
 import { readFileSync } from 'fs'
+import { format } from 'node:util'
 import { tjs } from '../lang'
 import { installRuntime } from '../lang/runtime'
+import { print, printError } from './print'
 
 // Install TJS runtime globally before executing any transpiled code
 installRuntime()
@@ -42,7 +44,7 @@ async function main() {
   const args = process.argv.slice(2)
 
   if (args.length === 0 || args.includes('--help') || args.includes('-h')) {
-    console.log(HELP)
+    print(HELP)
     process.exit(0)
   }
 
@@ -54,21 +56,21 @@ async function main() {
   if (evalIndex !== -1) {
     source = args[evalIndex + 1]
     if (!source) {
-      console.error('Error: --eval requires a code string')
+      printError('Error: --eval requires a code string')
       process.exit(1)
     }
   } else {
     // Read from file
     const file = args[0]
     if (!file) {
-      console.error('Error: No file specified')
+      printError('Error: No file specified')
       process.exit(1)
     }
 
     try {
       source = readFileSync(file, 'utf-8')
     } catch (err: any) {
-      console.error(`Error reading file: ${err.message}`)
+      printError(`Error reading file: ${err.message}`)
       process.exit(1)
     }
 
@@ -81,7 +83,7 @@ async function main() {
         const stdin = readFileSync(0, 'utf-8')
         fnArgs = JSON.parse(stdin)
       } catch {
-        console.error('Error: Could not parse JSON from stdin')
+        printError('Error: Could not parse JSON from stdin')
         process.exit(1)
       }
     } else {
@@ -109,7 +111,7 @@ async function main() {
   try {
     result = tjs(source)
   } catch (err: any) {
-    console.error(`Transpile error: ${err.message}`)
+    printError(`Transpile error: ${err.message}`)
     process.exit(1)
   }
 
@@ -117,7 +119,7 @@ async function main() {
   const fnNames = Object.keys(result.types ?? {})
   const fnName = fnNames[0]
   if (!fnName) {
-    console.error('Error: No function found in source')
+    printError('Error: No function found in source')
     process.exit(1)
   }
 
@@ -145,14 +147,14 @@ async function main() {
     }
 
     if (output !== undefined) {
-      if (typeof output === 'object') {
-        console.log(JSON.stringify(output, null, 2))
-      } else {
-        console.log(output)
-      }
+      print(
+        typeof output === 'object'
+          ? JSON.stringify(output, null, 2)
+          : format(output)
+      )
     }
   } catch (err: any) {
-    console.error(`Runtime error: ${err.message}`)
+    printError(`Runtime error: ${err.message}`)
     process.exit(1)
   }
 }

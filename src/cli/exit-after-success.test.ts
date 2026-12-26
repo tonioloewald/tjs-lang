@@ -15,9 +15,8 @@
  *
  * The last rows are about the exit itself: it must not cut off output a slow consumer has not
  * read yet. A `--json` run of several thousand records goes through a reader that sleeps, and
- * every line must arrive and parse. Bun's stdout writes block, so under Bun that row cannot be
- * made to truncate; `exitWhenFlushed`'s drain is pinned in-process against a stream that has
- * not flushed.
+ * every line must arrive and parse (`print.test.ts` holds every command to that, through a shell's
+ * pipe). `exitWhenFlushed`'s drain is pinned in-process against a stream that has not flushed.
  */
 import { describe, it, expect, afterAll } from 'bun:test'
 import { mkdtempSync, writeFileSync, rmSync, existsSync } from 'node:fs'

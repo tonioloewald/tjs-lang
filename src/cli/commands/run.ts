@@ -13,6 +13,7 @@ import * as runtime from '../../lang/runtime'
 import { tjsPlugin } from '../../bun-plugin/build-plugin'
 import { transpileTjsFile } from '../../bun-plugin/transpile-file'
 import { reportWarnings } from '../warnings'
+import { printError } from '../print'
 
 export async function run(file: string): Promise<void> {
   const absolutePath = resolve(file)
@@ -97,22 +98,22 @@ export async function run(file: string): Promise<void> {
       // A module-link failure is about the import graph, not the entry's syntax: JSC reports
       // it as a SyntaxError, and this used to print "Syntax error in main.tjs" for an export
       // missing from ANOTHER file (#4567).
-      console.error(`Import error while running ${file}:`)
-      console.error(`  ${importError}`)
+      printError(`Import error while running ${file}:`)
+      printError(`  ${importError}`)
     } else if (error.name === 'SyntaxError' && error.formatWithContext) {
       // A transpile error, possibly in an IMPORTED file (the plugin's loader throws it through
       // `import()`): name the file it is in, which the transpiler records as `filename`.
-      console.error(`Syntax error in ${errorFile(error, file)}:\n`)
-      console.error(error.formatWithContext(2))
-      console.error()
+      printError(`Syntax error in ${errorFile(error, file)}:\n`)
+      printError(error.formatWithContext(2))
+      printError()
     } else if (error.name === 'SyntaxError') {
-      console.error(`Syntax error in ${errorFile(error, file)}:`)
-      console.error(`  ${error.message}`)
+      printError(`Syntax error in ${errorFile(error, file)}:`)
+      printError(`  ${error.message}`)
       if (error.line) {
-        console.error(`  at line ${error.line}, column ${error.column}`)
+        printError(`  at line ${error.line}, column ${error.column}`)
       }
     } else {
-      console.error(`Runtime error: ${error.message}`)
+      printError(`Runtime error: ${error.message}`)
     }
     // Clean up BEFORE exiting: process.exit() terminates immediately and does NOT
     // run `finally` blocks. Relying on the one below meant every FAILING run left

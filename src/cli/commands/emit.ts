@@ -23,6 +23,7 @@ import { tallyTestResults, testLabel } from '../test-report'
 import { generateDTS } from '../../lang/emitters/dts'
 import { moduleLoaderFor } from '../../lang/module-loader'
 import { divertStdoutToStderr } from '../divert-output'
+import { print, printError } from '../print'
 
 export interface EmitOptions {
   /** Include source locations in __tjs metadata */
@@ -53,7 +54,7 @@ export async function emit(
 
   // Check if input exists
   if (!existsSync(input)) {
-    console.error(`Error: ${input} does not exist`)
+    printError(`Error: ${input} does not exist`)
     process.exit(1)
   }
 
@@ -74,14 +75,14 @@ export async function emit(
     if (!(await emitFile(input, target, options))) process.exit(1)
   } else if (stats.isDirectory()) {
     if (!output) {
-      console.error('Error: Output directory required for directory emit')
-      console.error('Usage: tjs emit <dir> -o <outdir>')
+      printError('Error: Output directory required for directory emit')
+      printError('Usage: tjs emit <dir> -o <outdir>')
       process.exit(1)
     }
     const tally = await emitDirectory(input, output, recursive, options)
     if (tally.failed > 0) process.exit(1)
   } else {
-    console.error(`Error: ${input} is not a file or directory`)
+    printError(`Error: ${input} is not a file or directory`)
     process.exit(1)
   }
 }
@@ -163,18 +164,17 @@ async function emitFile(
     // the NEXT file used to sit between a file's output line and its own.
     const reportTests = () => {
       if (hasFailures || (options.verbose && testResults.length > 0)) {
-        console.error(testSummary)
-        for (const f of failures)
-          console.error(`  ✗ ${testLabel(f)}: ${f.error}`)
+        printError(testSummary)
+        for (const f of failures) printError(`  ✗ ${testLabel(f)}: ${f.error}`)
       }
       for (const r of inconclusive)
-        console.error(`  ? ${testLabel(r)} — inconclusive: ${r.error ?? ''}`)
+        printError(`  ? ${testLabel(r)} — inconclusive: ${r.error ?? ''}`)
     }
     if (hasFailures) reportTests()
 
     // Don't emit if tests failed (unless --jfdi)
     if (hasFailures && !options.jfdi) {
-      console.error(`  (use --jfdi to emit anyway)`)
+      printError(`  (use --jfdi to emit anyway)`)
       // A failed signature test means NO FILE IS WRITTEN, so it is a failure and must be
       // reported as one. A bare `return` here was counted as success.
       return false
@@ -196,7 +196,7 @@ async function emitFile(
       writeEmitted(outputPath, code, result.hashbang, root)
       if (options.verbose) {
         const suffix = hasFailures ? ' (tests failed, --jfdi)' : ''
-        console.error(`✓ ${inputPath} -> ${outputPath}${suffix}`)
+        printError(`✓ ${inputPath} -> ${outputPath}${suffix}`)
       }
       if (!hasFailures) reportTests()
 
@@ -206,7 +206,7 @@ async function emitFile(
           const dtsContent = generateDTS(result, source)
           const dtsPath = siblingPath(outputPath, '.d.ts')
           if (!dtsPath) {
-            console.error(
+            printError(
               `✗ ${inputPath}: --dts would overwrite ${outputPath}; choose a different -o`
             )
             return false
@@ -218,11 +218,11 @@ async function emitFile(
           // the fix for it.
           writeEmitted(dtsPath, dtsContent, undefined, root)
           if (options.verbose) {
-            console.error(`  ${dtsPath}`)
+            printError(`  ${dtsPath}`)
           }
         } catch (dtsError: any) {
           if (options.verbose) {
-            console.error(`  .d.ts skipped: ${dtsError.message}`)
+            printError(`  .d.ts skipped: ${dtsError.message}`)
           }
         }
       }
@@ -238,7 +238,7 @@ async function emitFile(
               )
             : siblingPath(outputPath, '.md')
           if (!docsPath) {
-            console.error(
+            printError(
               `✗ ${inputPath}: docs would overwrite ${outputPath}; choose a different -o`
             )
             return false
@@ -252,12 +252,12 @@ async function emitFile(
             options.docsDir ?? root
           )
           if (options.verbose) {
-            console.error(`  📄 ${docsPath}`)
+            printError(`  📄 ${docsPath}`)
           }
         } catch (docsError: any) {
           // Don't fail emit if docs generation fails
           if (options.verbose) {
-            console.error(`  ⚠ docs skipped: ${docsError.message}`)
+            printError(`  ⚠ docs skipped: ${docsError.message}`)
           }
         }
       }
@@ -278,7 +278,7 @@ async function emitFile(
     return true
   } catch (error: any) {
     // This is a real transpilation error (syntax, parse, etc.)
-    console.error(`✗ ${inputPath}: ${error.message}`)
+    printError(`✗ ${inputPath}: ${error.message}`)
     // REPORTED, not swallowed. The caller decides the exit code — a single-file emit exits
     // non-zero, and a directory emit counts it and exits non-zero at the end.
     return false
@@ -336,7 +336,7 @@ async function emitDirectory(
       if (entry.endsWith('.test.tjs')) {
         skipped++
         if (options.verbose) {
-          console.log(`- Skipping test: ${inputPath}`)
+          print(`- Skipping test: ${inputPath}`)
         }
         continue
       }
@@ -361,7 +361,7 @@ async function emitDirectory(
   }
 
   if (options.verbose || emitted > 0 || failed > 0) {
-    console.log(
+    print(
       `\n${inputDir}: ${emitted} emitted, ${failed} failed, ${skipped} skipped`
     )
   }

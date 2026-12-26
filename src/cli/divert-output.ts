@@ -10,44 +10,14 @@
  * console method that writes to stdout (under Bun that includes `trace`, `table`, `group` and
  * `count`) is replaced by the same method of a console writing to stderr, and
  * `process.stdout.write` by `process.stderr.write`. The records go to the real stdout through
- * `writeLine`, past both (`writeAll`). `restore` puts every property back as it was.
+ * `writeLine`, past both (`writeAll`). `restore` puts every property back as it was. The CLI's own
+ * `print` follows the diversion too (`divertPrint`): while stdout is the artifact, it is stderr.
  *
  * It cannot see a write that bypasses both (`fs.writeSync(1, …)`, `Bun.write(Bun.stdout, …)`).
  */
 import { Console } from 'node:console'
 import { format } from 'node:util'
-import { writeSync } from 'node:fs'
-
-const nap = new Int32Array(new SharedArrayBuffer(4))
-
-/**
- * Write all of `text` to stdout before returning, however slowly it is read (board #5945).
- *
- * `process.stdout.write` does not promise that. Under Bun 1.4.2 on Linux a write to a full pipe
- * is queued where the stream's own fields do not show it (`writableLength` 0, `writableNeedDrain`
- * false), so the CLI's exit saw nothing to wait for: `tjs check --json` lost records in 17 of 500
- * runs with a slow reader, up to 1,138 of 2,000 of them, and exited 0. Waiting for the callback
- * of an empty write lost some too. A synchronous write returns what the pipe took, and `EAGAIN`
- * (a full pipe) is waited out. A reader that went away (`| head -1`) ends the writing, quietly,
- * as it ends any command's.
- *
- * @internal `write` and `wait` are the seams for the test: the race is Linux's.
- */
-export function writeAll(
-  text: string,
-  write: (bytes: Uint8Array) => number = (bytes) => writeSync(1, bytes),
-  wait: () => void = () => void Atomics.wait(nap, 0, 0, 1)
-): void {
-  let left: Uint8Array = Buffer.from(text)
-  while (left.length > 0)
-    try {
-      left = left.subarray(write(left))
-    } catch (e: any) {
-      if (e?.code === 'EPIPE') return
-      if (e?.code !== 'EAGAIN') throw e
-      wait()
-    }
-}
+import { divertPrint, writeAll } from './print'
 
 /** The console methods that write to stdout, and the stateful ones paired with them. */
 const STDOUT_METHODS = [
@@ -108,17 +78,19 @@ export function divertStdoutToStderr(): Diversion {
     (stderr.write as (...a: unknown[]) => boolean)(...args)
   )
 
+  const undivertPrint = divertPrint()
   let restored = false
   return {
     writeLine(line) {
-      writeAll(line + '\n')
+      writeAll(1, line + '\n')
     },
     write(text) {
-      writeAll(text)
+      writeAll(1, text)
     },
     restore() {
       if (restored) return
       restored = true
+      undivertPrint()
       for (const [target, key, descriptor] of saved.reverse())
         if (descriptor) Object.defineProperty(target, key, descriptor)
         else delete (target as any)[key]

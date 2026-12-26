@@ -18,6 +18,7 @@
 import type { Diagnostic } from '../lang/diagnostics'
 import { applySuppressions } from '../lang/tjs-ignore'
 import { dialectForSource } from '../lang/dialect'
+import { printError } from './print'
 
 /**
  * Print transpile warnings to stderr. Returns how many were printed.
@@ -58,8 +59,8 @@ export function reportWarnings(
     // Multi-line remedies are already formatted; indent continuation lines so a
     // warning reads as one block rather than as several unrelated messages.
     const [first, ...rest] = text.split('\n')
-    console.error(`⚠ ${file}: ${first}`)
-    for (const line of rest) console.error(`  ${line}`)
+    printError(`⚠ ${file}: ${first}`)
+    for (const line of rest) printError(`  ${line}`)
   }
   return warnings.length
 }

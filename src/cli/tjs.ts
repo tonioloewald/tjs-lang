@@ -21,6 +21,7 @@ import { exitWhenFlushed } from './exit'
 // minor versions: `tjs --version` reported 0.6.45 from a 0.13.0 package, so every bug
 // report filed with that output named the wrong release.
 import pkg from '../../package.json'
+import { print, printError } from './print'
 
 const VERSION = pkg.version
 
@@ -166,15 +167,15 @@ async function main() {
   // (#4619, #4620). Nothing below reads argv.
   const parsed = parseArgs(process.argv.slice(2))
   if (parsed.kind === 'help') {
-    console.log(HELP)
+    print(HELP)
     process.exit(0)
   }
   if (parsed.kind === 'version') {
-    console.log(`tjs v${VERSION}`)
+    print(`tjs v${VERSION}`)
     process.exit(0)
   }
   if (parsed.kind === 'error') {
-    console.error(parsed.message)
+    printError(parsed.message)
     process.exit(parsed.exitCode)
   }
   const inv = parsed.invocation
@@ -247,7 +248,7 @@ async function main() {
       }
     }
   } catch (error: any) {
-    console.error(`Error: ${error.message}`)
+    printError(`Error: ${error.message}`)
     process.exit(1)
   }
 

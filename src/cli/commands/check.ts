@@ -18,6 +18,7 @@ import {
 } from '../../lang/diagnostics'
 import { TJS_VERSION } from '../../lang/runtime'
 import { divertStdoutToStderr } from '../divert-output'
+import { print, printError } from '../print'
 
 /**
  * Source files under `dir`.
@@ -62,7 +63,7 @@ export async function check(
   let invalid = false
   for (const path of paths) {
     if (!existsSync(path)) {
-      console.error(`No such file or directory: ${path}`)
+      printError(`No such file or directory: ${path}`)
       invalid = true
       continue
     }
@@ -74,7 +75,7 @@ export async function check(
         // "No source files found" on a directory full of `.ts` is technically true and
         // completely unhelpful — it reads like the path is wrong.
         const hasTS = findFiles(path, (n) => /\.tsx?$/.test(n)).length > 0
-        console.error(
+        printError(
           `No .tjs/.js/.mjs/.cjs files found in ${path}` +
             (hasTS
               ? `\nIt contains TypeScript. \`tjs check\` does not parse .ts — convert it first: tjs convert ${path}`
@@ -159,26 +160,26 @@ function writeHuman(r: FileReport, narrate: boolean): void {
     // Multi-line remedies are already formatted; continuation lines are indented so a
     // warning reads as one block rather than as several unrelated messages.
     const [first, ...rest] = humanLine(d)
-    console.error(`⚠ ${r.file}: ${first}`)
-    for (const line of rest) console.error(`  ${line}`)
+    printError(`⚠ ${r.file}: ${first}`)
+    for (const line of rest) printError(`  ${line}`)
   }
   const errors = r.diagnostics.filter((d) => d.severity === 'error')
   if (errors.length) {
-    console.error(`✗ ${r.file}`)
+    printError(`✗ ${r.file}`)
     for (const d of errors) {
       const [first, ...rest] = humanLine(d)
-      console.error(`  ${first}`)
-      for (const line of rest) console.error(`    ${line}`)
+      printError(`  ${first}`)
+      for (const line of rest) printError(`    ${line}`)
     }
     if (r.context) {
-      console.error()
-      console.error(r.context)
-      console.error()
+      printError()
+      printError(r.context)
+      printError()
     }
     return
   }
-  console.log(`✓ ${r.file}`)
-  if (narrate) for (const s of r.signatures) console.log(`  ${s}`)
+  print(`✓ ${r.file}`)
+  if (narrate) for (const s of r.signatures) print(`  ${s}`)
 }
 
 /**
@@ -209,9 +210,9 @@ function writeJson(
       })
     )
   }
-  console.error(`${hasErrors(r) ? '✗' : '✓'} ${r.file}`)
+  printError(`${hasErrors(r) ? '✗' : '✓'} ${r.file}`)
   if (narrate && !hasErrors(r))
-    for (const s of r.signatures) console.error(`  ${s}`)
+    for (const s of r.signatures) printError(`  ${s}`)
 }
 
 function writeJsonSummary(
@@ -269,7 +270,7 @@ function reportSuppressed(reports: FileReport[]): void {
   const total = [...byCode.values()].reduce((a, b) => a + b, 0)
   if (!total) return
   const codes = [...byCode].map(([code, n]) => `${code} ×${n}`).join(', ')
-  console.error(
+  printError(
     `${total} warning${
       total === 1 ? '' : 's'
     } suppressed by tjs-ignore (${codes})`
@@ -284,7 +285,7 @@ function reportSuppressed(reports: FileReport[]): void {
  */
 function enforceMaxWarnings(count: number, max: number | undefined): void {
   if (max === undefined || count <= max) return
-  console.error(
+  printError(
     `\n✗ ${count} warning${
       count === 1 ? '' : 's'
     } exceeds --max-warnings ${max}`

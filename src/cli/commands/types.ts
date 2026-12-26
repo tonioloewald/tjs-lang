@@ -5,6 +5,7 @@
 import { readFileSync } from 'fs'
 import { tjs, dialectForSource } from '../../lang'
 import { divertStdoutToStderr } from '../divert-output'
+import { print } from '../print'
 
 export async function types(file: string): Promise<void> {
   const source = readFileSync(file, 'utf-8')
@@ -24,7 +25,7 @@ export async function types(file: string): Promise<void> {
     ...result.types,
   }
 
-  console.log(JSON.stringify(typeInfo, bigintSafe, 2))
+  print(JSON.stringify(typeInfo, bigintSafe, 2))
 }
 
 /**

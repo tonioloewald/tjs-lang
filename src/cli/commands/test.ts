@@ -33,6 +33,7 @@ import {
 } from '../test-report'
 import { needsAsyncRun, runTestsAsync } from '../async-tests'
 import { moduleLoaderFor } from '../../lang/module-loader'
+import { print, printError } from '../print'
 
 export interface TestOptions {
   pattern?: string // -t, --test-name-pattern
@@ -152,11 +153,11 @@ function reportInline(file: string, results: TestResultLike[]): number {
   const { passed, inconclusive, failed } = tallyTestResults(results, {
     blocksMustRun: true,
   })
-  for (const r of results) if (r.passed) console.log(`  ✓ ${testLabel(r)}`)
+  for (const r of results) if (r.passed) print(`  ✓ ${testLabel(r)}`)
   for (const r of inconclusive)
-    console.log(`  ? ${testLabel(r)} — inconclusive: ${r.error ?? ''}`)
+    print(`  ? ${testLabel(r)} — inconclusive: ${r.error ?? ''}`)
   for (const r of failed)
-    console.error(
+    printError(
       `  ✗ ${testLabel(r)} — ${
         isCouldNotRun(r)
           ? `could not run: ${r.error ?? ''}`
@@ -164,7 +165,7 @@ function reportInline(file: string, results: TestResultLike[]): number {
       }`
     )
   const couldNotRun = failed.filter(isCouldNotRun).length
-  console.log(
+  print(
     `\n${file}: ${passed} passed, ${failed.length} failed` +
       (couldNotRun ? ` (${couldNotRun} could not run)` : '') +
       (inconclusive.length ? `, ${inconclusive.length} inconclusive` : '')
@@ -221,11 +222,11 @@ function usesBunTest(code: string): boolean {
 async function runInlineTests(file: string): Promise<void> {
   const got = await inlineResults(file)
   if ('error' in got) {
-    console.error(`✗ ${file}: ${got.error}`)
+    printError(`✗ ${file}: ${got.error}`)
     process.exit(1)
   }
   if (got.results.length === 0) {
-    console.error(
+    printError(
       `✗ ${file}: no tests to run (no \`test\` blocks or signature examples)`
     )
     process.exit(1)
@@ -265,14 +266,14 @@ export async function test(
     return
   } else {
     // Not a path at all — a filter pattern for bun test over discovered files.
-    console.error(`✗ No such file or directory: ${input}`)
+    printError(`✗ No such file or directory: ${input}`)
     process.exit(1)
   }
 
   if (testFiles.length === 0) {
     // Exiting 0 here is the same vacuous-success trap: a mis-pathed directory in CI would
     // pass forever while running nothing.
-    console.error(
+    printError(
       input
         ? `✗ No .test.tjs files found in ${input}`
         : '✗ No .test.tjs files found'
@@ -280,7 +281,7 @@ export async function test(
     process.exit(1)
   }
 
-  console.log(`Found ${testFiles.length} TJS test file(s)`)
+  print(`Found ${testFiles.length} TJS test file(s)`)
 
   // Each file's TJS `test` blocks run here, with its imports (#4583); only a file that uses
   // `bun:test` (`test(name, fn)`, `describe`) goes to `bun test`. Every file went there before,
@@ -292,7 +293,7 @@ export async function test(
   for (const file of testFiles) {
     const got = await inlineResults(file)
     if ('error' in got) {
-      console.error(`✗ ${file}: ${got.error}`)
+      printError(`✗ ${file}: ${got.error}`)
       failures++
       continue
     }
@@ -303,7 +304,7 @@ export async function test(
     if (bun) bunFiles.push(file)
     if (results.length > 0) failures += reportInline(file, results)
     else if (!bun && !pattern) {
-      console.error(
+      printError(
         `✗ ${file}: no tests (no \`test\` blocks, signature examples or bun:test tests)`
       )
       failures++
