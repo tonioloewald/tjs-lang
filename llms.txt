@@ -142,6 +142,7 @@ This file is a navigation index for AI agents. It does not contain the docs them
 - `scripts/build-differences.ts` — renders that table to `docs/tjs-vs-typescript.md`; pure `render()` plus an `import.meta.main`-guarded write.
 - `src/cli/args.ts` — the `tjs` command line as a table: every flag and command declared once; an unknown flag exits 2 with the nearest spelling.
 - `src/cli/port.ts` — safe port reclaim: listeners only, identity by command line, never signals its own pid, refuses by default.
+- `src/cli/print.ts` — how every `tjs` command prints: synchronously, so nothing is cut off when it exits; no command uses `console`.
 - `src/cli/warnings.ts` — shared warning formatting for `tjs emit`/`run`/`convert`.
 - `src/cli/check-report.ts` — `tjs check`'s findings for one file as data (diagnostics with codes and lines, suppressions); rendered human or `--json`.
 - `src/vm/runtime.ts` — atom implementations, expression sandboxing, fuel charging, the capability-boundary membrane (builds its own copy: JSON data plus Date) (security-critical).
