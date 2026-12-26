@@ -163,3 +163,27 @@ describe('tracked markdown', () => {
     expect(exploded).toEqual([])
   })
 })
+
+describe('the build compiles only what the repo holds', () => {
+  // `tsc` takes every file its globs match, tracked or not, and `dist/` is what npm ships: a
+  // local build once declared thirteen private working files in it. The publish workflow refuses
+  // that package (it is not the one it builds itself), and a hand-made one would have shipped it.
+  it('every file the declaration build reads is tracked by git', () => {
+    const listed = execFileSync(
+      'node',
+      [
+        join(ROOT, 'node_modules/typescript/lib/tsc.js'),
+        '-p',
+        'tsconfig.build.json',
+        '--listFilesOnly',
+      ],
+      { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 }
+    )
+      .split('\n')
+      .filter((f) => f.startsWith(ROOT) && !f.includes('/node_modules/'))
+      .map((f) => f.slice(ROOT.length + 1))
+    expect(listed.length).toBeGreaterThan(200) // apparatus: it listed the sources
+    const tracked = new Set(git('ls-files').split('\n'))
+    expect(listed.filter((f) => !tracked.has(f))).toEqual([])
+  }, 60_000)
+})
