@@ -1,49 +1,49 @@
 {
   "version": "0.14.9",
-  "tree": "2f95c202a17e7f2046f7ad8874a65ce8850e867e",
-  "commit": "25788f96f87faa4699cc567dd10181642896d123",
+  "tree": "0f98e9af3503952ad27bd5f06f5a74afbf65bdb8",
+  "commit": "9b1499909da0b7b51a4cc989bcad9e8892247d4d",
   "bun": "1.4.2",
   "lanes": {
     "test:full": {
       "command": "bun test",
       "exitCode": 0,
-      "durationMs": 1129589,
-      "tail": "\n 15312 pass\n 6 skip\n 0 fail\n 220461 expect() calls\nRan 15318 tests across 500 files. [1129.45s]"
+      "durationMs": 1124574,
+      "tail": "\n 15313 pass\n 6 skip\n 0 fail\n 220463 expect() calls\nRan 15319 tests across 500 files. [1124.41s]"
     },
     "test:fast": {
       "command": "SKIP_LLM_TESTS=1 SKIP_BENCHMARKS=1 SKIP_AUDIT=1 bun test",
       "exitCode": 0,
-      "durationMs": 338746,
-      "tail": "\n 15290 pass\n 31 skip\n 0 fail\n 220372 expect() calls\nRan 15321 tests across 500 files. [338.65s]"
+      "durationMs": 339375,
+      "tail": "\n 15291 pass\n 31 skip\n 0 fail\n 220374 expect() calls\nRan 15322 tests across 500 files. [339.22s]"
     },
     "test:dogfood": {
       "command": "SKIP_LLM_TESTS=1 SKIP_AUDIT=1 bun test src/lang/dogfood-convert.test.ts src/lang/dogfood-tests.test.ts",
       "exitCode": 0,
-      "durationMs": 707643,
-      "tail": "src/lang/dogfood-convert.test.ts:\n\n 4 pass\n 0 fail\n 12 expect() calls\nRan 4 tests across 2 files. [707.62s]"
+      "durationMs": 696438,
+      "tail": "src/lang/dogfood-convert.test.ts:\n\n 4 pass\n 0 fail\n 12 expect() calls\nRan 4 tests across 2 files. [696.42s]"
     },
     "test:functions": {
       "command": "bun test functions/",
       "exitCode": 0,
-      "durationMs": 505,
-      "tail": "$ bun test functions/\n\n 26 pass\n 0 fail\n 52 expect() calls\nRan 26 tests across 5 files. [494.00ms]"
+      "durationMs": 552,
+      "tail": "$ bun test functions/\n\n 26 pass\n 0 fail\n 52 expect() calls\nRan 26 tests across 5 files. [541.00ms]"
     },
     "test:llm": {
       "command": "bun test src/batteries/models.integration.test.ts",
       "exitCode": 0,
-      "durationMs": 6814,
-      "tail": "src/batteries/models.integration.test.ts:\n\n 3 pass\n 0 fail\n 9 expect() calls\nRan 3 tests across 1 file. [6.80s]"
+      "durationMs": 8296,
+      "tail": "src/batteries/models.integration.test.ts:\n\n 3 pass\n 0 fail\n 9 expect() calls\nRan 3 tests across 1 file. [8.29s]"
     },
     "test:compat": {
       "command": "bun scripts/compat-all.ts",
       "exitCode": 0,
-      "durationMs": 40048,
+      "durationMs": 40089,
       "tail": "  ✓ superstruct    pass  ok\n  ✓ ts-pattern     pass  ok\n  ✓ zod            pass  ok\n\n  7 passed, 0 failed, 0 skipped\n$ bun scripts/compat-all.ts"
     },
     "test:compat-scan": {
       "command": "bun scripts/compat-scan.ts",
       "exitCode": 0,
-      "durationMs": 15457,
+      "durationMs": 17367,
       "tail": "  SKIP  460KB  effect/packages/effect/src/Effect.ts   (preprocess is quadratic)\n  SKIP  791KB  effect/packages/ai/openai/src/Generated.ts   (preprocess is quadratic)\n\n  ratchet holds: 0 known failures, no drift\n\n$ bun scripts/compat-scan.ts"
     }
   },
@@ -69,19 +69,6 @@
     "bin/install-editor-extension.sh": "25962f08be087f514b4bb4b41bf82f50ec06911f97833f04bc59698f5bf933f5",
     "bin/install-vscode.sh": "71ec3897ab57b291d3ef3711a664c200b81dedf185d3be929a92be0bcaf93666",
     "dist/audit-exemptions.d.ts": "f46968826c710ede0558b6e95c1a95cdf9a33431a98c50dc48319b862dcad412",
-    "dist/docs/reviews/0.14.8-repros-earlier.d.ts": "8e609bb71c20b858c77f0e9f90bb1319db8477b13f9f965f1a1e18524bf50881",
-    "dist/docs/reviews/0.14.8-repros-third.d.mts": "8e609bb71c20b858c77f0e9f90bb1319db8477b13f9f965f1a1e18524bf50881",
-    "dist/docs/reviews/0.14.8-watch/abort/leaves.d.mts": "8e609bb71c20b858c77f0e9f90bb1319db8477b13f9f965f1a1e18524bf50881",
-    "dist/docs/reviews/0.14.8-watch/abort/list.d.ts": "8e609bb71c20b858c77f0e9f90bb1319db8477b13f9f965f1a1e18524bf50881",
-    "dist/docs/reviews/0.14.8-watch/abort/rx.d.mts": "8e609bb71c20b858c77f0e9f90bb1319db8477b13f9f965f1a1e18524bf50881",
-    "dist/docs/reviews/0.14.8-watch/abort/src.d.mts": "8e609bb71c20b858c77f0e9f90bb1319db8477b13f9f965f1a1e18524bf50881",
-    "dist/docs/reviews/0.14.8-watch/abort/sweep.d.mts": "8e609bb71c20b858c77f0e9f90bb1319db8477b13f9f965f1a1e18524bf50881",
-    "dist/docs/reviews/0.14.8-watch/abort/vm.d.mts": "8e609bb71c20b858c77f0e9f90bb1319db8477b13f9f965f1a1e18524bf50881",
-    "dist/docs/reviews/0.14.8-watch/fuzz.d.mts": "8e609bb71c20b858c77f0e9f90bb1319db8477b13f9f965f1a1e18524bf50881",
-    "dist/docs/reviews/0.14.8-watch/ops.d.mts": "8e609bb71c20b858c77f0e9f90bb1319db8477b13f9f965f1a1e18524bf50881",
-    "dist/docs/reviews/0.14.8-watch/rows.d.mts": "8e609bb71c20b858c77f0e9f90bb1319db8477b13f9f965f1a1e18524bf50881",
-    "dist/docs/reviews/0.14.8-watch/stack2.d.mts": "8e609bb71c20b858c77f0e9f90bb1319db8477b13f9f965f1a1e18524bf50881",
-    "dist/docs/reviews/0.14.8-watch/stack4.d.mts": "8e609bb71c20b858c77f0e9f90bb1319db8477b13f9f965f1a1e18524bf50881",
     "dist/eslint.config.d.ts": "913fd992b7f954b324f09fe8049a31f198d6a2d536c7927157d6acfda2942529",
     "dist/experiments/agent-legibility/destructured-baseline-probe.d.ts": "8e609bb71c20b858c77f0e9f90bb1319db8477b13f9f965f1a1e18524bf50881",
     "dist/experiments/agent-legibility/destructured-optional-probe.d.ts": "8e609bb71c20b858c77f0e9f90bb1319db8477b13f9f965f1a1e18524bf50881",
