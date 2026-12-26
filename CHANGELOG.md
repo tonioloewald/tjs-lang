@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.14.9] — 2026-12-26
+
+> **A fix for the `tjs` command on Linux.** The library, the VM and the compiler's output are
+> 0.14.8's: there is nothing to change or rebuild.
+
 ### Fixed
 
 - **`tjs check --json` could lose records on Linux, and still exit 0** (#5945). When whatever read
