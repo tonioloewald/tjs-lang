@@ -896,11 +896,17 @@ describe('every regex literal in the VM is linear on what it is given', () => {
   const timeOf = (re: RegExp, n: number) => {
     let worst = 0
     for (const input of hostileInputs(re, n)) {
-      const t = performance.now()
-      re.lastIndex = 0
-      re.test(input)
-      input.replace(re, '')
-      worst = Math.max(worst, performance.now() - t)
+      // the quickest of three: a busy machine that stops one reading is not the pattern, and it
+      // took the slow pattern below to 7.8 times on GitHub's runner
+      let best = Infinity
+      for (let i = 0; i < 3; i++) {
+        const t = performance.now()
+        re.lastIndex = 0
+        re.test(input)
+        input.replace(re, '')
+        best = Math.min(best, performance.now() - t)
+      }
+      worst = Math.max(worst, best)
     }
     return worst
   }

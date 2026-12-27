@@ -228,7 +228,16 @@ const script = (lang: string, vm: string, gc: string) => `
     let held = -1
     const store = {
       get: async () => ('${PIECE}' + 'x'.repeat(4000000) + Math.random()).toUpperCase().slice(0, 21),
-      set: async () => { gc(); gc(); held = process.memoryUsage().heapUsed },
+      // the least of five: what a piece really holds is there after every collection, and one
+      // that has not finished read 18 MB, once, where the pieces hold a kilobyte
+      set: async () => {
+        held = Infinity
+        for (let i = 0; i < 5; i++) {
+          gc(); gc()
+          held = Math.min(held, process.memoryUsage().heapUsed)
+          await new Promise((r) => setTimeout(r, 0))
+        }
+      },
     }
     const args = {}
     gc(); gc()

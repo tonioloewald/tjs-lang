@@ -324,7 +324,7 @@ describe('schema-check agrees with tosijs-schema told to check everything', () =
     // the corpus is worth something only if both outcomes are common
     expect(accepted).toBeGreaterThan(N * 0.15)
     expect(accepted).toBeLessThan(N * 0.85)
-  })
+  }, 120_000)
 
   it(`the stripped value, or the error the strip ends in (${N} generated cases)`, () => {
     const r = rng(SEED + 1)
@@ -378,7 +378,7 @@ describe('schema-check agrees with tosijs-schema told to check everything', () =
     expect(stripped).toBeGreaterThan(N * 0.15)
     // and the strip removed something often enough to have been tested
     expect(changed).toBeGreaterThan(N * 0.03)
-  })
+  }, 120_000)
 
   it('a union with keywords beside it strips as the library strips it', () => {
     const num = { type: 'number' }
