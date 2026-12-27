@@ -9725,13 +9725,6 @@ var g = (e, t = false) => ({ [ye]: true, schema: e, _type: null, _optional: t, v
   return g({ ...e, type: "integer" }, t);
 }, step: (n) => g({ ...e, multipleOf: n }, t) });
 var L = "Not judged by its $predicate: ";
-var R = (e) => {
-  try {
-    return String(e?.message ?? e);
-  } catch {
-    return "unprintable error";
-  }
-};
 var N = null;
 var le = (e) => {
   try {
@@ -9871,12 +9864,6 @@ var ge = (e, t) => {
   if (typeof e === "object" && t.maxProperties !== undefined && M(e).length > t.maxProperties)
     return "Too many props";
 };
-var re = (e, t, n) => {
-  if (t === "__proto__")
-    Object.defineProperty(e, t, { value: n, enumerable: true, writable: true, configurable: true });
-  else
-    e[t] = n;
-};
 var C = 97;
 var he = 100;
 var be = (e, t, n) => {
@@ -9901,23 +9888,6 @@ var be = (e, t, n) => {
       u.push(a);
   }
   return u;
-};
-var Oe = (e, t) => {
-  let n = e.length, i = 0, r = he;
-  for (let o = 0;o < n; o++) {
-    if (e[o] !== undefined || ++i < r)
-      continue;
-    r *= 2;
-    let u = be(e, o + 1, o + 1 - i);
-    if (!u)
-      continue;
-    let c = Array.prototype.slice.call(e, 0, 0);
-    c.length = n;
-    for (let a of u)
-      c[a] = t(e[a], a);
-    return c;
-  }
-  return e.map(t);
 };
 var oe = new Set(["type", "properties", "required", "items", "enum", "const", "anyOf", "oneOf", "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf", "minLength", "maxLength", "pattern", "format", "minItems", "maxItems", "minProperties", "maxProperties", "additionalProperties", "$predicate", "x-tjs-undefined"]);
 var xe = (e) => e.properties !== undefined || e.required !== undefined || e.additionalProperties !== undefined || e.minProperties !== undefined || e.maxProperties !== undefined;
@@ -10137,219 +10107,6 @@ function O(e, t, n, i) {
     return true;
   };
   return p(e, t);
-}
-function rt(e, t, n) {
-  let i = j(t), r = typeof n === "function" ? n : n?.onError, o = Se(n), u = typeof n === "object" ? n?.skipValidation : false;
-  if (i === P) {
-    if (r)
-      r("root", I);
-    return Error(`root: ${I}`);
-  }
-  let c = {}, a;
-  try {
-    a = T(e, i, o, c);
-  } catch (p) {
-    return Error(`internal filter error: ${R(p)}`);
-  }
-  if (!u) {
-    let p = "", f = "", s = (l, y) => {
-      if (!p)
-        p = l, f = y;
-      if (r)
-        r(l, y);
-    }, d;
-    try {
-      d = O(a, i, { onError: s, strict: o });
-    } catch (l) {
-      return Error(`internal validation error: ${R(l)}`);
-    }
-    if (d && c.refused !== undefined)
-      s("root", L + c.refused), d = false;
-    if (!d)
-      return Error(`${p}: ${f}`);
-  }
-  return a;
-}
-var _e = (e, t) => t === null ? e.items : e.properties && S(e.properties, t) ? e.properties[t] : e.additionalProperties;
-var X = (e, t, n, i, r, o) => {
-  if (t === null || typeof t !== "object")
-    return t;
-  let u = o.find((p) => _e(p.rest, e) === n), c = e === null ? { type: "array", items: n } : n;
-  if (!u)
-    return T(t, c, i, r);
-  let a = u.done.get(e);
-  if (!a) {
-    let p = {};
-    a = { value: T(t, c, i, p), refused: p.refused }, u.done.set(e, a);
-  }
-  if (a.refused !== undefined)
-    r.refused = a.refused;
-  return a.value;
-};
-function T(e, t, n, i, r) {
-  if (e === null || typeof e !== "object")
-    return e;
-  if (t === null || typeof t !== "object")
-    return e;
-  if (t instanceof ae)
-    return t.sides.reduce((p, f) => B(p, f), e);
-  if (Array.isArray(t.anyOf) || Array.isArray(t.oneOf)) {
-    let { anyOf: p, oneOf: f, ...s } = t, d = Object.keys(s).length ? s : null;
-    if (Array.isArray(f))
-      return Fe(e, f, Array.isArray(p) ? { ...s, anyOf: p } : d, n, i, r);
-    return Je(e, p, d, n, i, r);
-  }
-  let o = t.type, u = (o === "object" || !o && xe(t)) && typeof e === "object" && !Array.isArray(e), c = (o === "array" || !o && Ae(t)) && Array.isArray(e);
-  if (u && !t.properties && t.additionalProperties === false)
-    return {};
-  let a = t.additionalProperties && typeof t.additionalProperties === "object" ? t.additionalProperties : t.additionalProperties === true ? {} : null;
-  if (u && (t.properties || a)) {
-    let p = {};
-    if (t.properties) {
-      for (let f of Object.keys(t.properties))
-        if (S(e, f)) {
-          let s = t.properties[f], d = e[f];
-          re(p, f, r ? X(f, d, s, n, i, r) : T(d, s, n, i));
-        }
-    }
-    if (a)
-      for (let f of Object.keys(e)) {
-        if (t.properties && S(t.properties, f))
-          continue;
-        let s = e[f];
-        re(p, f, r ? X(f, s, a, n, i, r) : T(s, a, n, i));
-      }
-    return p;
-  }
-  if (c) {
-    let { items: p } = t;
-    if (!p)
-      return e;
-    if (r)
-      return X(null, e, p, n, i, r);
-    return Array.isArray(p) ? e.slice(0, p.length).map((f, s) => T(f, p[s], n, i)) : Oe(e, (f) => T(f, p, n, i));
-  }
-  return e;
-}
-
-class ae {
-  sides;
-  constructor(e) {
-    this.sides = e;
-  }
-}
-function B(e, t) {
-  if (e === null || typeof e !== "object" || t === null || typeof t !== "object")
-    return e;
-  if (Array.isArray(e)) {
-    let o = t.items;
-    if (o === null || typeof o !== "object")
-      return e;
-    return Oe(e, (u, c) => B(u, Array.isArray(o) ? o[c] : o));
-  }
-  let n = t.properties && typeof t.properties === "object" ? t.properties : null, i = t.additionalProperties;
-  if (!n && i !== false && (i === null || typeof i !== "object"))
-    return e;
-  let r = {};
-  for (let o of Object.keys(e)) {
-    let u = n !== null && S(n, o);
-    if (!u && i === false)
-      continue;
-    re(r, o, B(e[o], u ? n[o] : i));
-  }
-  return r;
-}
-function _(e, t) {
-  if (e === true || e == null || typeof e !== "object")
-    return t;
-  if (t === true || t == null || typeof t !== "object")
-    return e;
-  let n = (r) => Array.isArray(r.anyOf) || Array.isArray(r.oneOf);
-  if (n(e) && n(t))
-    return new ae([e, t]);
-  let i = { ...e, ...t };
-  if (e.properties || t.properties) {
-    let r = { ...e.properties, ...t.properties };
-    if (e.properties && t.properties) {
-      for (let o of Object.keys(t.properties))
-        if (S(e.properties, o))
-          r[o] = _(e.properties[o], t.properties[o]);
-    }
-    for (let o of [e, t]) {
-      if (o.additionalProperties !== false)
-        continue;
-      for (let u of Object.keys(r))
-        if (!o.properties || !S(o.properties, u))
-          delete r[u];
-    }
-    i.properties = r;
-  }
-  if (e.items && t.items && typeof e.items === "object" && typeof t.items === "object" && !Array.isArray(e.items) && !Array.isArray(t.items))
-    i.items = _(e.items, t.items);
-  if (i.additionalProperties = e.additionalProperties === false || t.additionalProperties === false ? false : t.additionalProperties ?? e.additionalProperties, i.additionalProperties === undefined)
-    delete i.additionalProperties;
-  return i;
-}
-var ie = (e, t, n, i, r) => {
-  try {
-    if (t !== null && (me(e, t) || ge(e, t)))
-      return false;
-    let o = {}, u = O(e, n, { strict: i }, o) && (t === null || O(e, t, { strict: i }, o));
-    if (o.refused === undefined)
-      return u;
-    return r.refused = o.refused, true;
-  } catch {
-    return false;
-  }
-};
-function Je(e, t, n, i, r, o = []) {
-  let u = n === null ? undefined : [...o, { rest: n, done: new Map }];
-  for (let c of t) {
-    let a = {}, p = T(e, _(n, c), i, a, u);
-    if (!ie(p, n, c, i, a))
-      continue;
-    if (a.refused !== undefined)
-      r.refused = a.refused;
-    return p;
-  }
-  return B(e, n);
-}
-function Fe(e, t, n, i, r, o = []) {
-  let u = n === null ? undefined : [...o, { rest: n, done: new Map }], c = [], a = {};
-  for (let l of t) {
-    if (ie(e, n, l, i, a))
-      c.push(l);
-    if (c.length > 1)
-      break;
-  }
-  if (a.refused !== undefined)
-    c.length = 0;
-  if (c.length === 1)
-    return T(e, _(n, c[0]), i, r, u);
-  if (c.length > 1)
-    return e;
-  let p = (l) => {
-    if (l === null || typeof l !== "object")
-      return 0;
-    let y = 0;
-    for (let m in l)
-      if (S(l, m))
-        y += 1 + p(l[m]);
-    return y;
-  }, f = null, s = -1, d = false;
-  for (let l of t) {
-    let y = {}, m = T(e, _(n, l), i, y, u);
-    if (!ie(m, n, l, i, y))
-      continue;
-    if (y.refused !== undefined)
-      return r.refused = y.refused, m;
-    let h = p(m);
-    if (h > s)
-      f = m, s = h, d = false;
-    else if (h === s)
-      d = true;
-  }
-  return f !== null && !d ? f : B(e, n);
 }
 var Ke = new Set(["title", "description", "default", "examples", "$counterexamples", "$inferred", "$schema", "$id", "$comment", "deprecated", "readOnly", "writeOnly"]);
 var Ce = [["type", (e) => typeof e === "string" || Array.isArray(e) && e.length > 0 && e.every((t) => typeof t === "string"), "a string or a non-empty array of strings; an empty one accepts everything"], ["anyOf", Array.isArray, "an array"], ["oneOf", Array.isArray, "an array"], ["required", (e) => Array.isArray(e) && e.every((t) => typeof t === "string"), "an array of strings"], ["enum", Array.isArray, "an array"], ["properties", (e) => e !== null && typeof e === "object" && !Array.isArray(e), "an object"], ["items", (e) => e !== null && typeof e === "object", "a schema or array"], ["additionalProperties", (e) => typeof e === "boolean" || e !== null && typeof e === "object", "a boolean or schema"], ["pattern", (e) => typeof e === "string", "a string"], ["format", (e) => typeof e === "string", "a string"], ["$predicate", (e) => typeof e === "string" && e.trim() !== "", "a non-empty string; an empty one is never run"], ["multipleOf", (e) => typeof e === "number" && Number.isFinite(e) && e > 0.0000000002, "a finite number above 2e-10; anything else refuses nothing"], ...["minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "minLength", "maxLength", "minItems", "maxItems", "minProperties", "maxProperties"].map((e) => [e, Number.isFinite, "a finite number"])];
@@ -12681,6 +12438,707 @@ class GuestKeySet {
   }
 }
 
+// node_modules/tjs-lang/src/vm/emoji-ranges.ts
+var EMOJI_RANGES_HEX = "a9 a9 ae ae 203c 203c 2049 2049 2122 2122 2139 2139 2194 2199 21a9 21aa 231a 231b 2328 2328 23cf 23cf 23e9 23f3 23f8 23fa 24c2 24c2 25aa 25ab 25b6 25b6 25c0 25c0 25fb 25fe 2600 2604 260e 260e 2611 2611 2614 2615 2618 2618 261d 261d 2620 2620 2622 2623 2626 2626 262a 262a 262e 262f 2638 263a 2640 2640 2642 2642 2648 2653 265f 2660 2663 2663 2665 2666 2668 2668 267b 267b 267e 267f 2692 2697 2699 2699 269b 269c 26a0 26a1 26a7 26a7 26aa 26ab 26b0 26b1 26bd 26be 26c4 26c5 26c8 26c8 26ce 26cf 26d1 26d1 26d3 26d4 26e9 26ea 26f0 26f5 26f7 26fa 26fd 26fd 2702 2702 2705 2705 2708 270d 270f 270f 2712 2712 2714 2714 2716 2716 271d 271d 2721 2721 2728 2728 2733 2734 2744 2744 2747 2747 274c 274c 274e 274e 2753 2755 2757 2757 2763 2764 2795 2797 27a1 27a1 27b0 27b0 27bf 27bf 2934 2935 2b05 2b07 2b1b 2b1c 2b50 2b50 2b55 2b55 3030 3030 303d 303d 3297 3297 3299 3299 1f004 1f004 1f02c 1f02f 1f094 1f09f 1f0af 1f0b0 1f0c0 1f0c0 1f0cf 1f0d0 1f0f6 1f0ff 1f170 1f171 1f17e 1f17f 1f18e 1f18e 1f191 1f19a 1f1ae 1f1e5 1f201 1f20f 1f21a 1f21a 1f22f 1f22f 1f232 1f23a 1f23c 1f23f 1f249 1f25f 1f266 1f321 1f324 1f393 1f396 1f397 1f399 1f39b 1f39e 1f3f0 1f3f3 1f3f5 1f3f7 1f3fa 1f400 1f4fd 1f4ff 1f53d 1f549 1f54e 1f550 1f567 1f56f 1f570 1f573 1f57a 1f587 1f587 1f58a 1f58d 1f590 1f590 1f595 1f596 1f5a4 1f5a5 1f5a8 1f5a8 1f5b1 1f5b2 1f5bc 1f5bc 1f5c2 1f5c4 1f5d1 1f5d3 1f5dc 1f5de 1f5e1 1f5e1 1f5e3 1f5e3 1f5e8 1f5e8 1f5ef 1f5ef 1f5f3 1f5f3 1f5fa 1f64f 1f680 1f6c5 1f6cb 1f6d2 1f6d5 1f6e5 1f6e9 1f6e9 1f6eb 1f6f0 1f6f3 1f6ff 1f7da 1f7ff 1f80c 1f80f 1f848 1f84f 1f85a 1f85f 1f888 1f88f 1f8ae 1f8af 1f8bc 1f8bf 1f8c2 1f8cf 1f8d9 1f8ff 1f90c 1f93a 1f93c 1f945 1f947 1f9ff 1fa58 1fa5f 1fa6e 1faff 1fc00 1fffd";
+
+// node_modules/tjs-lang/src/vm/schema-check.ts
+var EMOJI_PATTERN = "^\\p{Extended_Pictographic}+$";
+var unmetered = () => {};
+var WEIGHT = {
+  check: 8,
+  node: 4,
+  listed: 3,
+  entry: 2,
+  key: 2,
+  write: 4,
+  merge: 16,
+  mergeKey: 12
+};
+var MANY_KEYS = 1e4;
+var CHARS_PER_STEP = 5;
+var NAME_CHARS_PER_STEP = 8;
+var REMAINDER_BITS_PER_STEP = 4;
+var EMOJI_CHARS_PER_STEP = 1;
+var COMPARED_PER_STEP = 64;
+var compared = (v, x) => typeof v === "string" && typeof x === "string" && v.length === x.length ? v.length : 0;
+var hasOwn2 = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+var ownKeys = (o) => Object.getOwnPropertyNames(o);
+var isObject = (x) => x !== null && typeof x === "object";
+var listed = (keys, work) => {
+  const n = keys.length;
+  work((n > MANY_KEYS ? 3 : 1) * WEIGHT.listed * n);
+  let long = 0;
+  for (const k of keys)
+    if (k.length > V8_HASHED_LENGTH)
+      long++;
+  if (long > 0)
+    work(long * long);
+  return keys;
+};
+var matchesType = (v, type) => type === "integer" ? typeof v === "number" && Number.isInteger(v) : type === "array" ? Array.isArray(v) : type === "object" ? typeof v === "object" && !Array.isArray(v) : type === "number" ? typeof v === "number" : typeof v === type;
+var objectKeywordsPresent = (s) => s.properties !== undefined || s.required !== undefined || s.additionalProperties !== undefined || s.minProperties !== undefined || s.maxProperties !== undefined;
+var arrayKeywordsPresent = (s) => s.items !== undefined || s.minItems !== undefined || s.maxItems !== undefined;
+var EMOJI_RANGES = EMOJI_RANGES_HEX.split(" ").map((h) => parseInt(h, 16));
+function isPictographic(cp) {
+  let lo = 0;
+  let hi = EMOJI_RANGES.length / 2 - 1;
+  while (lo <= hi) {
+    const mid = lo + hi >> 1;
+    if (cp < EMOJI_RANGES[2 * mid])
+      hi = mid - 1;
+    else if (cp > EMOJI_RANGES[2 * mid + 1])
+      lo = mid + 1;
+    else
+      return true;
+  }
+  return false;
+}
+var isDigit2 = (c) => c >= 48 && c <= 57;
+var isHex = (c) => isDigit2(c) || c >= 97 && c <= 102 || c >= 65 && c <= 70;
+function digitsAt(v, from, to) {
+  if (to > v.length)
+    return false;
+  for (let i = from;i < to; i++)
+    if (!isDigit2(v.charCodeAt(i)))
+      return false;
+  return true;
+}
+function isWhitespace(c) {
+  return c >= 9 && c <= 13 || c === 32 || c === 160 || c === 5760 || c >= 8192 && c <= 8202 || c === 8232 || c === 8233 || c === 8239 || c === 8287 || c === 12288 || c === 65279;
+}
+function isFullDateAt(v, at) {
+  if (!digitsAt(v, at, at + 4) || v.charCodeAt(at + 4) !== 45 || !digitsAt(v, at + 5, at + 7) || v.charCodeAt(at + 7) !== 45 || !digitsAt(v, at + 8, at + 10))
+    return false;
+  const y = +v.slice(at, at + 4);
+  const mo = +v.slice(at + 5, at + 7);
+  const d = +v.slice(at + 8, at + 10);
+  if (mo < 1 || mo > 12 || d < 1)
+    return false;
+  const max = mo === 2 && y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0) ? 29 : [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][mo - 1];
+  return d <= max;
+}
+var FORMATS = Object.assign(Object.create(null), {
+  email: (v) => {
+    for (let i = 0;i < v.length; i++)
+      if (isWhitespace(v.charCodeAt(i)))
+        return false;
+    const at = v.indexOf("@", 1);
+    if (at === -1)
+      return false;
+    const dot = v.indexOf(".", at + 2);
+    return dot !== -1 && dot < v.length - 1;
+  },
+  uuid: (v) => {
+    if (v.length !== 36)
+      return false;
+    for (let i = 0;i < 36; i++) {
+      const c = v.charCodeAt(i);
+      if (i === 8 || i === 13 || i === 18 || i === 23) {
+        if (c !== 45)
+          return false;
+      } else if (!isHex(c))
+        return false;
+    }
+    return true;
+  },
+  ipv4: (v) => {
+    let i = 0;
+    for (let part = 0;part < 4; part++) {
+      const start = i;
+      while (i < v.length && i - start < 3 && isDigit2(v.charCodeAt(i)))
+        i++;
+      const n = i - start;
+      if (n === 0)
+        return false;
+      if (n === 3 && +v.slice(start, i) > 255)
+        return false;
+      if (part < 3) {
+        if (v.charCodeAt(i) !== 46)
+          return false;
+        i++;
+      }
+    }
+    return i === v.length;
+  },
+  date: (v) => v.length === 10 && isFullDateAt(v, 0),
+  "date-time": (v) => {
+    if (!isFullDateAt(v, 0))
+      return false;
+    const t = v.charCodeAt(10);
+    if (t !== 84 && t !== 116)
+      return false;
+    if (!digitsAt(v, 11, 13) || v.charCodeAt(13) !== 58 || !digitsAt(v, 14, 16) || v.charCodeAt(16) !== 58 || !digitsAt(v, 17, 19))
+      return false;
+    let i = 19;
+    if (v.charCodeAt(i) === 46) {
+      const start = ++i;
+      while (i < v.length && isDigit2(v.charCodeAt(i)))
+        i++;
+      if (i === start)
+        return false;
+    }
+    const z = v.charCodeAt(i);
+    let offset = 0;
+    if (z === 90 || z === 122)
+      i++;
+    else if (z === 43 || z === 45) {
+      if (!digitsAt(v, i + 1, i + 3) || v.charCodeAt(i + 3) !== 58 || !digitsAt(v, i + 4, i + 6))
+        return false;
+      const oh = +v.slice(i + 1, i + 3);
+      const om = +v.slice(i + 4, i + 6);
+      if (oh > 23 || om > 59)
+        return false;
+      offset = (oh * 60 + om) * (z === 45 ? -1 : 1);
+      i += 6;
+    } else
+      return false;
+    if (i !== v.length)
+      return false;
+    const hh = +v.slice(11, 13);
+    const mm = +v.slice(14, 16);
+    const ss = +v.slice(17, 19);
+    if (hh > 23 || mm > 59)
+      return false;
+    return ss <= 59 || ss === 60 && (hh * 60 + mm - offset + 1440) % 1440 === 1439;
+  },
+  emoji: (v) => {
+    for (const ch of v)
+      if (isPictographic(ch.codePointAt(0)))
+        return true;
+    return false;
+  },
+  uri: () => false
+});
+function matchesEmojiPattern(v, unicode) {
+  if (unicode) {
+    if (v === "")
+      return false;
+    for (const ch of v)
+      if (!isPictographic(ch.codePointAt(0)))
+        return false;
+    return true;
+  }
+  const head = "p{Extended_Pictographic";
+  if (!v.startsWith(head) || v.length === head.length)
+    return false;
+  for (let i = head.length;i < v.length; i++)
+    if (v.charCodeAt(i) !== 125)
+      return false;
+  return true;
+}
+var BAD = Symbol("not a number");
+var numberAt = (s, keyword) => {
+  const x = s[keyword];
+  return x === undefined ? undefined : typeof x === "number" ? x : BAD;
+};
+var remainderSteps = (v, m) => {
+  const bits = Math.log2(Math.abs(v)) - Math.log2(Math.abs(m));
+  return bits > 0 && bits < Infinity ? Math.ceil(bits / REMAINDER_BITS_PER_STEP) : 1;
+};
+var UNREADABLE = Symbol("unreadable");
+var readProp = (o, k) => {
+  try {
+    return o[k];
+  } catch {
+    return UNREADABLE;
+  }
+};
+function capRefusal(v, s, work) {
+  if (v === null || v === undefined)
+    return;
+  if (Array.isArray(s.type))
+    work(3 * WEIGHT.entry * s.type.length);
+  const types = (Array.isArray(s.type) ? s.type : [s.type]).filter((ty) => typeof ty === "string");
+  if (types.length && !types.some((ty) => matchesType(v, ty)))
+    return `Expected ${types.filter((ty) => ty !== "null").join(" | ") || "null"}`;
+  const over = (n, cap) => typeof cap === "number" && n > cap;
+  if (typeof v === "string")
+    return over(v.length, numberAt(s, "maxLength")) ? "Len > max" : undefined;
+  if (Array.isArray(v))
+    return over(v.length, numberAt(s, "maxItems")) ? "Array too long" : undefined;
+  if (typeof v === "object" && s.maxProperties !== undefined) {
+    const count = listed(ownKeys(v), work).length;
+    return over(count, numberAt(s, "maxProperties")) ? "Too many props" : undefined;
+  }
+  return;
+}
+function checkSchema(value, schema, onError, work = unmetered) {
+  work(WEIGHT.check);
+  const path = [];
+  const err = (message) => {
+    if (onError) {
+      let chars = message.length;
+      for (const p of path)
+        chars += typeof p === "string" ? p.length : 0;
+      work(Math.ceil(chars / CHARS_PER_STEP));
+      onError(path.join(".") || "root", message);
+    }
+    return false;
+  };
+  const hasLong = (o, name) => {
+    for (const k of listed(ownKeys(o), work)) {
+      work(WEIGHT.key + Math.ceil(compared(k, name) / COMPARED_PER_STEP));
+      if (k === name)
+        return true;
+    }
+    return false;
+  };
+  const walk = (v, s) => {
+    work(WEIGHT.node);
+    if (s === true)
+      return true;
+    if (s === false)
+      return err("Schema forbids value");
+    if (!isObject(s))
+      return err("Invalid schema");
+    if (Array.isArray(s.type))
+      work(4 * WEIGHT.entry * s.type.length);
+    if (s.const !== undefined) {
+      work(Math.ceil(compared(v, s.const) / COMPARED_PER_STEP));
+      if (v !== s.const)
+        return err("Const mismatch");
+    }
+    if (Array.isArray(s.enum) && (v !== undefined || s.type === undefined)) {
+      work(WEIGHT.entry * s.enum.length);
+      let chars = 0;
+      if (typeof v === "string")
+        for (const x of s.enum)
+          chars += compared(v, x);
+      work(Math.ceil(chars / COMPARED_PER_STEP));
+      if (!s.enum.includes(v))
+        return err("Enum mismatch");
+    }
+    if (Array.isArray(s.anyOf) || Array.isArray(s.oneOf)) {
+      const refusal = capRefusal(v, s, work);
+      if (refusal)
+        return err(refusal);
+    }
+    if (Array.isArray(s.anyOf)) {
+      let matched = false;
+      for (const sub of s.anyOf)
+        if (checkSchema(v, sub, undefined, work)) {
+          matched = true;
+          break;
+        }
+      if (!matched)
+        return err("Union mismatch");
+    }
+    if (Array.isArray(s.oneOf)) {
+      let matches = 0;
+      for (const sub of s.oneOf)
+        if (checkSchema(v, sub, undefined, work)) {
+          matches++;
+          if (matches > 1)
+            break;
+        }
+      if (matches !== 1)
+        return err(`oneOf: matched ${matches} branches, need exactly 1`);
+    }
+    if (v === null) {
+      const expectsNull = s.type === "null" && !s["x-tjs-undefined"];
+      const typeIncludesNull = Array.isArray(s.type) && s.type.includes("null");
+      return expectsNull || typeIncludesNull || !s.type || err("Expected value, got null");
+    }
+    if (v === undefined) {
+      const expectsUndefined = s.type === "null" && s["x-tjs-undefined"];
+      const typeIncludesNull = Array.isArray(s.type) && s.type.includes("null");
+      return !!expectsUndefined || typeIncludesNull || !s.type || err("Expected value, got undefined");
+    }
+    let t;
+    if (typeof s.type === "string") {
+      if (s.type === "null")
+        return err("Expected null");
+      if (!matchesType(v, s.type))
+        return err(`Expected ${s.type}`);
+      t = s.type;
+    } else if (Array.isArray(s.type)) {
+      let hasNonNull = false;
+      for (const ty of s.type) {
+        if (typeof ty !== "string" || ty === "null")
+          continue;
+        hasNonNull = true;
+        if (matchesType(v, ty)) {
+          t = ty;
+          break;
+        }
+      }
+      if (hasNonNull && t === undefined)
+        return err(`Expected ${s.type.filter((e) => typeof e === "string" && e !== "null").join(" | ")}`);
+      if (!hasNonNull && s.type.includes("null"))
+        return err("Expected null");
+    }
+    if (typeof v === "number") {
+      if (!Number.isFinite(v))
+        return err("Expected finite number");
+      const minimum = numberAt(s, "minimum");
+      const maximum = numberAt(s, "maximum");
+      const exclusiveMinimum = numberAt(s, "exclusiveMinimum");
+      const exclusiveMaximum = numberAt(s, "exclusiveMaximum");
+      const multipleOf = numberAt(s, "multipleOf");
+      if (minimum === BAD || maximum === BAD || exclusiveMinimum === BAD || exclusiveMaximum === BAD || multipleOf === BAD)
+        return err("Invalid schema");
+      if (minimum !== undefined && v < minimum)
+        return err("Value < min");
+      if (maximum !== undefined && v > maximum)
+        return err("Value > max");
+      if (exclusiveMinimum !== undefined && v <= exclusiveMinimum)
+        return err("Value <= exclusive min");
+      if (exclusiveMaximum !== undefined && v >= exclusiveMaximum)
+        return err("Value >= exclusive max");
+      if (multipleOf !== undefined) {
+        work(remainderSteps(v, multipleOf));
+        const remainder = Math.abs(v % multipleOf);
+        const tolerance = 0.0000000001;
+        if (remainder > tolerance && Math.abs(remainder - Math.abs(multipleOf)) > tolerance)
+          return err("Value not step");
+      }
+    }
+    if (typeof v === "string") {
+      const minLength = numberAt(s, "minLength");
+      const maxLength = numberAt(s, "maxLength");
+      if (minLength === BAD || maxLength === BAD)
+        return err("Invalid schema");
+      if (minLength !== undefined && v.length < minLength)
+        return err("Len < min");
+      if (maxLength !== undefined && v.length > maxLength)
+        return err("Len > max");
+      if (s.pattern || s.format)
+        work(Math.ceil(v.length / (s.pattern || s.format === "emoji" ? EMOJI_CHARS_PER_STEP : CHARS_PER_STEP)));
+      if (s.pattern) {
+        if (s.pattern !== EMOJI_PATTERN)
+          return err("Invalid pattern");
+        if (!matchesEmojiPattern(v, s.format === "emoji"))
+          return err("Pattern mismatch");
+      }
+      if (typeof s.format === "string" && s.format && FORMATS[s.format] && !FORMATS[s.format](v))
+        return err("Format invalid");
+    }
+    if (t === "object" || !t && typeof v === "object" && !Array.isArray(v) && objectKeywordsPresent(s)) {
+      const min = numberAt(s, "minProperties");
+      const max = numberAt(s, "maxProperties");
+      if (min === BAD || max === BAD)
+        return err("Invalid schema");
+      if (min !== undefined || max !== undefined) {
+        const count = listed(ownKeys(v), work).length;
+        if (max !== undefined && count > max)
+          return err("Too many props");
+        if (min !== undefined && count < min)
+          return err("Too few props");
+      }
+      if (s.required) {
+        if (!Array.isArray(s.required))
+          return err("Invalid schema");
+        for (const k of s.required) {
+          work(WEIGHT.key);
+          if (typeof k !== "string")
+            return err("Invalid schema");
+          work(Math.floor(k.length / NAME_CHARS_PER_STEP));
+          if (!(k.length > V8_HASHED_LENGTH ? hasLong(v, k) : hasOwn2(v, k)))
+            return err(`Missing ${k}`);
+        }
+      }
+      if (s.additionalProperties === false)
+        for (const k of listed(ownKeys(v), work)) {
+          work(WEIGHT.key);
+          if (s.properties && hasOwn2(s.properties, k))
+            continue;
+          return err(`Unexpected ${k}`);
+        }
+      if (s.properties)
+        for (const k of listed(Object.keys(s.properties), work)) {
+          work(WEIGHT.key);
+          if (hasOwn2(v, k)) {
+            path.push(k);
+            const val = readProp(v, k);
+            if (val === UNREADABLE)
+              return err(`Unreadable ${k}`);
+            const ok = walk(val, s.properties[k]);
+            path.pop();
+            if (!ok)
+              return false;
+          }
+        }
+      if (s.additionalProperties)
+        for (const k of listed(ownKeys(v), work)) {
+          work(WEIGHT.key);
+          if (s.properties && hasOwn2(s.properties, k))
+            continue;
+          path.push(k);
+          const val = readProp(v, k);
+          if (val === UNREADABLE)
+            return err(`Unreadable ${k}`);
+          const ok = walk(val, s.additionalProperties);
+          path.pop();
+          if (!ok)
+            return false;
+        }
+      return true;
+    }
+    if (t === "array" || !t && Array.isArray(v) && arrayKeywordsPresent(s)) {
+      const list = Array.isArray(v) ? v : [];
+      const len = list.length;
+      const minItems = numberAt(s, "minItems");
+      const maxItems = numberAt(s, "maxItems");
+      if (minItems === BAD || maxItems === BAD)
+        return err("Invalid schema");
+      if (minItems !== undefined && len < minItems)
+        return err("Array too short");
+      if (maxItems !== undefined && len > maxItems)
+        return err("Array too long");
+      if (s.items === undefined)
+        return true;
+      if (Array.isArray(s.items)) {
+        for (let i = 0;i < s.items.length; i++) {
+          work(WEIGHT.key);
+          path.push(i);
+          if (!walk(v[i], s.items[i])) {
+            path.pop();
+            return false;
+          }
+          path.pop();
+        }
+        return true;
+      }
+      for (let i = 0;i < len; i++) {
+        work(WEIGHT.key);
+        path.push(i);
+        const ok = walk(v[i], s.items);
+        path.pop();
+        if (!ok)
+          return false;
+      }
+      return true;
+    }
+    return true;
+  };
+  return walk(value, schema);
+}
+var keyCount = (o, work) => isObject(o) ? listed(Object.keys(o), work).length : 0;
+
+class Prune {
+  sides;
+  constructor(sides) {
+    this.sides = sides;
+  }
+}
+function stripToSchema(data, schema, setKey, work = unmetered) {
+  const pruneForbidden = (d, s) => {
+    work(WEIGHT.node);
+    if (!isObject(d) || !isObject(s))
+      return d;
+    if (Array.isArray(d)) {
+      const items = s.items;
+      if (!isObject(items))
+        return d;
+      work(WEIGHT.entry * d.length);
+      return d.map((v, i) => pruneForbidden(v, Array.isArray(items) ? items[i] : items));
+    }
+    const props = isObject(s.properties) ? s.properties : null;
+    const ap = s.additionalProperties;
+    if (!props && ap !== false && !isObject(ap))
+      return d;
+    const out = {};
+    for (const k of listed(Object.keys(d), work)) {
+      work(WEIGHT.key);
+      const declared = props !== null && hasOwn2(props, k);
+      if (!declared && ap === false)
+        continue;
+      work(WEIGHT.write);
+      setKey(out, k, pruneForbidden(d[k], declared ? props[k] : ap));
+    }
+    return out;
+  };
+  const stripSchema = (rest, branch) => {
+    work(WEIGHT.node);
+    if (rest === true || !isObject(rest))
+      return branch;
+    if (branch === true || !isObject(branch))
+      return rest;
+    const hasUnion = (x) => Array.isArray(x.anyOf) || Array.isArray(x.oneOf);
+    if (hasUnion(rest) && hasUnion(branch))
+      return new Prune([rest, branch]);
+    work(WEIGHT.merge);
+    work(WEIGHT.mergeKey * (keyCount(rest, work) + keyCount(branch, work)));
+    const out = { ...rest, ...branch };
+    if (rest.properties || branch.properties) {
+      work(WEIGHT.mergeKey * (keyCount(rest.properties, work) + keyCount(branch.properties, work)));
+      const props = { ...rest.properties, ...branch.properties };
+      if (rest.properties && branch.properties)
+        for (const k of listed(Object.keys(branch.properties), work)) {
+          work(WEIGHT.key);
+          if (hasOwn2(rest.properties, k))
+            setKey(props, k, stripSchema(rest.properties[k], branch.properties[k]));
+        }
+      for (const side of [rest, branch]) {
+        if (side.additionalProperties !== false)
+          continue;
+        for (const k of listed(Object.keys(props), work)) {
+          work(WEIGHT.key);
+          if (!side.properties || !hasOwn2(side.properties, k))
+            delete props[k];
+        }
+      }
+      out.properties = props;
+    }
+    if (isObject(rest.items) && isObject(branch.items) && !Array.isArray(rest.items) && !Array.isArray(branch.items))
+      out.items = stripSchema(rest.items, branch.items);
+    out.additionalProperties = rest.additionalProperties === false || branch.additionalProperties === false ? false : branch.additionalProperties ?? rest.additionalProperties;
+    if (out.additionalProperties === undefined)
+      delete out.additionalProperties;
+    return out;
+  };
+  const fitsBoth = (v, rest, branch) => (rest === null || capRefusal(v, rest, work) === undefined) && checkSchema(v, branch, undefined, work) && (rest === null || checkSchema(v, rest, undefined, work));
+  const holding = (outer, rest) => {
+    if (rest === null)
+      return;
+    work(WEIGHT.merge + WEIGHT.entry * (outer?.length ?? 0));
+    return [
+      ...outer ?? [],
+      { rest, items: undefined, keys: Object.create(null) }
+    ];
+  };
+  const stripAnyOf = (d, branches, rest, outer) => {
+    const kept = holding(outer, rest);
+    for (const sub of branches) {
+      work(WEIGHT.node);
+      const candidate = strip(d, stripSchema(rest, sub), kept);
+      if (fitsBoth(candidate, rest, sub))
+        return candidate;
+    }
+    return pruneForbidden(d, rest);
+  };
+  const stripOneOf = (d, branches, rest, outer) => {
+    const kept = holding(outer, rest);
+    const fits = [];
+    for (const sub of branches) {
+      work(WEIGHT.node);
+      if (fitsBoth(d, rest, sub))
+        fits.push(sub);
+      if (fits.length > 1)
+        break;
+    }
+    if (fits.length === 1)
+      return strip(d, stripSchema(rest, fits[0]), kept);
+    if (fits.length > 1)
+      return d;
+    const size = (x) => {
+      if (!isObject(x))
+        return 0;
+      let n = 0;
+      for (const k of listed(Object.keys(x), work)) {
+        work(WEIGHT.key);
+        n += 1 + size(x[k]);
+      }
+      return n;
+    };
+    let best = null;
+    let bestScore = -1;
+    let tie = false;
+    for (const sub of branches) {
+      work(WEIGHT.node);
+      const candidate = strip(d, stripSchema(rest, sub), kept);
+      if (!fitsBoth(candidate, rest, sub))
+        continue;
+      const score = size(candidate);
+      if (score > bestScore) {
+        best = candidate;
+        bestScore = score;
+        tie = false;
+      } else if (score === bestScore)
+        tie = true;
+    }
+    return best !== null && !tie ? best : pruneForbidden(d, rest);
+  };
+  const besideNode = (rest, key) => key === null ? rest.items : isObject(rest.properties) && hasOwn2(rest.properties, key) ? rest.properties[key] : rest.additionalProperties;
+  const stripHeld = (key, v, node, kept) => {
+    if (!isObject(v))
+      return v;
+    work(WEIGHT.key * kept.length);
+    const home = kept.find((k) => besideNode(k.rest, key) === node);
+    const whole = key === null ? { type: "array", items: node } : node;
+    if (!home)
+      return strip(v, whole);
+    if (key === null) {
+      home.items ??= { value: strip(v, whole) };
+      return home.items.value;
+    }
+    if (!hasOwn2(home.keys, key)) {
+      work(WEIGHT.write);
+      setKey(home.keys, key, strip(v, whole));
+    }
+    return home.keys[key];
+  };
+  const strip = (d, s, kept) => {
+    work(WEIGHT.node);
+    if (!isObject(d))
+      return d;
+    if (s instanceof Prune) {
+      let out = d;
+      for (const side of s.sides)
+        out = pruneForbidden(out, side);
+      return out;
+    }
+    if (!isObject(s))
+      return d;
+    if (Array.isArray(s.anyOf) || Array.isArray(s.oneOf)) {
+      work(WEIGHT.merge + WEIGHT.mergeKey * keyCount(s, work));
+      const { anyOf, oneOf, ...siblings } = s;
+      const rest = Object.keys(siblings).length ? siblings : null;
+      if (Array.isArray(oneOf))
+        return stripOneOf(d, oneOf, Array.isArray(anyOf) ? { ...siblings, anyOf } : rest, kept);
+      return stripAnyOf(d, anyOf, rest, kept);
+    }
+    const t = s.type;
+    const asObject = (t === "object" || !t && objectKeywordsPresent(s)) && !Array.isArray(d);
+    const asArray = (t === "array" || !t && arrayKeywordsPresent(s)) && Array.isArray(d);
+    if (asObject && !s.properties && s.additionalProperties === false)
+      return {};
+    const apSchema = isObject(s.additionalProperties) ? s.additionalProperties : s.additionalProperties === true ? {} : null;
+    if (asObject && (s.properties || apSchema)) {
+      const result = {};
+      const part = (key, node) => {
+        work(WEIGHT.write);
+        setKey(result, key, kept ? stripHeld(key, d[key], node, kept) : strip(d[key], node));
+      };
+      if (s.properties)
+        for (const key of listed(Object.keys(s.properties), work)) {
+          work(WEIGHT.key);
+          if (hasOwn2(d, key))
+            part(key, s.properties[key]);
+        }
+      if (apSchema)
+        for (const key of listed(Object.keys(d), work)) {
+          work(WEIGHT.key);
+          if (s.properties && hasOwn2(s.properties, key))
+            continue;
+          part(key, apSchema);
+        }
+      return result;
+    }
+    if (asArray && s.items) {
+      if (kept)
+        return stripHeld(null, d, s.items, kept);
+      if (Array.isArray(s.items)) {
+        work(WEIGHT.entry * s.items.length);
+        return d.slice(0, s.items.length).map((item, i) => strip(item, s.items[i]));
+      }
+      work(WEIGHT.entry * d.length);
+      return d.map((item) => strip(item, s.items));
+    }
+    return d;
+  };
+  const value = strip(data, schema);
+  let errorPath = "";
+  let errorMessage = "";
+  const ok = checkSchema(value, schema, (path, message) => {
+    if (!errorPath) {
+      errorPath = path;
+      errorMessage = message;
+    }
+  }, work);
+  return ok ? { ok: true, value } : { ok: false, error: `${errorPath}: ${errorMessage}` };
+}
+
 // node_modules/tjs-lang/src/vm/procedure-store.ts
 var PROCEDURE_TOKEN_PREFIX = "proc_";
 var DEFAULT_PROCEDURE_TTL = 60 * 60 * 1000;
@@ -13806,16 +14264,29 @@ function createBuiltinProxy(name, supported, alternatives) {
     }
   });
 }
-function convertExampleToSchema(example, budget = { left: GUEST_SCHEMA_MAX_NODES }) {
-  if (--budget.left < 0)
+var takeNodes = (budget, n) => {
+  if ((budget.left -= n) < 0)
     throw new AgentError(`This example is too large for a schema: more than ${GUEST_SCHEMA_MAX_NODES} nodes`, "expr");
+};
+var isTypeList = (list, pay) => {
+  for (const t of list) {
+    pay.read(1);
+    if (!SCHEMA_TYPES.has(t))
+      return false;
+  }
+  return list.length > 0;
+};
+function convertExampleToSchema(example, pay, budget = { left: GUEST_SCHEMA_MAX_NODES - 1 }, depth = 0) {
+  pay.read(1);
+  if (depth > GUEST_SCHEMA_MAX_DEPTH)
+    throw new AgentError(`This example is not available as a schema: nested more than ${GUEST_SCHEMA_MAX_DEPTH} deep`, "expr");
   if (example === null) {
     return { type: "null" };
   }
   if (example === undefined) {
     return {};
   }
-  if (typeof example === "object" && example !== null && "type" in example && (typeof example.type === "string" || Array.isArray(example.type) && example.type.length > 0 && example.type.every((t) => SCHEMA_TYPES.has(t)))) {
+  if (typeof example === "object" && example !== null && "type" in example && (typeof example.type === "string" || Array.isArray(example.type) && isTypeList(example.type, pay))) {
     return example;
   }
   if (D(example)) {
@@ -13835,16 +14306,20 @@ function convertExampleToSchema(example, budget = { left: GUEST_SCHEMA_MAX_NODES
     if (example.length === 0) {
       return { type: "array" };
     }
+    takeNodes(budget, 1);
     return {
       type: "array",
-      items: convertExampleToSchema(example[0], budget)
+      items: convertExampleToSchema(example[0], pay, budget, depth + 1)
     };
   }
   if (type === "object") {
     const properties = {};
     const required = [];
-    for (const [key, value] of Object.entries(example)) {
-      setGuestKey(properties, key, convertExampleToSchema(value, budget));
+    const keys = Object.keys(example);
+    pay.read(keys.length);
+    takeNodes(budget, keys.length);
+    for (const key of keys) {
+      setGuestKey(properties, key, convertExampleToSchema(example[key], pay, budget, depth + 1));
       required.push(key);
     }
     return {
@@ -14202,12 +14677,10 @@ var builtins = Object.assign(Object.create(null), {
   NaN: NaN,
   Infinity: Infinity,
   filter: (data, schema) => {
-    const jsonSchema = admittedSchema(schema, "filter").schema;
-    const result = rt(data, jsonSchema, WHOLE);
-    if (result instanceof Error) {
-      throw result;
-    }
-    return result;
+    const stripped = stripToSchema(data, admittedSchema(schema, "filter", schemaReader(undefined, "filter")), setGuestKey, stepsPaidFrom(undefined, 0, "filter"));
+    if (!stripped.ok)
+      throw new Error(stripped.error);
+    return stripped.value;
   },
   Schema: GUEST_SCHEMA,
   Set: (items = []) => makeGuestSet(typeof items === "string" ? [...items] : items),
@@ -14743,12 +15216,8 @@ var GLOBAL_SIGS = {
   Date: scans(CONST_SIG(WRAPPER_BYTES, "dateLike?"), SCAN_A),
   filter: {
     args: ["any", "any"],
-    bound: (_r, a, ctx) => {
-      const shape = admitGuestSchemaShape(convertExampleToSchema(a[1]), "filter");
-      chargeValidation(ctx, shape, a[0], "filter");
-      return 2 * treeBytes(ctx, a[0]).bytes + 64;
-    },
-    work: "output: the validation is charged inside the bound (chargeValidation), and the copy by it"
+    bound: (_r, a, ctx) => 2 * treeBytes(ctx, a[0]).bytes + 64,
+    work: "output: guestFilter charges the work as it is done, and the bound the copy"
   }
 };
 function arrayFromBound(src) {
@@ -14844,8 +15313,6 @@ function argOk(type, v) {
       return Array.isArray(v) && v.every((e) => Array.isArray(e) && (typeof e[0] === "string" || typeof e[0] === "number"));
     case "arrayLike":
       return typeof v === "string" || argOk("setLike", v) || isPlainObject(v) && typeof Object.getOwnPropertyDescriptor(v, "length")?.value === "number";
-    case "schema":
-      return true;
   }
   return false;
 }
@@ -14878,8 +15345,6 @@ function checkArgs(sig, args, what, op) {
     const type = i < sig.args.length ? sig.args[i] : sig.rest;
     if (!argOk(type, v))
       throw new AgentError(`${what}'s argument ${i + 1} must be ${ARG_NAMES[type.replace("?", "")] ?? type}` + (isPrimitive(v) ? "" : " — convert it explicitly (e.g. arr.join(','), JSON.stringify(obj))"), op);
-    if (type.replace("?", "") === "schema")
-      admitGuestSchema(convertExampleToSchema(v));
   });
 }
 var ARG_NAMES = {
@@ -14898,13 +15363,25 @@ var ARG_NAMES = {
   arrayLike: "an array, a string, a Set or { length: number }"
 };
 var LIBRARY_PATTERNS = new Set([et.emoji?.schema?.pattern].filter((p) => typeof p === "string"));
-function admitGuestSchema(schema, op = "Schema") {
-  return admitGuestSchemaShape(schema, op).nodes;
+function admitGuestSchema(schema, op = "Schema", pay = schemaReader(undefined, op)) {
+  return admitGuestSchemaShape(schema, op, pay).nodes;
 }
-function admitGuestSchemaShape(schema, op = "Schema") {
-  const walk = { nodes: 0, depth: 0, trail: [], op };
-  admitSchemaNode(walk, D(schema) ? schema.schema : schema, 0);
-  return { nodes: walk.nodes, depth: walk.depth };
+function admitGuestSchemaShape(given, op = "Schema", pay = schemaReader(undefined, op)) {
+  const walk = { nodes: 0, depth: 0, trail: [], op, pay };
+  const schema = D(given) ? given.schema : given;
+  admitSchemaNode(walk, schema, 0);
+  return { nodes: walk.nodes, depth: walk.depth, schema };
+}
+function schemaReader(purse, op) {
+  const work = stepsPaidFrom(purse, 0, op);
+  const reader = {
+    steps: 0,
+    read: (n) => {
+      reader.steps += n * SCHEMA_READ_STEPS;
+      work(n * SCHEMA_READ_STEPS);
+    }
+  };
+  return reader;
 }
 var SCHEMA_TYPES = new Set([
   "string",
@@ -14918,9 +15395,12 @@ var SCHEMA_TYPES = new Set([
 var GUEST_SCHEMA_MAX_NODES = 1e4;
 var GUEST_SCHEMA_MAX_DEPTH = 64;
 function refuseSchema(w, why) {
+  for (const t of w.trail)
+    w.pay.read(t.length >> 6);
   throw new AgentError(`This schema is not available in AsyncJS (${w.trail.join("") || "the schema"}: ${why}). Guest schemas may use only the validation keywords the VM admits; for a pattern, use regexMatch (it runs on the VM's regex engine).`, w.op);
 }
 function countSchemaNode(w, depth) {
+  w.pay.read(1);
   if (depth > w.depth)
     w.depth = depth;
   if (++w.nodes > GUEST_SCHEMA_MAX_NODES)
@@ -14935,7 +15415,9 @@ function schemaEntries(w, v) {
   if (proto !== Object.prototype && proto !== null)
     refuseSchema(w, "not a plain object");
   const out = [];
-  for (const k of Object.keys(v)) {
+  const keys = Object.keys(v);
+  w.pay.read(keys.length);
+  for (const k of keys) {
     if (out.length >= GUEST_SCHEMA_MAX_NODES)
       refuseSchema(w, `more than ${GUEST_SCHEMA_MAX_NODES} nodes`);
     const d = Object.getOwnPropertyDescriptor(v, k);
@@ -15078,7 +15560,7 @@ function guestCall(ctx, receiver, method, args, op) {
     throw new AgentError(`'${quoted(method)}' is not a method of this value`, op);
   return unshareDerived(ctx, receiver, method, fn.apply(receiver, args));
 }
-function admitResponseFormat(format, op) {
+function admitResponseFormat(format, op, fuel) {
   if (format === undefined || format === null)
     return format;
   const keys = format && typeof format === "object" ? Object.keys(format) : [];
@@ -15101,10 +15583,10 @@ function admitResponseFormat(format, op) {
     refuse("json_schema.description must be a string");
   if (js.strict != null && typeof js.strict !== "boolean")
     refuse("json_schema.strict must be a boolean");
-  admitGuestSchema(js.schema, op);
+  admitGuestSchema(js.schema, op, schemaReader(fuel, op));
   return format;
 }
-function admitTools(tools, op) {
+function admitTools(tools, op, fuel) {
   if (tools === undefined || tools === null)
     return tools;
   const refuse = (why) => {
@@ -15112,6 +15594,7 @@ function admitTools(tools, op) {
   };
   if (!Array.isArray(tools))
     refuse("tools must be an array");
+  const pay = schemaReader(fuel, op);
   for (const t of tools) {
     if (!t || typeof t !== "object" || t.type !== "function" || Object.keys(t).some((k) => k !== "type" && k !== "function"))
       refuse("each tool is { type: 'function', function: { name, parameters } }");
@@ -15123,7 +15606,7 @@ function admitTools(tools, op) {
     if (fn.strict != null && typeof fn.strict !== "boolean")
       refuse("a tool's strict must be a boolean");
     if (fn.parameters !== undefined)
-      admitGuestSchema(fn.parameters, op);
+      admitGuestSchema(fn.parameters, op, pay);
   }
   return tools;
 }
@@ -15248,7 +15731,7 @@ function countPaths(value, limit, maxDepth = Infinity) {
 }
 function chargeValidation(ctx, shape, data, op) {
   if (!ctx.fuel)
-    return;
+    return 0;
   const schemaNodes = shape.nodes;
   const perPath = Math.max(1, schemaNodes) * VALIDATION_FUEL_PER_STEP;
   const ceiling = Math.floor((ctx.maxHeapBytes ?? MAX_HEAP_BYTES) / 8);
@@ -15264,16 +15747,60 @@ function chargeValidation(ctx, shape, data, op) {
   }
   if ((ctx.fuel.current -= paths * perPath) <= 0)
     throw new AgentError("Out of Fuel", op);
+  return paths * Math.max(1, schemaNodes);
 }
-function admittedSchema(x, op) {
-  const converted = convertExampleToSchema(x);
-  const shape = admitGuestSchemaShape(converted, op);
-  return { schema: structuredClone(converted), nodes: shape.nodes, shape };
+var SCHEMA_STEP_FUEL = 0.00025;
+var MAX_UNPAID_STEPS = 40000000;
+function stepsPaidFrom(purse, estimate, op) {
+  const paid = estimate * VALIDATION_FUEL_PER_STEP / SCHEMA_STEP_FUEL;
+  const metered = purse !== undefined && Number.isFinite(purse.current);
+  let steps = 0;
+  return (n) => {
+    const before = Math.max(steps, paid);
+    steps += n;
+    if (!metered) {
+      if (steps <= MAX_UNPAID_STEPS)
+        return;
+      throw new AgentError(`Too much work to check against a schema: over ${MAX_UNPAID_STEPS} steps`, op);
+    }
+    if (steps > before) {
+      purse.current -= (steps - before) * SCHEMA_STEP_FUEL;
+      if (purse.current <= 0) {
+        purse.current = 0;
+        throw new AgentError("Out of Fuel", op);
+      }
+    }
+  };
+}
+var SCHEMA_READ_STEPS = 2;
+function toCheck(ctx, data, x, op, example = true) {
+  const pay = schemaReader(ctx.fuel, op);
+  const before = ctx.fuel?.current;
+  const shape = admitGuestSchemaShape(example ? convertExampleToSchema(x, pay) : x, op, pay);
+  if (before !== undefined)
+    ctx.fuel.current = before;
+  const work = stepsPaidFrom(ctx.fuel, chargeValidation(ctx, shape, data, op), op);
+  work(pay.steps);
+  return { schema: shape.schema, work };
+}
+function stripCharged(ctx, data, x, op, example = true) {
+  const { schema, work } = toCheck(ctx, data, x, op, example);
+  return stripToSchema(data, schema, setGuestKey, work);
+}
+function guestFilter(ctx, data, x) {
+  const stripped = stripCharged(ctx, data, x, "filter");
+  if (!stripped.ok)
+    throw new Error(stripped.error);
+  return stripped.value;
+}
+function admittedSchema(x, op, pay) {
+  return structuredClone(admitGuestSchemaShape(convertExampleToSchema(x, pay), op, pay).schema);
 }
 function vmSchemaMethod(ctx, method, args) {
   const op = `Schema.${method}`;
   allocate(ctx, method === "isValid" ? 2 * treeBytes(ctx, args[1]).bytes + 512 : 4 * treeBytes(ctx, args).bytes + 512, op);
-  const each = (list) => list.map((x) => admittedSchema(x, op).schema);
+  const pay = schemaReader(ctx.fuel, op);
+  const each = (list) => list.map((x) => admittedSchema(x, op, pay));
   const primitives = (list) => {
     for (const v of list)
       if (!(v === null || typeof v === "string" || typeof v === "boolean" || typeof v === "number" && Number.isFinite(v)))
@@ -15292,7 +15819,7 @@ function vmSchemaMethod(ctx, method, args) {
         if (!("value" in d))
           throw new AgentError(`${op}: '${quoted(k)}' is an accessor`, op);
         assertSafeProperty(k);
-        const schema = admittedSchema(d.value, op).schema;
+        const schema = admittedSchema(d.value, op, pay);
         setGuestKey(properties, k, schema);
         const type = schema?.type;
         if (!(Array.isArray(type) && type.includes("null")))
@@ -15306,11 +15833,11 @@ function vmSchemaMethod(ctx, method, args) {
       };
     }
     case "array":
-      return { type: "array", items: admittedSchema(args[0], op).schema };
+      return { type: "array", items: admittedSchema(args[0], op, pay) };
     case "record":
       return {
         type: "object",
-        additionalProperties: admittedSchema(args[0], op).schema
+        additionalProperties: admittedSchema(args[0], op, pay)
       };
     case "union":
       return { anyOf: each(args[0]) };
@@ -15330,20 +15857,19 @@ function vmSchemaMethod(ctx, method, args) {
       return { const: primitives([args[0]])[0] };
     case "fromExample":
     case "infer":
-      return admittedSchema(args[0], op).schema;
+      return admittedSchema(args[0], op, pay);
     case "response":
       return {
         type: "json_schema",
         json_schema: {
           name: args[0],
           strict: true,
-          schema: admittedSchema(args[1], op).schema
+          schema: admittedSchema(args[1], op, pay)
         }
       };
     case "isValid": {
-      const { schema, shape } = admittedSchema(args[1], op);
-      chargeValidation(ctx, shape, args[0], op);
-      return nt(args[0], schema, WHOLE);
+      const { schema, work } = toCheck(ctx, args[0], args[1], op);
+      return checkSchema(args[0], schema, undefined, work);
     }
   }
   throw new AgentError(`'${quoted(method)}' is not a Schema method`, op);
@@ -16073,6 +16599,8 @@ function evaluateCallable(node, ctx) {
           allocate(ctx, sig.bound(undefined, args, ctx), `expr.${node.callee}`);
           if (node.callee === "Date" && args.length === 0)
             return builtins.Date(guestNow(ctx, "Date()"));
+          if (node.callee === "filter")
+            return guestFilter(ctx, args[0], args[1]);
           return fn(...args);
         }
       }
@@ -16744,12 +17272,9 @@ var ret = defineAtom("return", et.any, et.any, async (step, ctx) => {
       setGuestKey(res, key, ownValue(ownerOf(ctx, key), key));
     }
     if (step.filter !== false) {
-      const shape = admitGuestSchemaShape(step.schema, "return");
-      chargeValidation(ctx, shape, res, "return");
-      const filterResult = rt(res, step.schema, WHOLE);
-      if (!(filterResult instanceof Error)) {
-        res = filterResult;
-      }
+      const stripped = stripCharged(ctx, res, step.schema, "return", false);
+      if (stripped.ok)
+        res = stripped.value;
     }
   }
   ctx.output = res;
@@ -17592,8 +18117,8 @@ var llmPredict = defineAtom("llmPredict", et.object({ prompt: et.string, options
     for (const [k, ok] of Object.entries(LLM_OPTION_TYPES))
       if (resolved[k] != null && !ok(resolved[k]))
         throw new AgentError(`llmPredict option '${k}' has the wrong type`, "llmPredict");
-    admitResponseFormat(resolved.responseFormat, "llmPredict");
-    admitTools(resolved.tools, "llmPredict");
+    admitResponseFormat(resolved.responseFormat, "llmPredict", ctx.fuel);
+    admitTools(resolved.tools, "llmPredict", ctx.fuel);
   }
   return ctx.capabilities.llm.predict(resolveValue(prompt, ctx), resolved, {
     signal: ctx.signal
@@ -17983,9 +18508,8 @@ var consoleError = defineAtom("consoleError", et.object({ message: et.any }), un
 function holdToContract(ctx, schema, value, which) {
   if (schema === undefined)
     return;
-  const shape = admitGuestSchemaShape(schema, "agentRun");
-  chargeValidation(ctx, shape, value, "agentRun");
-  if (!nt(value, schema, WHOLE))
+  const { schema: admitted, work } = toCheck(ctx, value, schema, "agentRun", false);
+  if (!checkSchema(value, admitted, undefined, work))
     throw new AgentError(which === "input" ? "Input validation failed: the sub-agent's arguments do not match its declared inputs" : "Result does not match the sub-agent's declared result type", "agentRun");
 }
 function procedureBytes(ast, jsonLength) {
@@ -18741,9 +19265,13 @@ class AgentVM {
     const inputSchema = ast.inputSchema;
     let refused;
     let validationFuel = 0;
+    let checkedInput;
+    const reading = schemaReader({ current: Math.max(0, startFuel - admissionFuel) }, "vm.run");
     if (inputSchema)
       try {
-        const nodes = admitGuestSchema(inputSchema, "vm.run");
+        const admitted = admitGuestSchemaShape(inputSchema, "vm.run", reading);
+        const nodes = admitted.nodes;
+        checkedInput = admitted.schema;
         const ceiling = Math.min(MAX_VALIDATION_PATHS, Math.floor(MAX_VALIDATION_STEPS / Math.max(1, nodes)));
         const affordable = Math.min(ceiling, Math.ceil(Math.max(0, startFuel - admissionFuel) / (nodes * VALIDATION_FUEL_PER_STEP)));
         const paths = countPaths(args, affordable);
@@ -18758,19 +19286,33 @@ class AgentVM {
     if (!refused && admissionFuel + validationFuel >= startFuel)
       refused = new AgentError("Out of Fuel", "vm.run");
     let firstFailure = "";
-    if (inputSchema && (refused || !nt(args, inputSchema, {
-      ...WHOLE,
-      onError: (path, msg) => {
-        if (!firstFailure)
-          firstFailure = `${path || "(arguments)"}: ${msg}`;
+    let checked = false;
+    if (inputSchema && !refused) {
+      const left = startFuel - admissionFuel - validationFuel;
+      const purse = { current: left };
+      checked = true;
+      try {
+        const work = stepsPaidFrom(purse, validationFuel / VALIDATION_FUEL_PER_STEP, "vm.run");
+        work(reading.steps);
+        const ok = checkSchema(args, checkedInput, (path, msg) => {
+          if (!firstFailure)
+            firstFailure = `${path || "(arguments)"}: ${msg}`;
+        }, work);
+        if (!ok)
+          refused = new AgentError(`Input validation failed: args do not match expected schema${firstFailure ? ` (${firstFailure.length > 200 ? firstFailure.slice(0, 200) + "…" : firstFailure})` : ""}`, "vm.run");
+      } catch (e) {
+        if (!(e instanceof AgentError))
+          throw e;
+        refused = e;
       }
-    }))) {
-      const detail = firstFailure.length > 200 ? firstFailure.slice(0, 200) + "…" : firstFailure;
-      const error = refused ?? new AgentError(`Input validation failed: args do not match expected schema${detail ? ` (${detail})` : ""}`, "vm.run");
+      if (Number.isFinite(left))
+        validationFuel += left - purse.current;
+    }
+    if (inputSchema && refused) {
       return {
-        result: error,
-        error,
-        fuelUsed: 0,
+        result: refused,
+        error: refused,
+        fuelUsed: checked ? Math.min(startFuel, admissionFuel + validationFuel) : 0,
         trace: admitted.trace ? [] : undefined,
         warnings: warnings.length > 0 ? warnings : undefined
       };
@@ -18874,14 +19416,19 @@ class AgentVM {
     if (outputSchema !== undefined && !ctx.error) {
       let failure;
       try {
-        const nodes = admitGuestSchema(outputSchema, "vm.run");
+        const left = ctx.fuel.current;
+        const reading = schemaReader(ctx.fuel, "vm.run");
+        const { nodes, schema } = admitGuestSchemaShape(outputSchema, "vm.run", reading);
+        ctx.fuel.current = left;
         const ceiling = Math.min(MAX_VALIDATION_PATHS, Math.floor(MAX_VALIDATION_STEPS / Math.max(1, nodes)));
         const affordable = Math.min(ceiling, Math.floor(Math.max(0, ctx.fuel.current) / (nodes * VALIDATION_FUEL_PER_STEP)));
         const paths = countPaths(ctx.output, affordable);
         if (paths > affordable)
           throw new AgentError(paths > ceiling ? `Result too large to validate against the declared result (over ${ceiling} paths for a ${nodes}-node schema)` : "Out of Fuel", "vm.run");
         ctx.fuel.current -= nodes * paths * VALIDATION_FUEL_PER_STEP;
-        if (!nt(ctx.output, outputSchema, WHOLE))
+        const work = stepsPaidFrom(ctx.fuel, nodes * paths, "vm.run");
+        work(reading.steps);
+        if (!checkSchema(ctx.output, schema, undefined, work))
           throw new AgentError("Result does not match the declared result type", "vm.run");
       } catch (e) {
         if (!(e instanceof AgentError))
@@ -19124,7 +19671,7 @@ import { onRequest } from "firebase-functions/v2/https";
 import { onCall as onCall2, HttpsError as HttpsError2 } from "firebase-functions/v2/https";
 
 // src/version.js
-var TJS_LANG_VERSION = "0.14.8";
+var TJS_LANG_VERSION = "0.14.10";
 
 // src/index.js
 import { initializeApp } from "firebase-admin/app";
@@ -19839,7 +20386,7 @@ Executes the code in a sandboxed VM with user's API keys as capabilities.`,
   unsafe: true,
   source: "index.tjs:107"
 };
-var AGENT_ENDPOINT = { maxInstances: 10 };
+var AGENT_ENDPOINT = { maxInstances: 10, concurrency: 1 };
 var agentRun2 = onCall2(AGENT_ENDPOINT, async (request) => {
   if (!__tjs4.toBool(request.auth)) {
     throw new HttpsError2("unauthenticated", "Must be authenticated to run agents");

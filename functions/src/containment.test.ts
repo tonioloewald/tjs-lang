@@ -1,7 +1,8 @@
 /**
  * The hosted endpoints that run guest code stay contained (0.14.5 pre-release review: the
  * containment had no test). Read from the SOURCE, transpiled and parsed, never the built .js.
- *   - every exported endpoint that runs guest code (`Eval`, `vm.run`) has an instance cap;
+ *   - every exported endpoint that runs guest code (`Eval`, `vm.run`) has an instance cap, and takes
+ *     one request at a time in each instance;
  *   - no capability object handed to guest code holds a `store`;
  *   - firestore.rules lets no user write the `roles` the RBAC rules read.
  */
@@ -19,16 +20,22 @@ const program: any = acorn.parse(js, {
   sourceType: 'module',
 })
 
-/** Names of top-level consts bound to an object literal with a numeric maxInstances ≤ 20. */
+/** Names of top-level consts bound to an object literal with a numeric maxInstances ≤ 20 and
+ * concurrency 1. */
 const capped = new Set<string>()
 simple(program, {
   VariableDeclarator(d: any) {
     if (d.id.type !== 'Identifier' || d.init?.type !== 'ObjectExpression')
       return
-    const p = d.init.properties.find(
-      (q: any) => q.key?.name === 'maxInstances'
+    const option = (name: string): unknown =>
+      d.init.properties.find((q: any) => q.key?.name === name)?.value?.value
+    const instances = option('maxInstances')
+    if (
+      typeof instances === 'number' &&
+      instances <= 20 &&
+      option('concurrency') === 1
     )
-    if (p?.value.type === 'Literal' && p.value.value <= 20) capped.add(d.id.name)
+      capped.add(d.id.name)
   },
 })
 

@@ -163,7 +163,10 @@ hashPayload.__tjs = {
 
 
 
-const AGENT_ENDPOINT = { maxInstances: 10 }
+
+
+
+const AGENT_ENDPOINT = { maxInstances: 10, concurrency: 1 }
 
 export const agentRun = onCall(AGENT_ENDPOINT, async (request) => {
   if (!__tjs.toBool(request.auth)) {

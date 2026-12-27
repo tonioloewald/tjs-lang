@@ -126,7 +126,10 @@ function hashPayload(payload) {
 // At most this many instances of each agent endpoint: one caller's flood of requests (each up
 // to 10,000 fuel and 30 s) is bounded in cost and blast radius (security review, 2026-12-07).
 // A per-user rate limit is the finer control; this endpoint is transitional (service-compris).
-const AGENT_ENDPOINT = { maxInstances: 10 }
+// One request at a time in each: fuel limits a run's steps, not how long each takes, and Cloud Run
+// does not end an instance when a request times out, so a slow run would hold up everyone sharing
+// its instance (80 by default).
+const AGENT_ENDPOINT = { maxInstances: 10, concurrency: 1 }
 
 export const agentRun = onCall(AGENT_ENDPOINT, async (request) => {
   if (!request.auth) {
