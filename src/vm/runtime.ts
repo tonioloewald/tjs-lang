@@ -18,7 +18,13 @@ import {
   quotaCount,
   checkedQuota,
 } from './admission'
-import { s, validate, isBuilder, filter as schemaFilter } from 'tosijs-schema'
+import { s, validate, isBuilder } from 'tosijs-schema'
+import {
+  checkSchema,
+  stripToSchema,
+  type Stripped,
+  type Work as SchemaWork,
+} from './schema-check'
 import {
   compileRegex,
   compileCharge,
@@ -2598,6 +2604,32 @@ function createBuiltinProxy(
 }
 
 /**
+ * How many more nodes an example may have. An object's keys are taken off it all at once, BEFORE
+ * any value is read: listed level by level and counted one by one, an example that contains itself
+ * held a listing of all its keys for every level it went down (0.14.10 re-review 3: a gigabyte for
+ * 99 KB of arguments).
+ */
+interface ExampleBudget {
+  left: number
+}
+const takeNodes = (budget: ExampleBudget, n: number): void => {
+  if ((budget.left -= n) < 0)
+    throw new AgentError(
+      `This example is too large for a schema: more than ${GUEST_SCHEMA_MAX_NODES} nodes`,
+      'expr'
+    )
+}
+
+/** Is this a schema's list of types? Each entry read is paid for, every time the list is met. */
+const isTypeList = (list: unknown[], pay: SchemaReader): boolean => {
+  for (const t of list) {
+    pay.read(1)
+    if (!SCHEMA_TYPES.has(t as string)) return false
+  }
+  return list.length > 0
+}
+
+/**
  * Convert an example-value schema (AsyncJS style) to JSON Schema.
  * Examples:
  *   'string' or 'hello' -> { type: 'string' }
@@ -2608,15 +2640,19 @@ function createBuiltinProxy(
  */
 function convertExampleToSchema(
   example: any,
+  pay: SchemaReader,
   // Nodes this conversion may still build. It recursed once per PATH, so a shared-reference
   // example (`d = { a: d, b: d }`, k levels) built 2^k nodes before any charge (0.14.4 security
   // review: +2 GB for 12 fuel); the guest schema it feeds is capped at GUEST_SCHEMA_MAX_NODES
-  // anyway, so the conversion stops there.
-  budget: { left: number } = { left: GUEST_SCHEMA_MAX_NODES }
+  // anyway, so the conversion stops there. The caller has counted this one.
+  budget: ExampleBudget = { left: GUEST_SCHEMA_MAX_NODES - 1 },
+  depth = 0
 ): any {
-  if (--budget.left < 0)
+  pay.read(1)
+  // each level of an example is one of the schema it makes, which is refused past this depth
+  if (depth > GUEST_SCHEMA_MAX_DEPTH)
     throw new AgentError(
-      `This example is too large for a schema: more than ${GUEST_SCHEMA_MAX_NODES} nodes`,
+      `This example is not available as a schema: nested more than ${GUEST_SCHEMA_MAX_DEPTH} deep`,
       'expr'
     )
   if (example === null) {
@@ -2634,9 +2670,7 @@ function convertExampleToSchema(
     example !== null &&
     'type' in example &&
     (typeof example.type === 'string' ||
-      (Array.isArray(example.type) &&
-        example.type.length > 0 &&
-        example.type.every((t: unknown) => SCHEMA_TYPES.has(t as string))))
+      (Array.isArray(example.type) && isTypeList(example.type, pay)))
   ) {
     return example
   }
@@ -2666,9 +2700,10 @@ function convertExampleToSchema(
       return { type: 'array' }
     }
     // Use first element as item schema
+    takeNodes(budget, 1)
     return {
       type: 'array',
-      items: convertExampleToSchema(example[0], budget),
+      items: convertExampleToSchema(example[0], pay, budget, depth + 1),
     }
   }
 
@@ -2676,8 +2711,15 @@ function convertExampleToSchema(
     const properties: Record<string, any> = {}
     const required: string[] = []
 
-    for (const [key, value] of Object.entries(example)) {
-      setGuestKey(properties, key, convertExampleToSchema(value, budget))
+    const keys = Object.keys(example)
+    pay.read(keys.length)
+    takeNodes(budget, keys.length)
+    for (const key of keys) {
+      setGuestKey(
+        properties,
+        key,
+        convertExampleToSchema(example[key], pay, budget, depth + 1)
+      )
       required.push(key)
     }
 
@@ -3195,14 +3237,16 @@ export const builtins: Record<string, any> = Object.assign(
 
     // Schema-based filtering - strips extra properties, validates structure
     // Returns filtered data or throws on validation failure
+    // A guest's call goes to `guestFilter`, which charges the run; this is a host's own call.
     filter: (data: any, schema: any): any => {
-      // the ADMITTED copy of the schema (or example) — what was checked is what validates
-      const jsonSchema = admittedSchema(schema, 'filter').schema
-      const result = schemaFilter(data, jsonSchema, WHOLE)
-      if (result instanceof Error) {
-        throw result
-      }
-      return result
+      const stripped = stripToSchema(
+        data,
+        admittedSchema(schema, 'filter', schemaReader(undefined, 'filter')),
+        setGuestKey,
+        stepsPaidFrom(undefined, 0, 'filter')
+      )
+      if (!stripped.ok) throw new Error(stripped.error)
+      return stripped.value
     },
 
     // Schema, as DATA (rc.2 fourteenth re-review, Tonio 2026-10-02): guest code never holds a
@@ -3300,7 +3344,6 @@ type ArgType =
   | 'amounts' // a plain object whose own values are numbers (Date add)
   | 'entries' // an array of [string | number, value] pairs
   | 'arrayLike' // what Array.from reads: an array, a string, a guest Set, or { length: number }
-  | 'schema' // a schema value; a guest-supplied `pattern` in it is refused
 
 interface Sig {
   args: string[]
@@ -4068,17 +4111,9 @@ const GLOBAL_SIGS: Record<string, Sig> = {
   // a filtered COPY of its data, as a tree
   filter: {
     args: ['any', 'any'],
-    // admits the schema (after example conversion, what the library validates), charges the
-    // validation (schema nodes × data nodes), and bounds the filtered copy (a tree)
-    bound: (_r, a, ctx) => {
-      const shape = admitGuestSchemaShape(
-        convertExampleToSchema(a[1]),
-        'filter'
-      )
-      chargeValidation(ctx, shape, a[0], 'filter')
-      return 2 * treeBytes(ctx, a[0]).bytes + 64
-    },
-    work: 'output: the validation is charged inside the bound (chargeValidation), and the copy by it',
+    // the filtered copy (a tree); `guestFilter` admits the schema and charges the work
+    bound: (_r, a, ctx) => 2 * treeBytes(ctx, a[0]).bytes + 64,
+    work: 'output: guestFilter charges the work as it is done, and the bound the copy',
   },
 }
 
@@ -4256,8 +4291,6 @@ function argOk(type: string, v: unknown): boolean {
           typeof Object.getOwnPropertyDescriptor(v, 'length')?.value ===
             'number')
       )
-    case 'schema':
-      return true // checked separately, for patterns (see admitGuestSchema)
   }
   return false
 }
@@ -4325,10 +4358,6 @@ function checkArgs(sig: Sig, args: unknown[], what: string, op: string): void {
             : " — convert it explicitly (e.g. arr.join(','), JSON.stringify(obj))"),
         op
       )
-    // a 'schema' argument is a schema OR an example (filter, Schema.isValid convert it first):
-    // admit what the library will actually validate against
-    if (type.replace('?', '') === 'schema')
-      admitGuestSchema(convertExampleToSchema(v))
   })
 }
 
@@ -4369,18 +4398,60 @@ const LIBRARY_PATTERNS = new Set<string>(
  * Every door through which a guest schema reaches validation calls this; the doors are listed
  * in `regex-doors.test.ts` and exercised in `regex-doors-behaviour.test.ts`.
  */
-export function admitGuestSchema(schema: unknown, op = 'Schema'): number {
-  return admitGuestSchemaShape(schema, op).nodes
+export function admitGuestSchema(
+  schema: unknown,
+  op = 'Schema',
+  pay: SchemaReader = schemaReader(undefined, op)
+): number {
+  return admitGuestSchemaShape(schema, op, pay).nodes
 }
 
-/** {@link admitGuestSchema}, answering the schema's depth too (for {@link chargeValidation}). */
+/**
+ * {@link admitGuestSchema}, answering the schema's depth too (for {@link chargeValidation}).
+ *
+ * `pay` is who pays for reading it. A host's own call has nobody, and is held to a limit; every
+ * call in the VM passes the run's (`schema-work.test.ts` parses for one that does not).
+ */
 export function admitGuestSchemaShape(
-  schema: unknown,
-  op = 'Schema'
+  given: unknown,
+  op = 'Schema',
+  pay: SchemaReader = schemaReader(undefined, op)
 ): SchemaShape {
-  const walk: SchemaWalk = { nodes: 0, depth: 0, trail: [], op }
-  admitSchemaNode(walk, isBuilder(schema) ? (schema as any).schema : schema, 0)
-  return { nodes: walk.nodes, depth: walk.depth }
+  const walk: SchemaWalk = { nodes: 0, depth: 0, trail: [], op, pay }
+  const schema = isBuilder(given) ? (given as any).schema : given
+  admitSchemaNode(walk, schema, 0)
+  return { nodes: walk.nodes, depth: walk.depth, schema }
+}
+
+/** Reads schemas for whoever pays: every node and every key listed is reported as it is read. */
+export interface SchemaReader {
+  /** Pays for reading this many; throws when the fuel is gone. */
+  read: (n: number) => void
+  /** Steps paid for so far (`SCHEMA_READ_STEPS` each). */
+  steps: number
+}
+
+/**
+ * One reader for everything ONE call reads, however many schemas that is: with `fuel: Infinity`, or
+ * nobody to pay, it stops where a check does (`MAX_UNPAID_STEPS`), which a reader for each schema
+ * would never reach.
+ *
+ * Reading used to be counted, and charged by each caller that remembered to; two did not, and one
+ * object of thousands of keys was read free at every place that shared it (0.14.10 re-reviews).
+ */
+export function schemaReader(
+  purse: Purse | undefined,
+  op: string
+): SchemaReader {
+  const work = stepsPaidFrom(purse, 0, op)
+  const reader: SchemaReader = {
+    steps: 0,
+    read: (n) => {
+      reader.steps += n * SCHEMA_READ_STEPS
+      work(n * SCHEMA_READ_STEPS)
+    },
+  }
+  return reader
 }
 
 /** The JSON-Schema type names a guest schema may use. */
@@ -4401,6 +4472,8 @@ const GUEST_SCHEMA_MAX_DEPTH = 64
  * when something is refused — rc.2 fourteenth re-review M4). */
 interface SchemaWalk {
   nodes: number
+  /** who pays for what is read */
+  pay: SchemaReader
   /** the deepest node: validation descends at most one data level per schema level */
   depth: number
   trail: string[]
@@ -4411,9 +4484,13 @@ interface SchemaWalk {
 export interface SchemaShape {
   nodes: number
   depth: number
+  /** the schema that was admitted: a tosijs-schema builder's own, which is what must be checked */
+  schema: unknown
 }
 
 function refuseSchema(w: SchemaWalk, why: string): never {
+  // the message copies every name on the way here, and a guest's names may be of any length
+  for (const t of w.trail) w.pay.read(t.length >> 6)
   throw new AgentError(
     `This schema is not available in AsyncJS (${
       w.trail.join('') || 'the schema'
@@ -4423,6 +4500,7 @@ function refuseSchema(w: SchemaWalk, why: string): never {
 }
 
 function countSchemaNode(w: SchemaWalk, depth: number): void {
+  w.pay.read(1)
   if (depth > w.depth) w.depth = depth
   if (++w.nodes > GUEST_SCHEMA_MAX_NODES)
     refuseSchema(w, `more than ${GUEST_SCHEMA_MAX_NODES} nodes`)
@@ -4438,9 +4516,11 @@ function schemaEntries(w: SchemaWalk, v: unknown): Array<[string, unknown]> {
   if (proto !== Object.prototype && proto !== null)
     refuseSchema(w, 'not a plain object')
   const out: Array<[string, unknown]> = []
+  const keys = Object.keys(v)
+  w.pay.read(keys.length)
   // per key, refused past the node cap before reading more (L9: a schema object of a million
   // keys materialised every descriptor before the cap applied)
-  for (const k of Object.keys(v)) {
+  for (const k of keys) {
     if (out.length >= GUEST_SCHEMA_MAX_NODES)
       refuseSchema(w, `more than ${GUEST_SCHEMA_MAX_NODES} nodes`)
     const d = Object.getOwnPropertyDescriptor(v, k)!
@@ -4497,7 +4577,8 @@ function admitSchemaNode(w: SchemaWalk, v: unknown, depth: number): void {
   countSchemaNode(w, depth)
   if (typeof v === 'boolean') return // `true` / `false` schemas
   for (const [k, value] of schemaEntries(w, v)) {
-    // an absent keyword (JSON drops it, and so does the validator)
+    // an absent keyword (JSON drops it, and so does the validator): paid for where it was listed,
+    // and no node, so it adds nothing to what each value checked is charged
     if (value === undefined) continue
     w.trail.push(`.${k}`)
     const check = GUEST_SCHEMA_KEYWORDS[k]
@@ -4702,7 +4783,11 @@ function guestCall(
  * did not anticipate (`{ type: 'json_object', schema }`) passed through unadmitted (rc.2
  * fourteenth re-review M2). Every LLM door calls this, the core `llmPredict` included (M1).
  */
-export function admitResponseFormat(format: any, op: string): any {
+export function admitResponseFormat(
+  format: any,
+  op: string,
+  fuel?: Purse
+): any {
   if (format === undefined || format === null) return format
   const keys = format && typeof format === 'object' ? Object.keys(format) : []
   const refuse = (why: string): never => {
@@ -4740,7 +4825,7 @@ export function admitResponseFormat(format: any, op: string): any {
     refuse('json_schema.description must be a string')
   if (js.strict != null && typeof js.strict !== 'boolean')
     refuse('json_schema.strict must be a boolean')
-  admitGuestSchema(js.schema, op)
+  admitGuestSchema(js.schema, op, schemaReader(fuel, op))
   return format
 }
 
@@ -4750,12 +4835,14 @@ export function admitResponseFormat(format: any, op: string): any {
  * parameters schema admitted; any other spelling (`input_schema`, a flattened tool) is refused,
  * since an unanticipated shape is exactly what passed unexamined (fifteenth re-review M2).
  */
-export function admitTools(tools: any, op: string): any {
+export function admitTools(tools: any, op: string, fuel?: Purse): any {
   if (tools === undefined || tools === null) return tools
   const refuse = (why: string): never => {
     throw new AgentError(`tools are not available in AsyncJS: ${why}`, op)
   }
   if (!Array.isArray(tools)) refuse('tools must be an array')
+  // one for all of them: thousands of tools may share one schema, and it is read for each
+  const pay = schemaReader(fuel, op)
   for (const t of tools) {
     if (
       !t ||
@@ -4781,7 +4868,7 @@ export function admitTools(tools: any, op: string): any {
       refuse("a tool's description must be a string")
     if (fn.strict != null && typeof fn.strict !== 'boolean')
       refuse("a tool's strict must be a boolean")
-    if (fn.parameters !== undefined) admitGuestSchema(fn.parameters, op)
+    if (fn.parameters !== undefined) admitGuestSchema(fn.parameters, op, pay)
   }
   return tools
 }
@@ -5008,7 +5095,7 @@ export const VALIDATION_FUEL_PER_STEP = 0.002
 export const WHOLE: { readonly strict: true } = Object.freeze({ strict: true })
 
 /**
- * Charge a validation BEFORE it runs: its work is (schema nodes) × (data nodes), not their sum —
+ * Charge a validation BEFORE it runs, and answer the steps paid for: its work is (schema nodes) × (data nodes), not their sum —
  * an `anyOf` of 3,300 branches against a 97×97 array ran 630ms for 63 fuel when charged as a
  * sum (rc.2 fourteenth re-review M3). The data's own walk is metered by `treeBytes`.
  */
@@ -5042,8 +5129,8 @@ function chargeValidation(
   shape: SchemaShape,
   data: unknown,
   op: string
-): void {
-  if (!ctx.fuel) return
+): number {
+  if (!ctx.fuel) return 0
   const schemaNodes = shape.nodes
   // Data nodes as the validator visits them: PER PATH (`countPaths`). This counted
   // `treeBytes(...).nodes`, a walk that stops at the heap headroom, so a shared-reference value
@@ -5072,17 +5159,118 @@ function chargeValidation(
   }
   if ((ctx.fuel.current -= paths * perPath) <= 0)
     throw new AgentError('Out of Fuel', op)
+  return paths * Math.max(1, schemaNodes)
+}
+
+/**
+ * Fuel per step of the VM's own schema check (`Work` in `schema-check.ts`): a step takes at most
+ * 25 nanoseconds of either engine, and a unit of fuel buys 100 microseconds.
+ */
+export const SCHEMA_STEP_FUEL = 0.00025
+
+/** The most steps one check may take where fuel cannot stop it (`fuel: Infinity`): 1 s, or 2. */
+export const MAX_UNPAID_STEPS = 40_000_000
+
+/** What the steps of a check are paid from: the run's fuel, or what will be left of it. */
+export interface Purse {
+  current: number
+}
+
+/**
+ * Pays for a schema check's steps as they are taken. A check is charged an estimate before it
+ * begins (schema nodes × data paths, `VALIDATION_FUEL_PER_STEP` each), which covers an ordinary
+ * one; `estimate` is that many. Every step past what it paid for is charged here, so a check
+ * costs what it takes, whatever the schema and the text in the value are made of.
+ */
+export function stepsPaidFrom(
+  purse: Purse | undefined,
+  estimate: number,
+  op: string
+): SchemaWork {
+  const paid = (estimate * VALIDATION_FUEL_PER_STEP) / SCHEMA_STEP_FUEL
+  const metered = purse !== undefined && Number.isFinite(purse.current)
+  let steps = 0
+  return (n) => {
+    const before = Math.max(steps, paid)
+    steps += n
+    if (!metered) {
+      if (steps <= MAX_UNPAID_STEPS) return
+      throw new AgentError(
+        `Too much work to check against a schema: over ${MAX_UNPAID_STEPS} steps`,
+        op
+      )
+    }
+    if (steps > before) {
+      purse.current -= (steps - before) * SCHEMA_STEP_FUEL
+      if (purse.current <= 0) {
+        purse.current = 0
+        throw new AgentError('Out of Fuel', op)
+      }
+    }
+  }
+}
+
+/** Steps it takes to read one node or key of a schema, in order to admit it. */
+export const SCHEMA_READ_STEPS = 2
+
+/**
+ * A guest's schema (or, with `example`, an example) admitted, and the check of `data` against it paid
+ * for: the estimate, charged, and the meter for the rest (`stepsPaidFrom`). The estimate covers what
+ * reading the schema took, as it covers the steps of an ordinary check.
+ *
+ * No copy is made of the schema, because nothing runs between the admission and the check that
+ * could change it, and a copy cost its text, which nothing charged (0.14.10 re-review).
+ */
+function toCheck(
+  ctx: RuntimeContext,
+  data: unknown,
+  x: unknown,
+  op: string,
+  example = true
+): { schema: unknown; work: SchemaWork } {
+  const pay = schemaReader(ctx.fuel, op)
+  const before = ctx.fuel?.current
+  const shape = admitGuestSchemaShape(
+    example ? convertExampleToSchema(x, pay) : x,
+    op,
+    pay
+  )
+  // paid as it was read; now given back, and counted against the estimate instead
+  if (before !== undefined) ctx.fuel.current = before
+  const work = stepsPaidFrom(
+    ctx.fuel,
+    chargeValidation(ctx, shape, data, op),
+    op
+  )
+  work(pay.steps)
+  return { schema: shape.schema, work }
+}
+
+/** The one way the VM strips a value to a schema: `filter`, and a v1 `return` schema. */
+function stripCharged(
+  ctx: RuntimeContext,
+  data: unknown,
+  x: unknown,
+  op: string,
+  example = true
+): Stripped {
+  const { schema, work } = toCheck(ctx, data, x, op, example)
+  return stripToSchema(data, schema, setGuestKey, work)
+}
+
+/** The guest's `filter(data, schema)`: `data` with what the schema does not declare removed. */
+function guestFilter(ctx: RuntimeContext, data: unknown, x: unknown): unknown {
+  const stripped = stripCharged(ctx, data, x, 'filter')
+  if (!stripped.ok) throw new Error(stripped.error)
+  return stripped.value
 }
 
 /** A schema or example, as an ADMITTED plain-JSON copy: what guest code may hold and validate
- * against. The copy is made only after admission proved the tree plain data. */
-function admittedSchema(
-  x: unknown,
-  op: string
-): { schema: any; nodes: number; shape: SchemaShape } {
-  const converted = convertExampleToSchema(x)
-  const shape = admitGuestSchemaShape(converted, op)
-  return { schema: structuredClone(converted), nodes: shape.nodes, shape }
+ * against. The copy is made only after admission proved the tree plain data, and paid for. */
+function admittedSchema(x: unknown, op: string, pay: SchemaReader): any {
+  return structuredClone(
+    admitGuestSchemaShape(convertExampleToSchema(x, pay), op, pay).schema
+  )
 }
 
 /** The guest Schema namespace's methods: arguments admitted, results plain JSON built only from
@@ -5103,8 +5291,8 @@ function vmSchemaMethod(
       : 4 * treeBytes(ctx, args).bytes + 512,
     op
   )
-  const each = (list: unknown[]) =>
-    list.map((x) => admittedSchema(x, op).schema)
+  const pay = schemaReader(ctx.fuel, op) // one for the call, however many schemas it is given
+  const each = (list: unknown[]) => list.map((x) => admittedSchema(x, op, pay))
   const primitives = (list: unknown[]) => {
     for (const v of list)
       if (
@@ -5130,7 +5318,7 @@ function vmSchemaMethod(
         if (!('value' in d))
           throw new AgentError(`${op}: '${quoted(k)}' is an accessor`, op)
         assertSafeProperty(k)
-        const schema = admittedSchema(d.value, op).schema
+        const schema = admittedSchema(d.value, op, pay)
         setGuestKey(properties, k, schema)
         const type = schema?.type
         if (!(Array.isArray(type) && type.includes('null'))) required.push(k)
@@ -5143,11 +5331,11 @@ function vmSchemaMethod(
       }
     }
     case 'array':
-      return { type: 'array', items: admittedSchema(args[0], op).schema }
+      return { type: 'array', items: admittedSchema(args[0], op, pay) }
     case 'record':
       return {
         type: 'object',
-        additionalProperties: admittedSchema(args[0], op).schema,
+        additionalProperties: admittedSchema(args[0], op, pay),
       }
     case 'union':
       return { anyOf: each(args[0]) }
@@ -5171,20 +5359,19 @@ function vmSchemaMethod(
       return { const: primitives([args[0]])[0] }
     case 'fromExample':
     case 'infer':
-      return admittedSchema(args[0], op).schema
+      return admittedSchema(args[0], op, pay)
     case 'response':
       return {
         type: 'json_schema',
         json_schema: {
           name: args[0],
           strict: true,
-          schema: admittedSchema(args[1], op).schema,
+          schema: admittedSchema(args[1], op, pay),
         },
       }
     case 'isValid': {
-      const { schema, shape } = admittedSchema(args[1], op)
-      chargeValidation(ctx, shape, args[0], op)
-      return validate(args[0], schema, WHOLE)
+      const { schema, work } = toCheck(ctx, args[0], args[1], op)
+      return checkSchema(args[0], schema, undefined, work)
     }
   }
   throw new AgentError(`'${quoted(method)}' is not a Schema method`, op)
@@ -6568,6 +6755,8 @@ function evaluateCallable(node: ExprNode, ctx: RuntimeContext): any {
           ) // I1
           if (node.callee === 'Date' && args.length === 0)
             return builtins.Date(guestNow(ctx, 'Date()'))
+          if (node.callee === 'filter')
+            return guestFilter(ctx, args[0], args[1])
           return fn(...args)
         }
       }
@@ -8001,12 +8190,8 @@ export const ret = defineAtom(
       // If schema has nested structure, filter to strip extra properties
       // This makes return types act as projections
       if (step.filter !== false) {
-        const shape = admitGuestSchemaShape(step.schema, 'return')
-        chargeValidation(ctx, shape, res, 'return')
-        const filterResult = schemaFilter(res, step.schema, WHOLE)
-        if (!(filterResult instanceof Error)) {
-          res = filterResult
-        }
+        const stripped = stripCharged(ctx, res, step.schema, 'return', false)
+        if (stripped.ok) res = stripped.value
         // If filter fails, keep original result (validation already passed above)
       }
     }
@@ -9871,8 +10056,8 @@ export const llmPredict = defineAtom(
             `llmPredict option '${k}' has the wrong type`,
             'llmPredict'
           )
-      admitResponseFormat(resolved.responseFormat, 'llmPredict')
-      admitTools(resolved.tools, 'llmPredict')
+      admitResponseFormat(resolved.responseFormat, 'llmPredict', ctx.fuel)
+      admitTools(resolved.tools, 'llmPredict', ctx.fuel)
     }
     return ctx.capabilities.llm.predict(resolveValue(prompt, ctx), resolved, {
       signal: ctx.signal,
@@ -10781,9 +10966,14 @@ function holdToContract(
   which: 'input' | 'result'
 ): void {
   if (schema === undefined) return
-  const shape = admitGuestSchemaShape(schema, 'agentRun')
-  chargeValidation(ctx, shape, value, 'agentRun')
-  if (!validate(value, schema as any, WHOLE))
+  const { schema: admitted, work } = toCheck(
+    ctx,
+    value,
+    schema,
+    'agentRun',
+    false
+  )
+  if (!checkSchema(value, admitted, undefined, work))
     throw new AgentError(
       which === 'input'
         ? "Input validation failed: the sub-agent's arguments do not match its declared inputs"

@@ -601,7 +601,8 @@ function add({ a = 2, b = 3 }) {
 
 The VM checks the arguments against the parameters **before** the agent runs. A mismatch never
 reaches the agent: the host gets back a run whose `error` is `Input validation failed: args do
-not match expected schema` (the message does not name the field), and no fuel is spent.
+not match expected schema`, then the first field that failed and why (`(n: Expected integer)`). The
+check itself costs a little fuel, and `fuelUsed` says how much.
 
 - `name: example` is a **required** argument whose type is the example's. The colon value is an
   example, not a TypeScript literal type.
@@ -863,7 +864,8 @@ function checkCode({ input = { code: 'AB-12' } }) {
 }
 ```
 
-Returns `{ ok: true }`. Validation costs fuel in proportion to schema size times data size.
+Returns `{ ok: true }`. Validation costs fuel in proportion to schema size times data size, and more
+where it reads long strings against a `format`, or tries many nested union branches.
 
 `filter(data, schemaOrExample)` returns `data` with only the fields the schema names:
 `filter({ a: 1, b: 2 }, { a: 0 })` gives `{ a: 1 }`.

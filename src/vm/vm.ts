@@ -22,14 +22,16 @@ import {
   membraneValueFrom,
   recordVmEvent,
   newScopeState,
-  admitGuestSchema,
+  admitGuestSchemaShape,
   VALIDATION_FUEL_PER_STEP,
-  WHOLE,
+  stepsPaidFrom,
+  schemaReader,
   CLOCK_SLICE_MS,
   type Capabilities,
 } from './runtime'
 import { TypedBuilder, type BaseNode, type BuilderType } from '../builder'
-import { validate, isBuilder } from 'tosijs-schema'
+import { isBuilder } from 'tosijs-schema'
+import { checkSchema } from './schema-check'
 import {
   checkAstVersion,
   astVersionOf,
@@ -109,8 +111,8 @@ const MAX_VALIDATION_PATHS = 1_000_000
 /**
  * ...and does at most this much work, counted as (schema nodes) × (argument paths). Validation
  * runs before the run's timer exists, so with `fuel: Infinity` a path cap alone let a 10k-node
- * schema validate 125k leaves synchronously for 8s (seventeenth re-review m2) — about 6ns per
- * step, so this ceiling is ~0.6s of worst-case work.
+ * schema validate 125k leaves synchronously for 8s (seventeenth re-review m2). What the check then
+ * does is counted as it does it (`stepsPaidFrom`).
  */
 const MAX_VALIDATION_STEPS = 100_000_000
 
@@ -623,9 +625,17 @@ export class AgentVM<M extends Record<string, Atom<any, any>>> {
     // re-review M3). Argument nodes are counted on the copy that crossed, per occurrence (as
     // validation visits them): a 2MB string is one node, a shared object is counted per path.
     let validationFuel = 0
+    let checkedInput: unknown
+    // what reading the schema takes is paid as it is read, and covered by the estimate below
+    const reading = schemaReader(
+      { current: Math.max(0, startFuel - admissionFuel) },
+      'vm.run'
+    )
     if (inputSchema)
       try {
-        const nodes = admitGuestSchema(inputSchema, 'vm.run')
+        const admitted = admitGuestSchemaShape(inputSchema, 'vm.run', reading)
+        const nodes = admitted.nodes
+        checkedInput = admitted.schema
         // count only as far as the run could pay for — and never past an absolute cap: with
         // `fuel: Infinity` the bound was infinite, and cyclic arguments hung admission
         // (sixteenth re-review B3). Past the cap the arguments are too large to validate.
@@ -658,32 +668,56 @@ export class AgentVM<M extends Record<string, Atom<any, any>>> {
     // (2026-11-14: the message named no field). The run fails before any guest step, so this
     // reaches only the host; capped, since a path is built from the arguments' keys.
     let firstFailure = ''
-    if (
-      inputSchema &&
-      (refused ||
-        !validate(args, inputSchema, {
-          ...WHOLE,
-          onError: (path, msg) => {
-            if (!firstFailure) firstFailure = `${path || '(arguments)'}: ${msg}`
-          },
-        }))
-    ) {
-      const detail =
-        firstFailure.length > 200
-          ? firstFailure.slice(0, 200) + '…'
-          : firstFailure
-      const error =
-        refused ??
-        new AgentError(
-          `Input validation failed: args do not match expected schema${
-            detail ? ` (${detail})` : ''
-          }`,
+    let checked = false
+    if (inputSchema && !refused) {
+      // What the check does past the estimate is paid from what the run will have left, and is
+      // part of what it starts by paying: the text it reads, which no count of nodes shows.
+      const left = startFuel - admissionFuel - validationFuel
+      const purse = { current: left }
+      checked = true
+      try {
+        const work = stepsPaidFrom(
+          purse,
+          validationFuel / VALIDATION_FUEL_PER_STEP,
           'vm.run'
         )
+        work(reading.steps)
+        const ok = checkSchema(
+          args,
+          checkedInput,
+          (path, msg) => {
+            if (!firstFailure) firstFailure = `${path || '(arguments)'}: ${msg}`
+          },
+          work
+        )
+        if (!ok)
+          refused = new AgentError(
+            `Input validation failed: args do not match expected schema${
+              firstFailure
+                ? ` (${
+                    firstFailure.length > 200
+                      ? firstFailure.slice(0, 200) + '…'
+                      : firstFailure
+                  })`
+                : ''
+            }`,
+            'vm.run'
+          )
+      } catch (e) {
+        if (!(e instanceof AgentError)) throw e
+        refused = e
+      }
+      if (Number.isFinite(left)) validationFuel += left - purse.current
+    }
+    if (inputSchema && refused) {
       return {
-        result: error,
-        error,
-        fuelUsed: 0,
+        result: refused,
+        error: refused,
+        // What the check took, if it began: it said 0 whatever the check had read, so a host's
+        // accounting did not see the work.
+        fuelUsed: checked
+          ? Math.min(startFuel, admissionFuel + validationFuel)
+          : 0,
         // No step ran, so the trace is empty rather than absent when tracing is on —
         // the same value `ctx.trace` carried at this point, which is now created below.
         trace: admitted.trace ? [] : undefined,
@@ -885,7 +919,14 @@ export class AgentVM<M extends Record<string, Atom<any, any>>> {
     if (outputSchema !== undefined && !ctx.error) {
       let failure: AgentError | undefined
       try {
-        const nodes = admitGuestSchema(outputSchema, 'vm.run')
+        const left = ctx.fuel.current
+        const reading = schemaReader(ctx.fuel, 'vm.run')
+        const { nodes, schema } = admitGuestSchemaShape(
+          outputSchema,
+          'vm.run',
+          reading
+        )
+        ctx.fuel.current = left // covered by the estimate below, like the check's own steps
         const ceiling = Math.min(
           MAX_VALIDATION_PATHS,
           Math.floor(MAX_VALIDATION_STEPS / Math.max(1, nodes))
@@ -905,7 +946,9 @@ export class AgentVM<M extends Record<string, Atom<any, any>>> {
             'vm.run'
           )
         ctx.fuel.current -= nodes * paths * VALIDATION_FUEL_PER_STEP
-        if (!validate(ctx.output, outputSchema, WHOLE))
+        const work = stepsPaidFrom(ctx.fuel, nodes * paths, 'vm.run')
+        work(reading.steps)
+        if (!checkSchema(ctx.output, schema, undefined, work))
           throw new AgentError(
             'Result does not match the declared result type',
             'vm.run'

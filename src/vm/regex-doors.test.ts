@@ -47,22 +47,12 @@ const COMPILE_SITES: Record<string, { args: number; why: string }> = {
 /** Every schema validation in the VM, and how its schema is admitted. tosijs-schema compiles a
  * schema's `pattern` on the host's engine, so a guest schema must pass `admitGuestSchema` first. */
 const SCHEMA_SITES: Record<string, string> = {
-  'vm/vm.ts › run › validate':
-    "the AST's inputSchema and outputSchema (#3834): each through admitGuestSchema before validate",
-  'vm/runtime.ts › holdToContract › validate':
-    "a sub-agent's inputSchema and outputSchema under agentRun (#3987): admitGuestSchema, then validation charged, then validate",
-  'vm/runtime.ts › filter › schemaFilter':
-    "the `filter` builtin: its schema argument is typed 'schema', admitted by checkArgs",
-  'vm/runtime.ts › vmSchemaMethod › validate':
-    'Schema.isValid (VM-implemented): validates the ADMITTED plain copy, validation charged first',
   'vm/runtime.ts › egressInput › validate':
     "the OUTBOUND membrane: an atom's own declared input schema (host-defined at defineAtom, never guest data), applied to a membrane copy of its resolved input",
   'vm/runtime.ts › exec › validate':
     "a PURE atom's outputSchema: defined by the HOST with the atom, never by guest code",
   'vm/runtime.ts › ingressValue › validate':
     "an IO atom's outputSchema (host-defined with the atom), applied to the membrane copy of the capability's return; a mismatch ends the run",
-  'vm/runtime.ts › ret › schemaFilter':
-    "the return step's schema: admitGuestSchema before schemaFilter",
 }
 
 /** The guest and predicate surface: no host RegExp may be constructed here. */

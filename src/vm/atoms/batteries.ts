@@ -225,11 +225,13 @@ export const llmPredictBattery = defineAtom(
     const resolvedUser = admitLlmUser(resolveValue(user, ctx), ctx)
     const resolvedTools = admitTools(
       resolveValue(tools, ctx),
-      'llmPredictBattery'
+      'llmPredictBattery',
+      ctx.fuel
     )
     const resolvedFormat = admitResponseFormat(
       resolveValue(responseFormat, ctx),
-      'llmPredictBattery'
+      'llmPredictBattery',
+      ctx.fuel
     )
 
     return llmCap.predict(
@@ -433,7 +435,8 @@ export const llmVision = defineAtom(
     )
     const resolvedFormat = admitResponseFormat(
       resolveValue(responseFormat, ctx),
-      'llmVision'
+      'llmVision',
+      ctx.fuel
     )
 
     return llmCap.predict(

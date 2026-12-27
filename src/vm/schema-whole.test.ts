@@ -118,10 +118,42 @@ describe('every schema check the VM makes passes WHOLE', () => {
 
   it('no call is sampled, and there are calls to check', () => {
     const all = files.flatMap((f) => calls(f))
-    expect(all.length).toBeGreaterThanOrEqual(9)
+    // the three an atom's own schema is checked at; a guest's schema never reaches the library
+    expect(all.length).toBe(3)
     expect(all.filter((c) => !c.whole).map((c) => c.at)).toEqual([])
     expect(WHOLE).toEqual({ strict: true })
     expect(Object.isFrozen(WHOLE)).toBe(true)
+  })
+
+  it('no file imports the filter of the library, which cannot say how much work it does', () => {
+    const importing = (text: string) =>
+      ts
+        .createSourceFile('x.ts', text, ts.ScriptTarget.Latest, true)
+        .statements.filter(
+          (n): n is ts.ImportDeclaration =>
+            ts.isImportDeclaration(n) &&
+            /^tosijs-schema/.test((n.moduleSpecifier as ts.StringLiteral).text)
+        )
+        .filter((n) => {
+          const b = n.importClause?.namedBindings
+          return (
+            (b && ts.isNamespaceImport(b)) ||
+            (b &&
+              ts.isNamedImports(b) &&
+              b.elements.some(
+                (e) => (e.propertyName ?? e.name).text === 'filter'
+              ))
+          )
+        }).length
+    expect(
+      importing("import { validate, filter as f } from 'tosijs-schema'")
+    ).toBe(1)
+    expect(importing("import * as all from 'tosijs-schema'")).toBe(1)
+    expect(importing("import { validate } from 'tosijs-schema'")).toBe(0)
+    expect(files.length).toBeGreaterThan(20)
+    expect(files.filter((f) => importing(readFileSync(f, 'utf8')) > 0)).toEqual(
+      []
+    )
   })
 })
 

@@ -109,11 +109,6 @@ const ALLOWED: Record<string, { n: number; why: string }> = {
     n: 2,
     why: PRIMITIVE_OPERATOR,
   },
-  'src/vm/runtime.ts › convertExampleToSchema › relational › example.type.length':
-    {
-      n: 1,
-      why: "inside `Array.isArray(example.type)`: an array's length is a number",
-    },
   'src/vm/runtime.ts › cache › plus › (ttl ?? 24 * 3600 * 1000)': {
     n: 1,
     why: 'ttl was checked a finite non-negative number, or is undefined, at the top of the body',

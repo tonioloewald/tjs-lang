@@ -107,6 +107,8 @@ describe('structure: the producer set is enumerable, so a third cannot be missed
       'synthetic nodes handed straight to `seq.exec` for branch/loop/scope bodies — they ' +
       'never leave the interpreter, are never persisted, and never cross a boundary, so a ' +
       'version on them would describe nothing',
+    'vm/schema-work.probe.ts':
+      'test apparatus, not shipped: a hand-built v1 program, which carries no version',
   }
 
   function tsFiles(dir: string, out: string[] = []): string[] {

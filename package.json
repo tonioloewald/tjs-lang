@@ -1,6 +1,6 @@
 {
   "name": "tjs-lang",
-  "version": "0.14.9",
+  "version": "0.14.10",
   "description": "Type-safe JavaScript dialect with runtime validation, sandboxed VM execution, and AI agent orchestration. Transpiles TypeScript to validated JS with fuel-metered execution for untrusted code.",
   "keywords": [
     "typescript",
@@ -355,6 +355,7 @@
     "docs:differences": "bun scripts/build-differences.ts",
     "build:icons": "bun scripts/build-icons.ts",
     "build:prelude": "bun scripts/build-prelude.ts",
+    "build:emoji-ranges": "bun scripts/build-emoji-ranges.ts",
     "build:regex-folds": "bun scripts/build-regex-folds.ts",
     "build:css-properties": "bun scripts/build-css-properties.ts",
     "build:globals": "bun scripts/build-globals.ts",

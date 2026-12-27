@@ -47,6 +47,8 @@ const ALLOWED: Record<string, string> = {
     "a module symbol (the compiled program's slot)",
   'helper-args-heap.probe.ts › <module> › {[AST_VERSION_KEY]}':
     'a module constant (the AST version key), in a probe',
+  'schema-check.ts › <module> › Object.assign':
+    'the FORMATS table: the keys are the format names written in that file, onto a null-prototype object, once at load',
   'string-methods.ts › lastIndexOf › fail[i]':
     "`i` is the function's own loop counter (1 to the pattern length) into the Int32Array it allocated; never a guest key",
   'string-methods.ts › searcher › fail[i]':
@@ -113,6 +115,16 @@ const ALLOWED: Record<string, string> = {
     "guest Object.fromEntries: the result is refused if it holds an own '__proto__' key",
   'runtime.ts › admittedSchema › structuredClone':
     "clones a schema converted from a guest value, which holds no own '__proto__' key: every door into guest data refuses one (membrane, run arguments, pure-atom returns, JSON.parse, fromEntries, regex groups)",
+  'schema-work.probe.ts › setKey › o[k]':
+    'a probe over schemas and values it writes itself; not loaded by the VM',
+  'schema-work.probe.ts › keyed › Object.fromEntries':
+    'the same probe: the keys are `key0`, `key1`…',
+  'schema-work.probe.ts › workRows › Object.fromEntries':
+    'the same probe: names it makes itself',
+  "schema-work.probe.ts › admissionCases › {['p'.repeat(20_000) + i]}":
+    'the same probe: twenty long names it makes itself',
+  'schema-work.probe.ts › flat › JSON.parse':
+    'the same probe: one string, flattened',
   'date-tz.probe.ts › <module> › JSON.parse':
     'a probe script that prints host Date behaviour; not loaded by the VM',
   'runtime.ts › inputsResolvedContext › Object.defineProperty':

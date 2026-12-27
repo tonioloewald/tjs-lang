@@ -649,12 +649,19 @@ RegExp-protocol adapter (`src/lang/predicate-regex.ts`).
 - **A declared `inputSchema` is validated before the run, on a capped budget.** The transpiler
   derives an agent's `inputSchema` from its parameter examples. Validation runs
   before the run's timer exists, so it is capped at 1M argument paths and 1e8 (schema nodes ×
-  paths) steps, about 0.6s, whatever the fuel. Past either, the run is refused with `Arguments too
-  large to validate against the inputSchema …`: validate in the host, or pass smaller arguments.
+  paths), whatever the fuel. Past either, the run is refused with `Arguments too large to validate
+  against the inputSchema …`: validate in the host, or pass smaller arguments. What the check
+  does past its estimate is paid from the run's fuel, so it can also end in `Out of Fuel`.
 - **Guest schemas are data in a closed dialect.** `Schema.*` returns plain JSON schemas, never a
   library builder whose methods are host closures, and a member read never returns a host
   function. A guest schema may use only admitted keywords, each with exactly its value type, and
-  is size-capped. Validation is charged as schema nodes × data nodes before it runs.
+  is size-capped. Reading one is paid for as it is read.
+  A check is charged schema nodes × data nodes before it runs, and then for every step it takes past
+  that, as it takes it (0.14.10): how much a check does depends on how the schema and the value
+  meet, and no estimate from their sizes is an upper bound. So the VM checks a guest's schema
+  itself (`src/vm/schema-check.ts`), and each loop there reports its work; with
+  `fuel: Infinity` a check stops at 40 million steps, a second or two, with `Too much work to check
+  against a schema`. A schema a host writes for its own atom goes to tosijs-schema.
 - **Only trusted predicate source runs.** A `$predicate` is a JSON-Schema keyword whose value is
   predicate source, a check written as code. A predicate compiles to native JavaScript, which no
   syntactic check makes safe against hostile code, so the `$predicate` paths run only sources the

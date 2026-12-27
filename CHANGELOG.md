@@ -9,6 +9,62 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.14.10] — 2026-12-27
+
+> **A security release for hosts of the AJS VM.** Upgrade if someone else's program can reach your
+> VM. Advisory:
+> [GHSA-6r2w-g7gw-2cwg](https://github.com/tonioloewald/tjs-lang/security/advisories/GHSA-6r2w-g7gw-2cwg).
+
+### Upgrading from 0.14.9
+
+- **There is nothing to change.** Fuel is what it was for ordinary checks. Of 36 we compared, 31 cost
+  the same and four cost up to 9% more. The largest rise was a `filter` of 2,000 empty objects against
+  a two-branch union: 75 fuel, where it was 45. Three things now cost what they take, and can run out
+  of fuel where they did not: checking long strings against a `format`, nested unions over wide
+  objects, and dictionaries of more than 10,000 keys (a `filter` of one costs about 20% more).
+- **Reading a schema is charged too**, 0.0005 fuel for each value and key in it. A run that makes one
+  call with a small schema costs up to 7% more. A call that does little else goes up by more: about a
+  quarter for `Schema.fromExample` of 1,000 fields or a union of 2,000 constants, and twice as much for
+  a `filter` of an empty object against 1,000 optional fields.
+- **A program's schemas are checked as tosijs-schema 1.16.2 checks them**, whichever version your
+  lockfile holds. Older versions differ rarely: 1.14 on 1 in 500 of 200,000 generated cases, nearly
+  all of them a missing value against an `enum` with no `type`, which is now refused. 1.12 also
+  differs on some filters through a union with other keywords beside it.
+- **`format: 'emoji'` in a program's schema uses the VM's own table** (Unicode 17), so the answer no
+  longer depends on the version of Node or Bun.
+- **The VM bundles are about 5 KB larger, gzipped** (`tjs-lang/vm-ast` is 62 KB, from 56).
+- **A run whose arguments do not match its `inputSchema` reports the fuel the check used** in
+  `fuelUsed`, which was 0. It is still 0 when the run is refused before the check starts.
+
+### Security
+
+- **A schema a program wrote could hold the host for far longer than the run's fuel or its deadline
+  allows.** Checking a value against a schema is a single step, and until a step is done neither
+  `timeoutMs` nor an abort signal can end the run, and nothing else in the process runs. Some of these
+  steps could take seconds or minutes for a few hundred fuel. **Affected: every release before
+  0.14.10** (GHSA-6r2w-g7gw-2cwg).
+  - **Removing undeclared fields**, with `filter(data, schema)` or the schema on the `return` step of a
+    program in the old (version 1) format. It could take twice as long for every level of nested
+    unions, and longer still on objects with many keys.
+  - **Checking text against a schema**, with `Schema.isValid` or the `inputSchema` and `outputSchema` of a
+    program or a sub-agent. A `format` such as `email` read the whole of a string at every place that
+    held it, and only the places were charged.
+  - **Reading the schema itself**, or an example given in its place, or the schemas of the tools a
+    program hands to a model. Parts that many places share were read again at each, and not charged.
+
+  The VM now checks a program's schemas itself, charges reading and checking them as it goes, and stops
+  when the fuel is gone. With `fuel: Infinity` a check stops after a second or two. The
+  deadline still cannot interrupt a check, so what bounds one is its fuel.
+
+  Fuel limits the steps a run takes, not the time each one takes. So run other people's programs where
+  the host can end them: a worker, a process, or a function its platform stops at a time limit.
+- **An example that contains itself could use up the host's memory**, past `maxHeapBytes`, when a
+  program gave it to `filter` or `Schema`. **Affected: every release before 0.14.10**
+  (GHSA-6r2w-g7gw-2cwg).
+- Not affected: the schemas a host writes for its own atoms. `filter` and `validate` from
+  `tjs-lang/schema` are tosijs-schema's own, for a host's use: they count nothing, so do not give them a
+  schema you do not trust.
+
 ## [0.14.9] — 2026-12-26
 
 > **A fix for the `tjs` and `tjsx` commands.** The library, the VM and the compiler's output are

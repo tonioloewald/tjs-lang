@@ -104,6 +104,18 @@ const SHORT_LITERAL =
 /** `file › enclosing › method › receiver` → how many such sites, and why no guest makes it slow. */
 const ALLOWED: Record<string, { n: number; why: string }> = {
   // --- the three the VM is built on
+  'src/vm/schema-check.ts › at › indexOf › v': {
+    n: 1,
+    why: "the `email` format looking for one '@': a one-character needle written there, so one pass over the value, which the loop above it has just read in full; the value is one a caller of the check has charged for by size (the method table, the membrane, argument admission)",
+  },
+  'src/vm/schema-check.ts › dot › indexOf › v': {
+    n: 1,
+    why: "the same format looking for one '.' after the '@': a one-character needle, one pass over the rest of the same value",
+  },
+  'src/vm/schema-check.ts › EMOJI_RANGES › split › EMOJI_RANGES_HEX': {
+    n: 1,
+    why: 'the generated table of pictographic code points (emoji-ranges.ts), a constant of ours, split once when the module loads',
+  },
   'src/vm/string-methods.ts › searcher › indexOf › s': {
     n: 1,
     why: 'THE bounded engine search: only for a needle of at most NATIVE_NEEDLE_MAX characters, where the engine is linear in the haystack, charged for the haystack before it runs',
@@ -221,7 +233,7 @@ const ALLOWED: Record<string, { n: number; why: string }> = {
     why: HOST,
   },
   'src/vm/runtime.ts › methodGate › replace › kind': { n: 1, why: HOST },
-  'src/vm/runtime.ts › checkArgs › replace › type': { n: 2, why: HOST },
+  'src/vm/runtime.ts › checkArgs › replace › type': { n: 1, why: HOST },
   'src/vm/vm.ts › run › includes › e.message': {
     n: 2,
     why: "an error's message searched for a short literal of ours: linear, and the message was capped where it entered",
@@ -436,7 +448,6 @@ const HOST_NAMES: Record<string, string> = {
   'crypto.subtle.digest': BY_SITE,
   structuredClone: BY_SITE,
   validate: BY_SITE,
-  schemaFilter: BY_SITE,
   'document.querySelector': BY_SITE,
   'document.querySelectorAll': BY_SITE,
   'localStorage.getItem': BY_SITE,
@@ -448,7 +459,7 @@ const HOST_NAMES: Record<string, string> = {
 const FEW_DIGITS =
   'a few digits a bounded pattern has already matched, read as a number'
 const SCHEMA_CHECK =
-  "tosijs-schema checking a value against an ADMITTED schema: the admitted dialect has no `pattern` and no `uri` format (guest-schema.test.ts, io-atom-schema.test.ts), so no host regex or parser sees a guest's string, and the walk is charged (chargeValidation, schema-whole.test.ts)"
+  "tosijs-schema checking a value against the schema a HOST gave its own atom, never a guest's (those go through the VM's counted check, schema-check.ts): the dialect admitted at defineAtom has no `pattern` and no `uri` format (io-atom-schema.test.ts), the schema's size is the host's choice, and the value's text was charged when it was copied across the boundary, once for each place that holds it"
 const HOST_GRANT =
   'createBrowserCapabilities builds DOM and storage capabilities for a HOST that chooses to grant them; a guest reaches them only through that grant, and what a selector costs is in the page the host gave it'
 const MODEL_SERVER =
@@ -540,6 +551,10 @@ const HOST_SITES: Record<string, { n: number; why: string }> = {
     n: 3,
     why: FEW_DIGITS,
   },
+  'src/vm/schema-check.ts › EMOJI_RANGES › parseInt': {
+    n: 1,
+    why: 'one entry of the generated table of pictographic code points, a constant of ours, read once when the module loads',
+  },
   'src/vm/runtime.ts › asIndex › Number': {
     n: 1,
     why: 'a key of a value crossing the membrane, read as an array index: linear in the key, which the walk has counted',
@@ -574,17 +589,9 @@ const HOST_SITES: Record<string, { n: number; why: string }> = {
     n: 1,
     why: 'a guest schema after admission, which bounds its size and its depth',
   },
-  'src/vm/runtime.ts › vmSchemaMethod › validate': { n: 1, why: SCHEMA_CHECK },
   'src/vm/runtime.ts › ingressValue › validate': { n: 1, why: SCHEMA_CHECK },
   'src/vm/runtime.ts › egressInput › validate': { n: 1, why: SCHEMA_CHECK },
   'src/vm/runtime.ts › exec › validate': { n: 1, why: SCHEMA_CHECK },
-  'src/vm/runtime.ts › holdToContract › validate': { n: 1, why: SCHEMA_CHECK },
-  'src/vm/runtime.ts › result › schemaFilter': { n: 1, why: SCHEMA_CHECK },
-  'src/vm/runtime.ts › filterResult › schemaFilter': {
-    n: 1,
-    why: SCHEMA_CHECK,
-  },
-  'src/vm/vm.ts › run › validate': { n: 2, why: SCHEMA_CHECK },
   // --- capabilities a host builds
   'src/vm/atoms/browser.ts › createBrowserCapabilities › document.querySelector':
     { n: 1, why: HOST_GRANT },

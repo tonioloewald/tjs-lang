@@ -836,7 +836,7 @@ function hostilePool(formats: string[]): PoolItem[] {
 
   // ---- what the schema formats read
   const FORMAT =
-    "Schema.isValid and filter check a string against a format with the HOST's regex engine"
+    "Schema.isValid and filter read the whole of a string to check its format (the VM's own scans, schema-check.ts)"
   const fmt = (id: string, make: (n: number) => string) =>
     add('format', 'format text: ' + id, FORMAT, make)
   fmt('an address of many dots', (n) => 'a@' + rep('a.', n) + 'com')
@@ -1102,7 +1102,7 @@ function hostilePool(formats: string[]): PoolItem[] {
 
   // ---- schemas (data, as a guest writes them)
   const SCHEMA =
-    'Schema.isValid, filter and Schema.response: validation is charged per schema node x data node, whatever the strings hold'
+    'Schema.isValid, filter and Schema.response: a check is charged per schema node x data node, and for each step past that, the text it reads included (schema-work.test.ts)'
   const schema = (
     id: string,
     make: (n: number) => unknown,
