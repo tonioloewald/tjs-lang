@@ -537,31 +537,10 @@ export function typeError(
   const msg = reason
     ? `Expected ${expected} for '${path}': ${reason}`
     : `Expected ${expected} for '${path}', got ${actual}`
-  const err = received(
+  return refuse(
     new MonadicError(msg, path, expected, actual, stack, reason),
     root !== undefined ? root : value
   )
-
-  // Track in the flight recorder (zero cost on happy path)
-  recorder.record({
-    source: 'type',
-    severity: 'error',
-    message: msg,
-    error: err,
-    stack,
-  })
-
-  // Log to console if configured (includes source location from path)
-  if (config.logTypeErrors) {
-    console.error(`[TJS TypeError] ${err.message}`)
-  }
-
-  // Throw instead of returning if configured (for debugging)
-  if (config.throwTypeErrors) {
-    throw err
-  }
-
-  return err
 }
 
 /**
@@ -717,9 +696,9 @@ export interface RecordFilter {
 
 /**
  * Sink a recorder copies each entry to. Receives the calling recorder's own
- * `record` so it can refuse to mirror into itself — see `globalMirror`.
+ * `record` so it can refuse to mirror into itself — see `globalMirror`. Says whether it was taken.
  */
-type Mirror = (entry: TJSRecord, selfRecord: (e: TJSRecord) => void) => void
+type Mirror = (entry: TJSRecord, selfRecord: (e: TJSRecord) => void) => boolean
 
 /**
  * Instance recorders mirror into the installed global runtime.
@@ -740,11 +719,14 @@ type Mirror = (entry: TJSRecord, selfRecord: (e: TJSRecord) => void) => void
  */
 const globalMirror: Mirror = (entry, selfRecord) => {
   const g = (globalThis as any).__tjs
-  if (!g || typeof g.record !== 'function' || g.record === selfRecord) return
+  if (!g || typeof g.record !== 'function' || g.record === selfRecord)
+    return false
   try {
     g.record(entry)
+    return true
   } catch {
     // Never let recording break the program it is recording.
+    return false
   }
 }
 
@@ -755,9 +737,179 @@ const globalMirror: Mirror = (entry, selfRecord) => {
  * module's own, or an instance installed as `globalThis.__tjs`. A module's private instance
  * leaves them, or one module's `errors()` would hold another's.
  */
-const takeUnread = (): TJSRecord[] => {
+const takeUnread = (): unknown[] => {
   const waiting = (globalThis as any).__tjs_unread
   return Array.isArray(waiting) && waiting.length ? waiting.splice(0) : []
+}
+
+/** The longest text a record keeps of a message or a reason, and of a caller's frames. */
+const RECORDED_TEXT = 500
+const RECORDED_FRAMES = 4000
+/**
+ * At most `max` characters of `text`, as a string that shares memory with nothing: a slice, or a
+ * concatenation, keeps whatever it was cut from alive, however short it is itself.
+ */
+const own = (text: unknown, max = RECORDED_TEXT): string => {
+  const s = String(text)
+  const cut = JSON.parse(JSON.stringify(s.slice(0, max))) as string
+  return s.length > max ? cut + '…' : cut
+}
+
+/**
+ * A refusal as it is KEPT: text of the recorder's own, and nothing anybody gave it.
+ *
+ * It kept the error, and the error carries the refused argument (`received`): the newest 64
+ * arguments, whatever their size, for as long as the process ran. Dropping `received` was not
+ * enough. On V8 an error holds its call frames until its stack is read, each with the variables
+ * its function closes over and its `this`: an ordinary server's handler, and the request body
+ * (0.14.11 reviews, both rounds). So no error is held, no value but a number, a boolean or null,
+ * and no text that was not copied. The error a reader sees is built when it is read.
+ *
+ * A class, and private, so that an app's own record is never taken for one, whatever its fields are
+ * called. `__note` (`emitters/js.ts`) writes the texts for a refusal that waits for a runtime.
+ * `recorder-memory.test.ts` parses for everything that is put in the ring or the queue.
+ */
+class Refusal {
+  /** What a reader was shown, so that it is shown the same one again. */
+  read?: TJSRecord
+  constructor(
+    readonly source: RecordSource,
+    readonly severity: RecordSeverity,
+    /** The record's message, which is the error's own unless an app recorded it under another. */
+    readonly message: string,
+    readonly refused: {
+      message: string
+      path: string
+      expected?: string
+      actual?: string
+      reason?: string
+      callStack?: string[]
+      received?: string | number | boolean | null
+      /** Where it was called from, as text, when a runtime was there to ask for it. */
+      frames?: string
+    },
+    readonly stack?: string[],
+    /** What an app put with it, as it gave it. */
+    readonly data?: unknown
+  ) {}
+}
+type Kept = TJSRecord | Refusal
+
+/** A call stack, or anything given as one, as texts of the recorder's own. */
+const ownTexts = (x: unknown): string[] | undefined =>
+  x === undefined || x === null
+    ? undefined
+    : (Array.isArray(x) ? x.slice(-ERROR_BUF_SIZE) : [x]).map((t) => own(t))
+const ownOrNone = (x: unknown): string | undefined =>
+  x === undefined || x === null ? undefined : own(x)
+
+/** The frames of an error as text, without the message V8 writes above them. */
+function framesOf(err: Error): string | undefined {
+  try {
+    const { stack, message } = err
+    if (typeof stack !== 'string') return undefined
+    const at = message ? stack.indexOf(message) : -1
+    // the message is in the first line, after the class's name, or nowhere (JavaScriptCore)
+    const frames =
+      at >= 0 && at < 40 ? stack.slice(at + message.length) : '\n' + stack
+    return own(frames, RECORDED_FRAMES)
+  } catch {
+    return undefined // a program's own `Error.prepareStackTrace` threw
+  }
+}
+
+/** The recorder's own words for an entry it could not read: it never throws into the program. */
+const unreadable = (entry: any): TJSRecord => {
+  let message = 'A record that could not be read'
+  try {
+    if (typeof entry?.message === 'string') message = own(entry.message)
+  } catch {
+    // a getter that throws, or a Proxy
+  }
+  return { source: 'app', severity: 'warning', message }
+}
+
+/**
+ * What is kept of an entry: a type error as a {@link Refusal}; anything else an app recorded, with
+ * its `data` and `error` as it gave them. The fields are read once, here, so no getter of the
+ * app's runs when the records are read.
+ */
+function keep(entry: TJSRecord): Kept {
+  try {
+    if (entry === null || typeof entry !== 'object')
+      return { source: 'app', severity: 'notice', message: own(entry) }
+    const given = { ...entry }
+    const err = given.error
+    if (!isMonadicError(err)) return given
+    const { received } = err as { received?: unknown }
+    const kind = typeof received
+    return new Refusal(
+      given.source,
+      given.severity,
+      own(given.message),
+      {
+        message: own(err.message),
+        path: own(err.path),
+        expected: ownOrNone(err.expected),
+        actual: ownOrNone(err.actual),
+        reason: ownOrNone(err.reason),
+        callStack: ownTexts(err.callStack),
+        ...(received === null || kind === 'number' || kind === 'boolean'
+          ? { received: received as number | boolean | null }
+          : kind === 'string' && (received as string).length <= RECORDED_TEXT
+          ? { received: own(received) }
+          : {}),
+        frames: framesOf(err),
+      },
+      ownTexts(given.stack),
+      given.data
+    )
+  } catch {
+    return unreadable(entry)
+  }
+}
+
+/** An entry that waited for a runtime (`__note`): a refusal's texts, or a warning. */
+function keepWaiting(entry: any): Kept {
+  try {
+    const { source, severity, message, refused } = entry
+    if (!refused) return keep(entry)
+    return new Refusal(source, severity, own(message), {
+      message: own(message),
+      path: own(refused.path),
+      expected: ownOrNone(refused.expected),
+      actual: ownOrNone(refused.actual),
+      reason: ownOrNone(refused.reason),
+    })
+  } catch {
+    return unreadable(entry)
+  }
+}
+
+/** An entry as a reader sees it: a refusal with its error, built from the text that was kept. */
+function shown(entry: Kept): TJSRecord {
+  if (!(entry instanceof Refusal)) return entry
+  if (entry.read) return entry.read
+  const { refused, source, severity, message, stack, data } = entry
+  const err = new MonadicError(
+    refused.message,
+    refused.path,
+    refused.expected,
+    refused.actual,
+    refused.callStack,
+    refused.reason
+  )
+  if ('received' in refused) received(err, refused.received)
+  // text, and so not the READER's frames, which would be held in their turn
+  err.stack = `MonadicError: ${refused.message}${refused.frames ?? ''}`
+  return (entry.read = {
+    source,
+    severity,
+    message,
+    error: err,
+    ...(stack && { stack }),
+    ...(data !== undefined && { data }),
+  })
 }
 
 /**
@@ -776,11 +928,32 @@ function createRecorder(
   mirror?: Mirror,
   speaksForPage?: () => boolean
 ) {
-  const buffer: (TJSRecord | null)[] = new Array(ERROR_BUF_SIZE).fill(null)
+  const buffer: (Kept | null)[] = new Array(ERROR_BUF_SIZE).fill(null)
   let head = 0
   let count = 0
   let errorTotal = 0
   let recordTotal = 0
+  /** What another runtime has been given, so that `handOver` gives it once. */
+  let given = new WeakSet<object>()
+  /** Mirroring: a runtime that wraps this one's `record` comes straight back here. */
+  let mirroring = false
+  const give = (entry: Kept, as = shown(entry)): void => {
+    if (!mirror || mirroring) return
+    mirroring = true
+    try {
+      if (mirror(as, api.record)) given.add(entry)
+    } finally {
+      mirroring = false
+    }
+  }
+  const empty = (): void => {
+    buffer.fill(null) // the slots, not only the counters: they held what was cleared
+    given = new WeakSet()
+    head = 0
+    count = 0
+    errorTotal = 0
+    recordTotal = 0
+  }
 
   const size = () => readConfig().maxErrors ?? ERROR_BUF_SIZE
 
@@ -789,15 +962,15 @@ function createRecorder(
     const mine = speaksForPage
       ? speaksForPage()
       : (globalThis as any).__tjs?.record === api.record
-    if (mine) for (const entry of takeUnread()) write(entry)
+    if (mine) for (const entry of takeUnread()) write(keepWaiting(entry))
   }
 
-  /** All buffered records, oldest first. */
-  const all = (): TJSRecord[] => {
+  /** What the ring holds, oldest first. */
+  const held = (): Kept[] => {
     catchUp()
     if (readConfig().trackErrors === false || count === 0) return []
     const n = size()
-    const result: TJSRecord[] = []
+    const result: Kept[] = []
     const start = (head - count + n) % n
     for (let i = 0; i < count; i++) {
       const entry = buffer[(start + i) % n]
@@ -805,8 +978,11 @@ function createRecorder(
     }
     return result
   }
+  /** All buffered records, oldest first. */
+  const all = (): TJSRecord[] => held().map(shown)
 
-  const write = (entry: TJSRecord): void => {
+  /** `noticed` is what another runtime is given, which keeps its own text of it. */
+  const write = (entry: Kept, noticed?: TJSRecord): void => {
     // Zero cost when off — this is the happy path for every typeError call.
     if (readConfig().trackErrors === false) return
     const n = size()
@@ -818,14 +994,17 @@ function createRecorder(
     // severity 'error' but carries no MonadicError, so it lands in records()
     // without inflating getErrorCount() — otherwise getErrorCount() and
     // errors().length would disagree, and both are public.
-    if (entry.severity === 'error' && entry.error) errorTotal++
-    mirror?.(entry, api.record)
+    if (entry.severity === 'error' && (entry instanceof Refusal || entry.error))
+      errorTotal++
+    if (mirror) give(entry, noticed)
   }
 
   const api = {
     record(entry: TJSRecord): void {
+      // the echo of what this recorder is giving away, from a runtime that wraps it
+      if (mirroring || readConfig().trackErrors === false) return
       catchUp()
-      write(entry)
+      write(keep(entry), entry)
     },
 
     /**
@@ -853,10 +1032,7 @@ function createRecorder(
 
     clear(): TJSRecord[] {
       const cleared = all()
-      head = 0
-      count = 0
-      errorTotal = 0
-      recordTotal = 0
+      empty()
       return cleared
     },
 
@@ -872,10 +1048,12 @@ function createRecorder(
 
     reset(): void {
       catchUp() // so that what was waiting is forgotten too
-      head = 0
-      count = 0
-      errorTotal = 0
-      recordTotal = 0
+      empty()
+    },
+
+    /** Give the installed runtime what this one kept while nothing else was listening. */
+    handOver(): void {
+      for (const entry of held()) if (!given.has(entry)) give(entry)
     },
   }
 
@@ -890,11 +1068,13 @@ function createRecorder(
  */
 const moduleMirror: Mirror = (entry) => {
   const g = (globalThis as any).__tjs
-  if (!g || typeof g.record !== 'function' || g.record === record) return
+  if (!g || typeof g.record !== 'function' || g.record === record) return false
   try {
     g.record(entry)
+    return true
   } catch {
     // Never let recording break the program it is recording.
+    return false
   }
 }
 const recorder = createRecorder(
@@ -902,6 +1082,33 @@ const recorder = createRecorder(
   moduleMirror,
   () => true
 )
+
+/**
+ * Every refusal a runtime makes goes through one of these: the refused value attached, then
+ * recorded, logged and thrown as configured. A refusal built and returned any other way is one
+ * nobody can see: a callback refused for its shape was, until 0.14.11.
+ */
+type Refuse = (err: MonadicError, value: unknown) => MonadicError
+const refuser =
+  (readConfig: () => TJSConfig, keep: (entry: TJSRecord) => void): Refuse =>
+  (err, value) => {
+    received(err, value)
+    // Track in the flight recorder (zero cost on happy path)
+    keep({
+      source: 'type',
+      severity: 'error',
+      message: err.message,
+      error: err,
+      stack: err.callStack,
+    })
+    // Log to console if configured (includes source location from path)
+    if (readConfig().logTypeErrors)
+      console.error(`[TJS TypeError] ${err.message}`)
+    // Throw instead of returning if configured (for debugging)
+    if (readConfig().throwTypeErrors) throw err
+    return err
+  }
+const refuse = refuser(() => config, recorder.record)
 
 /** Unsafe mode depth - when > 0, skip validation in wrap() */
 let unsafeDepth = 0
@@ -931,21 +1138,67 @@ export function isUnsafeMode(): boolean {
 /** Runtimes made from THIS module: they read its configuration live (#4118). */
 const ownRuntimes = new WeakSet<object>()
 
+/** Asking the installed runtime. One that IS this one under another object, or wraps it (a spread,
+ * a Proxy, a derived object), comes straight back, and is answered here. */
+let asking = false
+
+/**
+ * What the running modules report to may be another runtime than this one: a second copy of
+ * tjs-lang's, or a `createRuntime()` installed as the global. `configure()` and the readers
+ * (`errors`, `records`, …) are about the program, so they go to that one, and this copy hands it
+ * what it kept before.
+ */
+function elsewhere<T>(
+  method: keyof typeof runtime,
+  here: () => T,
+  ...args: unknown[]
+): T {
+  const g = (globalThis as any).__tjs
+  const theirs = g?.[method]
+  if (asking || typeof theirs !== 'function') return here()
+  asking = true
+  try {
+    recorder.handOver()
+    return theirs.apply(g, args)
+  } catch {
+    return here()
+  } finally {
+    asking = false
+  }
+}
+
 /**
  * Configure TJS runtime
  *
  * Reaches whatever the running modules report to. With no runtime installed, as in a bundle
  * that never installs one, nothing would read these options, so this installs it (#5205:
  * `configure({ logTypeErrors: true })` ran without complaint and changed nothing). One
- * installed by another copy of tjs-lang cannot see this copy's options, so it is handed them.
+ * installed by another copy of tjs-lang cannot see this copy's options, so it is handed those
+ * that say how refusals are REPORTED. `safety` stays here: it decides what is checked, and one
+ * dependency's setting must not switch off another copy's checks.
  */
 export function configure(options: TJSConfig): void {
   config = { ...config, ...options }
   configEpoch++
+  // turned off, it keeps nothing, and that goes for what it had
+  if (options.trackErrors === false) recorder.reset()
   const g = globalThis as any
-  if (!g.__tjs) g.__tjs = runtime
-  else if (g.__tjs !== runtime && !ownRuntimes.has(g.__tjs))
-    g.__tjs.configure?.(options)
+  if (!g.__tjs) {
+    try {
+      g.__tjs = runtime
+    } catch {
+      // a frozen global: the options hold for this copy, and nothing else can be told
+    }
+    return
+  }
+  // one made from this module reads the options live, under its own (#4118)
+  if (ownRuntimes.has(g.__tjs)) {
+    if (g.__tjs.getConfig().trackErrors === false) g.__tjs.clearRecords()
+    return
+  }
+  const { safety: _here, ...reporting } = options
+  if (Object.keys(reporting).length)
+    elsewhere('configure', () => undefined, reporting)
 }
 
 /**
@@ -1005,7 +1258,7 @@ export function getStack(): string[] {
  *   clearErrors(); runMyCode(); if (errors().length) // something failed
  */
 export function errors(): MonadicError[] {
-  return recorder.errors()
+  return elsewhere('errors', () => recorder.errors())
 }
 
 /**
@@ -1021,7 +1274,7 @@ export function errors(): MonadicError[] {
  *   records({ severity: 'notice' })      // just the near-misses
  */
 export function records(filter?: RecordFilter): TJSRecord[] {
-  return recorder.records(filter)
+  return elsewhere('records', () => recorder.records(filter), filter)
 }
 
 /**
@@ -1037,31 +1290,38 @@ export function record(entry: TJSRecord): void {
  * back-compat); clears the whole recorder, since it is one ring.
  */
 export function clearErrors(): MonadicError[] {
-  const cleared = recorder.errors()
-  recorder.clear()
+  const here = () => {
+    const cleared = recorder.errors()
+    recorder.clear()
+    return cleared
+  }
+  const cleared = elsewhere('clearErrors', here)
+  recorder.clear() // this copy's too, where the errors were another's
   return cleared
 }
 
 /** Clear the recorder. Returns everything it held. */
 export function clearRecords(): TJSRecord[] {
-  return recorder.clear()
+  const cleared = elsewhere('clearRecords', () => recorder.clear())
+  recorder.clear()
+  return cleared
 }
 
 /**
  * Total *error* count since last clear (may exceed buffer size).
  */
 export function getErrorCount(): number {
-  return recorder.getErrorCount()
+  return elsewhere('getErrorCount', () => recorder.getErrorCount())
 }
 
 /** Total records of every severity since last clear (may exceed buffer size). */
 export function getRecordCount(): number {
-  return recorder.getRecordCount()
+  return elsewhere('getRecordCount', () => recorder.getRecordCount())
 }
 
 /** Records lost to ring wrap since the last clear. */
 export function getDroppedCount(): number {
-  return recorder.getDroppedCount()
+  return elsewhere('getDroppedCount', () => recorder.getDroppedCount())
 }
 
 /**
@@ -1072,11 +1332,12 @@ export function getDroppedCount(): number {
  */
 export function resetRuntime(): void {
   config = { ...DEFAULT_CONFIG }
+  configEpoch++
   callStackHead = 0
   callStackCount = 0
+  clearRecords() // what `errors()` would read, whichever runtime is listening
   recorder.reset()
   unsafeDepth = 0
-  configEpoch++
 }
 
 /**
@@ -1817,64 +2078,67 @@ type TypeSpec =
  *     must match exactly. Either side being `any` always matches.
  *   - For the return type: same exact-match rule when both are known.
  */
-export function checkFnShape(
-  fn: unknown,
-  expectedParamKinds: string[],
-  expectedReturnKind: string,
-  path: string
-): unknown {
-  if (typeof fn !== 'function') return fn // outer "is callable" check already ran
-  const meta = (fn as any).__tjs
-  if (!meta || !meta.params) return fn // untyped — let it run
+const shapeChecker = (refuse: Refuse) =>
+  function checkFnShape(
+    fn: unknown,
+    expectedParamKinds: string[],
+    expectedReturnKind: string,
+    path: string
+  ): unknown {
+    if (typeof fn !== 'function') return fn // outer "is callable" check already ran
+    const meta = (fn as any).__tjs
+    if (!meta || !meta.params) return fn // untyped — let it run
 
-  const actualEntries = Object.entries(meta.params) as Array<
-    [string, { type?: { kind?: string } }]
-  >
-  for (let i = 0; i < expectedParamKinds.length; i++) {
-    const expectedKind = expectedParamKinds[i]
-    if (expectedKind === 'any') continue
-    const actual = actualEntries[i]
-    if (!actual) continue // function takes fewer params, OK
-    const actualKind = actual[1]?.type?.kind
-    if (!actualKind || actualKind === 'any') continue
-    if (actualKind !== expectedKind) {
-      return received(
-        new MonadicError(
-          `Expected (...arg${i}: ${expectedKind}, ...) for '${path}', ` +
-            `but callback declares arg${i} as ${actualKind}`,
-          `${path}(arg${i})`,
-          expectedKind,
-          actualKind
-        ),
-        fn
-      )
+    const actualEntries = Object.entries(meta.params) as Array<
+      [string, { type?: { kind?: string } }]
+    >
+    for (let i = 0; i < expectedParamKinds.length; i++) {
+      const expectedKind = expectedParamKinds[i]
+      if (expectedKind === 'any') continue
+      const actual = actualEntries[i]
+      if (!actual) continue // function takes fewer params, OK
+      const actualKind = actual[1]?.type?.kind
+      if (!actualKind || actualKind === 'any') continue
+      if (actualKind !== expectedKind) {
+        return refuse(
+          new MonadicError(
+            `Expected (...arg${i}: ${expectedKind}, ...) for '${path}', ` +
+              `but callback declares arg${i} as ${actualKind}`,
+            `${path}(arg${i})`,
+            expectedKind,
+            actualKind
+          ),
+          fn
+        )
+      }
     }
+
+    if (expectedReturnKind !== 'any' && meta.returns) {
+      // Metadata's `returns` is `{ type: TypeDescriptor, defaults?: ... }`,
+      // but defensively also accept a bare TypeDescriptor.
+      const actualReturnKind = meta.returns.type?.kind ?? meta.returns.kind
+      if (
+        actualReturnKind &&
+        actualReturnKind !== 'any' &&
+        actualReturnKind !== expectedReturnKind
+      ) {
+        return refuse(
+          new MonadicError(
+            `Expected callback returning ${expectedReturnKind} for '${path}', ` +
+              `but callback returns ${actualReturnKind}`,
+            `${path}(return)`,
+            expectedReturnKind,
+            actualReturnKind
+          ),
+          fn
+        )
+      }
+    }
+
+    return fn
   }
 
-  if (expectedReturnKind !== 'any' && meta.returns) {
-    // Metadata's `returns` is `{ type: TypeDescriptor, defaults?: ... }`,
-    // but defensively also accept a bare TypeDescriptor.
-    const actualReturnKind = meta.returns.type?.kind ?? meta.returns.kind
-    if (
-      actualReturnKind &&
-      actualReturnKind !== 'any' &&
-      actualReturnKind !== expectedReturnKind
-    ) {
-      return received(
-        new MonadicError(
-          `Expected callback returning ${expectedReturnKind} for '${path}', ` +
-            `but callback returns ${actualReturnKind}`,
-          `${path}(return)`,
-          expectedReturnKind,
-          actualReturnKind
-        ),
-        fn
-      )
-    }
-  }
-
-  return fn
-}
+export const checkFnShape = shapeChecker((err, value) => refuse(err, value))
 
 /** Parameter metadata with optional location */
 interface ParamMeta {
@@ -2285,12 +2549,14 @@ export function createRuntime(parentConfig: () => TJSConfig = () => config) {
   let instanceStackHead = 0
   let instanceStackCount = 0
   const instanceRecorder = createRecorder(cfg, globalMirror)
+  const instanceRefuse = refuser(cfg, instanceRecorder.record)
   let instanceUnsafeDepth = 0
 
   // Per-instance stateful functions
   function instanceConfigure(options: TJSConfig): void {
     overrides = { ...overrides, ...options }
     configEpoch++
+    if (options.trackErrors === false) instanceRecorder.reset()
   }
 
   function instanceGetConfig(): TJSConfig {
@@ -2438,7 +2704,7 @@ export function createRuntime(parentConfig: () => TJSConfig = () => config) {
     // The reason, when given, as `typeError` and the inline runtime report it: the instance
     // dropped it, so a refusal that explained itself standalone did not once a shared runtime
     // was installed (#4121).
-    const err = received(
+    return instanceRefuse(
       new MonadicError(
         reason
           ? `Expected ${expected} for '${path}': ${reason}`
@@ -2451,24 +2717,6 @@ export function createRuntime(parentConfig: () => TJSConfig = () => config) {
       ),
       root !== undefined ? root : value
     )
-
-    // Track in the flight recorder
-    instanceRecorder.record({
-      source: 'type',
-      severity: 'error',
-      message: err.message,
-      error: err,
-      stack,
-    })
-
-    if (cfg().logTypeErrors) {
-      console.error(`[TJS TypeError] ${err.message}`)
-    }
-    if (cfg().throwTypeErrors) {
-      throw err
-    }
-
-    return err
   }
 
   function instanceErrors(): MonadicError[] {
@@ -2534,7 +2782,7 @@ export function createRuntime(parentConfig: () => TJSConfig = () => config) {
     checkType,
     validateArgs,
     wrap,
-    checkFnShape,
+    checkFnShape: shapeChecker(instanceRefuse),
     wrapClass,
     compareVersions,
     versionsCompatible,

@@ -672,7 +672,8 @@ function warnISOTimestampOnce(v: unknown): void {
       source: 'type',
       severity: 'warning',
       message: msg,
-      data: { value: v },
+      // characters of its own: a record keeps the whole of a text it was cut from
+      data: { value: JSON.parse(JSON.stringify(v)) },
     })
   } catch {
     // the recorder is advisory; a missing runtime is not an error

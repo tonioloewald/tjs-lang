@@ -679,8 +679,9 @@ store (`await getBatteries()` or `createBatteries()` per tenant, never one objec
 own procedure store (`createProcedureStore()` per tenant), and a `quotaUsed` object nobody else
 writes. Do not install the shared
 flight recorder (`globalThis.__tjs`): it is one ring per process, and one tenant's failure
-messages, written by their agent, would be readable by every other tenant's code. Keep evidence
-per run, from each `vm.run` result.
+messages, written by their agent, would be readable by every other tenant's code. Since 0.14.11
+`configure()` from `tjs-lang/runtime` installs it, so if you call that, turn the recorder off:
+`configure({ trackErrors: false })`. Keep evidence per run, from each `vm.run` result.
 
 Because the agent only ever sees atoms, the same program can run against a client-side atom
 that answers from data already loaded in the browser and a server-side one that queries the

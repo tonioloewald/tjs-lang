@@ -160,10 +160,10 @@ Every entry in `records()` is a plain object:
 | `severity` | `'error'`, `'warning'` or `'notice'`                             |
 | `message`  | A human-readable description                                     |
 | `data`     | Optional details; VM failures put the failing atom here as `op`  |
-| `error`    | The `MonadicError` itself, on type errors                        |
+| `error`    | On type errors, a copy of the `MonadicError`, made of text       |
 | `stack`    | The call stack, when `configure({ callStacks: true })` is on     |
 
-`configure` comes from `tjs-lang/lang`; see [the gotchas](#gotchas) for when it takes effect.
+`configure` comes from `tjs-lang/runtime`; see [the gotchas](#gotchas) for when it takes effect.
 
 What the runtime reports today:
 
@@ -304,8 +304,7 @@ page.
 - **A clear is wider than its name.** `clearErrors()` empties the records too, and both
   reset the counts. Clearing the shared recorder throws away evidence from every other file
   on the page, which is why the audit above compares counts instead.
-- **Turning it off.** `configure({ trackErrors: false })` from `tjs-lang/lang` turns off the
-  shared recorder and the files loaded after it; files already loaded keep the settings
-  they started with. To turn off one file's ring, call `__tjs.configure({ trackErrors: false })`
+- **Turning it off.** `configure({ trackErrors: false })` from `tjs-lang/runtime` turns off the
+  shared recorder and every file's own. To turn off one file's ring, call `__tjs.configure({ trackErrors: false })`
   inside it. Once off, `errors()` and `records()` return empty arrays. You rarely want this:
   calls that succeed never touch the recorder.

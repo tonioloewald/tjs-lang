@@ -319,8 +319,9 @@ holds the latest 64 entries (`maxStackSize`); a deeper stack keeps its innermost
 
 **`trackErrors: false`** turns the flight recorder off. It is on by default and costs nothing
 until a check fails, because recording happens only on the error path. The recorder keeps
-the latest 64 records; the `maxErrors` setting changes that number. There is rarely a reason
-to turn it off.
+the latest 64 records; the `maxErrors` setting changes that number. A record says what was
+refused and doesn't hold it, unless it is a small value. There is rarely a reason to turn it off.
+One is a process that runs agents for several tenants: their failure messages would share it.
 
 The settings type lists a few more, none of which you need for compiled `.tjs` code:
 

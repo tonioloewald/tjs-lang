@@ -1171,8 +1171,10 @@ a plain `{ $error: true, message }` object, checkable with `isError()`. Prefer a
 
 Since monadic errors don't throw, they can silently vanish if nobody checks the return value. TJS tracks recent type errors in a ring buffer so you can catch these:
 
-(Each recorded error holds its `received` value, so the ring keeps the last 64 refused
-arguments reachable until it wraps or you call `__tjs.clearRecords()`.)
+(A record is text: the message, the path and, with a runtime installed, where the call came from.
+It never holds what was refused, so it is not the error object your call returned. That one has the
+value, as `received`; a recorded one has it only for a number, a boolean or a short text, and not
+for a call refused before a runtime was installed.)
 
 ```typescript
 // Errors are tracked automatically (on by default, zero cost on happy path)

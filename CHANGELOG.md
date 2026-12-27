@@ -9,6 +9,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.14.11] — 2026-12-27
+
+### Upgrading from 0.14.10
+
+- **For most projects there is nothing to change.** Rebuild, and refused calls can be seen. If you
+  call `installRuntime()` only so that `configure()` works, you can remove it.
+- **A page with no TJS runtime may print one new line** to the console: the first call that was
+  refused, once. `configure()` from `tjs-lang/runtime` replaces it with whatever you choose.
+- **A recorded error is a copy, made of text.** `errors()[0]` is no longer the object your call
+  returned, and its `received` is there only for a number, a boolean or a short text (and not for a call
+  refused before a runtime was installed). The error your call returned has everything it had. If a test
+  compares the two, compare `message` and `path`.
+- **`errors()`, `records()` and the counts from `tjs-lang/runtime` read the runtime that is installed**,
+  when it is another copy of tjs-lang's or a `createRuntime()`. They read their own copy, which was
+  usually empty.
+- **If you run agents for several tenants in one process**, note that `configure()` now installs the
+  shared recorder, which holds failure messages from every tenant's agents. Call
+  `configure({ trackErrors: false })`, or leave `configure()` out.
+
 ### Fixed
 
 - **A refused call can be seen in a built app** (board #5205, from the podcast app, where every
@@ -19,17 +38,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     including those from before anything was listening. They were always empty.
   - `configure({ logTypeErrors: true })` logs each one, with nothing else to call. It used to run
     without complaint and change nothing. It installs the shared runtime if nothing has, and reaches
-    one that another copy of tjs-lang installed.
+    one that another copy of tjs-lang installed (all but `safety`, which stays with the copy that set
+    it).
   - In a web page or a worker with no runtime, the first refusal is printed to the console, once, with
     how to log the rest. A program run from a terminal prints nothing on its own.
-
-  If you call `installRuntime()` only to make `configure()` work, you can remove it.
 - The same goes for the warnings emitted code records: a `wasm` block running its JavaScript fallback,
   a union checked before one of its members exists. They wait for a reader too.
+- **A callback refused for its shape is recorded, logged and thrown like any other refusal.** It
+  returned its error and said nothing, whatever `configure()` had been told.
+- **The recorder no longer keeps your data alive.** It held the last 64 errors, and with each the
+  argument it refused and, on V8, whatever the calling functions could see, for as long as the process
+  ran. `clearRecords()` did not release them. It keeps text it copied itself now, and clearing it, or
+  turning `trackErrors` off, releases that. (What your own code hands to `__tjs.record()` is kept as you
+  gave it, except a TJS error, which is kept as text.)
+- **Nor what an agent's errors quote.** With a runtime installed, the VM reports each failure to the
+  recorder. On V8 its message kept the whole of a text it was cut from, such as a response body a
+  capability's error quoted, outside `maxHeapBytes`, for up to 64 failures.
+- **`__tjs.record()` never throws**, whatever it is handed.
 
 ### Changed
 
-- An emitted file that checks its inputs is about 0.4 KB larger (0.2 KB gzipped).
+- An emitted file that checks its inputs is about 0.7 KB larger (0.3 KB gzipped), and
+  `tjs-lang/runtime` 1 KB gzipped.
+- With a runtime installed, refusing a call takes a few microseconds longer, to copy where the call came
+  from. `configure({ trackErrors: false })` avoids it. A call that is accepted costs what it did.
 
 ## [0.14.10] — 2026-12-27
 

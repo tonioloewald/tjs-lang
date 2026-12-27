@@ -23,6 +23,9 @@ let n = 0
 
 beforeAll(() => {
   root = mkdtempSync(join(tmpdir(), 'tjs-unheard-'))
+  // modules, so in strict mode: node reads a bundle with no export as a sloppy script, where a
+  // write to a frozen global is silent and the row about one could not fail
+  writeFileSync(join(root, 'package.json'), '{"type":"module"}')
   writeFileSync(
     join(root, 'one.tjs'),
     `export function one(n: 0):! 0 { return n }\n`
@@ -30,6 +33,14 @@ beforeAll(() => {
   writeFileSync(
     join(root, 'two.tjs'),
     `export function two(s: ''):! '' { return s }\n`
+  )
+  // A function that takes a callback of a declared shape, and two callbacks of another.
+  writeFileSync(
+    join(root, 'calls.tjs'),
+    `export function apply(fn: (x: 0) => 0) { return fn(1) }
+export function label(s: ''):! 0 { return 1 }
+export function counts(n: 0):! '' { return 'one' }
+`
   )
   // A type that names something undefined, and an array handed to wasm that must be copied:
   // each is a warning the emitted code records, by a route of its own.
@@ -58,7 +69,7 @@ async function app(
   const id = `app${n++}`
   writeFileSync(
     join(root, `${id}.ts`),
-    `import { one } from './one.tjs'\nimport { two } from './two.tjs'\nimport { loose, total } from './warns.tjs'\n${
+    `import { one } from './one.tjs'\nimport { two } from './two.tjs'\nimport { loose, total } from './warns.tjs'\nimport { apply, label, counts } from './calls.tjs'\n${
       imports && `import { ${imports} } from ${RUNTIME}\n`
     }const print = (v: unknown) => console.log(JSON.stringify(v))\n${body}\n`
   )
@@ -141,11 +152,25 @@ for (const sharedPrelude of [false, true]) {
     it('what is kept is bounded, and keeps the newest', async () => {
       const r = await app(
         `for (let i = 0; i < 1000; i++) one('v' + i)
+         two(5)
          print(globalThis.__tjs_unread.length)
-         print(errors().at(-1).received)`,
+         print(errors().at(-1).path.replace(/.*:/, ''))`,
         { sharedPrelude, imports: 'errors' }
       )
-      expect(r.out).toEqual([64, 'v999'])
+      expect(r.out).toEqual([64, 'two.s'])
+    })
+
+    it('a callback refused for its shape is a refusal like any other', async () => {
+      const r = await app(
+        `apply(label); apply(counts)
+         print(errors().map((e) => e.path.replace(/.*:/, '')))
+         configure({ logTypeErrors: true }); apply(label)
+         configure({ throwTypeErrors: true })
+         try { apply(counts); print('returned') } catch { print('threw') }`,
+        { sharedPrelude, imports: 'configure, errors' }
+      )
+      expect(r.out).toEqual([['apply.fn(arg0)', 'apply.fn(return)'], 'threw'])
+      expect(r.err.match(/\[TJS TypeError\]/g)?.length).toBe(2)
     })
 
     it('the warnings emitted code records wait too, and are not refusals', async () => {
@@ -205,21 +230,63 @@ describe('a page says so, once', () => {
   })
 })
 
-describe('configure() reaches the runtime that is listening', () => {
-  it('one installed by ANOTHER copy of tjs-lang is configured too', async () => {
-    // Two bundles, each with its own copy of the runtime module: the page's first installed
-    // it, the second's `configure()` used to set options only its own copy could read.
-    await app(`installRuntime(); globalThis.first = one`, {
-      imports: 'installRuntime',
-    })
+describe('configure() and the readers speak of the runtime that is listening', () => {
+  /** A page's first bundle, which installed its own copy of the runtime, loaded by a second. */
+  const withFirst = async (body: string, imports: string) => {
+    await app(
+      `installRuntime(); globalThis.first = one; globalThis.wrapped = wrap(
+        (x) => x, { params: { x: { type: 'number', required: true } } })`,
+      {
+        imports: 'installRuntime, wrap',
+      }
+    )
     const first = `app${n - 1}`
-    const r = await app(
-      `await import(${JSON.stringify(join(root, first, `${first}.js`))})
-       configure({ throwTypeErrors: true })
+    return app(
+      `one('before')
+       await import(${JSON.stringify(join(root, first, `${first}.js`))})
+       ${body}`,
+      { imports }
+    )
+  }
+
+  it('one installed by ANOTHER copy of tjs-lang is configured too', async () => {
+    const r = await withFirst(
+      `configure({ throwTypeErrors: true })
        try { globalThis.first('x'); print('returned') } catch { print('threw') }`,
-      { imports: 'configure' }
+      'configure'
     )
     expect(r.out.at(-1)).toBe('threw')
+  })
+
+  it('and read, with what came before it', async () => {
+    const r = await withFirst(
+      `globalThis.first('x'); two(5)
+       print(errors().map((e) => e.path.replace(/.*:/, '')))
+       print([records().length, getErrorCount(), globalThis.__tjs.errors().length])
+       print(clearErrors().length)
+       print([errors().length, globalThis.__tjs.errors().length])`,
+      'errors, records, getErrorCount, clearErrors'
+    )
+    expect(r.out).toEqual([['one.n', 'one.n', 'two.s'], [3, 3, 3], 3, [0, 0]])
+  })
+
+  it("but one copy's `safety` does not switch off another's checks", async () => {
+    const r = await withFirst(
+      `configure({ safety: 'none' })
+       print(globalThis.wrapped('x') === 'x')`,
+      'configure'
+    )
+    expect(r.out.at(-1)).toBe(false) // refused, not run
+  })
+
+  it('a createRuntime() installed as the global is read too', async () => {
+    const r = await app(
+      `one('a'); print(errors().length)
+       globalThis.__tjs = createRuntime()
+       two(5); print([errors().length, globalThis.__tjs.errors().length])`,
+      { imports: 'createRuntime, errors' }
+    )
+    expect(r.out).toEqual([1, [2, 2]])
   })
 
   it('an instance’s own setting still wins over the module’s (#4118)', async () => {
@@ -232,6 +299,188 @@ describe('configure() reaches the runtime that is listening', () => {
     )
     expect(r.out).toEqual(['returned'])
   })
+
+  // This runtime under another name, or with something round it: configure() went to the
+  // installed one's configure(), which was itself.
+  for (const [what, install] of [
+    ['a spread of it', '{ ...runtime }'],
+    ['a Proxy of it', 'new Proxy(runtime, {})'],
+    ['an object derived from it', 'Object.create(runtime)'],
+    [
+      'one that wraps its methods',
+      `{ ...runtime,
+         configure: (o) => runtime.configure(o),
+         record: (e) => runtime.record(e),
+         errors: () => runtime.errors() }`,
+    ],
+  ])
+    it(`${what} is configured and read once`, async () => {
+      const r = await app(
+        `globalThis.__tjs = ${install}
+         configure({ throwTypeErrors: true })
+         try { one('x'); print('returned') } catch { print('threw') }
+         print([errors().length, getErrorCount()])`,
+        { imports: 'runtime, configure, errors, getErrorCount' }
+      )
+      expect(r.err).toBe('')
+      expect(r.out).toEqual(['threw', [1, 1]])
+    })
+
+  it('one that wraps it is asked once, not until the stack runs out', async () => {
+    const r = await app(
+      `let asked = 0
+       globalThis.__tjs = { ...runtime, errors: () => (asked++, errors()) }
+       one('x'); print([errors().length, asked])`,
+      { imports: 'runtime, errors' }
+    )
+    expect(r.out).toEqual([[1, 1]])
+  })
+
+  it('record() never throws, whatever it is given', async () => {
+    const r = await app(
+      `const long = 'm'.repeat(600)
+       const given = [new Error(long), 'a thrown string', { code: 1 }, null, 5,
+         new MonadicError(long), new Proxy(new Error('p'), { get() { throw new Error('no') } }),
+         Object.assign(new MonadicError('m', 'p'), { path: { toString() { throw new Error('no') } } })]
+       const rt = createRuntime()
+       for (const error of given) {
+         record({ source: 'app', severity: 'error', message: long, error })
+         rt.record({ source: 'app', severity: 'error', message: long, error })
+       }
+       Error.prepareStackTrace = () => { throw new Error('no') }
+       print(one('x') instanceof Error)
+       print([records().length, rt.records().length, errors().length > 0])
+       print(records()[0].error === given[0] && records()[0].message === long)
+       const unreadable = new MonadicError('its message', 'p')
+       Object.defineProperty(unreadable, 'stack', { get() { throw new Error('no') } })
+       record({ source: 'app', severity: 'error', message: 'its message', error: unreadable })
+       print(errors().at(-1).message)`,
+      {
+        imports: 'record, records, errors, createRuntime, MonadicError',
+      }
+    )
+    expect(r.err).toBe('')
+    // an app's own entry is kept as it gave it; only a type error is reduced to text
+    expect(r.out.slice(0, 3)).toEqual([true, [9, 8, true], true])
+    // and a refusal whose frames cannot be read still says what it was
+    expect(r.out[3]).toBe('its message')
+  })
+
+  it("an app's own record is its own, whatever its fields are called", async () => {
+    const r = await app(
+      `const rt = createRuntime()
+       const given = [
+         ...['card declined', 5, true, null, { code: 'card_declined' }].map((refused) =>
+           ({ source: 'app', severity: 'error', message: 'm', refused })),
+         'some text', 7, null, undefined,
+         { source: 'app', severity: 'notice', get message() { throw new Error('no') } },
+         { get source() { throw new Error('no') }, severity: 'error', message: 'its own' },
+         Object.defineProperty({ message: 'm' }, 'severity', { enumerable: true, get() { throw new Error('no') } }),
+       ]
+       for (const entry of given) {
+         record(entry); rt.record(entry)
+         records(); rt.records(); errors(); records({ source: 'app' })
+       }
+       print([records().length, errors().length, rt.records().length, rt.errors().length])
+       print(records().slice(0, 7).map((x) => x.refused ?? x.message))
+       print(records()[10].message)
+       print([clearRecords().length, records().length, rt.clearRecords().length, rt.records().length])`,
+      { imports: 'record, records, errors, clearRecords, createRuntime' }
+    )
+    expect(r.err).toBe('')
+    expect(r.out).toEqual([
+      [12, 0, 12, 0],
+      [
+        'card declined',
+        5,
+        true,
+        'm',
+        { code: 'card_declined' },
+        'some text',
+        '7',
+      ],
+      'its own',
+      [12, 0, 12, 0],
+    ])
+  })
+
+  it("a refusal an app records under its own message keeps the refusal's too", async () => {
+    const r = await app(
+      `configure({ callStacks: true })
+       const refused = one('x')
+       clearRecords()
+       const mine = new MonadicError('its text', 'a.b', 'integer', 'string', ['main', 'save'], 'why')
+       const rt = createRuntime()
+       for (const keep of [record, rt.record])
+         keep({ source: 'app', severity: 'error', message: 'order 17 was not saved', error: mine,
+           stack: 'not a list', data: { order: 17 } })
+       for (const read of [records, rt.records]) {
+         const [x] = read()
+         print([x.message, x.data, x.error.message, x.error.path, x.error.expected, x.error.actual,
+           x.error.callStack, x.error.reason, x.error.stack.includes('its text')])
+       }`,
+      {
+        imports:
+          'configure, record, records, clearRecords, createRuntime, MonadicError',
+      }
+    )
+    expect(r.err).toBe('')
+    const kept = [
+      'order 17 was not saved',
+      { order: 17 },
+      'its text',
+      'a.b',
+      'integer',
+      'string',
+      ['main', 'save'],
+      'why',
+      true,
+    ]
+    expect(r.out).toEqual([kept, kept])
+  })
+
+  it('a stand-in that knows none of it, and a frozen global, are left alone', async () => {
+    for (const before of [
+      'globalThis.__tjs = {}',
+      'globalThis.__tjs = { record() { throw new Error("no") }, errors() { throw new Error("no") } }',
+      'Object.freeze(globalThis)',
+    ]) {
+      const r = await app(
+        `${before}; configure({ logTypeErrors: true })
+         print(one('x') instanceof Error); print(Array.isArray(errors()))`,
+        { imports: 'configure, errors' }
+      )
+      expect([before, r.err, r.out]).toEqual([before, '', [true, true]])
+    }
+  })
+})
+
+/**
+ * Every place a type error is BUILT, in the runtime and in what the emitter writes, hands it to a
+ * `refuse`, which attaches the value, records, logs and throws. One returned directly (a callback
+ * of the wrong shape was) is silent, whatever is configured.
+ */
+it('every type error a check builds goes through refuse', async () => {
+  for (const [file, refused, others] of [
+    ['runtime.ts', 4, ['=']], // `shown`: the error a reader of the records is given
+    ['emitters/js.ts', 3, []],
+  ] as const) {
+    const text = (await Bun.file(join(import.meta.dir, file)).text()).replace(
+      /^\s*(\*|\/\/).*$/gm,
+      ''
+    )
+    const before = [...text.matchAll(/new MonadicError\(/g)].map((m) =>
+      text
+        .slice(0, m.index)
+        .match(/\S+\s*$/)![0]
+        .trim()
+    )
+    const through = before.filter((b) => /refuse\($/i.test(b))
+    expect([file, through.length]).toEqual([file, refused])
+    expect(
+      before.filter((b) => !/refuse\($/i.test(b)).map((b) => b.slice(-6))
+    ).toEqual([...others])
+  }
 })
 
 it('nothing emitted reports straight to the global runtime, which may not be there', async () => {

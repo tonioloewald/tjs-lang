@@ -110,9 +110,14 @@ function eqValue(a: unknown, b: unknown): boolean {
 const RECORD_TEXT_MAX = 500
 
 function capText(x: unknown): unknown {
-  return typeof x === 'string' && x.length > RECORD_TEXT_MAX
-    ? `${x.slice(0, RECORD_TEXT_MAX)}… (${x.length} characters)`
-    : x
+  if (typeof x !== 'string') return x
+  // Characters of its own, however few: on V8 a slice keeps the whole it was cut from, and a
+  // short message (`'HTTP 500: ' + body.slice(0, 200)`) kept the body, in a ring of 64 that lives as
+  // long as the process.
+  if (x.length <= RECORD_TEXT_MAX) return unshareString(x)
+  return `${unshareString(x.slice(0, RECORD_TEXT_MAX))}… (${
+    x.length
+  } characters)`
 }
 
 /**

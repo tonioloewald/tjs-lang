@@ -990,7 +990,12 @@ describe('Error history ring buffer', () => {
     const err = typeError('fn.x', 'string', 42)
     const recent = errors()
     expect(recent).toHaveLength(1)
-    expect(recent[0]).toBe(err)
+    // the same refusal, and another object: a record keeps text, never the error itself
+    // (recorder-memory.test.ts), and a reader is shown the same one each time
+    expect(recent[0]).toEqual(err)
+    expect(recent[0]).not.toBe(err)
+    expect(errors()[0]).toBe(recent[0])
+    expect(recent[0].stack).toContain('runtime.test.ts') // the caller's frames
   })
 
   it('tracks multiple errors', () => {
