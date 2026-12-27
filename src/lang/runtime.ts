@@ -749,6 +749,18 @@ const globalMirror: Mirror = (entry, selfRecord) => {
 }
 
 /**
+ * What emitted code reported while no runtime was installed (`__note`, `INLINE_NOTE` in
+ * `emitters/js.ts`): the newest 64, on a global, because a bundle has nowhere else to put
+ * them (#5205). Taken, oldest first, by the first recorder that speaks for the page: this
+ * module's own, or an instance installed as `globalThis.__tjs`. A module's private instance
+ * leaves them, or one module's `errors()` would hold another's.
+ */
+const takeUnread = (): TJSRecord[] => {
+  const waiting = (globalThis as any).__tjs_unread
+  return Array.isArray(waiting) && waiting.length ? waiting.splice(0) : []
+}
+
+/**
  * The flight recorder: a bounded ring of everything the runtime noticed.
  *
  * Built as a factory because there are two of these — the module-level
@@ -759,7 +771,11 @@ const globalMirror: Mirror = (entry, selfRecord) => {
  * Bias: record liberally. A false alarm costs one ring slot. A missing entry
  * costs a debugging session with no evidence.
  */
-function createRecorder(readConfig: () => TJSConfig, mirror?: Mirror) {
+function createRecorder(
+  readConfig: () => TJSConfig,
+  mirror?: Mirror,
+  speaksForPage?: () => boolean
+) {
   const buffer: (TJSRecord | null)[] = new Array(ERROR_BUF_SIZE).fill(null)
   let head = 0
   let count = 0
@@ -768,8 +784,17 @@ function createRecorder(readConfig: () => TJSConfig, mirror?: Mirror) {
 
   const size = () => readConfig().maxErrors ?? ERROR_BUF_SIZE
 
+  /** Take in what was reported before a runtime was listening, ahead of anything newer. */
+  const catchUp = (): void => {
+    const mine = speaksForPage
+      ? speaksForPage()
+      : (globalThis as any).__tjs?.record === api.record
+    if (mine) for (const entry of takeUnread()) write(entry)
+  }
+
   /** All buffered records, oldest first. */
   const all = (): TJSRecord[] => {
+    catchUp()
     if (readConfig().trackErrors === false || count === 0) return []
     const n = size()
     const result: TJSRecord[] = []
@@ -781,21 +806,26 @@ function createRecorder(readConfig: () => TJSConfig, mirror?: Mirror) {
     return result
   }
 
+  const write = (entry: TJSRecord): void => {
+    // Zero cost when off — this is the happy path for every typeError call.
+    if (readConfig().trackErrors === false) return
+    const n = size()
+    buffer[head] = entry
+    head = (head + 1) % n
+    if (count < n) count++
+    recordTotal++
+    // Counts what errors() returns, and nothing else. A VM AgentError is
+    // severity 'error' but carries no MonadicError, so it lands in records()
+    // without inflating getErrorCount() — otherwise getErrorCount() and
+    // errors().length would disagree, and both are public.
+    if (entry.severity === 'error' && entry.error) errorTotal++
+    mirror?.(entry, api.record)
+  }
+
   const api = {
     record(entry: TJSRecord): void {
-      // Zero cost when off — this is the happy path for every typeError call.
-      if (readConfig().trackErrors === false) return
-      const n = size()
-      buffer[head] = entry
-      head = (head + 1) % n
-      if (count < n) count++
-      recordTotal++
-      // Counts what errors() returns, and nothing else. A VM AgentError is
-      // severity 'error' but carries no MonadicError, so it lands in records()
-      // without inflating getErrorCount() — otherwise getErrorCount() and
-      // errors().length would disagree, and both are public.
-      if (entry.severity === 'error' && entry.error) errorTotal++
-      mirror?.(entry, api.record)
+      catchUp()
+      write(entry)
     },
 
     /**
@@ -830,17 +860,18 @@ function createRecorder(readConfig: () => TJSConfig, mirror?: Mirror) {
       return cleared
     },
 
-    getErrorCount: () => errorTotal,
-    getRecordCount: () => recordTotal,
+    getErrorCount: () => (catchUp(), errorTotal),
+    getRecordCount: () => (catchUp(), recordTotal),
 
     /**
      * Records overwritten by ring wrap since the last clear. A liberal
      * recorder wraps often, and "you lost N entries" must be legible rather
      * than silent — otherwise the black box lies by omission.
      */
-    getDroppedCount: () => Math.max(0, recordTotal - count),
+    getDroppedCount: () => (catchUp(), Math.max(0, recordTotal - count)),
 
     reset(): void {
+      catchUp() // so that what was waiting is forgotten too
       head = 0
       count = 0
       errorTotal = 0
@@ -866,7 +897,11 @@ const moduleMirror: Mirror = (entry) => {
     // Never let recording break the program it is recording.
   }
 }
-const recorder = createRecorder(() => config, moduleMirror)
+const recorder = createRecorder(
+  () => config,
+  moduleMirror,
+  () => true
+)
 
 /** Unsafe mode depth - when > 0, skip validation in wrap() */
 let unsafeDepth = 0
@@ -893,12 +928,24 @@ export function isUnsafeMode(): boolean {
   return unsafeDepth > 0
 }
 
+/** Runtimes made from THIS module: they read its configuration live (#4118). */
+const ownRuntimes = new WeakSet<object>()
+
 /**
  * Configure TJS runtime
+ *
+ * Reaches whatever the running modules report to. With no runtime installed, as in a bundle
+ * that never installs one, nothing would read these options, so this installs it (#5205:
+ * `configure({ logTypeErrors: true })` ran without complaint and changed nothing). One
+ * installed by another copy of tjs-lang cannot see this copy's options, so it is handed them.
  */
 export function configure(options: TJSConfig): void {
   config = { ...config, ...options }
   configEpoch++
+  const g = globalThis as any
+  if (!g.__tjs) g.__tjs = runtime
+  else if (g.__tjs !== runtime && !ownRuntimes.has(g.__tjs))
+    g.__tjs.configure?.(options)
 }
 
 /**
@@ -2469,7 +2516,7 @@ export function createRuntime(parentConfig: () => TJSConfig = () => config) {
     return (obj as any)[prop]
   }
 
-  return {
+  const instance = {
     version: TJS_VERSION,
     abi: RUNTIME_ABI,
     // Monadic error handling
@@ -2569,6 +2616,8 @@ export function createRuntime(parentConfig: () => TJSConfig = () => config) {
     registerExtension: instanceRegisterExtension,
     resolveExtension: instanceResolveExtension,
   }
+  ownRuntimes.add(instance)
+  return instance
 }
 
 /** Type for runtime instances */

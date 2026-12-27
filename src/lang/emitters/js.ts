@@ -82,18 +82,34 @@ import * as walk from 'acorn-walk'
 const INLINE_MONADIC_ERROR = `const MonadicError=new Proxy((globalThis.__tjs_MonadicError_1??=class MonadicError extends Error{constructor(m,p,e,a,c,r){super(m);this.name='MonadicError';this.path=p;this.expected=e;this.actual=a;this.callStack=c;this.reason=r}}),{apply:(t,_,a)=>Reflect.construct(t,a)})`
 
 /**
+ * How emitted code reports to the flight recorder: `__note(record, runtime?)`.
+ *
+ * With no runtime installed, which is every bundle that does not install one, the record used
+ * to go nowhere: `errors()` stayed empty and a refusal whose result was ignored left no trace
+ * (#5205). It now waits in `globalThis.__tjs_unread` (the newest 64, as many as the recorder
+ * keeps), and the first runtime that is read or written takes them (`takeUnread` in
+ * `runtime.ts`).
+ *
+ * The first refusal nothing listens for is also printed, ONCE per page, with how to see the
+ * rest. In a page or a worker only (`document`, `WorkerGlobalScope`): there the console is the
+ * developer's, while a command-line program's stderr belongs to whoever runs it.
+ *
+ * The try/catch is the recorder's prime directive: recording must never change the behavior
+ * of the program it records.
+ */
+const INLINE_NOTE = `function __note(e,r){try{const g=r&&r.record?r:globalThis.__tjs;if(g&&g.record){g.record(e);return}const q=globalThis.__tjs_unread??=[];if(q.push(e)>64)q.shift();if(e.error&&!q.said&&(globalThis.document||globalThis.WorkerGlobalScope)){q.said=1;console.warn('[TJS] Refused call: '+e.message+'. Said once; to log all: configure({ logTypeErrors: true }) from tjs-lang/runtime')}}catch{}}`
+
+/**
  * The inline typeError also reports to the flight recorder when a shared
  * runtime is installed — otherwise emitted code that fell back to the inline
  * runtime would be a plane with no black box, and `__tjs.records()` would come
  * back empty while things were quietly failing.
  *
  * Reads `globalThis.__tjs` at CALL time, not module-init time, so installing
- * the runtime after a module loads still starts capturing its errors. The
- * try/catch is the recorder's prime directive: recording must never change the
- * behavior of the program it records.
+ * the runtime after a module loads still starts capturing its errors.
  */
 const INLINE_TYPE_ERROR = `function __arrKinds(v){if(!v.length)return'empty array';const k=[],n=Math.min(v.length,64);for(let i=0;i<n;i++){const x=v[i],t=x===null?'null':Array.isArray(x)?'array':typeof x;if(!k.includes(t))k.push(t);if(k.length===4)return'array of '+k.join(' | ')+(i+1<v.length?' …':'')}return'array of '+k.join(' | ')+(v.length>64?' …':'')}
-function __carried(v){if(!v||typeof v!=='object')return;const s=new Set(),q=[v];let b=4096;for(let i=0;i<q.length&&b>0;i++){const o=q[i],pr=Object.getPrototypeOf(o);if(!Array.isArray(o)&&pr!==Object.prototype&&pr!==null)continue;const a=Array.isArray(o),ks=a?null:Object.keys(o),n=a?Math.min(o.length,b+1):ks.length;for(let j=0;j<n;j++){if(--b<0)return;const d=Object.getOwnPropertyDescriptor(o,a?j:ks[j]);if(!d||!('value' in d))continue;const x=d.value;if(isMonadicError(x))return x;if(x&&typeof x==='object'&&!s.has(x)){s.add(x);q.push(x)}}}}function typeError(p,e,v,r,o){if(o!==undefined&&isMonadicError(o))return o;if(isMonadicError(v))return v;const cr=__carried(o!==undefined?o:v);if(cr)return cr;const a=v===null?'null':Array.isArray(v)?__arrKinds(v):typeof v;const m=r?'Expected '+e+" for '"+p+"': "+r:'Expected '+e+" for '"+p+"', got "+a;const err=new MonadicError(m,p,e,a,undefined,r);Object.defineProperty(err,'received',{value:o!==undefined?o:v,configurable:true});const g=globalThis.__tjs;const c=g?.getConfig?.();try{g?.record?.({source:'type',severity:'error',message:err.message,error:err})}catch{}if(c?.logTypeErrors)console.error('[TJS TypeError] '+err.message);if(c?.throwTypeErrors)throw err;return err}`
+function __carried(v){if(!v||typeof v!=='object')return;const s=new Set(),q=[v];let b=4096;for(let i=0;i<q.length&&b>0;i++){const o=q[i],pr=Object.getPrototypeOf(o);if(!Array.isArray(o)&&pr!==Object.prototype&&pr!==null)continue;const a=Array.isArray(o),ks=a?null:Object.keys(o),n=a?Math.min(o.length,b+1):ks.length;for(let j=0;j<n;j++){if(--b<0)return;const d=Object.getOwnPropertyDescriptor(o,a?j:ks[j]);if(!d||!('value' in d))continue;const x=d.value;if(isMonadicError(x))return x;if(x&&typeof x==='object'&&!s.has(x)){s.add(x);q.push(x)}}}}function typeError(p,e,v,r,o){if(o!==undefined&&isMonadicError(o))return o;if(isMonadicError(v))return v;const cr=__carried(o!==undefined?o:v);if(cr)return cr;const a=v===null?'null':Array.isArray(v)?__arrKinds(v):typeof v;const m=r?'Expected '+e+" for '"+p+"': "+r:'Expected '+e+" for '"+p+"', got "+a;const err=new MonadicError(m,p,e,a,undefined,r);Object.defineProperty(err,'received',{value:o!==undefined?o:v,configurable:true});const c=globalThis.__tjs?.getConfig?.();__note({source:'type',severity:'error',message:err.message,error:err});if(c?.logTypeErrors)console.error('[TJS TypeError] '+err.message);if(c?.throwTypeErrors)throw err;return err}`
 
 const INLINE_IS_MONADIC_ERROR = `function isMonadicError(v){return v instanceof Error&&v.name==='MonadicError'&&'path' in v}`
 import {
@@ -3694,7 +3710,7 @@ export function transpileToJS(
           // budget, far above any linear cost, fails CLOSED and is recorded. A user predicate
           // that NEGATES another type's check is non-monotone and can over-reject here.
           // Only a ReferenceError (TDZ, or a name nothing declares) degrades open, recorded.
-          `const __kUnset={},__kWF=new WeakMap();function __kWarn(h,f,msg){let o=__kWF.get(h);if(!o)__kWF.set(h,o={});if(o[f])return;o[f]=1;try{const R=typeof __tjs!=='undefined'&&__tjs&&__tjs.record?__tjs:globalThis.__tjs;R?.record?.({source:'type',severity:'warning',message:msg})}catch(e){}}function __kOpt(e,d){d=d|0;if(!e||!e.__k||d>32)return false;if(e.__k==='union')return e.arg.some(x=>__kOpt(x,d+1));if(e.__k!=='ref')return!!e.opt;const r=e.peek();return r!==__kUnset&&!!r&&!!r.__ex&&__kOpt(r.__ex,d+1)}`,
+          `const __kUnset={},__kWF=new WeakMap();function __kWarn(h,f,msg){let o=__kWF.get(h);if(!o)__kWF.set(h,o={});if(o[f])return;o[f]=1;try{__note({source:'type',severity:'warning',message:msg},typeof __tjs!=='undefined'&&__tjs)}catch(e){}}function __kOpt(e,d){d=d|0;if(!e||!e.__k||d>32)return false;if(e.__k==='union')return e.arg.some(x=>__kOpt(x,d+1));if(e.__k!=='ref')return!!e.opt;const r=e.peek();return r!==__kUnset&&!!r&&!!r.__ex&&__kOpt(r.__ex,d+1)}`,
           ...(needsSolver
             ? [
                 `let __kS=null,__kRu=0;const __kBudget=4e6,__kRc=new WeakMap(),__kKc=new WeakMap(),__kIP=new WeakMap();function __kObj(x){return x!==null&&(typeof x==='object'||typeof x==='function')}function __kRec(ex){if(!__kObj(ex))return false;const c=__kRc.get(ex);if(c!==undefined)return c;__kRc.set(ex,true);const u0=__kRu;let r;if(ex.__k==='ref'){const t=ex.peek();if(t===__kUnset){__kRu++;r=false}else r=__kRec(t)}else if(ex.__k==='union')r=ex.arg.some(__kRec);else if(ex.__k)r=false;else if(ex.__runtimeType)r=ex.__ex!==undefined&&__kRec(ex.__ex);else if(Array.isArray(ex))r=ex.some(__kRec);else r=Object.keys(ex).some(k=>__kRec(ex[k]));if(__kRu!==u0)__kRc.delete(ex);else __kRc.set(ex,r);return r}function __kKeys(ex){let k=__kKc.get(ex);if(!k){const a=Object.keys(ex);k=a.filter(x=>!__kRec(ex[x])).concat(a.filter(x=>__kRec(ex[x])));__kKc.set(ex,k)}return k}function __kNorm(t){for(let i=0;i<64&&__kObj(t);i++){if(t.__k==='ref'){const r=t.peek();if(r===__kUnset){__kWarn(t,'wu','A Type example names \\''+t.name+'\\', which is not defined (or is undefined) where the type is checked, so that member is UNCHECKED.');return __kUnset}t=r}else if(t.__runtimeType&&!t.__k&&t.__ex!==undefined&&!t.__pred)t=t.__ex;else break}return t}function __kExact(key,v,run){if(__kObj(v)){const s=__kIP.get(v);if(s&&s.has(key))return true}const S=__kS;let s;if(__kObj(v)){s=__kIP.get(v);if(!s)__kIP.set(v,s=new Set());s.add(key)}__kS=null;try{return run()===true}catch(e){if(e instanceof RangeError){__kWarn(key,'wr','A type check ran out of stack inside a nested runtime check, and the value was REJECTED.');return false}throw e}finally{__kS=S;if(s)s.delete(key)}}function __kNode(S,x,t){let e=S.m.get(t);if(!e)S.m.set(t,e={o:new WeakMap(),p:new Map()});const tb=__kObj(x)?e.o:e.p;let n=tb.get(x);if(!n){S.w++;n={x,t,ok:true,p:null,ps:null,dirty:false,pv:undefined,pq:false};tb.set(x,n);S.f.push(n)}return n}function __kPar(n,c){if(!c||c===n||n.p===c)return;if(!n.p){n.p=c;return}(n.ps||(n.ps=new Set())).add(c)}function __kFlip(S,n){n.ok=false;const q=p=>{if(p.ok&&!p.dirty){p.dirty=true;S.d.push(p)}};if(n.p)q(n.p);if(n.ps)for(const p of n.ps)q(p)}function __kLeaf(e){e=__kNorm(e);return !(__kObj(e)&&(Array.isArray(e)||e.__k==='union'))}function __kNA(e){e=__kNorm(e);if(!__kObj(e)||Array.isArray(e))return !Array.isArray(e);return e.__k==='union'?e.arg.every(__kNA):true}function __kLook(x,t){t=__kNorm(t);if(t===__kUnset)return true;if(!__kObj(t)||!__kRec(t))return __m0(x,t);if(Array.isArray(t)&&t.length&&__kNA(t[0]))return Array.isArray(x)&&x.every(e=>__match(e,t[0]));if(t.__k==='union'&&t.arg.every(__kLeaf))return t.arg.some(e=>__match(x,e));if(!t.__k&&!t.__runtimeType&&!Array.isArray(t)){if(!x||typeof x!=='object'||Array.isArray(x)||(x instanceof Error&&x.name==='MonadicError'))return false;for(const k of __kKeys(t)){if(__kRec(t[k]))break;if(!(k in x)||!__m0(x[k],t[k]))return false}}const S=__kS,n=__kNode(S,x,t);__kPar(n,S.cur);return n.ok}function __kEval(S,n){const t=n.t;if(t.__pred){const ok=__kLook(n.x,t.__ex);if(ok&&n.pv===undefined&&!n.pq){n.pq=true;S.pend.push(n)}return ok&&n.pv!==false}if(t.__k==='union')return t.arg.some(e=>__match(n.x,e));return __m0(n.x,t)}function __kSolve(v,ex){const t=__kNorm(ex);if(t===__kUnset)return true;const S=__kS={m:new Map(),f:[],d:[],pend:[],cur:null,w:0};try{const root=__kNode(S,v,t);for(;;){while((S.f.length||S.d.length)&&root.ok){const n=S.f.length?S.f.pop():S.d.pop();n.dirty=false;if(!n.ok)continue;if(++S.w>__kBudget){__kWarn(t,'wb','A value too large to check against a recursive Type was REJECTED.');return false}S.cur=n;let ok;try{ok=__kEval(S,n)}finally{S.cur=null}if(!ok)__kFlip(S,n)}if(!root.ok)return false;let ran=false;while(S.pend.length){const n=S.pend.pop();n.pq=false;if(!n.ok||n.pv!==undefined)continue;n.pv=__kExact(n.t,n.x,()=>!!n.t.__pred(n.x));ran=true;if(!n.pv){__kFlip(S,n);break}}if(!ran&&!S.f.length&&!S.d.length)return root.ok}}finally{__kS=null}}`,
@@ -3831,7 +3847,7 @@ export function transpileToJS(
                 ? "ux=__k('union',void 0,vs.length?ts.concat(__k('set',vs[0],vs)):ts);"
                 : ''
             }return true};r();` +
-            `const f=__pred({description:d,check:x=>{if(!r()){if(!w){w=1;try{const R=typeof __tjs!=='undefined'&&__tjs&&__tjs.record?__tjs:globalThis.__tjs;R?.record?.({source:'type',severity:'warning',message:'Union \\''+d+'\\' names a member that is not initialised yet where it is checked, so the union is UNCHECKED there.'})}catch(e){}}return true}return __oneOf(x,vs)||ts.some(m=>m.check(x)===true)},__runtimeType:true${memberSchema}},d);` +
+            `const f=__pred({description:d,check:x=>{if(!r()){if(!w){w=1;try{__note({source:'type',severity:'warning',message:'Union \\''+d+'\\' names a member that is not initialised yet where it is checked, so the union is UNCHECKED there.'},typeof __tjs!=='undefined'&&__tjs)}catch(e){}}return true}return __oneOf(x,vs)||ts.some(m=>m.check(x)===true)},__runtimeType:true${memberSchema}},d);` +
             `Object.defineProperty(f,'values',{get:()=>r()?ms:[],enumerable:true,configurable:true});${
               // Seen through by the recursive-Type solver (`__kNorm` reads a runtime type's
               // `__ex`), so `Union Tree 'a tree' { Leaf, Branch }` with `kids: [Tree]` in
@@ -3893,6 +3909,10 @@ export function transpileToJS(
         `function bang(o,p){if(o===null||o===undefined)return typeError('bang.'+p,'non-null',o);if(isMonadicError(o))return o;return o[p]}`
       )
     }
+
+    // Whatever reports to the recorder brings the reporter (see INLINE_NOTE).
+    if (inlineParts.some((part) => part.includes('__note(')))
+      inlineParts.unshift(INLINE_NOTE)
 
     // Build preamble: the inline runtime is declared inside ONE IIFE bound to `__tjs_rt`,
     // and generated code reaches it through that name.

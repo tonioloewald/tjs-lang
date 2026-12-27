@@ -140,6 +140,7 @@ describe('the emitted runtime never lands in the author’s namespace', () => {
       __jsDefs:
         'the $defs collected during one .toJSONSchema() call, for recursive types',
       __match: 'structural matcher, reached via Type/Generic .check()',
+      __note: 'reports to the flight recorder, for typeError and the warnings',
       __pred:
         'wraps a runtime type into a callable predicate; reached via Type()',
       __stack: 'the call-stack ring buffer itself',

@@ -452,17 +452,15 @@ tjs-lang. The inline runtimes share one error class through a global slot, so an
 in `mymath.tjs` is recognised in `app.tjs`. Nothing needs installing for that; the design is
 in [Runtime fusion](/runtime-fusion/).
 
-### Settings need the shared runtime, installed first
+### One place for settings and for the error history
 
-What the inline runtimes do not give you is one place for settings. For a single
-`configure()` that every module obeys, and one **error history** (the list of recent type
-errors that `__tjs.errors()` returns, for the whole program), install the shared runtime
-with `installRuntime()` from `tjs-lang/runtime`.
+`configure()` from `tjs-lang/runtime` sets options every module obeys, and `errors()` from the
+same place lists recent type errors for the whole program. Both work whenever a module loaded,
+and `configure()` installs the shared runtime if nothing has.
 
-The settings reach every module whenever it loaded, so `configure()` can go anywhere. One
-thing does depend on order: a module evaluated before the shared runtime is installed uses
-its inline helpers, which cannot attach a call stack. So install the runtime in a module of
-its own and import it first:
+One thing does depend on order: a module evaluated before the shared runtime is installed uses
+its inline helpers, which cannot attach a call stack. If you want call stacks, install the
+runtime in a module of its own and import it first:
 
 ```javascript
 // setup-tjs.js

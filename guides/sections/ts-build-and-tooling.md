@@ -160,9 +160,9 @@ if (!result.success) {
   it makes a one-module bundle larger; it pays off when many `.tjs` modules end up in one
   bundle.
 
-The bundle needs no TJS setup to run: each module carries its inline runtime. It uses
-`globalThis.__tjs` only when one is installed, so a bundled app that wants the flight
-recorder calls `installRuntime()` from `tjs-lang/runtime` before the `.tjs` modules load.
+The bundle needs no TJS setup to run: each module carries its inline runtime. To see the calls
+it refuses, import from `tjs-lang/runtime`: `errors()` lists them and
+`configure({ logTypeErrors: true })` prints each one.
 
 ### Telling `tsc` about `.tjs` imports
 
@@ -525,10 +525,10 @@ visible.
 
 The full runtime keeps a ring of the most recent type errors, whether or not anything
 looked at them: 64 by default, and `configure({ maxErrors })` changes that.
-`__tjs.clearErrors()` empties it and `__tjs.errors()` returns it, newest last. Both exist
-only when the full runtime is installed: under the Bun plugin, `tjs run`, on this site, or
-after `installRuntime()`. A module's inline runtime alone has no recorder. Here a value
-from JSON reaches `orderTotal` as a string, and the result is thrown away. The `test`
+`__tjs.clearErrors()` empties it and `__tjs.errors()` returns it, newest last. The `__tjs`
+global exists when the full runtime is installed: under the Bun plugin, `tjs run`, on this
+site, or after `installRuntime()`. A built app has none, and reads the same record with
+`errors()` from `tjs-lang/runtime` (0.14.11). Here a value from JSON reaches `orderTotal` as a string, and the result is thrown away. The `test`
 block at the end is a TJS inline test, run when the file is checked (see the
 [syntax reference](/TJS-SYNTAX/)):
 

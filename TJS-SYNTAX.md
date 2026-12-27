@@ -778,7 +778,8 @@ error you can track.
 
 Every type error is also kept by the runtime. `__tjs` is the runtime's global object:
 `__tjs.errors()` lists recent type errors, and `__tjs.records()` lists everything the
-runtime noted, warnings included. So an ignored error can still be found later; see
+runtime noted, warnings included. So an ignored error can still be found later. In a built app,
+which has no `__tjs` global, import `errors` and `records` from `tjs-lang/runtime`; see
 [Flight Recorder](/error-history/) and [Error Handling](/error-handling/).
 
 ## Classes
@@ -821,7 +822,7 @@ Setters do not validate, because a setter's return value is discarded and a refu
 silently drop the write.
 
 **Watch platform callbacks.** When the caller ignores the return value, a refused call does
-nothing visible (it is still recorded in `__tjs.records()`). The browser calls
+nothing visible (it is still recorded, see [Error Handling](/error-handling/)). The browser calls
 `attributeChangedCallback(name, oldValue, newValue)` with `oldValue` set to `null` the first
 time, so `old = ''` refuses that call. Write the default the platform actually passes; a
 bare `null` default accepts any value:

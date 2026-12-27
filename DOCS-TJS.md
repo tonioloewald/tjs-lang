@@ -1214,6 +1214,7 @@ configure({ trackErrors: false })
 ```
 
 Both `logTypeErrors` and `throwTypeErrors` work on the shared runtime and isolated `createRuntime()` instances.
+In a built app, `configure()` is all you need: it installs the shared runtime if nothing has.
 
 ### Inline Tests
 

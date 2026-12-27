@@ -66,9 +66,8 @@ ignores the return value now carries on with an error object where it expected a
 a number. So check it: `MonadicError` extends `Error`, so `result instanceof Error` works
 anywhere, and code that imports the runtime can use
 `import { isMonadicError } from 'tjs-lang/runtime'`. While debugging, call
-`installRuntime()` and then `configure({ throwTypeErrors: true })`, both from the same
-module, and a failed check throws instead. (Without `installRuntime()` the converted code
-uses its own built-in copy of the runtime and ignores `configure`.)
+`configure({ throwTypeErrors: true })` from the same module, and a failed check throws
+instead.
 
 A checked function that receives an error as an argument returns that error untouched
 instead of running, so one bad value does not set off a chain of new ones:

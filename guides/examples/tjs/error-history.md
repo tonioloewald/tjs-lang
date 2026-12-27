@@ -37,7 +37,9 @@ You read it through the `__tjs` object. Inside a TJS file, `__tjs` is that file'
 runtime and sees the calls made to that file's functions. `globalThis.__tjs` is the shared
 one that every file (and the AJS VM) reports to; more on that [below](#one-file-or-the-whole-page).
 Both exist whenever a TJS runtime is installed: under `tjs run`, the bun plugin, this site,
-or after `installRuntime()` from `tjs-lang/runtime`.
+or after `installRuntime()` from `tjs-lang/runtime`. In a built app, import `errors` and
+`records` from `tjs-lang/runtime` instead: they return what was kept while nothing was
+installed.
 
 ## errors(): type errors only
 

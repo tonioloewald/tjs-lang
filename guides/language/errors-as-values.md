@@ -524,16 +524,17 @@ Where the recorder lives takes a little explaining:
 
 - **Errors as values work everywhere.** Every emitted file carries a small inline runtime,
   enough to check parameters and return `MonadicError`s, so nothing above depends on setup.
-- **The recorder needs the shared TJS runtime.** This site, `tjs run` and the bun plugin
+- **The `__tjs` recorder is the shared TJS runtime's.** This site, `tjs run` and the bun plugin
   install it for you; [The Runtime](/runtime-configuration/) shows how to install it
   yourself.
 - **Each file has its own recorder, and it forwards to the shared one.** Inside a `.tjs`
   file, `__tjs` is that file's recorder and sees calls to that file's functions.
   `globalThis.__tjs` is the shared recorder: every file's entries are copied there, and AJS
   runs report there too.
-- **Without the shared runtime there is no recorder.** `globalThis.__tjs` is undefined, and
-  a file's `__tjs` is a small stub with no recorder methods, so `__tjs.errors` is
-  `undefined` and calling `__tjs.clearErrors()` throws a `TypeError`.
+- **In a built app, import it.** Nothing installs the shared runtime there, so
+  `globalThis.__tjs` is undefined, and a file's `__tjs` is a small stub with no recorder
+  methods. The refusals are kept all the same (the newest 64), and `errors()` and `records()`
+  from `tjs-lang/runtime` return them.
 
 Read a file's `__tjs` when you care about that file, as in a test block. Read
 `globalThis.__tjs` when you want everything, as in the audit example below.

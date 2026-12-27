@@ -717,12 +717,23 @@ add(1.5, 2)
 __tjs.errors().length // 1
 ```
 
-What it adds is the [Flight Recorder](/error-history/): `__tjs.errors()`, the record of every
-type error any module returned, including the ones your code ignored. Without an installed
-runtime there is no `__tjs` global and no history. The same goes for `configure()` from
-`tjs-lang/runtime` (log or throw type errors while debugging, see
-[Error Handling](/error-handling/)): emitted code reads those settings from the installed
-runtime, so without one `configure({ throwTypeErrors: true })` changes nothing.
+What it adds is the `__tjs` global, with the [Flight Recorder](/error-history/) on it:
+`__tjs.errors()`, the record of every type error any module returned, including the ones your
+code ignored.
+
+**A built app has the record without installing anything** (0.14.11). Import what you need:
+
+```javascript
+import { configure, errors } from 'tjs-lang/runtime'
+
+errors() // the newest 64 refused calls, from every module, since the page loaded
+configure({ logTypeErrors: true }) // prints each one from here on
+```
+
+`configure()` installs the shared runtime if nothing has. In a web page with no runtime, the
+first refused call is also printed to the console, once, with how to see the rest. A program run
+from a terminal prints nothing on its own. (Before 0.14.11, `errors()` was always empty in a
+bundle and `configure()` changed nothing unless you called `installRuntime()` first.)
 
 Install it before the TJS modules load. Each module picks its runtime once, as it is
 evaluated (the `__tjs` binding above), and a static `import` is evaluated before any of your
@@ -756,4 +767,4 @@ isMonadicError(add(1.5, 2)) // true, no installRuntime() needed
 | bundle with Bun                        | `Bun.build` with `tjsPlugin()` from `tjs-lang/bun-build-plugin` |
 | compile in a page                      | `tjs-lang/browser` from a CDN                                   |
 | compile from code                      | `tjs(source).code` from `tjs-lang/lang`                         |
-| keep a history of refused calls        | `installRuntime()` before loading modules                       |
+| see refused calls in a built app       | `configure({ logTypeErrors: true })` from `tjs-lang/runtime`    |

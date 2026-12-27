@@ -231,8 +231,12 @@ It adds two things:
   program. What gets recorded, and how to read it, is in
   [Errors as Values](/errors-as-values/#the-flight-recorder).
 - **Settings.** `configure()`, below, changes how type errors are reported. The inline
-  runtime has no settings of its own, so without a shared runtime there is nothing to
-  configure.
+  runtime has no settings of its own, so `configure()` installs the shared one if nothing
+  has.
+
+A refusal is not lost when no runtime is installed (0.14.11). The newest 64 wait on a global,
+`__tjs_unread`, and the first runtime that is asked has them: `errors()` imported from
+`tjs-lang/runtime` lists them in a bundle that never called `installRuntime()`.
 
 It does not change two things:
 
@@ -259,14 +263,13 @@ It does not change two things:
 `tjs-lang/runtime` (it is not in `tjs-lang/lang`):
 
 ```javascript
-import { installRuntime, configure } from 'tjs-lang/runtime'
+import { configure } from 'tjs-lang/runtime'
 
-installRuntime()
 configure({ logTypeErrors: true })
 ```
 
-It can run before or after `installRuntime()`; both act on the same settings. What matters is
-that both run before your TJS modules load, for the reasons in the next section. Calls merge:
+That is all it needs: it installs the shared runtime if nothing has. It reaches modules that
+have already loaded too, with one exception, `callStacks` (see the next section). Calls merge:
 `configure({ callStacks: true })` leaves the other settings as they were. The settings you
 will use:
 
@@ -447,7 +450,7 @@ runtime package versioned by its shape and taken as a peer dependency.
 | Situation | Use | Why |
 | --- | --- | --- |
 | Publishing a library | the inline runtime (the default) | consumers need no setup and no matching tjs-lang version |
-| An app or a test suite that wants one error history | `installRuntime()` at startup, before TJS modules load | one `__tjs.errors()` for the whole program |
+| An app or a test suite that wants one error history | `errors()` from `tjs-lang/runtime` | every module's refusals, with nothing to install |
 | A large bundle of many TJS modules | measure `sharedPrelude: true` | smaller raw bundle when there are many modules; larger when there are few |
 | Debugging a refused call | `configure({ throwTypeErrors: true })` or `configure({ callStacks: true })` | stop at the failing call, or see how the program got there |
 | Seeing refused calls without stopping | `configure({ logTypeErrors: true })` | every type error on the console |

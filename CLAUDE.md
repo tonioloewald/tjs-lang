@@ -865,6 +865,7 @@ expectation is almost always the wrong move.
 - `src/lang/dts-compiles.test.ts`, `src/doc-snippets.test.ts`, `demo/docs-fresh.test.ts` — generated `.d.ts` actually compiles, documented snippets actually transpile, and `demo/docs.json` matches its sources. **Any CHANGELOG or markdown edit needs `bun run docs`** or the last of these goes red.
 - `src/cli/help-accuracy.test.ts` — `--help` describes what the CLI does. `--force` once promised it stopped "an earlier playground" while the code accepted any JS runtime.
 - `editors/editors-build.test.ts` — the committed `editors/**/*.js` are byte-identical to a fresh bundle of the adjacent `.ts`.
+- `src/lang/unheard-refusals.test.ts` — a refused call leaves a trace in a BUILT app (#5205). Every row bundles two modules with `Bun.build` and runs the result in a real `node`, because the preload this suite runs under installs a runtime, which is what hid the defect: `errors()` was always empty in a bundle and `configure()` changed nothing. Emitted code reports through `__note`; with no runtime the record waits in `globalThis.__tjs_unread` (the newest 64) for the first one that reads. A new reporter in `src/lang/emitters` calls `__note`, never `globalThis.__tjs?.record?.(…)`.
 - `src/repo-hygiene.test.ts` — nothing tracked is also ignored, and `.gitignore` has no inline comments. Git has no inline `#` in `.gitignore`: a trailing comment makes the pattern match NOTHING, which is how `.models.cache.json` got committed.
 - `src/benchmarks-runnable.test.ts` — the benchmark fixtures still parse, and every millisecond figure in `guides/performance.md` (the performance guide; `guides/benchmarks.md` until 2026-09-25) sits under a date stamp. A hand-copied table drifted an order of magnitude for seven months.
 - `src/lang/emitted-module-scope.test.ts` — emitted output parses as an ES MODULE (where a duplicate top-level declaration is an error — Bun tolerates one, Node refuses, so `==` plus `Is` in one file shipped broken for Node consumers with a green suite), RUNS via `new Function` and is called into (a reference inside a body resolves at call time, not at parse — `IsNot` shipped emitting `ReferenceError: Is is not defined`), and for the two shapes that actually shipped broken, loads in a real `node` subprocess.
@@ -1049,7 +1050,7 @@ Adding a subsystem that can silently degrade or swallow a failure? Route it into
 
 Emitted `.js` files work without any runtime setup. Each file includes an inline
 minimal runtime as fallback — only the functions actually used are included: a file with
-one basic validated function is about 4.0KB, 1.6KB gzipped (re-measured on every run by
+one basic validated function is about 4.4KB, 1.8KB gzipped (re-measured on every run by
 `src/bundle-size.test.ts`, which fails when this sentence drifts). If `globalThis.__tjs`
 exists (shared runtime), it's used instead.
 

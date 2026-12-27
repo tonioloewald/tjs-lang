@@ -9,6 +9,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **A refused call can be seen in a built app** (board #5205, from the podcast app, where every
+  dialog did nothing for a day with no sign of why). A TJS function that refuses its arguments
+  returns an error, and the runtime records it in case nobody looks at the result. In a bundle that
+  record went nowhere, because nothing there installs a runtime. Now:
+  - `errors()` and `records()` from `tjs-lang/runtime` hold the newest 64 refusals from every module,
+    including those from before anything was listening. They were always empty.
+  - `configure({ logTypeErrors: true })` logs each one, with nothing else to call. It used to run
+    without complaint and change nothing. It installs the shared runtime if nothing has, and reaches
+    one that another copy of tjs-lang installed.
+  - In a web page or a worker with no runtime, the first refusal is printed to the console, once, with
+    how to log the rest. A program run from a terminal prints nothing on its own.
+
+  If you call `installRuntime()` only to make `configure()` work, you can remove it.
+- The same goes for the warnings emitted code records: a `wasm` block running its JavaScript fallback,
+  a union checked before one of its members exists. They wait for a reader too.
+
+### Changed
+
+- An emitted file that checks its inputs is about 0.4 KB larger (0.2 KB gzipped).
+
 ## [0.14.10] — 2026-12-27
 
 > **A security release for hosts of the AJS VM.** Upgrade if someone else's program can reach your

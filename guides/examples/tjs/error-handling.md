@@ -350,9 +350,9 @@ words.
   throw each type error instead of returning it, so a debugger with "pause on exceptions"
   stops at the failing call. This changes behaviour: code that handled the returned error
   will not see it. Use it only while debugging.
-- **Both settings need the shared runtime.** They are set with `configure` from
-  `tjs-lang/runtime` (not `tjs-lang/lang`), after installing the runtime and before your TJS
-  modules load:
+- **Both are set with `configure`** from `tjs-lang/runtime` (not `tjs-lang/lang`). Call stacks
+  also need the shared runtime installed before your TJS modules load; `throwTypeErrors` and
+  `logTypeErrors` do not:
 
   ```javascript
   import { installRuntime, configure } from 'tjs-lang/runtime'
@@ -361,6 +361,5 @@ words.
   configure({ callStacks: true })
   ```
 
-  Emitted code that runs with only its built-in fallback runtime ignores both settings. On a
-  page that has already installed the runtime (this site does), `__tjs.configure({ … })`
-  sets them; it also prints a warning that modules already loaded keep their old settings.
+  On a page that has already installed the runtime (this site does), `__tjs.configure({ … })`
+  sets them.

@@ -134,7 +134,7 @@ export function generateWasmBootstrap(blocks: WasmBlock[]): {
 ;(globalThis.__tjs_wasm_pending??=[]);
 globalThis.__tjs_wasm_ready??=(()=>Promise.all(globalThis.__tjs_wasm_pending));
 ;(()=>{
-const __rec=e=>{try{globalThis.__tjs?.record?.(e)}catch{}};
+const __rec=e=>{try{const g=globalThis.__tjs;if(g&&g.record){g.record(e);return}const q=globalThis.__tjs_unread??=[];if(q.push(e)>64)q.shift()}catch{}};
 const __wasmExports=[${exportData}];
 const __st={ids:__wasmExports.map(e=>e.id),functions:${JSON.stringify(
     functionNames
