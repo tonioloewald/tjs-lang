@@ -7473,6 +7473,292 @@ function execRegex(re, input, from, charge, stickyOverride, scratch) {
   return { index: captures[0][0], end: captures[0][1], captures, names };
 }
 
+// node_modules/tjs-lang/src/sha256.ts
+var K;
+var H0;
+function constants() {
+  const primes = [];
+  for (let n = 2;primes.length < 64; n++)
+    if (primes.every((p) => n % p !== 0))
+      primes.push(n);
+  const frac = (x) => (x - Math.floor(x)) * 4294967296 >>> 0;
+  K = Uint32Array.from(primes, (p) => frac(Math.cbrt(p)));
+  H0 = Uint32Array.from(primes.slice(0, 8), (p) => frac(Math.sqrt(p)));
+}
+var ror = (x, n) => x >>> n | x << 32 - n;
+function compress(h, w) {
+  const k = K;
+  for (let i = 16;i < 64; i++) {
+    const a = w[i - 15];
+    const b = w[i - 2];
+    const s0 = ror(a, 7) ^ ror(a, 18) ^ a >>> 3;
+    const s1 = ror(b, 17) ^ ror(b, 19) ^ b >>> 10;
+    w[i] = w[i - 16] + s0 + w[i - 7] + s1 | 0;
+  }
+  let [a, b, c, d, e, f, g, hh] = h;
+  for (let i = 0;i < 64; i++) {
+    const t1 = hh + (ror(e, 6) ^ ror(e, 11) ^ ror(e, 25)) + (e & f ^ ~e & g) + k[i] + w[i] | 0;
+    const t2 = (ror(a, 2) ^ ror(a, 13) ^ ror(a, 22)) + (a & b ^ a & c ^ b & c) | 0;
+    hh = g;
+    g = f;
+    f = e;
+    e = d + t1 | 0;
+    d = c;
+    c = b;
+    b = a;
+    a = t1 + t2 | 0;
+  }
+  h[0] = h[0] + a;
+  h[1] = h[1] + b;
+  h[2] = h[2] + c;
+  h[3] = h[3] + d;
+  h[4] = h[4] + e;
+  h[5] = h[5] + f;
+  h[6] = h[6] + g;
+  h[7] = h[7] + hh;
+}
+var hexOf = (h) => {
+  let hex = "";
+  for (const word of h)
+    hex += word.toString(16).padStart(8, "0");
+  return hex;
+};
+function sha256Utf16Hex(text) {
+  if (!K)
+    constants();
+  const n = text.length;
+  const h = Uint32Array.from(H0);
+  const w = new Uint32Array(64);
+  const word = (c0, c1) => (c0 & 255) << 24 | c0 >>> 8 << 16 | (c1 & 255) << 8 | c1 >>> 8;
+  const full = n - n % 32;
+  for (let at = 0;at < full; at += 32) {
+    for (let i = 0;i < 16; i++)
+      w[i] = word(text.charCodeAt(at + 2 * i), text.charCodeAt(at + 2 * i + 1));
+    compress(h, w);
+  }
+  const tail = new Uint8Array(128);
+  let len = 0;
+  for (let i = full;i < n; i++) {
+    const c = text.charCodeAt(i);
+    tail[len++] = c & 255;
+    tail[len++] = c >>> 8;
+  }
+  tail[len] = 128;
+  const blocks = len + 1 + 8 > 64 ? 2 : 1;
+  const bits = n * 16;
+  const end = blocks * 64;
+  const hi = Math.floor(bits / 4294967296);
+  const lo = bits >>> 0;
+  tail[end - 8] = hi >>> 24;
+  tail[end - 7] = hi >>> 16 & 255;
+  tail[end - 6] = hi >>> 8 & 255;
+  tail[end - 5] = hi & 255;
+  tail[end - 4] = lo >>> 24;
+  tail[end - 3] = lo >>> 16 & 255;
+  tail[end - 2] = lo >>> 8 & 255;
+  tail[end - 1] = lo & 255;
+  for (let b = 0;b < blocks; b++) {
+    for (let i = 0;i < 16; i++) {
+      const o = b * 64 + i * 4;
+      w[i] = tail[o] << 24 | tail[o + 1] << 16 | tail[o + 2] << 8 | tail[o + 3];
+    }
+    compress(h, w);
+  }
+  return hexOf(h);
+}
+
+// node_modules/tjs-lang/src/vm/guest-key-map.ts
+var V8_HASHED_LENGTH = 16383;
+var HASH_UNITS_PER_CHAR = 7;
+var LONG_ENTRY_BYTES = 256;
+var SET_INDEX_BYTES = 128;
+var SET_MEMBER_BYTES = 64;
+var isLongKey = (k) => typeof k === "string" && k.length > V8_HASHED_LENGTH;
+var guestKeyWork = (key) => isLongKey(key) ? key.length * HASH_UNITS_PER_CHAR : 0;
+function guestKeysWork(keys) {
+  let work = 0;
+  for (const k of keys)
+    work += guestKeyWork(k);
+  return work;
+}
+function isNumberText(k) {
+  if (typeof k !== "string" || k.length === 0 || k.length > 10)
+    return false;
+  for (let i = 0;i < k.length; i++) {
+    const c = k.charCodeAt(i);
+    if (c < 48 || c > 57)
+      return false;
+  }
+  return true;
+}
+var NUMBER_ENTRY_BYTES = 64;
+var memberIndexBytes = (k) => SET_MEMBER_BYTES + (typeof k === "number" || isNumberText(k) ? NUMBER_ENTRY_BYTES : isLongKey(k) ? LONG_ENTRY_BYTES : 0);
+function membersIndexBytes(items) {
+  let bytes = 0;
+  for (const x of items)
+    bytes += memberIndexBytes(x);
+  return bytes;
+}
+
+class NameMap extends Map {
+  numbers;
+  constructor(entries) {
+    super();
+    if (entries)
+      for (const [k, v] of entries)
+        this.set(k, v);
+  }
+  get(name) {
+    return isNumberText(name) ? this.numbers?.get("s" + name) : super.get(name);
+  }
+  has(name) {
+    return isNumberText(name) ? this.numbers?.has("s" + name) ?? false : super.has(name);
+  }
+  set(name, value) {
+    if (isNumberText(name))
+      (this.numbers ??= new Map).set("s" + name, value);
+    else
+      super.set(name, value);
+    return this;
+  }
+  delete(name) {
+    return isNumberText(name) ? this.numbers?.delete("s" + name) ?? false : super.delete(name);
+  }
+  clear() {
+    this.numbers = undefined;
+    super.clear();
+  }
+  get size() {
+    return super.size + (this.numbers?.size ?? 0);
+  }
+  *entries() {
+    yield* super.entries();
+    if (this.numbers)
+      for (const [k, v] of this.numbers)
+        yield [k.slice(1), v];
+  }
+  *keys() {
+    for (const [k] of this.entries())
+      yield k;
+  }
+  *values() {
+    for (const [, v] of this.entries())
+      yield v;
+  }
+  [Symbol.iterator]() {
+    return this.entries();
+  }
+  forEach(fn, thisArg) {
+    const call = fn.bind(thisArg);
+    for (const [k, v] of this.entries())
+      call(v, k, this);
+  }
+}
+
+class NameSet extends Set {
+  numbers;
+  constructor(names) {
+    super();
+    if (names)
+      for (const n of names)
+        this.add(n);
+  }
+  has(name) {
+    return isNumberText(name) ? this.numbers?.has("s" + name) ?? false : super.has(name);
+  }
+  add(name) {
+    if (isNumberText(name))
+      (this.numbers ??= new Set).add("s" + name);
+    else
+      super.add(name);
+    return this;
+  }
+  delete(name) {
+    return isNumberText(name) ? this.numbers?.delete("s" + name) ?? false : super.delete(name);
+  }
+  clear() {
+    this.numbers = undefined;
+    super.clear();
+  }
+  get size() {
+    return super.size + (this.numbers?.size ?? 0);
+  }
+  *values() {
+    yield* super.values();
+    if (this.numbers)
+      for (const k of this.numbers)
+        yield k.slice(1);
+  }
+  keys() {
+    return this.values();
+  }
+  *entries() {
+    for (const k of this.values())
+      yield [k, k];
+  }
+  [Symbol.iterator]() {
+    return this.values();
+  }
+  forEach(fn, thisArg) {
+    const call = fn.bind(thisArg);
+    for (const k of this.values())
+      call(k, k, this);
+  }
+}
+
+class GuestKeySet {
+  short;
+  long;
+  numbers;
+  constructor(items) {
+    if (items)
+      for (const x of items)
+        this.add(x);
+  }
+  numberKey(item) {
+    return typeof item === "number" ? "n" + item : isNumberText(item) ? "s" + item : undefined;
+  }
+  get size() {
+    return (this.short?.size ?? 0) + (this.long?.size ?? 0) + (this.numbers?.size ?? 0);
+  }
+  has(item) {
+    const number = this.numberKey(item);
+    if (number !== undefined)
+      return this.numbers?.has(number) ?? false;
+    if (!isLongKey(item))
+      return this.short?.has(item) ?? false;
+    return this.long?.get(sha256Utf16Hex(item)) === item;
+  }
+  add(item) {
+    const number = this.numberKey(item);
+    if (number !== undefined)
+      (this.numbers ??= new Set).add(number);
+    else if (!isLongKey(item))
+      (this.short ??= new Set).add(item);
+    else
+      (this.long ??= new Map).set(sha256Utf16Hex(item), item);
+    return this;
+  }
+  delete(item) {
+    const number = this.numberKey(item);
+    if (number !== undefined)
+      return this.numbers?.delete(number) ?? false;
+    if (!isLongKey(item))
+      return this.short?.delete(item) ?? false;
+    if (!this.long)
+      return false;
+    const key = sha256Utf16Hex(item);
+    if (this.long.get(key) !== item)
+      return false;
+    return this.long.delete(key);
+  }
+  clear() {
+    this.short = undefined;
+    this.long = undefined;
+    this.numbers = undefined;
+  }
+}
+
 // node_modules/tjs-lang/src/vm/string-methods.ts
 function prepare(p, m) {
   const re = isGuestRegex(p) ? p : compileRegex(String(p), "", compileCharge(m.steps), m.alloc);
@@ -7594,7 +7880,7 @@ function shapeOf(pieces) {
     before: 0,
     after: 0,
     groups: new Map,
-    names: new Map
+    names: new NameMap
   };
   for (const p of pieces)
     if ("lit" in p)
@@ -9672,7 +9958,7 @@ var k = { __proto__: null, email: (e) => {
 }, emoji: (e) => new RegExp("\\p{Extended_Pictographic}", "u").test(e) };
 var Y = new Set(Object.keys(k));
 var F = new Map;
-var K = (e, t) => {
+var K2 = (e, t) => {
   let n = t ? "u" : "", i = n + "\x00" + e, r = F.get(i);
   if (r === undefined) {
     if (r = new RegExp(e, n), F.size >= 500)
@@ -10004,7 +10290,7 @@ function O(e, t, n, i) {
         return a("Len > max");
       if (s.pattern)
         try {
-          if (!K(s.pattern, s.format === "emoji").test(f))
+          if (!K2(s.pattern, s.format === "emoji").test(f))
             return a("Pattern mismatch");
         } catch {
           return a("Invalid pattern");
@@ -12291,151 +12577,173 @@ function callsName(node, name) {
   }
   return false;
 }
-// node_modules/tjs-lang/src/sha256.ts
-var K2;
-var H0;
-function constants() {
-  const primes = [];
-  for (let n = 2;primes.length < 64; n++)
-    if (primes.every((p) => n % p !== 0))
-      primes.push(n);
-  const frac = (x) => (x - Math.floor(x)) * 4294967296 >>> 0;
-  K2 = Uint32Array.from(primes, (p) => frac(Math.cbrt(p)));
-  H0 = Uint32Array.from(primes.slice(0, 8), (p) => frac(Math.sqrt(p)));
+// node_modules/tjs-lang/src/vm/own-keys.ts
+function entriesOf(o) {
+  const out = [];
+  for (const k of Object.keys(o))
+    out.push([k, o[k]]);
+  return out;
 }
-var ror = (x, n) => x >>> n | x << 32 - n;
-function compress(h, w) {
-  const k = K2;
-  for (let i = 16;i < 64; i++) {
-    const a = w[i - 15];
-    const b = w[i - 2];
-    const s0 = ror(a, 7) ^ ror(a, 18) ^ a >>> 3;
-    const s1 = ror(b, 17) ^ ror(b, 19) ^ b >>> 10;
-    w[i] = w[i - 16] + s0 + w[i - 7] + s1 | 0;
-  }
-  let [a, b, c, d, e, f, g, hh] = h;
-  for (let i = 0;i < 64; i++) {
-    const t1 = hh + (ror(e, 6) ^ ror(e, 11) ^ ror(e, 25)) + (e & f ^ ~e & g) + k[i] + w[i] | 0;
-    const t2 = (ror(a, 2) ^ ror(a, 13) ^ ror(a, 22)) + (a & b ^ a & c ^ b & c) | 0;
-    hh = g;
-    g = f;
-    f = e;
-    e = d + t1 | 0;
-    d = c;
-    c = b;
-    b = a;
-    a = t1 + t2 | 0;
-  }
-  h[0] = h[0] + a;
-  h[1] = h[1] + b;
-  h[2] = h[2] + c;
-  h[3] = h[3] + d;
-  h[4] = h[4] + e;
-  h[5] = h[5] + f;
-  h[6] = h[6] + g;
-  h[7] = h[7] + hh;
+function valuesOf(o) {
+  const out = [];
+  for (const k of Object.keys(o))
+    out.push(o[k]);
+  return out;
 }
-var hexOf = (h) => {
-  let hex = "";
-  for (const word of h)
-    hex += word.toString(16).padStart(8, "0");
-  return hex;
-};
-function sha256Utf16Hex(text) {
-  if (!K2)
-    constants();
-  const n = text.length;
-  const h = Uint32Array.from(H0);
-  const w = new Uint32Array(64);
-  const word = (c0, c1) => (c0 & 255) << 24 | c0 >>> 8 << 16 | (c1 & 255) << 8 | c1 >>> 8;
-  const full = n - n % 32;
-  for (let at = 0;at < full; at += 32) {
-    for (let i = 0;i < 16; i++)
-      w[i] = word(text.charCodeAt(at + 2 * i), text.charCodeAt(at + 2 * i + 1));
-    compress(h, w);
+var NONE = [];
+function copyOwn(target, source, except = NONE) {
+  if (source === null || source === undefined)
+    return target;
+  for (const k of Object.keys(source)) {
+    if (except.length > 0 && except.includes(k))
+      continue;
+    const value = source[k];
+    if (k === "__proto__")
+      Object.defineProperty(target, k, {
+        value,
+        configurable: true,
+        enumerable: true,
+        writable: true
+      });
+    else
+      target[k] = value;
   }
-  const tail = new Uint8Array(128);
-  let len = 0;
-  for (let i = full;i < n; i++) {
-    const c = text.charCodeAt(i);
-    tail[len++] = c & 255;
-    tail[len++] = c >>> 8;
-  }
-  tail[len] = 128;
-  const blocks = len + 1 + 8 > 64 ? 2 : 1;
-  const bits = n * 16;
-  const end = blocks * 64;
-  const hi = Math.floor(bits / 4294967296);
-  const lo = bits >>> 0;
-  tail[end - 8] = hi >>> 24;
-  tail[end - 7] = hi >>> 16 & 255;
-  tail[end - 6] = hi >>> 8 & 255;
-  tail[end - 5] = hi & 255;
-  tail[end - 4] = lo >>> 24;
-  tail[end - 3] = lo >>> 16 & 255;
-  tail[end - 2] = lo >>> 8 & 255;
-  tail[end - 1] = lo & 255;
-  for (let b = 0;b < blocks; b++) {
-    for (let i = 0;i < 16; i++) {
-      const o = b * 64 + i * 4;
-      w[i] = tail[o] << 24 | tail[o + 1] << 16 | tail[o + 2] << 8 | tail[o + 3];
-    }
-    compress(h, w);
-  }
-  return hexOf(h);
-}
-// node_modules/tjs-lang/src/vm/guest-key-map.ts
-var V8_HASHED_LENGTH = 16383;
-var HASH_UNITS_PER_CHAR = 7;
-var LONG_ENTRY_BYTES = 256;
-var SET_INDEX_BYTES = 128;
-var SET_MEMBER_BYTES = 64;
-var isLongKey = (k) => typeof k === "string" && k.length > V8_HASHED_LENGTH;
-var guestKeyWork = (key) => isLongKey(key) ? key.length * HASH_UNITS_PER_CHAR : 0;
-function guestKeysWork(keys) {
-  let work = 0;
-  for (const k of keys)
-    work += guestKeyWork(k);
-  return work;
+  return target;
 }
 
-class GuestKeySet {
-  short;
-  long;
-  constructor(items) {
-    if (items)
-      for (const x of items)
-        this.add(x);
+// node_modules/tjs-lang/src/vm/json-text.ts
+var QUOTE = 34;
+var BACKSLASH = 92;
+var COLON = 58;
+var MARK = 126;
+var isDigit2 = (c) => c >= 48 && c <= 57;
+function escaped(text, i, digit) {
+  if (text.charCodeAt(i) !== BACKSLASH || text[i + 1] !== "u")
+    return false;
+  if (text[i + 2] !== "0" || text[i + 3] !== "0")
+    return false;
+  return digit ? text[i + 4] === "3" && isDigit2(text.charCodeAt(i + 5)) : text[i + 4] === "7" && (text[i + 5] === "e" || text[i + 5] === "E");
+}
+var PIECES = 4096;
+function marked(text) {
+  const escapes = text.includes("\\");
+  const chunks = [];
+  let pieces = [];
+  let from = 0;
+  let open = text.indexOf('"');
+  while (open !== -1) {
+    let i = open + 1;
+    for (;; )
+      if (text.charCodeAt(i) === MARK)
+        i++;
+      else if (escapes && escaped(text, i, false))
+        i += 6;
+      else
+        break;
+    let digits = 0;
+    while (digits <= 10)
+      if (isDigit2(text.charCodeAt(i))) {
+        i++;
+        digits++;
+      } else if (escapes && escaped(text, i, true)) {
+        i += 6;
+        digits++;
+      } else
+        break;
+    const number = digits > 0 && digits <= 10 && text.charCodeAt(i) === QUOTE;
+    if (!number)
+      if (!escapes)
+        i = text.indexOf('"', i);
+      else
+        for (;i < text.length; i++) {
+          const c = text.charCodeAt(i);
+          if (c === QUOTE)
+            break;
+          if (c === BACKSLASH)
+            i++;
+        }
+    if (i < 0 || i >= text.length)
+      break;
+    i++;
+    if (number) {
+      let after = i;
+      for (;; ) {
+        const c = text.charCodeAt(after);
+        if (c === 32 || c === 10 || c === 13 || c === 9)
+          after++;
+        else
+          break;
+      }
+      if (text.charCodeAt(after) !== COLON) {
+        pieces.push(text.slice(from, open + 1));
+        from = open + 1;
+        if (pieces.length === PIECES) {
+          chunks.push(pieces.join("~"));
+          pieces = [];
+        }
+      }
+    }
+    open = text.indexOf('"', i);
   }
-  get size() {
-    return (this.short?.size ?? 0) + (this.long?.size ?? 0);
-  }
-  has(item) {
-    if (!isLongKey(item))
-      return this.short?.has(item) ?? false;
-    return this.long?.get(sha256Utf16Hex(item)) === item;
-  }
-  add(item) {
-    if (!isLongKey(item))
-      (this.short ??= new Set).add(item);
-    else
-      (this.long ??= new Map).set(sha256Utf16Hex(item), item);
-    return this;
-  }
-  delete(item) {
-    if (!isLongKey(item))
-      return this.short?.delete(item) ?? false;
-    if (!this.long)
+  if (from === 0)
+    return;
+  pieces.push(text.slice(from));
+  chunks.push(pieces.join("~"));
+  return chunks.length === 1 ? chunks[0] : chunks.join("~");
+}
+function isMarked(v) {
+  if (typeof v !== "string" || v.charCodeAt(0) !== MARK)
+    return false;
+  let i = v.length;
+  while (i > v.length - 11 && isDigit2(v.charCodeAt(i - 1)))
+    i--;
+  const digits = v.length - i;
+  if (digits === 0 || digits > 10)
+    return false;
+  while (--i > 0)
+    if (v.charCodeAt(i) !== MARK)
       return false;
-    const key = sha256Utf16Hex(item);
-    if (this.long.get(key) !== item)
-      return false;
-    return this.long.delete(key);
+  return true;
+}
+function unmark(root) {
+  if (isMarked(root))
+    return root.slice(1);
+  if (root === null || typeof root !== "object")
+    return root;
+  const stack = [root];
+  while (stack.length) {
+    const o = stack.pop();
+    if (Array.isArray(o)) {
+      for (let i = 0;i < o.length; i++) {
+        const v = o[i];
+        if (isMarked(v))
+          o[i] = v.slice(1);
+        else if (v !== null && typeof v === "object")
+          stack.push(v);
+      }
+      continue;
+    }
+    for (const k of Object.keys(o)) {
+      const v = o[k];
+      if (isMarked(v))
+        o[k] = v.slice(1);
+      else if (v !== null && typeof v === "object")
+        stack.push(v);
+    }
   }
-  clear() {
-    this.short = undefined;
-    this.long = undefined;
+  return root;
+}
+function parseJsonText(text) {
+  const safe = marked(text);
+  if (safe === undefined)
+    return JSON.parse(text);
+  let value;
+  try {
+    value = JSON.parse(safe);
+  } catch {
+    throw new SyntaxError("JSON.parse: the text is not valid JSON");
   }
+  return unmark(value);
 }
 
 // node_modules/tjs-lang/src/vm/emoji-ranges.ts
@@ -12462,7 +12770,7 @@ var EMOJI_CHARS_PER_STEP = 1;
 var COMPARED_PER_STEP = 64;
 var compared = (v, x) => typeof v === "string" && typeof x === "string" && v.length === x.length ? v.length : 0;
 var hasOwn2 = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
-var ownKeys = (o) => Object.getOwnPropertyNames(o);
+var ownKeys = (o) => Array.isArray(o) ? Object.getOwnPropertyNames(o) : Object.keys(o);
 var isObject = (x) => x !== null && typeof x === "object";
 var listed = (keys, work) => {
   const n = keys.length;
@@ -12493,13 +12801,13 @@ function isPictographic(cp) {
   }
   return false;
 }
-var isDigit2 = (c) => c >= 48 && c <= 57;
-var isHex = (c) => isDigit2(c) || c >= 97 && c <= 102 || c >= 65 && c <= 70;
+var isDigit3 = (c) => c >= 48 && c <= 57;
+var isHex = (c) => isDigit3(c) || c >= 97 && c <= 102 || c >= 65 && c <= 70;
 function digitsAt(v, from, to) {
   if (to > v.length)
     return false;
   for (let i = from;i < to; i++)
-    if (!isDigit2(v.charCodeAt(i)))
+    if (!isDigit3(v.charCodeAt(i)))
       return false;
   return true;
 }
@@ -12545,7 +12853,7 @@ var FORMATS = Object.assign(Object.create(null), {
     let i = 0;
     for (let part = 0;part < 4; part++) {
       const start = i;
-      while (i < v.length && i - start < 3 && isDigit2(v.charCodeAt(i)))
+      while (i < v.length && i - start < 3 && isDigit3(v.charCodeAt(i)))
         i++;
       const n = i - start;
       if (n === 0)
@@ -12572,7 +12880,7 @@ var FORMATS = Object.assign(Object.create(null), {
     let i = 19;
     if (v.charCodeAt(i) === 46) {
       const start = ++i;
-      while (i < v.length && isDigit2(v.charCodeAt(i)))
+      while (i < v.length && isDigit3(v.charCodeAt(i)))
         i++;
       if (i === start)
         return false;
@@ -12962,7 +13270,7 @@ function stripToSchema(data, schema, setKey, work = unmetered) {
     const out = { ...rest, ...branch };
     if (rest.properties || branch.properties) {
       work(WEIGHT.mergeKey * (keyCount(rest.properties, work) + keyCount(branch.properties, work)));
-      const props = { ...rest.properties, ...branch.properties };
+      const props = copyOwn(copyOwn({}, rest.properties), branch.properties);
       if (rest.properties && branch.properties)
         for (const k of listed(Object.keys(branch.properties), work)) {
           work(WEIGHT.key);
@@ -13588,6 +13896,8 @@ class JsonMeasure {
   stringBytes(str) {
     if (this.distinct + 2 * str.length > this.distinctLimit)
       return Infinity;
+    if (isNumberText(str))
+      return 2 * (str.length + 2);
     if (str.length <= V8_HASHED_LENGTH) {
       const hit = this.strings.get(str);
       if (hit !== undefined)
@@ -14082,7 +14392,7 @@ function createChildScope(ctx) {
   };
   SCOPE_FRAMES.set(child, child.allocFrame);
   child.heapAccount = ctx.heapAccount;
-  child.heapPerKey = new Map;
+  child.heapPerKey = new NameMap;
   ledgerFor(child.state, child.heapPerKey);
   const owner = errorOwner(ctx);
   ERROR_OWNER.set(child, owner);
@@ -14147,8 +14457,8 @@ function ownRoots(child, ...roots) {
 }
 function diffObjects(before, after) {
   const diff = {};
-  const allKeys = new Set([...Object.keys(before), ...Object.keys(after)]);
-  for (const key of allKeys) {
+  const added = Object.keys(after).filter((k) => !Object.prototype.hasOwnProperty.call(before, k));
+  for (const key of [...Object.keys(before), ...added]) {
     const beforeVal = before[key];
     const afterVal = after[key];
     if (afterVal !== beforeVal) {
@@ -14590,7 +14900,7 @@ var builtins = Object.assign(Object.create(null), {
   }),
   JSON: createBuiltinProxy("JSON", {
     parse: (text) => {
-      const value = JSON.parse(text);
+      const value = parseJsonText(text);
       if (text.includes("__proto__") || text.includes("\\u"))
         refuseProtoKeysIn(value);
       return value;
@@ -14624,8 +14934,8 @@ var builtins = Object.assign(Object.create(null), {
   }),
   Object: createBuiltinProxy("Object", {
     keys: (obj) => Object.keys(obj),
-    values: (obj) => Object.values(obj),
-    entries: (obj) => Object.entries(obj),
+    values: (obj) => valuesOf(obj),
+    entries: (obj) => entriesOf(obj),
     fromEntries: (entries) => {
       const o = Object.fromEntries(entries);
       if (Object.prototype.hasOwnProperty.call(o, "__proto__"))
@@ -14781,7 +15091,7 @@ function shallowBytes(x) {
   return n;
 }
 var sumOf = (xs, f) => xs.reduce((n, x) => n + f(x), 0);
-var NONE = () => 0;
+var NONE2 = () => 0;
 var CONST = (bytes) => () => bytes;
 var WRAPPER_BYTES = 4096;
 var strLen = (x) => typeof x === "string" ? x.length : 0;
@@ -14810,8 +15120,8 @@ var CONST_SIG = (bytes, ...args) => ({
   args,
   bound: CONST(bytes)
 });
-var NONE_SIG = (...args) => ({ args, bound: NONE });
-var NUMS = fixed({ args: [], rest: "num", bound: NONE }, "arithmetic on each argument, each already evaluated and charged by the call");
+var NONE_SIG = (...args) => ({ args, bound: NONE2 });
+var NUMS = fixed({ args: [], rest: "num", bound: NONE2 }, "arithmetic on each argument, each already evaluated and charged by the call");
 var TREE_PRINT = (r, _a, ctx) => treeBytes(ctx, r).bytes + 64;
 var LOCALE_PRINT = (r, _a, ctx) => {
   const t = treeBytes(ctx, r);
@@ -14928,8 +15238,8 @@ var SIGS = {
     pop: fixed(NONE_SIG(), ONE),
     shift: scans(NONE_SIG(), SCAN_R),
     reverse: scans(NONE_SIG(), SCAN_R),
-    push: fixed({ args: [], rest: "any", bound: NONE }, "one slot per argument, each already evaluated and charged by the call"),
-    unshift: { args: [], rest: "any", bound: NONE, work: SCAN_R },
+    push: fixed({ args: [], rest: "any", bound: NONE2 }, "one slot per argument, each already evaluated and charged by the call"),
+    unshift: { args: [], rest: "any", bound: NONE2, work: SCAN_R },
     slice: {
       args: ["num?", "num?"],
       bound: (r, a) => 16 + sliceRange(r.length, a[0], a[1]) * SLOT_BYTES + 64,
@@ -14983,17 +15293,17 @@ var SIGS = {
     toJSON: built({ args: [], bound: (r) => shallowBytes(r) + 64 }, COPY),
     union: {
       args: ["setLike"],
-      bound: (r, a) => 2 * (shallowBytes(r) + shallowBytes(a[0])) + 2 * (lengthOf(r) + lengthOf(a[0])) * SET_MEMBER_BYTES + WRAPPER_BYTES,
+      bound: (r, a) => 2 * (shallowBytes(r) + shallowBytes(a[0])) + 2 * (membersIndexBytes(r) + membersIndexBytes(itemsOf(a[0]))) + WRAPPER_BYTES,
       work: (r, a) => 3 * (guestKeysWork(r) + guestKeysWork(itemsOf(a[0])))
     },
     intersection: {
       args: ["setLike"],
-      bound: (r, a) => 2 * (shallowBytes(r) + shallowBytes(a[0])) + 2 * (lengthOf(r) + lengthOf(a[0])) * SET_MEMBER_BYTES + WRAPPER_BYTES,
+      bound: (r, a) => 2 * (shallowBytes(r) + shallowBytes(a[0])) + 2 * (membersIndexBytes(r) + membersIndexBytes(itemsOf(a[0]))) + WRAPPER_BYTES,
       work: (r, a) => 3 * (guestKeysWork(r) + guestKeysWork(itemsOf(a[0])))
     },
     diff: {
       args: ["setLike"],
-      bound: (r, a) => 2 * (shallowBytes(r) + shallowBytes(a[0])) + 2 * (lengthOf(r) + lengthOf(a[0])) * SET_MEMBER_BYTES + WRAPPER_BYTES,
+      bound: (r, a) => 2 * (shallowBytes(r) + shallowBytes(a[0])) + 2 * (membersIndexBytes(r) + membersIndexBytes(itemsOf(a[0]))) + WRAPPER_BYTES,
       work: (r, a) => 3 * (guestKeysWork(r) + guestKeysWork(itemsOf(a[0])))
     }
   },
@@ -15180,7 +15490,7 @@ var SIGS = {
   ].map(([n, args]) => [n, vmSig(args)])),
   "ns:console": Object.fromEntries(["log", "info", "warn", "error"].map((n) => [
     n,
-    fixed({ args: [], rest: "any", bound: NONE }, "a no-op in an expression (the transpiler lifts console calls to trace steps)")
+    fixed({ args: [], rest: "any", bound: NONE2 }, "a no-op in an expression (the transpiler lifts console calls to trace steps)")
   ])),
   "ns:Date": {
     now: fixed(NONE_SIG(), "reads the clock"),
@@ -15214,7 +15524,7 @@ var GLOBAL_SIGS = {
   },
   Set: {
     args: ["setSource?"],
-    bound: (_r, a) => (typeof a[0] === "string" ? a[0].length * (64 + SET_MEMBER_BYTES) : 2 * (a[0] === undefined ? 0 : shallowBytes(a[0])) + lengthOf(a[0]) * SET_MEMBER_BYTES) + WRAPPER_BYTES,
+    bound: (_r, a) => (typeof a[0] === "string" ? a[0].length * (64 + memberIndexBytes("0")) : 2 * (a[0] === undefined ? 0 : shallowBytes(a[0])) + membersIndexBytes(itemsOf(a[0]))) + WRAPPER_BYTES,
     work: (_r, a) => Array.isArray(a[0]) ? 2 * guestKeysWork(a[0]) : 0
   },
   Date: scans(CONST_SIG(WRAPPER_BYTES, "dateLike?"), SCAN_A),
@@ -15640,6 +15950,12 @@ function vmMethod(ctx, receiver, method, args) {
   return receiver === GUEST_SCHEMA ? vmSchemaMethod(ctx, method, args) : unshareDerived(ctx, receiver, method, vmStringMethod(ctx, receiver, method, args));
 }
 function unshareString(s) {
+  if (isNumberText(s)) {
+    const codes = [];
+    for (let i = 0;i < s.length; i++)
+      codes.push(s.charCodeAt(i));
+    return String.fromCharCode(...codes);
+  }
   return s.length < 2 ? s : JSON.parse(JSON.stringify(s));
 }
 var SLICING_STRING_METHODS = new Set([
@@ -15728,7 +16044,7 @@ function countPaths(value, limit, maxDepth = Infinity) {
     if (++n > limit)
       return n;
     if (d < maxDepth && v && typeof v === "object")
-      for (const x of Object.values(v))
+      for (const x of valuesOf(v))
         stack.push([x, d + 1]);
   }
   return n;
@@ -15831,7 +16147,7 @@ function vmSchemaMethod(ctx, method, args) {
       }
       return {
         type: "object",
-        properties: { ...properties },
+        properties: copyOwn({}, properties),
         required,
         additionalProperties: false
       };
@@ -16001,7 +16317,7 @@ function estimateBytes(value, cap, counted) {
       for (let i = 0;i < v.length && bytes <= cap; i++) {
         bytes += SLOT_BYTES;
         if (setIndex)
-          bytes += SET_MEMBER_BYTES + (isLongKey(v[i]) ? LONG_ENTRY_BYTES : 0);
+          bytes += memberIndexBytes(v[i]);
         stack.push(v[i]);
       }
     } else if (v instanceof Map) {
@@ -16652,7 +16968,7 @@ function evaluateCallable(node, ctx) {
         return;
       if (mutates && (method === "fill" || method === "copyWithin") && Array.isArray(obj) && !isGuestSet(obj) && !chargeHeapBefore(ctx, repeatedStringBytes(obj, method, args), method))
         return;
-      if (mutates && method === "add" && isGuestSet(obj) && !chargeHeapBefore(ctx, SET_MEMBER_BYTES + (isLongKey(args[0]) ? LONG_ENTRY_BYTES : 0), method))
+      if (mutates && method === "add" && isGuestSet(obj) && !chargeHeapBefore(ctx, memberIndexBytes(args[0]), method))
         return;
       if (assigns && !chargeInsertion(ctx, args.slice(1), "expr.assign"))
         return;
@@ -16792,6 +17108,7 @@ function crossingBudget(cap, payable = Infinity) {
 function boundReason(crossed, boundBy) {
   return crossed.kind === "limit" && boundBy !== "membraneMaxBytes" ? `${crossed.reason}, set by ${boundBy}` : crossed.reason;
 }
+var NOT_INPUTS = ["op", "result"];
 var PENDING = Symbol("pending");
 var NOT_YET = Promise.resolve(PENDING);
 function settledNow(p) {
@@ -16824,7 +17141,7 @@ function egressInput(atom, resolved, ctx, op, core) {
   const copy = egressValue(ctx, op, withoutControlKeys(resolved));
   if (schema !== undefined && !nt(copy, schema, WHOLE))
     throw haltRun(ctx, new AgentError(`'${op}': its input does not have the shape the atom declares`, op));
-  const out = Object.assign(Object.create(null), copy);
+  const out = copyOwn(Object.create(null), copy);
   for (const key of STEP_CONTROL_KEYS)
     if (key in resolved)
       out[key] = resolved[key];
@@ -16958,7 +17275,7 @@ function defineAtom(op, inputSchema, outputSchema, fn, options = {}) {
         throw new Error(`'${op}' was run on a copy of an atom's context. An atom that runs steps must hand ` + `them the context it received, or a scope from createChildScope(ctx) — or be ` + `defined with { resolveInputs: false }`);
       ctx = origin;
     }
-    const { op: _op, result: _res, ...inputData } = step;
+    const inputData = copyOwn({}, step, NOT_INPUTS);
     const frame = { bytes: 0 };
     const outerFrame = ctx.allocFrame;
     ctx.allocFrame = frame;
@@ -16967,7 +17284,7 @@ function defineAtom(op, inputSchema, outputSchema, fn, options = {}) {
         await undefined;
       if (ctx.error)
         return;
-      const stateBefore = ctx.trace ? { ...ctx.state } : null;
+      const stateBefore = ctx.trace ? copyOwn({}, ctx.state) : null;
       const fuelBefore = ctx.fuel.current;
       let result;
       let error;
@@ -17134,7 +17451,7 @@ function defineAtom(op, inputSchema, outputSchema, fn, options = {}) {
             result = ingressValue(ctx, op, result, outputSchemaOrHalt(ctx, op));
           else if (result !== undefined) {
             const admittedOut = outputSchemaOrHalt(ctx, op);
-            if (admittedOut && !nt(result, admittedOut, WHOLE)) {
+            if (admittedOut && !checkSchema(result, admittedOut)) {
               ctx.error = new AgentError(`Output validation failed for '${op}'`, op);
               return;
             }
@@ -17324,7 +17641,7 @@ var CONST_BINDINGS = new WeakMap;
 function markConst(ctx, key) {
   let set = CONST_BINDINGS.get(ctx.state);
   if (!set)
-    CONST_BINDINGS.set(ctx.state, set = new Set);
+    CONST_BINDINGS.set(ctx.state, set = new NameSet);
   set.add(key);
   ctx.consts.add(key);
 }
@@ -17380,7 +17697,7 @@ var varsImport = defineAtom("varsImport", et.object({
         return;
     }
   } else {
-    for (const [alias, path] of Object.entries(keys)) {
+    for (const [alias, path] of entriesOf(keys)) {
       const v = resolveValue({ $kind: "arg", path }, ctx);
       if (!setStateVar(ctx, alias, v, "varsImport"))
         return;
@@ -17412,7 +17729,7 @@ var varsExport = defineAtom("varsExport", et.object({
       setGuestKey(result, key, resolveName(key, ctx));
     }
   } else {
-    for (const [alias, path] of Object.entries(keys)) {
+    for (const [alias, path] of entriesOf(keys)) {
       setGuestKey(result, alias, resolveName(astName(path, "varsExport's path"), ctx));
     }
   }
@@ -17452,13 +17769,13 @@ var callLocal = defineAtom("callLocal", et.object({
     ...ctx,
     state: newScopeState(ctx),
     args: Object.create(null),
-    consts: new Set,
+    consts: new NameSet,
     output: undefined,
     error: undefined,
     localCall: true,
     callDepth: depth,
     depth: (ctx.depth ?? 0) + 1,
-    heapPerKey: new Map
+    heapPerKey: new NameMap
   };
   try {
     for (let i = 0;i < helper.paramNames.length; i++) {
@@ -17665,7 +17982,7 @@ var template = defineAtom("template", et.object({ tmpl: et.string, vars: et.reco
   const resolvedTmpl = resolveValue(tmpl, ctx);
   if (typeof resolvedTmpl !== "string")
     throw new AgentError("template's tmpl must be a string", "template");
-  const values = new Map;
+  const values = new NameMap;
   let placeholders = 0;
   let bound = resolvedTmpl.length * 2 + 64;
   for (const [, key] of resolvedTmpl.matchAll(/\{\{(\w+)\}\}/g)) {
@@ -17716,9 +18033,12 @@ var omit = defineAtom("omit", et.object({ obj: et.record(et.any), keys: et.array
   const resolvedObj = resolveValue(obj, ctx);
   const keyList = resolveValue(keys, ctx) ?? [];
   allocate(ctx, 2 * shallowBytes(resolvedObj) + 4 * shallowBytes(keyList) + 64, "omit");
-  for (const k of keyList)
+  const resolvedKeys = new NameSet;
+  for (const k of keyList) {
     admitName(ctx, k, "a key", "omit");
-  const resolvedKeys = new Set(keyList);
+    if (typeof k === "string")
+      resolvedKeys.add(k);
+  }
   const res = {};
   if (resolvedObj) {
     Object.keys(resolvedObj).forEach((k) => {
@@ -17738,7 +18058,7 @@ var merge = defineAtom("merge", et.object({ a: et.record(et.any), b: et.record(e
     if (x !== undefined && x !== null && !argOk("objOrArr", x))
       throw new AgentError(`merge's operand ${n} must be an object or an array`, "merge");
   allocate(ctx, 2 * (shallowBytes(ra ?? {}) + shallowBytes(rb ?? {})) + 64, "merge");
-  return { ...ra, ...rb };
+  return copyOwn(copyOwn({}, ra), rb);
 }, { docs: "Merge Objects", cost: 1 });
 var keys = defineAtom("keys", et.object({ obj: et.record(et.any) }), et.array(et.string), async ({ obj }, ctx) => {
   const input = resolveValue(obj, ctx) ?? {};
@@ -18025,7 +18345,7 @@ var fetch2 = defineAtom("httpFetch", et.object({
     if (responseType === "text")
       return text;
     if (responseType === "json" || contentType.includes("application/json"))
-      return JSON.parse(text);
+      return parseJsonText(text);
     return text;
   }
   throw new Error("Capability 'fetch' missing and no global fetch available");
@@ -18146,12 +18466,12 @@ var agentRun = defineAtom("agentRun", et.object({ agentId: et.any, input: et.any
       agentDepth,
       args: resolvedInput,
       state: newScopeState(ctx),
-      consts: new Set,
-      memo: new Map,
+      consts: new NameSet,
+      memo: new NameMap,
       output: undefined,
       error: undefined,
       localCall: false,
-      heapPerKey: new Map
+      heapPerKey: new NameMap
     };
     try {
       const seqAtom = ctx.resolver("seq");
@@ -18179,12 +18499,12 @@ var agentRun = defineAtom("agentRun", et.object({ agentId: et.any, input: et.any
       agentDepth,
       args: resolvedInput,
       state: newScopeState(ctx),
-      consts: new Set,
-      memo: new Map,
+      consts: new NameSet,
+      memo: new NameMap,
       output: undefined,
       error: undefined,
       localCall: false,
-      heapPerKey: new Map
+      heapPerKey: new NameMap
     };
     try {
       const seqAtom = ctx.resolver("seq");
@@ -18280,14 +18600,14 @@ var runCode = defineAtom("runCode", et.object({
   const childCtx = createChildScope(ctx);
   ctx.heapRoots.delete(childCtx.state);
   childCtx.state = newScopeState(ctx);
-  childCtx.heapPerKey = new Map;
+  childCtx.heapPerKey = new NameMap;
   ledgerFor(childCtx.state, childCtx.heapPerKey);
-  childCtx.consts = new Set;
+  childCtx.consts = new NameSet;
   childCtx.helpers = ast.helpers;
-  childCtx.memo = new Map;
+  childCtx.memo = new NameMap;
   childCtx.astVersion = astVersionOf(ast) ?? AST_VERSION_LEGACY;
   try {
-    childCtx.args = resolvedArgs && typeof resolvedArgs === "object" && !Array.isArray(resolvedArgs) ? Object.assign(Object.create(null), resolvedArgs) : resolvedArgs;
+    childCtx.args = resolvedArgs && typeof resolvedArgs === "object" && !Array.isArray(resolvedArgs) ? copyOwn(Object.create(null), resolvedArgs) : resolvedArgs;
     ownRoots(childCtx, childCtx.memo, childCtx.args);
     childCtx.output = undefined;
     childCtx.localCall = false;
@@ -18324,7 +18644,7 @@ function blockKey(key, ctx, op) {
 }
 var memoize = defineAtom("memoize", et.object({ key: et.string, steps: et.array(et.any) }), et.any, async ({ key, steps }, ctx) => {
   if (!ctx.memo)
-    ctx.memo = new Map;
+    ctx.memo = new NameMap;
   const k = blockKey(key, ctx, "memoize");
   if (ctx.memo.has(k)) {
     return ctx.memo.get(k);
@@ -18526,7 +18846,7 @@ function procedureBytes(ast, jsonLength) {
       bytes += 24 + 2 * v.length;
     else if (v !== null && typeof v === "object" && !seen.has(v)) {
       seen.add(v);
-      const values = Object.values(v);
+      const values = valuesOf(v);
       bytes += (Array.isArray(v) ? 256 : 96) + 16 * values.length;
       for (const x of values)
         stack.push(x);
@@ -19228,7 +19548,7 @@ class AgentVM {
             ...new Set(Object.values(QUOTA_GROUPS))
           ].join(", ")}), so it caps nothing`);
     }
-    const memoryStore = new Map;
+    const memoryStore = new NameMap;
     let warned = false;
     const warn = () => {
       if (!warned) {
@@ -19265,7 +19585,7 @@ class AgentVM {
       };
     }
     const admissionFuel = (crossed.bytes ?? 0) / ARG_BYTES_PER_FUEL;
-    args = Object.assign(Object.create(null), crossed.value);
+    args = copyOwn(Object.create(null), crossed.value);
     const inputSchema = ast.inputSchema;
     let refused;
     let validationFuel = 0;
@@ -19339,7 +19659,7 @@ class AgentVM {
       if (admitted.signal.aborted)
         controller.abort();
     }
-    const memo = new Map;
+    const memo = new NameMap;
     const heapRoots = new Set([memo, memoryStore, warnings]);
     if (args && typeof args === "object")
       heapRoots.add(args);
@@ -19350,7 +19670,7 @@ class AgentVM {
       args,
       state: newScopeState({ heapRoots }),
       heapRoots,
-      consts: new Set,
+      consts: new NameSet,
       heapAccount: { bytes: 0, transient: 0 },
       halt: {},
       clock: {
@@ -19363,7 +19683,7 @@ class AgentVM {
           controller.abort();
         }
       },
-      heapPerKey: new Map,
+      heapPerKey: new NameMap,
       capabilities,
       defaultStore,
       resolver: (op) => this.resolve(op),
@@ -19675,7 +19995,7 @@ import { onRequest } from "firebase-functions/v2/https";
 import { onCall as onCall2, HttpsError as HttpsError2 } from "firebase-functions/v2/https";
 
 // src/version.js
-var TJS_LANG_VERSION = "0.14.11";
+var TJS_LANG_VERSION = "0.14.12";
 
 // src/index.js
 import { initializeApp } from "firebase-admin/app";
@@ -19732,6 +20052,7 @@ decrypt.__tjs = {
 
 // src/llm.js
 var __tjs_rt = (() => {
+  const __own = Object.hasOwn || Function.prototype.call.bind(Object.prototype.hasOwnProperty);
   const __ubxv = Symbol.for("xin-value");
   function __ub(v) {
     try {
@@ -19761,7 +20082,7 @@ var __tjs_rt = (() => {
     } catch {
       return v;
     }
-    let f = k && Object.prototype.hasOwnProperty.call(__ac, k) ? __ac[k] : null;
+    let f = k && __own(__ac, k) ? __ac[k] : null;
     if (typeof f !== "function") {
       try {
         f = v.asCompared;
@@ -19786,7 +20107,7 @@ var __tjs_rt = (() => {
   function toBool(v) {
     return Boolean(__ub(__proj(v)));
   }
-  return { __ubxv, __ub, __proj, __ac, TypeOf, toBool };
+  return { __ubxv, __ub, __proj, __ac, __own, TypeOf, toBool };
 })();
 var TypeOf = __tjs_rt.TypeOf;
 var toBool = __tjs_rt.toBool;
@@ -19869,7 +20190,7 @@ function createLlmCapability(apiKeys) {
         } else {
           text = data.choices?.[0]?.message?.content;
         }
-        if ((typeof text === "undefined" ? "undefined" : __tjs_rt.TypeOf(text)) !== "string") {
+        if (__tjs_rt.TypeOf(typeof text === "undefined" ? undefined : text) !== "string") {
           throw new Error("LLM returned unexpected format: " + JSON.stringify(data));
         }
         return text;
@@ -19895,6 +20216,7 @@ createLlmCapability.__tjs = {
 // src/routing.js
 import { getFirestore } from "firebase-admin/firestore";
 var __tjs_rt2 = (() => {
+  const __own = Object.hasOwn || Function.prototype.call.bind(Object.prototype.hasOwnProperty);
   const __ubxv = Symbol.for("xin-value");
   function __ub(v) {
     try {
@@ -19924,7 +20246,7 @@ var __tjs_rt2 = (() => {
     } catch {
       return v;
     }
-    let f = k && Object.prototype.hasOwnProperty.call(__ac, k) ? __ac[k] : null;
+    let f = k && __own(__ac, k) ? __ac[k] : null;
     if (typeof f !== "function") {
       try {
         f = v.asCompared;
@@ -19946,7 +20268,7 @@ var __tjs_rt2 = (() => {
   function toBool(v) {
     return Boolean(__ub(__proj(v)));
   }
-  return { __ubxv, __ub, __proj, __ac, toBool };
+  return { __ubxv, __ub, __proj, __ac, __own, toBool };
 })();
 var toBool2 = __tjs_rt2.toBool;
 var __tjs2 = (globalThis.__tjs?.abi >= 2 ? globalThis.__tjs.createRuntime?.() : undefined) ?? { toBool: __tjs_rt2.toBool };
@@ -20058,6 +20380,7 @@ import { onCall, HttpsError } from "firebase-functions/v2/https";
 import { defineSecret } from "firebase-functions/params";
 import { getFirestore as getFirestore2, FieldValue } from "firebase-admin/firestore";
 var __tjs_rt3 = (() => {
+  const __own = Object.hasOwn || Function.prototype.call.bind(Object.prototype.hasOwnProperty);
   const __ubxv = Symbol.for("xin-value");
   function __ub(v) {
     try {
@@ -20087,7 +20410,7 @@ var __tjs_rt3 = (() => {
     } catch {
       return v;
     }
-    let f = k && Object.prototype.hasOwnProperty.call(__ac, k) ? __ac[k] : null;
+    let f = k && __own(__ac, k) ? __ac[k] : null;
     if (typeof f !== "function") {
       try {
         f = v.asCompared;
@@ -20115,7 +20438,7 @@ var __tjs_rt3 = (() => {
   function toBool(v) {
     return Boolean(__ub(__proj(v)));
   }
-  return { __ubxv, __ub, __proj, __ac, LegacyDate, TypeOf, toBool };
+  return { __ubxv, __ub, __proj, __ac, __own, LegacyDate, TypeOf, toBool };
 })();
 var LegacyDate = __tjs_rt3.LegacyDate;
 var TypeOf2 = __tjs_rt3.TypeOf;
@@ -20211,7 +20534,7 @@ var demoPredict = onCall({ secrets: [GEMINI_API_KEY], cors: true }, async (reque
   }
   const uid = request.auth.uid;
   const prompt = __tjs_lt3(request.data) ? request.data.prompt : __tjs_lv3;
-  if (!__tjs3.toBool(prompt) || (typeof prompt === "undefined" ? "undefined" : __tjs_rt3.TypeOf(prompt)) !== "string") {
+  if (!__tjs3.toBool(prompt) || __tjs_rt3.TypeOf(typeof prompt === "undefined" ? undefined : prompt) !== "string") {
     throw new HttpsError("invalid-argument", "prompt must be a non-empty string");
   }
   if (prompt.length > MAX_PROMPT_CHARS) {
@@ -20244,6 +20567,7 @@ var demoPredict = onCall({ secrets: [GEMINI_API_KEY], cors: true }, async (reque
 
 // src/index.js
 var __tjs_rt4 = (() => {
+  const __own = Object.hasOwn || Function.prototype.call.bind(Object.prototype.hasOwnProperty);
   const __ubxv = Symbol.for("xin-value");
   function __ub(v) {
     try {
@@ -20273,7 +20597,7 @@ var __tjs_rt4 = (() => {
     } catch {
       return v;
     }
-    let f = k && Object.prototype.hasOwnProperty.call(__ac, k) ? __ac[k] : null;
+    let f = k && __own(__ac, k) ? __ac[k] : null;
     if (typeof f !== "function") {
       try {
         f = v.asCompared;
@@ -20298,7 +20622,7 @@ var __tjs_rt4 = (() => {
   function toBool(v) {
     return Boolean(__ub(__proj(v)));
   }
-  return { __ubxv, __ub, __proj, __ac, TypeOf, toBool };
+  return { __ubxv, __ub, __proj, __ac, __own, TypeOf, toBool };
 })();
 var TypeOf3 = __tjs_rt4.TypeOf;
 var toBool4 = __tjs_rt4.toBool;
@@ -20364,7 +20688,7 @@ function hashPayload(payload) {
   } catch {
     return "unhashable";
   }
-  if ((typeof str === "undefined" ? "undefined" : __tjs_rt4.TypeOf(str)) !== "string")
+  if (__tjs_rt4.TypeOf(typeof str === "undefined" ? undefined : str) !== "string")
     return "unhashable";
   let hash = 0;
   for (let i = 0;i < str.length; i++) {
@@ -20397,10 +20721,10 @@ var agentRun2 = onCall2(AGENT_ENDPOINT, async (request) => {
   }
   const uid = request.auth.uid;
   const { code, args = {}, fuel = 1000 } = request.data;
-  if (!__tjs4.toBool(code) || (typeof code === "undefined" ? "undefined" : __tjs_rt4.TypeOf(code)) !== "string") {
+  if (!__tjs4.toBool(code) || __tjs_rt4.TypeOf(typeof code === "undefined" ? undefined : code) !== "string") {
     throw new HttpsError2("invalid-argument", "code must be a non-empty string");
   }
-  if ((typeof fuel === "undefined" ? "undefined" : __tjs_rt4.TypeOf(fuel)) !== "number" || !__tjs4.toBool(Number.isFinite(fuel)) || fuel <= 0 || fuel > 1e4) {
+  if (__tjs_rt4.TypeOf(typeof fuel === "undefined" ? undefined : fuel) !== "number" || !__tjs4.toBool(Number.isFinite(fuel)) || fuel <= 0 || fuel > 1e4) {
     throw new HttpsError2("invalid-argument", "fuel must be a number from 1 to 10000");
   }
   const startTime = Date.now();
@@ -20475,10 +20799,10 @@ var run = onRequest(AGENT_ENDPOINT, async (req, res) => {
     return res.status(401).json({ error: "Invalid token" });
   }
   const { code, args = {}, fuel = 1000 } = req.body;
-  if (!__tjs4.toBool(code) || (typeof code === "undefined" ? "undefined" : __tjs_rt4.TypeOf(code)) !== "string") {
+  if (!__tjs4.toBool(code) || __tjs_rt4.TypeOf(typeof code === "undefined" ? undefined : code) !== "string") {
     return res.status(400).json({ error: "code must be a non-empty string" });
   }
-  if ((typeof fuel === "undefined" ? "undefined" : __tjs_rt4.TypeOf(fuel)) !== "number" || !__tjs4.toBool(Number.isFinite(fuel)) || fuel <= 0 || fuel > 1e4) {
+  if (__tjs_rt4.TypeOf(typeof fuel === "undefined" ? undefined : fuel) !== "number" || !__tjs4.toBool(Number.isFinite(fuel)) || fuel <= 0 || fuel > 1e4) {
     return res.status(400).json({ error: "fuel must be a number from 1 to 10000" });
   }
   const startTime = Date.now();
