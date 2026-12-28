@@ -529,7 +529,8 @@ STRUCTURE where the VM prices its bytes.
 
 A guest Set is held as an array of its items (the VM keeps its membership index). To an agent it
 behaves as a Set for `has`, `add` and `size`, and `Array.isArray(set)` is true and
-`JSON.stringify(set)` prints the items as an array.
+`JSON.stringify(set)` prints the items as an array. Each member counts 64 bytes for its place in the index, and 64
+more if it is a number or a string of up to ten digits, whose text the index keeps as well.
 
 Bounds dispatch on the receiver kind wherever one name means different things on different kinds.
 

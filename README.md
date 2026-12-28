@@ -194,23 +194,23 @@ the multi-file examples that need it.
 
 ## Bundle Size
 
-The cost of "safe eval"—compare to a 200MB Docker image. **Measured at v0.14.11 (2026-12-27)**; each row is
+The cost of "safe eval"—compare to a 200MB Docker image. **Measured at v0.14.12 (2026-12-28)**; each row is
 a standalone entry point, not an increment (import only what you need):
 
 | Entry point                   | Bundle           | Size   | Gzipped   |
 | ----------------------------- | ---------------- | ------ | --------- |
-| `tjs-lang/vm-ast` (VM, no parser — recommended) | tjs-vm-ast.js | 189 KB | **62 KB** |
-| `tjs-lang/vm` (VM + transpiler) | tjs-vm.js | 391 KB | 123 KB |
-| `tjs-lang/eval` (safe eval)   | tjs-eval.js | 267 KB | 86 KB |
-| `tjs-lang/batteries`          | tjs-batteries.js | 11 KB | 4 KB |
-| `tjs-lang/lang` (transpiler)  | tjs-lang.js | 542 KB | 178 KB |
-| `tjs-lang` (full, TS support) | index.js | 741 KB | 246 KB |
-| `tjs-lang/runtime` (runtime for emitted code) | tjs-runtime.js | 37 KB | 13 KB |
-| `tjs-lang/schema` (tosijs-schema + `$predicate`) | tjs-schema.js | 67 KB | 22 KB |
+| `tjs-lang/vm-ast` (VM, no parser — recommended) | tjs-vm-ast.js | 193 KB | **63 KB** |
+| `tjs-lang/vm` (VM + transpiler) | tjs-vm.js | 395 KB | 124 KB |
+| `tjs-lang/eval` (safe eval)   | tjs-eval.js | 271 KB | 88 KB |
+| `tjs-lang/batteries`          | tjs-batteries.js | 12 KB | 5 KB |
+| `tjs-lang/lang` (transpiler)  | tjs-lang.js | 545 KB | 179 KB |
+| `tjs-lang` (full, TS support) | index.js | 747 KB | 248 KB |
+| `tjs-lang/runtime` (runtime for emitted code) | tjs-runtime.js | 38 KB | 13 KB |
+| `tjs-lang/schema` (tosijs-schema + `$predicate`) | tjs-schema.js | 68 KB | 22 KB |
 | `tjs-lang/lang/from-ts` (TS converter; needs `typescript`) | tjs-from-ts.js | 50 KB | 16 KB |
-| `tjs-lang/browser` (self-contained, any CDN) | tjs-browser.js | 798 KB | 253 KB |
+| `tjs-lang/browser` (self-contained, any CDN) | tjs-browser.js | 802 KB | 254 KB |
 | `tjs-lang/browser/from-ts` (lazy-loads `typescript`) | tjs-browser-from-ts.js | 52 KB | 17 KB |
-| `tjs-lang/css` (CSS validators) | tjs-css.js | 96 KB | 30 KB |
+| `tjs-lang/css` (CSS validators) | tjs-css.js | 97 KB | 30 KB |
 | `tjs-lang/linalg` (SIMD kernels) | tjs-linalg.js | 15 KB | 4 KB |
 | `tjs-lang/import-resolver` (bare imports, no bundler) | tjs-import-resolver.js | 8 KB | 3 KB |
 | `tjs-lang/rbac` (rule primitives) | tjs-rbac.js | 5 KB | 2 KB |

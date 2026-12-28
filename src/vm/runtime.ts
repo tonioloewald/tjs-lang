@@ -3,12 +3,16 @@ import {
   GuestKeySet,
   guestKeyWork,
   guestKeysWork,
-  isLongKey,
-  LONG_ENTRY_BYTES,
+  isNumberText,
+  memberIndexBytes,
+  membersIndexBytes,
+  NameMap,
+  NameSet,
   SET_INDEX_BYTES,
-  SET_MEMBER_BYTES,
   V8_HASHED_LENGTH,
 } from './guest-key-map'
+import { parseJsonText } from './json-text'
+import { copyOwn, entriesOf, valuesOf } from './own-keys'
 import {
   checkedCost,
   timerMs,
@@ -1297,6 +1301,8 @@ export class JsonMeasure {
   /** A string's JSON bytes, refused (Infinity) before scanning when its length alone passes. */
   private stringBytes(str: string): number {
     if (this.distinct + 2 * str.length > this.distinctLimit) return Infinity
+    // digits need no escape, and are never a key of a native Map (guest-key-map.ts)
+    if (isNumberText(str)) return 2 * (str.length + 2)
     if (str.length <= V8_HASHED_LENGTH) {
       const hit = this.strings.get(str)
       if (hit !== undefined) return hit
@@ -2175,7 +2181,7 @@ export function createChildScope(ctx: RuntimeContext): RuntimeContext {
 
   // The ledger, by contrast, must NOT be shared: a scope accounts what it owns. See the
   // `heapPerKey` doc — sharing it made shadowing a name a way to free its budget.
-  child.heapPerKey = new Map()
+  child.heapPerKey = new NameMap()
   ledgerFor(child.state, child.heapPerKey)
 
   // `error` is the one field that must be shared BY REFERENCE, and the spread made it a
@@ -2325,9 +2331,12 @@ function diffObjects(
   after: Record<string, any>
 ): Record<string, any> {
   const diff: Record<string, any> = {}
-  const allKeys = new Set([...Object.keys(before), ...Object.keys(after)])
+  // no Set of the names: V8 looks some up slowly in one (guest-key-map.ts), and not in an object
+  const added = Object.keys(after).filter(
+    (k) => !Object.prototype.hasOwnProperty.call(before, k)
+  )
 
-  for (const key of allKeys) {
+  for (const key of [...Object.keys(before), ...added]) {
     const beforeVal = before[key]
     const afterVal = after[key]
 
@@ -3119,7 +3128,7 @@ export const builtins: Record<string, any> = Object.assign(
       // key: a JSON string holds those letters as themselves or as `\u` escapes, and nothing
       // else, so text with neither is not walked at all.
       parse: (text: string) => {
-        const value = JSON.parse(text)
+        const value = parseJsonText(text)
         if (text.includes('__proto__') || text.includes('\\u'))
           refuseProtoKeysIn(value)
         return value
@@ -3171,8 +3180,8 @@ export const builtins: Record<string, any> = Object.assign(
       'Object',
       {
         keys: (obj: any) => Object.keys(obj),
-        values: (obj: any) => Object.values(obj),
-        entries: (obj: any) => Object.entries(obj),
+        values: (obj: any) => valuesOf(obj),
+        entries: (obj: any) => entriesOf(obj),
         fromEntries: (entries: any) => {
           const o = Object.fromEntries(entries)
           if (Object.prototype.hasOwnProperty.call(o, '__proto__'))
@@ -3800,7 +3809,9 @@ const SIGS: Record<string, Record<string, Sig>> = {
       // both copied, and the result's index (and intersection/diff's temporary one) as members
       bound: (r, a) =>
         2 * (shallowBytes(r) + shallowBytes(a[0])) +
-        2 * (lengthOf(r) + lengthOf(a[0])) * SET_MEMBER_BYTES +
+        2 *
+          (membersIndexBytes(r as unknown[]) +
+            membersIndexBytes(itemsOf(a[0]))) +
         WRAPPER_BYTES,
       // one index operation per member of both (counted by the bound), and each long string
       // hashed at most three times (guestKeysWork; re-review 7, M4)
@@ -3812,7 +3823,9 @@ const SIGS: Record<string, Record<string, Sig>> = {
       // both copied, and the result's index (and intersection/diff's temporary one) as members
       bound: (r, a) =>
         2 * (shallowBytes(r) + shallowBytes(a[0])) +
-        2 * (lengthOf(r) + lengthOf(a[0])) * SET_MEMBER_BYTES +
+        2 *
+          (membersIndexBytes(r as unknown[]) +
+            membersIndexBytes(itemsOf(a[0]))) +
         WRAPPER_BYTES,
       // one index operation per member of both (counted by the bound), and each long string
       // hashed at most three times (guestKeysWork; re-review 7, M4)
@@ -3824,7 +3837,9 @@ const SIGS: Record<string, Record<string, Sig>> = {
       // both copied, and the result's index (and intersection/diff's temporary one) as members
       bound: (r, a) =>
         2 * (shallowBytes(r) + shallowBytes(a[0])) +
-        2 * (lengthOf(r) + lengthOf(a[0])) * SET_MEMBER_BYTES +
+        2 *
+          (membersIndexBytes(r as unknown[]) +
+            membersIndexBytes(itemsOf(a[0]))) +
         WRAPPER_BYTES,
       // one index operation per member of both (counted by the bound), and each long string
       // hashed at most three times (guestKeysWork; re-review 7, M4)
@@ -4104,9 +4119,10 @@ const GLOBAL_SIGS: Record<string, Sig> = {
     args: ['setSource?'],
     bound: (_r, a) =>
       (typeof a[0] === 'string'
-        ? a[0].length * (64 + SET_MEMBER_BYTES)
+        ? // a character may be a digit
+          a[0].length * (64 + memberIndexBytes('0'))
         : 2 * (a[0] === undefined ? 0 : shallowBytes(a[0])) +
-          lengthOf(a[0]) * SET_MEMBER_BYTES) + WRAPPER_BYTES,
+          membersIndexBytes(itemsOf(a[0]))) + WRAPPER_BYTES,
     // one index insertion per element (counted by the bound), each long string hashed twice
     // (re-review 7, M4)
     work: (_r: unknown, a: unknown[]) =>
@@ -4936,8 +4952,16 @@ function vmMethod(
  * release the parent on both engines at every length (`(' ' + s).slice(1)` and padEnd do not on
  * JavaScriptCore), and it is lossless (a lone surrogate is escaped and restored). ~2 ns a
  * character on Node, 0.16 on Bun: within what the producing method already paid to allocate it.
+ *
+ * Digits are copied by hand: V8's JSON parser finds a short string that writes a number slowly
+ * (json-text.ts). `fromCharCode` builds new text, whatever the digits are.
  */
 export function unshareString(s: string): string {
+  if (isNumberText(s)) {
+    const codes: number[] = []
+    for (let i = 0; i < s.length; i++) codes.push(s.charCodeAt(i))
+    return String.fromCharCode(...codes)
+  }
   return s.length < 2 ? s : JSON.parse(JSON.stringify(s))
 }
 
@@ -5124,7 +5148,7 @@ export function countPaths(
     const [v, d] = stack.pop()!
     if (++n > limit) return n
     if (d < maxDepth && v && typeof v === 'object')
-      for (const x of Object.values(v)) stack.push([x, d + 1])
+      for (const x of valuesOf(v)) stack.push([x, d + 1])
   }
   return n
 }
@@ -5330,7 +5354,7 @@ function vmSchemaMethod(
       }
       return {
         type: 'object',
-        properties: { ...properties },
+        properties: copyOwn({}, properties),
         required,
         additionalProperties: false,
       }
@@ -5611,8 +5635,7 @@ function estimateBytes(
       for (let i = 0; i < v.length && bytes <= cap; i++) {
         bytes += SLOT_BYTES
         // a guest Set member's index entry, and a long member's digest (guest-key-map.ts)
-        if (setIndex)
-          bytes += SET_MEMBER_BYTES + (isLongKey(v[i]) ? LONG_ENTRY_BYTES : 0)
+        if (setIndex) bytes += memberIndexBytes(v[i])
         stack.push(v[i])
       }
     } else if (v instanceof Map) {
@@ -6855,11 +6878,7 @@ function evaluateCallable(node: ExprNode, ctx: RuntimeContext): any {
         mutates &&
         method === 'add' &&
         isGuestSet(obj) &&
-        !chargeHeapBefore(
-          ctx,
-          SET_MEMBER_BYTES + (isLongKey(args[0]) ? LONG_ENTRY_BYTES : 0),
-          method
-        )
+        !chargeHeapBefore(ctx, memberIndexBytes(args[0]), method)
       )
         return undefined
       if (assigns && !chargeInsertion(ctx, args.slice(1), 'expr.assign'))
@@ -7214,6 +7233,9 @@ function boundReason(
     : crossed.reason
 }
 
+/** What a step holds that is not an input of its atom. */
+const NOT_INPUTS: readonly string[] = ['op', 'result']
+
 /**
  * Whether `p` has settled within one microtask: true for the promise of an async function whose
  * body ran to completion synchronously. Handles a rejection, so a rejected `p` is no unhandled
@@ -7295,7 +7317,7 @@ function egressInput(
         op
       )
     )
-  const out: Record<string, any> = Object.assign(Object.create(null), copy)
+  const out: Record<string, any> = copyOwn(Object.create(null), copy)
   for (const key of STEP_CONTROL_KEYS)
     if (key in resolved) out[key] = resolved[key]
   return out
@@ -7543,7 +7565,7 @@ export function defineAtom<I extends Record<string, any>, O = any>(
         )
       ctx = origin
     }
-    const { op: _op, result: _res, ...inputData } = step
+    const inputData: any = copyOwn({}, step, NOT_INPUTS)
     // This step's allocation frame: what it allocates while it runs counts as transient until
     // it ends (`allocate`). Restored on the way out, so frames nest with the steps.
     const frame = { bytes: 0 }
@@ -7561,7 +7583,7 @@ export function defineAtom<I extends Record<string, any>, O = any>(
       if (ctx.error) return
 
       // --- Tracing Start ---
-      const stateBefore = ctx.trace ? { ...ctx.state } : null
+      const stateBefore = ctx.trace ? copyOwn({}, ctx.state) : null
       const fuelBefore = ctx.fuel.current
       let result: any
       let error: string | undefined
@@ -7877,10 +7899,11 @@ export function defineAtom<I extends Record<string, any>, O = any>(
           if ((atom.effects === 'io' || !core) && result !== undefined)
             result = ingressValue(ctx, op, result, outputSchemaOrHalt(ctx, op))
           // A CORE pure atom's output check: a failure here is the VM's own defect, and stays an
-          // ordinary error.
+          // ordinary error. By the VM's own checker: the schema is ours and holds no predicate, so
+          // there is nothing in it for a library.
           else if (result !== undefined) {
             const admittedOut = outputSchemaOrHalt(ctx, op)
-            if (admittedOut && !validate(result, admittedOut as any, WHOLE)) {
+            if (admittedOut && !checkSchema(result, admittedOut)) {
               ctx.error = new AgentError(
                 `Output validation failed for '${op}'`,
                 op
@@ -8315,7 +8338,7 @@ const CONST_BINDINGS = new WeakMap<object, Set<string>>()
 
 function markConst(ctx: RuntimeContext, key: string): void {
   let set = CONST_BINDINGS.get(ctx.state)
-  if (!set) CONST_BINDINGS.set(ctx.state, (set = new Set()))
+  if (!set) CONST_BINDINGS.set(ctx.state, (set = new NameSet()))
   set.add(key)
   ctx.consts.add(key) // kept for readers of the context shape; never consulted for rules
 }
@@ -8445,7 +8468,7 @@ export const varsImport = defineAtom(
         if (!setStateVar(ctx, key, v, 'varsImport')) return undefined
       }
     } else {
-      for (const [alias, path] of Object.entries(keys)) {
+      for (const [alias, path] of entriesOf<string>(keys)) {
         const v = resolveValue({ $kind: 'arg', path: path }, ctx)
         if (!setStateVar(ctx, alias, v, 'varsImport')) return undefined
       }
@@ -8488,7 +8511,7 @@ export const varsExport = defineAtom(
         setGuestKey(result, key, resolveName(key, ctx))
       }
     } else {
-      for (const [alias, path] of Object.entries(keys)) {
+      for (const [alias, path] of entriesOf<string>(keys)) {
         setGuestKey(
           result,
           alias,
@@ -8577,7 +8600,7 @@ export const callLocal = defineAtom(
       // spread let a helper read the run's arguments by name (`x + n` saw the agent's `n`,
       // #3988). A helper sees its parameters only.
       args: Object.create(null),
-      consts: new Set(),
+      consts: new NameSet(),
       output: undefined,
       error: undefined,
       localCall: true,
@@ -8589,7 +8612,7 @@ export const callLocal = defineAtom(
       // back. The guest names both sides (helper params and its own variables), so this
       // was a second, independent route to the same bypass and it is not reached by the
       // `createChildScope` fix: this atom builds its scope by hand.
-      heapPerKey: new Map(),
+      heapPerKey: new NameMap(),
       // `heapAccount` must stay SHARED (the spread already does this): a helper's live
       // bytes count against the same run-wide total.
     }
@@ -9008,7 +9031,7 @@ export const template = defineAtom(
     // (v2 compiles template literals to `+`; this op is for v1 ASTs.)
     // Each placeholder's value is resolved once, from the template's OWN vars — `{{constructor}}`
     // read the inherited `Object` and printed its source.
-    const values = new Map<string, unknown>()
+    const values = new NameMap<unknown>()
     let placeholders = 0
     let bound = resolvedTmpl.length * 2 + 64
     for (const [, key] of resolvedTmpl.matchAll(/\{\{(\w+)\}\}/g)) {
@@ -9105,8 +9128,12 @@ export const omit = defineAtom(
       2 * shallowBytes(resolvedObj) + 4 * shallowBytes(keyList) + 64,
       'omit'
     )
-    for (const k of keyList) admitName(ctx, k, 'a key', 'omit')
-    const resolvedKeys = new Set(keyList)
+    const resolvedKeys = new NameSet()
+    for (const k of keyList) {
+      admitName(ctx, k, 'a key', 'omit')
+      // only text names a key; a number would go in as itself, which V8 may find slowly
+      if (typeof k === 'string') resolvedKeys.add(k)
+    }
     const res: any = {}
     if (resolvedObj) {
       Object.keys(resolvedObj).forEach((k) => {
@@ -9142,7 +9169,7 @@ export const merge = defineAtom(
       2 * (shallowBytes(ra ?? {}) + shallowBytes(rb ?? {})) + 64,
       'merge'
     )
-    return { ...ra, ...rb }
+    return copyOwn(copyOwn({}, ra), rb)
   },
   { docs: 'Merge Objects', cost: 1 }
 )
@@ -9748,7 +9775,7 @@ export const fetch = defineAtom(
       // the content type decides.
       if (responseType === 'text') return text
       if (responseType === 'json' || contentType.includes('application/json'))
-        return JSON.parse(text)
+        return parseJsonText(text)
       return text
     }
     throw new Error("Capability 'fetch' missing and no global fetch available")
@@ -10121,10 +10148,10 @@ export const agentRun = defineAtom(
         agentDepth,
         args: resolvedInput,
         state: newScopeState(ctx),
-        consts: new Set(),
+        consts: new NameSet(),
         // A sub-agent is a different program: its own memoize cache, or it could read — or
         // poison — the caller's entries by choosing the same key.
-        memo: new Map(),
+        memo: new NameMap(),
         output: undefined,
         error: undefined,
         // A sub-agent is an AGENT, under the agent's return rule — never a callback's
@@ -10132,7 +10159,7 @@ export const agentRun = defineAtom(
         localCall: false,
         // Own ledger — the spread would share the caller's by reference, and a
         // sub-agent binding a name the caller also uses would free the caller's budget.
-        heapPerKey: new Map(),
+        heapPerKey: new NameMap(),
       }
 
       try {
@@ -10175,10 +10202,10 @@ export const agentRun = defineAtom(
         agentDepth,
         args: resolvedInput,
         state: newScopeState(ctx),
-        consts: new Set(),
+        consts: new NameSet(),
         // A sub-agent is a different program: its own memoize cache, or it could read — or
         // poison — the caller's entries by choosing the same key.
-        memo: new Map(),
+        memo: new NameMap(),
         output: undefined,
         error: undefined,
         // A sub-agent is an AGENT, under the agent's return rule — never a callback's
@@ -10186,7 +10213,7 @@ export const agentRun = defineAtom(
         localCall: false,
         // Own ledger — see the sibling branch above. Here the AST is guest-supplied, so
         // the guest picks the binding names outright.
-        heapPerKey: new Map(),
+        heapPerKey: new NameMap(),
       }
 
       try {
@@ -10430,11 +10457,11 @@ export const runCode = defineAtom(
     const childCtx = createChildScope(ctx)
     ctx.heapRoots.delete(childCtx.state) // replaced below: its own scope, not a child's
     childCtx.state = newScopeState(ctx)
-    childCtx.heapPerKey = new Map()
+    childCtx.heapPerKey = new NameMap()
     ledgerFor(childCtx.state, childCtx.heapPerKey)
-    childCtx.consts = new Set()
+    childCtx.consts = new NameSet()
     childCtx.helpers = (ast as any).helpers
-    childCtx.memo = new Map() // its own cache, like its own scope (see agentRun)
+    childCtx.memo = new NameMap() // its own cache, like its own scope (see agentRun)
     // The guest-built code is its OWN document: read it in its own format.
     childCtx.astVersion = astVersionOf(ast) ?? AST_VERSION_LEGACY
     try {
@@ -10443,7 +10470,7 @@ export const runCode = defineAtom(
         resolvedArgs &&
         typeof resolvedArgs === 'object' &&
         !Array.isArray(resolvedArgs)
-          ? Object.assign(Object.create(null), resolvedArgs)
+          ? copyOwn(Object.create(null), resolvedArgs)
           : resolvedArgs
       ownRoots(childCtx, childCtx.memo, childCtx.args)
       childCtx.output = undefined
@@ -10554,7 +10581,7 @@ export const memoize = defineAtom(
   s.any,
   async ({ key, steps }, ctx) => {
     // In-memory memoization scoped to VM run
-    if (!ctx.memo) ctx.memo = new Map()
+    if (!ctx.memo) ctx.memo = new NameMap()
 
     const k = blockKey(key, ctx, 'memoize')
 
@@ -11008,7 +11035,7 @@ export function procedureBytes(ast: unknown, jsonLength: number): number {
     if (typeof v === 'string') bytes += 24 + 2 * v.length
     else if (v !== null && typeof v === 'object' && !seen.has(v)) {
       seen.add(v)
-      const values = Object.values(v)
+      const values = valuesOf(v)
       bytes += (Array.isArray(v) ? 256 : 96) + 16 * values.length
       for (const x of values) stack.push(x)
     }

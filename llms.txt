@@ -149,6 +149,8 @@ This file is a navigation index for AI agents. It does not contain the docs them
 - `src/vm/runtime.ts` — atom implementations, expression sandboxing, fuel charging, the capability-boundary membrane (builds its own copy: JSON data plus Date) (security-critical).
 - `src/vm/vm.ts` — `AgentVM` class (`coreAtoms`: `'all'`, `'pure'`, or a list of core atoms).
 - `src/vm/guest-key-map.ts` — `GuestKeySet`: the guest Set's index, a long member keyed by a SHA-256 of its UTF-16 code units (V8 hashes strings over 16,383 characters by length alone); names used as keys are capped at that length instead.
+- `src/vm/json-text.ts` — `parseJsonText`: `JSON.parse` for a guest's or a server's text, safe from V8's slow handling of short strings that write numbers
+- `src/vm/own-keys.ts` — `entriesOf`, `valuesOf`, `copyOwn`: an object whose keys a guest chose, listed and copied through `Object.keys`, the one way V8 is quick at for any keys
 - `src/vm/procedure-store.ts` — the `procedures` capability: `ProcedureStore` and `createProcedureStore` (stored procedures live in a store the host passes, with its ceilings).
 - `src/vm/core-atom-inputs.ts` — GENERATED table of every core atom's declared inputs, dependency-free, so the AJS transpiler checks atom calls without importing the VM.
 - `src/vm/atoms/` — individual atom definitions; `src/vm/atoms/batteries.ts` has the LLM, vector and store atoms.

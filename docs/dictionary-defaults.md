@@ -249,7 +249,8 @@ console.log(lookup({}, 'constructor'))                   // null
 
 On an object with no prototype (`Object.create(null)`), every key is data, `__proto__` too, and the
 merge leaves it without one. That is the safest dictionary for outside keys: `places[id]` can't find an
-inherited `toString`. (Up to 0.14.11 `constructor` and `prototype` were refused as keys.)
+inherited `toString`. What it holds is not checked, though: if you filled it from outside, take care when
+you copy it key by key into an ordinary object, where `__proto__` is a hazard again. (Up to 0.14.11 `constructor` and `prototype` were refused as keys.)
 
 ## Defaults must be literals
 

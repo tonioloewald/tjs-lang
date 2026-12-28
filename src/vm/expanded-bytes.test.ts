@@ -41,6 +41,11 @@ const LEAVES: unknown[] = [
   Infinity,
   '',
   'plain',
+  // text that writes a number takes its own path (0.14.12: it was counted at half its size)
+  '7',
+  '65536',
+  '9999999999',
+  '10000000000',
   'quote " and backslash \\',
   'tab\tnewline\ncr\rff\fbs\b',
   '\u0001\u001f control',

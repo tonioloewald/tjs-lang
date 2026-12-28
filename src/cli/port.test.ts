@@ -201,11 +201,18 @@ describe('finding who holds a port', () => {
   })
 
   it('reports nothing for a port with no listener', async () => {
-    const { port, stop } = listen()
-    stop()
-    // Give the socket a moment to leave LISTEN.
-    await new Promise((r) => setTimeout(r, 100))
-    expect(await portListeners(port)).toEqual([])
+    // A few ports, because another program may take one as soon as it is free (a session on this
+    // machine did, and stopped a release: 2026-12-28). A listener wrongly reported is on every one.
+    let holders: unknown[] = []
+    for (let i = 0; i < 5; i++) {
+      const { port, stop } = listen()
+      stop()
+      // Give the socket a moment to leave LISTEN.
+      await new Promise((r) => setTimeout(r, 100))
+      holders = await portListeners(port)
+      if (holders.length === 0) break
+    }
+    expect(holders).toEqual([])
   })
 
   it('does not report a CLIENT connected to the port', async () => {

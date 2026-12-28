@@ -9,8 +9,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.14.12] — 2026-12-28
+
+### Upgrading from 0.14.11
+
+- **For most projects there is nothing to change.** Rebuild, and the fixes below apply.
+- **If you run agents on Node**, upgrade: a list of ids that are numbers could hold a run for seconds.
+- **If you relied on a dictionary default to refuse a `constructor` or `prototype` key**, it takes them as
+  data now, and refuses only what could reach a prototype.
+
 ### Fixed
 
+- **Ids that are numbers no longer slow an agent's run on Node.** V8 finds some numbers, and strings that
+  write them, slowly in a native Map or Set and while it parses JSON. An agent that returned 16,000 ids
+  that are multiples of 65,536 took 586 ms and now takes 1, and the time grew with the square. It showed
+  in Sets, results, traces, capability inputs, `JSON.parse`, `split`, `match`, `replace` with `$<name>`,
+  `omit`, `template`, `memoize`, variables, the default and batteries' stores, and objects with such keys:
+  as arguments, in `Object.values`, `Object.entries`, a spread, `merge`, `pick` and a program's own schema
+  checks. Bun was never affected.
 - **`typeof` answers for the whole of what follows it** (board #6028, found in viivat). Before `?.[key]`
   or `?.()` it answered for the object instead of the member, with no error:
   `typeof seller?.[key] == 'string'` was false for every string. Until you upgrade, put brackets round
@@ -32,6 +48,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- A guest Set charges 64 bytes more for each number, or string of up to ten digits, it holds, so
+  building one of numbers costs about 60% more fuel, and `union`, `intersection` and `diff` 80%.
+  `JSON.parse` of invalid text that holds such a string gives one plain message, not the engine's.
 - A dictionary argument's keys are no longer read one by one: checking one with 200 keys takes 7 to 20 ns, and
   took 140 to 180. An emitted file that uses a dictionary default is about 0.3 KB larger (0.2 KB gzipped).
 

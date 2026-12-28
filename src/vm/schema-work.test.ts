@@ -1077,6 +1077,12 @@ describe('every loop in schema-check.ts reports its work', () => {
         )
       )
         add(node, node.getText().slice(0, 60))
+      else if (
+        ts.isCallExpression(node) &&
+        node.expression.getText() === 'copyOwn'
+      )
+        // a copy made with own-keys.ts is a listing of its source
+        add(node, `copyOwn(${node.arguments[1].getText()})`)
       ts.forEachChild(node, visit)
     }
     visit(source)
@@ -1143,6 +1149,7 @@ describe('every loop in schema-check.ts reports its work', () => {
       "stripHeld's own report: the unions this is inside",
     'keyCount › Object.keys(o)': HERE,
     'ownKeys › Object.getOwnPropertyNames(o)': HERE,
+    'ownKeys › Object.keys(o)': HERE,
     'pruneForbidden › Object.keys(d)': HERE,
     'size › Object.keys(x)': HERE,
     'strip › Object.keys(d)': HERE,
@@ -1183,9 +1190,9 @@ describe('every loop in schema-check.ts reports its work', () => {
     'stripSchema › ...branch':
       "both sides' keys, reported before it (keyCount)",
     'stripSchema › ...rest': "both sides' keys, reported before it (keyCount)",
-    'stripSchema › ...branch.properties':
+    'stripSchema › copyOwn(branch.properties)':
       "both sides' keys, reported before it (keyCount)",
-    'stripSchema › ...rest.properties':
+    'stripSchema › copyOwn(rest.properties)':
       "both sides' keys, reported before it (keyCount)",
   }
 

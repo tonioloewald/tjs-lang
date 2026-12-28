@@ -26,6 +26,7 @@
  *
  * It imports the emoji table and one constant.
  */
+import { copyOwn } from './own-keys'
 import { EMOJI_RANGES_HEX } from './emoji-ranges'
 import { V8_HASHED_LENGTH } from './guest-key-map'
 
@@ -82,7 +83,10 @@ export type SchemaErrorHandler = (path: string, message: string) => void
 
 const hasOwn = (o: object, k: string): boolean =>
   Object.prototype.hasOwnProperty.call(o, k)
-const ownKeys = (o: object): string[] => Object.getOwnPropertyNames(o)
+/** Every own name of data. An object's through `Object.keys` (own-keys.ts); a list's with its
+ * `length`, as tosijs-schema counts it. */
+const ownKeys = (o: object): string[] =>
+  Array.isArray(o) ? Object.getOwnPropertyNames(o) : Object.keys(o)
 const isObject = (x: unknown): x is Record<string, any> =>
   x !== null && typeof x === 'object'
 
@@ -783,7 +787,10 @@ export function stripToSchema(
         WEIGHT.mergeKey *
           (keyCount(rest.properties, work) + keyCount(branch.properties, work))
       )
-      const props: any = { ...rest.properties, ...branch.properties }
+      const props: any = copyOwn(
+        copyOwn({}, rest.properties),
+        branch.properties
+      )
       if (rest.properties && branch.properties)
         for (const k of listed(Object.keys(branch.properties), work)) {
           work(WEIGHT.key)

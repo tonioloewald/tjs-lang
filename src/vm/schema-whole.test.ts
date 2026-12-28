@@ -118,8 +118,9 @@ describe('every schema check the VM makes passes WHOLE', () => {
 
   it('no call is sampled, and there are calls to check', () => {
     const all = files.flatMap((f) => calls(f))
-    // the three an atom's own schema is checked at; a guest's schema never reaches the library
-    expect(all.length).toBe(3)
+    // the two a host's atom is checked at, what goes in and what comes back; a guest's schema never
+    // reaches the library, nor (0.14.12) does the VM's own for one of its own atoms
+    expect(all.length).toBe(2)
     expect(all.filter((c) => !c.whole).map((c) => c.at)).toEqual([])
     expect(WHOLE).toEqual({ strict: true })
     expect(Object.isFrozen(WHOLE)).toBe(true)

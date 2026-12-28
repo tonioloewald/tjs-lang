@@ -1,3 +1,5 @@
+import { NameMap, NameSet } from './guest-key-map'
+import { copyOwn } from './own-keys'
 import {
   countPaths,
   constructorHazard,
@@ -507,7 +509,7 @@ export class AgentVM<M extends Record<string, Atom<any, any>>> {
           )
 
     // The run's default in-memory store (with a warning), used only when the host gives none
-    const memoryStore = new Map<string, any>() // keys are names, capped by guestStoreOf
+    const memoryStore = new NameMap<any>() // keys are names, capped by guestStoreOf
     let warned = false
     const warn = () => {
       if (!warned) {
@@ -611,10 +613,7 @@ export class AgentVM<M extends Record<string, Atom<any, any>>> {
     const admissionFuel = (crossed.bytes ?? 0) / ARG_BYTES_PER_FUEL
     // a null prototype: an argument read can find only what the caller passed (sixteenth
     // re-review B1 — `args.constructor` was the host's `Object`)
-    args = Object.assign(
-      Object.create(null),
-      crossed.value as Record<string, any>
-    ) as Record<string, any>
+    args = copyOwn(Object.create(null) as Record<string, any>, crossed.value)
 
     const inputSchema = (ast as any).inputSchema
     // The AST's own schema is GUEST data: admitted before tosijs-schema compiles anything in it,
@@ -772,7 +771,7 @@ export class AgentVM<M extends Record<string, Atom<any, any>>> {
     // run keeps for the host: its default store, its warnings and its trace, each charged as it
     // grows. They were not roots, so the measurement forgot them: the default store held 2.6 GB
     // under an 8 MB ceiling (0.14.4 security review M7).
-    const memo = new Map<string, any>()
+    const memo = new NameMap<any>()
     const heapRoots = new Set<object>([memo, memoryStore, warnings])
     if (args && typeof args === 'object') heapRoots.add(args)
     const ctx: RuntimeContext = {
@@ -786,7 +785,7 @@ export class AgentVM<M extends Record<string, Atom<any, any>>> {
       args,
       state: newScopeState({ heapRoots }),
       heapRoots,
-      consts: new Set(),
+      consts: new NameSet(),
       // Created WITH the run, never lazily: see `heapAccount` in runtime.ts.
       heapAccount: { bytes: 0, transient: 0 },
       // Created WITH the run: a refusal at the capability boundary ends it (see runtime.ts).
@@ -807,7 +806,7 @@ export class AgentVM<M extends Record<string, Atom<any, any>>> {
           controller.abort()
         },
       },
-      heapPerKey: new Map(),
+      heapPerKey: new NameMap(),
       capabilities,
       defaultStore,
       resolver: (op) => this.resolve(op),

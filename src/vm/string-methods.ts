@@ -14,6 +14,7 @@
  * The caller supplies the meters: `alloc(bytes)` before an allocation, `steps(n)` for regex work.
  * Both throw to refuse. This module imports nothing from the VM.
  */
+import { NameMap } from './guest-key-map'
 import {
   GROUP_NAME_MAX,
   compileCharge,
@@ -236,8 +237,9 @@ interface TemplateShape {
   after: number
   groups: Map<number, number>
   /** `$<name>` references that can name a group (at most GROUP_NAME_MAX characters): a longer
-   * one never matches, so it is never keyed (V8 hashes a long string by its length alone) */
-  names: Map<string, number>
+   * one never matches, so it is never keyed (V8 hashes a long string by its length alone). A
+   * NameMap, because the text is the guest's and may write a number (guest-key-map.ts) */
+  names: NameMap<number>
 }
 
 function shapeOf(pieces: Piece[]): TemplateShape {
@@ -247,7 +249,7 @@ function shapeOf(pieces: Piece[]): TemplateShape {
     before: 0,
     after: 0,
     groups: new Map(),
-    names: new Map(),
+    names: new NameMap(),
   }
   for (const p of pieces)
     if ('lit' in p) t.literal += p.lit.length

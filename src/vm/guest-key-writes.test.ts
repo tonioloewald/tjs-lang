@@ -22,6 +22,24 @@ const VM_DIR = import.meta.dir
 
 /** `file › function › target` → why that key is the HOST's, not the guest's. */
 const ALLOWED: Record<string, string> = {
+  'json-text.ts › parseJsonText › JSON.parse':
+    "the one parse of a guest's or a server's text. It can make an own `__proto__` key: the guest's `JSON.parse` refuses the value then (refuseProtoKeysIn, whenever the text can spell the name), and a response's crosses the membrane, which copies it by its own rule",
+  'json-text.ts › unmark › o[i]':
+    "`i` is the function's own loop counter, over an array JSON.parse made",
+  'json-text.ts › unmark › o[k]':
+    '`k` is an OWN key of an object JSON.parse has just made, an own `__proto__` included, so this writes a string over a data property and never reaches the setter',
+  'own-keys.ts › copyOwn › Object.defineProperty':
+    'an own `__proto__` copied as the data property it is, as `{ ...source }` copies it: never the setter',
+  'own-keys.ts › copyOwn › (target as any)[k]':
+    'every other own key: `__proto__` is taken by the branch above',
+  'guest-key-map.ts › <module> › {[Symbol.iterator]}':
+    'a method named by a well-known symbol',
+  'index-names.probe.ts › keyed › Object.fromEntries':
+    'test apparatus: names the probe makes, all numbers',
+  'index-names.probe.ts › <module> › Object.fromEntries':
+    'test apparatus: names the probe makes, all numbers',
+  'index-names.probe.ts › patternPaces › out[name]':
+    "test apparatus: the probe's own row titles",
   'runtime.ts › setGuestKey › obj[key]': 'the guarded write itself',
   'runtime.ts › unshareString › JSON.parse':
     'parses the JSON of ONE string, so the result is a string, never an object with keys',
@@ -75,12 +93,8 @@ const ALLOWED: Record<string, string> = {
     'the VM-owned PROGRAM symbol, on a regex object the VM built',
   'regex.ts › add › mark[state]':
     'an Int32Array indexed by closure state (VM-internal)',
-  'runtime.ts › egressInput › Object.assign':
-    'a membrane copy of the resolved input onto Object.create(null): with no prototype, a `__proto__` key is an ordinary own property',
   'runtime.ts › egressInput › out[key]':
     "`key` iterates STEP_CONTROL_KEYS (op, result, resultConst, resultAssign): the VM's own names",
-  'vm.ts › run › Object.assign':
-    'the admitted (membrane-copied) arguments onto Object.create(null): with no prototype there is no __proto__ setter, so the key is an ordinary own property',
   'runtime.ts › rollback › target[key]':
     "setStateVar's rollback restores the binding it just wrote; `key` passed assertSafeProperty at the top of setStateVar",
   'regex.ts › add › stackPc[sp]':
@@ -107,10 +121,6 @@ const ALLOWED: Record<string, string> = {
     'static tables (GUEST_SCHEMA, method signatures, the Math/Schema/console namespaces) keyed by literals in the VM source; module scope runs at import, before any guest exists',
   'runtime.ts › <module> › structuredClone':
     "tosijs-schema's own built-in schemas, cloned into GUEST_SCHEMA at import (host data)",
-  'runtime.ts › <module> › JSON.parse':
-    "the default fetch's body; it is an IO atom's return, so it enters guest data only through the membrane, which refuses an own '__proto__' key",
-  'runtime.ts › parse › JSON.parse':
-    "guest JSON.parse: the parsed value is refused if it holds an own '__proto__' key at any depth (refuseProtoKeysIn); text holding neither `__proto__` nor a `\\u` escape cannot spell that key and is not walked (0.14.7; string-natives.test.ts has the rows)",
   'runtime.ts › fromEntries › Object.fromEntries':
     "guest Object.fromEntries: the result is refused if it holds an own '__proto__' key",
   'runtime.ts › admittedSchema › structuredClone':
