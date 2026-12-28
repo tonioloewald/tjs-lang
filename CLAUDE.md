@@ -182,6 +182,13 @@ bun run docs:differences    # Regenerate docs/tjs-vs-typescript.md from
                             #   src/lang/differences.ts. Part of `make`. The page is a
                             #   BUILD ARTIFACT — never hand-edit it.
 
+bun scripts/to-ts.ts <repo>   # The way out of TJS (#5968): converts a repo's .tjs files to TypeScript
+                            #   in place, and writes TO-TS.md with what a person must read. For the
+                            #   ecosystem's three .tjs apps; not published. Each file is held to
+                            #   what our own compiler reads (scripts/to-ts/same-program.ts), and
+                            #   to-ts.test.ts runs that over every tjs example in the docs, so a
+                            #   change to the language's syntax can fail there.
+
 # Partial builds (all subsumed by `make`; useful when iterating on one target)
 bun run build:bundles       # esbuild only — scripts/build.ts → dist/*.js
 bun run build:grammars      # editors/build-grammars.ts → the VSCode/TextMate grammars

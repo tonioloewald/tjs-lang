@@ -956,6 +956,8 @@ const LEXER_IMPORTERS: Record<string, [How, string]> = {
     'TypeScript, and the TJS it writes keeps its block comments',
   ],
   'src/import-resolver/resolve.ts': ['not TJS', 'JavaScript from a CDN'],
+  'scripts/to-ts/syntax.ts': ['blanks', '`toTypeScriptSyntax`, first thing'],
+  'scripts/to-ts/repo.ts': ['blanks', 'where it reads which `Type`s there are'],
 }
 
 function sourceFiles(dir: string, out: string[] = []): string[] {
