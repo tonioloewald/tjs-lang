@@ -27,6 +27,7 @@
  */
 import { describe, it, expect } from 'bun:test'
 import {
+  existsSync,
   readFileSync,
   readdirSync,
   statSync,
@@ -476,16 +477,25 @@ function relocate(code: string, originalPath: string): string {
 /** Up to this many broken converted tests are printed by name, each with its error. */
 const NAMED_FAILURES = 25
 
-function runSuite(paths: string[], cwd: string) {
-  const proc = Bun.spawnSync(['bun', 'test', ...paths], {
-    cwd,
-    env: {
-      ...process.env,
-      SKIP_LLM_TESTS: '1',
-      SKIP_BENCHMARKS: '1',
-      SKIP_AUDIT: '1',
-    },
-  })
+function runSuite(paths: string[], cwd: string, report: string) {
+  const proc = Bun.spawnSync(
+    [
+      'bun',
+      'test',
+      '--reporter=junit',
+      `--reporter-outfile=${report}`,
+      ...paths,
+    ],
+    {
+      cwd,
+      env: {
+        ...process.env,
+        SKIP_LLM_TESTS: '1',
+        SKIP_BENCHMARKS: '1',
+        SKIP_AUDIT: '1',
+      },
+    }
+  )
   const out =
     new TextDecoder().decode(proc.stdout) +
     new TextDecoder().decode(proc.stderr)
@@ -494,8 +504,49 @@ function runSuite(paths: string[], cwd: string) {
     pass: num(/^\s*(\d+) pass$/m),
     fail: num(/^\s*(\d+) fail$/m),
     asserts: num(/^\s*(\d+) expect\(\) calls$/m),
+    // no report when the run itself died, which the counts above then say
+    checks: checksByTest(
+      existsSync(report) ? readFileSync(report, 'utf8') : ''
+    ),
     out,
   }
+}
+
+/**
+ * How many checks each test made, from Bun's JUnit report. Keyed by suite and name, the suite
+ * spelled as the converted copy's file is, so the two runs have the same keys; tests that
+ * share a name are in the order they ran.
+ */
+function checksByTest(report: string): Map<string, number[]> {
+  const text = (s: string) =>
+    s
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"')
+      .replace(/&#10;/g, ' ')
+      .replace(/&amp;/g, '&')
+  const tests = new Map<string, number[]>()
+  for (const [, name, group, file, checks] of report.matchAll(
+    /<testcase name="([^"]*)" classname="([^"]*)"[^>]* file="([^"]*)"[^>]* assertions="(\d+)"/g
+  )) {
+    const suite = file!
+      .replace(/^(src|\.dogfood-[^/]*)\//, '')
+      .replace(/\//g, '__')
+    const key = [suite, text(group!), text(name!)].filter(Boolean).join(' > ')
+    tests.set(key, [...(tests.get(key) ?? []), Number(checks)])
+  }
+  return tests
+}
+
+/** The tests whose number of checks differs between two runs, as lines to print. */
+function checksThatDiffer(
+  before: Map<string, number[]>,
+  after: Map<string, number[]>
+): string[] {
+  const show = (n?: number[]) => n?.join(', ') ?? 'did not run'
+  return [...new Set([...before.keys(), ...after.keys()])]
+    .filter((key) => show(before.get(key)) !== show(after.get(key)))
+    .map((key) => `${key}: ${show(before.get(key))} -> ${show(after.get(key))}`)
 }
 
 describe('dogfood: our own test suites survive conversion', () => {
@@ -509,6 +560,30 @@ describe('dogfood: our own test suites survive conversion', () => {
   it('has a corpus worth measuring', () => {
     // A skip list that swallowed the corpus would make everything below vacuous.
     expect(suites.length).toBeGreaterThan(100)
+  })
+
+  it('apparatus: a test that made a different number of checks is named', () => {
+    const row = (file: string, name: string, n: number) =>
+      `<testcase name="${name}" classname="A &quot;b&quot; &amp; c" time="0.1" file="${file}" line="2" assertions="${n}" />`
+    const before = checksByTest(
+      row('src/vm/x.test.ts', 'same', 2) +
+        row('src/vm/x.test.ts', 'one &gt; two', 3) +
+        row('src/vm/x.test.ts', 'dropped', 1) +
+        row('src/vm/x.test.ts', 'twice', 1) +
+        row('src/vm/x.test.ts', 'twice', 4)
+    )
+    const after = checksByTest(
+      row('.dogfood-aB1/vm__x.test.ts', 'same', 2) +
+        row('.dogfood-aB1/vm__x.test.ts', 'one &gt; two', 2) +
+        row('.dogfood-aB1/vm__x.test.ts', 'twice', 1) +
+        row('.dogfood-aB1/vm__x.test.ts', 'twice', 5)
+    )
+    expect(checksThatDiffer(before, before)).toEqual([])
+    expect(checksThatDiffer(before, after)).toEqual([
+      'vm__x.test.ts > A "b" & c > one > two: 3 -> 2',
+      'vm__x.test.ts > A "b" & c > dropped: 1 -> did not run',
+      'vm__x.test.ts > A "b" & c > twice: 1, 4 -> 1, 5',
+    ])
   })
 
   it('converts, runs, and preserves every assertion', async () => {
@@ -586,9 +661,10 @@ describe('dogfood: our own test suites survive conversion', () => {
       const comparable = suites.filter((s) => !KNOWN_CONVERSION_FAILURES.has(s))
       const before = runSuite(
         comparable.map((s) => join(SRC, s)),
-        REPO
+        REPO,
+        join(tmp, 'original.xml')
       )
-      const after = runSuite(converted, REPO)
+      const after = runSuite(converted, REPO, join(tmp, 'converted.xml'))
 
       console.log(
         `\n  converted ${converted.length} suites` +
@@ -690,6 +766,25 @@ describe('dogfood: our own test suites survive conversion', () => {
           console.log(`  BROKEN, BY NAME:\n${named.join('\n')}`)
         }
       }
+
+      // The TOTALS are what the gate judges, and a total cannot say which test. On 2026-12-28
+      // GitHub's runner counted 219,142 checks against 219,141, and it took ten more runs of the
+      // suite to find a test that could do it: one that checked inside a loop which repeats a
+      // slow reading. So the test is named. One in this list either lost checks to conversion,
+      // or makes a number of them that depends on the clock: check once, after the loop.
+      const differ = checksThatDiffer(before.checks, after.checks)
+      if (differ.length > 0)
+        console.log(
+          `  CHECKS DIFFER in ${differ.length} tests (original -> converted):\n` +
+            differ
+              .slice(0, NAMED_FAILURES)
+              .map((line) => `    ${line}`)
+              .join('\n')
+        )
+      // apparatus: the reports were read, or the list above says nothing
+      expect({
+        tests: before.checks.size > 0 && after.checks.size > 0,
+      }).toEqual({ tests: true })
 
       // RATES, not counts. An absolute floor is not a ratchet over a growing corpus:
       // adding five test files this session pushed `assertionsLost` from 287 to 336 while

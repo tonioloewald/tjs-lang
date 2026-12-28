@@ -504,18 +504,24 @@ describe('a strip is paid for by the steps it takes', () => {
   return { n }
 }`)
     let best = Infinity
-    for (let i = 0; i < 3 && !withinPace(best, US_PER_FUEL); i++) {
+    let readings = 0
+    const ends = new Set<string | undefined>()
+    // once at least: where the pace is not judged, every reading is within it, no reading
+    // included, and the program must still run there
+    do {
       const t = performance.now()
       const r = await new AstVM().run(ast, args, {
         fuel: 1_000,
         timeoutMs: 60_000,
         argsMaxBytes: 1 << 30,
       })
-      expect(r.error?.message).toBe('Out of Fuel')
+      ends.add(r.error?.message)
       // twenty milliseconds for the arguments, which are admitted once
-      best = Math.min(best, (performance.now() - t - 20) * 1000)
-      best /= 1_000
-    }
+      const us = (performance.now() - t - 20) * 1000
+      best = Math.min(best, us / 1_000)
+    } while (++readings < 3 && !withinPace(best, US_PER_FUEL))
+    // once, however many readings it took: the dogfood gate compares the number of checks
+    expect([...ends]).toEqual(['Out of Fuel'])
     return best
   }
 
@@ -660,17 +666,22 @@ for (const [engine, timeSteps, throughDoors, admitting, oneCall] of ENGINES) {
     it('over wide values, long lists and long text', async () => {
       const ceiling = SCHEMA_STEP_FUEL * US_PER_FUEL // microseconds a step
       let slow: string[] = []
+      const measured = new Set<number>()
       // a reading over the ceiling is taken again: a busy machine is slow once, a price that is
       // wrong is wrong every time
       for (let sweep = 0; sweep < 3; sweep++) {
         const rows = await timeSteps()
-        expect(rows.length).toBe(2 * workRows(1, 1).length + hugeRows(1).length)
+        measured.add(rows.length)
         slow = rows
           .filter((r) => !withinPace(r.usPerStep, ceiling))
           .map((r) => `${r.name}: ${(r.usPerStep * 1000).toFixed(1)} ns a step`)
         if (slow.length === 0) break
       }
       expect(slow).toEqual([])
+      // every sweep measured every row
+      expect([...measured]).toEqual([
+        2 * workRows(1, 1).length + hugeRows(1).length,
+      ])
     }, 240_000)
   })
 

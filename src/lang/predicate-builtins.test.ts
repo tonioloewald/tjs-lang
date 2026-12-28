@@ -1804,7 +1804,10 @@ describe('every code point the host has is covered by what the guard charges, at
   const onBun = (): Sweep => (here ??= sweepBun())
   const onNode = async (from = node!): Promise<Sweep> => {
     const { line, err } = await from
-    expect([line.startsWith('{'), err.slice(0, 400)]).toEqual([true, ''])
+    // Thrown, not expected: a slow sweep is made again, and the number of checks a test makes
+    // must not depend on the clock (the dogfood gate compares it).
+    if (!line.startsWith('{') || err)
+      throw new Error(`the sweep did not finish in node: ${err.slice(0, 400)}`)
     return JSON.parse(line)
   }
 
