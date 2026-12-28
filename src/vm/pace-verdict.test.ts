@@ -12,6 +12,11 @@
  * This file holds the switch both ways and PARSES every test file for a pace comparison made
  * any other way, so a new pace row copied from an old one cannot turn push CI red at random.
  *
+ * It also holds such files to one more rule: a helper that runs another program throws when that
+ * fails, and makes no check of its own. A slow reading is taken again, so a check in the helper is made
+ * once more, and the dogfood lane, which compares the number of checks two runs make, fails for a
+ * busy machine (it stopped a release: 2026-12-29).
+ *
  * What the scan cannot see: a verdict made inside script text that runs in another process
  * (`hostile-pace.test.ts`, which is not run on the runner at all, by the same switch); a
  * comparison whose operands are named otherwise (`t < limit`); and an absolute duration
@@ -114,6 +119,41 @@ function paceComparisons(text: string, name = 'x.ts'): string[] {
   return found
 }
 
+/** The named functions that start a process and make a check. */
+function checkingHelpers(text: string): string[] {
+  const sf = ts.createSourceFile('x.ts', text, ts.ScriptTarget.Latest, true)
+  const calls = (n: ts.Node, name: RegExp): boolean => {
+    let found = false
+    const visit = (c: ts.Node) => {
+      if (ts.isCallExpression(c) && name.test(c.expression.getText(sf)))
+        found = true
+      else if (!found) ts.forEachChild(c, visit)
+    }
+    visit(n)
+    return found
+  }
+  const helpers: string[] = []
+  const visit = (n: ts.Node) => {
+    const body = ts.isFunctionDeclaration(n)
+      ? n.body
+      : ts.isVariableDeclaration(n) &&
+        n.initializer &&
+        (ts.isArrowFunction(n.initializer) ||
+          ts.isFunctionExpression(n.initializer))
+      ? n.initializer.body
+      : undefined
+    if (
+      body &&
+      calls(body, /^(Bun\.)?spawn(Sync)?$/) &&
+      calls(body, /^expect$/)
+    )
+      helpers.push((n as ts.FunctionDeclaration).name!.getText(sf))
+    ts.forEachChild(n, visit)
+  }
+  visit(sf)
+  return helpers
+}
+
 /** Every test file in the repository's own trees. */
 function testFiles(): string[] {
   const files: string[] = []
@@ -174,6 +214,24 @@ describe('every pace verdict in a test goes through withinPace', () => {
     expect(found.filter((f) => !(f in ALLOWED))).toEqual([])
     // and an entry that names nothing is stale
     expect(Object.keys(ALLOWED).filter((k) => !found.includes(k))).toEqual([])
+  })
+
+  it('a helper that runs a program makes no check of its own', () => {
+    expect(
+      checkingHelpers(`
+        const run = async () => { const p = Bun.spawn(['x']); expect(await p.exited).toBe(0) }
+        function again() { return spawnSync('x') && expect(1).toBe(1) }
+        const fine = async () => { const p = Bun.spawn(['x']); if (await p.exited) throw 1 }
+        const counts = () => expect(1).toBe(1)
+        it('a test', async () => { const p = Bun.spawn(['x']); expect(await p.exited).toBe(0) })
+      `)
+    ).toEqual(['run', 'again'])
+    const found = [...texts]
+      .filter(([, text]) => /\bwithinPace\(/.test(text))
+      .flatMap(([file, text]) =>
+        checkingHelpers(text).map((name) => `${relative(ROOT, file)}: ${name}`)
+      )
+    expect(found).toEqual([])
   })
 
   it('a file that relies on the switch says so in a title', () => {

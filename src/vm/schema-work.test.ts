@@ -636,7 +636,8 @@ const inNode = async <T>(...args: string[]): Promise<T> => {
     new Response(p.stdout).text(),
     new Response(p.stderr).text(),
   ])
-  expect(await p.exited, err).toBe(0)
+  // thrown, not checked: a slow reading is taken again, and the dogfood lane counts the checks
+  if ((await p.exited) !== 0) throw new Error(`the probe failed: ${err}`)
   return JSON.parse(out)
 }
 
@@ -757,7 +758,8 @@ for (const [engine, timeSteps, throughDoors, admitting, oneCall] of ENGINES) {
           { stdout: 'pipe', stderr: 'inherit' }
         )
         const text = await new Response(p.stdout).text()
-        expect(await p.exited).toBe(0)
+        if ((await p.exited) !== 0)
+          throw new Error(`the probe failed: ${which}`)
         return Number(text)
       }
       const plain = await most('not')
