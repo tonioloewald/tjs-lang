@@ -12,43 +12,60 @@ import { tjs } from './index'
 
 const g = globalThis as any
 
-/** The kernel, compiled and instantiated. Its body must really be WebAssembly. */
-async function kernel(params: string, body: string, result = ': f64') {
-  const r = tjs(`wasm function f(${params})${result} { ${body} }`, {
-    runTests: false,
-  })
-  expect(r.wasmCompiled?.map((b) => b.success)).toEqual([true])
-  const f = new Function(`${r.code}\nreturn f`)()
+type Fn = (...args: any[]) => any
+/** A kernel's parameters, its body, and each list of arguments it is called with. */
+type Row = [params: string, body: string, ...calls: any[][]]
+
+const returns = (body: string) => /\breturn\b/.test(body)
+
+/**
+ * The kernels, compiled into ONE module and instantiated. Every body must really be WebAssembly.
+ * One module has one memory, which takes 150 ms to set up on GitHub's runner: a module each took
+ * a minute there, and passed the time limit.
+ */
+async function kernels(rows: Row[]): Promise<Fn[]> {
+  const r = tjs(
+    rows
+      .map(
+        ([params, body], n) =>
+          `wasm function f${n}(${params})${
+            returns(body) ? ': f64' : ''
+          } { ${body} }`
+      )
+      .join('\n'),
+    { runTests: false }
+  )
+  expect(r.wasmCompiled?.map((b) => b.success)).toEqual(rows.map(() => true))
+  const names = rows.map((_, n) => `f${n}`).join(', ')
+  const fns = new Function(`${r.code}\nreturn [${names}]`)()
   await g.__tjs_wasm_ready?.()
-  return f as (...args: any[]) => any
+  return fns
 }
 const asJavaScript = (params: string, body: string) =>
   new Function(
     ...params.split(',').map((p) => p.split(':')[0].trim()),
     body
-  ) as (...args: any[]) => any
+  ) as Fn
 
 /** Its arrays as lists of numbers. */
 const plain = (args: any[]) =>
   args.map((a) => (ArrayBuffer.isView(a) ? Array.from(a as any) : a))
 
-async function same(params: string, body: string, ...calls: any[][]) {
-  const wasm = await kernel(
-    params,
-    body,
-    /\breturn\b/.test(body) ? ': f64' : ''
-  )
-  const js = asJavaScript(params, body)
-  for (const args of calls) {
-    const [mine, theirs] = [structuredClone(args), structuredClone(args)]
-    const got = wasm(...mine)
-    const want = js(...theirs)
-    // as numbers: a NaN has many bit patterns, and a typed array is compared by its bits
-    expect(
-      { result: /\breturn\b/.test(body) ? got : undefined, args: plain(mine) },
-      `${body} (${args.join('; ')})`
-    ).toEqual({ result: want, args: plain(theirs) })
-  }
+async function same(...rows: Row[]) {
+  const compiled = await kernels(rows)
+  rows.forEach(([params, body, ...calls], n) => {
+    const js = asJavaScript(params, body)
+    for (const args of calls) {
+      const [mine, theirs] = [structuredClone(args), structuredClone(args)]
+      const got = compiled[n](...mine)
+      const want = js(...theirs)
+      // as numbers: a NaN has many bit patterns, and a typed array is compared by its bits
+      expect(
+        { result: returns(body) ? got : undefined, args: plain(mine) },
+        `${body} (${args.join('; ')})`
+      ).toEqual({ result: want, args: plain(theirs) })
+    }
+  })
 }
 const refusal = (params: string, body: string, more = '') => {
   try {
@@ -68,6 +85,7 @@ const U8 = (...xs: number[]) => new Uint8Array(xs)
 
 describe('storing in an array', () => {
   it('+=, -=, *= and /=, for every kind of array and of number', async () => {
+    const rows: Row[] = []
     for (const op of ['+=', '-=', '*=', '/='])
       for (const value of ['2', '0.5', '1.1', 'k', 'a', 'fs[1]']) {
         const params = 'xs: ARRAY, fs: Float32Array, a: f64'
@@ -79,48 +97,55 @@ describe('storing in an array', () => {
           ['Int32Array', I32(8, -7, 1000)],
           ['Uint8Array', U8(8, 7, 200)],
         ] as const) {
-          // a Uint8Array takes no fraction below zero the same way (a trap, not a wrap): see DOCS-WASM
-          await same(params.replace('ARRAY', kind), body, [
-            xs,
-            F32(9, 1.5),
-            7.7,
+          // a fraction below zero traps here and wraps in JavaScript, so the bytes stay above it
+          rows.push([
+            params.replace('ARRAY', kind),
+            body,
+            [xs, F32(9, 1.5), 7.7],
           ])
         }
       }
+    await same(...rows)
   })
 
   it('%= and the bitwise ones on whole numbers', async () => {
-    for (const op of ['%=', '|=', '&=', '^=', '<<=', '>>=', '>>>='])
-      await same(
-        'xs: Int32Array',
-        `for (let i = 0; i < 3; i++) { xs[i] ${op} 3 }`,
-        [I32(8, 7, 1000)]
+    const ops = ['%=', '|=', '&=', '^=', '<<=', '>>=', '>>>=']
+    await same(
+      ...ops.map(
+        (op): Row => [
+          'xs: Int32Array',
+          `for (let i = 0; i < 3; i++) { xs[i] ${op} 3 }`,
+          [I32(8, 7, 1000)],
+        ]
       )
-  })
-
-  it('the place is worked out before the value, once', async () => {
-    await same('xs: Float64Array', 'let i = 0; xs[i] = (i = 1)', [F64(9, 9)])
-    await same(
-      'xs: Float64Array',
-      'let i = 0; xs[i++] = 5.0; xs[i++] *= 3; xs[i] = i',
-      [F64(9, 9, 9)]
-    )
-    await same(
-      'xs: Float64Array, n: f64',
-      'let i = 0; xs[(i = i + 1)] += (i = i + 1); return i + n',
-      [F64(1, 2, 3), 0.5]
     )
   })
 
-  it('and is worth the value given, not the one that fits', async () => {
-    await same('fs: Float32Array', 'let y = 0.0; y = (fs[0] = 1.1); return y', [
-      F32(0),
-    ])
-    await same('xs: Int32Array', 'let y = 0.0; y = (xs[0] = 2.5); return y', [
-      I32(0),
-    ])
-    await same('fs: Float32Array', 'let y = (fs[0] *= 1.1); return y', [F32(3)])
-  })
+  it('the place is worked out before the value, once', () =>
+    same(
+      ['xs: Float64Array', 'let i = 0; xs[i] = (i = 1)', [F64(9, 9)]],
+      [
+        'xs: Float64Array',
+        'let i = 0; xs[i++] = 5.0; xs[i++] *= 3; xs[i] = i',
+        [F64(9, 9, 9)],
+      ],
+      [
+        'xs: Float64Array, n: f64',
+        'let i = 0; xs[(i = i + 1)] += (i = i + 1); return i + n',
+        [F64(1, 2, 3), 0.5],
+      ]
+    ))
+
+  it('and is worth the value given, not the one that fits', () =>
+    same(
+      [
+        'fs: Float32Array',
+        'let y = 0.0; y = (fs[0] = 1.1); return y',
+        [F32(0)],
+      ],
+      ['xs: Int32Array', 'let y = 0.0; y = (xs[0] = 2.5); return y', [I32(0)]],
+      ['fs: Float32Array', 'let y = (fs[0] *= 1.1); return y', [F32(3)]]
+    ))
 })
 
 describe('Math.min and Math.max', () => {
@@ -134,20 +159,18 @@ describe('Math.min and Math.max', () => {
       [-0, 0, 5],
       [Infinity, -Infinity, 0],
     ]
-    for (const m of ['min', 'max'])
-      for (const args of [
-        '',
-        'a',
-        'a, b',
-        'a, b, c',
-        'a, b, c, 2',
-        'c, 1, b, a',
-      ])
-        await same(
-          'a: f64, b: f64, c: f64',
-          `return Math.${m}(${args})`,
-          ...calls
+    const lists = ['', 'a', 'a, b', 'a, b, c', 'a, b, c, 2', 'c, 1, b, a']
+    await same(
+      ...['min', 'max'].flatMap((m) =>
+        lists.map(
+          (args): Row => [
+            'a: f64, b: f64, c: f64',
+            `return Math.${m}(${args})`,
+            ...calls,
+          ]
         )
+      )
+    )
   })
 
   it('the others take one, and say so', () => {
@@ -159,14 +182,15 @@ describe('Math.min and Math.max', () => {
 })
 
 describe('a variable with no value', () => {
-  it('is NaN to arithmetic, each time it is declared', async () => {
-    await same('a: f64', 'let x; return x + a', [1])
-    await same(
-      'xs: Float64Array',
-      'for (let i = 0; i < 3; i++) { let x; if (i < 1) { x = 5.0 } xs[i] = x }',
-      [F64(1, 1, 1)]
-    )
-  })
+  it('is NaN to arithmetic, each time it is declared', () =>
+    same(
+      ['a: f64', 'let x; return x + a', [1]],
+      [
+        'xs: Float64Array',
+        'for (let i = 0; i < 3; i++) { let x; if (i < 1) { x = 5.0 } xs[i] = x }',
+        [F64(1, 1, 1)],
+      ]
+    ))
 })
 
 describe('an array is not a number', () => {
@@ -197,7 +221,9 @@ describe('an array is not a number', () => {
   })
 
   it('and a Float32Array from JavaScript is converted for one that takes a Float64Array', async () => {
-    const f = await kernel('xs: Float64Array', 'return xs[0] + xs[1] * 10')
+    const [f] = await kernels([
+      ['xs: Float64Array', 'return xs[0] + xs[1] * 10'],
+    ])
     expect(f(F32(5, 6))).toBe(65)
   })
 })
@@ -259,24 +285,27 @@ describe('generated kernels', () => {
   it('300 of them, results and arrays to the last bit', async () => {
     const PARAMS =
       'xs: Float64Array, fs: Float32Array, ks: Int32Array, a: f64, b: f64'
-    for (let n = 0; n < 300; n++) {
-      const body = `let t = 0.25
+    const kernelText = () => `let t = 0.25
   for (let i = 0; i < 4; i++) { ${Array.from({ length: 1 + next(4) }, () =>
     statement(2)
   ).join('; ')} }
   return t`
+    const calls = [
+      [
+        F64(1.5, -2, 3e10, 0.1),
+        F32(0.1, 7, -9.5, 1e-3),
+        I32(1, -2, 30, 4),
+        2.5,
+        -0.75,
+      ],
+      [F64(0, NaN, -0, 1), F32(1, 2, 3, 4), I32(0, 0, -7, 9), 0, 1e300],
+    ]
+    for (let module = 0; module < 6; module++)
       await same(
-        PARAMS,
-        body,
-        [
-          F64(1.5, -2, 3e10, 0.1),
-          F32(0.1, 7, -9.5, 1e-3),
-          I32(1, -2, 30, 4),
-          2.5,
-          -0.75,
-        ],
-        [F64(0, NaN, -0, 1), F32(1, 2, 3, 4), I32(0, 0, -7, 9), 0, 1e300]
+        ...Array.from(
+          { length: 50 },
+          (): Row => [PARAMS, kernelText(), ...calls]
+        )
       )
-    }
   }, 60_000)
 })
