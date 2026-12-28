@@ -411,7 +411,8 @@ outside it is a **compile error** naming the construct: a `wasm{}` block that ca
 stops the transpile (since 0.14). `fallback{}` is only for a runtime that cannot run WASM (see
 § Runtime). Supported:
 
-- **Numeric locals:** `let x = <expr>` (i32 or f64, inferred from the initializer).
+- **Numeric locals:** `let x = <expr>` (i32 or f64, inferred from the initializer). With no value, `let x`
+  is an f64 that is NaN each time it is reached, which is what `undefined` is to arithmetic.
 - **`for` loops** with numeric bounds — `for (let i = 0; i < n; i += k) { … }` —
   including nested loops (no `break` or `continue`; put the condition in the loop test).
 - **`if` / `else`**. There is no `&&` or `||`: nest the `if`s, or combine comparisons
@@ -420,9 +421,11 @@ stops the transpile (since 0.14). `fallback{}` is only for a runtime that cannot
 - **Typed-array element access** — `arr[i]` reads/writes, where `arr` is a typed-
   array **parameter** (annotated `Float32Array` / `Float64Array` / `Int32Array` /
   `Uint8Array`, marshaled to a pointer). A plain `[0.0]` example-typed param is a
-  JS array, **not** a wasm pointer — annotate it as `Float32Array`.
+  JS array, **not** a wasm pointer — annotate it as `Float32Array`. `=`, `+=`, `-=`, `*=` and `/=` store
+  what JavaScript stores; `%=` and the bitwise ones need whole numbers on both sides. The array itself is
+  not a number: `arr + 1` is refused, and another `wasm function` is given the kind of array it declares.
 - **Math intrinsics:** `sqrt`, `abs`, `floor`, `ceil`, `trunc`, `min`, `max` (each a
-  single WASM instruction). `Math.sin`, `cos`, `log`, `exp`, `pow` and the rest have no
+  single WASM instruction, and one for each number after the first in `min` and `max`). `Math.sin`, `cos`, `log`, `exp`, `pow` and the rest have no
   WASM instruction and would need a call out to JavaScript, so a block using one does not
   compile (see § Purity).
 - **SIMD:** the full `f32x4_*` set (see § SIMD intrinsics).
@@ -449,6 +452,10 @@ explicit `fallback {}` is ordinary TJS.
 **`/` is JavaScript's division** everywhere, even with two `i32` operands: `7 / 2` is `3.5`.
 For integer division write `Math.trunc(a / b)`. (Until 0.14, `i32 / i32` truncated and a lint
 warned about it.)
+
+**Two `f32`s are combined as `f32`.** `a[i] * b[i]` over two `Float32Array`s is rounded to single
+precision, where JavaScript keeps double until it is stored, so a longer sum can differ in its last
+digits. Put a `0.0 +` in front of one of them to work in double.
 
 **`%` and the bitwise operators (`|`, `&`, `^`, `<<`, `>>`, `>>>`) need `i32` operands.** WASM
 has no float remainder or bitwise instructions, so with `f64` operands the block does not

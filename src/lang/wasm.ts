@@ -783,6 +783,11 @@ function compileStatement(
             ...compileExpression(declarator.init as acorn.Expression, ctx)
           )
           code.push(Op.local_set, ...encodeULEB128(index))
+        } else {
+          // With no value it is undefined, which is NaN to arithmetic, each time it is reached: a
+          // WASM local starts at 0, and in a loop kept what the last turn left in it (#6033).
+          code.push(Op.f64_const, ...encodeF64(NaN))
+          code.push(Op.local_set, ...encodeULEB128(index))
         }
       }
       return code
@@ -818,6 +823,24 @@ function compileStatement(
       ctx.errors.push(`Unsupported statement type: ${node.type}`)
       return []
   }
+}
+
+/** The typed-array parameter `node` names, if it names one (and no variable hides it). */
+function arrayParamNamed(
+  node: acorn.Expression | undefined,
+  ctx: CompileContext
+): TypedParam | undefined {
+  if (node?.type !== 'Identifier') return undefined
+  const at = ctx.params.findIndex((p) => p.name === node.name)
+  if (at < 0 || getLocal(ctx, node.name)?.index !== at) return undefined
+  return ctx.params[at].isArray ? ctx.params[at] : undefined
+}
+
+/** The address an array is held at, for the few places that take one; anything else as a value. */
+function compilePointer(node: acorn.Expression, ctx: CompileContext): number[] {
+  if (!arrayParamNamed(node, ctx)) return compileExpression(node, ctx)
+  const { index } = getLocal(ctx, (node as acorn.Identifier).name)!
+  return [Op.local_get, ...encodeULEB128(index)]
 }
 
 /** Is `node` a typed-array parameter? Records the same error `arr[i]` gives when not. */
@@ -945,8 +968,33 @@ function inferExprType(
       return local?.type ?? 'f64'
     }
 
-    case 'BinaryExpression':
+    // What the code below leaves on the stack: a variable's own type, or the value's before it is
+    // converted to be stored in an array. It was taken for a sum of its two sides.
     case 'AssignmentExpression': {
+      const assign = node as acorn.AssignmentExpression
+      if (assign.left.type === 'MemberExpression')
+        return storedType(
+          assign.left as acorn.MemberExpression,
+          assign.right as acorn.Expression,
+          assign.operator,
+          ctx
+        )
+      return inferExprType(assign.left as acorn.Expression, ctx)
+    }
+
+    case 'UpdateExpression':
+      return inferExprType(
+        (node as acorn.UpdateExpression).argument as acorn.Expression,
+        ctx
+      )
+
+    case 'SequenceExpression':
+      return inferExprType(
+        (node as acorn.SequenceExpression).expressions.at(-1)!,
+        ctx
+      )
+
+    case 'BinaryExpression': {
       const binExpr = node as acorn.BinaryExpression
       // Comparison operators return i32
       if (
@@ -1064,6 +1112,11 @@ function compileExpression(
       const name = (node as acorn.Identifier).name
       const local = getLocal(ctx, name)
       if (local) {
+        // An array is held as its address, and a sum with one was a sum with that (#6033).
+        if (arrayParamNamed(node, ctx))
+          ctx.errors.push(
+            `'${name}' is an array, not a number: read an element, \`${name}[i]\``
+          )
         return [Op.local_get, ...encodeULEB128(local.index)]
       }
       ctx.errors.push(`Unknown identifier: ${name}`)
@@ -1117,6 +1170,102 @@ function compileExpression(
       ctx.errors.push(`Unsupported expression type: ${node.type}`)
       return [Op.f64_const, ...encodeF64(0)]
   }
+}
+
+/** The instruction of each operator, for each type that has one. The ONE table: `a + b`, `x += b`
+ * and `xs[i] += b` read it. There was a copy for each, and the one for arrays had no `/` and added
+ * for whatever it did not know (#6033). */
+const OPCODES: Record<string, Partial<Record<WasmValueType, number>>> = {
+  '+': { i32: Op.i32_add, f32: Op.f32_add, f64: Op.f64_add },
+  '-': { i32: Op.i32_sub, f32: Op.f32_sub, f64: Op.f64_sub },
+  '*': { i32: Op.i32_mul, f32: Op.f32_mul, f64: Op.f64_mul },
+  '/': { i32: Op.i32_div_s, f32: Op.f32_div, f64: Op.f64_div },
+  '%': { i32: Op.i32_rem_s },
+  '<': { i32: Op.i32_lt_s, f32: Op.f32_lt, f64: Op.f64_lt },
+  '>': { i32: Op.i32_gt_s, f32: Op.f32_gt, f64: Op.f64_gt },
+  '<=': { i32: Op.i32_le_s, f32: Op.f32_le, f64: Op.f64_le },
+  '>=': { i32: Op.i32_ge_s, f32: Op.f32_ge, f64: Op.f64_ge },
+  '==': { i32: Op.i32_eq, f32: Op.f32_eq, f64: Op.f64_eq },
+  '===': { i32: Op.i32_eq, f32: Op.f32_eq, f64: Op.f64_eq },
+  '!=': { i32: Op.i32_ne, f32: Op.f32_ne, f64: Op.f64_ne },
+  '!==': { i32: Op.i32_ne, f32: Op.f32_ne, f64: Op.f64_ne },
+  '|': { i32: Op.i32_or },
+  '&': { i32: Op.i32_and },
+  '^': { i32: Op.i32_xor },
+  '<<': { i32: Op.i32_shl },
+  '>>': { i32: Op.i32_shr_s },
+  '>>>': { i32: Op.i32_shr_u },
+}
+
+/**
+ * The instruction for `op` on THESE operand types, or none, with the reason recorded.
+ *
+ * Substituting another type's opcode emitted `i32.rem_s` / `i32.or` on f64 values: an invalid
+ * module that took every block in the file down with it. WASM has no float remainder or bitwise
+ * instructions, and JavaScript's ToInt32 is not one instruction either.
+ */
+function opcodeFor(
+  op: string,
+  type: WasmValueType,
+  ctx: CompileContext
+): number | undefined {
+  const ops = OPCODES[op]
+  if (!ops) {
+    ctx.errors.push(`Unsupported operator: ${op}`)
+    return undefined
+  }
+  const opcode = ops[type]
+  if (opcode === undefined)
+    ctx.errors.push(
+      `\`${op}\` needs integer (i32) operands in WASM, and these are ${type}`
+    )
+  return opcode
+}
+
+/**
+ * The type `target op= value` is worked out in, so that what is stored is what JavaScript stores: it
+ * works in f64 and converts once, at the end. Two i32s, or two f32s, give the same answer in their
+ * own type, but for i32 division, whose fraction may matter to the next step.
+ */
+function compoundType(
+  op: string,
+  target: WasmValueType,
+  value: WasmValueType
+): WasmValueType {
+  if (target === 'v128' || value === 'v128') return 'v128'
+  if (target === value && !(op === '/' && target === 'i32')) return target
+  return 'f64'
+}
+
+/** Leaves a value of type `from`, already on the stack, as a `to`. */
+function convertTo(
+  code: number[],
+  from: WasmValueType,
+  to: WasmValueType,
+  ctx: CompileContext
+): void {
+  const conversion = convertOp(from, to)
+  if (conversion === undefined)
+    ctx.errors.push(`a ${from} cannot be stored as a ${to}`)
+  else if (conversion !== null) code.push(conversion)
+}
+
+/** `current op value`, in `type`; `current` is code that leaves a `target` on the stack. */
+function compileCompound(
+  op: string,
+  current: number[],
+  target: WasmValueType,
+  value: acorn.Expression,
+  type: WasmValueType,
+  ctx: CompileContext
+): number[] {
+  const code = [...current]
+  convertTo(code, target, type, ctx)
+  code.push(...compileExpression(value, ctx))
+  convertTo(code, inferExprType(value, ctx), type, ctx)
+  const opcode = opcodeFor(op, type, ctx)
+  if (opcode !== undefined) code.push(opcode)
+  return code
 }
 
 /** Compile a binary expression */
@@ -1184,46 +1333,8 @@ function compileBinaryExpr(
     }
   }
 
-  const opMap: Record<string, Record<string, number>> = {
-    '+': { i32: Op.i32_add, f32: Op.f32_add, f64: Op.f64_add },
-    '-': { i32: Op.i32_sub, f32: Op.f32_sub, f64: Op.f64_sub },
-    '*': { i32: Op.i32_mul, f32: Op.f32_mul, f64: Op.f64_mul },
-    '/': { i32: Op.i32_div_s, f32: Op.f32_div, f64: Op.f64_div },
-    '%': { i32: Op.i32_rem_s },
-    '<': { i32: Op.i32_lt_s, f32: Op.f32_lt, f64: Op.f64_lt },
-    '>': { i32: Op.i32_gt_s, f32: Op.f32_gt, f64: Op.f64_gt },
-    '<=': { i32: Op.i32_le_s, f32: Op.f32_le, f64: Op.f64_le },
-    '>=': { i32: Op.i32_ge_s, f32: Op.f32_ge, f64: Op.f64_ge },
-    '==': { i32: Op.i32_eq, f32: Op.f32_eq, f64: Op.f64_eq },
-    '===': { i32: Op.i32_eq, f32: Op.f32_eq, f64: Op.f64_eq },
-    '!=': { i32: Op.i32_ne, f32: Op.f32_ne, f64: Op.f64_ne },
-    '!==': { i32: Op.i32_ne, f32: Op.f32_ne, f64: Op.f64_ne },
-    '|': { i32: Op.i32_or },
-    '&': { i32: Op.i32_and },
-    '^': { i32: Op.i32_xor },
-    '<<': { i32: Op.i32_shl },
-    '>>': { i32: Op.i32_shr_s },
-    '>>>': { i32: Op.i32_shr_u },
-  }
-
-  const ops = opMap[node.operator]
-  if (!ops) {
-    ctx.errors.push(`Unsupported operator: ${node.operator}`)
-    return [Op.f64_const, ...encodeF64(0)]
-  }
-
-  // The instruction for THESE operand types, or none. Substituting another type's opcode
-  // (`?? ops.f64 ?? ops.i32`) emitted `i32.rem_s` / `i32.or` on f64 values: an invalid module
-  // that took every block in the file down with it. WASM has no float remainder or bitwise
-  // instructions, and JavaScript's ToInt32 is not one instruction either, so such a block runs
-  // its fallback, where JavaScript's own semantics apply exactly.
-  const opcode = ops[opType]
-  if (opcode === undefined) {
-    ctx.errors.push(
-      `\`${node.operator}\` needs integer (i32) operands in WASM, and these are ${opType}`
-    )
-    return [Op.f64_const, ...encodeF64(0)]
-  }
+  const opcode = opcodeFor(node.operator, opType, ctx)
+  if (opcode === undefined) return [Op.f64_const, ...encodeF64(0)]
 
   return [...leftCode, ...rightCode, opcode]
 }
@@ -1289,80 +1400,18 @@ function compileAssignment(
     return []
   }
 
-  const code: number[] = []
-
+  const value = node.right as acorn.Expression
+  const valType = inferExprType(value, ctx)
+  let code: number[]
   if (node.operator === '=') {
-    code.push(...compileExpression(node.right as acorn.Expression, ctx))
-    // Type coercion if needed
-    const valType = inferExprType(node.right as acorn.Expression, ctx)
-    if (local.type === 'f64' && valType === 'i32') {
-      code.push(Op.f64_convert_i32_s)
-    } else if (local.type === 'f64' && valType === 'f32') {
-      code.push(Op.f64_promote_f32)
-    } else if (local.type === 'i32' && valType === 'f64') {
-      code.push(Op.i32_trunc_f64_s)
-    } else if (local.type === 'i32' && valType === 'f32') {
-      code.push(Op.i32_trunc_f32_s)
-    } else if (local.type === 'f32' && valType === 'i32') {
-      code.push(Op.f32_convert_i32_s)
-    } else if (local.type === 'f32' && valType === 'f64') {
-      code.push(Op.f32_demote_f64)
-    }
+    code = compileExpression(value, ctx)
+    convertTo(code, valType, local.type, ctx)
   } else {
-    // Compound assignment: +=, -=, etc.
-    const valType = inferExprType(node.right as acorn.Expression, ctx)
-
-    // Determine operation type - promote to wider type for the operation
-    let opType: WasmValueType = local.type
-    if (valType === 'f64' || local.type === 'f64') {
-      opType = 'f64'
-    } else if (valType === 'f32' || local.type === 'f32') {
-      opType = 'f32'
-    }
-
-    // Get left operand and convert to opType if needed
-    code.push(Op.local_get, ...encodeULEB128(local.index))
-    if (opType === 'f64' && local.type === 'i32') {
-      code.push(Op.f64_convert_i32_s)
-    } else if (opType === 'f64' && local.type === 'f32') {
-      code.push(Op.f64_promote_f32)
-    } else if (opType === 'f32' && local.type === 'i32') {
-      code.push(Op.f32_convert_i32_s)
-    }
-
-    // Get right operand and convert to opType if needed
-    code.push(...compileExpression(node.right as acorn.Expression, ctx))
-    if (opType === 'f64' && valType === 'i32') {
-      code.push(Op.f64_convert_i32_s)
-    } else if (opType === 'f64' && valType === 'f32') {
-      code.push(Op.f64_promote_f32)
-    } else if (opType === 'f32' && valType === 'i32') {
-      code.push(Op.f32_convert_i32_s)
-    }
-
-    // Perform operation in opType
-    const op = node.operator.slice(0, -1) // Remove '='
-    const opMap: Record<string, Record<string, number>> = {
-      '+': { i32: Op.i32_add, f32: Op.f32_add, f64: Op.f64_add },
-      '-': { i32: Op.i32_sub, f32: Op.f32_sub, f64: Op.f64_sub },
-      '*': { i32: Op.i32_mul, f32: Op.f32_mul, f64: Op.f64_mul },
-      '/': { i32: Op.i32_div_s, f32: Op.f32_div, f64: Op.f64_div },
-    }
-    const opcode = opMap[op]?.[opType]
-    if (!opcode) {
-      ctx.errors.push(`Unsupported compound assignment: ${node.operator}`)
-      return []
-    }
-    code.push(opcode)
-
-    // Convert result back to local type if needed
-    if (local.type === 'i32' && opType === 'f64') {
-      code.push(Op.i32_trunc_f64_s)
-    } else if (local.type === 'i32' && opType === 'f32') {
-      code.push(Op.i32_trunc_f32_s)
-    } else if (local.type === 'f32' && opType === 'f64') {
-      code.push(Op.f32_demote_f64)
-    }
+    const op = node.operator.slice(0, -1)
+    const type = compoundType(op, local.type, valType)
+    const get = [Op.local_get, ...encodeULEB128(local.index)]
+    code = compileCompound(op, get, local.type, value, type, ctx)
+    convertTo(code, type, local.type, ctx)
   }
 
   code.push(Op.local_tee, ...encodeULEB128(local.index)) // tee returns the value
@@ -1389,6 +1438,13 @@ function compileUpdate(
 
   const code: number[] = []
   const isI32 = local.type === 'i32'
+  const isF32 = local.type === 'f32'
+  if (local.type === 'v128') {
+    ctx.errors.push(
+      `${node.operator} needs a number, and '${name}' is a vector`
+    )
+    return []
+  }
 
   if (node.prefix) {
     // ++x or --x: modify then return new value
@@ -1397,8 +1453,9 @@ function compileUpdate(
       code.push(Op.i32_const, 1)
       code.push(node.operator === '++' ? Op.i32_add : Op.i32_sub)
     } else {
-      code.push(Op.f64_const, ...encodeF64(1))
-      code.push(node.operator === '++' ? Op.f64_add : Op.f64_sub)
+      if (isF32) code.push(Op.f32_const, ...encodeF32(1))
+      else code.push(Op.f64_const, ...encodeF64(1))
+      code.push(OPCODES[node.operator[0]][local.type]!)
     }
     code.push(Op.local_tee, ...encodeULEB128(local.index))
   } else {
@@ -1410,8 +1467,9 @@ function compileUpdate(
       code.push(Op.i32_const, 1)
       code.push(node.operator === '++' ? Op.i32_add : Op.i32_sub)
     } else {
-      code.push(Op.f64_const, ...encodeF64(1))
-      code.push(node.operator === '++' ? Op.f64_add : Op.f64_sub)
+      if (isF32) code.push(Op.f32_const, ...encodeF32(1))
+      else code.push(Op.f64_const, ...encodeF64(1))
+      code.push(OPCODES[node.operator[0]][local.type]!)
     }
     code.push(Op.local_set, ...encodeULEB128(local.index))
   }
@@ -1525,119 +1583,57 @@ function compileArrayStore(
     return []
   }
 
-  const indexCode = compileExpression(target.property as acorn.Expression, ctx)
-  const indexType = inferExprType(target.property as acorn.Expression, ctx)
-
-  // Helper to generate address computation code
-  const computeAddress = (): number[] => {
-    const addr: number[] = []
-    addr.push(Op.local_get, ...encodeULEB128(local.index))
-    addr.push(...indexCode)
-    if (indexType === 'f64') {
-      addr.push(Op.i32_trunc_f64_s)
-    }
-    if (arrayInfo.bytesPerElement > 1) {
-      addr.push(Op.i32_const, ...encodeSLEB128(arrayInfo.bytesPerElement))
-      addr.push(Op.i32_mul)
-    }
-    addr.push(Op.i32_add)
-    return addr
-  }
-
-  // Compile value
-  if (operator === '=') {
-    code.push(...compileExpression(value, ctx))
-  } else {
-    // Compound assignment - load current value, compute, store
-    // Use a temp local to store address for reuse
-    const addrLocal = declareLocal(ctx, `__addr_${ctx.nextLocalIndex}`, 'i32')
-
-    // Compute address and save it
-    code.push(...computeAddress())
-    code.push(Op.local_tee, ...encodeULEB128(addrLocal))
-    code.push(arrayInfo.loadOp, 0, 0)
-
-    // Compile right side and convert to match array element type
-    code.push(...compileExpression(value, ctx))
-    const rhsType = inferExprType(value, ctx)
-    const rhsConv = convertOp(rhsType, arrayInfo.elementType)
-    if (rhsConv) code.push(rhsConv)
-
-    const op = operator.slice(0, -1)
-    const opMap: Record<string, number> = {
-      '+':
-        arrayInfo.elementType === 'i32'
-          ? Op.i32_add
-          : arrayInfo.elementType === 'f32'
-          ? Op.f32_add
-          : Op.f64_add,
-      '-':
-        arrayInfo.elementType === 'i32'
-          ? Op.i32_sub
-          : arrayInfo.elementType === 'f32'
-          ? Op.f32_sub
-          : Op.f64_sub,
-      '*':
-        arrayInfo.elementType === 'i32'
-          ? Op.i32_mul
-          : arrayInfo.elementType === 'f32'
-          ? Op.f32_mul
-          : Op.f64_mul,
-    }
-    code.push(opMap[op] ?? Op.f64_add)
-
-    // Store: need address then value
-    // Swap: store value in temp, get address, get value back
-    const valLocal = declareLocal(
-      ctx,
-      `__val_${ctx.nextLocalIndex}`,
-      arrayInfo.elementType
-    )
-    code.push(Op.local_set, ...encodeULEB128(valLocal))
-    code.push(Op.local_get, ...encodeULEB128(addrLocal))
-    code.push(Op.local_get, ...encodeULEB128(valLocal))
-    code.push(arrayInfo.storeOp, 0, 0)
-
-    // Return the stored value
-    code.push(Op.local_get, ...encodeULEB128(valLocal))
-    return code
-  }
-
-  // Convert value type if needed
-  // Every scalar pair, as the compound path does: an i32 into a Float32Array had no
-  // conversion here and emitted invalid WebAssembly (#4117).
-  const valType = inferExprType(value, ctx)
-  const valConv = convertOp(valType, arrayInfo.elementType)
-  if (valConv) code.push(valConv)
-
-  // Store needs address then value - we have value on top
-  // Swap using temp local
-  const tempLocal = declareLocal(
-    ctx,
-    `__tmp_${ctx.nextLocalIndex}`,
-    arrayInfo.elementType
-  )
-  code.push(Op.local_set, ...encodeULEB128(tempLocal))
-
-  // Recompute address (simpler than complex stack manipulation)
+  // As JavaScript does it: the place, then the value, then the store. The value used to come first, so
+  // `xs[i] = (i = 1)` wrote element 1. The place is worked out once, whatever the operator.
+  const element = arrayInfo.elementType
   code.push(Op.local_get, ...encodeULEB128(local.index))
-  code.push(...indexCode)
-  if (indexType === 'f64') {
-    code.push(Op.i32_trunc_f64_s)
-  }
+  code.push(...compileExpression(target.property as acorn.Expression, ctx))
+  convertTo(
+    code,
+    inferExprType(target.property as acorn.Expression, ctx),
+    'i32',
+    ctx
+  )
   if (arrayInfo.bytesPerElement > 1) {
     code.push(Op.i32_const, ...encodeSLEB128(arrayInfo.bytesPerElement))
     code.push(Op.i32_mul)
   }
   code.push(Op.i32_add)
 
-  code.push(Op.local_get, ...encodeULEB128(tempLocal))
+  // The value, in the type it is worked out in: that is what the expression is worth, as in
+  // JavaScript (`y = (f32s[i] = 1.1)` leaves y 1.1). What is stored is converted.
+  const type = storedType(target, value, operator, ctx)
+  if (operator === '=') code.push(...compileExpression(value, ctx))
+  else {
+    const place = declareLocal(ctx, `__addr_${ctx.nextLocalIndex}`, 'i32')
+    code.push(Op.local_tee, ...encodeULEB128(place))
+    const load = [Op.local_get, ...encodeULEB128(place), arrayInfo.loadOp, 0, 0]
+    const op = operator.slice(0, -1)
+    code.push(...compileCompound(op, load, element, value, type, ctx))
+  }
+  const kept = declareLocal(ctx, `__val_${ctx.nextLocalIndex}`, type)
+  code.push(Op.local_tee, ...encodeULEB128(kept))
+  convertTo(code, type, element, ctx)
   code.push(arrayInfo.storeOp, 0, 0)
-
-  // Return stored value
-  code.push(Op.local_get, ...encodeULEB128(tempLocal))
-
+  code.push(Op.local_get, ...encodeULEB128(kept))
   return code
+}
+
+/** The type `target op value` is worth, for an array element: see compileArrayStore. */
+function storedType(
+  target: acorn.MemberExpression,
+  value: acorn.Expression,
+  operator: string,
+  ctx: CompileContext
+): WasmValueType {
+  const valType = inferExprType(value, ctx)
+  return operator === '='
+    ? valType
+    : compoundType(
+        operator.slice(0, -1),
+        inferExprType(target as acorn.Expression, ctx),
+        valType
+      )
 }
 
 /** Compile a function call */
@@ -1733,6 +1729,20 @@ function compileWasmFunctionCall(
     const arg = args[i]
     const paramType = fn.params[i].type
     const argType = inferExprType(arg, ctx)
+    const wanted = fn.params[i].arrayType
+    if (wanted) {
+      const given = arrayParamNamed(arg, ctx)?.arrayType
+      if (given !== wanted) {
+        ctx.errors.push(
+          `wasm function ${name} takes a ${wanted} for '${
+            fn.params[i].name
+          }', and is given ${given ? `a ${given}` : 'a number'}`
+        )
+        return [Op.f64_const, ...encodeF64(0)]
+      }
+      code.push(...compilePointer(arg, ctx))
+      continue
+    }
     code.push(...compileExpression(arg, ctx))
     // Insert conversion when arg type doesn't match param type.
     // Source target: argType → paramType.
@@ -1809,7 +1819,7 @@ function compileSIMDCall(
       // compiled and then trapped on the first call (the wrapper cannot pass it as a pointer).
       if (name === 'f32x4_load' && !isTypedArrayParam(args[0], ctx)) return []
       // f32x4_load(arrayPtr, byteOffset) → v128
-      code.push(...compileExpression(args[0], ctx))
+      code.push(...compilePointer(args[0], ctx))
       const ptrType = inferExprType(args[0], ctx)
       if (ptrType === 'f64') code.push(Op.i32_trunc_f64_s)
       code.push(...compileExpression(args[1], ctx))
@@ -1828,7 +1838,7 @@ function compileSIMDCall(
       // compiled and then trapped on the first call (the wrapper cannot pass it as a pointer).
       if (name === 'f32x4_store' && !isTypedArrayParam(args[0], ctx)) return []
       // f32x4_store(arrayPtr, byteOffset, v128value) → void (push dummy for drop)
-      code.push(...compileExpression(args[0], ctx))
+      code.push(...compilePointer(args[0], ctx))
       const ptrType = inferExprType(args[0], ctx)
       if (ptrType === 'f64') code.push(Op.i32_trunc_f64_s)
       code.push(...compileExpression(args[1], ctx))
@@ -1956,19 +1966,12 @@ function compileMathCall(
   args: acorn.Expression[],
   ctx: CompileContext
 ): number[] {
-  const code: number[] = []
-
-  // Compile arguments
-  for (const arg of args) {
-    code.push(...compileExpression(arg, ctx))
-    // Ensure f64 for math functions
-    const type = inferExprType(arg, ctx)
-    if (type === 'i32') {
-      code.push(Op.f64_convert_i32_s)
-    } else if (type === 'f32') {
-      code.push(Op.f64_promote_f32)
-    }
-  }
+  // Each argument, as an f64
+  const values = args.map((arg) => {
+    const code = compileExpression(arg, ctx)
+    convertTo(code, inferExprType(arg, ctx), 'f64', ctx)
+    return code
+  })
 
   // Map to WASM ops or imports
   const builtins: Record<string, number> = {
@@ -1983,8 +1986,21 @@ function compileMathCall(
 
   const opcode = builtins[method]
   if (opcode !== undefined) {
-    code.push(opcode)
-    return code
+    // `min` and `max` take any number, two at a time: with three, the instruction took the last two
+    // and the first was lost (#6033). With one it is that one; with none, as JavaScript has it.
+    if (method === 'min' || method === 'max') {
+      if (!values.length)
+        return [
+          Op.f64_const,
+          ...encodeF64(method === 'min' ? Infinity : -Infinity),
+        ]
+      return values.reduce((sofar, next) => [...sofar, ...next, opcode])
+    }
+    if (values.length === 1) return [...values[0], opcode]
+    ctx.errors.push(
+      `Math.${method} takes one number, and is given ${values.length}`
+    )
+    return [Op.f64_const, ...encodeF64(0)]
   }
 
   // Functions that need imports (sin, cos, etc.)

@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **A `wasm` kernel gives JavaScript's answer where it gave a wrong one** (board #6033, found in tosijs-wasm):
+  - `xs[i] /= 2` added, and in a `Float32Array` didn't compile. So did every other `op=` it didn't know.
+  - `xs[i] *= 0.5` in an array of whole numbers gave 0, and `f32s[i] *= 1.1` rounded 1.1 first.
+  - `xs[i] = value` worked out `value` before `i`, so `xs[i] = (i = 1)` wrote element 1.
+  - `Math.min(a, b, c)` and `Math.max` ignored `a`.
+  - `let x` with no value kept what the last turn of the loop left in it. It is NaN each time now.
+- **A kernel that used an array as a number, its address, is refused**, naming the array. So is one that hands
+  another `wasm function` a different kind of array, and `Math.sqrt(a, b)`, which gave the root of `b`.
+
 ## [0.14.12] — 2026-12-28
 
 ### Upgrading from 0.14.11
