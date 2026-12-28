@@ -519,7 +519,8 @@ describe('a strip is paid for by the steps it takes', () => {
       // twenty milliseconds for the arguments, which are admitted once
       const us = (performance.now() - t - 20) * 1000
       best = Math.min(best, us / 1_000)
-    } while (++readings < 3 && !withinPace(best, US_PER_FUEL))
+      // the quickest is the price; on a busy machine it can take a few tries to see it
+    } while (++readings < 8 && !withinPace(best, US_PER_FUEL))
     // once, however many readings it took: the dogfood gate compares the number of checks
     expect([...ends]).toEqual(['Out of Fuel'])
     return best

@@ -27,6 +27,15 @@ history stays in git.
 | [madroidmaq/mlx-omni-server#129](https://github.com/madroidmaq/mlx-omni-server/issues/129) · Virta #2394 | `MLX_VLM_ONLY_MODELS = {"gemma4"}` gates vision to **one architecture**; every other VLM falls through to `mlx_lm` and fails with `Model type <arch> not supported` — naming the model, not the routing decision that caused it.                                                                                                                         | None. Recorded in `docs/mlx-setup.md` as gate 2 of 3, with the full 4-combination matrix so nobody re-runs the investigation.                                                                                                                                               | Routing derives from `mlx_vlm`'s own registry, or the error names the gate. Until then, VLM choice on this backend is not free.                                                                            |
 | [cubist38/mlx-openai-server#320](https://github.com/cubist38/mlx-openai-server/issues/320) · Virta #2395 | `--model-type multimodal` starts, lists the model, then fails at generation with `BatchGenerator.__init__() got an unexpected keyword argument 'kv_bits'` — dependency skew, surfacing only after everything says the setup is correct.                                                                                                                  | None. This server otherwise got **furthest**: it accepts the standard OpenAI image block and its `/v1/models` actually lists the model, so it is the one to re-test first when this lands.                                                                                  | `kv_bits` skew resolved upstream. Then re-evaluate it as the vision backend ahead of mlx-omni-server.                                                                                                      |
 
+## tosijs-schema — slow on Node for an object with many number keys
+
+**Virta:** #6052 (ours) · tosijs-schema #6051 (filed 2026-12-28, on 1.16.2).
+
+V8 finds chosen numbers slowly in a native Set, and uses one to list an object's keys, so `validate` with
+`s.record(…)` and `filter` beside a union take time that grows with the square of such keys. The VM's own
+checks were fixed in 0.14.12 (`src/vm/own-keys.ts`). A host's schema for its own atom still goes to the
+library, with no workaround. Remove this entry when a release has the fix and our range allows it.
+
 ## tosijs-coding-practices — shared tools ignore unknown flags
 
 **Virta:** #4700 (ours) · tosijs-coding-practices #4699 (filed 2026-12-04, from the 0.14.2

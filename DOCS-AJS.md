@@ -401,6 +401,7 @@ and fail when they run.
 | `throw`                                            | `Error('message')`; see [Errors](#errors)                |
 | a computed object key, `{ [k]: v }`                | `Object.fromEntries([[k, v]])` (a literal key, `['a b']`, works) |
 | Writing a member or index (`o.a = 1`, `xs[0] = v`) | build a new value, `o = { ...o, a: 1 }`, or `xs.push(v)` |
+| `delete o.a`                                       | `o = omit({ obj: o, keys: ['a'] })`                      |
 | Destructuring declarations (`let { a } = o`)       | `const a = o.a`; destructured **parameters** are fine    |
 | Destructuring a loop variable (`for (const [k, v] of …)`) | `for (const e of …)`, then `e[0]`, `e[1]`         |
 | `class`, `new`, `this`                             | plain objects; `Date()` and `Set()` without `new`        |
@@ -409,6 +410,7 @@ and fail when they run.
 | `eval`, `Function`                                 | nothing: no string runs as code                          |
 | `import` / `export`                                | an agent is self-contained; the host chooses the atoms   |
 | `__proto__`, `constructor`, `prototype` (_run time_ for reads) | other property names                         |
+| `void`                                             | `undefined` for the value, the call on its own line for its effect |
 | `++` / `--` used as a value                        | `x++` as its own statement, or `x = x + 1`               |
 
 The transpiler's message names the fix too, usually with the rewrite: `r.b = 1` is refused
@@ -894,6 +896,8 @@ function safeDivide({ a = 10, b = 0 }) {
 
 Returns `{ error: 'Division by zero' }`.
 
+- **A check can be one line.** `ok || Error('not allowed')` and `ok && storeSet({ key, value })` do what
+  JavaScript does. An agent compiled before 0.14.13 skips such a line: compile it again.
 - **`err` is a string**, the error's message. `err.message` is `undefined`.
 - **The message is a string.** It can be computed: `Error('bad: ' + x)`, `Error(msg)` or a
   template. A number or boolean becomes its text; an object or array in a variable is refused

@@ -9,8 +9,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.14.13] — 2026-12-29
+
+### Upgrading from 0.14.12
+
+- **Compile your agents again.** A one-line check such as `ok || Error('not allowed')` was left out of the
+  compiled agent, which then carried on past it. An agent you compile again stops there. One you have
+  stored compiled is unchanged until you do.
+- **An agent that uses `delete` or `void` for an effect is refused now**, with what to write instead. It
+  compiled, and the line did nothing.
+- **If you write `wasm` kernels**, rebuild: some gave wrong answers, listed below.
+
 ### Fixed
 
+- **AJS: a line that is an expression runs** (board #3837). `ok || Error('no')`, `ok && storeSet(…)`,
+  `ok ? xs.push(1) : 0` and `ok || i++` compiled to nothing, with only a warning. They do what
+  JavaScript does now. A line that can do nothing, such as `o.a`, is still left out, with the warning.
+- **AJS: `delete o.a` is refused**, with the line to write: `o = omit({ obj: o, keys: ['a'] })`. As a line it
+  did nothing, and inside an expression it failed when the agent ran. `void` is refused too.
 - **A `wasm` kernel gives JavaScript's answer where it gave a wrong one** (board #6033, found in tosijs-wasm):
   - `xs[i] /= 2` added, and in a `Float32Array` didn't compile. So did every other `op=` it didn't know.
   - `xs[i] *= 0.5` in an array of whole numbers gave 0, and `f32s[i] *= 1.1` rounded 1.1 first.
