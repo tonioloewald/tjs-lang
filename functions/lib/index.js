@@ -13208,7 +13208,11 @@ function eqValue(a, b) {
 }
 var RECORD_TEXT_MAX = 500;
 function capText(x) {
-  return typeof x === "string" && x.length > RECORD_TEXT_MAX ? `${x.slice(0, RECORD_TEXT_MAX)}… (${x.length} characters)` : x;
+  if (typeof x !== "string")
+    return x;
+  if (x.length <= RECORD_TEXT_MAX)
+    return unshareString(x);
+  return `${unshareString(x.slice(0, RECORD_TEXT_MAX))}… (${x.length} characters)`;
 }
 function recordVmEvent(entry) {
   const g = globalThis;
@@ -19671,7 +19675,7 @@ import { onRequest } from "firebase-functions/v2/https";
 import { onCall as onCall2, HttpsError as HttpsError2 } from "firebase-functions/v2/https";
 
 // src/version.js
-var TJS_LANG_VERSION = "0.14.10";
+var TJS_LANG_VERSION = "0.14.11";
 
 // src/index.js
 import { initializeApp } from "firebase-admin/app";
