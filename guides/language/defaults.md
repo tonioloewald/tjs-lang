@@ -420,10 +420,10 @@ with a default would hide a caller's bug.
 
 ### Prototype keys are refused
 
-A merge is exactly where prototype pollution happens, so `__proto__`, `constructor` and
-`prototype` are refused as keys of the incoming object and of every nested object the merge
-walks into. `JSON.parse` creates `__proto__` as an ordinary own key, which is what an
-attacker sends:
+A merge is exactly where prototype pollution happens, so two things are refused in the incoming
+object and in every nested object the merge walks into: a `__proto__` key, and a `constructor`
+key whose value holds a `prototype`. `JSON.parse` creates `__proto__` as an ordinary own key,
+which is what an attacker sends:
 
 ```tjs:inline
 function place(args = { x: 0, y: 0 }) {
@@ -436,16 +436,21 @@ console.log(isMonadicError(result))  // true
 console.log(result.message)
 // Expected safe key for '…place.args.__proto__', got string
 console.log({}.polluted)             // undefined: nothing was polluted
-console.log(isMonadicError(place({ x: 1, constructor: 2 })))  // true
+const other = JSON.parse('{"constructor":{"prototype":{"polluted":true}}}')
+console.log(isMonadicError(place(other)))                     // true
+console.log(isMonadicError(place({ x: 1, constructor: 2 })))  // false: that is only data
 ```
 
 The message reads "got string" because what failed the check is the key itself, a string,
 not the value under it.
 
+On an object with no prototype (`Object.create(null)`) nothing is refused, because there every key is
+data, and the merge leaves such an object without a prototype.
+
 The merge walks only into members the default declares as objects. The value of a
 `null`-default member, and anything under an extra key, is passed through unread, so a
-`constructor` key there is not refused (and an option of that name is only possible there).
-Treat such values as untrusted, the same as in plain JavaScript.
+`__proto__` key there is not refused. Treat such values as untrusted, the same as in plain
+JavaScript.
 
 ### Arrays are replaced, not merged
 

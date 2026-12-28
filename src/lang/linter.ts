@@ -19,7 +19,6 @@ import type {
 } from 'acorn'
 import { parse } from './parser'
 import * as walk from 'acorn-walk'
-import { FORBIDDEN_KEYS_SET } from '../forbidden-keys'
 import { alignSources } from './source-align'
 import { letExampleAt, isWasmIntrinsic } from './parser-transforms'
 import { inferTypeFromValue, typeToString, typeForName } from './inference'
@@ -769,7 +768,7 @@ function checkExcessKeys(
     if (p.type !== 'Property' || p.computed) continue
     const key = propKeyName(p.key)
     if (key == null) continue
-    if (FORBIDDEN_KEYS_SET.has(key)) continue // rejected at runtime; a different concern
+    if (key === '__proto__') continue // sets the literal's prototype: not a key at all
     if (!shape.keys.has(key)) {
       report(
         p.key,

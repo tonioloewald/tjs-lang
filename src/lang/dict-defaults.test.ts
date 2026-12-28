@@ -6,7 +6,8 @@
  * `(args = {x: 0, y: 0})` in NATIVE tjs now has WebIDL-dictionary semantics:
  * each member individually defaulted, partial payloads merged per-member
  * (recursively), members type-checked, excess keys stripped with a
- * flight-recorder notice (once per site), prototype-pollution keys rejected.
+ * flight-recorder notice (once per site), prototype-pollution keys rejected
+ * (which keys, exactly: dict-keys.test.ts).
  * The end-to-end twin of the Spike A table suite
  * (experiments/dictionary-defaults/merge.demo.test.ts).
  *

@@ -59,7 +59,8 @@ A parameter declared `name = { … }` with an object literal:
    member that takes any number. The default is read the way any
    [parameter example](/TJS-SYNTAX/#parameters) is.
 3. **Keeps keys the default does not mention.**
-4. **Rejects `__proto__`, `constructor` and `prototype`** as keys.
+4. **Rejects a key that could reach a prototype**: `__proto__`, or a `constructor` holding a
+   `prototype`.
 5. **The merge never writes into the caller's object.** A complete argument is passed to
    the function as is; a partial one produces a new object. Your function body can still
    change a complete argument, as in JavaScript (see
@@ -197,7 +198,7 @@ outright and keeps JavaScript's atomic default. `tjs check` runs the rule (a war
 > | Excess keys in the payload | **stripped** | **passed through** |
 > | Missing members | filled from the default | filled from the default |
 > | Wrong member type | rejected | rejected |
-> | `__proto__` / `constructor` / `prototype` | n/a | rejected |
+> | `__proto__`, or a `constructor` holding a `prototype` | n/a | rejected |
 >
 > **Why WebIDL strips, and TJS does not.** A WebIDL dictionary is a wire format: its job is
 > to turn an untrusted bag into exactly the declared shape before it crosses into browser
@@ -219,9 +220,10 @@ outright and keeps JavaScript's atomic default. `tjs check` runs the rule (a war
 
 ## Prototype keys are rejected
 
-`__proto__`, `constructor` and `prototype` are refused as keys at every level, because a
-merge is exactly where prototype pollution happens. The payload below is what an attacker
-gets from `JSON.parse`, which creates `__proto__` as an ordinary own key:
+A merge is exactly where prototype pollution happens, so two things are refused at every level: a
+`__proto__` key, and a `constructor` key whose value holds a `prototype`. Those are the two ways a later
+merge of the same data could change every object in the program. The payload below is what an
+attacker gets from `JSON.parse`, which creates `__proto__` as an ordinary own key:
 
 ```tjs:inline
 function place(args = { x: 0, y: 0 }) {
@@ -232,6 +234,22 @@ const hostile = JSON.parse('{"x":1,"__proto__":{"polluted":true}}')
 console.log(isMonadicError(place(hostile)))   // true
 console.log({}.polluted)                      // undefined
 ```
+
+Every other key is data, `constructor` and `prototype` included, so a dictionary may be keyed by text
+from outside the program:
+
+```tjs:inline
+function lookup(places = {}, id = '') {
+  return Object.hasOwn(places, id) ? places[id] : null
+}
+
+console.log(lookup({ constructor: 5 }, 'constructor'))   // 5
+console.log(lookup({}, 'constructor'))                   // null
+```
+
+On an object with no prototype (`Object.create(null)`), every key is data, `__proto__` too, and the
+merge leaves it without one. That is the safest dictionary for outside keys: `places[id]` can't find an
+inherited `toString`. (Up to 0.14.11 `constructor` and `prototype` were refused as keys.)
 
 ## Defaults must be literals
 

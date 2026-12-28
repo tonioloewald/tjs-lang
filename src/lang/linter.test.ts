@@ -310,6 +310,14 @@ place({ x: 1, __proto__: {} })`
       expect(excess(result).length).toBe(0)
     })
 
+    it('flags `constructor` like any other key: it is passed through as data (#5291)', () => {
+      const result = lint(
+        `function place(args = {x: 0, y: 0}) { return args }
+place({ x: 1, constructor: 2 })`
+      )
+      expect(excess(result).length).toBe(1)
+    })
+
     it('is mode-gated: dialect js has no member contract, so no excess', () => {
       const result = lint(
         `function place(args = {x: 0, y: 0}) { return args }

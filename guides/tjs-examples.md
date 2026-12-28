@@ -266,7 +266,7 @@ const { todoApp } = tosi({
     items: ['bathe the cat', 'buy milk'],
     newItem: '',
     addItem() {
-      if (todoApp.newItem !== '') {
+      if (todoApp.newItem.value !== '') {
         todoApp.items.push(String(todoApp.newItem))
         todoApp.newItem = ''
       }

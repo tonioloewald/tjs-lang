@@ -1357,6 +1357,11 @@ export function Is(a: unknown, b: unknown): boolean {
   return goIs(a, b, 0, null)
 }
 
+/** `hasOwnProperty`, taken when this module loads, so overwriting the built-in later cannot break an
+ * equality check (#5291). The inline runtime does the same (`__own`, emitters/js.ts). */
+const hasOwn: (o: any, k: PropertyKey) => boolean =
+  Object.hasOwn ?? Function.prototype.call.bind(Object.prototype.hasOwnProperty)
+
 /**
  * #21: past MEMO_DEPTH, memoize visited (a, b) pairs and treat a revisit as
  * equal. Without this, shared-reference graphs (DAGs — O(depth) nodes,
@@ -1521,9 +1526,7 @@ function goIs(
   // Same COUNT is not same keys: { a: undefined } and { b: undefined } compared equal, because
   // indexing the other object by a missing key also gives undefined (#4110).
   return keysA.every(
-    (k) =>
-      Object.prototype.hasOwnProperty.call(b, k) &&
-      goIs((a as any)[k], (b as any)[k], depth + 1, memo)
+    (k) => hasOwn(b, k) && goIs((a as any)[k], (b as any)[k], depth + 1, memo)
   )
 }
 

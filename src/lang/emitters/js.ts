@@ -117,6 +117,18 @@ const INLINE_REFUSE = `function __rcvd(x,v){Object.defineProperty(x,'received',{
 const INLINE_TYPE_ERROR = `function __arrKinds(v){if(!v.length)return'empty array';const k=[],n=Math.min(v.length,64);for(let i=0;i<n;i++){const x=v[i],t=x===null?'null':Array.isArray(x)?'array':typeof x;if(!k.includes(t))k.push(t);if(k.length===4)return'array of '+k.join(' | ')+(i+1<v.length?' …':'')}return'array of '+k.join(' | ')+(v.length>64?' …':'')}
 function __carried(v){if(!v||typeof v!=='object')return;const s=new Set(),q=[v];let b=4096;for(let i=0;i<q.length&&b>0;i++){const o=q[i],pr=Object.getPrototypeOf(o);if(!Array.isArray(o)&&pr!==Object.prototype&&pr!==null)continue;const a=Array.isArray(o),ks=a?null:Object.keys(o),n=a?Math.min(o.length,b+1):ks.length;for(let j=0;j<n;j++){if(--b<0)return;const d=Object.getOwnPropertyDescriptor(o,a?j:ks[j]);if(!d||!('value' in d))continue;const x=d.value;if(isMonadicError(x))return x;if(x&&typeof x==='object'&&!s.has(x)){s.add(x);q.push(x)}}}}function typeError(p,e,v,r,o){if(o!==undefined&&isMonadicError(o))return o;if(isMonadicError(v))return v;const cr=__carried(o!==undefined?o:v);if(cr)return cr;const a=v===null?'null':Array.isArray(v)?__arrKinds(v):typeof v;const m=r?'Expected '+e+" for '"+p+"': "+r:'Expected '+e+" for '"+p+"', got "+a;return __refuse(new MonadicError(m,p,e,a,undefined,r),o!==undefined?o:v)}`
 
+/** `hasOwnProperty`, taken when the module loads: a library that overwrites the built-in later
+ * (one wrote onto `Object.prototype.hasOwnProperty.call`) broke every check in the page (#5291).
+ * `Object.hasOwn` where there is one (since 2022): the bound call is four times slower on Bun. */
+const INLINE_OWN = `const __own=Object.hasOwn||Function.prototype.call.bind(Object.prototype.hasOwnProperty)`
+
+/** The dictionary-default merge's two rules about an argument's keys and its prototype (#5291).
+ * `__badKey` gives [key, why] for a key a later merge could change other objects through: an own
+ * `__proto__`, or a `constructor` that holds a `prototype` (the VM's rule at its boundary). Any other
+ * key is data, and on an object with no prototype every key is. `__likeDict` gives a rebuilt
+ * argument no prototype when the one it was built from had none. */
+const INLINE_DICT = `const __protoOf=Object.getPrototypeOf,__setProto=Object.setPrototypeOf;function __badKey(o){let c;if(__own(o,'__proto__')){if(__protoOf(o)!==null)return['__proto__',"'__proto__' is refused as a key: it would change the object's prototype"]}else if(__own(o,'constructor')&&(c=o.constructor)!==null&&typeof c==='object'&&__own(c,'prototype')&&__protoOf(o)!==null)return['constructor',"'constructor' is refused when it holds a 'prototype': merging it into another object could change every object"]}function __likeDict(o,r){return __protoOf(o)===null?__setProto(r,null):r}`
+
 const INLINE_IS_MONADIC_ERROR = `function isMonadicError(v){return v instanceof Error&&v.name==='MonadicError'&&'path' in v}`
 import {
   parse,
@@ -152,7 +164,6 @@ import {
   parseParameter,
   checkType as valueMatchesDescriptor,
 } from '../inference'
-import { FORBIDDEN_KEYS } from '../../forbidden-keys'
 import {
   maskLiterals,
   maskLiteralsKeepComments,
@@ -3327,6 +3338,8 @@ export function transpileToJS(
     needsToBool ||
     needsSwKey
   const needsCheckFnShape = FULL_PRELUDE || code.includes('__tjs.checkFnShape(')
+  /** The dictionary-default merge's checks on an argument's keys (INLINE_DICT). */
+  const needsDict = FULL_PRELUDE || code.includes(`${RT_NS}.__badKey(`)
   /** Parameter checks read through `__tv`, so a tosijs proxy is checked as its value. */
   // ... and every type predicate (`__pred`) checks through it too, so `Point.check(model)`
   // agrees with a `Point` parameter given the same model.
@@ -3376,6 +3389,7 @@ export function transpileToJS(
     needsSwKey ||
     needsOneOf ||
     needsTv ||
+    needsDict ||
     needsMonadicCore ||
     needsWasmBuffer
 
@@ -3445,6 +3459,8 @@ export function transpileToJS(
     // snowfox hit in production: works in our runtime, broken in theirs.
     // `emitted-module-scope.test.ts` now parses emitted output as a MODULE, where a
     // duplicate top-level declaration is an error rather than a shrug.
+    if (needsProjection || needsDict) inlineParts.push(INLINE_OWN)
+    if (needsDict) inlineParts.push(INLINE_DICT)
     if (needsProjection) {
       inlineParts.push(UNWRAP_BOXED_SOURCE)
       // `__ac` — the FILE-LOCAL comparison-projection layer.
@@ -3467,7 +3483,7 @@ export function transpileToJS(
       inlineParts.push(
         `const __ac=Object.create(null);function __proj(v){if(v===null||v===undefined||typeof v!=='object')return v;` +
           `let k;try{k=v.constructor&&v.constructor.name}catch{return v}` +
-          `let f=k&&Object.prototype.hasOwnProperty.call(__ac,k)?__ac[k]:null;` +
+          `let f=k&&__own(__ac,k)?__ac[k]:null;` +
           `if(typeof f!=='function'){try{f=v.asCompared}catch{return v}}` +
           `if(typeof f!=='function')return v;let p;try{p=f.call(v)}catch{return v}` +
           `const t=typeof p;return p===null||p===undefined||t==='number'||t==='string'||t==='boolean'?p:v}`
@@ -3525,7 +3541,7 @@ export function transpileToJS(
       // allocation-free. Mirrors runtime.ts goIs — the two must stay in
       // algorithmic sync (dag-safety.test.ts guards both).
       inlineParts.push(
-        `const tjsEquals=Symbol.for('tjs.equals');function Is(a,b){return __goIs(a,b,0,null)}function __goIs(a,b,d,m){if(a!=null&&typeof a==='object'&&typeof a[tjsEquals]==='function')return a[tjsEquals](b)===true;if(b!=null&&typeof b==='object'&&typeof b[tjsEquals]==='function')return b[tjsEquals](a)===true;if(a!=null&&typeof a==='object'&&typeof a.Equals==='function')return a.Equals(b)===true;if(b!=null&&typeof b==='object'&&typeof b.Equals==='function')return b.Equals(a)===true;a=__ub(__proj(a));b=__ub(__proj(b));if(a===b)return true;if(typeof a==='number'&&typeof b==='number'&&isNaN(a)&&isNaN(b))return true;if((a==null)&&(b==null))return true;if(a==null||b==null)return false;if(typeof a!==typeof b)return false;if(typeof a!=='object')return false;if(d>=8){if(m===null)m=new WeakMap();let s=m.get(a);if(s){if(s.has(b))return true}else{s=new WeakSet();m.set(a,s)}s.add(b)}if(a instanceof Set&&b instanceof Set){if(a.size!==b.size)return false;for(const v of a)if(!b.has(v))return false;return true}if(a instanceof Map&&b instanceof Map){if(a.size!==b.size)return false;for(const[k,v]of a)if(!b.has(k)||!__goIs(v,b.get(k),d+1,m))return false;return true}if(a instanceof Date&&b instanceof Date)return a.getTime()===b.getTime();if(a instanceof RegExp&&b instanceof RegExp)return a.toString()===b.toString();if(Array.isArray(a)&&Array.isArray(b)){if(a.length!==b.length)return false;return a.every((v,i)=>__goIs(v,b[i],d+1,m))}if(Array.isArray(a)!==Array.isArray(b))return false;const ka=Object.keys(a),kb=Object.keys(b);if(ka.length!==kb.length)return false;return ka.every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__goIs(a[k],b[k],d+1,m))}`
+        `const tjsEquals=Symbol.for('tjs.equals');function Is(a,b){return __goIs(a,b,0,null)}function __goIs(a,b,d,m){if(a!=null&&typeof a==='object'&&typeof a[tjsEquals]==='function')return a[tjsEquals](b)===true;if(b!=null&&typeof b==='object'&&typeof b[tjsEquals]==='function')return b[tjsEquals](a)===true;if(a!=null&&typeof a==='object'&&typeof a.Equals==='function')return a.Equals(b)===true;if(b!=null&&typeof b==='object'&&typeof b.Equals==='function')return b.Equals(a)===true;a=__ub(__proj(a));b=__ub(__proj(b));if(a===b)return true;if(typeof a==='number'&&typeof b==='number'&&isNaN(a)&&isNaN(b))return true;if((a==null)&&(b==null))return true;if(a==null||b==null)return false;if(typeof a!==typeof b)return false;if(typeof a!=='object')return false;if(d>=8){if(m===null)m=new WeakMap();let s=m.get(a);if(s){if(s.has(b))return true}else{s=new WeakSet();m.set(a,s)}s.add(b)}if(a instanceof Set&&b instanceof Set){if(a.size!==b.size)return false;for(const v of a)if(!b.has(v))return false;return true}if(a instanceof Map&&b instanceof Map){if(a.size!==b.size)return false;for(const[k,v]of a)if(!b.has(k)||!__goIs(v,b.get(k),d+1,m))return false;return true}if(a instanceof Date&&b instanceof Date)return a.getTime()===b.getTime();if(a instanceof RegExp&&b instanceof RegExp)return a.toString()===b.toString();if(Array.isArray(a)&&Array.isArray(b)){if(a.length!==b.length)return false;return a.every((v,i)=>__goIs(v,b[i],d+1,m))}if(Array.isArray(a)!==Array.isArray(b))return false;const ka=Object.keys(a),kb=Object.keys(b);if(ka.length!==kb.length)return false;return ka.every(k=>__own(b,k)&&__goIs(a[k],b[k],d+1,m))}`
       )
     }
     if (needsIsNot) {
@@ -3971,6 +3987,8 @@ export function transpileToJS(
     // `__proj` is reached from OUTSIDE the IIFE by the two `__tjs` rebindings below.
     if (needsProjection) rtExports.push('__ubxv', '__ub', '__proj', '__ac')
     if (needsTv) rtExports.push('__xv', '__tv')
+    if (needsProjection || needsDict) rtExports.push('__own')
+    if (needsDict) rtExports.push('__badKey', '__likeDict')
     if (needsWhy) rtExports.push('__why')
     if (needsEq) rtExports.push('Eq')
     if (needsNotEq) rtExports.push('NotEq')
@@ -4755,9 +4773,9 @@ export function generateInlineValidation(
  * undefined argument has already become a fresh full literal (JS evaluates
  * default expressions per call), which IS the spec's §5.5 no-arg semantics.
  * The preamble therefore only: validates object-ness, scans members
- * (validate present / fill absent from inlined literals), rejects
- * prototype-pollution keys, strips excess keys (with a once-per-site
- * flight-recorder notice), and rebuilds — or, when the payload is complete
+ * (validate present / fill absent from inlined literals), refuses a key a later
+ * merge could reach a prototype through (`__badKey`), passes every other key
+ * through, and rebuilds — or, when the payload is complete
  * and clean, leaves it untouched (identity, zero allocation — I3).
  *
  * Fills are INLINED literals (JSON of the parsed default value), so every fill
@@ -4853,13 +4871,11 @@ function emitDictLevel(
   const keys = Object.keys(shape)
   const p = uid()
 
-  // Own-key scan: prototype-pollution rejection. There is no excess-key census any
-  // more — see the rebuild below.
-  const forbiddenCheck = FORBIDDEN_KEYS.map(
-    (k) => `${p}k === ${JSON.stringify(k)}`
-  ).join(' || ')
+  // A key a later merge could reach a prototype through is refused; every other key is data. There
+  // is no excess-key census any more — see the rebuild below.
   lines.push(
-    `for (const ${p}k in ${access}) { if (Object.prototype.hasOwnProperty.call(${access}, ${p}k)) { if (${forbiddenCheck}) return __tjs.typeError('${displayPath}.' + ${p}k, 'safe key', ${p}k, "'" + ${p}k + "' is refused as a key: it would change the object's prototype", ${root}); } }`
+    `const ${p}k = ${rt('__badKey')}(${access});`,
+    `if (${p}k) return __tjs.typeError('${displayPath}.' + ${p}k[0], 'safe key', ${p}k[0], ${p}k[1], ${root});`
   )
   lines.push(`let ${p}f = 0;`)
   lines.push(`let ${p}c = false;`)
@@ -4924,12 +4940,12 @@ function emitDictLevel(
   // structural check in the language once those were opened.
   //
   // The spread comes FIRST so declared members always win: a resolved member (validated,
-  // or filled from the default) overrides whatever the payload had. Forbidden keys are
-  // rejected above, and object spread creates own data properties, so `__proto__` in a
-  // payload cannot reach a prototype here.
-  const rebuild = `{ ...${access}, ${memberVars
+  // or filled from the default) overrides whatever the payload had. Object spread creates own
+  // data properties, so no key in a payload can reach a prototype here. An argument with no
+  // prototype is rebuilt without one: its keys are data, and a lookup must not find `toString`.
+  const rebuild = `${rt('__likeDict')}(${access}, { ...${access}, ${memberVars
     .map(([k, v]) => `${propKey(k)}: ${v}`)
-    .join(', ')} }`
+    .join(', ')} })`
   lines.push(`if (${p}f > 0 || ${p}c) {`)
   lines.push(`  ${reassignTarget} = ${rebuild};`)
   if (parentChangedVar) lines.push(`  ${parentChangedVar} = true;`)

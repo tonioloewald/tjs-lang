@@ -12,7 +12,7 @@ const { todoApp } = tosi({
     items: ['bathe the cat', 'buy milk'],
     newItem: '',
     addItem() {
-      if (todoApp.newItem !== '') {
+      if (todoApp.newItem.value !== '') {
         todoApp.items.push(String(todoApp.newItem))
         todoApp.newItem = ''
       }
@@ -75,7 +75,8 @@ imported straight from a CDN. Compare it line for line with the
   code appends elements to the page, so it cannot run under the command-line `tjs run`.
   How the playground resolves the bare `'tosijs'` import, and how to pick a different CDN,
   is the subject of [CDN Hints](/cdn-hints/).
-- **Read values out as values.** `addItem` pushes `String(todoApp.newItem)`, a plain string
+- **Read values out as values.** `addItem` compares `todoApp.newItem.value`: `todoApp.newItem` itself
+  is a reactive reference, so it is never `''`. It pushes `String(todoApp.newItem)`, a plain string
   taken from the current input, rather than the reactive reference itself, and then clears
   the input. Store data, not live bindings, in your lists.
 - **This is tosijs, not TJS.** TJS is the language the page is written in; tosijs is a UI

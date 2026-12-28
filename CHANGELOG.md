@@ -18,6 +18,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `typeof (x)` and `typeof await x` give `'null'` for null, as `typeof x` does. They gave `'object'`.
 - A statement that begins with `typeof x`, with no semicolon on the line above, is no longer read as a
   call of that line.
+- **A dictionary default takes data keyed by outside text** (board #5291, from a podcast app: one show's id
+  was `constructor`, and every call with its places was refused). `constructor` and `prototype` are keys
+  like any other now. Two things are still refused: a `__proto__` key, and a `constructor` whose value
+  holds a `prototype`. They are how a later merge could change every object in a program.
+- **On an object with no prototype every key is data, and a merge leaves it without a prototype.** A partial
+  one came back as an ordinary object, where looking up `toString` finds a function.
+- **A library that overwrites `hasOwnProperty` no longer breaks the checks in a page** (board #5291).
+  Emitted files and `tjs-lang/runtime` take the built-in once, when they load.
+- `tjs check` points at `constructor` and `prototype` in a call as it does at any other key the default
+  doesn't declare.
+- The todo example compared a reactive reference with `''`, so an empty item could be added (board #6006).
+
+### Changed
+
+- A dictionary argument's keys are no longer read one by one: checking one with 200 keys takes 7 to 20 ns, and
+  took 140 to 180. An emitted file that uses a dictionary default is about 0.3 KB larger (0.2 KB gzipped).
 
 ## [0.14.11] — 2026-12-27
 

@@ -186,9 +186,12 @@ class Square extends Shape {
       )
     ).toBe('{"size":2,"label":"y","more":true}')
     // A prototype key is refused by the variant's dictionary check, not the dispatcher.
-    const bad = run(src, "Dict('t', { size: 2, label: 'y', constructor: 1 })")
+    const bad = run(
+      src,
+      `Dict('t', JSON.parse('{"size":2,"label":"y","__proto__":1}'))`
+    )
     expect(isMonadicError(bad)).toBe(true)
-    expect(bad.message).toContain("'p.tjs:5:Dict$ctor$2.opts.constructor'")
+    expect(bad.message).toContain("'p.tjs:5:Dict$ctor$2.opts.__proto__'")
   })
 
   it('a named Type parameter is checked by its predicate', () => {

@@ -1085,7 +1085,8 @@ linter; the dict-default emitter derives its check string from it). It's enforce
 points in the VM: **member access** in `evaluateExpr()`/`methodCall`, and **scope writes** —
 a guest variable named `__proto__` (via `varSet`/`constSet`/`varsLet`/`varsImport` or an atom
 result `.as('__proto__')`) is rejected rather than mutating the scope object's prototype. The
-dictionary-default merge also rejects these keys in incoming payloads.
+dictionary-default merge has a narrower rule, because its argument is data (#5291): it refuses an own
+`__proto__`, and a `constructor` that holds a `prototype`, and neither on an object with no prototype.
 
 ## Batteries System
 
