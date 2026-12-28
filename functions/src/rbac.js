@@ -52,7 +52,7 @@ Anything else that is not plain data is left as it is, so the boundary refuses i
 rule DENIES. Unknown shapes fail closed.
 */
 export function plainData(v, depth = 0) {
-  if (v === null || (typeof v === 'undefined' ? 'undefined' : __tjs_rt.TypeOf(v)) !== 'object' || depth > 64) return v
+  if (v === null || __tjs_rt.TypeOf(typeof v === 'undefined' ? undefined : v) !== 'object' || depth > 64) return v
   if (__tjs.toBool(Array.isArray(v))) return v.map((x) => plainData(x, depth + 1))
   if (v instanceof Date) return v
   const proto = Object.getPrototypeOf(v)
@@ -158,7 +158,7 @@ Shortcuts:
 - 'role:roleName' - _roles.includes(roleName)
 */
 export function evaluateAccessShortcut(accessRule, context) {
-  if ((typeof accessRule === 'undefined' ? 'undefined' : __tjs_rt.TypeOf(accessRule)) !== 'string') return null
+  if (__tjs_rt.TypeOf(typeof accessRule === 'undefined' ? undefined : accessRule) !== 'string') return null
 
   const { _uid, _roles, doc, newData } = context
 
@@ -266,7 +266,7 @@ export async function evaluateSecurityRule(rule, context) {
     }
 
 
-    if ((typeof accessRule === 'undefined' ? 'undefined' : __tjs_rt.TypeOf(accessRule)) === 'string') {
+    if (__tjs_rt.TypeOf(typeof accessRule === 'undefined' ? undefined : accessRule) === 'string') {
       const shortcutResult = evaluateAccessShortcut(accessRule, context)
       if (__tjs.toBool(shortcutResult)) {
         const evalTimeMs = performance.now() - startTime
@@ -290,13 +290,13 @@ export async function evaluateSecurityRule(rule, context) {
     }
 
 
-    const codeToRun = (typeof accessRule === 'undefined' ? 'undefined' : __tjs_rt.TypeOf(accessRule)) === 'object' && __tjs.toBool(accessRule?.code)
+    const codeToRun = __tjs_rt.TypeOf(typeof accessRule === 'undefined' ? undefined : accessRule) === 'object' && __tjs.toBool(accessRule?.code)
       ? accessRule.code
       : rule.code
 
     if (__tjs.toBool(codeToRun)) {
-      const fuel = __tjs_lt(__tjs_lt((typeof accessRule === 'undefined' ? 'undefined' : __tjs_rt.TypeOf(accessRule)) === 'object' && accessRule?.fuel)?__tjs_lv:(rule.fuel))?__tjs_lv:(100)
-      const timeoutMs = __tjs_lt(__tjs_lt((typeof accessRule === 'undefined' ? 'undefined' : __tjs_rt.TypeOf(accessRule)) === 'object' && accessRule?.timeoutMs)?__tjs_lv:(rule.timeoutMs))?__tjs_lv:(1000)
+      const fuel = __tjs_lt(__tjs_lt(__tjs_rt.TypeOf(typeof accessRule === 'undefined' ? undefined : accessRule) === 'object' && accessRule?.fuel)?__tjs_lv:(rule.fuel))?__tjs_lv:(100)
+      const timeoutMs = __tjs_lt(__tjs_lt(__tjs_rt.TypeOf(typeof accessRule === 'undefined' ? undefined : accessRule) === 'object' && accessRule?.timeoutMs)?__tjs_lv:(rule.timeoutMs))?__tjs_lv:(1000)
 
       const result = await Eval({
         code: codeToRun,

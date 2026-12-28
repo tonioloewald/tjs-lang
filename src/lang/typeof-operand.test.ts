@@ -36,7 +36,7 @@ describe('typeof lowers the whole operand', () => {
     // The parts, not the exact text: the truthiness pass rewrites the guard's condition.
     const code = tjs(`export function t(x) { return typeof x === 'z' }\n`).code
     expect(code).toContain("typeof x === 'undefined'")
-    expect(code).toContain('__tjs_rt.TypeOf(x)')
+    expect(code).toContain('__tjs_rt.TypeOf(')
   })
 
   const CASES: Array<[string, string]> = [
@@ -91,5 +91,167 @@ describe('the guard that silently always passed', () => {
     // The operand scan runs over a masked view; a literal must not extend the operand.
     const t = run(`export function t(x) { return typeof x + '[k]' }\n`, 't')
     expect(t(1)).toBe('number[k]')
+  })
+})
+
+/**
+ * EVERY way to write an operand, against JavaScript's own `typeof` of the same value. The list
+ * above was "every shape" once, and `typeof a?.b?.[k]` was not on it: it read `'object'?.[k]`,
+ * so viivat's `typeof profile?.seller?.[key] == 'string'` was false for every string (0.14.11).
+ */
+describe('typeof answers for the value the operand names', () => {
+  const OPERANDS = [
+    'a',
+    'a.b',
+    'a?.b',
+    'a?.b?.c',
+    'a[k]',
+    'a?.[k]',
+    "a?.['b']?.[k]",
+    'a.b[k]',
+    'a?.b[k]',
+    'a?.b?.[k]',
+    'a[k].c',
+    'a[k]?.c',
+    'a.f()',
+    'a.f?.()',
+    'a?.f?.()',
+    'a?.f?.()?.length',
+    "a.g('b')[k]",
+    "a.g?.('b')?.[k]",
+    '(a)[k]',
+    '(a?.b)',
+    '(a ?? k)',
+    '(a, k)',
+    '(a.f)()',
+    '((a)).b',
+    'a . b . c',
+    'a /* one */ .b',
+    'a\n  .b\n  ?.[k]',
+    "a.b['c'].length",
+    "a['b)']",
+    'a.tag`x${k}y`',
+    'new a.Made().made',
+    'a.missing',
+    'a?.missing?.[k]?.()',
+    'missing',
+    '(missing)',
+    'void 0',
+    'typeof a',
+    '-1',
+    "'text'",
+    '`text`',
+    '[a]',
+    '/x/',
+    '!a',
+  ]
+  const a = {
+    b: { c: 'x', k: 'text' },
+    k: { c: 5 },
+    f: () => 's',
+    g: () => ({ k: true }),
+    'b)': 1n,
+    tag: (parts: string[], k: string) => parts.join(k),
+    Made: class {
+      made = Symbol('made')
+    },
+  }
+  const WAYS: Array<[string, (operand: string) => string]> = [
+    ['alone', (x) => `typeof ${x}`],
+    ['compared', (x) => `[typeof ${x} == 'string', typeof ${x} != 'object']`],
+    [
+      'with no space',
+      (x) => (x.startsWith('(') ? `typeof${x}` : `typeof ${x}`),
+    ],
+    [
+      'in a template',
+      (x) => '`<${typeof ' + x + '} ${`${typeof ' + x + '}`}>`',
+    ],
+    ['before a ternary', (x) => `typeof ${x} ? .5 : [1]`],
+    ['in a list', (x) => `[typeof ${x}, typeof ${x}]`],
+  ]
+  const native = (expr: string) =>
+    new Function('a', 'k', `return ${expr}`)(a, 'k')
+  const converted = (expr: string) =>
+    new Function(
+      'a',
+      'k',
+      `${tjs(`export function t(a, k) { return ${expr} }\n`).code.replace(
+        /^export /gm,
+        ''
+      )}\nreturn t(a, k)`
+    )(a, 'k')
+
+  for (const [way, write] of WAYS)
+    it(`${way}: ${OPERANDS.length} operands`, () => {
+      const answers = (run: (expr: string) => unknown) =>
+        Object.fromEntries(OPERANDS.map((x) => [x, run(write(x))]))
+      expect(answers(converted)).toEqual(answers(native))
+    })
+
+  it('and null is null, wherever it is read from', () => {
+    const answer = (expr: string, value: unknown) =>
+      new Function(
+        'n',
+        'k',
+        `${tjs(`export function t(n, k) { return ${expr} }\n`).code.replace(
+          /^export /gm,
+          ''
+        )}\nreturn t(n, k)`
+      )(value, 'k')
+    for (const x of [
+      'n?.k',
+      'n?.[k]',
+      'n[k]',
+      '(n.k)',
+      '(n?.[k])',
+      '(n[k] ?? null)',
+    ])
+      expect([x, answer(`typeof ${x}`, { k: null })]).toEqual([x, 'null'])
+    expect(answer('typeof (n)', null)).toBe('null')
+    expect(answer('typeof n?.f?.()', { f: () => null })).toBe('null')
+    expect(answer('`${typeof n?.[k]}`', { k: null })).toBe('null')
+  })
+
+  it('a statement that begins with typeof is not read as a call of the line above', () => {
+    const run = (statement: string) => {
+      const heard: string[] = []
+      const t = new Function(
+        `${tjs(
+          `export function t(a, hear) {\n  const f = () => 'made'\n  const made = f()\n  ${statement}\n  return made\n}\n`
+        ).code.replace(/^export /gm, '')}\nreturn t`
+      )()
+      return [t(null, (said: string) => heard.push(said)), heard]
+    }
+    for (const statement of [
+      "typeof a == 'null' && hear('null')",
+      "typeof (a) == 'null' && hear('null')",
+      "typeof a?.b == 'undefined' && hear('null')",
+      "typeof nowhere == 'undefined' && hear('null')",
+    ])
+      expect([statement, ...run(statement)]).toEqual([
+        statement,
+        'made',
+        ['null'],
+      ])
+  })
+
+  it('an awaited value too', async () => {
+    const t = new Function(
+      `${tjs(
+        `export async function t(p) { return [typeof await p, typeof await p.then((x) => x?.a)] }\n`
+      ).code.replace(/^export /gm, '')}\nreturn t`
+    )()
+    expect(await t(Promise.resolve(null))).toEqual(['null', 'undefined'])
+    expect(await t(Promise.resolve({ a: null }))).toEqual(['object', 'null'])
+  })
+
+  it('a property or a method called typeof is not the operator', () => {
+    const t = new Function(
+      `${tjs(
+        `export function t(o) { const own = { typeof(x) { return x }, a: 1 }; return [o.typeof (1), own.typeof(2)] }\n`
+      ).code.replace(/^export /gm, '')}\nreturn t`
+    )()
+    expect(t({ typeof: (x: number) => x + 1 })).toEqual([2, 2])
   })
 })

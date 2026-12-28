@@ -137,7 +137,7 @@ function hashPayload(payload) {
   } catch {
     return 'unhashable'
   }
-  if ((typeof str === 'undefined' ? 'undefined' : __tjs_rt.TypeOf(str)) !== 'string') return 'unhashable'
+  if (__tjs_rt.TypeOf(typeof str === 'undefined' ? undefined : str) !== 'string') return 'unhashable'
   let hash = 0
   for (let i = 0; i < str.length; i++) {
     const char = str.charCodeAt(i)
@@ -176,14 +176,14 @@ export const agentRun = onCall(AGENT_ENDPOINT, async (request) => {
   const uid = request.auth.uid
   const { code, args = {}, fuel = 1000 } = request.data
 
-  if (!__tjs.toBool(code) || (typeof code === 'undefined' ? 'undefined' : __tjs_rt.TypeOf(code)) !== 'string') {
+  if (!__tjs.toBool(code) || __tjs_rt.TypeOf(typeof code === 'undefined' ? undefined : code) !== 'string') {
     throw new HttpsError('invalid-argument', 'code must be a non-empty string')
   }
 
 
 
 
-  if ((typeof fuel === 'undefined' ? 'undefined' : __tjs_rt.TypeOf(fuel)) !== 'number' || !__tjs.toBool(Number.isFinite(fuel)) || fuel <= 0 || fuel > 10000) {
+  if (__tjs_rt.TypeOf(typeof fuel === 'undefined' ? undefined : fuel) !== 'number' || !__tjs.toBool(Number.isFinite(fuel)) || fuel <= 0 || fuel > 10000) {
     throw new HttpsError('invalid-argument', 'fuel must be a number from 1 to 10000')
   }
 
@@ -292,12 +292,12 @@ export const run = onRequest(AGENT_ENDPOINT, async (req, res) => {
 
   const { code, args = {}, fuel = 1000 } = req.body
 
-  if (!__tjs.toBool(code) || (typeof code === 'undefined' ? 'undefined' : __tjs_rt.TypeOf(code)) !== 'string') {
+  if (!__tjs.toBool(code) || __tjs_rt.TypeOf(typeof code === 'undefined' ? undefined : code) !== 'string') {
     return res.status(400).json({ error: 'code must be a non-empty string' })
   }
 
 
-  if ((typeof fuel === 'undefined' ? 'undefined' : __tjs_rt.TypeOf(fuel)) !== 'number' || !__tjs.toBool(Number.isFinite(fuel)) || fuel <= 0 || fuel > 10000) {
+  if (__tjs_rt.TypeOf(typeof fuel === 'undefined' ? undefined : fuel) !== 'number' || !__tjs.toBool(Number.isFinite(fuel)) || fuel <= 0 || fuel > 10000) {
     return res.status(400).json({ error: 'fuel must be a number from 1 to 10000' })
   }
 

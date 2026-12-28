@@ -1769,10 +1769,84 @@ export function insertAsiProtection(
   return result.join('\n')
 }
 
+/** Is the `typeof` at `at` the operator, rather than a property's name or the end of a word? */
+function isTypeofKeyword(source: string, at: number): boolean {
+  if (!source.startsWith('typeof', at) || !/[\s(]/.test(source[at + 6] ?? ''))
+    return false
+  if (at > 0 && /[\w$]/.test(source[at - 1])) return false
+  const before = source.slice(Math.max(0, at - 40), at).trimEnd()
+  return !before.endsWith('.') || before.endsWith('...')
+}
+
+const skipBlank = (masked: string, at: number): number => {
+  while (at < masked.length && /\s/.test(masked[at])) at++
+  return at
+}
+
 /**
- * Replace `typeof X` with `TypeOf(X)` outside string/template/comment/regex bodies.
- * X may be `ident`, `ident.foo`, `ident?.foo`, etc. Anything that doesn't look
- * like a simple identifier expression (e.g. `typeof (x + 1)`) is left alone.
+ * Where the operand of a `typeof` ends, or `from` when JavaScript's own `typeof` will do: the
+ * operand is a literal, or the result of an operator, neither of which is ever `null`.
+ *
+ * The operand is the WHOLE member expression. This has been cut short twice, and each time the
+ * `typeof` silently answered for the object instead of the member:
+ *
+ *   typeof obj[k] !== 'function'   ->   TypeOf(obj)[k] !== 'function'     (#29, back to 0.8.1)
+ *   typeof a?.b?.[k] == 'string'   ->   TypeOf(a?.b)?.[k] == 'string'     (until 0.14.12)
+ *
+ * `TypeOf(obj)` is the string 'object', `'object'[k]` is `undefined`, and the comparison has one
+ * answer whatever the value is: no parse error, no type error, no warning. So every way JavaScript
+ * continues a member expression is here, over the MASKED view, where a bracket in a string is not
+ * structure, and `typeof-operand.test.ts` holds each to JavaScript's answer.
+ */
+function typeofOperandEnd(masked: string, from: number): number {
+  let at = from
+  // `await x` and `new X()` can be operands; what they wait for or build may be continued.
+  for (;;) {
+    const prefix = /^(?:await|new)\b/.exec(masked.slice(at, at + 6))
+    if (!prefix || /[\w$]/.test(masked[at + prefix[0].length] ?? '')) break
+    at = skipBlank(masked, at + prefix[0].length)
+  }
+  if (masked[at] === '(') {
+    const close = matchingBrace(masked, at)
+    if (close === -1) return from
+    at = close + 1
+  } else {
+    const name = /^[A-Za-z_$][\w$]*/.exec(masked.slice(at, at + 200))?.[0]
+    if (!name || /^(?:void|typeof|delete|function|class|async)$/.test(name))
+      return from
+    at += name.length
+    while (/[\w$]/.test(masked[at] ?? '')) at++
+  }
+  for (;;) {
+    let next = skipBlank(masked, at)
+    const optional = masked.startsWith('?.', next)
+    // `a ? .5 : b` has a space in it, and `a?.5:b` a digit after it: neither is `?.`.
+    if (optional && /\d/.test(masked[next + 2] ?? '')) return at
+    if (optional) next = skipBlank(masked, next + 2)
+    else if (masked[next] === '.' && masked[next + 1] !== '.')
+      next = skipBlank(masked, next + 1)
+    const name = /^#?[A-Za-z_$]/.test(masked.slice(next, next + 2))
+    if (name && masked.slice(at, next).trimEnd().endsWith('.')) {
+      at = next + 1
+      while (/[\w$]/.test(masked[at] ?? '')) at++
+    } else if (masked[next] === '[' || masked[next] === '(') {
+      // On the next line it is a statement of its own, unless `?.` came before it.
+      if (!optional && masked.slice(at, next).includes('\n')) return at
+      const close = matchingBrace(masked, next)
+      if (close === -1) return at
+      at = close + 1
+    } else if (masked[next] === '`' && next === at) {
+      const close = masked.indexOf('`', next + 1)
+      if (close === -1) return at
+      at = close + 1
+    } else return at
+  }
+}
+
+/**
+ * Replace `typeof X` with `TypeOf(X)` outside string/template/comment/regex bodies. X is a name,
+ * a member of one, a call, or anything in parentheses (`typeofOperandEnd`); of anything else
+ * (`typeof 'x'`, `typeof void 0`) JavaScript's `typeof` is right already.
  */
 export function transformTypeofKeyword(source: string): string {
   type Match = { keywordStart: number; operandEnd: number; operand: string }
@@ -1783,6 +1857,20 @@ export function transformTypeofKeyword(source: string): string {
   let i = 0
   let state: TokenizerState = 'normal'
   const templateStack: number[] = []
+  // The masked view blanks a whole template, `${…}` included. An operand in there is read from a
+  // view of its own, from where the innermost `${` opened to where the outermost template ends.
+  const opened: number[] = []
+  const viewAt = (at: number): { masked: string; base: number } => {
+    const base = opened.at(-1)
+    if (base === undefined) return { masked, base: 0 }
+    const template = scanLiterals(source).find(
+      (region) => region.start < at && region.end > at
+    )
+    return {
+      masked: maskLiterals(source.slice(base, template?.end)),
+      base,
+    }
+  }
 
   while (i < source.length) {
     const char = source[i]
@@ -1813,6 +1901,7 @@ export function transformTypeofKeyword(source: string): string {
         if (char === '$' && nextChar === '{') {
           i += 2
           templateStack.push(1)
+          opened.push(i)
           state = 'normal'
           continue
         }
@@ -1861,6 +1950,7 @@ export function transformTypeofKeyword(source: string): string {
             templateStack[templateStack.length - 1]--
             if (templateStack[templateStack.length - 1] === 0) {
               templateStack.pop()
+              opened.pop()
               i++
               state = 'template-string'
               continue
@@ -1910,63 +2000,23 @@ export function transformTypeofKeyword(source: string): string {
           }
         }
 
-        // Detect `typeof <ident-chain>` — only when preceded by a non-word
-        // boundary and followed by whitespace then an identifier.
-        if (
-          char === 't' &&
-          source.slice(i, i + 6) === 'typeof' &&
-          (i === 0 || !/[\w$]/.test(source[i - 1])) &&
-          /\s/.test(source[i + 6] ?? '')
-        ) {
-          let j = i + 6
-          while (j < source.length && /\s/.test(source[j])) j++
-          if (j < source.length && /[a-zA-Z_$]/.test(source[j])) {
-            const operandStart = j
-            while (j < source.length && /[\w$]/.test(source[j])) j++
-            // The WHOLE member expression, including computed access and calls.
-            //
-            // This consumed only `.name` / `?.name`, so a COMPUTED access fell outside the
-            // call and `typeof` bound to the object instead of the member:
-            //
-            //   typeof obj[k] !== 'function'   ->   TypeOf(obj)[k] !== 'function'
-            //
-            // `TypeOf(obj)` is the string `'object'`, `'object'[k]` is `undefined`, and
-            // `undefined !== 'function'` is ALWAYS TRUE. Every guard of that shape silently
-            // inverted to "always pass" — no parse error, no type error, no warning, and the
-            // source reads correctly. Reported from an ecosystem sweep (#29); reproduces
-            // back to 0.8.1.
-            //
-            // Calls were wrong too, though loudly: `typeof f()` became `TypeOf(f)()`, which
-            // tries to CALL a string.
-            //
-            // Groups are matched by depth so nesting inside the subscript is safe
-            // (`x[a[b]]`, `f(g(1))`), and over the MASKED view so a bracket inside a string
-            // is not structure.
-            while (j < source.length) {
-              if (source[j] === '.' && /[a-zA-Z_$]/.test(source[j + 1] ?? '')) {
-                j++
-                while (j < source.length && /[\w$]/.test(source[j])) j++
-              } else if (
-                source[j] === '?' &&
-                source[j + 1] === '.' &&
-                /[a-zA-Z_$]/.test(source[j + 2] ?? '')
-              ) {
-                j += 2
-                while (j < source.length && /[\w$]/.test(source[j])) j++
-              } else if (source[j] === '[' || source[j] === '(') {
-                const close = matchingBrace(masked, j)
-                if (close === -1) break
-                j = close + 1
-              } else {
-                break
-              }
-            }
+        if (char === 't' && isTypeofKeyword(source, i)) {
+          const view = viewAt(i)
+          const from = skipBlank(view.masked, i + 6 - view.base)
+          const to = typeofOperandEnd(view.masked, from)
+          // `{ typeof(x) { … } }` is a method of that name.
+          const isMethod =
+            view.masked[from] === '(' &&
+            view.masked[skipBlank(view.masked, to)] === '{'
+          if (to > from && !isMethod) {
+            const operandStart = from + view.base
+            const operandEnd = to + view.base
             matches.push({
               keywordStart: i,
-              operandEnd: j,
-              operand: source.slice(operandStart, j),
+              operandEnd,
+              operand: source.slice(operandStart, operandEnd),
             })
-            i = j
+            i = operandEnd
             continue
           }
         }
@@ -1984,11 +2034,16 @@ export function transformTypeofKeyword(source: string): string {
     // A bare identifier may not be DECLARED at all, and `TypeOf(x)` evaluates `x`: the
     // feature-detection idiom `typeof window === 'undefined'` threw a ReferenceError where
     // JavaScript answers 'undefined' (#3822; TJS must accept every JS program). JavaScript's
-    // own `typeof` is safe on an undeclared name, so it answers that case first; a declared
-    // name still gets TJS's `TypeOf` (null is 'null').
-    const op = m.operand.trim()
-    const replacement = /^[A-Za-z_$][\w$]*$/.test(op)
-      ? `(typeof ${op} === 'undefined' ? 'undefined' : ${rt('TypeOf')}(${op}))`
+    // own `typeof` is safe on an undeclared name, so it is asked first; a declared name still
+    // gets TJS's `TypeOf` (null is 'null').
+    //
+    // The question goes INSIDE the call. Written as `(typeof x === … ? … : TypeOf(x))`, a
+    // statement that began with `typeof x` began with `(`, and with no semicolon above it the
+    // line above was called with it (until 0.14.12). The statement rules have run by now.
+    const op = /^\(*\s*([A-Za-z_$][\w$]*)\s*\)*$/.exec(m.operand)?.[1]
+    const mayNotExist = op && !/^(?:null|undefined|true|false|this)$/.test(op)
+    const replacement = mayNotExist
+      ? `${rt('TypeOf')}(typeof ${op} === 'undefined' ? undefined : ${op})`
       : `${rt('TypeOf')}(${m.operand})`
     // Padded with any line break between `typeof` and its operand, which the rebuilt call
     // would otherwise drop (#4564).

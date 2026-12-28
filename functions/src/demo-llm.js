@@ -204,7 +204,7 @@ export const demoPredict = onCall(
     const uid = request.auth.uid
     const prompt = __tjs_lt(request.data)?(request.data.prompt):__tjs_lv
 
-    if (!__tjs.toBool(prompt) || (typeof prompt === 'undefined' ? 'undefined' : __tjs_rt.TypeOf(prompt)) !== 'string') {
+    if (!__tjs.toBool(prompt) || __tjs_rt.TypeOf(typeof prompt === 'undefined' ? undefined : prompt) !== 'string') {
       throw new HttpsError('invalid-argument', 'prompt must be a non-empty string')
     }
     if (prompt.length > MAX_PROMPT_CHARS) {

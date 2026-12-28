@@ -99,7 +99,7 @@ export function createLlmCapability(apiKeys) {
           text = data.choices?.[0]?.message?.content
         }
 
-        if ((typeof text === 'undefined' ? 'undefined' : __tjs_rt.TypeOf(text)) !== 'string') {
+        if (__tjs_rt.TypeOf(typeof text === 'undefined' ? undefined : text) !== 'string') {
           throw new Error('LLM returned unexpected format: ' + JSON.stringify(data))
         }
         return text

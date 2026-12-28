@@ -24,14 +24,14 @@ export function validateSchema(schema, data) {
 
 
   if (__tjs.toBool(schema.type)) {
-    const actualType = __tjs.toBool(Array.isArray(data)) ? 'array' : (typeof data === 'undefined' ? 'undefined' : __tjs_rt.TypeOf(data))
+    const actualType = __tjs.toBool(Array.isArray(data)) ? 'array' : __tjs_rt.TypeOf(typeof data === 'undefined' ? undefined : data)
     if (schema.type !== actualType) {
       errors.push(`Expected type ${schema.type}, got ${actualType}`)
     }
   }
 
 
-  if (schema.type === 'object' && (typeof data === 'undefined' ? 'undefined' : __tjs_rt.TypeOf(data)) === 'object' && data !== null) {
+  if (schema.type === 'object' && __tjs_rt.TypeOf(typeof data === 'undefined' ? undefined : data) === 'object' && data !== null) {
 
     if (__tjs.toBool(schema.required)) {
       for (const field of schema.required) {
@@ -55,7 +55,7 @@ export function validateSchema(schema, data) {
   }
 
 
-  if (schema.type === 'string' && (typeof data === 'undefined' ? 'undefined' : __tjs_rt.TypeOf(data)) === 'string') {
+  if (schema.type === 'string' && __tjs_rt.TypeOf(typeof data === 'undefined' ? undefined : data) === 'string') {
     if (__tjs.toBool(schema.minLength) && data.length < schema.minLength) {
       errors.push(`String too short (min ${schema.minLength})`)
     }
@@ -68,7 +68,7 @@ export function validateSchema(schema, data) {
   }
 
 
-  if (schema.type === 'number' && (typeof data === 'undefined' ? 'undefined' : __tjs_rt.TypeOf(data)) === 'number') {
+  if (schema.type === 'number' && __tjs_rt.TypeOf(typeof data === 'undefined' ? undefined : data) === 'number') {
     if (schema.minimum !== undefined && data < schema.minimum) {
       errors.push(`Number below minimum (${schema.minimum})`)
     }

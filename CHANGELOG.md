@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **`typeof` answers for the whole of what follows it** (board #6028, found in viivat). Before `?.[key]`
+  or `?.()` it answered for the object instead of the member, with no error:
+  `typeof seller?.[key] == 'string'` was false for every string. Until you upgrade, put brackets round
+  the operand: `typeof (seller?.[key])`.
+- `typeof (x)` and `typeof await x` give `'null'` for null, as `typeof x` does. They gave `'object'`.
+- A statement that begins with `typeof x`, with no semicolon on the line above, is no longer read as a
+  call of that line.
+
 ## [0.14.11] — 2026-12-27
 
 ### Upgrading from 0.14.10
