@@ -156,14 +156,21 @@ _only_ `null`, write `doc: null`.
 
 ### Object shapes and dictionary defaults
 
-An object example is a shape: every member it shows is required and checked.
+An object example is a shape: every member it shows is required and checked. Members it
+doesn't show are let through, unchecked:
 
 ```tjs:inline
 function createUser(user: { name: '', age: 0 }) { return user.name }
+function labels(choices: [{ label: '' }]) { return choices.length }
 
 console.log(createUser({ name: 'Ada', age: 36 }))         // Ada
 console.log(isMonadicError(createUser({ name: 'Ada' })))  // true: age is missing
+console.log(createUser({ name: 'Ada', age: 36, x: 1 }))   // Ada: x is not looked at
+console.log(labels([{ label: 'a', value: 3 }, { label: 'b', value: null }]))  // 2
 ```
+
+So a member that may hold anything is written by leaving it out, as `value` is in `labels`.
+`value: null` would mean null and nothing else.
 
 An object-literal **default** is different: it is a _dictionary_. Each member has its own
 default, a partial argument is merged with them, members are checked, and extra keys pass
@@ -685,6 +692,13 @@ is inconclusive and does not stop the build. A test that runs and is wrong does.
 `runTests: 'report'`, the inconclusive ones are in `testResults`, marked `inconclusive: true`.
 `tjs test`, whose job is to run tests, fails a `test` block that could not run.
 
+**A module that needs the page can't be run by `tjs check`.** The tests run by running the
+module, so if its top level touches the page (`const box = document.createElement('div')`),
+none of its examples and tests run. `tjs check` says so in a warning (`test-could-not-run`),
+still marks the file `✓`, and fails only with `--max-warnings 0`. Keep the top level free of the
+page, by making elements inside functions, or give the check a page with
+[`--preload`](/running-tjs/).
+
 **A file's tests run with its imports.** The `tjs` CLI and the Bun plugins load the modules a
 file imports before its tests run: `.tjs` through the transpiler, and `.ts`, `.js` and
 packages the way Bun loads them. So a signature example or `test` block that calls an imported
@@ -738,6 +752,25 @@ console.log(err.path.endsWith('clean.name'))  // true: it names where it started
 carries `path` (file, line, function and parameter), `expected`, `actual` and a `message`
 built from them. Using an error in a plain expression (`err.length`, `` `${err}` ``) does not
 propagate it, so check before doing arithmetic or string work on a value that might be one.
+
+**Watch what a caller does with the result.** An error is an object, so code that expects one
+carries on with it: reading a member gives `undefined`, destructuring gives the default, and
+spreading or `Object.assign` copies the error's own members. `await` hands it on like any other
+value.
+
+```tjs:inline
+function ask(question: 'Delete it?') { return { answer: 'yes' } }
+
+const reply = ask(42)                          // refused
+console.log(reply.answer)                      // undefined, as if nobody had answered
+const { answer = 'no' } = reply
+console.log(answer)                            // no
+console.log('expected' in { ...reply })        // true: the error's members, not a reply's
+
+console.log(isMonadicError(reply))             // true: ask this first
+```
+
+Where a call can be refused, ask `isMonadicError` before using what it returned.
 
 ### `try` without `catch`
 

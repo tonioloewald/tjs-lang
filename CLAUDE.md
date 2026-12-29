@@ -126,7 +126,8 @@ bun run release:ready       # `make`, then ATTEST (../tosijs-coding-practices/to
                             #   (Until 2026-09-26 this wrote the `.release-gate` stamp for a
                             #   manual `npm publish`; prepublishOnly still guards that path.)
 bun run test:release        # The publish PRECONDITIONS as a lane (prepublish-check --lane):
-                            #   no conflicting tag, every published version tagged, tosijs-ui's
+                            #   no conflicting tag, every published version tagged, every earlier release in
+                            #   this history (scripts/contains-releases.ts, #5544), tosijs-ui's
                             #   peer range admits this version, tarball == committed tree +
                             #   dist/, every `exports` path resolves. A lane because the
                             #   workflow stages a packed tarball, which runs NO lifecycle
