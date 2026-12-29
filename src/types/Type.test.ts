@@ -259,6 +259,58 @@ describe('Built-in Types', () => {
     )
   })
 
+  /** The quickest of three, in ms: a busy machine must not decide it. */
+  const quickest = (f: () => unknown) =>
+    Math.min(
+      ...[1, 2, 3].map(() => {
+        const start = performance.now()
+        f()
+        return performance.now() - start
+      })
+    )
+
+  it('TEmail takes what its pattern took, in time that grows with the text (#6119)', () => {
+    const pattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+    const chars = ['a', '@', '.', ' ', '\n']
+    let all = ['']
+    for (let length = 1; length <= 7; length++) {
+      all = all.flatMap((s) => chars.map((c) => s + c))
+      expect(
+        all.filter((s) => (TEmail.check(s) === true) !== pattern.test(s))
+      ).toEqual([])
+    }
+    // the pattern takes seconds for this
+    const long = `a@${'.'.repeat(100_000)} `
+    expect(quickest(() => TEmail.check(long))).toBeLessThan(100)
+  })
+
+  it('TUrl takes what the parser takes, in time that grows with the text (#6119)', () => {
+    const long = 'é'.repeat(5000)
+    const ascii = `${'a'.repeat(60)}.`.repeat(20)
+    for (const url of [
+      'https://münchen.de/',
+      'https://xn--mnchen-3ya.de/',
+      `https://example.com/${long}?${long}#${long}`,
+      `https://${long}:${long}@example.com:8080/`,
+      `https://${ascii}com/`,
+      `file:///${long}`,
+      `data:text/plain,${long}`,
+      ` \n https://example.com/${long}`,
+    ])
+      expect(TUrl.check(url), url.slice(0, 40)).toBe(true)
+    // no name is this long, and working out what it means took seconds
+    for (const url of [
+      `https://${'e\u0301'.repeat(60_000)}.com/`,
+      `http:${'\u0301\u0316'.repeat(60_000)}`,
+      `ht\ntps://${'字'.repeat(60_000)}/`,
+      `https://${'%C3%A9'.repeat(20_000)}/`,
+      `https://x@${'é'.repeat(60_000)}:80/`,
+    ]) {
+      expect(TUrl.check(url)).not.toBe(true)
+      expect(quickest(() => TUrl.check(url))).toBeLessThan(100)
+    }
+  })
+
   it('TUrl validates URLs', () => {
     expect(TUrl.check('https://example.com')).toBe(true)
     expect(TUrl.check('http://localhost:3000')).toBe(true)

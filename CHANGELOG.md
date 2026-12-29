@@ -28,6 +28,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   an `f64`, and a call to one whose return type you left out.
 - **`x ||= y` and `x &&= y` test `x` as `||` and `&&` do** (board #4598). A boxed `false`, or a tosijs value that
   holds one, counted as true.
+- **`TEmail` and `TUrl` take time in proportion to the text** (board #6119, from tosijs-schema). A string made for
+  it, 40,000 characters long, held `TEmail` for 0.8 seconds. A URL whose host isn't plain ASCII and is longer
+  than a name can be (253 characters) isn't valid now; the parser takes it.
 - **`safety all` checks results** (board #3833). It was read and did nothing. If you have it at the top of a file,
   a function whose result doesn't fit its return example gives you an error now.
 - **A property named after a keyword may be divided** (board #4625). `o.typeof / 2` was read as the start of a

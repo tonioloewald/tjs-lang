@@ -586,20 +586,53 @@ export const TNonEmptyString = Type<string>(
   }
 )
 
+/**
+ * `/^[^\s@]+@[^\s@]+\.[^\s@]+$/`, without its cost: on `a@` and many dots with a space after them, that
+ * tried every dot against every end, 0.8 s for 40,000 characters on Node (#6119).
+ */
+const isEmail = (v: string): boolean => {
+  if (/\s/.test(v)) return false
+  const at = v.indexOf('@')
+  if (at < 1 || v.indexOf('@', at + 1) !== -1) return false
+  const dot = v.indexOf('.', at + 2)
+  return dot !== -1 && dot < v.length - 1
+}
+
 /** Email type (basic validation) */
 export const TEmail = Type<string>('email address', (v: unknown) => {
   if (typeof v !== 'string')
     return `expected string, got ${v === null ? 'null' : typeof v}`
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v))
-    return `"${v}" is not a valid email`
+  if (!isEmail(v)) return `"${v}" is not a valid email`
   return true
 })
+
+/** The host of a URL that has one, as written, with who signs in and the port. */
+const URL_HOST =
+  /^[\0- ]*(?:(?:https?|wss?|ftp):[/\\]*|file:[/\\]{2})([^/\\?#]*)/i
+
+/**
+ * Whether the host is no longer than a name can be, where that matters. One that isn't plain ASCII (or may
+ * hide a letter that isn't, in `%…` or `xn--…`) goes through Unicode's rules for names, which take the
+ * square of its length: 16,000 pairs of accents took Bun 0.24 s (#6119). A name is at most 253 characters.
+ */
+const canHoldName = (v: string): boolean => {
+  if (v.length <= 253) return true
+  // the parser drops tabs and line ends wherever they are
+  const authority = URL_HOST.exec(v.replace(/[\t\n\r]/g, ''))?.[1]
+  if (!authority) return true
+  const host = authority
+    .slice(authority.lastIndexOf('@') + 1)
+    .replace(/:\d*$/, '')
+  return host.length <= 253 || !/[^\0-\x7f]|%|xn--/i.test(host)
+}
 
 /**
  * Check if a string is a valid URL (portable helper for predicates)
  * This will become an AJS builtin
  */
 export const isValidUrl = (v: string): boolean => {
+  if (!canHoldName(v)) return false
+  // Not `URL.canParse`: on Node 20 to 22 it begins to refuse `https://münchen.de/` after some thousand calls
   try {
     new URL(v)
     return true
