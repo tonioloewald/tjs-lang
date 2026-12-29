@@ -1289,7 +1289,7 @@ describe('a quoted `@tjs-unsafe` annotation is DATA, not an annotation', () => {
       `export function f(x: number): number {\n  const d = /* @tjs-unsafe */ new Date(x)\n  return d.getTime()\n}\n`,
       { emitTJS: true }
     ).code
-    expect(out).toContain('unsafe new Date(')
+    expect(out).toContain('const d = LegacyDate(x)')
     expect(out).not.toContain('@tjs-unsafe')
   })
 })

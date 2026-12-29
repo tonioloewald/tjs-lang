@@ -33,6 +33,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   than a name can be (253 characters) isn't valid now; the parser takes it.
 - **`safety all` checks results** (board #3833). It was read and did nothing. If you have it at the top of a file,
   a function whose result doesn't fit its return example gives you an error now.
+- **Converting an annotated `/* @tjs-unsafe */ new Date(x)` writes `LegacyDate(x)`** (board #3112), where it wrote
+  the deprecated `unsafe`, which then warned.
 - **A property named after a keyword may be divided** (board #4625). `o.typeof / 2` was read as the start of a
   regex, and a quote after it broke the rest of the file.
 - **A file that tjs compiled says so when you compile it again** (board #4623). It was a `tjs internal error`. `tjs

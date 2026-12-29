@@ -127,16 +127,24 @@ describe('/* @tjs-unsafe */ — the bridge for TypeScript source', () => {
   // TJS-only syntax cannot appear in a .ts file: tsc rejects `unsafe new Date(x)`. Without
   // a bridge, a TypeScript source that legitimately needs an exception has no way to say
   // so — which is what kept our own Timestamp.ts and LegalDate.ts from graduating.
-  it('converts to the real marker and satisfies the rule', () => {
+  it('converts to LegacyDate, which satisfies the rule and warns of nothing (#3112)', () => {
     const ts = `export function f(x: number): number {\n  const d = /* @tjs-unsafe */ new Date(x)\n  return d.getTime()\n}\n`
     const converted = fromTS(ts, { emitTJS: true }).code
-    expect(converted).toContain('unsafe new Date(')
-    expect(converted).not.toContain('@tjs-unsafe')
+    expect(converted).toContain('const d = LegacyDate(x)')
+    expect(converted).not.toContain('unsafe')
 
     // …and the result compiles with the rule ON, which is the whole point.
-    expect(() =>
-      compile(converted.replace(/\/\* tjs <- [^*]*\*\/\n?/, ''))
-    ).not.toThrow()
+    const native = converted.replace(/\/\* tjs <- [^*]*\*\/\n?/, '')
+    expect(() => compile(native)).not.toThrow()
+    expect(tjs(native, { runTests: false }).warnings ?? []).toEqual([])
+  })
+
+  it('and before anything else to the marker, whose warning says what to write', () => {
+    const converted = fromTS(
+      `export const v = /* @tjs-unsafe */ make(1)\nfunction make(n: number) { return n }\n`,
+      { emitTJS: true }
+    ).code
+    expect(converted).toContain('unsafe make(1)')
   })
 
   it('an UNannotated new Date() in converted code becomes LegacyDate, visibly', () => {

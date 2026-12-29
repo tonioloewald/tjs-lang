@@ -3592,7 +3592,9 @@ function extractEmbeddedTestComments(source: string): string[] {
 }
 
 /**
- * Turn `/* @tjs-unsafe *\/` annotations into the TJS `unsafe` marker.
+ * Turn `/* @tjs-unsafe *\/` annotations into what TJS writes: `LegacyDate(x)` for the one thing they are
+ * for, `new Date(x)`, and before anything else the deprecated `unsafe` marker, whose warning names what to
+ * write instead (#3112: it was the marker for a date as well, so our own output warned).
  *
  * TJS-only syntax cannot appear in a `.ts` file — `tsc` rejects `unsafe new Date(x)` — so a
  * TypeScript source that legitimately needs an exception has no way to say so. The `@tjs`
@@ -3618,14 +3620,14 @@ function extractEmbeddedTestComments(source: string): string[] {
  */
 function applyUnsafeAnnotations(code: string): string {
   const masked = maskLiteralsKeepComments(code)
-  const re = /\/\*\s*@tjs-unsafe\s*\*\/\s*/g
-  const edits: Array<[number, number]> = []
-  let m: RegExpExecArray | null
-  while ((m = re.exec(masked)) !== null) edits.push([m.index, re.lastIndex])
-  let out = code
-  for (const [start, end] of edits.reverse())
-    out = out.slice(0, start) + 'unsafe ' + out.slice(end)
-  return out
+  const re = /\/\*\s*@tjs-unsafe\s*\*\/\s*(new\s+Date\s*\()?/g
+  return [...masked.matchAll(re)].reduceRight(
+    (out, m) =>
+      out.slice(0, m.index) +
+      (m[1] ? 'LegacyDate(' : 'unsafe ') +
+      out.slice(m.index + m[0].length),
+    code
+  )
 }
 
 /**

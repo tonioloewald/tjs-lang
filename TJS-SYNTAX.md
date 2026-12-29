@@ -1095,6 +1095,6 @@ output. `tsc` sees ordinary comments.
 declaration that follows them. `TjsStrict` is written at the top of the converted output
 (see [Dialect](#dialect-tjscompat-and-tjsstrict)).
 
-`/* @tjs-unsafe */` converts to the deprecated `unsafe` prefix, so the converted file warns.
-You rarely need it: conversion already writes `LegacyDate(x)` for a `new Date(x)` and the
-other named escapes listed under [Converted TypeScript](#converted-typescript).
+You don't need `/* @tjs-unsafe */`: conversion writes `LegacyDate(x)` for a `new Date(x)`, with it or
+without, and the other named escapes listed under [Converted TypeScript](#converted-typescript). Before
+anything else it converts to the deprecated `unsafe` prefix, and the converted file warns.
