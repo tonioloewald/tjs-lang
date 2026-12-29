@@ -25,9 +25,9 @@ interface Held {
   own: string
 }
 const LOCALS: Record<string, Held> = {
-  // every step
+  // every step: what it has for its atom is `holding`, a root once the atom runs steps
   'src/vm/runtime.ts › exec': {
-    loose: 'callInput resolvedInput stateBefore',
+    held: 'callInput outerHolding resolvedInput stateBefore',
     own:
       'PENDING_FOREVER admittedOut admittedQuota armedTimeout atomCtx baseCost baseTimeout bytes call ' +
       'callController callSignal controller core counted cross crossedFirst ctx currentCost e error forward ' +

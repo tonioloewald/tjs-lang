@@ -624,6 +624,12 @@ export interface RuntimeContext {
   /** The allocation frame of the innermost step executing on this context (see `allocate`). */
   allocFrame?: { bytes: number }
   /**
+   * What the innermost step executing on this context keeps until it ends, wherever its atom has it: the input
+   * a host's atom was given and, traced, the names it started with (`Before`). A root as soon as the step runs
+   * steps of its own (see `exec`): the program can let go of its own reference in one of those.
+   */
+  holding?: unknown[]
+  /**
    * Per name, the reference it was last MEASURED at (and its array length), so re-binding an
    * unchanged value costs nothing and a grown array costs only its tail. A CACHE for the cost of
    * measuring, never a source of refunds: nothing is subtracted from the estimate when a name is
@@ -2524,6 +2530,52 @@ function stateCopyOf(ctx: RuntimeContext): Record<string, any> | null {
     return null
   }
   return copyOwn({}, ctx.state)
+}
+
+/**
+ * A traced step's copy of its scope's names, while it runs. What a measurement counts of it is the values the
+ * scope has let go of since: the others are counted where they are, a text at each place it is found, and the
+ * copy's own room is in flight (`stateCopyOf`).
+ */
+class Before {
+  constructor(
+    private readonly names: Record<string, unknown>,
+    private readonly scope: Record<string, unknown>
+  ) {}
+  gone(): unknown[] {
+    return Object.keys(this.names)
+      .filter((name) => !Object.is(this.names[name], this.scope[name]))
+      .map((name) => this.names[name])
+  }
+  get size(): number {
+    return Object.keys(this.names).length
+  }
+}
+
+/** Everything a measurement walks, and how many names it had to look at to know. */
+function rootsOf(ctx: RuntimeContext): [roots: unknown[], looked: number] {
+  const roots: unknown[] = []
+  let looked = 0
+  for (const root of ctx.heapRoots) {
+    if (!HOLDINGS.has(root)) {
+      roots.push(root)
+      continue
+    }
+    for (const held of root as unknown[])
+      if (held instanceof Before) {
+        looked += held.size
+        roots.push(held.gone())
+      } else roots.push(held)
+  }
+  return [roots, looked]
+}
+/** The lists that are some step's `holding`. */
+const HOLDINGS = new WeakSet<object>()
+
+/** What the step now running keeps until it ends: see `RuntimeContext.holding`. */
+function hold(ctx: RuntimeContext, ...held: unknown[]): void {
+  if (!ctx.holding) HOLDINGS.add((ctx.holding = []))
+  ctx.holding.push(...held)
 }
 
 /** A loop's results array grew by one slot: an insertion into a root (I2). */
@@ -6824,8 +6876,9 @@ function reconcileHeap(
   const counted = new WeakSet<object>()
   // the engines drop a sequence with the last object that has it, and so does this
   const names = new NameSequences()
+  const [roots, looked] = rootsOf(ctx)
   const { bytes, nodes } = estimateBytes(
-    [...ctx.heapRoots, ...pending],
+    [...roots, ...pending],
     cap,
     counted,
     names
@@ -6836,7 +6889,7 @@ function reconcileHeap(
   // the name was bound (`setStateVar`), so a measurement without it would forgive the charge.
   // Listing them is a second look at each name, paid for like the walk's.
   let bound = 0
-  let listed = 0
+  let listed = looked
   for (const root of ctx.heapRoots) {
     if (bytes + bound > cap) break
     if (!SCOPE_STATES.has(root)) continue
@@ -6857,7 +6910,7 @@ export function heapReading(ctx: RuntimeContext): {
   live: number
 } {
   const { bytes } = estimateBytes(
-    [...ctx.heapRoots],
+    rootsOf(ctx)[0],
     Infinity,
     undefined,
     new NameSequences()
@@ -8307,6 +8360,10 @@ export function defineAtom<I extends Record<string, any>, O = any>(
     // the step (a catch's parameter) clears the step's.
     const traceFrame = { bytes: 0 }
     ctx.allocFrame = traceFrame
+    // the step around this one runs steps: what it keeps is a root from here on
+    const outerHolding = ctx.holding
+    if (outerHolding) ctx.heapRoots.add(outerHolding)
+    ctx.holding = undefined
     try {
       // The host stack, at any nesting: a step's descent into nested scopes and calls is
       // synchronous until something awaits, so 600 nested blocks overflowed Node's stack once
@@ -8326,6 +8383,7 @@ export function defineAtom<I extends Record<string, any>, O = any>(
 
       // --- Tracing Start ---
       const stateBefore = ctx.trace ? stateCopyOf(ctx) : null
+      if (stateBefore) hold(ctx, new Before(stateBefore, ctx.state))
       ctx.allocFrame = frame
       if (ctx.error) return // no room for it
       const fuelBefore = ctx.fuel.current
@@ -8452,6 +8510,7 @@ export function defineAtom<I extends Record<string, any>, O = any>(
         // 2b. The outbound membrane, AFTER a fixed base cost: a refused call has paid for itself,
         // and the copy is charged by the bytes it moves (`egressValue`).
         if (!crossedFirst) callInput = cross()
+        if (atom.resolveInputs) hold(ctx, resolvedInput, callInput)
 
         // 3. Execution with Timeout (per-atom override > atom default)
         const overrideTimeout = ctx.timeoutOverrides?.[op]
@@ -8737,6 +8796,8 @@ export function defineAtom<I extends Record<string, any>, O = any>(
       // it was) or garbage, so its transient bytes are released.
       ctx.heapAccount.transient -= frame.bytes + traceFrame.bytes
       ctx.allocFrame = outerFrame
+      if (ctx.holding) ctx.heapRoots.delete(ctx.holding)
+      ctx.holding = outerHolding
       measureIfDue(ctx, op)
     }
   }

@@ -401,3 +401,96 @@ describe('a failed step', () => {
     expect(r.error).toBeDefined()
   })
 })
+
+/** The program lets go of a value in one of the steps an atom runs, while the atom still has it. */
+describe('what an atom keeps while its steps run', () => {
+  /** A quarter of the 1 MB ceiling, as the engines hold it. */
+  const TEXT = "('é中' + n).repeat(20000)"
+
+  it('traced: the names a step started with, when one of its steps lets go of a value', () =>
+    // (what a call is given is no step's change, so no event has it)
+    refusedUnlessThereIsRoom(
+      compiled(`function hold(n, buf) {
+  if (n > 0) { buf = 0
+    const q = hold(n - 1, ${TEXT}) }
+  return 0
+}
+function f() {
+  const r = hold(30, 'a')
+  return { i: 1 }
+}`),
+      256 * MB,
+      { trace: true }
+    ))
+
+  it('and a text nobody let go of is not counted again for each step around it', async () => {
+    // Traced, 0.7 of the ceiling: once in the scope, once in the trace. The `while` has it a third time, in
+    // its copy of the names, and enough is built inside it for the run to be measured.
+    const ast = compiled(`function f({ size }) {
+  const big = 'é'.repeat(size)
+  let n = 0
+  while (n < 20) { const m = 'é'.repeat(20000).length
+    n = n + 1 }
+  return { n }
+}`)
+    for (const trace of [false, true]) {
+      const r = await new AgentVM().run(
+        ast,
+        { size: Math.round(0.175 * MB) },
+        { fuel: 1e6, maxHeapBytes: MB, trace }
+      )
+      expect(r.error?.message).toBeUndefined()
+      expect(r.result).toEqual({ n: 20 })
+    }
+  })
+
+  /** The first letters of every text the run's roots reach, as a step inside `steps` finds them. */
+  const rooted = async (steps: any[], opts: Record<string, any> = {}) => {
+    let kept: string[] = []
+    const look = defineAtom(
+      'look',
+      ANY,
+      undefined,
+      async (_: any, ctx: any) => {
+        const texts = new Set<string>()
+        const seen = new Set<object>()
+        const walk = (v: any) => {
+          if (typeof v === 'string') texts.add(v.slice(0, 6))
+          else if (v && typeof v === 'object' && !seen.has(v)) {
+            seen.add(v)
+            for (const k of Object.keys(v)) walk(v[k])
+          }
+        }
+        for (const root of ctx.heapRoots) walk(root)
+        kept = [...texts]
+      }
+    )
+    // a host's atom that runs steps of the program's
+    const during = defineAtom(
+      'during',
+      { type: 'object', properties: { text: { type: 'string' } } } as any,
+      undefined,
+      async (_: any, ctx: any) => ctx.resolver('look').exec({ op: 'look' }, ctx)
+    )
+    const vm = new AgentVM({ look, during }, { coreAtoms: 'all' })
+    const r = await vm.run(
+      seq(...steps, {
+        op: 'return',
+        value: { $expr: 'object', properties: [] },
+      }) as any,
+      {},
+      { fuel: 1e5, ...opts }
+    )
+    expect(r.error?.message).toBeUndefined()
+    return kept
+  }
+
+  it("the input of a host's atom that runs steps, for as long as it runs", async () => {
+    expect(await rooted([{ op: 'during', text: lit('input!') }])).toContain(
+      'input!'
+    )
+    expect(
+      await rooted([{ op: 'during', text: lit('input!') }, { op: 'look' }])
+    ).not.toContain('input!')
+  })
+})
