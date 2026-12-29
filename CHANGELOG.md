@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Documentation
+
+- **`maxHeapBytes` is an estimate, and how much headroom to leave.** The engine can hold up to about 7 times
+  as much for a program written to do that, and about twice as much for ordinary data. See "Leave headroom"
+  in the [VM budgets guide](https://tjs.tosijs.net/vm-budgets/#leave-headroom).
+
 ## [0.14.14] — 2026-12-29
 
 ### Upgrading from 0.14.13

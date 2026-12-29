@@ -245,6 +245,11 @@ it. When it does fail, the message says how much the agent held:
 `Heap limit exceeded: guest state holds ~2MB, limit 1MB`. How it stays true is in
 [VM budgets](/vm-budgets/).
 
+What it counts is an estimate, and the engine can hold more: about twice as much for ordinary data, and up
+to about 7 times for a program written to do that. If you run agents you don't trust, set `maxHeapBytes` to
+about an eighth of the memory you can give one run, and run them in a worker or a process with a limit of
+its own. See [Leave headroom](/vm-budgets/#leave-headroom).
+
 ## Capabilities
 
 The VM has no IO of its own. Each run gets the capabilities you pass and nothing else: `fetch`

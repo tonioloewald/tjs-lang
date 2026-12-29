@@ -283,6 +283,29 @@ The VM keeps a running estimate of live memory and checks it at every gated allo
 **What it does not count:** garbage. A value no root reaches and no running step holds belongs to
 the JavaScript collector. The promise is about peak *reachable* memory.
 
+### Leave headroom
+
+`maxHeapBytes` bounds an **estimate**. JavaScript can't ask the engine what a value takes, so the VM
+counts what it can see: values, slots, names and text. What the process holds is a multiple of that. As
+measured on 0.14.14:
+
+| Program | The engine holds, for each byte of the ceiling |
+| --- | --- |
+| Ordinary data: text, lists, records | up to about 2 |
+| Written to hold as much as it can | up to about 7, the most we have measured |
+
+Versions before 0.14.14 counted less, so there the multiples are higher.
+
+The multiple doesn't grow with the program, so a lower ceiling lowers what the process holds in
+proportion. Garbage that hasn't been collected yet comes on top. For programs you don't trust:
+
+- Set `maxHeapBytes` to about an eighth of the memory you can give one run. The default, 64 MB, can mean
+  about 450 MB.
+- Count every run that goes on at once in the same process: each has its own ceiling.
+- Keep fuel near what your programs need. Reaching the high multiples takes far more than the default.
+- Run them where running out of memory ends only them: a worker with a memory limit of its own, or a
+  process.
+
 ## What this means for your atoms
 
 Atoms you define with `defineAtom` run host code, outside the guarantees above unless you keep
