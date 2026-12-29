@@ -894,7 +894,7 @@
 
     "tosijs-kilpi": ["tosijs-kilpi@1.0.1", "", {}, "sha512-WaYFCXNt63OJWo+ZXNuVM1S5YEytwHplLYq7Ez+dD0TmzJhHJnvpGigAN+CrupjJYRQSgcixrVK0o5IwuFX+FQ=="],
 
-    "tosijs-schema": ["tosijs-schema@1.16.2", "", {}, "sha512-KfNOF/KUDvdgFkbyDOUqRvdri3aGrPmaz1Md31mNH/wRmIfaXWoZZnjHZJPZsNq8LwYH5mbnUI5Fz+cZ2S6gxw=="],
+    "tosijs-schema": ["tosijs-schema@1.16.3", "", {}, "sha512-l1xkEJ4zmhvwCf/ikhM8jNtg98hBEHQmIsi/mt/wrCYUUIXtiO0DBgPk118C+GKX6w3JTYnfAjEeMKQK42rYfg=="],
 
     "tosijs-schema-1.12": ["tosijs-schema@1.12.0", "", {}, "sha512-wC6B/lMCSqr4/CMDej5puV8Wk7alwgUvL6pO2LUNQmEQvGQgeZdr3v8itUiuw+7u7jBIte6m12aGdRmBsFOznw=="],
 
