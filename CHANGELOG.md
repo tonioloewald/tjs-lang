@@ -23,18 +23,20 @@ Upgrade if you run agents you don't trust.
   you raised `argsMaxBytes`, if you set a low `maxHeapBytes`, or if a program builds very large collections, over
   half a million small items, of its own. The run is then refused with `Heap limit exceeded`: raise `maxHeapBytes`.
 - **Four things a program could keep many times its ceiling of count now**: what `storeSet` and `cache` put in the run's own store
-  (yours is yours), the text a match was found in, an error waiting for its `finally`, and, with `trace: true`, what
+  (yours is yours), the text a match was found in, an error waiting for its `finally` with what your atom threw, and,
+  with `trace: true`, what
   `console.log` was given and the text of errors. _Affected: every version up to 0.14.15._
-- **A run is also measured each time it has built a quarter of `maxHeapBytes`**, not only when its count reaches it. If
-  we have missed a place, it can hide about a quarter of the ceiling. It costs fuel: under 2% more in our own programs.
 - **`replace`, `replaceAll` and `match` hold less.** They listed every match before writing one. A replace of 300,000
   matches holds 15 MB on Node where it held 148, and it asks for no more than it did.
+  _Affected: 0.14.0 to 0.14.15._
 - **A call refused for its size costs fuel** for looking at what it was given, and `Object.assign` takes its fuel as
   it goes. A program could catch the refusal and ask again for nothing. And one `filter` or `find` over a long list
-  stops at the run's deadline.
+  stops at the run's deadline. _Affected: every version up to 0.14.15._
 
 ### Changed
 
+- **A run is also measured each time it has built a quarter of `maxHeapBytes`**, not only when its count reaches it. If
+  we have missed a place, it can hide about a quarter of the ceiling. It costs fuel: under 2% more in our own programs.
 - **A match of text longer than 4,096 characters has no `input`**, and reading it says so. Use the text you matched.
 - **A step that fails binds nothing**, so in a `catch` the variable still has its old value. And a call to a host's
   atom that binds its result to no name leaves it out of the trace.
