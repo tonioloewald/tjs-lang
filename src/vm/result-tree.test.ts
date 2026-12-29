@@ -155,7 +155,7 @@ describe('the result is measured in BYTES, and a cycle cannot hide its size (0.1
 describe('a plain result near the heap ceiling is returned (re-review 4, M1)', () => {
   // the door priced leaves above the heap model, so plain, unshared results at ~43-73% of the heap
   // were refused, blaming shared values
-  it('44,000 objects of six short keys at maxHeapBytes 4 MB', async () => {
+  it('44,000 objects of six short keys, 6.2 MB, at maxHeapBytes 6.4 MB', async () => {
     const r = await run(
       `function f() {
   const xs = []
@@ -163,7 +163,7 @@ describe('a plain result near the heap ceiling is returned (re-review 4, M1)', (
   while (i < 44000) { xs.push({ a: i, b: i, c: i, d: i, e: i, f: i }); i = i + 1 }
   return { xs }
 }`,
-      { fuel: 1e7, maxHeapBytes: 4 * 1024 * 1024 }
+      { fuel: 1e7, maxHeapBytes: 6_400_000 }
     )
     expect(r.error?.message).toBeUndefined()
     expect((r.result as any).xs.length).toBe(44000)

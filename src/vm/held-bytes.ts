@@ -10,8 +10,11 @@ export const OBJECT_BYTES = 24
 /** An object of this many keys, before its slots: an engine starts one with room for four. */
 export const objectBytes = (keys: number): number =>
   OBJECT_BYTES + 8 * Math.max(0, 4 - keys)
-/** An empty list, and the slots an engine leaves ready when one is added. */
-export const LIST_BYTES = 96
+/**
+ * A list, and the slots an engine leaves ready in it. Once a line of the VM has made a list of 25, Bun gives
+ * every list that line makes room for as many: about 350 bytes for a list of one.
+ */
+export const LIST_BYTES = 176
 /**
  * A string's header. Only the empty one takes none: the engines share a single letter too, but not one
  * that `toLowerCase` (Node) or `replace` (Bun) made. On Bun two letters are 64 bytes: a cell, and a block
@@ -20,6 +23,11 @@ export const LIST_BYTES = 96
 export const TEXT_BYTES = 32
 /** A number that is no 32-bit whole number, where a slot holds a pointer to it. */
 export const FRACTION_BYTES = 16
+/**
+ * Any other number. Mostly its slot is all it takes, but a list on Node that has held a fraction and then
+ * something that is no number keeps 16 bytes for each number in it, and nothing in the list says so.
+ */
+export const WHOLE_BYTES = 8
 /**
  * A step in a sequence of names no object of the run has had: the engines describe each sequence
  * once and share it, and so does our own record of the sequences seen.
@@ -46,6 +54,9 @@ export const textBytes = (text: string): number =>
 
 /** Does a slot hold a pointer to this number, not the number? */
 export const isFraction = (x: number): boolean => (x | 0) !== x
+/** What a number may take beyond its slot. */
+export const numberBytes = (x: number): number =>
+  isFraction(x) ? FRACTION_BYTES : WHOLE_BYTES
 
 export const isIndexText = (k: unknown): boolean =>
   isNumberText(k) && ((k as string).length === 1 || (k as string)[0] !== '0')

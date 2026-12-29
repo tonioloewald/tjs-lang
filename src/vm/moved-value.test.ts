@@ -8,7 +8,7 @@
  * and as much again (3.5 times `maxHeapBytes`).
  *
  * The window is as wide as the second charge, so each row slides a list's length through the end of what
- * fits. Then it fills another until it is stopped, and all that was pushed must fit, at 8 bytes each.
+ * fits. Then it fills another until it is stopped, and all that was pushed must fit, at 16 bytes each.
  * (`Object.assign` gives a new object in 0.14, so those rows bind it.) It also reads the source: a charge
  * that names nothing pending is listed, with who holds the value.
  */
@@ -69,7 +69,7 @@ describe('a value a step moves still counts', () => {
       name,
       async () => {
         // (`many` and what `u` has of it, at 88 bytes a name)
-        const most = (limit - 2 * gains * 88) / 8
+        const most = (limit - 2 * gains * 88) / 16
         const many = Object.fromEntries(
           Array.from({ length: gains }, (_, i) => ['g' + i, 1])
         )
@@ -88,8 +88,8 @@ describe('a value a step moves still counts', () => {
   const set = Set([])
   ${
     text
-      ? // four characters for each number a list would hold
-        "const l = ['x'.repeat(4 * n)]\n let i = n"
+      ? // eight characters for each number a list would hold
+        "const l = ['x'.repeat(8 * n)]\n let i = n"
       : `const l = [${at}]\n let i = 0\n while (i < n) { ${list}.push(i)\n i = i + 1 }`
   }
   tick({ i })

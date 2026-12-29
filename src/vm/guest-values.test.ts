@@ -449,7 +449,7 @@ describe('round 13: a Set, Date and regex are data (seventeenth re-review)', () 
   it("a Set's membership index is measured: an index entry per item beyond its array", async () => {
     // grown in place with `add`, so the true measurement (reconcile) decides — not the factory's
     // allocation bound, which already covers a Set built in one call
-    const opts = { fuel: 1e7, maxHeapBytes: 3_000_000, argsMaxBytes: 1e8 }
+    const opts = { fuel: 1e7, maxHeapBytes: 4_000_000, argsMaxBytes: 1e8 }
     const run = (n: number) =>
       new AgentVM().run(
         transpile(
@@ -459,8 +459,8 @@ describe('round 13: a Set, Date and regex are data (seventeenth re-review)', () 
         opts
       )
     expect((await run(20_000)).error).toBeUndefined()
-    // ~0.3MB of arguments + 0.3MB of items + 2.6MB of index (SET_MEMBER_BYTES, measured: 0.14.5
-    // re-review 10, M2): over 3MB only if the index counts
+    // ~0.6MB of arguments + 0.6MB of items, and the rest of 6.4MB is index (SET_MEMBER_BYTES, measured:
+    // 0.14.5 re-review 10, M2): over 4MB only if the index counts
     expect((await run(40_000)).error?.message ?? 'admitted').toMatch(
       /Heap limit/
     )

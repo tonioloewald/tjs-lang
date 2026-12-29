@@ -14,12 +14,11 @@ import {
 import { sha256Hex } from '../sha256'
 import {
   ENTRY_BYTES,
-  FRACTION_BYTES,
   LIST_BYTES,
   NameSequences,
   indexKeysBytes,
   indexNamesBytes,
-  isFraction,
+  numberBytes,
   isIndexText,
   indexTableBytes,
   jsonIndexBytes,
@@ -6159,8 +6158,7 @@ function estimateBytes(
       for (let i = 0; i < v.length && bytes <= cap; i++) {
         bytes += SLOT_BYTES
         // (an engine may hold a list of numbers alone without the pointers, and may not)
-        if (typeof v[i] === 'number' && isFraction(v[i]))
-          bytes += FRACTION_BYTES
+        if (typeof v[i] === 'number') bytes += numberBytes(v[i])
         // a guest Set member's index entry, and a long member's digest (guest-key-map.ts)
         if (setIndex) bytes += memberIndexBytes(v[i])
         stack.push(v[i])
@@ -6206,8 +6204,7 @@ function estimateBytes(
         bytes += propertyBytes(k, slot)
         const d = Object.getOwnPropertyDescriptor(v, k)
         if (d && 'value' in d) {
-          if (typeof d.value === 'number' && isFraction(d.value))
-            bytes += FRACTION_BYTES
+          if (typeof d.value === 'number') bytes += numberBytes(d.value)
           stack.push(d.value)
         }
         if (bytes > cap) break
@@ -6387,8 +6384,8 @@ function repeatedBytes(
   const own = (x: unknown) =>
     typeof x === 'string'
       ? textBytes(x)
-      : typeof x === 'number' && isFraction(x)
-      ? FRACTION_BYTES
+      : typeof x === 'number'
+      ? numberBytes(x)
       : 0
   // what the range held before: those occurrences go (the model counts a string per slot)
   const held = (from: number, n: number) => {

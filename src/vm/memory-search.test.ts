@@ -118,6 +118,8 @@ function body(seed: number) {
             `${l}.reverse()`,
             `${l}.unshift(${v()})`,
             `${l}.pop()`,
+            `${l}.push(0.5)\n ${l}.push('a')`,
+            `${l}.fill(0.5)\n ${l}.push('a')`,
           ])
         )
         return l
@@ -171,6 +173,8 @@ function body(seed: number) {
       { length: 1 + r.int(20) },
       (_, j) => `w${j}: ${d > 1 ? val(0) : 'i'}`
     ).join(', ')} }`
+  // (Bun gives a list room for the longest its line of the VM has made)
+  if (r.chance(0.3)) name(`[${Array(25).fill('i').join(', ')}]`)
   const e = val(3)
   lines.push(`const o = ${e.startsWith('{') ? e : e}`)
   const [init, hold] = r.pick([

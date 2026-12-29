@@ -23,16 +23,6 @@ import {
 } from './read-at-limit.probe'
 
 const TIMES = 2.5
-/**
- * Kinds that take more than that, and how much. Bun gives a list room for the longest its line of the VM has
- * made, so a list of one may take 350 bytes; only a higher price for every list would cover it.
- */
-const KNOWN: Record<string, number> = {
-  'Bun › a list of one': 3.5,
-  'Bun › a list of one, popped': 3.5,
-}
-const most = (engine: string, kind: string) =>
-  KNOWN[`${engine} › ${kind}`] ?? TIMES
 /** The limit of each run, in megabytes. An engine's own slack is two or three, more on Bun. */
 const LIMITS = { node: 4, Bun: Number(process.env.BUN_MB ?? 12) }
 
@@ -51,6 +41,10 @@ const replaced = (times: number) =>
   `try { ${`try { const z = [Error(('中b' + (1000000 + i)).repeat(${times}))] } finally { `.repeat(
     8
   )} Error('x') ${'}'.repeat(8)} } catch (e) { i = i + 0 }`
+
+const LETTER_NAMES = (value: string) =>
+  [...'abcdefghijklmnop'].map((k) => `${k}: ${value}`).join(', ')
+const ITEMS = Array(25).fill('i').join(', ')
 
 /**
  * Each makes one `o`, a new one every turn (text that is the same every turn may be held once), or pushes
@@ -128,6 +122,26 @@ const KINDS: Record<string, string> = {
   'a match': "const o = ('a' + i).match(/a(.)/)",
   'a match with names': "const o = ('a' + i).match(/(?<a>a)(?<n>.)/)",
   'every match': "const o = ('a' + i + 'bcd').match(/[a-d]/g)",
+  // --- what a value has been: Node keeps numbers as they are until a list has held something else
+  'whole numbers, then a fraction and a text':
+    "const o = nums.slice(0)\n o.push(0.5)\n o.push('a')",
+  'whole numbers, then a fraction and a text, by the version 1 atom':
+    "const o = nums.slice(0)\n push({ list: o, item: 0.5 })\n push({ list: o, item: 'a' })",
+  'whole numbers, then a fraction and a text, assigned':
+    "const p = Object.assign(nums.slice(0), { '0': 0.5 })\n const o = Object.assign(p, { '1': 'a' })",
+  'a list filled with a fraction, then a text':
+    "const o = nums.slice(0)\n o.fill(0.5)\n o.push('a')",
+  'a list of whole numbers whose fraction is gone':
+    "const o = nums.slice(0)\n o.push(0.5)\n o.push('a')\n o.pop()\n o.pop()",
+  'whole numbers under names that have held fractions': `const w = { ${LETTER_NAMES(
+    'i + 0.5'
+  )} }\n const o = { ${LETTER_NAMES('i')} }`,
+  // Bun gives every list a line makes room for the longest it has made, up to 25
+  'an empty list, after a list of 25': `const w = [${ITEMS}]\n const o = []`,
+  'a list of one, after a list of 25': `const w = [${ITEMS}]\n const o = [i]`,
+  'a list of two, after a list of 25': `const w = [${ITEMS}]\n const o = [i, i]`,
+  'a list one was added to, after one of 25':
+    'const w = []\n for (const x of nums.slice(0, 25)) w.push(x)\n const o = []\n o.push(i)',
   // --- what the trace and the warnings keep. A row that is `traced` runs with one.
   'traced: a text logged and bound to nothing':
     "consoleLog({ message: ('é中' + i).repeat(500) })",
@@ -291,17 +305,12 @@ for (const [engine, command] of ENGINES)
             expect(process.env.CI).toBeUndefined()
             return
           }
-          const r = await readAtLimit(
-            command,
-            dir,
-            `${engine} ${kind}`,
-            most(engine, kind)
-          )
+          const r = await readAtLimit(command, dir, `${engine} ${kind}`, TIMES)
           // apparatus: the limit is what stopped it
           expect(r.stopped).toStartWith('Heap limit exceeded')
           if (process.env.ENGINE_BYTES_STATS)
             console.log(engine, kind, r.times.toFixed(2))
-          expect(r.times).toBeLessThan(most(engine, kind))
+          expect(r.times).toBeLessThan(TIMES)
           // apparatus: characters alone are half of what these count, or all of it
           if (kind === 'texts of 2,400 characters')
             expect(r.times).toBeGreaterThan(0.45)
