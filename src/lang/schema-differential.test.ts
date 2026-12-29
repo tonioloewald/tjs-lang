@@ -516,3 +516,98 @@ describe('the published schemas add exactly one keyword to standard JSON Schema'
     expect(extra).toEqual(['x-tjs-undefined'])
   })
 })
+
+// A member here, like a parameter with a default, may be LEFT OUT. The function also takes one that is there
+// and holds `undefined`, and neither schema says that.
+describe('a record that is a default fills in what is left out, and its schema says so (#3827)', () => {
+  const ROWS: [string, Record<string, unknown>[]][] = [
+    [
+      '{ notify: false, times: 3 }',
+      [
+        {},
+        { notify: true },
+        { times: 1 },
+        { notify: 'x' },
+        { times: 1.5 },
+        { notify: null },
+      ],
+    ],
+    [
+      "{ at: { hour: 9, zone: 'UTC' }, on: true }",
+      [
+        {},
+        { at: {} },
+        { at: { hour: 1 } },
+        { at: { zone: 'EET' }, on: false },
+        { at: { hour: 'x' } },
+        { at: 3 },
+        { at: null },
+      ],
+    ],
+    ['{ tags: [{ id: 1 }] }', [{}, { tags: [] }, { tags: [{}] }]],
+  ]
+  for (const [example, calls] of ROWS)
+    it(example, () => {
+      const f = load(`function f(o = ${example}) { return o }`, 'f')
+      const { input } = functionMetaToJSONSchema(f.__tjs)
+      const said = calls.map((o) => [JSON.stringify(o), validate({ o }, input)])
+      const done = calls.map((o) => [JSON.stringify(o), !isMonadicError(f(o))])
+      expect(said).toEqual(done)
+      expect(done.some(([, taken]) => !taken)).toBe(true)
+    })
+
+  it('one that must be given still needs its members', () => {
+    const f = load('function f(o: { notify: false }) { return o }', 'f')
+    const { input } = functionMetaToJSONSchema(f.__tjs)
+    expect(validate({ o: {} }, input)).toBe(false)
+    expect(isMonadicError(f({}))).toBe(true)
+  })
+})
+
+describe('a Type with a predicate has a schema of its example (#3827)', () => {
+  const T = load(
+    `Type T {
+  example: { n: 2, name: 'x' }
+  predicate(v) { return v.n % 2 == 0 }
+}
+const uses = () => T.toJSONSchema()`,
+    'T'
+  )
+  it('which refuses another shape, and leaves the rule to check()', () => {
+    const probes = [
+      { n: 2, name: 'x' },
+      { n: 3, name: 'x' },
+      { n: 'x', name: 'x' },
+      { n: 2 },
+      3,
+    ]
+    expect(probes.map((v) => validate(v, T.toJSONSchema()))).toEqual([
+      true,
+      true,
+      false,
+      false,
+      false,
+    ])
+    expect(probes.map((v) => T.check(v))).toEqual([
+      true,
+      false,
+      false,
+      false,
+      false,
+    ])
+  })
+
+  it('and strip() strips to it, as it does for one without', () => {
+    expect(T.strip({ n: 2, name: 'x', extra: 1 })).toEqual({ n: 2, name: 'x' })
+  })
+
+  it('one with a predicate and no example says nothing about its shape', () => {
+    const bare = load(
+      `Type Bare { predicate(v) { return v != null } }
+const uses = () => Bare.toJSONSchema()`,
+      'Bare'
+    )
+    expect(bare.toJSONSchema()).toEqual({})
+    expect(bare.strip({ a: 1 })).toEqual({ a: 1 })
+  })
+})

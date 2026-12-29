@@ -1,0 +1,156 @@
+[
+  {
+    "repo": "tosijs-3d",
+    "file": "src/view-comfort.ts",
+    "name": "comfortView",
+    "at": "view-comfort",
+    "js": "export function comfortView(view, comfort = viewComfort()) {",
+    "dts": "export declare function comfortView(view: TangentBounds, comfort?: ViewComfort): TangentBounds;",
+    "types": [
+      "/**\n * The view as tangents of its half-angles: a direction (x, y, 1) in the\n * head's frame is in view when `left <= x <= right` and `bottom <= y <= top`.\n */\nexport interface TangentBounds {\n  left: number\n  right: number\n  bottom: number\n  top: number\n}",
+      "/**\n * How much of a panel may leave the view before it folds, and degrees added\n * to the measured view on each side (negative takes away).\n */\nexport interface ViewComfort {\n  /** Percent of a panel past an edge before it folds to a tab. */\n  fold: number\n  sides: number\n  top: number\n  bottom: number\n}"
+    ],
+    "tjs": "export function comfortView(view: { left: -1, right: 1, bottom: -0.8, top: 0.8 }, comfort: { fold: 30, sides: 5, top: 5, bottom: -5 } | null): { left: -1.1917535925942098, right: 1.1917535925942098, bottom: -0.665904089418349, top: 0.9542795795627443 } {",
+    "commented": "export function comfortView(view, comfort = viewComfort()) { // comfortView({ left: -1, right: 1, bottom: -0.8, top: 0.8 }, { fold: 30, sides: 5, top: 5, bottom: -5 }) gives { left: -1.1917535925942098, right: 1.1917535925942098, bottom: -0.665904089418349, top: 0.9542795795627443 }"
+  },
+  {
+    "repo": "tosijs-ui",
+    "file": "src/doc-system/site/dev-auth.ts",
+    "name": "normalizeLinkToken",
+    "at": "doc-system/site/dev-auth",
+    "js": "export function normalizeLinkToken(token) {",
+    "dts": "export declare function normalizeLinkToken(token: string): string;",
+    "types": [],
+    "tjs": "export function normalizeLinkToken(token: 'ab5-2k 86'): 'ABSZKBG' {",
+    "commented": "export function normalizeLinkToken(token) { // normalizeLinkToken('ab5-2k 86') gives 'ABSZKBG'"
+  },
+  {
+    "repo": "tosijs-3d",
+    "file": "src/allowed-url.ts",
+    "name": "allowedUrl",
+    "at": "allowed-url",
+    "js": "export function allowedUrl(url, origins = [], options = {}) {",
+    "dts": "export declare function allowedUrl(url: string, origins?: readonly string[], options?: {\n    base?: string | null;\n    data?: boolean;\n}): string | null;",
+    "types": [],
+    "tjs": "export function allowedUrl(url: '//cdn.example.org/logo.png', origins: ['https://cdn.example.org'] | null, options: { base: 'https://example.com/app/' | null, data: true | null } | null): 'https://cdn.example.org/logo.png' {",
+    "commented": "export function allowedUrl(url, origins = [], options = {}) { // allowedUrl('//cdn.example.org/logo.png', ['https://cdn.example.org'], { base: 'https://example.com/app/', data: true }) gives 'https://cdn.example.org/logo.png'"
+  },
+  {
+    "repo": "tosijs-3d",
+    "file": "src/xr-grab.ts",
+    "name": "sameViewer",
+    "at": "xr-grab",
+    "js": "export function sameViewer(a, b) {",
+    "dts": "export declare function sameViewer(a: XrViewer, b: XrViewer): boolean;",
+    "types": [
+      "/** Where the viewer is: the rig's position, its turn about +Y, its scale. */\nexport interface XrViewer {\n  position: XrVec\n  /** Radians about +Y (Babylon's `rotation.y`). */\n  yaw: number\n  /** World units per real metre. */\n  scale: number\n}",
+      "export interface XrVec {\n  x: number\n  y: number\n  z: number\n}"
+    ],
+    "tjs": "export function sameViewer(a: { position: { x: 1, y: 1.6, z: -2 }, yaw: 1.57, scale: 1 }, b: { position: { x: 1.005, y: 1.6, z: -2 }, yaw: 1.575, scale: 1 }): true {",
+    "commented": "export function sameViewer(a, b) { // sameViewer({ position: { x: 1, y: 1.6, z: -2 }, yaw: 1.57, scale: 1 }, { position: { x: 1.005, y: 1.6, z: -2 }, yaw: 1.575, scale: 1 }) gives true"
+  },
+  {
+    "repo": "tosijs-3d",
+    "file": "src/rig-recipe.ts",
+    "name": "strandDirection",
+    "at": "rig-recipe",
+    "js": "export function strandDirection(yawDeg, pitchDeg) {",
+    "dts": "export declare function strandDirection(yawDeg: number, pitchDeg: number): Vec3;",
+    "types": ["export type Vec3 = { x: number; y: number; z: number }"],
+    "tjs": "export function strandDirection(yawDeg: 45, pitchDeg: 30): { x: -0.6123724356957945, y: 0.49999999999999994, z: -0.6123724356957946 } {",
+    "commented": "export function strandDirection(yawDeg, pitchDeg) { // strandDirection(45, 30) gives { x: -0.6123724356957945, y: 0.49999999999999994, z: -0.6123724356957946 }"
+  },
+  {
+    "repo": "tosijs-3d",
+    "file": "src/biome-chart.ts",
+    "name": "planetTemperature",
+    "at": "biome-chart",
+    "js": "export function planetTemperature(chart) {",
+    "dts": "export declare function planetTemperature(chart: number): number;",
+    "types": [],
+    "tjs": "export function planetTemperature(chart: 50): 62.05 {",
+    "commented": "export function planetTemperature(chart) { // planetTemperature(50) gives 62.05"
+  },
+  {
+    "repo": "tosijs-3d",
+    "file": "src/anchor-layout.ts",
+    "name": "anchorLength",
+    "at": "anchor-layout",
+    "js": "export function anchorLength(v, of) {",
+    "dts": "export declare function anchorLength(v: AnchorLength, of: number): number;",
+    "types": [
+      "/** A length: layout units, or a fraction of the container (`'50%'`). */\nexport type AnchorLength = number | `${number}%`"
+    ],
+    "tjs": "export function anchorLength(v: '50%' | 12, of: 200): 100 {",
+    "commented": "export function anchorLength(v, of) { // anchorLength('50%', 200) gives 100"
+  },
+  {
+    "repo": "tosijs-3d",
+    "file": "src/key-layout.ts",
+    "name": "keyAt",
+    "at": "key-layout",
+    "js": "export function keyAt(rects, x, y) {",
+    "dts": "export declare function keyAt(rects: KeyRect[], x: number, y: number): KeyRect | null;",
+    "types": [
+      "/** A laid-out key: the def plus its rect, in the same units you passed in. */\nexport interface KeyRect {\n  key: KeyDef\n  x: number\n  y: number\n  width: number\n  height: number\n}",
+      "/** One key. `value` inserts; `action` does something else. */\nexport interface KeyDef {\n  /** What's drawn on the key — used when `icon` is absent, and as its name. */\n  label: string\n  /**\n   * Draw an SVG icon instead of the label.\n   *\n   * Accepts the full icon LANGUAGE — `chevron270r` rotates, `cornerDownLeft`\n   * resolves through its mirror. There is no widget-level rotate/flip because\n   * there no longer needs to be: `iconGlyph` applies a composed name's transform\n   * itself, so the name says everything.\n   *\n   * `label` is still required and still carries the NAME, which the hit-test key\n   * (`data-key`) and the tests both use.\n   */\n  icon?: string\n  /** Text inserted when tapped. Absent for action keys. */\n  value?: string\n  /** Behaviour for a non-inserting key. */\n  action?: KeyAction\n  /** Which mode a `mode` key switches to. */\n  mode?: KeyboardMode\n  /** Width in key units (1 = a normal key). Space is wide, shift is 1.5. */\n  width?: number\n}",
+      "/** A non-inserting key's behaviour. */\nexport type KeyAction =\n  | 'shift'\n  | 'backspace'\n  | 'space'\n  | 'enter'\n  | 'done'\n  | 'mode'\n  /** Delete the character after the caret. */\n  | 'deleteForward'\n  /** Empty the field. */\n  | 'clear'\n  /** What is selected (else the whole field) to the clipboard. */\n  | 'copy'\n  /** What is selected (else the whole field) to the clipboard, and gone. */\n  | 'cut'\n  /** The clipboard at the caret, in place of what is selected. */\n  | 'paste'\n  /** Select the word at the caret. */\n  | 'selectWord'\n  /** Select everything. */\n  | 'selectAll'",
+      "/** Which key set is showing. */\nexport type KeyboardMode =\n  | 'alpha'\n  | 'alphanumeric'\n  | 'symbols'\n  | 'numpad'\n  | 'dial'\n  | 'email'\n  | 'url'"
+    ],
+    "tjs": "export function keyAt(rects: [{ key: { label: '123', icon: 'hash' | null, value: '1' | null, action: 'mode' | null, mode: 'numpad' | null, width: 1.5 | null }, x: 10, y: 5, width: 60, height: 48 }], x: 25, y: 30): { key: { label: '123', icon: 'hash', value: '1', action: 'mode', mode: 'numpad', width: 1.5 }, x: 10, y: 5, width: 60, height: 48 } {",
+    "commented": "export function keyAt(rects, x, y) { // keyAt([{ key: { label: '123', icon: 'hash', value: '1', action: 'mode', mode: 'numpad', width: 1.5 }, x: 10, y: 5, width: 60, height: 48 }], 25, 30) gives { key: { label: '123', icon: 'hash', value: '1', action: 'mode', mode: 'numpad', width: 1.5 }, x: 10, y: 5, width: 60, height: 48 }"
+  },
+  {
+    "repo": "tosijs-3d",
+    "file": "src/color.ts",
+    "name": "hsvToRgb",
+    "at": "color",
+    "js": "export function hsvToRgb(c) {",
+    "dts": "export declare function hsvToRgb(c: Hsva): Rgba;",
+    "types": [
+      "/** Hue `0..360`, saturation and value `0..1`, alpha `0..1`. */\nexport interface Hsva {\n  h: number\n  s: number\n  v: number\n  a: number\n}",
+      "/** Red, green, blue and alpha, each `0..1`. */\nexport interface Rgba {\n  r: number\n  g: number\n  b: number\n  /** `0..1`, where 1 is opaque. */\n  a: number\n}"
+    ],
+    "tjs": "export function hsvToRgb(c: { h: 30, s: 1, v: 1, a: 0.5 }): { r: 1, g: 0.5, b: 0, a: 0.5 } {",
+    "commented": "export function hsvToRgb(c) { // hsvToRgb({ h: 30, s: 1, v: 1, a: 0.5 }) gives { r: 1, g: 0.5, b: 0, a: 0.5 }"
+  },
+  {
+    "repo": "tosijs-3d",
+    "file": "src/scene-description.ts",
+    "name": "compassWord",
+    "at": "scene-description",
+    "js": "export function compassWord(heading) {",
+    "dts": "export declare function compassWord(heading: number): string;",
+    "types": [],
+    "tjs": "export function compassWord(heading: 90): 'east' {",
+    "commented": "export function compassWord(heading) { // compassWord(90) gives 'east'"
+  },
+  {
+    "repo": "tosijs-3d",
+    "file": "src/camera-fit.ts",
+    "name": "fitDistance",
+    "at": "camera-fit",
+    "js": "export function fitDistance(desired, hit, options = {}) {",
+    "dts": "export declare function fitDistance(desired: number, hit: number, options?: FitOptions): number;",
+    "types": [
+      "export interface FitOptions {\n  /** Never closer than this, however blocked. */\n  min?: number\n  /**\n   * Space left between the camera and whatever it backed into.\n   *\n   * It has to clear the near plane, or the wall the camera is avoiding gets\n   * sliced open and you see through it — the failure that looks like the\n   * correction is not working at all when in fact it is working and stopping a\n   * hair too late.\n   */\n  margin?: number\n}"
+    ],
+    "tjs": "export function fitDistance(desired: 5, hit: 3, options: { min: 0.6 | null, margin: 0.35 | null } | null): 2.65 {",
+    "commented": "export function fitDistance(desired, hit, options = {}) { // fitDistance(5, 3, { min: 0.6, margin: 0.35 }) gives 2.65"
+  },
+  {
+    "repo": "tosijs-3d",
+    "file": "src/aim.ts",
+    "name": "stepAim",
+    "at": "aim",
+    "js": "export function stepAim(current, target, dt, options = {}) {",
+    "dts": "export declare function stepAim(current: Aim, target: Aim, dt: number, options?: AimStep): Aim;",
+    "types": [
+      "/** Yaw and pitch in degrees — yaw RELATIVE to the body, pitch absolute. */\nexport interface Aim {\n  /** Twist from the body's facing. Positive is to the character's right. */\n  yawDeg: number\n  /** Positive is DOWN, matching `swim-aim` and `RotationYawPitchRoll`. */\n  pitchDeg: number\n}",
+      "export interface AimStep {\n  /** Degrees per second the aim may move. The skill dial — see the module doc. */\n  slewDeg?: number\n  limits?: AimLimits\n}",
+      "export interface AimLimits {\n  /** Twist held with the feet planted. Beyond it, the body starts to come round. */\n  yawFree: number\n  /** The spine's limit. The body is dragged rather than letting this be exceeded. */\n  yawMax: number\n  /** How far up the character can aim (a positive magnitude). */\n  pitchUp: number\n  /** How far down (a positive magnitude). Usually larger — looking down is easier. */\n  pitchDown: number\n}"
+    ],
+    "tjs": "export function stepAim(current: { yawDeg: 10, pitchDeg: 5 }, target: { yawDeg: 40, pitchDeg: -10 }, dt: 0.1, options: { slewDeg: 90 | null, limits: { yawFree: 45, yawMax: 80, pitchUp: 60, pitchDown: 70 } | null } | null): { yawDeg: 19, pitchDeg: -4 } {",
+    "commented": "export function stepAim(current, target, dt, options = {}) { // stepAim({ yawDeg: 10, pitchDeg: 5 }, { yawDeg: 40, pitchDeg: -10 }, 0.1, { slewDeg: 90, limits: { yawFree: 45, yawMax: 80, pitchUp: 60, pitchDown: 70 } }) gives { yawDeg: 19, pitchDeg: -4 }"
+  }
+]

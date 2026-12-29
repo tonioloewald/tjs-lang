@@ -214,7 +214,8 @@ export function diff(a: LegalDateString, b: LegalDateString): number {
 }
 
 /**
- * Get the difference in complete months
+ * How many calendar months apart: the day of the month doesn't count, so 1 March is one month after
+ * 29 February.
  */
 export function diffMonths(a: LegalDateString, b: LegalDateString): number {
   const aYear = year(a)
@@ -225,9 +226,7 @@ export function diffMonths(a: LegalDateString, b: LegalDateString): number {
   return (aYear - bYear) * 12 + (aMonth - bMonth)
 }
 
-/**
- * Get the difference in complete years
- */
+/** How many calendar years apart: 1 January is one year after 31 December. For an age, compare the days too. */
 export function diffYears(a: LegalDateString, b: LegalDateString): number {
   return year(a) - year(b)
 }

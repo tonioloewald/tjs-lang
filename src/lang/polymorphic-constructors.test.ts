@@ -214,6 +214,61 @@ class Color {
   })
 })
 
+describe('a constructor that no call can reach is refused (#3825)', () => {
+  const twice = (first: string, second: string) => `class C {
+  constructor(${first}) { this.which = 'first' }
+
+  constructor(${second}) { this.which = 'second' }
+}`
+  const SAME: Array<[string, string]> = [
+    ['n: 1', 'm: 2'],
+    ["a: 'x', b: 1", "c: 'y', d: 2"],
+    ['n = 1', 'm: 2'],
+    ['n = 1', 'm = 2'],
+    ['a', 'b'],
+    ['', ''],
+    ['p: { x: 1 }', 'q: { x: 2 }'],
+  ]
+  for (const [first, second] of SAME)
+    it(`(${first}) and (${second}), at the later one's line`, () => {
+      let error: any
+      try {
+        tjs(twice(first, second))
+      } catch (e) {
+        error = e
+      }
+      expect(error?.message).toMatch(
+        /Constructors 1 and 2 of 'C' take the same parameter types/
+      )
+      expect(error.line ?? error.loc?.line).toBe(4)
+    })
+
+  /** And a call that only the later one takes. */
+  const APART: Array<[string, string, string]> = [
+    ['n: 1', "m: 'x'", "C('y')"],
+    ['n: 1', 'm: 1.5', 'C(2.5)'],
+    ['a: 1', 'a: 1, b: 1', 'C(1, 2)'],
+    ['n: 1', 'm = 2', 'C()'],
+    ['a', 'b = null ?? 3', 'C()'],
+    ['a: 1, b: 1', 'a = 1, b: 1', 'C(undefined, 1)'],
+    ['p: { x: 1 }', 'q: { r: 1 }', 'C({ r: 3 })'],
+  ]
+  for (const [first, second, call] of APART)
+    it(`(${first}) and (${second}) are two: ${call} is the second`, () => {
+      expect(run(twice(first, second), `${call}.which`)).toBe('second')
+    })
+
+  it('and the pair is named when there are more', () => {
+    expect(() =>
+      tjs(`class C {
+  constructor(n: 1) { this.n = n }
+  constructor(s: 'x') { this.s = s }
+  constructor(t: 'y') { this.t = t }
+}`)
+    ).toThrow(/Constructors 2 and 3 of 'C'/)
+  })
+})
+
 describe('what a factory (constructor 2..N) is', () => {
   it('an object the body returns is the result, as for the first constructor', () => {
     const src = `class Ret {

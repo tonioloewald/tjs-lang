@@ -3729,7 +3729,8 @@ export function transpileToJS(
         })}return v===ex}`
       )
       const typeExtras = needsExampleSchema
-        ? `t.toJSONSchema=()=>{const top=!__jsDefs;if(top)__jsDefs={defs:{},rec:new Set()};try{const s=t.__ex===undefined?{}:__ex2js(t.__ex);return top&&Object.keys(__jsDefs.defs).length?{...s,$defs:__jsDefs.defs}:s}finally{if(top)__jsDefs=null}};t.strip=v=>{const ex=t.__ex;if(!ex||typeof ex!=='object'||!v||typeof v!=='object')return v;const o={};for(const k of Object.keys(ex))if(k in v)o[k]=v[k];return o};`
+        ? // a type with a predicate has its example on the predicate (#3827)
+          `const own=()=>t.__ex===undefined?t.check.__ex:t.__ex;t.toJSONSchema=()=>{const top=!__jsDefs;if(top)__jsDefs={defs:{},rec:new Set()};try{const x=own(),s=x===undefined?{}:__ex2js(x);return top&&Object.keys(__jsDefs.defs).length?{...s,$defs:__jsDefs.defs}:s}finally{if(top)__jsDefs=null}};t.strip=v=>{const ex=own();if(!ex||typeof ex!=='object'||!v||typeof v!=='object')return v;const o={};for(const k of Object.keys(ex))if(k in v)o[k]=v[k];return o};`
         : ''
       if (needsKind) {
         // A marker is a runtime type, so `__match` already defers to its `.check`. `Type`

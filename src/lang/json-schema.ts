@@ -293,6 +293,21 @@ export function exampleToJSONSchema(value: unknown): JSONSchemaObject {
 }
 
 /**
+ * A record that is a parameter's DEFAULT, `opts = { notify: false }`, fills in what a caller leaves out, at
+ * every depth, so none of its members is required (#3827). In a list or a union nothing is filled in.
+ */
+function filledIn(schema: JSONSchemaObject): JSONSchemaObject {
+  if (schema.type !== 'object' || !schema.properties) return schema
+  const { required: _, ...rest } = schema
+  return {
+    ...rest,
+    properties: Object.fromEntries(
+      Object.entries(schema.properties).map(([k, v]) => [k, filledIn(v)])
+    ),
+  }
+}
+
+/**
  * Generate JSON Schema for function parameters (as an object schema)
  * and return type from __tjs metadata
  */
@@ -315,6 +330,8 @@ export function functionMetaToJSONSchema(meta: {
     }
     if (paramInfo?.required !== false) {
       required.push(name)
+    } else if (paramInfo.default && typeof paramInfo.default === 'object') {
+      properties[name] = filledIn(properties[name])
     }
     if (paramInfo?.example !== undefined) {
       properties[name].examples = [paramInfo.example]

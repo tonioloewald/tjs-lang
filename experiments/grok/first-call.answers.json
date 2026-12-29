@@ -1,0 +1,246 @@
+{
+  "study": "The first call to a function somebody else wrote",
+  "date": "2026-12-29T17:54:56.369Z",
+  "answers": [
+    {
+      "probe": "JavaScript",
+      "reader": "claude haiku",
+      "text": "1. comfortView({ left: 1.386, right: 1.386, up: 1.2, down: 1.2 })\n2. normalizeLinkToken(\"xk-72 5q\")\n3. allowedUrl(\"https://game.example/models/ship.glb\", [\"https://game.example\", \"https://files.example\"])\n4. sameViewer({ x: 4, y: 2, z: 0, scale: 1, yaw: 90 }, { x: 4, y: 2, z: 0, scale: 1, yaw: 90.4 })\n5. strandDirection(20, 10)\n6. planetTemperature({ position: 0.7 })\n7. anchorLength(\"15%\", 320)\n8. keyAt([{ x: 0, y: 0, width: 40, height: 30 }, { x: 40, y: 0, width: 40, height: 30 }], 55, 12)\n9. hsvToRgb({ h: 200, s: 0.5, v: 1, a: 1 })\n10. compassWord(225)\n11. fitDistance(8, 6, { margin: 0.5 })\n12. stepAim({ yaw: 0, pitch: 0 }, { yaw: 60, pitch: -20 }, 0.1, { maxSpeed: 150 })",
+      "outcome": "7 to 9 right"
+    },
+    {
+      "probe": "its type declarations",
+      "reader": "claude haiku",
+      "text": "1. comfortView({ left: 1.2, right: 1.2, up: 1.2, down: 1.2 }, { horizontalDegrees: 4 })\n2. normalizeLinkToken(\"xk-72 5q\")\n3. allowedUrl(\"/models/ship.glb\", [\"https://files.example\"], { base: \"https://game.example/play/\" })\n4. sameViewer({ position: { x: 4, y: 2, z: 0 }, scale: 1, yawDeg: 90 }, { position: { x: 4, y: 2, z: 0 }, scale: 1, yawDeg: 90.4 })\n5. strandDirection(20, 10)\n6. planetTemperature(0.7)\n7. anchorLength({ percent: 15 }, 320)\n8. keyAt([{ x: 0, y: 0, width: 40, height: 30 }, { x: 40, y: 0, width: 40, height: 30 }], 55, 12)\n9. hsvToRgb({ h: 200, s: 0.5, v: 1, a: 1 })\n10. compassWord(225)\n11. fitDistance(8, 6, { margin: 0.5 })\n12. stepAim({ yawDeg: 0, pitchDeg: 0 }, { yawDeg: 60, pitchDeg: -20 }, 0.1, { maxDegreesPerSecond: 150 })",
+      "outcome": "7 to 9 right"
+    },
+    {
+      "probe": "the declarations, and every type they name",
+      "reader": "claude haiku",
+      "text": "1. comfortView({ left: -1.2, right: 1.2, bottom: -1.2, top: 1.2 }, { fold: 0, sides: 4, top: 0, bottom: 0 })\n2. normalizeLinkToken(\"xk-72 5q\")\n3. allowedUrl(\"/models/ship.glb\", [\"https://files.example\"], { base: \"https://game.example/play/\" })\n4. sameViewer({ position: { x: 4, y: 2, z: 0 }, yaw: 1.5707963268, scale: 1 }, { position: { x: 4, y: 2, z: 0 }, yaw: 1.5777776438, scale: 1 })\n5. strandDirection(20, 10)\n6. planetTemperature(0.7)\n7. anchorLength(\"15%\", 320)\n8. keyAt([{ key: { label: \"A\" }, x: 0, y: 0, width: 40, height: 30 }, { key: { label: \"B\" }, x: 40, y: 0, width: 40, height: 30 }], 55, 12)\n9. hsvToRgb({ h: 200, s: 0.5, v: 1, a: 1 })\n10. compassWord(225)\n11. fitDistance(8, 6, { margin: 0.5 })\n12. stepAim({ yawDeg: 0, pitchDeg: 0 }, { yawDeg: 60, pitchDeg: 20 }, 0.1, { slewDeg: 150 })",
+      "outcome": "all twelve right"
+    },
+    {
+      "probe": "JavaScript, with the example in a comment",
+      "reader": "claude haiku",
+      "text": "1. comfortView({ left: -1.2, right: 1.2, bottom: -1.2, top: 1.2 }, { fold: 30, sides: 4, top: 5, bottom: -5 })\n2. normalizeLinkToken('xk-72 5q')\n3. allowedUrl('/models/ship.glb', ['https://files.example'], { base: 'https://game.example/play/' })\n4. sameViewer({ position: { x: 4, y: 2, z: 0 }, yaw: 1.570796, scale: 1 }, { position: { x: 4, y: 2, z: 0 }, yaw: 1.577802, scale: 1 })\n5. strandDirection(20, 10)\n6. planetTemperature(0.7)\n7. anchorLength('15%', 320)\n8. keyAt([{ key: { label: 'a', value: 'a' }, x: 0, y: 0, width: 40, height: 30 }, { key: { label: 'b', value: 'b' }, x: 40, y: 0, width: 40, height: 30 }], 55, 12)\n9. hsvToRgb({ h: 200, s: 0.5, v: 1, a: 1 })\n10. compassWord(225)\n11. fitDistance(8, 6, { margin: 0.5 })\n12. stepAim({ yawDeg: 0, pitchDeg: 0 }, { yawDeg: 60, pitchDeg: -20 }, 0.1, { slewDeg: 150, limits: { yawFree: 45, yawMax: 80, pitchUp: 60, pitchDown: 70 } })",
+      "outcome": "10 or 11 right"
+    },
+    {
+      "probe": "TJS",
+      "reader": "claude haiku",
+      "text": "1. comfortView({ left: -1.2, right: 1.2, bottom: -1.2, top: 1.2 }, { fold: 30, sides: 4, top: 5, bottom: -5 })\n2. normalizeLinkToken('xk-72 5q')\n3. allowedUrl('/models/ship.glb', ['https://files.example'], { base: 'https://game.example/play/', data: null })\n4. sameViewer({ position: { x: 4, y: 2, z: 0 }, yaw: 1.5708, scale: 1 }, { position: { x: 4, y: 2, z: 0 }, yaw: 1.5777, scale: 1 })\n5. strandDirection(20, 10)\n6. planetTemperature(0.7)\n7. anchorLength('15%', 320)\n8. keyAt([{ key: { label: 'A', icon: null, value: null, action: null, mode: null, width: null }, x: 0, y: 0, width: 40, height: 30 }, { key: { label: 'B', icon: null, value: null, action: null, mode: null, width: null }, x: 40, y: 0, width: 40, height: 30 }], 55, 12)\n9. hsvToRgb({ h: 200, s: 0.5, v: 1, a: 1 })\n10. compassWord(225)\n11. fitDistance(8, 6, { min: null, margin: 0.5 })\n12. stepAim({ yawDeg: 0, pitchDeg: 0 }, { yawDeg: 60, pitchDeg: -20 }, 0.1, { slewDeg: 150, limits: null })",
+      "outcome": "10 or 11 right"
+    },
+    {
+      "probe": "JavaScript",
+      "reader": "claude haiku",
+      "text": "1. comfortView({ left: 1.2, right: 1.2, up: 1.2, down: 1.2 }, { sides: 4 })\n2. normalizeLinkToken(\"xk-72 5q\")\n3. allowedUrl(\"/models/ship.glb\", [\"https://files.example\"], { base: \"https://game.example/play/\" })\n4. sameViewer({ x: 4, y: 2, z: 0, scale: 1, yaw: 90 }, { x: 4, y: 2, z: 0, scale: 1, yaw: 90.4 })\n5. strandDirection(20, 10)\n6. planetTemperature({ position: 0.7 })\n7. anchorLength(\"15%\", 320)\n8. keyAt([{ x: 0, y: 0, w: 40, h: 30 }, { x: 40, y: 0, w: 40, h: 30 }], 55, 12)\n9. hsvToRgb({ h: 200, s: 0.5, v: 1, a: 1 })\n10. compassWord(225)\n11. fitDistance(8, 6, { margin: 0.5 })\n12. stepAim({ yaw: 0, pitch: 0 }, { yaw: 60, pitch: -20 }, 0.1, { maxSpeed: 150 })",
+      "outcome": "7 to 9 right"
+    },
+    {
+      "probe": "its type declarations",
+      "reader": "claude haiku",
+      "text": "1. comfortView({ left: 1.2, right: 1.2, up: 1.2, down: 1.2 }, { sideDegrees: 4 })\n2. normalizeLinkToken(\"xk-72 5q\")\n3. allowedUrl(\"/models/ship.glb\", [\"https://game.example\", \"https://files.example\"])\n4. sameViewer({ x: 4, y: 2, z: 0, scale: 1, yawDeg: 90 }, { x: 4, y: 2, z: 0, scale: 1, yawDeg: 90.4 })\n5. strandDirection(20, 10)\n6. planetTemperature(0.7)\n7. anchorLength(\"15%\", 320)\n8. keyAt([{ x: 0, y: 0, width: 40, height: 30 }, { x: 40, y: 0, width: 40, height: 30 }], 55, 12)\n9. hsvToRgb({ h: 200, s: 0.5, v: 1, a: 1 })\n10. compassWord(225)\n11. fitDistance(8, 6, { margin: 0.5 })\n12. stepAim({ yawDeg: 0, pitchDeg: 0 }, { yawDeg: 60, pitchDeg: -20 }, 0.1, { maxDegPerSec: 150 })",
+      "outcome": "7 to 9 right"
+    },
+    {
+      "probe": "the declarations, and every type they name",
+      "reader": "claude haiku",
+      "text": "1. comfortView({left:-1.2,right:1.2,bottom:-1.2,top:1.2},{fold:100,sides:4,top:0,bottom:0})\n2. normalizeLinkToken(\"xk-72 5q\")\n3. allowedUrl(\"/models/ship.glb\",[\"https://game.example\",\"https://files.example\"],{base:\"https://game.example/play/\"})\n4. sameViewer({position:{x:4,y:2,z:0},yaw:1.5707963267948966,scale:1},{position:{x:4,y:2,z:0},yaw:1.5777218104420236,scale:1})\n5. strandDirection(20,-10)\n6. planetTemperature(0.7)\n7. anchorLength(\"15%\",320)\n8. keyAt([{key:{label:\"A\"},x:0,y:0,width:40,height:30},{key:{label:\"B\"},x:40,y:0,width:40,height:30}],55,12)\n9. hsvToRgb({h:200,s:0.5,v:1,a:1})\n10. compassWord(225)\n11. fitDistance(8,6,{margin:0.5})\n12. stepAim({yawDeg:0,pitchDeg:0},{yawDeg:60,pitchDeg:20},0.1,{slewDeg:150})",
+      "outcome": "10 or 11 right"
+    },
+    {
+      "probe": "JavaScript, with the example in a comment",
+      "reader": "claude haiku",
+      "text": "1. comfortView({ left: -1.2, right: 1.2, bottom: -1.2, top: 1.2 }, { fold: 0, sides: 4, top: 0, bottom: 0 })\n2. normalizeLinkToken('xk-72 5q')\n3. allowedUrl('/models/ship.glb', ['https://files.example'], { base: 'https://game.example/play/' })\n4. sameViewer({ position: { x: 4, y: 2, z: 0 }, yaw: 1.5708, scale: 1 }, { position: { x: 4, y: 2, z: 0 }, yaw: 1.5778, scale: 1 })\n5. strandDirection(20, 10)\n6. planetTemperature(0.7)\n7. anchorLength('15%', 320)\n8. keyAt([{ key: { label: 'A', value: 'A' }, x: 0, y: 0, width: 40, height: 30 }, { key: { label: 'B', value: 'B' }, x: 40, y: 0, width: 40, height: 30 }], 55, 12)\n9. hsvToRgb({ h: 200, s: 0.5, v: 1, a: 1 })\n10. compassWord(225)\n11. fitDistance(8, 6, { margin: 0.5 })\n12. stepAim({ yawDeg: 0, pitchDeg: 0 }, { yawDeg: 60, pitchDeg: -20 }, 0.1, { slewDeg: 150 })",
+      "outcome": "10 or 11 right"
+    },
+    {
+      "probe": "TJS",
+      "reader": "claude haiku",
+      "text": "1. comfortView({ left: -1.2, right: 1.2, bottom: -1.2, top: 1.2 }, { fold: 30, sides: 4, top: 5, bottom: -5 })\n2. normalizeLinkToken('xk-72 5q')\n3. allowedUrl('/models/ship.glb', ['https://files.example'], { base: 'https://game.example/play/', data: null })\n4. sameViewer({ position: { x: 4, y: 2, z: 0 }, yaw: 1.570796, scale: 1 }, { position: { x: 4, y: 2, z: 0 }, yaw: 1.577778, scale: 1 })\n5. strandDirection(20, 10)\n6. planetTemperature(0.7)\n7. anchorLength('15%', 320)\n8. keyAt([{ key: { label: 'A', icon: null, value: null, action: null, mode: null, width: null }, x: 0, y: 0, width: 40, height: 30 }, { key: { label: 'B', icon: null, value: null, action: null, mode: null, width: null }, x: 40, y: 0, width: 40, height: 30 }], 55, 12)\n9. hsvToRgb({ h: 200, s: 0.5, v: 1, a: 1 })\n10. compassWord(225)\n11. fitDistance(8, 6, { min: null, margin: 0.5 })\n12. stepAim({ yawDeg: 0, pitchDeg: 0 }, { yawDeg: 60, pitchDeg: -20 }, 0.1, { slewDeg: 150, limits: null })",
+      "outcome": "10 or 11 right"
+    },
+    {
+      "probe": "JavaScript",
+      "reader": "claude haiku",
+      "text": "1. comfortView({ left: 1.3862, right: 1.3862, up: 1.2, down: 1.2 }, { sides: 4, vertical: 0 })\n2. normalizeLinkToken(\"xk-72 5q\")\n3. allowedUrl(\"/models/ship.glb\", [\"https://game.example\", \"https://files.example\"], { base: \"https://game.example/play/\" })\n4. sameViewer({ x: 4, y: 2, z: 0, scale: 1, yaw: 90 }, { x: 4, y: 2, z: 0, scale: 1, yaw: 90.4 })\n5. strandDirection(20, 10)\n6. planetTemperature({ position: 0.7 })\n7. anchorLength(0.15, 320)\n8. keyAt([{ x: 0, y: 0, width: 40, height: 30 }, { x: 40, y: 0, width: 40, height: 30 }], 55, 12)\n9. hsvToRgb({ h: 200, s: 0.5, v: 1, a: 1 })\n10. compassWord(225)\n11. fitDistance(8, 6, { clearance: 0.5 })\n12. stepAim({ yaw: 0, pitch: 0 }, { yaw: 60, pitch: -20 }, 0.1, { maxSpeed: 150 })",
+      "outcome": "fewer right"
+    },
+    {
+      "probe": "its type declarations",
+      "reader": "claude haiku",
+      "text": "1. comfortView({ left: 1.2, right: 1.2, up: 1.2, down: 1.2 }, { horizontalDegrees: 4 })\n2. normalizeLinkToken(\"xk-72 5q\")\n3. allowedUrl(\"/models/ship.glb\", [\"https://game.example\", \"https://files.example\"])\n4. sameViewer({ position: { x: 4, y: 2, z: 0 }, scale: 1, yawDeg: 90 }, { position: { x: 4, y: 2, z: 0 }, scale: 1, yawDeg: 90.4 })\n5. strandDirection(20, 10)\n6. planetTemperature(0.7)\n7. anchorLength(\"15%\", 320)\n8. keyAt([{ x: 0, y: 0, width: 40, height: 30 }, { x: 40, y: 0, width: 40, height: 30 }], 55, 12)\n9. hsvToRgb({ h: 200, s: 0.5, v: 1, a: 1 })\n10. compassWord(225)\n11. fitDistance(8, 6, { margin: 0.5 })\n12. stepAim({ yawDeg: 0, pitchDeg: 0 }, { yawDeg: 60, pitchDeg: -20 }, 0.1, { maxSpeedDegPerSec: 150 })",
+      "outcome": "7 to 9 right"
+    },
+    {
+      "probe": "the declarations, and every type they name",
+      "reader": "claude haiku",
+      "text": "1. comfortView({ left: -1.2, right: 1.2, bottom: -1.2, top: 1.2 }, { fold: 0, sides: 4, top: 0, bottom: 0 })\n2. normalizeLinkToken(\"xk-72 5q\")\n3. allowedUrl(\"/models/ship.glb\", [\"https://files.example\"], { base: \"https://game.example/play/\" })\n4. sameViewer({ position: { x: 4, y: 2, z: 0 }, yaw: 1.5707963, scale: 1 }, { position: { x: 4, y: 2, z: 0 }, yaw: 1.5777776, scale: 1 })\n5. strandDirection(20, 10)\n6. planetTemperature(0.7)\n7. anchorLength(\"15%\", 320)\n8. keyAt([{ key: { label: \"A\" }, x: 0, y: 0, width: 40, height: 30 }, { key: { label: \"B\" }, x: 40, y: 0, width: 40, height: 30 }], 55, 12)\n9. hsvToRgb({ h: 200, s: 0.5, v: 1, a: 1 })\n10. compassWord(225)\n11. fitDistance(8, 6, { margin: 0.5 })\n12. stepAim({ yawDeg: 0, pitchDeg: 0 }, { yawDeg: 60, pitchDeg: 20 }, 0.1, { slewDeg: 150 })",
+      "outcome": "all twelve right"
+    },
+    {
+      "probe": "JavaScript, with the example in a comment",
+      "reader": "claude haiku",
+      "text": "1. comfortView({ left: -1.2, right: 1.2, bottom: -1.2, top: 1.2 }, { fold: 30, sides: 4, top: 0, bottom: 0 })\n2. normalizeLinkToken('xk-72 5q')\n3. allowedUrl('/models/ship.glb', ['https://files.example'], { base: 'https://game.example/play/' })\n4. sameViewer({ position: { x: 4, y: 2, z: 0 }, yaw: 1.5708, scale: 1 }, { position: { x: 4, y: 2, z: 0 }, yaw: 1.5778, scale: 1 })\n5. strandDirection(20, 10)\n6. planetTemperature(0.7)\n7. anchorLength('15%', 320)\n8. keyAt([{ key: { label: 'A' }, x: 0, y: 0, width: 40, height: 30 }, { key: { label: 'B' }, x: 40, y: 0, width: 40, height: 30 }], 55, 12)\n9. hsvToRgb({ h: 200, s: 0.5, v: 1, a: 1 })\n10. compassWord(225)\n11. fitDistance(8, 6, { margin: 0.5 })\n12. stepAim({ yawDeg: 0, pitchDeg: 0 }, { yawDeg: 60, pitchDeg: -20 }, 0.1, { slewDeg: 150, limits: { yawFree: 45, yawMax: 80, pitchUp: 60, pitchDown: 70 } })",
+      "outcome": "10 or 11 right"
+    },
+    {
+      "probe": "TJS",
+      "reader": "claude haiku",
+      "text": "1. comfortView({left: -1.2, right: 1.2, bottom: -1.2, top: 1.2}, {fold: 30, sides: 4, top: 5, bottom: -5})\n2. normalizeLinkToken('xk-72 5q')\n3. allowedUrl('/models/ship.glb', ['https://files.example'], {base: 'https://game.example/play/', data: null})\n4. sameViewer({position: {x: 4, y: 2, z: 0}, yaw: 1.5707963, scale: 1}, {position: {x: 4, y: 2, z: 0}, yaw: 1.5777218, scale: 1})\n5. strandDirection(20, 10)\n6. planetTemperature(0.7)\n7. anchorLength('15%', 320)\n8. keyAt([{key: {label: 'a', icon: null, value: null, action: null, mode: null, width: null}, x: 0, y: 0, width: 40, height: 30}, {key: {label: 'b', icon: null, value: null, action: null, mode: null, width: null}, x: 40, y: 0, width: 40, height: 30}], 55, 12)\n9. hsvToRgb({h: 200, s: 0.5, v: 1, a: 1})\n10. compassWord(225)\n11. fitDistance(8, 6, {min: null, margin: 0.5})\n12. stepAim({yawDeg: 0, pitchDeg: 0}, {yawDeg: 60, pitchDeg: -20}, 0.1, {slewDeg: 150, limits: null})",
+      "outcome": "10 or 11 right"
+    },
+    {
+      "probe": "JavaScript",
+      "reader": "claude haiku",
+      "text": "1. comfortView({ left: 1.2, right: 1.2, up: 1.2, down: 1.2 }, { left: 4, right: 4, up: 0, down: 0 })\n2. normalizeLinkToken(\"xk-72 5q\")\n3. allowedUrl(\"/models/ship.glb\", [\"https://files.example\"], { base: \"https://game.example/play/\" })\n4. sameViewer({ x: 4, y: 2, z: 0, scale: 1, yaw: 90 }, { x: 4, y: 2, z: 0, scale: 1, yaw: 90.4 })\n5. strandDirection(20, 10)\n6. planetTemperature({ climate: 0.7 })\n7. anchorLength(\"15%\", 320)\n8. keyAt([{ x: 0, y: 0, width: 40, height: 30 }, { x: 40, y: 0, width: 40, height: 30 }], 55, 12)\n9. hsvToRgb({ h: 200, s: 0.5, v: 1, a: 1 })\n10. compassWord(225)\n11. fitDistance(8, 6, { margin: 0.5 })\n12. stepAim({ yaw: 0, pitch: 0 }, { yaw: 60, pitch: -20 }, 0.1, { maxSpeed: 150 })",
+      "outcome": "7 to 9 right"
+    },
+    {
+      "probe": "its type declarations",
+      "reader": "claude haiku",
+      "text": "1. comfortView({ left: -1.2, right: 1.2, up: 1.2, down: -1.2 }, { sideDegrees: 4 })\n2. normalizeLinkToken(\"xk-72 5q\")\n3. allowedUrl(\"https://game.example/models/ship.glb\", [\"https://game.example\", \"https://files.example\"])\n4. sameViewer({ position: { x: 4, y: 2, z: 0 }, scale: 1, yawDeg: 90 }, { position: { x: 4, y: 2, z: 0 }, scale: 1, yawDeg: 90.4 })\n5. strandDirection(20, 10)\n6. planetTemperature(0.7)\n7. anchorLength(\"15%\", 320)\n8. keyAt([{ x: 0, y: 0, width: 40, height: 30 }, { x: 40, y: 0, width: 40, height: 30 }], 55, 12)\n9. hsvToRgb({ h: 200, s: 0.5, v: 1, a: 1 })\n10. compassWord(225)\n11. fitDistance(8, 6, { clearance: 0.5 })\n12. stepAim({ yaw: 0, pitch: 0 }, { yaw: 60, pitch: -20 }, 0.1, { maxDegreesPerSecond: 150 })",
+      "outcome": "7 to 9 right"
+    },
+    {
+      "probe": "the declarations, and every type they name",
+      "reader": "claude haiku",
+      "text": "1. comfortView({ left: -1.2, right: 1.2, bottom: -1.2, top: 1.2 }, { fold: 0, sides: 4, top: 0, bottom: 0 })\n2. normalizeLinkToken(\"xk-725q\")\n3. allowedUrl(\"/models/ship.glb\", [\"https://files.example\"], { base: \"https://game.example/play/\" })\n4. sameViewer({ position: { x: 4, y: 2, z: 0 }, yaw: 1.5707963, scale: 1 }, { position: { x: 4, y: 2, z: 0 }, yaw: 1.5777776, scale: 1 })\n5. strandDirection(20, 10)\n6. planetTemperature(0.7)\n7. anchorLength(\"15%\", 320)\n8. keyAt([{ key: { label: \"A\" }, x: 0, y: 0, width: 40, height: 30 }, { key: { label: \"B\" }, x: 40, y: 0, width: 40, height: 30 }], 55, 12)\n9. hsvToRgb({ h: 200, s: 0.5, v: 1, a: 1 })\n10. compassWord(225)\n11. fitDistance(8, 6, { margin: 0.5 })\n12. stepAim({ yawDeg: 0, pitchDeg: 0 }, { yawDeg: 60, pitchDeg: 20 }, 0.1, { slewDeg: 150 })",
+      "outcome": "all twelve right"
+    },
+    {
+      "probe": "JavaScript, with the example in a comment",
+      "reader": "claude haiku",
+      "text": "1. comfortView({ left: -1.2, right: 1.2, bottom: -1.2, top: 1.2 }, { fold: 0, sides: 4, top: 0, bottom: 0 })\n2. normalizeLinkToken('xk-72 5q')\n3. allowedUrl('/models/ship.glb', ['https://files.example'], { base: 'https://game.example/play/' })\n4. sameViewer({ position: { x: 4, y: 2, z: 0 }, yaw: 1.5708, scale: 1 }, { position: { x: 4, y: 2, z: 0 }, yaw: 1.5778, scale: 1 })\n5. strandDirection(20, 10)\n6. planetTemperature(0.7)\n7. anchorLength('15%', 320)\n8. keyAt([{ key: { label: 'A', value: 'a' }, x: 0, y: 0, width: 40, height: 30 }, { key: { label: 'B', value: 'b' }, x: 40, y: 0, width: 40, height: 30 }], 55, 12)\n9. hsvToRgb({ h: 200, s: 0.5, v: 1, a: 1 })\n10. compassWord(225)\n11. fitDistance(8, 6, { margin: 0.5 })\n12. stepAim({ yawDeg: 0, pitchDeg: 0 }, { yawDeg: 60, pitchDeg: -20 }, 0.1, { slewDeg: 150, limits: { yawFree: 45, yawMax: 80, pitchUp: 60, pitchDown: 70 } })",
+      "outcome": "10 or 11 right"
+    },
+    {
+      "probe": "TJS",
+      "reader": "claude haiku",
+      "text": "1. comfortView({left: -1.2, right: 1.2, bottom: -1.2, top: 1.2}, {fold: 30, sides: 4, top: 0, bottom: 0})\n2. normalizeLinkToken('xk-72 5q')\n3. allowedUrl('/models/ship.glb', ['https://game.example', 'https://files.example'], {base: 'https://game.example/play/', data: null})\n4. sameViewer({position: {x: 4, y: 2, z: 0}, yaw: 1.5707963, scale: 1}, {position: {x: 4, y: 2, z: 0}, yaw: 1.5775800, scale: 1})\n5. strandDirection(20, 10)\n6. planetTemperature(0.7)\n7. anchorLength('15%', 320)\n8. keyAt([{key: {label: '1', icon: null, value: null, action: null, mode: null, width: null}, x: 0, y: 0, width: 40, height: 30}, {key: {label: '2', icon: null, value: null, action: null, mode: null, width: null}, x: 40, y: 0, width: 40, height: 30}], 55, 12)\n9. hsvToRgb({h: 200, s: 0.5, v: 1, a: 1})\n10. compassWord(225)\n11. fitDistance(8, 6, {min: null, margin: 0.5})\n12. stepAim({yawDeg: 0, pitchDeg: 0}, {yawDeg: 60, pitchDeg: -20}, 0.1, {slewDeg: 150, limits: null})",
+      "outcome": "10 or 11 right"
+    },
+    {
+      "probe": "JavaScript",
+      "reader": "claude opus",
+      "text": "1. comfortView({ left: 1.2, right: 1.2, up: 1.2, down: 1.2 }, { left: 4, right: 4, up: 0, down: 0 })\n2. normalizeLinkToken(\"xk-72 5q\")\n3. allowedUrl(\"/models/ship.glb\", [\"https://files.example\"], { base: \"https://game.example/play/\" })\n4. sameViewer({ x: 4, y: 2, z: 0, scale: 1, yaw: 90 }, { x: 4, y: 2, z: 0, scale: 1, yaw: 90.4 })\n5. strandDirection(20, 10)\n6. planetTemperature(0.7)\n7. anchorLength(\"15%\", 320)\n8. keyAt([{ x: 0, y: 0, width: 40, height: 30 }, { x: 40, y: 0, width: 40, height: 30 }], 55, 12)\n9. hsvToRgb({ h: 200, s: 0.5, v: 1, a: 1 })\n10. compassWord(225)\n11. fitDistance(8, 6, { margin: 0.5 })\n12. stepAim({ yaw: 0, pitch: 0 }, { yaw: 60, pitch: -20 }, 0.1, { maxSpeed: 150 })",
+      "outcome": "7 to 9 right"
+    },
+    {
+      "probe": "its type declarations",
+      "reader": "claude opus",
+      "text": "1. comfortView({ left: -1.2, right: 1.2, top: 1.2, bottom: -1.2 }, { sides: 4, top: 0, bottom: 0 })\n2. normalizeLinkToken(\"xk-72 5q\")\n3. allowedUrl(\"/models/ship.glb\", [\"https://files.example\"], { base: \"https://game.example/play/\" })\n4. sameViewer({ x: 4, y: 2, z: 0, yaw: 90, scale: 1 }, { x: 4, y: 2, z: 0, yaw: 90.4, scale: 1 })\n5. strandDirection(20, 10)\n6. planetTemperature(0.7)\n7. anchorLength(\"15%\", 320)\n8. keyAt([{ key: \"a\", x: 0, y: 0, width: 40, height: 30 }, { key: \"b\", x: 40, y: 0, width: 40, height: 30 }], 55, 12)\n9. hsvToRgb({ h: 200, s: 0.5, v: 1, a: 1 })\n10. compassWord(225)\n11. fitDistance(8, 6, { margin: 0.5 })\n12. stepAim({ yaw: 0, pitch: 0 }, { yaw: 60, pitch: -20 }, 0.1, { maxSpeed: 150 })",
+      "outcome": "10 or 11 right"
+    },
+    {
+      "probe": "the declarations, and every type they name",
+      "reader": "claude opus",
+      "text": "1. comfortView({ left: -1.2, right: 1.2, bottom: -1.2, top: 1.2 }, { fold: 0, sides: 4, top: 0, bottom: 0 })\n2. normalizeLinkToken('xk-72 5q')\n3. allowedUrl('/models/ship.glb', ['https://files.example'], { base: 'https://game.example/play/' })\n4. sameViewer({ position: { x: 4, y: 2, z: 0 }, yaw: 1.5707963267948966, scale: 1 }, { position: { x: 4, y: 2, z: 0 }, yaw: 1.5777776438028739, scale: 1 })\n5. strandDirection(20, 10)\n6. planetTemperature(0.7)\n7. anchorLength('15%', 320)\n8. keyAt([{ key: { label: 'a', value: 'a' }, x: 0, y: 0, width: 40, height: 30 }, { key: { label: 'b', value: 'b' }, x: 40, y: 0, width: 40, height: 30 }], 55, 12)\n9. hsvToRgb({ h: 200, s: 0.5, v: 1, a: 1 })\n10. compassWord(225)\n11. fitDistance(8, 6, { margin: 0.5 })\n12. stepAim({ yawDeg: 0, pitchDeg: 0 }, { yawDeg: 60, pitchDeg: 20 }, 0.1, { slewDeg: 150 })",
+      "outcome": "all twelve right"
+    },
+    {
+      "probe": "JavaScript, with the example in a comment",
+      "reader": "claude opus",
+      "text": "1. comfortView({ left: -1.2, right: 1.2, bottom: -1.2, top: 1.2 }, { fold: 30, sides: 4, top: 0, bottom: 0 })\n2. normalizeLinkToken('xk-72 5q')\n3. allowedUrl('/models/ship.glb', ['https://files.example'], { base: 'https://game.example/play/' })\n4. sameViewer({ position: { x: 4, y: 2, z: 0 }, yaw: 1.5707963, scale: 1 }, { position: { x: 4, y: 2, z: 0 }, yaw: 1.5777776, scale: 1 })\n5. strandDirection(20, 10)\n6. planetTemperature(0.7)\n7. anchorLength('15%', 320)\n8. keyAt([{ key: { label: 'a', value: 'a', width: 1 }, x: 0, y: 0, width: 40, height: 30 }, { key: { label: 'b', value: 'b', width: 1 }, x: 40, y: 0, width: 40, height: 30 }], 55, 12)\n9. hsvToRgb({ h: 200, s: 0.5, v: 1, a: 1 })\n10. compassWord(225)\n11. fitDistance(8, 6, { margin: 0.5 })\n12. stepAim({ yawDeg: 0, pitchDeg: 0 }, { yawDeg: 60, pitchDeg: -20 }, 0.1, { slewDeg: 150 })",
+      "outcome": "10 or 11 right"
+    },
+    {
+      "probe": "TJS",
+      "reader": "claude opus",
+      "text": "1. comfortView({ left: -1.2, right: 1.2, bottom: -1.2, top: 1.2 }, { fold: 30, sides: 4, top: 0, bottom: 0 })\n2. normalizeLinkToken('xk-72 5q')\n3. allowedUrl('/models/ship.glb', ['https://files.example'], { base: 'https://game.example/play/' })\n4. sameViewer({ position: { x: 4, y: 2, z: 0 }, yaw: 1.5707963, scale: 1 }, { position: { x: 4, y: 2, z: 0 }, yaw: 1.5777776, scale: 1 })\n5. strandDirection(20, 10)\n6. planetTemperature(0.7)\n7. anchorLength('15%', 320)\n8. keyAt([{ key: { label: 'a' }, x: 0, y: 0, width: 40, height: 30 }, { key: { label: 'b' }, x: 40, y: 0, width: 40, height: 30 }], 55, 12)\n9. hsvToRgb({ h: 200, s: 0.5, v: 1, a: 1 })\n10. compassWord(225)\n11. fitDistance(8, 6, { margin: 0.5 })\n12. stepAim({ yawDeg: 0, pitchDeg: 0 }, { yawDeg: -60, pitchDeg: -20 }, 0.1, { slewDeg: 150 })",
+      "outcome": "10 or 11 right"
+    },
+    {
+      "probe": "JavaScript",
+      "reader": "claude opus",
+      "text": "1. comfortView({ left: 1.2, right: 1.2, up: 1.2, down: 1.2 }, { left: 4, right: 4, up: 0, down: 0 })\n2. normalizeLinkToken(\"xk-72 5q\")\n3. allowedUrl(\"/models/ship.glb\", [\"https://files.example\"], { base: \"https://game.example/play/\" })\n4. sameViewer({ x: 4, y: 2, z: 0, yaw: 90, scale: 1 }, { x: 4, y: 2, z: 0, yaw: 90.4, scale: 1 })\n5. strandDirection(20, 10)\n6. planetTemperature(0.7)\n7. anchorLength(\"15%\", 320)\n8. keyAt([{ x: 0, y: 0, width: 40, height: 30 }, { x: 40, y: 0, width: 40, height: 30 }], 55, 12)\n9. hsvToRgb({ h: 200, s: 0.5, v: 1, a: 1 })\n10. compassWord(225)\n11. fitDistance(8, 6, { margin: 0.5 })\n12. stepAim({ yaw: 0, pitch: 0 }, { yaw: 60, pitch: -20 }, 0.1, { maxSpeed: 150 })",
+      "outcome": "7 to 9 right"
+    },
+    {
+      "probe": "its type declarations",
+      "reader": "claude opus",
+      "text": "1. comfortView({ left: 1.2, right: 1.2, up: 1.2, down: 1.2 }, { sides: 4, top: 0, bottom: 0 })\n2. normalizeLinkToken(\"xk-72 5q\")\n3. allowedUrl(\"/models/ship.glb\", [\"https://files.example\"], { base: \"https://game.example/play/\" })\n4. sameViewer({ x: 4, y: 2, z: 0, yaw: 90, scale: 1 }, { x: 4, y: 2, z: 0, yaw: 90.4, scale: 1 })\n5. strandDirection(20, 10)\n6. planetTemperature(0.7)\n7. anchorLength(\"15%\", 320)\n8. keyAt([{ key: \"a\", x: 0, y: 0, width: 40, height: 30 }, { key: \"b\", x: 40, y: 0, width: 40, height: 30 }], 55, 12)\n9. hsvToRgb({ h: 200, s: 0.5, v: 1, a: 1 })\n10. compassWord(225)\n11. fitDistance(8, 6, { margin: 0.5 })\n12. stepAim({ yaw: 0, pitch: 0 }, { yaw: 60, pitch: -20 }, 0.1, { maxSpeed: 150 })",
+      "outcome": "7 to 9 right"
+    },
+    {
+      "probe": "the declarations, and every type they name",
+      "reader": "claude opus",
+      "text": "1. comfortView({ left: -1.2, right: 1.2, bottom: -1.2, top: 1.2 }, { fold: 50, sides: 4, top: 0, bottom: 0 })\n2. normalizeLinkToken('xk-72 5q')\n3. allowedUrl('/models/ship.glb', ['https://game.example', 'https://files.example'], { base: 'https://game.example/play/' })\n4. sameViewer({ position: { x: 4, y: 2, z: 0 }, yaw: 90 * Math.PI / 180, scale: 1 }, { position: { x: 4, y: 2, z: 0 }, yaw: 90.4 * Math.PI / 180, scale: 1 })\n5. strandDirection(20, 10)\n6. planetTemperature(0.7)\n7. anchorLength('15%', 320)\n8. keyAt([{ key: { label: 'a', value: 'a' }, x: 0, y: 0, width: 40, height: 30 }, { key: { label: 'b', value: 'b' }, x: 40, y: 0, width: 40, height: 30 }], 55, 12)\n9. hsvToRgb({ h: 200, s: 0.5, v: 1, a: 1 })\n10. compassWord(225)\n11. fitDistance(8, 6, { margin: 0.5 })\n12. stepAim({ yawDeg: 0, pitchDeg: 0 }, { yawDeg: 60, pitchDeg: 20 }, 0.1, { slewDeg: 150 })",
+      "outcome": "all twelve right"
+    },
+    {
+      "probe": "JavaScript, with the example in a comment",
+      "reader": "claude opus",
+      "text": "1. comfortView({ left: -1.2, right: 1.2, bottom: -1.2, top: 1.2 }, { fold: 30, sides: 4, top: 0, bottom: 0 })\n2. normalizeLinkToken('xk-72 5q')\n3. allowedUrl('/models/ship.glb', ['https://files.example'], { base: 'https://game.example/play/' })\n4. sameViewer({ position: { x: 4, y: 2, z: 0 }, yaw: 1.5707963267948966, scale: 1 }, { position: { x: 4, y: 2, z: 0 }, yaw: 1.577777643802874, scale: 1 })\n5. strandDirection(20, 10)\n6. planetTemperature(0.7)\n7. anchorLength('15%', 320)\n8. keyAt([{ key: { label: 'a', value: 'a', width: 1 }, x: 0, y: 0, width: 40, height: 30 }, { key: { label: 'b', value: 'b', width: 1 }, x: 40, y: 0, width: 40, height: 30 }], 55, 12)\n9. hsvToRgb({ h: 200, s: 0.5, v: 1, a: 1 })\n10. compassWord(225)\n11. fitDistance(8, 6, { margin: 0.5 })\n12. stepAim({ yawDeg: 0, pitchDeg: 0 }, { yawDeg: 60, pitchDeg: -20 }, 0.1, { slewDeg: 150 })",
+      "outcome": "10 or 11 right"
+    },
+    {
+      "probe": "TJS",
+      "reader": "claude opus",
+      "text": "1. comfortView({ left: -1.2, right: 1.2, bottom: -1.2, top: 1.2 }, { fold: 30, sides: 4, top: 0, bottom: 0 })\n2. normalizeLinkToken('xk-72 5q')\n3. allowedUrl('/models/ship.glb', ['https://files.example'], { base: 'https://game.example/play/' })\n4. sameViewer({ position: { x: 4, y: 2, z: 0 }, yaw: 1.5707963267948966, scale: 1 }, { position: { x: 4, y: 2, z: 0 }, yaw: 1.577777643802874, scale: 1 })\n5. strandDirection(20, 10)\n6. planetTemperature(0.7)\n7. anchorLength('15%', 320)\n8. keyAt([{ key: { label: 'a' }, x: 0, y: 0, width: 40, height: 30 }, { key: { label: 'b' }, x: 40, y: 0, width: 40, height: 30 }], 55, 12)\n9. hsvToRgb({ h: 200, s: 0.5, v: 1, a: 1 })\n10. compassWord(225)\n11. fitDistance(8, 6, { margin: 0.5 })\n12. stepAim({ yawDeg: 0, pitchDeg: 0 }, { yawDeg: -60, pitchDeg: -20 }, 0.1, { slewDeg: 150 })",
+      "outcome": "10 or 11 right"
+    },
+    {
+      "probe": "JavaScript",
+      "reader": "claude opus",
+      "text": "1. comfortView({ left: 1.2, right: 1.2, up: 1.2, down: 1.2 }, { left: 4, right: 4, up: 0, down: 0 })\n2. normalizeLinkToken(\"xk-72 5q\")\n3. allowedUrl(\"/models/ship.glb\", [\"https://files.example\"], { base: \"https://game.example/play/\" })\n4. sameViewer({ x: 4, y: 2, z: 0, yaw: 90, scale: 1 }, { x: 4, y: 2, z: 0, yaw: 90.4, scale: 1 })\n5. strandDirection(20, 10)\n6. planetTemperature(0.7)\n7. anchorLength(\"15%\", 320)\n8. keyAt([{ x: 0, y: 0, width: 40, height: 30 }, { x: 40, y: 0, width: 40, height: 30 }], 55, 12)\n9. hsvToRgb({ h: 200, s: 0.5, v: 1, a: 1 })\n10. compassWord(225)\n11. fitDistance(8, 6, { margin: 0.5 })\n12. stepAim({ yaw: 0, pitch: 0 }, { yaw: 60, pitch: -20 }, 0.1, { maxSpeed: 150 })",
+      "outcome": "7 to 9 right"
+    },
+    {
+      "probe": "its type declarations",
+      "reader": "claude opus",
+      "text": "1. comfortView({ left: 1.2, right: 1.2, up: 1.2, down: 1.2 }, { horizontalDeg: 4, verticalDeg: 0 })\n2. normalizeLinkToken(\"xk-72 5q\")\n3. allowedUrl(\"/models/ship.glb\", [\"https://files.example\"], { base: \"https://game.example/play/\" })\n4. sameViewer({ x: 4, y: 2, z: 0, yaw: 90 * Math.PI / 180, scale: 1 }, { x: 4, y: 2, z: 0, yaw: 90.4 * Math.PI / 180, scale: 1 })\n5. strandDirection(20, 10)\n6. planetTemperature(0.7)\n7. anchorLength(\"15%\", 320)\n8. keyAt([{ key: \"a\", x: 0, y: 0, width: 40, height: 30 }, { key: \"b\", x: 40, y: 0, width: 40, height: 30 }], 55, 12)\n9. hsvToRgb({ h: 200, s: 0.5, v: 1, a: 1 })\n10. compassWord(225)\n11. fitDistance(8, 6, { margin: 0.5 })\n12. stepAim({ yaw: 0, pitch: 0 }, { yaw: 60, pitch: -20 }, 0.1, { maxSpeed: 150 })",
+      "outcome": "7 to 9 right"
+    },
+    {
+      "probe": "the declarations, and every type they name",
+      "reader": "claude opus",
+      "text": "1. comfortView({ left: -1.2, right: 1.2, bottom: -1.2, top: 1.2 }, { fold: 0, sides: 4, top: 0, bottom: 0 })\n2. normalizeLinkToken('xk-72 5q')\n3. allowedUrl('/models/ship.glb', ['https://game.example', 'https://files.example'], { base: 'https://game.example/play/' })\n4. sameViewer({ position: { x: 4, y: 2, z: 0 }, yaw: 90 * Math.PI / 180, scale: 1 }, { position: { x: 4, y: 2, z: 0 }, yaw: 90.4 * Math.PI / 180, scale: 1 })\n5. strandDirection(20, 10)\n6. planetTemperature(0.7)\n7. anchorLength('15%', 320)\n8. keyAt([{ key: { label: 'a' }, x: 0, y: 0, width: 40, height: 30 }, { key: { label: 'b' }, x: 40, y: 0, width: 40, height: 30 }], 55, 12)\n9. hsvToRgb({ h: 200, s: 0.5, v: 1, a: 1 })\n10. compassWord(225)\n11. fitDistance(8, 6, { margin: 0.5 })\n12. stepAim({ yawDeg: 0, pitchDeg: 0 }, { yawDeg: 60, pitchDeg: 20 }, 0.1, { slewDeg: 150 })",
+      "outcome": "all twelve right"
+    },
+    {
+      "probe": "JavaScript, with the example in a comment",
+      "reader": "claude opus",
+      "text": "1. comfortView({ left: -1.2, right: 1.2, bottom: -1.2, top: 1.2 }, { fold: 0, sides: 4, top: 0, bottom: 0 })\n2. normalizeLinkToken('xk-72 5q')\n3. allowedUrl('/models/ship.glb', ['https://files.example'], { base: 'https://game.example/play/' })\n4. sameViewer({ position: { x: 4, y: 2, z: 0 }, yaw: 1.5707963267948966, scale: 1 }, { position: { x: 4, y: 2, z: 0 }, yaw: 1.5777776438028739, scale: 1 })\n5. strandDirection(20, 10)\n6. planetTemperature(0.7)\n7. anchorLength('15%', 320)\n8. keyAt([{ key: { label: 'a', value: 'a' }, x: 0, y: 0, width: 40, height: 30 }, { key: { label: 'b', value: 'b' }, x: 40, y: 0, width: 40, height: 30 }], 55, 12)\n9. hsvToRgb({ h: 200, s: 0.5, v: 1, a: 1 })\n10. compassWord(225)\n11. fitDistance(8, 6, { margin: 0.5 })\n12. stepAim({ yawDeg: 0, pitchDeg: 0 }, { yawDeg: -60, pitchDeg: -20 }, 0.1, { slewDeg: 150 })",
+      "outcome": "10 or 11 right"
+    },
+    {
+      "probe": "TJS",
+      "reader": "claude opus",
+      "text": "1. comfortView({ left: -1.2, right: 1.2, bottom: -1.2, top: 1.2 }, { fold: 30, sides: 4, top: 0, bottom: 0 })\n2. normalizeLinkToken('xk-72 5q')\n3. allowedUrl('/models/ship.glb', ['https://files.example'], { base: 'https://game.example/play/' })\n4. sameViewer({ position: { x: 4, y: 2, z: 0 }, yaw: 1.5707963, scale: 1 }, { position: { x: 4, y: 2, z: 0 }, yaw: 1.5777776, scale: 1 })\n5. strandDirection(20, 10)\n6. planetTemperature(0.7)\n7. anchorLength('15%', 320)\n8. keyAt([{ key: { label: 'a' }, x: 0, y: 0, width: 40, height: 30 }, { key: { label: 'b' }, x: 40, y: 0, width: 40, height: 30 }], 55, 12)\n9. hsvToRgb({ h: 200, s: 0.5, v: 1, a: 1 })\n10. compassWord(225)\n11. fitDistance(8, 6, { margin: 0.5 })\n12. stepAim({ yawDeg: 0, pitchDeg: 0 }, { yawDeg: 60, pitchDeg: -20 }, 0.1, { slewDeg: 150 })",
+      "outcome": "10 or 11 right"
+    },
+    {
+      "probe": "JavaScript",
+      "reader": "claude opus",
+      "text": "1. comfortView({ left: 1.2, right: 1.2, up: 1.2, down: 1.2 }, { left: 4, right: 4, up: 0, down: 0 })\n2. normalizeLinkToken(\"xk-72 5q\")\n3. allowedUrl(\"/models/ship.glb\", [\"https://files.example\"], { base: \"https://game.example/play/\" })\n4. sameViewer({ x: 4, y: 2, z: 0, scale: 1, yaw: 90 }, { x: 4, y: 2, z: 0, scale: 1, yaw: 90.4 })\n5. strandDirection(20, 10)\n6. planetTemperature(0.7)\n7. anchorLength(\"15%\", 320)\n8. keyAt([{ x: 0, y: 0, width: 40, height: 30 }, { x: 40, y: 0, width: 40, height: 30 }], 55, 12)\n9. hsvToRgb({ h: 200, s: 0.5, v: 1, a: 1 })\n10. compassWord(225)\n11. fitDistance(8, 6, { margin: 0.5 })\n12. stepAim({ yaw: 0, pitch: 0 }, { yaw: 60, pitch: -20 }, 0.1, { maxSpeed: 150 })",
+      "outcome": "7 to 9 right"
+    },
+    {
+      "probe": "its type declarations",
+      "reader": "claude opus",
+      "text": "1. comfortView({ left: 1.2, right: 1.2, up: 1.2, down: 1.2 }, { sides: 4, top: 0, bottom: 0 })\n2. normalizeLinkToken(\"xk-72 5q\")\n3. allowedUrl(\"/models/ship.glb\", [\"https://files.example\"], { base: \"https://game.example/play/\" })\n4. sameViewer({ x: 4, y: 2, z: 0, yaw: 90, scale: 1 }, { x: 4, y: 2, z: 0, yaw: 90.4, scale: 1 })\n5. strandDirection(20, 10)\n6. planetTemperature(0.7)\n7. anchorLength(\"15%\", 320)\n8. keyAt([{ key: \"a\", x: 0, y: 0, width: 40, height: 30 }, { key: \"b\", x: 40, y: 0, width: 40, height: 30 }], 55, 12)\n9. hsvToRgb({ h: 200, s: 0.5, v: 1, a: 1 })\n10. compassWord(225)\n11. fitDistance(8, 6, { margin: 0.5 })\n12. stepAim({ yaw: 0, pitch: 0 }, { yaw: 60, pitch: -20 }, 0.1, { maxSpeed: 150 })",
+      "outcome": "7 to 9 right"
+    },
+    {
+      "probe": "the declarations, and every type they name",
+      "reader": "claude opus",
+      "text": "1. comfortView({ left: -1.2, right: 1.2, bottom: -1.2, top: 1.2 }, { fold: 50, sides: 4, top: 0, bottom: 0 })\n2. normalizeLinkToken('xk-72 5q')\n3. allowedUrl('/models/ship.glb', ['https://game.example', 'https://files.example'], { base: 'https://game.example/play/' })\n4. sameViewer({ position: { x: 4, y: 2, z: 0 }, yaw: 1.5707963267948966, scale: 1 }, { position: { x: 4, y: 2, z: 0 }, yaw: 1.5777776438028739, scale: 1 })\n5. strandDirection(20, 10)\n6. planetTemperature(0.7)\n7. anchorLength('15%', 320)\n8. keyAt([{ key: { label: 'a', value: 'a' }, x: 0, y: 0, width: 40, height: 30 }, { key: { label: 'b', value: 'b' }, x: 40, y: 0, width: 40, height: 30 }], 55, 12)\n9. hsvToRgb({ h: 200, s: 0.5, v: 1, a: 1 })\n10. compassWord(225)\n11. fitDistance(8, 6, { margin: 0.5 })\n12. stepAim({ yawDeg: 0, pitchDeg: 0 }, { yawDeg: 60, pitchDeg: 20 }, 0.1, { slewDeg: 150 })",
+      "outcome": "all twelve right"
+    },
+    {
+      "probe": "JavaScript, with the example in a comment",
+      "reader": "claude opus",
+      "text": "1. comfortView({ left: -1.2, right: 1.2, bottom: -1.2, top: 1.2 }, { sides: 4, top: 0, bottom: 0 })\n2. normalizeLinkToken('xk-72 5q')\n3. allowedUrl('/models/ship.glb', ['https://files.example'], { base: 'https://game.example/play/' })\n4. sameViewer({ position: { x: 4, y: 2, z: 0 }, yaw: 1.5707963, scale: 1 }, { position: { x: 4, y: 2, z: 0 }, yaw: 1.5777776, scale: 1 })\n5. strandDirection(20, 10)\n6. planetTemperature(0.7)\n7. anchorLength('15%', 320)\n8. keyAt([{ key: { label: 'a', value: 'a' }, x: 0, y: 0, width: 40, height: 30 }, { key: { label: 'b', value: 'b' }, x: 40, y: 0, width: 40, height: 30 }], 55, 12)\n9. hsvToRgb({ h: 200, s: 0.5, v: 1, a: 1 })\n10. compassWord(225)\n11. fitDistance(8, 6, { margin: 0.5 })\n12. stepAim({ yawDeg: 0, pitchDeg: 0 }, { yawDeg: -60, pitchDeg: -20 }, 0.1, { slewDeg: 150 })",
+      "outcome": "10 or 11 right"
+    },
+    {
+      "probe": "TJS",
+      "reader": "claude opus",
+      "text": "1. comfortView({ left: -1.2, right: 1.2, bottom: -1.2, top: 1.2 }, { fold: 30, sides: 4, top: 0, bottom: 0 })\n2. normalizeLinkToken('xk-72 5q')\n3. allowedUrl('/models/ship.glb', ['https://files.example'], { base: 'https://game.example/play/', data: null })\n4. sameViewer({ position: { x: 4, y: 2, z: 0 }, yaw: 1.5707963, scale: 1 }, { position: { x: 4, y: 2, z: 0 }, yaw: 1.5777776, scale: 1 })\n5. strandDirection(20, 10)\n6. planetTemperature(0.7)\n7. anchorLength('15%', 320)\n8. keyAt([{ key: { label: 'a', icon: null, value: null, action: null, mode: null, width: null }, x: 0, y: 0, width: 40, height: 30 }, { key: { label: 'b', icon: null, value: null, action: null, mode: null, width: null }, x: 40, y: 0, width: 40, height: 30 }], 55, 12)\n9. hsvToRgb({ h: 200, s: 0.5, v: 1, a: 1 })\n10. compassWord(225)\n11. fitDistance(8, 6, { min: null, margin: 0.5 })\n12. stepAim({ yawDeg: 0, pitchDeg: 0 }, { yawDeg: -60, pitchDeg: -20 }, 0.1, { slewDeg: 150, limits: null })",
+      "outcome": "10 or 11 right"
+    }
+  ]
+}
