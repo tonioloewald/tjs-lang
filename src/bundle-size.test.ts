@@ -19,7 +19,7 @@
  * still ages.
  */
 import { describe, it, expect } from 'bun:test'
-import { existsSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { gzipSync } from 'node:zlib'
 import { join } from 'node:path'
 import { tjs } from './lang'
@@ -125,6 +125,26 @@ describe('README bundle-size table matches the built bundles', () => {
       expect(md).toMatch(/Measured at v\d+\.\d+\.\d+/)
     }
   )
+})
+
+describe('dist-sizes.json: what each bundle weighed at the last release', () => {
+  const { version, gzip } = JSON.parse(
+    readFileSync(join(ROOT, 'dist-sizes.json'), 'utf8')
+  ) as { version: string; gzip: Record<string, number> }
+
+  // `bun run make` records it when package.json's version moves on, and prints each bundle's change
+  // against it until then. A baseline from an older release would add several releases' growth up.
+  it('is for the version in package.json: a release commits it', () => {
+    const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'))
+    expect(version).toBe(pkg.version)
+  })
+
+  it.skipIf(!distBuilt)('has every bundle there is, and no other', () => {
+    const built = readdirSync(DIST)
+      .filter((f) => f.endsWith('.js'))
+      .map((f) => f.slice(0, -3))
+    expect(Object.keys(gzip).sort()).toEqual(built.sort())
+  })
 })
 
 /**

@@ -1,0 +1,21 @@
+{
+  "version": "0.14.15",
+  "gzip": {
+    "import-resolver-worker": 2913,
+    "index": 256805,
+    "tjs-batteries": 4702,
+    "tjs-browser-from-ts": 17441,
+    "tjs-browser": 262750,
+    "tjs-css": 31122,
+    "tjs-eval": 91885,
+    "tjs-from-ts": 16832,
+    "tjs-import-resolver": 3316,
+    "tjs-lang": 186229,
+    "tjs-linalg": 4529,
+    "tjs-rbac": 1776,
+    "tjs-runtime": 13553,
+    "tjs-schema": 22517,
+    "tjs-vm-ast": 65442,
+    "tjs-vm": 129417
+  }
+}

@@ -46,6 +46,9 @@ bun run test:fast           # Core tests (skips LLM & benchmarks)
                             #   with a different test each time. (bunfig.toml cannot set it, and
                             #   a preload's setDefaultTimeout holds for the first file only.)
 bun run make                # Full build (clean, format, docs, grammars, editors, tsc, esbuild)
+                            #   Prints each bundle's change against `dist-sizes.json`, the last
+                            #   release's sizes, and records it again when package.json's version
+                            #   has moved on: commit it with the release (bundle-size.test.ts).
                             #   Named `make`, NOT `build`, on purpose: `bun build` is a Bun
                             #   builtin (the bundler). If a `build` script existed, `bun build`
                             #   would silently run the builtin instead of the script while

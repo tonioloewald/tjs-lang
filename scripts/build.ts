@@ -182,6 +182,44 @@ function formatSize(bytes: number): string {
   return `${(bytes / 1024 / 1024).toFixed(2)} MB`
 }
 
+/**
+ * What each bundle weighed at the last release, so a build says what a change costs (#4616: a release
+ * grew `tjs-lang/lang` by 22 KB and nobody was told). `main` records it again when package.json's version
+ * has moved on, which is in the release commit: that commit's diff is the release's own size report.
+ */
+const SIZES = join(ROOT, 'dist-sizes.json')
+interface Sizes {
+  version: string
+  /** bytes, gzipped */
+  gzip: Record<string, number>
+}
+const recorded: Sizes | null = existsSync(SIZES)
+  ? JSON.parse(readFileSync(SIZES, 'utf8'))
+  : null
+const measured: Record<string, number> = {}
+
+/** `+1.2 KB`, `-40 B`, `=`, or `new` for a bundle the last release hadn't. */
+function sizeDelta(now: number, was: number | undefined): string {
+  if (was === undefined) return 'new'
+  if (now === was) return '='
+  return `${now > was ? '+' : '-'}${formatSize(Math.abs(now - was))}`
+}
+
+function reportSize(
+  name: string,
+  raw: number,
+  gzip: number,
+  description: string
+): void {
+  measured[name] = gzip
+  const delta = recorded ? sizeDelta(gzip, recorded.gzip[name]) : ''
+  console.log(
+    `${name.padEnd(22)} ${formatSize(raw).padStart(10)} ${formatSize(
+      gzip
+    ).padStart(10)} ${delta.padStart(9)}   ${description}`
+  )
+}
+
 function buildTarget(target: BuildTarget): { raw: number; gzip: number } {
   const outfile = join(distDir, `${target.name}.js`)
 
@@ -260,12 +298,11 @@ function buildResolverWorker(failures: string[]) {
       target: ['chrome100', 'firefox100', 'safari15'],
     })
     const workerContent = readFileSync(workerOutfile)
-    console.log(
-      `${'import-resolver-worker'.padEnd(20)} ${formatSize(
-        workerContent.length
-      ).padStart(12)} ${formatSize(gzipSync(workerContent).length).padStart(
-        12
-      )}   Import-resolver service worker (raw asset)`
+    reportSize(
+      'import-resolver-worker',
+      workerContent.length,
+      gzipSync(workerContent).length,
+      'Import-resolver service worker (raw asset)'
     )
   } catch (e: any) {
     failures.push('import-resolver-worker')
@@ -281,9 +318,9 @@ function main() {
   console.log('Building TJS bundles...\n')
   console.log('─'.repeat(65))
   console.log(
-    `${'Bundle'.padEnd(20)} ${'Raw'.padStart(12)} ${'Gzipped'.padStart(
-      12
-    )}   Description`
+    `${'Bundle'.padEnd(22)} ${'Raw'.padStart(10)} ${'Gzipped'.padStart(
+      10
+    )} ${(recorded ? recorded.version : '').padStart(9)}   Description`
   )
   console.log('─'.repeat(65))
 
@@ -308,11 +345,7 @@ function main() {
       totalRaw += raw
       totalGzip += gzip
 
-      console.log(
-        `${target.name.padEnd(20)} ${formatSize(raw).padStart(12)} ${formatSize(
-          gzip
-        ).padStart(12)}   ${target.description}`
-      )
+      reportSize(target.name, raw, gzip, target.description)
     } catch (e: any) {
       failures.push(target.name)
       console.log(
@@ -323,9 +356,9 @@ function main() {
 
   console.log('─'.repeat(65))
   console.log(
-    `${'TOTAL'.padEnd(20)} ${formatSize(totalRaw).padStart(12)} ${formatSize(
+    `${'TOTAL'.padEnd(22)} ${formatSize(totalRaw).padStart(10)} ${formatSize(
       totalGzip
-    ).padStart(12)}`
+    ).padStart(10)}`
   )
   console.log('')
   if (ONLY) {
@@ -374,10 +407,11 @@ function main() {
     } else {
       writeFileSync(linalgOut, code)
       const gz = gzipSync(Buffer.from(code))
-      console.log(
-        `${'tjs-linalg'.padEnd(20)} ${formatSize(code.length).padStart(
-          12
-        )} ${formatSize(gz.length).padStart(12)}   SIMD linear-algebra kernels`
+      reportSize(
+        'tjs-linalg',
+        code.length,
+        gz.length,
+        'SIMD linear-algebra kernels'
       )
     }
   } catch (e: any) {
@@ -389,6 +423,19 @@ function main() {
 
   buildResolverWorker(failures)
   console.log('')
+
+  const { version } = JSON.parse(
+    readFileSync(join(ROOT, 'package.json'), 'utf8')
+  )
+  if (!failures.length && recorded?.version !== version) {
+    const gzip = Object.fromEntries(Object.entries(measured).sort())
+    writeFileSync(SIZES, JSON.stringify({ version, gzip }, null, 2) + '\n')
+    console.log(
+      `Recorded dist-sizes.json for ${version} (it was for ${
+        recorded?.version ?? 'no version'
+      }): commit it with the release.\n`
+    )
+  }
 
   // Show what each subpath provides
   console.log('tjs-lang           → Everything (needs typescript)')
