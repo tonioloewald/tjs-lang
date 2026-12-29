@@ -13,7 +13,7 @@ import {
   RECORD,
   countsOf,
   line,
-  measure,
+  measureAlone,
   sources,
   type Record_,
 } from '../scripts/warning-counts'
@@ -46,7 +46,7 @@ describe('warnings in unchanged code', () => {
   })
 
   it('are no more than at the last release', async () => {
-    const counts = await measure(unchanged)
+    const counts = await measureAlone(unchanged)
     const more: string[] = []
     const used = new Set<string>()
     for (const s of unchanged) {

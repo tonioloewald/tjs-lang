@@ -68,7 +68,12 @@ export function sources(root = ROOT): Source[] {
   ]
 }
 
-/** Each source's warnings by code. What the sources print while they are checked is dropped. */
+/**
+ * Each source's warnings by code. What the sources print while they are checked is dropped.
+ *
+ * Checking a source loads what it imports, tosijs among them, which stays loaded: use `measureAlone` where
+ * anything else runs after.
+ */
 export async function measure(
   all: Source[]
 ): Promise<Map<string, Record<string, number>>> {
@@ -117,7 +122,26 @@ export const countsOf = (recorded: string): Record<string, number> =>
       ])
   )
 
-if (import.meta.main) {
+/** `measure`, in a process of its own. */
+export async function measureAlone(
+  all: Source[]
+): Promise<Map<string, Record<string, number>>> {
+  const child = Bun.spawn([process.execPath, import.meta.path, '--measure'], {
+    stdin: new Blob([JSON.stringify(all)]),
+    stdout: 'pipe',
+    stderr: 'inherit',
+  })
+  const text = await new Response(child.stdout).text()
+  if ((await child.exited) !== 0) throw new Error('the measuring failed')
+  return new Map(JSON.parse(text.slice(text.lastIndexOf('\n[') + 1)))
+}
+
+if (import.meta.main && process.argv.includes('--measure')) {
+  const counts = await measure(JSON.parse(await Bun.stdin.text()))
+  await Bun.write(Bun.stdout, `\n${JSON.stringify([...counts])}`)
+  // a source may have started a timer
+  process.exit(0)
+} else if (import.meta.main) {
   const { version } = JSON.parse(
     readFileSync(join(ROOT, 'package.json'), 'utf8')
   )
