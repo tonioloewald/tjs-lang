@@ -43,15 +43,53 @@ export function copyOwn<T extends object>(
   if (source === null || source === undefined) return target
   for (const k of Object.keys(source as object)) {
     if (except.length > 0 && except.includes(k)) continue
-    const value = (source as any)[k]
-    if (k === '__proto__')
-      Object.defineProperty(target, k, {
-        value,
-        configurable: true,
-        enumerable: true,
-        writable: true,
-      })
-    else (target as any)[k] = value
+    putOwn(target, k, (source as any)[k])
   }
   return target
+}
+
+/** `target[k] = value`, where `__proto__` is a property like any other. */
+function putOwn(target: object, k: string, value: unknown): void {
+  if (k === '__proto__')
+    Object.defineProperty(target, k, {
+      value,
+      configurable: true,
+      enumerable: true,
+      writable: true,
+    })
+  else (target as any)[k] = value
+}
+
+/**
+ * A copy of the arrays, plain objects and Dates in `value`; anything else in it is the same one. What is
+ * shared, or holds itself, stays so, and `copies` carries that over several values, so the work is what
+ * they hold and not what they would print as. It keeps its own list instead of recursing: a program
+ * may be nested deeper than the host's stack. A getter is not run; its value is undefined.
+ */
+export function copyData(value: unknown, copies: Map<object, object>): any {
+  const todo: Array<[from: object, to: object]> = []
+  const copyOf = (v: unknown): unknown => {
+    if (v === null || typeof v !== 'object') return v
+    const known = copies.get(v)
+    if (known) return known
+    const proto = Object.getPrototypeOf(v)
+    const list = Array.isArray(v)
+    const date = v instanceof Date
+    if (!list && !date && proto !== Object.prototype && proto !== null) return v
+    const copy = list
+      ? new Array(v.length)
+      : date
+      ? new Date(v.getTime())
+      : Object.create(proto)
+    copies.set(v, copy)
+    if (!date) todo.push([v, copy])
+    return copy
+  }
+  const copied = copyOf(value)
+  for (let next = todo.pop(); next; next = todo.pop()) {
+    const [from, to] = next
+    for (const k of Object.keys(from))
+      putOwn(to, k, copyOf(Object.getOwnPropertyDescriptor(from, k)?.value))
+  }
+  return copied
 }

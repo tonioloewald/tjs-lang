@@ -423,6 +423,7 @@ const HOST_NAMES: Record<string, string> = {
   clearTimeout: NO_TEXT,
   'String.fromCharCode': NO_TEXT,
   'String.fromCodePoint': NO_TEXT,
+  'Object.create': NO_TEXT,
   'Object.getPrototypeOf': NO_TEXT,
   'Object.freeze': NO_TEXT,
   'Object.getOwnPropertyDescriptor': ONE_KEY,

@@ -28,9 +28,9 @@ const ALLOWED: Record<string, string> = {
     "`i` is the function's own loop counter, over an array JSON.parse made",
   'json-text.ts › unmark › o[k]':
     '`k` is an OWN key of an object JSON.parse has just made, an own `__proto__` included, so this writes a string over a data property and never reaches the setter',
-  'own-keys.ts › copyOwn › Object.defineProperty':
+  'own-keys.ts › putOwn › Object.defineProperty':
     'an own `__proto__` copied as the data property it is, as `{ ...source }` copies it: never the setter',
-  'own-keys.ts › copyOwn › (target as any)[k]':
+  'own-keys.ts › putOwn › (target as any)[k]':
     'every other own key: `__proto__` is taken by the branch above',
   'guest-key-map.ts › <module> › {[Symbol.iterator]}':
     'a method named by a well-known symbol',

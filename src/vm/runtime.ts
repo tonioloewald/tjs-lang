@@ -729,8 +729,9 @@ export interface RunResult {
   error?: AgentError
   fuelUsed: number
   /**
-   * The step log, when `trace: true`. Guest data: its values are the guest's own (shared, not
-   * copied). Measured as ONE value at the result's rules (a cycle refused, what sharing adds paid
+   * The step log, when `trace: true`. Guest data. An event's `input` is a copy, so editing one
+   * doesn't edit the program; `stateDiff` and `result` hold the run's own values, which several
+   * events and the run's result may share. Measured as ONE value at the result's rules (a cycle refused, what sharing adds paid
    * for by the remaining fuel): cut at the first event that would break them, with a warning. Not
    * checked for merge hazards: never merge it into host objects.
    */
@@ -8561,7 +8562,13 @@ export const callLocal = defineAtom(
   undefined,
   async ({ name, args }, ctx) => {
     astName(name, "callLocal's name")
-    const helper = ctx.helpers?.[name as string]
+    // the program's own: `helpers['constructor']` is Object's, and no helper
+    const helper = Object.prototype.hasOwnProperty.call(
+      ctx.helpers ?? {},
+      name as string
+    )
+      ? ctx.helpers![name as string]
+      : undefined
     if (!helper) {
       ctx.error = new AgentError(`Unknown helper: ${quoted(name)}`, 'callLocal')
       return ctx.error

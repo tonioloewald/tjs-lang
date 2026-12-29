@@ -1,5 +1,5 @@
 import { NameMap, NameSet } from './guest-key-map'
-import { copyOwn } from './own-keys'
+import { copyData, copyOwn } from './own-keys'
 import {
   countPaths,
   constructorHazard,
@@ -30,6 +30,7 @@ import {
   schemaReader,
   CLOCK_SLICE_MS,
   type Capabilities,
+  type TraceEvent,
 } from './runtime'
 import { TypedBuilder, type BaseNode, type BuilderType } from '../builder'
 import { isBuilder } from 'tosijs-schema'
@@ -1077,6 +1078,14 @@ export class AgentVM<M extends Record<string, Atom<any, any>>> {
         )
         trace = trace.slice(0, kept)
       }
+      // An event's `input` is the step's own fields, out of the program, which a host may cache
+      // and run again: the host gets copies (#4958).
+      const copies = new Map<object, object>()
+      trace = trace.map((e) =>
+        copyOwn({ input: copyData(e.input, copies) } as TraceEvent, e, [
+          'input',
+        ])
+      )
     }
 
     // The host's own copies: a host call that timed out may still finish after the run returns,

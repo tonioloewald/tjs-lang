@@ -129,6 +129,7 @@ const ALLOWED: Record<string, { n: number; why: string }> = {
     n: 1,
     why: 'keyed by tokens the store mints itself',
   },
+  'src/vm/vm.ts › copies › Map': { n: 1, why: OBJECTS },
   'src/vm/vm.ts › seen › Set': { n: 1, why: OBJECTS },
   'src/vm/vm.ts › effectful › Set': { n: 1, why: HOST },
   'src/vm/vm.ts › run › Set': {
