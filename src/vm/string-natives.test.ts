@@ -327,6 +327,10 @@ const REGEXES: Record<string, { n: number; why: string }> = {
     n: 1,
     why: HOST_TEXT,
   },
+  'src/vm/runtime.ts › isBlockedIPv4 › /^\\d+\\.\\d+\\.\\d+\\.\\d+$/': {
+    n: 1,
+    why: 'anchored, and a dot is no digit: one way to read it, in one pass; at most URL_MAX',
+  },
   'src/vm/runtime.ts › isBlockedIPv4 › /^127\\./': { n: 1, why: PREFIX },
   'src/vm/runtime.ts › isBlockedIPv4 › /^10\\./': { n: 1, why: PREFIX },
   'src/vm/runtime.ts › isBlockedIPv4 › /^192\\.168\\./': { n: 1, why: PREFIX },

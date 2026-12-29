@@ -25,6 +25,15 @@ describe('isBlockedUrl', () => {
     'http://[2002:a9fe:a9fe::]/',
     'http://[2001:0:4136::1]/',
     'http://[ff02::1]/',
+    // IPv4-translated, site-local, ISATAP and a host with no name
+    'http://[::ffff:0:127.0.0.1]/',
+    'http://[::ffff:0:a9fe:a9fe]/',
+    'http://[fec0::1]/',
+    'http://[feff::1]/',
+    'http://[2001:db8::5efe:10.0.0.1]/',
+    'http://[2001:db8:0:0:200:5efe:7f00:1]/',
+    'http://./',
+    'http://10.0.0.1./',
   ])
     it(`blocks ${url}`, () => expect(isBlockedUrl(url)).toBe(true))
 
@@ -37,6 +46,13 @@ describe('isBlockedUrl', () => {
     'http://[2001:4860:4860::8888]/',
     'http://[64:ff9b::808:808]/', // NAT64 of a public address
     'http://[2002:808:808::]/', // 6to4 of a public address
+    'http://[::ffff:0:8.8.8.8]/', // translated form of a public address
+    'http://[2001:db8::5efe:8.8.8.8]/', // ISATAP form of a public address
+    // names that begin as a private address does
+    'https://0.gravatar.com/',
+    'https://10.example.com/',
+    'https://127.foo.net/',
+    'https://192.168.example.com/',
   ])
     it(`allows ${url}`, () => expect(isBlockedUrl(url)).toBe(false))
 })

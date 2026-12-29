@@ -12,6 +12,7 @@
  * fix dropped the header server-side because of it (the recursive-fetch suite caught it).
  */
 import { describe, it, expect } from 'bun:test'
+import { transpile } from '../lang/core'
 import { AgentVM } from './vm'
 import { depthHeaderFor } from './runtime'
 
@@ -67,5 +68,38 @@ describe('X-Agent-Depth and CORS', () => {
       globalThis.fetch = realFetch
     }
     expect(sent['X-Agent-Depth']).toBe('1')
+  })
+
+  // a host reads it from a header any caller can write: `Number('x')`, and the limit was off
+  it('a depth that is no depth refuses the fetch, and never reaches the next hop', async () => {
+    const fetchAt = async (requestDepth: unknown) => {
+      const seen: unknown[] = []
+      const { ast } = transpile(
+        `function f() { return httpFetch({ url: 'https://api.example.com/x' }) }`
+      )
+      const r = await new AgentVM().run(ast, {}, {
+        context: { requestDepth },
+        capabilities: {
+          fetch: async (_url: string, init: any) => {
+            seen.push(init.headers['X-Agent-Depth'])
+            return { ok: true, status: 200, body: '' }
+          },
+        },
+      } as any)
+      return { error: r.error?.message, seen }
+    }
+    for (const wrong of [NaN, -1, -1000, 1.5, '3', 'x', Infinity, {}])
+      expect(await fetchAt(wrong)).toEqual({
+        error: expect.stringContaining('requestDepth must be a whole number'),
+        seen: [],
+      })
+    for (const [depth, sent] of [
+      [undefined, '1'],
+      [null, '1'],
+      [0, '1'],
+      [9, '10'],
+    ])
+      expect(await fetchAt(depth)).toEqual({ error: undefined, seen: [sent] })
+    expect((await fetchAt(10)).error).toContain('depth exceeded')
   })
 })
