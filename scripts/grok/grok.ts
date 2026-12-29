@@ -229,6 +229,9 @@ export function compare(
   })
 }
 
+/** What a local model may write, its thinking included. */
+const MAX_TOKENS = 16_000
+
 /** A model behind an OpenAI-compatible server (LM Studio, MLX, …). */
 export const openAIReader = (
   model: string,
@@ -243,13 +246,16 @@ export const openAIReader = (
       body: JSON.stringify({
         model,
         temperature,
-        max_tokens: 2000,
+        max_tokens: MAX_TOKENS,
         messages: [{ role: 'user', content: prompt }],
       }),
     })
     if (!response.ok)
       throw new Error(`${model}: ${response.status} ${await response.text()}`)
     const body: any = await response.json()
+    // half an answer would be judged as a bad one: a small model's thinking used up the first limit
+    if (body.choices?.[0]?.finish_reason === 'length')
+      throw new Error(`${model}: cut off after ${MAX_TOKENS} tokens`)
     // what a model thought before it answered isn't its answer
     return String(body.choices?.[0]?.message?.content ?? '')
       .replace(/<think>[\s\S]*?<\/think>/g, '')

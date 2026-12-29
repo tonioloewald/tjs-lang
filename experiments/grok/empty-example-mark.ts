@@ -378,7 +378,14 @@ const study: Study = {
 
 - **Too cheap** if more than 1 answer in 5 takes the mark, in the repair probes, with the best of the three messages. A real example was easy to give in every one of them.
 - **Not understood** if fewer than 3 in 5 of the cold reads say the example is meant.
-- **Worth keeping although it is taken too often** only if reviewers object to it clearly more than to \`:!\`, 0.14's mark for "don't test this".`,
+- **Worth keeping although it is taken too often** only if reviewers object to it clearly more than to \`:!\`, 0.14's mark for "don't test this".
+
+**What it showed.** Keep it, and don't have the compiler's message mention it. Claude models (haiku and opus)
+understand \`!!\` cold, put it where empty is the point and nowhere else, and never took it as a way out: 78
+repairs, 30 of them of a failing build with six examples to work out. A small local model (gemma-4-e4b) takes it
+7 times in 12 when the message offers it, 3 in 12 when the message says when it is right, and never when the
+message only asks for a real example. That message costs the others nothing. Reviewers objected to a lazy one
+every time, and as often to \`:!\` and to a bare \`''\`, so there it wins nothing over them.`,
   probes: [
     readAs('!!', discount('0!!')),
     readAs('!', discount('0!')),

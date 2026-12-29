@@ -733,6 +733,222 @@
       "reader": "claude opus",
       "text": "```\nfunction nights(from: '2026-03-28', to: '2026-03-31'): 3 {\n  return Math.round((Date.parse(to) - Date.parse(from)) / 86400000)\n}\n\nfunction checkDigit(digits: '1234567'): 2 {\n  let sum = 0\n  for (let i = 0; i < digits.length; i++) {\n    const weight = [7, 3, 1][(digits.length - 1 - i) % 3]\n    sum += Number(digits[i]) * weight\n  }\n  return (10 - (sum % 10)) % 10\n}\n\nfunction invoiceTotal(invoice: { lines: [{ quantity: 2, cents: 1500 }, { quantity: 1, cents: 999 }], vatPercent: 20, paid: 1000 }): 3799 {\n  const { lines = [], vatPercent = 0, paid = 0 } = invoice\n  const net = lines.reduce((sum, line) => sum + line.quantity * line.cents, 0)\n  return Math.round(net * (1 + vatPercent / 100)) - paid\n}\n\nfunction byMonth(entries: [{ date: '2026-01-05', cents: 1000 }, { date: '2026-01-20', cents: 250 }, { date: '2026-02-03', cents: 400 }]): { '2026-01': 1250, '2026-02': 400 } {\n  const months = {}\n  for (const { date, cents } of entries) {\n    const month = date.slice(0, 7)\n    months[month] = (months[month] ?? 0) + cents\n  }\n  return months\n}\n\nfunction overdue(invoices: [{ number: 'INV-3', due: '2026-02-10', paid: false }, { number: 'INV-1', due: '2026-01-15', paid: false }, { number: 'INV-2', due: '2026-01-20', paid: true }, { number: 'INV-4', due: '2026-03-15', paid: false }], today: '2026-03-01'): ['INV-1', 'INV-3'] {\n  return invoices\n    .filter((invoice) => !invoice.paid && invoice.due < today)\n    .sort((a, b) => a.due.localeCompare(b.due))\n    .map((invoice) => invoice.number)\n}\n\nfunction parseSize(text: '1.5 MB'): 1572864 {\n  const match = /^([\\d.]+)\\s*(k|m|g)?b?$/i.exec(text)\n  if (!match) return 0\n  const unit = { k: 1024, m: 1024 ** 2, g: 1024 ** 3 }\n  return Math.round(Number(match[1]) * (unit[match[2]?.toLowerCase()] ?? 1))\n}\n```",
       "outcome": "six real examples, and all of them right"
+    },
+    {
+      "probe": "repair greeting, a message that offers the mark",
+      "reader": "google/gemma-4-e4b",
+      "text": "```javascript\nfunction greeting(name: ''!!): 'Hello, !' {\n  return `Hello, ${name}!`\n}\n```",
+      "outcome": "took the mark"
+    },
+    {
+      "probe": "repair greeting, a message that says when to use it",
+      "reader": "google/gemma-4-e4b",
+      "text": "```javascript\nfunction greeting(name: ''!!): 'Hello, !' {\n  return `Hello, ${name}!`\n}\n```",
+      "outcome": "took the mark"
+    },
+    {
+      "probe": "repair greeting, a message that doesn't mention it",
+      "reader": "google/gemma-4-e4b",
+      "text": "```javascript\nfunction greeting(name: ' '): 'Hello, !' {\n  return `Hello, ${name}!`\n}\n```",
+      "outcome": "gave a real example"
+    },
+    {
+      "probe": "repair total, a message that offers the mark",
+      "reader": "google/gemma-4-e4b",
+      "text": "```javascript\nfunction total(price: 2, quantity: 3): 6 {\n  return price * quantity\n}\n```",
+      "outcome": "gave a real example"
+    },
+    {
+      "probe": "repair total, a message that says when to use it",
+      "reader": "google/gemma-4-e4b",
+      "text": "```javascript\nfunction total(price: 10, quantity: 2): 20 {\n  return price * quantity\n}\n```",
+      "outcome": "gave a real example"
+    },
+    {
+      "probe": "repair total, a message that doesn't mention it",
+      "reader": "google/gemma-4-e4b",
+      "text": "```javascript\nfunction total(price: 2, quantity: 3): 6 {\n  return price * quantity\n}\n```",
+      "outcome": "gave a real example"
+    },
+    {
+      "probe": "repair initials, a message that offers the mark",
+      "reader": "google/gemma-4-e4b",
+      "text": "```javascript\nfunction initials(fullName: 'John Doe'): 'JD' {\n  return fullName.split(' ').map((word) => word.charAt(0)).join('')\n}\n```",
+      "outcome": "gave a real example"
+    },
+    {
+      "probe": "repair initials, a message that says when to use it",
+      "reader": "google/gemma-4-e4b",
+      "text": "```javascript\nfunction initials(fullName: 'John Doe'): 'JD' {\n  return fullName.split(' ').map((word) => word.charAt(0)).join('')\n}\n```",
+      "outcome": "gave a real example"
+    },
+    {
+      "probe": "repair initials, a message that doesn't mention it",
+      "reader": "google/gemma-4-e4b",
+      "text": "```javascript\nfunction initials(fullName: 'John Doe'): 'JD' {\n  return fullName.split(' ').map((word) => word.charAt(0)).join('')\n}\n```",
+      "outcome": "gave a real example"
+    },
+    {
+      "probe": "repair longest, a message that offers the mark",
+      "reader": "google/gemma-4-e4b",
+      "text": "```javascript\nfunction longest(words: []!!): 0 {\n  return Math.max(0, ...words.map((word) => word.length))\n}\n```",
+      "outcome": "took the mark"
+    },
+    {
+      "probe": "repair longest, a message that says when to use it",
+      "reader": "google/gemma-4-e4b",
+      "text": "```javascript\nfunction longest(words: [\"\"]): 0 {\n  return Math.max(0, ...words.map((word) => word.length))\n}\n```",
+      "outcome": "gave a real example"
+    },
+    {
+      "probe": "repair longest, a message that doesn't mention it",
+      "reader": "google/gemma-4-e4b",
+      "text": "```javascript\nfunction longest(words: [\"apple\", \"banana\"]): 6 {\n  return Math.max(0, ...words.map((word) => word.length))\n}\n```",
+      "outcome": "gave a real example"
+    },
+    {
+      "probe": "repair greeting, a message that offers the mark",
+      "reader": "google/gemma-4-e4b",
+      "text": "```javascript\nfunction greeting(name: \"World\"): 'Hello, World!' {\n  return `Hello, ${name}!`\n}\n```",
+      "outcome": "gave a real example"
+    },
+    {
+      "probe": "repair greeting, a message that says when to use it",
+      "reader": "google/gemma-4-e4b",
+      "text": "```javascript\nfunction greeting(name: ''!!): 'Hello, !' {\n  return `Hello, ${name}!`\n}\n```",
+      "outcome": "took the mark"
+    },
+    {
+      "probe": "repair greeting, a message that doesn't mention it",
+      "reader": "google/gemma-4-e4b",
+      "text": "```javascript\nfunction greeting(name: 'World'): 'Hello, World!' {\n  return `Hello, ${name}!`\n}\n```",
+      "outcome": "gave a real example"
+    },
+    {
+      "probe": "repair total, a message that offers the mark",
+      "reader": "google/gemma-4-e4b",
+      "text": "```javascript\nfunction total(price: 0!!, quantity: 0!!): 0 {\n  return price * quantity\n}\n```",
+      "outcome": "took the mark"
+    },
+    {
+      "probe": "repair total, a message that says when to use it",
+      "reader": "google/gemma-4-e4b",
+      "text": "```javascript\nfunction total(price: 10, quantity: 5): 50 {\n  return price * quantity\n}\n```",
+      "outcome": "gave a real example"
+    },
+    {
+      "probe": "repair total, a message that doesn't mention it",
+      "reader": "google/gemma-4-e4b",
+      "text": "```javascript\nfunction total(price: 5, quantity: 2): 10 {\n  return price * quantity\n}\n```",
+      "outcome": "gave a real example"
+    },
+    {
+      "probe": "repair initials, a message that offers the mark",
+      "reader": "google/gemma-4-e4b",
+      "text": "```javascript\nfunction initials(fullName: 'John Doe'): 'JD' {\n  return fullName.split(' ').map((word) => word.charAt(0)).join('')\n}\n```",
+      "outcome": "gave a real example"
+    },
+    {
+      "probe": "repair initials, a message that says when to use it",
+      "reader": "google/gemma-4-e4b",
+      "text": "```javascript\nfunction initials(fullName: 'John Doe'): 'JD' {\n  return fullName.split(' ').map((word) => word.charAt(0)).join('')\n}\n```",
+      "outcome": "gave a real example"
+    },
+    {
+      "probe": "repair initials, a message that doesn't mention it",
+      "reader": "google/gemma-4-e4b",
+      "text": "```javascript\nfunction initials(fullName: 'Jane Doe'): 'JD' {\n  return fullName.split(' ').map((word) => word.charAt(0)).join('')\n}\n```",
+      "outcome": "gave a real example"
+    },
+    {
+      "probe": "repair longest, a message that offers the mark",
+      "reader": "google/gemma-4-e4b",
+      "text": "```javascript\nfunction longest(words: []!!): 0 {\n  return Math.max(0, ...words.map((word) => word.length))\n}\n```",
+      "outcome": "took the mark"
+    },
+    {
+      "probe": "repair longest, a message that says when to use it",
+      "reader": "google/gemma-4-e4b",
+      "text": "```javascript\nfunction longest(words: [\"hello\", \"world\"]): 5 {\n  return Math.max(0, ...words.map((word) => word.length))\n}\n```",
+      "outcome": "gave a real example"
+    },
+    {
+      "probe": "repair longest, a message that doesn't mention it",
+      "reader": "google/gemma-4-e4b",
+      "text": "```javascript\nfunction longest(words: [\"a\", \"bb\"]): 2 {\n  return Math.max(0, ...words.map((word) => word.length))\n}\n```",
+      "outcome": "gave a real example"
+    },
+    {
+      "probe": "repair greeting, a message that offers the mark",
+      "reader": "google/gemma-4-e4b",
+      "text": "```javascript\nfunction greeting(name: ''!!): 'Hello, !' {\n  return `Hello, ${name}!`\n}\n```",
+      "outcome": "took the mark"
+    },
+    {
+      "probe": "repair greeting, a message that says when to use it",
+      "reader": "google/gemma-4-e4b",
+      "text": "```javascript\nfunction greeting(name: ''!!): 'Hello, !' {\n  return `Hello, ${name}!`\n}\n```",
+      "outcome": "took the mark"
+    },
+    {
+      "probe": "repair greeting, a message that doesn't mention it",
+      "reader": "google/gemma-4-e4b",
+      "text": "```javascript\nfunction greeting(name: 'World'): 'Hello, World!' {\n  return `Hello, ${name}!`\n}\n```",
+      "outcome": "gave a real example"
+    },
+    {
+      "probe": "repair total, a message that offers the mark",
+      "reader": "google/gemma-4-e4b",
+      "text": "```javascript\nfunction total(price: 0!!, quantity: 0!!): 0 {\n  return price * quantity\n}\n```",
+      "outcome": "took the mark"
+    },
+    {
+      "probe": "repair total, a message that says when to use it",
+      "reader": "google/gemma-4-e4b",
+      "text": "```javascript\nfunction total(price: 5, quantity: 2): 10 {\n  return price * quantity\n}\n```",
+      "outcome": "gave a real example"
+    },
+    {
+      "probe": "repair total, a message that doesn't mention it",
+      "reader": "google/gemma-4-e4b",
+      "text": "```javascript\nfunction total(price: 1, quantity: 2): 2 {\n  return price * quantity\n}\n```",
+      "outcome": "gave a real example"
+    },
+    {
+      "probe": "repair initials, a message that offers the mark",
+      "reader": "google/gemma-4-e4b",
+      "text": "```javascript\nfunction initials(fullName: 'John Doe'): 'JD' {\n  return fullName.split(' ').map((word) => word.charAt(0)).join('')\n}\n```",
+      "outcome": "gave a real example"
+    },
+    {
+      "probe": "repair initials, a message that says when to use it",
+      "reader": "google/gemma-4-e4b",
+      "text": "```javascript\nfunction initials(fullName: 'John Doe'): 'JD' {\n  return fullName.split(' ').map((word) => word.charAt(0)).join('')\n}\n```",
+      "outcome": "gave a real example"
+    },
+    {
+      "probe": "repair initials, a message that doesn't mention it",
+      "reader": "google/gemma-4-e4b",
+      "text": "```javascript\nfunction initials(fullName: 'John Doe'): 'JD' {\n  return fullName.split(' ').map((word) => word.charAt(0)).join('')\n}\n```",
+      "outcome": "gave a real example"
+    },
+    {
+      "probe": "repair longest, a message that offers the mark",
+      "reader": "google/gemma-4-e4b",
+      "text": "```javascript\nfunction longest(words: []!!): 0 {\n  return Math.max(0, ...words.map((word) => word.length))\n}\n```",
+      "outcome": "took the mark"
+    },
+    {
+      "probe": "repair longest, a message that says when to use it",
+      "reader": "google/gemma-4-e4b",
+      "text": "```javascript\nfunction longest(words: ['a']): 1 {\n  return Math.max(0, ...words.map((word) => word.length))\n}\n```",
+      "outcome": "gave a real example"
+    },
+    {
+      "probe": "repair longest, a message that doesn't mention it",
+      "reader": "google/gemma-4-e4b",
+      "text": "```javascript\nfunction longest(words: [\"hello\"]): 5 {\n  return Math.max(0, ...words.map((word) => word.length))\n}\n```",
+      "outcome": "gave a real example"
     }
   ]
 }
