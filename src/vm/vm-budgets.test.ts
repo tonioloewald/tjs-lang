@@ -1129,7 +1129,8 @@ describe('round 5: every resource a regex uses is charged (rc.2 ninth re-review)
     runAlone(
       `function f() { let rs = []\n let i = 0\n while (i < 1000) { rs.push(${re})\n i = i + 1 }\n return { n: rs.length } }`,
       {
-        opts: '{ fuel: 100_000, maxHeapBytes: 8 * 1024 * 1024, timeoutMs: 600_000 }',
+        // (a thousand of these take 8.8 MB on Node, which they count for since 0.14.16)
+        opts: '{ fuel: 100_000, maxHeapBytes: 12 * 1024 * 1024, timeoutMs: 600_000 }',
       }
     )
 

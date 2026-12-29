@@ -93,6 +93,14 @@ const KINDS: Record<string, string> = {
   'text repeated': "const o = ('a' + i).repeat(10)",
   'a list joined': "const o = ['a' + i, 'b', 'c' + i].join('')",
   'pieces of text': "const o = ('a' + i + ',b,c,d').split(',')",
+  'pieces of text, by a pattern': "const o = ('a' + i + ',b,c,d').split(/,/)",
+  'text a pattern replaced': "const o = ('a' + i + ',b').replace(/,/, '-')",
+  'a pattern': 'const o = /a/',
+  'a pattern of twenty letters and a class':
+    'const o = /abcdefghijklmnopqrst[0-9a-f]+/g',
+  'a match': "const o = ('a' + i).match(/a(.)/)",
+  'a match with names': "const o = ('a' + i).match(/(?<a>a)(?<n>.)/)",
+  'every match': "const o = ('a' + i + 'bcd').match(/[a-d]/g)",
   'a Set of one': 'const o = Set([i])',
   'a Set that was cleared': 'const o = Set(nums)\n o.clear()',
 }

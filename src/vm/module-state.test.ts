@@ -82,6 +82,7 @@ const ALLOWED: Record<string, string> = {
     'a lookup over the builtin namespaces (namespaceSet); no state of its own',
   'held-bytes.ts › LONGEST': WEAK,
   'runtime.ts › NAMED_ARRAYS': WEAK,
+  'runtime.ts › MATCHES_OF_LONG_TEXT': WEAK,
   'runtime.ts › OWNED_ROOTS': WEAK,
   'runtime.ts › REDIRECT_STATUSES': TABLE,
   'runtime.ts › RESOLVED_ORIGIN': WEAK,

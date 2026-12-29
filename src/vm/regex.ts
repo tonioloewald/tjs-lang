@@ -732,8 +732,10 @@ interface CompileState {
   groupsOf: Map<Node, number[]>
   work: number
   charge: Charge
-  /** bytes the program retains so far, each charged through `alloc` as it is built */
+  /** what the program keeps for as long as the regex lives, so far (`Compiled.bytes`) */
   bytes: number
+  /** the character tables it has: a repeat's iterations share theirs */
+  classes: Set<CharClass>
   alloc: Charge
 }
 
@@ -746,6 +748,16 @@ function compileWork(cs: CompileState, n: number): void {
     )
   cs.charge(n)
 }
+
+/**
+ * What the engines keep for a compiled regex, in bytes: the object itself, an instruction, a character
+ * table and each of its ranges. Measured on Node and Bun by `regex-memory.test.ts`; a program of one letter
+ * was counted at a quarter of what it takes. (What building it takes is charged as it is built: `alloc`.)
+ */
+const KEPT_REGEX = 1200
+const KEPT_INSTRUCTION = 104
+const KEPT_CLASS = 240
+const KEPT_RANGE = 80
 
 function emit(prog: Instr[], ins: Instr, cs: CompileState): void {
   if (prog.length >= MAX_REGEX_PROGRAM)
@@ -764,7 +776,12 @@ function emit(prog: Instr[], ins: Instr, cs: CompileState): void {
       ? ins.groups.length * 8
       : 0)
   cs.alloc(bytes)
-  cs.bytes += bytes
+  cs.bytes += KEPT_INSTRUCTION + cs.live.length * 8
+  if (ins.op === 'reset') cs.bytes += ins.groups.length * 8
+  if (ins.op === 'char' && !cs.classes.has(ins.cls)) {
+    cs.classes.add(ins.cls)
+    cs.bytes += KEPT_CLASS + ins.cls.ranges.length * KEPT_RANGE
+  }
   prog.push(ins)
   cs.liveOf.push(cs.live)
 }
@@ -974,7 +991,8 @@ export function compileRegex(
     groupsOf: new Map(),
     work: 0,
     charge,
-    bytes: 64 + source.length * 2,
+    bytes: KEPT_REGEX + source.length * 2,
+    classes: new Set(),
     alloc,
   }
   const prog: Instr[] = []

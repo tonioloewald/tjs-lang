@@ -1797,7 +1797,7 @@ export function constructorHazard(
   )
 }
 
-/** Arrays that crossed with keys that are not indexes, which the heap walk must look for. */
+/** Arrays with keys that are not indexes, which the heap walk must look for: a match's, or a host's. */
 const NAMED_ARRAYS = new WeakSet<object>()
 
 function readArrayData(
@@ -3008,7 +3008,33 @@ const SET_INDEX = new WeakMap<unknown[], GuestKeySet<unknown>>()
  */
 function guestMember(obj: any, prop: string | number): unknown {
   if (prop === 'size' && isGuestSet(obj)) return obj.length
+  if (prop === 'input' && MATCHES_OF_LONG_TEXT.has(obj))
+    throw new AgentError(
+      `a match of text longer than ${MATCH_INPUT_MAX} characters does not keep it as 'input': use the text you matched`,
+      'expr.member'
+    )
   return obj?.[prop]
+}
+
+/**
+ * A match keeps the text it was found in, as `input`, so that text counts for every match a program holds.
+ * Twenty patterns read over one page would count it twenty times, though they share it; so a match of
+ * longer text than this does without. Until 0.14.16 it was kept, and not counted.
+ */
+export const MATCH_INPUT_MAX = 4096
+const MATCHES_OF_LONG_TEXT = new WeakSet<object>()
+
+/** A match array as the program gets it: its `index`, `input` and `groups` count. */
+function countedMatch(found: unknown): unknown {
+  if (!Array.isArray(found)) return found
+  const { input } = found as { input?: unknown }
+  if (typeof input !== 'string') return found
+  NAMED_ARRAYS.add(found)
+  if (input.length > MATCH_INPUT_MAX) {
+    delete (found as { input?: unknown }).input
+    MATCHES_OF_LONG_TEXT.add(found)
+  }
+  return found
 }
 
 const DATE_VALUES = new WeakSet<object>()
@@ -5902,7 +5928,7 @@ function vmStringMethod(
       case 'replaceAll':
         return stringMethods.replaceAll(s, args[0], args[1], meters)
       case 'match':
-        return stringMethods.match(s, args[0], meters)
+        return countedMatch(stringMethods.match(s, args[0], meters))
       case 'search':
         return stringMethods.search(s, args[0], meters)
       case 'split':
@@ -7283,12 +7309,18 @@ function evaluateCallable(node: ExprNode, ctx: RuntimeContext): any {
         // A compiled regex HOLDS its program for as long as it lives: each piece is charged as
         // it is built (I1; rc.2 tenth re-review), and the heap walk counts the whole program
         // (`regexBytes`) wherever the regex is held (ninth re-review B1).
+        let asked = 0
         re = compileRegex(
           node.pattern,
           node.flags,
           compileCharge(regexFuel(ctx, 'expr.regex')),
-          (bytes) => allocate(ctx, bytes, 'expr.regex')
+          (bytes) => {
+            asked += bytes
+            allocate(ctx, bytes, 'expr.regex')
+          }
         )
+        // nothing holds it yet, so until something does it counts here for what it keeps
+        allocate(ctx, Math.max(0, regexBytes(re) - asked), 'expr.regex')
       } catch (e: any) {
         if (e instanceof AgentError) throw e
         throw new AgentError(reduceThrown(e), 'expr.regex')

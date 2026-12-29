@@ -92,6 +92,7 @@ const ALLOWED: Record<string, { n: number; why: string }> = {
   'src/vm/runtime.ts › seen › Map': { n: 1, why: OBJECTS },
   'src/vm/runtime.ts › counts › Map': { n: 1, why: OBJECTS },
   'src/vm/runtime.ts › payLook › Set': { n: 1, why: OBJECTS },
+  'src/vm/regex.ts › cs › Set': { n: 1, why: OBJECTS },
   'src/vm/runtime.ts › idle › Map': {
     n: 1,
     why: 'keyed by the objects JsonMeasure sized, never by text',

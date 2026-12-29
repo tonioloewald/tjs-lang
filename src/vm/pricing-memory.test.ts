@@ -43,8 +43,8 @@ const ASKS: Record<string, [n: number, why: string]> = {
   'allowGlobal › allowCall': [1, TESTS],
   'globalBound › priceOf': [1, TESTS],
   'evaluateCallable › allocate': [
-    3,
-    'a list or an object the program writes out, by the count of its own nodes; and a regex, piece by piece as it is compiled',
+    4,
+    'a list or an object the program writes out, by the count of its own nodes; and a regex, piece by piece as it is compiled and then for what it keeps',
   ],
   'evaluateSum › allocate': [
     1,
