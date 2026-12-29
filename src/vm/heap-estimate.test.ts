@@ -271,24 +271,38 @@ const SETS = ['add', 'remove', 'clear']
 
 it('a place that charges nothing hides about a quarter of the ceiling, not many of them', async () => {
   const LIMIT = 1 << 20
-  let kept = 0
-  const hoard = defineAtom(
-    'hoard',
-    undefined,
-    undefined,
-    async ({ value }: any, ctx: any) => {
-      ctx.memo.set(kept, value) // a root, and no charge
-      kept += value.length * 2
-    },
-    { effects: 'vm', cost: 0 } as any
-  )
-  const vm = new AgentVM({ hoard }, { coreAtoms: 'all' })
-  const { ast } = transpile(
-    "function f() { let i = 0\n while (true) { hoard({ value: ('a' + i).repeat(1000) })\n i = i + 1 } }",
-    { atoms: vm.atoms as any }
-  ) as any
-  const r = await vm.run(ast, {}, { fuel: 1e5, maxHeapBytes: LIMIT })
-  expect(r.error?.message).toMatch(/^Heap limit exceeded/)
-  expect(kept).toBeGreaterThan(LIMIT / 2)
-  expect(kept).toBeLessThan(LIMIT * 1.6)
+  // however much is held already: 0, or three quarters of the ceiling
+  for (const already of [0, 0.75]) {
+    let kept = 0
+    const hoard = defineAtom(
+      'hoard',
+      undefined,
+      undefined,
+      async ({ value }: any, ctx: any) => {
+        ctx.memo.set(kept, value) // a root, and no charge
+        kept += value.length * 2
+      },
+      { effects: 'vm', cost: 0 } as any
+    )
+    const vm = new AgentVM({ hoard }, { coreAtoms: 'all' })
+    const { ast } = transpile(
+      `function f({ size }) {
+  const held = 'a'.repeat(size)
+  let i = 0
+  while (true) { hoard({ value: ('a' + i).repeat(1000) })
+    i = i + 1 }
+}`,
+      { atoms: vm.atoms as any }
+    ) as any
+    const r = await vm.run(
+      ast,
+      { size: (already * LIMIT) / 2 },
+      { fuel: 1e5, maxHeapBytes: LIMIT }
+    )
+    expect(r.error?.message).toMatch(/^Heap limit exceeded/)
+    // apparatus: it hoarded
+    expect(kept).toBeGreaterThan(LIMIT / 8)
+    // (once more than half was held, it used to be measured at half of that and not at a quarter)
+    expect(kept).toBeLessThan(already ? LIMIT * 0.3 : LIMIT * 1.6)
+  }
 })

@@ -6855,9 +6855,8 @@ function reserve(ctx: RuntimeContext, bytes: number, op: string): void {
 }
 
 /**
- * Measure, once a run has built a quarter of its ceiling since the last time (or half of what it holds, if
- * that is more: a walk is paid for, and this keeps them in step with the building). The estimate reaches
- * the ceiling by itself where every charge is right, and each review found one that was not: a program
+ * Measure, once a run has built a quarter of its ceiling since the last time (a walk is paid for, as fuel).
+ * The estimate reaches the ceiling by itself where every charge is right, and each review found one that was not: a program
  * could keep a hundred ceilings there. Now a charge that is forgotten hides about a quarter.
  *
  * It only ever RAISES the estimate. A step around this one may hold what no root does yet, and lowering
@@ -6866,7 +6865,7 @@ function reserve(ctx: RuntimeContext, bytes: number, op: string): void {
 function measureIfDue(ctx: RuntimeContext, op: string): void {
   const account = ctx.heapAccount
   const cap = ctx.maxHeapBytes ?? MAX_HEAP_BYTES
-  if ((account.built ?? 0) < Math.max(cap / 4, account.bytes / 2)) return
+  if ((account.built ?? 0) < cap / 4) return
   const live = reconcileHeap(ctx, [], op)
   if (live === undefined) return // out of fuel, and says so
   // with what is in flight, which the walk may have found too: a list a loop is reading is a root
