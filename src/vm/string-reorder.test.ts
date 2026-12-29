@@ -51,6 +51,7 @@ import { transpile } from '../lang/index'
 import { AgentVM } from './vm'
 import { REGEX_FUEL_PER_STEP } from './regex'
 import * as sm from './string-methods'
+import { alone } from './own-process.probe'
 import { PACE_TAG, withinPace } from './pace-verdict.probe'
 
 const CAP = sm.UNICODE_TEXT_MAX
@@ -924,20 +925,28 @@ describe('what the reviews measured is refused, at once', () => {
       expect({ name, ms, prompt: ms < 250 }).toMatchObject({ prompt: true })
     })
 
-  it('at the length limit, the library holds a few megabytes at most', () => {
-    const s = fill(LIGATURE)
-    const o = fill(LIGATURE, CAP - 1) + 'x'
-    sm.localeCompare(s, o, free) // warm: the library's tables
-    sm.normalize(s, 'NFKD', free)
-    const before = process.memoryUsage().rss
-    let peak = before
-    for (let i = 0; i < 50; i++) {
-      sm.localeCompare(s, o, free)
-      sm.normalize(s, 'NFKD', free)
-      peak = Math.max(peak, process.memoryUsage().rss)
-    }
-    expect(peak - before).toBeLessThan(32 * 1024 * 1024)
-  })
+  it('at the length limit, the library holds a few megabytes at most', async () => {
+    const r = await alone(
+      `for (let i = 0; i < 50; i++) both()
+      return { result: 'done' }`,
+      {
+        setup: `
+          const sm = await import(${JSON.stringify(
+            join(import.meta.dir, 'string-methods.ts')
+          )})
+          const free = { alloc: () => {}, steps: () => {} }
+          const s = ${JSON.stringify(fill(LIGATURE))}
+          const o = ${JSON.stringify(fill(LIGATURE, CAP - 1) + 'x')}
+          const both = () => {
+            sm.localeCompare(s, o, free)
+            sm.normalize(s, 'NFKD', free)
+          }
+          both() // the library's own tables`,
+      }
+    )
+    expect(r.result).toBe('done')
+    expect(r.grewMB).toBeLessThan(32)
+  }, 20_000)
 })
 
 describe('a call that cannot be paid for does not run', () => {

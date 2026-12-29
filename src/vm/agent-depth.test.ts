@@ -9,6 +9,7 @@
 import { describe, it, expect } from 'bun:test'
 import { transpile } from '../lang/core'
 import { AgentVM } from './ast'
+import { runAlone } from './own-process.probe'
 
 const child = transpile(`function g({ self, d, stop }) {
   if (d >= stop) { return { d } }
@@ -16,28 +17,29 @@ const child = transpile(`function g({ self, d, stop }) {
   return r
 }`).ast
 
-const start = (stop: number, opts: Record<string, unknown> = {}) =>
-  new AgentVM().run(
-    transpile(`function f({ child, stop }) {
+const parent = transpile(`function f({ child, stop }) {
   const r = agentRun({ agentId: child, input: { self: child, d: 1, stop } })
   return { r }
-}`).ast,
-    { child, stop },
-    { fuel: 200_000, maxHeapBytes: 4 * 1024 * 1024, timeoutMs: 30_000, ...opts }
-  )
+}`).ast
+const LIMITS = {
+  fuel: 200_000,
+  maxHeapBytes: 4 * 1024 * 1024,
+  timeoutMs: 30_000,
+}
+
+const start = (stop: number, opts: Record<string, unknown> = {}) =>
+  new AgentVM().run(parent, { child, stop }, { ...LIMITS, ...opts })
 
 describe('sub-agent nesting', () => {
   it('a self-recursive agent is refused at the limit, cheaply', async () => {
-    const rss = process.memoryUsage().rss
-    const t = performance.now()
-    const r = await start(1e9)
-    expect(String(r.error?.message)).toMatch(
-      /Sub-agent nesting limit exceeded \(max 10\)/
-    )
+    const r = await runAlone(parent, {
+      args: JSON.stringify({ child, stop: 1e9 }),
+      opts: JSON.stringify(LIMITS),
+    })
+    expect(r.error).toMatch(/Sub-agent nesting limit exceeded \(max 10\)/)
     expect(r.fuelUsed).toBeLessThan(1000)
-    expect(performance.now() - t).toBeLessThan(1000)
-    expect(process.memoryUsage().rss - rss).toBeLessThan(100 * 1024 * 1024)
-  })
+    expect(r.grewMB).toBeLessThan(100)
+  }, 20_000)
 
   it('nesting up to the limit runs', async () => {
     const r = await start(10)

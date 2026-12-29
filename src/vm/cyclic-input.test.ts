@@ -10,9 +10,8 @@
  */
 import { describe, it, expect } from 'bun:test'
 import { join } from 'node:path'
-import { transpile } from '../lang/core'
+import { runAlone } from './own-process.probe'
 
-const VM = join(import.meta.dir, 'index.ts')
 const SCHEMA = join(import.meta.dir, '../schema/index.ts')
 
 /** A host's atom, priced by the size of its input, which it counts as a host would: every path. */
@@ -35,27 +34,13 @@ const COUNTED = `
       s.number,
       async ({ tree }) => size(tree),
       { cost: ({ tree }) => size(tree) / 100 }
-    )
-    const atoms = { counted }`
+    )`
 
-async function runs(source: string, opts = {}, counted = false) {
-  const { ast } = transpile(source)
-  const code = `
-    const { AgentVM, defineAtom } = await import(${JSON.stringify(VM)})
-    ${counted ? COUNTED : 'const atoms = {}'}
-    const vm = new AgentVM(atoms)
-    const r = await vm.run(${JSON.stringify(ast)}, {}, ${JSON.stringify(opts)})
-    // Bun gives it in kilobytes on every system
-    const peakMB = process.resourceUsage().maxRSS / 1024
-    console.log(JSON.stringify({ result: r.result, error: r.error?.message, peakMB }))`
-  const child = Bun.spawn(['bun', '-e', code], { stdout: 'pipe' })
-  const timer = setTimeout(() => child.kill(), 10_000)
-  const out = await new Response(child.stdout).text()
-  await child.exited
-  clearTimeout(timer)
-  if (!out) throw new Error('no answer in ten seconds')
-  return JSON.parse(out) as { result: any; error?: string; peakMB: number }
-}
+const runs = (source: string, opts = {}, counted = false) =>
+  runAlone(source, {
+    opts: JSON.stringify(opts),
+    ...(counted ? { setup: COUNTED, atoms: '{ counted }' } : {}),
+  })
 
 const flat = (build: string, depth: string) => `function f() {
   const a = []
@@ -87,11 +72,10 @@ describe('flat of a list that holds itself', () => {
   }, 20_000)
 
   it('and the walk that finds out holds little itself', async () => {
-    // 64 MB is the ceiling; a program that does nothing is measured too, for the engine's own share
-    const quiet = await runs(flat('a.push(1)', '1'), { fuel: 1e6 })
+    // 64 MB is the ceiling
     const r = await runs(flat('a.push(a)', 'Infinity'), { fuel: 1e6 })
     expect(r.error).toMatch(/Heap limit exceeded/)
-    expect(r.peakMB - quiet.peakMB).toBeLessThan(150)
+    expect(r.grewMB).toBeLessThan(150)
   }, 20_000)
 
   it('still answers as JavaScript does where that is small', async () => {

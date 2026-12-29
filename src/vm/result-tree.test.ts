@@ -11,6 +11,7 @@ import { describe, it, expect } from 'bun:test'
 import { transpile } from '../lang/index'
 import { AgentVM } from './ast'
 import { oracleBytes } from './expansion-oracle.probe'
+import { alone } from './own-process.probe'
 
 const run = (src: string, opts: Record<string, unknown> = {}) =>
   new AgentVM().run(transpile(src).ast, {}, { fuel: 100_000, ...opts })
@@ -320,20 +321,21 @@ describe('an admitted result can be stringified, and the measure is the JSON (re
 
 describe('the door walks build nothing per array index (re-review 5, M-C)', () => {
   it('a 3,000,000-element result costs no key string per index', async () => {
-    Bun.gc(true)
-    const before = process.memoryUsage().rss
-    const r = await run(
-      `function f() {
+    const { ast } = transpile(`function f() {
   const a = Array.from({ length: 3000000 })
   return { a }
-}`,
-      { fuel: 1e7 }
+}`)
+    const r = await alone(
+      `const r = await new AgentVM().run(${JSON.stringify(
+        ast
+      )}, {}, { fuel: 1e7 })
+      return { error: r.error, result: r.result.a.length }`
     )
-    expect(r.error?.message).toBeUndefined()
-    Bun.gc(true)
+    expect(r.error).toBeUndefined()
+    expect(r.result).toBe(3_000_000)
     // Object.keys/entries made ~3M strings here (~600 MB); the array itself is ~24 MB
-    expect(process.memoryUsage().rss - before).toBeLessThan(300 * 1024 * 1024)
-  }, 60_000)
+    expect(r.grewMB).toBeLessThan(300)
+  }, 20_000)
   it('no door walk calls Object.entries, Object.values or getOwnPropertyDescriptors (parsed)', () => {
     const ts = require('typescript')
     const { readFileSync } = require('fs')

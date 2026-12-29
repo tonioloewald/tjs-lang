@@ -14,10 +14,10 @@
 import { describe, it, expect } from 'bun:test'
 import { join } from 'path'
 import { transpile } from '../lang/core'
-import { createProcedureStore } from './procedure-store'
 import { AgentVM } from './vm'
 import { AgentVM as AstVM } from './ast'
 import { builtins, methodBudgets, SET_METHODS } from './runtime'
+import { alone, runAlone } from './own-process.probe'
 
 const SLOT = 8
 /** A key's slot in an object with more than 16 of them, as the heap walk counts it. */
@@ -287,6 +287,8 @@ describe('I1: nothing allocates before it is charged (through transpile())', () 
   const tiny = (src: string, opts: Record<string, unknown>) =>
     new AgentVM().run(transpile(src).ast, {}, opts)
   const FAIL_FAST = { fuel: 10, maxHeapBytes: 1_000_000 }
+  /** What a run may add to the host's memory and still have been refused before it built. */
+  const NOTHING_MB = 32
 
   const rows: Array<[string, string]> = [
     [
@@ -312,14 +314,19 @@ describe('I1: nothing allocates before it is charged (through transpile())', () 
   ]
   for (const [name, src] of rows)
     it(`${name} is refused before it allocates`, async () => {
-      const before = process.memoryUsage().rss
-      const r = await tiny(src, FAIL_FAST)
-      expect(r.error?.message ?? 'completed').toMatch(
-        /Out of Fuel|Heap limit exceeded/
-      )
-      // refused before the allocation: no 100MB+ jump in the host
-      expect(process.memoryUsage().rss - before).toBeLessThan(100 * 1024 * 1024)
-    })
+      const r = await runAlone(src, { opts: JSON.stringify(FAIL_FAST) })
+      expect(r.error ?? 'completed').toMatch(/Out of Fuel|Heap limit exceeded/)
+      expect(r.grewMB).toBeLessThan(NOTHING_MB)
+    }, 20_000)
+
+  it('apparatus: something that IS built shows', async () => {
+    const r = await runAlone(
+      `function f() { let a = Array.from({ length: 5000000 }); return { n: a.length } }`,
+      { opts: '{ fuel: Infinity, maxHeapBytes: Infinity }' }
+    )
+    expect(r.result).toEqual({ n: 5_000_000 })
+    expect(r.grewMB).toBeGreaterThan(3 * NOTHING_MB)
+  }, 20_000)
 
   it('concatenation is refused AT the concatenation, before the string exists', async () => {
     // V8 builds concatenations as ropes, so the host's memory cannot show this; attribution can.
@@ -339,9 +346,8 @@ describe('I1: nothing allocates before it is charged (through transpile())', () 
     // 2^21 paths, 22 arrays. The membrane's copy keeps the sharing; the JSON would not, so it is
     // charged by its tree before JSON.stringify runs. (0.14.4's JSON round trip charged the
     // parse a byte a character, and built about ten times that first.)
-    const before = process.memoryUsage().rss
-    const r = await new AgentVM().run(
-      transpile(`function f() {
+    const r = await runAlone(
+      `function f() {
   let d = [1]
   let i = 0
   while (i < 21) {
@@ -350,44 +356,53 @@ describe('I1: nothing allocates before it is charged (through transpile())', () 
   }
   const token = storeProcedure({ ast: { op: 'seq', steps: [{ op: 'evaluate', value: d }] } })
   return { token }
-}`).ast,
-      {},
+}`,
       {
-        fuel: 1e6,
-        maxHeapBytes: 4 * 1024 * 1024,
-        capabilities: { procedures: createProcedureStore() },
+        opts: `{
+          fuel: 1e6,
+          maxHeapBytes: 4 * 1024 * 1024,
+          capabilities: { procedures: createProcedureStore() },
+        }`,
       }
     )
     // refused before its JSON is built: by the heap ceiling, or (0.14.5) by the outbound door,
     // which measures a value expanded and refuses it before any capability sees it
-    expect(r.error?.message ?? 'completed').toMatch(
+    expect(r.error ?? 'completed').toMatch(
       /Heap limit exceeded|shares values whose copies, serialized, come to more than/
     )
-    expect(r.error?.op).toBe('storeProcedure')
-    expect(process.memoryUsage().rss - before).toBeLessThan(100 * 1024 * 1024)
-  })
+    expect(r.op).toBe('storeProcedure')
+    expect(r.grewMB).toBeLessThan(NOTHING_MB)
+  }, 20_000)
 
   it('random base36 is refused before it builds a string longer than an id', async () => {
     // A default Eval grants a random source. The string was built to any requested length,
     // then charged: 5M characters cost +317 MB for 5 fuel.
     const { Eval } = await import('../lang/eval')
-    const before = process.memoryUsage().rss
-    for (const length of [5_000_000, 1.5, -1, 1025]) {
-      const r: any = await Eval({
-        code: `return random({ format: 'base36', length: ${length} })`,
-        fuel: 1000,
-      })
-      expect(String(r.error?.message)).toMatch(
-        /length must be a whole number from 0 to 1024/
-      )
+    const random = (length: number) => ({
+      code: `return random({ format: 'base36', length: ${length} })`,
+      fuel: 1000,
+    })
+    const REFUSED = /length must be a whole number from 0 to 1024/
+    for (const length of [1.5, -1, 1025]) {
+      const r: any = await Eval(random(length))
+      expect(String(r.error?.message)).toMatch(REFUSED)
     }
-    expect(process.memoryUsage().rss - before).toBeLessThan(100 * 1024 * 1024)
+    const big = await alone(
+      `return Eval(${JSON.stringify(random(5_000_000))})`,
+      {
+        setup: `const { Eval } = await import(${JSON.stringify(
+          join(import.meta.dir, '../lang/eval.ts')
+        )})`,
+      }
+    )
+    expect(big.error).toMatch(REFUSED)
+    expect(big.grewMB).toBeLessThan(NOTHING_MB)
     const ok: any = await Eval({
       code: `return random({ format: 'base36', length: 12 })`,
       fuel: 1000,
     })
     expect(ok.result).toMatch(/^[0-9a-z]{12}$/)
-  })
+  }, 20_000)
 
   it('an ordinary program is not refused', async () => {
     const r = await tiny(
@@ -553,8 +568,7 @@ describe('I1 through the v1 data atoms (thin wrappers over the same gate)', () =
   it('template: a repeated placeholder is counted once per occurrence, before building', async () => {
     // ~300MB (one-byte characters) from a 1MB-character argument. Counting only the first occurrence let the string be BUILT
     // (and refused only at the bind, after the host had paid for it) — so this measures the host.
-    const before = process.memoryUsage().rss
-    const r = await new AgentVM().run(
+    const r = await runAlone(
       v1([
         {
           op: 'template',
@@ -562,14 +576,13 @@ describe('I1 through the v1 data atoms (thin wrappers over the same gate)', () =
           vars: { a: { $kind: 'arg', path: 'big' } },
           result: 'out',
         },
-      ]) as any,
-      { big: 'z'.repeat(1_000_000) },
-      { fuel: 10_000_000 }
+      ]),
+      { args: `{ big: 'z'.repeat(1_000_000) }`, opts: '{ fuel: 10_000_000 }' }
     )
-    expect(r.error?.message ?? 'completed').toMatch(TRIPPED)
-    // V8 stores these one byte per character: building it would add ~300MB
-    expect(process.memoryUsage().rss - before).toBeLessThan(100 * 1024 * 1024)
-  })
+    expect(r.error ?? 'completed').toMatch(TRIPPED)
+    // one byte per character: building it would add ~300MB
+    expect(r.grewMB).toBeLessThan(100)
+  }, 20_000)
 
   it("template: placeholders read the template's OWN vars", async () => {
     const r = await new AgentVM().run(
@@ -937,15 +950,13 @@ describe('round 3 (docs/reviews/0.14.0-rc.2-rereview-7.md): one view of every op
 
   it('flat of a shared-reference DAG is refused BEFORE it is built (a stopped walk is not a bound — B1)', async () => {
     // 10^8 slots (~800MB) if built; the refusal must come from the gate, not the bind after it
-    const before = process.memoryUsage().rss
-    const r = await run(
-      `function f() { ${dag}; let a = node.flat(10); return { n: a.length } }`
+    const r = await runAlone(
+      `function f() { ${dag}; let a = node.flat(10); return { n: a.length } }`,
+      { opts: '{ fuel: 5_000_000, maxHeapBytes: 1_000_000 }' }
     )
-    expect(r.error?.message ?? 'completed').toMatch(
-      /Heap limit exceeded|Out of Fuel/
-    )
-    expect(process.memoryUsage().rss - before).toBeLessThan(100 * 1024 * 1024)
-  })
+    expect(r.error ?? 'completed').toMatch(/Heap limit exceeded|Out of Fuel/)
+    expect(r.grewMB).toBeLessThan(100)
+  }, 20_000)
 
   it("JSON's escapes are counted: a control character is six (M3)", async () => {
     const r = await run(
@@ -1115,26 +1126,23 @@ describe('round 5: every resource a regex uses is charged (rc.2 ninth re-review)
   // and counted wherever it is held) and of the input it runs on (charged per match).
   const nested = '(?:'.repeat(15) + 'a' + ')?'.repeat(15)
   const hold = (re: string) =>
-    new AgentVM().run(
-      transpile(
-        `function f() { let rs = []\n let i = 0\n while (i < 1000) { rs.push(${re})\n i = i + 1 }\n return { n: rs.length } }`
-      ).ast,
-      {},
-      { fuel: 100_000, maxHeapBytes: 8 * 1024 * 1024, timeoutMs: 600_000 }
+    runAlone(
+      `function f() { let rs = []\n let i = 0\n while (i < 1000) { rs.push(${re})\n i = i + 1 }\n return { n: rs.length } }`,
+      {
+        opts: '{ fuel: 100_000, maxHeapBytes: 8 * 1024 * 1024, timeoutMs: 600_000 }',
+      }
     )
 
   it('B1: a held regex does not retain its matching state (it was ~690MB for 1000)', async () => {
-    const before = process.memoryUsage().rss
     const r = await hold(`/${nested}/`)
-    const grew = process.memoryUsage().rss - before
     expect(r.error).toBeUndefined() // nothing large is retained, so nothing to refuse
-    expect(grew).toBeLessThan(150 * 1024 * 1024)
-  })
+    expect(r.grewMB).toBeLessThan(150)
+  }, 20_000)
 
   it('B1: a held regex is charged for its program, so many large ones are refused', async () => {
     const r = await hold('/a{10000}/')
-    expect(r.error?.message ?? 'completed').toMatch(/Heap limit/)
-  })
+    expect(r.error ?? 'completed').toMatch(/Heap limit/)
+  }, 20_000)
 
   it('B1/I1: a regex is charged for its program where it is created, even if never held', async () => {
     // ~1.1MB of program, created and dropped without running: no match charges it and the heap
@@ -1189,16 +1197,17 @@ describe('round 5: every resource a regex uses is charged (rc.2 ninth re-review)
 
 describe('round 7: a guest string pattern of class escapes (rc.2 eleventh re-review M1)', () => {
   it('stays inside the default heap ceiling (it grew RSS by ~600MB)', async () => {
-    const before = process.memoryUsage().rss
-    const r = await new AgentVM().run(
-      transpile(`function f(p: '') { return { m: 'x'.match(p) } }`).ast,
-      { p: '[' + '\\S'.repeat(450_000) + ']' },
-      { fuel: 1_000_000, argsMaxBytes: 4 * 1024 * 1024, timeoutMs: 600_000 }
+    const r = await runAlone(
+      `function f(p: '') { return { m: 'x'.match(p) } }`,
+      {
+        args: `{ p: '[' + '\\\\S'.repeat(450_000) + ']' }`,
+        opts: '{ fuel: 1_000_000, argsMaxBytes: 4 * 1024 * 1024, timeoutMs: 600_000 }',
+      }
     )
-    const grew = process.memoryUsage().rss - before
-    void r // charged and admitted, or refused: either way, bounded
-    expect(grew).toBeLessThan(200 * 1024 * 1024)
-  })
+    // charged and admitted, or refused: either way, bounded
+    expect(r.error ?? 'completed').toMatch(/completed|Heap limit exceeded/)
+    expect(r.grewMB).toBeLessThan(200)
+  }, 20_000)
 })
 
 describe("round 8: a guest AST's schemas are admitted before tosijs-schema sees them (rc.2 twelfth re-review B1)", () => {

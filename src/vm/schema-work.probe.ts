@@ -15,6 +15,7 @@ import { checkSchema, stripToSchema, type Work } from './schema-check'
 import { AgentVM } from './ast'
 import { AgentVM as BatteryVM, batteryAtoms } from './index'
 import { transpile } from '../lang/core'
+import { peakMB } from './own-process.probe'
 import { stopwatch } from './pace-verdict.probe'
 
 type Json = Record<string, any>
@@ -999,7 +1000,7 @@ export async function unlimited(): Promise<Reading> {
   }
 }
 
-/** The most this process ever held, having read one wide example that does or does not hold itself. */
+/** The most this process ever held, in megabytes, having read one wide example that does or does not hold itself. */
 export async function memory(itself: boolean): Promise<number> {
   const ast = {
     ...program(`function f(sc: any) {
@@ -1010,7 +1011,7 @@ export async function memory(itself: boolean): Promise<number> {
   }
   const sc = { a: [], ...keyed(9_900, () => 1) }
   await new AgentVM().run(ast, { sc }, { argsMaxBytes: 1 << 30 })
-  return process.resourceUsage().maxRSS
+  return peakMB()
 }
 
 /** Run by itself (in `node`): `measure`, `doors <fuel>`, `admissions <fuel>`,
