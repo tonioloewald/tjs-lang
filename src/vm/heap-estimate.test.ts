@@ -8,6 +8,8 @@
  * that changes a list in place: from one turn of a loop to another, did the estimate grow by at least as
  * much as a measurement did?
  *
+ * The last test is of the backstop for the next such place: `measureIfDue`.
+ *
  * It can't see a place no root reaches (`held-values.test.ts`), or a price that is wrong in both
  * (`engine-bytes.test.ts`). A new place to keep a value belongs in KEEPERS.
  */
@@ -200,3 +202,27 @@ describe('the estimate grows by what a change adds to a list already kept', () =
     })
 })
 const SETS = ['add', 'remove', 'clear']
+
+it('a place that charges nothing hides about a quarter of the ceiling, not many of them', async () => {
+  const LIMIT = 1 << 20
+  let kept = 0
+  const hoard = defineAtom(
+    'hoard',
+    undefined,
+    undefined,
+    async ({ value }: any, ctx: any) => {
+      ctx.memo.set(kept, value) // a root, and no charge
+      kept += value.length * 2
+    },
+    { effects: 'vm', cost: 0 } as any
+  )
+  const vm = new AgentVM({ hoard }, { coreAtoms: 'all' })
+  const { ast } = transpile(
+    "function f() { let i = 0\n while (true) { hoard({ value: ('a' + i).repeat(1000) })\n i = i + 1 } }",
+    { atoms: vm.atoms as any }
+  ) as any
+  const r = await vm.run(ast, {}, { fuel: 1e5, maxHeapBytes: LIMIT })
+  expect(r.error?.message).toMatch(/^Heap limit exceeded/)
+  expect(kept).toBeGreaterThan(LIMIT / 2)
+  expect(kept).toBeLessThan(LIMIT * 1.6)
+})

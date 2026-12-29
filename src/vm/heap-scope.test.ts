@@ -211,9 +211,10 @@ describe('a discarded scope releases its accounting', () => {
         ],
       } as any,
       {} as any,
-      // The copy of the three chunks is about 3 × (16 + 8 × CHUNK) bytes, held while the loop
-      // runs; three iterations charged per item would need far more.
-      { fuel: 1e6, maxHeapBytes: 64 * 1024 }
+      // The copy of the three chunks is about 3 × (96 + 8 × CHUNK) bytes, 48 KB, held while the loop
+      // runs, and the step that made it has as much in flight besides. Charged again for each
+      // iteration it would need 48 KB more.
+      { fuel: 1e6, maxHeapBytes: 112 * 1024 }
     )
     expect(res.error?.message ?? 'ok').toBe('ok')
   })

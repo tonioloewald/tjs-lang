@@ -584,6 +584,8 @@ export interface RuntimeContext {
     bytes: number
     /** Bytes allocated by steps still executing (see `allocate`); released as each ends. */
     transient: number
+    /** Bytes allocated since the last measurement, kept or not (see `measureIfDue`). */
+    built?: number
     /** Values already measured into `bytes` this run (see `trackHeapWrite`'s value fast path). */
     measured?: WeakSet<object>
     /** The sequences of names its objects have had (`NameSequences`), charged a step at a time. */
@@ -6762,7 +6764,27 @@ function reserve(ctx: RuntimeContext, bytes: number, op: string): void {
       throw heapLimitError(live + account.transient + bytes, cap, op)
   }
   account.transient += bytes
+  account.built = (account.built ?? 0) + bytes
   if (ctx.allocFrame) ctx.allocFrame.bytes += bytes
+}
+
+/**
+ * Measure, once a run has built a quarter of its ceiling since the last time (or half of what it holds, if
+ * that is more: a walk is paid for, and this keeps them in step with the building). The estimate reaches
+ * the ceiling by itself where every charge is right, and each review found one that was not: a program
+ * could keep a hundred ceilings there. Now a charge that is forgotten hides about a quarter.
+ *
+ * It only ever RAISES the estimate. A step around this one may hold what no root does yet, and lowering
+ * the estimate to what was found would forgive it.
+ */
+function measureIfDue(ctx: RuntimeContext, op: string): void {
+  const account = ctx.heapAccount
+  const cap = ctx.maxHeapBytes ?? MAX_HEAP_BYTES
+  if ((account.built ?? 0) < Math.max(cap / 4, account.bytes / 2)) return
+  const live = reconcileHeap(ctx, [], op)
+  if (live === undefined) return // out of fuel, and says so
+  account.bytes = Math.max(account.bytes, live)
+  if (live > cap) ctx.error ??= heapLimitError(live, cap, op)
 }
 
 /**
@@ -6782,6 +6804,7 @@ function reconcileHeap(
   // (the value fast path in `trackHeapWrite` relies on it), then re-seeded below with exactly the
   // values the walk counted.
   ctx.heapAccount.measured = undefined
+  ctx.heapAccount.built = 0
   const cap = ctx.maxHeapBytes ?? MAX_HEAP_BYTES
   // Re-seeded with what this walk counted: those values ARE in the live total now, so rebinding
   // one costs a pointer. Clearing without re-seeding re-walked a large value on every rebind near
@@ -8681,6 +8704,7 @@ export function defineAtom<I extends Record<string, any>, O = any>(
       // it was) or garbage, so its transient bytes are released.
       ctx.heapAccount.transient -= frame.bytes + traceFrame.bytes
       ctx.allocFrame = outerFrame
+      measureIfDue(ctx, op)
     }
   }
 

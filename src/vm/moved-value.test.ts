@@ -133,6 +133,8 @@ describe('a value a step moves still counts', () => {
 
 /** `function › the call`: why no value is in nobody's hands there. */
 const NOTHING_PENDING: Record<string, string> = {
+  'measureIfDue › reconcileHeap(ctx, []':
+    'only ever raises the estimate, so what it does not see is not forgiven',
   'reserve › reconcileHeap(ctx, []':
     'asks for room for what is not made yet; what the step holds is in flight',
   'chargeKeysCopied › holdForRun(ctx, bytes, op, []':
