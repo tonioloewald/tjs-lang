@@ -365,7 +365,7 @@ They cannot set `requestDepth`.
 | Field      | What it holds                                                                                                                                                  |
 | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `result`   | The agent's returned object. On failure, the same `AgentError` as `error`.                                                                                     |
-| `error`    | `undefined` on success, or an `AgentError`: `message`, `op` (the step that failed, or `vm.run`), and `cause` (the host `Error` behind it, when there was one). |
+| `error`    | `undefined` on success, or an `AgentError`: `message`, `op` (the step that failed, or `vm.run`), and `cause` (the host `Error` behind it, when there was one and no `finally` ran after it). |
 | `fuelUsed` | Fuel spent, including what admitting the arguments cost.                                                                                                       |
 | `trace`    | The step log, when `trace: true`.                                                                                                                              |
 | `warnings` | Non-fatal notes, such as the default in-memory store being used.                                                                                               |

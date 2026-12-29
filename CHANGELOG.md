@@ -13,19 +13,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Upgrade if you run agents you don't trust.
 
-- **A run holds about what `maxHeapBytes` says.** Text, small objects and lists, objects with number-like names, a
+- **What a run holds counts at about what it takes.** Text, small objects and lists, objects with number-like names, a
   list that was longer once, and what the VM keeps for the program counted at a fraction of what the engine holds
-  for them, so a program written to do it could hold several times its ceiling. In our tests the engine
-  now holds at most two and a half times the ceiling. _Affected: every version up to 0.14.15._
+  for them, so a program written to do it could hold many times its `maxHeapBytes`. That is still an estimate. For
+  a hard limit, run agents in a process or a worker that has a memory limit of its own.
+  _Affected: every version up to 0.14.15._
 
   **Who may notice:** data counts for about twice what it did, and up to four times for many short lists. At the
   default options the 4 MB limit on a run's arguments stops ordinary data long before this does. You may notice if
   you raised `argsMaxBytes`, if you set a low `maxHeapBytes`, or if a program builds very large collections, over
   half a million small items, of its own. The run is then refused with `Heap limit exceeded`: raise `maxHeapBytes`.
-- **Four things a program could keep many times its ceiling of count now**: what `storeSet` and `cache` put in the run's own store
-  (yours is yours), the text a match was found in, an error waiting for its `finally` with what your atom threw, and,
-  with `trace: true`, what
-  `console.log` was given and the text of errors. _Affected: every version up to 0.14.15._
+- **What the VM itself keeps for a program counts**: what `storeSet` and `cache` put in the run's own store (yours is
+  yours), the text a match was found in, and, with `trace: true`, what `console.log` was given and the text of
+  errors. And what it has while other steps run, though the program has let go of it: an error or a `return` that
+  waits for its `finally`, a loop's item, the values of a `reduce`, a sub-agent's program and input.
+  _Affected: every version up to 0.14.15._
 - **`replace`, `replaceAll` and `match` hold less.** They listed every match before writing one. A replace of 300,000
   matches holds 15 MB on Node where it held 148, and it asks for no more than it did.
   _Affected: 0.14.0 to 0.14.15._
@@ -38,6 +40,10 @@ Upgrade if you run agents you don't trust.
 - **A run is also measured each time it has built a quarter of `maxHeapBytes`**, not only when its count reaches it. If
   we have missed a place, it can hide about a quarter of the ceiling. It costs fuel: under 2% more in our own programs.
 - **A match of text longer than 4,096 characters has no `input`**, and reading it says so. Use the text you matched.
+- **BREAKING: an error that waited for a `finally` reaches you without its `cause`**, which could be your own object, of
+  any size. Its message and `op` are as they were. An error that met no `finally` keeps its `cause`.
+- **A sub-agent runs a copy of the program an agent gives `agentRun`.** What the agent changes in it afterwards makes no
+  difference to the one that is running.
 - **A step that fails binds nothing**, so in a `catch` the variable still has its old value. And a call to a host's
   atom that binds its result to no name leaves it out of the trace.
 - `hash` without WebCrypto, as on a page served over plain http, gives a real SHA-256 and refuses the others. All gave

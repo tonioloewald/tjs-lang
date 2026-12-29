@@ -258,8 +258,11 @@ The VM keeps a running estimate of live memory and checks it at every gated allo
   states its size at that price before it builds it. An object's keys in an order no object of the run
   has had cost 288 bytes each, once, and a new name its text once more. Number-like keys count for the
   list an engine makes of them: see [Leave headroom](#leave-headroom).
-- **What the VM holds for the program.** A `return` or an error waiting for its `finally`, the list a loop is
-  reading, an entry in the run's own cache, a `memoize` key.
+- **What the VM holds for the program.** A `return` or an error waiting for its `finally`, what a loop is
+  reading and what it has made, an entry in the run's own cache, a `memoize` key, a stored program that is
+  running. A program can let go of its own name for such a value while the VM still has it, so each counts
+  for as long as it is held. Of an error that waits, the VM keeps the message and the `op`, not what your
+  atom threw.
 - **A sub-agent's input.** `agentRun` and `runCode` hand the program they start a copy of its input's
   keys, which is counted while that program runs.
 - **A trace, and warnings.** The text of each `console.warn` is counted. With `trace: true`, each event is
@@ -269,10 +272,10 @@ The VM keeps a running estimate of live memory and checks it at every gated allo
   builds, which no variable holds yet. The frame is released when the step ends, or cleared when
   the step binds its result. The result is then counted as bound, and counting it in flight as
   well would double it, refusing a value just over half the ceiling.
-- **Measured as it builds.** Once a run has built a quarter of its ceiling since the last measurement (or half
-  of what it holds, if that is more), the VM measures, and raises the estimate if it was too low. So a place
-  that keeps a value and charges it wrong hides about a quarter of the ceiling, and not many of them. The walk
-  is charged as fuel.
+- **Measured as it builds.** Once a run has built a quarter of its ceiling since the last measurement, the VM
+  measures, and raises the estimate if it was too low. So a value that was charged wrong hides about a quarter
+  of the ceiling, and not many of them. It can't see what it doesn't know that it holds. The walk is charged
+  as fuel.
 - **Reconcile.** When the estimate plus in-flight bytes crosses the ceiling, the VM walks every
   root once, counting shared objects once, and replaces the estimate with that measurement. The
   run fails only if the measurement, plus in-flight bytes and the request, is over the ceiling,
@@ -298,16 +301,14 @@ the JavaScript collector. The promise is about peak *reachable* memory.
 
 `maxHeapBytes` bounds an **estimate**. JavaScript can't ask the engine what a value takes, so the VM
 counts what it can see: values, slots, names and text, at prices measured on Node and Bun (since 0.14.16;
-earlier versions counted several kinds of value at a fraction of what they take). In our tests, which fill a
-run to its ceiling with a hundred kinds of value and with programs made at random, the engine holds up to two and
-a half times the ceiling. Garbage that hasn't been collected yet comes on top, and so do a few megabytes of the
-engine's own, which can be more than the program holds under a ceiling of 4 MB or less. So for programs you
-don't trust:
+earlier versions counted several kinds of value at a fraction of what they take). The engine can hold more than
+the estimate, and a program can be written to make it. Garbage that hasn't been collected yet comes on top, and
+so do a few megabytes of the engine's own, which can be more than the program holds under a ceiling of 4 MB or
+less. So for programs you don't trust:
 
-- Allow two and a half times `maxHeapBytes` for each run. The default is 64 MB.
+- Run them where running out of memory ends only them: a process, or a worker, with a memory limit of its own.
+  That is the hard limit. Give it room for several times `maxHeapBytes`, whose default is 64 MB.
 - Count every run that goes on at once in the same process: each has its own ceiling.
-- Run them where running out of memory ends only them: a worker with a memory limit of its own, or a
-  process. That is the hard limit.
 - Keep fuel near what your programs need.
 
 **An object keyed by a small number can be large.** Engines keep number-like names as a list, with room for
