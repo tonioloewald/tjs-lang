@@ -31,6 +31,9 @@ Calls in `.tjs` that ran and gave a wrong answer (board #3992):
 - **`T | null` takes `null` when `T` is imported.**
 - **A subclass that calls itself in a static field builds itself**, and not its parent.
 - **`LegalDateType` refuses 30 February.**
+- **`tjs emit --unsafe` writes a file that parses.** A function with a typed parameter left part of its
+  metadata behind. The help said the flag turns the checks off; it leaves the metadata out, and the
+  checks stay.
 
 ## [0.14.13] — 2026-12-29
 

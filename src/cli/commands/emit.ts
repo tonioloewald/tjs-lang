@@ -5,7 +5,7 @@
  *   tjs emit <file.tjs>                 Emit single file to stdout
  *   tjs emit <file.tjs> -o <out.js>     Emit single file to output
  *   tjs emit <dir> -o <outdir>          Emit all .tjs files in directory
- *   tjs emit --unsafe <file.tjs>        Emit without __tjs metadata (production)
+ *   tjs emit --unsafe <file.tjs>        Emit without __tjs metadata (the checks stay)
  *   tjs emit --dts <file.tjs>           Also generate .d.ts declaration file
  *   tjs emit --no-docs <file.tjs>       Suppress documentation generation
  *   tjs emit --docs-dir <dir>           Output docs to separate directory
@@ -14,6 +14,8 @@
 
 import { rewriteTjsSpecifiers } from '../../lang/emitted-specifiers'
 import { readEntries, shouldDescend, writeEmitted } from '../walk'
+import { parse } from 'acorn'
+import { ancestor } from 'acorn-walk'
 import { readFileSync, statSync, existsSync } from 'fs'
 import { join, basename, extname } from 'path'
 import { tjs, dialectForSource } from '../../lang'
@@ -30,7 +32,7 @@ export interface EmitOptions {
   debug?: boolean
   /** Output path (file or directory) */
   output?: string
-  /** Strip __tjs metadata for production builds */
+  /** Leave the __tjs metadata out (the checks stay) */
   unsafe?: boolean
   /** Recursive directory processing */
   recursive?: boolean
@@ -368,24 +370,56 @@ async function emitDirectory(
   return { emitted, failed, skipped }
 }
 
+/** What holds a list of statements, from which one can be taken. */
+const LISTS = new Set([
+  'Program',
+  'BlockStatement',
+  'StaticBlock',
+  'SwitchCase',
+])
+
 /**
- * Strip __tjs metadata from transpiled code for production builds.
- * This removes runtime validation, giving pure JS performance.
+ * The code without the metadata the compiler attaches: each `name.__tjs = { … }` statement, found by
+ * parsing. It was found by a pattern that ended at the first `}`, so any function with a typed
+ * parameter left the rest of its metadata behind and the file did not parse, and a string that spelt
+ * one lost it (#3992). What the functions check, they still check.
  */
-function stripTJSMetadata(code: string): string {
-  // Remove __tjs property assignments from function declarations
-  // Pattern: function foo(x) { ... }\nfoo.__tjs = { ... };
-  code = code.replace(/\n\w+\.__tjs\s*=\s*\{[^}]*\};?/g, '')
-
-  // Remove __tjs from object method shorthand and arrow functions
-  // Pattern: const foo = (x) => { ... };\nfoo.__tjs = { ... };
-  code = code.replace(/;\s*\w+\.__tjs\s*=\s*\{[^}]*\};?/g, ';')
-
-  // Remove standalone __tjs assignments that might remain
-  code = code.replace(/^\w+\.__tjs\s*=\s*\{[^}]*\};?\n?/gm, '')
-
-  // Clean up any double newlines left behind
-  code = code.replace(/\n{3,}/g, '\n\n')
-
+export function stripTJSMetadata(code: string): string {
+  const found: Array<{ start: number; end: number; listed: boolean }> = []
+  const program = parse(code, {
+    ecmaVersion: 'latest',
+    sourceType: 'module',
+    allowHashBang: true,
+  })
+  ancestor(program, {
+    ExpressionStatement(statement, _state, ancestors) {
+      const e = statement.expression
+      if (
+        e.type === 'AssignmentExpression' &&
+        e.operator === '=' &&
+        e.left.type === 'MemberExpression' &&
+        !e.left.computed &&
+        e.left.property.type === 'Identifier' &&
+        e.left.property.name === '__tjs' &&
+        e.right.type === 'ObjectExpression'
+      )
+        found.push({
+          start: statement.start,
+          end: statement.end,
+          // one of a list of statements, and not all there is of an `if`
+          listed: LISTS.has(ancestors[ancestors.length - 2]?.type),
+        })
+    },
+  })
+  found.sort((a, b) => b.start - a.start)
+  for (const { start, end, listed } of found) {
+    // with its line, when it has one to itself; else an empty statement holds its place
+    const alone = /(^|\n)[ \t]*$/.test(code.slice(0, start))
+    const rest = /^[ \t]*(\n|$)/.exec(code.slice(end))
+    code =
+      listed && alone && rest
+        ? code.slice(0, start) + code.slice(end + rest[0].length)
+        : `${code.slice(0, start)};${code.slice(end)}`
+  }
   return code
 }

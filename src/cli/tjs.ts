@@ -120,7 +120,8 @@ emit options:
   -o, --output <path>
                   Output file, or directory when emitting a directory
   --debug         Include source locations in __tjs metadata
-  --unsafe        Strip __tjs metadata for production builds
+  --unsafe        Leave out the __tjs metadata (types, docs). A smaller file;
+                  what the functions check, they still check
   --dts           Generate .d.ts declaration file
   --no-docs       Suppress documentation generation
   --docs-dir <dir>
@@ -153,7 +154,7 @@ Examples:
   tjs emit src/utils.tjs > dist/utils.js
   tjs emit --debug src/utils.tjs > dist/utils.debug.js
   tjs emit src/ -o dist/              # Emit all .tjs files in directory
-  tjs emit --unsafe src/ -o dist/     # Emit without validation (production)
+  tjs emit --unsafe src/ -o dist/     # Emit without the __tjs metadata
   tjs test                            # Run all .test.tjs files
   tjs test src/lib/                   # Run tests in directory
   tjs test -t "validation"            # Run tests matching pattern
