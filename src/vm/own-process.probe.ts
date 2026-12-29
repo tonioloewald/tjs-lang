@@ -35,6 +35,8 @@ export interface Alone {
 const HERE = import.meta.dir
 const from = (file: string) => JSON.stringify(join(HERE, file))
 
+const NOTHING = transpile('function f() { return { n: 1 } }').ast
+
 /**
  * Runs `body`, the source of an async function that returns `{ result, error, op, fuelUsed }`,
  * with the VM's exports in scope. Killed after `ms`: a run that can't be stopped fails its test
@@ -51,7 +53,7 @@ export async function alone(
     const { peakMB } = await import(${from('own-process.probe.ts')})
     ${setup}
     // the engine's own share of running anything at all
-    await new AgentVM().run({ op: 'seq', steps: [] }, {})
+    await new AgentVM().run(${JSON.stringify(NOTHING)}, {})
     const before = peakMB()
     const r = await (async () => { ${body} })()
     const grewMB = peakMB() - before

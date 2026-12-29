@@ -32,3 +32,7 @@ package-lock.json
 .site-docs.json
 .site-preview/
 .site-static/
+
+# The trial of 0.15 (#6121): the text of these files is what readers were shown, lines as the app has them
+experiments/trial-0.15/library.js
+experiments/trial-0.15/library-schema.js
