@@ -495,6 +495,9 @@ function runSuite(paths: string[], cwd: string, report: string) {
         SKIP_LLM_TESTS: '1',
         SKIP_BENCHMARKS: '1',
         SKIP_AUDIT: '1',
+        // Conversion is asked about here, not speed: a row over its ceiling on a busy machine read as a
+        // test the converter had broken. Two other lanes judge the pace (`pace-verdict.probe.ts`).
+        PACE_UNJUDGED: '1',
       },
     }
   )

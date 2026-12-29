@@ -3040,7 +3040,7 @@ describe('every call a guest can make keeps pace with its fuel on hostile conten
       '::notice title=hostile-pace::the pace sweep is not run on this runner; ' +
         'the attested lanes run it on the machine its prices were measured on'
     )
-    it.skip("not run on GitHub's runner: the attested lanes run it", () => {})
+    it.skip('not run where the pace is not judged: test:fast and test:full run it', () => {})
     return
   }
   let table: Table
