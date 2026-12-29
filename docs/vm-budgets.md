@@ -263,6 +263,8 @@ The VM keeps a running estimate of live memory and checks it at every gated allo
   running. A program can let go of its own name for such a value while the VM still has it, so each counts
   for as long as it is held. Of an error that waits, the VM keeps the message and the `op`, not what your
   atom threw.
+- **Each step while it runs.** 3 KB, until it ends. Most run one at a time, and it matters only where steps run
+  inside each other: a block, or a call, is two. With little else held, 170 blocks inside each other reach 1 MB.
 - **A sub-agent's input.** `agentRun` and `runCode` hand the program they start a copy of its input's
   keys, which is counted while that program runs.
 - **A trace, and warnings.** The text of each `console.warn` is counted. With `trace: true`, each event is

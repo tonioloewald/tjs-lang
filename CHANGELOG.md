@@ -46,6 +46,9 @@ Upgrade if you run agents you don't trust.
   difference to the one that is running.
 - **A step that fails binds nothing**, so in a `catch` the variable still has its old value. And a call to a host's
   atom that binds its result to no name leaves it out of the trace.
+- **BREAKING: each step counts 3 KB while it runs**, about what the engines take for it. Only deep nesting under a
+  small `maxHeapBytes` notices. At 16 MB and more nothing changes; at 4 MB, functions that call themselves with two
+  blocks around each call stop at 222 calls, where the VM allows 256; at 1 MB, at 55.
 - `hash` without WebCrypto, as on a page served over plain http, gives a real SHA-256 and refuses the others. All gave
   a 32-bit number.
 - `agentRun` refuses a reply whose `error` is a getter, and `cache` reads its entries without running one.
