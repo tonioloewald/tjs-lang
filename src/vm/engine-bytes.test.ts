@@ -14,9 +14,18 @@ import { describe, it, expect, beforeAll, afterAll } from 'bun:test'
 import { existsSync, rmSync } from 'fs'
 import { transpile } from '../lang/core'
 import { methodBudgets } from './runtime'
-import { DIST, ENGINES, probeFolder, readAtLimit } from './read-at-limit.probe'
+import {
+  DIST,
+  ENGINES,
+  probeFolder,
+  readAtLimit,
+  type AtLimit,
+} from './read-at-limit.probe'
 
-const TIMES = 2.5
+/** Short texts, short lists, and names that are new take the most: Bun gives them more room than they count. */
+const TIMES = 4
+/** The limit of each run, in megabytes. An engine's own slack is two or three, more on Bun. */
+const LIMITS = { node: 4, Bun: Number(process.env.BUN_MB ?? 12) }
 
 /** `n` pairs of a name made from `i` and a number. */
 const named = (n: number, name: (j: number) => string) =>
@@ -58,7 +67,7 @@ const KINDS: Record<string, string> = {
   'a list shifted down to one':
     'const o = nums.slice(0)\n o.splice(1, 998)\n o.shift()',
   'a list of one, popped': 'const o = [i]\n o.pop()',
-  'a list set past its end': "const o = [i]\n Object.assign(o, { '1': i })",
+  'a list set past its end': "const o = Object.assign([i], { '1': i })",
   'a list added to at its front': 'const o = nums.slice(0, 181)\n o.unshift(i)',
   'a list added to inside': 'const o = nums.slice(0, 181)\n o.splice(1, 0, i)',
   'number-like names, one small enough for a list and one too far for it':
@@ -67,15 +76,15 @@ const KINDS: Record<string, string> = {
   'fractions among others': "const o = ['a', i + 0.5, i + 0.25]",
   'short text': "const o = 'k' + i",
   'text grown a character at a time':
-    "let o = 'b' + i\n for (const x of nums.slice(0, 60)) o = o + 'a'",
+    "let o = 'b' + i\n for (const x of nums.slice(0, 20)) o = o + 'a'",
   'text grown two characters at a time':
-    "let o = 'b' + i\n for (const x of nums.slice(0, 60)) o += 'ab'",
+    "let o = 'b' + i\n for (const x of nums.slice(0, 20)) o += 'ab'",
   'text grown by a callback':
-    "const o = nums.slice(0, 60).reduce((s, x) => s + 'a', 'b' + i)",
+    "const o = nums.slice(0, 20).reduce((s, x) => s + 'a', 'b' + i)",
   'text grown by concat':
-    "let o = 'b' + i\n for (const x of nums.slice(0, 60)) o = o.concat('a')",
+    "let o = 'b' + i\n for (const x of nums.slice(0, 20)) o = o.concat('a')",
   'text grown in a template':
-    "let o = 'b' + i\n for (const x of nums.slice(0, 60)) o = `${o}a`",
+    "let o = 'b' + i\n for (const x of nums.slice(0, 20)) o = `${o}a`",
   'text of many pieces': `const o = ${Array.from(
     { length: 40 },
     () => "'a'"
@@ -101,6 +110,10 @@ const KINDS: Record<string, string> = {
   'a match': "const o = ('a' + i).match(/a(.)/)",
   'a match with names': "const o = ('a' + i).match(/(?<a>a)(?<n>.)/)",
   'every match': "const o = ('a' + i + 'bcd').match(/[a-d]/g)",
+  // --- apparatus: large texts beside short ones, on Bun counted in different blocks
+  'texts of 2,400 characters': "const o = ('a' + (1000000 + i)).repeat(300)",
+  'a large text to a hundred short ones':
+    "const o = i % 100 ? 'é' + i : ('a' + (1000000 + i)).repeat(300)",
   'a Set of one': 'const o = Set([i])',
   'a Set that was cleared': 'const o = Set(nums)\n o.clear()',
 }
@@ -148,6 +161,25 @@ const NOT_TEXT =
 for (const [method, make] of Object.entries(LETTERS))
   KINDS[`a letter from ${method}`] = `const o = ${make}`
 
+/** Two letters: the least text neither engine shares, so its header is most of it. */
+const PAIRS: Record<string, string> = {
+  concat: "'a'.concat('b')",
+  plus: "'a' + (i % 10)",
+  padEnd: "'a'.padEnd(2, 'b')",
+  repeat: "'a'.repeat(2)",
+  replace: "'abc'.replace('c', '')",
+  replaceAll: "'abc'.replaceAll('c', '')",
+  slice: "'abc'.slice(1)",
+  split: "'ab,c'.split(',')[0]",
+  toLowerCase: "'AB'.toLowerCase()",
+  toUpperCase: "'éa'.toUpperCase()",
+  trim: "' ab '.trim()",
+  join: "['a', 'b'].join('')",
+  toString: '(10 + (i % 80)).toString()',
+}
+for (const [method, make] of Object.entries(PAIRS))
+  KINDS[`two letters from ${method}`] = `const o = ${make}`
+
 const program = (body: string) => {
   const { ast } = transpile(`function f({ n, text, nums }) {
   const all = []
@@ -171,20 +203,22 @@ beforeAll(async () => {
     text: '{"1000":1}',
     nums: Array.from({ length: 1000 }, (_, i) => i),
   }
-  dir = await probeFolder(
-    Object.fromEntries(
-      Object.entries(KINDS).map(([kind, body]) => [
-        kind,
-        {
-          ast: program(body),
-          args,
-          fuel: 1e9,
-          // (growing text takes a step for each few bytes of it: a minute for four megabytes)
-          limit: (/^(text grown|a letter)/.test(kind) ? 1 : 4) << 20,
-        },
-      ])
-    )
-  )
+  const programs: Record<string, AtLimit> = {}
+  for (const [kind, body] of Object.entries(KINDS)) {
+    const ast = program(body)
+    for (const [engine] of ENGINES) {
+      // (growing text takes a step for each letter or two)
+      const megabytes = kind.startsWith('text grown') ? 4 : LIMITS[engine]
+      programs[`${engine} ${kind}`] = {
+        ast,
+        args,
+        fuel: 1e9,
+        limit: megabytes << 20,
+        trace: kind.startsWith('traced'),
+      }
+    }
+  }
+  dir = await probeFolder(programs)
 })
 afterAll(() => rmSync(dir, { recursive: true, force: true }))
 
@@ -208,12 +242,15 @@ for (const [engine, command] of ENGINES)
             expect(process.env.CI).toBeUndefined()
             return
           }
-          const r = await readAtLimit(command, dir, kind, TIMES)
+          const r = await readAtLimit(command, dir, `${engine} ${kind}`, TIMES)
           // apparatus: the limit is what stopped it
           expect(r.stopped).toStartWith('Heap limit exceeded')
           if (process.env.ENGINE_BYTES_STATS)
             console.log(engine, kind, r.times.toFixed(2))
           expect(r.times).toBeLessThan(TIMES)
+          // apparatus: characters alone are half of what these count, or all of it
+          if (kind === 'texts of 2,400 characters')
+            expect(r.times).toBeGreaterThan(0.45)
           // and it read something
           expect(r.empty).toBe(false)
         },

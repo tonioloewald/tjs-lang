@@ -27,6 +27,7 @@ const SEED = Number(process.env.MEMORY_SEED ?? 1)
 /** What we promise: a run holds no more than this many times its limit. */
 const TIMES = 2.5
 const PARTS = 2
+const LIMITS = { node: 4, Bun: 12 }
 
 function rng(seed: number) {
   let a = (seed * 2654435761) >>> 0
@@ -204,9 +205,17 @@ beforeAll(async () => {
   for (let seed = SEED; seed < SEED + N; seed++) {
     const { ast } = transpile(source(seed)) as any
     ast.inputSchema = undefined
-    // (at 1 MB, half a megabyte of Node's own for a program that goes on is much of the reading)
+    // An engine's own slack is a fixed few megabytes, more on Bun, and must not be much of the reading.
     // fuel for the programs that reach the limit, which most do in a tenth of it
-    programs[seed] = { ast, args, fuel: 8e4, limit: 4 << 20 }
+    for (const [engine] of ENGINES) {
+      const megabytes = LIMITS[engine]
+      programs[`${engine} ${seed}`] = {
+        ast,
+        args,
+        fuel: 2e4 * megabytes,
+        limit: megabytes << 20,
+      }
+    }
   }
   dir = await probeFolder(programs)
 })
@@ -234,7 +243,7 @@ describe(`${N} random programs from ${SEED}, at their limit`, () => {
               const { times, empty } = await readAtLimit(
                 command,
                 dir,
-                String(seed),
+                `${engine} ${seed}`,
                 TIMES
               )
               if (!Number.isNaN(times)) readings.push({ seed, times, empty })

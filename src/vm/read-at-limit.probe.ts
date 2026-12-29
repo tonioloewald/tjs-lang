@@ -15,6 +15,7 @@ export interface AtLimit {
   args: Record<string, unknown>
   fuel: number
   limit: number
+  trace?: boolean
 }
 
 /** Writes the programs and the probe to a new folder, which the caller removes. */
@@ -39,9 +40,9 @@ export async function probeFolder(
 
 /**
  * What stopped the program, in how many turns, and how many times its limit the engine holds just short of
- * there. A reading over `most` is taken twice more, and the lowest counts: an engine now and then keeps
- * megabytes of finished work through a collection, which adds to a reading, and what the run holds is in
- * all of them. A reading of nothing is taken twice more too, and the highest counts.
+ * there. A reading over `most` is taken twice more, and the middle one counts: an engine now and then keeps
+ * megabytes of finished work through a collection. (The lowest counted once, which passed a list that Bun
+ * gives room for 25 in most processes and not in all.) A reading of nothing is taken twice more too, and the highest counts.
  */
 export async function readAtLimit(
   command: readonly string[],
@@ -91,7 +92,8 @@ export async function readAtLimit(
     return times * limit < 4 * turns
   }
   let times = await read()
-  if (times > most) times = Math.min(times, await read(), await read())
+  if (times > most)
+    times = [times, await read(), await read()].sort((a, b) => a - b)[1]
   else if (isEmpty(times)) times = Math.max(times, await read(), await read())
   return { stopped, turns, times, empty: isEmpty(times) }
 }
