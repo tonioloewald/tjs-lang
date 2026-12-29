@@ -65,10 +65,10 @@ having more than one constructor.
   it, and every method is available. But it is not a real construction: class field
   initialisers and `super()` do not run (see Gotchas).
 - **A dispatcher chooses, then the chosen constructor validates.** These are two separate
-  steps. When you call `Point(…)`, the dispatcher looks for a constructor whose parameter
-  count equals the number of arguments and whose parameters accept the arguments' basic
-  kinds: number, string, boolean or object. Constructors are tried in the order you wrote
-  them, and the first that fits runs. That constructor then checks its parameters in full,
+  steps. When you call `Point(…)`, the dispatcher looks for a constructor that takes this many
+  arguments (a parameter with a default may be left out) and whose parameters accept the
+  arguments' basic kinds: number, string, boolean or object. Those with fewer parameters are
+  tried first, and otherwise in the order you wrote them; the first that fits runs. That constructor then checks its parameters in full,
   as a function does: `coords: { x: 0.0, y: 0.0 }` requires `x` and `y` to be numbers.
 - **When nothing fits**, the call returns an error instead of throwing. It is a
   `MonadicError`, the `Error` subclass TJS returns for a bad argument, so check the result
@@ -147,10 +147,7 @@ the signatures.
   ```
 
   `X(2).kind` is `'float'`: an integer is also a valid float, so the first constructor
-  takes it and the second never runs. Put the narrower signature first. And a parameter
-  with a default does not make a shorter call match: with `constructor(a: 0, b = 1)`, a
-  one-argument call returns the "no matching constructor" error. Write the shorter form as
-  its own constructor instead.
+  takes it and the second never runs. Put the narrower signature first.
 - **Rest parameters are refused** in a class with several constructors (a compile error).
 - **Only the first constructor is a real constructor.** The factories built from the others
   do not run class field initialisers (`label = 'default'` at the top of the class body

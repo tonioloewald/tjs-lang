@@ -34,6 +34,7 @@ import {
 // TYPE and the function module can never disagree about what a Timestamp is — they
 // did, for a whole release cycle. `./Timestamp` imports nothing, so this is a leaf edge.
 import * as TS from './Timestamp'
+import * as LD from './LegalDate'
 
 /**
  * A Type's check of a long list or dictionary looks at a SAMPLE of it (owner, 2026-12-23, #5088):
@@ -701,10 +702,9 @@ export const isValidISOTimestamp = (v: string): boolean => TS.isValidISO(v)
  * Check if a string is a valid YYYY-MM-DD date (portable helper for predicates)
  * This will become an AJS builtin
  */
-export const isValidLegalDate = (v: string): boolean => {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return false
-  return !Number.isNaN(Date.parse(v + 'T00:00:00Z'))
-}
+// The module's own answer, as for Timestamp: this asked `Date.parse`, which on some engines takes
+// 30 February for a day in March (#3992).
+export const isValidLegalDate = (v: string): boolean => LD.isValid(v)
 
 /**
  * A point in time: milliseconds since the Unix epoch, UTC.

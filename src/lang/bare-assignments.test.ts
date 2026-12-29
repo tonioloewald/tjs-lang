@@ -42,6 +42,25 @@ describe('bare assignments (auto-const) — TJS-only, first-assignment-only', ()
     expect(code('Foo = { debug: true }', 'tjs')).toContain('const Foo')
   })
 
+  it('a second one inside the block that has the const is an assignment to it, and throws', () => {
+    // It became a const of its own, so the outer one kept its value and nothing said so (#3992).
+    for (const source of [
+      'Limit = 3\nfunction bump() {\n  Limit = 4\n}\nbump()',
+      'function bump() {\n  if (true) {\n    Limit = 4\n  }\n}\nLimit = 3\nbump()',
+    ]) {
+      expect(code(source, 'tjs').match(/const Limit/g)).toHaveLength(1)
+      expect(() => new Function(code(source, 'tjs'))()).toThrow(TypeError)
+    }
+  })
+
+  it('and in two blocks side by side, each has its own', () => {
+    const out = code(
+      'function a() {\n  Limit = 3\n  return Limit\n}\nfunction b() {\n  Limit = 4\n  return Limit\n}',
+      'tjs'
+    )
+    expect(new Function(`${out}\nreturn [a(), b()]`)()).toEqual([3, 4])
+  })
+
   it('never rewrites lowercase identifiers (only uppercase convention)', () => {
     expect(code('foo = 1', 'tjs')).not.toContain('const foo')
   })

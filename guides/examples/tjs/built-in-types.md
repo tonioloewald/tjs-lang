@@ -644,29 +644,20 @@ false
 - **`'monthly' | 'yearly'` is a set of two values.** A union of example strings does not
   widen to "any string": on the parameter and inside `Subscription`, `'quarterly'` is
   refused.
-- **`LegalDateType` is not the whole check.** Whether it accepts `'2024-02-30'` depends on
-  the browser (see below); `LegalDate.isValid` is what reliably knows February has no 30th.
-  So `nextRenewal` checks too, and returns an `Error` of its own. `Error(…)` without `new`
-  is ordinary JavaScript, and `.tjs` returns errors rather than throwing them. Either way the
-  record is skipped: a `MonadicError` is an `Error`, so `instanceof Error` catches the type
-  error and this one alike. That is why the loop prints the email rather than the message,
-  which differs between browsers for this record.
+- **`LegalDateType` knows the calendar.** `'2024-02-30'` is refused where the record is checked,
+  so `nextRenewal` never sees it. Its own check is for a caller that hands it a date some other
+  way. `Error(…)` without `new` is ordinary JavaScript, and `.tjs` returns errors rather than
+  throwing them; a `MonadicError` is an `Error`, so `instanceof Error` catches both.
 
 ## Things that trip people up
 
 - **`t: Timestamp` checks nothing, and says nothing.** `Timestamp` is the module of
   functions, not the type, so a parameter annotated with it accepts any value, with no
   warning. Write `t: TimestampType` (and `d: LegalDateType`, not `d: LegalDate`).
-- **`LegalDateType` checks the shape; the calendar is up to the browser.** It requires
-  `'YYYY-MM-DD'` and then asks the platform's own date parser, which in Chrome, Safari, Node
-  and Bun rolls `'2024-02-30'` and `'2023-02-29'` over to March and so accepts them. Other
-  engines may refuse them. `LegalDate.isValid` checks that the day exists, the same way
-  everywhere, and `LegalDate.from` and `LegalDate.parse` throw on one that does not.
+- **A day that does not exist is refused.** `LegalDateType` and `LegalDate.isValid` give the same
+  answer for `'2024-02-30'` everywhere, and `LegalDate.from` and `LegalDate.parse` throw on it.
 - **A string or number type's failure is a string, and strings are truthy.**
   `if (TEmail(x))` is true for every `x`. Compare with `=== true`.
-- **`p: TEmail | null` on a parameter currently checks only `TEmail`**, so `null` is
-  refused. Declare `Type MaybeEmail { example: Nullable(TEmail) }` and use that. Inside a
-  `Type` example, `TEmail | null` works as written.
 - **A combinator named by a `const` is checked when the program runs.** For
   `p: MaybeEmail` where `const MaybeEmail = Nullable(TEmail)`, the compiler cannot know what
   the call returns, so the value's own check runs at each call (see

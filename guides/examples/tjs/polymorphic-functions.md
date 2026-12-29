@@ -93,9 +93,10 @@ Writing the second `area` as `function area(width: 2.0, height: 3.0): 6.0` passe
 
 ## The order variants are tried in
 
-1. **Number of arguments.** A variant matches only a call with exactly as many arguments as
-   it has parameters. `area(1)` can only be the one-parameter `area`; `area(1, 2, 3)` matches
-   neither.
+1. **Number of arguments.** A variant matches a call that gives an argument for each of its
+   parameters. `area(1)` can only be the one-parameter `area`; `area(1, 2, 3)` matches
+   neither. A parameter with a default (`b = 1`) may be left out, and a variant that takes
+   exactly the arguments given is tried before one that would fill in a default.
 2. **How specific the types are.** Among variants with the same number of parameters, the
    more specific one is tried first. A non-negative integer (`+0`) counts as more specific
    than an integer (`0`), an integer more than a number (`0.0`), and any declared type more
@@ -104,9 +105,8 @@ Writing the second `area` as `function area(width: 2.0, height: 3.0): 6.0` passe
 3. **Declaration order.** When two variants are equally specific and a call fits both, the one
    declared first wins.
 
-Step 2 is what makes integer and number useful as separate variants. When every variant of a
-name has the same number of parameters, the order you write them in does not matter; the
-narrower type is always tried first:
+Step 2 is what makes integer and number useful as separate variants. The order you write them
+in does not matter; the narrower type is always tried first:
 
 ```tjs:inline
 // Declared widest first on purpose: dispatch still tries the narrowest first
@@ -135,11 +135,6 @@ test 'narrowest type wins' {
 
 `42` fits all three variants. It goes to `+0` because that is the narrowest; `-3` is not
 non-negative, so it falls to `0`; `1.5` is not an integer, so only `0.0` takes it.
-
-One caution: if variants with a different number of parameters are mixed in, the current
-transpiler does not always apply step 2. With `g(n: 0.0)`, then `g(a: 0, b: 0)`, then
-`g(n: 0)` declared in that order, `g(42)` goes to the `0.0` variant. Declaring the narrower
-variant before the wider one avoids this.
 
 An untyped parameter fits anything, so an untyped variant makes a catch-all. Because it is
 the least specific, it is tried last:
@@ -332,10 +327,9 @@ function label(index: 0) {
 - **Dispatch looks at types, not values.** Overloading is for "a number or a string", not
   for "zero or not zero". Branch on values inside one function, or with
   [`given`](/given-dispatch/).
-- **A default does not make a parameter optional to the dispatcher.** In
-  `function opt(a: 0, b = 1)`, `b = 1` gives `b` a default, and the default also serves as
-  its example, so `b` is an integer. But the argument count must match exactly, so `opt(1)`
-  matches nothing. Declare a one-parameter variant if you want that call to work.
+- **A parameter with a default may be left out.** In `function opt(a: 0, b = 1)`, `b = 1`
+  gives `b` a default, and the default also serves as its example, so `b` is an integer.
+  `opt(1)` and `opt(1, 5)` both go to it. If there is also an `opt(a: 0)`, `opt(1)` goes there.
 - **No rest parameters.** A variant with `...rest` is a transpile error; use a separate
   function name.
 - **All variants are sync, or all are async.** Mixing `function` and `async function` under

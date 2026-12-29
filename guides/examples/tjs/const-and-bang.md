@@ -156,13 +156,15 @@ The full list of refusals:
 
 - assignment to a member: `limits.max = …`, `queue[0] = …`
 - the compound assignments `+=`, `-=`, `*=`, `/=`, `%=`, `&&=`, `||=`, `??=`, `<<=`, `>>=`,
-  `>>>=`, `&=`, `|=` and `^=` (but not `**=`, which gets through)
+  `>>>=`, `&=`, `|=`, `^=` and `**=`
 - `++` and `--` on a member, and `delete` of a member
 - calls to the array methods `push`, `pop`, `shift`, `unshift`, `splice`, `sort`, `reverse`,
   `fill` and `copyWithin`, and to `set` (which covers `Map`'s `set` and a typed array's)
+- on a `Map` or `Set` made where it is declared, `add`, `delete` and `clear`
+- `Object.assign(limits, …)`, and the other functions of `Object` and `Reflect` that change
+  what they are given first
 
-The method list is about arrays. On a `const!` `Map` or `Set`, `delete`, `clear` and `add`
-are not refused, and neither is a method of your own class that changes the object.
+A method of your own class that changes the object is not refused.
 
 Rebinding the name (`limits = {}`) is not a `const!` check at all: the emitted code is a
 plain `const`, and JavaScript already refuses that. `tjs check` passes it; the error comes
@@ -237,9 +239,8 @@ const name = cache.miss!.name
 ```
 
 `x!.y` means: if `x` is `null` or `undefined`, the result is a `MonadicError`; otherwise the
-value is exactly `x.y`, with no wrapper and no copy. (Calling a method this way, `x!.y()`, is
-the exception: the method loses its `this`; see the trip-ups.) Only `null` and `undefined`
-count as missing. `0`, `''` and `false` are values: after `const s = ''`, `s!.length` is `0`.
+value is exactly `x.y`, with no wrapper and no copy. `x!.y()` calls the method on `x`, and is the
+error when there is no `x`. Only `null` and `undefined` count as missing. `0`, `''` and `false` are values: after `const s = ''`, `s!.length` is `0`.
 
 **Chains propagate.** If the left side of a `!.` is already a `MonadicError`, the error passes
 through unchanged. `a!.b!.c` therefore stops at the first missing link and carries that
@@ -318,8 +319,8 @@ unchecked: undefined
 
 - **`const!` is shallow.** It guards the members of the binding itself. `LIMITS.max = 99` is
   an error, but a write one level further down (`SETTINGS.theme.color = 'red'`, or
-  `SETTINGS.tags.push('x')`) is not caught, and neither is a write made inside a call
-  (`Object.assign(SETTINGS, { theme: null })`). Treat `const!` as a guard against the obvious
+  `SETTINGS.tags.push('x')`) is not caught, and neither is a write made by a function you
+  hand it to (`reset(SETTINGS)`). Treat `const!` as a guard against the obvious
   slip, not as a frozen value.
 - **`const!` matches the name as text, anywhere in the file.** It does not follow scopes or
   values. Two things follow, and both are limitations of the current check rather than
@@ -333,9 +334,6 @@ unchecked: undefined
   at runtime. If a value must not change at runtime, freeze it and pay for the freeze.
 - **`!.` checks the left side only.** `user.profile!.address` checks `user.profile`. If `user`
   itself might be missing, write `user!.profile!.address`.
-- **Calling a method through `!.` loses `this`.** `obj!.method()` checks `obj`, then calls
-  the method with no receiver, so a method that uses `this` fails. Check the object first and
-  call the method normally: `if (obj != null) obj.method()`.
 - **`!.` is for reading dotted members.** There is no computed form (`list![0]` is a syntax
   error), it cannot be the target of an assignment (`a!.b = 1` is a syntax error), `!?.` is a
   syntax error, and it does not apply to a literal on its left (`''!.length` is a syntax

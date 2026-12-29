@@ -6,7 +6,7 @@
 // (the projection table `extend` writes, the call-stack ring) stays per module.
 /* eslint-disable */
 // @ts-nocheck
-export const PRELUDE_HASH = '1d5125e6eaa31765'
+export const PRELUDE_HASH = '2ab1ce419e2add4e'
 
 export function createPrelude(hash) {
   if (hash !== PRELUDE_HASH)
@@ -59,6 +59,6 @@ function __gotK(v){return v===null?'null':Array.isArray(v)?'array':typeof v}func
 function toBool(v){return Boolean(__ub(__proj(v)))};
 const __swNaN=Symbol.for('tjs.switch.NaN');function swKey(v){v=__ub(__proj(v));if(v===undefined)return null;if(typeof v==='number'&&v!==v)return __swNaN;return v};
 function checkFnShape(fn,expectedParams,expectedReturn,path){if(typeof fn!=='function')return fn;const meta=fn.__tjs;if(!meta||!meta.params)return fn;const entries=Object.entries(meta.params);for(let i=0;i<expectedParams.length;i++){const e=expectedParams[i];if(e==='any')continue;const a=entries[i];if(!a)continue;const ak=a[1]&&a[1].type&&a[1].type.kind;if(!ak||ak==='any')continue;if(ak!==e)return __refuse(new MonadicError("Expected (...arg"+i+": "+e+", ...) for '"+path+"', but callback declares arg"+i+" as "+ak,path+"(arg"+i+")",e,ak),fn)}if(expectedReturn!=='any'&&meta.returns){const ar=(meta.returns.type&&meta.returns.type.kind)||meta.returns.kind;if(ar&&ar!=='any'&&ar!==expectedReturn)return __refuse(new MonadicError("Expected callback returning "+expectedReturn+" for '"+path+"', but callback returns "+ar,path+"(return)",expectedReturn,ar),fn)}return fn};
-function bang(o,p){if(o===null||o===undefined)return typeError('bang.'+p,'non-null',o);if(isMonadicError(o))return o;return o[p]};
+function bang(o,p,c){const e=o===null||o===undefined?typeError('bang.'+p,'non-null',o):isMonadicError(o)?o:undefined;if(e)return c?()=>e:e;const m=o[p];return c&&typeof m==='function'?(...a)=>Reflect.apply(m,o,a):m};
 return {MonadicError,typeError,isMonadicError,pushStack,popStack,getStack,__ubxv,__ub,__proj,__ac,__xv,__tv,__own,__badKey,__likeDict,__why,Eq,NotEq,DangerousLegacyEquals,DangerousLegacyNot,LegacyExactly,LegacyNotExactly,LegacyDefault,LegacyDate,LegacyTypeOf,TypeOf,Is,tjsEquals,IsNot,__ex2js,__setjs,__oneOf,__match,Type,__k,__unk,__kjs,Generic,FunctionPredicate,Enum,Union,Exactly,toBool,swKey,checkFnShape,bang};
 }

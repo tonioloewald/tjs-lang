@@ -946,7 +946,8 @@ console.log(Settings.debug)  // true
 ```
 
 A second `Settings = …` in the same file does not transpile ("Identifier 'Settings' has
-already been declared"), so declare `let Settings` yourself if it needs to change. A name
+already been declared"), and one inside a function of the file throws when it runs, so declare
+`let Settings` yourself if it needs to change. A name
 that is already declared is left alone. JavaScript, converted TypeScript and AJS are
 unaffected.
 

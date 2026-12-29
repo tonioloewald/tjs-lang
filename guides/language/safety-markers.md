@@ -344,15 +344,16 @@ queue.sort()
 It refuses, when made directly through the name:
 
 - assignment to a member (`limits.max = …`, `queue[0] = …`);
-- compound assignment (`+=`, `-=`, `||=`, `??=` and the rest, except `**=`, which currently
-  gets through);
+- compound assignment (`+=`, `-=`, `||=`, `??=` and the rest);
 - `++` and `--` on a member, and `delete` of a member;
 - a call to a method on a fixed list of names: `push`, `pop`, `shift`, `unshift`, `splice`,
-  `sort`, `reverse`, `fill`, `copyWithin` and `set`.
+  `sort`, `reverse`, `fill`, `copyWithin` and `set`;
+- `add`, `delete` and `clear` on a `Map` or `Set` made where it is declared;
+- `Object.assign(limits, …)`, and the other functions of `Object` and `Reflect` that change what
+  they are given first.
 
-That last list goes by method *name*, whatever the value's type. So `set` catches
-`Map.prototype.set` and a typed array's `set`, but `delete`, `clear` and `add` on a `Map` or
-`Set` are not on the list and get through.
+The fixed list goes by method *name*, whatever the value's type. So `set` catches
+`Map.prototype.set` and a typed array's `set`.
 
 Reading is unrestricted, and so are methods that return a new value:
 
@@ -478,18 +479,16 @@ console.log(empty!.length)       // 0
 So put `!.` on every hop that might be missing, and test the result once at the end. If
 `order` itself might be missing, that is a hop too: `order!.customer!.address`.
 
-Calling a method through bang access currently checks the object but calls the method
-without its `this`:
+A method can be called through bang access. It is called on its object, and when there is no
+object the call is the error:
 
 ```tjs:inline
-const counter = { n: 7, get() { return this?.n } }
+const counter = { n: 7, get() { return this.n } }
+const missing = null
 
-console.log(counter!.get())   // undefined: `this` was lost
-console.log(isMonadicError(counter) ? counter : counter.get())   // 7
+console.log(counter!.get())                    // 7
+console.log(isMonadicError(missing!.get()))    // true
 ```
-
-Until that changes, check the object (or let a typed parameter check it) and call the method
-with a plain `.`.
 
 Two more limits:
 

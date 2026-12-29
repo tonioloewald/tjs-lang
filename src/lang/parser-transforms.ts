@@ -28,7 +28,7 @@ import {
   declaredClassNames,
   newExpressionPattern,
 } from './declared-classes'
-import { stripParamMarkers } from './parser-params'
+import { PARAM_REQUIRED_MARKER, stripParamMarkers } from './parser-params'
 import { rt, RT_NS, WASM_JS_MARKER } from './rt-namespace'
 import {
   inferTypeFromValue,
@@ -4704,17 +4704,8 @@ export function typeSignatureForDefault(
  * Handles nested braces/brackets/parens and template literals.
  */
 function parseParamList(
-  paramStr: string,
-  requiredParams: Set<string>
+  paramStr: string
 ): { name: string; defaultValue: string; required: boolean }[] {
-  // Drop the parser's own required/type-name MARKERS before anything reads this text.
-  //
-  // They live between the `=` and the value so the emitter can tell a required parameter
-  // from a defaulted one positionally, but every consumer downstream wants the value it
-  // annotates. Left in, `typeSignatureForDefault` saw `/*!tjs-req*/ 0` and returned
-  // `'any'` for every parameter — so all polymorphic variants looked identical and legal
-  // overloads were rejected as ambiguous.
-  paramStr = stripParamMarkers(paramStr)
   const params: { name: string; defaultValue: string; required: boolean }[] = []
   let depth = 0
   let current = ''
@@ -4754,7 +4745,7 @@ function parseParamList(
 
     // Split on comma at depth 0
     if (ch === ',' && depth === 0) {
-      const param = parseOneParam(current.trim(), requiredParams)
+      const param = parseOneParam(current.trim())
       if (param) params.push(param)
       current = ''
       continue
@@ -4766,7 +4757,7 @@ function parseParamList(
   // Last param
   const trimmed = current.trim()
   if (trimmed) {
-    const param = parseOneParam(trimmed, requiredParams)
+    const param = parseOneParam(trimmed)
     if (param) params.push(param)
   }
 
@@ -4774,14 +4765,49 @@ function parseParamList(
 }
 
 /**
+ * How many arguments a variant takes: all of its parameters, or as few as its last required one.
+ * `opt(a: 0, b = 1)` is called with one argument or two, as it is when it is the only `opt`; the
+ * dispatcher asked for exactly two, and `opt(1)` was "no matching overload" (#3992).
+ */
+function arityCheck(
+  args: string,
+  params: ReadonlyArray<{ required: boolean; defaultValue: string }>
+): string {
+  let least = params.length
+  while (least > 0 && isDefaulted(params[least - 1])) least--
+  return least === params.length
+    ? `${args}.length === ${params.length}`
+    : `${args}.length >= ${least} && ${args}.length <= ${params.length}`
+}
+
+/** `b = 1`: may be left out, or be `undefined`, and is then its default. */
+const isDefaulted = (p: { required: boolean; defaultValue: string }) =>
+  !p.required && p.defaultValue !== ''
+
+/** The check of one argument; one that has a default may be `undefined`. */
+const orDefaulted = (
+  arg: string,
+  p: { required: boolean; defaultValue: string },
+  check: string
+) => (isDefaulted(p) ? `(${arg} === undefined || ${check})` : check)
+
+/**
  * Parse a single parameter like "name = 'Alice'" or "/* unsafe * / x = 0"
  */
 function parseOneParam(
-  paramStr: string,
-  requiredParams: Set<string>
+  paramStr: string
 ): { name: string; defaultValue: string; required: boolean } | null {
+  // The parser's MARKER after the value says a colon wrote it (`b: 0`), so the parameter is
+  // required. Read here and then dropped, because every consumer downstream wants the value
+  // alone: left in, `typeSignatureForDefault` answered `'any'` for every parameter, so all
+  // variants looked identical and legal overloads were refused as ambiguous. (Required was read
+  // from a set of NAMES, one for the file, so a `b: 0` anywhere made every `b = 1` required.)
+  const required = paramStr.trimEnd().endsWith(PARAM_REQUIRED_MARKER)
   // Strip leading /* unsafe */ comment
-  const str = paramStr.replace(/^\/\*\s*unsafe\s*\*\/\s*/, '')
+  const str = stripParamMarkers(paramStr).replace(
+    /^\/\*\s*unsafe\s*\*\/\s*/,
+    ''
+  )
 
   // Rest params not supported in polymorphic functions
   if (str.startsWith('...')) return null
@@ -4795,7 +4821,7 @@ function parseOneParam(
 
   const name = str.slice(0, eqIdx).trim()
   const defaultValue = str.slice(eqIdx + 1).trim()
-  return { name, defaultValue, required: requiredParams.has(name) }
+  return { name, defaultValue, required }
 }
 
 /**
@@ -4918,7 +4944,6 @@ function topLevelDefaultEq(src: string): number {
 
 export function transformPolymorphicFunctions(
   source: string,
-  requiredParams: Set<string>,
   /** Types declared in THIS file — see `typeSignatureFor` for why a lookup beats a heuristic. */
   declaredTypes?: ReadonlySet<string>
 ): { source: string; polymorphicNames: Set<string> } {
@@ -5077,7 +5102,7 @@ export function transformPolymorphicFunctions(
     while (realStart > 0 && source[realStart - 1] === ' ') realStart--
 
     const variants = declarations.get(keyOf(m))!
-    const params = parseParamList(paramStr, requiredParams)
+    const params = parseParamList(paramStr)
 
     // Check for rest params
     const hasRestParam = paramStr.includes('...')
@@ -5199,11 +5224,13 @@ export function transformPolymorphicFunctions(
     const exportPrefix = isExported ? 'export ' : ''
 
     // Sort variants by specificity for dispatch order:
-    // 1. More params first (higher arity)
+    // 1. Fewer params first, so a call goes to the variant with exactly its arguments before
+    //    one that would fill in a default. (This compared as EQUAL across arities, which is no
+    //    order at all: `g(n: 0.0)`, `g(a: 0, b: 0)`, `g(n: 0)` sent `g(42)` to the float.)
     // 2. More specific types first (integer before number, object before any)
     const sorted = [...variants].sort((a, b) => {
-      // Different arity: more params = more specific (checked first within same arity group)
-      if (a.params.length !== b.params.length) return 0 // arity groups handled in dispatch
+      if (a.params.length !== b.params.length)
+        return a.params.length - b.params.length
 
       // Same arity: count specificity
       let specA = 0
@@ -5230,7 +5257,7 @@ export function transformPolymorphicFunctions(
     // Generate dispatch branches
     const branches: string[] = []
     for (const v of sorted) {
-      const checks: string[] = [`__args.length === ${v.params.length}`]
+      const checks: string[] = [arityCheck('__args', v.params)]
       const args: string[] = []
 
       for (let k = 0; k < v.params.length; k++) {
@@ -5245,7 +5272,8 @@ export function transformPolymorphicFunctions(
             p.defaultValue,
             declaredTypes
           )
-          if (check !== 'true') checks.push(check)
+          if (check !== 'true')
+            checks.push(orDefaulted(`__args[${k}]`, p, check))
         }
       }
 
@@ -5270,6 +5298,21 @@ ${branches.join('\n')}
   return { source: result, polymorphicNames }
 }
 
+/** For each place, in order, the offsets of the `{`s it is inside, outermost first. */
+function enclosingBraces(masked: string, places: number[]): number[][] {
+  const open: number[] = []
+  const found: number[][] = []
+  let i = 0
+  for (const place of places) {
+    for (; i < place; i++) {
+      if (masked[i] === '{') open.push(i)
+      else if (masked[i] === '}') open.pop()
+    }
+    found.push([...open])
+  }
+  return found
+}
+
 /**
  * Transform bare assignments to const declarations
  *
@@ -5292,7 +5335,7 @@ export function transformBareAssignments(source: string): string {
   const declRe = /\b(?:let|const|var|function|class)\s+([A-Z][a-zA-Z0-9_]*)/g
   for (let m; (m = declRe.exec(masked)); ) declared.add(m[1])
 
-  const at: number[] = []
+  const found: Array<{ name: string; at: number }> = []
   // Match: start of line/statement, uppercase identifier, =, not ==
   masked.replace(
     /(?<=^|[;\n{])(\s*)([A-Z][a-zA-Z0-9_]*)\s*=(?!=)/gm,
@@ -5306,10 +5349,29 @@ export function transformBareAssignments(source: string): string {
       // skip when the whole RHS is a plain identifier. Issue #22.
       const rhs = masked.slice(offset + match.length)
       if (/^\s*[a-zA-Z_$][\w$]*\s*(?=[;\n,)}\]]|$)/.test(rhs)) return match
-      at.push(offset + ws.length)
+      found.push({ name, at: offset + ws.length })
       return match
     }
   )
+  // A name given a value again INSIDE the block that has its const is an assignment to that const,
+  // and throws, as the docs say. It became a const of its own, so `Limit = 4` in a function left
+  // the `Limit = 3` above it at 3 and said nothing (#3992). In two blocks side by side, each has
+  // its own.
+  const blocks = enclosingBraces(
+    masked,
+    found.map((f) => f.at)
+  )
+  const at = found
+    .filter(
+      (f, i) =>
+        !found.some(
+          (g, j) =>
+            g.name === f.name &&
+            blocks[j].length < blocks[i].length &&
+            blocks[j].every((open, k) => blocks[i][k] === open)
+        )
+    )
+    .map((f) => f.at)
   let out = source
   for (const p of at.reverse()) out = `${out.slice(0, p)}const ${out.slice(p)}`
   return out
@@ -5429,10 +5491,10 @@ export const polyCtorDisplayName = (className: string, index: number) =>
  *   static { Point$dispatch.c2 = this.#__tjs_ctor$2 } static #__tjs_ctor$2(coords = { x: 0.0, y: 0.0 }) { return Reflect.construct(function () { this.x = coords.x; this.y = coords.y }, arguments, Point) }
  * } function Point$dispatch(t, a) { … }
  */
-export function transformPolymorphicConstructors(
-  source: string,
-  requiredParams: Set<string>
-): { source: string; polyCtorClasses: Set<string> } {
+export function transformPolymorphicConstructors(source: string): {
+  source: string
+  polyCtorClasses: Set<string>
+} {
   const polyCtorClasses = new Set<string>()
 
   // Find classes with multiple constructors.
@@ -5614,41 +5676,48 @@ export function transformPolymorphicConstructors(
 
     // Generate the polymorphic dispatcher for the Proxy's apply trap
     // First constructor variant uses Reflect.construct, rest use factories
-    const dispatchBranches: string[] = []
+    // Fewer parameters first, so a call goes to the constructor with exactly its arguments before
+    // one that would fill in a default; as declared, among those with as many.
+    const dispatchBranches: Array<{ arity: number; code: string }> = []
 
     for (let i = 0; i < ctors.length; i++) {
       const ctor = ctors[i]
-      const params = parseParamList(ctor.paramStr, requiredParams)
-      const checks: string[] = [`a.length === ${params.length}`]
+      const params = parseParamList(ctor.paramStr)
+      const checks: string[] = [arityCheck('a', params)]
 
       for (let k = 0; k < params.length; k++) {
         const p = params[k]
         if (p.defaultValue) {
           const check = typeCheckForDefault(`a[${k}]`, p.defaultValue)
-          if (check !== 'true') checks.push(check)
+          if (check !== 'true') checks.push(orDefaulted(`a[${k}]`, p, check))
         }
       }
 
       if (i === 0) {
         // First constructor — use Reflect.construct
-        dispatchBranches.push(
-          `if (${checks.join(' && ')}) return Reflect.construct(t, a);`
-        )
+        dispatchBranches.push({
+          arity: params.length,
+          code: `if (${checks.join(' && ')}) return Reflect.construct(t, a);`,
+        })
       } else {
         // Factory function
         const args = params.map((_, k) => `a[${k}]`).join(', ')
-        dispatchBranches.push(
-          `if (${checks.join(' && ')}) return ${className}$dispatch.c${
+        dispatchBranches.push({
+          arity: params.length,
+          code: `if (${checks.join(' && ')}) return ${className}$dispatch.c${
             ctor.index
-          }(${args});`
-        )
+          }(${args});`,
+        })
       }
     }
 
     // The dispatcher, on ONE line after the class's closing brace, so it adds no line (#4564).
     // The trailing `;` ends the metadata statement the emitter appends after the function, in
     // case more code follows the class on its line.
-    const dispatcher = ` function ${className}$dispatch(t, a) { ${dispatchBranches.join(
+    const branches = dispatchBranches
+      .sort((a, b) => a.arity - b.arity)
+      .map((b) => b.code)
+    const dispatcher = ` function ${className}$dispatch(t, a) { ${branches.join(
       ' '
     )} return __tjs.typeError('${className}', 'no matching constructor', a) };`
 
@@ -6065,9 +6134,16 @@ export function transformConstBang(source: string): string {
   // Match: const! name = ... or const! { a, b } = ... or const! [a, b] = ...
   const masked = maskLiterals(source)
   const constBangRe = /\bconst!\s+(\w+)\b/g
+  const collections = new Set<string>()
   let m
   while ((m = constBangRe.exec(masked)) !== null) {
     immutableNames.add(m[1])
+    if (
+      /^\s*=\s*(?:new\s+)?(?:Weak)?(?:Map|Set)\s*\(/.test(
+        masked.slice(m.index + m[0].length)
+      )
+    )
+      collections.add(m[1])
 
     // `const! x = 1` is REDUNDANT, and worse than redundant: `!` says this binding needs
     // protection the plain form does not give, which implies the value is mutable. A
@@ -6136,7 +6212,7 @@ export function transformConstBang(source: string): string {
   for (const name of immutableNames) {
     // Property assignment: name.prop = ..., name[key] = ...
     const assignRe = new RegExp(
-      `\\b${name}\\s*(?:\\.[\\w]+|\\[[^\\]]+\\])\\s*(?:=(?!=)|\\+\\+|--|\\+=|-=|\\*=|\\/=|%=|&&=|\\|\\|=|\\?\\?=|<<=|>>=|>>>=|\\^=|&=|\\|=)`,
+      `\\b${name}\\s*(?:\\.[\\w]+|\\[[^\\]]+\\])\\s*(?:=(?!=)|\\+\\+|--|\\+=|-=|\\*{1,2}=|\\/=|%=|&&=|\\|\\|=|\\?\\?=|<<=|>>=|>>>=|\\^=|&=|\\|=)`,
       'g'
     )
     if (assignRe.test(stripped)) {
@@ -6170,11 +6246,25 @@ export function transformConstBang(source: string): string {
       )
     }
 
-    // push/pop/splice/shift/unshift/sort/reverse/fill on the binding
+    // Object.assign(name, ...) and the others that write to what they are given first
+    const writerRe = new RegExp(
+      `\\b(?:Object\\s*\\.\\s*(?:assign|defineProperty|defineProperties|setPrototypeOf)|Reflect\\s*\\.\\s*(?:set|defineProperty|deleteProperty|setPrototypeOf))\\s*\\(\\s*${name}\\s*[,)]`
+    )
+    if (writerRe.test(stripped)) {
+      throw new Error(
+        `Cannot mutate immutable binding '${name}'. ` +
+          `const! bindings are read-only at compile time.`
+      )
+    }
+
+    // push/pop/splice/shift/unshift/sort/reverse/fill on the binding; a Map's and a Set's own only
+    // on one, because any object may have a method called `delete` that changes nothing
     const mutatingMethods =
       'push|pop|splice|shift|unshift|sort|reverse|fill|copyWithin|set'
     const methodRe = new RegExp(
-      `\\b${name}\\s*\\.\\s*(?:${mutatingMethods})\\s*\\(`,
+      `\\b${name}\\s*\\.\\s*(?:${mutatingMethods}${
+        collections.has(name) ? '|add|delete|clear' : ''
+      })\\s*\\(`,
       'g'
     )
     if (methodRe.test(stripped)) {
@@ -6342,6 +6432,12 @@ export function validateNoEval(
  * If the source is a MonadicError, propagates it.
  * Otherwise, performs a bare property access (throws as usual).
  */
+/**
+ * What follows the name in `x!.get()` and `x!.get?.()`. Sticky: matched where the name ends. On
+ * the same line, because in TJS a line that begins with `(` is a statement of its own.
+ */
+const BANG_CALL = /[ \t]*(?:\?\.[ \t]*)?\(/y
+
 export function transformBangAccess(source: string): string {
   // Quick bail — no !. in source at all
   if (!source.includes('!.')) return source
@@ -6460,7 +6556,11 @@ export function transformBangAccess(source: string): string {
           while (j < source.length && /[\w$]/.test(source[j])) j++
           const prop = source.slice(i + 2, j)
 
-          result += `__tjs.bang(${expr},'${prop}')`
+          // `x!.get()` is a CALL, and a method called on its own has no `this`: the third
+          // argument asks for one that has (#3992).
+          BANG_CALL.lastIndex = j
+          const call = BANG_CALL.test(source) ? ',1' : ''
+          result += `__tjs.bang(${expr},'${prop}'${call})`
           i = j
           continue
         }
@@ -6566,7 +6666,8 @@ function findExprStartBackward(text: string): number {
       pos = findMatchingOpen(text, pos, '(', ')')
       if (pos < 0) return 0
       pos--
-      if (pos >= 0 && /[\w$]/.test(text[pos])) continue
+      // what is called or indexed: a name, or another pair (`f()()`, `grid[0][1]`, `f()[0]`)
+      if (pos >= 0 && /[\w$)\]]/.test(text[pos])) continue
       if (pos >= 0 && text[pos] === '.') {
         if (pos >= 1 && text[pos - 1] === '?') pos -= 2
         else pos--
@@ -6577,7 +6678,8 @@ function findExprStartBackward(text: string): number {
       pos = findMatchingOpen(text, pos, '[', ']')
       if (pos < 0) return 0
       pos--
-      if (pos >= 0 && /[\w$]/.test(text[pos])) continue
+      // what is called or indexed: a name, or another pair (`f()()`, `grid[0][1]`, `f()[0]`)
+      if (pos >= 0 && /[\w$)\]]/.test(text[pos])) continue
       if (pos >= 0 && text[pos] === '.') {
         if (pos >= 1 && text[pos - 1] === '?') pos -= 2
         else pos--

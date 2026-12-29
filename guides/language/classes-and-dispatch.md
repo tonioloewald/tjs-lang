@@ -459,8 +459,10 @@ variant.
 
 ### The order variants are tried in
 
-1. **Number of arguments.** A variant matches only a call with exactly as many arguments as
-   it has parameters. `area(1, 2, 3)` matches nothing.
+1. **Number of arguments.** A variant matches a call that gives an argument for each of its
+   parameters, so `area(1, 2, 3)` matches nothing. A parameter with a default may be left out,
+   and a variant that takes exactly the arguments given is tried before one that would fill in
+   a default.
 2. **How specific the types are.** Among variants with the same number of parameters, the
    narrower one is tried first. A non-negative integer (`+0`) is narrower than an integer
    (`0`), which is narrower than any other declared type (a number, a string, an object, a
@@ -468,8 +470,8 @@ variant.
 3. **Declaration order.** When two variants are equally specific and a call fits both, the
    one declared first wins.
 
-Step 2 means that when the variants have the same number of parameters, the order you write
-them in does not matter. Here the widest is declared first on purpose:
+Step 2 means that the order you write the variants in does not matter. Here the widest is
+declared first on purpose:
 
 ```tjs:inline
 function kind(n: 0.0) {
@@ -501,22 +503,6 @@ test 'the narrowest matching variant wins' {
 
 `42` fits the first three variants and goes to `+0`, the narrowest. The untyped variant fits
 everything, so it is tried last and catches whatever the others refuse.
-
-> **A known bug: keep variants with the same number of parameters together.** The current
-> transpiler applies step 2 only to variants that sit next to each other in the file. A
-> variant with a different parameter count declared between them stops the reordering:
->
-> <!-- tjs-doc: fragment -->
-> ```javascript
-> function size(n: 0.0) { return 'number' }
-> function size(a: 0, b: 0) { return 'two' }
-> function size(n: 0) { return 'integer' }
->
-> size(3) // 'number', where step 2 says 'integer'
-> ```
->
-> Moving `size(n: 0)` up next to `size(n: 0.0)`, or declaring the narrower variant first,
-> gives `'integer'`.
 
 ### When nothing matches
 
@@ -662,9 +648,8 @@ imports `show` runs after this module has finished loading, so both see the meta
 
 - **Dispatch looks at types, not values.** It is for "a number or a string", not for "zero
   or not zero". Branch on values with `if` or with [`given`](#given), below.
-- **A default does not make a parameter optional to the dispatcher.** With
-  `function opt(a: 0, b = 1)`, the call `opt(1)` matches nothing, because the argument count
-  must match exactly. Declare a one-parameter variant for that call.
+- **A parameter with a default may be left out.** With `function opt(a: 0, b = 1)`, the calls
+  `opt(1)` and `opt(1, 5)` both go to it. If there is also an `opt(a: 0)`, `opt(1)` goes there.
 - **No rest parameters in any variant.** Dispatch starts by counting arguments, and a rest
   parameter takes any number, so it would match every count. Declaring one is a transpile
   error.
@@ -736,8 +721,8 @@ How it works:
   `this.#field` in a factory body is a compile error. Otherwise a factory body behaves as a
   constructor's does: `new.target` is the class, and an object it returns is the result.
 - **A dispatcher chooses, then the chosen constructor validates.** The dispatcher picks the
-  first constructor, in the order written, whose parameter count matches and whose
-  parameters pass the quick check (a number, integer, string, boolean, array or object, or a
+  first constructor, those with fewer parameters first and otherwise in the order written,
+  whose parameter count matches (one with a default may be left out) and whose parameters pass the quick check (a number, integer, string, boolean, array or object, or a
   named `Type`). That constructor then checks its parameters in full, as any function does.
 - **When nothing fits**, the call returns a `MonadicError` ("no matching constructor"), as a
   polymorphic function does.

@@ -1029,6 +1029,7 @@ function extractFunctionTypeInfo(
       descriptor.type = {
         kind: 'declared-import',
         typeName: String(annotated),
+        ...(descriptor.type?.nullable ? { nullable: true } : {}),
       }
       continue
     }
@@ -2768,10 +2769,14 @@ export function transpileToJS(
           ) {
             if (!inBody) return
             if (inStaticInit) {
-              insertions.push({ position: callee.start, text: '(' })
+              // Its OWN: a subclass inherits its parent's, and built the parent (#3992).
+              insertions.push({
+                position: callee.start,
+                text: `(Object.hasOwn(${name}, '__tjs_callable') ? `,
+              })
               insertions.push({
                 position: callee.end,
-                text: `.__tjs_callable ?? ((...__a) => new ${name}(...__a)))`,
+                text: `.__tjs_callable : ((...__a) => new ${name}(...__a)))`,
               })
             } else
               insertions.push({ position: callee.end, text: '.__tjs_callable' })
@@ -3929,7 +3934,7 @@ export function transpileToJS(
     // (MonadicError/typeError already inlined above via needsMonadicCore)
     if (needsBang) {
       inlineParts.push(
-        `function bang(o,p){if(o===null||o===undefined)return typeError('bang.'+p,'non-null',o);if(isMonadicError(o))return o;return o[p]}`
+        `function bang(o,p,c){const e=o===null||o===undefined?typeError('bang.'+p,'non-null',o):isMonadicError(o)?o:undefined;if(e)return c?()=>e:e;const m=o[p];return c&&typeof m==='function'?(...a)=>Reflect.apply(m,o,a):m}`
       )
     }
 

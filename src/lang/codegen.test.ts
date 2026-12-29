@@ -2413,6 +2413,51 @@ describe('rest parameter metadata', () => {
       )
     })
 
+    it('rejects every assignment operator, and what writes to its first argument (#3992)', () => {
+      for (const op of '= += -= *= /= %= **= <<= >>= >>>= &= |= ^= &&= ||= ??='.split(
+        ' '
+      ))
+        expect(() => tjs(`const! cfg = { x: 1 }\ncfg.x ${op} 2`), op).toThrow(
+          "Cannot mutate immutable binding 'cfg'"
+        )
+      for (const call of [
+        'Object.assign(cfg, { x: 2 })',
+        "Object.defineProperty(cfg, 'x', { value: 2 })",
+        'Object.setPrototypeOf(cfg, null)',
+        "Reflect.set(cfg, 'x', 2)",
+        "Reflect.deleteProperty(cfg, 'x')",
+      ])
+        expect(() => tjs(`const! cfg = { x: 1 }\n${call}`), call).toThrow(
+          "Cannot mutate immutable binding 'cfg'"
+        )
+      // read, and copied from
+      for (const fine of [
+        'const y = cfg.x ** 2',
+        'const y = Object.assign({}, cfg)',
+        'const y = Reflect.get(cfg, "x")',
+      ])
+        expect(tjs(`const! cfg = { x: 1 }\n${fine}`).code, fine).toContain(
+          'y ='
+        )
+    })
+
+    it("rejects a Map's and a Set's own writers, and not another object's method of that name", () => {
+      for (const [made, call] of [
+        ['new Map([[1, 2]])', 'delete(1)'],
+        ['new Map()', 'clear()'],
+        ['new Set([1])', 'add(2)'],
+        ['new Set([1])', 'delete(1)'],
+      ])
+        expect(() => tjs(`const! kept = ${made}\nkept.${call}`), call).toThrow(
+          "Cannot call mutating method on immutable binding 'kept'"
+        )
+      expect(
+        tjs(
+          'const! http = { delete(url) { return url } }\nconst gone = http.delete("/a")'
+        ).code
+      ).toContain('http.delete')
+    })
+
     it('allows non-mutating methods', () => {
       const result = tjs(
         'const! arr = [1, 2, 3]\nconst mapped = arr.map(x => x * 2)'

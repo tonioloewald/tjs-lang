@@ -526,7 +526,8 @@ console.log('retries:', MaxRetries)  // retries: 3
 
 The rule applies in any scope: inside a function, the first `Limit = 5` declares a `const`
 local to that function. Because the result is a `const`, a second `MaxRetries = …` in the same
-scope does not compile; declare the name with `let` if it needs to change. A name that is
+scope does not compile, and one in a block inside that scope throws a `TypeError` when it runs;
+declare the name with `let` if it needs to change. A name that is
 already declared is left alone. Lowercase names keep JavaScript's behaviour: assigning to an
 undeclared one is still a `ReferenceError`.
 

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'bun:test'
 import { LegalDate } from './LegalDate'
+import { isValidLegalDate, LegalDateType } from './index'
 
 describe('LegalDate', () => {
   // Fixed dates for deterministic tests
@@ -343,5 +344,28 @@ describe('LegalDate', () => {
       expect('2024-01-01' < '2024-01-02').toBe(true)
       expect('2023-12-31' < '2024-01-01').toBe(true)
     })
+  })
+})
+
+describe('the LegalDate TYPE accepts what the module calls a date, and nothing else (#3992)', () => {
+  it('every day of four years, and the days there are not', () => {
+    // It asked `Date.parse`, which took 30 February for a day in March.
+    const wrong: string[] = []
+    for (const year of [1900, 2000, 2023, 2024])
+      for (let month = 0; month <= 13; month++)
+        for (let day = 0; day <= 32; day++) {
+          const two = (n: number) => String(n).padStart(2, '0')
+          const date = `${year}-${two(month)}-${two(day)}`
+          const last = new Date(Date.UTC(year, month, 0)).getUTCDate()
+          const real = month >= 1 && month <= 12 && day >= 1 && day <= last
+          if (
+            LegalDateType.check(date) !== real ||
+            isValidLegalDate(date) !== real ||
+            LegalDate.isValid(date) !== real
+          )
+            wrong.push(date)
+        }
+    expect(wrong).toEqual([])
+    expect(LegalDateType.check('2024-02-30')).toBe(false)
   })
 })

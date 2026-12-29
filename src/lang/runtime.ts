@@ -2758,13 +2758,22 @@ export function createRuntime(parentConfig: () => TJSConfig = () => config) {
    * Bang access (!.) — asserted non-null member access.
    * Returns MonadicError if obj is null, undefined, or already a MonadicError.
    * Otherwise returns obj[prop] (bare access — throws as usual on other errors).
+   *
+   * `called` is set for `obj!.method(…)`: the caller calls what this returns, so a method comes
+   * with its `this`, and an error as a function that returns it (#3992).
    */
-  function instanceBang(obj: unknown, prop: string): unknown {
-    if (obj === null || obj === undefined) {
-      return instanceTypeError(`bang.${prop}`, 'non-null', obj)
-    }
-    if (isMonadicError(obj)) return obj
-    return (obj as any)[prop]
+  function instanceBang(obj: unknown, prop: string, called?: unknown): unknown {
+    const error =
+      obj === null || obj === undefined
+        ? instanceTypeError(`bang.${prop}`, 'non-null', obj)
+        : isMonadicError(obj)
+        ? obj
+        : undefined
+    if (error) return called ? () => error : error
+    const member = (obj as any)[prop]
+    return called && typeof member === 'function'
+      ? (...args: unknown[]) => Reflect.apply(member, obj, args)
+      : member
   }
 
   const instance = {

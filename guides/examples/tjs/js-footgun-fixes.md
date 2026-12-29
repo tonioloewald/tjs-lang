@@ -198,10 +198,8 @@ lines work as they do in JavaScript.
   follows JavaScript's.
 - **A Capitalised name assigned twice is not reassigned.** The first bare assignment becomes
   `const`. A second one at the top level of the file is a compile error (`Identifier
-  'MaxRetries' has already been declared`). One inside a function declares a new local
-  constant instead of changing the outer one, with no error or warning: after
-  `function bump() { MaxRetries = 4 }` and `bump()`, the outer `MaxRetries` silently stays
-  `3`. If the value is meant to change, declare it with `let`. Lowercase names are not
+  'MaxRetries' has already been declared`). One inside a function is an
+  assignment to that constant, and throws a `TypeError` when the function runs. If the value is meant to change, declare it with `let`. Lowercase names are not
   affected: `count = 1` with no declaration is a ReferenceError when it runs (the compiler
   does not catch it), as in any ES module.
 - **Pasted JavaScript can change meaning.** Code that relied on `==` converting types
@@ -219,7 +217,3 @@ lines work as they do in JavaScript.
 The main documentation, outside this book, has a longer page,
 [JS Footguns That TJS Quietly Fixes](/footguns/), with more JavaScript footguns, including
 the warnings TJS gives for a `let` that is never given a value.
-
-<!-- TODO review: measured 2026-11-06 — `Limit = 4` inside a function, after a top-level
-`Limit = 3`, emits `const Limit = 4` local to the function and leaves the outer value at 3,
-silently. The gotcha above documents that; it may be a defect worth fixing instead. -->

@@ -9,6 +9,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Upgrading from 0.14.13
+
+- **A `Capital = …` inside a function, when the file has a constant of that name, throws now.** It made a
+  second constant that only the function saw, and the first kept its value. Write `let` where the value
+  is meant to change.
+- **`const!` refuses more**: `limits.max **= 2`, `Object.assign(limits, …)`, and `add`, `delete` and `clear`
+  on a `Map` or `Set`. Each changed the value it was meant to protect.
+
+### Fixed
+
+Calls in `.tjs` that ran and gave a wrong answer (board #3992):
+
+- **`x!.method()` calls the method on `x`.** It lost its `this`. With no `x`, the call is the error, where it
+  threw. `grid[0][1]!.name` and `make()()!.name` compile.
+- **An overload goes to the most specific variant**, whatever is declared between them: `g(42)` went to
+  `g(n: 0.0)` and not to `g(n: 0)` when a two-parameter `g` stood between.
+- **An overload's parameter with a default may be left out.** `opt(1)` was "no matching overload" for
+  `opt(a: 0, b = 1)`. The same for a class with several constructors. One that takes exactly the
+  arguments given comes first.
+- **`T | null` takes `null` when `T` is imported.**
+- **A subclass that calls itself in a static field builds itself**, and not its parent.
+- **`LegalDateType` refuses 30 February.**
+
 ## [0.14.13] — 2026-12-29
 
 ### Upgrading from 0.14.12

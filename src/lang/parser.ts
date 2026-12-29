@@ -606,11 +606,7 @@ export function preprocess(
 
   // Transform polymorphic functions: multiple declarations with same name -> dispatcher
   // Must happen after param transformation but before class wrapping and test extraction
-  const polyResult = transformPolymorphicFunctions(
-    source,
-    requiredParams,
-    declaredTypes
-  )
+  const polyResult = transformPolymorphicFunctions(source, declaredTypes)
   source = polyResult.source
 
   // Extract WASM blocks: wasm(args) { ... } fallback { ... }
@@ -660,10 +656,7 @@ export function preprocess(
 
   // Transform polymorphic constructors: multiple constructor() -> factory functions
   // Must happen before wrapClassDeclarations (which needs to know about poly ctors)
-  const polyCtorResult = transformPolymorphicConstructors(
-    source,
-    requiredParams
-  )
+  const polyCtorResult = transformPolymorphicConstructors(source)
   source = polyCtorResult.source
 
   // Mark $dispatch functions as unsafe (internal Proxy trap params, not user-facing)
