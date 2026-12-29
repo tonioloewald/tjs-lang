@@ -131,6 +131,11 @@ bun run test:release        # The publish PRECONDITIONS as a lane (prepublish-ch
                             #   dist/, every `exports` path resolves. A lane because the
                             #   workflow stages a packed tarball, which runs NO lifecycle
                             #   scripts — prepublishOnly would silently not fire in CI.
+bun run test:apps           # The apps written in TJS, on the build being released (#4603): packs this
+                            #   checkout (run `make` first), copies tosijs-native from beside it (or the
+                            #   apps you name), and runs its own check, test and typecheck, with the
+                            #   version it pins and then with ours. About a minute an app. BY HAND before
+                            #   a release, not attested: it needs the apps checked out.
 bun run test:dogfood        # The two dogfood ratchets, in their own lane (~3 min, measured
                             #   2026-12-03; it was ~50s when this entry was written).
                             #   NOT in test:fast: both gate on SKIP_BENCHMARKS, which
