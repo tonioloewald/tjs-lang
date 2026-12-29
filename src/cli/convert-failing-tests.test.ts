@@ -49,6 +49,15 @@ describe('tjs convert, and the tests in what it converts', () => {
     expect(existsSync(join(dir, 'wrong.js'))).toBe(true)
   })
 
+  it('at its line in the TypeScript, not in what it became', () => {
+    writeFileSync(
+      join(dir, 'lines.ts'),
+      `// one\n// two\nclass A {\n  private n: number[] = []\n}\n${adds(4)}`
+    )
+    const r = convert('lines.ts', '-o', 'lines.js')
+    expect(r.stderr).toContain("'adds':7:")
+  })
+
   it('and to stdout, where the JavaScript still comes out', () => {
     const r = convert('wrong.ts')
     expect(r.code).toBe(1)

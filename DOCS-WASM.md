@@ -165,8 +165,8 @@ to the wasm export. Callers see a normal JavaScript function.
 ## Parameter types
 
 `wasm function` parameters use wasm type names, **not** TJS example-based
-syntax. Write a wasm type name. Anything else, such as `name: 'hello'`, is
-currently accepted without a warning and treated as f64.
+syntax. Write a type name from this table; any other name, such as `I32`, is an
+error. (An example, such as `0.0`, is an `f64`.)
 
 | Annotation           | WASM type       | Notes                                 |
 | -------------------- | --------------- | ------------------------------------- |
@@ -180,6 +180,7 @@ currently accepted without a warning and treated as f64.
 | `name: Float64Array` | `i32` (pointer) | Pointer to f64 array                  |
 | `name: Int32Array`   | `i32` (pointer) | Pointer to i32 array                  |
 | `name: Uint8Array`   | `i32` (pointer) | Pointer to u8 array                   |
+| `name: Int8Array`, `Uint8ClampedArray`, `Int16Array`, `Uint16Array`, `Uint32Array` | `i32` (pointer) | The same, for each |
 
 The JS-side wrapper auto-marshals typed arrays: if you pass a regular
 `Float32Array`, the wrapper copies it into wasm memory and back; if you pass a

@@ -18,7 +18,12 @@ import { join, basename, extname } from 'path'
 import { fromTS } from '../../lang/emitters/from-ts'
 import { reportWarnings } from '../warnings'
 import { tjs } from '../../lang'
-import { tallyTestResults, testLabel } from '../test-report'
+import {
+  tallyTestResults,
+  testLabel,
+  type TestResultLike,
+} from '../test-report'
+import { findEmbeddedTests } from '../../lang/test-blocks'
 import { moduleLoaderFor } from '../../lang/module-loader'
 import { divertStdoutToStderr } from '../divert-output'
 import { print, printError } from '../print'
@@ -63,6 +68,17 @@ export async function convert(
     printError(`Error: ${input} is not a file or directory`)
     process.exit(1)
   }
+}
+
+/**
+ * The line of a test in the TypeScript, which is the file its author has open: the result has its line in
+ * the converted one. Without a line when two tests have one name.
+ */
+function lineIn(source: string, result: TestResultLike): number | undefined {
+  const same = findEmbeddedTests(source).filter(
+    (t) => t.description === result.description
+  )
+  return !result.isSignatureTest && same.length === 1 ? same[0].line : undefined
 }
 
 /**
@@ -188,7 +204,10 @@ async function convertFile(
         if (failed.length > 0) {
           outcome = 'failing'
           printError(`${inputPath}: ${passed} passed, ${failed.length} failed`)
-          for (const f of failed) printError(`  ✗ ${testLabel(f)}: ${f.error}`)
+          for (const f of failed)
+            printError(
+              `  ✗ ${testLabel({ ...f, line: lineIn(source, f) })}: ${f.error}`
+            )
         }
         // On stdout and never counted as a failure — visible, but not alarming, so the `✗`
         // lines above stay worth reading. Detail only when it is likely to be wanted.
@@ -200,7 +219,11 @@ async function convertFile(
           )
           if (verbose || failed.length > 0) {
             for (const s of inconclusive)
-              print(`  ? ${testLabel(s)}: ${s.error}`)
+              print(
+                `  ? ${testLabel({ ...s, line: lineIn(source, s) })}: ${
+                  s.error
+                }`
+              )
           }
         } else if (failed.length === 0 && verbose) {
           printError(`  ✓ ${testResults.length} tests passed`)

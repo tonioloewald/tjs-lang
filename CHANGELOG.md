@@ -44,6 +44,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   than a name can be (253 characters) isn't valid now; the parser takes it.
 - **`safety all` checks results** (board #3833). It was read and did nothing. If you have it at the top of a file,
   a function whose result doesn't fit its return example gives you an error now.
+- **A kernel parameter with a type that isn't one is refused** (board #3994). `n: I32` compiled as an `f64`, so
+  half of 5 was 2.5. The message lists the types there are.
+- **`tjs convert` names a failing test's line in the TypeScript file**, not in what it was converted to, and
+  `tjs test` on a TypeScript file it can't read says to convert it (board #3994).
 - **`safety none` may come after `TjsCompat`** (board #3824), as well as before it. It was a syntax error.
 - **`opts = { notify: false }` isn't said to need `notify`** (board #3827). The schema of a function's parameters
   (`functionMetaToJSONSchema`, `fn.__tjs.schema()`) required each member of such a default, and the function fills

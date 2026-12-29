@@ -2071,6 +2071,38 @@ function compileMathCall(
 // Module Building
 // ============================================================================
 
+const VALUE_TYPES: Record<string, WasmValueType> = {
+  i32: 'i32',
+  i64: 'i64',
+  f32: 'f32',
+  f64: 'f64',
+  number: 'f64',
+  int: 'i32',
+}
+
+/**
+ * What a declared kernel calls a type and isn't one: `n: I32` was an f64, silently, so 5 halved was 2.5
+ * (#3994). An example (`0.0`) is still an f64, and an inline block's captures are f64 whatever they say.
+ */
+function unknownType(block: WasmBlock): string | undefined {
+  if (!block.name) return undefined
+  for (const capture of block.captures) {
+    const [name, type] = capture.split(':').map((s) => s.trim())
+    if (!type || !/^[A-Za-z_$]/.test(type)) continue
+    if (Object.hasOwn(VALUE_TYPES, type) || Object.hasOwn(TYPED_ARRAYS, type))
+      continue
+    const known = [
+      // an i64 is refused in its own words: a JavaScript number can't be passed as one
+      ...Object.keys(VALUE_TYPES).filter((t) => t !== 'i64'),
+      ...Object.keys(TYPED_ARRAYS),
+    ]
+    return `\`${name}: ${type}\` isn't a type a kernel knows. It knows ${known.join(
+      ', '
+    )}`
+  }
+  return undefined
+}
+
 /** Parse type annotation from capture string like "arr: Float32Array" */
 function parseTypeAnnotation(capture: string): TypedParam {
   const parts = capture.split(':').map((s) => s.trim())
@@ -2088,19 +2120,9 @@ function parseTypeAnnotation(capture: string): TypedParam {
     return { name, type: 'i32', isArray: true, arrayType: typeStr }
   }
 
-  // Check for primitives
-  const typeMap: Record<string, WasmValueType> = {
-    i32: 'i32',
-    i64: 'i64',
-    f32: 'f32',
-    f64: 'f64',
-    number: 'f64',
-    int: 'i32',
-  }
-
   return {
     name,
-    type: Object.hasOwn(typeMap, typeStr) ? typeMap[typeStr] : 'f64',
+    type: Object.hasOwn(VALUE_TYPES, typeStr) ? VALUE_TYPES[typeStr] : 'f64',
   }
 }
 
@@ -2306,6 +2328,8 @@ const givesValue = (node?: acorn.Statement | null): boolean =>
 function parseBlock(block: WasmBlock): ParsedBlock {
   const params = block.captures.map(parseTypeAnnotation)
   const declared = block.returnType !== undefined
+  const unknown = unknownType(block)
+  if (unknown) return { params, body: [], hasReturn: declared, error: unknown }
   try {
     // Wrap in function to allow return statements
     const wrapped = `function __wasm__(${params

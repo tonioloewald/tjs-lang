@@ -34,6 +34,7 @@ import {
 import { needsAsyncRun, runTestsAsync } from '../async-tests'
 import { moduleLoaderFor } from '../../lang/module-loader'
 import { print, printError } from '../print'
+import { sourceKindForFilename } from '../../lang/dialect'
 
 export interface TestOptions {
   pattern?: string // -t, --test-name-pattern
@@ -223,6 +224,15 @@ async function runInlineTests(file: string): Promise<void> {
   const got = await inlineResults(file)
   if ('error' in got) {
     printError(`✗ ${file}: ${got.error}`)
+    // its types are not TJS's, and "Unexpected token" doesn't say so
+    if (sourceKindForFilename(file) === 'ts')
+      printError(
+        `  ${relative(
+          process.cwd(),
+          file
+        )} is TypeScript. To run its tests, convert it: ` +
+          `tjs convert ${relative(process.cwd(), file)}`
+      )
     process.exit(1)
   }
   if (got.results.length === 0) {

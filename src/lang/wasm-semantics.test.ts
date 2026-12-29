@@ -481,3 +481,18 @@ describe('== and != in a wasm body compare as the WASM does (0.14.0-rc.5 review 
     expect(code).toContain('NotEq(a[0], 3)')
   })
 })
+
+describe('a type that a kernel does not know is an error (#3994)', () => {
+  const half = (type: string) =>
+    `export wasm function half(n: ${type}): f64 { return n / 2.0 }`
+  for (const type of ['I32', 'float', 'Float32array', 'String'])
+    it(type, () => {
+      expect(() => tjs(half(type), { filename: 'k.tjs' })).toThrow(
+        new RegExp('`n: ' + type + '` isn.t a type a kernel knows.*i32.*f64')
+      )
+    })
+  for (const type of ['i32', 'f32', 'f64', 'number', 'int', '0.0', '0'])
+    it(type + ' is known', () => {
+      expect(() => tjs(half(type), { filename: 'k.tjs' })).not.toThrow()
+    })
+})

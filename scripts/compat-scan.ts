@@ -77,12 +77,16 @@ function scan() {
   const failures: Failure[] = []
   const skipped: Array<[string, number]> = []
   const perTarget: Array<[string, number, number]> = []
+  const missing: string[] = []
   let ok = 0
   let total = 0
 
   for (const name of [...TARGETS, 'fixtures']) {
     const dir = name === 'fixtures' ? FIXTURES : join(CORPUS, name)
-    if (!existsSync(dir)) continue
+    if (!existsSync(dir)) {
+      missing.push(name)
+      continue
+    }
     const files = execSync(
       `find ${dir} -name '*.ts' ! -name '*.d.ts' ! -name '*.test.ts' ! -path '*/node_modules/*' ! -path '*/tests/*' ! -path '*/dist/*'`
     )
@@ -128,7 +132,7 @@ function scan() {
     total += tTot
     perTarget.push([name, tOk, tTot])
   }
-  return { failures, skipped, perTarget, ok, total }
+  return { failures, skipped, perTarget, missing, ok, total }
 }
 
 const listMode = process.argv.includes('--list')
@@ -143,7 +147,7 @@ if (!existsSync(CORPUS)) {
   process.exit(listMode ? 0 : 1)
 }
 
-const { failures, skipped, perTarget, ok, total } = scan()
+const { failures, skipped, perTarget, missing, ok, total } = scan()
 
 console.log('')
 for (const [name, tOk, tTot] of perTarget) {
@@ -163,6 +167,15 @@ for (const [f, size] of skipped) {
   console.log(
     `  SKIP  ${Math.round(size / 1024)}KB  ${f}   (preprocess is quadratic)`
   )
+}
+
+// a project that isn't there was never scanned, which is not the same as a project with no failures
+if (missing.length) {
+  console.error(
+    `\n  NOT SCANNED, no clone in ${CORPUS}: ${missing.join(', ')}\n` +
+      `  Run \`bun run test:compat\` to clone them.\n`
+  )
+  if (!listMode) process.exit(1)
 }
 
 if (listMode) {
