@@ -9,8 +9,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+Upgrade if you run agents you don't trust.
+
+- **A run holds about what `maxHeapBytes` says.** Text, small objects and lists, objects with number-like names, a
+  list that was longer once, and what the VM keeps for the program counted at a fraction of what the engine holds
+  for them, so a program written to do it could hold several times its ceiling. In our tests the engine
+  now holds at most two and a half times the ceiling. _Affected: every version up to 0.14.15._
+
+  **Who may notice:** data counts for about twice what it did, and up to four times for many short lists. At the
+  default options the 4 MB limit on a run's arguments stops ordinary data long before this does. You may notice if
+  you raised `argsMaxBytes`, if you set a low `maxHeapBytes`, or if a program builds very large collections, over
+  half a million small items, of its own. The run is then refused with `Heap limit exceeded`: raise `maxHeapBytes`.
+- **Four things a program could keep many times its ceiling of count now**: what `storeSet` and `cache` put in the run's own store
+  (yours is yours), the text a match was found in, an error waiting for its `finally`, and, with `trace: true`, what
+  `console.log` was given and the text of errors. _Affected: every version up to 0.14.15._
+- **A run is also measured each time it has built a quarter of `maxHeapBytes`**, not only when its count reaches it. If
+  we have missed a place, it can hide about a quarter of the ceiling. It costs fuel: under 2% more in our own programs.
+- **`replace`, `replaceAll` and `match` hold less.** They listed every match before writing one. A replace of 300,000
+  matches holds 15 MB on Node where it held 148, and it asks for no more than it did.
+- **A call refused for its size costs fuel** for looking at what it was given, and `Object.assign` takes its fuel as
+  it goes. A program could catch the refusal and ask again for nothing. And one `filter` or `find` over a long list
+  stops at the run's deadline.
+
 ### Changed
 
+- **A match of text longer than 4,096 characters has no `input`**, and reading it says so. Use the text you matched.
+- **A step that fails binds nothing**, so in a `catch` the variable still has its old value. And a call to a host's
+  atom that binds its result to no name leaves it out of the trace.
+- `hash` without WebCrypto, as on a page served over plain http, gives a real SHA-256 and refuses the others. All gave
+  a 32-bit number.
+- `agentRun` refuses a reply whose `error` is a getter, and `cache` reads its entries without running one.
+- A program nested thousands of blocks deep runs. Blocks that make no scope overflowed the stack.
 - **The browser bundles carry tosijs-schema 1.17.0** (board #6052), which a new install gets too. One `validate`
   or `filter` that does an extreme amount of work ends with `ran out of its work budget`, where it could take
   hours. If you check very large data against deep unions on purpose, pass `{ budget: Infinity }`.
