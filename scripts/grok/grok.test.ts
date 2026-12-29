@@ -3,7 +3,8 @@
  * counted as they came, and a difference that could be chance is called that. (#6034)
  */
 import { describe, expect, it } from 'bun:test'
-import { readdirSync } from 'node:fs'
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
   compare,
@@ -85,6 +86,22 @@ describe('a study', () => {
       run(study, [counting], { samples: 11, maxCalls: 10 })
     ).rejects.toThrow('11 calls, and the limit is 10')
     expect(asked).toBe(0)
+  })
+
+  it('needs nothing from outside this repository', () => {
+    // one loaded functions from the checkouts beside this one, and passed on every machine that has them
+    const home = mkdtempSync(join(tmpdir(), 'nobody-'))
+    const dir = join(import.meta.dir, '../../experiments/grok')
+    const load = readdirSync(dir)
+      .filter((f) => f.endsWith('.ts'))
+      .map((f) => `await import(${JSON.stringify(join(dir, f))})`)
+    const child = Bun.spawnSync([process.execPath, '-e', load.join('\n')], {
+      env: { ...process.env, HOME: home },
+      stderr: 'pipe',
+    })
+    rmSync(home, { recursive: true })
+    expect(child.stderr.toString()).toBe('')
+    expect(child.exitCode).toBe(0)
   })
 
   it('every one in experiments/grok is ready', async () => {
