@@ -162,6 +162,58 @@ class C { ${order.join('\n')} }`,
       })
     })
 
+    it('constructors that take objects are told apart by their members', () => {
+      // (two such functions are refused, as ambiguous)
+      expect(
+        run(
+          `class Shape {
+  constructor(o: { radius: 1.0, label: '' | undefined }) { this.how = 'circle' }
+  constructor(o: { w: 1.0, h: 1.0 }) { this.how = 'rect' }
+}`,
+          "[{ radius: 1 }, { radius: 1, label: 'a' }, { w: 1, h: 2 }].map((o) => Shape(o).how)"
+        )
+      ).toEqual(['circle', 'circle', 'rect'])
+    })
+    it('a member that may be absent may be, to a function too (#4640)', () => {
+      expect(
+        run(
+          `function f(o: { a: '' | undefined }) { return 'object' }
+function f(n: 0) { return 'number' }`,
+          "[f({}), f({ a: 'x' }), f(1), f({ a: 1 }).expected]"
+        )
+      ).toEqual(['object', 'object', 'number', 'no matching overload'])
+    })
+
+    it('a tosijs box goes where its value would, to a function and to a class', () => {
+      const box = (v: unknown) => ({ [Symbol.for('xin-value')]: v })
+      const variants = [
+        `(n: 0) { HOW = 'integer' }`,
+        `(s: '') { HOW = 'string' }`,
+        `(p: Pt) { HOW = 'Pt' }`,
+      ]
+      const type = `Type Pt { example: { x: 0 } }\n`
+      const values = [3, 'a', { x: 1 }, true]
+      const right = ['integer', 'string', 'Pt', 'refused']
+      const f = run(
+        type +
+          variants
+            .map((v) => `function f${v.replace('HOW =', 'return')}`)
+            .join('\n'),
+        'f'
+      )
+      const C = run(
+        `${type}class C { ${variants
+          .map((v) => `constructor${v.replace('HOW', 'this.how')}`)
+          .join('\n')} }`,
+        'C'
+      )
+      const how = (v: any) => (isMonadicError(v) ? 'refused' : v.how ?? v)
+      for (const wrap of [(v: unknown) => v, box]) {
+        expect(values.map((v) => how(f(wrap(v))))).toEqual(right)
+        expect(values.map((v) => how(C(wrap(v))))).toEqual(right)
+      }
+    })
+
     it('`T | null` takes null, wherever T comes from', () => {
       // An imported type lost its `| null`, and refused the null the signature admits.
       const even = `Type Even { example: 2

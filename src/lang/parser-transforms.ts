@@ -5491,7 +5491,10 @@ export const polyCtorDisplayName = (className: string, index: number) =>
  *   static { Point$dispatch.c2 = this.#__tjs_ctor$2 } static #__tjs_ctor$2(coords = { x: 0.0, y: 0.0 }) { return Reflect.construct(function () { this.x = coords.x; this.y = coords.y }, arguments, Point) }
  * } function Point$dispatch(t, a) { … }
  */
-export function transformPolymorphicConstructors(source: string): {
+export function transformPolymorphicConstructors(
+  source: string,
+  declaredTypes?: ReadonlySet<string>
+): {
   source: string
   polyCtorClasses: Set<string>
 } {
@@ -5688,7 +5691,12 @@ export function transformPolymorphicConstructors(source: string): {
       for (let k = 0; k < params.length; k++) {
         const p = params[k]
         if (p.defaultValue) {
-          const check = typeCheckForDefault(`a[${k}]`, p.defaultValue)
+          // as a function's variants are chosen: by the value a tosijs proxy wraps (#4693)
+          const check = typeCheckForDefault(
+            `${rt('__tv')}(a[${k}])`,
+            p.defaultValue,
+            declaredTypes
+          )
           if (check !== 'true') checks.push(orDefaulted(`a[${k}]`, p, check))
         }
       }

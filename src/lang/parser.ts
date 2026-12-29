@@ -656,7 +656,7 @@ export function preprocess(
 
   // Transform polymorphic constructors: multiple constructor() -> factory functions
   // Must happen before wrapClassDeclarations (which needs to know about poly ctors)
-  const polyCtorResult = transformPolymorphicConstructors(source)
+  const polyCtorResult = transformPolymorphicConstructors(source, declaredTypes)
   source = polyCtorResult.source
 
   // Mark $dispatch functions as unsafe (internal Proxy trap params, not user-facing)

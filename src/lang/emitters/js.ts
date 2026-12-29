@@ -2122,6 +2122,8 @@ export function transpileToJS(
   const relocations: DestructuredRelocation[] = []
   let relocationSeq = 0
 
+  const maskedSource = maskLiterals(preprocessed.source)
+
   // Process each function
   for (const func of functions) {
     // An anonymous `export default function (…)` has no `id`, and every name-based site
@@ -2138,12 +2140,13 @@ export function transpileToJS(
       insertions.push({
         // On the MASKED view: `export default function /* ( */ (a)` would otherwise put the
         // name inside the comment, and the module would fail to load.
-        position: maskLiterals(preprocessed.source).indexOf('(', func.start),
+        position: maskedSource.indexOf('(', func.start),
         text: ` ${ANONYMOUS_DEFAULT}`,
       })
       ;(func as any).id = { type: 'Identifier', name: ANONYMOUS_DEFAULT }
     }
     const funcName = func.id?.name || 'anonymous'
+    const boundName = ((func as any).__binding as string) ?? funcName
 
     // Extract return type for this specific function from original source. A polymorphic
     // DISPATCHER has none of its own: looked up by name it took the FIRST variant's, so
@@ -2449,7 +2452,7 @@ export function transpileToJS(
       }
       typeMetadata = `${funcName}.__tjs = ${JSON.stringify(metadata, null, 2)}`
     } else {
-      typeMetadata = generateTypeMetadata(funcName, types, safetyOptions, {
+      typeMetadata = generateTypeMetadata(boundName, types, safetyOptions, {
         debug,
         source: funcLoc,
         returnDefaults,
@@ -2463,7 +2466,7 @@ export function transpileToJS(
     const returnWrapper =
       !isUnsafe && returnSafety === 'safe'
         ? generateReturnValidationWrapper(
-            funcName,
+            boundName,
             types,
             `${funcLoc.file}:${funcLoc.line}`,
             Boolean((func as any).async),
@@ -2520,12 +2523,17 @@ export function transpileToJS(
     const wrapperHoists = !!returnWrapper && func.type === 'FunctionDeclaration'
     if (anonymousDefault)
       typeMetadata += `\nObject.defineProperty(${funcName}, 'name', { value: 'default' })`
+    const metaAt = (func as any).__metaEnd ?? func.end
+    // What follows may be a line that would CONTINUE this one: `;(a || b)()` after an arrow has its
+    // `;` taken as the arrow's own, and the `(` then called the metadata (#4711).
+    CONTINUES.lastIndex = metaAt
+    const end = CONTINUES.test(maskedSource) ? ';' : ''
     insertions.push({
-      position: (func as any).__metaEnd ?? func.end,
+      position: metaAt,
       text:
         returnWrapper && !wrapperHoists
-          ? `\n${returnWrapper}\n${typeMetadata}`
-          : `\n${typeMetadata}`,
+          ? `\n${returnWrapper}\n${typeMetadata}${end}`
+          : `\n${typeMetadata}${end}`,
     })
     if (wrapperHoists) {
       insertions.push({ position: 0, text: `${returnWrapper}\n` })
@@ -3990,8 +3998,9 @@ export function transpileToJS(
       rtExports.push('MonadicError', 'typeError', 'isMonadicError')
     if (needsStack) rtExports.push('pushStack', 'popStack', 'getStack')
     // `__proj` is reached from OUTSIDE the IIFE by the two `__tjs` rebindings below.
-    if (needsProjection) rtExports.push('__ubxv', '__ub', '__proj', '__ac')
-    if (needsTv) rtExports.push('__xv', '__tv')
+    if (needsProjection)
+      rtExports.push('__ubxv', '__ubxp', '__ub', '__proj', '__ac')
+    if (needsTv) rtExports.push('__xv', '__xp', '__tv')
     if (needsProjection || needsDict) rtExports.push('__own')
     if (needsDict) rtExports.push('__badKey', '__likeDict')
     if (needsWhy) rtExports.push('__why')
@@ -4418,6 +4427,9 @@ export function emittedModuleError(code: string): string | null {
   }
 }
 
+/** Text that would be read as more of the statement before it. Sticky, over a view with comments blank. */
+const CONTINUES = /\s*[([`+\-/]/y
+
 /**
  * Find ALL function declarations in the AST
  * Includes functions inside export declarations
@@ -4451,6 +4463,9 @@ function findAllFunctions(program: Program): FunctionDeclaration[] {
       ) {
         continue
       }
+      // The name the MODULE sees. `const f = function g(…)` has two, and `g` is in scope only inside
+      // the function: metadata set on it was a ReferenceError when the module loaded (#5557).
+      init.__binding = d.id.name
       // An arrow has `id: null`; the binding name is the only name it has.
       if (!init.id) init.id = d.id
       init.__metaEnd = stmtEnd

@@ -50,6 +50,14 @@
 export const TOSI_VALUE = Symbol.for('xin-value')
 
 /**
+ * The key it answers with its path, always a string. Asked only when the value is `undefined`,
+ * which a proxy for a path that is not there answers, and so does anything that is no proxy: taken
+ * for "not a proxy", a missing path was an object, so `if (record.seller.for)` ran with no seller
+ * (#5333). The value first, because one read is enough for a proxy that has one (tosijs #5483).
+ */
+export const TOSI_PATH = Symbol.for('xin-path')
+
+/**
  * Only the tosijs part: the value a tosijs proxy wraps, else the value itself, never throwing.
  *
  * What a type CHECK reads (the inline twin is `__tv` in emitters/js.ts): a parameter or
@@ -60,7 +68,8 @@ export function unwrapTosi(v: unknown): unknown {
   if (v === null || (typeof v !== 'object' && typeof v !== 'function')) return v
   try {
     const wrapped = (v as any)[TOSI_VALUE]
-    if (wrapped !== undefined) return wrapped
+    if (wrapped !== undefined || typeof (v as any)[TOSI_PATH] === 'string')
+      return wrapped
   } catch {
     // A proxy whose key read throws is checked as itself.
   }
@@ -101,7 +110,8 @@ export function unwrapBoxed(v: unknown): unknown {
   try {
     if (v !== null && (typeof v === 'object' || typeof v === 'function')) {
       const wrapped = (v as any)[TOSI_VALUE]
-      if (wrapped !== undefined) return wrapped
+      if (wrapped !== undefined || typeof (v as any)[TOSI_PATH] === 'string')
+        return wrapped
     }
     if (v instanceof String) return String.prototype.valueOf.call(v)
     if (v instanceof Number) return Number.prototype.valueOf.call(v)
@@ -120,13 +130,15 @@ export function unwrapBoxed(v: unknown): unknown {
  * the function and every text form over one hostile corpus and demands identical answers.
  */
 export const UNWRAP_TOSI_SOURCE =
-  `const __xv=Symbol.for('xin-value');` +
+  `const __xv=Symbol.for('xin-value'),__xp=Symbol.for('xin-path');` +
   `function __tv(v){if(v===null||(typeof v!=='object'&&typeof v!=='function'))return v;` +
-  `try{const w=v[__xv];if(w!==undefined)return w}catch(e){}return v}`
+  `try{const w=v[__xv];if(w!==undefined||typeof v[__xp]==='string')return w}catch(e){}return v}`
 
 /** `UNWRAP_TOSI_SOURCE` under other names, for a scope that may already hold `__tv`. */
 export function tosiUnwrapSource(fn: string, sym: string): string {
-  return UNWRAP_TOSI_SOURCE.replace(/__xv/g, sym).replace(/__tv\b/g, fn)
+  return UNWRAP_TOSI_SOURCE.replace(/__xv/g, sym)
+    .replace(/__xp/g, `${sym}p`)
+    .replace(/__tv\b/g, fn)
 }
 
 /**
@@ -141,9 +153,9 @@ export function tosiUnwrapSource(fn: string, sym: string): string {
 export const UNWRAP_BOXED_SOURCE =
   // The symbol is looked up ONCE: `Symbol.for` is a registry lookup, and `__ub` runs at every
   // truthiness site in a .tjs file. Its own name, so it can share a scope with `__tv`'s.
-  `const __ubxv=Symbol.for('xin-value');` +
+  `const __ubxv=Symbol.for('xin-value'),__ubxp=Symbol.for('xin-path');` +
   `function __ub(v){try{` +
-  `if(v!==null&&(typeof v==='object'||typeof v==='function')){const w=v[__ubxv];if(w!==undefined)return w}` +
+  `if(v!==null&&(typeof v==='object'||typeof v==='function')){const w=v[__ubxv];if(w!==undefined||typeof v[__ubxp]==='string')return w}` +
   `if(v instanceof String)return String.prototype.valueOf.call(v);` +
   `if(v instanceof Number)return Number.prototype.valueOf.call(v);` +
   `if(v instanceof Boolean)return Boolean.prototype.valueOf.call(v)` +

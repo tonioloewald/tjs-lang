@@ -78,6 +78,14 @@ const HOSTILE: Array<[string, unknown]> = [
   ['tosijs proxy around a number', { [Symbol.for('xin-value')]: 12 }],
   ['tosijs proxy around an empty string', { [Symbol.for('xin-value')]: '' }],
   [
+    'tosijs proxy for a path that is not there',
+    {
+      [Symbol.for('xin-value')]: undefined,
+      [Symbol.for('xin-path')]: 'record.seller',
+    },
+  ],
+  ['an object whose xin-path is no string', { [Symbol.for('xin-path')]: 1 }],
+  [
     'Proxy that throws when the tosijs key is read',
     new Proxy(
       {},
@@ -187,6 +195,33 @@ describe('tosijs proxies are seen through by ==, truthiness and given', () => {
     expect(truthy(box('+'))).toBe('yes')
   })
 
+  it('a path that is not there is undefined, as its value is (#5333)', () => {
+    // The box answers `undefined`, and so does anything that is no box: taken for one, it was an
+    // object, so `if (record.seller.for)` ran where there was no seller.
+    const missing = {
+      ...box(undefined),
+      [Symbol.for('xin-path')]: 'record.seller.for',
+    }
+    const f = load(
+      `function f(v) { return [v ? 'yes' : 'no', !v, v == undefined, v == null, v != null, (v || 'or') === 'or'] }`,
+      'f'
+    )
+    const absent = ['no', true, true, true, false, true]
+    expect(f(missing)).toEqual(absent)
+    expect(f(undefined)).toEqual(absent)
+    expect(f({ ...box(null), [Symbol.for('xin-path')]: 'a.b' })).toEqual(absent)
+    // a parameter's check reads the same: not a string, and nothing where nothing is allowed
+    const g = load(
+      `function g(name: '') { return 'ran' }
+function h(name: '' | undefined) { return 'ran' }`,
+      '[g, h]'
+    )
+    expect(g[0](missing).message).toContain('got undefined')
+    expect(g[1](missing)).toBe('ran')
+    // and an object that is no box is itself
+    expect(f({})[0]).toBe('yes')
+  })
+
   it('given dispatches on the wrapped value', () => {
     const which = load(
       "function f(op) { given op { '+' { return 'plus' } '-' { return 'minus' } } else { return 'none' } }",
@@ -232,7 +267,11 @@ describe('the tosijs unwrap agrees in every form', () => {
     ['undefined', () => undefined],
     ['a plain object', () => ({ a: 1 })],
     ['a tosijs-like proxy', () => proxyOf(7)],
-    ['a proxy wrapping undefined', () => proxyOf(undefined)],
+    ['a proxy that answers undefined to everything', () => proxyOf(undefined)],
+    [
+      'a tosijs proxy for a path that is not there',
+      () => ({ [XV]: undefined, [Symbol.for('xin-path')]: 'a.b' }),
+    ],
     [
       'a proxy whose key read throws',
       () =>

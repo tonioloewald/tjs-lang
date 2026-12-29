@@ -31,9 +31,22 @@ Calls in `.tjs` that ran and gave a wrong answer (board #3992):
 - **`T | null` takes `null` when `T` is imported.**
 - **A subclass that calls itself in a static field builds itself**, and not its parent.
 - **`LegalDateType` refuses 30 February.**
+- **`const f = function g(a: 0) { … }` loads** (boards #5557, #4638). It threw "g is not defined", and `tjs
+  check` passed it. So does a function followed by a line that begins with `(` or `[` (board #4711).
+- **A class with several constructors takes a tosijs value** where its plain value would go (board #4693).
+- **A tosijs path that isn't there is false, and `== undefined`** (board #5333). `if (record.seller.for)` ran
+  when there was no seller. It matters more with tosijs 1.11.1, which answers a box for a missing path at
+  every depth.
 - **`tjs emit --unsafe` writes a file that parses.** A function with a typed parameter left part of its
   metadata behind. The help said the flag turns the checks off; it leaves the metadata out, and the
   checks stay.
+
+In the converter and the VM:
+
+- **`fromTS` works with TypeScript 6** (board #4024). Every function body and field came back with a
+  `"use strict"` in it, and the file didn't parse.
+- **Editing a trace doesn't edit the program** (board #4958, from tosijs-vm). With `trace: true`, an event's
+  `input` was the program's own step, so a host that redacted one changed what a cached program did next.
 
 ## [0.14.13] — 2026-12-29
 

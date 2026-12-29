@@ -40,11 +40,12 @@ const rt = createRuntime() as any
 const T = (v: unknown): boolean => rt.toBool(v)
 const XV = Symbol.for('xin-value')
 
-/** A tosijs boxed scalar: a Proxy over a primitive wrapper that answers `xin-value`. */
+/** A tosijs box: a Proxy over a primitive wrapper that answers `xin-value`, and its path. */
 function tosi(v: unknown): any {
   return new Proxy(Object(v), {
     get(target, key) {
       if (key === XV) return v
+      if (key === Symbol.for('xin-path')) return 'app.value'
       const x = Reflect.get(target, key)
       return typeof x === 'function' ? x.bind(target) : x
     },
@@ -69,6 +70,8 @@ const POOL: Array<[string, unknown]> = [
   ['tosi(1)', tosi(1)],
   ["tosi('')", tosi('')],
   ['tosi(false)', tosi(false)],
+  ['tosi(null)', tosi(null)],
+  ['tosi(undefined)', tosi(undefined)],
   ['asCompared→false', { asCompared: () => false }],
   ['asCompared→1', { asCompared: () => 1 }],
   ['{}', {}],

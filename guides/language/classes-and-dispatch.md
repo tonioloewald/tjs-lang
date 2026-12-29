@@ -871,11 +871,9 @@ design the signatures:
 - **No ambiguity check, and no specificity ordering.** Two constructors with the same
   parameter types are accepted, and the first always wins. With `constructor(n: 0.0)`
   before `constructor(n: 0)`, an integer goes to the first. Put the narrower one first.
-- **Plain object examples are told apart only by being objects.** Two constructors that each
-  take one object example, such as `{ radius: 1.0 }` and `{ w: 1.0, h: 1.0 }`, never reach the
-  second: the first accepts every object. Use named `Type`s, as above, or distinguish them by
-  argument count or primitive type, or take one object and branch inside, as `Temperature`
-  does on `unit`.
+- **Object examples are told apart by their members.** Of two constructors that take
+  `{ radius: 1.0 }` and `{ w: 1.0, h: 1.0 }`, an object with a `radius` goes to the first and one
+  with a `w` and an `h` to the second. An object that fits both goes to the one written first.
 - **Only the first constructor is a real construction**, as described under "How it works":
   factories skip field initialisers, private fields and `super()`.
 
