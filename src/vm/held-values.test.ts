@@ -79,6 +79,30 @@ function f() {
       64 * MB
     ))
 
+  it('an error that waits for its finally', async () => {
+    const ast = compiled(`function hold(n) {
+  if (n <= 0) { return null }
+  try {
+    Error('waiting'.repeat(20000) + n)
+  } finally {
+    const rest = hold(n - 1)
+  }
+  return null
+}
+function f() {
+  let said = ''
+  try { const r = hold(20) } catch (e) { said = e.slice(0, 7) }
+  return { said }
+}`)
+    const said = async (maxHeapBytes: number) => {
+      const r = await new AgentVM().run(ast, {}, { fuel: 1e6, maxHeapBytes })
+      return r.result
+    }
+    // (a program may catch being refused, too)
+    expect(await said(MB)).toEqual({ said: 'Heap li' })
+    expect(await said(64 * MB)).toEqual({ said: 'waiting' })
+  })
+
   it('a list an outer loop reads, after an inner loop over it has ended', () =>
     refusedUnlessThereIsRoom(
       compiled(`function hold(n) {

@@ -68,6 +68,9 @@ const vm = new AgentVM(
 const { ast, args, fuel, limit, trace } = JSON.parse(
   readFileSync(programs, 'utf8')
 )[name]
+// (a list with gaps, which JSON can't say and a program in 0.14 can't make)
+if (args.h)
+  for (const i of args.h.keys()) if (args.h[i] === null) delete args.h[i]
 const run = (n: number) =>
   vm.run(
     ast,
