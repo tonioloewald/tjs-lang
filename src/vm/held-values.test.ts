@@ -325,6 +325,10 @@ describe('built before anything holds it', () => {
         { fuel: 1e6, maxHeapBytes: MB }
       )
     expect((await omit('abc')).result).toEqual({ '1': 'b', '2': 'c' })
+    // paid for before they are made: 168 bytes a character, at the price of memory
+    expect((await omit('x'.repeat(4000))).fuelUsed).toBeGreaterThan(
+      4000 * 168 * 0.00005
+    )
     // 20,000 characters are 40 KB, and 3 MB of keys while they are made
     const r = await omit('x'.repeat(20_000))
     expect(String(r.error?.message)).toMatch(HEAP)

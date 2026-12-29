@@ -72,6 +72,34 @@ describe('wall-clock limits hold for a compute-only run', () => {
     expect(ticks).toBeGreaterThan(10)
   })
 
+  // Each is ONE step that tests a list, and no step boundary passes while it does.
+  for (const [method, test] of [
+    ['filter', 'x > n'],
+    ['find', 'x > n'],
+  ])
+    it(`nor does one ${method} over a long list, and the deadline stops it`, async () => {
+      const { ast } = transpile(`function f({ xs, n }) {
+  const hit = xs.${method}(x => ${test})
+  return { n }
+}`) as any
+      ast.inputSchema = undefined
+      const xs = Array.from({ length: 400_000 }, (_, i) => i)
+      const args = { xs, n: 1e9 }
+      const opts = { fuel: 1e12, argsMaxBytes: 1e9, maxHeapBytes: 1e9 }
+      let ticks = 0
+      const interval = setInterval(() => ticks++, 1)
+      let r: any
+      try {
+        r = await vm.run(ast, args, { ...opts, timeoutMs: 60_000 })
+      } finally {
+        clearInterval(interval)
+      }
+      expect(r.error).toBeUndefined()
+      expect(ticks).toBeGreaterThan(2)
+      r = await vm.run(ast, args, { ...opts, timeoutMs: 1 })
+      expect(String(r.error?.message)).toMatch(/timeout|aborted/i)
+    }, 60_000)
+
   it('a run that finishes in time is unaffected', async () => {
     const r = await vm.run(LOOP, { n: 1000 }, { fuel: 1e6, timeoutMs: 5000 })
     expect(r.error).toBeUndefined()

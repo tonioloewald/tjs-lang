@@ -76,8 +76,12 @@ const OURS: Record<string, string> = {
   'every match': "all.push(('abcd' + i).match(/[a-d]/g))",
   'pieces, by a pattern': "all.push(('a,b,c' + i).split(/,/))",
   'text a pattern replaced': "all.push(('a,b' + i).replace(/,/g, '-'))",
-  'a memo': "const z = memoize({ key: 'k' + i, steps: [] })",
-  'a cached entry': "const z = cache({ key: 'k' + i, steps: [] })",
+  "a memo's key":
+    "const z = memoize({ key: ('k' + i).repeat(1000), steps: [] })",
+  "a cached entry's key":
+    "const z = cache({ key: ('k' + i).repeat(1000), steps: [] })",
+  'traced: a long error that another replaces':
+    "try { try { const z = [Error(('text' + i).repeat(1000))] } finally { Error('b') } } catch (e) { i = i + 0 }",
   'a mapped list': 'const o = nums.map(n => { return [n + i] })\n all.push(o)',
   'a filtered list': 'const o = nums.filter(n => n > 5)\n all.push(o)',
   'a reduced list':
@@ -97,7 +101,8 @@ const CHANGES: Record<string, string> = {
   copyWithin: 'o.copyWithin(0, 5)',
 }
 const LISTS: Record<string, string> = {
-  numbers: 'nums.slice(0, 30)',
+  // (longer than what a turn is charged besides, so that nothing hides a missing charge)
+  numbers: 'long.slice(0)',
   gaps: 'holes.slice(0)',
   nulls: 'nulls.slice(0)',
   'nulls, then fractions': 'mixed.slice(0)',
@@ -116,7 +121,7 @@ async function growth(body: string, traced: boolean) {
   )
   const vm = new AgentVM({ look }, { coreAtoms: 'all' })
   const { ast } = transpile(
-    `function f({ nums, many, nulls, mixed, holes }) {
+    `function f({ nums, long, many, nulls, mixed, holes }) {
   let all = []
   let chain = null
   let kept = {}
@@ -133,16 +138,17 @@ async function growth(body: string, traced: boolean) {
   ) as any
   ast.inputSchema = undefined
   const nums = Array.from({ length: 60 }, (_, i) => i)
+  const long = Array.from({ length: 600 }, (_, i) => i)
   const nulls = nums.map(() => null)
   const mixed = [...nulls, ...nums.map((i) => i + 0.5)]
   const many = Object.fromEntries(nums.map((i) => ['m' + i, i]))
   // (a program in 0.14 has no way to make a list with gaps, and may be given one)
   const holes: unknown[] = []
   holes[0] = 1
-  holes[30] = 1
+  holes[600] = 1
   const r = await vm.run(
     ast,
-    { nums, many, nulls, mixed, holes },
+    { nums, long, many, nulls, mixed, holes },
     { fuel: 1e7, trace: traced }
   )
   expect(r.error?.message).toBeUndefined()
@@ -173,7 +179,7 @@ describe('the estimate grows by what a run keeps', () => {
 describe('and by what this VM keeps that needs no value of ours', () => {
   for (const [place, body] of Object.entries(OURS))
     it(place, async () => {
-      const { estimate, live } = await growth(body, false)
+      const { estimate, live } = await growth(body, place.startsWith('traced'))
       expect(live).toBeGreaterThan(0)
       expect({ live, enough: estimate >= live }).toEqual({ live, enough: true })
     })
