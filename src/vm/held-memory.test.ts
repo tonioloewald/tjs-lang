@@ -1,0 +1,227 @@
+/**
+ * CALLS INSIDE CALLS HOLD WHAT THE CEILING ALLOWS, whatever the VM keeps for each, asked of the engine.
+ *
+ * `held-refs.test.ts` asks whether a value is alive that no root reaches. Some things can't be asked about so:
+ * a text, a value the ceiling refused before any name had it, what a program takes out of itself. So here each
+ * call keeps, or would, a good part of a 4 MB ceiling, sixty or a hundred calls deep, and the innermost asks
+ * what is held. It must be under two and a half ceilings; before what is kept was counted, or let go of, each row
+ * held from four to twenty-eight on one engine at least.
+ *
+ * Each runs in a process of its own, on Bun and in a real `node` against `dist/`. Not timed.
+ */
+import { describe, expect, it } from 'bun:test'
+import { join } from 'path'
+import { transpile } from '../lang/core'
+import { AgentVM, defineAtom } from './ast'
+
+const DIST = join(import.meta.dir, '../../dist/tjs-vm-ast.js')
+const TEXT = { type: 'object', properties: { t: { type: 'string' } } } as any
+const COUNT = { type: 'object', properties: { i: { type: 'number' } } } as any
+const LIMIT = 4 << 20
+
+const listing = new AgentVM(
+  {
+    fail: defineAtom('fail', TEXT, undefined, async () => 1),
+    measure: defineAtom('measure', COUNT, undefined, async () => 1),
+  },
+  { coreAtoms: 'all' }
+)
+const compiled = (source: string) => {
+  const { ast } = transpile(source, { atoms: listing.atoms as any }) as any
+  delete ast.inputSchema
+  delete ast.outputSchema
+  return ast
+}
+/** `body` in a function that calls itself. `o.t` is a text of a tenth of the ceiling. */
+const inCalls = (body: string) =>
+  compiled(`function hold(n, len, o) {
+  if (n > 0) { ${body} } else { measure({ i: n }) }
+  return 0
+}
+function f({ n, len }) {
+  let said = ''
+  const o = { t: 'é'.repeat(len) }
+  try { const r = hold(n, len, o) } catch (e) { said = e.slice(0, 40) }
+  return { said }
+}`)
+const DEEPER = 'const q = hold(n - 1, len, o)'
+const NEW = "('é' + n).repeat(len)"
+/** (Half of that. A list, because 0.14.15 made such a text of one piece many times over, until it was read.) */
+const LIST = 'Array.from({ length: len / 4 }).fill(n)'
+
+/** How an atom of the host's may fail with the text it was given, as source. */
+const FAILS: Record<string, string> = {
+  'quotes it': "throw new Error('no such thing: ' + t)",
+  'wraps an error that quotes it':
+    "throw new Error('failed', { cause: new Error('no such thing: ' + t) })",
+  'has it in a field':
+    "throw Object.assign(new Error('failed'), { config: { data: 'no: ' + t } })",
+  'only closes over it':
+    "const look = () => { if (t.length > 0) throw new Error('no such thing') }\n look()",
+}
+const REFUSED = `let x = 0
+    try { x = [o.t, o.t, o.t, o.t, o.t, o.t, o.t, o.t, ${LIST}, ${LIST}, ${NEW}] } catch (e) { e = 0 }
+    ${DEEPER}`
+/** A program that takes the step it is in out of itself, and puts a copy there with a text of its own. */
+const DETACHED = compiled(`function hold(n, len, box) {
+  if (n > 0) {
+    const steps = box[0].helpers.hold.steps
+    let last = steps.pop()
+    let own = steps.pop()
+    steps.push(Object.assign({}, own, { pad: ${LIST} }))
+    steps.push(last)
+    own = 0
+    const q = hold(n - 1, len, box)
+  } else { measure({ i: n }) }
+  return 0
+}
+function f({ t, n, len, box }) {
+  if (t) {
+    const b = [t]
+    const r = agentRun({ agentId: b[0], input: { t: 0, n, len, box: b } })
+  } else { const r = hold(n, len, box) }
+  return { said: '' }
+}`)
+
+interface Row {
+  ast: any
+  atom?: string
+  args?: object
+  trace?: boolean
+  deep?: number
+}
+const ROWS: Record<string, Row> = {
+  "the program's own error, that waits": {
+    ast: inCalls(`try { Error(${NEW}) } finally { ${DEEPER} }`),
+  },
+  ...Object.fromEntries(
+    Object.entries(FAILS).map(([how, atom]) => [
+      `the error of an atom that ${how}, that waits`,
+      {
+        ast: inCalls(`try { fail({ t: ${NEW} }) } finally { ${DEEPER} }`),
+        atom,
+      },
+    ])
+  ),
+  'the texts of errors that were caught, and let go of': {
+    ast: inCalls(
+      Array.from({ length: 8 }).reduce<string>(
+        (body) =>
+          `try { Error(('é' + n).repeat(4000)) } catch (e) { e = 0\n ${body} }`,
+        DEEPER
+      )
+    ),
+  },
+  'a value the ceiling refused': { ast: inCalls(REFUSED) },
+  'traced: a value the ceiling refused': {
+    ast: inCalls(REFUSED),
+    trace: true,
+  },
+  "a reduce's first value": {
+    ast: inCalls(`let v = ${LIST}
+    const r = [1, 2].reduce((a, x) => {
+      if (x === 2) { a = 0
+        v = 0
+        ${DEEPER} }
+      return 0 }, v)`),
+  },
+  "traced: a map's item": {
+    ast: inCalls(`const xs = [${LIST}]
+    const r = xs.map((v) => { v = 0
+      xs.pop()
+      ${DEEPER}
+      return 0 })`),
+    trace: true,
+  },
+  'steps a program took out of itself': {
+    ast: DETACHED,
+    args: { t: DETACHED, box: 0 },
+  },
+}
+
+const probe = ({ ast, atom = '', args = {}, trace, deep = 100 }: Row) => `
+  const { AgentVM, defineAtom } = await import(${JSON.stringify(DIST)})
+  const engine = process.versions.bun ? await import('bun:jsc') : undefined
+  const used = () => {
+    for (let i = 0; i < 3; i++) if (engine) Bun.gc(true); else gc()
+    if (!engine) return process.memoryUsage().heapUsed
+    const { heapSize, extraMemorySize } = engine.heapStats()
+    return heapSize + extraMemorySize
+  }
+  let held = 0
+  const vm = new AgentVM({
+    fail: defineAtom('fail', ${JSON.stringify(
+      TEXT
+    )}, undefined, async ({ t }) => { ${atom} }, { cost: 0 }),
+    measure: defineAtom('measure', ${JSON.stringify(
+      COUNT
+    )}, undefined, async () => { held = used() }, { cost: 0 }),
+  }, { coreAtoms: 'all' })
+  const ast = ${JSON.stringify(ast)}
+  const args = ${JSON.stringify(args)}
+  const run = (n, len) => vm.run(ast, { ...args, n, len }, {
+    fuel: 1e9, maxHeapBytes: ${LIMIT}, timeoutMs: 60_000, trace: ${!!trace},
+  })
+  await run(2, 10)
+  const before = used()
+  held = 0
+  const r = await run(${deep}, 200_000)
+  console.log(JSON.stringify({
+    held: held ? (held - before) / ${LIMIT} : 0, inside: held > 0,
+    ended: r.error?.message ?? r.result?.said,
+  }))`
+
+describe('calls inside calls hold what the ceiling allows', () => {
+  for (const [engine, command] of [
+    ['Bun', [process.execPath]],
+    [
+      'node',
+      [
+        'node',
+        '--expose-gc',
+        '--max-old-space-size=500',
+        '--input-type=module',
+      ],
+    ],
+  ] as const)
+    for (const [name, row] of Object.entries(ROWS))
+      it(`${name} (${engine})`, async () => {
+        if (!(await Bun.file(DIST).exists())) {
+          expect(process.env.CI).toBeUndefined()
+          return
+        }
+        const proc = Bun.spawn([...command, '-e', probe(row)], {
+          stdout: 'pipe',
+          stderr: 'inherit',
+          timeout: 60_000,
+        })
+        const r = JSON.parse(await new Response(proc.stdout).text())
+        if (process.env.HELD_STATS)
+          console.log(engine, name, r.held.toFixed(2), r.inside, r.ended)
+        // it got to the innermost call, or the ceiling ended it before
+        expect(
+          r.inside || /^Heap limit exceeded/.test(r.ended) ? 'ran' : r.ended
+        ).toBe('ran')
+        expect({ ...r, few: r.held < 2.5 }).toMatchObject({ few: true })
+      }, 90_000)
+})
+
+it('and with room, a program gets the error that waited', async () => {
+  const fail = defineAtom(
+    'fail',
+    TEXT,
+    undefined,
+    async ({ t }: any) => {
+      throw new Error('failed', { cause: new Error('no such thing: ' + t) })
+    },
+    { cost: 0 }
+  )
+  const measure = defineAtom('measure', COUNT, undefined, async () => 1)
+  const r = await new AgentVM({ fail, measure }, { coreAtoms: 'all' }).run(
+    inCalls(`try { fail({ t: ${NEW} }) } finally { ${DEEPER} }`),
+    { n: 3, len: 100 },
+    { fuel: 1e6 }
+  )
+  expect(r.error).toBeUndefined()
+  expect(r.result).toEqual({ said: 'failed' })
+})

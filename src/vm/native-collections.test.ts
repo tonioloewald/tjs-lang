@@ -121,6 +121,8 @@ const ALLOWED: Record<string, { n: number; why: string }> = {
   'src/vm/runtime.ts › EQUALITY_OPS › Set': { n: 1, why: HOST },
   'src/vm/runtime.ts › ancestors › Set': { n: 1, why: OBJECTS },
   'src/vm/runtime.ts › astData › Set': { n: 1, why: OBJECTS },
+  'src/vm/runtime.ts › subAgentProgram › Set': { n: 1, why: OBJECTS },
+  'src/vm/runtime.ts › subAgentProgram › Map': { n: 1, why: OBJECTS },
   'src/vm/runtime.ts › STEP_CONTROL_KEYS › Set': { n: 1, why: HOST },
   'src/vm/runtime.ts › SCHEMA_MAP_KEYWORDS › Set': { n: 1, why: HOST },
   'src/vm/runtime.ts › SCHEMA_DATA_KEYWORDS › Set': { n: 1, why: HOST },

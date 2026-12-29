@@ -19,7 +19,7 @@ const ALLOWED: Record<string, string> = {
   'atoms/browser.ts › <module> › caps.setItem': SYNC_DOM,
   'runtime.ts › transpileCode › ctx.capabilities.code.transpile':
     'synchronous: the host transpiles before the call returns, so it is never abandoned',
-  'runtime.ts › runCode › ctx.capabilities.code.transpile':
+  'runtime.ts › codeToRun › ctx.capabilities.code!.transpile':
     'synchronous: the host transpiles before the call returns, so it is never abandoned',
 }
 

@@ -84,10 +84,6 @@ const ALLOWED: Record<string, { n: number; why: string }> = {
     n: 1,
     why: 'the builder: an atom call the host writes, not one that runs',
   },
-  'src/vm/runtime.ts › runBlock › Object.entries': {
-    n: 2,
-    why: 'the names a block starts with: a `catch` has one',
-  },
   'src/vm/runtime.ts › scopedCtx › { ...ctx }': { n: 1, why: CONTEXT },
   'src/vm/runtime.ts › QUOTA_GROUPS › Object.assign': { n: 1, why: OURS },
   'src/vm/runtime.ts › CALL_OVER › Object.assign': { n: 1, why: OURS },

@@ -52,11 +52,12 @@ async function refusedUnlessThereIsRoom(
   ast: any,
   room: number,
   opts: Record<string, unknown> = {},
-  atoms: Record<string, any> = {}
+  atoms: Record<string, any> = {},
+  args: object = {}
 ) {
   const vm = new AgentVM(atoms, { coreAtoms: 'all' })
   const at = (maxHeapBytes: number) =>
-    vm.run(ast, {}, { fuel: 1e6, maxHeapBytes, ...opts })
+    vm.run(ast, args, { fuel: 1e6, maxHeapBytes, ...opts })
   expect(String((await at(MB)).error?.message)).toMatch(HEAP)
   expect((await at(room)).error).toBeUndefined()
 }
@@ -492,5 +493,101 @@ function f() {
     expect(
       await rooted([{ op: 'during', text: lit('input!') }, { op: 'look' }])
     ).not.toContain('input!')
+  })
+
+  const LOOK = { op: 'look' }
+  /** A program with a text in it that no step reads. */
+  const padded = (...steps: any[]) =>
+    seq(...steps, { op: 'seq', steps: [], pad: 'padding' })
+  const RUN = {
+    op: 'agentRun',
+    agentId: lit('proc_1'),
+    input: { $expr: 'object', properties: [] },
+  }
+  const CODE = { op: 'runCode', code: lit('x') }
+  const procedures = (get: () => any) => ({
+    get,
+    put: () => '',
+    delete: () => {},
+    sweep: () => {},
+  })
+
+  it("memoize's key, and cache's", async () => {
+    for (const op of ['memoize', 'cache'])
+      expect(
+        (await rooted([{ op, key: lit('keykey'), steps: [LOOK] }])).filter(
+          (text) => /^(keykey|cache:)$/.test(text)
+        )
+      ).toEqual(op === 'memoize' ? ['keykey'] : ['keykey', 'cache:'])
+  })
+
+  it('a program a store or a transpiler handed over, while it runs', async () => {
+    expect(
+      await rooted([RUN], {
+        capabilities: { procedures: procedures(() => padded(LOOK)) },
+      })
+    ).toContain('paddin')
+    expect(
+      await rooted([CODE], {
+        capabilities: { code: { transpile: () => padded(LOOK) } },
+      })
+    ).toContain('paddin')
+  })
+
+  it('and it is charged', async () => {
+    // eight inside each other, of 100,000 characters
+    for (const step of [RUN, CODE]) {
+      let made = 0
+      const next = () =>
+        ++made % 8
+          ? seq(step, { op: 'seq', steps: [], pad: `${made}`.repeat(100_000) })
+          : seq()
+      await refusedUnlessThereIsRoom(seq(step), 64 * MB, {
+        capabilities: {
+          procedures: procedures(next),
+          code: { transpile: next },
+        },
+      })
+      made = 0
+    }
+  })
+
+  it("a sub-agent's program, texts and all, when the program lets go of it", () => {
+    // each lets go of the only name for its own program, and starts another, as deep as they go
+    const ast = compiled(`function f({ t, box, n }) {
+  if (box) { box.pop() }
+  if (n > 0) {
+    const b = [Object.assign({}, t, { pad: ('é中' + n).repeat(50000) })]
+    const r = agentRun({ agentId: b[0], input: { t, box: b, n: n - 1 } })
+  }
+  return { n }
+}`)
+    return refusedUnlessThereIsRoom(
+      ast,
+      64 * MB,
+      {},
+      {},
+      { t: ast, box: 0, n: 9 }
+    )
+  })
+
+  it('a caller cannot change the program its sub-agent is running', async () => {
+    const ast = compiled(`function f({ t, box }) {
+  if (t) {
+    const b = [t]
+    return agentRun({ agentId: b[0], input: { t: 0, box: b } })
+  }
+  const steps = box[0].steps
+  while (steps.length > 0) { steps.pop() }
+  return { done: steps.length }
+}`)
+    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
+      ast,
+      { t: JSON.parse(JSON.stringify(ast)), box: 0 },
+      { fuel: 1e5 }
+    )
+    expect(r.error?.message).toBeUndefined()
+    // (it took them all out, and ran to its end)
+    expect(r.result).toEqual({ done: 0 })
   })
 })

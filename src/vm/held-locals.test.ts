@@ -5,9 +5,13 @@
  * its own variables meanwhile, and the program can let go of every reference of its own in one of those steps:
  * the measurement then forgets a value that is still there, and calls inside calls hold one each.
  *
- * So every variable of every function that runs steps is listed here with what becomes of it. A new one fails
- * the test until it is on the list. This reads names; `held-refs.test.ts` asks the engines whether what is
- * said of them is true.
+ * So every variable of every function that runs steps is listed here with what becomes of it, and a new one
+ * fails the test until it is on the list. A help, and no proof: it reads names, and sees neither what an object
+ * holds (a ledger, a program's own list of steps) nor whether what is said here is true. `held-refs.test.ts`
+ * and `held-memory.test.ts` ask the engines.
+ *
+ * V8 keeps every variable of a function that waits, and some of what it was working out: a block's `const`,
+ * a loop's item, after the block and the loop. What must be let go of stays inside an ordinary function.
  */
 import { expect, it } from 'bun:test'
 import ts from 'typescript'
@@ -19,8 +23,6 @@ interface Held {
   held?: string
   /** emptied before they do */
   gone?: string
-  /** kept, and no root: to be made one of the two above */
-  loose?: string
   /** no value of the program's: a scope, a count, the program's own text, what is made after the steps end */
   own: string
 }
@@ -36,56 +38,53 @@ const LOCALS: Record<string, Held> = {
       'timedOut timedOutError timer traceFrame unforward used',
   },
   'src/vm/runtime.ts › seq': { own: 'atom ctx step steps' },
+  // (`bind` is emptied into the block's scope, by a function that is done before the steps run)
   'src/vm/runtime.ts › runBlock': {
-    loose: 'bind v',
-    own: 'block ctx k scoped steps',
+    gone: 'bind',
+    own: 'block ctx scoped steps',
   },
   'src/vm/runtime.ts › iff': { own: 'ctx step' },
   'src/vm/runtime.ts › whileLoop': { own: 'blockScoped ctx step' },
+  // (of an error, its message and op alone)
   'src/vm/runtime.ts › tryCatch': {
-    held: 'pendingOutput texts',
-    // (what was thrown, behind its texts)
-    loose: 'pendingError',
+    held: 'pending pendingError pendingOutput value',
     own: 'ctx release step',
   },
   'src/vm/runtime.ts › tryAndCatch': {
-    loose: 'bind',
+    gone: 'bind',
     own: 'ctx paramName step',
   },
   'src/vm/runtime.ts › scope': { own: 'ctx scopedCtx steps' },
   'src/vm/runtime.ts › callLocal': {
-    gone: 'resolvedArgs',
-    loose: 'arg entry',
-    own: 'args ctx depth helper i name scopedCtx',
+    own: 'args ctx depth helper name scopedCtx',
   },
+  // (what a callback made is in `results`)
   'src/vm/runtime.ts › map': {
-    held: 'resolvedItems results',
-    loose: 'item',
+    held: 'item made now resolvedItems results',
     own: 'as ctx items loop release scopedCtx steps',
   },
+  // (`accEntry` is of the value in `held`, or nothing)
   'src/vm/runtime.ts › reduce': {
-    held: 'acc held resolvedItems',
-    loose: 'accEntry item resolvedInitial',
+    held: 'accEntry held item resolvedItems',
     own: 'accumulator as ctx initial items release scopedCtx steps',
   },
+  // (`resolvedId` is a copy no program has a reference to, in flight while it runs, or a short token)
   'src/vm/runtime.ts › agentRun': {
-    // (its keys: the object itself is `rawInput`)
-    held: 'resolvedInput',
-    loose: 'ast rawInput resolvedId',
-    own: 'agentDepth agentId childCtx ctx failure input k result sent seqAtom',
+    held: 'ast resolvedId resolvedInput',
+    own: 'agentDepth agentId childCtx ctx failure input result sent seqAtom',
   },
   'src/vm/runtime.ts › runCode': {
-    loose: 'ast resolvedArgs resolvedCode',
-    own: 'args childCtx code ctx currentDepth e',
+    held: 'ast given',
+    own: 'args childCtx code ctx currentDepth',
   },
   'src/vm/runtime.ts › memoize': {
-    loose: 'k',
-    own: 'ctx key result scopedCtx steps',
+    held: 'k',
+    own: 'ctx key release result scopedCtx steps',
   },
+  // (`entry` is made after, and after a hit no step runs)
   'src/vm/runtime.ts › cache': {
-    loose: 'cacheKey cached exp k',
-    // (`entry` is made after)
-    own: 'ctx entry expiry key result scopedCtx steps store ttl ttlMs',
+    held: 'cacheKey k',
+    own: 'ctx entry expiry hit key release result scopedCtx steps store ttl ttlMs',
   },
   // One a run, which no program can multiply. Its arguments are a root.
   'src/vm/vm.ts › run': {
@@ -183,12 +182,10 @@ it('every variable of a function that runs steps is listed', () => {
     ...FILES.map((f) => found(f, readFileSync(join(ROOT, f), 'utf8')))
   )
   const listed = Object.fromEntries(
-    Object.entries(LOCALS).map(
-      ([name, { held = '', gone = '', loose = '', own }]) => [
-        name,
-        `${held} ${gone} ${loose} ${own}`.split(' ').filter(Boolean).sort(),
-      ]
-    )
+    Object.entries(LOCALS).map(([name, { held = '', gone = '', own }]) => [
+      name,
+      `${held} ${gone} ${own}`.split(' ').filter(Boolean).sort(),
+    ])
   )
   expect(all).toEqual(listed)
 })

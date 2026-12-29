@@ -110,7 +110,60 @@ const LISTS: Record<string, string> = {
 
 const FROM = 8
 const TO = 40
-async function growth(body: string, traced: boolean) {
+
+/** The loop most rows run in, `BODY` in it. */
+const LOOP = `function f({ nums, long, many, nulls, mixed, holes }) {
+  let all = []
+  let chain = null
+  let kept = {}
+  const set = Set([])
+  let i = 0
+  while (i <= ${TO}) {
+    BODY
+    LOOK
+    i = i + 1
+  }
+  return { n: 1 }
+}`
+/** Programs of another shape, where nothing gives `V` a name. */
+const NAMELESS: Record<string, string> = {
+  "a map's return": `function f({ many, holes }) {
+  let i = 0
+  const all = Array.from({ length: ${TO + 1} }).map((x) => {
+    LOOK
+    i = i + 1
+    return V
+  })
+  return { n: 1 }
+}`,
+  'a return that waits for its finally': `function hold(i, many, holes) {
+  if (i > ${TO}) { return 0 }
+  try { return V } finally {
+    LOOK
+    const r = hold(i + 1, many, holes)
+  }
+}
+function f({ many, holes }) {
+  const r = hold(0, many, holes)
+  return { n: 1 }
+}`,
+  'an error that waits for its finally': `function hold(i, many, holes) {
+  if (i > ${TO}) { return 0 }
+  try { Error(JSON.stringify(V)) } finally {
+    LOOK
+    const r = hold(i + 1, many, holes)
+  }
+  return 0
+}
+function f({ many, holes }) {
+  try { const r = hold(0, many, holes) } catch (e) { return { n: 0 } }
+  return { n: 1 }
+}`,
+}
+
+const growth = (body: string, traced: boolean) =>
+  grown(LOOP.replace('BODY', body), traced)
+async function grown(source: string, traced: boolean) {
   const at: Record<number, { estimate: number; live: number }> = {}
   const look = defineAtom(
     'look',
@@ -121,19 +174,7 @@ async function growth(body: string, traced: boolean) {
   )
   const vm = new AgentVM({ look }, { coreAtoms: 'all' })
   const { ast } = transpile(
-    `function f({ nums, long, many, nulls, mixed, holes }) {
-  let all = []
-  let chain = null
-  let kept = {}
-  const set = Set([])
-  let i = 0
-  while (i <= ${TO}) {
-    ${body}
-    if (i === ${FROM} || i === ${TO}) look({ i })
-    i = i + 1
-  }
-  return { n: 1 }
-}`,
+    source.replace('LOOK', `if (i === ${FROM} || i === ${TO}) look({ i })`),
     { atoms: vm.atoms as any }
   ) as any
   ast.inputSchema = undefined
@@ -182,6 +223,25 @@ describe('and by what this VM keeps that needs no value of ours', () => {
       const { estimate, live } = await growth(body, place.startsWith('traced'))
       expect(live).toBeGreaterThan(0)
       expect({ live, enough: estimate >= live }).toEqual({ live, enough: true })
+    })
+})
+
+describe('and by what a program keeps that has no name for it', () => {
+  for (const [place, source] of Object.entries(NAMELESS))
+    it(place, async () => {
+      const short: string[] = []
+      for (const [what, value] of Object.entries(VALUES)) {
+        const { estimate, live } = await grown(
+          source.replace('V', value),
+          false
+        )
+        expect(live).toBeGreaterThan(0)
+        // (what the VM holds it in, a call: the same few hundred bytes whatever the value is)
+        const inCalls = /waits/.test(place) ? 600 * (TO - FROM) : 0
+        if (estimate + inCalls < live)
+          short.push(`${what}: ${(live / estimate).toFixed(2)} times`)
+      }
+      expect(short).toEqual([])
     })
 })
 

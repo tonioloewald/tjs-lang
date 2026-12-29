@@ -202,8 +202,9 @@ describe('the built bundles differ in the way that matters', () => {
     }
     const astOnly = readFileSync(dist('tjs-vm-ast.js')).length
     const full = readFileSync(dist('tjs-vm.js')).length
-    // Documented as ~56 KB vs ~221 KB. Asserting "less than half" rather than a byte count:
-    // a ratchet on the exact size would fail on every unrelated atom added.
-    expect(astOnly).toBeLessThan(full / 2)
+    // Documented as ~204 KB vs ~409 KB. A share rather than a byte count: a ratchet on the exact size would
+    // fail on every unrelated atom added. It was "less than half" until 0.14.16, whose counting of memory
+    // (in both) made it 50.1%; what `vm` has besides is acorn and the transpiler, about 205 KB.
+    expect(astOnly).toBeLessThan(full * 0.55)
   })
 })
