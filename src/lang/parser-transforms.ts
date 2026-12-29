@@ -5629,6 +5629,39 @@ export function transformPolymorphicConstructors(
       }
     }
 
+    // A constructor that no call reaches: an earlier one takes as many parameters, asks the same of
+    // each, and lets as many be left out. It compiled, and the first always ran (#3825). Narrower than
+    // the rule for functions, which takes any two records for the same: `{ x: 1 }` and `{ r: 1 }` are told
+    // apart when a class is called.
+    const parsed = ctors.map((ctor) => parseParamList(ctor.paramStr))
+    const asks = parsed.map((params) =>
+      params.map((p) =>
+        p.defaultValue
+          ? typeCheckForDefault('v', p.defaultValue, declaredTypes)
+          : 'true'
+      )
+    )
+    for (let later = 1; later < ctors.length; later++) {
+      const first = asks.findIndex(
+        (checks, i) =>
+          i < later &&
+          checks.length === asks[later].length &&
+          checks.every(
+            (check, k) =>
+              check === asks[later][k] &&
+              (isDefaulted(parsed[i][k]) || !isDefaulted(parsed[later][k]))
+          )
+      )
+      if (first >= 0)
+        throw new SyntaxError(
+          `Constructors ${first + 1} and ${
+            later + 1
+          } of '${className}' take the same parameter types, so no call can reach the later one. ` +
+            `Give them a different number of parameters, or different types.`,
+          locAt(source, bodyStart + ctors[later].fullStart)
+        )
+    }
+
     // Constructors 2..N become factories, rewritten IN PLACE (#4564) as private static METHODS
     // of the class, each stored on the dispatcher by a `static {}` block on the same line (the
     // dispatcher is a hoisted function declaration, so it exists when the block runs).
@@ -5673,7 +5706,7 @@ export function transformPolymorphicConstructors(
 
     for (let i = 0; i < ctors.length; i++) {
       const ctor = ctors[i]
-      const params = parseParamList(ctor.paramStr)
+      const params = parsed[i]
       const checks: string[] = [arityCheck('a', params)]
 
       for (let k = 0; k < params.length; k++) {
