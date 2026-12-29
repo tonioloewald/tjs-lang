@@ -239,4 +239,4 @@ That's the whole stack. No config files. No build step. No deployment.
 - [TJS Documentation](DOCS-TJS.md) — The language reference
 - [AJS Documentation](DOCS-AJS.md) — The agent runtime
 - [Enterprise Guide](MANIFESTO-ENTERPRISE.md) — For when you need governance
-- [Playground](demo/) — Try it now, no install
+- [Examples you can run and edit](/tjs/) — Try it now, no install

@@ -8307,6 +8307,7 @@ function locAt(source, pos) {
   }
   return { line, column };
 }
+var WANTS_A_VALUE = new Set("new typeof void delete await in of instanceof case throw extends default else do".split(" "));
 
 // node_modules/tjs-lang/src/lang/expression-context.ts
 function ternaryColons(source) {
@@ -9072,7 +9073,7 @@ function normalizeUnionSyntax(type) {
 var ID = "[A-Za-z_$][A-Za-z0-9_$]*";
 var ID_START = /[A-Za-z_$]/;
 var ID_CHAR = /[A-Za-z0-9_$]/;
-var RE_CLASS_NAME = new RegExp(`class\\s+${ID}`, "y");
+var RE_CLASS_NAME = new RegExp(`class(?:\\s+${ID}|(?=\\s*\\{))`, "y");
 var RE_FUNCTION_HEAD = new RegExp(`function\\s*\\*?(?:\\s+(${ID}))?\\s*\\(`, "y");
 var RE_METHOD_HEAD = new RegExp(`(constructor|(?:get|set)\\s+(?:${ID}|\\[[^\\]]{1,256}\\])|async\\s+(?:${ID}|\\[[^\\]]{1,256}\\])|${ID}|\\[[^\\]]{1,256}\\])\\s*\\(`, "y");
 function matchAt(re, source, at) {
@@ -14464,6 +14465,8 @@ var BLOCKED_HOSTS = new Set([
   "instance-data"
 ]);
 function isBlockedIPv4(host) {
+  if (!/^\d+\.\d+\.\d+\.\d+$/.test(host))
+    return false;
   return /^127\./.test(host) || /^10\./.test(host) || /^192\.168\./.test(host) || /^172\.(1[6-9]|2\d|3[01])\./.test(host) || /^169\.254\./.test(host) || /^0\./.test(host) || /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(host) || /^192\.0\.0\./.test(host) || /^198\.1[89]\./.test(host) || /^(22[4-9]|2[3-5]\d)\./.test(host);
 }
 function ipv6Groups(host) {
@@ -14503,9 +14506,15 @@ function isBlockedIPv6(host) {
     return true;
   if ((g[0] & 65472) === 65152)
     return true;
+  if ((g[0] & 65472) === 65216)
+    return true;
   if ((g[0] & 65280) === 65280)
     return true;
   if (zero(0, 5) && (g[5] === 65535 || g[5] === 0))
+    return isBlockedIPv4(ipv4Of(g[6], g[7]));
+  if (zero(0, 4) && g[4] === 65535 && g[5] === 0)
+    return isBlockedIPv4(ipv4Of(g[6], g[7]));
+  if ((g[4] & 65023) === 0 && g[5] === 24318)
     return isBlockedIPv4(ipv4Of(g[6], g[7]));
   if (g[0] === 100 && g[1] === 65435) {
     if (zero(2, 6))
@@ -14538,6 +14547,8 @@ function blockedDestination(url) {
     while (end > 0 && host.charCodeAt(end - 1) === 46)
       end--;
     host = host.slice(0, end);
+    if (host === "")
+      return true;
     if (BLOCKED_HOSTS.has(host))
       return true;
     if (host.endsWith(".internal") || host.endsWith(".local") || host.endsWith(".localhost"))
@@ -15319,6 +15330,39 @@ function namedBytes(names, nameOf = (x) => x) {
     return Math.max(2 * (text + SLOT_BYTES), text + slot);
   });
 }
+var PLACE_SLOTS = 8;
+function flatSlots(ctx, list, depth) {
+  const account = ctx.heapAccount;
+  const cap = ctx.maxHeapBytes ?? MAX_HEAP_BYTES;
+  const room = (cap - account.bytes - account.transient) / SLOT_BYTES;
+  const stack = [{ list, at: 0 }];
+  let slots = 0;
+  let charged = 0;
+  const charge = () => {
+    if (!chargeHeapWalk(ctx, slots - charged, "expr.flat"))
+      throw new AgentError("Out of Fuel", "expr.flat");
+    charged = slots;
+  };
+  while (stack.length) {
+    const top = stack[stack.length - 1];
+    if (top.at >= top.list.length) {
+      stack.pop();
+      continue;
+    }
+    const x = top.list[top.at++];
+    slots++;
+    if (slots - charged >= 1024)
+      charge();
+    if (slots + stack.length * PLACE_SLOTS > room) {
+      charge();
+      return Infinity;
+    }
+    if (Array.isArray(x) && stack.length <= depth)
+      stack.push({ list: x, at: 0 });
+  }
+  charge();
+  return slots;
+}
 var NONE2 = () => 0;
 var CONST = (bytes) => () => bytes;
 var WRAPPER_BYTES = 4096;
@@ -15496,8 +15540,7 @@ var SIGS = {
       bound: (r, a, ctx) => {
         if (typeof a[0] === "number" && !(a[0] >= 1))
           return shallowBytes(r) + 64;
-        const t = treeBytes(ctx, r);
-        return t.truncated ? Infinity : 16 + t.slots * SLOT_BYTES + 64;
+        return 16 + flatSlots(ctx, r, a[0] ?? 1) * SLOT_BYTES + 64;
       },
       work: `output: ${COPY}`
     },
@@ -17610,15 +17653,19 @@ function defineAtom(op, inputSchema, outputSchema, fn, options = {}) {
         const resolvedInput = atom.resolveInputs ? resolveAtomInputs(step, ctx) : step;
         const overrideCost = ctx.costOverrides?.[op];
         const baseCost = overrideCost !== undefined ? overrideCost : cost;
-        const currentCost = checkedCost(typeof baseCost === "function" ? baseCost(fnInputOf(atom, resolvedInput, step), fnContextOf(atom, ctx)) : baseCost, op);
+        const cross = () => atom.resolveInputs ? egressInput(atom, resolvedInput, ctx, op, core) : step;
+        const crossedFirst = typeof baseCost === "function" && !(core && overrideCost === undefined);
+        let callInput = crossedFirst ? cross() : undefined;
+        const currentCost = checkedCost(typeof baseCost === "function" ? baseCost(fnInputOf(atom, crossedFirst ? callInput : resolvedInput, step), fnContextOf(atom, ctx)) : baseCost, op);
         if ((ctx.fuel.current -= currentCost) <= 0) {
           ctx.error = new AgentError("Out of Fuel", op);
           return;
         }
-        const callInput = atom.resolveInputs ? egressInput(atom, resolvedInput, ctx, op, core) : step;
+        if (!crossedFirst)
+          callInput = cross();
         const overrideTimeout = ctx.timeoutOverrides?.[op];
         const baseTimeout = overrideTimeout !== undefined ? overrideTimeout : atomTimeout;
-        const armedTimeout = timerMs(typeof baseTimeout === "function" ? baseTimeout(fnInputOf(atom, resolvedInput, step), fnContextOf(atom, ctx)) : baseTimeout);
+        const armedTimeout = timerMs(typeof baseTimeout === "function" ? baseTimeout(fnInputOf(atom, callInput, step), fnContextOf(atom, ctx)) : baseTimeout);
         let timer;
         const hostCall = atom.effects === "io" || !core;
         let callController;
@@ -18556,6 +18603,8 @@ var fetch2 = defineAtom("httpFetch", et.object({
       ...ALLOWED_FETCH_METHODS
     ].join(", ")}; the host can allow more: vm.run context.allowedFetchMethods, or Eval/SafeFunction fetchPolicy.methods)`);
   const currentDepth = ctx.context?.requestDepth ?? 0;
+  if (!Number.isInteger(currentDepth) || currentDepth < 0)
+    throw new Error(`httpFetch: context.requestDepth must be a whole number from 0 up (got ${quoted(String(currentDepth))})`);
   if (currentDepth >= MAX_AGENT_DEPTH) {
     throw new Error(`Agent request depth exceeded (max ${MAX_AGENT_DEPTH}). This prevents recursive agent loops.`);
   }
@@ -20266,7 +20315,7 @@ import { onRequest } from "firebase-functions/v2/https";
 import { onCall as onCall2, HttpsError as HttpsError2 } from "firebase-functions/v2/https";
 
 // src/version.js
-var TJS_LANG_VERSION = "0.14.14";
+var TJS_LANG_VERSION = "0.14.15";
 
 // src/index.js
 import { initializeApp } from "firebase-admin/app";
