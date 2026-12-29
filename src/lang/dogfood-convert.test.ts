@@ -308,8 +308,11 @@ const report = (label: string, st: Stage, total: number) => {
  *
  * Raised to 171 on 2026-12-28: `src/vm/json-text.ts`, `src/vm/own-keys.ts` and
  * `src/vm/index-names.probe.ts` (0.14.12) joined, and every file (171) graduates.
+ *
+ * Raised to 173 on 2026-12-29: `src/vm/settled-heap.probe.ts` and
+ * `src/vm/own-process.probe.ts` joined, and every file (173) graduates.
  */
-const GRADUATION_FLOOR = 171
+const GRADUATION_FLOOR = 173
 
 /** Improve by this much and the test asks for the floor to be raised. */
 const RATCHET_SLACK = 2

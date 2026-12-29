@@ -40,7 +40,8 @@ export async function convert(
 
   if (stats.isFile()) {
     // Single file conversion
-    if (!(await convertFile(input, output, verbose, emitTJS))) process.exit(1)
+    const outcome = await convertFile(input, output, verbose, emitTJS)
+    if (outcome !== 'converted') process.exit(1)
   } else if (stats.isDirectory()) {
     // Directory conversion
     if (!output) {
@@ -57,7 +58,7 @@ export async function convert(
     )
     // EXIT NON-ZERO on any failure. Reporting a failure and exiting 0 is worse than not
     // reporting it: a CI step goes green while its output is incomplete.
-    if (tally.failed > 0) process.exit(1)
+    if (tally.failed + tally.failing > 0) process.exit(1)
   } else {
     printError(`Error: ${input} is not a file or directory`)
     process.exit(1)
@@ -65,7 +66,21 @@ export async function convert(
 }
 
 /**
- * Convert one file. Returns false on failure — it does NOT swallow.
+ * `failing`: converted and written, and one of the file's own tests fails. It is a failure of the
+ * command, as a failing test is anywhere else, and `convert` exited 0 on it (#3842).
+ */
+type Outcome = 'converted' | 'failing' | 'failed'
+
+interface Tally {
+  converted: number
+  /** of those converted, the ones with a test that fails */
+  failing: number
+  failed: number
+  skipped: number
+}
+
+/**
+ * Convert one file. Returns 'failed' on failure — it does NOT swallow.
  *
  * It used to catch its own error and return normally whenever `outputPath` was set, so
  * `convertDirectory`'s `catch { failed++ }` was UNREACHABLE: one good file and one bad
@@ -83,7 +98,7 @@ async function convertFile(
   emitTJS = false,
   /** The user-named `-o` directory, if any — writes may not escape it. */
   root?: string
-): Promise<boolean> {
+): Promise<Outcome> {
   const source = readFileSync(inputPath, 'utf-8')
   const filename = basename(inputPath)
 
@@ -97,6 +112,7 @@ async function convertFile(
   // 0.14.1 the modules it imports) and this command's own narration go to stderr (0.14.1 review).
   const diversion = outputPath === undefined ? divertStdoutToStderr() : null
 
+  let outcome: Outcome = 'converted'
   try {
     const tjsResult = fromTS(source, { emitTJS: true, filename })
 
@@ -128,7 +144,7 @@ async function convertFile(
       // surprise, and the non-emitTJS branch below already reports them where it is expected.
       //
       // Thrown, not returned: the surrounding catch already prints `✗ <file>: <message>` and
-      // returns false, which propagates to `process.exit(1)`. That path was built for
+      // returns 'failed', which propagates to `process.exit(1)`. That path was built for
       // exactly this and only the emitTJS branch was routing around it.
       try {
         tjs(tjsResult.code, { filename, runTests: false })
@@ -170,6 +186,7 @@ async function convertFile(
         const { passed, inconclusive, failed } = tallyTestResults(testResults)
 
         if (failed.length > 0) {
+          outcome = 'failing'
           printError(`${inputPath}: ${passed} passed, ${failed.length} failed`)
           for (const f of failed) printError(`  ✗ ${testLabel(f)}: ${f.error}`)
         }
@@ -207,10 +224,10 @@ async function convertFile(
       out(hashbang ? `${hashbang}\n${code}` : code)
       if (!code.endsWith('\n')) out('\n')
     }
-    return true
+    return outcome
   } catch (error: any) {
     printError(`✗ ${inputPath}: ${error.message}`)
-    return false
+    return 'failed'
   } finally {
     diversion?.restore()
   }
@@ -225,10 +242,11 @@ async function convertDirectory(
   /** The ORIGINAL `-o` directory — constant through the recursion, so a nested write
    * cannot escape the tree the user actually named. */
   root: string = outputDir
-): Promise<{ converted: number; failed: number; skipped: number }> {
+): Promise<Tally> {
   // Shared entry listing — see `readEntries`, and `emit` for the three hazards it closes.
   const entries = readEntries(inputDir)
   let converted = 0
+  let failing = 0
   let failed = 0
   let skipped = 0
 
@@ -253,6 +271,7 @@ async function convertDirectory(
         root
       )
       converted += sub.converted
+      failing += sub.failing
       failed += sub.failed
       skipped += sub.skipped
     } else if (isFile && extname(entry) === '.ts') {
@@ -266,16 +285,24 @@ async function convertDirectory(
       }
 
       const outputPath = join(outputDir, entry.replace(/\.ts$/, outExt))
-      if (await convertFile(inputPath, outputPath, verbose, emitTJS, root))
-        converted++
-      else failed++
+      const outcome = await convertFile(
+        inputPath,
+        outputPath,
+        verbose,
+        emitTJS,
+        root
+      )
+      if (outcome === 'failed') failed++
+      else converted++
+      if (outcome === 'failing') failing++
     }
   }
 
   if (verbose || converted > 0 || failed > 0) {
     print(
-      `\nDirectory ${inputDir}: ${converted} converted, ${failed} failed, ${skipped} skipped`
+      `\nDirectory ${inputDir}: ${converted} converted, ${failed} failed, ${skipped} skipped` +
+        (failing ? `; tests fail in ${failing}` : '')
     )
   }
-  return { converted, failed, skipped }
+  return { converted, failing, failed, skipped }
 }

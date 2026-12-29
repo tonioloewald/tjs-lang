@@ -832,8 +832,11 @@ function typeToExample(
         )
         // any | null/undefined is just any — don't emit 'any | null'
         if (baseExample === 'any') return 'any'
-        if (hasNull) return `${baseExample} | null`
-        if (hasUndefined) return `${baseExample} | undefined`
+        return [
+          baseExample,
+          ...(hasNull ? ['null'] : []),
+          ...(hasUndefined ? ['undefined'] : []),
+        ].join(' | ')
       }
 
       // General union: if any member can't be expressed (any), degrade

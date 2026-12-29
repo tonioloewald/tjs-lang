@@ -135,6 +135,8 @@ const ALLOWED: Record<string, string> = {
     'the same probe: twenty long names it makes itself',
   'schema-work.probe.ts › flat › JSON.parse':
     'the same probe: one string, flattened',
+  'own-process.probe.ts › alone › JSON.parse':
+    'what the test’s own child process printed; the guest ran there',
   'date-tz.probe.ts › <module> › JSON.parse':
     'a probe script that prints host Date behaviour; not loaded by the VM',
   'runtime.ts › inputsResolvedContext › Object.defineProperty':

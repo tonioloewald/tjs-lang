@@ -44,6 +44,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   than a name can be (253 characters) isn't valid now; the parser takes it.
 - **`safety all` checks results** (board #3833). It was read and did nothing. If you have it at the top of a file,
   a function whose result doesn't fit its return example gives you an error now.
+- **`string | null | undefined` keeps its `undefined` when TypeScript is converted** (board #3842). With one type
+  beside the two, only `null` was kept, so in `TjsStrict` a function refused a call its TypeScript allows.
+- **`tjs convert` exits 1 if a test in what it converts fails** (board #3842). It named the test and exited 0. The
+  file is still written, and `--emit-tjs` still runs no tests.
 - **Converting an annotated `/* @tjs-unsafe */ new Date(x)` writes `LegacyDate(x)`** (board #3112), where it wrote
   the deprecated `unsafe`, which then warned.
 - **A property named after a keyword may be divided** (board #4625). `o.typeof / 2` was read as the start of a
