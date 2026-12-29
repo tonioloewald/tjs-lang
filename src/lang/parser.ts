@@ -9,6 +9,7 @@ import { hasConversionMarker } from './dialect'
 import {
   maskLiterals,
   scanLiterals,
+  blankSignatureComments,
   stripLineComments,
   maskUnsafe,
   stripUnsafeMarkers,
@@ -405,7 +406,7 @@ export function preprocess(
   // Strip single-line comments early — they confuse brace matching,
   // ASI protection, and test extraction (e.g. apostrophes in comments)
   // Preserves line structure by keeping the newline
-  source = stripLineComments(source)
+  source = blankSignatureComments(stripLineComments(source))
 
   // Rules that are FLAGGED rather than rejected collect here and reach the caller as
   // warnings, so tooling can surface them at the site — "turn all doubt into guidance".

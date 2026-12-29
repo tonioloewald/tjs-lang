@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **A block comment may stand anywhere in a typed signature**, in TJS and AJS (boards #1843, #2877).
+  `function f /* why */ (a: 0)`, and one with an apostrophe, a colon or a bracket in it, such as
+  `(a: 0, /* it's a count */ b: 1)`, was "Unexpected token".
+- **A comment beside a parameter leaves it required.** `(a: 0 /* the count */)` made it optional, with 0 as
+  its default, and nothing said so. If you call one without that argument, you get the error now.
+
 ### Upgrading from 0.14.13
 
 - **A `Capital = …` inside a function, when the file has a constant of that name, throws now.** It made a

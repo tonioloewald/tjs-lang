@@ -49,6 +49,7 @@ import type { Program } from 'acorn'
 import {
   blankDocComments,
   hashbangOf,
+  blankSignatureComments,
   stripLineComments,
 } from '../strip-comments'
 import { SyntaxError } from './types'
@@ -118,7 +119,7 @@ export function preprocessAgentSource(
   // Line comments go early: the annotation transform below is textual, and an apostrophe
   // in a comment is otherwise indistinguishable from an opening quote. Newlines are kept,
   // so line numbers in diagnostics survive.
-  source = stripLineComments(source)
+  source = blankSignatureComments(stripLineComments(source))
 
   const requiredParams = new Set<string>()
   const typeNameOptionals = new Set<string>()

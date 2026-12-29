@@ -427,6 +427,8 @@ describe('the AJS path runs AJS and nothing else', () => {
         // AJS something TJS already has cannot violate that. Withholding it would have — a
         // documented `.ajs` file would be legal TJS and illegal AJS.
         '../strip-comments:blankDocComments',
+        // a comment in a typed signature, which AJS has: blanked as a line comment is (#1843)
+        '../strip-comments:blankSignatureComments',
         // A hashbang is ES2023, therefore inside the subset. Blanked, not sliced, so
         // diagnostic offsets survive.
         '../strip-comments:hashbangOf',

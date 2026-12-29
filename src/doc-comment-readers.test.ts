@@ -469,6 +469,7 @@ const LEXER_VIEWS = [
   'maskLiteralsKeepComments',
   'stripComments',
   'stripLineComments',
+  'blankSignatureComments',
   'commentRanges',
   'splitTopLevel',
   'splitTopLevelTrimmed',

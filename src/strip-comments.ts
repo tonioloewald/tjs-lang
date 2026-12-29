@@ -184,6 +184,117 @@ export function stripLineComments(source: string): string {
   )
 }
 
+/** The regions that lie in any of the ranges. */
+function covers(
+  regions: LiteralRegion[],
+  ranges: number[][]
+): Set<LiteralRegion> {
+  const sorted = [...ranges].sort((a, b) => a[0] - b[0])
+  const found = new Set<LiteralRegion>()
+  let k = 0
+  let reach = -1
+  for (const r of regions) {
+    for (; k < sorted.length && sorted[k][0] <= r.start; k++)
+      reach = Math.max(reach, sorted[k][1])
+    if (r.end <= reach) found.add(r)
+  }
+  return found
+}
+
+/** Is what stands before this place a rest parameter's name, `...xs`? */
+function afterRestName(masked: string, at: number): boolean {
+  let i = at - 1
+  while (i >= 0 && /\s/.test(masked[i])) i--
+  while (i >= 0 && /[\w$]/.test(masked[i])) i--
+  return masked.slice(i - 2, i + 1) === '...'
+}
+
+/** Comments with a meaning of their own, which later passes read: `/* unsafe *\/`, `/* @tjs … *\/`. */
+const MEANING = /^\/\*(?:\s*(?:unsafe\b|@tjs)|!tjs-|#)/
+/** What may stand before `(` and is not the name of a function being declared. */
+const NOT_A_NAME = new Set(['if', 'while', 'for', 'switch', 'catch', 'with'])
+
+/**
+ * Block comments in a TYPED signature, blanked: before its `(`, inside it, and before its return
+ * example. The passes that read a signature look for `name(`, `a:` and `) :`, and read their way
+ * through quotes and brackets, so a comment was taken for code. One between the parts, or with an
+ * apostrophe, a colon or a `)` in it, and the file did not parse (#1843, #2877). Any other beside a
+ * parameter hid the mark that says it is required: `(a: 0 /* why *\/)` had a default of 0, and nothing
+ * said so. Blanked as line comments are, so every position stays.
+ *
+ * Only where there is a colon: a plain JavaScript signature keeps its comments. (A `( … )` that is no
+ * signature but looks like one, `(a ? b : c) => d` say, loses a comment and nothing else.) One pass
+ * over the text, because AJS source is read here too, and may be hostile.
+ */
+export function blankSignatureComments(source: string): string {
+  if (!source.includes('/*')) return source
+  const comments = scanLiterals(source).filter(
+    (r) =>
+      r.kind === 'block-comment' &&
+      !MEANING.test(source.slice(r.start, r.start + 40))
+  )
+  if (comments.length === 0) return source
+  // its own view, and not `maskLiterals`, which remembers its last few: a server that compiles large
+  // agents would hold them
+  const masked = blankRegions(source, (r) => [r.start, r.end])
+  const space = (i: number) => /\s/.test(masked[i] ?? '')
+  const word = (i: number) => /[\w$]/.test(masked[i] ?? '')
+
+  /** Where a signature begins whose `(` is at `open`: at `function`, or at the name. */
+  const begins = (open: number): number => {
+    let i = open - 1
+    while (space(i)) i--
+    const end = i + 1
+    while (word(i)) i--
+    const name = masked.slice(i + 1, end)
+    if (NOT_A_NAME.has(name)) return -1
+    // only between a name and its `(` is a comment part of the signature
+    return name ? end : open
+  }
+
+  const signatures: Array<{ start: number; end: number }> = []
+  const open: Array<{ at: number; colons: number }> = []
+  let colons = 0
+  for (let i = 0; i < masked.length; i++) {
+    const c = masked[i]
+    if (c === ':') colons++
+    else if (c === '(') open.push({ at: i, colons })
+    else if (c === ')') {
+      const from = open.pop()
+      if (!from) continue
+      let after = i + 1
+      while (space(after)) after++
+      const returns = masked[after] === ':'
+      if (returns) {
+        after++
+        while (space(after)) after++
+      } else if (
+        masked[after] !== '{' &&
+        !(masked[after] === '=' && masked[after + 1] === '>')
+      )
+        continue
+      if (!returns && colons === from.colons) continue
+      const start = begins(from.at)
+      if (start >= 0) signatures.push({ start, end: after })
+    }
+  }
+  if (signatures.length === 0) return source
+
+  const inSignature = covers(
+    comments,
+    signatures.map(({ start, end }) => [start, end])
+  )
+  // `...xs /* note: all of them */: [0]` is read as it is, and stays in the output
+  const blank = new Set(
+    [...inSignature].filter(
+      (r) =>
+        !afterRestName(masked, r.start) ||
+        /['"`()[\]{}]/.test(source.slice(r.innerStart, r.innerEnd))
+    )
+  )
+  return blankRegions(source, (r) => (blank.has(r) ? [r.start, r.end] : null))
+}
+
 /** A [start, end) range in the source, and what kind of region it is. */
 export interface LiteralRegion {
   kind: 'string' | 'template' | 'regex' | 'line-comment' | 'block-comment'
