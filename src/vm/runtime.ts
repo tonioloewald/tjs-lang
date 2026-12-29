@@ -2773,25 +2773,39 @@ function copyCharge(
 }
 
 /** An own DATA property's value: an accessor is not data, and its getter is never run. */
-function ownDataValue(v: object, key: string): unknown {
-  const d = Object.getOwnPropertyDescriptor(v, key)
+const ownDataValue = (v: object, key: string): unknown =>
+  dataOf(Object.getOwnPropertyDescriptor(v, key), key)
+
+function dataOf(d: PropertyDescriptor | undefined, key: string | number) {
   if (d && !('value' in d))
     throw new AgentError(
-      `An AST holds an accessor ('${quoted(key)}'): only data can be copied`,
+      `An AST holds an accessor ('${quoted(
+        String(key)
+      )}'): only data can be copied`,
       'expr'
     )
   return d?.value
 }
 
-/** An AST array's elements, each read as `ownDataValue` reads it. A hole stays a hole. */
+/** Lists found to hold data only, no accessor: an AST is evaluated many times, and looked at once. */
+const PLAIN_LISTS = new WeakSet<object>()
+
+/** An AST array's elements, none of them an accessor. A hole stays a hole. */
 function ownItems(list: unknown[], take: (x: unknown) => unknown): unknown[] {
+  if (!PLAIN_LISTS.has(list)) {
+    // (looked at each time, one long list in a loop took five times as long)
+    for (let i = 0; i < list.length; i++)
+      dataOf(Object.getOwnPropertyDescriptor(list, i), i)
+    PLAIN_LISTS.add(list)
+  }
   const out: unknown[] = []
   // pushed, not written into a list of a set length: Node copies a list that ever had a gap with a
   // deeper recursion, and a result at the default `maxDepth` could not be cloned
-  for (let i = 0; i < list.length; i++)
-    if (Object.prototype.hasOwnProperty.call(list, i))
-      out.push(take(ownDataValue(list, String(i))))
-    else out.length++
+  for (let i = 0; i < list.length; i++) {
+    const x = list[i]
+    if (x === undefined && !Object.hasOwn(list, i)) out.length++
+    else out.push(take(x))
+  }
   return out
 }
 
@@ -7893,6 +7907,27 @@ function readOnce(e: unknown, key: string): unknown {
   }
 }
 
+/** How many causes deep an error's texts are looked for. */
+const CAUSES_READ = 16
+
+/**
+ * The texts an error keeps: its message, and, uncut, those of what a host's atom threw, of what caused that,
+ * and so on (a host reads them on the error a run ends with). And their stacks: V8 keeps an error's call
+ * frames until its stack is read, each with all its function closes over, such as the input it was given.
+ */
+function errorTexts(error: AgentError): string[] {
+  const texts: string[] = []
+  let e: unknown = error
+  for (let depth = 0; depth <= CAUSES_READ && e != null; depth++) {
+    for (const key of ['message', 'stack']) {
+      const text = readOnce(e, key)
+      if (typeof text === 'string' && !texts.includes(text)) texts.push(text)
+    }
+    e = readOnce(e, 'cause')
+  }
+  return texts
+}
+
 function capThrown(m: string): string {
   // (a copy: a piece of a long text keeps all of it)
   return m.length > MAX_THROWN_MESSAGE
@@ -8992,12 +9027,12 @@ export const tryCatch = defineAtom(
       const pendingOutput = ctx.output
       ctx.error = undefined
       ctx.output = undefined
-      // held here and nowhere else while the block runs: a root (see `holdRoot`). An error's text too, and
-      // that was counted by nobody: calls nested in `finally` blocks can each have one waiting.
-      const text = pendingError?.message
-      const release = holdRoot(ctx, pendingOutput, text)
+      // Held here and nowhere else while the block runs, so roots (see `holdRoot`). An error's texts are
+      // charged too, since nothing bound them: calls nested in `finally` blocks can each have one waiting.
+      const texts = pendingError ? errorTexts(pendingError) : []
+      const release = holdRoot(ctx, pendingOutput, texts)
       try {
-        if (text !== undefined && !chargeInsertion(ctx, [text], 'try')) return
+        if (texts.length && !chargeInsertion(ctx, texts, 'try')) return
         await runBlock(ctx, step.finally)
       } finally {
         release()

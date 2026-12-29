@@ -84,6 +84,7 @@ const ALLOWED: Record<string, string> = {
   'runtime.ts › NAMED_ARRAYS': WEAK,
   'runtime.ts › MATCHES_OF_LONG_TEXT': WEAK,
   'runtime.ts › OWNED_ROOTS': WEAK,
+  'runtime.ts › PLAIN_LISTS': WEAK,
   'runtime.ts › REDIRECT_STATUSES': TABLE,
   'runtime.ts › RESOLVED_ORIGIN': WEAK,
   'runtime.ts › SAFE_METHOD_NAMES': TABLE,
