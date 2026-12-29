@@ -1001,7 +1001,7 @@ export class AgentVM<M extends Record<string, Atom<any, any>>> {
       if (!hazard) {
         const measure = new JsonMeasure(distinctLimit, ctx.maxDepth)
         const expanded = measure.measure(ctx.output)
-        const excess = expanded - measure.distinct
+        const excess = expanded - measure.distinct + measure.idleExcess
         verdict = exitVerdict(
           expanded,
           excess,
@@ -1055,7 +1055,7 @@ export class AgentVM<M extends Record<string, Atom<any, any>>> {
         const nextExcess =
           sum < 0 || sum === Infinity
             ? 0
-            : sum - (measure.distinct + 4 + 2 * kept)
+            : sum - (measure.distinct + 4 + 2 * kept) + measure.idleExcess
         const verdict = exitVerdict(
           sum,
           nextExcess,

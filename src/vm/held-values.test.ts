@@ -1,0 +1,375 @@
+/**
+ * WHAT A RUN STILL HOLDS COUNTS, WHEREVER THE VM KEEPS IT.
+ *
+ * A measurement of the heap walks the roots, and replaces the estimate. So a value held in one of
+ * the VM's own variables, in a store, a cache or a trace, or cut from a longer string, has to be a
+ * root or be charged, or the program holds it for nothing.
+ *
+ * Each row holds far more than 1 MB if nobody counts it, and is refused; each control runs the same
+ * program with room. This can't see what an engine holds beyond what is counted
+ * (`engine-bytes.test.ts` measures that).
+ */
+import { describe, it, expect } from 'bun:test'
+import { transpile } from '../lang/core'
+import { AgentVM, defineAtom } from './ast'
+
+const MB = 1 << 20
+const HEAP = /Heap limit exceeded/
+const ANY = { type: 'object', properties: { i: { type: 'number' } } }
+
+const compiled = (source: string) => {
+  const { ast } = transpile(source) as any
+  ast.inputSchema = undefined
+  return ast
+}
+const seq = (...steps: any[]) => ({ $ajs: 2, op: 'seq', steps })
+const id = (name: string) => ({ $expr: 'ident', name })
+const lit = (value: unknown) => ({ $expr: 'literal', value })
+const plus = (left: unknown, right: unknown) => ({
+  $expr: 'binary',
+  op: '+',
+  left,
+  right,
+})
+/** `body` n times over, with `i` counting. */
+const times = (n: number, ...body: any[]) => [
+  { op: 'varSet', key: 'i', value: lit(0) },
+  {
+    op: 'while',
+    condition: { $expr: 'binary', op: '<', left: id('i'), right: lit(n) },
+    body: [
+      ...body,
+      { op: 'varAssign', key: 'i', value: plus(id('i'), lit(1)) },
+    ],
+  },
+  {
+    op: 'return',
+    value: { $expr: 'object', properties: [{ key: 'i', value: id('i') }] },
+  },
+]
+
+async function refusedUnlessThereIsRoom(
+  ast: any,
+  room: number,
+  opts: Record<string, unknown> = {},
+  atoms: Record<string, any> = {}
+) {
+  const vm = new AgentVM(atoms, { coreAtoms: 'all' })
+  const at = (maxHeapBytes: number) =>
+    vm.run(ast, {}, { fuel: 1e6, maxHeapBytes, ...opts })
+  expect(String((await at(MB)).error?.message)).toMatch(HEAP)
+  expect((await at(room)).error).toBeUndefined()
+}
+
+describe('a value a helper, a loop or a block still holds', () => {
+  it('a return that waits for its finally', () =>
+    refusedUnlessThereIsRoom(
+      compiled(`function hold(n) {
+  if (n <= 0) { return null }
+  try {
+    return Array.from({ length: 40000 }).fill(n)
+  } finally {
+    const rest = hold(n - 1)
+  }
+}
+function f() {
+  const r = hold(20)
+  return { n: r.length }
+}`),
+      64 * MB
+    ))
+
+  it('a list an outer loop reads, after an inner loop over it has ended', () =>
+    refusedUnlessThereIsRoom(
+      compiled(`function hold(n) {
+  if (n <= 0) { return 0 }
+  let xs = [1, Array.from({ length: 40000 }).fill(n)]
+  const ys = xs.map((item) => {
+    if (item === 1) {
+      const hit = xs.find((y) => true)
+      xs = null
+      const r = hold(n - 1)
+      return r
+    }
+    return 0
+  })
+  return ys[0]
+}
+function f() {
+  const r = hold(20)
+  return { r }
+}`),
+      64 * MB
+    ))
+
+  it('and an argument the helper let go of is not held at all', async () => {
+    const ast = compiled(`function hold(n, buf) {
+  buf = null
+  if (n <= 0) {
+    probe({ i: 1 })
+    return 1
+  }
+  const r = hold(n - 1, Array.from({ length: 40000 }).fill(n))
+  return r
+}
+function f() {
+  const r = hold(100, null)
+  return { r }
+}`)
+    let held = 0
+    let base = 0
+    const used = () => {
+      Bun.gc(true)
+      return process.memoryUsage().heapUsed
+    }
+    const probe = defineAtom(
+      'probe',
+      ANY as any,
+      undefined,
+      async () => {
+        held = used() - base
+      },
+      { cost: 0 }
+    )
+    const vm = new AgentVM({ probe } as any)
+    base = used()
+    const r = await vm.run(ast, {}, { fuel: 1e6, maxHeapBytes: MB })
+    expect(r.error).toBeUndefined()
+    // 100 lists of 40,000 slots: 32 MB if each waiting call keeps its own
+    expect(held).toBeLessThan(8 * MB)
+  })
+})
+
+describe('what the run keeps', () => {
+  const text = 'x'.repeat(50_000)
+
+  it("a cache's entries, in the run's own store", () =>
+    refusedUnlessThereIsRoom(
+      seq(
+        ...times(
+          60,
+          { op: 'constSet', key: 'k', value: plus(lit('k'), id('i')) },
+          {
+            op: 'cache',
+            key: id('k'),
+            steps: [{ op: 'return', value: plus(lit(text), id('i')) }],
+          }
+        )
+      ),
+      64 * MB
+    ))
+
+  it("a memo's keys", () =>
+    refusedUnlessThereIsRoom(
+      seq(
+        ...times(
+          300,
+          // a key no name holds: only the memo keeps it
+          {
+            op: 'memoize',
+            key: plus(lit('k'.repeat(16_000)), id('i')),
+            steps: [],
+          }
+        )
+      ),
+      64 * MB
+    ))
+
+  it('what a traced step returned, though no name holds it', () =>
+    refusedUnlessThereIsRoom(
+      seq(...times(60, { op: 'jsonStringify', value: lit(text) })),
+      64 * MB,
+      { trace: true }
+    ))
+})
+
+describe('what a host hands over', () => {
+  const pushed = (atom: string) =>
+    compiled(`function f() {
+  const out = []
+  let i = 0
+  while (i < 40) {
+    const o = ${atom}({ i })
+    out.push(o)
+    i = i + 1
+  }
+  probe({ i })
+  return { n: out.length }
+}`)
+
+  it('a piece of a long string, in an object, an array and an argument', async () => {
+    let held = 0
+    const used = () => {
+      Bun.gc(true)
+      return process.memoryUsage().heapUsed
+    }
+    let n = 0
+    const slice = () => `${n++}abcdefgh`.repeat(200_000).slice(3, 40)
+    const piece = defineAtom(
+      'piece',
+      ANY as any,
+      undefined,
+      async () => ({ s: slice(), list: [slice(), { deep: slice() }] }),
+      { cost: 0 }
+    )
+    let base = 0
+    const probe = defineAtom(
+      'probe',
+      ANY as any,
+      undefined,
+      async () => {
+        held = used() - base
+      },
+      { cost: 0 }
+    )
+    const vm = new AgentVM({ piece, probe } as any)
+    base = used()
+    const r = await vm.run(pushed('piece'), {}, { fuel: 1e5 })
+    expect(r.error).toBeUndefined()
+    // 120 pieces of strings of 1.8 MB each: 200 MB if they are kept
+    expect(held).toBeLessThan(20 * MB)
+  })
+
+  it('what an array holds under a name', async () => {
+    const named = defineAtom(
+      'named',
+      ANY as any,
+      undefined,
+      async () => Object.assign([] as any[], { big: Array(20_000).fill(1) }),
+      { cost: 0 }
+    )
+    const probe = defineAtom('probe', ANY as any, undefined, async () => {}, {
+      cost: 0,
+    })
+    await refusedUnlessThereIsRoom(
+      pushed('named'),
+      64 * MB,
+      {},
+      { named, probe }
+    )
+  })
+
+  it('a bare call takes nothing from the host, and runs no getter for the trace', async () => {
+    let ran = false
+    const loud = defineAtom(
+      'loud',
+      ANY as any,
+      undefined,
+      async () => ({
+        get secret() {
+          ran = true
+          return 1
+        },
+      }),
+      { cost: 0 }
+    )
+    const r = await new AgentVM({ loud } as any).run(
+      seq({ op: 'loud', i: 1 }, { op: 'return', value: lit(null) }) as any,
+      {},
+      { trace: true }
+    )
+    JSON.stringify(r.trace)
+    expect(ran).toBe(false)
+    expect(r.trace?.find((e) => e.op === 'loud')?.result).toBeUndefined()
+  })
+})
+
+describe('built before anything holds it', () => {
+  it('a list written in one expression, many times over', async () => {
+    // hand-built: the parts of an AST may be shared
+    const list = { $expr: 'array', elements: Array(20_000).fill(lit(0)) }
+    await refusedUnlessThereIsRoom(
+      seq(
+        {
+          op: 'evaluate',
+          value: { $expr: 'array', elements: Array(20).fill(list) },
+        },
+        { op: 'return', value: { $expr: 'object', properties: [] } }
+      ),
+      64 * MB
+    )
+  })
+
+  it('text given to omit counts for the key a character it spreads into', async () => {
+    const omit = (obj: string) =>
+      new AgentVM().run(
+        seq(
+          { op: 'omit', obj, keys: ['0'], result: 'o' },
+          { op: 'return', value: { $expr: 'ident', name: 'o' } }
+        ) as any,
+        {},
+        { fuel: 1e6, maxHeapBytes: MB }
+      )
+    expect((await omit('abc')).result).toEqual({ '1': 'b', '2': 'c' })
+    // 20,000 characters are 40 KB, and 3 MB of keys while they are made
+    const r = await omit('x'.repeat(20_000))
+    expect(String(r.error?.message)).toMatch(HEAP)
+    expect(r.error?.op).toBe('omit')
+  })
+
+  it("a host's Date is counted at what it prints", async () => {
+    const ast = compiled(`function f({ d }) {
+  const leaf = Array.from({ length: 1000 }).fill(d)
+  const outer = Array.from({ length: 100 }).fill(leaf)
+  return { n: outer.join('+').length }
+}`)
+    const at = (maxHeapBytes: number) =>
+      new AgentVM().run(ast, { d: new Date(0) }, { fuel: 1e6, maxHeapBytes })
+    expect(String((await at(8 * MB)).error?.message)).toMatch(HEAP)
+    const r = await at(64 * MB)
+    expect(r.error).toBeUndefined()
+    expect((r.result as any).n).toBeGreaterThan(1_000_000)
+  })
+})
+
+describe('a failed step', () => {
+  it('binds nothing: the name keeps what it held', async () => {
+    const r = await new AgentVM().run(
+      seq(
+        { op: 'varSet', key: 'x', value: lit('before') },
+        {
+          op: 'try',
+          try: [
+            {
+              op: 'callLocal',
+              name: 'missing',
+              args: [],
+              result: 'x',
+              resultAssign: true,
+            },
+          ],
+          catch: [
+            {
+              op: 'return',
+              value: {
+                $expr: 'object',
+                properties: [{ key: 'x', value: id('x') }],
+              },
+            },
+          ],
+          catchParam: 'e',
+        }
+      ) as any,
+      {}
+    )
+    expect(r.result).toEqual({ x: 'before' })
+  })
+
+  it("an AST array's getter is not run", async () => {
+    let ran = false
+    const list: any[] = []
+    Object.defineProperty(list, 0, {
+      enumerable: true,
+      get() {
+        ran = true
+        return 1
+      },
+    })
+    const r = await new AgentVM().run(
+      { op: 'seq', steps: [{ op: 'varSet', key: 'x', value: list }] } as any,
+      {}
+    )
+    expect(ran).toBe(false)
+    expect(r.error).toBeDefined()
+  })
+})

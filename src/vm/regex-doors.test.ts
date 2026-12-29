@@ -38,6 +38,10 @@ const COMPILE_SITES: Record<string, { args: number; why: string }> = {
     args: 4,
     why: "a string pattern compiled for one operation: the run's fuel and heap",
   },
+  'vm/pricing-memory.probe.ts › <module>': {
+    args: 2,
+    why: 'test apparatus: one pattern written there, and no run to charge',
+  },
   'vm/runtime.ts › evaluateCallable': {
     args: 4,
     why: "a regex literal evaluated in a run: the run's fuel and heap",

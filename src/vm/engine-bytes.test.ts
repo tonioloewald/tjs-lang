@@ -1,0 +1,214 @@
+/**
+ * WHAT THE HEAP ESTIMATE COUNTS, AGAINST WHAT THE ENGINES HOLD.
+ *
+ * `maxHeapBytes` is counted, not measured, so a kind of value that takes far more than it counts
+ * for lets a program hold that much more than its limit. Each row fills a run with one kind to its
+ * limit, in a process of its own, and asks the engine how much it holds: an object with one
+ * number-like name was 94 times its count, and an emptied list 62 (`held-bytes.ts` has the prices).
+ *
+ * The bound is what we claim, not what we would like: raise it for a new row only with a price that
+ * can't be better. It can't see kinds nobody has listed, memory the engine has not given back, or
+ * garbage. Not timed; Node reads `dist/`, so build first.
+ */
+import { describe, it, expect, beforeAll, afterAll } from 'bun:test'
+import { existsSync, rmSync } from 'fs'
+import { transpile } from '../lang/core'
+import { methodBudgets } from './runtime'
+import { DIST, ENGINES, probeFolder, readAtLimit } from './read-at-limit.probe'
+
+const TIMES = 2.5
+
+/** `n` pairs of a name made from `i` and a number. */
+const named = (n: number, name: (j: number) => string) =>
+  `Object.fromEntries([${Array.from(
+    { length: n },
+    (_, j) => `[${name(j)}, i]`
+  ).join(', ')}])`
+
+/**
+ * Each makes one `o`, a new one every turn (text that is the same every turn may be held once), or pushes
+ * for itself, binding nothing: a bind settles the count, and hid what a push alone left out.
+ */
+const KINDS: Record<string, string> = {
+  'an empty object': 'const o = {}',
+  'one name each object has': 'const o = { a: i }',
+  'one new name': `const o = ${named(1, () => "'k' + i")}`,
+  'four new names': `const o = ${named(4, (j) => `'k${j}_' + i`)}`,
+  'sixteen new names': `const o = ${named(16, (j) => `'k${j}_' + i`)}`,
+  'seventeen new names': `const o = ${named(17, (j) => `'k${j}_' + i`)}`,
+  'forty new names': `const o = ${named(40, (j) => `'k${j}_' + i`)}`,
+  'a long name, new in its middle, before fifteen others': `const o = ${named(
+    16,
+    (j) => (j ? `'k${j}'` : "'x'.repeat(32) + (100000000 + i) + 'y'.repeat(32)")
+  )}`,
+  'the same names in another order': `const o = ${named(
+    8,
+    (j) => `'n' + ((i * ${2 * j + 1} + Math.floor(i / 97) * ${j * j}) % 97)`
+  )}`,
+  'one number-like name': "const o = { '1000': i }",
+  'two number-like names':
+    "const o = Object.fromEntries([['1000', i], ['2500', i]])",
+  'number-like names that climb':
+    "const o = Object.fromEntries([['900', i], ['2367', i], ['4568', i]])",
+  'a number-like name, parsed': 'const o = JSON.parse(text)',
+  'an empty list': 'const o = []',
+  'a list of one': 'const o = [i]',
+  'a list one was added to': 'const o = []\n o.push(i)',
+  'a list that was emptied': 'const o = nums.slice(0)\n o.splice(0, 1000)',
+  'a list shifted down to one':
+    'const o = nums.slice(0)\n o.splice(1, 998)\n o.shift()',
+  'a list of one, popped': 'const o = [i]\n o.pop()',
+  'a list set past its end': "const o = [i]\n Object.assign(o, { '1': i })",
+  'a list added to at its front': 'const o = nums.slice(0, 181)\n o.unshift(i)',
+  'a list added to inside': 'const o = nums.slice(0, 181)\n o.splice(1, 0, i)',
+  'number-like names, one small enough for a list and one too far for it':
+    "const o = Object.fromEntries([['900', i], ['5000', i]])",
+  fractions: 'const o = i + 0.5',
+  'fractions among others': "const o = ['a', i + 0.5, i + 0.25]",
+  'short text': "const o = 'k' + i",
+  'text grown a character at a time':
+    "let o = 'b' + i\n for (const x of nums.slice(0, 60)) o = o + 'a'",
+  'text grown two characters at a time':
+    "let o = 'b' + i\n for (const x of nums.slice(0, 60)) o += 'ab'",
+  'text grown by a callback':
+    "const o = nums.slice(0, 60).reduce((s, x) => s + 'a', 'b' + i)",
+  'text grown by concat':
+    "let o = 'b' + i\n for (const x of nums.slice(0, 60)) o = o.concat('a')",
+  'text grown in a template':
+    "let o = 'b' + i\n for (const x of nums.slice(0, 60)) o = `${o}a`",
+  'text of many pieces': `const o = ${Array.from(
+    { length: 40 },
+    () => "'a'"
+  ).join(' + ')} + i`,
+  'one character that is not Latin':
+    'const o = String.fromCharCode(1000 + (i % 500))',
+  'two letters joined': "const o = 'a' + (i % 10)",
+  'two characters from their codes':
+    'const o = String.fromCharCode(97 + (i % 26), 98)',
+  'pushes of short text': "all.push('abc' + i)",
+  'pushes of a number': 'all.push(i)',
+  'pushes of a number by the version 1 atom': 'push({ list: all, item: i })',
+  'text the VM draws at random':
+    "const o = random({ format: 'base36', length: 60 })",
+  'text repeated': "const o = ('a' + i).repeat(10)",
+  'a list joined': "const o = ['a' + i, 'b', 'c' + i].join('')",
+  'pieces of text': "const o = ('a' + i + ',b,c,d').split(',')",
+  'a Set of one': 'const o = Set([i])',
+  'a Set that was cleared': 'const o = Set(nums)\n o.clear()',
+}
+
+/**
+ * One letter from every method that can make one. An engine shares a letter's text or makes a new one by
+ * how it was made, and Node and Bun differ in which, so no method is left to belief.
+ */
+const LETTERS: Record<string, string> = {
+  at: "'ab'.at(1)",
+  charAt: "'ab'.charAt(1)",
+  concat: "''.concat('a')",
+  normalize: "'é'.normalize('NFC')",
+  padStart: "''.padStart(1, 'a')",
+  padEnd: "''.padEnd(1, 'a')",
+  repeat: "'a'.repeat(1)",
+  slice: "'ab'.slice(1)",
+  substring: "'ab'.substring(1)",
+  substr: "'ab'.substr(1)",
+  split: "'ab,c'.split(',')[1]",
+  match: "'ab'.match(/b/)[0]",
+  replace: "'ab'.replace('b', '')",
+  replaceAll: "'ab'.replaceAll('b', '')",
+  toLowerCase: "'A'.toLowerCase()",
+  toUpperCase: "'é'.toUpperCase()",
+  toLocaleLowerCase: "'A'.toLocaleLowerCase()",
+  toLocaleUpperCase: "'a'.toLocaleUpperCase()",
+  trim: "' a '.trim()",
+  trimStart: "' a'.trimStart()",
+  trimEnd: "'a '.trimEnd()",
+  trimLeft: "' a'.trimLeft()",
+  trimRight: "'a '.trimRight()",
+  toWellFormed: "'a'.toWellFormed()",
+  fromCharCode: 'String.fromCharCode(97)',
+  fromCodePoint: 'String.fromCodePoint(97)',
+  // not methods of text
+  join: "['a'].join('')",
+  toString: '(i % 10).toString()',
+  toFixed: '(i % 10).toFixed()',
+  stringify: 'JSON.stringify(i % 10)',
+  parse: `JSON.parse('"a"')`,
+}
+const NOT_TEXT =
+  'charCodeAt codePointAt endsWith startsWith includes indexOf lastIndexOf search localeCompare isWellFormed valueOf'
+for (const [method, make] of Object.entries(LETTERS))
+  KINDS[`a letter from ${method}`] = `const o = ${make}`
+
+const program = (body: string) => {
+  const { ast } = transpile(`function f({ n, text, nums }) {
+  const all = []
+  let i = 0
+  while (i < n) {
+    ${body}
+    ${/\b(const|let) o\b/.test(body) ? 'all.push(o)' : ''}
+    i = i + 1
+    if (i % 32 === 0) tick({ i })
+  }
+  measure({ i })
+  return { n: all.length }
+}`) as any
+  ast.inputSchema = undefined
+  return ast
+}
+
+let dir = ''
+beforeAll(async () => {
+  const args = {
+    text: '{"1000":1}',
+    nums: Array.from({ length: 1000 }, (_, i) => i),
+  }
+  dir = await probeFolder(
+    Object.fromEntries(
+      Object.entries(KINDS).map(([kind, body]) => [
+        kind,
+        {
+          ast: program(body),
+          args,
+          fuel: 1e9,
+          // (growing text takes a step for each few bytes of it: a minute for four megabytes)
+          limit: (/^(text grown|a letter)/.test(kind) ? 1 : 4) << 20,
+        },
+      ])
+    )
+  )
+})
+afterAll(() => rmSync(dir, { recursive: true, force: true }))
+
+it('every method that makes text is asked for a letter', () => {
+  const makers = [
+    ...methodBudgets.methodsOf('string'),
+    ...methodBudgets.methodsOf('ns:String'),
+  ]
+  expect(
+    makers.filter((m) => !(m in LETTERS) && !NOT_TEXT.split(' ').includes(m))
+  ).toEqual([])
+})
+
+for (const [engine, command] of ENGINES)
+  describe(`a run at its limit holds what it counted (${engine})`, () => {
+    for (const kind of Object.keys(KINDS))
+      it.concurrent(
+        kind,
+        async () => {
+          if (!existsSync(DIST)) {
+            expect(process.env.CI).toBeUndefined()
+            return
+          }
+          const r = await readAtLimit(command, dir, kind, TIMES)
+          // apparatus: the limit is what stopped it
+          expect(r.stopped).toStartWith('Heap limit exceeded')
+          if (process.env.ENGINE_BYTES_STATS)
+            console.log(engine, kind, r.times.toFixed(2))
+          expect(r.times).toBeLessThan(TIMES)
+          // and it read something
+          expect(r.empty).toBe(false)
+        },
+        90_000
+      )
+  })

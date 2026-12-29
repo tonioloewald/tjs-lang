@@ -11,6 +11,26 @@ import {
   SET_INDEX_BYTES,
   V8_HASHED_LENGTH,
 } from './guest-key-map'
+import { sha256Hex } from '../sha256'
+import {
+  ENTRY_BYTES,
+  FRACTION_BYTES,
+  LIST_BYTES,
+  NameSequences,
+  indexKeysBytes,
+  indexNamesBytes,
+  isFraction,
+  isIndexText,
+  indexTableBytes,
+  jsonIndexBytes,
+  noteLonger,
+  noteRoom,
+  roomInFront,
+  objectBytes,
+  slotsHeld,
+  textBytes,
+  whole,
+} from './held-bytes'
 import { parseJsonText } from './json-text'
 import { copyOwn, entriesOf, valuesOf } from './own-keys'
 import {
@@ -566,6 +586,8 @@ export interface RuntimeContext {
     transient: number
     /** Values already measured into `bytes` this run (see `trackHeapWrite`'s value fast path). */
     measured?: WeakSet<object>
+    /** The sequences of names its objects have had (`NameSequences`), charged a step at a time. */
+    names?: NameSequences
   }
   /**
    * The run's HALT record (Tonio, 2026-10-04): a refusal at the capability boundary ends the run.
@@ -631,6 +653,8 @@ export interface RuntimeContext {
   agentDepth?: number // Sub-agents (agentRun's in-VM routes) this run is nested in
   /** Scopes and helper calls this context is nested in (see STACK_BREAK_EVERY). */
   depth?: number
+  /** Steps that have started here, or where this context was made, and not ended. */
+  running?: number
   localCall?: boolean // Inside a callLocal helper body — return may be a non-object scalar
   helpers?: Record<string, { steps: any[]; paramNames: string[] }> // Local helper bodies, called by name
   callDepth?: number // Helper call nesting depth — guards against host-stack overflow on deep recursion
@@ -949,6 +973,43 @@ export function membraneValueFrom(
       }
 }
 
+/** Is it time to look at the run's clock? Asked at every step, and for every element a loop tests. */
+function clockDue(ctx: RuntimeContext): boolean {
+  const clock = ctx.clock
+  return (
+    clock !== undefined &&
+    ((++clock.steps & (CLOCK_EVERY_STEPS - 1)) === 0 ||
+      // (an unmetered run's fuel is Infinity: NaN compares false, and steps decide)
+      (clock.fuelMark !== undefined &&
+        clock.fuelMark - ctx.fuel.current >= CLOCK_EVERY_FUEL))
+  )
+}
+
+/** Looks at the clock, and lets the host run when a slice is over. False when the run must stop. */
+async function atClock(ctx: RuntimeContext, op: string): Promise<boolean> {
+  const clock = ctx.clock!
+  if (clock.fuelMark !== undefined) clock.fuelMark = ctx.fuel.current
+  const now = performance.now()
+  if (now >= clock.deadline) {
+    clock.expire()
+    ctx.error = new AgentError('Execution aborted', op)
+    return false
+  }
+  if (now >= clock.sliceEnd) {
+    await yieldToHost()
+    clock.sliceEnd = performance.now() + CLOCK_SLICE_MS
+    if (ctx.halt.error) {
+      ctx.error = ctx.halt.error
+      return false
+    }
+    if (ctx.signal?.aborted) {
+      ctx.error = new AgentError('Execution aborted', op)
+      return false
+    }
+  }
+  return true
+}
+
 export function membraneValue(
   value: unknown,
   maxBytes: number,
@@ -1012,6 +1073,14 @@ export function membraneValue(
   const stack: Slot[] = [{ v: value, depth: 0, parent: root, key: 'value' }]
   // where a value's copy goes: its parent copy, under its key (no closure per value: review 14)
   const put = (slot: Slot, c: unknown) => putSlot(slot.parent, slot.key, c)
+  // a primitive as the copy holds it: a string that may be cut from a longer one is copied, and
+  // the COPY is tested for what it took (see `unsharePieces`)
+  const taken = (x: unknown): unknown => {
+    if (!unshare || typeof x !== 'string') return x
+    const copy = unshareString(x)
+    if (slowToCopy(copy)) slowChars += copy.length
+    return copy
+  }
   try {
     while (stack.length) {
       const slot = stack.pop()!
@@ -1021,12 +1090,7 @@ export function membraneValue(
       if (cost >= 0) {
         bytes += cost
         if (bytes > maxBytes) return overBudget(maxBytes, bytes)
-        if (unshare && typeof v === 'string') {
-          // the COPY is tested (see `unsharePieces`), and what it costs is counted
-          const copy = unshareString(v)
-          if (slowToCopy(copy)) slowChars += copy.length
-          put(slot, copy)
-        } else put(slot, v)
+        put(slot, taken(v))
         continue
       }
       const vt = typeof v
@@ -1087,7 +1151,8 @@ export function membraneValue(
           stack,
           depth,
           copies,
-          prototypes
+          prototypes,
+          taken
         )
         if (!own.ok) return own
         bytes = own.bytes
@@ -1145,7 +1210,7 @@ export function membraneValue(
         if (cost >= 0) {
           bytes += cost
           if (bytes > maxBytes) return overBudget(maxBytes, bytes)
-          putSlot(copy, key, child)
+          putSlot(copy, key, taken(child))
         } else {
           putSlot(copy, key, undefined)
           queued.push({ v: child, depth: depth + 1, parent: copy, key })
@@ -1293,6 +1358,17 @@ export class JsonMeasure {
     private maxDepth = DEFAULT_MAX_DEPTH
   ) {}
 
+  /**
+   * What sharing adds to the keys JSON leaves out. Nothing is printed for one, so no size here
+   * counts it, and whoever prints the object still looks at it, once for every path.
+   */
+  get idleExcess(): number {
+    return this.idleExpanded - this.idleHere
+  }
+  private idle = new Map<object, number>()
+  private idleHere = 0
+  private idleExpanded = 0
+
   /** Count bytes of own content, and say whether the pass is now past its limit. */
   private add(bytes: number): boolean {
     this.distinct += bytes
@@ -1331,10 +1407,12 @@ export class JsonMeasure {
     const top = this.leafBytes(value)
     if (top >= 0) return top === Infinity || this.add(top) ? Infinity : top
     const known = this.sizes.get(value as object)
-    if (known !== undefined)
-      return this.heights.get(value as object)! > this.maxDepth
-        ? JSON_TOO_DEEP
-        : known
+    if (known !== undefined) {
+      if (this.heights.get(value as object)! > this.maxDepth)
+        return JSON_TOO_DEEP
+      this.idleExpanded += this.idle.get(value as object) ?? 0
+      return known
+    }
     type Frame = {
       v: any
       arr: boolean
@@ -1344,6 +1422,8 @@ export class JsonMeasure {
       count: number
       own: number
       kids: number
+      /** what looking at its omitted keys comes to, its children's included (`idleExcess`) */
+      idle: number
       /** the tallest child object's height */
       h: number
     }
@@ -1361,6 +1441,7 @@ export class JsonMeasure {
         count: 0,
         own: 0,
         kids: 0,
+        idle: 0,
         h: 0,
       }
     }
@@ -1377,7 +1458,11 @@ export class JsonMeasure {
         else {
           const k = f.keys![at]
           x = f.v[k]
-          if (jsonOmitted(x)) continue
+          if (jsonOmitted(x)) {
+            f.idle += OMITTED_KEY_BYTES
+            this.idleHere += OMITTED_KEY_BYTES
+            continue
+          }
           const kb = this.stringBytes(k)
           if (kb === Infinity) return Infinity
           bytes += kb + 2
@@ -1394,6 +1479,7 @@ export class JsonMeasure {
             const h = this.heights.get(x as object)!
             if (stack.length + h > this.maxDepth) return JSON_TOO_DEEP
             f.kids += size
+            f.idle += this.idle.get(x as object) ?? 0
             if (h > f.h) f.h = h
           } else if (onPath.has(x as object)) return JSON_CYCLE
           else if (stack.length >= this.maxDepth) return JSON_TOO_DEEP
@@ -1413,14 +1499,22 @@ export class JsonMeasure {
       const size = f.own + f.kids
       this.sizes.set(f.v, size)
       this.heights.set(f.v, f.h + 1)
+      if (f.idle > 0) this.idle.set(f.v, f.idle)
       this.objects++
       const parent = stack[stack.length - 1]
-      if (!parent) return size
+      if (!parent) {
+        this.idleExpanded += f.idle
+        return size
+      }
       parent.kids += size
+      parent.idle += f.idle
       if (f.h + 1 > parent.h) parent.h = f.h + 1
     }
   }
 }
+
+/** A look at a key JSON leaves out (`idleExcess`), in bytes: about what printing two characters takes. */
+const OMITTED_KEY_BYTES = 4
 
 /** The expanded JSON bytes of one value (JSON_CYCLE for a cycle): a convenience over JsonMeasure. */
 export function expandedBytes(value: unknown): number {
@@ -1703,6 +1797,9 @@ export function constructorHazard(
   )
 }
 
+/** Arrays that crossed with keys that are not indexes, which the heap walk must look for. */
+const NAMED_ARRAYS = new WeakSet<object>()
+
 function readArrayData(
   v: unknown[],
   startBytes: number,
@@ -1710,7 +1807,9 @@ function readArrayData(
   stack: Slot[],
   depth: number,
   copies: WeakMap<object, unknown>,
-  prototypes: Array<[object, object]>
+  prototypes: Array<[object, object]>,
+  /** A primitive as the copy holds it (see `membraneValue`). */
+  taken: (x: unknown) => unknown
 ):
   | { ok: true; bytes: number; copy: unknown[] }
   | { ok: false; reason: string; walked: number; kind: 'limit' | 'shape' } {
@@ -1739,6 +1838,10 @@ function readArrayData(
       reason:
         'capability return has an array whose length is not a valid array length',
     }
+  // Every slot takes 8 bytes, a gap's too, so a length can be over by itself. Found by reading the
+  // slots, `new Array(1e9)` was billed for all of them, and a catchable refusal ended the run.
+  // Billed as a full list is, which is read until it is over.
+  if (startBytes + len * 8 > maxBytes) return overBudget(maxBytes, maxBytes + 8)
   // built with a null prototype (see `membraneValue`): its index writes cannot reach an inherited
   // setter on Array.prototype
   const copy: unknown[] = Object.setPrototypeOf([], null)
@@ -1774,7 +1877,7 @@ function readArrayData(
       bytes += cost
       if (bytes + pushed * 8 > maxBytes)
         return overBudget(maxBytes, bytes + pushed * 8)
-      copy[i] = d.value
+      copy[i] = taken(d.value)
       continue
     }
     queue(d.value, i)
@@ -1806,8 +1909,10 @@ function readArrayData(
         }; the boundary takes plain data only, because reading an accessor would execute host code`,
       }
     }
-    if (asIndex < 0) bytes += k.length * 2 + 8
-    else indexCount++
+    if (asIndex < 0) {
+      bytes += k.length * 2 + 8
+      NAMED_ARRAYS.add(copy)
+    } else indexCount++
     const value = d ? d.value : undefined
     const hazard = asIndex < 0 ? mergeHazard(k) : undefined
     if (hazard)
@@ -1822,7 +1927,7 @@ function readArrayData(
       bytes += cost
       if (bytes + pushed * 8 > maxBytes)
         return overBudget(maxBytes, bytes + pushed * 8)
-      putSlot(copy, asIndex >= 0 ? asIndex : k, value)
+      putSlot(copy, asIndex >= 0 ? asIndex : k, taken(value))
       continue
     }
     // a placeholder now, so the key keeps its source position when the queued copy lands
@@ -1869,6 +1974,8 @@ function readOwnData(
   let bytes = 0
   const keys = Object.keys(v)
   const enumerated = keys.length * 8
+  // before the copy is made: a host's list of small objects may take far more than its text
+  bytes += indexKeysBytes(keys)
   for (const k of keys) {
     const d = Object.getOwnPropertyDescriptor(v, k)
     if (d && (d.get || d.set)) {
@@ -2308,7 +2415,7 @@ const propertyBytes = (name: string, slot = SLOT_BYTES): number =>
 function ownKeysBytes(o: object): number {
   const keys = Object.keys(o)
   const slot = slotBytesOf(keys.length)
-  let bytes = 16
+  let bytes = objectBytes(keys.length) + indexKeysBytes(keys)
   for (const k of keys) bytes += propertyBytes(k, slot)
   return bytes
 }
@@ -2321,12 +2428,11 @@ function ownKeysBytes(o: object): number {
  * it on every reconcile (rc.2 fourth re-review B1). Call it in a `try` whose `finally` releases.
  */
 function holdRoot(ctx: RuntimeContext, ...holders: unknown[]): VoidFunction {
-  const held = holders.filter(
-    (h): h is object => h !== null && typeof h === 'object'
-  )
-  for (const h of held) ctx.heapRoots.add(h)
+  // ONE list per hold is the root, not each value: the roots are a set, so with the values in it
+  // an inner loop over the same array took it out while the outer loop still held it.
+  ctx.heapRoots.add(holders)
   return () => {
-    for (const h of held) ctx.heapRoots.delete(h)
+    ctx.heapRoots.delete(holders)
   }
 }
 
@@ -2345,6 +2451,23 @@ function holdForRun(
 ): void {
   if (!chargeHeap(ctx, bytes, op, pending, unmade))
     throw ctx.error ?? new AgentError('Heap limit exceeded', op)
+}
+
+/** An entry the run's default store keeps: its key, its value and its place. */
+function holdStoreEntry(
+  ctx: RuntimeContext,
+  key: unknown,
+  value: unknown,
+  op: string
+): void {
+  holdForRun(
+    ctx,
+    treeBytes(ctx, value).bytes +
+      ENTRY_BYTES +
+      (typeof key === 'string' ? textBytes(key) : SLOT_BYTES),
+    op,
+    [value]
+  )
 }
 
 /** A trace event's own size, beyond the values it references (counted where they are held). */
@@ -2394,11 +2517,9 @@ function chargeResultSlot(ctx: RuntimeContext, op: string): void {
 /** Register further roots owned by `child` (released with it). */
 function ownRoots(child: RuntimeContext, ...roots: unknown[]): void {
   const owned = OWNED_ROOTS.get(child) ?? []
-  for (const r of roots)
-    if (r && typeof r === 'object') {
-      child.heapRoots.add(r)
-      owned.push(r)
-    }
+  // the list is the root, as in `holdRoot`: two sub-agents may be given the same value
+  child.heapRoots.add(roots)
+  owned.push(roots)
   OWNED_ROOTS.set(child, owned)
 }
 
@@ -2419,7 +2540,7 @@ function diffObjects(
     const beforeVal = before[key]
     const afterVal = after[key]
 
-    if (afterVal !== beforeVal) {
+    if (!Object.is(afterVal, beforeVal)) {
       // For simplicity in tracing, we'll just show the new value.
       // A more complex diff could show { before: ..., after: ... }.
       setGuestKey(diff, key, afterVal)
@@ -2463,6 +2584,16 @@ function ownValue(obj: any, key: string): unknown {
   return obj != null && Object.prototype.hasOwnProperty.call(obj, key)
     ? obj[key]
     : undefined
+}
+
+/**
+ * One field of what a HOST returned, before the reply is copied: a data property of its own, or
+ * undefined. A getter is host code, and is never run.
+ */
+function replyField(reply: unknown, key: string): unknown {
+  if (reply === null || typeof reply !== 'object') return undefined
+  const d = Object.getOwnPropertyDescriptor(reply, key)
+  return d && 'value' in d ? d.value : undefined
 }
 
 /**
@@ -2586,12 +2717,12 @@ export function resolveValue(val: any, ctx: RuntimeContext): any {
   if (val && typeof val === 'object') {
     if (Array.isArray(val)) {
       copyCharge(ctx, val.length, 'resolve')
-      return val.map((item) => resolveValue(item, ctx))
+      return ownItems(val, (item) => resolveValue(item, ctx))
     }
     const proto = Object.getPrototypeOf(val)
     if (proto === Object.prototype || proto === null) {
       const keys = Object.keys(val)
-      copyCharge(ctx, keys.length, 'resolve', slotBytesOf(keys.length))
+      copyCharge(ctx, keys.length, 'resolve', keys)
       const result: Record<string, any> = {}
       for (const key of keys)
         setGuestKey(result, key, resolveValue(ownDataValue(val, key), ctx))
@@ -2604,16 +2735,19 @@ export function resolveValue(val: any, ctx: RuntimeContext): any {
 
 /**
  * Charge, before it is built, one container a copy of AST data makes, in the units the live-heap
- * estimate counts: 16 for the container and 8 per slot (0.14.4 re-review 4: the first charge
+ * estimate counts: the container and 8 per slot (0.14.4 re-review 4: the first charge
  * used the printers' units, which undercount nested containers and refused large literals).
  */
 function copyCharge(
   ctx: RuntimeContext,
   slots: number,
   op: string,
-  slot = SLOT_BYTES
+  /** the keys, for an object */
+  keys?: string[]
 ): void {
-  const bytes = 16 + slots * slot
+  const bytes = keys
+    ? objectBytes(slots) + slots * slotBytesOf(slots) + indexKeysBytes(keys)
+    : LIST_BYTES + slots * SLOT_BYTES
   if (ctx.heapAccount) return allocate(ctx, bytes, op)
   if (ctx.fuel) {
     ctx.fuel.current -= bytes * FUEL_PER_ALLOCATED_BYTE
@@ -2630,6 +2764,18 @@ function ownDataValue(v: object, key: string): unknown {
       'expr'
     )
   return d?.value
+}
+
+/** An AST array's elements, each read as `ownDataValue` reads it. A hole stays a hole. */
+function ownItems(list: unknown[], take: (x: unknown) => unknown): unknown[] {
+  const out: unknown[] = []
+  // pushed, not written into a list of a set length: Node copies a list that ever had a gap with a
+  // deeper recursion, and a result at the default `maxDepth` could not be cloned
+  for (let i = 0; i < list.length; i++)
+    if (Object.prototype.hasOwnProperty.call(list, i))
+      out.push(take(ownDataValue(list, String(i))))
+    else out.length++
+  return out
 }
 
 // --- Expression Node Types ---
@@ -3004,7 +3150,9 @@ function timestampOf(v: unknown): number {
   else if (isPlainObject(v)) {
     const d = Object.getOwnPropertyDescriptor(v, 'timestamp')
     if (d && typeof d.value === 'number') t = d.value
-  }
+  } else if (v !== null && typeof v === 'object')
+    // a Date the host handed over crosses as one, told by its brand
+    t = dateTime(v) ?? NaN
   // a JavaScript Date's range: ±8.64e15 ms. Outside it (or Infinity) is not a date.
   return Number.isFinite(t) && Math.abs(t) <= 8.64e15 ? t : NaN
 }
@@ -3056,7 +3204,8 @@ export const DATE_METHODS: Record<
     const d = new globalThis.Date(this.timestamp)
     // the keywords are case-insensitive: the LLM prompt taught `format('iso')` while this
     // matched only 'ISO', and returned the string 'iso'
-    const keyword = fmt.toLowerCase()
+    // (the longest is four characters: longer text is a pattern, and is not converted)
+    const keyword = fmt.length > 4 ? '' : fmt.toLowerCase()
     if (keyword === 'iso') return d.toISOString()
     if (keyword === 'date') return d.toISOString().split('T')[0]
     if (keyword === 'time') return d.toISOString().split('T')[1].split('.')[0]
@@ -3462,7 +3611,8 @@ interface Sig {
   work: Work
 }
 
-type WorkFn = (r: any, a: any[]) => number
+/** Units of work: returned, or paid as they are found where finding them all is itself much work. */
+type WorkFn = (r: any, a: any[], pay: (units: number) => void) => number
 type Work = WorkFn | `output: ${string}` | `constant: ${string}` | 'vm'
 /** A signature before its work is declared: what the shape helpers build. */
 type SigBase = Omit<Sig, 'work'>
@@ -3476,9 +3626,11 @@ function chargeWork(
   op: string
 ): void {
   if (typeof sig.work !== 'function' || !ctx.fuel) return
-  const units = sig.work(receiver, args)
-  if ((ctx.fuel.current -= units * STRING_FUEL_PER_CHAR) <= 0)
-    throw new AgentError('Out of Fuel', op)
+  const pay = (units: number) => {
+    if ((ctx.fuel.current -= units * STRING_FUEL_PER_CHAR) <= 0)
+      throw new AgentError('Out of Fuel', op)
+  }
+  pay(sig.work(receiver, args, pay))
 }
 
 /**
@@ -3517,10 +3669,22 @@ const SCAN_A = (_r: unknown, a: unknown[]): number => lengthOf(a[0])
  * M11).
  */
 const KEYS_A = (_r: unknown, a: unknown[]): number => {
-  const x = a[0]
-  if (Array.isArray(x)) return 30 * x.length
-  if (x === null || typeof x !== 'object') return 0
-  return 30 * Object.keys(x).length
+  return KEY_WORK * keyCount(a[0])
+}
+const KEY_WORK = 30
+/**
+ * The same for all of its arguments. Each is paid for before the next is looked at, and one named again
+ * is not looked at again, though its keys are copied again: a program can name one object ten thousand
+ * times, and it was listed ten thousand times before any fuel was taken.
+ */
+const KEYS_ALL: WorkFn = (_r, a, pay) => {
+  const counts = new Map<unknown, number>()
+  for (const x of a) {
+    let count = counts.get(x)
+    if (count === undefined) counts.set(x, (count = keyCount(x)))
+    pay(KEY_WORK * count)
+  }
+  return 0
 }
 /** Scans (or moves) its receiver's elements. */
 const SCAN_R = (r: unknown): number => lengthOf(r)
@@ -3605,17 +3769,47 @@ const keyCount = (x: unknown): number =>
     : Object.keys(x).length
 
 /**
+ * What `JSON.parse` may build from a text. Its length alone may refuse it; if not, the names in it
+ * are looked at, which is paid for first, since the answer may be a refusal the program catches.
+ */
+function parseBound(ctx: RuntimeContext, text: string): number {
+  const values = 16 * text.length + 64
+  const cap = ctx.maxHeapBytes ?? MAX_HEAP_BYTES
+  if (values > cap) return values
+  if (ctx.fuel && (ctx.fuel.current -= text.length * STRING_FUEL_PER_CHAR) <= 0)
+    throw new AgentError('Out of Fuel', 'expr.JSON.parse')
+  return values + jsonIndexBytes(text, cap)
+}
+
+/**
  * What ONE object built from all these sources' keys holds, at most (a key two of them have counts
  * twice). It is wide by the keys of all of them together. An array's elements are keys here.
  */
 function mergedBytes(sources: unknown[]): number {
-  const counts = sources.map(keyCount)
-  const slot = slotBytesOf(counts.reduce((n, c) => n + c, 0))
-  return sources.reduce((bytes: number, x, i) => {
-    const own = shallowBytes(x)
-    const wide = counts[i] * (Array.isArray(x) ? slot : slot - SLOT_BYTES)
-    return bytes + Math.max(2 * own, own + wide)
-  }, 0)
+  // A source named twice is looked at once: this list is of number-like names, as numbers, and two
+  // hundred references to one object listed fifty thousand names two hundred times.
+  const seen = new Map<unknown, { count: number; own: number }>()
+  const indexes: number[] = []
+  let total = 0
+  for (const x of sources) {
+    let known = seen.get(x)
+    if (known === undefined) {
+      seen.set(x, (known = { count: keyCount(x), own: shallowBytes(x) }))
+      if (x !== null && typeof x === 'object' && !Array.isArray(x))
+        for (const k of Object.keys(x))
+          if (isIndexText(k)) indexes.push(Number(k))
+    }
+    total += known.count
+  }
+  const slot = slotBytesOf(total)
+  // the number-like names of all of them, in the one object (a list's are its own indexes)
+  let bytes = indexTableBytes(indexes)
+  for (const x of sources) {
+    const { count, own } = seen.get(x) as { count: number; own: number }
+    const wide = count * (Array.isArray(x) ? slot : slot - SLOT_BYTES)
+    bytes += Math.max(2 * own, own + wide)
+  }
+  return bytes
 }
 
 /** What an object with these keys holds, at most (a key listed twice counts twice). */
@@ -3624,10 +3818,13 @@ function namedBytes(
   nameOf: (x: any) => unknown = (x) => x
 ): number {
   const slot = slotBytesOf(names.length)
-  return sumOf(names, (x) => {
-    const text = shallowBytes(nameOf(x))
-    return Math.max(2 * (text + SLOT_BYTES), text + slot)
-  })
+  return (
+    indexNamesBytes(names.map(nameOf)) +
+    sumOf(names, (x) => {
+      const text = shallowBytes(nameOf(x))
+      return Math.max(2 * (text + SLOT_BYTES), text + slot)
+    })
+  )
 }
 
 /** What `flatSlots` counts for a list it is in the middle of: its own memory. */
@@ -3770,6 +3967,20 @@ function sigTable(...parts: Array<Record<string, Sig>>): Record<string, Sig> {
       out[name] = sig
     }
   return out
+}
+
+/** A Set's method that takes another: the three of them do the same work, so they have one price. */
+const SET_PAIR: Sig = {
+  args: ['setLike'],
+  // both copied, and the result's index (and intersection/diff's temporary one) as members
+  bound: (r, a) =>
+    2 * (shallowBytes(r) + shallowBytes(a[0])) +
+    2 * (membersIndexBytes(r as unknown[]) + membersIndexBytes(itemsOf(a[0]))) +
+    WRAPPER_BYTES,
+  // one index operation per member of both (counted by the bound), and each long string
+  // hashed at most three times (guestKeysWork; re-review 7, M4)
+  work: (r: unknown[], a: unknown[]) =>
+    3 * (guestKeysWork(r) + guestKeysWork(itemsOf(a[0]))),
 }
 
 const SIGS: Record<string, Record<string, Sig>> = {
@@ -3969,54 +4180,13 @@ const SIGS: Record<string, Record<string, Sig>> = {
     clear: scans(NONE_SIG(), SCAN_R),
     toArray: built({ args: [], bound: (r) => shallowBytes(r) + 64 }, COPY),
     toJSON: built({ args: [], bound: (r) => shallowBytes(r) + 64 }, COPY),
-    union: {
-      args: ['setLike'],
-      // both copied, and the result's index (and intersection/diff's temporary one) as members
-      bound: (r, a) =>
-        2 * (shallowBytes(r) + shallowBytes(a[0])) +
-        2 *
-          (membersIndexBytes(r as unknown[]) +
-            membersIndexBytes(itemsOf(a[0]))) +
-        WRAPPER_BYTES,
-      // one index operation per member of both (counted by the bound), and each long string
-      // hashed at most three times (guestKeysWork; re-review 7, M4)
-      work: (r: unknown[], a: unknown[]) =>
-        3 * (guestKeysWork(r) + guestKeysWork(itemsOf(a[0]))),
-    },
-    intersection: {
-      args: ['setLike'],
-      // both copied, and the result's index (and intersection/diff's temporary one) as members
-      bound: (r, a) =>
-        2 * (shallowBytes(r) + shallowBytes(a[0])) +
-        2 *
-          (membersIndexBytes(r as unknown[]) +
-            membersIndexBytes(itemsOf(a[0]))) +
-        WRAPPER_BYTES,
-      // one index operation per member of both (counted by the bound), and each long string
-      // hashed at most three times (guestKeysWork; re-review 7, M4)
-      work: (r: unknown[], a: unknown[]) =>
-        3 * (guestKeysWork(r) + guestKeysWork(itemsOf(a[0]))),
-    },
-    diff: {
-      args: ['setLike'],
-      // both copied, and the result's index (and intersection/diff's temporary one) as members
-      bound: (r, a) =>
-        2 * (shallowBytes(r) + shallowBytes(a[0])) +
-        2 *
-          (membersIndexBytes(r as unknown[]) +
-            membersIndexBytes(itemsOf(a[0]))) +
-        WRAPPER_BYTES,
-      // one index operation per member of both (counted by the bound), and each long string
-      // hashed at most three times (guestKeysWork; re-review 7, M4)
-      work: (r: unknown[], a: unknown[]) =>
-        3 * (guestKeysWork(r) + guestKeysWork(itemsOf(a[0]))),
-    },
+    union: SET_PAIR,
+    intersection: SET_PAIR,
+    diff: SET_PAIR,
   },
   date: {
-    add: fixed(
-      CONST_SIG(WRAPPER_BYTES, 'amounts'),
-      'date arithmetic on a fixed set of fields'
-    ),
+    // it reads a fixed set of fields, once every one has been looked at
+    add: scans(CONST_SIG(WRAPPER_BYTES, 'amounts'), KEYS_A),
     diff: scans(NONE_SIG('dateLike', 'str?'), SCAN_A),
     isBefore: scans(NONE_SIG('dateLike'), SCAN_A),
     isAfter: scans(NONE_SIG('dateLike'), SCAN_A),
@@ -4144,8 +4314,8 @@ const SIGS: Record<string, Record<string, Sig>> = {
     // a parsed value is at most ~16 bytes per source character (`[0,0,…]`: a slot per 2 chars)
     parse: {
       args: ['str'],
-      bound: (_r, a) => 16 * a[0].length + 64,
-      work: 'output: reads each source character once; the bound charges 8 times the source',
+      bound: (_r, a, ctx) => parseBound(ctx, a[0]),
+      work: 'output: reads each source character once; the bound reads each once more, and is charged for that',
     },
     // no replacer: guest code holds no functions — enforced by the closed value domain
     // (`evaluateExpr`/`guestValue`), not assumed; an indent of a number or a string
@@ -4191,7 +4361,7 @@ const SIGS: Record<string, Record<string, Sig>> = {
       args: ['objOrArr'],
       rest: 'objOrArr',
       bound: (_r, a) => mergedBytes(a) + 64,
-      work: (_r, a) => sumOf(a, (x) => KEYS_A(undefined, [x])),
+      work: KEYS_ALL,
     },
     fromEntries: {
       args: ['entries'],
@@ -4501,12 +4671,12 @@ const KIND_NAMES: Record<string, string> = {
  * has its declared type, and the call's allocation — bounded from those same operands — is
  * returned for the caller to charge before it runs (I1), or `'vm'` for a VM-implemented method.
  */
-function methodGate(
+function signatureOf(
+  ctx: RuntimeContext,
   receiver: unknown,
   method: string,
-  args: unknown[],
-  ctx: RuntimeContext
-): number | 'vm' {
+  args: unknown[]
+): Sig {
   const kind = kindOf(receiver)
   // OWN entries only: `SIGS.number.hasOwnProperty` is Object.prototype's function, not a Sig
   const table = Object.prototype.hasOwnProperty.call(SIGS, kind)
@@ -4523,12 +4693,83 @@ function methodGate(
       }`,
       `expr.${method}`
     )
-  checkArgs(sig, args, `${method}()`, `expr.${method}`)
-  chargeWork(ctx, sig, receiver, args, `expr.${method}`)
+  checkArgs(ctx, sig, args, `${method}()`, `expr.${method}`)
+  return sig
+}
+
+/** The bytes a call may take, its work charged; or 'vm', for a method the VM does and charges itself. */
+function priceOf(
+  ctx: RuntimeContext,
+  sig: Sig,
+  receiver: unknown,
+  args: unknown[],
+  op: string
+): number | 'vm' {
+  chargeWork(ctx, sig, receiver, args, op)
   return sig.bound === 'vm' ? 'vm' : sig.bound(receiver, args, ctx)
 }
 
-function checkArgs(sig: Sig, args: unknown[], what: string, op: string): void {
+/** Units for looking at one element or key of what a call was given: up to 31 ns, measured. */
+const LOOK_UNITS = 9
+
+/** Pay for what a refusal looked at: each thing once, and none that there is no fuel left to look at. */
+function payLook(ctx: RuntimeContext, inputs: unknown[]): void {
+  if (!ctx.fuel) return
+  // objects only: text has no keys, and a native Set finds some texts slowly
+  const looked = inputs.filter((x) => x !== null && typeof x === 'object')
+  for (const x of new Set(looked)) {
+    if (ctx.fuel.current <= 0) return
+    ctx.fuel.current -= keyCount(x) * LOOK_UNITS * STRING_FUEL_PER_CHAR
+  }
+}
+
+/**
+ * THE one way an operation priced by its inputs is allowed: priced, and its price paid. False where the
+ * VM does it itself, and pays as it goes.
+ *
+ * One that is refused pays too, for each element and key that was looked at to find the price. It paid
+ * nothing, and a program may catch the refusal and ask again: a `Set` of a long list, too large for the
+ * ceiling, ran at 2,500 µs a unit of fuel.
+ */
+function allowPriced(
+  ctx: RuntimeContext,
+  inputs: unknown[],
+  price: () => number | 'vm',
+  op: string
+): boolean {
+  try {
+    const bytes = price()
+    if (bytes === 'vm') return false
+    allocate(ctx, bytes, op)
+    return true
+  } catch (e) {
+    payLook(ctx, inputs)
+    throw e
+  }
+}
+
+/** A call of the method table. */
+const allowCall = (
+  ctx: RuntimeContext,
+  sig: Sig,
+  receiver: unknown,
+  args: unknown[],
+  op: string
+): boolean =>
+  allowPriced(
+    ctx,
+    [receiver, ...args],
+    () => priceOf(ctx, sig, receiver, args, op),
+    op
+  )
+
+function checkArgs(
+  ctx: RuntimeContext,
+  sig: Sig,
+  args: unknown[],
+  what: string,
+  op: string
+): void {
   if (args.length > sig.args.length && !sig.rest)
     throw new AgentError(
       `${what} takes at most ${sig.args.length} argument(s)`,
@@ -4536,7 +4777,9 @@ function checkArgs(sig: Sig, args: unknown[], what: string, op: string): void {
     )
   args.forEach((v, i) => {
     const type = i < sig.args.length ? sig.args[i] : sig.rest!
-    if (!argOk(type, v))
+    if (!argOk(type, v)) {
+      // the types that read all they are given
+      if (type === 'amounts' || type === 'entries') payLook(ctx, [v])
       throw new AgentError(
         `${what}'s argument ${i + 1} must be ${
           ARG_NAMES[type.replace('?', '')] ?? type
@@ -4546,6 +4789,7 @@ function checkArgs(sig: Sig, args: unknown[], what: string, op: string): void {
             : " — convert it explicitly (e.g. arr.join(','), JSON.stringify(obj))"),
         op
       )
+    }
   })
 }
 
@@ -4907,6 +5151,9 @@ export const methodBudgets = {
   ],
   globals: (): string[] => Object.keys(GLOBAL_SIGS),
   kinds: (): string[] => Object.keys(SIGS),
+  methodsOf: (kind: string): string[] => Object.keys(SIGS[kind] ?? {}),
+  /** `Math`, `JSON`, … as a program reaches them. */
+  namespace: (name: string): unknown => builtins[name],
   kindOf: (r: unknown) => kindOf(r),
   /** The gate itself: types, then the bound. Throws where the VM would refuse. */
   bound: (
@@ -4914,11 +5161,40 @@ export const methodBudgets = {
     receiver: unknown,
     args: unknown[],
     ctx: RuntimeContext
-  ) => methodGate(receiver, name, args, ctx),
+  ) =>
+    priceOf(
+      ctx,
+      signatureOf(ctx, receiver, name, args),
+      receiver,
+      args,
+      `expr.${name}`
+    ),
+  /** The whole gate, as a program's call meets it: refused, it pays for the look. */
+  allow: (
+    name: string,
+    receiver: unknown,
+    args: unknown[],
+    ctx: RuntimeContext
+  ): boolean =>
+    allowCall(
+      ctx,
+      signatureOf(ctx, receiver, name, args),
+      receiver,
+      args,
+      `expr.${name}`
+    ),
+  allowGlobal: (
+    name: string,
+    args: unknown[],
+    ctx: RuntimeContext
+  ): boolean => {
+    checkArgs(ctx, GLOBAL_SIGS[name], args, `${name}()`, `expr.${name}`)
+    return allowCall(ctx, GLOBAL_SIGS[name], undefined, args, `expr.${name}`)
+  },
   globalBound: (name: string, args: unknown[], ctx: RuntimeContext): number => {
     const sig = GLOBAL_SIGS[name]
-    checkArgs(sig, args, `${name}()`, `expr.${name}`)
-    return (sig.bound as AllocBound)(undefined, args, ctx)
+    checkArgs(ctx, sig, args, `${name}()`, `expr.${name}`)
+    return priceOf(ctx, sig, undefined, args, `expr.${name}`) as number
   },
 }
 
@@ -4949,9 +5225,9 @@ function guestCall(
   args: unknown[],
   op: string
 ): any {
-  const bound = methodGate(receiver, method, args, ctx)
-  if (bound === 'vm') return vmMethod(ctx, receiver, method, args)
-  allocate(ctx, bound, op)
+  const sig = signatureOf(ctx, receiver, method, args)
+  if (!allowCall(ctx, sig, receiver, args, op))
+    return vmMethod(ctx, receiver, method, args)
   const granted = grantedSource(ctx, receiver, method)
   if (granted !== undefined) return granted
   const fn = intrinsicMethod(receiver, method)
@@ -5244,7 +5520,8 @@ function unshareDerived(
   result: unknown
 ): unknown {
   if (typeof receiver !== 'string' || !SLICING_STRING_METHODS.has(method))
-    return result
+    // `concat`, `repeat` or a list's `join` may give text in pieces
+    return typeof result === 'string' ? whole(result) : result
   return unsharePieces(ctx, result, receiver, 0)
 }
 
@@ -5315,13 +5592,28 @@ export function countPaths(
   // enumerated); past it, even a cycle is not walked.
   maxDepth = Infinity
 ): number {
-  let n = 0
-  const stack: Array<[unknown, number]> = [[value, 0]]
+  if (limit < 1) return 1
+  let n = 1
+  // One element at a time: listing a whole array's, to count them, held several times the array
+  // before the limit was looked at.
+  type Place = { v: any; keys: string[] | undefined; len: number; at: number }
+  const open = (v: any): Place => {
+    const keys = Array.isArray(v) ? undefined : Object.keys(v)
+    return { v, keys, len: keys ? keys.length : v.length, at: 0 }
+  }
+  const isOpen = (v: unknown, d: number) =>
+    d < maxDepth && v !== null && typeof v === 'object'
+  const stack: Place[] = isOpen(value, 0) ? [open(value)] : []
   while (stack.length) {
-    const [v, d] = stack.pop()!
+    const top = stack[stack.length - 1]
+    if (top.at >= top.len) {
+      stack.pop()
+      continue
+    }
+    const x = top.v[top.keys ? top.keys[top.at] : top.at]
+    top.at++
     if (++n > limit) return n
-    if (d < maxDepth && v && typeof v === 'object')
-      for (const x of valuesOf(v)) stack.push([x, d + 1])
+    if (isOpen(x, stack.length)) stack.push(open(x))
   }
   return n
 }
@@ -5773,7 +6065,9 @@ function estimateBytes(
   value: any,
   cap: number,
   /** Filled with every object the walk counted (reconcile re-seeds `measured` from it). */
-  counted?: WeakSet<object>
+  counted?: WeakSet<object>,
+  /** The run's sequences of names: a step that is new to them is charged, and joins them. */
+  sequences?: NameSequences
 ): { bytes: number; nodes: number } {
   let bytes = 0
   let nodes = 0
@@ -5785,7 +6079,7 @@ function estimateBytes(
     if (v === null || v === undefined) continue
     const t = typeof v
     if (t === 'string') {
-      bytes += (v as string).length * 2
+      bytes += textBytes(v as string)
       continue
     }
     // The guest value domain, checked HERE — in the walk every bound value, every insertion and
@@ -5798,7 +6092,7 @@ function estimateBytes(
     if (seen.has(v)) continue
     seen.add(v)
     if (NAMESPACE_OBJECTS.has(v)) throw notGuestData()
-    bytes += 16
+    bytes += Array.isArray(v) ? LIST_BYTES : objectBytes(4)
     // a guest Set's membership index (VM-held): one more slot per item
     // a guest Set's membership index, which the walk cannot reach (SET_INDEX is a WeakMap): its
     // own cost, and each member's entry in the slot loop below (re-review 10, M2)
@@ -5815,15 +6109,27 @@ function estimateBytes(
       // reference to an already-counted object, used to cost nothing — so
       // `Array.from({ length: 4e6 })` held ~256MB under a 1MB cap (rc.2 fourth re-review B2).
       // The slot is charged here, by the container; the element adds only its own body.
+      bytes += (slotsHeld(v) - v.length) * SLOT_BYTES
       for (let i = 0; i < v.length && bytes <= cap; i++) {
         bytes += SLOT_BYTES
+        // (an engine may hold a list of numbers alone without the pointers, and may not)
+        if (typeof v[i] === 'number' && isFraction(v[i]))
+          bytes += FRACTION_BYTES
         // a guest Set member's index entry, and a long member's digest (guest-key-map.ts)
         if (setIndex) bytes += memberIndexBytes(v[i])
         stack.push(v[i])
       }
+      // a host's array may hold more under names, and the program can read it there
+      if (NAMED_ARRAYS.has(v))
+        for (const k of Object.keys(v)) {
+          if (isArrayIndex(k)) continue
+          bytes += propertyBytes(k)
+          stack.push((v as any)[k])
+          if (bytes > cap) break
+        }
     } else if (v instanceof Map) {
       for (const [k, mv] of v) {
-        bytes += 2 * SLOT_BYTES
+        bytes += ENTRY_BYTES
         stack.push(k)
         stack.push(mv)
         if (bytes > cap) break
@@ -5845,11 +6151,19 @@ function estimateBytes(
       // review L9). And it can stop at the cap.
       const keys = Object.keys(v)
       // a scope's names have a price of their own (`scopeNameBytes`), which covers the table
-      const slot = SCOPE_STATES.has(v) ? SLOT_BYTES : slotBytesOf(keys.length)
+      const scope = SCOPE_STATES.has(v)
+      const slot = scope ? SLOT_BYTES : slotBytesOf(keys.length)
+      bytes += objectBytes(keys.length) - objectBytes(4) + indexKeysBytes(keys)
+      if (sequences && !scope && keys.length <= WIDE_KEYS)
+        bytes += sequences.add(keys)
       for (const k of keys) {
         bytes += propertyBytes(k, slot)
         const d = Object.getOwnPropertyDescriptor(v, k)
-        if (d && 'value' in d) stack.push(d.value)
+        if (d && 'value' in d) {
+          if (typeof d.value === 'number' && isFraction(d.value))
+            bytes += FRACTION_BYTES
+          stack.push(d.value)
+        }
         if (bytes > cap) break
       }
     }
@@ -5985,10 +6299,15 @@ function chargeInsertion(
   const cap = ctx.maxHeapBytes ?? MAX_HEAP_BYTES
   const { bytes, nodes } = estimateBytes(
     inserted,
-    Math.max(0, cap - ctx.heapAccount.bytes)
+    Math.max(0, cap - ctx.heapAccount.bytes) + LIST_BYTES,
+    undefined,
+    (ctx.heapAccount.names ??= new NameSequences())
   )
   if (!chargeHeapWalk(ctx, nodes, op)) return false
-  return chargeHeap(ctx, bytes, op, [])
+  // The list they were handed over in is not inserted: its bytes are taken off, so they were added to the
+  // room the walk had, or near the ceiling it stopped before the first value and counted nothing. And a
+  // measurement is told of them, since no root holds them yet.
+  return chargeHeap(ctx, bytes - LIST_BYTES, op, inserted)
 }
 
 /**
@@ -6012,7 +6331,7 @@ function repeatedStringBytes(
   args: unknown[]
 ): number {
   const len = arr.length
-  const strBytes = (x: unknown) => (typeof x === 'string' ? x.length * 2 : 0)
+  const strBytes = (x: unknown) => (typeof x === 'string' ? textBytes(x) : 0)
   // what the range held before: those occurrences go (the model counts a string per slot)
   const held = (from: number, n: number) => {
     let bytes = 0
@@ -6027,7 +6346,7 @@ function repeatedStringBytes(
     const n = Math.max(0, end - start)
     // NET growth: n copies of v, less the one chargeInsertion charged and what the range held
     // (re-review 8: fill(s) then fill(t) was refused for strings already gone)
-    return Math.max(0, (n - 1) * v.length * 2 - held(start, n))
+    return Math.max(0, (n - 1) * textBytes(v) - held(start, n))
   }
   // copyWithin(target, start, end): the copied range's strings, less what the target range held
   const target = clampIndex(toInt(args[0], 0), len)
@@ -6116,6 +6435,17 @@ function primitiveOperand(x: unknown, what: string, op: string): void {
     )
 }
 
+/** Reading a string as a number reads all of it: charged by its length, past the free length. */
+function chargeToNumber(ctx: RuntimeContext, x: unknown, op: string): void {
+  if (
+    typeof x === 'string' &&
+    x.length > COMPARE_FREE_CHARS &&
+    ctx.fuel &&
+    (ctx.fuel.current -= x.length * STRING_FUEL_PER_CHAR) <= 0
+  )
+    throw new AgentError('Out of Fuel', op)
+}
+
 /**
  * `a + b + c + …` as ONE n-ary sum: the operands left to right (as JavaScript evaluates them),
  * then a fold — numeric while both sides are, string from the first string on. The string part
@@ -6155,6 +6485,7 @@ function evaluateSum(node: any, ctx: RuntimeContext): unknown {
       bound += stringFormBound(ctx, values[j])
     allocate(ctx, bound, 'expr.concat')
     while (i < values.length) acc = acc + values[i++]
+    acc = whole(acc)
     // the operands are consumed into the result, whose bound covers them
     if (frame) {
       const operandBytes = Math.max(0, frame.bytes - bound - before)
@@ -6176,6 +6507,9 @@ function stringFormBound(ctx: RuntimeContext, x: unknown): number {
   if (x === null || typeof x !== 'object') return SCALAR_STRING_BYTES
   return treeBytes(ctx, x).bytes
 }
+
+/** A native Date's longest print (`toString`, with the name of its time zone), in UTF-16 bytes. */
+const DATE_PRINT_BYTES = 256
 
 /**
  * The size of a value as a TREE — every PATH to a node counted, as printing or flattening it
@@ -6231,9 +6565,21 @@ function treeBytes(
   const ancestors = new Set<object>()
   // entries: [value, isExit, depth]
   const stack: Array<[unknown, boolean, number]> = [[x, false, 1]]
+  // Where the walk is in each open list. A list is read one element at a time: queueing them all
+  // held several times the list, and did its work, before the limit was looked at.
+  const places: Array<{ list: unknown[]; at: number }> = []
   while (stack.length && bytes <= limit) {
     const [v, exit, d] = stack.pop()!
     if (exit) {
+      const place = places[places.length - 1]
+      if (place?.list === v) {
+        if (place.at < place.list.length) {
+          bytes += 2
+          stack.push([v, true, d], [place.list[place.at++], false, d + 1])
+          continue
+        }
+        places.pop()
+      }
       ancestors.delete(v as object)
       continue
     }
@@ -6263,10 +6609,10 @@ function treeBytes(
     const contents = v
     if (Array.isArray(contents)) {
       slots += contents.length
-      for (let i = contents.length - 1; i >= 0; i--) {
-        bytes += 2
-        stack.push([contents[i], false, d + 1])
-      }
+      places.push({ list: contents, at: 0 })
+    } else if (contents instanceof Date) {
+      // a host's Date, printed: its zone's name may be long
+      bytes += DATE_PRINT_BYTES
     } else {
       // one descriptor at a time, charged per key, stopping at the ceiling (reading them all
       // at once materialised every descriptor before any of it was charged)
@@ -6382,26 +6728,30 @@ function reconcileHeap(
   // one costs a pointer. Clearing without re-seeding re-walked a large value on every rebind near
   // the cap, quadratic (cumulative review 4).
   const counted = new WeakSet<object>()
+  // the engines drop a sequence with the last object that has it, and so does this
+  const names = new NameSequences()
   const { bytes, nodes } = estimateBytes(
     [...ctx.heapRoots, ...pending],
     cap,
-    counted
+    counted,
+    names
   )
   ctx.heapAccount.measured = counted
+  ctx.heapAccount.names = names
   // What each live scope's names hold beyond what the walk counts for a property: charged when
   // the name was bound (`setStateVar`), so a measurement without it would forgive the charge.
-  let names = 0
+  // Listing them is a second look at each name, paid for like the walk's.
+  let bound = 0
   let listed = 0
   for (const root of ctx.heapRoots) {
-    if (bytes + names > cap) break
-    if (SCOPE_STATES.has(root))
-      for (const name of Object.keys(root)) {
-        names += scopeNameBytes(name)
-        listed++
-      }
+    if (bytes + bound > cap) break
+    if (!SCOPE_STATES.has(root)) continue
+    const own = Object.keys(root)
+    listed += own.length
+    for (const name of own) bound += scopeNameBytes(name)
   }
   if (!chargeHeapWalk(ctx, nodes + listed, op)) return undefined
-  return bytes + names
+  return bytes + bound
 }
 
 function heapLimitError(total: number, cap: number, op: string): AgentError {
@@ -6478,7 +6828,9 @@ function trackHeapWrite(
   const headroom = Math.max(0, cap - ctx.heapAccount.bytes)
   const { bytes, nodes } = estimateBytes(
     appended ? value.slice(prevEntry!.witness) : value,
-    headroom
+    headroom,
+    undefined,
+    (ctx.heapAccount.names ??= new NameSequences())
   )
   // Charge for the walk: every evaluation step charges fuel >= c*(work it performs)
   // (`cost-invariant.test.ts`). Measured before this existed: 500 re-binds of a 300k-element
@@ -6710,12 +7062,10 @@ function copyAstData(
   try {
     if (Array.isArray(v)) {
       copyCharge(ctx, v.length, 'expr.literal')
-      const out: unknown[] = []
-      for (const x of v) out.push(copyAstData(x, ctx, ancestors))
-      return out
+      return ownItems(v, (x) => copyAstData(x, ctx, ancestors))
     }
     const keys = Object.keys(v)
-    copyCharge(ctx, keys.length, 'expr.literal', slotBytesOf(keys.length))
+    copyCharge(ctx, keys.length, 'expr.literal', keys)
     const out: Record<string, unknown> = {}
     for (const k of keys)
       setGuestKey(out, k, copyAstData(ownDataValue(v, k), ctx, ancestors))
@@ -6850,6 +7200,9 @@ function evaluateCallable(node: ExprNode, ctx: RuntimeContext): any {
           (ctx.fuel.current -= chars * STRING_FUEL_PER_CHAR) <= 0
         )
           throw new AgentError('Out of Fuel', 'expr.binary')
+      } else if (!EQUALITY_OPS.has(node.op)) {
+        chargeToNumber(ctx, left, 'expr.binary')
+        chargeToNumber(ctx, right, 'expr.binary')
       }
 
       switch (node.op) {
@@ -6887,8 +7240,10 @@ function evaluateCallable(node: ExprNode, ctx: RuntimeContext): any {
     case 'unary': {
       astName(node.op, 'An operator')
       const arg = evaluateExpr(node.argument, ctx)
-      if (node.op === '-' || node.op === '+')
+      if (node.op === '-' || node.op === '+') {
         primitiveOperand(arg, `unary '${node.op}'`, 'expr.unary')
+        chargeToNumber(ctx, arg, 'expr.unary')
+      }
       switch (node.op) {
         case '!':
           return !arg
@@ -6949,9 +7304,22 @@ function evaluateCallable(node: ExprNode, ctx: RuntimeContext): any {
     }
 
     case 'array':
+      // Before it is built: nothing else counts a value no name holds yet
+      allocate(
+        ctx,
+        LIST_BYTES + node.elements.length * SLOT_BYTES,
+        'expr.array'
+      )
       return node.elements.map((el) => evaluateExpr(el, ctx))
 
     case 'object': {
+      allocate(
+        ctx,
+        objectBytes(node.properties.length) +
+          node.properties.length * slotBytesOf(node.properties.length) +
+          indexNamesBytes(node.properties.map((p) => p.key)),
+        'expr.object'
+      )
       const result: Record<string, any> = {}
       for (const prop of node.properties) {
         setGuestKey(result, prop.key, evaluateExpr(prop.value, ctx))
@@ -6985,14 +7353,9 @@ function evaluateCallable(node: ExprNode, ctx: RuntimeContext): any {
             : undefined
           if (!sig)
             throw new Error(`${node.callee}() is not available in AsyncJS`)
-          // typed like methods: every argument the type the native reads (see methodGate)
-          checkArgs(sig, args, `${node.callee}()`, `expr.${node.callee}`)
-          chargeWork(ctx, sig, undefined, args, `expr.${node.callee}`)
-          allocate(
-            ctx,
-            (sig.bound as AllocBound)(undefined, args, ctx),
-            `expr.${node.callee}`
-          ) // I1
+          // typed like methods: every argument the type the native reads (see signatureOf)
+          checkArgs(ctx, sig, args, `${node.callee}()`, `expr.${node.callee}`)
+          allowCall(ctx, sig, undefined, args, `expr.${node.callee}`) // I1
           if (node.callee === 'Date' && args.length === 0)
             return builtins.Date(guestNow(ctx, 'Date()'))
           if (node.callee === 'filter')
@@ -7053,11 +7416,11 @@ function evaluateCallable(node: ExprNode, ctx: RuntimeContext): any {
       const args = node.arguments.map((arg) => evaluateExpr(arg, ctx))
       // I1: bound what the call will allocate from its inputs, and charge it, BEFORE calling.
       // (It used to be charged from the RESULT — after `'x'.repeat(5e8)` had built 1GB.)
-      const bound = methodGate(obj, method, args, ctx)
-      if (bound === 'vm') return vmMethod(ctx, obj, method, args)
+      const sig = signatureOf(ctx, obj, method, args)
+      if (!allowCall(ctx, sig, obj, args, `expr.${method}`))
+        return vmMethod(ctx, obj, method, args)
       if (typeof fn !== 'function')
         throw new Error(`'${method}' is not a function`)
-      allocate(ctx, bound, `expr.${method}`)
       const granted = grantedSource(ctx, obj, method)
       if (granted !== undefined) return granted
       // An in-place insertion is checked and charged BEFORE it happens — one walk over what is
@@ -7095,7 +7458,27 @@ function evaluateCallable(node: ExprNode, ctx: RuntimeContext): any {
         return undefined
       if (assigns && !chargeInsertion(ctx, args.slice(1), 'expr.assign'))
         return undefined
+      const list: unknown[] | undefined =
+        mutates && Array.isArray(obj) ? obj : undefined
+      const before = list ? list.length : 0
+      // put in front of its end, the list may be moved, with room to spare: charged once, when a
+      // longer one is needed than it has had
+      const added = method === 'unshift' ? args.length : args.length - 2
+      const room =
+        list && added > 0 && (method === 'unshift' || method === 'splice')
+          ? roomInFront(before + added)
+          : 0
+      if (
+        list &&
+        room > slotsHeld(list) &&
+        !chargeHeapBefore(ctx, (room - slotsHeld(list)) * SLOT_BYTES, method)
+      )
+        return undefined
       const result = unshareDerived(ctx, obj, method, fn.apply(obj, args))
+      if (list) {
+        noteLonger(list, before)
+        noteRoom(list, room)
+      }
       if (mutates) restampReceiver(ctx, node.object)
       if (assigns) restampReceiver(ctx, node.arguments[0])
       return result
@@ -7262,7 +7645,8 @@ export function egressValue(
   if (
     expanded < 0 ||
     expanded === Infinity ||
-    (crossed.bytes ?? 0) + excess > doorBudget
+    (crossed.bytes ?? 0) + excess > doorBudget ||
+    measure.idleExcess > HOST_STRING_CAP
   ) {
     walked = crossed.bytes ?? walked
     const why =
@@ -7281,7 +7665,7 @@ export function egressValue(
     return bill(new AgentError(`'${op}': ${subject} ${why}`, op))
   }
   // Billed as it will be serialized: what sharing adds past the copy (re-review 3, F1)
-  if (chargeWalkFuel(ctx, Math.max(0, excess)))
+  if (chargeWalkFuel(ctx, Math.max(0, excess) + measure.idleExcess))
     throw haltRun(ctx, new AgentError('Out of Fuel', op))
   return crossed.value
 }
@@ -7796,7 +8180,13 @@ export function defineAtom<I extends Record<string, any>, O = any>(
       // steps were fast (0.14.4 review M12 made them O(1); they had yielded only because they
       // were slow). An await every STACK_BREAK_EVERY levels unwinds the chain, so the native
       // stack holds at most that many levels however deep the program nests.
-      if (ctx.depth !== undefined && ctx.depth % STACK_BREAK_EVERY === 0)
+      // And at every STACK_BREAK_EVERY steps inside each other: a `seq`, or a version 1 block,
+      // makes no scope.
+      const running = ctx.running ?? 0
+      if (
+        (ctx.depth !== undefined && ctx.depth % STACK_BREAK_EVERY === 0) ||
+        running % STACK_BREAK_EVERY === STACK_BREAK_EVERY - 1
+      )
         await undefined
       // Skip if already in error state (monadic flow)
       if (ctx.error) return
@@ -7811,6 +8201,7 @@ export function defineAtom<I extends Record<string, any>, O = any>(
 
       // whether this is the VM's own atom (see isCoreAtom): asked once per step
       const core = isCoreAtom(op, atom as AtomDef)
+      ctx.running = running + 1
       try {
         // 2a. Quota — checked BEFORE fuel and before execution, so an exhausted quota
         // costs nothing and cannot have already made the call it was meant to prevent.
@@ -7878,34 +8269,7 @@ export function defineAtom<I extends Record<string, any>, O = any>(
         // read the clock here, where every step and every loop iteration passes.
         // Read every CLOCK_EVERY_STEPS steps, not every step: a clock read on every step cost
         // 24% of a tight loop; at 64 the overshoot is 64 steps (microseconds).
-        const clock = ctx.clock
-        if (
-          clock &&
-          ((++clock.steps & (CLOCK_EVERY_STEPS - 1)) === 0 ||
-            // (an unmetered run's fuel is Infinity: NaN compares false, and steps decide)
-            (clock.fuelMark !== undefined &&
-              clock.fuelMark - ctx.fuel.current >= CLOCK_EVERY_FUEL))
-        ) {
-          if (clock.fuelMark !== undefined) clock.fuelMark = ctx.fuel.current
-          const now = performance.now()
-          if (now >= clock.deadline) {
-            clock.expire()
-            ctx.error = new AgentError('Execution aborted', op)
-            return
-          }
-          if (now >= clock.sliceEnd) {
-            await yieldToHost()
-            clock.sliceEnd = performance.now() + CLOCK_SLICE_MS
-            if (ctx.halt.error) {
-              ctx.error = ctx.halt.error
-              return
-            }
-            if (ctx.signal?.aborted) {
-              ctx.error = new AgentError('Execution aborted', op)
-              return
-            }
-          }
-        }
+        if (clockDue(ctx) && !(await atClock(ctx, op))) return
 
         // 2. Deduct Fuel (check for cost overrides first)
         // Resolve ONCE, before anything reads the input: the cost and timeout functions and the
@@ -8112,8 +8476,13 @@ export function defineAtom<I extends Record<string, any>, O = any>(
           callController?.abort(CALL_OVER)
         }
 
-        // 4. Result - always set if step.result is specified (even for undefined values)
-        if (step.result) {
+        // Host data nobody asked for does not cross: a bare call's return was put in the trace as
+        // the host's own object, unchecked, and reading the trace ran its getters.
+        if (!step.result && (atom.effects === 'io' || !core)) result = undefined
+
+        // 4. Result - always set if step.result is specified (even for undefined values), unless
+        // the step failed: what a failed step returns is not a result.
+        if (step.result && !ctx.error) {
           assertSafeProperty(step.result) // an atom result bound to __proto__/constructor would corrupt the scope
           if (step.resultConst && own(ctx.state, step.result)) {
             throw new Error(
@@ -8181,6 +8550,7 @@ export function defineAtom<I extends Record<string, any>, O = any>(
         // allocation gate) already names the operation that failed — keep it.
         ctx.error = e instanceof AgentError ? e : new AgentError(error, op, e)
       } finally {
+        ctx.running = running
         // --- Tracing End ---
         if (ctx.trace && stateBefore) {
           const stateDiff = diffObjects(stateBefore, ctx.state)
@@ -8191,9 +8561,27 @@ export function defineAtom<I extends Record<string, any>, O = any>(
           try {
             holdForRun(ctx, bytes, 'trace')
             input = traceInputOf(ctx, step)
+            // bound to a name, it was counted then; otherwise the trace is all that holds it. No
+            // fuel for the walk: a run costs the same traced or not
+            if (
+              !step.result &&
+              result !== undefined &&
+              !(
+                typeof result === 'object' &&
+                result !== null &&
+                ctx.heapAccount.measured?.has(result)
+              )
+            )
+              holdForRun(
+                ctx,
+                estimateBytes(result, ctx.maxHeapBytes ?? MAX_HEAP_BYTES).bytes,
+                'trace',
+                [result]
+              )
           } catch (e) {
             // refused: the event says what ran, without the input there was no room for
             ctx.error ??= e as AgentError
+            result = undefined
           }
           ctx.trace.push({
             op,
@@ -8250,7 +8638,7 @@ export function defineAtom<I extends Record<string, any>, O = any>(
 
 The root atom for all agent programs. Executes steps in order.
 
-- Stops on `return` (when `ctx.output` is set)
+- Stops on `return`
 - Stops on error (monadic error flow)
 - Cost: 0.1
 
@@ -8501,7 +8889,13 @@ export const tryCatch = defineAtom(
       const pendingOutput = ctx.output
       ctx.error = undefined
       ctx.output = undefined
-      await runBlock(ctx, step.finally)
+      // held here and nowhere else while the block runs: a root (see `holdRoot`)
+      const release = holdRoot(ctx, pendingOutput)
+      try {
+        await runBlock(ctx, step.finally)
+      } finally {
+        release()
+      }
       if (ctx.error === undefined && ctx.output === undefined) {
         ctx.error = pendingError
         ctx.output = pendingOutput
@@ -8888,6 +9282,10 @@ export const callLocal = defineAtom(
           return undefined
       }
 
+      // The parameters hold them now. Kept here too, one that the helper let go of
+      // (`buf = null`) stayed alive for the whole call, where no measurement could see it.
+      resolvedArgs.length = 0
+
       await seq.exec({ op: 'seq', steps: helper.steps } as any, scopedCtx)
 
       // Propagate errors but NOT output — the helper's return becomes this
@@ -8982,6 +9380,8 @@ export const map = defineAtom(
           if (!setStateVar(scopedCtx, as, item, 'map', { alias: true }))
             return undefined
           await seq.exec({ op: 'seq', steps } as any, scopedCtx)
+          // a failed step ends the loop: the rest did nothing, and charged nothing for it
+          if (ctx.error) return undefined
           if (loop) {
             if (scopedCtx.output !== undefined) {
               ctx.output = scopedCtx.output
@@ -9042,6 +9442,7 @@ export const filter = defineAtom(
       for (const item of resolvedItems) {
         // Check abort signal for clean cancellation
         if (ctx.signal?.aborted) throw new Error('Execution aborted')
+        if (clockDue(ctx) && !(await atClock(ctx, 'filter'))) return undefined
         regexFuel(ctx, 'filter')(ELEMENT_TEST_STEPS)
         const scopedCtx = createChildScope(ctx)
         try {
@@ -9126,6 +9527,7 @@ export const reduce = defineAtom(
           if (!setStateVar(scopedCtx, accumulator, acc, 'reduce'))
             return undefined
           await seq.exec({ op: 'seq', steps } as any, scopedCtx)
+          if (ctx.error) return undefined
           acc = callbackResult(scopedCtx) ?? acc
           held.acc = acc
           accEntry = scopedCtx.heapPerKey?.get(accumulator)
@@ -9167,6 +9569,7 @@ export const find = defineAtom(
       for (const item of resolvedItems) {
         // Check abort signal for clean cancellation
         if (ctx.signal?.aborted) throw new Error('Execution aborted')
+        if (clockDue(ctx) && !(await atClock(ctx, 'find'))) return undefined
         regexFuel(ctx, 'find')(ELEMENT_TEST_STEPS)
         const scopedCtx = createChildScope(ctx)
         try {
@@ -9325,13 +9728,20 @@ export const pick = defineAtom(
   async ({ obj, keys }: { obj: Record<string, any>; keys: string[] }, ctx) => {
     const resolvedObj = resolveValue(obj, ctx)
     const resolvedKeys = resolveValue(keys, ctx)
+    // Names, before they are priced: pricing an object in the list read all of its keys, for
+    // every place it stood in, and charged nothing for that.
+    if (Array.isArray(resolvedKeys))
+      for (const k of resolvedKeys)
+        if (typeof k !== 'string') astName(k, "pick's key")
     // `pick` builds one property per key: bounded by the KEY LIST, charged before (I1).
-    allocate(
+    allowPriced(
       ctx,
-      Math.max(
-        4 * shallowBytes(resolvedKeys),
-        Array.isArray(resolvedKeys) ? namedBytes(resolvedKeys) : 0
-      ) + 64,
+      [resolvedKeys],
+      () =>
+        Math.max(
+          4 * shallowBytes(resolvedKeys),
+          Array.isArray(resolvedKeys) ? namedBytes(resolvedKeys) : 0
+        ) + 64,
       'pick'
     )
     const res: any = {}
@@ -9356,6 +9766,9 @@ export const pick = defineAtom(
   { docs: 'Pick Keys', cost: 1 }
 )
 
+/** What `omit` takes to make a key of one character of text, in bytes: 163 on Node, 120 on Bun (2026-12-29). */
+const SPREAD_CHAR_BYTES = 168
+
 export const omit = defineAtom(
   'omit',
   s.object({ obj: s.record(s.any), keys: s.array(s.string) }),
@@ -9367,9 +9780,17 @@ export const omit = defineAtom(
     // given, twice (a name check and a Set): the list is charged as `pick` charges its own.
     // Charged by the object alone, 128,000 keys to omit from `{ a: 1 }` cost 1.6 fuel a call
     // and 4 ms (found by `hostile-pace.test.ts`, 0.14.7).
-    allocate(
+    allowPriced(
       ctx,
-      mergedBytes([resolvedObj]) + 4 * shallowBytes(keyList) + 64,
+      [resolvedObj, keyList],
+      () =>
+        mergedBytes([resolvedObj]) +
+        // text spreads into one key a character: its place, its text, and its name in the listing
+        (typeof resolvedObj === 'string'
+          ? resolvedObj.length * SPREAD_CHAR_BYTES
+          : 0) +
+        4 * shallowBytes(keyList) +
+        64,
       'omit'
     )
     const resolvedKeys = new NameSet()
@@ -9408,7 +9829,8 @@ export const merge = defineAtom(
           `merge's operand ${n} must be an object or an array`,
           'merge'
         )
-    allocate(ctx, mergedBytes([ra ?? {}, rb ?? {}]) + 64, 'merge')
+    const both = [ra ?? {}, rb ?? {}]
+    allowPriced(ctx, both, () => mergedBytes(both) + 64, 'merge')
     return copyOwn(copyOwn({}, ra), rb)
   },
   { docs: 'Merge Objects', cost: 1 }
@@ -10157,16 +10579,7 @@ export const storeSet = defineAtom(
     // The run's own default store keeps what it is given for the rest of the run: memory this
     // run holds, charged as it grows (it is a heap root; see vm.run). A host's store is the
     // host's memory.
-    if (store && !ctx.capabilities.store)
-      // the run's default store (see storeOf)
-      holdForRun(
-        ctx,
-        treeBytes(ctx, v).bytes +
-          2 * SLOT_BYTES +
-          (typeof k === 'string' ? 2 * k.length : SLOT_BYTES),
-        'storeSet',
-        [v]
-      )
+    if (store && !ctx.capabilities.store) holdStoreEntry(ctx, k, v, 'storeSet')
     return store?.set(k, v, { signal: ctx.signal })
   },
   { docs: 'Store Set', cost: 5 }
@@ -10512,17 +10925,14 @@ export const agentRun = defineAtom(
     })
 
     // Check if this is a RunResult (has fuelUsed property) - unwrap it
-    if (
-      result &&
-      typeof result === 'object' &&
-      'fuelUsed' in result &&
-      typeof result.fuelUsed === 'number'
-    ) {
+    if (typeof replyField(result, 'fuelUsed') === 'number') {
       // It's a RunResult - check for error and propagate
-      if (result.error) {
-        throw new Error(reduceThrown(result.error) || 'Sub-agent failed')
-      }
-      return result.result
+      // a getter was taken for no error at all, and a failure for a success
+      if (Object.getOwnPropertyDescriptor(result as object, 'error')?.get)
+        throw new Error("Sub-agent failed: its reply's 'error' is a getter")
+      const failure = replyField(result, 'error')
+      if (failure) throw new Error(reduceThrown(failure) || 'Sub-agent failed')
+      return replyField(result, 'result')
     }
 
     return result
@@ -10865,8 +11275,13 @@ export const memoize = defineAtom(
     // The cache is a heap ROOT, and a store is an insertion into it: a result held only here
     // — never bound to a name — was never charged, so the estimate never rose and the true
     // measurement never ran. Ten unbound ~200KB results sat under a 1MB cap. Charged BEFORE
-    // the store, so a refused result is never left in the cache (seventeenth re-review).
-    if (!chargeInsertion(ctx, [result], 'memoize')) return undefined
+    // the store, so a refused result is never left in the cache (seventeenth re-review). Its key too: a
+    // program can make those as long as it likes, and keep one for every call.
+    if (
+      !chargeHeap(ctx, ENTRY_BYTES, 'memoize', [], ENTRY_BYTES) ||
+      !chargeInsertion(ctx, [k, result], 'memoize')
+    )
+      return undefined
     ctx.memo.set(k, result)
     return result
   },
@@ -10928,13 +11343,17 @@ export const cache = defineAtom(
       // or capabilities handle TTL?
       // Standard KV doesn't enforce TTL usually unless Redis.
       // We implement soft TTL logic wrapper here.
-      if (typeof cached === 'object' && cached._exp) {
+      if (
+        typeof cached === 'object' &&
+        Object.prototype.hasOwnProperty.call(cached, '_exp')
+      ) {
         // Only a NUMBER is an expiry. A guest can write `cache:<key>` itself (`storeSet`), and
         // `<` on an array converts it, expanded per path for a shared one: seconds and GBs for
         // a few fuel, through the run's default store (0.14.5 re-review R1). Anything else is
         // an entry this atom did not write: a miss, recomputed and overwritten.
-        const exp: unknown = cached._exp
-        if (typeof exp === 'number' && cacheNow(ctx) < exp) return cached.val
+        const exp = replyField(cached, '_exp')
+        if (typeof exp === 'number' && cacheNow(ctx) < exp)
+          return replyField(cached, 'val')
         // Expired, or not an expiry
       } else {
         // No expiry metadata, assume valid if exists (or legacy data)
@@ -10970,11 +11389,10 @@ export const cache = defineAtom(
 
     if ((ctx.fuel.current -= 5) <= 0) throw new Error('Out of Fuel')
     // Through the outbound membrane: the store receives a copy, paid for (`egressValue`).
-    await store.set(
-      cacheKey,
-      egressValue(ctx, 'cache', { val: result, _exp: expiry }),
-      { signal: ctx.signal }
-    )
+    const entry = egressValue(ctx, 'cache', { val: result, _exp: expiry })
+    // the run's own default store keeps it, as it keeps what `storeSet` gives it
+    if (!ctx.capabilities.store) holdStoreEntry(ctx, cacheKey, entry, 'cache')
+    await store.set(cacheKey, entry, { signal: ctx.signal })
 
     return result
   },
@@ -11121,14 +11539,10 @@ async function digestHex(str: string, algo: string): Promise<string> {
     return hashArray.map((b) => b.toString(16).padStart(2, '0')).join('')
   }
 
-  // Fallback for environments without crypto.subtle
-  let hash = 0
-  for (let i = 0; i < str.length; i++) {
-    const char = str.charCodeAt(i)
-    hash = (hash << 5) - hash + char
-    hash |= 0 // Convert to 32bit integer
-  }
-  return String(hash)
+  // No WebCrypto, as on a page served over plain http. SHA-256 is our own; the others are refused:
+  // this returned a 32-bit checksum whichever digest was asked for.
+  if (algo === 'SHA-256') return sha256Hex(str)
+  throw new Error(`hash: ${algo} is not available here. SHA-256 always is`)
 }
 
 export const hash = defineAtom(

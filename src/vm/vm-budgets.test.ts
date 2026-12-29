@@ -498,10 +498,10 @@ describe('every atom has an allocation story (a RATCHET: a new atom must add one
     )
     const ungated = Object.entries(STORIES)
       .filter(([, story]) => story.startsWith('gated'))
-      // stringifyInput/jsonOf charge through allocate() before building (storeProcedure's door)
+      // allowPriced, stringifyInput and jsonOf charge through allocate() before building (storeProcedure's door)
       .filter(
         ([op]) =>
-          !/\b(guestCall|allocate|stringifyInput|jsonOf)\(/.test(
+          !/\b(guestCall|allocate|allowPriced|stringifyInput|jsonOf)\(/.test(
             bodies.get(op) ?? ''
           )
       )

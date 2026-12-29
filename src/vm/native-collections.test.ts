@@ -88,6 +88,14 @@ const ALLOWED: Record<string, { n: number; why: string }> = {
     n: 1,
     why: 'JsonMeasure.stringBytes caches a string only up to V8_HASHED_LENGTH characters, and never number text',
   },
+  // the objects `mergedBytes` was given
+  'src/vm/runtime.ts › seen › Map': { n: 1, why: OBJECTS },
+  'src/vm/runtime.ts › counts › Map': { n: 1, why: OBJECTS },
+  'src/vm/runtime.ts › payLook › Set': { n: 1, why: OBJECTS },
+  'src/vm/runtime.ts › idle › Map': {
+    n: 1,
+    why: 'keyed by the objects JsonMeasure sized, never by text',
+  },
   'src/vm/runtime.ts › lastLong › Map': {
     n: 1,
     why: 'keyed by the LENGTH of a string longer than V8_HASHED_LENGTH (a number): every distinct one is that many characters held, so a run cannot hold enough of them to make a chain that matters',

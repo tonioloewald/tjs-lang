@@ -56,6 +56,7 @@ const ALLOWED: Record<string, string> = {
   'runtime.ts › ALLOWED_FETCH_METHODS': TABLE,
   'runtime.ts › ALLOWED_REQUEST_HEADERS': TABLE,
   'runtime.ts › ARG_NAMES': TABLE,
+  'runtime.ts › SET_PAIR': TABLE,
   'runtime.ts › BLOCKED_HOSTS': TABLE,
   'runtime.ts › BUILTIN_ADVICE': `${TABLE} (host prototypes to advice)`,
   'runtime.ts › CONST_BINDINGS': WEAK,
@@ -79,6 +80,8 @@ const ALLOWED: Record<string, string> = {
   'runtime.ts › NAMESPACES': TABLE,
   'runtime.ts › NAMESPACE_OBJECTS':
     'a lookup over the builtin namespaces (namespaceSet); no state of its own',
+  'held-bytes.ts › LONGEST': WEAK,
+  'runtime.ts › NAMED_ARRAYS': WEAK,
   'runtime.ts › OWNED_ROOTS': WEAK,
   'runtime.ts › REDIRECT_STATUSES': TABLE,
   'runtime.ts › RESOLVED_ORIGIN': WEAK,

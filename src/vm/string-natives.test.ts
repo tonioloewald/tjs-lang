@@ -162,6 +162,14 @@ const ALLOWED: Record<string, { n: number; why: string }> = {
     n: 1,
     why: "a pattern's flags searched for one letter: linear in the flags, which compileRegex has already matched against /^[gimsuy]*$/ and charged",
   },
+  'src/vm/held-bytes.ts › textEnd › indexOf › text': {
+    n: 1,
+    why: 'one character, from where the last one was found: a text is read once, and parseBound has charged that',
+  },
+  'src/vm/held-bytes.ts › digitsOf › includes › raw': {
+    n: 1,
+    why: 'one character, in at most sixty',
+  },
   'src/vm/json-text.ts › escapes › includes › text': {
     n: 1,
     why: 'text about to be parsed as JSON, and paid for by its caller, searched once for a backslash',
@@ -244,7 +252,7 @@ const ALLOWED: Record<string, { n: number; why: string }> = {
     n: 1,
     why: HOST,
   },
-  'src/vm/runtime.ts › methodGate › replace › kind': { n: 1, why: HOST },
+  'src/vm/runtime.ts › signatureOf › replace › kind': { n: 1, why: HOST },
   'src/vm/runtime.ts › checkArgs › replace › type': { n: 1, why: HOST },
   'src/vm/vm.ts › run › includes › e.message': {
     n: 2,
@@ -318,6 +326,10 @@ const REGEXES: Record<string, { n: number; why: string }> = {
       n: 1,
       why: 'does a derived string hold a control character JSON writes as six: ONE class and nothing else, so one pass that stops at the first; the method that made the string charged its length',
     },
+  'src/vm/runtime.ts › isBlockedIPv4 › /^\\d+\\.\\d+\\.\\d+\\.\\d+$/': {
+    n: 1,
+    why: 'is a host name a dotted quad: anchored, and each run of digits must end at a dot, so there is one way to read it; the URL is at most URL_MAX characters',
+  },
   'src/vm/runtime.ts › LONE_SURROGATE › /[\\ud800-\\udbff](?![\\udc00-\\udfff])|(?<![\\ud800-\\udbff])[\\udc00-\\udfff]/':
     {
       n: 1,
@@ -420,6 +432,8 @@ const HOST_NAMES: Record<string, string> = {
   'new SyntaxError': KEEPS,
   'new Event': 'names an event type with a literal of ours',
   'Array.isArray': NO_TEXT,
+  'Object.is':
+    'compares two values, once a name a traced step changed: text by its characters, as `!==` did',
   'ArrayBuffer.isView': NO_TEXT,
   'Number.isInteger': NO_TEXT,
   'Number.isSafeInteger': NO_TEXT,
@@ -566,6 +580,22 @@ const HOST_SITES: Record<string, { n: number; why: string }> = {
   'src/vm/schema-check.ts › EMOJI_RANGES › parseInt': {
     n: 1,
     why: 'one entry of the generated table of pictographic code points, a constant of ours, read once when the module loads',
+  },
+  'src/vm/held-bytes.ts › indexNamesBytes › Number': {
+    n: 1,
+    why: 'a name of at most ten characters, all digits: isIndexText has looked',
+  },
+  'src/vm/held-bytes.ts › indexKeysBytes › Number': {
+    n: 1,
+    why: 'a name of at most ten characters, all digits: isIndexText has looked',
+  },
+  'src/vm/held-bytes.ts › jsonIndexBytes › Number': {
+    n: 1,
+    why: 'a name of at most ten characters, all digits: isIndexText has looked',
+  },
+  'src/vm/runtime.ts › mergedBytes › Number': {
+    n: 1,
+    why: 'a name of at most ten characters, all digits: isIndexText has looked',
   },
   'src/vm/runtime.ts › asIndex › Number': {
     n: 1,

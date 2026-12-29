@@ -422,10 +422,10 @@ describe('what the copy of a capability return costs', () => {
         paid: extra >= surcharge,
       }).toMatchObject({ paid: true })
     }
-    // A string INSIDE a returned object or array is handed over as it is, not copied (only a
-    // string returned by itself is), so there is no slow copy to pay for there.
+    // and inside an object or an array, where it is copied too: a piece kept its whole string alive
     const nested = await fuelOf({ rows: [plain, plain] })
-    expect(await fuelOf({ rows: [of(at(0xd800)), plain] })).toBe(nested)
+    const extra = (await fuelOf({ rows: [of(at(0xd800)), plain] })) - nested
+    expect(extra).toBeGreaterThanOrEqual(surcharge)
   })
 })
 

@@ -91,6 +91,10 @@ const ALLOWED: Record<string, string> = {
   'src/vm/vm.ts  (atom as any).timeoutMs':
     'defaultRunTimeout re-reads atom timeouts the AgentVM CONSTRUCTOR already passed through ' +
     'budgetOption (a different function, so no dominance the scan can see).',
+  'src/vm/pricing-memory.probe.ts  fuel: { current: fuel }':
+    'test apparatus: a price is worked out with much fuel, and with little, both numbers in the file.',
+  'src/vm/pricing-memory.probe.ts  ctx.fuel':
+    'test apparatus: reads what a price took.',
 }
 
 interface Violation {
