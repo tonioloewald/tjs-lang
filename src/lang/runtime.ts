@@ -104,8 +104,9 @@ export {
 /**
  * Well-known symbol for custom equality.
  *
- * Any object can implement `[tjsEquals](other)` to control how `==` / `Is()`
- * compares it. Useful for Proxies that should delegate equality to their target.
+ * Any object can implement `[tjsEquals](other)` to control how `Is()` compares it. (`==` asks no
+ * object: two are equal when they are the same one.) Useful for Proxies that should delegate equality to
+ * their target.
  *
  * Priority: tjsEquals symbol → .Equals method → structural comparison
  */

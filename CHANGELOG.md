@@ -79,6 +79,10 @@ Upgrade if you run agents you don't trust.
   half of 5 was 2.5. The message lists the types there are.
 - **`tjs convert` names a failing test's line in the TypeScript file**, not in what it was converted to, and
   `tjs test` on a TypeScript file it can't read says to convert it (board #3994).
+- **Messages that said something else** (board #3995): a value that may be `null` or left out is "expected string |
+  null | undefined", with the `null`; `const!` doesn't claim to watch what is nested; and the message for the old
+  `TjsClass` doesn't recommend `new`, which is refused.
+- **`/** Adds two numbers */` on one line** gives that description, without the `*/`.
 - **`safety none` may come after `TjsCompat`** (board #3824), as well as before it. It was a syntax error.
 - **`opts = { notify: false }` isn't said to need `notify`** (board #3827). The schema of a function's parameters
   (`functionMetaToJSONSchema`, `fn.__tjs.schema()`) required each member of such a default, and the function fills

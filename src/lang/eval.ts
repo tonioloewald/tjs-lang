@@ -207,7 +207,7 @@ export interface EvalOptions {
   context?: Record<string, unknown>
   /** Fuel budget (default: 1000) */
   fuel?: number
-  /** Timeout in milliseconds (default: fuel * 10) */
+  /** Timeout in milliseconds (default: `vm.run`'s, at least a minute; see `defaultRunTimeout`) */
   timeoutMs?: number
   /** Nested levels a value may have crossing in or out (`vm.run`'s `maxDepth`; default 2,000) */
   maxDepth?: number
@@ -402,7 +402,7 @@ export interface SafeFunctionOptions {
   params?: string[]
   /** Fuel budget per invocation (default: 1000) */
   fuel?: number
-  /** Timeout in milliseconds (default: fuel * 10) */
+  /** Timeout in milliseconds (default: `vm.run`'s, at least a minute; see `defaultRunTimeout`) */
   timeoutMs?: number
   /** Nested levels a value may have crossing in or out (`vm.run`'s `maxDepth`; default 2,000) */
   maxDepth?: number
