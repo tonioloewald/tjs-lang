@@ -405,7 +405,7 @@ and fail when they run.
 | Destructuring declarations (`let { a } = o`)       | `const a = o.a`; destructured **parameters** are fine    |
 | Destructuring a loop variable (`for (const [k, v] of …)`) | `for (const e of …)`, then `e[0]`, `e[1]`         |
 | `class`, `new`, `this`                             | plain objects; `Date()` and `Set()` without `new`        |
-| A builtin or method as a value (_run time_)        | call it; see [below](#functions-and-namespaces-are-not-values) |
+| A builtin or method as a value (_run time_)        | call it; see [below](#differences-from-javascript)      |
 | `await`                                            | nothing: the VM awaits every atom call                   |
 | `eval`, `Function`                                 | nothing: no string runs as code                          |
 | `import` / `export`                                | an agent is self-contained; the host chooses the atoms   |
