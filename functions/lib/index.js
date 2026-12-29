@@ -267,6 +267,86 @@ function findRegexEnd(source, start, memo) {
 function stripLineComments(source) {
   return blankRegions(source, (r) => r.kind === "line-comment" ? [r.start, r.end] : null);
 }
+function covers(regions, ranges) {
+  const sorted = [...ranges].sort((a, b) => a[0] - b[0]);
+  const found = new Set;
+  let k = 0;
+  let reach = -1;
+  for (const r of regions) {
+    for (;k < sorted.length && sorted[k][0] <= r.start; k++)
+      reach = Math.max(reach, sorted[k][1]);
+    if (r.end <= reach)
+      found.add(r);
+  }
+  return found;
+}
+function afterRestName(masked, at) {
+  let i = at - 1;
+  while (i >= 0 && /\s/.test(masked[i]))
+    i--;
+  while (i >= 0 && /[\w$]/.test(masked[i]))
+    i--;
+  return masked.slice(i - 2, i + 1) === "...";
+}
+var MEANING = /^\/\*(?:\s*(?:unsafe\b|@tjs)|!tjs-|#)/;
+var NOT_A_NAME = new Set(["if", "while", "for", "switch", "catch", "with"]);
+function blankSignatureComments(source) {
+  if (!source.includes("/*"))
+    return source;
+  const comments = scanLiterals(source).filter((r) => r.kind === "block-comment" && !MEANING.test(source.slice(r.start, r.start + 40)));
+  if (comments.length === 0)
+    return source;
+  const masked = blankRegions(source, (r) => [r.start, r.end]);
+  const space = (i) => /\s/.test(masked[i] ?? "");
+  const word = (i) => /[\w$]/.test(masked[i] ?? "");
+  const begins = (open) => {
+    let i = open - 1;
+    while (space(i))
+      i--;
+    const end = i + 1;
+    while (word(i))
+      i--;
+    const name = masked.slice(i + 1, end);
+    if (NOT_A_NAME.has(name))
+      return -1;
+    return name ? end : open;
+  };
+  const signatures = [];
+  const open = [];
+  let colons = 0;
+  for (let i = 0;i < masked.length; i++) {
+    const c = masked[i];
+    if (c === ":")
+      colons++;
+    else if (c === "(")
+      open.push({ at: i, colons });
+    else if (c === ")") {
+      const from = open.pop();
+      if (!from)
+        continue;
+      let after = i + 1;
+      while (space(after))
+        after++;
+      const returns = masked[after] === ":";
+      if (returns) {
+        after++;
+        while (space(after))
+          after++;
+      } else if (masked[after] !== "{" && !(masked[after] === "=" && masked[after + 1] === ">"))
+        continue;
+      if (!returns && colons === from.colons)
+        continue;
+      const start = begins(from.at);
+      if (start >= 0)
+        signatures.push({ start, end: after });
+    }
+  }
+  if (signatures.length === 0)
+    return source;
+  const inSignature = covers(comments, signatures.map(({ start, end }) => [start, end]));
+  const blank = new Set([...inSignature].filter((r) => !afterRestName(masked, r.start) || /['"`()[\]{}]/.test(source.slice(r.innerStart, r.innerEnd))));
+  return blankRegions(source, (r) => blank.has(r) ? [r.start, r.end] : null);
+}
 var SCAN_CACHE_MAX = 24;
 var scanCache = new Map;
 function scanLiterals(source) {
@@ -9862,7 +9942,7 @@ function preprocessAgentSource(source, _options = {}) {
     source = " ".repeat(shebang.length) + source.slice(shebang.length);
   source = blankDocComments(source);
   const originalSource = source;
-  source = stripLineComments(source);
+  source = blankSignatureComments(stripLineComments(source));
   const requiredParams = new Set;
   const typeNameOptionals = new Set;
   const {
@@ -11261,12 +11341,74 @@ function transformExpressionStatement(stmt, ctx) {
     const name = callee?.type === "Identifier" ? callee.name : "constructor";
     throw new TranspileError(`The 'new' keyword is not supported in AsyncJS.${getNewExpressionSuggestion(name)}`, getLocation(expr), ctx.source, ctx.filename);
   }
-  ctx.warnings.push({
-    message: "Expression statement has no effect",
-    line: getLocation(stmt).line,
-    column: getLocation(stmt).column
+  if (!mayAct(expr)) {
+    ctx.warnings.push({
+      message: "Expression statement has no effect",
+      line: getLocation(stmt).line,
+      column: getLocation(stmt).column
+    });
+    return null;
+  }
+  if (expr.type === "ConditionalExpression")
+    return transformIfStatement(ifOf(expr, expr.test, expr.consequent, expr.alternate), ctx);
+  if (expr.type === "LogicalExpression" && expr.operator !== "??")
+    return transformIfStatement(ifOf(expr, expr.operator === "&&" ? expr.left : {
+      ...expr,
+      type: "UnaryExpression",
+      operator: "!",
+      argument: expr.left
+    }, expr.right), ctx);
+  return { op: "evaluate", value: expressionToExprNode(expr, ctx) };
+}
+var isInert = (expr) => expr.type === "Literal" || expr.type === "ArrowFunctionExpression" || expr.type === "FunctionExpression";
+function ifOf(at, test, then, otherwise) {
+  const block = (expression) => ({
+    ...at,
+    type: "BlockStatement",
+    body: isInert(expression) ? [] : [{ ...expression, type: "ExpressionStatement", expression }]
   });
-  return null;
+  return {
+    ...at,
+    type: "IfStatement",
+    test,
+    consequent: block(then),
+    alternate: otherwise && !isInert(otherwise) ? block(otherwise) : null
+  };
+}
+var ACTS = new Set([
+  "CallExpression",
+  "NewExpression",
+  "AssignmentExpression",
+  "UpdateExpression",
+  "TaggedTemplateExpression",
+  "AwaitExpression"
+]);
+var acting = new WeakMap;
+function mayAct(node) {
+  if (typeof node?.type !== "string" || isInert(node))
+    return false;
+  let found = acting.get(node);
+  if (found === undefined) {
+    found = ACTS.has(node.type) || node.type === "UnaryExpression" && node.operator === "delete" || Object.values(node).some((child) => Array.isArray(child) ? child.some(mayAct) : mayAct(child));
+    acting.set(node, found);
+  }
+  return found;
+}
+function refuseOperator(expr, ctx) {
+  const target = expr.argument;
+  let message = `'void' is not supported in AJS. Write undefined for the value, and a call on its own line for its effect.`;
+  if (expr.operator === "delete") {
+    message = `'delete' is not supported: AJS does not change an object in place. Make a new one without the key, with omit({ obj, keys }).`;
+    if (target.type === "MemberExpression" && target.object.type === "Identifier") {
+      const from = renderForFix(target.object);
+      const name = target.computed ? typeof target.property.value === "string" ? target.property.value : undefined : target.property.name;
+      const key = name === undefined ? renderForFix(target.property) : name.length <= FIX_RENDER_CHARS && /^[\w$ -]+$/.test(name) ? `'${name}'` : "…";
+      if (from !== "…" && key !== "…")
+        message = `'delete' is not supported: AJS does not change an object in place. Make a new one without the key:
+  ${from} = omit({ obj: ${from}, keys: [${key}] })`;
+    }
+  }
+  throw new TranspileError(message, getLocation(expr), ctx.source, ctx.filename);
 }
 var FIX_RENDER_CHARS = 60;
 var FIX_MAX_DEPTH = 6;
@@ -12208,6 +12350,8 @@ function expressionToExprNode(expr, ctx) {
     }
     case "UnaryExpression": {
       const un = expr;
+      if (un.operator === "delete" || un.operator === "void")
+        refuseOperator(un, ctx);
       return {
         $expr: "unary",
         op: un.operator,
@@ -12513,6 +12657,7 @@ function extractCallArguments(expr, ctx) {
 
 // node_modules/tjs-lang/src/unwrap-boxed.ts
 var TOSI_VALUE = Symbol.for("xin-value");
+var TOSI_PATH = Symbol.for("xin-path");
 function unwrapBoxedSlots(v) {
   if (v === null || typeof v !== "object")
     return v;
@@ -12527,8 +12672,8 @@ function unwrapBoxedSlots(v) {
   } catch {}
   return v;
 }
-var UNWRAP_TOSI_SOURCE = `const __xv=Symbol.for('xin-value');` + `function __tv(v){if(v===null||(typeof v!=='object'&&typeof v!=='function'))return v;` + `try{const w=v[__xv];if(w!==undefined)return w}catch(e){}return v}`;
-var UNWRAP_BOXED_SOURCE = `const __ubxv=Symbol.for('xin-value');` + `function __ub(v){try{` + `if(v!==null&&(typeof v==='object'||typeof v==='function')){const w=v[__ubxv];if(w!==undefined)return w}` + `if(v instanceof String)return String.prototype.valueOf.call(v);` + `if(v instanceof Number)return Number.prototype.valueOf.call(v);` + `if(v instanceof Boolean)return Boolean.prototype.valueOf.call(v)` + `}catch{return v}return v}`;
+var UNWRAP_TOSI_SOURCE = `const __xv=Symbol.for('xin-value'),__xp=Symbol.for('xin-path');` + `function __tv(v){if(v===null||(typeof v!=='object'&&typeof v!=='function'))return v;` + `try{const w=v[__xv];if(w!==undefined||typeof v[__xp]==='string')return w}catch(e){}return v}`;
+var UNWRAP_BOXED_SOURCE = `const __ubxv=Symbol.for('xin-value'),__ubxp=Symbol.for('xin-path');` + `function __ub(v){try{` + `if(v!==null&&(typeof v==='object'||typeof v==='function')){const w=v[__ubxv];if(w!==undefined||typeof v[__ubxp]==='string')return w}` + `if(v instanceof String)return String.prototype.valueOf.call(v);` + `if(v instanceof Number)return Number.prototype.valueOf.call(v);` + `if(v instanceof Boolean)return Boolean.prototype.valueOf.call(v)` + `}catch{return v}return v}`;
 // node_modules/tjs-lang/src/lang/core.ts
 function transpile(source, options = {}) {
   const maxSourceBytes = options.maxSourceBytes;
@@ -12597,18 +12742,47 @@ function copyOwn(target, source, except = NONE) {
   for (const k of Object.keys(source)) {
     if (except.length > 0 && except.includes(k))
       continue;
-    const value = source[k];
-    if (k === "__proto__")
-      Object.defineProperty(target, k, {
-        value,
-        configurable: true,
-        enumerable: true,
-        writable: true
-      });
-    else
-      target[k] = value;
+    putOwn(target, k, source[k]);
   }
   return target;
+}
+function putOwn(target, k, value) {
+  if (k === "__proto__")
+    Object.defineProperty(target, k, {
+      value,
+      configurable: true,
+      enumerable: true,
+      writable: true
+    });
+  else
+    target[k] = value;
+}
+function copyData(value, copies) {
+  const todo = [];
+  const copyOf = (v) => {
+    if (v === null || typeof v !== "object")
+      return v;
+    const known = copies.get(v);
+    if (known)
+      return known;
+    const proto = Object.getPrototypeOf(v);
+    const list = Array.isArray(v);
+    const date = v instanceof Date;
+    if (!list && !date && proto !== Object.prototype && proto !== null)
+      return v;
+    const copy = list ? new Array(v.length) : date ? new Date(v.getTime()) : Object.create(proto);
+    copies.set(v, copy);
+    if (!date)
+      todo.push([v, copy]);
+    return copy;
+  };
+  const copied = copyOf(value);
+  for (let next = todo.pop();next; next = todo.pop()) {
+    const [from, to] = next;
+    for (const k of Object.keys(from))
+      putOwn(to, k, copyOf(Object.getOwnPropertyDescriptor(from, k)?.value));
+  }
+  return copied;
 }
 
 // node_modules/tjs-lang/src/vm/json-text.ts
@@ -14426,7 +14600,20 @@ var OWNED_ROOTS = new WeakMap;
 function newScopeState(ctx, proto) {
   const state = proto ? Object.create(proto) : {};
   ctx.heapRoots.add(state);
+  SCOPE_STATES.add(state);
   return state;
+}
+var SCOPE_STATES = new WeakSet;
+var SCOPE_NAME_BYTES = 320;
+var scopeNameBytes = (name) => SCOPE_NAME_BYTES + memberIndexBytes(name);
+var propertyBytes = (name, slot = SLOT_BYTES) => slot + name.length * 2;
+function ownKeysBytes(o) {
+  const keys = Object.keys(o);
+  const slot = slotBytesOf(keys.length);
+  let bytes = 16;
+  for (const k of keys)
+    bytes += propertyBytes(k, slot);
+  return bytes;
 }
 function holdRoot(ctx, ...holders) {
   const held = holders.filter((h) => h !== null && typeof h === "object");
@@ -14437,11 +14624,35 @@ function holdRoot(ctx, ...holders) {
       ctx.heapRoots.delete(h);
   };
 }
-function holdForRun(ctx, bytes, op, pending = []) {
-  if (!chargeHeap(ctx, bytes, op, pending))
+function holdForRun(ctx, bytes, op, pending = [], unmade = 0) {
+  if (!chargeHeap(ctx, bytes, op, pending, unmade))
     throw ctx.error ?? new AgentError("Heap limit exceeded", op);
 }
 var TRACE_EVENT_BYTES = 256;
+var TRACE_INPUTS = new WeakMap;
+function traceInputOf(ctx, step) {
+  let inputs = TRACE_INPUTS.get(ctx.trace);
+  if (!inputs)
+    TRACE_INPUTS.set(ctx.trace, inputs = new WeakMap);
+  const known = inputs.get(step);
+  if (known)
+    return known;
+  const bytes = ownKeysBytes(step);
+  holdForRun(ctx, bytes, "trace", [], bytes);
+  const input = copyOwn({}, step, NOT_INPUTS);
+  inputs.set(step, input);
+  return input;
+}
+function stateCopyOf(ctx) {
+  const bytes = ownKeysBytes(ctx.state);
+  try {
+    reserve(ctx, bytes, "trace");
+  } catch (e) {
+    ctx.error = e;
+    return null;
+  }
+  return copyOwn({}, ctx.state);
+}
 function chargeResultSlot(ctx, op) {
   if (!chargeHeap(ctx, SLOT_BYTES, op, []))
     throw ctx.error ?? new Error(op);
@@ -14538,7 +14749,7 @@ function resolveValue(val, ctx) {
     const proto = Object.getPrototypeOf(val);
     if (proto === Object.prototype || proto === null) {
       const keys = Object.keys(val);
-      copyCharge(ctx, keys.length, "resolve");
+      copyCharge(ctx, keys.length, "resolve", slotBytesOf(keys.length));
       const result = {};
       for (const key of keys)
         setGuestKey(result, key, resolveValue(ownDataValue(val, key), ctx));
@@ -14548,8 +14759,8 @@ function resolveValue(val, ctx) {
   }
   return val;
 }
-function copyCharge(ctx, slots, op) {
-  const bytes = 16 + slots * SLOT_BYTES;
+function copyCharge(ctx, slots, op, slot = SLOT_BYTES) {
+  const bytes = 16 + slots * slot;
   if (ctx.heapAccount)
     return allocate(ctx, bytes, op);
   if (ctx.fuel) {
@@ -15087,10 +15298,27 @@ function shallowBytes(x) {
     return 16 + x.length * SLOT_BYTES;
   let n = 16;
   for (const k of Object.keys(x))
-    n += k.length * 2 + SLOT_BYTES;
+    n += propertyBytes(k);
   return n;
 }
 var sumOf = (xs, f) => xs.reduce((n, x) => n + f(x), 0);
+var keyCount2 = (x) => x === null || typeof x !== "object" ? 0 : Array.isArray(x) ? x.length : Object.keys(x).length;
+function mergedBytes(sources) {
+  const counts = sources.map(keyCount2);
+  const slot = slotBytesOf(counts.reduce((n, c) => n + c, 0));
+  return sources.reduce((bytes, x, i) => {
+    const own = shallowBytes(x);
+    const wide = counts[i] * (Array.isArray(x) ? slot : slot - SLOT_BYTES);
+    return bytes + Math.max(2 * own, own + wide);
+  }, 0);
+}
+function namedBytes(names, nameOf = (x) => x) {
+  const slot = slotBytesOf(names.length);
+  return sumOf(names, (x) => {
+    const text = shallowBytes(nameOf(x));
+    return Math.max(2 * (text + SLOT_BYTES), text + slot);
+  });
+}
 var NONE2 = () => 0;
 var CONST = (bytes) => () => bytes;
 var WRAPPER_BYTES = 4096;
@@ -15453,12 +15681,12 @@ var SIGS = {
     assign: {
       args: ["objOrArr"],
       rest: "objOrArr",
-      bound: (_r, a) => 2 * sumOf(a, shallowBytes) + 64,
+      bound: (_r, a) => mergedBytes(a) + 64,
       work: (_r, a) => sumOf(a, (x) => KEYS_A(undefined, [x]))
     },
     fromEntries: {
       args: ["entries"],
-      bound: (_r, a) => 2 * sumOf(a[0], (e) => shallowBytes(e[0]) + SLOT_BYTES) + 64,
+      bound: (_r, a) => namedBytes(a[0], (e) => e[0]) + 64,
       work: "output: one property write per entry, each counted by the bound"
     },
     hasOwn: fixed(NONE_SIG("objOrArr", "prim"), "one property lookup")
@@ -15530,7 +15758,10 @@ var GLOBAL_SIGS = {
   Date: scans(CONST_SIG(WRAPPER_BYTES, "dateLike?"), SCAN_A),
   filter: {
     args: ["any", "any"],
-    bound: (_r, a, ctx) => 2 * treeBytes(ctx, a[0]).bytes + 64,
+    bound: (_r, a, ctx) => {
+      const t = treeBytes(ctx, a[0]);
+      return 2 * t.bytes + t.wideKeys * WIDE_SLOT_BYTES + 64;
+    },
     work: "output: guestFilter charges the work as it is done, and the bound the copy"
   }
 };
@@ -15999,7 +16230,10 @@ var KEY_COPY_STEPS = 400;
 function chargeKeysCopied(ctx, value, op) {
   if (value === null || typeof value !== "object" || Array.isArray(value))
     return;
-  regexFuel(ctx, op)(Object.keys(value).length * KEY_COPY_STEPS);
+  const keys = Object.keys(value);
+  regexFuel(ctx, op)(keys.length * KEY_COPY_STEPS);
+  const bytes = ownKeysBytes(value);
+  holdForRun(ctx, bytes, op, [], bytes);
 }
 var SIX_CHARACTER_ESCAPE = /[\u0000-\u0007\u000b\u000e-\u001f]/;
 var LONE_SURROGATE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/;
@@ -16279,6 +16513,9 @@ function sizeHint(v) {
 var MAX_HEAP_BYTES = 64 * 1024 * 1024;
 var HEAP_WALK_FUEL_PER_NODE = 0.001;
 var SLOT_BYTES = 8;
+var WIDE_SLOT_BYTES = 64;
+var WIDE_KEYS = 16;
+var slotBytesOf = (keys) => keys > WIDE_KEYS ? WIDE_SLOT_BYTES : SLOT_BYTES;
 function estimateBytes(value, cap, counted) {
   let bytes = 0;
   let nodes = 0;
@@ -16336,8 +16573,10 @@ function estimateBytes(value, cap, counted) {
           break;
       }
     } else if (!(v instanceof Date)) {
-      for (const k of Object.keys(v)) {
-        bytes += k.length * 2 + SLOT_BYTES;
+      const keys = Object.keys(v);
+      const slot = SCOPE_STATES.has(v) ? SLOT_BYTES : slotBytesOf(keys.length);
+      for (const k of keys) {
+        bytes += propertyBytes(k, slot);
         const d = Object.getOwnPropertyDescriptor(v, k);
         if (d && "value" in d)
           stack.push(d.value);
@@ -16501,6 +16740,7 @@ function treeBytes(ctx, x, json = false) {
   let slots = 0;
   let nodes = 0;
   let numbers = 0;
+  let wideKeys = 0;
   let work = 0;
   let charged = 0;
   const chargeWalk = () => {
@@ -16551,7 +16791,10 @@ function treeBytes(ctx, x, json = false) {
         stack.push([contents[i], false, d + 1]);
       }
     } else {
-      for (const k of Object.keys(contents)) {
+      const keys = Object.keys(contents);
+      if (keys.length > WIDE_KEYS)
+        wideKeys += keys.length;
+      for (const k of keys) {
         work += 3;
         chargeWalk();
         bytes += (json ? jsonLength(k) : k.length) * 2 + 8;
@@ -16573,7 +16816,8 @@ function treeBytes(ctx, x, json = false) {
     nodes,
     depth,
     truncated,
-    numbers
+    numbers,
+    wideKeys
   };
 }
 function jsonLength(s) {
@@ -16606,6 +16850,9 @@ function allocate(ctx, bytes, op) {
     if (ctx.fuel.current <= 0)
       throw new AgentError("Out of Fuel", op);
   }
+  reserve(ctx, bytes, op);
+}
+function reserve(ctx, bytes, op) {
   const cap = ctx.maxHeapBytes ?? MAX_HEAP_BYTES;
   const account = ctx.heapAccount;
   if (account.bytes + account.transient + bytes > cap) {
@@ -16626,9 +16873,20 @@ function reconcileHeap(ctx, pending, op) {
   const counted = new WeakSet;
   const { bytes, nodes } = estimateBytes([...ctx.heapRoots, ...pending], cap, counted);
   ctx.heapAccount.measured = counted;
-  if (!chargeHeapWalk(ctx, nodes, op))
+  let names = 0;
+  let listed = 0;
+  for (const root of ctx.heapRoots) {
+    if (bytes + names > cap)
+      break;
+    if (SCOPE_STATES.has(root))
+      for (const name of Object.keys(root)) {
+        names += scopeNameBytes(name);
+        listed++;
+      }
+  }
+  if (!chargeHeapWalk(ctx, nodes + listed, op))
     return;
-  return bytes;
+  return bytes + names;
 }
 function heapLimitError(total, cap, op) {
   return new AgentError(`Heap limit exceeded: guest state holds ~${Math.round(total / 1048576)}MB, ` + `limit ${Math.round(cap / 1048576)}MB. Fuel bounds total work; this bounds peak ` + `memory. Raise it with the maxHeapBytes run option if the workload genuinely ` + `needs it.`, op);
@@ -16682,7 +16940,7 @@ function setStateVar(ctx, key, value, op, opts) {
   };
   let charged;
   try {
-    charged = opts?.alias === true || trackHeapWrite(ctx, key, value, op, ledger);
+    charged = (had || chargeHeap(ctx, propertyBytes(key) + scopeNameBytes(key), op, [])) && (opts?.alias === true || trackHeapWrite(ctx, key, value, op, ledger));
   } catch (e) {
     rollback();
     throw e;
@@ -16744,7 +17002,7 @@ function copyAstData(v, ctx, ancestors) {
       return out;
     }
     const keys = Object.keys(v);
-    copyCharge(ctx, keys.length, "expr.literal");
+    copyCharge(ctx, keys.length, "expr.literal", slotBytesOf(keys.length));
     const out = {};
     for (const k of keys)
       setGuestKey(out, k, copyAstData(ownDataValue(v, k), ctx, ancestors));
@@ -17120,8 +17378,8 @@ function haltRun(ctx, error) {
   return ctx.halt?.error ?? error;
 }
 var NO_KEYS = Object.freeze([]);
-function fnInputOf(atom, resolvedInput, inputData) {
-  return atom.resolveInputs ? withoutControlKeys(resolvedInput) : inputData;
+function fnInputOf(atom, resolvedInput, step) {
+  return atom.resolveInputs ? withoutControlKeys(resolvedInput) : copyOwn({}, step, NOT_INPUTS);
 }
 function fnContextOf(atom, ctx) {
   return atom.resolveInputs ? inputsResolvedContext(ctx) : ctx;
@@ -17275,16 +17533,19 @@ function defineAtom(op, inputSchema, outputSchema, fn, options = {}) {
         throw new Error(`'${op}' was run on a copy of an atom's context. An atom that runs steps must hand ` + `them the context it received, or a scope from createChildScope(ctx) — or be ` + `defined with { resolveInputs: false }`);
       ctx = origin;
     }
-    const inputData = copyOwn({}, step, NOT_INPUTS);
     const frame = { bytes: 0 };
     const outerFrame = ctx.allocFrame;
-    ctx.allocFrame = frame;
+    const traceFrame = { bytes: 0 };
+    ctx.allocFrame = traceFrame;
     try {
       if (ctx.depth !== undefined && ctx.depth % STACK_BREAK_EVERY === 0)
         await undefined;
       if (ctx.error)
         return;
-      const stateBefore = ctx.trace ? copyOwn({}, ctx.state) : null;
+      const stateBefore = ctx.trace ? stateCopyOf(ctx) : null;
+      ctx.allocFrame = frame;
+      if (ctx.error)
+        return;
       const fuelBefore = ctx.fuel.current;
       let result;
       let error;
@@ -17349,7 +17610,7 @@ function defineAtom(op, inputSchema, outputSchema, fn, options = {}) {
         const resolvedInput = atom.resolveInputs ? resolveAtomInputs(step, ctx) : step;
         const overrideCost = ctx.costOverrides?.[op];
         const baseCost = overrideCost !== undefined ? overrideCost : cost;
-        const currentCost = checkedCost(typeof baseCost === "function" ? baseCost(fnInputOf(atom, resolvedInput, inputData), fnContextOf(atom, ctx)) : baseCost, op);
+        const currentCost = checkedCost(typeof baseCost === "function" ? baseCost(fnInputOf(atom, resolvedInput, step), fnContextOf(atom, ctx)) : baseCost, op);
         if ((ctx.fuel.current -= currentCost) <= 0) {
           ctx.error = new AgentError("Out of Fuel", op);
           return;
@@ -17357,7 +17618,7 @@ function defineAtom(op, inputSchema, outputSchema, fn, options = {}) {
         const callInput = atom.resolveInputs ? egressInput(atom, resolvedInput, ctx, op, core) : step;
         const overrideTimeout = ctx.timeoutOverrides?.[op];
         const baseTimeout = overrideTimeout !== undefined ? overrideTimeout : atomTimeout;
-        const armedTimeout = timerMs(typeof baseTimeout === "function" ? baseTimeout(fnInputOf(atom, resolvedInput, inputData), fnContextOf(atom, ctx)) : baseTimeout);
+        const armedTimeout = timerMs(typeof baseTimeout === "function" ? baseTimeout(fnInputOf(atom, resolvedInput, step), fnContextOf(atom, ctx)) : baseTimeout);
         let timer;
         const hostCall = atom.effects === "io" || !core;
         let callController;
@@ -17468,11 +17729,17 @@ function defineAtom(op, inputSchema, outputSchema, fn, options = {}) {
       } finally {
         if (ctx.trace && stateBefore) {
           const stateDiff = diffObjects(stateBefore, ctx.state);
-          if (!chargeHeap(ctx, TRACE_EVENT_BYTES + SLOT_BYTES * Object.keys(stateDiff).length, "trace", []))
-            ctx.error ??= new AgentError("Heap limit exceeded", op);
+          const bytes = TRACE_EVENT_BYTES + ownKeysBytes(stateDiff);
+          let input = {};
+          try {
+            holdForRun(ctx, bytes, "trace");
+            input = traceInputOf(ctx, step);
+          } catch (e) {
+            ctx.error ??= e;
+          }
           ctx.trace.push({
             op,
-            input: inputData,
+            input,
             stateDiff,
             result,
             error,
@@ -17483,7 +17750,7 @@ function defineAtom(op, inputSchema, outputSchema, fn, options = {}) {
         }
       }
     } finally {
-      ctx.heapAccount.transient -= frame.bytes;
+      ctx.heapAccount.transient -= frame.bytes + traceFrame.bytes;
       ctx.allocFrame = outerFrame;
     }
   };
@@ -17754,7 +18021,7 @@ var callLocal = defineAtom("callLocal", et.object({
   args: et.array(et.any)
 }), undefined, async ({ name, args }, ctx) => {
   astName(name, "callLocal's name");
-  const helper = ctx.helpers?.[name];
+  const helper = Object.prototype.hasOwnProperty.call(ctx.helpers ?? {}, name) ? ctx.helpers[name] : undefined;
   if (!helper) {
     ctx.error = new AgentError(`Unknown helper: ${quoted(name)}`, "callLocal");
     return ctx.error;
@@ -18013,7 +18280,7 @@ var regexMatch = defineAtom("regexMatch", et.object({
 var pick = defineAtom("pick", et.object({ obj: et.record(et.any), keys: et.array(et.string) }), et.record(et.any), async ({ obj, keys }, ctx) => {
   const resolvedObj = resolveValue(obj, ctx);
   const resolvedKeys = resolveValue(keys, ctx);
-  allocate(ctx, 4 * shallowBytes(resolvedKeys) + 64, "pick");
+  allocate(ctx, Math.max(4 * shallowBytes(resolvedKeys), Array.isArray(resolvedKeys) ? namedBytes(resolvedKeys) : 0) + 64, "pick");
   const res = {};
   if (resolvedObj && Array.isArray(resolvedKeys)) {
     for (const k of resolvedKeys) {
@@ -18032,7 +18299,7 @@ var pick = defineAtom("pick", et.object({ obj: et.record(et.any), keys: et.array
 var omit = defineAtom("omit", et.object({ obj: et.record(et.any), keys: et.array(et.string) }), et.record(et.any), async ({ obj, keys }, ctx) => {
   const resolvedObj = resolveValue(obj, ctx);
   const keyList = resolveValue(keys, ctx) ?? [];
-  allocate(ctx, 2 * shallowBytes(resolvedObj) + 4 * shallowBytes(keyList) + 64, "omit");
+  allocate(ctx, mergedBytes([resolvedObj]) + 4 * shallowBytes(keyList) + 64, "omit");
   const resolvedKeys = new NameSet;
   for (const k of keyList) {
     admitName(ctx, k, "a key", "omit");
@@ -18057,7 +18324,7 @@ var merge = defineAtom("merge", et.object({ a: et.record(et.any), b: et.record(e
   ])
     if (x !== undefined && x !== null && !argOk("objOrArr", x))
       throw new AgentError(`merge's operand ${n} must be an object or an array`, "merge");
-  allocate(ctx, 2 * (shallowBytes(ra ?? {}) + shallowBytes(rb ?? {})) + 64, "merge");
+  allocate(ctx, mergedBytes([ra ?? {}, rb ?? {}]) + 64, "merge");
   return copyOwn(copyOwn({}, ra), rb);
 }, { docs: "Merge Objects", cost: 1 });
 var keys = defineAtom("keys", et.object({ obj: et.record(et.any) }), et.array(et.string), async ({ obj }, ctx) => {
@@ -19821,6 +20088,10 @@ class AgentVM {
         allWarnings.push(`trace truncated to its first ${kept} of ${trace.length} events: with event ${kept}, ${why}`);
         trace = trace.slice(0, kept);
       }
+      const copies = new Map;
+      trace = trace.map((e) => copyOwn({ input: copyData(e.input, copies) }, e, [
+        "input"
+      ]));
     }
     return {
       result: ctx.output,
@@ -19995,7 +20266,7 @@ import { onRequest } from "firebase-functions/v2/https";
 import { onCall as onCall2, HttpsError as HttpsError2 } from "firebase-functions/v2/https";
 
 // src/version.js
-var TJS_LANG_VERSION = "0.14.12";
+var TJS_LANG_VERSION = "0.14.14";
 
 // src/index.js
 import { initializeApp } from "firebase-admin/app";
@@ -20053,12 +20324,12 @@ decrypt.__tjs = {
 // src/llm.js
 var __tjs_rt = (() => {
   const __own = Object.hasOwn || Function.prototype.call.bind(Object.prototype.hasOwnProperty);
-  const __ubxv = Symbol.for("xin-value");
+  const __ubxv = Symbol.for("xin-value"), __ubxp = Symbol.for("xin-path");
   function __ub(v) {
     try {
       if (v !== null && (typeof v === "object" || typeof v === "function")) {
         const w = v[__ubxv];
-        if (w !== undefined)
+        if (w !== undefined || typeof v[__ubxp] === "string")
           return w;
       }
       if (v instanceof String)
@@ -20107,7 +20378,7 @@ var __tjs_rt = (() => {
   function toBool(v) {
     return Boolean(__ub(__proj(v)));
   }
-  return { __ubxv, __ub, __proj, __ac, __own, TypeOf, toBool };
+  return { __ubxv, __ubxp, __ub, __proj, __ac, __own, TypeOf, toBool };
 })();
 var TypeOf = __tjs_rt.TypeOf;
 var toBool = __tjs_rt.toBool;
@@ -20217,12 +20488,12 @@ createLlmCapability.__tjs = {
 import { getFirestore } from "firebase-admin/firestore";
 var __tjs_rt2 = (() => {
   const __own = Object.hasOwn || Function.prototype.call.bind(Object.prototype.hasOwnProperty);
-  const __ubxv = Symbol.for("xin-value");
+  const __ubxv = Symbol.for("xin-value"), __ubxp = Symbol.for("xin-path");
   function __ub(v) {
     try {
       if (v !== null && (typeof v === "object" || typeof v === "function")) {
         const w = v[__ubxv];
-        if (w !== undefined)
+        if (w !== undefined || typeof v[__ubxp] === "string")
           return w;
       }
       if (v instanceof String)
@@ -20268,7 +20539,7 @@ var __tjs_rt2 = (() => {
   function toBool(v) {
     return Boolean(__ub(__proj(v)));
   }
-  return { __ubxv, __ub, __proj, __ac, __own, toBool };
+  return { __ubxv, __ubxp, __ub, __proj, __ac, __own, toBool };
 })();
 var toBool2 = __tjs_rt2.toBool;
 var __tjs2 = (globalThis.__tjs?.abi >= 2 ? globalThis.__tjs.createRuntime?.() : undefined) ?? { toBool: __tjs_rt2.toBool };
@@ -20381,12 +20652,12 @@ import { defineSecret } from "firebase-functions/params";
 import { getFirestore as getFirestore2, FieldValue } from "firebase-admin/firestore";
 var __tjs_rt3 = (() => {
   const __own = Object.hasOwn || Function.prototype.call.bind(Object.prototype.hasOwnProperty);
-  const __ubxv = Symbol.for("xin-value");
+  const __ubxv = Symbol.for("xin-value"), __ubxp = Symbol.for("xin-path");
   function __ub(v) {
     try {
       if (v !== null && (typeof v === "object" || typeof v === "function")) {
         const w = v[__ubxv];
-        if (w !== undefined)
+        if (w !== undefined || typeof v[__ubxp] === "string")
           return w;
       }
       if (v instanceof String)
@@ -20438,7 +20709,7 @@ var __tjs_rt3 = (() => {
   function toBool(v) {
     return Boolean(__ub(__proj(v)));
   }
-  return { __ubxv, __ub, __proj, __ac, __own, LegacyDate, TypeOf, toBool };
+  return { __ubxv, __ubxp, __ub, __proj, __ac, __own, LegacyDate, TypeOf, toBool };
 })();
 var LegacyDate = __tjs_rt3.LegacyDate;
 var TypeOf2 = __tjs_rt3.TypeOf;
@@ -20568,12 +20839,12 @@ var demoPredict = onCall({ secrets: [GEMINI_API_KEY], cors: true }, async (reque
 // src/index.js
 var __tjs_rt4 = (() => {
   const __own = Object.hasOwn || Function.prototype.call.bind(Object.prototype.hasOwnProperty);
-  const __ubxv = Symbol.for("xin-value");
+  const __ubxv = Symbol.for("xin-value"), __ubxp = Symbol.for("xin-path");
   function __ub(v) {
     try {
       if (v !== null && (typeof v === "object" || typeof v === "function")) {
         const w = v[__ubxv];
-        if (w !== undefined)
+        if (w !== undefined || typeof v[__ubxp] === "string")
           return w;
       }
       if (v instanceof String)
@@ -20622,7 +20893,7 @@ var __tjs_rt4 = (() => {
   function toBool(v) {
     return Boolean(__ub(__proj(v)));
   }
-  return { __ubxv, __ub, __proj, __ac, __own, TypeOf, toBool };
+  return { __ubxv, __ubxp, __ub, __proj, __ac, __own, TypeOf, toBool };
 })();
 var TypeOf3 = __tjs_rt4.TypeOf;
 var toBool4 = __tjs_rt4.toBool;
