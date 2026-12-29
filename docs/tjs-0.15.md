@@ -88,12 +88,25 @@ Most features trade one for another. `a ? b : c` is less readable and more expre
 takes more writing than a regular expression and is read and trusted more easily. So a feature here says what
 it costs as well as what it gives, and four of the five can be measured (`scripts/grok.ts`).
 
-## What a trial of it showed
+## What two trials of it showed
 
-One file of an app, written in JavaScript, in JavaScript with tosijs-schema, and in this (`experiments/trial-0.15`).
-**The file doesn't earn the syntax.** TJS is the shortest, and in it a check can't be forgotten. But fresh readers
-understood the JavaScript, and changed it, right every time, and changed the TJS right half the time. The question it
-leaves is the one it couldn't ask: does the first line of a function help somebody who only has to **call** it?
+**One file of an app**, written in JavaScript, in JavaScript with tosijs-schema, and in this
+(`experiments/trial-0.15`). TJS is the shortest, and in it a check can't be forgotten. But fresh readers understood the
+JavaScript, and changed it, right every time, and changed the TJS right half the time.
+
+**The first call** to a function somebody else wrote, seeing only what a search shows (`experiments/grok/first-call.ts`).
+Twelve functions from our own libraries, picked by a seed:
+
+| The search shows | The first call is right |
+| --- | --- |
+| a line of JavaScript | 68% |
+| a line of its type declarations | 72% |
+| a line of TJS | 89% |
+| the line of JavaScript, with the same example in a comment | 91% |
+| the declarations, and every type they name | 99% |
+
+So the **example** is worth having, and it doesn't take a language to have it. It says names and shapes well, and
+can't say a convention: everybody who had only the example aimed up when asked for down. A sentence says that.
 
 ## To decide
 
