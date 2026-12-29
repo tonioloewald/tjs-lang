@@ -697,7 +697,7 @@ module, so if its top level touches the page (`const box = document.createElemen
 none of its examples and tests run. `tjs check` says so in a warning (`test-could-not-run`),
 still marks the file `✓`, and fails only with `--max-warnings 0`. Keep the top level free of the
 page, by making elements inside functions, or give the check a page with
-[`--preload`](/running-tjs/).
+[`--preload`](/running-tjs/#tjs-check-run-it-before-you-commit-or-ship).
 
 **A file's tests run with its imports.** The `tjs` CLI and the Bun plugins load the modules a
 file imports before its tests run: `.tjs` through the transpiler, and `.ts`, `.js` and
