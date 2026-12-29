@@ -151,6 +151,12 @@ bun run test:llm            # LM Studio live smoke (audit + predict + embed)
 bun run test:grok           # AJS grokkability vs a pinned small model (advisory,
                             #   never blocks; reports a success rate). Needs
                             #   gemma-4-e2b loaded — override with GROK_MODEL.
+bun scripts/grok.ts <study>  # Grokkability of anything (#6034): asks fresh readers a study's
+                            #   questions (experiments/grok/*.ts: what is shown, how an answer
+                            #   can come out, and an answer known to come out each way) and
+                            #   counts what they say. Readers: `claude:haiku` (no tools, no
+                            #   project notes) or a local model. `--dry` asks nobody. At most 100
+                            #   calls unless told. Never in CI; its own test needs no model.
 bun run bench               # Regenerates benchmarks.md (CLI cold start, safe-vs-unsafe,
                             #   dictionary defaults). NOT vector search — that is
                             #   src/linalg/vector-search.bench.test.ts. This overwrites a

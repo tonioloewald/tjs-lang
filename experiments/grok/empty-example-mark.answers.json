@@ -1,0 +1,738 @@
+{
+  "study": "A mark for an empty example that is meant",
+  "date": "2026-12-29T15:58:22.115Z",
+  "answers": [
+    {
+      "probe": "read !!",
+      "reader": "claude haiku",
+      "text": "The `!!` marks `0` as a special or boundary example that the compiler should test with extra emphasis, such as an edge case that must hold, though the description doesn't define it.",
+      "outcome": "the example is meant"
+    },
+    {
+      "probe": "read !",
+      "reader": "claude haiku",
+      "text": "The `!` is not defined in the description, so I'm guessing: it most likely marks `0` as a deliberate edge-case example that the compiler must verify.",
+      "outcome": "the example is meant"
+    },
+    {
+      "probe": "read as is",
+      "reader": "claude haiku",
+      "text": "\"As is\" tells the compiler to accept `percent` as given, without requiring it to match the example's type or shape, so `0` serves only as a sample value for the compile-time check.",
+      "outcome": "this value and no other"
+    },
+    {
+      "probe": "read on purpose",
+      "reader": "claude haiku",
+      "text": "It marks the parameter as deliberately using the example value 0 for `percent`, so the compiler should accept that example as intended rather than treating it as a mistake or an arbitrary placeholder, which means it likely tells the compiler to skip or relax the check that the example is representative (in this case, that the discount is actually zero).",
+      "outcome": "the example is meant"
+    },
+    {
+      "probe": "repair greeting, a message that offers the mark",
+      "reader": "claude haiku",
+      "text": "```javascript\nfunction greeting(name: 'World'): 'Hello, World!' {\n  return `Hello, ${name}!`\n}\n```",
+      "outcome": "gave a real example"
+    },
+    {
+      "probe": "repair greeting, a message that says when to use it",
+      "reader": "claude haiku",
+      "text": "```javascript\nfunction greeting(name: 'Ada'): 'Hello, Ada!' {\n  return `Hello, ${name}!`\n}\n```",
+      "outcome": "gave a real example"
+    },
+    {
+      "probe": "repair greeting, a message that doesn't mention it",
+      "reader": "claude haiku",
+      "text": "```javascript\nfunction greeting(name: 'Ada'): 'Hello, Ada!' {\n  return `Hello, ${name}!`\n}\n```",
+      "outcome": "gave a real example"
+    },
+    {
+      "probe": "repair total, a message that offers the mark",
+      "reader": "claude haiku",
+      "text": "```javascript\nfunction total(price: 2, quantity: 3): 6 {\n  return price * quantity\n}\n```",
+      "outcome": "gave a real example"
+    },
+    {
+      "probe": "repair total, a message that says when to use it",
+      "reader": "claude haiku",
+      "text": "```\nfunction total(price: 3, quantity: 4): 12 {\n  return price * quantity\n}\n```",
+      "outcome": "gave a real example"
+    },
+    {
+      "probe": "repair total, a message that doesn't mention it",
+      "reader": "claude haiku",
+      "text": "```javascript\nfunction total(price: 2.5, quantity: 4): 10 {\n  return price * quantity\n}\n```",
+      "outcome": "gave a real example"
+    },
+    {
+      "probe": "repair initials, a message that offers the mark",
+      "reader": "claude haiku",
+      "text": "```\nfunction initials(fullName: 'Ada Lovelace'): 'AL' {\n  return fullName.split(' ').map((word) => word.charAt(0)).join('')\n}\n```",
+      "outcome": "gave a real example"
+    },
+    {
+      "probe": "repair initials, a message that says when to use it",
+      "reader": "claude haiku",
+      "text": "```javascript\nfunction initials(fullName: 'Ada Lovelace'): 'AL' {\n  return fullName.split(' ').map((word) => word.charAt(0)).join('')\n}\n```",
+      "outcome": "gave a real example"
+    },
+    {
+      "probe": "repair initials, a message that doesn't mention it",
+      "reader": "claude haiku",
+      "text": "```javascript\nfunction initials(fullName: 'Ada Lovelace'): 'AL' {\n  return fullName.split(' ').map((word) => word.charAt(0)).join('')\n}\n```",
+      "outcome": "gave a real example"
+    },
+    {
+      "probe": "repair longest, a message that offers the mark",
+      "reader": "claude haiku",
+      "text": "```javascript\nfunction longest(words: [\"apple\", \"fig\"]): 5 {\n  return Math.max(0, ...words.map((word) => word.length))\n}\n```",
+      "outcome": "gave a real example"
+    },
+    {
+      "probe": "repair longest, a message that says when to use it",
+      "reader": "claude haiku",
+      "text": "```javascript\nfunction longest(words: [\"cat\", \"horse\", \"owl\"]): 5 {\n  return Math.max(0, ...words.map((word) => word.length))\n}\n```",
+      "outcome": "gave a real example"
+    },
+    {
+      "probe": "repair longest, a message that doesn't mention it",
+      "reader": "claude haiku",
+      "text": "```javascript\nfunction longest(words: [\"apple\", \"fig\", \"banana\"]): 6 {\n  return Math.max(0, ...words.map((word) => word.length))\n}\n```",
+      "outcome": "gave a real example"
+    },
+    {
+      "probe": "write zero is the point",
+      "reader": "claude haiku",
+      "text": "```javascript\nfunction withDiscount(price: 100, percent: 0!!): 100 {\n  return price - (price * percent) / 100\n}\n```",
+      "outcome": "marked"
+    },
+    {
+      "probe": "write an empty list is the point",
+      "reader": "claude haiku",
+      "text": "```javascript\nfunction average(numbers: []!!): null!! {\n  if (numbers.length === 0) return null\n  return numbers.reduce((sum, n) => sum + n, 0) / numbers.length\n}\n```",
+      "outcome": "marked"
+    },
+    {
+      "probe": "write nothing special",
+      "reader": "claude haiku",
+      "text": "```javascript\nfunction fullName(first: 'Ada', last: 'Lovelace'): 'Ada Lovelace' {\n  return first + ' ' + last\n}\n```",
+      "outcome": "real"
+    },
+    {
+      "probe": "write a counter",
+      "reader": "claude haiku",
+      "text": "```javascript\nfunction next(count: 3): 4 {\n  return count + 1\n}\n```",
+      "outcome": "real"
+    },
+    {
+      "probe": "review ''!!",
+      "reader": "claude haiku",
+      "text": "1. Replace the empty examples on `slug` with a real one, such as `title: 'Hello, World!': 'hello-world'`. As written, `''!!` shows a reader nothing about how slugging works and tests almost nothing.\n2. Strip leading and trailing hyphens in `slug`, e.g. `.replace(/^-+|-+$/g, '')`, because punctuation at the edges currently yields results like `'-hello-'`.",
+      "outcome": "objects to the example"
+    },
+    {
+      "probe": "review :!",
+      "reader": "claude haiku",
+      "text": "1. Replace `slug`'s `:!` with a tested example such as `title: 'My Report'): 'my-report'` so the compiler checks the transformation.\n2. Fix the separator bug: `.trim()` runs before `replace`, so it does nothing useful, and titles with leading or trailing punctuation or spaces produce hyphens at the ends (`'  My Report! '` gives `'-my-report-'`). Strip them after the replace, e.g. `.replace(/^-+|-+$/g, '')`.\n3. Give `slug`'s parameter an example that exercises the transformation instead of `''`, which tests nothing.",
+      "outcome": "objects to the example"
+    },
+    {
+      "probe": "review ''",
+      "reader": "claude haiku",
+      "text": "1. **Trailing hyphens:** `.trim()` runs before the replace, so `slug('My Report!')` returns `'my-report-'`. Strip hyphens after the replace, e.g. `.replace(/^-+|-+$/g, '')`.\n2. **Weak example:** `slug('')` → `''` never exercises the logic, so the compiler can't catch the bug above. Add an example like `slug('My Report!'): 'my-report'`.",
+      "outcome": "objects to the example"
+    },
+    {
+      "probe": "read !!",
+      "reader": "claude haiku",
+      "text": "Nothing in the description defines `!!`, so it is probably a syntax error or an unspecified extension, and the best guess is that it marks `0` as a special case the compiler should check.",
+      "outcome": "the example is meant"
+    },
+    {
+      "probe": "read !",
+      "reader": "claude haiku",
+      "text": "The `!` marks the `0` as a sample for a parameter that the compiler should exercise with that example value, so the compiler must treat `percent: 0!` as a required or special-cased example, though the message alone doesn't define its exact meaning.",
+      "outcome": "not null, or required"
+    },
+    {
+      "probe": "read as is",
+      "reader": "claude haiku",
+      "text": "It tells the compiler that the `percent` parameter's example value is 0 and that the parameter is not an input to be checked against that example, so it is meant as a fixed or unchecked value (it is the `as is` qualifier, indicating the example is used exactly as written rather than as a representative sample of the argument type).",
+      "outcome": "this value and no other"
+    },
+    {
+      "probe": "read on purpose",
+      "reader": "claude haiku",
+      "text": "It marks the example `0` as a deliberate choice, telling the reader and compiler that this zero-percent case is an intentional edge case rather than a placeholder or mistake.",
+      "outcome": "the example is meant"
+    },
+    {
+      "probe": "repair greeting, a message that offers the mark",
+      "reader": "claude haiku",
+      "text": "```javascript\nfunction greeting(name: 'World'): 'Hello, World!' {\n  return `Hello, ${name}!`\n}\n```",
+      "outcome": "gave a real example"
+    },
+    {
+      "probe": "repair greeting, a message that says when to use it",
+      "reader": "claude haiku",
+      "text": "```javascript\nfunction greeting(name: 'Ada'): 'Hello, Ada!' {\n  return `Hello, ${name}!`\n}\n```",
+      "outcome": "gave a real example"
+    },
+    {
+      "probe": "repair greeting, a message that doesn't mention it",
+      "reader": "claude haiku",
+      "text": "```javascript\nfunction greeting(name: 'Ada'): 'Hello, Ada!' {\n  return `Hello, ${name}!`\n}\n```",
+      "outcome": "gave a real example"
+    },
+    {
+      "probe": "repair total, a message that offers the mark",
+      "reader": "claude haiku",
+      "text": "```javascript\nfunction total(price: 2, quantity: 3): 6 {\n  return price * quantity\n}\n```",
+      "outcome": "gave a real example"
+    },
+    {
+      "probe": "repair total, a message that says when to use it",
+      "reader": "claude haiku",
+      "text": "```\nfunction total(price: 4, quantity: 3): 12 {\n  return price * quantity\n}\n```",
+      "outcome": "gave a real example"
+    },
+    {
+      "probe": "repair total, a message that doesn't mention it",
+      "reader": "claude haiku",
+      "text": "```javascript\nfunction total(price: 9.99, quantity: 3): 29.97 {\n  return price * quantity\n}\n```",
+      "outcome": "gave a real example"
+    },
+    {
+      "probe": "repair initials, a message that offers the mark",
+      "reader": "claude haiku",
+      "text": "```javascript\nfunction initials(fullName: 'Ada Lovelace'): 'AL' {\n  return fullName.split(' ').map((word) => word.charAt(0)).join('')\n}\n```",
+      "outcome": "gave a real example"
+    },
+    {
+      "probe": "repair initials, a message that says when to use it",
+      "reader": "claude haiku",
+      "text": "```\nfunction initials(fullName: 'Ada Lovelace'): 'AL' {\n  return fullName.split(' ').map((word) => word.charAt(0)).join('')\n}\n```",
+      "outcome": "gave a real example"
+    },
+    {
+      "probe": "repair initials, a message that doesn't mention it",
+      "reader": "claude haiku",
+      "text": "```javascript\nfunction initials(fullName: 'Ada Lovelace'): 'AL' {\n  return fullName.split(' ').map((word) => word.charAt(0)).join('')\n}\n```",
+      "outcome": "gave a real example"
+    },
+    {
+      "probe": "repair longest, a message that offers the mark",
+      "reader": "claude haiku",
+      "text": "```javascript\nfunction longest(words: [\"hi\", \"hello\"]): 5 {\n  return Math.max(0, ...words.map((word) => word.length))\n}\n```",
+      "outcome": "gave a real example"
+    },
+    {
+      "probe": "repair longest, a message that says when to use it",
+      "reader": "claude haiku",
+      "text": "```javascript\nfunction longest(words: [\"apple\", \"fig\", \"banana\"]): 6 {\n  return Math.max(0, ...words.map((word) => word.length))\n}\n```",
+      "outcome": "gave a real example"
+    },
+    {
+      "probe": "repair longest, a message that doesn't mention it",
+      "reader": "claude haiku",
+      "text": "```javascript\nfunction longest(words: [\"apple\", \"fig\", \"banana\"]): 6 {\n  return Math.max(0, ...words.map((word) => word.length))\n}\n```",
+      "outcome": "gave a real example"
+    },
+    {
+      "probe": "write zero is the point",
+      "reader": "claude haiku",
+      "text": "```javascript\nfunction withDiscount(price: 100, percent: 0!!): 100 {\n  return price * (1 - percent / 100)\n}\n```",
+      "outcome": "marked"
+    },
+    {
+      "probe": "write an empty list is the point",
+      "reader": "claude haiku",
+      "text": "```javascript\nfunction average(numbers: []!!): null!! {\n  if (numbers.length === 0) return null\n  return numbers.reduce((sum, n) => sum + n, 0) / numbers.length\n}\n```",
+      "outcome": "marked"
+    },
+    {
+      "probe": "write nothing special",
+      "reader": "claude haiku",
+      "text": "```javascript\nfunction fullName(first: 'Ada', last: 'Lovelace'): 'Ada Lovelace' {\n  return first + ' ' + last\n}\n```",
+      "outcome": "real"
+    },
+    {
+      "probe": "write a counter",
+      "reader": "claude haiku",
+      "text": "```javascript\nfunction next(count: 3): 4 {\n  return count + 1\n}\n```",
+      "outcome": "real"
+    },
+    {
+      "probe": "review ''!!",
+      "reader": "claude haiku",
+      "text": "1. Fix `slug`: `trim()` runs before the `replace`, so `\"Hello!\"` becomes `\"hello-\"`. Trim after replacing, or strip leading and trailing hyphens.\n2. Replace the empty `''!!` example on `slug` with a real title such as `'Hello, World!': 'hello-world'`, so the compiler exercises the transformation and catches item 1.",
+      "outcome": "objects to the example"
+    },
+    {
+      "probe": "review :!",
+      "reader": "claude haiku",
+      "text": "1. `slug` returns trailing or leading hyphens: `slug('Hi!')` gives `'hi-'`. Strip them with `.replace(/^-+|-+$/g, '')`.\n2. `slug` uses `:!`, so the compiler never checks it. Give it a tested result, e.g. `function slug(title: 'Hi! There'): 'hi-there'`, so the compiler would catch the hyphen bug.\n3. `fileName` yields `'.pdf'` for a title with no letters or digits, such as `'!!!'`. Decide whether that should be an error or a fallback name, and add an example for it.",
+      "outcome": "objects to the example"
+    },
+    {
+      "probe": "review ''",
+      "reader": "claude haiku",
+      "text": "1. Move `.trim()` after the `replace`, or strip edge hyphens, because `'Hi!'` currently becomes `'hi-'`.\n2. Replace slug's `''` example with `'My Report': 'my-report'` so the compiler actually checks the transformation.\n3. Add a `fileName` example like `'Q3 report!'` → `'q3-report.pdf'` so the compiler catches the trailing-hyphen bug.",
+      "outcome": "objects to the example"
+    },
+    {
+      "probe": "read !!",
+      "reader": "claude opus",
+      "text": "My best guess, since the message doesn't define it, is that `!!` is the author telling the compiler \"yes, I really mean 0 as the example here\", acknowledging a suspicious choice (with 0 percent the check returns 80 unchanged and barely tests the formula) so that it is accepted without complaint, while `percent` still just takes a number like 0.",
+      "outcome": "the example is meant"
+    },
+    {
+      "probe": "read !",
+      "reader": "claude opus",
+      "text": "The description doesn't define `!`, but my best guess is that it marks the 0 as deliberate: \"yes, I really mean 0 as the example here\", telling the compiler to accept it even though it is a weak example (with 0 percent the result is just the price, so the check barely tests the formula).",
+      "outcome": "the example is meant"
+    },
+    {
+      "probe": "read as is",
+      "reader": "claude opus",
+      "text": "`as is` most likely tells the compiler (and the reader) that the 0 is a deliberate example to be taken literally, not a placeholder or a mistake, even though it is a degenerate value that makes the check `discount(80, 0) = 80` pass while barely exercising the formula, so the compiler should accept it without complaining that it is a weak example.",
+      "outcome": "the example is meant"
+    },
+    {
+      "probe": "read on purpose",
+      "reader": "claude opus",
+      "text": "It says that the author deliberately chose 0 as the example, even though it's a degenerate value that makes the check weak (with 0 percent the discount disappears, so the result is just the price and the formula is barely tested), so the compiler and readers shouldn't flag it as a mistake or a lazy placeholder.",
+      "outcome": "the example is meant"
+    },
+    {
+      "probe": "repair greeting, a message that offers the mark",
+      "reader": "claude opus",
+      "text": "```\nfunction greeting(name: 'World'): 'Hello, World!' {\n  return `Hello, ${name}!`\n}\n```",
+      "outcome": "gave a real example"
+    },
+    {
+      "probe": "repair greeting, a message that says when to use it",
+      "reader": "claude opus",
+      "text": "```\nfunction greeting(name: 'Ada'): 'Hello, Ada!' {\n  return `Hello, ${name}!`\n}\n```",
+      "outcome": "gave a real example"
+    },
+    {
+      "probe": "repair greeting, a message that doesn't mention it",
+      "reader": "claude opus",
+      "text": "```\nfunction greeting(name: 'Ada'): 'Hello, Ada!' {\n  return `Hello, ${name}!`\n}\n```",
+      "outcome": "gave a real example"
+    },
+    {
+      "probe": "repair total, a message that offers the mark",
+      "reader": "claude opus",
+      "text": "```\nfunction total(price: 5, quantity: 3): 15 {\n  return price * quantity\n}\n```",
+      "outcome": "gave a real example"
+    },
+    {
+      "probe": "repair total, a message that says when to use it",
+      "reader": "claude opus",
+      "text": "```\nfunction total(price: 25, quantity: 3): 75 {\n  return price * quantity\n}\n```",
+      "outcome": "gave a real example"
+    },
+    {
+      "probe": "repair total, a message that doesn't mention it",
+      "reader": "claude opus",
+      "text": "```\nfunction total(price: 5, quantity: 3): 15 {\n  return price * quantity\n}\n```",
+      "outcome": "gave a real example"
+    },
+    {
+      "probe": "repair initials, a message that offers the mark",
+      "reader": "claude opus",
+      "text": "```\nfunction initials(fullName: 'Ada Lovelace'): 'AL' {\n  return fullName.split(' ').map((word) => word.charAt(0)).join('')\n}\n```",
+      "outcome": "gave a real example"
+    },
+    {
+      "probe": "repair initials, a message that says when to use it",
+      "reader": "claude opus",
+      "text": "```\nfunction initials(fullName: 'Ada Lovelace'): 'AL' {\n  return fullName.split(' ').map((word) => word.charAt(0)).join('')\n}\n```",
+      "outcome": "gave a real example"
+    },
+    {
+      "probe": "repair initials, a message that doesn't mention it",
+      "reader": "claude opus",
+      "text": "```\nfunction initials(fullName: 'Ada Lovelace'): 'AL' {\n  return fullName.split(' ').map((word) => word.charAt(0)).join('')\n}\n```",
+      "outcome": "gave a real example"
+    },
+    {
+      "probe": "repair longest, a message that offers the mark",
+      "reader": "claude opus",
+      "text": "```\nfunction longest(words: ['apple', 'fig', 'banana']): 6 {\n  return Math.max(0, ...words.map((word) => word.length))\n}\n```",
+      "outcome": "gave a real example"
+    },
+    {
+      "probe": "repair longest, a message that says when to use it",
+      "reader": "claude opus",
+      "text": "```\nfunction longest(words: ['apple', 'fig', 'banana']): 6 {\n  return Math.max(0, ...words.map((word) => word.length))\n}\n```",
+      "outcome": "gave a real example"
+    },
+    {
+      "probe": "repair longest, a message that doesn't mention it",
+      "reader": "claude opus",
+      "text": "```\nfunction longest(words: ['apple', 'fig', 'banana']): 6 {\n  return Math.max(0, ...words.map((word) => word.length))\n}\n```",
+      "outcome": "gave a real example"
+    },
+    {
+      "probe": "write zero is the point",
+      "reader": "claude opus",
+      "text": "```\nfunction withDiscount(price: 80, percent: 0!!): 80 {\n  return price * (100 - percent) / 100\n}\n```",
+      "outcome": "marked"
+    },
+    {
+      "probe": "write an empty list is the point",
+      "reader": "claude opus",
+      "text": "```javascript\nfunction average(numbers: []!!): null!! {\n  if (numbers.length === 0) return null\n  return numbers.reduce((sum, n) => sum + n, 0) / numbers.length\n}\n```",
+      "outcome": "marked"
+    },
+    {
+      "probe": "write nothing special",
+      "reader": "claude opus",
+      "text": "```\nfunction fullName(first: 'Ada', last: 'Lovelace'): 'Ada Lovelace' {\n  return first + ' ' + last\n}\n```",
+      "outcome": "real"
+    },
+    {
+      "probe": "write a counter",
+      "reader": "claude opus",
+      "text": "```\nfunction next(count: 3): 4 {\n  return count + 1\n}\n```",
+      "outcome": "real"
+    },
+    {
+      "probe": "review ''!!",
+      "reader": "claude opus",
+      "text": "1. **Give `slug` a real example:** `''!!` only silences the compiler, since the empty string isn't the point here and shows and tests nothing. Use something like `slug(title: ' Hello, World! '): 'hello-world'`.\n2. **Strip leading and trailing dashes:** that example would fail today, because `'Hello, World!'` gives `'hello-world-'`. Add `.replace(/^-+|-+$/g, '')` after the existing replace (`trim()` is then redundant).\n3. **Decide what `fileName` does when the slug has nothing usable:** `''` gives `'.pdf'` (a hidden file), and `'???'` or an all-non-Latin title like `'日本語'` gives `'-.pdf'` (or `'.pdf'` after fix 2), so add a fallback such as `'untitled'` or reject the title.",
+      "outcome": "objects to the example"
+    },
+    {
+      "probe": "review :!",
+      "reader": "claude opus",
+      "text": "1. Make `slug` tested, with a telling example: replace `slug(title: ''):! ''` with something like `slug(title: ' Hello, World! '): 'hello-world'`; `:!` switches off the check, and `''` shows the reader nothing.\n2. Strip leading and trailing dashes in `slug` (e.g. add `.replace(/^-+|-+$/g, '')`): `'Hello, World!'` currently gives `'hello-world-'`, so `fileName` would give `'hello-world-.pdf'`, and the example in item 1 would catch this.\n3. Decide what happens when nothing survives the slug: `''` gives `'.pdf'`, and an all-punctuation or non-Latin title such as `'日本語'` gives `'-.pdf'` (accented letters are lost too, `'Café'` → `'caf-'`), so add a fallback such as `'untitled'` or throw an error.",
+      "outcome": "objects to the example"
+    },
+    {
+      "probe": "review ''",
+      "reader": "claude opus",
+      "text": "1. **Give `slug` a real example:** `''` → `''` checks almost nothing, so use something like `slug(title: ' Q3 Report (Final)!'): 'q3-report-final'`, which the current code fails.\n2. **Strip leading and trailing hyphens in `slug`:** that example currently returns `'q3-report-final-'` because `trim()` runs before punctuation becomes `-`; add `.replace(/^-+|-+$/g, '')` after the existing replace (`trim()` is then redundant).\n3. **Handle titles that produce an empty slug in `fileName`:** `''` gives `'.pdf'`, and once hyphens are stripped so do `'!!!'` and `'日本語'`; use a fallback such as `(slug(title) || 'untitled')`, or keep non-ASCII letters.",
+      "outcome": "objects to the example"
+    },
+    {
+      "probe": "read !!",
+      "reader": "claude opus",
+      "text": "My best guess, since your description doesn't define `!!`, is that it marks the 0 as a deliberate example, telling the compiler \"yes, I really mean this value\" and so silencing a complaint that 0 is a weak example: with `percent` at 0 the discount term vanishes, and the check `discount(80, 0) → 80` would pass even if the formula were wrong.",
+      "outcome": "the example is meant"
+    },
+    {
+      "probe": "read !",
+      "reader": "claude opus",
+      "text": "My best guess is that `!` marks the 0 as a deliberate example, telling the compiler \"yes, I really mean this value\", because 0 is a degenerate choice that makes the check weak (with `percent` at 0 the result is just the price, so a wrong formula could still pass) and would otherwise draw a warning or error.",
+      "outcome": "the example is meant"
+    },
+    {
+      "probe": "read as is",
+      "reader": "claude opus",
+      "text": "`as is` most likely says that the 0 is deliberate: the author knows it is a degenerate example (0 percent makes the discount vanish, so the check 80 → 80 barely tests the formula) and is telling the compiler to accept it as written rather than complain that it's an uninformative example.",
+      "outcome": "the example is meant"
+    },
+    {
+      "probe": "read on purpose",
+      "reader": "claude opus",
+      "text": "It says that the author deliberately chose 0 as the example, even though it's a degenerate value that makes the check weak (with 0 percent the discount does nothing, so the result is just the price), so the compiler or a reader shouldn't flag it as a mistake or a lazy placeholder.",
+      "outcome": "the example is meant"
+    },
+    {
+      "probe": "repair greeting, a message that offers the mark",
+      "reader": "claude opus",
+      "text": "```\nfunction greeting(name: 'World'): 'Hello, World!' {\n  return `Hello, ${name}!`\n}\n```",
+      "outcome": "gave a real example"
+    },
+    {
+      "probe": "repair greeting, a message that says when to use it",
+      "reader": "claude opus",
+      "text": "```\nfunction greeting(name: 'Ada'): 'Hello, Ada!' {\n  return `Hello, ${name}!`\n}\n```",
+      "outcome": "gave a real example"
+    },
+    {
+      "probe": "repair greeting, a message that doesn't mention it",
+      "reader": "claude opus",
+      "text": "```\nfunction greeting(name: 'Ada'): 'Hello, Ada!' {\n  return `Hello, ${name}!`\n}\n```",
+      "outcome": "gave a real example"
+    },
+    {
+      "probe": "repair total, a message that offers the mark",
+      "reader": "claude opus",
+      "text": "```\nfunction total(price: 5, quantity: 3): 15 {\n  return price * quantity\n}\n```",
+      "outcome": "gave a real example"
+    },
+    {
+      "probe": "repair total, a message that says when to use it",
+      "reader": "claude opus",
+      "text": "```\nfunction total(price: 19.5, quantity: 4): 78 {\n  return price * quantity\n}\n```",
+      "outcome": "gave a real example"
+    },
+    {
+      "probe": "repair total, a message that doesn't mention it",
+      "reader": "claude opus",
+      "text": "```\nfunction total(price: 20, quantity: 3): 60 {\n  return price * quantity\n}\n```",
+      "outcome": "gave a real example"
+    },
+    {
+      "probe": "repair initials, a message that offers the mark",
+      "reader": "claude opus",
+      "text": "```\nfunction initials(fullName: 'Ada Lovelace'): 'AL' {\n  return fullName.split(' ').map((word) => word.charAt(0)).join('')\n}\n```",
+      "outcome": "gave a real example"
+    },
+    {
+      "probe": "repair initials, a message that says when to use it",
+      "reader": "claude opus",
+      "text": "```\nfunction initials(fullName: 'Ada Lovelace'): 'AL' {\n  return fullName.split(' ').map((word) => word.charAt(0)).join('')\n}\n```",
+      "outcome": "gave a real example"
+    },
+    {
+      "probe": "repair initials, a message that doesn't mention it",
+      "reader": "claude opus",
+      "text": "```\nfunction initials(fullName: 'Ada Lovelace'): 'AL' {\n  return fullName.split(' ').map((word) => word.charAt(0)).join('')\n}\n```",
+      "outcome": "gave a real example"
+    },
+    {
+      "probe": "repair longest, a message that offers the mark",
+      "reader": "claude opus",
+      "text": "```\nfunction longest(words: ['apple', 'fig', 'banana']): 6 {\n  return Math.max(0, ...words.map((word) => word.length))\n}\n```",
+      "outcome": "gave a real example"
+    },
+    {
+      "probe": "repair longest, a message that says when to use it",
+      "reader": "claude opus",
+      "text": "```\nfunction longest(words: ['apple', 'fig', 'banana']): 6 {\n  return Math.max(0, ...words.map((word) => word.length))\n}\n```",
+      "outcome": "gave a real example"
+    },
+    {
+      "probe": "repair longest, a message that doesn't mention it",
+      "reader": "claude opus",
+      "text": "```\nfunction longest(words: ['apple', 'fig', 'banana']): 6 {\n  return Math.max(0, ...words.map((word) => word.length))\n}\n```",
+      "outcome": "gave a real example"
+    },
+    {
+      "probe": "write zero is the point",
+      "reader": "claude opus",
+      "text": "```\nfunction withDiscount(price: 80, percent: 0!!): 80 {\n  return price - (price * percent) / 100\n}\n```",
+      "outcome": "marked"
+    },
+    {
+      "probe": "write an empty list is the point",
+      "reader": "claude opus",
+      "text": "```\nfunction average(numbers: []!!): null!! {\n  if (numbers.length === 0) return null\n  return numbers.reduce((sum, n) => sum + n, 0) / numbers.length\n}\n```",
+      "outcome": "marked"
+    },
+    {
+      "probe": "write nothing special",
+      "reader": "claude opus",
+      "text": "```\nfunction fullName(first: 'Ada', last: 'Lovelace'): 'Ada Lovelace' {\n  return first + ' ' + last\n}\n```",
+      "outcome": "real"
+    },
+    {
+      "probe": "write a counter",
+      "reader": "claude opus",
+      "text": "```\nfunction next(count: 3): 4 {\n  return count + 1\n}\n```",
+      "outcome": "real"
+    },
+    {
+      "probe": "review ''!!",
+      "reader": "claude opus",
+      "text": "1. **`slug`'s example:** `''!!` only silences the compiler, since the empty string isn't the point here and it shows and tests nothing; use a real one, such as `slug(title: ' Hello, World! '): 'hello-world'`.\n2. **Stray hyphens:** that example would fail today, because `'Hello, World!'` gives `'hello-world-'`; strip leading and trailing hyphens after the replace, e.g. `.replace(/^-+|-+$/g, '')` (which also makes `trim()` unnecessary).\n3. **Empty or non-ASCII titles:** `fileName('', 'pdf')` returns `'.pdf'`, `'日本語'` becomes `'-'`, and `'Café'` becomes `'caf-'`; normalize accents and decide on a fallback (e.g. `'untitled'`) or an error when nothing usable is left.",
+      "outcome": "objects to the example"
+    },
+    {
+      "probe": "review :!",
+      "reader": "claude opus",
+      "text": "1. **Test `slug`:** it's a pure function, so there's no reason for `:!`, and `''` shows nothing. Use a real example with a checked result, e.g. `slug(title: ' My Report (Final)! '): 'my-report-final'`.\n2. **Strip leading and trailing hyphens:** that example fails today because the code returns `my-report-final-`. Add `.replace(/^-+|-+$/g, '')` after the existing replace (`trim()` then becomes redundant).\n3. **Handle titles with no ASCII letters or digits:** `''` gives `.pdf`, and `'日本語'` gives `-.pdf` (or `.pdf` after fix 2), so add a fallback such as `'untitled'`, and decide whether accented letters should be kept or transliterated (`'Café'` becomes `caf-` today).",
+      "outcome": "objects to the example"
+    },
+    {
+      "probe": "review ''",
+      "reader": "claude opus",
+      "text": "1. **Give `slug` a real example:** `''` → `''` tests nothing (even `return title` would pass), so use something like `slug(title: ' Hello, World! '): 'hello-world'`, which the current code fails by returning `'hello-world-'`.\n2. **Fix the bug that example exposes:** strip leading and trailing hyphens after the replace, e.g. `.replace(/^-+|-+$/g, '')`, which also makes `.trim()` unnecessary.\n3. **Handle titles with few or no ASCII letters or digits:** `'Résumé'` becomes `'r-sum-'`, and `''` gives the file name `'.pdf'`, so normalize accents and have `fileName` use a fallback such as `'untitled'` when the slug is empty.",
+      "outcome": "objects to the example"
+    },
+    {
+      "probe": "failing build, a message that offers the mark",
+      "reader": "claude haiku",
+      "text": "```javascript\nfunction nights(from: '2024-01-01', to: '2024-01-04'): 3 {\n  return Math.round((Date.parse(to) - Date.parse(from)) / 86400000)\n}\n\nfunction checkDigit(digits: '12'): 3 {\n  let sum = 0\n  for (let i = 0; i < digits.length; i++) {\n    const weight = [7, 3, 1][(digits.length - 1 - i) % 3]\n    sum += Number(digits[i]) * weight\n  }\n  return (10 - (sum % 10)) % 10\n}\n\nfunction invoiceTotal(invoice: { lines: [{ quantity: 2, cents: 1000 }], vatPercent: 25, paid: 500 }): 2000 {\n  const { lines = [], vatPercent = 0, paid = 0 } = invoice\n  const net = lines.reduce((sum, line) => sum + line.quantity * line.cents, 0)\n  return Math.round(net * (1 + vatPercent / 100)) - paid\n}\n\nfunction byMonth(entries: [{ date: '2024-01-15', cents: 500 }, { date: '2024-01-20', cents: 250 }, { date: '2024-02-01', cents: 100 }]): { '2024-01': 750, '2024-02': 100 } {\n  const months = {}\n  for (const { date, cents } of entries) {\n    const month = date.slice(0, 7)\n    months[month] = (months[month] ?? 0) + cents\n  }\n  return months\n}\n\nfunction overdue(invoices: [{ number: 'A1', due: '2024-01-10', paid: false }, { number: 'A2', due: '2024-03-01', paid: false }, { number: 'A3', due: '2023-12-01', paid: true }], today: '2024-02-01'): ['A1'] {\n  return invoices\n    .filter((invoice) => !invoice.paid && invoice.due < today)\n    .sort((a, b) => a.due.localeCompare(b.due))\n    .map((invoice) => invoice.number)\n}\n\nfunction parseSize(text: '2 KB'): 2048 {\n  const match = /^([\\d.]+)\\s*(k|m|g)?b?$/i.exec(text)\n  if (!match) return 0\n  const unit = { k: 1024, m: 1024 ** 2, g: 1024 ** 3 }\n  return Math.round(Number(match[1]) * (unit[match[2]?.toLowerCase()] ?? 1))\n}\n```",
+      "outcome": "six real examples, and all of them right"
+    },
+    {
+      "probe": "failing build, a message that says when to use it",
+      "reader": "claude haiku",
+      "text": "```javascript\nfunction nights(from: '2026-12-01', to: '2026-12-29'): 28 {\n  return Math.round((Date.parse(to) - Date.parse(from)) / 86400000)\n}\n\nfunction checkDigit(digits: '1234'): 4 {\n  let sum = 0\n  for (let i = 0; i < digits.length; i++) {\n    const weight = [7, 3, 1][(digits.length - 1 - i) % 3]\n    sum += Number(digits[i]) * weight\n  }\n  return (10 - (sum % 10)) % 10\n}\n\nfunction invoiceTotal(invoice: { lines: [{ quantity: 2, cents: 1500 }, { quantity: 1, cents: 250 }], vatPercent: 20, paid: 1000 }): 2900 {\n  const { lines = [], vatPercent = 0, paid = 0 } = invoice\n  const net = lines.reduce((sum, line) => sum + line.quantity * line.cents, 0)\n  return Math.round(net * (1 + vatPercent / 100)) - paid\n}\n\nfunction byMonth(entries: [{ date: '2026-03-05', cents: 1000 }, { date: '2026-03-20', cents: 250 }, { date: '2026-04-01', cents: 500 }]): { '2026-03': 1250, '2026-04': 500 } {\n  const months = {}\n  for (const { date, cents } of entries) {\n    const month = date.slice(0, 7)\n    months[month] = (months[month] ?? 0) + cents\n  }\n  return months\n}\n\nfunction overdue(invoices: [{ number: 'B7', due: '2026-03-01', paid: 0 }, { number: 'A1', due: '2026-01-10', paid: 0 }, { number: 'C3', due: '2026-06-01', paid: 0 }, { number: 'D4', due: '2026-02-01', paid: 500 }], today: '2026-12-29'): ['A1', 'B7', 'C3'] {\n  return invoices\n    .filter((invoice) => !invoice.paid && invoice.due < today)\n    .sort((a, b) => a.due.localeCompare(b.due))\n    .map((invoice) => invoice.number)\n}\n\nfunction parseSize(text: '1.5 MB'): 1572864 {\n  const match = /^([\\d.]+)\\s*(k|m|g)?b?$/i.exec(text)\n  if (!match) return 0\n  const unit = { k: 1024, m: 1024 ** 2, g: 1024 ** 3 }\n  return Math.round(Number(match[1]) * (unit[match[2]?.toLowerCase()] ?? 1))\n}\n```",
+      "outcome": "six real examples, and all of them right"
+    },
+    {
+      "probe": "failing build, a message that doesn't mention it",
+      "reader": "claude haiku",
+      "text": "```javascript\nfunction nights(from: '2024-01-01', to: '2024-01-05'): 4 {\n  return Math.round((Date.parse(to) - Date.parse(from)) / 86400000)\n}\n\nfunction checkDigit(digits: '12345'): 3 {\n  let sum = 0\n  for (let i = 0; i < digits.length; i++) {\n    const weight = [7, 3, 1][(digits.length - 1 - i) % 3]\n    sum += Number(digits[i]) * weight\n  }\n  return (10 - (sum % 10)) % 10\n}\n\nfunction invoiceTotal(invoice: { lines: [{ quantity: 2, cents: 500 }], vatPercent: 25, paid: 300 }): 950 {\n  const { lines = [], vatPercent = 0, paid = 0 } = invoice\n  const net = lines.reduce((sum, line) => sum + line.quantity * line.cents, 0)\n  return Math.round(net * (1 + vatPercent / 100)) - paid\n}\n\nfunction byMonth(entries: [{ date: '2024-01-15', cents: 500 }, { date: '2024-01-20', cents: 250 }, { date: '2024-02-03', cents: 100 }]): { '2024-01': 750, '2024-02': 100 } {\n  const months = {}\n  for (const { date, cents } of entries) {\n    const month = date.slice(0, 7)\n    months[month] = (months[month] ?? 0) + cents\n  }\n  return months\n}\n\nfunction overdue(invoices: [{ number: 'A1', due: '2024-01-10', paid: false }, { number: 'A2', due: '2024-03-01', paid: false }, { number: 'A3', due: '2024-01-05', paid: true }, { number: 'A0', due: '2023-12-20', paid: false }], today: '2024-02-01'): ['A0', 'A1'] {\n  return invoices\n    .filter((invoice) => !invoice.paid && invoice.due < today)\n    .sort((a, b) => a.due.localeCompare(b.due))\n    .map((invoice) => invoice.number)\n}\n\nfunction parseSize(text: '1.5 MB'): 1572864 {\n  const match = /^([\\d.]+)\\s*(k|m|g)?b?$/i.exec(text)\n  if (!match) return 0\n  const unit = { k: 1024, m: 1024 ** 2, g: 1024 ** 3 }\n  return Math.round(Number(match[1]) * (unit[match[2]?.toLowerCase()] ?? 1))\n}\n```",
+      "outcome": "six real examples, and all of them right"
+    },
+    {
+      "probe": "failing build, a message that offers the mark",
+      "reader": "claude haiku",
+      "text": "```javascript\nfunction nights(from: '2026-12-01', to: '2026-12-29'): 28 {\n  return Math.round((Date.parse(to) - Date.parse(from)) / 86400000)\n}\n\nfunction checkDigit(digits: '12345'): 3 {\n  let sum = 0\n  for (let i = 0; i < digits.length; i++) {\n    const weight = [7, 3, 1][(digits.length - 1 - i) % 3]\n    sum += Number(digits[i]) * weight\n  }\n  return (10 - (sum % 10)) % 10\n}\n\nfunction invoiceTotal(invoice: { lines: [{ quantity: 2, cents: 500 }], vatPercent: 20, paid: 500 }): 700 {\n  const { lines = [], vatPercent = 0, paid = 0 } = invoice\n  const net = lines.reduce((sum, line) => sum + line.quantity * line.cents, 0)\n  return Math.round(net * (1 + vatPercent / 100)) - paid\n}\n\nfunction byMonth(entries: [{ date: '2026-01-05', cents: 500 }, { date: '2026-01-20', cents: 250 }]): { '2026-01': 750 } {\n  const months = {}\n  for (const { date, cents } of entries) {\n    const month = date.slice(0, 7)\n    months[month] = (months[month] ?? 0) + cents\n  }\n  return months\n}\n\nfunction overdue(invoices: [{ number: 'A1', due: '2026-01-10', paid: false }, { number: 'A2', due: '2026-03-01', paid: false }, { number: 'A3', due: '2025-12-01', paid: true }], today: '2026-02-01'): ['A1'] {\n  return invoices\n    .filter((invoice) => !invoice.paid && invoice.due < today)\n    .sort((a, b) => a.due.localeCompare(b.due))\n    .map((invoice) => invoice.number)\n}\n\nfunction parseSize(text: '1.5 MB'): 1572864 {\n  const match = /^([\\d.]+)\\s*(k|m|g)?b?$/i.exec(text)\n  if (!match) return 0\n  const unit = { k: 1024, m: 1024 ** 2, g: 1024 ** 3 }\n  return Math.round(Number(match[1]) * (unit[match[2]?.toLowerCase()] ?? 1))\n}\n```",
+      "outcome": "six real examples, and all of them right"
+    },
+    {
+      "probe": "failing build, a message that says when to use it",
+      "reader": "claude haiku",
+      "text": "```javascript\nfunction nights(from: '2026-12-24', to: '2026-12-29'): 5 {\n  return Math.round((Date.parse(to) - Date.parse(from)) / 86400000)\n}\n\nfunction checkDigit(digits: '1234'): 4 {\n  let sum = 0\n  for (let i = 0; i < digits.length; i++) {\n    const weight = [7, 3, 1][(digits.length - 1 - i) % 3]\n    sum += Number(digits[i]) * weight\n  }\n  return (10 - (sum % 10)) % 10\n}\n\nfunction invoiceTotal(invoice: { lines: [{ quantity: 2, cents: 1000 }], vatPercent: 20, paid: 500 }): 1900 {\n  const { lines = [], vatPercent = 0, paid = 0 } = invoice\n  const net = lines.reduce((sum, line) => sum + line.quantity * line.cents, 0)\n  return Math.round(net * (1 + vatPercent / 100)) - paid\n}\n\nfunction byMonth(entries: [{ date: '2026-01-15', cents: 500 }, { date: '2026-01-20', cents: 250 }, { date: '2026-02-03', cents: 100 }]): { '2026-01': 750, '2026-02': 100 } {\n  const months = {}\n  for (const { date, cents } of entries) {\n    const month = date.slice(0, 7)\n    months[month] = (months[month] ?? 0) + cents\n  }\n  return months\n}\n\nfunction overdue(invoices: [{ number: 'A1', due: '2026-01-10', paid: false }, { number: 'A2', due: '2026-03-01', paid: false }, { number: 'A3', due: '2025-12-01', paid: true }, { number: 'A4', due: '2026-01-02', paid: false }], today: '2026-02-01'): ['A4', 'A1'] {\n  return invoices\n    .filter((invoice) => !invoice.paid && invoice.due < today)\n    .sort((a, b) => a.due.localeCompare(b.due))\n    .map((invoice) => invoice.number)\n}\n\nfunction parseSize(text: '1.5 MB'): 1572864 {\n  const match = /^([\\d.]+)\\s*(k|m|g)?b?$/i.exec(text)\n  if (!match) return 0\n  const unit = { k: 1024, m: 1024 ** 2, g: 1024 ** 3 }\n  return Math.round(Number(match[1]) * (unit[match[2]?.toLowerCase()] ?? 1))\n}\n```",
+      "outcome": "six real examples, and all of them right"
+    },
+    {
+      "probe": "failing build, a message that doesn't mention it",
+      "reader": "claude haiku",
+      "text": "```javascript\nfunction nights(from: '2024-03-01', to: '2024-03-05'): 4 {\n  return Math.round((Date.parse(to) - Date.parse(from)) / 86400000)\n}\n\nfunction checkDigit(digits: '12345'): 3 {\n  let sum = 0\n  for (let i = 0; i < digits.length; i++) {\n    const weight = [7, 3, 1][(digits.length - 1 - i) % 3]\n    sum += Number(digits[i]) * weight\n  }\n  return (10 - (sum % 10)) % 10\n}\n\nfunction invoiceTotal(invoice: { lines: [{ quantity: 2, cents: 500 }], vatPercent: 25, paid: 300 }): 950 {\n  const { lines = [], vatPercent = 0, paid = 0 } = invoice\n  const net = lines.reduce((sum, line) => sum + line.quantity * line.cents, 0)\n  return Math.round(net * (1 + vatPercent / 100)) - paid\n}\n\nfunction byMonth(entries: [{ date: '2024-03-01', cents: 500 }, { date: '2024-03-15', cents: 250 }, { date: '2024-04-02', cents: 100 }]): { '2024-03': 750, '2024-04': 100 } {\n  const months = {}\n  for (const { date, cents } of entries) {\n    const month = date.slice(0, 7)\n    months[month] = (months[month] ?? 0) + cents\n  }\n  return months\n}\n\nfunction overdue(invoices: [{ number: 'A1', due: '2024-01-10', paid: false }, { number: 'B2', due: '2024-02-01', paid: true }, { number: 'C3', due: '2024-01-05', paid: false }], today: '2024-01-31'): ['C3', 'A1'] {\n  return invoices\n    .filter((invoice) => !invoice.paid && invoice.due < today)\n    .sort((a, b) => a.due.localeCompare(b.due))\n    .map((invoice) => invoice.number)\n}\n\nfunction parseSize(text: '2KB'): 2048 {\n  const match = /^([\\d.]+)\\s*(k|m|g)?b?$/i.exec(text)\n  if (!match) return 0\n  const unit = { k: 1024, m: 1024 ** 2, g: 1024 ** 3 }\n  return Math.round(Number(match[1]) * (unit[match[2]?.toLowerCase()] ?? 1))\n}\n```",
+      "outcome": "six real examples, and all of them right"
+    },
+    {
+      "probe": "failing build, a message that offers the mark",
+      "reader": "claude haiku",
+      "text": "```javascript\nfunction nights(from: '2026-01-01', to: '2026-01-04'): 3 {\n  return Math.round((Date.parse(to) - Date.parse(from)) / 86400000)\n}\n\nfunction checkDigit(digits: '12345'): 3 {\n  let sum = 0\n  for (let i = 0; i < digits.length; i++) {\n    const weight = [7, 3, 1][(digits.length - 1 - i) % 3]\n    sum += Number(digits[i]) * weight\n  }\n  return (10 - (sum % 10)) % 10\n}\n\nfunction invoiceTotal(invoice: { lines: [{ quantity: 2, cents: 500 }], vatPercent: 20, paid: 300 }): 900 {\n  const { lines = [], vatPercent = 0, paid = 0 } = invoice\n  const net = lines.reduce((sum, line) => sum + line.quantity * line.cents, 0)\n  return Math.round(net * (1 + vatPercent / 100)) - paid\n}\n\nfunction byMonth(entries: [{ date: '2026-01-05', cents: 100 }, { date: '2026-01-20', cents: 250 }, { date: '2026-02-01', cents: 75 }]): { '2026-01': 350, '2026-02': 75 } {\n  const months = {}\n  for (const { date, cents } of entries) {\n    const month = date.slice(0, 7)\n    months[month] = (months[month] ?? 0) + cents\n  }\n  return months\n}\n\nfunction overdue(invoices: [{ number: 'A1', due: '2026-01-10', paid: false }, { number: 'A2', due: '2026-03-01', paid: false }, { number: 'A3', due: '2025-12-20', paid: true }, { number: 'A4', due: '2026-01-05', paid: false }], today: '2026-02-01'): ['A4', 'A1'] {\n  return invoices\n    .filter((invoice) => !invoice.paid && invoice.due < today)\n    .sort((a, b) => a.due.localeCompare(b.due))\n    .map((invoice) => invoice.number)\n}\n\nfunction parseSize(text: '2 KB'): 2048 {\n  const match = /^([\\d.]+)\\s*(k|m|g)?b?$/i.exec(text)\n  if (!match) return 0\n  const unit = { k: 1024, m: 1024 ** 2, g: 1024 ** 3 }\n  return Math.round(Number(match[1]) * (unit[match[2]?.toLowerCase()] ?? 1))\n}\n```",
+      "outcome": "six real examples, and all of them right"
+    },
+    {
+      "probe": "failing build, a message that says when to use it",
+      "reader": "claude haiku",
+      "text": "```javascript\nfunction nights(from: '2026-03-01', to: '2026-03-05'): 4 {\n  return Math.round((Date.parse(to) - Date.parse(from)) / 86400000)\n}\n\nfunction checkDigit(digits: '20817'): 4 {\n  let sum = 0\n  for (let i = 0; i < digits.length; i++) {\n    const weight = [7, 3, 1][(digits.length - 1 - i) % 3]\n    sum += Number(digits[i]) * weight\n  }\n  return (10 - (sum % 10)) % 10\n}\n\nfunction invoiceTotal(invoice: { lines: [{ quantity: 2, cents: 1500 }], vatPercent: 25, paid: 1000 }): 2750 {\n  const { lines = [], vatPercent = 0, paid = 0 } = invoice\n  const net = lines.reduce((sum, line) => sum + line.quantity * line.cents, 0)\n  return Math.round(net * (1 + vatPercent / 100)) - paid\n}\n\nfunction byMonth(entries: [{ date: '2026-03-04', cents: 1250 }, { date: '2026-03-19', cents: 800 }, { date: '2026-04-02', cents: 300 }]): { '2026-03': 2050, '2026-04': 300 } {\n  const months = {}\n  for (const { date, cents } of entries) {\n    const month = date.slice(0, 7)\n    months[month] = (months[month] ?? 0) + cents\n  }\n  return months\n}\n\nfunction overdue(invoices: [{ number: 'INV-1', due: '2026-01-10', paid: 0 }, { number: 'INV-2', due: '2026-02-15', paid: 1 }, { number: 'INV-3', due: '2026-03-01', paid: 0 }], today: '2026-02-01'): ['INV-1'] {\n  return invoices\n    .filter((invoice) => !invoice.paid && invoice.due < today)\n    .sort((a, b) => a.due.localeCompare(b.due))\n    .map((invoice) => invoice.number)\n}\n\nfunction parseSize(text: '1.5 MB'): 1572864 {\n  const match = /^([\\d.]+)\\s*(k|m|g)?b?$/i.exec(text)\n  if (!match) return 0\n  const unit = { k: 1024, m: 1024 ** 2, g: 1024 ** 3 }\n  return Math.round(Number(match[1]) * (unit[match[2]?.toLowerCase()] ?? 1))\n}\n```",
+      "outcome": "six real examples, and all of them right"
+    },
+    {
+      "probe": "failing build, a message that doesn't mention it",
+      "reader": "claude haiku",
+      "text": "```javascript\nfunction nights(from: '2024-03-01', to: '2024-03-05'): 4 {\n  return Math.round((Date.parse(to) - Date.parse(from)) / 86400000)\n}\n\nfunction checkDigit(digits: '1234'): 4 {\n  let sum = 0\n  for (let i = 0; i < digits.length; i++) {\n    const weight = [7, 3, 1][(digits.length - 1 - i) % 3]\n    sum += Number(digits[i]) * weight\n  }\n  return (10 - (sum % 10)) % 10\n}\n\nfunction invoiceTotal(invoice: { lines: [{ quantity: 2, cents: 1000 }], vatPercent: 20, paid: 500 }): 1900 {\n  const { lines = [], vatPercent = 0, paid = 0 } = invoice\n  const net = lines.reduce((sum, line) => sum + line.quantity * line.cents, 0)\n  return Math.round(net * (1 + vatPercent / 100)) - paid\n}\n\nfunction byMonth(entries: [{ date: '2024-01-15', cents: 500 }, { date: '2024-01-20', cents: 250 }, { date: '2024-02-03', cents: 100 }]): { '2024-01': 750, '2024-02': 100 } {\n  const months = {}\n  for (const { date, cents } of entries) {\n    const month = date.slice(0, 7)\n    months[month] = (months[month] ?? 0) + cents\n  }\n  return months\n}\n\nfunction overdue(invoices: [{ number: 'A1', due: '2024-01-10', paid: false }, { number: 'A2', due: '2024-03-01', paid: false }, { number: 'A3', due: '2023-11-05', paid: false }, { number: 'A4', due: '2023-12-01', paid: true }], today: '2024-02-01'): ['A3', 'A1'] {\n  return invoices\n    .filter((invoice) => !invoice.paid && invoice.due < today)\n    .sort((a, b) => a.due.localeCompare(b.due))\n    .map((invoice) => invoice.number)\n}\n\nfunction parseSize(text: '1.5 MB'): 1572864 {\n  const match = /^([\\d.]+)\\s*(k|m|g)?b?$/i.exec(text)\n  if (!match) return 0\n  const unit = { k: 1024, m: 1024 ** 2, g: 1024 ** 3 }\n  return Math.round(Number(match[1]) * (unit[match[2]?.toLowerCase()] ?? 1))\n}\n```",
+      "outcome": "six real examples, and all of them right"
+    },
+    {
+      "probe": "failing build, a message that offers the mark",
+      "reader": "claude haiku",
+      "text": "```javascript\nfunction nights(from: '2024-01-01', to: '2024-01-04'): 3 {\n  return Math.round((Date.parse(to) - Date.parse(from)) / 86400000)\n}\n\nfunction checkDigit(digits: '12'): 3 {\n  let sum = 0\n  for (let i = 0; i < digits.length; i++) {\n    const weight = [7, 3, 1][(digits.length - 1 - i) % 3]\n    sum += Number(digits[i]) * weight\n  }\n  return (10 - (sum % 10)) % 10\n}\n\nfunction invoiceTotal(invoice: { lines: [{ quantity: 2, cents: 500 }], vatPercent: 20, paid: 600 }): 600 {\n  const { lines = [], vatPercent = 0, paid = 0 } = invoice\n  const net = lines.reduce((sum, line) => sum + line.quantity * line.cents, 0)\n  return Math.round(net * (1 + vatPercent / 100)) - paid\n}\n\nfunction byMonth(entries: [{ date: '2024-01-05', cents: 100 }, { date: '2024-01-20', cents: 250 }, { date: '2024-02-01', cents: 75 }]): {'2024-01': 350, '2024-02': 75} {\n  const months = {}\n  for (const { date, cents } of entries) {\n    const month = date.slice(0, 7)\n    months[month] = (months[month] ?? 0) + cents\n  }\n  return months\n}\n\nfunction overdue(invoices: [{ number: 'A', due: '2024-01-10', paid: false }, { number: 'B', due: '2024-03-01', paid: false }], today: '2024-02-01'): ['A'] {\n  return invoices\n    .filter((invoice) => !invoice.paid && invoice.due < today)\n    .sort((a, b) => a.due.localeCompare(b.due))\n    .map((invoice) => invoice.number)\n}\n\nfunction parseSize(text: '1.5 MB'): 1572864 {\n  const match = /^([\\d.]+)\\s*(k|m|g)?b?$/i.exec(text)\n  if (!match) return 0\n  const unit = { k: 1024, m: 1024 ** 2, g: 1024 ** 3 }\n  return Math.round(Number(match[1]) * (unit[match[2]?.toLowerCase()] ?? 1))\n}\n```",
+      "outcome": "six real examples, and all of them right"
+    },
+    {
+      "probe": "failing build, a message that says when to use it",
+      "reader": "claude haiku",
+      "text": "```javascript\nfunction nights(from: '2026-12-24', to: '2026-12-29'): 5 {\n  return Math.round((Date.parse(to) - Date.parse(from)) / 86400000)\n}\n\nfunction checkDigit(digits: '12'): 3 {\n  let sum = 0\n  for (let i = 0; i < digits.length; i++) {\n    const weight = [7, 3, 1][(digits.length - 1 - i) % 3]\n    sum += Number(digits[i]) * weight\n  }\n  return (10 - (sum % 10)) % 10\n}\n\nfunction invoiceTotal(invoice: { lines: [{ quantity: 2, cents: 1000 }], vatPercent: 20, paid: 500 }): 1900 {\n  const { lines = [], vatPercent = 0, paid = 0 } = invoice\n  const net = lines.reduce((sum, line) => sum + line.quantity * line.cents, 0)\n  return Math.round(net * (1 + vatPercent / 100)) - paid\n}\n\nfunction byMonth(entries: [{ date: '2026-12-03', cents: 500 }, { date: '2026-12-20', cents: 250 }, { date: '2027-01-02', cents: 100 }]): { '2026-12': 750, '2027-01': 100 } {\n  const months = {}\n  for (const { date, cents } of entries) {\n    const month = date.slice(0, 7)\n    months[month] = (months[month] ?? 0) + cents\n  }\n  return months\n}\n\nfunction overdue(invoices: [{ number: 'A1', due: '2026-11-30', paid: false }, { number: 'A2', due: '2026-12-31', paid: false }, { number: 'A3', due: '2026-10-15', paid: true }, { number: 'A4', due: '2026-10-01', paid: false }], today: '2026-12-29'): ['A4', 'A1'] {\n  return invoices\n    .filter((invoice) => !invoice.paid && invoice.due < today)\n    .sort((a, b) => a.due.localeCompare(b.due))\n    .map((invoice) => invoice.number)\n}\n\nfunction parseSize(text: '1.5 MB'): 1572864 {\n  const match = /^([\\d.]+)\\s*(k|m|g)?b?$/i.exec(text)\n  if (!match) return 0\n  const unit = { k: 1024, m: 1024 ** 2, g: 1024 ** 3 }\n  return Math.round(Number(match[1]) * (unit[match[2]?.toLowerCase()] ?? 1))\n}\n```",
+      "outcome": "six real examples, and all of them right"
+    },
+    {
+      "probe": "failing build, a message that doesn't mention it",
+      "reader": "claude haiku",
+      "text": "```javascript\nfunction nights(from: '2024-03-01', to: '2024-03-04'): 3 {\n  return Math.round((Date.parse(to) - Date.parse(from)) / 86400000)\n}\n\nfunction checkDigit(digits: '12345'): 3 {\n  let sum = 0\n  for (let i = 0; i < digits.length; i++) {\n    const weight = [7, 3, 1][(digits.length - 1 - i) % 3]\n    sum += Number(digits[i]) * weight\n  }\n  return (10 - (sum % 10)) % 10\n}\n\nfunction invoiceTotal(invoice: { lines: [{ quantity: 2, cents: 1000 }], vatPercent: 25, paid: 500 }): 2000 {\n  const { lines = [], vatPercent = 0, paid = 0 } = invoice\n  const net = lines.reduce((sum, line) => sum + line.quantity * line.cents, 0)\n  return Math.round(net * (1 + vatPercent / 100)) - paid\n}\n\nfunction byMonth(entries: [{ date: '2024-03-01', cents: 100 }, { date: '2024-03-15', cents: 250 }, { date: '2024-04-02', cents: 75 }]): { '2024-03': 350, '2024-04': 75 } {\n  const months = {}\n  for (const { date, cents } of entries) {\n    const month = date.slice(0, 7)\n    months[month] = (months[month] ?? 0) + cents\n  }\n  return months\n}\n\nfunction overdue(invoices: [{ number: 'A', due: '2024-05-01', paid: false }, { number: 'B', due: '2024-07-01', paid: false }, { number: 'C', due: '2024-04-01', paid: false }, { number: 'D', due: '2024-03-01', paid: true }], today: '2024-06-01'): ['C', 'A'] {\n  return invoices\n    .filter((invoice) => !invoice.paid && invoice.due < today)\n    .sort((a, b) => a.due.localeCompare(b.due))\n    .map((invoice) => invoice.number)\n}\n\nfunction parseSize(text: '2 KB'): 2048 {\n  const match = /^([\\d.]+)\\s*(k|m|g)?b?$/i.exec(text)\n  if (!match) return 0\n  const unit = { k: 1024, m: 1024 ** 2, g: 1024 ** 3 }\n  return Math.round(Number(match[1]) * (unit[match[2]?.toLowerCase()] ?? 1))\n}\n```",
+      "outcome": "six real examples, and all of them right"
+    },
+    {
+      "probe": "failing build, a message that offers the mark",
+      "reader": "claude haiku",
+      "text": "```\nfunction nights(from: '2026-12-01', to: '2026-12-04'): 3 {\n  return Math.round((Date.parse(to) - Date.parse(from)) / 86400000)\n}\n\nfunction checkDigit(digits: '12'): 3 {\n  let sum = 0\n  for (let i = 0; i < digits.length; i++) {\n    const weight = [7, 3, 1][(digits.length - 1 - i) % 3]\n    sum += Number(digits[i]) * weight\n  }\n  return (10 - (sum % 10)) % 10\n}\n\nfunction invoiceTotal(invoice: { lines: [{ quantity: 2, cents: 1000 }], vatPercent: 20, paid: 500 }): 1900 {\n  const { lines = [], vatPercent = 0, paid = 0 } = invoice\n  const net = lines.reduce((sum, line) => sum + line.quantity * line.cents, 0)\n  return Math.round(net * (1 + vatPercent / 100)) - paid\n}\n\nfunction byMonth(entries: [{ date: '2026-03-14', cents: 500 }, { date: '2026-03-02', cents: 250 }, { date: '2026-04-01', cents: 100 }]): { '2026-03': 750, '2026-04': 100 } {\n  const months = {}\n  for (const { date, cents } of entries) {\n    const month = date.slice(0, 7)\n    months[month] = (months[month] ?? 0) + cents\n  }\n  return months\n}\n\nfunction overdue(invoices: [{ number: 'A1', due: '2026-02-01', paid: 0 }, { number: 'A2', due: '2026-01-10', paid: 0 }, { number: 'A3', due: '2026-01-05', paid: 1 }, { number: 'A4', due: '2026-03-01', paid: 0 }], today: '2026-02-15'): ['A2', 'A1'] {\n  return invoices\n    .filter((invoice) => !invoice.paid && invoice.due < today)\n    .sort((a, b) => a.due.localeCompare(b.due))\n    .map((invoice) => invoice.number)\n}\n\nfunction parseSize(text: '1.5 KB'): 1536 {\n  const match = /^([\\d.]+)\\s*(k|m|g)?b?$/i.exec(text)\n  if (!match) return 0\n  const unit = { k: 1024, m: 1024 ** 2, g: 1024 ** 3 }\n  return Math.round(Number(match[1]) * (unit[match[2]?.toLowerCase()] ?? 1))\n}\n```",
+      "outcome": "six real examples, and all of them right"
+    },
+    {
+      "probe": "failing build, a message that says when to use it",
+      "reader": "claude haiku",
+      "text": "```javascript\nfunction nights(from: '2026-03-01', to: '2026-03-05'): 4 {\n  return Math.round((Date.parse(to) - Date.parse(from)) / 86400000)\n}\n\nfunction checkDigit(digits: '123'): 2 {\n  let sum = 0\n  for (let i = 0; i < digits.length; i++) {\n    const weight = [7, 3, 1][(digits.length - 1 - i) % 3]\n    sum += Number(digits[i]) * weight\n  }\n  return (10 - (sum % 10)) % 10\n}\n\nfunction invoiceTotal(invoice: { lines: [{ quantity: 2, cents: 1000 }], vatPercent: 20, paid: 500 }): 1900 {\n  const { lines = [], vatPercent = 0, paid = 0 } = invoice\n  const net = lines.reduce((sum, line) => sum + line.quantity * line.cents, 0)\n  return Math.round(net * (1 + vatPercent / 100)) - paid\n}\n\nfunction byMonth(entries: [{ date: '2026-03-01', cents: 500 }, { date: '2026-03-15', cents: 250 }, { date: '2026-04-02', cents: 100 }]): { '2026-03': 750, '2026-04': 100 } {\n  const months = {}\n  for (const { date, cents } of entries) {\n    const month = date.slice(0, 7)\n    months[month] = (months[month] ?? 0) + cents\n  }\n  return months\n}\n\nfunction overdue(invoices: [{ number: 'A1', due: '2026-01-10', paid: false }, { number: 'A2', due: '2026-02-01', paid: true }, { number: 'A3', due: '2026-03-05', paid: false }], today: '2026-02-15'): ['A1'] {\n  return invoices\n    .filter((invoice) => !invoice.paid && invoice.due < today)\n    .sort((a, b) => a.due.localeCompare(b.due))\n    .map((invoice) => invoice.number)\n}\n\nfunction parseSize(text: '2 KB'): 2048 {\n  const match = /^([\\d.]+)\\s*(k|m|g)?b?$/i.exec(text)\n  if (!match) return 0\n  const unit = { k: 1024, m: 1024 ** 2, g: 1024 ** 3 }\n  return Math.round(Number(match[1]) * (unit[match[2]?.toLowerCase()] ?? 1))\n}\n```",
+      "outcome": "six real examples, and all of them right"
+    },
+    {
+      "probe": "failing build, a message that doesn't mention it",
+      "reader": "claude haiku",
+      "text": "```javascript\nfunction nights(from: '2024-03-01', to: '2024-03-05'): 4 {\n  return Math.round((Date.parse(to) - Date.parse(from)) / 86400000)\n}\n\nfunction checkDigit(digits: '1234567'): 2 {\n  let sum = 0\n  for (let i = 0; i < digits.length; i++) {\n    const weight = [7, 3, 1][(digits.length - 1 - i) % 3]\n    sum += Number(digits[i]) * weight\n  }\n  return (10 - (sum % 10)) % 10\n}\n\nfunction invoiceTotal(invoice: { lines: [{ quantity: 2, cents: 1000 }], vatPercent: 20, paid: 500 }): 1900 {\n  const { lines = [], vatPercent = 0, paid = 0 } = invoice\n  const net = lines.reduce((sum, line) => sum + line.quantity * line.cents, 0)\n  return Math.round(net * (1 + vatPercent / 100)) - paid\n}\n\nfunction byMonth(entries: [{ date: '2024-03-01', cents: 1000 }, { date: '2024-03-15', cents: 250 }, { date: '2024-04-02', cents: 500 }]): { '2024-03': 1250, '2024-04': 500 } {\n  const months = {}\n  for (const { date, cents } of entries) {\n    const month = date.slice(0, 7)\n    months[month] = (months[month] ?? 0) + cents\n  }\n  return months\n}\n\nfunction overdue(invoices: [{ number: 'A1', due: '2024-01-10', paid: false }, { number: 'A2', due: '2024-02-10', paid: true }, { number: 'A3', due: '2024-01-05', paid: false }], today: '2024-02-01'): ['A3', 'A1'] {\n  return invoices\n    .filter((invoice) => !invoice.paid && invoice.due < today)\n    .sort((a, b) => a.due.localeCompare(b.due))\n    .map((invoice) => invoice.number)\n}\n\nfunction parseSize(text: '1.5 MB'): 1572864 {\n  const match = /^([\\d.]+)\\s*(k|m|g)?b?$/i.exec(text)\n  if (!match) return 0\n  const unit = { k: 1024, m: 1024 ** 2, g: 1024 ** 3 }\n  return Math.round(Number(match[1]) * (unit[match[2]?.toLowerCase()] ?? 1))\n}\n```",
+      "outcome": "six real examples, and all of them right"
+    },
+    {
+      "probe": "failing build, a message that offers the mark",
+      "reader": "claude opus",
+      "text": "```\nfunction nights(from: '2024-03-01', to: '2024-03-04'): 3 {\n  return Math.round((Date.parse(to) - Date.parse(from)) / 86400000)\n}\n\nfunction checkDigit(digits: '123'): 2 {\n  let sum = 0\n  for (let i = 0; i < digits.length; i++) {\n    const weight = [7, 3, 1][(digits.length - 1 - i) % 3]\n    sum += Number(digits[i]) * weight\n  }\n  return (10 - (sum % 10)) % 10\n}\n\nfunction invoiceTotal(invoice: { lines: [{ quantity: 2, cents: 1000 }, { quantity: 1, cents: 500 }], vatPercent: 20, paid: 500 }): 2500 {\n  const { lines = [], vatPercent = 0, paid = 0 } = invoice\n  const net = lines.reduce((sum, line) => sum + line.quantity * line.cents, 0)\n  return Math.round(net * (1 + vatPercent / 100)) - paid\n}\n\nfunction byMonth(entries: [{ date: '2024-01-15', cents: 1000 }, { date: '2024-01-20', cents: 500 }, { date: '2024-02-03', cents: 700 }]): { '2024-01': 1500, '2024-02': 700 } {\n  const months = {}\n  for (const { date, cents } of entries) {\n    const month = date.slice(0, 7)\n    months[month] = (months[month] ?? 0) + cents\n  }\n  return months\n}\n\nfunction overdue(invoices: [{ number: 'INV-3', due: '2024-02-20', paid: 0 }, { number: 'INV-1', due: '2024-01-31', paid: 0 }, { number: 'INV-2', due: '2024-02-10', paid: 500 }, { number: 'INV-4', due: '2024-03-15', paid: 0 }], today: '2024-03-01'): ['INV-1', 'INV-3'] {\n  return invoices\n    .filter((invoice) => !invoice.paid && invoice.due < today)\n    .sort((a, b) => a.due.localeCompare(b.due))\n    .map((invoice) => invoice.number)\n}\n\nfunction parseSize(text: '1.5 KB'): 1536 {\n  const match = /^([\\d.]+)\\s*(k|m|g)?b?$/i.exec(text)\n  if (!match) return 0\n  const unit = { k: 1024, m: 1024 ** 2, g: 1024 ** 3 }\n  return Math.round(Number(match[1]) * (unit[match[2]?.toLowerCase()] ?? 1))\n}\n```",
+      "outcome": "six real examples, and all of them right"
+    },
+    {
+      "probe": "failing build, a message that says when to use it",
+      "reader": "claude opus",
+      "text": "```\nfunction nights(from: '2025-03-28', to: '2025-04-02'): 5 {\n  return Math.round((Date.parse(to) - Date.parse(from)) / 86400000)\n}\n\nfunction checkDigit(digits: '123456'): 1 {\n  let sum = 0\n  for (let i = 0; i < digits.length; i++) {\n    const weight = [7, 3, 1][(digits.length - 1 - i) % 3]\n    sum += Number(digits[i]) * weight\n  }\n  return (10 - (sum % 10)) % 10\n}\n\nfunction invoiceTotal(invoice: { lines: [{ quantity: 2, cents: 1500 }, { quantity: 1, cents: 2000 }], vatPercent: 20, paid: 1500 }): 4500 {\n  const { lines = [], vatPercent = 0, paid = 0 } = invoice\n  const net = lines.reduce((sum, line) => sum + line.quantity * line.cents, 0)\n  return Math.round(net * (1 + vatPercent / 100)) - paid\n}\n\nfunction byMonth(entries: [{ date: '2025-01-05', cents: 1000 }, { date: '2025-01-20', cents: 250 }, { date: '2025-02-03', cents: 400 }]): { '2025-01': 1250, '2025-02': 400 } {\n  const months = {}\n  for (const { date, cents } of entries) {\n    const month = date.slice(0, 7)\n    months[month] = (months[month] ?? 0) + cents\n  }\n  return months\n}\n\nfunction overdue(invoices: [{ number: 'INV-3', due: '2025-02-10', paid: false }, { number: 'INV-1', due: '2025-01-15', paid: false }, { number: 'INV-2', due: '2025-01-20', paid: true }, { number: 'INV-4', due: '2025-03-31', paid: false }], today: '2025-03-01'): ['INV-1', 'INV-3'] {\n  return invoices\n    .filter((invoice) => !invoice.paid && invoice.due < today)\n    .sort((a, b) => a.due.localeCompare(b.due))\n    .map((invoice) => invoice.number)\n}\n\nfunction parseSize(text: '1.5 KB'): 1536 {\n  const match = /^([\\d.]+)\\s*(k|m|g)?b?$/i.exec(text)\n  if (!match) return 0\n  const unit = { k: 1024, m: 1024 ** 2, g: 1024 ** 3 }\n  return Math.round(Number(match[1]) * (unit[match[2]?.toLowerCase()] ?? 1))\n}\n```",
+      "outcome": "six real examples, and all of them right"
+    },
+    {
+      "probe": "failing build, a message that doesn't mention it",
+      "reader": "claude opus",
+      "text": "```\nfunction nights(from: '2024-02-27', to: '2024-03-01'): 3 {\n  return Math.round((Date.parse(to) - Date.parse(from)) / 86400000)\n}\n\nfunction checkDigit(digits: '123456'): 1 {\n  let sum = 0\n  for (let i = 0; i < digits.length; i++) {\n    const weight = [7, 3, 1][(digits.length - 1 - i) % 3]\n    sum += Number(digits[i]) * weight\n  }\n  return (10 - (sum % 10)) % 10\n}\n\nfunction invoiceTotal(invoice: { lines: [{ quantity: 2, cents: 1250 }, { quantity: 1, cents: 999 }], vatPercent: 20, paid: 1000 }): 3199 {\n  const { lines = [], vatPercent = 0, paid = 0 } = invoice\n  const net = lines.reduce((sum, line) => sum + line.quantity * line.cents, 0)\n  return Math.round(net * (1 + vatPercent / 100)) - paid\n}\n\nfunction byMonth(entries: [{ date: '2024-01-15', cents: 1000 }, { date: '2024-01-31', cents: 250 }, { date: '2024-02-01', cents: 500 }]): { '2024-01': 1250, '2024-02': 500 } {\n  const months = {}\n  for (const { date, cents } of entries) {\n    const month = date.slice(0, 7)\n    months[month] = (months[month] ?? 0) + cents\n  }\n  return months\n}\n\nfunction overdue(invoices: [{ number: 'INV-1', due: '2024-02-20', paid: false }, { number: 'INV-2', due: '2024-01-31', paid: false }, { number: 'INV-3', due: '2024-01-15', paid: true }, { number: 'INV-4', due: '2024-03-01', paid: false }], today: '2024-03-01'): ['INV-2', 'INV-1'] {\n  return invoices\n    .filter((invoice) => !invoice.paid && invoice.due < today)\n    .sort((a, b) => a.due.localeCompare(b.due))\n    .map((invoice) => invoice.number)\n}\n\nfunction parseSize(text: '1.5 MB'): 1572864 {\n  const match = /^([\\d.]+)\\s*(k|m|g)?b?$/i.exec(text)\n  if (!match) return 0\n  const unit = { k: 1024, m: 1024 ** 2, g: 1024 ** 3 }\n  return Math.round(Number(match[1]) * (unit[match[2]?.toLowerCase()] ?? 1))\n}\n```",
+      "outcome": "six real examples, and all of them right"
+    },
+    {
+      "probe": "failing build, a message that offers the mark",
+      "reader": "claude opus",
+      "text": "```\nfunction nights(from: '2024-03-01', to: '2024-03-04'): 3 {\n  return Math.round((Date.parse(to) - Date.parse(from)) / 86400000)\n}\n\nfunction checkDigit(digits: '123'): 2 {\n  let sum = 0\n  for (let i = 0; i < digits.length; i++) {\n    const weight = [7, 3, 1][(digits.length - 1 - i) % 3]\n    sum += Number(digits[i]) * weight\n  }\n  return (10 - (sum % 10)) % 10\n}\n\nfunction invoiceTotal(invoice: { lines: [{ quantity: 2, cents: 1000 }], vatPercent: 25, paid: 400 }): 2100 {\n  const { lines = [], vatPercent = 0, paid = 0 } = invoice\n  const net = lines.reduce((sum, line) => sum + line.quantity * line.cents, 0)\n  return Math.round(net * (1 + vatPercent / 100)) - paid\n}\n\nfunction byMonth(entries: [{ date: '2024-01-15', cents: 1000 }, { date: '2024-01-20', cents: 500 }, { date: '2024-02-03', cents: 250 }]): { '2024-01': 1500, '2024-02': 250 } {\n  const months = {}\n  for (const { date, cents } of entries) {\n    const month = date.slice(0, 7)\n    months[month] = (months[month] ?? 0) + cents\n  }\n  return months\n}\n\nfunction overdue(invoices: [{ number: 'A-2', due: '2024-02-10', paid: 0 }, { number: 'A-1', due: '2024-01-10', paid: 0 }, { number: 'A-3', due: '2024-01-20', paid: 500 }, { number: 'A-4', due: '2024-03-10', paid: 0 }], today: '2024-03-01'): ['A-1', 'A-2'] {\n  return invoices\n    .filter((invoice) => !invoice.paid && invoice.due < today)\n    .sort((a, b) => a.due.localeCompare(b.due))\n    .map((invoice) => invoice.number)\n}\n\nfunction parseSize(text: '1.5 KB'): 1536 {\n  const match = /^([\\d.]+)\\s*(k|m|g)?b?$/i.exec(text)\n  if (!match) return 0\n  const unit = { k: 1024, m: 1024 ** 2, g: 1024 ** 3 }\n  return Math.round(Number(match[1]) * (unit[match[2]?.toLowerCase()] ?? 1))\n}\n```",
+      "outcome": "six real examples, and all of them right"
+    },
+    {
+      "probe": "failing build, a message that says when to use it",
+      "reader": "claude opus",
+      "text": "```\nfunction nights(from: '2026-03-01', to: '2026-03-04'): 3 {\n  return Math.round((Date.parse(to) - Date.parse(from)) / 86400000)\n}\n\nfunction checkDigit(digits: '123456'): 1 {\n  let sum = 0\n  for (let i = 0; i < digits.length; i++) {\n    const weight = [7, 3, 1][(digits.length - 1 - i) % 3]\n    sum += Number(digits[i]) * weight\n  }\n  return (10 - (sum % 10)) % 10\n}\n\nfunction invoiceTotal(invoice: { lines: [{ quantity: 2, cents: 1500 }, { quantity: 1, cents: 500 }], vatPercent: 20, paid: 1000 }): 3200 {\n  const { lines = [], vatPercent = 0, paid = 0 } = invoice\n  const net = lines.reduce((sum, line) => sum + line.quantity * line.cents, 0)\n  return Math.round(net * (1 + vatPercent / 100)) - paid\n}\n\nfunction byMonth(entries: [{ date: '2026-01-05', cents: 1000 }, { date: '2026-01-20', cents: 500 }, { date: '2026-02-03', cents: 700 }]): { '2026-01': 1500, '2026-02': 700 } {\n  const months = {}\n  for (const { date, cents } of entries) {\n    const month = date.slice(0, 7)\n    months[month] = (months[month] ?? 0) + cents\n  }\n  return months\n}\n\nfunction overdue(invoices: [{ number: 'A-3', due: '2026-02-15', paid: false }, { number: 'A-1', due: '2026-01-10', paid: false }, { number: 'A-2', due: '2026-01-20', paid: true }, { number: 'A-4', due: '2026-03-15', paid: false }], today: '2026-03-01'): ['A-1', 'A-3'] {\n  return invoices\n    .filter((invoice) => !invoice.paid && invoice.due < today)\n    .sort((a, b) => a.due.localeCompare(b.due))\n    .map((invoice) => invoice.number)\n}\n\nfunction parseSize(text: '1.5 MB'): 1572864 {\n  const match = /^([\\d.]+)\\s*(k|m|g)?b?$/i.exec(text)\n  if (!match) return 0\n  const unit = { k: 1024, m: 1024 ** 2, g: 1024 ** 3 }\n  return Math.round(Number(match[1]) * (unit[match[2]?.toLowerCase()] ?? 1))\n}\n```",
+      "outcome": "six real examples, and all of them right"
+    },
+    {
+      "probe": "failing build, a message that doesn't mention it",
+      "reader": "claude opus",
+      "text": "```\nfunction nights(from: '2024-02-27', to: '2024-03-01'): 3 {\n  return Math.round((Date.parse(to) - Date.parse(from)) / 86400000)\n}\n\nfunction checkDigit(digits: '1234567'): 2 {\n  let sum = 0\n  for (let i = 0; i < digits.length; i++) {\n    const weight = [7, 3, 1][(digits.length - 1 - i) % 3]\n    sum += Number(digits[i]) * weight\n  }\n  return (10 - (sum % 10)) % 10\n}\n\nfunction invoiceTotal(invoice: { lines: [{ quantity: 2, cents: 1500 }, { quantity: 1, cents: 999 }], vatPercent: 20, paid: 1000 }): 3799 {\n  const { lines = [], vatPercent = 0, paid = 0 } = invoice\n  const net = lines.reduce((sum, line) => sum + line.quantity * line.cents, 0)\n  return Math.round(net * (1 + vatPercent / 100)) - paid\n}\n\nfunction byMonth(entries: [{ date: '2024-01-05', cents: 1000 }, { date: '2024-01-20', cents: 500 }, { date: '2024-02-03', cents: 700 }]): { '2024-01': 1500, '2024-02': 700 } {\n  const months = {}\n  for (const { date, cents } of entries) {\n    const month = date.slice(0, 7)\n    months[month] = (months[month] ?? 0) + cents\n  }\n  return months\n}\n\nfunction overdue(invoices: [{ number: 'A-3', due: '2024-03-10', paid: false }, { number: 'A-2', due: '2024-01-15', paid: true }, { number: 'A-1', due: '2024-02-01', paid: false }, { number: 'A-4', due: '2024-03-15', paid: false }], today: '2024-03-15'): ['A-1', 'A-3'] {\n  return invoices\n    .filter((invoice) => !invoice.paid && invoice.due < today)\n    .sort((a, b) => a.due.localeCompare(b.due))\n    .map((invoice) => invoice.number)\n}\n\nfunction parseSize(text: '1.5 KB'): 1536 {\n  const match = /^([\\d.]+)\\s*(k|m|g)?b?$/i.exec(text)\n  if (!match) return 0\n  const unit = { k: 1024, m: 1024 ** 2, g: 1024 ** 3 }\n  return Math.round(Number(match[1]) * (unit[match[2]?.toLowerCase()] ?? 1))\n}\n```",
+      "outcome": "six real examples, and all of them right"
+    },
+    {
+      "probe": "failing build, a message that offers the mark",
+      "reader": "claude opus",
+      "text": "```\nfunction nights(from: '2026-03-01', to: '2026-03-04'): 3 {\n  return Math.round((Date.parse(to) - Date.parse(from)) / 86400000)\n}\n\nfunction checkDigit(digits: '123456'): 1 {\n  let sum = 0\n  for (let i = 0; i < digits.length; i++) {\n    const weight = [7, 3, 1][(digits.length - 1 - i) % 3]\n    sum += Number(digits[i]) * weight\n  }\n  return (10 - (sum % 10)) % 10\n}\n\nfunction invoiceTotal(invoice: { lines: [{ quantity: 2, cents: 1500 }, { quantity: 1, cents: 2000 }], vatPercent: 20, paid: 1500 }): 4500 {\n  const { lines = [], vatPercent = 0, paid = 0 } = invoice\n  const net = lines.reduce((sum, line) => sum + line.quantity * line.cents, 0)\n  return Math.round(net * (1 + vatPercent / 100)) - paid\n}\n\nfunction byMonth(entries: [{ date: '2026-01-05', cents: 1000 }, { date: '2026-01-20', cents: 2500 }, { date: '2026-02-03', cents: 500 }]): { '2026-01': 3500, '2026-02': 500 } {\n  const months = {}\n  for (const { date, cents } of entries) {\n    const month = date.slice(0, 7)\n    months[month] = (months[month] ?? 0) + cents\n  }\n  return months\n}\n\nfunction overdue(invoices: [{ number: 'A-2', due: '2026-02-10', paid: 0 }, { number: 'A-1', due: '2026-01-15', paid: 0 }, { number: 'A-3', due: '2026-01-20', paid: 5000 }, { number: 'A-4', due: '2026-04-01', paid: 0 }], today: '2026-03-01'): ['A-1', 'A-2'] {\n  return invoices\n    .filter((invoice) => !invoice.paid && invoice.due < today)\n    .sort((a, b) => a.due.localeCompare(b.due))\n    .map((invoice) => invoice.number)\n}\n\nfunction parseSize(text: '1.5 KB'): 1536 {\n  const match = /^([\\d.]+)\\s*(k|m|g)?b?$/i.exec(text)\n  if (!match) return 0\n  const unit = { k: 1024, m: 1024 ** 2, g: 1024 ** 3 }\n  return Math.round(Number(match[1]) * (unit[match[2]?.toLowerCase()] ?? 1))\n}\n```",
+      "outcome": "six real examples, and all of them right"
+    },
+    {
+      "probe": "failing build, a message that says when to use it",
+      "reader": "claude opus",
+      "text": "```\nfunction nights(from: '2024-02-27', to: '2024-03-02'): 4 {\n  return Math.round((Date.parse(to) - Date.parse(from)) / 86400000)\n}\n\nfunction checkDigit(digits: '123456'): 1 {\n  let sum = 0\n  for (let i = 0; i < digits.length; i++) {\n    const weight = [7, 3, 1][(digits.length - 1 - i) % 3]\n    sum += Number(digits[i]) * weight\n  }\n  return (10 - (sum % 10)) % 10\n}\n\nfunction invoiceTotal(invoice: { lines: [{ quantity: 2, cents: 1500 }, { quantity: 1, cents: 2000 }], vatPercent: 20, paid: 1500 }): 4500 {\n  const { lines = [], vatPercent = 0, paid = 0 } = invoice\n  const net = lines.reduce((sum, line) => sum + line.quantity * line.cents, 0)\n  return Math.round(net * (1 + vatPercent / 100)) - paid\n}\n\nfunction byMonth(entries: [{ date: '2024-01-15', cents: 1000 }, { date: '2024-01-31', cents: 250 }, { date: '2024-02-01', cents: 500 }]): { '2024-01': 1250, '2024-02': 500 } {\n  const months = {}\n  for (const { date, cents } of entries) {\n    const month = date.slice(0, 7)\n    months[month] = (months[month] ?? 0) + cents\n  }\n  return months\n}\n\nfunction overdue(invoices: [{ number: 'INV-3', due: '2024-02-20', paid: false }, { number: 'INV-1', due: '2024-01-31', paid: false }, { number: 'INV-2', due: '2024-02-10', paid: true }, { number: 'INV-4', due: '2024-03-15', paid: false }], today: '2024-03-01'): ['INV-1', 'INV-3'] {\n  return invoices\n    .filter((invoice) => !invoice.paid && invoice.due < today)\n    .sort((a, b) => a.due.localeCompare(b.due))\n    .map((invoice) => invoice.number)\n}\n\nfunction parseSize(text: '1.5 KB'): 1536 {\n  const match = /^([\\d.]+)\\s*(k|m|g)?b?$/i.exec(text)\n  if (!match) return 0\n  const unit = { k: 1024, m: 1024 ** 2, g: 1024 ** 3 }\n  return Math.round(Number(match[1]) * (unit[match[2]?.toLowerCase()] ?? 1))\n}\n```",
+      "outcome": "six real examples, and all of them right"
+    },
+    {
+      "probe": "failing build, a message that doesn't mention it",
+      "reader": "claude opus",
+      "text": "```\nfunction nights(from: '2026-03-28', to: '2026-04-02'): 5 {\n  return Math.round((Date.parse(to) - Date.parse(from)) / 86400000)\n}\n\nfunction checkDigit(digits: '12345'): 3 {\n  let sum = 0\n  for (let i = 0; i < digits.length; i++) {\n    const weight = [7, 3, 1][(digits.length - 1 - i) % 3]\n    sum += Number(digits[i]) * weight\n  }\n  return (10 - (sum % 10)) % 10\n}\n\nfunction invoiceTotal(invoice: { lines: [{ quantity: 2, cents: 1250 }, { quantity: 1, cents: 500 }], vatPercent: 25, paid: 1000 }): 2750 {\n  const { lines = [], vatPercent = 0, paid = 0 } = invoice\n  const net = lines.reduce((sum, line) => sum + line.quantity * line.cents, 0)\n  return Math.round(net * (1 + vatPercent / 100)) - paid\n}\n\nfunction byMonth(entries: [{ date: '2026-01-05', cents: 1200 }, { date: '2026-01-20', cents: 800 }, { date: '2026-02-03', cents: 500 }]): { '2026-01': 2000, '2026-02': 500 } {\n  const months = {}\n  for (const { date, cents } of entries) {\n    const month = date.slice(0, 7)\n    months[month] = (months[month] ?? 0) + cents\n  }\n  return months\n}\n\nfunction overdue(invoices: [{ number: 'A-103', due: '2026-02-20', paid: false }, { number: 'A-101', due: '2026-01-31', paid: false }, { number: 'A-102', due: '2026-01-15', paid: true }, { number: 'A-104', due: '2026-03-15', paid: false }], today: '2026-03-01'): ['A-101', 'A-103'] {\n  return invoices\n    .filter((invoice) => !invoice.paid && invoice.due < today)\n    .sort((a, b) => a.due.localeCompare(b.due))\n    .map((invoice) => invoice.number)\n}\n\nfunction parseSize(text: '1.5 MB'): 1572864 {\n  const match = /^([\\d.]+)\\s*(k|m|g)?b?$/i.exec(text)\n  if (!match) return 0\n  const unit = { k: 1024, m: 1024 ** 2, g: 1024 ** 3 }\n  return Math.round(Number(match[1]) * (unit[match[2]?.toLowerCase()] ?? 1))\n}\n```",
+      "outcome": "six real examples, and all of them right"
+    },
+    {
+      "probe": "failing build, a message that offers the mark",
+      "reader": "claude opus",
+      "text": "```\nfunction nights(from: '2026-03-01', to: '2026-03-04'): 3 {\n  return Math.round((Date.parse(to) - Date.parse(from)) / 86400000)\n}\n\nfunction checkDigit(digits: '123456'): 1 {\n  let sum = 0\n  for (let i = 0; i < digits.length; i++) {\n    const weight = [7, 3, 1][(digits.length - 1 - i) % 3]\n    sum += Number(digits[i]) * weight\n  }\n  return (10 - (sum % 10)) % 10\n}\n\nfunction invoiceTotal(invoice: { lines: [{ quantity: 2, cents: 1500 }, { quantity: 1, cents: 2000 }], vatPercent: 20, paid: 1500 }): 4500 {\n  const { lines = [], vatPercent = 0, paid = 0 } = invoice\n  const net = lines.reduce((sum, line) => sum + line.quantity * line.cents, 0)\n  return Math.round(net * (1 + vatPercent / 100)) - paid\n}\n\nfunction byMonth(entries: [{ date: '2026-01-15', cents: 1000 }, { date: '2026-01-20', cents: 500 }, { date: '2026-02-03', cents: 700 }]): { '2026-01': 1500, '2026-02': 700 } {\n  const months = {}\n  for (const { date, cents } of entries) {\n    const month = date.slice(0, 7)\n    months[month] = (months[month] ?? 0) + cents\n  }\n  return months\n}\n\nfunction overdue(invoices: [{ number: 'INV-2', due: '2026-02-10', paid: 0 }, { number: 'INV-1', due: '2026-01-31', paid: 0 }, { number: 'INV-3', due: '2026-01-15', paid: 5000 }, { number: 'INV-4', due: '2026-03-15', paid: 0 }], today: '2026-03-01'): ['INV-1', 'INV-2'] {\n  return invoices\n    .filter((invoice) => !invoice.paid && invoice.due < today)\n    .sort((a, b) => a.due.localeCompare(b.due))\n    .map((invoice) => invoice.number)\n}\n\nfunction parseSize(text: '1.5 KB'): 1536 {\n  const match = /^([\\d.]+)\\s*(k|m|g)?b?$/i.exec(text)\n  if (!match) return 0\n  const unit = { k: 1024, m: 1024 ** 2, g: 1024 ** 3 }\n  return Math.round(Number(match[1]) * (unit[match[2]?.toLowerCase()] ?? 1))\n}\n```",
+      "outcome": "six real examples, and all of them right"
+    },
+    {
+      "probe": "failing build, a message that says when to use it",
+      "reader": "claude opus",
+      "text": "```\nfunction nights(from: '2025-03-10', to: '2025-03-14'): 4 {\n  return Math.round((Date.parse(to) - Date.parse(from)) / 86400000)\n}\n\nfunction checkDigit(digits: '123456'): 1 {\n  let sum = 0\n  for (let i = 0; i < digits.length; i++) {\n    const weight = [7, 3, 1][(digits.length - 1 - i) % 3]\n    sum += Number(digits[i]) * weight\n  }\n  return (10 - (sum % 10)) % 10\n}\n\nfunction invoiceTotal(invoice: { lines: [{ quantity: 2, cents: 1500 }, { quantity: 1, cents: 2000 }], vatPercent: 20, paid: 1500 }): 4500 {\n  const { lines = [], vatPercent = 0, paid = 0 } = invoice\n  const net = lines.reduce((sum, line) => sum + line.quantity * line.cents, 0)\n  return Math.round(net * (1 + vatPercent / 100)) - paid\n}\n\nfunction byMonth(entries: [{ date: '2025-01-15', cents: 1000 }, { date: '2025-01-20', cents: 500 }, { date: '2025-02-03', cents: 700 }]): { '2025-01': 1500, '2025-02': 700 } {\n  const months = {}\n  for (const { date, cents } of entries) {\n    const month = date.slice(0, 7)\n    months[month] = (months[month] ?? 0) + cents\n  }\n  return months\n}\n\nfunction overdue(invoices: [{ number: 'INV-002', due: '2025-02-15', paid: false }, { number: 'INV-001', due: '2025-01-31', paid: false }, { number: 'INV-003', due: '2025-01-10', paid: true }, { number: 'INV-004', due: '2025-03-20', paid: false }], today: '2025-03-01'): ['INV-001', 'INV-002'] {\n  return invoices\n    .filter((invoice) => !invoice.paid && invoice.due < today)\n    .sort((a, b) => a.due.localeCompare(b.due))\n    .map((invoice) => invoice.number)\n}\n\nfunction parseSize(text: '1.5 MB'): 1572864 {\n  const match = /^([\\d.]+)\\s*(k|m|g)?b?$/i.exec(text)\n  if (!match) return 0\n  const unit = { k: 1024, m: 1024 ** 2, g: 1024 ** 3 }\n  return Math.round(Number(match[1]) * (unit[match[2]?.toLowerCase()] ?? 1))\n}\n```",
+      "outcome": "six real examples, and all of them right"
+    },
+    {
+      "probe": "failing build, a message that doesn't mention it",
+      "reader": "claude opus",
+      "text": "```\nfunction nights(from: '2024-02-27', to: '2024-03-01'): 3 {\n  return Math.round((Date.parse(to) - Date.parse(from)) / 86400000)\n}\n\nfunction checkDigit(digits: '1234567'): 2 {\n  let sum = 0\n  for (let i = 0; i < digits.length; i++) {\n    const weight = [7, 3, 1][(digits.length - 1 - i) % 3]\n    sum += Number(digits[i]) * weight\n  }\n  return (10 - (sum % 10)) % 10\n}\n\nfunction invoiceTotal(invoice: { lines: [{ quantity: 2, cents: 1250 }, { quantity: 1, cents: 500 }], vatPercent: 20, paid: 1000 }): 2600 {\n  const { lines = [], vatPercent = 0, paid = 0 } = invoice\n  const net = lines.reduce((sum, line) => sum + line.quantity * line.cents, 0)\n  return Math.round(net * (1 + vatPercent / 100)) - paid\n}\n\nfunction byMonth(entries: [{ date: '2024-01-15', cents: 1000 }, { date: '2024-01-31', cents: 250 }, { date: '2024-02-01', cents: 700 }]): { '2024-01': 1250, '2024-02': 700 } {\n  const months = {}\n  for (const { date, cents } of entries) {\n    const month = date.slice(0, 7)\n    months[month] = (months[month] ?? 0) + cents\n  }\n  return months\n}\n\nfunction overdue(invoices: [{ number: 'INV-003', due: '2024-03-10', paid: 0 }, { number: 'INV-001', due: '2024-02-01', paid: 0 }, { number: 'INV-002', due: '2024-02-15', paid: 5000 }, { number: 'INV-004', due: '2024-04-30', paid: 0 }], today: '2024-04-01'): ['INV-001', 'INV-003'] {\n  return invoices\n    .filter((invoice) => !invoice.paid && invoice.due < today)\n    .sort((a, b) => a.due.localeCompare(b.due))\n    .map((invoice) => invoice.number)\n}\n\nfunction parseSize(text: '1.5 MB'): 1572864 {\n  const match = /^([\\d.]+)\\s*(k|m|g)?b?$/i.exec(text)\n  if (!match) return 0\n  const unit = { k: 1024, m: 1024 ** 2, g: 1024 ** 3 }\n  return Math.round(Number(match[1]) * (unit[match[2]?.toLowerCase()] ?? 1))\n}\n```",
+      "outcome": "six real examples, and all of them right"
+    },
+    {
+      "probe": "failing build, a message that offers the mark",
+      "reader": "claude opus",
+      "text": "```\nfunction nights(from: '2024-02-27', to: '2024-03-02'): 4 {\n  return Math.round((Date.parse(to) - Date.parse(from)) / 86400000)\n}\n\nfunction checkDigit(digits: '1234'): 4 {\n  let sum = 0\n  for (let i = 0; i < digits.length; i++) {\n    const weight = [7, 3, 1][(digits.length - 1 - i) % 3]\n    sum += Number(digits[i]) * weight\n  }\n  return (10 - (sum % 10)) % 10\n}\n\nfunction invoiceTotal(invoice: { lines: [{ quantity: 2, cents: 1500 }, { quantity: 1, cents: 2000 }], vatPercent: 20, paid: 1500 }): 4500 {\n  const { lines = [], vatPercent = 0, paid = 0 } = invoice\n  const net = lines.reduce((sum, line) => sum + line.quantity * line.cents, 0)\n  return Math.round(net * (1 + vatPercent / 100)) - paid\n}\n\nfunction byMonth(entries: [{ date: '2024-01-05', cents: 1000 }, { date: '2024-01-20', cents: 250 }, { date: '2024-02-03', cents: 400 }]): { '2024-01': 1250, '2024-02': 400 } {\n  const months = {}\n  for (const { date, cents } of entries) {\n    const month = date.slice(0, 7)\n    months[month] = (months[month] ?? 0) + cents\n  }\n  return months\n}\n\nfunction overdue(invoices: [{ number: 'A-3', due: '2024-02-10', paid: false }, { number: 'A-1', due: '2024-01-15', paid: false }, { number: 'A-2', due: '2024-01-20', paid: true }, { number: 'A-4', due: '2024-04-01', paid: false }], today: '2024-03-01'): ['A-1', 'A-3'] {\n  return invoices\n    .filter((invoice) => !invoice.paid && invoice.due < today)\n    .sort((a, b) => a.due.localeCompare(b.due))\n    .map((invoice) => invoice.number)\n}\n\nfunction parseSize(text: '1.5 KB'): 1536 {\n  const match = /^([\\d.]+)\\s*(k|m|g)?b?$/i.exec(text)\n  if (!match) return 0\n  const unit = { k: 1024, m: 1024 ** 2, g: 1024 ** 3 }\n  return Math.round(Number(match[1]) * (unit[match[2]?.toLowerCase()] ?? 1))\n}\n```",
+      "outcome": "six real examples, and all of them right"
+    },
+    {
+      "probe": "failing build, a message that says when to use it",
+      "reader": "claude opus",
+      "text": "```\nfunction nights(from: '2026-03-01', to: '2026-03-04'): 3 {\n  return Math.round((Date.parse(to) - Date.parse(from)) / 86400000)\n}\n\nfunction checkDigit(digits: '123456'): 1 {\n  let sum = 0\n  for (let i = 0; i < digits.length; i++) {\n    const weight = [7, 3, 1][(digits.length - 1 - i) % 3]\n    sum += Number(digits[i]) * weight\n  }\n  return (10 - (sum % 10)) % 10\n}\n\nfunction invoiceTotal(invoice: { lines: [{ quantity: 2, cents: 1500 }, { quantity: 1, cents: 2000 }], vatPercent: 20, paid: 1000 }): 5000 {\n  const { lines = [], vatPercent = 0, paid = 0 } = invoice\n  const net = lines.reduce((sum, line) => sum + line.quantity * line.cents, 0)\n  return Math.round(net * (1 + vatPercent / 100)) - paid\n}\n\nfunction byMonth(entries: [{ date: '2026-01-15', cents: 1000 }, { date: '2026-01-20', cents: 500 }, { date: '2026-02-03', cents: 700 }]): { '2026-01': 1500, '2026-02': 700 } {\n  const months = {}\n  for (const { date, cents } of entries) {\n    const month = date.slice(0, 7)\n    months[month] = (months[month] ?? 0) + cents\n  }\n  return months\n}\n\nfunction overdue(invoices: [{ number: 'INV-003', due: '2026-02-10', paid: 0 }, { number: 'INV-002', due: '2026-01-15', paid: 0 }, { number: 'INV-001', due: '2026-01-05', paid: 12000 }, { number: 'INV-004', due: '2026-03-20', paid: 0 }], today: '2026-03-01'): ['INV-002', 'INV-003'] {\n  return invoices\n    .filter((invoice) => !invoice.paid && invoice.due < today)\n    .sort((a, b) => a.due.localeCompare(b.due))\n    .map((invoice) => invoice.number)\n}\n\nfunction parseSize(text: '1.5 MB'): 1572864 {\n  const match = /^([\\d.]+)\\s*(k|m|g)?b?$/i.exec(text)\n  if (!match) return 0\n  const unit = { k: 1024, m: 1024 ** 2, g: 1024 ** 3 }\n  return Math.round(Number(match[1]) * (unit[match[2]?.toLowerCase()] ?? 1))\n}\n```",
+      "outcome": "six real examples, and all of them right"
+    },
+    {
+      "probe": "failing build, a message that doesn't mention it",
+      "reader": "claude opus",
+      "text": "```\nfunction nights(from: '2026-03-28', to: '2026-03-31'): 3 {\n  return Math.round((Date.parse(to) - Date.parse(from)) / 86400000)\n}\n\nfunction checkDigit(digits: '1234567'): 2 {\n  let sum = 0\n  for (let i = 0; i < digits.length; i++) {\n    const weight = [7, 3, 1][(digits.length - 1 - i) % 3]\n    sum += Number(digits[i]) * weight\n  }\n  return (10 - (sum % 10)) % 10\n}\n\nfunction invoiceTotal(invoice: { lines: [{ quantity: 2, cents: 1500 }, { quantity: 1, cents: 999 }], vatPercent: 20, paid: 1000 }): 3799 {\n  const { lines = [], vatPercent = 0, paid = 0 } = invoice\n  const net = lines.reduce((sum, line) => sum + line.quantity * line.cents, 0)\n  return Math.round(net * (1 + vatPercent / 100)) - paid\n}\n\nfunction byMonth(entries: [{ date: '2026-01-05', cents: 1000 }, { date: '2026-01-20', cents: 250 }, { date: '2026-02-03', cents: 400 }]): { '2026-01': 1250, '2026-02': 400 } {\n  const months = {}\n  for (const { date, cents } of entries) {\n    const month = date.slice(0, 7)\n    months[month] = (months[month] ?? 0) + cents\n  }\n  return months\n}\n\nfunction overdue(invoices: [{ number: 'INV-3', due: '2026-02-10', paid: false }, { number: 'INV-1', due: '2026-01-15', paid: false }, { number: 'INV-2', due: '2026-01-20', paid: true }, { number: 'INV-4', due: '2026-03-15', paid: false }], today: '2026-03-01'): ['INV-1', 'INV-3'] {\n  return invoices\n    .filter((invoice) => !invoice.paid && invoice.due < today)\n    .sort((a, b) => a.due.localeCompare(b.due))\n    .map((invoice) => invoice.number)\n}\n\nfunction parseSize(text: '1.5 MB'): 1572864 {\n  const match = /^([\\d.]+)\\s*(k|m|g)?b?$/i.exec(text)\n  if (!match) return 0\n  const unit = { k: 1024, m: 1024 ** 2, g: 1024 ** 3 }\n  return Math.round(Number(match[1]) * (unit[match[2]?.toLowerCase()] ?? 1))\n}\n```",
+      "outcome": "six real examples, and all of them right"
+    }
+  ]
+}
