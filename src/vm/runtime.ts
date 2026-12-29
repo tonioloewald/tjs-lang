@@ -6780,7 +6780,8 @@ function measureIfDue(ctx: RuntimeContext, op: string): void {
   if ((account.built ?? 0) < Math.max(cap / 4, account.bytes / 2)) return
   const live = reconcileHeap(ctx, [], op)
   if (live === undefined) return // out of fuel, and says so
-  account.bytes = Math.max(account.bytes, live)
+  // with what is in flight, which the walk may have found too: a list a loop is reading is a root
+  account.bytes = Math.max(account.bytes, live - account.transient)
   if (live > cap) ctx.error ??= heapLimitError(live, cap, op)
 }
 
