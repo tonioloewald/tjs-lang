@@ -1,0 +1,115 @@
+/**
+ * What can be played, by name: a page tells the shell what it has, and a spoken name is matched to it.
+ * This is tosijs-native's `src/library.tjs` (Apache-2.0) in TJS as docs/tjs-0.15.md has it: version 3 of
+ * the trial. There is no compiler yet; `compile.ts` reads enough of it to run this file.
+ */
+
+export const LIBRARY_ICONS = ['queue', 'shows', 'recent', 'downloads', 'favorites', 'search']
+
+export const LIBRARY_TABS = 4
+export const LIBRARY_ITEMS = 100
+export const LIBRARY_NAMES = 1000
+// Of a title, what is compared and what Siri is taught: no name is said for longer than this.
+export const LIBRARY_TITLE = 200
+
+// Never half of a character that takes two.
+const cut = (text) => text.slice(0, LIBRARY_TITLE).replace(/[\uD800-\uDBFF]$/, '')
+
+/**
+ * A title as it is compared: lower case, no accents, words of letters and digits with one space
+ * between them, no leading article, and no more than its first 200 characters.
+ */
+export function plainName(text: 'The Daily: Élan!'): 'daily elan' {
+  const words = cut(text).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/['’]/g, '').split(/[^\p{L}\p{N}]+/u).filter((word) => word != '')
+  if (words.length > 1 && ['the', 'a', 'an'].includes(words[0])) words.shift()
+  return words.join(' ')
+}
+
+// Words said around a title that are no part of it ("play the Daily podcast").
+const FILLER = ['podcast', 'show', 'radio', 'episode', 'please']
+
+/** How well a title answers what was asked for: 0 for not at all. */
+function nameScore(asked: 'daily', title: 'the daily'): 60 {
+  if (asked == '' || title == '') return 0
+  if (asked == title) return 100
+  if (title.startsWith(`${asked} `)) return 80
+  // The title and only words around it: a show called Up is not "up first".
+  if (asked.startsWith(`${title} `) && asked.slice(title.length + 1).split(' ').every((word) => FILLER.includes(word))) return 70
+  const wanted = asked.split(' ')
+  const has = new Set(title.split(' '))
+  if (wanted.every((word) => has.has(word))) return 60
+  // Said as one word and written as two, or the other way round ("Radio Lab").
+  if (asked.replaceAll(' ', '') == title.replaceAll(' ', '')) return 90
+  return 0
+}
+
+/**
+ * The id of the entry a spoken name means, or `null`. The best match wins, and the first given
+ * between equals, so the page puts the likeliest first.
+ */
+export function matchName(names: [{ id: 'show:7', title: 'A Show' }], asked: 'show'): 'show:7' | null {
+  const wanted = plainName(asked)
+  let best = null
+  let score = 0
+  for (const entry of names) {
+    const here = nameScore(wanted, plainName(entry.title))
+    if (here > score) {
+      best = entry.id
+      score = here
+    }
+  }
+  return best
+}
+
+function text?(value: 'Up next') { return value.trim() != '' }
+function icon?(value: 'queue') { return LIBRARY_ICONS.includes(value) }
+function part?(value: 0.5) { return value >= 0 && value <= 1 }
+function ownIds?(tabs: [{ id: 'queue' }]) { return new Set(tabs.map((tab) => tab.id)).size == tabs.length }
+
+const pick = (from, keys) => Object.fromEntries(keys.filter((key) => from[key] != null).map((key) => [key, from[key]]))
+
+/**
+ * A library as the shell is given it: only the fields it has, no more tabs, rows or names than a car
+ * or Siri takes. `allowed` says whether a picture may be fetched, and `address` where from.
+ */
+export function libraryArgs(
+  library: {
+    tabs: [{
+      id: 'queue' text?,
+      title: 'Up next' text?,
+      icon: 'queue' icon? | null,
+      items: [{
+        id: 'ep:42' text?,
+        title: 'Episode 42' text?,
+        subtitle: 'A Show' | null,
+        playing: true | null,
+        progress: 0.5 part? | null,
+        artwork: 'https://example.com/42.png' | null,
+      }],
+    }] ownIds? | null,
+    names: [{ id: 'show:7' text?, title: 'A Show' text?, untaught: false | null }] | null,
+  },
+  allowed = (href) => true,
+  address = (href) => href
+): {
+  tabs: [{ id: 'queue', title: 'Up next', icon: 'queue', items: [{ id: 'ep:42', title: 'Episode 42', subtitle: 'A Show', artwork: 'https://example.com/42.png', playing: true, progress: 0.5 }] }],
+  names: ['A Show'],
+} {
+  const tabs = library.tabs ?? []
+  // What a rule can't see: what this app's config allows.
+  for (const tab of tabs)
+    for (const { id, artwork } of tab.items)
+      if (artwork != null && !allowed(artwork)) throw Error(`the artwork of "${id}" is an https image the config's network allows`)
+  return {
+    tabs: tabs.slice(0, LIBRARY_TABS).map((tab) => ({
+      ...pick(tab, ['id', 'title', 'icon']),
+      items: tab.items.slice(0, LIBRARY_ITEMS).map((item) => {
+        const row = pick(item, ['id', 'title', 'subtitle', 'artwork', 'playing', 'progress'])
+        if (row.artwork != null) row.artwork = address(row.artwork)
+        return row
+      }),
+    })),
+    // Titles only: what Siri is taught to hear. Which one was meant is worked out here.
+    names: [...new Set((library.names ?? []).filter((name) => name.untaught != true).slice(0, LIBRARY_NAMES).map((name) => cut(name.title.trim())))],
+  }
+}

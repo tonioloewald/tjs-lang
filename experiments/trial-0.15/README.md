@@ -1,0 +1,49 @@
+<!--{"hidden": true}-->
+
+# One file, three ways
+
+The trial for tjs-lang 0.15 (board #6121). `src/library.tjs` of tosijs-native tells Siri and the car's screen what an
+app can play. A page hands it that list, so most of the file is checking what came from outside. It is here in:
+
+1. `library.js`: JavaScript, checking by hand, as the app does.
+2. `library-schema.js`: JavaScript with tosijs-schema.
+3. `library.tjs.txt`: TJS as [docs/tjs-0.15.md](../../docs/tjs-0.15.md) has it. `compile.ts` and `examples.js` read
+   enough of it to run this one file. They are throwaway, not the start of a compiler.
+
+`library.test.ts` runs the app's tests on all three, and holds them to refusing the same libraries: every field, made
+wrong in 15 ways.
+
+## What came out (2026-12-29)
+
+| | JavaScript | with tosijs-schema | TJS |
+| --- | --- | --- | --- |
+| Words and signs, JSDoc types included | 1,316 | 1,143 | 958 |
+| Read right by fresh readers | 8 of 8 | 5 of 8 | 7 of 8 |
+| Changed right the first time | 8 of 8 | 8 of 8 | 4 of 8 |
+| Changed into something that runs and is wrong | 0 | 0 | 0 |
+| `libraryArgs` can be called without the check | yes | yes | no |
+| What it says of a wrong icon | `tabs[0].icon is one of: queue, shows, …` | `tabs.0.icon: Enum mismatch` | `library.tabs[0].icon is "rocket", and icon? says no: LIBRARY_ICONS.includes(value)` |
+| Checking a full library of 1,400 entries | 0.02 ms | 0.14 ms | about 0.1 ms |
+
+The readers were claude haiku and opus, four answers each, told nothing about TJS. The study, with the bar set before
+anyone was asked, is `experiments/grok/trial-0.15.ts`.
+
+**This file doesn't earn a new syntax.** The hand-written JavaScript is the longest, and was read and changed right
+every time. What TJS gives here is a shorter file, a check nobody can forget to call, and a message that shows the
+rule. What it costs is an example that has to be kept true: haiku made the change it was asked for 4 times of 4, and
+each time left the first line saying something else.
+
+## What writing it showed about the page
+
+- A field that may be left out needed a way to be said. `| null` does it, since `null == undefined`.
+- `true` was read as only `true`. Haiku wrote `true | false` each time, so that is allowed.
+- A rule can have an example of its own (`function part?(value: 0.5)`), which is tested like any other.
+- Showing a rule's body makes a good message, and needs nothing written for it.
+- One example has two jobs. As the list of what fields there are, it wants all of them. As a tested call, it wants
+  few. Here the "first line" is 25 lines.
+- What depends on the app's state, such as which pictures its config allows, can't be a rule. It stayed code.
+
+## What it couldn't ask
+
+The readers had the whole file in front of them. An agent that uses a library sees the lines a search finds, and has
+to write the call. That is what the first line is for, and the next thing to measure.

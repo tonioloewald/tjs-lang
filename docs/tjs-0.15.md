@@ -27,7 +27,8 @@ with these names. `3` means any number.
 | --- | --- |
 | `name: 'Ada'` | must be given, and is text |
 | `greeting = 'Hello'` | may be left out, and is then this |
-| `reply: 'ada@example.com' \| null` | text, or nothing |
+| `reply: 'ada@example.com' \| null` | text, or nothing; in a record, it may be left out |
+| `sent: true` | true or false. `true \| false` says the same |
 | `percent: 0!!` | empty, and that is the point of the example |
 
 An empty example (`''`, `0`, `[]`, `{}`, `null`) shows nothing and tests nothing, so it is refused without `!!`.
@@ -38,13 +39,14 @@ When the kind isn't enough, a rule says which values will do: a function whose n
 value and answers true or false. It is written after the example.
 
 ```
-function whole?(n) { return n % 1 == 0 }
+function whole?(n: 3) { return n % 1 == 0 }
 
 export function seats(count: 3 whole?, price: 12.5): 37.5 { … }   ◇
 export function newId(): uuid? { … }
 ```
 
-The example has to keep the rule. Where no one answer is right, as in `newId`, the rule stands alone, and the
+The example has to keep the rule, and so does the rule's own. A rule is only asked about a value of its example's
+kind. Where no one answer is right, as in `newId`, the rule stands alone, and the
 result is checked by it.
 
 ## Nothing gets in unchecked
@@ -86,9 +88,16 @@ Most features trade one for another. `a ? b : c` is less readable and more expre
 takes more writing than a regular expression and is read and trusted more easily. So a feature here says what
 it costs as well as what it gives, and four of the five can be measured (`scripts/grok.ts`).
 
+## What a trial of it showed
+
+One file of an app, written in JavaScript, in JavaScript with tosijs-schema, and in this (`experiments/trial-0.15`).
+**The file doesn't earn the syntax.** TJS is the shortest, and in it a check can't be forgotten. But fresh readers
+understood the JavaScript, and changed it, right every time, and changed the TJS right half the time. The question it
+leaves is the one it couldn't ask: does the first line of a function help somebody who only has to **call** it?
+
 ## To decide
 
-Each came from trying to write the page.
+Each came from trying to write the page, or the trial.
 
 1. **An example and a rule together.** `3 whole?`: the `?` is the owner's, and the order is what a test of six ways
    showed (`experiments/grok/example-and-rule.report.md`). Everybody read the example with the rule after it right.
@@ -105,6 +114,11 @@ Each came from trying to write the page.
    same thing, which is what `switch` and `given` are for. In the other 89 the first condition that holds wins,
    and mostly it gives a value. So if `given` comes back, it should give a value and take any conditions. To test:
    is it read right more often than a chained ternary, and written right as often?
+
+6. **An example has two jobs.** It says which fields there may be, which wants all of them, and it is a call that is
+   tested, which wants few. For `libraryArgs` in the trial that made a first line of 25 lines, and a result to
+   keep up with it. Proposed: a function that takes a record that big is tested by a test.
+7. **What a rule can't see**, such as what an app's config allows, stays code in the function.
 
 Decided (the owner, 2026-12-29): a refusal **throws**. "It throws" took two words. TJS 0.14 returns an error as a
 value, and that took a page, several ways to test for one, and a rule about where one may go. In the apps

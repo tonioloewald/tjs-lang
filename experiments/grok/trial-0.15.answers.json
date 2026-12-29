@@ -1,0 +1,294 @@
+{
+  "study": "One file in JavaScript, with a schema, and in TJS",
+  "date": "2026-12-29T17:30:31.365Z",
+  "answers": [
+    {
+      "probe": "read, JavaScript",
+      "reader": "claude haiku",
+      "text": "2, 4, 6, 8, 10, 11",
+      "outcome": "all twelve right"
+    },
+    {
+      "probe": "read, JavaScript and tosijs-schema",
+      "reader": "claude haiku",
+      "text": "2, 4, 6, 8, 10, 11",
+      "outcome": "all twelve right"
+    },
+    {
+      "probe": "read, TJS",
+      "reader": "claude haiku",
+      "text": "2,4,6,8,10,11",
+      "outcome": "all twelve right"
+    },
+    {
+      "probe": "change, JavaScript",
+      "reader": "claude haiku",
+      "text": "```json\n[\n  {\n    \"old\": \"if (item.progress != null && !(typeof item.progress === 'number' && item.progress >= 0 && item.progress <= 1)) problems.push(`${at}.progress is from 0 to 1`)\",\n    \"new\": \"if (item.progress != null && !(typeof item.progress === 'number' && item.progress >= 0 && item.progress <= 1)) problems.push(`${at}.progress is from 0 to 1`)\\n      if (item.explicit != null && typeof item.explicit !== 'boolean') problems.push(`${at}.explicit is true or false`)\"\n  },\n  {\n    \"old\": \"const row = pick(item, ['id', 'title', 'subtitle', 'artwork', 'playing', 'progress'])\",\n    \"new\": \"const row = pick(item, ['id', 'title', 'subtitle', 'artwork', 'playing', 'progress', 'explicit'])\"\n  }\n]\n```",
+      "outcome": "right the first time"
+    },
+    {
+      "probe": "change, JavaScript and tosijs-schema",
+      "reader": "claude haiku",
+      "text": "```json\n[\n  { \"old\": \"  playing: s.boolean.optional,\", \"new\": \"  playing: s.boolean.optional,\\n  explicit: s.boolean.optional,\" },\n  { \"old\": \"const row = pick(item, ['id', 'title', 'subtitle', 'artwork', 'playing', 'progress'])\", \"new\": \"const row = pick(item, ['id', 'title', 'subtitle', 'artwork', 'playing', 'progress', 'explicit'])\" }\n]\n```",
+      "outcome": "right the first time"
+    },
+    {
+      "probe": "change, TJS",
+      "reader": "claude haiku",
+      "text": "```json\n[\n  {\n    \"old\": \"        playing: true | null,\\n        progress: 0.5 part? | null,\",\n    \"new\": \"        playing: true | null,\\n        progress: 0.5 part? | null,\\n        explicit: true | false | null,\"\n  },\n  {\n    \"old\": \"['id', 'title', 'subtitle', 'artwork', 'playing', 'progress']\",\n    \"new\": \"['id', 'title', 'subtitle', 'artwork', 'playing', 'progress', 'explicit']\"\n  }\n]\n```",
+      "outcome": "refused: the first line’s example isn’t true any more"
+    },
+    {
+      "probe": "read, JavaScript",
+      "reader": "claude haiku",
+      "text": "2,4,6,8,10,11",
+      "outcome": "all twelve right"
+    },
+    {
+      "probe": "read, JavaScript and tosijs-schema",
+      "reader": "claude haiku",
+      "text": "2, 4, 6, 8, 9, 10, 11, 12",
+      "outcome": "two or more wrong"
+    },
+    {
+      "probe": "read, TJS",
+      "reader": "claude haiku",
+      "text": "2, 4, 6, 8, 10, 11",
+      "outcome": "all twelve right"
+    },
+    {
+      "probe": "change, JavaScript",
+      "reader": "claude haiku",
+      "text": "```json\n[\n  {\n    \"old\": \"if (item.playing != null && typeof item.playing !== 'boolean') problems.push(`${at}.playing is true or false`)\",\n    \"new\": \"if (item.playing != null && typeof item.playing !== 'boolean') problems.push(`${at}.playing is true or false`)\\n      if (item.explicit != null && typeof item.explicit !== 'boolean') problems.push(`${at}.explicit is true or false`)\"\n  },\n  {\n    \"old\": \"const row = pick(item, ['id', 'title', 'subtitle', 'artwork', 'playing', 'progress'])\",\n    \"new\": \"const row = pick(item, ['id', 'title', 'subtitle', 'artwork', 'playing', 'progress', 'explicit'])\"\n  }\n]\n```",
+      "outcome": "right the first time"
+    },
+    {
+      "probe": "change, JavaScript and tosijs-schema",
+      "reader": "claude haiku",
+      "text": "```json\n[\n  { \"old\": \"  artwork: s.string.optional,\", \"new\": \"  artwork: s.string.optional,\\n  explicit: s.boolean.optional,\" },\n  { \"old\": \"['id', 'title', 'subtitle', 'artwork', 'playing', 'progress']\", \"new\": \"['id', 'title', 'subtitle', 'artwork', 'playing', 'progress', 'explicit']\" }\n]\n```",
+      "outcome": "right the first time"
+    },
+    {
+      "probe": "change, TJS",
+      "reader": "claude haiku",
+      "text": "```json\n[\n  {\n    \"old\": \"progress: 0.5 part? | null,\",\n    \"new\": \"progress: 0.5 part? | null,\\n        explicit: true | false | null,\"\n  },\n  {\n    \"old\": \"const row = pick(item, ['id', 'title', 'subtitle', 'artwork', 'playing', 'progress'])\",\n    \"new\": \"const row = pick(item, ['id', 'title', 'subtitle', 'artwork', 'playing', 'progress', 'explicit'])\"\n  }\n]\n```",
+      "outcome": "refused: the first line’s example isn’t true any more"
+    },
+    {
+      "probe": "read, JavaScript",
+      "reader": "claude haiku",
+      "text": "2, 4, 6, 8, 10, 11",
+      "outcome": "all twelve right"
+    },
+    {
+      "probe": "read, JavaScript and tosijs-schema",
+      "reader": "claude haiku",
+      "text": "2, 4, 6, 8, 9, 10, 11, 12",
+      "outcome": "two or more wrong"
+    },
+    {
+      "probe": "read, TJS",
+      "reader": "claude haiku",
+      "text": "2,3,4,6,8,10,11",
+      "outcome": "one wrong"
+    },
+    {
+      "probe": "change, JavaScript",
+      "reader": "claude haiku",
+      "text": "```json\n[\n  {\n    \"old\": \"      if (item.artwork != null && !(artwork?.(item.artwork) ?? true)) problems.push(`${at}.artwork is an https image the config's network allows`)\",\n    \"new\": \"      if (item.artwork != null && !(artwork?.(item.artwork) ?? true)) problems.push(`${at}.artwork is an https image the config's network allows`)\\n      if (item.explicit != null && typeof item.explicit !== 'boolean') problems.push(`${at}.explicit is true or false`)\"\n  },\n  {\n    \"old\": \"        const row = pick(item, ['id', 'title', 'subtitle', 'artwork', 'playing', 'progress'])\",\n    \"new\": \"        const row = pick(item, ['id', 'title', 'subtitle', 'artwork', 'playing', 'progress', 'explicit'])\"\n  }\n]\n```",
+      "outcome": "right the first time"
+    },
+    {
+      "probe": "change, JavaScript and tosijs-schema",
+      "reader": "claude haiku",
+      "text": "```json\n[\n  {\n    \"old\": \"  playing: s.boolean.optional,\",\n    \"new\": \"  playing: s.boolean.optional,\\n  explicit: s.boolean.optional,\"\n  },\n  {\n    \"old\": \"pick(item, ['id', 'title', 'subtitle', 'artwork', 'playing', 'progress'])\",\n    \"new\": \"pick(item, ['id', 'title', 'subtitle', 'artwork', 'playing', 'progress', 'explicit'])\"\n  }\n]\n```",
+      "outcome": "right the first time"
+    },
+    {
+      "probe": "change, TJS",
+      "reader": "claude haiku",
+      "text": "```json\n[\n  {\n    \"old\": \"progress: 0.5 part? | null,\",\n    \"new\": \"progress: 0.5 part? | null,\\n        explicit: true | false | null,\"\n  },\n  {\n    \"old\": \"['id', 'title', 'subtitle', 'artwork', 'playing', 'progress']\",\n    \"new\": \"['id', 'title', 'subtitle', 'artwork', 'playing', 'progress', 'explicit']\"\n  },\n  {\n    \"old\": \"playing: true, progress: 0.5 }]\",\n    \"new\": \"playing: true, progress: 0.5, explicit: false }]\"\n  }\n]\n```",
+      "outcome": "refused: the first line’s example isn’t true any more"
+    },
+    {
+      "probe": "read, JavaScript",
+      "reader": "claude haiku",
+      "text": "2, 4, 6, 8, 10, 11",
+      "outcome": "all twelve right"
+    },
+    {
+      "probe": "read, JavaScript and tosijs-schema",
+      "reader": "claude haiku",
+      "text": "2, 4, 6, 8, 9, 10, 11, 12",
+      "outcome": "two or more wrong"
+    },
+    {
+      "probe": "read, TJS",
+      "reader": "claude haiku",
+      "text": "2, 4, 6, 8, 10, 11",
+      "outcome": "all twelve right"
+    },
+    {
+      "probe": "change, JavaScript",
+      "reader": "claude haiku",
+      "text": "```json\n[\n  {\n    \"old\": \"if (item.playing != null && typeof item.playing !== 'boolean') problems.push(`${at}.playing is true or false`)\",\n    \"new\": \"if (item.playing != null && typeof item.playing !== 'boolean') problems.push(`${at}.playing is true or false`)\\n      if (item.explicit != null && typeof item.explicit !== 'boolean') problems.push(`${at}.explicit is true or false`)\"\n  },\n  {\n    \"old\": \"const row = pick(item, ['id', 'title', 'subtitle', 'artwork', 'playing', 'progress'])\",\n    \"new\": \"const row = pick(item, ['id', 'title', 'subtitle', 'artwork', 'playing', 'progress', 'explicit'])\"\n  }\n]\n```",
+      "outcome": "right the first time"
+    },
+    {
+      "probe": "change, JavaScript and tosijs-schema",
+      "reader": "claude haiku",
+      "text": "```json\n[\n  { \"old\": \"  playing: s.boolean.optional,\", \"new\": \"  playing: s.boolean.optional,\\n  explicit: s.boolean.optional,\" },\n  { \"old\": \"['id', 'title', 'subtitle', 'artwork', 'playing', 'progress']\", \"new\": \"['id', 'title', 'subtitle', 'artwork', 'playing', 'progress', 'explicit']\" }\n]\n```",
+      "outcome": "right the first time"
+    },
+    {
+      "probe": "change, TJS",
+      "reader": "claude haiku",
+      "text": "```json\n[\n  {\n    \"old\": \"        progress: 0.5 part? | null,\",\n    \"new\": \"        progress: 0.5 part? | null,\\n        explicit: true | false | null,\"\n  },\n  {\n    \"old\": \"const row = pick(item, ['id', 'title', 'subtitle', 'artwork', 'playing', 'progress'])\",\n    \"new\": \"const row = pick(item, ['id', 'title', 'subtitle', 'artwork', 'playing', 'progress', 'explicit'])\"\n  }\n]\n```",
+      "outcome": "refused: the first line’s example isn’t true any more"
+    },
+    {
+      "probe": "read, JavaScript",
+      "reader": "claude opus",
+      "text": "2, 4, 6, 8, 10, 11",
+      "outcome": "all twelve right"
+    },
+    {
+      "probe": "read, JavaScript and tosijs-schema",
+      "reader": "claude opus",
+      "text": "2, 4, 6, 8, 10, 11",
+      "outcome": "all twelve right"
+    },
+    {
+      "probe": "read, TJS",
+      "reader": "claude opus",
+      "text": "2, 4, 6, 8, 10, 11",
+      "outcome": "all twelve right"
+    },
+    {
+      "probe": "change, JavaScript",
+      "reader": "claude opus",
+      "text": "```json\n[\n  {\n    \"old\": \"      if (item.progress != null && !(typeof item.progress === 'number'\",\n    \"new\": \"      if (item.explicit != null && typeof item.explicit !== 'boolean') problems.push(`${at}.explicit is true or false`)\\n      if (item.progress != null && !(typeof item.progress === 'number'\"\n  },\n  {\n    \"old\": \"['id', 'title', 'subtitle', 'artwork', 'playing', 'progress']\",\n    \"new\": \"['id', 'title', 'subtitle', 'artwork', 'explicit', 'playing', 'progress']\"\n  }\n]\n```",
+      "outcome": "right the first time"
+    },
+    {
+      "probe": "change, JavaScript and tosijs-schema",
+      "reader": "claude opus",
+      "text": "```json\n[\n  {\n    \"old\": \"  playing: s.boolean.optional,\\n\",\n    \"new\": \"  playing: s.boolean.optional,\\n  explicit: s.boolean.optional,\\n\"\n  },\n  {\n    \"old\": \"['id', 'title', 'subtitle', 'artwork', 'playing', 'progress']\",\n    \"new\": \"['id', 'title', 'subtitle', 'artwork', 'playing', 'progress', 'explicit']\"\n  }\n]\n```",
+      "outcome": "right the first time"
+    },
+    {
+      "probe": "change, TJS",
+      "reader": "claude opus",
+      "text": "```json\n[\n  {\n    \"old\": \"        playing: true | null,\\n\",\n    \"new\": \"        playing: true | null,\\n        explicit: true | null,\\n\"\n  },\n  {\n    \"old\": \"playing: true, progress: 0.5 }] }],\",\n    \"new\": \"playing: true, explicit: true, progress: 0.5 }] }],\"\n  },\n  {\n    \"old\": \"'artwork', 'playing', 'progress']\",\n    \"new\": \"'artwork', 'playing', 'explicit', 'progress']\"\n  }\n]\n```",
+      "outcome": "right the first time"
+    },
+    {
+      "probe": "read, JavaScript",
+      "reader": "claude opus",
+      "text": "2, 4, 6, 8, 10, 11",
+      "outcome": "all twelve right"
+    },
+    {
+      "probe": "read, JavaScript and tosijs-schema",
+      "reader": "claude opus",
+      "text": "2, 4, 6, 8, 10, 11",
+      "outcome": "all twelve right"
+    },
+    {
+      "probe": "read, TJS",
+      "reader": "claude opus",
+      "text": "2, 4, 6, 8, 10, 11",
+      "outcome": "all twelve right"
+    },
+    {
+      "probe": "change, JavaScript",
+      "reader": "claude opus",
+      "text": "```json\n[\n  {\n    \"old\": \"      if (item.progress != null && !(typeof item.progress === 'number'\",\n    \"new\": \"      if (item.explicit != null && typeof item.explicit !== 'boolean') problems.push(`${at}.explicit is true or false`)\\n      if (item.progress != null && !(typeof item.progress === 'number'\"\n  },\n  {\n    \"old\": \"'artwork', 'playing', 'progress'])\",\n    \"new\": \"'artwork', 'playing', 'progress', 'explicit'])\"\n  }\n]\n```",
+      "outcome": "right the first time"
+    },
+    {
+      "probe": "change, JavaScript and tosijs-schema",
+      "reader": "claude opus",
+      "text": "```json\n[\n  {\n    \"old\": \"  playing: s.boolean.optional,\\n\",\n    \"new\": \"  playing: s.boolean.optional,\\n  explicit: s.boolean.optional,\\n\"\n  },\n  {\n    \"old\": \"['id', 'title', 'subtitle', 'artwork', 'playing', 'progress']\",\n    \"new\": \"['id', 'title', 'subtitle', 'artwork', 'playing', 'progress', 'explicit']\"\n  }\n]\n```",
+      "outcome": "right the first time"
+    },
+    {
+      "probe": "change, TJS",
+      "reader": "claude opus",
+      "text": "```json\n[\n  {\n    \"old\": \"        playing: true | null,\\n\",\n    \"new\": \"        playing: true | null,\\n        explicit: false | null,\\n\"\n  },\n  {\n    \"old\": \"playing: true, progress: 0.5 }\",\n    \"new\": \"playing: true, explicit: false, progress: 0.5 }\"\n  },\n  {\n    \"old\": \"'artwork', 'playing', 'progress']\",\n    \"new\": \"'artwork', 'playing', 'explicit', 'progress']\"\n  }\n]\n```",
+      "outcome": "right the first time"
+    },
+    {
+      "probe": "read, JavaScript",
+      "reader": "claude opus",
+      "text": "2, 4, 6, 8, 10, 11",
+      "outcome": "all twelve right"
+    },
+    {
+      "probe": "read, JavaScript and tosijs-schema",
+      "reader": "claude opus",
+      "text": "2, 4, 6, 8, 10, 11",
+      "outcome": "all twelve right"
+    },
+    {
+      "probe": "read, TJS",
+      "reader": "claude opus",
+      "text": "2, 4, 6, 8, 10, 11",
+      "outcome": "all twelve right"
+    },
+    {
+      "probe": "change, JavaScript",
+      "reader": "claude opus",
+      "text": "```json\n[\n  {\n    \"old\": \"      if (item.playing != null && typeof item.playing !== 'boolean') problems.push(`${at}.playing is true or false`)\\n\",\n    \"new\": \"      if (item.playing != null && typeof item.playing !== 'boolean') problems.push(`${at}.playing is true or false`)\\n      if (item.explicit != null && typeof item.explicit !== 'boolean') problems.push(`${at}.explicit is true or false`)\\n\"\n  },\n  {\n    \"old\": \"['id', 'title', 'subtitle', 'artwork', 'playing', 'progress']\",\n    \"new\": \"['id', 'title', 'subtitle', 'artwork', 'playing', 'progress', 'explicit']\"\n  }\n]\n```",
+      "outcome": "right the first time"
+    },
+    {
+      "probe": "change, JavaScript and tosijs-schema",
+      "reader": "claude opus",
+      "text": "```json\n[\n  {\n    \"old\": \"  playing: s.boolean.optional,\\n\",\n    \"new\": \"  playing: s.boolean.optional,\\n  explicit: s.boolean.optional,\\n\"\n  },\n  {\n    \"old\": \"['id', 'title', 'subtitle', 'artwork', 'playing', 'progress']\",\n    \"new\": \"['id', 'title', 'subtitle', 'artwork', 'playing', 'progress', 'explicit']\"\n  }\n]\n```",
+      "outcome": "right the first time"
+    },
+    {
+      "probe": "change, TJS",
+      "reader": "claude opus",
+      "text": "```json\n[\n  {\n    \"old\": \"        playing: true | null,\\n\",\n    \"new\": \"        playing: true | null,\\n        explicit: true | null,\\n\"\n  },\n  {\n    \"old\": \"playing: true, progress: 0.5 }\",\n    \"new\": \"playing: true, explicit: true, progress: 0.5 }\"\n  },\n  {\n    \"old\": \"'playing', 'progress']\",\n    \"new\": \"'playing', 'explicit', 'progress']\"\n  }\n]\n```",
+      "outcome": "right the first time"
+    },
+    {
+      "probe": "read, JavaScript",
+      "reader": "claude opus",
+      "text": "2, 4, 6, 8, 10, 11",
+      "outcome": "all twelve right"
+    },
+    {
+      "probe": "read, JavaScript and tosijs-schema",
+      "reader": "claude opus",
+      "text": "2, 4, 6, 8, 10, 11",
+      "outcome": "all twelve right"
+    },
+    {
+      "probe": "read, TJS",
+      "reader": "claude opus",
+      "text": "2, 4, 6, 8, 10, 11",
+      "outcome": "all twelve right"
+    },
+    {
+      "probe": "change, JavaScript",
+      "reader": "claude opus",
+      "text": "```json\n[\n  {\n    \"old\": \"      if (item.progress != null && !(typeof item.progress === 'number'\",\n    \"new\": \"      if (item.explicit != null && typeof item.explicit !== 'boolean') problems.push(`${at}.explicit is true or false`)\\n      if (item.progress != null && !(typeof item.progress === 'number'\"\n  },\n  {\n    \"old\": \"['id', 'title', 'subtitle', 'artwork', 'playing', 'progress']\",\n    \"new\": \"['id', 'title', 'subtitle', 'artwork', 'playing', 'progress', 'explicit']\"\n  }\n]\n```",
+      "outcome": "right the first time"
+    },
+    {
+      "probe": "change, JavaScript and tosijs-schema",
+      "reader": "claude opus",
+      "text": "```json\n[\n  {\n    \"old\": \"  playing: s.boolean.optional,\\n\",\n    \"new\": \"  playing: s.boolean.optional,\\n  explicit: s.boolean.optional,\\n\"\n  },\n  {\n    \"old\": \"['id', 'title', 'subtitle', 'artwork', 'playing', 'progress']\",\n    \"new\": \"['id', 'title', 'subtitle', 'artwork', 'playing', 'progress', 'explicit']\"\n  }\n]\n```",
+      "outcome": "right the first time"
+    },
+    {
+      "probe": "change, TJS",
+      "reader": "claude opus",
+      "text": "```json\n[\n  {\n    \"old\": \"        progress: 0.5 part? | null,\\n\",\n    \"new\": \"        progress: 0.5 part? | null,\\n        explicit: true | null,\\n\"\n  },\n  {\n    \"old\": \"playing: true, progress: 0.5 }] }],\",\n    \"new\": \"playing: true, progress: 0.5, explicit: true }] }],\"\n  },\n  {\n    \"old\": \"'artwork', 'playing', 'progress'])\",\n    \"new\": \"'artwork', 'playing', 'progress', 'explicit'])\"\n  }\n]\n```",
+      "outcome": "right the first time"
+    }
+  ]
+}
