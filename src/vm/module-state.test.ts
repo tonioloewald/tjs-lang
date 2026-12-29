@@ -89,7 +89,9 @@ const ALLOWED: Record<string, string> = {
   'runtime.ts › SCOPE_FRAMES': WEAK,
   'runtime.ts › SET_INDEX': WEAK,
   'runtime.ts › SIGS': TABLE,
+  'runtime.ts › SCOPE_STATES': WEAK,
   'runtime.ts › STATE_LEDGERS': WEAK,
+  'runtime.ts › TRACE_INPUTS': `${WEAK} (keyed by a run's trace, then by a step)`,
   'runtime.ts › STEP_CONTROL_KEYS': TABLE,
   'runtime.ts › channelYield':
     'a lazily built yield function (a MessageChannel), the same for every run; holds no data',

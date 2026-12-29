@@ -2270,7 +2270,36 @@ export function newScopeState(
 ): Record<string, any> {
   const state = proto ? Object.create(proto) : {}
   ctx.heapRoots.add(state)
+  SCOPE_STATES.add(state)
   return state
+}
+
+/** Every scope state, so the true measurement knows which roots hold names (`scopeNameBytes`). */
+const SCOPE_STATES = new WeakSet<object>()
+
+/**
+ * What a bound NAME holds beyond the slot and text the walk counts for any property: its place in
+ * the scope's object, its entry in the ledger and, for a constant, its entry in the scope's set of
+ * them. Whatever the value is, a number included: the walk counts nothing for a number, since "its
+ * slot was charged by the container", and a scope charged none. Measured, in scopes of 1,000 to
+ * 20,000: 110 to 200 bytes a name in Node and 120 to 340 in Bun, a constant the dearer. One price
+ * for both, over the dearest.
+ */
+const SCOPE_NAME_BYTES = 320
+const scopeNameBytes = (name: string): number =>
+  SCOPE_NAME_BYTES + memberIndexBytes(name)
+
+/** A property as the heap walk counts it: a slot, and its name's text. */
+const propertyBytes = (name: string, slot = SLOT_BYTES): number =>
+  slot + name.length * 2
+
+/** A copy of an object's own keys, as the heap walk would count it. O(keys). */
+function ownKeysBytes(o: object): number {
+  const keys = Object.keys(o)
+  const slot = slotBytesOf(keys.length)
+  let bytes = 16
+  for (const k of keys) bytes += propertyBytes(k, slot)
+  return bytes
 }
 
 /**
@@ -2299,14 +2328,52 @@ function holdForRun(
   ctx: RuntimeContext,
   bytes: number,
   op: string,
-  pending: unknown[] = []
+  pending: unknown[] = [],
+  /** Of `bytes`, what is not made yet, so that no measurement can see it (see `chargeHeap`). */
+  unmade = 0
 ): void {
-  if (!chargeHeap(ctx, bytes, op, pending))
+  if (!chargeHeap(ctx, bytes, op, pending, unmade))
     throw ctx.error ?? new AgentError('Heap limit exceeded', op)
 }
 
 /** A trace event's own size, beyond the values it references (counted where they are held). */
 const TRACE_EVENT_BYTES = 256
+
+/** Per trace, each step's own fields as its events show them. */
+const TRACE_INPUTS = new WeakMap<object, WeakMap<object, object>>()
+
+/**
+ * The `input` of a step's trace events: ONE copy per step object, shared by all of them and
+ * charged before it is made. A copy per event was charged nothing, and a looped step with many
+ * fields held many times the ceiling. (The host is handed its own copies when the run ends.)
+ */
+function traceInputOf(ctx: RuntimeContext, step: object): object {
+  let inputs = TRACE_INPUTS.get(ctx.trace!)
+  if (!inputs) TRACE_INPUTS.set(ctx.trace!, (inputs = new WeakMap()))
+  const known = inputs.get(step)
+  if (known) return known
+  const bytes = ownKeysBytes(step)
+  holdForRun(ctx, bytes, 'trace', [], bytes)
+  const input = copyOwn({}, step, NOT_INPUTS)
+  inputs.set(step, input)
+  return input
+}
+
+/**
+ * The names as they are before a traced step, to say after it which changed. In flight while the
+ * step runs, so a step that runs others holds its own beside theirs. Its memory is charged, and no
+ * fuel: a run costs the same traced or not. Refused, it is the run's error, and there is no copy.
+ */
+function stateCopyOf(ctx: RuntimeContext): Record<string, any> | null {
+  const bytes = ownKeysBytes(ctx.state)
+  try {
+    reserve(ctx, bytes, 'trace')
+  } catch (e) {
+    ctx.error = e as AgentError
+    return null
+  }
+  return copyOwn({}, ctx.state)
+}
 
 /** A loop's results array grew by one slot: an insertion into a root (I2). */
 function chargeResultSlot(ctx: RuntimeContext, op: string): void {
@@ -2513,7 +2580,7 @@ export function resolveValue(val: any, ctx: RuntimeContext): any {
     const proto = Object.getPrototypeOf(val)
     if (proto === Object.prototype || proto === null) {
       const keys = Object.keys(val)
-      copyCharge(ctx, keys.length, 'resolve')
+      copyCharge(ctx, keys.length, 'resolve', slotBytesOf(keys.length))
       const result: Record<string, any> = {}
       for (const key of keys)
         setGuestKey(result, key, resolveValue(ownDataValue(val, key), ctx))
@@ -2529,8 +2596,13 @@ export function resolveValue(val: any, ctx: RuntimeContext): any {
  * estimate counts: 16 for the container and 8 per slot (0.14.4 re-review 4: the first charge
  * used the printers' units, which undercount nested containers and refused large literals).
  */
-function copyCharge(ctx: RuntimeContext, slots: number, op: string): void {
-  const bytes = 16 + slots * SLOT_BYTES
+function copyCharge(
+  ctx: RuntimeContext,
+  slots: number,
+  op: string,
+  slot = SLOT_BYTES
+): void {
+  const bytes = 16 + slots * slot
   if (ctx.heapAccount) return allocate(ctx, bytes, op)
   if (ctx.fuel) {
     ctx.fuel.current -= bytes * FUEL_PER_ALLOCATED_BYTE
@@ -3507,12 +3579,45 @@ function shallowBytes(x: unknown): number {
   if (x === null || typeof x !== 'object') return SLOT_BYTES
   if (Array.isArray(x)) return 16 + x.length * SLOT_BYTES
   let n = 16
-  for (const k of Object.keys(x)) n += k.length * 2 + SLOT_BYTES
+  for (const k of Object.keys(x)) n += propertyBytes(k)
   return n
 }
 
 const sumOf = (xs: any[], f: (x: any) => number) =>
   xs.reduce((n: number, x: any) => n + f(x), 0)
+
+const keyCount = (x: unknown): number =>
+  x === null || typeof x !== 'object'
+    ? 0
+    : Array.isArray(x)
+    ? x.length
+    : Object.keys(x).length
+
+/**
+ * What ONE object built from all these sources' keys holds, at most (a key two of them have counts
+ * twice). It is wide by the keys of all of them together. An array's elements are keys here.
+ */
+function mergedBytes(sources: unknown[]): number {
+  const counts = sources.map(keyCount)
+  const slot = slotBytesOf(counts.reduce((n, c) => n + c, 0))
+  return sources.reduce((bytes: number, x, i) => {
+    const own = shallowBytes(x)
+    const wide = counts[i] * (Array.isArray(x) ? slot : slot - SLOT_BYTES)
+    return bytes + Math.max(2 * own, own + wide)
+  }, 0)
+}
+
+/** What an object with these keys holds, at most (a key listed twice counts twice). */
+function namedBytes(
+  names: any[],
+  nameOf: (x: any) => unknown = (x) => x
+): number {
+  const slot = slotBytesOf(names.length)
+  return sumOf(names, (x) => {
+    const text = shallowBytes(nameOf(x))
+    return Math.max(2 * (text + SLOT_BYTES), text + slot)
+  })
+}
 
 const NONE: AllocBound = () => 0
 const CONST =
@@ -4026,13 +4131,12 @@ const SIGS: Record<string, Record<string, Sig>> = {
     assign: {
       args: ['objOrArr'],
       rest: 'objOrArr',
-      bound: (_r, a) => 2 * sumOf(a, shallowBytes) + 64,
+      bound: (_r, a) => mergedBytes(a) + 64,
       work: (_r, a) => sumOf(a, (x) => KEYS_A(undefined, [x])),
     },
     fromEntries: {
       args: ['entries'],
-      bound: (_r, a) =>
-        2 * sumOf(a[0], (e: any[]) => shallowBytes(e[0]) + SLOT_BYTES) + 64,
+      bound: (_r, a) => namedBytes(a[0], (e) => e[0]) + 64,
       work: 'output: one property write per entry, each counted by the bound',
     },
     hasOwn: fixed(NONE_SIG('objOrArr', 'prim'), 'one property lookup'),
@@ -4134,7 +4238,10 @@ const GLOBAL_SIGS: Record<string, Sig> = {
   filter: {
     args: ['any', 'any'],
     // the filtered copy (a tree); `guestFilter` admits the schema and charges the work
-    bound: (_r, a, ctx) => 2 * treeBytes(ctx, a[0]).bytes + 64,
+    bound: (_r, a, ctx) => {
+      const t = treeBytes(ctx, a[0])
+      return 2 * t.bytes + t.wideKeys * WIDE_SLOT_BYTES + 64
+    },
     work: 'output: guestFilter charges the work as it is done, and the bound the copy',
   },
 }
@@ -5021,7 +5128,13 @@ export const KEY_COPY_STEPS = 400
 function chargeKeysCopied(ctx: RuntimeContext, value: unknown, op: string) {
   if (value === null || typeof value !== 'object' || Array.isArray(value))
     return
-  regexFuel(ctx, op)(Object.keys(value).length * KEY_COPY_STEPS)
+  const keys = Object.keys(value)
+  regexFuel(ctx, op)(keys.length * KEY_COPY_STEPS)
+  // and the copy itself, held for as long as the nested program runs: a measurement sees it (it is
+  // that program's root), but until one is due the estimate knew nothing of it, and a program that
+  // starts itself holds one a level
+  const bytes = ownKeysBytes(value)
+  holdForRun(ctx, bytes, op, [], bytes)
 }
 
 /**
@@ -5587,6 +5700,16 @@ const HEAP_WALK_FUEL_PER_NODE = 0.001
 /** A pointer: the cost of a slot in an array, Map, Set or object, whatever it holds. */
 const SLOT_BYTES = 8
 
+/**
+ * A slot of an object with more than WIDE_KEYS keys. The engines keep such an object as a table of
+ * its own, not as a shape its likes share. Measured with its name's text: 43 to 68 bytes a key on
+ * Node from 20 keys, where 16 cost 11, and 45 on Bun from 200.
+ */
+const WIDE_SLOT_BYTES = 64
+const WIDE_KEYS = 16
+const slotBytesOf = (keys: number): number =>
+  keys > WIDE_KEYS ? WIDE_SLOT_BYTES : SLOT_BYTES
+
 function estimateBytes(
   value: any,
   cap: number,
@@ -5661,8 +5784,11 @@ function estimateBytes(
       // dictionary of them, ~10 times the bytes the walk counts, in one synchronous call no
       // ceiling saw (a million-key object: +258 MB peak under a 64 MB ceiling; 0.14.4 security
       // review L9). And it can stop at the cap.
-      for (const k of Object.keys(v)) {
-        bytes += k.length * 2 + SLOT_BYTES
+      const keys = Object.keys(v)
+      // a scope's names have a price of their own (`scopeNameBytes`), which covers the table
+      const slot = SCOPE_STATES.has(v) ? SLOT_BYTES : slotBytesOf(keys.length)
+      for (const k of keys) {
+        bytes += propertyBytes(k, slot)
         const d = Object.getOwnPropertyDescriptor(v, k)
         if (d && 'value' in d) stack.push(d.value)
         if (bytes > cap) break
@@ -6013,6 +6139,8 @@ function treeBytes(
   truncated: boolean
   /** numbers among the scalars (an array's toLocaleString prints each long) */
   numbers: number
+  /** keys in objects that have more than WIDE_KEYS, which a copy holds at the wide price */
+  wideKeys: number
 } {
   // Stop at the HEADROOM left, not the whole cap: past it the caller refuses anyway, and a walk
   // to the full cap was up to `maxHeapBytes` of synchronous host work before any fuel was
@@ -6026,6 +6154,7 @@ function treeBytes(
   let slots = 0
   let nodes = 0
   let numbers = 0
+  let wideKeys = 0
   // The walk's WORK, charged as it goes (every 1024 units): a node, plus three for each key an
   // object node reads, plus a tenth per character `jsonLength` scans. Charged by nodes alone, an object of a
   // million keys or a 20M-character string was one node, and a catch loop repeated the walk for
@@ -6082,7 +6211,9 @@ function treeBytes(
     } else {
       // one descriptor at a time, charged per key, stopping at the ceiling (reading them all
       // at once materialised every descriptor before any of it was charged)
-      for (const k of Object.keys(contents)) {
+      const keys = Object.keys(contents)
+      if (keys.length > WIDE_KEYS) wideKeys += keys.length
+      for (const k of keys) {
         work += 3 // a key and its descriptor: ~60 to 120 ns, three walk units
         chargeWalk()
         bytes += (json ? jsonLength(k) : k.length) * 2 + 8
@@ -6104,6 +6235,7 @@ function treeBytes(
     depth,
     truncated,
     numbers,
+    wideKeys,
   }
 }
 
@@ -6151,6 +6283,11 @@ export function allocate(ctx: RuntimeContext, bytes: number, op: string): void {
     ctx.fuel.current -= bytes * FUEL_PER_ALLOCATED_BYTE
     if (ctx.fuel.current <= 0) throw new AgentError('Out of Fuel', op)
   }
+  reserve(ctx, bytes, op)
+}
+
+/** The memory half of `allocate`: admits the bytes against the ceiling, in flight until the step ends. */
+function reserve(ctx: RuntimeContext, bytes: number, op: string): void {
   const cap = ctx.maxHeapBytes ?? MAX_HEAP_BYTES
   const account = ctx.heapAccount
   if (account.bytes + account.transient + bytes > cap) {
@@ -6192,8 +6329,20 @@ function reconcileHeap(
     counted
   )
   ctx.heapAccount.measured = counted
-  if (!chargeHeapWalk(ctx, nodes, op)) return undefined
-  return bytes
+  // What each live scope's names hold beyond what the walk counts for a property: charged when
+  // the name was bound (`setStateVar`), so a measurement without it would forgive the charge.
+  let names = 0
+  let listed = 0
+  for (const root of ctx.heapRoots) {
+    if (bytes + names > cap) break
+    if (SCOPE_STATES.has(root))
+      for (const name of Object.keys(root)) {
+        names += scopeNameBytes(name)
+        listed++
+      }
+  }
+  if (!chargeHeapWalk(ctx, nodes + listed, op)) return undefined
+  return bytes + names
 }
 
 function heapLimitError(total: number, cap: number, op: string): AgentError {
@@ -6378,8 +6527,11 @@ function setStateVar(
   }
   let charged: boolean
   try {
+    // A new NAME is charged whatever it holds, an alias included: only its value is held elsewhere.
     charged =
-      opts?.alias === true || trackHeapWrite(ctx, key, value, op, ledger)
+      (had ||
+        chargeHeap(ctx, propertyBytes(key) + scopeNameBytes(key), op, [])) &&
+      (opts?.alias === true || trackHeapWrite(ctx, key, value, op, ledger))
   } catch (e) {
     // a REFUSED value (not guest data) must not stay bound: a guest `catch` could reach it
     rollback()
@@ -6504,7 +6656,7 @@ function copyAstData(
       return out
     }
     const keys = Object.keys(v)
-    copyCharge(ctx, keys.length, 'expr.literal')
+    copyCharge(ctx, keys.length, 'expr.literal', slotBytesOf(keys.length))
     const out: Record<string, unknown> = {}
     for (const k of keys)
       setGuestKey(out, k, copyAstData(ownDataValue(v, k), ctx, ancestors))
@@ -7276,9 +7428,14 @@ function haltRun(ctx: RuntimeContext, error: AgentError): AgentError {
  */
 const NO_KEYS: readonly string[] = Object.freeze([])
 
-/** The input a cost or timeout function sees: the body's, without control keys. */
-function fnInputOf(atom: AtomDef, resolvedInput: any, inputData: any): any {
-  return atom.resolveInputs ? withoutControlKeys(resolvedInput) : inputData
+/**
+ * The input a cost or timeout function sees: the body's, without control keys. Built only for a
+ * step that has such a function: a copy of every step's fields was work no fuel paid for.
+ */
+function fnInputOf(atom: AtomDef, resolvedInput: any, step: any): any {
+  return atom.resolveInputs
+    ? withoutControlKeys(resolvedInput)
+    : copyOwn({}, step, NOT_INPUTS)
 }
 
 /** The context a cost or timeout function sees: the body's (see exec). */
@@ -7566,12 +7723,14 @@ export function defineAtom<I extends Record<string, any>, O = any>(
         )
       ctx = origin
     }
-    const inputData: any = copyOwn({}, step, NOT_INPUTS)
     // This step's allocation frame: what it allocates while it runs counts as transient until
     // it ends (`allocate`). Restored on the way out, so frames nest with the steps.
     const frame = { bytes: 0 }
     const outerFrame = ctx.allocFrame
-    ctx.allocFrame = frame
+    // What the trace holds beside the step until it ends: a frame of its own, since a bind inside
+    // the step (a catch's parameter) clears the step's.
+    const traceFrame = { bytes: 0 }
+    ctx.allocFrame = traceFrame
     try {
       // The host stack, at any nesting: a step's descent into nested scopes and calls is
       // synchronous until something awaits, so 600 nested blocks overflowed Node's stack once
@@ -7584,7 +7743,9 @@ export function defineAtom<I extends Record<string, any>, O = any>(
       if (ctx.error) return
 
       // --- Tracing Start ---
-      const stateBefore = ctx.trace ? copyOwn({}, ctx.state) : null
+      const stateBefore = ctx.trace ? stateCopyOf(ctx) : null
+      ctx.allocFrame = frame
+      if (ctx.error) return // no room for it
       const fuelBefore = ctx.fuel.current
       let result: any
       let error: string | undefined
@@ -7710,7 +7871,7 @@ export function defineAtom<I extends Record<string, any>, O = any>(
         const currentCost = checkedCost(
           typeof baseCost === 'function'
             ? baseCost(
-                fnInputOf(atom, resolvedInput, inputData),
+                fnInputOf(atom, resolvedInput, step),
                 fnContextOf(atom, ctx)
               )
             : baseCost,
@@ -7735,7 +7896,7 @@ export function defineAtom<I extends Record<string, any>, O = any>(
         const armedTimeout = timerMs(
           typeof baseTimeout === 'function'
             ? baseTimeout(
-                fnInputOf(atom, resolvedInput, inputData),
+                fnInputOf(atom, resolvedInput, step),
                 fnContextOf(atom, ctx)
               )
             : baseTimeout
@@ -7954,20 +8115,20 @@ export function defineAtom<I extends Record<string, any>, O = any>(
         // --- Tracing End ---
         if (ctx.trace && stateBefore) {
           const stateDiff = diffObjects(stateBefore, ctx.state)
-          // the event, and a slot per changed name; the values are counted where the walk finds
-          // them (the trace is a root, so it keeps an overwritten value alive)
-          if (
-            !chargeHeap(
-              ctx,
-              TRACE_EVENT_BYTES + SLOT_BYTES * Object.keys(stateDiff).length,
-              'trace',
-              []
-            )
-          )
-            ctx.error ??= new AgentError('Heap limit exceeded', op)
+          // the event, and each changed name; the values are counted where the walk finds them
+          // (the trace is a root, so it keeps an overwritten value alive)
+          const bytes = TRACE_EVENT_BYTES + ownKeysBytes(stateDiff)
+          let input: object = {}
+          try {
+            holdForRun(ctx, bytes, 'trace')
+            input = traceInputOf(ctx, step)
+          } catch (e) {
+            // refused: the event says what ran, without the input there was no room for
+            ctx.error ??= e as AgentError
+          }
           ctx.trace.push({
             op,
-            input: inputData,
+            input,
             stateDiff,
             result,
             error,
@@ -7980,7 +8141,7 @@ export function defineAtom<I extends Record<string, any>, O = any>(
     } finally {
       // The step is over: what it allocated is now either bound (charged to the estimate when
       // it was) or garbage, so its transient bytes are released.
-      ctx.heapAccount.transient -= frame.bytes
+      ctx.heapAccount.transient -= frame.bytes + traceFrame.bytes
       ctx.allocFrame = outerFrame
     }
   }
@@ -9096,7 +9257,14 @@ export const pick = defineAtom(
     const resolvedObj = resolveValue(obj, ctx)
     const resolvedKeys = resolveValue(keys, ctx)
     // `pick` builds one property per key: bounded by the KEY LIST, charged before (I1).
-    allocate(ctx, 4 * shallowBytes(resolvedKeys) + 64, 'pick')
+    allocate(
+      ctx,
+      Math.max(
+        4 * shallowBytes(resolvedKeys),
+        Array.isArray(resolvedKeys) ? namedBytes(resolvedKeys) : 0
+      ) + 64,
+      'pick'
+    )
     const res: any = {}
     if (resolvedObj && Array.isArray(resolvedKeys)) {
       // OWN properties only: `pick(o, ['constructor'])` read the inherited `Object` function and
@@ -9132,7 +9300,7 @@ export const omit = defineAtom(
     // and 4 ms (found by `hostile-pace.test.ts`, 0.14.7).
     allocate(
       ctx,
-      2 * shallowBytes(resolvedObj) + 4 * shallowBytes(keyList) + 64,
+      mergedBytes([resolvedObj]) + 4 * shallowBytes(keyList) + 64,
       'omit'
     )
     const resolvedKeys = new NameSet()
@@ -9171,11 +9339,7 @@ export const merge = defineAtom(
           `merge's operand ${n} must be an object or an array`,
           'merge'
         )
-    allocate(
-      ctx,
-      2 * (shallowBytes(ra ?? {}) + shallowBytes(rb ?? {})) + 64,
-      'merge'
-    )
+    allocate(ctx, mergedBytes([ra ?? {}, rb ?? {}]) + 64, 'merge')
     return copyOwn(copyOwn({}, ra), rb)
   },
   { docs: 'Merge Objects', cost: 1 }

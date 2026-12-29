@@ -20,6 +20,8 @@ import { AgentVM as AstVM } from './ast'
 import { builtins, methodBudgets, SET_METHODS } from './runtime'
 
 const SLOT = 8
+/** A key's slot in an object with more than 16 of them, as the heap walk counts it. */
+const slotOf = (keys: number) => (keys > 16 ? 64 : SLOT)
 
 /** Only what a bound's measuring walk reads: an unlimited fuel and heap budget. */
 const PROBE_CTX = {
@@ -66,13 +68,13 @@ function createdBytes(
     if (Array.isArray(v)) {
       bytes += v.length * SLOT
       for (const e of v) stack.push(e)
-    } else
-      for (const [k, d] of Object.entries(
-        Object.getOwnPropertyDescriptors(v)
-      )) {
-        bytes += k.length * 2 + SLOT
+    } else {
+      const own = Object.entries(Object.getOwnPropertyDescriptors(v))
+      for (const [k, d] of own) {
+        bytes += k.length * 2 + slotOf(own.length)
         if ('value' in d) stack.push(d.value)
       }
+    }
     // a Set wrapper's items live behind a symbol (HEAP_CONTENTS): follow it, or a Set result
     // reads as a handful of methods
     for (const sym of Object.getOwnPropertySymbols(v)) {
@@ -93,6 +95,12 @@ const dag = (levels: number, width: number): unknown => {
     node = Array.from({ length: width }, () => node)
   return node
 }
+
+/** `n` short keys, each holding `value`. */
+const keyed = (n: number, value: unknown, from = 0) =>
+  Object.fromEntries(
+    Array.from({ length: n }, (_, i) => ['k' + (from + i), value])
+  )
 
 const RECEIVERS: Array<[string, () => unknown]> = [
   ['empty string', () => ''],
@@ -160,6 +168,9 @@ const ARGS: unknown[] = [
   ],
   null,
   undefined,
+  keyed(17, ''),
+  Object.entries(keyed(17, 1)),
+  Object.entries(keyed(300, '')),
   dag(4, 6),
   /b+/g,
   /(a)(b)?/,
@@ -173,6 +184,13 @@ const CALLS: unknown[][] = [
   ['x'.repeat(100), 'y'.repeat(200)],
   [{ a: [1, 2, 3] }, null, 4],
   [nested(6), null, 10],
+  // wide only once put together
+  [keyed(10, 1), keyed(10, 1, 10)],
+  // what a schema leaves of a wide object, whose values cost the measuring walk little
+  ...['', []].map((v) => [
+    keyed(40, v),
+    { type: 'object', properties: keyed(40, {}) },
+  ]),
 ]
 
 describe('the method table bounds what every guest-callable method allocates', () => {

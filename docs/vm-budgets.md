@@ -247,7 +247,16 @@ most 2 argument(s)' }`.
 The VM keeps a running estimate of live memory and checks it at every gated allocation.
 
 - **Bound values.** Binds, insertions and memo stores add to the estimate. Nothing subtracts
-  from it, so it is never below what is actually held.
+  from it: a true measurement replaces it when it reaches the ceiling.
+- **Names.** Each name a scope binds costs about 400 bytes whatever it holds, a number included:
+  its place in the scope and the VM's own record of it.
+- **An object's keys.** A key costs 8 bytes and its text, or 64 and its text in an object with more
+  than 16 keys, which the engines keep as a table of its own. An operation that builds an object
+  states its size at that price before it builds it.
+- **A sub-agent's input.** `agentRun` and `runCode` hand the program they start a copy of its input's
+  keys, which is counted while that program runs.
+- **A trace.** With `trace: true`, each event is counted, and so is one copy of each step's fields,
+  which that step's events share. While a step runs, so is the list of names it started with.
 - **In-flight values.** Each executing step has an allocation frame for the intermediates it
   builds, which no variable holds yet. The frame is released when the step ends, or cleared when
   the step binds its result. The result is then counted as bound, and counting it in flight as
