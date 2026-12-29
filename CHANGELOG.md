@@ -9,19 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Fixed
-
-- **A block comment may stand anywhere in a typed signature**, in TJS and AJS (boards #1843, #2877).
-  `function f /* why */ (a: 0)`, and one with an apostrophe, a colon or a bracket in it, such as
-  `(a: 0, /* it's a count */ b: 1)`, was "Unexpected token".
-- **A comment beside a parameter leaves it required.** `(a: 0 /* the count */)` made it optional, with 0 as
-  its default, and nothing said so. If you call one without that argument, you get the error now.
+## [0.14.14] — 2026-12-29
 
 ### Upgrading from 0.14.13
 
+- **An agent that came close to `maxHeapBytes` can be refused now**, with `Heap limit exceeded`: more of what
+  it holds is counted (below). The default is 64 MB. If one of yours stops there and you mean to allow it,
+  give it a higher ceiling.
+- **An agent that builds objects of many keys uses more fuel for it**: 40 calls of `Object.fromEntries` with
+  1,000 keys went from 83 to 164. Objects with 16 keys or fewer cost what they did.
 - **A `Capital = …` inside a function, when the file has a constant of that name, throws now.** It made a
   second constant that only the function saw, and the first kept its value. Write `let` where the value
   is meant to change.
+- **A parameter with a comment beside it is required again** where you wrote it with a colon. It had
+  become optional, with its example as the default. The same in an agent, once you compile it again.
 - **`const!` refuses more**: `limits.max **= 2`, `Object.assign(limits, …)`, and `add`, `delete` and `clear`
   on a `Map` or `Set`. Each changed the value it was meant to protect.
 
@@ -45,12 +46,25 @@ Calls in `.tjs` that ran and gave a wrong answer (board #3992):
 - **A tosijs path that isn't there is false, and `== undefined`** (board #5333). `if (record.seller.for)` ran
   when there was no seller. It matters more with tosijs 1.11.1, which answers a box for a missing path at
   every depth.
+- **A block comment may stand anywhere in a typed signature**, in TJS and AJS (boards #1843, #2877).
+  `function f /* why */ (a: 0)`, and one with an apostrophe, a colon or a bracket in it, such as
+  `(a: 0, /* it's a count */ b: 1)`, was "Unexpected token".
+- **A comment beside a parameter leaves it required.** `(a: 0 /* the count */)` made it optional, with 0 as
+  its default, and nothing said so. If you call one without that argument, you get the error now.
 - **`tjs emit --unsafe` writes a file that parses.** A function with a typed parameter left part of its
   metadata behind. The help said the flag turns the checks off; it leaves the metadata out, and the
   checks stay.
 
-In the converter and the VM:
+In the VM and the converter:
 
+- **`maxHeapBytes` counts what it missed.** An agent could hold more than its ceiling, several times it in the
+  worst cases:
+  - a variable that holds a number, a boolean or null counted nothing for its name; each name counts about
+    400 bytes now;
+  - an object with more than 16 keys counted about a third of what the engines use for it, and so did
+    building one, with `Object.fromEntries`, `Object.assign`, `merge`, `omit`, `pick` or `filter`;
+  - the copy of its input a sub-agent is handed was counted late;
+  - with `trace: true`, each event held its own copy of its step, uncounted. A step's events share one now.
 - **`fromTS` works with TypeScript 6** (board #4024). Every function body and field came back with a
   `"use strict"` in it, and the file didn't parse.
 - **Editing a trace doesn't edit the program** (board #4958, from tosijs-vm). With `trace: true`, an event's
