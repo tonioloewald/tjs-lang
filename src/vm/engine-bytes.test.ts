@@ -305,7 +305,13 @@ for (const [engine, command] of ENGINES)
             expect(process.env.CI).toBeUndefined()
             return
           }
-          const r = await readAtLimit(command, dir, `${engine} ${kind}`, TIMES)
+          const r = await readAtLimit(
+            command,
+            dir,
+            `${engine} ${kind}`,
+            TIMES,
+            engine === 'node' && kind.endsWith('warned of')
+          )
           // apparatus: the limit is what stopped it
           expect(r.stopped).toStartWith('Heap limit exceeded')
           if (process.env.ENGINE_BYTES_STATS)

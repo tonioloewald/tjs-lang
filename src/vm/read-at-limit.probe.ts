@@ -48,7 +48,13 @@ export async function readAtLimit(
   command: readonly string[],
   dir: string,
   name: string,
-  most: number
+  most: number,
+  /**
+   * The program calls an IO atom every turn. Node notes each such call in tables whose dead entries it drops
+   * when it likes: 380,000 calls that kept nothing left 0 to 30 MB behind after three collections. That only
+   * ever adds, so the lowest of six readings counts.
+   */
+  callsOut = false
 ): Promise<{
   stopped?: string
   turns: number
@@ -92,7 +98,10 @@ export async function readAtLimit(
     return times * limit < 4 * turns
   }
   let times = await read()
-  if (times > most)
+  if (callsOut)
+    for (let i = 0; i < 5 && times > most; i++)
+      times = Math.min(times, await read())
+  else if (times > most)
     times = [times, await read(), await read()].sort((a, b) => a - b)[1]
   else if (isEmpty(times)) times = Math.max(times, await read(), await read())
   return { stopped, turns, times, empty: isEmpty(times) }
