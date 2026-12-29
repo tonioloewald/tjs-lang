@@ -208,7 +208,7 @@ In a `wasm function`, every parameter is a type name. The types are:
 | `i32`, or `int`     | A 32-bit integer                                                  |
 | `f64`, or `number`  | A 64-bit float, the same thing as a JavaScript number             |
 | `f32`               | A 32-bit float, what each element of a `Float32Array` holds       |
-| `Float32Array`, `Float64Array`, `Int32Array`, `Uint8Array` | A typed array in WASM memory |
+| `Float32Array`, `Float64Array`, `Int32Array`, `Uint8Array` and the other typed arrays, but the `BigInt` ones | A typed array in WASM memory |
 
 [WASM in TJS](/DOCS-WASM/#parameter-types) has the full table.
 
@@ -446,11 +446,15 @@ float, the same thing as a JavaScript number; and `i32`, a 32-bit integer. The t
 - **Typed-array elements are stored at their own precision.** A `Float32Array` element is
   read as the nearest `f64` to the `f32` stored there, so `0.1` comes back as
   `0.10000000149011612`, exactly as JavaScript reads it from the same array. A write rounds
-  back to `f32`.
+  back to `f32`. Two elements combined, `a[i] * b[i]`, are rounded to `f32` too, where JavaScript
+  keeps the double: write `0.0 + a[i]` to keep it.
 - **`/` is JavaScript's division**, even between two `i32` values: `7 / 2` is `3.5`. For integer
   division write `Math.trunc(a / b)`.
 - **`%` and the bitwise operators need `i32` operands.** WASM has no float remainder, so
   `x % 2` on a captured number is a compile error. Assign it to an `i32` `let` first.
+- **`>>>` gives a number from 0 to 2³² − 1**, as in JavaScript, and an `i32` can't hold half of
+  those. So `let h = n >>> 0` is an `f64`, and a variable that starts as `0` doesn't take one: start
+  it at `0.0`, or write `(n >>> 0) | 0` to have the 32 bits. `n >>> 17` always fits an `i32`.
 - **Comparisons are WASM's numeric comparisons.** TJS's `==` adds rules for `null`, `undefined`
   and boxed values, none of which can exist in a block, so for numbers the answers are the
   same.

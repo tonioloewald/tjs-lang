@@ -97,9 +97,7 @@ Things to notice:
 - **An array parameter is an address.** Inside the kernel, `a` is a position in WASM memory,
   and `a[i]` reads from there. If the array was allocated with `wasmBuffer`, it already lives
   in WASM memory and the wrapper passes its address. A plain `new Float32Array(n)` does not, so
-  the wrapper copies it into WASM memory before the call and back afterwards. That copy works
-  for `Float32Array`, `Float64Array`, `Int32Array` and `Uint8Array` only; pass the other typed
-  arrays as `wasmBuffer` arrays, because a plain one currently reads as zeros.
+  the wrapper copies it into WASM memory before the call and back afterwards.
 - **A TJS example value is not a type here.** Everywhere else in TJS, `n: 0` means "an
   integer, for example 0". Inside a `wasm function`, anything that is not one of the type names
   above is compiled as `f64`, without a warning: `n: 0` does not make an integer, and a

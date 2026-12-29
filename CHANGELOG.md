@@ -11,6 +11,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Kernels: nine more wrong answers** (board #6110, from tosijs-wasm). A `wasm function` or a `wasm { }` block
+  gives JavaScript's answer now, or doesn't compile and says why:
+  - a `var` belongs to the whole function: `var x = 0; if (a > 0) { var x = 5 } return x` gave 0;
+  - `let m = f32s[0]; m = m / 3.0` keeps the double, and an `f32` with an `i32` is worked out in double, so
+    16777216 no longer equals 16777217;
+  - `n >>> 0` is never negative. **It is refused in a variable that starts as `0`**: start it at `0.0` to have
+    the number, or write `| 0` after the shift to have its 32 bits;
+  - `a / -0` is `-Infinity`, and `1E3` is what `1e3` is. So is `0xfe` a whole number, for `&` and the rest;
+  - `f32x4_select` works out its mask first;
+  - a name used before its own `let`, and a `const` that is changed, are refused.
+- **A plain `Int8Array`, `Int16Array`, `Uint16Array`, `Uint32Array` or `Uint8ClampedArray` works in a kernel.** It read
+  as zeros and was never written back. A `Uint32Array` reads as positive from 2³¹ up, a `Uint8ClampedArray` clamps,
+  and storing a number past 32 bits keeps the bits JavaScript keeps, where it threw.
+- **Kernels that "emitted invalid WebAssembly"**: one that returns only from inside an `if`, `if (a)` and `!a` with
+  an `f64`, and a call to one whose return type you left out.
 - **A class may stand wherever JavaScript lets it** (boards #5552, #4642). `const X = class Y { … }`, a mixin's
   `return class extends Base { … }`, `export default class` and a class inside a class's method didn't
   compile. Each checks its parameters now, and the ones that are declared can be called without `new`.

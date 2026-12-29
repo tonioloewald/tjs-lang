@@ -8,7 +8,7 @@
  * once everything's in one module, intra-module calls cost nothing.
  */
 
-import { compileBlocksToModule } from '../wasm'
+import { compileBlocksToModule, TYPED_ARRAYS } from '../wasm'
 import type { WasmBlock } from '../parser'
 
 export function generateWasmBootstrap(blocks: WasmBlock[]): {
@@ -90,8 +90,10 @@ export function generateWasmBootstrap(blocks: WasmBlock[]): {
   // so the binding needs the memory either way: keyed on the module alone, a function that
   // took an array and ignored it threw `__wasmMem is not defined` (#4117). The module need not
   // import the memory for this; an unused import entry is ignored.
-  const TYPED_ARRAY_PARAM =
-    /^\w+\s*:\s*(?:Float32Array|Float64Array|Int32Array|Uint8Array)$/
+  // EVERY kind the compiler takes: the wrapper knew four of the nine, and passed the others as the
+  // pointer, so an `Int16Array` read as zeros and was never written back (#6110).
+  const kinds = Object.keys(TYPED_ARRAYS)
+  const TYPED_ARRAY_PARAM = new RegExp(`^\\w+\\s*:\\s*(?:${kinds.join('|')})$`)
   const anyNeedsMemory =
     compiled.needsMemory ||
     compiled.exports.some(
@@ -143,7 +145,9 @@ const __st={ids:__wasmExports.map(e=>e.id),functions:${JSON.stringify(
 const __down=(k,e)=>{const m=(e&&e.message)||e;__st.state='failed';__st.reason=k+': '+m;__rec({source:'wasm',severity:'warning',message:k+' — every wasm{} block in this file is running its JS fallback: '+m,data:{error:String(e),ids:__st.ids}})};
 const __wasmModuleB64=${JSON.stringify(moduleBase64)};
 const __b64ToBytes=s=>{const b=atob(s),a=new Uint8Array(b.length);for(let i=0;i<b.length;i++)a[i]=b.charCodeAt(i);return a};
-const __parseType=c=>{const m=c.match(/^(\\w+)\\s*:\\s*(\\w+)$/);if(!m)return{n:c,t:'f64',a:false};const[,n,ts]=m;const at={Float32Array:'f32',Float64Array:'f64',Int32Array:'i32',Uint8Array:'i32'};if(at[ts])return{n,t:'i32',a:true,at:ts};return{n,t:'f64',a:false}};
+const __parseType=c=>{const m=c.match(/^(\\w+)\\s*:\\s*(\\w+)$/);if(!m)return{n:c,t:'f64',a:false};const[,n,ts]=m;if(${JSON.stringify(
+    kinds
+  )}.includes(ts))return{n,t:'i32',a:true,at:ts};return{n,t:'f64',a:false}};
 ${
   anyNeedsMemory
     ? `let __wasmMem=null,__woff=0;

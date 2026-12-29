@@ -411,16 +411,19 @@ outside it is a **compile error** naming the construct: a `wasm{}` block that ca
 stops the transpile (since 0.14). `fallback{}` is only for a runtime that cannot run WASM (see
 § Runtime). Supported:
 
-- **Numeric locals:** `let x = <expr>` (i32 or f64, inferred from the initializer). With no value, `let x`
-  is an f64 that is NaN each time it is reached, which is what `undefined` is to arithmetic.
+- **Numeric locals:** `let x = <expr>` (i32, f32 or f64, inferred from the initializer; an f32 that is later
+  given more than a single can hold is an f64 from the start). With no value, `let x` is an f64 that is NaN
+  each time it is reached, which is what `undefined` is to arithmetic. As in JavaScript, a `const` can't be
+  changed and no name can be used before its own `let`: both are errors here when the file compiles. A `var`
+  belongs to the whole function, and is refused where it may have no value yet.
 - **`for` loops** with numeric bounds — `for (let i = 0; i < n; i += k) { … }` —
   including nested loops (no `break` or `continue`; put the condition in the loop test).
 - **`if` / `else`**. There is no `&&` or `||`: nest the `if`s, or combine comparisons
   arithmetically.
 - **Arithmetic / comparison** on i32 and f64 (see the coercion gotcha below).
 - **Typed-array element access** — `arr[i]` reads/writes, where `arr` is a typed-
-  array **parameter** (annotated `Float32Array` / `Float64Array` / `Int32Array` /
-  `Uint8Array`, marshaled to a pointer). A plain `[0.0]` example-typed param is a
+  array **parameter** (annotated with any typed array but the `BigInt` ones, and
+  marshaled to a pointer). A plain `[0.0]` example-typed param is a
   JS array, **not** a wasm pointer — annotate it as `Float32Array`. `=`, `+=`, `-=`, `*=` and `/=` store
   what JavaScript stores; `%=` and the bitwise ones need whole numbers on both sides. The array itself is
   not a number: `arr + 1` is refused, and another `wasm function` is given the kind of array it declares.
@@ -455,7 +458,13 @@ warned about it.)
 
 **Two `f32`s are combined as `f32`.** `a[i] * b[i]` over two `Float32Array`s is rounded to single
 precision, where JavaScript keeps double until it is stored, so a longer sum can differ in its last
-digits. Put a `0.0 +` in front of one of them to work in double.
+digits. Put a `0.0 +` in front of one of them to work in double. An `f32` with anything else, an `i32`
+included, is worked out in double, as in JavaScript.
+
+**`>>>` gives a number from 0 to 2³² − 1**, as in JavaScript, and half of those don't fit an `i32`. So
+`let h = n >>> 0` is an `f64`, and putting one in a variable that is an `i32` is refused. Start the
+variable at `0.0` to have the number, or write `(n >>> 0) | 0` to have the 32 bits. By at least one
+place, `x >>> 17`, it always fits, and is an `i32`. An element of a `Uint32Array` is such a number too.
 
 **`%` and the bitwise operators (`|`, `&`, `^`, `<<`, `>>`, `>>>`) need `i32` operands.** WASM
 has no float remainder or bitwise instructions, so with `f64` operands the block does not
@@ -474,6 +483,7 @@ JavaScript's, which is the point:
 | `%` | sign of the dividend: `-7 % 2` is `-1` | `-1` |
 | `% 0` | **throws** (WebAssembly traps) | `NaN` |
 | The return value | widened to `f64`: an ordinary number | |
+| No `return` reached, in one that returns a value | `NaN` | `undefined` |
 
 These rows are measured, and pinned by `src/lang/wasm-semantics.test.ts`.
 
