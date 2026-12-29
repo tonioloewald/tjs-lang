@@ -28,6 +28,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   an `f64`, and a call to one whose return type you left out.
 - **`x ||= y` and `x &&= y` test `x` as `||` and `&&` do** (board #4598). A boxed `false`, or a tosijs value that
   holds one, counted as true.
+- **A type from a destructured constant is checked**: `const { TEmail } = lib` and `const { TEmail } = await import(…)`
+  (board #4124). Only `const TEmail = lib.TEmail` was; for the others there was a warning, and nothing was checked.
+  Every live example that imports a type runs this way.
 - **`TEmail` and `TUrl` take time in proportion to the text** (board #6119, from tosijs-schema). A string made for
   it, 40,000 characters long, held `TEmail` for 0.8 seconds. A URL whose host isn't plain ASCII and is longer
   than a name can be (253 characters) isn't valid now; the parser takes it.

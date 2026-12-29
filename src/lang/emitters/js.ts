@@ -2092,7 +2092,9 @@ export function transpileToJS(
 
   /**
    * Module-level `const X = …` whose initialiser can produce a runtime type: a call
-   * (`Union('kind', {…})`, `Nullable(TEmail)`, `Box(0)`), a name or a member path. An
+   * (`Union('kind', {…})`, `Nullable(TEmail)`, `Box(0)`), an `await`, a name or a member path; and
+   * every name a `const { X } = …` binds, which is what a page makes of an import: its types were
+   * named in a warning nobody saw, and checked nothing (#4124). An
    * annotation naming one is checked at runtime with the binding's own `.check`, and left
    * unchecked if it turns out not to be a runtime type (`declared-binding`, #45). A literal,
    * object, array or function initialiser cannot be a runtime type, so it still warns.
@@ -2107,18 +2109,11 @@ export function transpileToJS(
         ? node.declaration
         : null
     if (decl?.kind !== 'const') continue
-    for (const d of decl.declarations) {
-      const init = d.init?.type
-      const name = d.id?.type === 'Identifier' ? d.id.name : null
-      if (
-        name &&
-        (init === 'CallExpression' ||
-          init === 'Identifier' ||
-          init === 'MemberExpression') &&
-        !preprocessed.declaredTypes?.has(name) &&
-        !importedNames.has(name)
-      )
-        typeBindings.names.add(name)
+    for (const { id, init } of decl.declarations) {
+      if (id.type === 'Identifier' && !MAY_GIVE_A_TYPE.has(init?.type)) continue
+      for (const name of patternNames(id, new Set()))
+        if (!preprocessed.declaredTypes?.has(name) && !importedNames.has(name))
+          typeBindings.names.add(name)
     }
   }
 
@@ -2637,7 +2632,11 @@ export function transpileToJS(
             ? node.declaration
             : null
         if (!decl) continue
-        if (!decl.declarations?.some((d: any) => d.id?.name === typeName))
+        if (
+          !decl.declarations.some((d: any) =>
+            patternNames(d.id, new Set()).has(typeName)
+          )
+        )
           continue
         insertions.push({
           position: node.end,
@@ -6207,6 +6206,14 @@ function addSafeEvalImports(code: string): string {
     ? `import { ${needed.join(', ')} } from 'tjs-lang';\n` + code
     : code
 }
+
+/** What a constant may be given that turns out to be a runtime type. See `typeBindings`. */
+const MAY_GIVE_A_TYPE = new Set([
+  'CallExpression',
+  'AwaitExpression',
+  'Identifier',
+  'MemberExpression',
+])
 
 /** Names a binding pattern declares: `a`, `{ a, b: c }`, `[a, ...b]`, `a = 1`. */
 function patternNames(p: any, out: Set<string>): Set<string> {
