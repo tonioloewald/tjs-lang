@@ -51,6 +51,12 @@ const MOVES: Record<
     limit: 1 << 17,
     gains: 300,
   },
+  // its text goes to the warnings, which nothing in the program names
+  'console.warn': {
+    step: 'consoleWarn({ message: l.pop() })',
+    text: true,
+    by: 40,
+  },
   'Set.add': { step: 'set.add(l.pop())', by: 5 },
 }
 

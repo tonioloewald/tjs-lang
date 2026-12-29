@@ -110,6 +110,16 @@ const KINDS: Record<string, string> = {
   'a match': "const o = ('a' + i).match(/a(.)/)",
   'a match with names': "const o = ('a' + i).match(/(?<a>a)(?<n>.)/)",
   'every match': "const o = ('a' + i + 'bcd').match(/[a-d]/g)",
+  // --- what the trace and the warnings keep. A row that is `traced` runs with one.
+  'traced: a text logged and bound to nothing':
+    "consoleLog({ message: ('é中' + i).repeat(500) })",
+  'traced: a list logged and bound to nothing':
+    'consoleLog({ message: nums.slice(0, 100) })',
+  'traced: a text warned of':
+    "consoleWarn({ message: ('é中' + i).repeat(500) })",
+  'a text warned of': "consoleWarn({ message: ('é中' + i).repeat(500) })",
+  'a short text warned of': "consoleWarn({ message: 'a' + (i % 10) })",
+  'a list warned of': 'consoleWarn({ message: nums.slice(0, 100) })',
   // --- apparatus: large texts beside short ones, on Bun counted in different blocks
   'texts of 2,400 characters': "const o = ('a' + (1000000 + i)).repeat(300)",
   'a large text to a hundred short ones':

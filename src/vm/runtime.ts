@@ -2445,7 +2445,8 @@ function holdForRun(
   ctx: RuntimeContext,
   bytes: number,
   op: string,
-  pending: unknown[] = [],
+  /** What no root holds yet, or [] where one does. `bytes` must have it too: this only finds it again. */
+  pending: unknown[],
   /** Of `bytes`, what is not made yet, so that no measurement can see it (see `chargeHeap`). */
   unmade = 0
 ): void {
@@ -2470,7 +2471,23 @@ function holdStoreEntry(
   )
 }
 
-/** A trace event's own size, beyond the values it references (counted where they are held). */
+/**
+ * A value the trace or the warnings keep, and its place in them. Counted with the value, bound to a name or
+ * not: a traced `console.log(text)` counted its event alone, and the trace held every text.
+ */
+function holdMessage(
+  ctx: RuntimeContext,
+  value: unknown,
+  op: string,
+  place: number,
+  /** Of the value's bytes, what the running step has in flight. */
+  inFlight = 0
+): void {
+  if (!chargeInsertion(ctx, [value], op, place, inFlight))
+    throw ctx.error ?? new AgentError('Heap limit exceeded', op)
+}
+
+/** A trace event's own size, beyond the values it references. */
 const TRACE_EVENT_BYTES = 256
 
 /** Per trace, each step's own fields as its events show them. */
@@ -6326,7 +6343,7 @@ function chargeInsertion(
    * made while the values are still in nobody's hands, may measure, and would forget them.
    */
   more = 0,
-  /** Of `more`, what the call's own bound stands for while it runs (see `chargeHeap`). */
+  /** Of all this, what the running step has in flight already (see `chargeHeap`). */
   inFlight = 0
 ): boolean {
   const cap = ctx.maxHeapBytes ?? MAX_HEAP_BYTES
@@ -8590,7 +8607,7 @@ export function defineAtom<I extends Record<string, any>, O = any>(
           const bytes = TRACE_EVENT_BYTES + ownKeysBytes(stateDiff)
           let input: object = {}
           try {
-            holdForRun(ctx, bytes, 'trace')
+            holdForRun(ctx, bytes, 'trace', [stateDiff])
             input = traceInputOf(ctx, step)
             // bound to a name, it was counted then; otherwise the trace is all that holds it. No
             // fuel for the walk: a run costs the same traced or not
@@ -11616,7 +11633,7 @@ export const consoleLog = defineAtom(
   async ({ message }, ctx) => {
     const msg = resolveValue(message, ctx)
     if (ctx.trace) {
-      holdForRun(ctx, TRACE_EVENT_BYTES, 'consoleLog', [msg])
+      holdMessage(ctx, msg, 'consoleLog', TRACE_EVENT_BYTES)
       ctx.trace.push({
         op: 'console.log',
         input: { message: msg },
@@ -11637,14 +11654,16 @@ export const consoleWarn = defineAtom(
   undefined,
   async ({ message }, ctx) => {
     const msg = resolveValue(message, ctx)
+    const before = ctx.heapAccount.transient
     const msgStr = stringifyInput(ctx, msg, 'console')
     // Add to warnings summary: kept for the host until the run ends (a root), so charged
     if (!ctx.warnings) ctx.warnings = []
-    holdForRun(ctx, 2 * msgStr.length + SLOT_BYTES, 'consoleWarn')
+    const inFlight = ctx.heapAccount.transient - before
+    holdMessage(ctx, msgStr, 'consoleWarn', SLOT_BYTES, inFlight)
     ctx.warnings.push(msgStr)
     // Add to trace for context
     if (ctx.trace) {
-      holdForRun(ctx, TRACE_EVENT_BYTES, 'consoleWarn', [msg])
+      holdMessage(ctx, msg, 'consoleWarn', TRACE_EVENT_BYTES)
       ctx.trace.push({
         op: 'console.warn',
         input: { message: msg },
