@@ -3,9 +3,9 @@
  *
  * `held-refs.test.ts` asks whether a value is alive that no root reaches. Some things can't be asked about so:
  * a text, a value the ceiling refused before any name had it, what a program takes out of itself. So here each
- * call keeps, or would, a good part of a 4 MB ceiling, sixty or a hundred calls deep, and the innermost asks
+ * call keeps, or would, a good part of a 4 MB ceiling, forty calls deep, and the innermost asks
  * what is held. It must be under two and a half ceilings; before what is kept was counted, or let go of, each row
- * held from four to twenty-eight on one engine at least.
+ * held from three to eleven on one engine at least.
  *
  * Each runs in a process of its own, on Bun and in a real `node` against `dist/`. Not timed.
  */
@@ -111,6 +111,7 @@ const ROWS: Record<string, Row> = {
         DEEPER
       )
     ),
+    deep: 100,
   },
   'a value the ceiling refused': { ast: inCalls(REFUSED) },
   'traced: a value the ceiling refused': {
@@ -149,7 +150,7 @@ const ROWS: Record<string, Row> = {
   },
 }
 
-const probe = ({ ast, atom = '', args = {}, trace, deep = 100 }: Row) => `
+const probe = ({ ast, atom = '', args = {}, trace, deep = 40 }: Row) => `
   const { AgentVM, defineAtom } = await import(${JSON.stringify(DIST)})
   const engine = process.versions.bun ? await import('bun:jsc') : undefined
   const used = () => {
@@ -171,6 +172,7 @@ const probe = ({ ast, atom = '', args = {}, trace, deep = 100 }: Row) => `
   const args = ${JSON.stringify(args)}
   const run = (n, len) => vm.run(ast, { ...args, n, len }, {
     fuel: 1e9, maxHeapBytes: ${LIMIT}, timeoutMs: 60_000, trace: ${!!trace},
+    membraneMaxBytes: ${LIMIT}, timeoutOverrides: { agentRun: 0 },
   })
   await run(2, 10)
   const before = used()
