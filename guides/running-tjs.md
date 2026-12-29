@@ -160,6 +160,7 @@ all of them as one run, with one exit status; it is quiet about signatures then 
 A signature example is a test. TJS calls each function with its parameter examples and checks
 that the result equals the return example. Here `add(2, 3)` is 5, not 0:
 
+<!-- tjs-doc: expect-error -->
 ```tjs:static
 // broken.tjs
 function add(a: 2, b: 3): 0 {
