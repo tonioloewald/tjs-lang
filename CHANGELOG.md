@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **A class may stand wherever JavaScript lets it** (boards #5552, #4642). `const X = class Y { … }`, a mixin's
+  `return class extends Base { … }`, `export default class` and a class inside a class's method didn't
+  compile. Each checks its parameters now, and the ones that are declared can be called without `new`.
+- **A file's path, and a parameter's example, may hold an apostrophe or a backslash** (board #4597). A folder
+  called `it's`, a Windows path, or a parameter typed `"it's" | 'no'` stopped the file from compiling.
+
 ### Documentation
 
 - **`maxHeapBytes` is an estimate, and how much headroom to leave.** The engine can hold up to about 7 times

@@ -5744,57 +5744,100 @@ export function wrapClassDeclarations(
   source: string,
   polyCtorClasses: Set<string> = new Set()
 ): string {
-  // Match class declarations: class Name { or class Name extends Base {
-  // Capture the class name and find the full class body.
-  // Searched over the literal-masked view so a `class … {` shown inside a doc comment or a
-  // string is not wrapped as a real declaration; all slices use the real source.
-  const maskedSource = maskLiterals(source)
-  const classRegex = /\bclass\s+(\w+)(\s+extends\s+\w+)?\s*\{/g
-  let result = ''
-  let lastIndex = 0
-  let match
+  // Searched, and its braces counted, over the literal-masked view: a `class … {` shown in a doc
+  // comment or a string is not one, and a `}` in a string, template or regex inside a method does not
+  // end the class (#3608). All slices use the real source.
+  const masked = maskLiterals(source)
+  const header = /\bclass(?:\s+(?!extends\b)(\w+))?(\s+extends\s+\w+)?\s*\{/g
 
-  while ((match = classRegex.exec(maskedSource)) !== null) {
-    const className = match[1]
-    const extendsClause = match[2] || ''
-    const classStart = match.index
-    const bodyStart = classStart + match[0].length - 1 // position of {
-
-    // Find the matching closing brace over the MASKED view (offsets are preserved), so a `}`
-    // in a string, template or regex inside a method is not the end of the class. Counting
-    // raw characters put the wrapper inside the class body after `brace(s) { return s + '}' }`,
-    // where `Fmt = new Proxy(…)` parsed by accident as a class FIELD: the class was never
-    // made callable. Found when the wrapper grew a statement a class body cannot hold (#3608).
-    let depth = 1
-    let i = bodyStart + 1
-    while (i < maskedSource.length && depth > 0) {
-      const char = maskedSource[i]
-      if (char === '{') depth++
-      else if (char === '}') depth--
-      i++
-    }
-
-    if (depth === 0) {
-      const classEnd = i
-      const classBody = source.slice(bodyStart, classEnd)
-
-      // Emit standalone JS - no runtime dependency
-      result += source.slice(lastIndex, classStart)
-      result += `let ${className} = class ${className}${extendsClause} ${classBody}; `
-
-      if (polyCtorClasses.has(className)) {
-        // Polymorphic constructor: use dispatcher function for apply trap
-        result += `${className} = new Proxy(${className}, { apply(t, _, a) { return ${className}$dispatch(t, a) }, construct(t, a) { return ${className}$dispatch(t, a) } }); Object.defineProperty(${className}, '__tjs_callable', { value: ${className} });`
-      } else {
-        result += `${className} = new Proxy(${className}, { apply(t, _, a) { return Reflect.construct(t, a) } }); Object.defineProperty(${className}, '__tjs_callable', { value: ${className} });`
+  /** The text from `from` to `to`, its class declarations wrapped, at any depth. */
+  const wrapped = (from: number, to: number): string => {
+    let result = ''
+    let done = from
+    for (;;) {
+      header.lastIndex = done
+      const match = header.exec(masked)
+      if (!match || match.index >= to) break
+      const open = match.index + match[0].length - 1
+      const end = closingBrace(masked, open)
+      if (end < 0) break
+      const text = `${source.slice(match.index, open + 1)}${wrapped(
+        open + 1,
+        end - 1
+      )}}`
+      const exported = /\bexport\s+default\s+$/.exec(
+        masked.slice(Math.max(done, match.index - 200), match.index)
+      )
+      const name = match[1] ?? (exported ? ANONYMOUS_DEFAULT_CLASS : undefined)
+      // Only a declaration is wrapped. One used as a value (`const X = class Y {}`, `return class
+      // extends Base {}`) binds nothing here, and `let Y = …` in its place did not parse.
+      if (!name || !(exported || declares(masked, match.index))) {
+        result += source.slice(done, match.index) + text
+        done = end
+        continue
       }
-      lastIndex = classEnd
+      // `export default let …` is no statement: the name is exported after it is bound (#5552)
+      result += source.slice(
+        done,
+        exported ? match.index - exported[0].length : match.index
+      )
+      const call = polyCtorClasses.has(name)
+        ? // Polymorphic constructor: the dispatcher picks one
+          `apply(t, _, a) { return ${name}$dispatch(t, a) }, construct(t, a) { return ${name}$dispatch(t, a) }`
+        : `apply(t, _, a) { return Reflect.construct(t, a) }`
+      result +=
+        `let ${name} = ${text}; ` +
+        `${name} = new Proxy(${name}, { ${call} }); Object.defineProperty(${name}, '__tjs_callable', { value: ${name} });`
+      if (exported) {
+        // what JavaScript calls an anonymous default export
+        if (!match[1])
+          result += ` Object.defineProperty(${name}, 'name', { value: 'default' });`
+        result += ` export { ${name} as default };`
+      }
+      done = end
     }
+    return result + source.slice(done, to)
   }
-
-  result += source.slice(lastIndex)
-  return result
+  return wrapped(0, source.length)
 }
+
+/** The local binding an anonymous `export default class { … }` is given. */
+const ANONYMOUS_DEFAULT_CLASS = '__tjs_default_class'
+
+/** Just past the `}` that closes the `{` at `open`, or -1. */
+function closingBrace(masked: string, open: number): number {
+  let depth = 0
+  for (let i = open; i < masked.length; i++) {
+    if (masked[i] === '{') depth++
+    else if (masked[i] === '}' && --depth === 0) return i + 1
+  }
+  return -1
+}
+
+/**
+ * Is the `class` at this place a statement, and not a value? By what stands before it: the start of the
+ * text or of a block, the end of a statement, `export`, or a line that needs nothing more.
+ */
+function declares(masked: string, at: number): boolean {
+  let i = at - 1
+  while (i >= 0 && /\s/.test(masked[i])) i--
+  if (i < 0 || ';{}'.includes(masked[i])) return true
+  const word = /[\w$]+$/.exec(masked.slice(Math.max(0, i - 20), i + 1))?.[0]
+  if (word === 'export') return true
+  if (!masked.slice(i + 1, at).includes('\n')) return false
+  // on a line of its own: it goes on from an operator, or a word that wants a value
+  if (word) return !WANTS_A_VALUE.has(word)
+  // the end of a call, a list, a string or a regex, or of `i++`
+  return (
+    /[)\]'"`/]/.test(masked[i]) ||
+    /(\+\+|--)$/.test(masked.slice(0, i + 1).slice(-2))
+  )
+}
+const WANTS_A_VALUE = new Set(
+  'new typeof void delete await in of instanceof case throw extends default else do'.split(
+    ' '
+  )
+)
 
 /**
  * Validate that Date is not used (TjsDate mode)

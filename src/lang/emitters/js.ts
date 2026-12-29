@@ -1206,7 +1206,7 @@ function generateInlineValidationCode(
     // ran, so `callStacks` listed frames that had already returned (2026-11-14). The preamble
     // and the body share the try block, so a preamble declaration is visible to the body.
     // (The inline stub's push is not gated on `callStacks`: see `inline-stack.test.ts`.)
-    lines.unshift(`__tjs.pushStack('${stackEntry}'); try {`)
+    lines.unshift(`__tjs.pushStack(${inQuotes(stackEntry)}); try {`)
 
     return {
       preamble: lines.join('\n  '),
@@ -1297,9 +1297,9 @@ function generateInlineValidationCode(
         cv,
         path,
         param.type
-      )}return __tjs.typeError('${path}', '${expectedType}', ${cv}${
-        reason || rootExpr
-      });`
+      )}return __tjs.typeError(${inQuotes(path)}, ${inQuotes(
+        expectedType
+      )}, ${cv}${reason || rootExpr});`
       if (param.required) {
         lines.push(`const ${cv} = ${rt('__tv')}(${paramName});`)
         lines.push(`if (${typeCheck}) { ${fail} }`)
@@ -1355,7 +1355,7 @@ function generateInlineValidationCode(
   if (lines.length === 0) return null
 
   // Pushed first, popped in a `finally` around checks and body: every exit pops (see above).
-  lines.unshift(`__tjs.pushStack('${stackEntry}'); try {`)
+  lines.unshift(`__tjs.pushStack(${inQuotes(stackEntry)}); try {`)
 
   return {
     preamble: lines.join('\n  '),
@@ -4768,7 +4768,7 @@ export function generateInlineValidation(
   if (checks.length === 0) return ''
 
   return `if (${checks.join(' || ')}) {
-  return __tjs.typeError('${path}', 'object', ${paramName})
+  return __tjs.typeError(${inQuotes(path)}, 'object', ${paramName})
 }`
 }
 
@@ -4861,7 +4861,9 @@ function generateDictMergeLines(
   lines.push(
     // A MonadicError is an object, but never the options bag a dictionary declares: without
     // this it passed, was MERGED with the defaults, and the body ran on the result.
-    `if (typeof ${paramName} !== 'object' || ${paramName} === null || Array.isArray(${paramName}) || __tjs.isMonadicError(${paramName})) return __tjs.typeError('${displayPath}', 'object', ${paramName});`
+    `if (typeof ${paramName} !== 'object' || ${paramName} === null || Array.isArray(${paramName}) || __tjs.isMonadicError(${paramName})) return __tjs.typeError(${inQuotes(
+      displayPath
+    )}, 'object', ${paramName});`
   )
   emitDictLevel(
     paramName,
@@ -4895,7 +4897,9 @@ function emitDictLevel(
   // is no excess-key census any more — see the rebuild below.
   lines.push(
     `const ${p}k = ${rt('__badKey')}(${access});`,
-    `if (${p}k) return __tjs.typeError('${displayPath}.' + ${p}k[0], 'safe key', ${p}k[0], ${p}k[1], ${root});`
+    `if (${p}k) return __tjs.typeError(${inQuotes(
+      `${displayPath}.`
+    )} + ${p}k[0], 'safe key', ${p}k[0], ${p}k[1], ${root});`
   )
   lines.push(`let ${p}f = 0;`)
   lines.push(`let ${p}c = false;`)
@@ -4916,7 +4920,9 @@ function emitDictLevel(
 
     if (member.kind === 'object' && member.shape) {
       lines.push(
-        `else if (typeof ${v} !== 'object' || ${v} === null || Array.isArray(${v}) || __tjs.isMonadicError(${v})) return __tjs.typeError('${mpath}', 'object', ${v}, undefined, ${root});`
+        `else if (typeof ${v} !== 'object' || ${v} === null || Array.isArray(${v}) || __tjs.isMonadicError(${v})) return __tjs.typeError(${inQuotes(
+          mpath
+        )}, 'object', ${v}, undefined, ${root});`
       )
       lines.push(`else {`)
       emitDictLevel(
@@ -4938,9 +4944,9 @@ function emitDictLevel(
       const check = generateTypeCheckExpr(v, member)
       if (check) {
         lines.push(
-          `else if (${check}) return __tjs.typeError('${mpath}', '${expectedLabel(
-            member
-          )}', ${v}, undefined, ${root});`
+          `else if (${check}) return __tjs.typeError(${inQuotes(
+            mpath
+          )}, ${inQuotes(expectedLabel(member))}, ${v}, undefined, ${root});`
         )
       }
     }
@@ -5011,7 +5017,9 @@ function generateMemberCheckLines(
       lines.push(
         // Described as the value a tosijs proxy wraps (failure path only), so the message
         // says what it really is, not "object".
-        `if (${check}) return __tjs.typeError('${memberPath}', '${expected}', ${rt(
+        `if (${check}) return __tjs.typeError(${inQuotes(
+          memberPath
+        )}, ${inQuotes(expected)}, ${rt(
           '__tv'
         )}(${memberExpr}), undefined, ${rootExpr});`
       )
@@ -5048,12 +5056,32 @@ function listElementDiagnosis(cv: string, path: string, type: any): string {
   if (!items) return ''
   const check = seeThrough('__e', items)
   if (!check) return ''
-  // The index is spliced into the emitted string literal: `'f.xs[' + __i + '].t'`.
-  const at = `${path}[' + __i + ']`
+  // The index is known when the check runs: `'f.xs[' + __i + '].t'` (see `inQuotes`).
+  const at = `${path}[${ELEMENT_INDEX}]`
   const members = generateMemberCheckLines('__e', at, items, cv).join(' ')
-  return `if (Array.isArray(${cv})) for (let __i = 0; __i < ${cv}.length; __i++) { const __e = ${cv}[__i]; if (${check}) return __tjs.typeError('${at}', '${expectedLabel(
-    items
-  )}', ${rt('__tv')}(__e), undefined, ${cv}); ${members} } `
+  return `if (Array.isArray(${cv})) for (let __i = 0; __i < ${cv}.length; __i++) { const __e = ${cv}[__i]; if (${check}) return __tjs.typeError(${inQuotes(
+    at
+  )}, ${inQuotes(expectedLabel(items))}, ${rt(
+    '__tv'
+  )}(__e), undefined, ${cv}); ${members} } `
+}
+
+/** In a path, the place of the index of the element being checked: the loop's `__i`. */
+const ELEMENT_INDEX = '\0i\0'
+
+/**
+ * Text as a string literal of the output. Every name, path, key and label the emitter writes into a
+ * check goes through this: pasted between quotes by hand, a folder called `it's`, a Windows path or a
+ * parameter typed `"it's" | 'no'` gave a module that did not parse (#4597).
+ */
+function inQuotes(text: unknown): string {
+  return `'${JSON.stringify(String(text))
+    .slice(1, -1)
+    .replace(/\\"/g, '"')
+    .replace(/'/g, "\\'")
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029')
+    .replaceAll(JSON.stringify(ELEMENT_INDEX).slice(1, -1), "' + __i + '")}'`
 }
 
 /**
@@ -5190,8 +5218,12 @@ function destructuredRelocation(
       ...declared,
       // A monadic error is refused here and `typeError` hands it back unchanged.
       isArray
-        ? `if (!Array.isArray(${cv})) return __tjs.typeError('${path}', 'array', ${A});`
-        : `if (typeof ${cv} !== 'object' || ${cv} === null || Array.isArray(${cv}) || __tjs.isMonadicError(${cv})) return __tjs.typeError('${path}', 'object', ${A});`,
+        ? `if (!Array.isArray(${cv})) return __tjs.typeError(${inQuotes(
+            path
+          )}, 'array', ${A});`
+        : `if (typeof ${cv} !== 'object' || ${cv} === null || Array.isArray(${cv}) || __tjs.isMonadicError(${cv})) return __tjs.typeError(${inQuotes(
+            path
+          )}, 'object', ${A});`,
       `var ${patternMark} = ${A};`,
     ],
   }
@@ -5338,9 +5370,9 @@ function destructuredArgChecks(
             cv,
             path,
             type
-          )}return __tjs.typeError('${path}', '${expectedLabel(
-            type
-          )}', ${A}); }`,
+          )}return __tjs.typeError(${inQuotes(path)}, ${inQuotes(
+            expectedLabel(type)
+          )}, ${A}); }`,
         ]
       : []),
     ...generateMemberCheckLines(cv, path, type, A),
@@ -5417,12 +5449,16 @@ function destructuredMemberLines(
     lines.push(`const ${cv} = ${rt('__tv')}(${fieldName});`)
     if (required.has(fieldName)) {
       lines.push(
-        `if (${typeCheck}) return __tjs.typeError('${path}', '${expectedType}', ${cv}${root});`,
+        `if (${typeCheck}) return __tjs.typeError(${inQuotes(path)}, ${inQuotes(
+          expectedType
+        )}, ${cv}${root});`,
         ...generateMemberCheckLines(cv, path, fieldType, arg)
       )
     } else {
       lines.push(
-        `if (${cv} !== undefined && ${typeCheck}) return __tjs.typeError('${path}', '${expectedType}', ${cv}${root});`
+        `if (${cv} !== undefined && ${typeCheck}) return __tjs.typeError(${inQuotes(
+          path
+        )}, ${inQuotes(expectedType)}, ${cv}${root});`
       )
     }
   }
@@ -5698,7 +5734,9 @@ function generateFunctionShapeCheck(
     paramKinds.some((k) => k !== 'any') || fnReturns.kind !== 'any'
   if (!allSimple || !hasUsefulCheck) return null
   const paramTypesJson = JSON.stringify(paramKinds)
-  return `if (typeof ${paramName} === 'function') ${paramName} = __tjs.checkFnShape(${paramName}, ${paramTypesJson}, '${fnReturns.kind}', '${path}');`
+  return `if (typeof ${paramName} === 'function') ${paramName} = __tjs.checkFnShape(${paramName}, ${paramTypesJson}, ${inQuotes(
+    fnReturns.kind
+  )}, ${inQuotes(path)});`
 }
 
 /**
@@ -5791,7 +5829,9 @@ const _tjsret_${funcName} = ${funcName}
 function __validate_${funcName}(__r) {
   if (__tjs.isMonadicError(__r)) return __r
   const __rv = ${rt('__tv')}(__r)
-  if (${check}) return __tjs.typeError('${path}', '${expected}', __rv, undefined, __r)
+  if (${check}) return __tjs.typeError(${inQuotes(path)}, ${inQuotes(
+    expected
+  )}, __rv, undefined, __r)
   ${memberLines.join('\n  ')}
   return __r
 }
@@ -5897,11 +5937,15 @@ function generatePositionalValidation(
       const expectedType = param.type.typeName ?? param.type.kind
       if (param.required) {
         lines.push(
-          `if (${typeCheck}) return __tjs.typeError('${path}', '${expectedType}', ${paramName});`
+          `if (${typeCheck}) return __tjs.typeError(${inQuotes(
+            path
+          )}, ${inQuotes(expectedType)}, ${paramName});`
         )
       } else {
         lines.push(
-          `if (${paramName} !== undefined && ${typeCheck}) return __tjs.typeError('${path}', '${expectedType}', ${paramName});`
+          `if (${paramName} !== undefined && ${typeCheck}) return __tjs.typeError(${inQuotes(
+            path
+          )}, ${inQuotes(expectedType)}, ${paramName});`
         )
       }
     }

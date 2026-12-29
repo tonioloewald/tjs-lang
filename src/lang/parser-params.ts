@@ -1608,7 +1608,8 @@ const ID_START = /[A-Za-z_$]/
 /** Subsequent character of an identifier. `\w` omits `$`. */
 const ID_CHAR = /[A-Za-z0-9_$]/
 
-const RE_CLASS_NAME = new RegExp(`class\\s+${ID}`, 'y')
+/** `class Name`, or `class {`, which has no name (`export default class { … }`, `const X = class { … }`). */
+const RE_CLASS_NAME = new RegExp(`class(?:\\s+${ID}|(?=\\s*\\{))`, 'y')
 const RE_FUNCTION_HEAD = new RegExp(
   `function\\s*\\*?(?:\\s+(${ID}))?\\s*\\(`,
   'y'
