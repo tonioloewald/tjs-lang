@@ -311,7 +311,7 @@ export function preprocess(
     TjsStandard: `\`TjsStandard\` is no longer a mode. .tjs always terminates statements at newlines and always uses honest truthiness (a boxed \`new Boolean(false)\` is falsy). Neither has an escape because neither has a legitimate opposite.`,
     TjsDictDefaults: `\`TjsDictDefaults\` is no longer a mode. An object-literal parameter default is always a dictionary in .tjs — members defaulted individually, merged on a partial argument, validated. For JavaScript's atomic default, wrap it: \`args = LegacyDefault({ x: 0 })\`.`,
     TjsEquals: `\`TjsEquals\` is no longer a mode. \`==\`/\`!=\` are always footgun-free in .tjs (no coercion, boxed primitives unwrapped, null == undefined). For JavaScript's behaviour use \`DangerousLegacyEquals(a, b)\` / \`LegacyExactly(a, b)\`.`,
-    TjsClass: `\`TjsClass\` is no longer a mode. Classes are always callable without \`new\` in .tjs — this is purely additive, \`new Point(1, 2)\` still works, so there is nothing to opt out of.`,
+    TjsClass: `\`TjsClass\` is no longer a mode. Classes are always callable without \`new\` in .tjs — write \`Point(1, 2)\`; \`new\` on a class of the file's own is refused, since it would say nothing.`,
     TjsSafeAssign: `\`TjsSafeAssign\` is no longer a mode. A first bare assignment to an undeclared Capitalised name becomes \`const\` in .tjs. To keep it mutable, declare it yourself: \`let Foo = …\`.`,
     TjsNoVar: `\`TjsNoVar\` is no longer a mode. \`var\` is always rejected in .tjs — the file extension is the gate. Use \`const\` or \`let\`; there is no escape.`,
     TjsNoeval: `\`TjsNoeval\` is no longer a mode. \`eval()\` is always rejected in .tjs, with no escape; use \`Eval()\` for sandboxed evaluation. (\`new Function()\` is a warning, not an error.)`,
@@ -1290,8 +1290,11 @@ export function extractTDoc(
   const jsdoc = jsdocBlock.body
 
   // Extract description (first non-tag content)
-  const description = jsdocDescription(jsdoc)
-  if (description !== undefined) result.description = description.trim()
+  // (of the comment without its end, which one line has beside its text)
+  const text = jsdocDescription(
+    jsdoc.endsWith('*/') ? jsdoc.slice(0, -2) : jsdoc
+  )?.trim()
+  if (text) result.description = text
 
   // Extract @param tags
   const paramRegex = /@param\s+(?:\{[^}]+\}\s+)?(\w+)\s*-?\s*(.*)/g

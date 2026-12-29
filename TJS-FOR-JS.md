@@ -391,10 +391,9 @@ sendWelcome('alice@example.com', 'Alice') // works
 sendWelcome('not-an-email', 'Alice') // MonadicError
 ```
 
-TJS also ships common types out of the box: `TString`, `TNumber`,
+TJS also has common types to import from `tjs-lang`: `TString`, `TNumber`,
 `TBoolean`, `TInteger`, `TPositiveInt`, `TNonEmptyString`, `TEmail`,
-`TUrl`, `TUuid`, `Timestamp`, `LegalDate`. No imports from a validation
-library needed.
+`TUrl`, `TUuid`, `Timestamp`, `LegalDate`.
 
 ### Combinators
 
@@ -403,8 +402,10 @@ Compose types from other types:
 <!-- tjs-doc: fragment -->
 
 ```javascript
-Type OptionalEmail Nullable(Email)         // Email | null
-Type UserIds TArray(TPositiveInt)           // array of positive integers
+import { Nullable, TArray, TEmail, TPositiveInt } from 'tjs-lang'
+
+const OptionalEmail = Nullable(TEmail)      // an email address, or null
+const UserIds = TArray(TPositiveInt)        // an array of positive integers
 ```
 
 ### Unions and Enums

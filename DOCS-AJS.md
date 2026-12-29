@@ -519,7 +519,8 @@ under [Expression Builtins](#expression-builtins). Three rules apply to every ca
   takes `(acc, item) => …` and an initial value. There is no index argument (`(x, i) => i` is a
   transpile error, `'i' is not defined`), and a destructured callback parameter is refused the
   same way (`({ qty }) => qty`); use `for...of` with a counter. `some`, `every`, `findIndex`, `flatMap` and a `sort` comparator are
-  not available; use `for...of`, or `filter(...).length`. `sort()` with no comparator works.
+  not available; use `for...of`, or `filter` into a variable and read its `length`. `sort()` with no
+  comparator works.
 
 Four calls take text of a limited length, because the work is done by code the VM does not own
 (the engine's Unicode library and its URL and date parsers) and is not linear:

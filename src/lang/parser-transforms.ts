@@ -6221,7 +6221,7 @@ export function transformConstBang(source: string): string {
     // protection the plain form does not give, which implies the value is mutable. A
     // primitive is not. `const x = 1` already provides everything `const!` could.
     //
-    // What `const!` actually buys is DEEP immutability — `const c = { a: 1 }` happily
+    // What `const!` actually buys is members that stay as they are: `const c = { a: 1 }` happily
     // allows `c.a = 2`, and `const!` rejects it at compile time. On a primitive there is
     // nothing to deepen, so the marker states a distinction the language does not make.
     //
@@ -6241,8 +6241,9 @@ export function transformConstBang(source: string): string {
         `\`const! ${m[1]} = ${init[1]}\` is redundant — \`${init[1]}\` is a primitive, ` +
           `and a primitive cannot be mutated.\n\n` +
           `  const ${m[1]} = ${init[1]}\n\n` +
-          `\`const!\` adds DEEP immutability, which only differs for objects and arrays: ` +
-          `\`const c = { a: 1 }\` allows \`c.a = 2\`, and \`const! c = { a: 1 }\` rejects it.`,
+          `\`const!\` also refuses changes to the members of an object or an array: ` +
+          `\`const c = { a: 1 }\` allows \`c.a = 2\`, and \`const! c = { a: 1 }\` rejects it. ` +
+          `(What is nested deeper, such as \`c.a.b\`, it doesn't watch.)`,
         locAt(source, m.index)
       )
     }

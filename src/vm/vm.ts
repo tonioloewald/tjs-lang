@@ -539,7 +539,7 @@ export class AgentVM<M extends Record<string, Atom<any, any>>> {
     // path". Measured: five input-validation failures left five live timers, five root-op
     // throws left five more, and five ordinary runs left none. A pending timer also keeps
     // the event loop alive, so a host that validates a batch of agents and exits does not,
-    // for up to `timeoutMs` (default `fuel × 10ms`) after the last rejection.
+    // for up to `timeoutMs` (by default a minute or more) after the last rejection.
     //
     // Moving them up is better than widening the `try`: an argument that never runs should
     // not allocate a timer and a listener only to release them. Nothing is held here yet,

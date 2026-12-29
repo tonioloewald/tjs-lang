@@ -5115,7 +5115,11 @@ function expectedLabel(t: any): string {
     return t.values.map((v: unknown) => JSON.stringify(v)).join(' | ')
   }
   if (t?.kind === 'union' && Array.isArray(t.members)) {
-    return t.members.map((m: any) => expectedLabel(m)).join(' | ')
+    const labels = t.members.map((m: any) => expectedLabel(m))
+    // `'x' | null | undefined` is a nullable union: the null isn't one of its members
+    if (t.nullable && !labels.includes('null'))
+      labels.splice(labels.indexOf('undefined') >>> 0, 0, 'null')
+    return labels.join(' | ')
   }
   // An ARRAY names its element type. `sum(['a','b'])` used to report "Expected array …
   // got object" — wrong twice over: it IS an array, and `typeof []` is 'object'. The
