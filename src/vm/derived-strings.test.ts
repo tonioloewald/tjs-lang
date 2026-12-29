@@ -217,6 +217,7 @@ const script = (lang: string, vm: string, gc: string) => `
   const { transpile } = await import(${JSON.stringify(lang)})
   const { AgentVM } = await import(${JSON.stringify(vm)})
   const gc = () => { ${gc} }
+  const scrub = (depth) => (depth > 0 ? scrub(depth - 1) + Math.random() : 0)
   const cases = ${JSON.stringify({
     ...Object.fromEntries(
       Object.entries(PRODUCERS).map(([m, p]) => [m, methodProgram(p)])
@@ -228,14 +229,14 @@ const script = (lang: string, vm: string, gc: string) => `
     let held = -1
     const store = {
       get: async () => ('${PIECE}' + 'x'.repeat(4000000) + Math.random()).toUpperCase().slice(0, 21),
-      // the least of five: what a piece really holds is there after every collection, and one
-      // that has not finished read 18 MB, once, where the pieces hold a kilobyte
+      // The least of many: what a piece really holds is there after every collection, and what it
+      // doesn't can outlive a few on Bun (settled-heap.probe.ts, which this is as text).
       set: async () => {
         held = Infinity
-        for (let i = 0; i < 5; i++) {
-          gc(); gc()
+        for (let i = 0; i < 40 && held - before > 8e6; i++) {
+          scrub(500); gc(); gc()
           held = Math.min(held, process.memoryUsage().heapUsed)
-          await new Promise((r) => setTimeout(r, 0))
+          await new Promise((r) => setTimeout(r, i))
         }
       },
     }

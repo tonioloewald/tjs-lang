@@ -15,6 +15,7 @@ import { join } from 'path'
 import { transpile } from '../lang/core'
 import { AgentVM } from './vm'
 import { defineAtom } from './runtime'
+import { settledHeap } from './settled-heap.probe'
 
 const N = 40_000
 const SRC = `function f() {
@@ -30,15 +31,17 @@ const SRC = `function f() {
 
 describe('host calls leave nothing behind on the run', () => {
   it('under Bun: the heap inside the run stays flat across many host calls', async () => {
+    const LIMIT = 20 * 1024 * 1024
+    let first: number | undefined
     const heap = defineAtom(
       'heap',
       s.object({}),
       s.number,
-      async () => {
-        Bun.gc(true)
-        return process.memoryUsage().heapUsed
-      },
-      { effects: 'pure' }
+      async () =>
+        first === undefined
+          ? (first = await settledHeap())
+          : await settledHeap(first + LIMIT / 2),
+      { effects: 'pure', timeoutMs: 30_000 }
     )
     const vm = new AgentVM({ heap })
     const r = await vm.run(
@@ -52,7 +55,7 @@ describe('host calls leave nothing behind on the run', () => {
     expect(r.error?.message).toBeUndefined()
     // was ~70 MB. Measured ~0.3 MB alone, 7.5 MB inside the full suite (one shared Bun heap):
     // the ceiling sits between that noise and the defect
-    expect((r.result as any).grew).toBeLessThan(20 * 1024 * 1024)
+    expect((r.result as any).grew).toBeLessThan(LIMIT)
   }, 120_000)
 
   const dist = join(import.meta.dir, '..', '..', 'dist', 'tjs-vm-ast.js')

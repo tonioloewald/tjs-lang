@@ -14,6 +14,7 @@ import { describe, it, expect } from 'bun:test'
 import { AgentVM } from './vm'
 import { Agent } from '../builder'
 import { s } from 'tosijs-schema'
+import { settledHeap } from './settled-heap.probe'
 
 const VM = new AgentVM()
 
@@ -127,10 +128,8 @@ describe('outbound work is cancelled when the run ends', () => {
     for (let i = 0; i < RUNS; i++) {
       await VM.run(simple, {}, { fuel: 100, signal: shared.signal })
     }
-    Bun.gc(true)
-    await new Promise((r) => setTimeout(r, 20))
-    Bun.gc(true)
-    const grew = process.memoryUsage().heapUsed - before
+    const LIMIT = 2 * 1024 * 1024
+    const grew = (await settledHeap(before + LIMIT / 2)) - before
 
     // Generous bound: the point is that growth is not PROPORTIONAL to run count.
     // Leaking would put this at ~4MB for 2000 runs; the fix keeps it far below.
@@ -139,7 +138,7 @@ describe('outbound work is cancelled when the run ends', () => {
       `retained ${(grew / 1048576).toFixed(
         2
       )}MB across ${RUNS} runs on one signal`
-    ).toBeLessThan(2 * 1024 * 1024)
+    ).toBeLessThan(LIMIT)
 
     // And the listener must still WORK — a fix that simply stopped linking the signal
     // would pass the check above while silently removing cancellation.
