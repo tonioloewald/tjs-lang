@@ -22,8 +22,17 @@ import {
   type AtLimit,
 } from './read-at-limit.probe'
 
-/** Short texts, short lists, and names that are new take the most: Bun gives them more room than they count. */
-const TIMES = 4
+const TIMES = 2.5
+/**
+ * Kinds that take more than that, and how much. Bun gives a list room for the longest its line of the VM has
+ * made, so a list of one may take 350 bytes; only a higher price for every list would cover it.
+ */
+const KNOWN: Record<string, number> = {
+  'Bun › a list of one': 3.5,
+  'Bun › a list of one, popped': 3.5,
+}
+const most = (engine: string, kind: string) =>
+  KNOWN[`${engine} › ${kind}`] ?? TIMES
 /** The limit of each run, in megabytes. An engine's own slack is two or three, more on Bun. */
 const LIMITS = { node: 4, Bun: Number(process.env.BUN_MB ?? 12) }
 
@@ -282,12 +291,17 @@ for (const [engine, command] of ENGINES)
             expect(process.env.CI).toBeUndefined()
             return
           }
-          const r = await readAtLimit(command, dir, `${engine} ${kind}`, TIMES)
+          const r = await readAtLimit(
+            command,
+            dir,
+            `${engine} ${kind}`,
+            most(engine, kind)
+          )
           // apparatus: the limit is what stopped it
           expect(r.stopped).toStartWith('Heap limit exceeded')
           if (process.env.ENGINE_BYTES_STATS)
             console.log(engine, kind, r.times.toFixed(2))
-          expect(r.times).toBeLessThan(TIMES)
+          expect(r.times).toBeLessThan(most(engine, kind))
           // apparatus: characters alone are half of what these count, or all of it
           if (kind === 'texts of 2,400 characters')
             expect(r.times).toBeGreaterThan(0.45)

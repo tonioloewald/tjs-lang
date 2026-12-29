@@ -32,7 +32,7 @@ const fuelOf = async (setup: string, call: string, megabytes: number) => {
 }
 
 describe('a refused measurement still pays for the walk', () => {
-  // 300k keys, about 23 MB: with the result's bound that is over the 28 MB ceiling, so the call is
+  // 300k keys, about 30 MB: with the result's bound that is over the 36 MB ceiling, so the call is
   // REFUSED
   const OBJ = `const o = Object.assign({}, Array.from({ length: 300000 }))`
   const rows: Array<[string, string, string, number, number]> = [
@@ -50,14 +50,14 @@ describe('a refused measurement still pays for the walk', () => {
       OBJ,
       'Object.keys(o)',
       100_000 * 30 * 0.0001,
-      28,
+      36,
     ],
     [
       'Object.entries walks every key',
       OBJ,
       'Object.entries(o)',
       100_000 * 30 * 0.0001,
-      28,
+      36,
     ],
   ]
   for (const [name, setup, call, least, megabytes] of rows)

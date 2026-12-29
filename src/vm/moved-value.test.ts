@@ -68,8 +68,8 @@ describe('a value a step moves still counts', () => {
     it(
       name,
       async () => {
-        // (`many` and what `u` has of it, at 64 bytes a name)
-        const most = (limit - 2 * gains * 64) / 8
+        // (`many` and what `u` has of it, at 88 bytes a name)
+        const most = (limit - 2 * gains * 88) / 8
         const many = Object.fromEntries(
           Array.from({ length: gains }, (_, i) => ['g' + i, 1])
         )

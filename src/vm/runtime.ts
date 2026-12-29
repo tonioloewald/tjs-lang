@@ -6102,7 +6102,7 @@ const SLOT_BYTES = 8
  * its own, not as a shape its likes share. Measured with its name's text: 43 to 68 bytes a key on
  * Node from 20 keys, where 16 cost 11, and 45 on Bun from 200.
  */
-const WIDE_SLOT_BYTES = 64
+const WIDE_SLOT_BYTES = 88
 const WIDE_KEYS = 16
 const slotBytesOf = (keys: number): number =>
   keys > WIDE_KEYS ? WIDE_SLOT_BYTES : SLOT_BYTES

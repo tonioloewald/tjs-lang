@@ -14,16 +14,17 @@ export const objectBytes = (keys: number): number =>
 export const LIST_BYTES = 96
 /**
  * A string's header. Only the empty one takes none: the engines share a single letter too, but not one
- * that `toLowerCase` (Node) or `replace` (Bun) made.
+ * that `toLowerCase` (Node) or `replace` (Bun) made. On Bun two letters are 64 bytes: a cell, and a block
+ * of the allocator's that its own heap figure leaves out.
  */
-export const TEXT_BYTES = 16
+export const TEXT_BYTES = 32
 /** A number that is no 32-bit whole number, where a slot holds a pointer to it. */
 export const FRACTION_BYTES = 16
 /**
  * A step in a sequence of names no object of the run has had: the engines describe each sequence
  * once and share it, and so does our own record of the sequences seen.
  */
-export const NAME_STEP_BYTES = 160
+export const NAME_STEP_BYTES = 288
 
 /** An entry of a `Map`: its key, its value and its place in the table. */
 export const ENTRY_BYTES = 64
