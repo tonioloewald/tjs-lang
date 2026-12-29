@@ -1982,22 +1982,10 @@ export function transformTypeofKeyword(source: string): string {
           state = 'block-comment'
           continue
         }
-        if (char === '/') {
-          let j = i - 1
-          while (j >= 0 && /\s/.test(source[j])) j--
-          const beforeChar = j >= 0 ? source[j] : ''
-          const isRegexContext =
-            !beforeChar ||
-            /[=(!,;:{[&|?+\-*%<>~^]/.test(beforeChar) ||
-            (j >= 5 &&
-              /\b(return|case|throw|in|of|typeof|instanceof|new|delete|void)$/.test(
-                source.slice(Math.max(0, j - 10), j + 1)
-              ))
-          if (isRegexContext) {
-            i++
-            state = 'regex'
-            continue
-          }
+        if (char === '/' && isRegexStart(source.slice(0, i))) {
+          i++
+          state = 'regex'
+          continue
         }
 
         if (char === 't' && isTypeofKeyword(source, i)) {
@@ -6898,22 +6886,10 @@ export function transformLetTypeAnnotations(source: string): {
           state = 'block-comment'
           continue
         }
-        if (char === '/') {
-          let j = i - 1
-          while (j >= 0 && /\s/.test(source[j])) j--
-          const beforeChar = j >= 0 ? source[j] : ''
-          const isRegexContext =
-            !beforeChar ||
-            /[=(!,;:{[&|?+\-*%<>~^]/.test(beforeChar) ||
-            (j >= 5 &&
-              /\b(return|case|throw|in|of|typeof|instanceof|new|delete|void)$/.test(
-                source.slice(Math.max(0, j - 10), j + 1)
-              ))
-          if (isRegexContext) {
-            i++
-            state = 'regex'
-            continue
-          }
+        if (char === '/' && isRegexStart(source.slice(0, i))) {
+          i++
+          state = 'regex'
+          continue
         }
 
         // Detect `let <ident> :` at top-level normal state

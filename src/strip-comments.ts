@@ -62,6 +62,11 @@ export function isRegexStart(emitted: string): boolean {
     let k = j
     while (k > 0 && isWordChar(emitted[k - 1])) k--
     literalScanWork.steps += j - k + 1
+    // A property's name is a value whatever word it is: `o.typeof / 2`, `this.#in / 2` (#4625). The dot
+    // of a spread is not a property's: `[...await / re /]`.
+    const before = emitted[k - 1]
+    if (before === '#' || (before === '.' && emitted[k - 2] !== '.'))
+      return false
     while (k <= j && emitted[k] >= '0' && emitted[k] <= '9') k++
     return REGEX_PRECEDING_KEYWORDS.has(emitted.slice(k, j + 1))
   }

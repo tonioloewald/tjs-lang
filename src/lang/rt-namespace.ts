@@ -43,8 +43,17 @@
  * already uses for its own bindings (`__ub`, `__ac`, `__proj`, `__oneOf`).
  */
 
+import { blankDocComments, maskLiterals } from '../strip-comments'
+
 /** The single binding emitted code reaches its inline runtime through. */
 export const RT_NS = '__tjs_rt'
+
+/** Whether this text is what `tjs()` emitted, and not the source of anything: it declares the inline object. */
+export const isCompiledOutput = (source: string): boolean =>
+  source.includes(RT_NS) &&
+  new RegExp(`^(?:export )?(?:const|var|let) ${RT_NS}\\b`, 'm').test(
+    maskLiterals(blankDocComments(source))
+  )
 
 /** Prefix for a generated call site: `rt('Eq')` -> `'__tjs_rt.Eq'`. */
 export function rt(name: string): string {

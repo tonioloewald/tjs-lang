@@ -304,9 +304,9 @@ should behave like the JavaScript it came from until you choose otherwise; see
 [TJS for TypeScript Programmers](/TJS-FOR-TS/).
 
 Two other spellings exist. `safety inputs` names the default, so you never need to write it.
-`safety all` is accepted and today checks exactly what `safety inputs` checks; it does not
-check return values. There is no reason to write it: use `:?` on the functions whose results
-you want checked.
+`safety all` checks results as well, in every function that has a return example, as if each were
+written `:?`; `:!` and `(! …)` are left alone. It is for finding out which function returns the
+wrong thing. In code you keep, write `:?` on the functions whose results you want checked.
 
 ### A note on `unsafe`
 

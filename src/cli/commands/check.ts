@@ -2,7 +2,7 @@
  * tjs check - Parse and type check a TJS file
  */
 
-import { existsSync, statSync } from 'node:fs'
+import { existsSync, readFileSync, statSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { findFiles } from '../walk'
 import {
@@ -16,6 +16,7 @@ import {
   DIAGNOSTIC_CODES,
   type DiagnosticSeverity,
 } from '../../lang/diagnostics'
+import { isCompiledOutput } from '../../lang/rt-namespace'
 import { TJS_VERSION } from '../../lang/runtime'
 import { divertStdoutToStderr } from '../divert-output'
 import { print, printError } from '../print'
@@ -61,6 +62,7 @@ export async function check(
   const files: string[] = []
   const seen = new Set<string>()
   let invalid = false
+  let compiled = 0
   for (const path of paths) {
     if (!existsSync(path)) {
       printError(`No such file or directory: ${path}`)
@@ -70,7 +72,15 @@ export async function check(
     let found = [path]
     if (statSync(path).isDirectory()) {
       found = findSourceFiles(path)
-      if (found.length === 0) {
+      if (found.length > 0) {
+        // A build that writes its `.js` beside its `.tjs`: those aren't sources (#4623). One that is
+        // NAMED is still read, and told what it is.
+        const sources = found.filter(
+          (f) => !isCompiledOutput(readFileSync(f, 'utf8'))
+        )
+        compiled += found.length - sources.length
+        found = sources
+      } else {
         // Name the extensions, and point at `convert` when the directory is TypeScript.
         // "No source files found" on a directory full of `.ts` is technically true and
         // completely unhelpful — it reads like the path is wrong.
@@ -95,6 +105,12 @@ export async function check(
     }
   }
   if (invalid) process.exit(1)
+  if (compiled)
+    printError(
+      `(${compiled} ${
+        compiled === 1 ? 'file is' : 'files are'
+      } JavaScript that tjs compiled, and not checked)`
+    )
 
   // Signature narration is OFF over a directory, or several paths, unless asked for. `check
   // tjs-src` (two files) printed 59 lines, 56 of them signatures — and this is the command CI,

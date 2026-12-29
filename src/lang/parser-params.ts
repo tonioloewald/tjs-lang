@@ -288,20 +288,6 @@ export function extractParamMarkers(src: string): {
   return { source: chunks.join(''), required, typeName }
 }
 
-/** Keywords after which `/` opens a regex rather than dividing (the transform's own rule). */
-const REGEX_KEYWORDS_BEFORE = new Set([
-  'return',
-  'case',
-  'throw',
-  'in',
-  'of',
-  'typeof',
-  'instanceof',
-  'new',
-  'delete',
-  'void',
-])
-
 /**
  * A WORK budget for the parameter transform: characters visited, across every scan it makes,
  * shared by every recursion level. Exceeding it refuses the source.
@@ -696,12 +682,13 @@ export function transformParenExpressions(
             w--
             charge(work, 1, ctx.originalSource)
           }
-          const word = result.slice(w + 1, last + 1)
-          const isRegexContext =
-            !lastChar ||
-            /[=(!,;:{[&|?+\-*%<>~^]/.test(lastChar) ||
-            REGEX_KEYWORDS_BEFORE.has(word)
-          if (isRegexContext) {
+          // The scanner's own rule, on that word and the two characters before it, which say whether it
+          // is a property's name (`o.typeof / 2`, #4625). This had a list of its own, and so did two
+          // passes in parser-transforms.ts: without `await` and `else`, and with every such name.
+          if (
+            lastChar !== '}' &&
+            isRegexStart(result.slice(Math.max(0, w - 1), last + 1))
+          ) {
             result += char
             i++
             state = 'regex'

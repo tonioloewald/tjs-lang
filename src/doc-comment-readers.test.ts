@@ -934,6 +934,7 @@ const LEXER_IMPORTERS: Record<string, [How, string]> = {
     '`preprocessAgentSource`, first thing',
   ],
   'src/lang/emitters/js.ts': ['blanks', '`transpileToJS`, before the tests'],
+  'src/lang/rt-namespace.ts': ['blanks', '`isCompiledOutput`'],
   'src/lang/test-blocks.ts': ['blanks', 'both finders'],
   'src/lang/docs.ts': ['blanks', '`generateDocs`'],
   'src/lang/emitters/dts.ts': ['blanks', '`generateDTS`'],

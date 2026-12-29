@@ -26,6 +26,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and storing a number past 32 bits keeps the bits JavaScript keeps, where it threw.
 - **Kernels that "emitted invalid WebAssembly"**: one that returns only from inside an `if`, `if (a)` and `!a` with
   an `f64`, and a call to one whose return type you left out.
+- **`x ||= y` and `x &&= y` test `x` as `||` and `&&` do** (board #4598). A boxed `false`, or a tosijs value that
+  holds one, counted as true.
+- **`safety all` checks results** (board #3833). It was read and did nothing. If you have it at the top of a file,
+  a function whose result doesn't fit its return example gives you an error now.
+- **A property named after a keyword may be divided** (board #4625). `o.typeof / 2` was read as the start of a
+  regex, and a quote after it broke the rest of the file.
+- **A file that tjs compiled says so when you compile it again** (board #4623). It was a `tjs internal error`. `tjs
+  check` leaves such files out of a directory, and says how many.
+- **`tjs emit plain.js -o out/` writes `out/plain.js`** (board #4164), where it wrote `plain.js.js`, and it won't
+  write over the file it reads.
 - **A class may stand wherever JavaScript lets it** (boards #5552, #4642). `const X = class Y { … }`, a mixin's
   `return class extends Base { … }`, `export default class` and a class inside a class's method didn't
   compile. Each checks its parameters now, and the ones that are declared can be called without `new`.

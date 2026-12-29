@@ -12,6 +12,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'bun:test'
 import {
   mkdtempSync,
   mkdirSync,
+  readFileSync,
   writeFileSync,
   rmSync,
   existsSync,
@@ -55,6 +56,24 @@ describe('tjs emit', () => {
     expect(cli('emit', 'src/main.tjs', '-o', 'named.js').status).toBe(0)
     expect(existsSync(join(dir, 'named.js'))).toBe(true)
   })
+  it('-o dir/ keeps the name of a file that is JavaScript already (#4164)', () => {
+    for (const name of ['plain.js', 'plain.mjs']) {
+      writeFileSync(join(dir, name), 'export const a = 1\n')
+      expect(cli('emit', name, '-o', 'js/').status).toBe(0)
+      expect(existsSync(join(dir, 'js', name))).toBe(true)
+      expect(existsSync(join(dir, 'js', `${name}.js`))).toBe(false)
+    }
+  })
+  it('and never writes over the file it reads', () => {
+    for (const to of ['.', './', 'plain.js']) {
+      const r = cli('emit', 'plain.js', '-o', to)
+      expect(r.status).toBe(1)
+      expect(r.stderr).toContain('is the file being compiled')
+      expect(readFileSync(join(dir, 'plain.js'), 'utf8')).toBe(
+        'export const a = 1\n'
+      )
+    }
+  })
   it('a verbose directory emit reads file by file, on one stream', () => {
     const r = cli('emit', 'src', '-o', 'out', '--verbose')
     const lines = r.stderr.split('\n').filter((l) => /^✓ /.test(l))
@@ -65,5 +84,23 @@ describe('tjs emit', () => {
       expect(lines[i + 1].startsWith(`✓ ${file}:`)).toBe(true)
     }
     expect(r.stdout).not.toContain('->')
+  })
+})
+
+describe('a build that writes its .js beside its .tjs (#4623)', () => {
+  it('is checked by its sources, and says what it left out', () => {
+    expect(cli('emit', 'src', '-o', 'src').status).toBe(0)
+    const r = cli('check', 'src')
+    expect(r.status).toBe(0)
+    expect(r.stderr).toContain(
+      '(2 files are JavaScript that tjs compiled, and not checked)'
+    )
+    expect(r.stdout.match(/✓ /g)).toHaveLength(2)
+  })
+  it('and one that is named is told what it is', () => {
+    const r = cli('check', 'src/main.js')
+    expect(r.status).toBe(1)
+    expect(r.stderr).toContain('JavaScript that tjs has already compiled')
+    expect(r.stderr).not.toContain('internal error')
   })
 })

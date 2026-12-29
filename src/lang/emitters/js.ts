@@ -172,7 +172,7 @@ import {
 import { UNWRAP_BOXED_SOURCE, UNWRAP_TOSI_SOURCE } from '../../unwrap-boxed'
 import { LITERAL_SET_SCHEMA_SOURCE } from '../json-schema'
 import { blankDocComments, trimTrailingWhitespace } from '../../strip-comments'
-import { RT_NS, rt } from '../rt-namespace'
+import { isCompiledOutput, RT_NS, rt } from '../rt-namespace'
 import { TJS_AMBIENT_NAMES } from '../ambient-names'
 import { orInType, orInTypeMessage } from '../type-or'
 import { extractTests, generateTestRunner } from '../tests'
@@ -191,7 +191,9 @@ import {
   rewriteBoolCoercion,
   rewriteBoolCoercionInSource,
   LOGICAL_TEST,
+  LOGICAL_ASSIGN_HELPER_SOURCE,
   LOGICAL_HELPER_SOURCE,
+  LOGICAL_REF_TEST,
   type RewriteOptions,
 } from '../bool-coercion'
 import { switchAdvice } from '../switch-transform'
@@ -1901,6 +1903,15 @@ export function transpileToJS(
   // there would make legal JavaScript illegal — the subset invariant this syntax was
   // designed around (PRINCIPLES.md invariant 1).
   if (options.dialect !== 'js') source = blankDocComments(source)
+  // Compiled again, it would declare its runtime twice, which was reported as a fault of the compiler's
+  // own, or be refused for what the compiler wrote in it (#4623).
+  if (isCompiledOutput(source))
+    throw new TJSSyntaxError(
+      'this is JavaScript that tjs has already compiled: use it as it is, or compile the source it came from',
+      { line: 1, column: 0 },
+      source,
+      filename
+    )
 
   // Strip single-line comments early — apostrophes in comments (e.g. "don't")
   // confuse brace matching in test extraction and other transforms
@@ -2413,9 +2424,14 @@ export function transpileToJS(
 
     const isSafe = preprocessed.safeFunctions.has(funcName)
     // Extract return safety per-function from original source
+    // `safety all` checks every result that has an example to be checked by, as `:?` does; `:!` still says
+    // not to. It was read and did nothing (#3833).
     const returnSafety = isDispatcher
       ? undefined
-      : extractFunctionReturnSafety(cleanSource, funcName)
+      : extractFunctionReturnSafety(cleanSource, funcName) ??
+        (preprocessed.moduleSafety === 'all' && returnTypeStr
+          ? 'safe'
+          : undefined)
 
     // Get source location - prefer line annotation from TS transpilation
     const annotatedLine = extractLineAnnotation(source, funcName)
@@ -3326,7 +3342,9 @@ export function transpileToJS(
    * A value-context `&&`/`||` lowers to `__tjs_lt(a)?(b):__tjs_lv` (bool-coercion.ts), whose
    * helper is emitted per module, after `__tjs`, because it calls THIS module's `toBool`.
    */
-  const needsLogical = helperUse.includes(`${LOGICAL_TEST}(`)
+  const needsLogicalAssign = helperUse.includes(`${LOGICAL_REF_TEST}(`)
+  const needsLogical =
+    needsLogicalAssign || helperUse.includes(`${LOGICAL_TEST}(`)
   const needsToBool =
     FULL_PRELUDE || helperUse.includes('__tjs.toBool(') || needsLogical
   /** `switch` in native .tjs keys its discriminant — see swKey / switch-transform.ts. */
@@ -4157,7 +4175,8 @@ export function transpileToJS(
         ? `const __tjsSwKey = __tjs.swKey; __tjs.swKey = function(v){ return __tjsSwKey(${RT_NS}.__proj(v)) };\n`
         : '') +
       // After the rebinding above, so `&&`/`||` test with this module's projection too.
-      (needsLogical ? LOGICAL_HELPER_SOURCE + '\n' : '')
+      (needsLogical ? LOGICAL_HELPER_SOURCE + '\n' : '') +
+      (needsLogicalAssign ? LOGICAL_ASSIGN_HELPER_SOURCE + '\n' : '')
 
     runtimePrelude = preamble
     code = preamble + code

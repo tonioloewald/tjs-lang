@@ -519,3 +519,92 @@ describe('a validated primitive PARAMETER is not elided — a tosijs proxy passe
     expect(f(new Number(5))?.name).toBe('MonadicError')
   })
 })
+
+describe('`||=` and `&&=` test as `||` and `&&` do (#4598)', () => {
+  const load = (src: string, name: string) =>
+    new Function(`${tjs(src, { runTests: false }).code}\nreturn ${name}`)()
+
+  // every target there is, each reading and writing what it names, and counting its work
+  const targets: Array<[string, string]> = [
+    ['a name', 'let x = v; const r = x OP w(); return [r, x, n]'],
+    [
+      'a member',
+      'const o = { x: v }; const r = o.x OP w(); return [r, o.x, n]',
+    ],
+    [
+      'a computed one',
+      "const o = { x: v }, k = 'x'; const r = o[k] OP w(); return [r, o.x, n]",
+    ],
+    [
+      'one whose object and key do something',
+      "const o = { x: v }; const r = at(o)[at('x')] OP w(); return [r, o.x, n]",
+    ],
+    [
+      'a member of this',
+      'const o = { x: v, m() { return this.x OP w() } }; const r = o.m(); return [r, o.x, n]',
+    ],
+    [
+      'a private field',
+      'class C { #x = v; m() { return [this.#x OP w(), this.#x] } } const [r, x] = C().m(); return [r, x, n]',
+    ],
+    ['as a statement', 'let x = v\n  x OP w()\n  return [x, x, n]'],
+    [
+      'as a condition',
+      'let x = v; let r = false; if (x OP w()) { r = true } return [r, x, n]',
+    ],
+    [
+      'inside another',
+      'let x = v; const o = { y: v }; const r = x OP (o.y OP w()); return [r, x, n]',
+    ],
+  ]
+  for (const op of ['||=', '&&='])
+    for (const [what, body] of targets)
+      it(`${what}: ${op}`, () => {
+        const source = (text: string, by: string) => `function f(v, by) {
+  let n = 0
+  const at = (x) => { n += 1; return x }
+  const w = () => { n += 100; return by }
+  ${text.replace(/OP/g, by)}
+}`
+        const f = load(source(body, op), 'f')
+        // JavaScript's own, given what is true and false to TJS: a value that is false stands for 0
+        const js = new Function(
+          `${source(body, op).replace('C()', 'new C()')}; return f`
+        )()
+        for (const v of VALUES)
+          for (const by of ['w', Object(false), 0]) {
+            const plain = js(T(v) ? 1 : 0, T(by) ? 2 : '')
+            const [r, x, n] = f(v, by)
+            const back = (z: unknown) =>
+              z === 1 || z === 0 ? v : z === 2 || z === '' ? by : z
+            expect([r, x].map(String)).toEqual(
+              [plain[0], plain[1]].map(back).map(String)
+            )
+            expect(n).toBe(plain[2])
+          }
+      })
+
+  it('with an await, and a getter that does the same', async () => {
+    const f = load(
+      `async function f(v) {
+  const inner = { get x() { let q = null; q ||= 'inner'; const z = { p: 0 }; at(z).p ||= q; return v } }
+  function at(o) { return o }
+  const o = { get x() { return inner.x }, set x(y) { o.saw = y } }
+  const r = at(o).x ||= await Promise.resolve(at(o).saw ||= 'late')
+  return [r, o.saw]
+}`,
+      'f'
+    )
+    expect(await f(Object(false))).toEqual(['late', 'late'])
+    expect(await f('here')).toEqual(['here', undefined])
+  })
+
+  it('and what can be neither written twice nor handed over keeps JavaScript’s', () => {
+    const { code } = tjs(
+      'class C { #x = 0; m(f) { f().#x ||= 1 } }\nfunction g(o) { return o.a ??= 1 }',
+      { runTests: false }
+    )
+    expect(code).toContain('f().#x ||= 1')
+    expect(code).toContain('o.a ??= 1')
+  })
+})

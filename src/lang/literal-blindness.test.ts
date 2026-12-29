@@ -1760,3 +1760,42 @@ describe('the live-import rewrite leaves a name in a literal alone (M2)', () => 
     )
   })
 })
+
+describe('a `/` after a keyword is a regex, and after a property of that name a division (#4625)', () => {
+  const run = (src: string) =>
+    new Function(`${tjs(src, { runTests: false }).code}\nreturn [r, q('x')]`)()
+  const KEYWORDS =
+    'return typeof instanceof in of new delete void throw case do else yield await'
+  // a quote after it: read as a regex, the first slash hides one, and the rest of the file is a string
+  const REST = `\nfunction q(a: 'x') { return a }`
+
+  for (const word of KEYWORDS.split(' '))
+    it(word, () => {
+      const divided = `const o = { ${word}: 6, at: null }, b = 2\nconst r = PLACE / b + '/' + "it's"`
+      // `o?.${word}` too, once acorn is newer than 8.15, which reads the `/` after it as a regex (#3712)
+      for (const place of [`o.${word}`, `o\n  .${word}`])
+        expect(run(divided.replace('PLACE', place) + REST)).toEqual([
+          "3/it's",
+          'x',
+        ])
+      expect(
+        run(
+          `class C { #${word} = 6; m(b) { return this.#${word} / b + '/' + "it's" } }\nconst r = C().m(2)${REST}`
+        )
+      ).toEqual(["3/it's", 'x'])
+    })
+
+  it('and a real one still opens a regex', () => {
+    for (const [code, want] of [
+      [`const r = (() => { return /it's/.test("it's") })()`, true],
+      [`const r = typeof /it's/`, 'object'],
+      [`let r; if (0) r = 1; else /it's/.test('') ? 0 : (r = 2)`, 2],
+      [`const r = [...'it' in /it's/ ? [1] : [2]][0]`, 2],
+      [
+        `const r = []\nasync function* g() { yield /it's/; r.push(await /it's/); r.push(...await [/it's/]) }`,
+        [],
+      ],
+    ] as const)
+      expect(run(code + REST)).toEqual([want, 'x'])
+  })
+})

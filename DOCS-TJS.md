@@ -524,11 +524,11 @@ Set the default validation level for an entire file:
 ```typescript
 safety none     // No validation (metadata only)
 safety inputs   // Validate function inputs (default)
-safety all      // Validate everything (debug mode)
+safety all      // Validate results too (debug mode)
 ```
 
-In emitted code, `safety all` currently validates the same as `safety inputs`; a result is
-checked at runtime only when the return annotation is `:?`.
+`safety all` checks every result that has a return example, as if it were written `:?`. A function marked
+`:!`, or `(! …)`, still isn't checked. Without it, only a `:?` result is checked at run time.
 
 ---
 

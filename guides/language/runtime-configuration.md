@@ -376,6 +376,8 @@ const { code } = tjs(source, { filename: 'greet.tjs', prelude: 'import' })
 
 The output starts with an import instead of the inline block:
 
+<!-- tjs-doc: fragment -->
+
 ```javascript
 import { createPrelude as __tjs_createPrelude } from 'tjs-lang/prelude';
 const __tjs_rt = __tjs_createPrelude('3d173a14852f9275');

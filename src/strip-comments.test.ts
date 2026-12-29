@@ -424,6 +424,9 @@ describe('isRegexStart reads only the tail it decides from', () => {
     const c = emitted[j]
     if (/[)\]'"`]/.test(c)) return false
     if (/[A-Za-z0-9_$]/.test(c)) {
+      // a property's name, or a private field's, is a value whatever word it is (#4625)
+      const before = emitted.slice(0, j + 1).replace(/[A-Za-z0-9_$]+$/, '')
+      if (/#$|(?:^|[^.])\.$/.test(before)) return false
       const word = (emitted
         .slice(0, j + 1)
         .match(/[A-Za-z_$][A-Za-z0-9_$]*$/) || [''])[0]
@@ -483,6 +486,7 @@ describe('isRegexStart reads only the tail it decides from', () => {
       '/',
       '=',
       '.',
+      '#',
       '}',
     ]
     const corpus: string[] = ['']

@@ -171,9 +171,9 @@ console.log(greet(42)) // "Hello, 42!": nothing is checked in this file
 ```
 
 Reach for `safety none` only when a file is a measured hot spot and everything that calls it
-already validates its data. `safety all` also exists, but it currently checks the same things
-as `safety inputs`; use `:?` (below) to check returns. Likewise a `?` before the parameters
-(`function f(? a: 0)`) is accepted and has no effect. See the
+already validates its data. `safety all` checks results as well, as if every return example were
+written `:?` (below); it is for debugging. A `?` before the parameters (`function f(? a: 0)`) is
+accepted and has no effect. See the
 [syntax reference](/TJS-SYNTAX/), under "The `safety` directive".
 
 ## Checking returns as well

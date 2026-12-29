@@ -382,7 +382,7 @@ function sum(! numbers: [0]): 0 {
 | ----------------- | ---------- | ---------------------------------------- |
 | `safety none`     | 1.0x       | Metadata only, no wrappers               |
 | `safety inputs`   | ~1.15-1.3x | Production with validation               |
-| `safety all`      | ~14x       | Debug — validates inputs and outputs     |
+| `safety all`      | see `:?`   | Debug — validates inputs and results     |
 | `(!)` function    | 1.0x       | Hot paths — explicit opt-out             |
 | `(!)` on a helper | 1.0x       | Hot loops — mark the helper, not a block |
 

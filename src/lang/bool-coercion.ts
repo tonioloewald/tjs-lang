@@ -29,6 +29,12 @@
  *     a && b                 → __tjs_lt(a) ? (b) : __tjs_lv
  *     a || b                 → __tjs_lt(a) ? __tjs_lv : (b)
  *
+ * `a ||= b` and `a &&= b` test `a` the same way, and are the same with an assignment in the branch that
+ * takes `b` (#4598). For a member, its object and its key are worked out once, and kept as `a` is:
+ *
+ *     a ||= b                → __tjs_lt(a) ? __tjs_lv : (a = b)
+ *     o().k &&= b            → __tjs_lr(o(), "k") ? __tjs_lw(__tjs_lq, b) : __tjs_lv
+ *
  * `__tjs_lt(v)` (emitted per module, see `LOGICAL_HELPER_SOURCE`) runs `__tjs.toBool(v)`,
  * THEN remembers `v` in `__tjs_lv`, and returns the boolean. Between that write and the read
  * nothing runs — no user code, no `await`, no `yield`: the test is a primitive boolean,
@@ -107,6 +113,17 @@ export const LOGICAL_VALUE = '__tjs_lv'
 export const LOGICAL_HELPER_SOURCE =
   `let ${LOGICAL_VALUE};` +
   `function ${LOGICAL_TEST}(v){const r=__tjs.toBool(v);${LOGICAL_VALUE}=v;return r}`
+
+/** `||=` and `&&=` on a member: the test, which also remembers where it read, and the write. */
+export const LOGICAL_REF_TEST = '__tjs_lr'
+const LOGICAL_REF = '__tjs_lq'
+const LOGICAL_REF_WRITE = '__tjs_lw'
+
+/** Emitted after `LOGICAL_HELPER_SOURCE`, in a module that needs it. */
+export const LOGICAL_ASSIGN_HELPER_SOURCE =
+  `let ${LOGICAL_REF};` +
+  `function ${LOGICAL_REF_TEST}(o,k){const v=o[k],r=__tjs.toBool(v);${LOGICAL_VALUE}=v;${LOGICAL_REF}={o,k};return r}` +
+  `function ${LOGICAL_REF_WRITE}(q,v){return q.o[q.k]=v}`
 
 export interface BoolCoercionPatch {
   start: number
@@ -286,6 +303,25 @@ const isBooleanCall = (n: any) =>
 
 const isAndOr = (n: any) =>
   n.type === 'LogicalExpression' && (n.operator === '&&' || n.operator === '||')
+
+/** Whether an assignment's target may be written twice: no part of it does anything. */
+const writtenAgain = (t: any): boolean =>
+  t.type === 'Identifier' ||
+  (t.type === 'MemberExpression' &&
+    ['Identifier', 'ThisExpression', 'Super'].includes(t.object.type) &&
+    (!t.computed || ['Identifier', 'Literal'].includes(t.property.type)))
+
+/**
+ * `a ||= b` or `a &&= b`, where the target can be written again, or handed over as an object and a key.
+ * What can be neither (`f().#x ||= b`, `super[k()] ||= b`) keeps JavaScript's test.
+ */
+const isLogicalAssign = (n: any): boolean =>
+  n.type === 'AssignmentExpression' &&
+  (n.operator === '||=' || n.operator === '&&=') &&
+  (writtenAgain(n.left) ||
+    (n.left.type === 'MemberExpression' &&
+      n.left.object.type !== 'Super' &&
+      n.left.property.type !== 'PrivateIdentifier'))
 
 /** Compound assignments whose result is the result of an arithmetic/bitwise operator. */
 const ARITH_ASSIGN = new Set([
@@ -469,7 +505,7 @@ export function rewriteBoolCoercion(
 function ownRewrite(node: any, ctx: Ctx, opts: RewriteOptions): boolean {
   if (isEquality(node, opts)) return true
   if (opts.bool === false) return false
-  if (isBooleanCall(node)) return true
+  if (isBooleanCall(node) || isLogicalAssign(node)) return true
   if (ctx === 'test') {
     if (isAndOr(node)) return false
     switch (node.type) {
@@ -524,6 +560,29 @@ function gen(
   if (opts.bool === false) return copy(node, ctx, source, opts)
 
   if (isBooleanCall(node)) return `__tjs.toBool(${arg(node.arguments[0])})`
+
+  if (isLogicalAssign(node)) {
+    const { left, operator } = node
+    const value = arg(node.right)
+    let test: string
+    let put: string
+    if (writtenAgain(left)) {
+      const place = gen(left, 'value', null, source, opts)
+      test = `${LOGICAL_TEST}(${place})`
+      put = `(${place}=${value})`
+    } else {
+      const key = left.computed
+        ? arg(left.property)
+        : JSON.stringify(left.property.name)
+      test = `${LOGICAL_REF_TEST}(${arg(left.object)}, ${key})`
+      put = `${LOGICAL_REF_WRITE}(${LOGICAL_REF}, ${value})`
+    }
+    const [yes, no] =
+      operator === '&&=' ? [put, LOGICAL_VALUE] : [LOGICAL_VALUE, put]
+    const text = `${test}?${yes}:${no}`
+    if (ctx === 'test') return `__tjs.toBool(${text})`
+    return bareTernaryOk(parent, node) ? text : `(${text})`
+  }
 
   if (ctx === 'value' && isAndOr(node) && !isPrimitiveExpr(node.left, opts)) {
     // Operands go inside `__tjs_lt(…)` and `(…)`, so each may be a bare ternary.

@@ -17,7 +17,7 @@ import { readEntries, shouldDescend, writeEmitted } from '../walk'
 import { parse } from 'acorn'
 import { ancestor } from 'acorn-walk'
 import { readFileSync, statSync, existsSync } from 'fs'
-import { join, basename, extname } from 'path'
+import { join, basename, extname, resolve } from 'path'
 import { tjs, dialectForSource } from '../../lang'
 import { generateDocs } from '../../lang/docs'
 import { reportWarnings } from '../warnings'
@@ -72,8 +72,14 @@ export async function emit(
       output &&
       (/[\\/]$/.test(output) ||
         (existsSync(output) && statSync(output).isDirectory()))
-        ? join(output, basename(input).replace(/\.tjs$/, '') + '.js')
+        ? join(output, emittedName(basename(input)))
         : output
+    if (target && resolve(target) === resolve(input)) {
+      printError(
+        `Error: ${target} is the file being compiled: give another name or directory with -o`
+      )
+      process.exit(1)
+    }
     if (!(await emitFile(input, target, options))) process.exit(1)
   } else if (stats.isDirectory()) {
     if (!output) {
@@ -88,6 +94,10 @@ export async function emit(
     process.exit(1)
   }
 }
+
+/** What a source file's output is called: `a.tjs` is `a.js`, and `a.js` stays that (it was `a.js.js`). */
+const emittedName = (file: string): string =>
+  /\.(?:js|mjs|cjs)$/.test(file) ? file : `${file.replace(/\.tjs$/, '')}.js`
 
 /**
  * A sibling artifact path (`.d.ts`, `.md`) derived from the emitted file's path.
@@ -343,7 +353,7 @@ async function emitDirectory(
         continue
       }
 
-      const outputPath = join(outputDir, entry.replace(/\.tjs$/, '.js'))
+      const outputPath = join(outputDir, emittedName(entry))
       // Count what `emitFile` REPORTS. The `try/catch` here was unreachable: `emitFile`
       // swallowed its own error whenever an output path was set, so a broken file was
       // tallied as emitted and the missing output went unremarked.

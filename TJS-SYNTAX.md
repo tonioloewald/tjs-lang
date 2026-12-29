@@ -324,13 +324,14 @@ The first line of a file may set how much it checks at runtime:
 ```tjs:static
 safety none     // no validation; the signature metadata is still emitted
 safety inputs   // validate function inputs (the default)
-safety all      // accepted; checks the same as `safety inputs`
+safety all      // validate results too, as if every return example were written `:?`
 ```
 
 `safety none` is for code whose callers are already checked, and it is what converted
 TypeScript defaults to. The metadata it keeps is the signature information TJS attaches to
-each function (its `__tjs` property), which docs and tools read. `safety all` adds nothing
-today: a result is checked at runtime only when its annotation says `:?`.
+each function (its `__tjs` property), which docs and tools read. `safety all` is for debugging: a
+result that doesn't fit its return example comes back as an error. `:!` still means that nothing is
+checked, and so does `(! …)`. Without it, a result is checked at runtime only when its annotation says `:?`.
 
 `safety` changes how much is checked, never what the code means, which is why it is not a
 mode (see [The rules of `.tjs`](#the-rules-of-tjs)).
