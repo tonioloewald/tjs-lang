@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **The browser bundles carry tosijs-schema 1.17.0** (board #6052), which a new install gets too. One `validate`
+  or `filter` that does an extreme amount of work ends with `ran out of its work budget`, where it could take
+  hours. If you check very large data against deep unions on purpose, pass `{ budget: Infinity }`.
+
 ### Fixed
 
 - **Kernels: nine more wrong answers** (board #6110, from tosijs-wasm). A `wasm function` or a `wasm { }` block
