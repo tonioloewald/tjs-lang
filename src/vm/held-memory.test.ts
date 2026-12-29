@@ -133,6 +133,16 @@ const ROWS: Record<string, Row> = {
       return 0 })`),
     trace: true,
   },
+  // (nothing kept: what the running steps themselves take)
+  'blocks in blocks, with nothing in them': {
+    ast: inCalls(
+      Array.from({ length: 8 }).reduce<string>(
+        (body) => `if (n > 0) { ${body} }`,
+        DEEPER
+      )
+    ),
+    deep: 250,
+  },
   'steps a program took out of itself': {
     ast: DETACHED,
     args: { t: DETACHED, box: 0 },

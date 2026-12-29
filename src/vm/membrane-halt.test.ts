@@ -969,22 +969,24 @@ describe('the crossing is bounded by membraneMaxBytes and fuel; the heap applies
   // the heap's), so it refused values that fit, and it reconciled the whole heap on every crossing
   // (cumulative review 16). Removed (Tonio); vm-budgets.md I1 states the exception.
   it("review 16's false refusal: a value that fits the heap crosses and binds", async () => {
-    // records of four keys, 38 KB of heap (one object of 2,000 keys holds 180, and is refused)
-    const obj = Array.from({ length: 500 }, () => ({
+    // records of four keys, 146 KB of heap and 6 for the steps that run (one object of 8,000 keys holds more,
+    // and is refused)
+    const obj = Array.from({ length: 2000 }, () => ({
       a: true,
       b: true,
       c: true,
       d: true,
     }))
     // the false refusal's ground: by the membrane's own scale the value is over the ceiling
-    expect(membraneValue(obj, 40_000).ok).toBe(false)
+    const maxHeapBytes = 160_000
+    expect(membraneValue(obj, maxHeapBytes).ok).toBe(false)
     const r = await run(
       `function f() { const x = storeGet({ key: 'k' })
         return { n: 1 } }`,
       {},
       {
         fuel: 1e6,
-        maxHeapBytes: 40_000,
+        maxHeapBytes,
         capabilities: { store: { get: async () => obj, set: async () => {} } },
       }
     )

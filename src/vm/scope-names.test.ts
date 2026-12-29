@@ -216,9 +216,11 @@ describe("a trace's copies of the steps count against the heap ceiling", () => {
 
   it('and so do the names each running step started with', async () => {
     const deep = inOneScope(300, 1000)
-    const traced = await run(deep, { trace: true })
+    // (300 steps inside each other take almost 1 MB themselves)
+    const at = { maxHeapBytes: 2 << 20 }
+    const traced = await run(deep, { ...at, trace: true })
     expect(String(traced.error?.message)).toMatch(HEAP)
-    expect((await run(deep)).error).toBeUndefined()
+    expect((await run(deep, at)).error).toBeUndefined()
     const roomy = await run(deep, { trace: true, maxHeapBytes: 1 << 25 })
     expect(roomy.error).toBeUndefined()
   })
@@ -384,7 +386,8 @@ describe('a wide object counts at what it holds', () => {
   }
   return { n: all.length }
 }`)
-    const r = await run(ast)
+    // (and 16 KB for the steps that run)
+    const r = await run(ast, { maxHeapBytes: (1 << 20) + (1 << 14) })
     expect(r.error).toBeUndefined()
   })
 })

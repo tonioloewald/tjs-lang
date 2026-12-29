@@ -2493,6 +2493,13 @@ function holdMessage(
     throw ctx.error ?? new AgentError('Heap limit exceeded', op)
 }
 
+/**
+ * What a step takes while it runs, in flight until it ends: its suspended functions, their promises and its
+ * scope. A nested block or call is two steps, and takes 6 to 9 KB on Node and 3.4 to 7 on Bun, measured; a
+ * program can nest thousands.
+ */
+const STEP_BYTES = 3072
+
 /** A trace event's own size, beyond the values it references: ten names, three numbers, its step's. */
 const TRACE_EVENT_BYTES = 512
 
@@ -8392,7 +8399,8 @@ export function defineAtom<I extends Record<string, any>, O = any>(
     const outerFrame = ctx.allocFrame
     // What the trace holds beside the step until it ends: a frame of its own, since a bind inside
     // the step (a catch's parameter) clears the step's.
-    const traceFrame = { bytes: 0 }
+    const traceFrame = { bytes: STEP_BYTES }
+    ctx.heapAccount.transient += STEP_BYTES
     ctx.allocFrame = traceFrame
     // the step around this one runs steps: what it keeps is a root from here on
     const outerHolding = ctx.holding
@@ -8414,6 +8422,8 @@ export function defineAtom<I extends Record<string, any>, O = any>(
         await undefined
       // Skip if already in error state (monadic flow)
       if (ctx.error) return
+      // every nested body is a `seq`: the one place where nesting alone can reach the ceiling
+      if (op === 'seq' && !chargeHeap(ctx, 0, op, [])) return
 
       // --- Tracing Start ---
       const stateBefore = ctx.trace ? stateCopyOf(ctx) : null

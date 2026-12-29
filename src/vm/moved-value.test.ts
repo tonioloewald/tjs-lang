@@ -55,7 +55,8 @@ const MOVES: Record<
   'console.warn': {
     step: 'consoleWarn({ message: l.pop() })',
     text: true,
-    by: 40,
+    by: 80,
+    limit: 1 << 17,
   },
   'Set.add': { step: 'set.add(l.pop())', by: 5 },
 }
@@ -133,6 +134,8 @@ describe('a value a step moves still counts', () => {
 
 /** `function › the call`: why no value is in nobody's hands there. */
 const NOTHING_PENDING: Record<string, string> = {
+  'defineAtom › chargeHeap(ctx, 0, op, []':
+    'charges nothing, before a nested body: what the steps around it hold is a root (`holding`)',
   'measureIfDue › reconcileHeap(ctx, []':
     'only ever raises the estimate, so what it does not see is not forgiven',
   'reserve › reconcileHeap(ctx, []':

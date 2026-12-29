@@ -68,7 +68,8 @@ const r = await new AgentVM({ sample }).run(
   {},
   {
     fuel: 5_000_000,
-    maxHeapBytes: 1_000_000,
+    // (half of it for the calls themselves)
+    maxHeapBytes: 1_500_000,
   }
 )
 

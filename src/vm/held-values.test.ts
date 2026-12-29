@@ -158,7 +158,8 @@ function f() {
     )
     const vm = new AgentVM({ probe } as any)
     base = used()
-    const r = await vm.run(ast, {}, { fuel: 1e6, maxHeapBytes: MB })
+    // (room for the calls, 12 KB each)
+    const r = await vm.run(ast, {}, { fuel: 1e6, maxHeapBytes: 2 * MB })
     expect(r.error).toBeUndefined()
     // 100 lists of 40,000 slots: 32 MB if each waiting call keeps its own
     expect(held).toBeLessThan(8 * MB)
