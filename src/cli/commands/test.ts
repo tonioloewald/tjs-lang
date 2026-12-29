@@ -135,7 +135,7 @@ async function inlineResults(
     let results: TestResultLike[] = result.testResults ?? []
     // The build-time run is synchronous; a module it could not execute (an `await`) runs the
     // way the page runs it (#3828).
-    if (needsAsyncRun(results))
+    if (needsAsyncRun(results, result.code))
       results =
         (await runTestsAsync(result, { filename: file, moduleLoader })) ??
         results

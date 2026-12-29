@@ -121,7 +121,7 @@ export async function checkSource(
   // synchronous build-time run could not execute (an `await`) runs the way the page runs it
   // (#3828); a test that FAILS there fails the check.
   let testResults: TestResultLike[] = result.testResults ?? []
-  if (needsAsyncRun(testResults)) {
+  if (needsAsyncRun(testResults, result.code)) {
     const lines = new Map<string, number>()
     for (const r of testResults) {
       const at = r.line ?? r.subjectLine

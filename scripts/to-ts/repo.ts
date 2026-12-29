@@ -98,7 +98,7 @@ async function provenExamples(
     runTests: 'report',
   })
   let results: TestResultLike[] = result.testResults ?? []
-  if (needsAsyncRun(results))
+  if (needsAsyncRun(results, result.code))
     results =
       (await runTestsAsync(result, { filename, moduleLoader })) ?? results
   return new Set(

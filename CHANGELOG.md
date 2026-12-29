@@ -94,6 +94,11 @@ Upgrade if you run agents you don't trust.
   null | undefined", with the `null`; `const!` doesn't claim to watch what is nested; and the message for the old
   `TjsClass` doesn't recommend `new`, which is refused.
 - **`/** Adds two numbers */` on one line** gives that description, without the `*/`.
+- **Small ones, each found by a review**: an Enum member's text may have a comma, `Full = 'Last, First'` (board
+  #4163); a test can read what a module sets after a top-level `await` (#4614); the linter gives a syntax error its
+  line (#4624); the fix it suggests for a value that doesn't fit the annotation works (#4691); `v instanceof WebSocket`
+  in a predicate is refused, where it threw on every call (#4704); and the schema of an example `{ k: {} }` takes any
+  object there, as the check does (#4705).
 - **`safety none` may come after `TjsCompat`** (board #3824), as well as before it. It was a syntax error.
 - **`opts = { notify: false }` isn't said to need `notify`** (board #3827). The schema of a function's parameters
   (`functionMetaToJSONSchema`, `fn.__tjs.schema()`) required each member of such a default, and the function fills

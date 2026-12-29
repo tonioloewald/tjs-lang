@@ -45,7 +45,18 @@ const REPO = resolve(import.meta.dir, '..')
  * and the honest way to strengthen it is to make more of those snippets whole programs —
  * a doc-editing job, not a harness one.
  */
-const DOCS = [
+const pages = (dir: string) =>
+  readdirSync(resolve(REPO, dir))
+    .filter((f) => f.endsWith('.md'))
+    .sort()
+    .map((f) => `${dir}/${f}`)
+
+// EVERY page in each directory, not a list of them: a hand-kept list skipped a chapter of the first book
+// from the day it was written, then the whole language book (a regression in polymorphic constructors
+// failed one of its examples while 10,000 tests stayed green), and 178 blocks of the pages here until
+// #4170. (`guides/performance.md` once taught, and quoted a benchmark of, a form that does not parse.)
+/** Here a ```js or ```typescript block is a claim about TJS too, and is compiled as TJS. */
+const ALL_FENCES = [
   'TJS-SYNTAX.md',
   'DOCS-TJS.md',
   'DOCS-WASM.md',
@@ -53,45 +64,23 @@ const DOCS = [
   'TJS-FOR-JS.md',
   'README.md',
   'CONTEXT.md',
+  'docs/dictionary-defaults.md',
+  'docs/WASM-QUICKSTART.md',
   'guides/footguns.md',
   'guides/patterns.md',
-  'docs/dictionary-defaults.md',
-  // Added after 0.13.0's review. Neither was checked, and it showed: `guides/tjs.md`
-  // taught an `unsafe {}` block in prose AND in two reference tables, and
-  // `guides/benchmarks.md` went further — inventing semantics for it ("wraps code in
-  // try-catch") and quoting a measured overhead ("~1.3x") for a form that does not parse.
-  // A performance guide citing a benchmark of a nonexistent feature is the strongest
-  // possible argument for compiling the prose.
   'guides/tjs.md',
   'guides/performance.md',
-  // A book chapter whose blocks are STATIC on the site (illustrations, not live examples):
-  // static there is no reason to stop compiling them. Each block is a whole program.
-  'guides/examples/tjs/declarations.md',
-  'guides/examples/tjs/hello-tjs.md',
-  'guides/examples/tjs/array-types.md',
-  'guides/examples/tjs/error-handling.md',
-  'guides/examples/tjs/polymorphic-functions.md',
-  'guides/examples/tjs/polymorphic-constructors.md',
-  'guides/examples/tjs/js-footgun-fixes.md',
-  'guides/examples/tjs/local-extensions.md',
-  // Every example asserts its result: the page shipped two that returned `undefined`.
-  'docs/WASM-QUICKSTART.md',
-  // The book's Part I (#3128): every example is a whole program, and its tests are the
-  // reader's feedback, so they must pass as written. EVERY chapter in the directory, not a
-  // list: a hand-kept list silently skipped Things That Take Time from the day it was written,
-  // and would have skipped the next three chapters too.
-  ...readdirSync(resolve(import.meta.dir, '..', 'guides/learn'))
-    .filter((f) => f.endsWith('.md'))
-    .sort()
-    .map((f) => `guides/learn/${f}`),
-  // The language book (Part II), every chapter, for the same reason. Its `tjs:inline` examples
-  // run on the doc site, test blocks included, and nothing here ran them: a regression in
-  // polymorphic constructors (every constructor after the first lost its parameter checks)
-  // failed the "Units at the boundary" example's own test while 10,000 tests stayed green.
-  ...readdirSync(resolve(import.meta.dir, '..', 'guides/language'))
-    .filter((f) => f.endsWith('.md'))
-    .sort()
-    .map((f) => `guides/language/${f}`),
+  ...pages('guides/learn'),
+  ...pages('guides/language'),
+]
+/** And here only a ```tjs block is: the others are the host's JavaScript, or TypeScript. */
+const DOCS = [
+  ...new Set([
+    ...ALL_FENCES,
+    ...pages('guides'),
+    ...pages('guides/sections'),
+    ...pages('guides/examples/tjs'),
+  ]),
 ]
 
 /*
@@ -126,6 +115,7 @@ function snippets(doc: string): Snippet[] {
     // (`> ```js` inside a blockquote), with the directive quoted on the line before it.
     /(?:<!--\s*tjs-doc:\s*(fragment|expect-error)\s*-->\s*\n(?:\s*<!--(?:(?!-->)[\s\S])*-->\s*\n)*[ \t>]*)?```(typescript|tjs|js|javascript)(?::[a-z]+)?(?:[ \t]*\{.*\})?\n([\s\S]*?)```/g
   for (const m of text.matchAll(re)) {
+    if (m[2] !== 'tjs' && !ALL_FENCES.includes(doc)) continue
     out.push({
       doc,
       line: text.slice(0, m.index).split('\n').length,

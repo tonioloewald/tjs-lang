@@ -3885,9 +3885,16 @@ function parseEnumMembers(
   const members: [string, string][] = []
   let currentNumericValue = 0
 
-  // Split on newlines and commas, filter empty
-  const lines = input
-    .split(/[\n,]/)
+  // Split on newlines and commas, but not on one inside a value: `Full = 'Last, First'` (#4163)
+  const masked = maskLiterals(input)
+  const parts: string[] = []
+  let from = 0
+  for (let i = 0; i <= input.length; i++)
+    if (i === input.length || masked[i] === '\n' || masked[i] === ',') {
+      parts.push(input.slice(from, i))
+      from = i + 1
+    }
+  const lines = parts
     .map((l) => l.trim())
     .filter((l) => l && !l.startsWith('//'))
 

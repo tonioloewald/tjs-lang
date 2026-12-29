@@ -11,14 +11,13 @@
  * TypeScript source. The TJS examples were written by a fresh reader (claude opus) from that source and
  * docs/tjs-0.15.md, before there were tasks, and each result is what the call gives.
  *
- * An answer is judged by making the call, so `tosijs-3d` and `tosijs-ui` have to be checked out in the home
- * folder (it was run on b8e8d0cc5 and 5f3d18634).
+ * An answer is judged by making the call, on the copies in `first-call.functions.js`.
  */
 import { parseExpressionAt } from 'acorn'
 import { readFileSync } from 'node:fs'
-import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { Probe, Study } from '../../scripts/grok/grok'
+import * as functions from './first-call.functions.js'
 
 interface Line {
   repo: string
@@ -85,12 +84,9 @@ export const TASKS: Array<[string, string]> = [
   ],
 ]
 
-const REAL = await Promise.all(
-  LINES.map(async ({ repo, file, name }) => {
-    const module = await import(join(homedir(), repo, file))
-    return module[name] as (...args: any[]) => any
-  })
-)
+const REAL = LINES.map(
+  ({ name }) => (functions as Record<string, any>)[name]
+) as Array<(...args: any[]) => any>
 
 /** A plain value an answer writes: a literal, a list, a record, arithmetic. Nothing is run. */
 function value(node: any): any {

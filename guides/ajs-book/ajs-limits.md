@@ -246,7 +246,7 @@ function hoard({ rounds = 10 }) {
 
 Seven strings are 70 million bytes, about 67 MiB, past the 64 MiB ceiling. So the run ends with
 `Heap limit exceeded: guest state holds ~67MB, limit 64MB. …` (its `op` is `expr.push`), after
-about 3,500 units of fuel. The same allocations, held instead of replaced, hit a different
+about 3,000 units of fuel. The same allocations, held instead of replaced, hit a different
 limit.
 
 ### Shared structure

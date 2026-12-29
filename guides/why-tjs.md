@@ -145,14 +145,18 @@ system on top. It is to **fix the handful of broken runtime types and widen the 
 staying in the system that actually enforces something. Run this in a `.tjs` file:
 
 ```tjs
+const boxed = Object(false)                  // a box, as a library might hand you one
 console.log(typeof null)                     // null (the string 'null')
-console.log(new Boolean(false) == false)     // true: the boxed value is unwrapped
-console.log(new Boolean(false) ? 'yes' : 'no') // no: a boxed false is falsy
+console.log(boxed == false)                  // true: the boxed value is unwrapped
+console.log(boxed ? 'yes' : 'no')            // no: a boxed false is falsy
 console.log('5' == 5)                        // false: no type conversion
 console.log(null == undefined)               // true: both mean "nothing"
 console.log(NaN == NaN)                      // true
 console.log(typeof NaN)                      // number: unchanged
 ```
+
+(`new Boolean(false)` itself is refused in a `.tjs` file, since it is nearly always a slip for
+`Boolean(false)`.)
 
 `==` in TJS is `===` with the traps removed (boxed primitives, `null` versus `undefined`, and
 `NaN` never equalling itself), not JavaScript's converting `==`. `typeof NaN` is still
