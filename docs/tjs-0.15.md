@@ -34,17 +34,18 @@ An empty example (`''`, `0`, `[]`, `{}`, `null`) shows nothing and tests nothing
 
 ## Or a predicate
 
-When the kind isn't enough, a function says which values will do. It takes one and answers true or false.
+When the kind isn't enough, a rule says which values will do: a function whose name ends in `?`, which takes a
+value and answers true or false. It is written after the example.
 
 ```
-const isWhole = (n) => n % 1 == 0
+function whole?(n) { return n % 1 == 0 }
 
-export function seats(count: isWhole(3), price: 12.5): 37.5 { … }   ◇
-export function newId(): isUuid { … }
+export function seats(count: 3 whole?, price: 12.5): 37.5 { … }   ◇
+export function newId(): uuid? { … }
 ```
 
-`isWhole(3)` is both: the rule, and an example that keeps it. ◇ Where no one answer is right, as in `newId`, the
-rule stands alone, and the result is checked by it.
+The example has to keep the rule. Where no one answer is right, as in `newId`, the rule stands alone, and the
+result is checked by it.
 
 ## Nothing gets in unchecked
 
@@ -89,7 +90,10 @@ it costs as well as what it gives, and four of the five can be measured (`script
 
 Each came from trying to write the page.
 
-1. **An example and a rule together.** `isWhole(3)` is the only way found that needs no new syntax.
+1. **An example and a rule together.** `3 whole?`: the `?` is the owner's, and the order is what a test of six ways
+   showed (`experiments/grok/example-and-rule.report.md`). Everybody read the example with the rule after it right.
+   Wrapped, as in `whole?(3)` or `isWhole(3)`, a small model took it for true or false. To settle: `ok?(1):2`
+   without spaces is a ternary in JavaScript, and what JavaScript calls a function named `whole?`.
 2. **Which functions check?** "The exported ones" is one line. 0.14 checks by how a function is written, and
    needs a table.
 3. **`{}` with nothing inherited**, or a Map. See #6121: JSON writes a Map as `{}`.

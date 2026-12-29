@@ -1,0 +1,582 @@
+{
+  "study": "An example and a rule together",
+  "date": "2026-12-29T16:15:20.392Z",
+  "answers": [
+    {
+      "probe": "guess",
+      "reader": "claude haiku",
+      "text": "```js\nfunction seats(count: 3 where isWhole, price: 12.5): 37.5 {\n```",
+      "outcome": "a word between, such as 3 where isWhole"
+    },
+    {
+      "probe": "read isWhole(3)",
+      "reader": "claude haiku",
+      "text": "seats(3, 10): refused\nseats(8, 10): refused\nseats(2.5, 10): refused\nseats(true, 10): refused",
+      "outcome": "other"
+    },
+    {
+      "probe": "read 3 isWhole",
+      "reader": "claude haiku",
+      "text": "seats(3, 10): accepted\nseats(8, 10): accepted\nseats(2.5, 10): refused\nseats(true, 10): refused",
+      "outcome": "the rule, with 3 as an example of it"
+    },
+    {
+      "probe": "read 3 where isWhole",
+      "reader": "claude haiku",
+      "text": "seats(3, 10): accepted\nseats(8, 10): accepted\nseats(2.5, 10): refused\nseats(true, 10): refused",
+      "outcome": "the rule, with 3 as an example of it"
+    },
+    {
+      "probe": "read 3 & isWhole",
+      "reader": "claude haiku",
+      "text": "seats(3, 10): accepted\nseats(8, 10): accepted\nseats(2.5, 10): refused\nseats(true, 10): refused",
+      "outcome": "the rule, with 3 as an example of it"
+    },
+    {
+      "probe": "guess",
+      "reader": "claude haiku",
+      "text": "```js\nfunction seats(count: 3 where isWhole, price: 12.5): 37.5 {\n```",
+      "outcome": "a word between, such as 3 where isWhole"
+    },
+    {
+      "probe": "read isWhole(3)",
+      "reader": "claude haiku",
+      "text": "seats(3, 10): refused\nseats(8, 10): refused\nseats(2.5, 10): refused\nseats(true, 10): accepted",
+      "outcome": "only true or false"
+    },
+    {
+      "probe": "read 3 isWhole",
+      "reader": "claude haiku",
+      "text": "seats(3, 10): accepted\nseats(8, 10): accepted\nseats(2.5, 10): refused\nseats(true, 10): refused",
+      "outcome": "the rule, with 3 as an example of it"
+    },
+    {
+      "probe": "read 3 where isWhole",
+      "reader": "claude haiku",
+      "text": "seats(3, 10): accepted\nseats(8, 10): accepted\nseats(2.5, 10): refused\nseats(true, 10): refused",
+      "outcome": "the rule, with 3 as an example of it"
+    },
+    {
+      "probe": "read 3 & isWhole",
+      "reader": "claude haiku",
+      "text": "seats(3, 10): accepted\nseats(8, 10): accepted\nseats(2.5, 10): refused\nseats(true, 10): refused",
+      "outcome": "the rule, with 3 as an example of it"
+    },
+    {
+      "probe": "guess",
+      "reader": "claude haiku",
+      "text": "```js\nfunction seats(count: 3 where isWhole, price: 12.5): 37.5 {\n```",
+      "outcome": "a word between, such as 3 where isWhole"
+    },
+    {
+      "probe": "read isWhole(3)",
+      "reader": "claude haiku",
+      "text": "seats(3, 10): refused\nseats(8, 10): refused\nseats(2.5, 10): refused\nseats(true, 10): refused",
+      "outcome": "other"
+    },
+    {
+      "probe": "read 3 isWhole",
+      "reader": "claude haiku",
+      "text": "seats(3, 10): accepted\nseats(8, 10): accepted\nseats(2.5, 10): refused\nseats(true, 10): refused",
+      "outcome": "the rule, with 3 as an example of it"
+    },
+    {
+      "probe": "read 3 where isWhole",
+      "reader": "claude haiku",
+      "text": "seats(3, 10): accepted\nseats(8, 10): accepted\nseats(2.5, 10): refused\nseats(true, 10): refused",
+      "outcome": "the rule, with 3 as an example of it"
+    },
+    {
+      "probe": "read 3 & isWhole",
+      "reader": "claude haiku",
+      "text": "seats(3, 10): accepted\nseats(8, 10): accepted\nseats(2.5, 10): refused\nseats(true, 10): refused",
+      "outcome": "the rule, with 3 as an example of it"
+    },
+    {
+      "probe": "guess",
+      "reader": "claude haiku",
+      "text": "```js\nfunction seats(count: 3 where isWhole, price: 12.5): 37.5 {\n```",
+      "outcome": "a word between, such as 3 where isWhole"
+    },
+    {
+      "probe": "read isWhole(3)",
+      "reader": "claude haiku",
+      "text": "seats(3, 10): refused\nseats(8, 10): refused\nseats(2.5, 10): refused\nseats(true, 10): accepted",
+      "outcome": "only true or false"
+    },
+    {
+      "probe": "read 3 isWhole",
+      "reader": "claude haiku",
+      "text": "seats(3, 10): accepted\nseats(8, 10): accepted\nseats(2.5, 10): refused\nseats(true, 10): refused",
+      "outcome": "the rule, with 3 as an example of it"
+    },
+    {
+      "probe": "read 3 where isWhole",
+      "reader": "claude haiku",
+      "text": "seats(3, 10): accepted\nseats(8, 10): accepted\nseats(2.5, 10): refused\nseats(true, 10): refused",
+      "outcome": "the rule, with 3 as an example of it"
+    },
+    {
+      "probe": "read 3 & isWhole",
+      "reader": "claude haiku",
+      "text": "seats(3, 10): accepted\nseats(8, 10): accepted\nseats(2.5, 10): refused\nseats(true, 10): refused",
+      "outcome": "the rule, with 3 as an example of it"
+    },
+    {
+      "probe": "guess",
+      "reader": "claude haiku",
+      "text": "```js\nfunction seats(count: 3 where isWhole, price: 12.5): 37.5 {\n```",
+      "outcome": "a word between, such as 3 where isWhole"
+    },
+    {
+      "probe": "read isWhole(3)",
+      "reader": "claude haiku",
+      "text": "seats(3, 10): refused\nseats(8, 10): refused\nseats(2.5, 10): refused\nseats(true, 10): accepted",
+      "outcome": "only true or false"
+    },
+    {
+      "probe": "read 3 isWhole",
+      "reader": "claude haiku",
+      "text": "seats(3, 10): accepted\nseats(8, 10): accepted\nseats(2.5, 10): refused\nseats(true, 10): refused",
+      "outcome": "the rule, with 3 as an example of it"
+    },
+    {
+      "probe": "read 3 where isWhole",
+      "reader": "claude haiku",
+      "text": "seats(3, 10): accepted\nseats(8, 10): accepted\nseats(2.5, 10): refused\nseats(true, 10): refused",
+      "outcome": "the rule, with 3 as an example of it"
+    },
+    {
+      "probe": "read 3 & isWhole",
+      "reader": "claude haiku",
+      "text": "seats(3, 10): accepted\nseats(8, 10): accepted\nseats(2.5, 10): refused\nseats(true, 10): refused",
+      "outcome": "the rule, with 3 as an example of it"
+    },
+    {
+      "probe": "guess",
+      "reader": "claude haiku",
+      "text": "```js\nfunction seats(count: 3 where isWhole, price: 12.5): 37.5 {\n```",
+      "outcome": "a word between, such as 3 where isWhole"
+    },
+    {
+      "probe": "read isWhole(3)",
+      "reader": "claude haiku",
+      "text": "seats(3, 10): refused\nseats(8, 10): refused\nseats(2.5, 10): refused\nseats(true, 10): accepted",
+      "outcome": "only true or false"
+    },
+    {
+      "probe": "read 3 isWhole",
+      "reader": "claude haiku",
+      "text": "seats(3, 10): accepted\nseats(8, 10): accepted\nseats(2.5, 10): refused\nseats(true, 10): refused",
+      "outcome": "the rule, with 3 as an example of it"
+    },
+    {
+      "probe": "read 3 where isWhole",
+      "reader": "claude haiku",
+      "text": "seats(3, 10): accepted\nseats(8, 10): accepted\nseats(2.5, 10): refused\nseats(true, 10): refused",
+      "outcome": "the rule, with 3 as an example of it"
+    },
+    {
+      "probe": "read 3 & isWhole",
+      "reader": "claude haiku",
+      "text": "seats(3, 10): accepted\nseats(8, 10): accepted\nseats(2.5, 10): refused\nseats(true, 10): refused",
+      "outcome": "the rule, with 3 as an example of it"
+    },
+    {
+      "probe": "guess",
+      "reader": "claude opus",
+      "text": "```\nfunction seats(count: isWhole(3), price: 12.5): 37.5 {\n```",
+      "outcome": "isWhole(3)"
+    },
+    {
+      "probe": "read isWhole(3)",
+      "reader": "claude opus",
+      "text": "seats(3, 10): accepted\nseats(8, 10): accepted\nseats(2.5, 10): refused\nseats(true, 10): refused",
+      "outcome": "the rule, with 3 as an example of it"
+    },
+    {
+      "probe": "read 3 isWhole",
+      "reader": "claude opus",
+      "text": "seats(3, 10): accepted\nseats(8, 10): accepted\nseats(2.5, 10): refused\nseats(true, 10): refused",
+      "outcome": "the rule, with 3 as an example of it"
+    },
+    {
+      "probe": "read 3 where isWhole",
+      "reader": "claude opus",
+      "text": "seats(3, 10): accepted\nseats(8, 10): accepted\nseats(2.5, 10): refused\nseats(true, 10): refused",
+      "outcome": "the rule, with 3 as an example of it"
+    },
+    {
+      "probe": "read 3 & isWhole",
+      "reader": "claude opus",
+      "text": "seats(3, 10): accepted\nseats(8, 10): accepted\nseats(2.5, 10): refused\nseats(true, 10): refused",
+      "outcome": "the rule, with 3 as an example of it"
+    },
+    {
+      "probe": "guess",
+      "reader": "claude opus",
+      "text": "```\nfunction seats(count: isWhole(3), price: 12.5): 37.5 {\n```",
+      "outcome": "isWhole(3)"
+    },
+    {
+      "probe": "read isWhole(3)",
+      "reader": "claude opus",
+      "text": "seats(3, 10): accepted\nseats(8, 10): accepted\nseats(2.5, 10): refused\nseats(true, 10): refused",
+      "outcome": "the rule, with 3 as an example of it"
+    },
+    {
+      "probe": "read 3 isWhole",
+      "reader": "claude opus",
+      "text": "seats(3, 10): accepted\nseats(8, 10): accepted\nseats(2.5, 10): refused\nseats(true, 10): refused",
+      "outcome": "the rule, with 3 as an example of it"
+    },
+    {
+      "probe": "read 3 where isWhole",
+      "reader": "claude opus",
+      "text": "seats(3, 10): accepted\nseats(8, 10): accepted\nseats(2.5, 10): refused\nseats(true, 10): refused",
+      "outcome": "the rule, with 3 as an example of it"
+    },
+    {
+      "probe": "read 3 & isWhole",
+      "reader": "claude opus",
+      "text": "seats(3, 10): accepted\nseats(8, 10): accepted\nseats(2.5, 10): refused\nseats(true, 10): refused",
+      "outcome": "the rule, with 3 as an example of it"
+    },
+    {
+      "probe": "guess",
+      "reader": "claude opus",
+      "text": "```\nfunction seats(count: isWhole(3), price: 12.5): 37.5 {\n```",
+      "outcome": "isWhole(3)"
+    },
+    {
+      "probe": "read isWhole(3)",
+      "reader": "claude opus",
+      "text": "seats(3, 10): accepted\nseats(8, 10): accepted\nseats(2.5, 10): refused\nseats(true, 10): refused",
+      "outcome": "the rule, with 3 as an example of it"
+    },
+    {
+      "probe": "read 3 isWhole",
+      "reader": "claude opus",
+      "text": "seats(3, 10): accepted\nseats(8, 10): accepted\nseats(2.5, 10): refused\nseats(true, 10): refused",
+      "outcome": "the rule, with 3 as an example of it"
+    },
+    {
+      "probe": "read 3 where isWhole",
+      "reader": "claude opus",
+      "text": "seats(3, 10): accepted\nseats(8, 10): accepted\nseats(2.5, 10): refused\nseats(true, 10): refused",
+      "outcome": "the rule, with 3 as an example of it"
+    },
+    {
+      "probe": "read 3 & isWhole",
+      "reader": "claude opus",
+      "text": "seats(3, 10): accepted\nseats(8, 10): accepted\nseats(2.5, 10): refused\nseats(true, 10): refused",
+      "outcome": "the rule, with 3 as an example of it"
+    },
+    {
+      "probe": "guess",
+      "reader": "claude opus",
+      "text": "```\nfunction seats(count: isWhole(3), price: 12.5): 37.5 {\n```",
+      "outcome": "isWhole(3)"
+    },
+    {
+      "probe": "read isWhole(3)",
+      "reader": "claude opus",
+      "text": "seats(3, 10): accepted\nseats(8, 10): accepted\nseats(2.5, 10): refused\nseats(true, 10): refused",
+      "outcome": "the rule, with 3 as an example of it"
+    },
+    {
+      "probe": "read 3 isWhole",
+      "reader": "claude opus",
+      "text": "seats(3, 10): accepted\nseats(8, 10): accepted\nseats(2.5, 10): refused\nseats(true, 10): refused",
+      "outcome": "the rule, with 3 as an example of it"
+    },
+    {
+      "probe": "read 3 where isWhole",
+      "reader": "claude opus",
+      "text": "seats(3, 10): accepted\nseats(8, 10): accepted\nseats(2.5, 10): refused\nseats(true, 10): refused",
+      "outcome": "the rule, with 3 as an example of it"
+    },
+    {
+      "probe": "read 3 & isWhole",
+      "reader": "claude opus",
+      "text": "seats(3, 10): accepted\nseats(8, 10): accepted\nseats(2.5, 10): refused\nseats(true, 10): refused",
+      "outcome": "the rule, with 3 as an example of it"
+    },
+    {
+      "probe": "guess",
+      "reader": "claude opus",
+      "text": "```\nfunction seats(count: isWhole(3), price: 12.5): 37.5 {\n```",
+      "outcome": "isWhole(3)"
+    },
+    {
+      "probe": "read isWhole(3)",
+      "reader": "claude opus",
+      "text": "seats(3, 10): accepted\nseats(8, 10): accepted\nseats(2.5, 10): refused\nseats(true, 10): refused",
+      "outcome": "the rule, with 3 as an example of it"
+    },
+    {
+      "probe": "read 3 isWhole",
+      "reader": "claude opus",
+      "text": "seats(3, 10): accepted\nseats(8, 10): accepted\nseats(2.5, 10): refused\nseats(true, 10): refused",
+      "outcome": "the rule, with 3 as an example of it"
+    },
+    {
+      "probe": "read 3 where isWhole",
+      "reader": "claude opus",
+      "text": "seats(3, 10): accepted\nseats(8, 10): accepted\nseats(2.5, 10): refused\nseats(true, 10): refused",
+      "outcome": "the rule, with 3 as an example of it"
+    },
+    {
+      "probe": "read 3 & isWhole",
+      "reader": "claude opus",
+      "text": "seats(3, 10): accepted\nseats(8, 10): accepted\nseats(2.5, 10): refused\nseats(true, 10): refused",
+      "outcome": "the rule, with 3 as an example of it"
+    },
+    {
+      "probe": "guess",
+      "reader": "claude opus",
+      "text": "```\nfunction seats(count: isWhole(3), price: 12.5): 37.5 {\n```",
+      "outcome": "isWhole(3)"
+    },
+    {
+      "probe": "read isWhole(3)",
+      "reader": "claude opus",
+      "text": "seats(3, 10): accepted\nseats(8, 10): accepted\nseats(2.5, 10): refused\nseats(true, 10): refused",
+      "outcome": "the rule, with 3 as an example of it"
+    },
+    {
+      "probe": "read 3 isWhole",
+      "reader": "claude opus",
+      "text": "seats(3, 10): accepted\nseats(8, 10): accepted\nseats(2.5, 10): refused\nseats(true, 10): refused",
+      "outcome": "the rule, with 3 as an example of it"
+    },
+    {
+      "probe": "read 3 where isWhole",
+      "reader": "claude opus",
+      "text": "seats(3, 10): accepted\nseats(8, 10): accepted\nseats(2.5, 10): refused\nseats(true, 10): refused",
+      "outcome": "the rule, with 3 as an example of it"
+    },
+    {
+      "probe": "read 3 & isWhole",
+      "reader": "claude opus",
+      "text": "seats(3, 10): accepted\nseats(8, 10): accepted\nseats(2.5, 10): refused\nseats(true, 10): refused",
+      "outcome": "the rule, with 3 as an example of it"
+    },
+    {
+      "probe": "read whole?(3)",
+      "reader": "claude haiku",
+      "text": "seats(3, 10): refused\nseats(8, 10): refused\nseats(2.5, 10): refused\nseats(true, 10): accepted",
+      "outcome": "only true or false"
+    },
+    {
+      "probe": "read 3 whole?",
+      "reader": "claude haiku",
+      "text": "seats(3, 10): accepted\nseats(8, 10): accepted\nseats(2.5, 10): refused\nseats(true, 10): refused",
+      "outcome": "the rule, with 3 as an example of it"
+    },
+    {
+      "probe": "read 3 where whole?",
+      "reader": "claude haiku",
+      "text": "seats(3, 10): accepted\nseats(8, 10): accepted\nseats(2.5, 10): refused\nseats(true, 10): refused",
+      "outcome": "the rule, with 3 as an example of it"
+    },
+    {
+      "probe": "read whole?(3)",
+      "reader": "claude haiku",
+      "text": "seats(3, 10): refused\nseats(8, 10): refused\nseats(2.5, 10): refused\nseats(true, 10): refused",
+      "outcome": "other"
+    },
+    {
+      "probe": "read 3 whole?",
+      "reader": "claude haiku",
+      "text": "seats(3, 10): accepted\nseats(8, 10): accepted\nseats(2.5, 10): refused\nseats(true, 10): refused",
+      "outcome": "the rule, with 3 as an example of it"
+    },
+    {
+      "probe": "read 3 where whole?",
+      "reader": "claude haiku",
+      "text": "seats(3, 10): accepted\nseats(8, 10): accepted\nseats(2.5, 10): refused\nseats(true, 10): refused",
+      "outcome": "the rule, with 3 as an example of it"
+    },
+    {
+      "probe": "read whole?(3)",
+      "reader": "claude haiku",
+      "text": "seats(3, 10): refused\nseats(8, 10): refused\nseats(2.5, 10): refused\nseats(true, 10): refused",
+      "outcome": "other"
+    },
+    {
+      "probe": "read 3 whole?",
+      "reader": "claude haiku",
+      "text": "seats(3, 10): accepted\nseats(8, 10): accepted\nseats(2.5, 10): refused\nseats(true, 10): refused",
+      "outcome": "the rule, with 3 as an example of it"
+    },
+    {
+      "probe": "read 3 where whole?",
+      "reader": "claude haiku",
+      "text": "seats(3, 10): accepted\nseats(8, 10): accepted\nseats(2.5, 10): refused\nseats(true, 10): refused",
+      "outcome": "the rule, with 3 as an example of it"
+    },
+    {
+      "probe": "read whole?(3)",
+      "reader": "claude haiku",
+      "text": "seats(3, 10): refused\nseats(8, 10): refused\nseats(2.5, 10): refused\nseats(true, 10): accepted",
+      "outcome": "only true or false"
+    },
+    {
+      "probe": "read 3 whole?",
+      "reader": "claude haiku",
+      "text": "seats(3, 10): accepted\nseats(8, 10): accepted\nseats(2.5, 10): refused\nseats(true, 10): refused",
+      "outcome": "the rule, with 3 as an example of it"
+    },
+    {
+      "probe": "read 3 where whole?",
+      "reader": "claude haiku",
+      "text": "seats(3, 10): accepted\nseats(8, 10): accepted\nseats(2.5, 10): refused\nseats(true, 10): refused",
+      "outcome": "the rule, with 3 as an example of it"
+    },
+    {
+      "probe": "read whole?(3)",
+      "reader": "claude haiku",
+      "text": "seats(3, 10): refused\nseats(8, 10): refused\nseats(2.5, 10): refused\nseats(true, 10): accepted",
+      "outcome": "only true or false"
+    },
+    {
+      "probe": "read 3 whole?",
+      "reader": "claude haiku",
+      "text": "seats(3, 10): accepted\nseats(8, 10): accepted\nseats(2.5, 10): refused\nseats(true, 10): refused",
+      "outcome": "the rule, with 3 as an example of it"
+    },
+    {
+      "probe": "read 3 where whole?",
+      "reader": "claude haiku",
+      "text": "seats(3, 10): accepted\nseats(8, 10): accepted\nseats(2.5, 10): refused\nseats(true, 10): refused",
+      "outcome": "the rule, with 3 as an example of it"
+    },
+    {
+      "probe": "read whole?(3)",
+      "reader": "claude haiku",
+      "text": "seats(3, 10): accepted\nseats(8, 10): accepted\nseats(2.5, 10): refused\nseats(true, 10): refused",
+      "outcome": "the rule, with 3 as an example of it"
+    },
+    {
+      "probe": "read 3 whole?",
+      "reader": "claude haiku",
+      "text": "seats(3, 10): accepted\nseats(8, 10): accepted\nseats(2.5, 10): refused\nseats(true, 10): refused",
+      "outcome": "the rule, with 3 as an example of it"
+    },
+    {
+      "probe": "read 3 where whole?",
+      "reader": "claude haiku",
+      "text": "seats(3, 10): accepted\nseats(8, 10): accepted\nseats(2.5, 10): refused\nseats(true, 10): refused",
+      "outcome": "the rule, with 3 as an example of it"
+    },
+    {
+      "probe": "read whole?(3)",
+      "reader": "claude opus",
+      "text": "seats(3, 10): accepted\nseats(8, 10): accepted\nseats(2.5, 10): refused\nseats(true, 10): refused",
+      "outcome": "the rule, with 3 as an example of it"
+    },
+    {
+      "probe": "read 3 whole?",
+      "reader": "claude opus",
+      "text": "seats(3, 10): accepted\nseats(8, 10): accepted\nseats(2.5, 10): refused\nseats(true, 10): refused",
+      "outcome": "the rule, with 3 as an example of it"
+    },
+    {
+      "probe": "read 3 where whole?",
+      "reader": "claude opus",
+      "text": "seats(3, 10): accepted\nseats(8, 10): accepted\nseats(2.5, 10): refused\nseats(true, 10): refused",
+      "outcome": "the rule, with 3 as an example of it"
+    },
+    {
+      "probe": "read whole?(3)",
+      "reader": "claude opus",
+      "text": "seats(3, 10): accepted\nseats(8, 10): accepted\nseats(2.5, 10): refused\nseats(true, 10): refused",
+      "outcome": "the rule, with 3 as an example of it"
+    },
+    {
+      "probe": "read 3 whole?",
+      "reader": "claude opus",
+      "text": "seats(3, 10): accepted\nseats(8, 10): accepted\nseats(2.5, 10): refused\nseats(true, 10): refused",
+      "outcome": "the rule, with 3 as an example of it"
+    },
+    {
+      "probe": "read 3 where whole?",
+      "reader": "claude opus",
+      "text": "seats(3, 10): accepted\nseats(8, 10): accepted\nseats(2.5, 10): refused\nseats(true, 10): refused",
+      "outcome": "the rule, with 3 as an example of it"
+    },
+    {
+      "probe": "read whole?(3)",
+      "reader": "claude opus",
+      "text": "seats(3, 10): accepted\nseats(8, 10): accepted\nseats(2.5, 10): refused\nseats(true, 10): refused",
+      "outcome": "the rule, with 3 as an example of it"
+    },
+    {
+      "probe": "read 3 whole?",
+      "reader": "claude opus",
+      "text": "seats(3, 10): accepted\nseats(8, 10): accepted\nseats(2.5, 10): refused\nseats(true, 10): refused",
+      "outcome": "the rule, with 3 as an example of it"
+    },
+    {
+      "probe": "read 3 where whole?",
+      "reader": "claude opus",
+      "text": "seats(3, 10): accepted\nseats(8, 10): accepted\nseats(2.5, 10): refused\nseats(true, 10): refused",
+      "outcome": "the rule, with 3 as an example of it"
+    },
+    {
+      "probe": "read whole?(3)",
+      "reader": "claude opus",
+      "text": "seats(3, 10): accepted\nseats(8, 10): accepted\nseats(2.5, 10): refused\nseats(true, 10): refused",
+      "outcome": "the rule, with 3 as an example of it"
+    },
+    {
+      "probe": "read 3 whole?",
+      "reader": "claude opus",
+      "text": "seats(3, 10): accepted\nseats(8, 10): accepted\nseats(2.5, 10): refused\nseats(true, 10): refused",
+      "outcome": "the rule, with 3 as an example of it"
+    },
+    {
+      "probe": "read 3 where whole?",
+      "reader": "claude opus",
+      "text": "seats(3, 10): accepted\nseats(8, 10): accepted\nseats(2.5, 10): refused\nseats(true, 10): refused",
+      "outcome": "the rule, with 3 as an example of it"
+    },
+    {
+      "probe": "read whole?(3)",
+      "reader": "claude opus",
+      "text": "seats(3, 10): accepted\nseats(8, 10): accepted\nseats(2.5, 10): refused\nseats(true, 10): refused",
+      "outcome": "the rule, with 3 as an example of it"
+    },
+    {
+      "probe": "read 3 whole?",
+      "reader": "claude opus",
+      "text": "seats(3, 10): accepted\nseats(8, 10): accepted\nseats(2.5, 10): refused\nseats(true, 10): refused",
+      "outcome": "the rule, with 3 as an example of it"
+    },
+    {
+      "probe": "read 3 where whole?",
+      "reader": "claude opus",
+      "text": "seats(3, 10): accepted\nseats(8, 10): accepted\nseats(2.5, 10): refused\nseats(true, 10): refused",
+      "outcome": "the rule, with 3 as an example of it"
+    },
+    {
+      "probe": "read whole?(3)",
+      "reader": "claude opus",
+      "text": "seats(3, 10): accepted\nseats(8, 10): accepted\nseats(2.5, 10): refused\nseats(true, 10): refused",
+      "outcome": "the rule, with 3 as an example of it"
+    },
+    {
+      "probe": "read 3 whole?",
+      "reader": "claude opus",
+      "text": "seats(3, 10): accepted\nseats(8, 10): accepted\nseats(2.5, 10): refused\nseats(true, 10): refused",
+      "outcome": "the rule, with 3 as an example of it"
+    },
+    {
+      "probe": "read 3 where whole?",
+      "reader": "claude opus",
+      "text": "seats(3, 10): accepted\nseats(8, 10): accepted\nseats(2.5, 10): refused\nseats(true, 10): refused",
+      "outcome": "the rule, with 3 as an example of it"
+    }
+  ]
+}
