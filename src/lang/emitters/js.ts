@@ -3606,7 +3606,7 @@ export function transpileToJS(
         // after one level with `{}` (#4119).
         `let __jsDefs=null;function __ex2js(v){if(v===null)return{type:'null'};if(v===undefined)return{};const t=typeof v;if(t==='string')return{type:'string'};if(t==='number')return Number.isInteger(v)?{type:'integer'}:{type:'number'};if(t==='boolean')return{type:'boolean'};if(Array.isArray(v))return v.length?{type:'array',items:__ex2js(v[0])}:{type:'array'};if(t==='object'){${
           needsKind ? 'if(v.__k)return __kjs(v,__ex2js);' : ''
-        }const p={},r=[];for(const k of Object.keys(v)){p[k]=__ex2js(v[k]);${
+        }const p={},r=[],ks=Object.keys(v);if(!ks.length)return{type:'object'};for(const k of ks){p[k]=__ex2js(v[k]);${
           needsKind ? 'if(!__kOpt(v[k]))' : ''
         }r.push(k)}return{type:'object',properties:p,required:r,additionalProperties:false}}return{}}`,
         // A closed set as typed enums (json-schema.ts, `literalSetSchema`): the Type, Enum and

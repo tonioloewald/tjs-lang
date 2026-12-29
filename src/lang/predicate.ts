@@ -1437,8 +1437,10 @@ function verifyWith(
           parent.right === n
         if (effectful.has(n.name)) {
           // The call check refuses an effectful callee or receiver by name, and the right of
-          // `instanceof` reads only `.prototype` (`v instanceof Date` stays pure).
-          if (callee || receiver || instanceofRight) return
+          // `instanceof` reads only `.prototype` (`v instanceof Date` stays pure). Of a name with no
+          // stand-in there it would read undefined, and throw on every call (#4704).
+          if (callee || receiver) return
+          if (instanceofRight && INSTANCEOF_CONSTRUCTORS.has(n.name)) return
           flag(
             `'${n.name}' is effectful — a predicate may not refer to it, even without calling it`,
             n

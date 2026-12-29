@@ -208,8 +208,8 @@ export function lint(source: string, options: LintOptions = {}): LintResult {
         {
           severity: 'error',
           message: error.message,
-          line: error.loc?.line,
-          column: error.loc?.column,
+          line: error.line ?? error.loc?.line,
+          column: error.column ?? error.loc?.column,
           rule: 'parse-error',
         },
       ],
@@ -576,7 +576,12 @@ export function lint(source: string, options: LintOptions = {}): LintResult {
           known
         )}. If it may hold that too, widen the annotation: let ${b.name}: ${
           declared.annotation
-        } | ${exampleOf(known.type)}`
+        } | ${
+          // in a set of literals an example is one more of the set, so `| ''` still refused 'K' (#4691)
+          known.literal && isLiteralSet(declared.type)
+            ? shownLiteral(known.value)
+            : exampleOf(known.type)
+        }`
       )
     }
     for (const b of scopes.bindings)
@@ -1000,12 +1005,16 @@ function describeKnown(V: Known): string {
   if (!V.literal) return kind
   // A regex holding a quote inside `${ … }` used to desync `scanLiterals`, and this file is
   // converted by the self-hosting canary — so this line is also that fix's regression guard.
-  const shown =
-    typeof V.value === 'string'
-      ? `'${V.value.replace(/'/g, "\\'")}'`
-      : String(V.value)
-  return `${shown} (${kind})`
+  return `${shownLiteral(V.value)} (${kind})`
 }
+
+/** Is it a set of values, `'C' | 'F'`, whatever else it may hold? */
+const isLiteralSet = (t: TypeDescriptor): boolean =>
+  t.kind === 'literal-union' ||
+  (t.kind === 'union' && (t.members ?? []).some(isLiteralSet))
+
+const shownLiteral = (value: unknown): string =>
+  typeof value === 'string' ? `'${value.replace(/'/g, "\\'")}'` : String(value)
 
 /** The colon example that admits values of this type, for the suggested fix. */
 function exampleOf(t: TypeDescriptor): string {

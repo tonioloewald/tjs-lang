@@ -177,7 +177,9 @@ tjs check src --json > diagnostics.jsonl
 
 Several paths, files or directories, are one run: one summary record covering all of them,
 and one exit code. A tool that hands `tjs check --json` the files it cares about (the staged
-files, the files a change touched) gets every one of them checked.
+files, the files a change touched) gets every one of them checked. A path that isn't there
+stops the run with exit 1 and no records, so leave out what was deleted:
+`git diff --cached --name-only --diff-filter=d`.
 
 ```json
 {"type":"diagnostic","file":"src/web.tjs","line":62,"column":28,"severity":"warning","code":"return-example-unparsed","message":"'tagsOf': its return example `{ tags: string[] }` could not be read as an example, so the return is unchecked.","remedy":"A return example is a value, a type name, or a union of them, as in a Type: `:! { id: '' } | null`."}

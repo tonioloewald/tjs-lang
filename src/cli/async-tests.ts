@@ -17,13 +17,43 @@ import { testUtils } from '../lang/tests'
 import { prepareTestImports } from '../lang/emitters/js'
 import { stripModuleSyntaxParsed } from '../lang/strip-exports'
 import type { TestResultLike } from './test-report'
+import { parse } from 'acorn'
 
 const MODULE_FAILED = /^Module could not be executed for testing/
 
-/** The build-time run could not execute the module, so the async runner may do better. */
-export function needsAsyncRun(results: TestResultLike[]): boolean {
-  return results.some(
-    (r) => r.inconclusive && MODULE_FAILED.test(String(r.error ?? ''))
+/** Does the module `await` at its top level? */
+function awaitsAtTop(code: string): boolean {
+  const parses = (allowAwaitOutsideFunction: boolean) => {
+    try {
+      // as a script: a module may always await at its top
+      parse(
+        stripModuleSyntaxParsed(code, { keepTopLevelAwait: true }) ?? code,
+        {
+          ecmaVersion: 'latest',
+          sourceType: 'script',
+          allowAwaitOutsideFunction,
+        }
+      )
+      return true
+    } catch {
+      return false
+    }
+  }
+  return /\bawait\b/.test(code) && !parses(false) && parses(true)
+}
+
+/**
+ * The build-time run could not execute the module, so the async runner may do better. One that awaits at
+ * its top says so only by what is missing after: a test read a constant that was never set (#4614).
+ */
+export function needsAsyncRun(
+  results: TestResultLike[],
+  code: string
+): boolean {
+  const couldNot = results.filter((r) => r.inconclusive)
+  return (
+    couldNot.some((r) => MODULE_FAILED.test(String(r.error ?? ''))) ||
+    (couldNot.length > 0 && awaitsAtTop(code))
   )
 }
 

@@ -271,7 +271,8 @@ export function exampleToJSONSchema(value: unknown): JSONSchemaObject {
         // Infer item type from first element
         return { type: 'array', items: exampleToJSONSchema(value[0]) }
       }
-      // Object
+      // Object; `{}` says "an object", not "one with nothing in it", as in typeDescriptorToJSONSchema
+      if (Object.keys(value as object).length === 0) return { type: 'object' }
       const properties: Record<string, JSONSchemaObject> = {}
       const required: string[] = []
       for (const [key, val] of Object.entries(

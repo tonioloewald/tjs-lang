@@ -174,20 +174,20 @@ describe('compilePredicate — fuel-bounded + global-shadowed (#3)', () => {
     for (let i = 0; i < 5; i++) expect(m.rec(500)).toBe(true)
   })
 
-  it('shadows effectful globals to undefined (defense-in-depth)', () => {
-    // The verifier refuses an effectful name as a VALUE since 0.14.1 (this test used to probe the
-    // shadow with `typeof fetch`, which slipped past it then)...
+  it('refuses an effectful global wherever it stands', () => {
+    // As a VALUE since 0.14.1 (`typeof fetch` slipped past until then)...
     expect(() =>
       compilePredicate(`function usesGlobal(){ return typeof fetch }`, [
         'usesGlobal',
       ])
     ).toThrow(/'fetch' is effectful/)
-    // ...so the probe is the one position where a global name survives verification, the right
-    // of `instanceof`: unshadowed it would answer `false`; shadowed, `fetch` is undefined.
-    const m = compilePredicate(
-      `function usesGlobal(v){ try { return v instanceof fetch } catch { return 'shadowed' } }`,
-      ['usesGlobal']
-    )
-    expect(m.usesGlobal(1)).toBe('shadowed')
+    // ...and on the right of `instanceof` since #4704: shadowed there it is undefined, so the predicate
+    // verified and threw on every call. (The shadow stays, under a verifier that leaves it nothing.)
+    expect(() =>
+      compilePredicate(
+        `function usesGlobal(v){ try { return v instanceof fetch } catch { return 'shadowed' } }`,
+        ['usesGlobal']
+      )
+    ).toThrow(/'fetch' is effectful/)
   })
 })
