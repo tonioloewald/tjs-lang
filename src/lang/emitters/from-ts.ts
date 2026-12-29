@@ -37,6 +37,7 @@ import {
   scanLiterals,
   commentSafe,
   splitTopLevelTrimmed,
+  stripComments,
 } from '../../strip-comments'
 import { typeSignatureFor } from '../type-signature'
 
@@ -2187,7 +2188,7 @@ const TJS_TYPE_NAME = /^[A-Za-z_$]/
  * when we write our own statement stripper, which is the point of the ratchet.
  */
 function stripTypeSyntax(text: string): string {
-  return ts
+  const out = ts
     .transpileModule(text, {
       compilerOptions: {
         target: ts.ScriptTarget.ESNext,
@@ -2196,7 +2197,19 @@ function stripTypeSyntax(text: string): string {
       },
     })
     .outputText.trim()
+  // TypeScript 6 begins what it writes with "use strict", and this text goes into the middle of a
+  // module: every function body and field got one, and the file did not parse (#4024). Taken off by
+  // what came back, not by a compiler option, which a later version may drop. The text's own stays.
+  return beginsStrict(out) && !beginsStrict(text)
+    ? out.replace(USE_STRICT, '')
+    : out
 }
+
+const USE_STRICT = /^\s*(?:"use strict"|'use strict')[ \t]*;?\s*/
+/** Does it begin with the directive, comments aside? */
+const beginsStrict = (text: string) =>
+  text.includes('use strict') &&
+  USE_STRICT.test(stripComments(text).trimStart())
 
 /**
  * Strip type syntax from a FUNCTION BODY, keeping the body's own context.
