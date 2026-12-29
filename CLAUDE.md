@@ -201,7 +201,8 @@ bun run build:cli           # Standalone binaries: tjs + tjsx → dist/
                             #   NOT part of `make` — the binaries aren't published.
 
 bun run test:compat-scan    # RATCHET over the whole compat corpus: does every file convert
-                            #   AND parse. Names the exact failing files with causes, and
+                            #   AND parse. Also `scripts/compat-fixtures/`, for what no
+                            #   project in the corpus has. Names the exact failing files with causes, and
                             #   fails BOTH ways — a new failure, or a listed one that starts
                             #   passing. Complements `test:compat`, which runs each project's
                             #   own suite (behaviour) but only reports pass/fail per target.

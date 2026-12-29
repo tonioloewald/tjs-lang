@@ -31,6 +31,8 @@ import { tjs } from '../src/lang'
 
 const ROOT = join(import.meta.dir, '..')
 const CORPUS = join(ROOT, '.compat-tests')
+/** Written here, for what none of the six projects has: each file says what that is. */
+const FIXTURES = join(ROOT, 'scripts', 'compat-fixtures')
 const TARGETS = [
   'radash',
   'ts-pattern',
@@ -78,8 +80,8 @@ function scan() {
   let ok = 0
   let total = 0
 
-  for (const name of TARGETS) {
-    const dir = join(CORPUS, name)
+  for (const name of [...TARGETS, 'fixtures']) {
+    const dir = name === 'fixtures' ? FIXTURES : join(CORPUS, name)
     if (!existsSync(dir)) continue
     const files = execSync(
       `find ${dir} -name '*.ts' ! -name '*.d.ts' ! -name '*.test.ts' ! -path '*/node_modules/*' ! -path '*/tests/*' ! -path '*/dist/*'`
@@ -93,7 +95,7 @@ function scan() {
     let tTot = 0
     for (const f of files) {
       const size = statSync(f).size
-      const rel = f.slice(CORPUS.length + 1)
+      const rel = `${name}/${f.slice(dir.length + 1)}`
       if (size > MAX_BYTES) {
         skipped.push([rel, size])
         continue
