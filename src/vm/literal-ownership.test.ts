@@ -19,7 +19,7 @@
  */
 import { describe, it, expect } from 'bun:test'
 import { s } from 'tosijs-schema'
-import { PACE_TAG, withinPace } from './pace-verdict.probe'
+import { PACE_TAG, stopwatch, withinPace } from './pace-verdict.probe'
 import { transpile } from '../lang/index'
 import { AgentVM, defineAtom } from './ast'
 import { createProcedureStore, type ProcedureStore } from './procedure-store'
@@ -120,9 +120,12 @@ describe('what a run costs is what fuel says (R1)', () => {
     // The quickest of three: a busy machine is not the price (1,531 ms once on GitHub's runner,
     // under the dogfood lane's load). A run that freezes the array is slow every time.
     let quickest = Infinity
+    let readings = 0
     const errors: unknown[] = []
-    for (let reading = 0; reading < 3 && quickest >= 1500; reading++) {
-      const t = performance.now()
+    // once at least, and once only where the pace is not judged: three slow readings there took
+    // longer than a test may (2026-12-29)
+    do {
+      const worked = stopwatch()
       const r = await run(
         `function f(input: { big: [0] }) {
   const big = input.big
@@ -136,9 +139,9 @@ describe('what a run costs is what fuel says (R1)', () => {
         { input: { big } },
         { argsMaxBytes: 8 * 1024 * 1024 }
       )
-      quickest = Math.min(quickest, performance.now() - t)
+      quickest = Math.min(quickest, worked())
       if (r.error) errors.push(r.error.message)
-    }
+    } while (++readings < 3 && !withinPace(quickest, 1500))
     // Checked once, not per reading: the dogfood gate compares how many checks two runs of the
     // suite make, and here each slow reading made one more.
     expect(errors).toEqual([])

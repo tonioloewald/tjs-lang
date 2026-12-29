@@ -39,7 +39,7 @@ import {
   v8IntegerHash,
   type Reading,
 } from './index-names.probe'
-import { withinPace, PACE_TAG } from './pace-verdict.probe'
+import { overInEverySweep, withinPace, PACE_TAG } from './pace-verdict.probe'
 
 const NAMES = [
   '',
@@ -346,20 +346,15 @@ describe(`every door takes them as fast as any others (node)${PACE_TAG}`, () => 
   })
 
   it('16,000 of them, against 16,000 that do not collide', async () => {
-    let slow: string[] = []
-    let rows: Reading[] = []
-    for (let sweep = 0; sweep < 3; sweep++) {
-      rows = await inNode('readings', '16000')
-      slow = rows
-        .filter((r) => !withinPace(r.ms, 2 * r.plainMs + 50))
-        .map(
-          (r) =>
-            `${r.family}, ${r.door}: ${r.ms.toFixed(
+    const { slow, rows } = await overInEverySweep<Reading>(
+      () => inNode('readings', '16000'),
+      (r) =>
+        withinPace(r.ms, 2 * r.plainMs + 50)
+          ? undefined
+          : `${r.family}, ${r.door}: ${r.ms.toFixed(
               0
             )} ms, others ${r.plainMs.toFixed(0)}`
-        )
-      if (slow.length === 0) break
-    }
+    )
     expect(slow).toEqual([])
     // apparatus: every door ran, and to its end
     const data = Object.keys(DATA_DOORS)
@@ -373,14 +368,13 @@ describe(`every door takes them as fast as any others (node)${PACE_TAG}`, () => 
     ['node', () => inNode('paces', '1000000')],
   ] as const)
     it(`the text that costs the marking most (${engine})`, async () => {
-      let over: string[] = []
-      for (let sweep = 0; sweep < 3; sweep++) {
-        const found: Record<string, number> = await paces()
-        over = Object.entries(found)
-          .filter(([, us]) => !withinPace(us, 100))
-          .map(([text, us]) => `${text}: ${us.toFixed(0)} us per fuel`)
-        if (over.length === 0) break
-      }
-      expect(over).toEqual([])
+      const { slow } = await overInEverySweep(
+        async () => Object.entries<number>(await paces()),
+        ([text, us]) =>
+          withinPace(us, 100)
+            ? undefined
+            : `${text}: ${us.toFixed(0)} us per fuel`
+      )
+      expect(slow).toEqual([])
     }, 120_000)
 })

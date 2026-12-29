@@ -30,8 +30,10 @@ import { join, relative } from 'path'
 import {
   PACE_JUDGED,
   PACE_TAG,
+  overInEverySweep,
   paceJudgedIn,
   paceTagIn,
+  stopwatch,
   withinPace,
 } from './pace-verdict.probe'
 
@@ -60,6 +62,54 @@ describe('where a pace is judged', () => {
     expect(paceTagIn(false)).toContain('pace not judged')
     expect(paceTagIn(true)).toBe('')
     expect(PACE_TAG).toBe(paceTagIn(PACE_JUDGED))
+  })
+})
+
+describe('the stopwatch reads work, not waiting', () => {
+  it('a program that sleeps has done almost nothing', async () => {
+    const worked = stopwatch()
+    await Bun.sleep(300)
+    expect(worked()).toBeLessThan(150)
+  })
+  it('and one that computes is charged for it', () => {
+    const worked = stopwatch()
+    const began = process.cpuUsage()
+    let n = 0
+    while (process.cpuUsage(began).user < 200_000) n++
+    expect(n).toBeGreaterThan(0)
+    expect(worked()).toBeGreaterThan(100)
+  })
+})
+
+describe('a sweep of many rows is judged row by row', () => {
+  /** Sweeps written out: the readings of each row, against 100. */
+  const taken = async (...sweeps: number[][]) => {
+    let n = 0
+    const { slow, rows } = await overInEverySweep(
+      () => sweeps[n++] ?? sweeps[sweeps.length - 1],
+      (us) => (withinPace(us, 100, true) ? undefined : `${us}`)
+    )
+    return { slow, rows, sweeps: n }
+  }
+
+  it('one sweep, where no row is over', async () => {
+    expect(await taken([5, 66])).toEqual({ slow: [], rows: [5, 66], sweeps: 1 })
+  })
+  it('a different row over in each sweep: none of them is slow', async () => {
+    const { slow, sweeps } = await taken([150, 5, 5], [5, 150, 5], [5, 5, 150])
+    expect({ slow, sweeps }).toEqual({ slow: [], sweeps: 2 })
+    expect((await taken([150, 5, 150], [150, 150, 5], [5, 5, 5])).slow).toEqual(
+      []
+    )
+  })
+  it('a row over in every sweep is slow, whatever the others do', async () => {
+    const { slow, sweeps } = await taken([150, 5], [140, 150], [130, 5])
+    expect({ slow, sweeps }).toEqual({ slow: ['130'], sweeps: 6 })
+  })
+  it('a sweep that loses a row is an error, not a pass', async () => {
+    let said = ''
+    await taken([150, 5], [5]).catch((e) => (said = e.message))
+    expect(said).toBe('a sweep of 1 rows, and the first of 2')
   })
 })
 

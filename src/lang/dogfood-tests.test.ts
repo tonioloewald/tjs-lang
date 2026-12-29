@@ -482,6 +482,8 @@ function runSuite(paths: string[], cwd: string, report: string) {
     [
       'bun',
       'test',
+      // as the lanes have it: how long a test may take is not what this compares
+      '--timeout=30000',
       '--reporter=junit',
       `--reporter-outfile=${report}`,
       ...paths,

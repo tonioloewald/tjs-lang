@@ -15,6 +15,7 @@ import { checkSchema, stripToSchema, type Work } from './schema-check'
 import { AgentVM } from './ast'
 import { AgentVM as BatteryVM, batteryAtoms } from './index'
 import { transpile } from '../lang/core'
+import { stopwatch } from './pace-verdict.probe'
 
 type Json = Record<string, any>
 export type Row = readonly [
@@ -574,9 +575,9 @@ export function timed(
   return rows.map((row) => {
     const steps = stepsOf(row)
     const reading = (runs: number): number => {
-      const t = performance.now()
+      const worked = stopwatch()
       for (let i = 0; i < runs; i++) stepsOf(row)
-      return ((performance.now() - t) * 1000) / runs
+      return (worked() * 1000) / runs
     }
     let runs = 1
     while (runs < 5_000 && reading(runs) * runs < 1_000) runs *= 4
@@ -818,13 +819,13 @@ export async function doors(fuel: number): Promise<Reading[]> {
       let ms = Infinity
       let r: any
       for (let i = 0; i < 3; i++) {
-        const t = performance.now()
+        const worked = stopwatch()
         r = await vm.run(ast, args, {
           fuel,
           timeoutMs: 60_000,
           argsMaxBytes: 1 << 30,
         })
-        ms = Math.min(ms, performance.now() - t)
+        ms = Math.min(ms, worked())
         if (ms * 1000 < fuel * 100) break
       }
       out.push({
@@ -961,13 +962,13 @@ export async function admissions(fuel: number): Promise<Reading[]> {
     let ms = Infinity
     let r: any
     for (let i = 0; i < 3; i++) {
-      const t = performance.now()
+      const worked = stopwatch()
       r = await vm.run(
         ast,
         { sc },
         { fuel, timeoutMs: 60_000, argsMaxBytes: 1 << 30, capabilities: MODEL }
       )
-      ms = Math.min(ms, performance.now() - t)
+      ms = Math.min(ms, worked())
       if (ms * 1000 < fuel * 100) break
     }
     out.push({ name, fuel: r.fuelUsed, ms, error: r.error?.message })

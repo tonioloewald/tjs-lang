@@ -6,6 +6,7 @@ import { AgentVM } from './vm'
 import { transpile } from '../lang/core'
 import { getStoreCapability } from '../batteries/store'
 import { batteryAtoms } from './atoms'
+import { stopwatch } from './pace-verdict.probe'
 
 type Json = Record<string, any>
 type Door = (xs: any[]) => {
@@ -333,9 +334,9 @@ export async function patternPaces(n: number): Promise<Record<string, number>> {
       let ms = Infinity
       let spent = 0
       for (let i = 0; i < 3; i++) {
-        const t = performance.now()
+        const worked = stopwatch()
         const r = await vm.run(a, args, { ...options, timeoutMs: 60_000 })
-        ms = Math.min(ms, performance.now() - t)
+        ms = Math.min(ms, worked())
         if (r.error) throw r.error
         spent = r.fuelUsed
       }
@@ -427,7 +428,7 @@ export async function readings(n: number): Promise<Reading[]> {
         let ms = Infinity
         let r: any
         for (let i = 0; i < 3; i++) {
-          const t = performance.now()
+          const worked = stopwatch()
           r = await vm.run(ast, args, {
             fuel: 1e6,
             timeoutMs: 120_000,
@@ -436,7 +437,7 @@ export async function readings(n: number): Promise<Reading[]> {
             trace,
             capabilities,
           } as any)
-          ms = Math.min(ms, performance.now() - t)
+          ms = Math.min(ms, worked())
           if (ms > 1_000) break
         }
         return { ms, r }

@@ -59,7 +59,12 @@ import {
   type Reading,
 } from './schema-work.probe'
 import { checkSchema, stripToSchema, type Work } from './schema-check'
-import { withinPace, PACE_TAG } from './pace-verdict.probe'
+import {
+  overInEverySweep,
+  stopwatch,
+  withinPace,
+  PACE_TAG,
+} from './pace-verdict.probe'
 
 type Json = Record<string, any>
 
@@ -296,13 +301,13 @@ describe('a strip is paid for by the steps it takes', () => {
           const v = c.value(levels)
           let best = Infinity
           for (let reading = 0; reading < 3; reading++) {
-            const t = performance.now()
+            const worked = stopwatch()
             const r = await vm.run(
               ast,
               { v },
               { fuel: FUEL, timeoutMs: 60_000 }
             )
-            const us = (performance.now() - t) * 1000
+            const us = worked() * 1000
             if (reading === 0) {
               if (r.error) {
                 expect(r.error.message, c.name).toMatch(
@@ -509,7 +514,7 @@ describe('a strip is paid for by the steps it takes', () => {
     // once at least: where the pace is not judged, every reading is within it, no reading
     // included, and the program must still run there
     do {
-      const t = performance.now()
+      const worked = stopwatch()
       const r = await new AstVM().run(ast, args, {
         fuel: 1_000,
         timeoutMs: 60_000,
@@ -517,7 +522,7 @@ describe('a strip is paid for by the steps it takes', () => {
       })
       ends.add(r.error?.message)
       // twenty milliseconds for the arguments, which are admitted once
-      const us = (performance.now() - t - 20) * 1000
+      const us = (worked() - 20) * 1000
       best = Math.min(best, us / 1_000)
       // the quickest is the price; on a busy machine it can take a few tries to see it
     } while (++readings < 8 && !withinPace(best, US_PER_FUEL))
@@ -667,44 +672,29 @@ for (const [engine, timeSteps, throughDoors, admitting, oneCall] of ENGINES) {
   describe(`each kind of step takes at most its price (${engine})${PACE_TAG}`, () => {
     it('over wide values, long lists and long text', async () => {
       const ceiling = SCHEMA_STEP_FUEL * US_PER_FUEL // microseconds a step
-      let slow: string[] = []
-      const measured = new Set<number>()
-      // a reading over the ceiling is taken again: a busy machine is slow once, a price that is
-      // wrong is wrong every time
-      for (let sweep = 0; sweep < 3; sweep++) {
-        const rows = await timeSteps()
-        measured.add(rows.length)
-        slow = rows
-          .filter((r) => !withinPace(r.usPerStep, ceiling))
-          .map((r) => `${r.name}: ${(r.usPerStep * 1000).toFixed(1)} ns a step`)
-        if (slow.length === 0) break
-      }
+      const { slow, rows } = await overInEverySweep(
+        async () => timeSteps(),
+        (r) =>
+          withinPace(r.usPerStep, ceiling)
+            ? undefined
+            : `${r.name}: ${(r.usPerStep * 1000).toFixed(1)} ns a step`
+      )
       expect(slow).toEqual([])
       // every sweep measured every row
-      expect([...measured]).toEqual([
-        2 * workRows(1, 1).length + hugeRows(1).length,
-      ])
+      expect(rows.length).toBe(2 * workRows(1, 1).length + hugeRows(1).length)
     }, 240_000)
   })
 
   describe(`every door keeps to the pace of its fuel (${engine})${PACE_TAG}`, () => {
     it('on wide values, on one long string at many places, and on both nested', async () => {
-      let slow: string[] = []
-      let rows: Reading[] = []
-      for (let sweep = 0; sweep < 3; sweep++) {
-        rows = await throughDoors()
-        // ten milliseconds for the run itself, which these small programs do not pay for
-        slow = rows
-          .filter(
-            (r) =>
-              !withinPace(
-                ((r.ms - 10) * 1000) / Math.max(r.fuel, 1),
-                US_PER_FUEL
-              )
-          )
-          .map((r) => `${r.name}: ${r.ms.toFixed(0)} ms, ${r.fuel} fuel`)
-        if (slow.length === 0) break
-      }
+      // ten milliseconds for the run itself, which these small programs do not pay for
+      const { slow, rows } = await overInEverySweep(
+        async () => throughDoors(),
+        (r) =>
+          withinPace(((r.ms - 10) * 1000) / Math.max(r.fuel, 1), US_PER_FUEL)
+            ? undefined
+            : `${r.name}: ${r.ms.toFixed(0)} ms, ${r.fuel} fuel`
+      )
       expect(slow).toEqual([])
       // apparatus: every door was asked every case, and each both answered and ran out
       expect(rows.length).toBe(DOOR_NAMES.length * doorCases().length)
@@ -724,17 +714,17 @@ for (const [engine, timeSteps, throughDoors, admitting, oneCall] of ENGINES) {
     it('whether it is refused, checked against, or kept', async () => {
       // Keys that hold nothing were skipped before they were counted, and a list of types in an
       // example was read again at every place that shared it (0.14.10 re-review 2, Fix 2).
-      let slow: string[] = []
-      let rows: Reading[] = []
-      for (let sweep = 0; sweep < 3; sweep++) {
-        rows = await admitting()
-        slow = rows
-          .filter(
-            (r) => !withinPace(((r.ms - 10) * 1000) / r.fuel, US_PER_FUEL)
-          )
-          .map((r) => `${r.name}: ${r.ms.toFixed(0)} ms, ${r.fuel} fuel`)
-        if (slow.length === 0) break
-      }
+      // The line is TWICE the pace, as in `hostile-pace.test.ts`: these programs allocate more than
+      // any, and read 66 on a quiet release machine and 125 to 155 on a busy one, whose slower
+      // cores they are given (it stopped a release: 2026-12-29). The price itself is held without a
+      // clock, by the rows below that count what each door is charged for its reading.
+      const { slow, rows } = await overInEverySweep(
+        async () => admitting(),
+        (r) =>
+          withinPace(((r.ms - 10) * 1000) / r.fuel, 2 * US_PER_FUEL)
+            ? undefined
+            : `${r.name}: ${r.ms.toFixed(0)} ms, ${r.fuel} fuel`
+      )
       expect(slow).toEqual([])
       // apparatus: each spent its fuel on this, and none on being refused at the door
       expect(rows.length).toBe(admissionCases().length)

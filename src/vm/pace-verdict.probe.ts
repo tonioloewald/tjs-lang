@@ -48,3 +48,56 @@ export const withinPace = (
   ceiling: number,
   judged = PACE_JUDGED
 ): boolean => !judged || reading < ceiling
+
+/**
+ * Starts a stopwatch, and returns what reads it: the milliseconds this process has WORKED since,
+ * which is the clock's time or the processor's, whichever is less. On a quiet machine they agree
+ * (the processor's is a little more, for what the engine does beside). On a busy one the clock
+ * goes on while the process waits for a core, and that wait is not the price of anything. Work
+ * that is dearer than its fuel is over on both. Not for a program that sleeps or waits.
+ */
+export function stopwatch(): () => number {
+  const clock = performance.now()
+  const cpu = process.cpuUsage()
+  return () => {
+    const { user, system } = process.cpuUsage(cpu)
+    return Math.min(performance.now() - clock, (user + system) / 1000)
+  }
+}
+
+/**
+ * A sweep that times many rows, taken again while any row is over its ceiling: the rows that were
+ * over in EVERY sweep, each as `over` words it. So a row is judged by its quickest reading. Asking
+ * for one sweep with no row over is another question, and a busy machine fails it with a different
+ * row each time (it stopped a release: 2026-12-29). A price that is wrong is over every time.
+ *
+ * `rows` is the last sweep, for a test's checks of its own apparatus. Rows are matched by their
+ * place, so each sweep must have as many as the first.
+ */
+export async function overInEverySweep<Row>(
+  sweep: () => Row[] | Promise<Row[]>,
+  over: (row: Row) => string | undefined,
+  sweeps = 6
+): Promise<{ slow: string[]; rows: Row[] }> {
+  let rows = await sweep()
+  const count = rows.length
+  let slow = new Map<number, string>()
+  rows.forEach((row, i) => {
+    const said = over(row)
+    if (said !== undefined) slow.set(i, said)
+  })
+  for (let taken = 1; slow.size > 0 && taken < sweeps; taken++) {
+    rows = await sweep()
+    if (rows.length !== count)
+      throw new Error(
+        `a sweep of ${rows.length} rows, and the first of ${count}`
+      )
+    const still = new Map<number, string>()
+    for (const i of slow.keys()) {
+      const said = over(rows[i])
+      if (said !== undefined) still.set(i, said)
+    }
+    slow = still
+  }
+  return { slow: [...slow.values()], rows }
+}

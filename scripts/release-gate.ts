@@ -160,7 +160,7 @@ console.log('release-gate: running the FULL suite (~3-4 min; no SKIP_* flags).')
 // Vision tests self-skip when no vision model is reachable — expected, not a failure. They
 // do NOT self-skip when one is present but the probe misjudges it, which is what turned this
 // gate red at 0.13.0-beta.1 while test:fast stayed green.
-if (!sh(['bun', 'test'], { inherit: true }).ok) {
+if (!sh(['bun', 'run', 'test:full'], { inherit: true }).ok) {
   fail(
     `full test suite FAILED — nothing was published. Fix the failures above and try again.
   This is the gate that used to run on the tag push, which under publish-then-tag would
