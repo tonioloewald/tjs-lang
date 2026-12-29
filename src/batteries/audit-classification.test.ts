@@ -20,6 +20,7 @@ import { auditModels } from './audit'
 /** Serves every chat request as a different model, exactly as LM Studio does. */
 function substitutingServer(loaded: string, ids: string[]) {
   return Bun.serve({
+    hostname: '127.0.0.1',
     port: 0,
     fetch: async (req) => {
       const path = new URL(req.url).pathname
@@ -57,7 +58,7 @@ beforeAll(() => {
   priorCacheDir = process.env.TJS_CACHE_DIR
   process.env.TJS_CACHE_DIR = '/tmp/tjs-audit-classification-test'
   server = substitutingServer(CHAT, [CHAT, EMBED])
-  baseUrl = `http://localhost:${server.port}/v1`
+  baseUrl = `http://127.0.0.1:${server.port}/v1`
 })
 
 afterAll(() => {

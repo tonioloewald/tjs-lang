@@ -10,6 +10,7 @@ describe('Use Case: Client-Server', () => {
 
   beforeAll(() => {
     server = Bun.serve({
+      hostname: '127.0.0.1',
       port: 0,
       async fetch(req) {
         // console.log(`[Server] ${req.method} ${req.url}`)

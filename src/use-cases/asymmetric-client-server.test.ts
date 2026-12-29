@@ -43,6 +43,7 @@ describe('Use Case: Asymmetric Client-Server', () => {
     })
 
     server = Bun.serve({
+      hostname: '127.0.0.1',
       port: 0,
       async fetch(req) {
         if (req.method === 'POST') {
