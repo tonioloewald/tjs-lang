@@ -57,7 +57,7 @@ What comes from outside is checked once, where it comes in, and is then what you
 const user: { name: 'Ada', age: 36.5 } = JSON.parse(text)
 ```
 
-A value that doesn't fit throws, and the message has the function's first line and a call that works. ◇
+A value that doesn't fit throws, and the message has the function's first line and a call that works.
 
 What goes **out** is never checked: `input.value = 3` is fine, since the page knows what to do with it. ◇
 
@@ -89,21 +89,22 @@ it costs as well as what it gives, and four of the five can be measured (`script
 
 Each came from trying to write the page.
 
-1. **Does a refusal throw?** "It throws" took two words. TJS 0.14 returns an error as a value, and that took a page,
-   several ways to test for one, and a rule about where one may go. In the apps such an error was saved as
-   data twice. Proposed: throw.
-2. **An example and a rule together.** `isWhole(3)` is the only way found that needs no new syntax.
-3. **Which functions check?** "The exported ones" is one line. 0.14 checks by how a function is written, and
+1. **An example and a rule together.** `isWhole(3)` is the only way found that needs no new syntax.
+2. **Which functions check?** "The exported ones" is one line. 0.14 checks by how a function is written, and
    needs a table.
-4. **`{}` with nothing inherited**, or a Map. See #6121: JSON writes a Map as `{}`.
-5. **An example that can't run**, because it needs the network or a page. Proposed: the compiler tries, and
+3. **`{}` with nothing inherited**, or a Map. See #6121: JSON writes a Map as `{}`.
+4. **An example that can't run**, because it needs the network or a page. Proposed: the compiler tries, and
    counts what it couldn't.
-6. **Choosing between cases.** 0.14's `given` was the attempt to better `switch`: no fall-through, several values
+5. **Choosing between cases.** 0.14's `given` was the attempt to better `switch`: no fall-through, several values
    to a case. Nobody used it, or `switch`: 0 of each in the three apps' 122 files. What they have is 1,229
    ternaries, 62 of them chained, and 36 `if … else if` chains. In 9 of those 98 chains every case asks about the
    same thing, which is what `switch` and `given` are for. In the other 89 the first condition that holds wins,
    and mostly it gives a value. So if `given` comes back, it should give a value and take any conditions. To test:
    is it read right more often than a chained ternary, and written right as often?
+
+Decided (the owner, 2026-12-29): a refusal **throws**. "It throws" took two words. TJS 0.14 returns an error as a
+value, and that took a page, several ways to test for one, and a rule about where one may go. In the apps
+such an error was saved as data twice.
 
 Left out because they wouldn't go in a sentence: `switch` that doesn't fall through, overloads,
 `extend`, calling a class without `new`, `x!.y`, and the three return markers `:`, `:?` and `:!`.
