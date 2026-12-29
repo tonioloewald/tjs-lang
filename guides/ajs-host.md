@@ -245,10 +245,10 @@ it. When it does fail, the message says how much the agent held:
 `Heap limit exceeded: guest state holds ~2MB, limit 1MB`. How it stays true is in
 [VM budgets](/vm-budgets/).
 
-What it counts is an estimate, and the engine can hold more: about twice as much for ordinary data, and up
-to about 7 times for a program written to do that. If you run agents you don't trust, set `maxHeapBytes` to
-about an eighth of the memory you can give one run, and run them in a worker or a process with a limit of
-its own. See [Leave headroom](/vm-budgets/#leave-headroom).
+What it counts is an estimate, and the engine holds more than that. It keeps ordinary agents in bounds, and
+isn't a hard limit on the process. If you run agents you don't trust, set it well below the memory you can
+give one run, and run them in a worker or a process with a limit of its own. See
+[Leave headroom](/vm-budgets/#leave-headroom).
 
 ## Capabilities
 
@@ -303,7 +303,7 @@ it as `ctx.context`. The VM itself reads five keys, all for `httpFetch`:
 | `allowedFetchMethods`   | `string[]` | Methods beyond the default `GET` and `HEAD`. `CONNECT`, `TRACE` and `TRACK` are never admitted.                                                                         |
 | `allowedRequestHeaders` | `string[]` | Header names beyond the default list (below).                                                                                                                           |
 | `allowPrivateNetwork`   | `true`     | Opens loopback, private and link-local destinations (`127.0.0.1`, `localhost`, `10.0.0.5`, `app.localhost`) that `allowedFetchDomains` names. Without it they are refused even when listed. Since 0.14.5 that includes carrier-grade NAT (`100.64.0.0/10`), `192.0.0.0/24`, benchmarking and multicast ranges, the names `metadata` and `instance-data`, and IPv6 forms carrying a private IPv4 (NAT64, 6to4, Teredo). Anything but a literal `true` is not an opt-in. |
-| `requestDepth`          | number     | How many agent hops deep this request already is. A fetch at depth 10 is refused; 9 is the last allowed.                                                               |
+| `requestDepth`          | number     | How many agent hops deep this request already is. A fetch at depth 10 is refused; 9 is the last allowed. Anything but a whole number from 0 up is refused.                                                               |
 
 A list must be an array of strings; a single string is refused rather than read one character
 at a time.

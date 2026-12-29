@@ -16,21 +16,26 @@
  * attested lanes included: `release:ready` runs on the release machine, where GITHUB_ACTIONS
  * is not set, and a runner cannot attest a release (`test:full` needs the model server).
  *
+ * Nor in the dogfood lane, which asks whether our suites survive conversion, and says so with
+ * `PACE_UNJUDGED`: it runs every sweep twice more, beside a compiler's garbage, and one row over its
+ * ceiling read as a test the converter had broken (it stopped a release: 2026-12-29). No other lane may
+ * set it (`pace-verdict.test.ts` looks).
+ *
  * Every comparison of a time per unit of work with a ceiling goes through `withinPace`.
  * `pace-verdict.test.ts` parses the test files for one that does not.
  */
 
-/** Is the pace judged under this environment? Not on a GitHub runner. */
+/** Is the pace judged under this environment? Not on a GitHub runner, nor in the dogfood lane. */
 export const paceJudgedIn = (
   env: Record<string, string | undefined>
-): boolean => !env.GITHUB_ACTIONS
+): boolean => !env.GITHUB_ACTIONS && !env.PACE_UNJUDGED
 
-/** False on GitHub's runner; true wherever a release is attested. */
+/** False on GitHub's runner and in the dogfood lane; true in the lanes that judge a release's pace. */
 export const PACE_JUDGED = paceJudgedIn(process.env)
 
 /** What a pace title carries where the pace is not judged: nothing where it is. */
 export const paceTagIn = (judged: boolean): string =>
-  judged ? '' : " [pace not judged on GitHub's runner]"
+  judged ? '' : ' [pace not judged here]'
 
 /**
  * Appended to the title of every row or suite that judges a pace, as a template literal

@@ -40,13 +40,30 @@ import {
 const ROOT = join(import.meta.dir, '..', '..')
 
 describe('where a pace is judged', () => {
-  it('everywhere but on a GitHub runner', () => {
+  it('everywhere but on a GitHub runner, and in the dogfood lane', () => {
     expect([
       paceJudgedIn({}),
       paceJudgedIn({ CI: 'true' }),
       paceJudgedIn({ GITHUB_ACTIONS: 'true' }),
-    ]).toEqual([true, true, false])
-    expect(PACE_JUDGED).toBe(!process.env.GITHUB_ACTIONS)
+      paceJudgedIn({ PACE_UNJUDGED: '1' }),
+    ]).toEqual([true, true, false, false])
+    expect(PACE_JUDGED).toBe(
+      !process.env.GITHUB_ACTIONS && !process.env.PACE_UNJUDGED
+    )
+  })
+
+  it('and no other lane can say it is not judged', () => {
+    // where `PACE_UNJUDGED` is written: the rule, this test, and the dogfood runner, which sets it for
+    // the suites it runs. In a script or a workflow it would take the judging out of a release.
+    const { stdout } = Bun.spawnSync(['git', 'grep', '-l', 'PACE_UNJUDGED'], {
+      cwd: ROOT,
+    })
+    const files = stdout.toString().trim().split('\n')
+    expect(files.filter((f) => !f.endsWith('CLAUDE.md')).sort()).toEqual([
+      'src/lang/dogfood-tests.test.ts',
+      'src/vm/pace-verdict.probe.ts',
+      'src/vm/pace-verdict.test.ts',
+    ])
   })
 
   it('where it is judged, a reading at or over its ceiling is over, and so is one that is not a number', () => {

@@ -39,6 +39,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   check` leaves such files out of a directory, and says how many.
 - **`tjs emit plain.js -o out/` writes `out/plain.js`** (board #4164), where it wrote `plain.js.js`, and it won't
   write over the file it reads.
+
+## [0.14.15] — 2026-12-29
+
+### Security
+
+Upgrade if you run agents you don't trust.
+
+- **`flat` on a list that holds itself ends the run.** `a.push(a, a)` and then `a.flat(33)` held the process:
+  on Bun it never came back, and neither fuel nor the timeout could stop it. Its work and its result are
+  counted before it runs now, so the agent gets `Heap limit exceeded` or `Out of Fuel`.
+  _Affected: 0.14.0 to 0.14.14._
+- **The cost and timeout functions you give an atom, or an override, read the checked copy of its input**, as the
+  atom does. They were given the agent's own value, which can hold itself, so a function that walked its
+  input might never finish. If a call is refused, they no longer run. _Affected: 0.14.0 to 0.14.14, if you
+  gave an atom such a function._
+- **The fetch guard reads more forms of a private address**: `[::ffff:0:127.0.0.1]`, `[fec0::1]`, an ISATAP
+  address and a URL with no host, `http://./`. Naming one in `allowedFetchDomains` doesn't open it: that takes
+  `allowPrivateNetwork: true`, as for the forms it knew. `isBlockedUrl` says so too, if your own fetch asks it.
+  _Affected: every version up to 0.14.14._
+- **`httpFetch` refuses a `context.requestDepth` that isn't a whole number from 0 up.** If you read it from the
+  `X-Agent-Depth` header, as the guide shows, a caller who sent `x` there made it `NaN`, and the limit that
+  stops agents calling each other for ever was off, for that hop and the ones after it. _Affected: every
+  version up to 0.14.14._
+
+### Fixed
+
+- **The fetch guard allows a public name that begins as a private address does**, such as
+  `https://0.gravatar.com/` or `https://10.example.com/`.
 - **A class may stand wherever JavaScript lets it** (boards #5552, #4642). `const X = class Y { … }`, a mixin's
   `return class extends Base { … }`, `export default class` and a class inside a class's method didn't
   compile. Each checks its parameters now, and the ones that are declared can be called without `new`.
@@ -47,9 +75,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Documentation
 
-- **`maxHeapBytes` is an estimate, and how much headroom to leave.** The engine can hold up to about 7 times
-  as much for a program written to do that, and about twice as much for ordinary data. See "Leave headroom"
-  in the [VM budgets guide](https://tjs.tosijs.net/vm-budgets/#leave-headroom).
+- **`maxHeapBytes` is an estimate, and isn't a hard limit on the process.** See "Leave headroom" in the
+  [VM budgets guide](https://tjs.tosijs.net/vm-budgets/#leave-headroom).
 
 ## [0.14.14] — 2026-12-29
 

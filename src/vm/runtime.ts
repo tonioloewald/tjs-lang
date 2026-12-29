@@ -1958,6 +1958,8 @@ const BLOCKED_HOSTS = new Set([
  * we see the host, so matching the canonical dotted form is sufficient.
  */
 function isBlockedIPv4(host: string): boolean {
+  // an address, not a name that starts like one (`10.example.com`)
+  if (!/^\d+\.\d+\.\d+\.\d+$/.test(host)) return false
   return (
     /^127\./.test(host) || // loopback 127.0.0.0/8 (incl. 127.0.0.2, not just .1)
     /^10\./.test(host) || // private 10.0.0.0/8
@@ -2014,8 +2016,9 @@ const ipv4Of = (hi: number, lo: number) =>
 
 /**
  * True if an IPv6 host (brackets already stripped, lowercased) is loopback, unspecified,
- * unique-local, link-local, multicast, or carries an IPv4 address that is blocked: IPv4-mapped
- * `::ffff:0:0/96`, IPv4-compatible `::/96`, NAT64 `64:ff9b::/96` (its local-use 64:ff9b:1::/48
+ * unique-local, link-local, site-local, multicast, or carries an IPv4 address that is blocked:
+ * IPv4-mapped `::ffff:0:0/96`, IPv4-translated `::ffff:0:0:0/96`, IPv4-compatible `::/96`, ISATAP
+ * (`0:5efe:` and the address, under any prefix), NAT64 `64:ff9b::/96` (its local-use 64:ff9b:1::/48
  * is the network's own, so blocked), 6to4 `2002::/16` (its IPv4 is groups 1 and 2), and Teredo
  * 2001:0::/32 (an obfuscated IPv4 and a relay: blocked). An address it cannot read is blocked.
  */
@@ -2027,9 +2030,14 @@ function isBlockedIPv6(host: string): boolean {
   if (zero(0, 7) && g[7] <= 1) return true // :: and ::1
   if ((g[0] & 0xfe00) === 0xfc00) return true // unique-local fc00::/7
   if ((g[0] & 0xffc0) === 0xfe80) return true // link-local fe80::/10
+  if ((g[0] & 0xffc0) === 0xfec0) return true // site-local fec0::/10 (old, still routed inside)
   if ((g[0] & 0xff00) === 0xff00) return true // multicast ff00::/8
   if (zero(0, 5) && (g[5] === 0xffff || g[5] === 0))
     return isBlockedIPv4(ipv4Of(g[6], g[7])) // mapped and compatible
+  if (zero(0, 4) && g[4] === 0xffff && g[5] === 0)
+    return isBlockedIPv4(ipv4Of(g[6], g[7])) // translated (RFC 2765)
+  if ((g[4] & 0xfdff) === 0 && g[5] === 0x5efe)
+    return isBlockedIPv4(ipv4Of(g[6], g[7])) // ISATAP (RFC 5214)
   if (g[0] === 0x64 && g[1] === 0xff9b) {
     if (zero(2, 6)) return isBlockedIPv4(ipv4Of(g[6], g[7])) // NAT64 64:ff9b::/96
     if (g[2] === 1) return true // local-use NAT64 64:ff9b:1::/48
@@ -2114,6 +2122,9 @@ function blockedDestination(url: URL): boolean {
     let end = host.length
     while (end > 0 && host.charCodeAt(end - 1) === 46) end--
     host = host.slice(0, end)
+
+    // No name left (`http://./`): nothing says where it goes
+    if (host === '') return true
 
     // Block known dangerous hosts
     if (BLOCKED_HOSTS.has(host)) return true
@@ -3619,6 +3630,55 @@ function namedBytes(
   })
 }
 
+/** What `flatSlots` counts for a list it is in the middle of: its own memory. */
+const PLACE_SLOTS = 8
+
+/**
+ * How many slots `flat(depth)` visits, at least as many as it builds, or Infinity past what the
+ * ceiling has room for. The native method follows every array it meets, down to its depth, and
+ * looks for no cycle, so neither does this: `treeBytes`, made for the printers, steps over a cycle.
+ * Charged as it goes, and it can't outlast the headroom, since each visit counts as a slot, and each
+ * list it is in the middle of as `PLACE_SLOTS`: what the walk itself holds. Without that, a list that
+ * holds itself, flattened to any depth, took 420 MB of the host's memory to refuse under 64 MB.
+ */
+function flatSlots(
+  ctx: RuntimeContext,
+  list: unknown[],
+  depth: number
+): number {
+  const account = ctx.heapAccount
+  const cap = ctx.maxHeapBytes ?? MAX_HEAP_BYTES
+  const room = (cap - account.bytes - account.transient) / SLOT_BYTES
+  // a list's place in the walk, not its elements: queueing those would hold what is being bounded
+  const stack: Array<{ list: unknown[]; at: number }> = [{ list, at: 0 }]
+  let slots = 0
+  let charged = 0
+  const charge = () => {
+    if (!chargeHeapWalk(ctx, slots - charged, 'expr.flat'))
+      throw new AgentError('Out of Fuel', 'expr.flat')
+    charged = slots
+  }
+  while (stack.length) {
+    const top = stack[stack.length - 1]
+    if (top.at >= top.list.length) {
+      stack.pop()
+      continue
+    }
+    const x = top.list[top.at++]
+    slots++
+    if (slots - charged >= 1024) charge()
+    if (slots + stack.length * PLACE_SLOTS > room) {
+      charge()
+      return Infinity
+    }
+    // the first list's elements are at depth 1: `flat(1)` opens those that are lists
+    if (Array.isArray(x) && stack.length <= depth)
+      stack.push({ list: x, at: 0 })
+  }
+  charge()
+  return slots
+}
+
 const NONE: AllocBound = () => 0
 const CONST =
   (bytes: number): AllocBound =>
@@ -3871,7 +3931,7 @@ const SIGS: Record<string, Record<string, Sig>> = {
       { args: ['num', 'any'], bound: (r) => shallowBytes(r) + 64 },
       COPY
     ),
-    // every element reachable within the depth becomes a slot, counted per PATH (treeBytes);
+    // every element reachable within the depth becomes a slot, counted per PATH (`flatSlots`);
     // a walk stopped past the headroom refuses (a stopped walk's slot count is not a bound)
     flat: {
       args: ['num?'],
@@ -3882,8 +3942,7 @@ const SIGS: Record<string, Record<string, Sig>> = {
         // only copy one level of (0.14.4 re-review).
         if (typeof a[0] === 'number' && !(a[0] >= 1))
           return shallowBytes(r) + 64
-        const t = treeBytes(ctx, r)
-        return t.truncated ? Infinity : 16 + t.slots * SLOT_BYTES + 64
+        return 16 + flatSlots(ctx, r, a[0] ?? 1) * SLOT_BYTES + 64
       },
       work: `output: ${COPY}`,
     },
@@ -7865,13 +7924,25 @@ export function defineAtom<I extends Record<string, any>, O = any>(
         // reopened here; 0.14.4 security review M9).
         const overrideCost = ctx.costOverrides?.[op]
         const baseCost = overrideCost !== undefined ? overrideCost : cost
+        const cross = () =>
+          atom.resolveInputs
+            ? egressInput(atom, resolvedInput, ctx, op, core)
+            : step
+        // A host's cost FUNCTION reads the copy the boundary made, as the body does: given the
+        // guest's own value, one that walked it (the pattern atoms count their pattern's nodes)
+        // followed a cycle for ever, before any limit applied. The VM's own (`searchCount`) reads
+        // one number, and is charged first, so that a refused call has paid for itself.
+        const crossedFirst =
+          typeof baseCost === 'function' &&
+          !(core && overrideCost === undefined)
+        let callInput = crossedFirst ? cross() : undefined
         // Through `checkedCost`, at the one place every charge happens: a negative cost MINTED
         // fuel (a -400 override gave fuelUsed -398 at fuel 1), and a NaN one poisoned the
         // meter. Checked here because a function cost only exists at call time.
         const currentCost = checkedCost(
           typeof baseCost === 'function'
             ? baseCost(
-                fnInputOf(atom, resolvedInput, step),
+                fnInputOf(atom, crossedFirst ? callInput : resolvedInput, step),
                 fnContextOf(atom, ctx)
               )
             : baseCost,
@@ -7881,11 +7952,9 @@ export function defineAtom<I extends Record<string, any>, O = any>(
           ctx.error = new AgentError('Out of Fuel', op)
           return
         }
-        // 2b. The outbound membrane, AFTER the base cost: a refused call has paid for itself, and
-        // the copy is charged by the bytes it moves (`egressValue`).
-        const callInput = atom.resolveInputs
-          ? egressInput(atom, resolvedInput, ctx, op, core)
-          : step
+        // 2b. The outbound membrane, AFTER a fixed base cost: a refused call has paid for itself,
+        // and the copy is charged by the bytes it moves (`egressValue`).
+        if (!crossedFirst) callInput = cross()
 
         // 3. Execution with Timeout (per-atom override > atom default)
         const overrideTimeout = ctx.timeoutOverrides?.[op]
@@ -7896,7 +7965,7 @@ export function defineAtom<I extends Record<string, any>, O = any>(
         const armedTimeout = timerMs(
           typeof baseTimeout === 'function'
             ? baseTimeout(
-                fnInputOf(atom, resolvedInput, step),
+                fnInputOf(atom, callInput, step),
                 fnContextOf(atom, ctx)
               )
             : baseTimeout
@@ -9862,6 +9931,14 @@ export const fetch = defineAtom(
 
     // Get current depth from context (set by receiving endpoint)
     const currentDepth: number = ctx.context?.requestDepth ?? 0
+    // A host fills it from a header, which any caller can write. `Number('x')` is NaN: that passed
+    // the limit, was sent on as NaN, and so turned the next hop's limit off too.
+    if (!Number.isInteger(currentDepth) || currentDepth < 0)
+      throw new Error(
+        `httpFetch: context.requestDepth must be a whole number from 0 up (got ${quoted(
+          String(currentDepth)
+        )})`
+      )
 
     // Check depth limit
     if (currentDepth >= MAX_AGENT_DEPTH) {
