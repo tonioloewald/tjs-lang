@@ -44,6 +44,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   than a name can be (253 characters) isn't valid now; the parser takes it.
 - **`safety all` checks results** (board #3833). It was read and did nothing. If you have it at the top of a file,
   a function whose result doesn't fit its return example gives you an error now.
+- **`safety none` may come after `TjsCompat`** (board #3824), as well as before it. It was a syntax error.
+- **`opts = { notify: false }` isn't said to need `notify`** (board #3827). The schema of a function's parameters
+  (`functionMetaToJSONSchema`, `fn.__tjs.schema()`) required each member of such a default, and the function fills
+  them in.
+- **A `Type` with a predicate has the schema of its example** (board #3827). In compiled files `toJSONSchema()` gave
+  `{}` and `strip()` left extra fields in.
 - **A second constructor that takes the same types as an earlier one is refused** (board #3825). It compiled, and
   no call could reach it.
 - **`string | null | undefined` keeps its `undefined` when TypeScript is converted** (board #3842). With one type

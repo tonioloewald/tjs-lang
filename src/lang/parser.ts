@@ -290,17 +290,17 @@ export function preprocess(
     const newlines = source.slice(start, end).replace(/[^\n]/g, '')
     source = source.slice(0, start) + newlines + source.slice(end)
   }
-  const safetyMatch = maskLiterals(source).match(
-    /^(\s*)safety\s+(none|inputs|all)\b/
-  )
-  const safetyExplicit = !!safetyMatch
-  if (safetyMatch) {
-    moduleSafety = safetyMatch[2] as 'none' | 'inputs' | 'all'
-    spliceDirective(
-      safetyMatch[1].length,
-      safetyMatch[0].length - safetyMatch[1].length
+  let safetyExplicit = false
+  const readSafety = (): void => {
+    const found = maskLiterals(source).match(
+      /^(\s*)safety\s+(none|inputs|all)\b/
     )
+    if (!found) return
+    safetyExplicit = true
+    moduleSafety = found[2] as 'none' | 'inputs' | 'all'
+    spliceDirective(found[1].length, found[0].length - found[1].length)
   }
+  readSafety()
 
   // Handle TJS mode directives (can appear in any order after safety)
   // TjsStrict enables all TJS modes (useful for TS-originated code opting in)
@@ -401,6 +401,8 @@ export function preprocess(
     // pattern, built via `new RegExp` — invisible to the self-ReDoS ratchet, which scans
     // regex LITERALS. The splice-by-offset needs no pattern at all.)
     spliceDirective(match[1].length, directive.length)
+    // `safety` may come after a directive as well as before it (#3824)
+    if (!safetyExplicit) readSafety()
   }
 
   // Strip single-line comments early — they confuse brace matching,
