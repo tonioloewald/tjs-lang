@@ -31,6 +31,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A type from a destructured constant is checked**: `const { TEmail } = lib` and `const { TEmail } = await import(…)`
   (board #4124). Only `const TEmail = lib.TEmail` was; for the others there was a warning, and nothing was checked.
   Every live example that imports a type runs this way.
+- **tjs-lang installs beside TypeScript 6** (board #3118). `fromTS` has worked with it since 0.14.14, and the package
+  still asked for 5, so npm could refuse the two together. Not 7, whose compiler has another interface.
 - **`TEmail` and `TUrl` take time in proportion to the text** (board #6119, from tosijs-schema). A string made for
   it, 40,000 characters long, held `TEmail` for 0.8 seconds. A URL whose host isn't plain ASCII and is longer
   than a name can be (253 characters) isn't valid now; the parser takes it.

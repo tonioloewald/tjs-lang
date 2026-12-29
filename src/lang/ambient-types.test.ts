@@ -1,6 +1,7 @@
 /**
  * A TypeScript module whose types, and some of whose values, are DECLARED in it and live elsewhere (board
- * #2228): `scripts/compat-fixtures/ambient-types.ts`, converted and run beside what TypeScript makes of it.
+ * #2228): `scripts/compat-fixtures/ambient-types.ts`, converted and run beside what Bun makes of it, which only
+ * takes the types out.
  *
  * The converter's first rule for `declare` dropped `declare interface` and `declare type`, and the compat
  * scan stayed at 1973 of 1973, because none of its six projects has one. That scan sees only what doesn't
@@ -9,7 +10,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import ts from 'typescript'
 import { fromTS } from './emitters/from-ts'
 import { tjs } from './index'
 
@@ -83,14 +83,9 @@ describe('a module of ambient declarations', () => {
       else delete (globalThis as any)[name]
   })
 
-  it('does what it does when TypeScript compiles it', async () => {
+  it('does what it does when its types are only taken out', async () => {
     const theirs = await load(
-      ts.transpileModule(source, {
-        compilerOptions: {
-          target: ts.ScriptTarget.ESNext,
-          module: ts.ModuleKind.ESNext,
-        },
-      }).outputText
+      new Bun.Transpiler({ loader: 'ts' }).transformSync(source)
     )
     const ours = await load(tjs(converted.code, { runTests: false }).code)
     const [mine, want] = [uses(ours), uses(theirs)]

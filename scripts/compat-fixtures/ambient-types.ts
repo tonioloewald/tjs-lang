@@ -3,7 +3,7 @@
  * and some of the values, are declared here and live elsewhere. None of the six projects in the compat
  * corpus is written so, and the converter once dropped every type declared this way (board #2228).
  *
- * `src/lang/ambient-types.test.ts` converts this, runs it, and compares it with what TypeScript makes of it;
+ * `src/lang/ambient-types.test.ts` converts this, runs it, and compares it with what Bun makes of it;
  * `bun run test:compat-scan` converts it with the rest of the corpus.
  */
 /* eslint-disable @typescript-eslint/no-namespace, @typescript-eslint/no-unused-vars -- what it is here for */
