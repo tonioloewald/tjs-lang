@@ -23,6 +23,12 @@ const listing = new AgentVM(
   {
     fail: defineAtom('fail', TEXT, undefined, async () => 1),
     measure: defineAtom('measure', COUNT, undefined, async () => 1),
+    pair: defineAtom(
+      'pair',
+      { type: 'object', properties: {} } as any,
+      undefined,
+      async () => 1
+    ),
   },
   { coreAtoms: 'all' }
 )
@@ -145,9 +151,39 @@ const IN_IFS = {
   ],
 }
 
+/**
+ * A host's atom that runs two bodies of steps at once on the context it was given, which a program can't do. Each
+ * of its steps may be given the program's `v`, which must be counted then, or let go of.
+ */
+const AT_ONCE = (first: string, second: string, then = '') => `
+  const step = (ctx, op, input) => ctx.resolver(op).exec({ op, ...input }, ctx)
+  const lit = (value) => ({ $expr: 'literal', value })
+  const BIG = { v: { $expr: 'ident', name: 'v' } }
+  const letGo = (ctx) => step(ctx, 'varSet', { key: 'v', value: lit(0) })
+  const turns = async (n) => { for (let i = 0; i < n; i++) await new Promise((done) => setTimeout(done, 0)) }
+  const deeper = (ctx, n, len) =>
+    step(ctx, 'callLocal', { name: 'hold', args: [lit(n - 1), lit(len), lit(0)] })
+  const waits = defineAtom('waits', ANY, undefined, ({ n }) => turns(n), { cost: 0 })
+  const later = defineAtom('later', ANY, undefined, async ({ n, len }, ctx) => {
+    await turns(3)
+    await letGo(ctx)
+    await deeper(ctx, n, len)
+  }, { cost: 0, timeoutMs: 0 })
+  const pair = defineAtom('pair', ANY, undefined, async ({ n, len }, ctx) => {
+    await Promise.all([${first}, ${second}])
+    ${then}
+  }, { cost: 0, timeoutMs: 0 })
+  Object.assign(more, { waits, later, pair })`
+
+const PAIR =
+  inCalls(`let v = Array.from({ length: len / 100 }).fill(0).map((x) => [n])
+    pair({ n, len })`)
+
 interface Row {
   ast: any
   atom?: string
+  /** source that puts atoms of the host's in `more` */
+  atoms?: string
   args?: object
   trace?: boolean
   deep?: number
@@ -201,6 +237,21 @@ const ROWS: Record<string, Row> = {
     ast: IN_IFS,
     trace: true,
   },
+  'the input of a step that is over, after two bodies at once': {
+    ast: PAIR,
+    atoms: AT_ONCE(
+      `step(ctx, 'waits', { ...BIG, n: lit(1) })`,
+      `step(ctx, 'waits', { n: lit(2) })`,
+      'await letGo(ctx)\nawait deeper(ctx, n, len)'
+    ),
+  },
+  'the input of an atom that runs its steps when the body beside it is over': {
+    ast: PAIR,
+    atoms: AT_ONCE(
+      `step(ctx, 'waits', { n: lit(1) })`,
+      `step(ctx, 'later', { ...BIG, n: lit(n), len: lit(len) })`
+    ),
+  },
   // (nothing kept: what the running steps themselves take)
   'blocks in blocks, with nothing in them': {
     ast: inCalls(
@@ -217,7 +268,14 @@ const ROWS: Record<string, Row> = {
   },
 }
 
-const probe = ({ ast, atom = '', args = {}, trace, deep = 40 }: Row) => `
+const probe = ({
+  ast,
+  atom = '',
+  atoms = '',
+  args = {},
+  trace,
+  deep = 40,
+}: Row) => `
   const { AgentVM, defineAtom } = await import(${JSON.stringify(DIST)})
   const engine = process.versions.bun ? await import('bun:jsc') : undefined
   const used = () => {
@@ -227,7 +285,11 @@ const probe = ({ ast, atom = '', args = {}, trace, deep = 40 }: Row) => `
     return heapSize + extraMemorySize
   }
   let held = 0
+  const ANY = { type: 'object', properties: {} }
+  const more = {}
+  ${atoms}
   const vm = new AgentVM({
+    ...more,
     fail: defineAtom('fail', ${JSON.stringify(
       TEXT
     )}, undefined, async ({ t }) => { ${atom} }, { cost: 0 }),

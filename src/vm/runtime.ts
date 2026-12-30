@@ -462,6 +462,13 @@ export type TimeoutOverride =
  * `callLocal` seeding, and `reduce`'s accumulator carry — which is three chances for the
  * three to drift apart.
  */
+/** What a step has allocated and not bound yet (see `allocate`), and the frame of the step around it. */
+interface AllocFrame {
+  bytes: number
+  outer?: AllocFrame
+  over?: boolean
+}
+
 export interface HeapEntry {
   size: number
   ref: unknown
@@ -624,7 +631,7 @@ export interface RuntimeContext {
     fuelMark?: number
   }
   /** The allocation frame of the innermost step executing on this context (see `allocate`). */
-  allocFrame?: { bytes: number }
+  allocFrame?: AllocFrame
   /**
    * What the innermost step executing on this context keeps until it ends, wherever its atom has it: the input
    * a host's atom was given and, traced, the names it started with (`Before`). A root as soon as the step runs
@@ -2602,6 +2609,18 @@ function rootsOf(ctx: RuntimeContext): [roots: unknown[], looked: number] {
 /** The lists that are some step's `holding`. */
 const HOLDINGS = new WeakSet<object>()
 
+/**
+ * `next` is what the step now running on `ctx` keeps. The list whose place it takes is a root from here on, unless
+ * its step is over. So a list is where the next step to begin finds it, or a root: steps that a host's atom runs at
+ * once on one context take each other's place in any order, and one that only waited, and then ran steps, had its
+ * input in neither.
+ */
+function nowHolding(ctx: RuntimeContext, next: unknown[] | undefined): void {
+  const was = ctx.holding
+  if (was && was !== next && HOLDINGS.has(was)) ctx.heapRoots.add(was)
+  ctx.holding = next
+}
+
 /** Put `held` with what a step keeps until it ends: `mine`, its own list, made when there is a first thing for it. */
 function hold(
   ctx: RuntimeContext,
@@ -2610,7 +2629,8 @@ function hold(
 ): unknown[] {
   if (!mine) HOLDINGS.add((mine = []))
   mine.push(...held)
-  return (ctx.holding = mine)
+  nowHolding(ctx, mine)
+  return mine
 }
 
 /** The step that has it is over: whoever still has the list, by running at the same time, has nothing with it. */
@@ -2619,6 +2639,12 @@ function letGoOf(ctx: RuntimeContext, mine: unknown[] | undefined): void {
   ctx.heapRoots.delete(mine)
   HOLDINGS.delete(mine)
   mine.length = 0
+}
+
+/** The nearest frame around a step that is still in use: that of a step which ran at the same time may be over. */
+function frameInUse(frame: AllocFrame | undefined): AllocFrame | undefined {
+  while (frame?.over) frame = frame.outer
+  return frame
 }
 
 /** A loop's results array grew by one slot: an insertion into a root (I2). */
@@ -8450,19 +8476,20 @@ export function defineAtom<I extends Record<string, any>, O = any>(
     }
     // This step's allocation frame: what it allocates while it runs counts as transient until
     // it ends (`allocate`). Restored on the way out, so frames nest with the steps.
-    const frame = { bytes: 0 }
     const outerFrame = ctx.allocFrame
+    const frame: AllocFrame = { bytes: 0, outer: outerFrame, over: false }
     // What the trace holds beside the step until it ends: a frame of its own, since a bind inside
     // the step (a catch's parameter) clears the step's.
-    const traceFrame = { bytes: STEP_BYTES }
+    const traceFrame: AllocFrame = {
+      bytes: STEP_BYTES,
+      outer: outerFrame,
+      over: false,
+    }
     ctx.heapAccount.transient += STEP_BYTES
     ctx.allocFrame = traceFrame
     // the step around this one runs steps: what it keeps is a root from here on
     const outerHolding = ctx.holding
-    // (not one that has ended: steps a host's atom runs at once on one context find each other's here)
-    if (outerHolding && HOLDINGS.has(outerHolding))
-      ctx.heapRoots.add(outerHolding)
-    ctx.holding = undefined
+    nowHolding(ctx, undefined)
     let holding: unknown[] | undefined
     try {
       // The host stack, at any nesting: a step's descent into nested scopes and calls is
@@ -8670,6 +8697,8 @@ export function defineAtom<I extends Record<string, any>, O = any>(
           }
         }
         const atomCtx = atom.resolveInputs ? inputsResolvedContext(ctx) : ctx
+        // (its own, though a step that runs at the same time may have put another on `ctx` since)
+        if (atomCtx !== ctx) atomCtx.allocFrame = frame
         if (callSignal) {
           // an atom that resolves its own inputs runs on THIS context (it may run steps on it),
           // so its signal is swapped for the call and restored after
@@ -8899,10 +8928,11 @@ export function defineAtom<I extends Record<string, any>, O = any>(
       // The step is over: what it allocated is now either bound (charged to the estimate when
       // it was) or garbage, so its transient bytes are released.
       ctx.heapAccount.transient -= frame.bytes + traceFrame.bytes
-      ctx.allocFrame = outerFrame
-      // its OWN list, not whatever is there now: that may be another's, still running
+      // its OWN frame and list, not whatever is there now: that may be another's, still running
+      frame.over = traceFrame.over = true
+      if (ctx.allocFrame?.over) ctx.allocFrame = frameInUse(outerFrame)
       letGoOf(ctx, holding)
-      ctx.holding = outerHolding
+      nowHolding(ctx, outerHolding)
       measureIfDue(ctx, op)
     }
   }

@@ -496,63 +496,151 @@ function f() {
     ).not.toContain('input!')
   })
 
-  it('and when it runs two bodies at once, for as long as IT runs, and theirs only until each ends', async () => {
-    const found: Record<string, string[]> = {}
-    const look = (when: string) => (ctx: any) => {
-      const texts: string[] = []
-      for (const root of ctx.heapRoots)
-        for (const v of Array.isArray(root) ? root : [])
-          for (const text of Object.values(v ?? {}))
-            if (typeof text === 'string') texts.push(text)
-      found[when] = texts.sort()
-    }
+  it('and when it runs bodies at once, whichever begins or ends first', async () => {
     const TEXT_IN = {
       type: 'object',
-      properties: { text: { type: 'string' }, ms: { type: 'number' } },
+      properties: { text: { type: 'string' } },
     } as any
-    const wait = defineAtom(
-      'wait',
-      TEXT_IN,
-      undefined,
-      async ({ ms }: any, ctx: any) => {
-        await new Promise((done) => setTimeout(done, ms))
-        // (what a step has is a root once it runs steps)
-        await ctx.resolver('seq').exec({ op: 'seq', steps: [] }, ctx)
-        look(`at ${ms}`)(ctx)
+    // A step waits, and then runs a step of its own or doesn't, a few times; a schedule decides all of it.
+    const orders = new Set<string>()
+    for (let schedule = 1; schedule <= 160; schedule++) {
+      let a = Math.imul(schedule, 2654435761) >>> 0
+      const random = (n: number) => {
+        a = (a + 0x6d2b79f5) >>> 0
+        let t = Math.imul(a ^ (a >>> 15), a | 1)
+        t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+        return ((t ^ (t >>> 14)) >>> 0) % n
       }
+      const waiting: Array<() => void> = []
+      const turn = () => new Promise<void>((go) => waiting.push(go))
+      const order: string[] = []
+      const running = new Set<string>()
+      const wrong = new Set<string>()
+      /** What a root has now: what the step that asks was given, and nothing that one that is over was. */
+      const check = (ctx: any, self: string) => {
+        const texts = new Set<string>()
+        for (const root of ctx.heapRoots)
+          for (const v of Array.isArray(root) ? root : [])
+            if (typeof v?.text === 'string') texts.add(v.text)
+        if (!texts.has(self)) wrong.add(`${self} runs steps, and is in no root`)
+        for (const text of texts)
+          if (!running.has(text)) wrong.add(`${text} is over, and in a root`)
+      }
+      const step = (ctx: any, op: string, more = {}) =>
+        ctx.resolver(op).exec({ op, ...more }, ctx)
+      const works = defineAtom(
+        'works',
+        TEXT_IN,
+        undefined,
+        async ({ text }: any, ctx: any) => {
+          running.add(text)
+          order.push(`${text} begins`)
+          for (let i = random(3); i >= 0; i--) {
+            await turn()
+            if (random(2)) continue
+            await step(ctx, 'seq', { steps: [] })
+            check(ctx, text)
+          }
+          running.delete(text)
+          order.push(`${text} ends`)
+        },
+        { timeoutMs: 0 }
+      )
+      const both = defineAtom(
+        'both',
+        TEXT_IN,
+        undefined,
+        async (_: any, ctx: any) => {
+          running.add('both')
+          const empty = ({ heapRoots }: any) =>
+            [...heapRoots].filter((r) => Array.isArray(r) && !r.length).length
+          const before = empty(ctx)
+          const body = async (name: string) => {
+            for (const n of [1, 2])
+              await step(ctx, 'works', { text: lit(name + n) })
+          }
+          await Promise.all(['a', 'b', 'c'].map(body))
+          await step(ctx, 'seq', { steps: [] })
+          check(ctx, 'both')
+          // (an empty one is no memory, and each would be walked by every measurement until the run ends)
+          if (empty(ctx) > before)
+            wrong.add('the list of a step that is over is a root')
+          running.delete('both')
+        },
+        { timeoutMs: 0 }
+      )
+      let done = false
+      const run = new AgentVM({ works, both }, { coreAtoms: 'all' })
+        .run(
+          seq(
+            // (as deep as this, a step waits for a moment before it has its input: see `STACK_BREAK_EVERY`)
+            Array.from({ length: schedule % 40 }).reduce<any>(
+              (inner) => ({ op: 'seq', steps: [inner] }),
+              { op: 'both', text: lit('both') }
+            ),
+            { op: 'return', value: { $expr: 'object', properties: [] } }
+          ) as any,
+          {},
+          { fuel: 1e5, trace: schedule % 3 === 0 }
+        )
+        .finally(() => (done = true))
+      while (!done) {
+        await new Promise((next) => setTimeout(next, 0))
+        waiting.splice(random(waiting.length || 1), 1)[0]?.()
+      }
+      const r = await run
+      expect(r.error?.message).toBeUndefined()
+      expect({ schedule, wrong: [...wrong] }).toEqual({ schedule, wrong: [] })
+      orders.add(order.join())
+    }
+    // apparatus: they are different orders
+    expect(orders.size).toBeGreaterThan(40)
+  }, 30_000)
+
+  it('and what it allocates after them is let go of when it ends', async () => {
+    // (one that takes its inputs unresolved, so it has the context its steps run on)
+    const waits = defineAtom('waits', ANY, undefined, ({ n }: any) =>
+      Array.from({ length: n }).reduce<Promise<void>>(
+        (before) => before.then(() => new Promise((go) => setTimeout(go, 0))),
+        Promise.resolve()
+      )
     )
+    let mine: any[] = []
     const both = defineAtom(
       'both',
-      TEXT_IN,
+      ANY,
       undefined,
       async (_: any, ctx: any) => {
-        const run = (ms: number) =>
-          ctx
-            .resolver('wait')
-            .exec({ op: 'wait', ms: lit(ms), text: lit(`wait ${ms}`) }, ctx)
-        // the first to begin is the first to end
-        await Promise.all([run(5), run(30)])
-        await ctx.resolver('seq').exec({ op: 'seq', steps: [] }, ctx)
-        look('after')(ctx)
-        await run(1)
-      }
+        const wait = (n: number) =>
+          ctx.resolver('waits').exec({ op: 'waits', n: lit(n) }, ctx)
+        const frames = [ctx.allocFrame]
+        for (const [first, second] of [
+          [1, 3],
+          [3, 1],
+          [2, 2],
+        ]) {
+          await Promise.all([wait(first), wait(second)])
+          frames.push(ctx.allocFrame)
+        }
+        mine = frames
+      },
+      { resolveInputs: false, timeoutMs: 0 }
     )
-    const vm = new AgentVM({ wait, both }, { coreAtoms: 'all' })
-    const r = await vm.run(
+    const r = await new AgentVM({ waits, both }, { coreAtoms: 'all' }).run(
       seq(
-        { op: 'both', ms: lit(0), text: lit('both') },
+        { op: 'both' },
         { op: 'return', value: { $expr: 'object', properties: [] } }
       ) as any,
       {},
       { fuel: 1e5 }
     )
     expect(r.error?.message).toBeUndefined()
-    // (its resolved input, and the copy that crossed)
-    for (const when of ['at 5', 'at 30', 'after', 'at 1'])
-      expect(found[when]).toContain('both')
-    expect(found['at 30']).toContain('wait 30')
-    expect(found['after'].filter((t) => t !== 'both')).toEqual([])
-    expect(found['at 1']).not.toContain('wait 30')
+    expect(mine.map((frame) => frame === mine[0])).toEqual([
+      true,
+      true,
+      true,
+      true,
+    ])
   })
 
   const LOOK = { op: 'look' }
