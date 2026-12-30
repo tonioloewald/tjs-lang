@@ -323,6 +323,7 @@ for (const [engine, command] of ENGINES)
           // and it read something
           expect(r.empty).toBe(false)
         },
-        90_000
+        // (not timed: the longest take 20 seconds alone, and ran out of 90 beside the others on a busy machine)
+        600_000
       )
   })

@@ -2918,7 +2918,10 @@ const KNOWN_OVERSHOOTS: Known[] = [
     why: 'the outbound copy and its measure are charged by bytes; a value of many small containers costs 0.2 to 0.9 µs a container (owner: 0.15, price structure)',
     measured:
       '2026-12-17, beb7c23b, consoleLog of 4,000 values, by hand, µs/fuel Bun / Node: 4,000 x [i] 373 / 292 (1.967 and 1.540 ms for 5.274 fuel a call); 4,000 x {} 248 / 227; 4,000 [key, value] pairs 210 / 217; 4,000 x { a: i } 153 / 185; one object of 4,000 keys 91 / 154; an array nested 1,600 deep 249 / 272; an object nested 1,600 deep 117 / 209. In the sweep: up to 406 on Bun and 407 on Node (an array nested 1,600 deep, through agentRun and consoleLog).',
-    still: ['bun', 'node'],
+    still: ['node'],
+    // On Bun they are at the line since 0.14.16 charges more for small values: 3 to 10 rows over it in six runs of
+    // this family alone (2026-12-30), and none in one whole sweep.
+    may: ['bun'],
     upTo: 600,
   },
   // 2. PRINTING A DEEPLY NESTED ARRAY, on Node (finding 6). Four times the depth is 8.6 times
