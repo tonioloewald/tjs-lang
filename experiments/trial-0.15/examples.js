@@ -94,3 +94,36 @@ export const untrue = (signatures) =>
     const [said, was] = [plain(gives), got].map(inOrder)
     return said === was ? [] : [`${name} says ${said} and gives ${was}`]
   })
+
+/** Where what a call gave and what its first line says part ways: the first place, in words. */
+export function parting(said, was, at = '') {
+  if (kindOf(said) !== kindOf(was) || said === null || typeof said !== 'object')
+    return said === was
+      ? null
+      : `${at || 'it'} is ${shown(was)}, and the first line says ${shown(said)}`
+  const list = Array.isArray(said)
+  for (const key of new Set([...Object.keys(said), ...Object.keys(was)])) {
+    const place = list ? `${at}[${key}]` : at ? `${at}.${key}` : key
+    if (!(key in said))
+      return `${place} is ${shown(
+        was[key]
+      )}, and the first line doesn't have it`
+    if (!(key in was))
+      return `${place} isn't there, and the first line says ${shown(said[key])}`
+    const found = parting(said[key], was[key], place)
+    if (found) return found
+  }
+  return null
+}
+
+/** As `untrue`, saying where. */
+export const untrueWhere = (signatures) =>
+  Object.entries(signatures).flatMap(([name, { takes, gives, run }]) => {
+    if (gives === undefined) return []
+    const found = parting(plain(gives), run(...Object.values(plain(takes))))
+    return found
+      ? [
+          `${name}: the call in its first line gives something else. In what it gives, ${found}.`,
+        ]
+      : []
+  })
