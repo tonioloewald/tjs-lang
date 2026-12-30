@@ -11,7 +11,8 @@
  * gets that deep, and with values of a tenth of the ceiling, where one that holds too much is refused.
  *
  * `HELD_SEED=<n> HELD_N=1 bun test src/vm/held-search.test.ts` runs one again and prints it; a large `HELD_N`
- * searches further. It makes no sub-agents, which go ten deep at most, and no version 1 programs. Not timed.
+ * searches further. It makes no sub-agents, which go ten deep at most, and it hardly ever
+ * sets one name several times on one scope: `held-memory.test.ts` has those by hand. Not timed.
  */
 import { describe, expect, it } from 'bun:test'
 import { mkdtempSync, rmSync, writeFileSync } from 'fs'
@@ -30,6 +31,18 @@ const TIMES = 2.5
 /** Processes an engine, at once. */
 const PARTS = 2
 
+/**
+ * Programs that held too much before a refused value left the ledger, and before `reduce` let go of its value so
+ * far. Any change to what is generated renumbers them: find new ones, against that code.
+ */
+const KNOWN = [25, 41, 257, 281, 299]
+const SEEDS = [
+  ...new Set([
+    ...(process.env.HELD_N ? [] : KNOWN),
+    ...Array.from({ length: N }, (_, i) => SEED + i),
+  ]),
+]
+
 function random(seed: number) {
   let a = (seed * 2654435761) >>> 0
   const next = () => {
@@ -47,10 +60,11 @@ function source(seed: number): string {
   let names = 0
   const fresh = () => `v${names++}`
   const LIST = 'Array.from({ length: len / 2 }).fill(n)'
-  const TEXT = `('é' + n).repeat(len)`
+  const TEXT = `('中' + n).repeat(len / 2)`
   /** Something large and new. */
   const large = () => r.pick([LIST, LIST, LIST, TEXT, `[${LIST}, n]`])
-  const mark = (v: string) => `mark({ k: '${v}' })`
+  // (version 1 reads a bare word that names a variable as the variable)
+  const mark = (v: string) => `mark({ k: '#${v}' })`
   // Made, and refused where it is bound: a text counts at each place it stands, and takes no room to put there
   const refused = `[${'o.t, '.repeat(10)}${LIST}, ${LIST}]`
 
@@ -59,7 +73,10 @@ function source(seed: number): string {
     const mine = [...seen]
     const lines: string[] = []
     const letGo = (of: number) => {
-      for (const v of mine) if (r.int(of) > 0) lines.push(`${v} = 0`)
+      for (const v of mine)
+        if (r.int(of) > 0)
+          // (an equal text, made anew: the one before is let go of too)
+          lines.push(`${v} = ${r.int(8) === 0 ? TEXT : '0'}`)
     }
     if (r.int(2)) {
       const v = fresh()
@@ -98,7 +115,8 @@ function source(seed: number): string {
         () =>
           `let ${x} = ${large()}\n${mark(x)}\nwhile (${x}) { ${x} = 0\n${on([
             x,
-          ])} }`,
+          ])}
+${x} = 0 }`,
         () =>
           `const ${a} = ${list}\nfor (let ${x} of ${a}) { ${mark(x)}\n${r.pick([
             '',
@@ -120,7 +138,7 @@ function source(seed: number): string {
           )}\n${on([a], 2)}\nreturn ${r.pick([a, '0', large()])} }, ${first})`
         }),
         () =>
-          `try { ${on([])} } finally { ${r.pick(['', `mark({ k: 'o' })`])} }`,
+          `try { ${on([])} } finally { ${r.pick(['', `mark({ k: '#o' })`])} }`,
         () => {
           const v = fresh()
           return `try { let ${v} = ${large()}\n${mark(v)}\n${r.pick([
@@ -158,10 +176,10 @@ function source(seed: number): string {
     )
     return lines.join('\n')
   }
-  return `function given(v, n, len, o) { mark({ k: 'v' })
+  return `function given(v, n, len, o) { mark({ k: '#v' })
   v = 0
   return hold(n - 1, len, o) }
-function returned(v, n) { try { return v } finally { mark({ k: 'v' })
+function returned(v, n) { try { return v } finally { mark({ k: '#v' })
   v = 0 } }
 function filtered(v, n) { const xs = [v, 0, 1]
   v = 0
@@ -175,7 +193,7 @@ function hold(n, len, o) {
 }
 function f({ n, len }) {
   let said = ''
-  const o = { t: 'é'.repeat(2 * len) }
+  const o = { t: '中'.repeat(len) }
   try { const r = hold(n, len, o) } catch (e) { said = e.slice(0, 60) }
   return { said }
 }`
@@ -199,6 +217,8 @@ const compiled = (seed: number) => {
   const { ast } = transpile(source(seed), { atoms: listed as any }) as any
   delete ast.inputSchema
   delete ast.outputSchema
+  // (every fourth as version 1, whose blocks have no scope of their own)
+  if (seed % 4 === 1) ast.$ajs = 1
   return ast
 }
 
@@ -219,9 +239,7 @@ async function search(
 ): Promise<Reading[]> {
   const dir = mkdtempSync(join(tmpdir(), 'held-search-'))
   try {
-    const seeds = Array.from({ length: N }, (_, i) => SEED + i).filter(
-      (seed) => seed % PARTS === part
-    )
+    const seeds = SEEDS.filter((_, i) => i % PARTS === part)
     // (every third one traced)
     const programs = seeds.map((seed) => [seed, compiled(seed), seed % 3 === 0])
     writeFileSync(
@@ -258,7 +276,7 @@ describe(`${N} random programs from ${SEED}, forty calls deep`, () => {
         const all = (
           await Promise.all(
             Array.from({ length: N < PARTS ? 1 : PARTS }, (_, part) =>
-              search([...command], target, N < PARTS ? SEED % PARTS : part)
+              search([...command], target, part)
             )
           )
         ).flat()
@@ -273,7 +291,7 @@ describe(`${N} random programs from ${SEED}, forty calls deep`, () => {
             [...all].sort((a, b) => b.times - a.times).slice(0, 4),
             [...all].sort((a, b) => b.loose - a.loose).slice(0, 2)
           )
-        expect(all.length).toBe(N)
+        expect(all.length).toBe(SEEDS.length)
         expect(all.filter((r) => r.times > TIMES)).toEqual([])
         // (the innermost calls may still have theirs)
         expect(all.filter((r) => r.loose > DEEP / 4)).toEqual([])

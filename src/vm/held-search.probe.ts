@@ -32,8 +32,8 @@ const atoms = {
     { type: 'object', properties: { k: { type: 'string' } } } as any,
     undefined,
     async ({ k }: any, ctx: any) => {
-      if (ctx.state[k] && typeof ctx.state[k] === 'object')
-        refs.push(new WeakRef(ctx.state[k]))
+      const v = ctx.state[k.slice(1)]
+      if (v && typeof v === 'object') refs.push(new WeakRef(v))
     },
     { cost: 0 }
   ),
@@ -77,7 +77,7 @@ for (const [seed, ast, trace] of programs) {
     refs = []
     inside = undefined
     return vm.run(ast, { n, len: size }, {
-      fuel: 1e8,
+      fuel: 1e7,
       timeoutMs: 60_000,
       maxHeapBytes,
       membraneMaxBytes: maxHeapBytes,
