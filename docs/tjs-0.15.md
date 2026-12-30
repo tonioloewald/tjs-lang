@@ -17,8 +17,8 @@ export function timeAgo(date: '2027-01-12', today: '2027-01-15'): '3 days ago' {
 ```
 
 After a colon comes **an example of what to pass**. After the parentheses comes **what that call returns**. The
-compiler makes the call, and refuses the file if the answer is another. So the first line of a function says
-how to call it and what comes back, and it can't be out of date.
+compiler makes the call, and refuses the file if the answer is another, saying where the two part. So the first
+line of a function says how to call it and what comes back, and it can't be out of date.
 
 An example gives the kind of thing, and no more: text, a number, true or false, a list of such things, a record
 with these names. `3` means any number.
@@ -30,6 +30,8 @@ with these names. `3` means any number.
 | `reply: 'ada@example.com' \| null` | text, or nothing; in a record, it may be left out |
 | `sent: true` | true or false. `true \| false` says the same |
 | `percent: 0!!` | empty, and that is the point of the example |
+
+Where there is a `|`, the call is made with what comes first.
 
 An empty example (`''`, `0`, `[]`, `{}`, `null`) shows nothing and tests nothing, so it is refused without `!!`.
 
@@ -74,6 +76,13 @@ What goes **out** is never checked: `input.value = 3` is fine, since the page kn
 Everything else is JavaScript, or an import: `Eval` from tosijs-vm, kernels from tosijs-wasm, patterns from
 tosijs-pattern, schemas from tosijs-schema. Docs and tests are written as tosijs-ui has them.
 
+## From JavaScript
+
+A module written in TJS is called like any other, and checks what it is given. What TJS itself is made of can be
+imported too: `Equals(a, b)`, which says whether two things hold the same, and `Fits(example, value)`, which says
+what is wrong with a value. ◇ These are the functions that compiled TJS calls, and there are no others: they are for
+JavaScript that wants one of the ideas, and nobody needs them to write TJS.
+
 ---
 
 ## How a feature earns its place
@@ -88,7 +97,7 @@ Most features trade one for another. `a ? b : c` is less readable and more expre
 takes more writing than a regular expression and is read and trusted more easily. So a feature here says what
 it costs as well as what it gives, and four of the five can be measured (`scripts/grok.ts`).
 
-## What two trials of it showed
+## What three trials of it showed
 
 **One file of an app**, written in JavaScript, in JavaScript with tosijs-schema, and in this
 (`experiments/trial-0.15`). TJS is the shortest, and in it a check can't be forgotten. But fresh readers understood the
@@ -105,8 +114,13 @@ Twelve functions from our own libraries, picked by a seed:
 | the line of JavaScript, with the same example in a comment | 91% |
 | the declarations, and every type they name | 99% |
 
-So the **example** is worth having, and it doesn't take a language to have it. It says names and shapes well, and
-can't say a convention: everybody who had only the example aimed up when asked for down. A sentence says that.
+So the **example** is worth having. It says names and shapes well, and can't say a convention: everybody who had
+only the example aimed up when asked for down. A sentence says that.
+
+**The changes that went wrong** in the first trial (`experiments/grok/repair-0.15.ts`). All four did what was asked and
+left the first line saying something else, so the compiler refuses them, and that trial stopped there. Shown the refusal,
+readers put the file right 32 times of 32, with one edit each, and never by taking out what they had added. So the
+first line costs a round now and then, and can't be left behind. A comment can.
 
 ## To decide
 
@@ -128,14 +142,22 @@ Each came from trying to write the page, or the trial.
    and mostly it gives a value. So if `given` comes back, it should give a value and take any conditions. To test:
    is it read right more often than a chained ternary, and written right as often?
 
-6. **An example has two jobs.** It says which fields there may be, which wants all of them, and it is a call that is
-   tested, which wants few. For `libraryArgs` in the trial that made a first line of 25 lines, and a result to
-   keep up with it. Proposed: a function that takes a record that big is tested by a test.
+6. **What `Equals` means.** In 0.14 `==` never looks inside, and `Is(a, b)` does, asking a class's own `Equals` first.
+   Proposed: `Equals` is that `Is`. JavaScript has nothing like it, and has `===`, which is nearly TJS's `==`.
 7. **What a rule can't see**, such as what an app's config allows, stays code in the function.
+
+Decided (the owner, 2026-12-30): TJS is **a language**, and not a library of examples and rules for JavaScript, which
+the trials could be read as asking for. "Making it something you use in typescript or JavaScript simply means you inherit
+what's bad and add more rules to remember." It has been tried: b8r's `exemplar.js` made a check from an example, and
+its `childproof` wrapped a function in them. Nothing else in b8r calls it, and it never returns the function's result.
 
 Decided (the owner, 2026-12-29): a refusal **throws**. "It throws" took two words. TJS 0.14 returns an error as a
 value, and that took a page, several ways to test for one, and a rule about where one may go. In the apps
 such an error was saved as data twice.
+
+Withdrawn, a proposal of this draft: that a function which takes a big record is tested by a test and not by its first
+line. An example says which fields there may be, which wants all of them, and is a call that is tested, which wants
+few, and for `libraryArgs` that made 25 lines. The third trial shows that keeping them true is cheap.
 
 Left out because they wouldn't go in a sentence: `switch` that doesn't fall through, overloads,
 `extend`, calling a class without `new`, `x!.y`, and the three return markers `:`, `:?` and `:!`.

@@ -33,6 +33,12 @@ every time. What TJS gives here is a shorter file, a check nobody can forget to 
 rule. What it costs is an example that has to be kept true: haiku made the change it was asked for 4 times of 4, and
 each time left the first line saying something else.
 
+**What came after (2026-12-30).** The four wrong changes are all refused by the compiler, and the trial never showed a
+reader the refusal. Shown it, readers put such a file right 32 times of 32, with one edit each
+(`experiments/grok/repair-0.15.ts`). One of the four wrote `true | false` in the example and `false` in the result, where
+the call was made with `true`: the page didn't say which, and does now. And the owner decided that TJS is a language
+([#6148](https://virta.tosijs.net/?6148)).
+
 ## What writing it showed about the page
 
 - A field that may be left out needed a way to be said. `| null` does it, since `null == undefined`.

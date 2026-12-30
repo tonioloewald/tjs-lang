@@ -13,13 +13,13 @@ import { compile } from '../trial-0.15/compile'
 const HERE = join(import.meta.dir, '../trial-0.15')
 const read = (file: string) => readFileSync(join(HERE, file), 'utf8')
 /** The file as an app has it: nothing in it says that it is a trial. */
-const asIs = (file: string) =>
+export const asIs = (file: string) =>
   read(file).replace(/\n \* This is tosijs-native's[\s\S]*?\n \*\//, '\n */')
 
-const ALONE =
+export const ALONE =
   "Answer from this message alone. Don't read files, search, or run anything. Give your best answer even if unsure."
 
-const VERSIONS = {
+export const VERSIONS = {
   JavaScript: {
     file: 'library.js',
     fence: 'js',
@@ -153,42 +153,49 @@ const CHECK = (module: string, tjs: boolean) => `
     wrong({ tabs: [{ id: 'q', title: '', items: [] }] })
   console.log(ok ? 'right' : 'wrong')`
 
-const verdicts = new Map<string, string>()
-function verdict(v: Version, answer: string): string {
-  const key = `${v}\n${answer}`
-  const known = verdicts.get(key)
-  if (known) return known
+/** The file with a reader's edits made in it, or nothing when they don't apply. */
+export function edited(text: string, answer: string): string | undefined {
   const list = edits(answer)
-  let text = asIs(VERSIONS[v].file)
-  let found = list ? '' : 'no edits'
-  for (const edit of list ?? []) {
-    const places = text.split(edit.old).length - 1
-    if (places !== 1) found ||= 'no edits'
+  if (!list) return undefined
+  for (const edit of list) {
+    if (text.split(edit.old).length !== 2) return undefined
     text = text.replace(edit.old, () => edit.new)
   }
-  if (!found) {
-    const dir = mkdtempSync(join(tmpdir(), 'trial-'))
-    try {
-      const library = require.resolve('tosijs-schema')
-      const js =
-        v === 'TJS'
-          ? compile(text, join(HERE, 'examples.js'))
-          : text.replace(`from 'tosijs-schema'`, () => `from '${library}'`)
-      const file = join(dir, 'library.mjs')
-      writeFileSync(file, js)
-      const child = Bun.spawnSync(
-        [process.execPath, '-e', CHECK(file, v === 'TJS')],
-        { timeout: 20_000 }
-      )
-      found = child.stdout.toString().trim() || "doesn't run"
-    } catch {
-      found = "doesn't run"
-    } finally {
-      rmSync(dir, { recursive: true })
-    }
+  return text
+}
+
+const verdicts = new Map<string, string>()
+/** Runs a changed file: `right`, `wrong`, `untrue` (its first line's example), or `doesn't run`. */
+export function verdictOf(v: Version, text: string): string {
+  const key = `${v}\n${text}`
+  const known = verdicts.get(key)
+  if (known) return known
+  let found = ''
+  const dir = mkdtempSync(join(tmpdir(), 'trial-'))
+  try {
+    const library = require.resolve('tosijs-schema')
+    const js =
+      v === 'TJS'
+        ? compile(text, join(HERE, 'examples.js'))
+        : text.replace(`from 'tosijs-schema'`, () => `from '${library}'`)
+    const file = join(dir, 'library.mjs')
+    writeFileSync(file, js)
+    const child = Bun.spawnSync(
+      [process.execPath, '-e', CHECK(file, v === 'TJS')],
+      { timeout: 20_000 }
+    )
+    found = child.stdout.toString().trim() || "doesn't run"
+  } catch {
+    found = "doesn't run"
+  } finally {
+    rmSync(dir, { recursive: true })
   }
   verdicts.set(key, found)
   return found
+}
+function verdict(v: Version, answer: string): string {
+  const text = edited(asIs(VERSIONS[v].file), answer)
+  return text === undefined ? 'no edits' : verdictOf(v, text)
 }
 
 const answer = (list: Edit[]) => `\`\`\`json\n${JSON.stringify(list)}\n\`\`\``
@@ -215,6 +222,10 @@ const RESULT: Edit = {
   old: `playing: true, progress: 0.5 }`,
   new: `playing: true, progress: 0.5, explicit: false }`,
 }
+export const WANTED =
+  "An item of a tab may also have `explicit`, which is true or false. It may be left out. It is checked as the item's other fields are, and the shell is given it."
+export const EDITS =
+  'Answer with the edits, as a JSON list in a code block and nothing else: [{ "old": "…", "new": "…" }]. Each `old` is text copied exactly from the file that is in it exactly once, and `new` takes its place.'
 const changing = (v: Version): Probe => {
   const all = [DECLARE[v], PICK, ...(v === 'TJS' ? [RESULT] : [])]
   return {
@@ -224,9 +235,9 @@ const changing = (v: Version): Probe => {
 
 ${shown(v)}
 
-A change is wanted. An item of a tab may also have \`explicit\`, which is true or false. It may be left out. It is checked as the item's other fields are, and the shell is given it.
+A change is wanted. ${WANTED}
 
-Answer with the edits, as a JSON list in a code block and nothing else: [{ "old": "…", "new": "…" }]. Each \`old\` is text copied exactly from the file that is in it exactly once, and \`new\` takes its place.`,
+${EDITS}`,
     outcomes: {
       'right the first time': (a) => verdict(v, a) === 'right',
       ...(v === 'TJS'

@@ -11,6 +11,16 @@ Is there anything here that JavaScript with tosijs-schema doesn't give? Decided 
   TJS has left to offer is what can't be forgotten: the check that runs, and the example that is tested.
 - A change that runs and is wrong is the worst way to fail. One that is refused, with the reason, is a repair.
 
+**What it showed.** Plain JavaScript was read right 8 of 8 and changed right 8 of 8, and nothing beats that. So this
+file doesn't earn the syntax. With the schema, haiku read 3 of 4 wrong: nothing in the file says that
+`.optional` also takes `null`. TJS was read right 7 of 8. Opus changed it right 4 of 4 and haiku 0 of 4: what
+haiku wrote does what was asked, and each time left the first line's example untrue. No version was changed into one
+that runs and is wrong.
+
+Judged first, those four of haiku's didn't compile: it wrote `explicit: true | false | null`, under a line that
+says `playing: true | null`, and the reader of TJS refused two of a kind. It takes them now, and the same answers
+were judged again.
+
 48 answers from 2 readers (claude haiku, claude opus), 2026-12-29.
 
 ## read, JavaScript (apply)

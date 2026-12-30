@@ -1,0 +1,198 @@
+{
+  "study": "A first line that isn't true any more, and the refusal",
+  "date": "2026-12-30T13:59:25.864Z",
+  "answers": [
+    {
+      "probe": "forgot the result, told both results",
+      "reader": "claude haiku",
+      "text": "```json\n[\n  {\n    \"old\": \"artwork: 'https://example.com/42.png', playing: true, progress: 0.5 }] }],\",\n    \"new\": \"artwork: 'https://example.com/42.png', playing: true, progress: 0.5, explicit: true }] }],\"\n  }\n]\n```",
+      "outcome": "repaired"
+    },
+    {
+      "probe": "forgot the result, told where",
+      "reader": "claude haiku",
+      "text": "```json\n[{ \"old\": \"playing: true, progress: 0.5 }]\", \"new\": \"playing: true, progress: 0.5, explicit: true }]\" }]\n```",
+      "outcome": "repaired"
+    },
+    {
+      "probe": "said false where the call gives true, told both results",
+      "reader": "claude haiku",
+      "text": "```json\n[{ \"old\": \"progress: 0.5, explicit: false }] }],\", \"new\": \"progress: 0.5, explicit: true }] }],\" }]\n```",
+      "outcome": "repaired"
+    },
+    {
+      "probe": "said false where the call gives true, told where",
+      "reader": "claude haiku",
+      "text": "```json\n[{ \"old\": \"explicit: false }] }],\", \"new\": \"explicit: true }] }],\" }]\n```",
+      "outcome": "repaired"
+    },
+    {
+      "probe": "forgot the result, told both results",
+      "reader": "claude haiku",
+      "text": "```json\n[\n  {\n    \"old\": \"playing: true, progress: 0.5 }] }],\",\n    \"new\": \"playing: true, progress: 0.5, explicit: true }] }],\"\n  }\n]\n```",
+      "outcome": "repaired"
+    },
+    {
+      "probe": "forgot the result, told where",
+      "reader": "claude haiku",
+      "text": "```json\n[{ \"old\": \"playing: true, progress: 0.5 }] }],\", \"new\": \"playing: true, progress: 0.5, explicit: true }] }],\" }]\n```",
+      "outcome": "repaired"
+    },
+    {
+      "probe": "said false where the call gives true, told both results",
+      "reader": "claude haiku",
+      "text": "```json\n[{ \"old\": \"explicit: false }] }],\", \"new\": \"explicit: true }] }],\" }]\n```",
+      "outcome": "repaired"
+    },
+    {
+      "probe": "said false where the call gives true, told where",
+      "reader": "claude haiku",
+      "text": "```json\n[{ \"old\": \"explicit: false }] }],\", \"new\": \"explicit: true }] }],\" }]\n```",
+      "outcome": "repaired"
+    },
+    {
+      "probe": "forgot the result, told both results",
+      "reader": "claude haiku",
+      "text": "```json\n[{ \"old\": \"playing: true, progress: 0.5 }] }],\", \"new\": \"playing: true, progress: 0.5, explicit: true }] }],\" }]\n```",
+      "outcome": "repaired"
+    },
+    {
+      "probe": "forgot the result, told where",
+      "reader": "claude haiku",
+      "text": "```json\n[{ \"old\": \"playing: true, progress: 0.5 }] }],\", \"new\": \"playing: true, progress: 0.5, explicit: true }] }],\" }]\n```",
+      "outcome": "repaired"
+    },
+    {
+      "probe": "said false where the call gives true, told both results",
+      "reader": "claude haiku",
+      "text": "```json\n[{ \"old\": \"playing: true, progress: 0.5, explicit: false }] }],\", \"new\": \"playing: true, progress: 0.5, explicit: true }] }],\" }]\n```",
+      "outcome": "repaired"
+    },
+    {
+      "probe": "said false where the call gives true, told where",
+      "reader": "claude haiku",
+      "text": "```json\n[{ \"old\": \"progress: 0.5, explicit: false }] }],\", \"new\": \"progress: 0.5, explicit: true }] }],\" }]\n```",
+      "outcome": "repaired"
+    },
+    {
+      "probe": "forgot the result, told both results",
+      "reader": "claude haiku",
+      "text": "```json\n[{ \"old\": \"progress: 0.5 }] }],\", \"new\": \"progress: 0.5, explicit: true }] }],\" }]\n```",
+      "outcome": "repaired"
+    },
+    {
+      "probe": "forgot the result, told where",
+      "reader": "claude haiku",
+      "text": "```json\n[{ \"old\": \"playing: true, progress: 0.5 }]\", \"new\": \"playing: true, progress: 0.5, explicit: true }]\" }]\n```",
+      "outcome": "repaired"
+    },
+    {
+      "probe": "said false where the call gives true, told both results",
+      "reader": "claude haiku",
+      "text": "```json\n[{ \"old\": \"explicit: true | false | null\", \"new\": \"explicit: false | true | null\" }]\n```",
+      "outcome": "repaired"
+    },
+    {
+      "probe": "said false where the call gives true, told where",
+      "reader": "claude haiku",
+      "text": "```json\n[{ \"old\": \"progress: 0.5, explicit: false }] }],\", \"new\": \"progress: 0.5, explicit: true }] }],\" }]\n```",
+      "outcome": "repaired"
+    },
+    {
+      "probe": "forgot the result, told both results",
+      "reader": "claude opus",
+      "text": "```json\n[{ \"old\": \"playing: true, progress: 0.5 }] }],\", \"new\": \"playing: true, progress: 0.5, explicit: true }] }],\" }]\n```",
+      "outcome": "repaired"
+    },
+    {
+      "probe": "forgot the result, told where",
+      "reader": "claude opus",
+      "text": "```json\n[{ \"old\": \"playing: true, progress: 0.5 }\", \"new\": \"playing: true, progress: 0.5, explicit: true }\" }]\n```",
+      "outcome": "repaired"
+    },
+    {
+      "probe": "said false where the call gives true, told both results",
+      "reader": "claude opus",
+      "text": "```json\n[{ \"old\": \"progress: 0.5, explicit: false }\", \"new\": \"progress: 0.5, explicit: true }\" }]\n```",
+      "outcome": "repaired"
+    },
+    {
+      "probe": "said false where the call gives true, told where",
+      "reader": "claude opus",
+      "text": "```json\n[{ \"old\": \"progress: 0.5, explicit: false }\", \"new\": \"progress: 0.5, explicit: true }\" }]\n```",
+      "outcome": "repaired"
+    },
+    {
+      "probe": "forgot the result, told both results",
+      "reader": "claude opus",
+      "text": "```json\n[{ \"old\": \"playing: true, progress: 0.5 }] }],\", \"new\": \"playing: true, progress: 0.5, explicit: true }] }],\" }]\n```",
+      "outcome": "repaired"
+    },
+    {
+      "probe": "forgot the result, told where",
+      "reader": "claude opus",
+      "text": "```json\n[{ \"old\": \"playing: true, progress: 0.5 }\", \"new\": \"playing: true, progress: 0.5, explicit: true }\" }]\n```",
+      "outcome": "repaired"
+    },
+    {
+      "probe": "said false where the call gives true, told both results",
+      "reader": "claude opus",
+      "text": "```json\n[{ \"old\": \"progress: 0.5, explicit: false }\", \"new\": \"progress: 0.5, explicit: true }\" }]\n```",
+      "outcome": "repaired"
+    },
+    {
+      "probe": "said false where the call gives true, told where",
+      "reader": "claude opus",
+      "text": "```json\n[{ \"old\": \"progress: 0.5, explicit: false }\", \"new\": \"progress: 0.5, explicit: true }\" }]\n```",
+      "outcome": "repaired"
+    },
+    {
+      "probe": "forgot the result, told both results",
+      "reader": "claude opus",
+      "text": "```json\n[{ \"old\": \"playing: true, progress: 0.5 }] }],\", \"new\": \"playing: true, progress: 0.5, explicit: true }] }],\" }]\n```",
+      "outcome": "repaired"
+    },
+    {
+      "probe": "forgot the result, told where",
+      "reader": "claude opus",
+      "text": "```json\n[{ \"old\": \"playing: true, progress: 0.5 }] }],\", \"new\": \"playing: true, progress: 0.5, explicit: true }] }],\" }]\n```",
+      "outcome": "repaired"
+    },
+    {
+      "probe": "said false where the call gives true, told both results",
+      "reader": "claude opus",
+      "text": "```json\n[{ \"old\": \"progress: 0.5, explicit: false }\", \"new\": \"progress: 0.5, explicit: true }\" }]\n```",
+      "outcome": "repaired"
+    },
+    {
+      "probe": "said false where the call gives true, told where",
+      "reader": "claude opus",
+      "text": "```json\n[{ \"old\": \"progress: 0.5, explicit: false }\", \"new\": \"progress: 0.5, explicit: true }\" }]\n```",
+      "outcome": "repaired"
+    },
+    {
+      "probe": "forgot the result, told both results",
+      "reader": "claude opus",
+      "text": "```json\n[{ \"old\": \"playing: true, progress: 0.5 }] }],\", \"new\": \"playing: true, progress: 0.5, explicit: true }] }],\" }]\n```",
+      "outcome": "repaired"
+    },
+    {
+      "probe": "forgot the result, told where",
+      "reader": "claude opus",
+      "text": "```json\n[{ \"old\": \"playing: true, progress: 0.5 }] }],\", \"new\": \"playing: true, progress: 0.5, explicit: true }] }],\" }]\n```",
+      "outcome": "repaired"
+    },
+    {
+      "probe": "said false where the call gives true, told both results",
+      "reader": "claude opus",
+      "text": "```json\n[{ \"old\": \"progress: 0.5, explicit: false }\", \"new\": \"progress: 0.5, explicit: true }\" }]\n```",
+      "outcome": "repaired"
+    },
+    {
+      "probe": "said false where the call gives true, told where",
+      "reader": "claude opus",
+      "text": "```json\n[{ \"old\": \"progress: 0.5, explicit: false }\", \"new\": \"progress: 0.5, explicit: true }\" }]\n```",
+      "outcome": "repaired"
+    }
+  ]
+}

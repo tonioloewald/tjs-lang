@@ -32,6 +32,7 @@
  *                                           (the step after publish actually happens —
  *                                            see the block below for why this is the only
  *                                            place it can be enforced)
+ *   5. every EARLIER release is in it       (an earlier fix is not undone: contains-releases.ts)
  *
  * `npm publish --ignore-scripts` bypasses this, which is fine: the point is to make the
  * accident hard, not to make the deliberate act impossible.
@@ -61,6 +62,7 @@
  */
 import { readFileSync, existsSync, statSync } from 'node:fs'
 import { join } from 'node:path'
+import { releasesNotContained } from './contains-releases'
 import { treeDirtyReason } from './release-stamp'
 
 const ROOT = join(import.meta.dir, '..')
@@ -178,6 +180,25 @@ for (const [channel, v] of Object.entries(tagged)) {
         `that is permanently public.`
     )
   }
+}
+
+// This history has every release before it (contains-releases.ts): a version cut from a branch
+// that lacks an earlier fix would publish the hole again.
+{
+  const listed = npm('view', '--prefer-online', pkg0.name, 'versions', '--json')
+  let published: string[] = []
+  try {
+    if (!listed.ok) throw new Error('npm view failed')
+    published = JSON.parse(listed.out)
+    if (!Array.isArray(published) || !published.length)
+      throw new Error('no versions')
+  } catch {
+    published = []
+    problems.push(
+      'could not read the published versions — cannot confirm this release contains the ones before it. Check your network, or publish deliberately with --ignore-scripts.'
+    )
+  }
+  problems.push(...releasesNotContained(ROOT, version, published))
 }
 
 // First-party DOWNSTREAM peer ranges. A published library whose `peerDependencies` range
@@ -386,7 +407,7 @@ if (problems.length) {
 if (LANE) {
   console.log(
     `release preconditions for ${version}: no conflicting tag, every published version tagged, ` +
-      `downstream peer ranges admit it, the tarball is the committed tree plus dist/, and every ` +
+      `every earlier release in this history, downstream peer ranges admit it, the tarball is the committed tree plus dist/, and every ` +
       `\`exports\` path resolves.`
   )
 } else {
