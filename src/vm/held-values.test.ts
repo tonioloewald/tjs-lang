@@ -12,6 +12,7 @@
 import { describe, it, expect } from 'bun:test'
 import { transpile } from '../lang/core'
 import { AgentVM, defineAtom } from './ast'
+import { allocate, CLOCK_EVERY_FUEL, CLOCK_SLICE_MS } from './runtime'
 
 const MB = 1 << 20
 const HEAP = /Heap limit exceeded/
@@ -516,6 +517,9 @@ function f() {
       const order: string[] = []
       const running = new Set<string>()
       const wrong = new Set<string>()
+      /** What each has set aside for something of its own: more than all the steps here are taken to hold. */
+      const ASIDE = 1_000_000
+      let aside = 0
       /** What a root has now: what the step that asks was given, and nothing that one that is over was. */
       const check = (ctx: any, self: string) => {
         const texts = new Set<string>()
@@ -525,6 +529,8 @@ function f() {
         if (!texts.has(self)) wrong.add(`${self} runs steps, and is in no root`)
         for (const text of texts)
           if (!running.has(text)) wrong.add(`${text} is over, and in a root`)
+        if (Math.floor(ctx.heapAccount.transient / ASIDE) !== aside)
+          wrong.add(`${aside} have set room aside, and it isn't so counted`)
       }
       const step = (ctx: any, op: string, more = {}) =>
         ctx.resolver(op).exec({ op, ...more }, ctx)
@@ -541,8 +547,16 @@ function f() {
             await step(ctx, 'seq', { steps: [] })
             check(ctx, text)
           }
+          // (after a wait, when others have begun and ended)
+          allocate(ctx, ASIDE, 'works')
+          aside++
+          await turn()
+          await step(ctx, 'seq', { steps: [] })
+          check(ctx, text)
           running.delete(text)
           order.push(`${text} ends`)
+          aside--
+          return 1
         },
         { timeoutMs: 0 }
       )
@@ -555,9 +569,19 @@ function f() {
           const empty = ({ heapRoots }: any) =>
             [...heapRoots].filter((r) => Array.isArray(r) && !r.length).length
           const before = empty(ctx)
+          // in some, a step finds the clock due and its slice used up: it waits, others go on, and then it is called
+          const busy = () => {
+            if (schedule % 8) return
+            const until = performance.now() + CLOCK_SLICE_MS + 1
+            while (performance.now() < until);
+            ctx.fuel.current -= 2 * CLOCK_EVERY_FUEL
+          }
           const body = async (name: string) => {
-            for (const n of [1, 2])
-              await step(ctx, 'works', { text: lit(name + n) })
+            busy()
+            await step(ctx, 'works', { text: lit(`${name}1`) })
+            busy()
+            // (a bind ends what a step has in flight: its own)
+            await step(ctx, 'works', { text: lit(`${name}2`), result: name })
           }
           await Promise.all(['a', 'b', 'c'].map(body))
           await step(ctx, 'seq', { steps: [] })

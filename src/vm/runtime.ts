@@ -8591,6 +8591,8 @@ export function defineAtom<I extends Record<string, any>, O = any>(
         // Read every CLOCK_EVERY_STEPS steps, not every step: a clock read on every step cost
         // 24% of a tight loop; at 64 the overshoot is 64 steps (microseconds).
         if (clockDue(ctx) && !(await atClock(ctx, op))) return
+        // (a step that runs at the same time may have put its own there in that wait, or in the call's below)
+        ctx.allocFrame = frame
 
         // 2. Deduct Fuel (check for cost overrides first)
         // Resolve ONCE, before anything reads the input: the cost and timeout functions and the
@@ -8697,8 +8699,6 @@ export function defineAtom<I extends Record<string, any>, O = any>(
           }
         }
         const atomCtx = atom.resolveInputs ? inputsResolvedContext(ctx) : ctx
-        // (its own, though a step that runs at the same time may have put another on `ctx` since)
-        if (atomCtx !== ctx) atomCtx.allocFrame = frame
         if (callSignal) {
           // an atom that resolves its own inputs runs on THIS context (it may run steps on it),
           // so its signal is swapped for the call and restored after
@@ -8792,6 +8792,7 @@ export function defineAtom<I extends Record<string, any>, O = any>(
             }
           }
         } finally {
+          ctx.allocFrame = frame
           if (outerSignal !== undefined || (callSignal && atomCtx === ctx))
             ctx.signal = outerSignal
           // The call is over: its signal aborts now, so anything it left running stops with it
