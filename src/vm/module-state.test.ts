@@ -87,6 +87,7 @@ const ALLOWED: Record<string, string> = {
   'runtime.ts › PLAIN_LISTS': WEAK,
   'runtime.ts › HOLDINGS': WEAK,
   'runtime.ts › REDIRECT_STATUSES': TABLE,
+  'runtime.ts › REPLACED': WEAK,
   'runtime.ts › RESOLVED_ORIGIN': WEAK,
   'runtime.ts › SAFE_METHOD_NAMES': TABLE,
   'runtime.ts › SCHEMA_DATA_KEYWORDS': TABLE,

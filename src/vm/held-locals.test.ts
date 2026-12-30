@@ -27,9 +27,10 @@ interface Held {
   own: string
 }
 const LOCALS: Record<string, Held> = {
-  // every step: what it has for its atom is `holding`, a root once the atom runs steps
+  // every step: what it has for its atom is in `holding`, a root once the atom runs steps. A traced one has the
+  // names of its scope too (`stateBefore`), of which a measurement counts what the scope let go of (`Before`)
   'src/vm/runtime.ts › exec': {
-    held: 'callInput outerHolding resolvedInput stateBefore',
+    held: 'callInput holding outerHolding resolvedInput stateBefore',
     own:
       'PENDING_FOREVER admittedOut admittedQuota armedTimeout atomCtx baseCost baseTimeout bytes call ' +
       'callController callSignal controller core counted cross crossedFirst ctx currentCost e error forward ' +

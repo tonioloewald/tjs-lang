@@ -496,6 +496,65 @@ function f() {
     ).not.toContain('input!')
   })
 
+  it('and when it runs two bodies at once, for as long as IT runs, and theirs only until each ends', async () => {
+    const found: Record<string, string[]> = {}
+    const look = (when: string) => (ctx: any) => {
+      const texts: string[] = []
+      for (const root of ctx.heapRoots)
+        for (const v of Array.isArray(root) ? root : [])
+          for (const text of Object.values(v ?? {}))
+            if (typeof text === 'string') texts.push(text)
+      found[when] = texts.sort()
+    }
+    const TEXT_IN = {
+      type: 'object',
+      properties: { text: { type: 'string' }, ms: { type: 'number' } },
+    } as any
+    const wait = defineAtom(
+      'wait',
+      TEXT_IN,
+      undefined,
+      async ({ ms }: any, ctx: any) => {
+        await new Promise((done) => setTimeout(done, ms))
+        // (what a step has is a root once it runs steps)
+        await ctx.resolver('seq').exec({ op: 'seq', steps: [] }, ctx)
+        look(`at ${ms}`)(ctx)
+      }
+    )
+    const both = defineAtom(
+      'both',
+      TEXT_IN,
+      undefined,
+      async (_: any, ctx: any) => {
+        const run = (ms: number) =>
+          ctx
+            .resolver('wait')
+            .exec({ op: 'wait', ms: lit(ms), text: lit(`wait ${ms}`) }, ctx)
+        // the first to begin is the first to end
+        await Promise.all([run(5), run(30)])
+        await ctx.resolver('seq').exec({ op: 'seq', steps: [] }, ctx)
+        look('after')(ctx)
+        await run(1)
+      }
+    )
+    const vm = new AgentVM({ wait, both }, { coreAtoms: 'all' })
+    const r = await vm.run(
+      seq(
+        { op: 'both', ms: lit(0), text: lit('both') },
+        { op: 'return', value: { $expr: 'object', properties: [] } }
+      ) as any,
+      {},
+      { fuel: 1e5 }
+    )
+    expect(r.error?.message).toBeUndefined()
+    // (its resolved input, and the copy that crossed)
+    for (const when of ['at 5', 'at 30', 'after', 'at 1'])
+      expect(found[when]).toContain('both')
+    expect(found['at 30']).toContain('wait 30')
+    expect(found['after'].filter((t) => t !== 'both')).toEqual([])
+    expect(found['at 1']).not.toContain('wait 30')
+  })
+
   const LOOK = { op: 'look' }
   /** A program with a text in it that no step reads. */
   const padded = (...steps: any[]) =>

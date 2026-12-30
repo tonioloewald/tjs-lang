@@ -589,6 +589,8 @@ export interface RuntimeContext {
     measured?: WeakSet<object>
     /** The sequences of names its objects have had (`NameSequences`), charged a step at a time. */
     names?: NameSequences
+    /** How many times a traced scope's name has been given something else than the text it had (`REPLACED`). */
+    replaced?: number
   }
   /**
    * The run's HALT record (Tonio, 2026-10-04): a refusal at the capability boundary ends the run.
@@ -2540,18 +2542,39 @@ function stateCopyOf(ctx: RuntimeContext): Record<string, any> | null {
 }
 
 /**
+ * Of each scope a traced step runs in: when each name was last given something else than the text it had
+ * (`setStateVar`). Two equal texts are one value to JavaScript and two to the engine, so comparing them can't tell
+ * whether a scope still has the one it had. (Objects are compared by which they are.)
+ */
+const REPLACED = new WeakMap<object, NameMap<number>>()
+
+/**
  * A traced step's copy of its scope's names, while it runs. What a measurement counts of it is the values the
  * scope has let go of since: the others are counted where they are, a text at each place it is found, and the
  * copy's own room is in flight (`stateCopyOf`).
  */
 class Before {
+  private readonly began: number
+  private readonly replaced: NameMap<number>
   constructor(
+    ctx: RuntimeContext,
     private readonly names: Record<string, unknown>,
-    private readonly scope: Record<string, unknown>
-  ) {}
+    private readonly scope: Record<string, unknown> = ctx.state
+  ) {
+    this.began = ctx.heapAccount.replaced ?? 0
+    let replaced = REPLACED.get(scope)
+    if (!replaced) REPLACED.set(scope, (replaced = new NameMap()))
+    this.replaced = replaced
+  }
   gone(): unknown[] {
     return Object.keys(this.names)
-      .filter((name) => !Object.is(this.names[name], this.scope[name]))
+      .filter((name) => {
+        const was = this.names[name]
+        const is = this.scope[name]
+        return typeof was === 'string' && typeof is === 'string'
+          ? (this.replaced.get(name) ?? 0) > this.began
+          : !Object.is(was, is)
+      })
       .map((name) => this.names[name])
   }
   get size(): number {
@@ -2579,10 +2602,23 @@ function rootsOf(ctx: RuntimeContext): [roots: unknown[], looked: number] {
 /** The lists that are some step's `holding`. */
 const HOLDINGS = new WeakSet<object>()
 
-/** What the step now running keeps until it ends: see `RuntimeContext.holding`. */
-function hold(ctx: RuntimeContext, ...held: unknown[]): void {
-  if (!ctx.holding) HOLDINGS.add((ctx.holding = []))
-  ctx.holding.push(...held)
+/** Put `held` with what a step keeps until it ends: `mine`, its own list, made when there is a first thing for it. */
+function hold(
+  ctx: RuntimeContext,
+  mine: unknown[] | undefined,
+  ...held: unknown[]
+): unknown[] {
+  if (!mine) HOLDINGS.add((mine = []))
+  mine.push(...held)
+  return (ctx.holding = mine)
+}
+
+/** The step that has it is over: whoever still has the list, by running at the same time, has nothing with it. */
+function letGoOf(ctx: RuntimeContext, mine: unknown[] | undefined): void {
+  if (!mine) return
+  ctx.heapRoots.delete(mine)
+  HOLDINGS.delete(mine)
+  mine.length = 0
 }
 
 /** A loop's results array grew by one slot: an insertion into a root (I2). */
@@ -6924,7 +6960,9 @@ function reconcileHeap(
     if (!SCOPE_STATES.has(root)) continue
     const own = Object.keys(root)
     listed += own.length
-    for (const name of own) bound += scopeNameBytes(name)
+    const replaced = REPLACED.get(root)
+    for (const name of own)
+      bound += scopeNameBytes(name) * (replaced?.has(name) ? 2 : 1)
   }
   if (!chargeHeapWalk(ctx, nodes + listed, op)) return undefined
   return bytes + bound
@@ -6947,7 +6985,8 @@ export function heapReading(ctx: RuntimeContext): {
   let live = bytes
   for (const root of ctx.heapRoots)
     if (SCOPE_STATES.has(root))
-      for (const name of Object.keys(root)) live += scopeNameBytes(name)
+      for (const name of Object.keys(root))
+        live += scopeNameBytes(name) * (REPLACED.get(root)?.has(name) ? 2 : 1)
   return { estimate: ctx.heapAccount.bytes, live }
 }
 
@@ -7129,7 +7168,17 @@ function setStateVar(
     ctx.heapAccount.transient -= ctx.allocFrame.bytes
     ctx.allocFrame.bytes = 0
   }
+  // a traced step may have the text this takes the place of (`REPLACED`)
+  const replaced =
+    typeof previous === 'string' && had ? REPLACED.get(target) : undefined
+  const last = replaced?.get(key)
+  replaced?.set(
+    key,
+    (ctx.heapAccount.replaced = (ctx.heapAccount.replaced ?? 0) + 1)
+  )
   const rollback = () => {
+    if (last === undefined) replaced?.delete(key)
+    else replaced?.set(key, last)
     if (had) target[key] = previous
     else
       delete target[key]
@@ -7145,6 +7194,9 @@ function setStateVar(
     charged =
       (had ||
         chargeHeap(ctx, propertyBytes(key) + scopeNameBytes(key), op, [])) &&
+      (!replaced ||
+        last !== undefined ||
+        chargeHeap(ctx, scopeNameBytes(key), op, [])) &&
       (opts?.alias === true || trackHeapWrite(ctx, key, value, op, ledger))
   } catch (e) {
     // a REFUSED value (not guest data) must not stay bound: a guest `catch` could reach it
@@ -8407,8 +8459,11 @@ export function defineAtom<I extends Record<string, any>, O = any>(
     ctx.allocFrame = traceFrame
     // the step around this one runs steps: what it keeps is a root from here on
     const outerHolding = ctx.holding
-    if (outerHolding) ctx.heapRoots.add(outerHolding)
+    // (not one that has ended: steps a host's atom runs at once on one context find each other's here)
+    if (outerHolding && HOLDINGS.has(outerHolding))
+      ctx.heapRoots.add(outerHolding)
     ctx.holding = undefined
+    let holding: unknown[] | undefined
     try {
       // The host stack, at any nesting: a step's descent into nested scopes and calls is
       // synchronous until something awaits, so 600 nested blocks overflowed Node's stack once
@@ -8430,7 +8485,8 @@ export function defineAtom<I extends Record<string, any>, O = any>(
 
       // --- Tracing Start ---
       const stateBefore = ctx.trace ? stateCopyOf(ctx) : null
-      if (stateBefore) hold(ctx, new Before(stateBefore, ctx.state))
+      if (stateBefore)
+        holding = hold(ctx, holding, new Before(ctx, stateBefore))
       ctx.allocFrame = frame
       if (ctx.error) return // no room for it
       const fuelBefore = ctx.fuel.current
@@ -8557,7 +8613,8 @@ export function defineAtom<I extends Record<string, any>, O = any>(
         // 2b. The outbound membrane, AFTER a fixed base cost: a refused call has paid for itself,
         // and the copy is charged by the bytes it moves (`egressValue`).
         if (!crossedFirst) callInput = cross()
-        if (atom.resolveInputs) hold(ctx, resolvedInput, callInput)
+        if (atom.resolveInputs)
+          holding = hold(ctx, holding, resolvedInput, callInput)
 
         // 3. Execution with Timeout (per-atom override > atom default)
         const overrideTimeout = ctx.timeoutOverrides?.[op]
@@ -8843,7 +8900,8 @@ export function defineAtom<I extends Record<string, any>, O = any>(
       // it was) or garbage, so its transient bytes are released.
       ctx.heapAccount.transient -= frame.bytes + traceFrame.bytes
       ctx.allocFrame = outerFrame
-      if (ctx.holding) ctx.heapRoots.delete(ctx.holding)
+      // its OWN list, not whatever is there now: that may be another's, still running
+      letGoOf(ctx, holding)
       ctx.holding = outerHolding
       measureIfDue(ctx, op)
     }

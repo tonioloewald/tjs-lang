@@ -83,6 +83,68 @@ function f({ t, n, len, box }) {
   return { said: '' }
 }`)
 
+/**
+ * Steps inside each other on ONE scope, each giving `x` a text it builds that is equal to the one before. A traced
+ * step has the names it began with, and two equal texts are one value to the program and two to the engine. Built by
+ * hand: the transpiler gives a block a scope of its own.
+ */
+const EQUAL = {
+  $expr: 'methodCall',
+  object: { $expr: 'literal', value: '中' },
+  method: 'repeat',
+  arguments: [{ $expr: 'literal', value: 200_000 }],
+}
+const SET = { op: 'varSet', key: 'x', value: EQUAL }
+const MEASURE = { op: 'measure', i: { $expr: 'literal', value: 0 } }
+const DONE = {
+  op: 'return',
+  value: {
+    $expr: 'object',
+    properties: [{ key: 'said', value: { $expr: 'literal', value: '' } }],
+  },
+}
+const onOneScope = (
+  deep: number,
+  inside: any[],
+  around: (steps: any[]) => any
+) =>
+  Array.from({ length: deep }).reduce<any[]>(
+    (steps) => [...inside, around(steps)],
+    [MEASURE]
+  )
+const IN_SEQS = {
+  $ajs: 2,
+  op: 'seq',
+  steps: [
+    SET,
+    ...onOneScope(60, [SET], (steps) => ({ op: 'seq', steps })),
+    DONE,
+  ],
+}
+const NOTHING = {
+  $expr: 'binary',
+  op: '==',
+  left: { $expr: 'literal', value: 1 },
+  right: { $expr: 'literal', value: 1 },
+}
+/** The old format, where a block has no scope of its own. */
+const IN_IFS = {
+  op: 'seq',
+  steps: [
+    SET,
+    ...onOneScope(45, [SET], (then) => ({
+      op: 'if',
+      condition: NOTHING,
+      then,
+    })),
+    { op: 'varSet', key: 'said', value: '' },
+    {
+      op: 'return',
+      schema: { type: 'object', properties: { said: { type: 'string' } } },
+    },
+  ],
+}
+
 interface Row {
   ast: any
   atom?: string
@@ -132,6 +194,11 @@ const ROWS: Record<string, Row> = {
       xs.pop()
       ${DEEPER}
       return 0 })`),
+    trace: true,
+  },
+  'traced: a name given an equal text': { ast: IN_SEQS, trace: true },
+  'traced: a name given an equal text, in the old format': {
+    ast: IN_IFS,
     trace: true,
   },
   // (nothing kept: what the running steps themselves take)
