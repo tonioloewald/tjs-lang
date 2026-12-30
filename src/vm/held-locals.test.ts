@@ -61,12 +61,12 @@ const LOCALS: Record<string, Held> = {
   // (what a callback made is in `results`)
   'src/vm/runtime.ts › map': {
     held: 'item made now resolvedItems results',
-    own: 'as ctx items loop release scopedCtx steps',
+    own: 'as ctx items loop release scopedCtx steps count i loops',
   },
   // (`accEntry` is of the value in `held`, or nothing)
   'src/vm/runtime.ts › reduce': {
     held: 'accEntry held item resolvedItems',
-    own: 'accumulator as ctx initial items release scopedCtx steps',
+    own: 'accumulator as ctx initial items release scopedCtx steps count i',
   },
   // (`resolvedId` is a copy no program has a reference to, in flight while it runs, or a short token)
   'src/vm/runtime.ts › agentRun': {

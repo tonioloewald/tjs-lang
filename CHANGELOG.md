@@ -99,6 +99,10 @@ Upgrade if you run agents you don't trust.
   line (#4624); the fix it suggests for a value that doesn't fit the annotation works (#4691); `v instanceof WebSocket`
   in a predicate is refused, where it threw on every call (#4704); and the schema of an example `{ k: {} }` takes any
   object there, as the check does (#4705).
+- **In AJS, a callback visits as many items as the list had when it was called** (board #6151, from tosijs-vm).
+  `map`, `filter`, `find` and `reduce` went on over what the callback added, so `[1, 2].reduce(…)` with a push in it
+  gave another sum than JavaScript, or ran out of fuel. `for...of` does follow the list, and still does, and so does
+  a program stored before 0.14, which doesn't say which of the two it was.
 - **`safety none` may come after `TjsCompat`** (board #3824), as well as before it. It was a syntax error.
 - **`opts = { notify: false }` isn't said to need `notify`** (board #3827). The schema of a function's parameters
   (`functionMetaToJSONSchema`, `fn.__tjs.schema()`) required each member of such a default, and the function fills

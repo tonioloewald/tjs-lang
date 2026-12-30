@@ -7274,7 +7274,10 @@ function copyAstData(
     let out: unknown
     if (Array.isArray(v)) {
       copyCharge(ctx, v.length, 'expr.literal')
-      out = ownItems(v, copied)
+      const list = ownItems(v, copied)
+      // (a list we made has no accessor, so nobody needs to look through it)
+      if (made) PLAIN_LISTS.add(list)
+      out = list
     } else {
       const keys = Object.keys(v)
       copyCharge(ctx, keys.length, 'expr.literal', keys)
@@ -9630,7 +9633,12 @@ export const map = defineAtom(
     const now: { item?: unknown } = {}
     const release = holdRoot(ctx, results, resolvedItems, now)
     try {
-      for (const item of resolvedItems) {
+      // A `for...of` reads the list as it grows, and `map` visits as many as it had when it began. An AST of the
+      // old format doesn't say which of the two it was (`loop` came later), so there it goes on as it did.
+      const loops = loop || (ctx.astVersion ?? AST_VERSION_LEGACY) < 2
+      const count = resolvedItems.length
+      for (let i = 0; i < resolvedItems.length && (loops || i < count); i++) {
+        const item = resolvedItems[i]
         now.item = item
         // Check abort signal for clean cancellation
         if (ctx.signal?.aborted) throw new Error('Execution aborted')
@@ -9658,6 +9666,11 @@ export const map = defineAtom(
         } finally {
           releaseScope(scopedCtx)
         }
+      }
+      // as long as the list was, whatever a callback took off it
+      while (!loops && results.length < count) {
+        chargeResultSlot(ctx, 'map')
+        results.push(null)
       }
     } finally {
       release()
@@ -9703,7 +9716,10 @@ export const filter = defineAtom(
     // its only holder — invisible to the measurement (rc.2 fifth re-review B1).
     const release = holdRoot(ctx, results, resolvedItems)
     try {
-      for (const item of resolvedItems) {
+      // as many as it had when it began, and none that a callback took off it
+      const count = resolvedItems.length
+      for (let i = 0; i < Math.min(count, resolvedItems.length); i++) {
+        const item = resolvedItems[i]
         // Check abort signal for clean cancellation
         if (ctx.signal?.aborted) throw new Error('Execution aborted')
         if (clockDue(ctx) && !(await atClock(ctx, 'filter'))) return undefined
@@ -9797,7 +9813,10 @@ export const reduce = defineAtom(
     let accEntry: HeapEntry | undefined
     const release = holdRoot(ctx, held, resolvedItems)
     try {
-      for (const item of resolvedItems) {
+      // as many as it had when it began, and none that a callback took off it
+      const count = resolvedItems.length
+      for (let i = 0; i < Math.min(count, resolvedItems.length); i++) {
+        const item = resolvedItems[i]
         held.item = item
         // Check abort signal for clean cancellation
         if (ctx.signal?.aborted) throw new Error('Execution aborted')
@@ -9852,7 +9871,10 @@ export const find = defineAtom(
       throw new Error('find: items is not an array')
     const release = holdRoot(ctx, resolvedItems)
     try {
-      for (const item of resolvedItems) {
+      // as many as it had when it began (one that a callback took off it is `undefined`, as in JavaScript)
+      const count = resolvedItems.length
+      for (let i = 0; i < count; i++) {
+        const item = resolvedItems[i]
         // Check abort signal for clean cancellation
         if (ctx.signal?.aborted) throw new Error('Execution aborted')
         if (clockDue(ctx) && !(await atClock(ctx, 'find'))) return undefined
