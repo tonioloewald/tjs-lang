@@ -57,9 +57,14 @@ const ROWS: Record<string, [source: string, text: string, times: number]> = {
 const PROBE = `
 const [vmFile, astText, text, times] = process.argv.slice(2)
 const { AgentVM } = await import(vmFile)
+const { readFileSync } = await import('node:fs')
 const args = { text: (0, eval)(text), times: Array.from({ length: +times }, (_, i) => i) }
 const r = await new AgentVM().run(JSON.parse(astText), args, { fuel: 1e6, timeoutMs: 60000, argsMaxBytes: 1e8 })
-const peak = process.resourceUsage().maxRSS * (globalThis.Bun ? 1 : 1024)
+// both in kilobytes, on both engines; on Linux maxRSS starts at that of the process that started this one
+const kB = process.platform === 'linux'
+  ? Number(/VmHWM:\\s+(\\d+) kB/.exec(readFileSync('/proc/self/status', 'utf8'))[1])
+  : process.resourceUsage().maxRSS
+const peak = kB * 1024
 console.log(JSON.stringify({ result: r.result, error: r.error?.message, peak }))
 `
 let dir = ''
@@ -91,7 +96,23 @@ async function reading(command: string[], row: [string, string, number]) {
   return JSON.parse(out) as { result: any; error?: string; peak: number }
 }
 
+/** Two and a half times the default ceiling of 64 MB. */
+const LITTLE = 2.5 * 64 * 2 ** 20
+
 describe('a call uses little before it is refused', () => {
+  it('apparatus: a peak shows, on both engines', async () => {
+    if (!existsSync(DIST)) return expect(process.env.CI).toBeUndefined()
+    const big = `(globalThis.big = new Uint8Array(3e8).fill(1), 'x')`
+    for (const engine of ['node', process.execPath]) {
+      const [held, plain] = [
+        await reading([engine], [PARSE, big, 1]),
+        await reading([engine], [PARSE, `'x'`, 1]),
+      ]
+      expect(held.peak - plain.peak).toBeGreaterThan(LITTLE)
+      expect(held.peak - plain.peak).toBeLessThan(4e8)
+    }
+  }, 60_000)
+
   for (const [name, row] of Object.entries(ROWS)) {
     const here = () => {
       if (existsSync(DIST)) return true
@@ -111,8 +132,7 @@ describe('a call uses little before it is refused', () => {
         [PARSE, `(${row[1]}).replace(/[^]/g, 'x')`, row[2]]
       )
       expect(r.error).toBeUndefined()
-      // two and a half times the default ceiling of 64 MB
-      expect(r.peak - plain.peak).toBeLessThan(2.5 * 64 * 2 ** 20)
+      expect(r.peak - plain.peak).toBeLessThan(LITTLE)
     }, 90_000)
   }
 })
