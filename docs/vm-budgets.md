@@ -311,6 +311,11 @@ less. So for programs you don't trust:
 - Run them where running out of memory ends only them: a process, or a worker, with a memory limit of its own.
   That is the hard limit. Give it room for several times `maxHeapBytes`, whose default is 64 MB.
 - Count every run that goes on at once in the same process: each has its own ceiling.
+- **In a small process, set it lower.** Where there are 128 MB in all, as in a small serverless function, set about
+  24 MB: `maxHeapBytes: 24 * 1024 * 1024`. Node takes 45 MB before it runs anything. A program that filled the
+  default with small objects ended such a process with "JavaScript heap out of memory", as it did at 40 MB; at 24
+  it was refused, with the process at 122 MB or less. (Measured 2026-12-30: Node 22 on a Mac, its heap held to 64
+  and to 96 MB, three runs each. Not on a real serverless host.)
 - Keep fuel near what your programs need.
 
 **An object keyed by a small number can be large.** Engines keep number-like names as a list, with room for
