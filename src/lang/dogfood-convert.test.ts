@@ -311,8 +311,11 @@ const report = (label: string, st: Stage, total: number) => {
  *
  * Raised to 173 on 2026-12-29: `src/vm/settled-heap.probe.ts` and
  * `src/vm/own-process.probe.ts` joined, and every file (173) graduates.
+ *
+ * 173 → 180 (0.14.16): the heap's prices and what else that release added joined the corpus and graduate.
+ * Promoted because the ratchet asked.
  */
-const GRADUATION_FLOOR = 173
+const GRADUATION_FLOOR = 180
 
 /** Improve by this much and the test asks for the floor to be raised. */
 const RATCHET_SLACK = 2
