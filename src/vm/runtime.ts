@@ -1063,7 +1063,14 @@ export function membraneValue(
     hasRoom,
     made
   )
-  return r.ok ? r : { ...r, walked: r.walked + made.tables * TABLE_FUEL }
+  if (r.ok) return r
+  const { reason, kind } = r
+  return {
+    ok: false,
+    reason,
+    kind,
+    walked: r.walked + made.tables * TABLE_FUEL,
+  }
 }
 
 function walkAndCopy(

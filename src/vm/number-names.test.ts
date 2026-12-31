@@ -44,7 +44,7 @@ async function sweep(engine: string): Promise<Array<[string, number]>> {
     new Response(child.stderr).text(),
   ])
   if (!out.trim()) throw new Error(err.slice(0, 800) || 'nothing was printed')
-  return Object.entries(JSON.parse(out))
+  return JSON.parse(out)
 }
 
 describe(`every way to make one is paid for${PACE_TAG}`, () => {
@@ -64,9 +64,7 @@ describe(`every way to make one is paid for${PACE_TAG}`, () => {
         )
         expect(slow).toEqual([])
         // each was really timed
-        expect(rows).toHaveLength(
-          Object.keys(WAYS).length * Object.keys(SHAPES).length
-        )
+        expect(rows).toHaveLength(WAYS.length * SHAPES.length)
         expect(rows.every(([, usPerFuel]) => usPerFuel > 0)).toBe(true)
       },
       200_000

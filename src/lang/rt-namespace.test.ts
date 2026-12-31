@@ -140,6 +140,7 @@ describe('the emitted runtime never lands in the author’s namespace', () => {
       __jsDefs:
         'the $defs collected during one .toJSONSchema() call, for recursive types',
       __match: 'structural matcher, reached via Type/Generic .check()',
+      __strip: 'the walk behind a Type’s .strip()',
       __note: 'reports to the flight recorder, for refusals and the warnings',
       __rcvd: 'attaches the refused value to an error, for __refuse and __note',
       __refuse:

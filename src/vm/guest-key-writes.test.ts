@@ -38,6 +38,8 @@ const ALLOWED: Record<string, string> = {
     'test apparatus: names the probe makes, all numbers',
   'index-names.probe.ts › <module> › Object.fromEntries':
     'test apparatus: names the probe makes, all numbers',
+  'number-names.probe.ts › <module> › {[200 + (i % 800)]}':
+    'test apparatus: names the probe makes, all numbers',
   'engine-bytes.probe.ts › <module> › JSON.parse':
     'test apparatus: reads the programs the test wrote',
   'held-refs.probe.ts › <module> › Object.assign':
