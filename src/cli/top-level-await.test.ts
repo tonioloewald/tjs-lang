@@ -85,6 +85,22 @@ it('and every file after one that stops is still checked', () => {
   expect(JSON.parse(last)).toMatchObject({ type: 'summary', files: 3 })
 })
 
+it('a command that is ended before it has finished says so, and fails', () => {
+  writeFileSync(join(dir, 'fine.tjs'), 'export const a = 1\n')
+  writeFileSync(join(dir, 'never.ts'), 'await new Promise(() => {})\n')
+  for (const command of ['test', 'check']) {
+    const r = tjs(command, 'fine.tjs', '--preload', './never.ts')
+    expect(r.code).toBe(1)
+    expect(r.out).toContain(`tjs ${command} stopped before it had finished`)
+  }
+  // a program that ends so is another matter
+  writeFileSync(
+    join(dir, 'ends.tjs'),
+    "console.log('ends')\nnew Promise(() => {})\n"
+  )
+  expect(tjs('run', 'ends.tjs')).toEqual({ code: 0, out: 'ends\n' })
+})
+
 it("import('./x') is from where the module is", () => {
   mkdirSync(join(dir, 'deep'))
   writeFileSync(join(dir, 'deep/m.mjs'), 'export const q = 5\n')

@@ -15,7 +15,7 @@ import { test } from './commands/test'
 import { parseArgs } from './args'
 import { runPreload } from './preload'
 import { SUPPRESSIBLE_CODES } from '../lang/diagnostics'
-import { exitWhenFlushed } from './exit'
+import { exitWhenFlushed, onDrained } from './exit'
 
 // Read from package.json, like `bin/dev.ts` already does. Hard-coded, it drifted seven
 // minor versions: `tjs --version` reported 0.6.45 from a 0.13.0 package, so every bug
@@ -180,6 +180,14 @@ async function main() {
     process.exit(parsed.exitCode)
   }
   const inv = parsed.invocation
+  // (`run`'s program may end so, as any program does)
+  if (inv.command !== 'run')
+    onDrained(() => {
+      printError(
+        `Error: tjs ${inv.command} stopped before it had finished: something it loaded awaits what never happens`
+      )
+      process.exit(1)
+    })
 
   try {
     // Each case reads its flags as `inv.flags.<name>`, and only those its row in COMMANDS

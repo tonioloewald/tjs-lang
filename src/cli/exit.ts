@@ -58,3 +58,21 @@ export function exitWhenFlushed(
     )
   ).then(() => exit(code))
 }
+
+const drained: Array<() => void> = []
+const onBeforeExit = () => drained.at(-1)?.()
+
+/**
+ * `then`, if the process is about to end because nothing is left that could settle what is awaited. Bun ends it
+ * with 0, and quietly, so a check that never got to its answer passed. Only the newest is asked: what waits for
+ * one module can go on, and the command as a whole can't. Returns what takes it back.
+ */
+export function onDrained(then: () => void): () => void {
+  if (drained.length === 0) process.on('beforeExit', onBeforeExit)
+  drained.push(then)
+  return () => {
+    const at = drained.lastIndexOf(then)
+    if (at >= 0) drained.splice(at, 1)
+    if (drained.length === 0) process.off('beforeExit', onBeforeExit)
+  }
+}

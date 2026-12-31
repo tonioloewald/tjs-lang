@@ -17,6 +17,7 @@ import { testUtils } from '../lang/tests'
 import { prepareTestImports } from '../lang/emitters/js'
 import { stripModuleSyntaxParsed } from '../lang/strip-exports'
 import type { TestResultLike } from './test-report'
+import { onDrained } from './exit'
 import { parse, type Node } from 'acorn'
 import { simple } from 'acorn-walk'
 import { dirname, resolve } from 'node:path'
@@ -90,19 +91,18 @@ export async function settledResults(
 const RUN_LIMIT_MS = 30_000
 
 /**
- * `run`, or a refusal where it never ends. Bun ends the process, quietly and with 0, once nothing is left that
- * could settle what is awaited: `tjs check` over a page that waits for an event stopped there, and passed.
+ * `run`, or a refusal where it never ends (`onDrained`): `tjs check` over a page that waits for an event stopped
+ * there, and passed.
  */
 async function orStuck<T>(run: Promise<T>): Promise<T> {
   let stuck: (why: string) => void = () => {}
   const never = new Promise<never>((_, reject) => {
     stuck = (why) => reject(new Error(why))
   })
-  const drained = () => {
+  const settled = onDrained(() => {
     setTimeout(() => {}, 0) // the process goes on
     stuck('it awaits something that never happens here')
-  }
-  process.once('beforeExit', drained)
+  })
   const late = setTimeout(
     () => stuck(`it had not finished after ${RUN_LIMIT_MS / 1000} seconds`),
     RUN_LIMIT_MS
@@ -112,7 +112,7 @@ async function orStuck<T>(run: Promise<T>): Promise<T> {
     return await Promise.race([run, never])
   } finally {
     clearTimeout(late)
-    process.off('beforeExit', drained)
+    settled()
   }
 }
 
