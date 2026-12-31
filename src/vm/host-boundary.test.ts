@@ -10,6 +10,8 @@
  */
 import { describe, it, expect } from 'bun:test'
 import { AgentVM, defineAtom } from './ast'
+import { createChildScope, releaseScope } from './runtime'
+import { transpile } from '../lang/core'
 
 const all = () => new AgentVM({}, { coreAtoms: 'all' })
 const seq = (...steps: any[]) => ({ $ajs: 2, op: 'seq', steps } as any)
@@ -30,6 +32,13 @@ const loud = (ran: string[], fields: Record<string, unknown>) => {
     })
   return o
 }
+
+const agent = (reply: unknown) =>
+  all().run(
+    seq({ op: 'agentRun', agentId: 'a', input: {}, result: 'x' }, back('x')),
+    {},
+    { capabilities: { agent: { run: async () => reply } } as any }
+  )
 
 describe("a host's reply is read without running it", () => {
   it("a sub-agent's", async () => {
@@ -56,6 +65,61 @@ describe("a host's reply is read without running it", () => {
     expect(
       String((await run({ fuelUsed: 1, error: { message: 'no' } })).error)
     ).toMatch(/no/)
+  })
+
+  // Each was a success on the way to 0.14.16: the field was read as one that isn't there.
+  const no = new Error('denied')
+  class Fails {
+    fuelUsed = 1
+    result = { partial: 1 }
+    get error() {
+      return no
+    }
+  }
+  class Gives {
+    fuelUsed = 1
+    get result() {
+      return { a: 1 }
+    }
+  }
+  class Plain {
+    constructor(
+      public fuelUsed: number,
+      public result?: unknown,
+      public error?: unknown
+    ) {}
+  }
+  const own = (key: string, d: PropertyDescriptor, more = {}) =>
+    Object.defineProperty({ fuelUsed: 1, ...more }, key, {
+      enumerable: true,
+      ...d,
+    })
+  const UNREAD: Array<[string, string, object]> = [
+    ['error', 'a getter of its class', new Fails()],
+    [
+      'error',
+      'data of its class',
+      Object.assign(Object.create({ error: no }), { fuelUsed: 1, result: 1 }),
+    ],
+    ['error', 'a setter alone', own('error', { set() {} }, { result: 1 })],
+    ['result', 'a getter of its class', new Gives()],
+    ['result', 'a getter', own('result', { get: () => ({ a: 1 }) })],
+  ]
+  for (const [key, how, reply] of UNREAD)
+    it(`a sub-agent's '${key}' that is ${how} is refused, and says what to return`, async () => {
+      const r = await agent(reply)
+      expect(r.error?.message).toContain(`the '${key}' of its reply`)
+      expect(r.error?.message).toContain('{ result, error, fuelUsed }')
+    })
+  it("a sub-agent's reply of a class whose fields are its own is read", async () => {
+    expect((await agent(new Plain(1, { a: 1 }))).result).toEqual({
+      x: { a: 1 },
+    })
+    expect(
+      String((await agent(new Plain(1, { partial: 1 }, no))).error?.message)
+    ).toMatch(/denied/)
+    const bare = Object.assign(Object.create(null), { fuelUsed: 1, result: 2 })
+    expect((await agent(bare)).result).toEqual({ x: 2 })
   })
 
   it("a cache's", async () => {
@@ -85,6 +149,22 @@ describe("a host's reply is read without running it", () => {
     expect((await run({ _exp: Date.now() + 1e6, val: 'got' })).result).toEqual({
       x: 'got',
     })
+    // a `val` that can't be read isn't an answer of nothing: the steps make it again
+    const _exp = Date.now() + 1e6
+    class Entry {
+      _exp = _exp
+      get val() {
+        return 'got'
+      }
+    }
+    for (const entry of [
+      new Entry(),
+      Object.assign(Object.create({ val: 'got' }), { _exp }),
+      Object.defineProperty({ _exp }, 'val', { get: () => 'got' }),
+    ])
+      expect((await run(entry)).result).toEqual({ x: 'made' })
+    // and none at all is what a store of JSON gives back for steps that gave nothing
+    expect((await run({ _exp })).result).toEqual({ x: undefined })
     // an expiry of 0 is one, and is past
     expect((await run({ _exp: 0, val: 'old' })).result).toEqual({ x: 'made' })
   })
@@ -166,6 +246,142 @@ describe('a return over the budget by its length alone', () => {
   })
 })
 
+describe("what a host's atom puts on its own input", () => {
+  /** An atom that adds `more` to its input, and then runs steps that make `texts` texts of a million characters. */
+  const run = (more: (input: any) => void, texts: number, effects: any) => {
+    const each = defineAtom(
+      'each',
+      { type: 'object' } as any,
+      undefined,
+      async (input: any, ctx) => {
+        more(input)
+        const child = createChildScope(ctx)
+        try {
+          for (let i = 0; i < texts; i++)
+            await ctx.resolver('seq')!.exec(
+              {
+                op: 'seq',
+                steps: [
+                  {
+                    op: 'varSet',
+                    key: 't',
+                    value: {
+                      $expr: 'methodCall',
+                      object: { $expr: 'literal', value: String(i % 10) },
+                      method: 'repeat',
+                      arguments: [{ $expr: 'literal', value: 1e6 }],
+                    },
+                  },
+                ],
+              } as any,
+              child
+            )
+          return child.state.t.length
+        } finally {
+          releaseScope(child)
+        }
+      },
+      { effects }
+    )
+    return new AgentVM({ each } as any).run(
+      seq(
+        {
+          op: 'each',
+          a: { $expr: 'literal', value: 1 },
+          deep: {
+            $expr: 'object',
+            properties: [{ key: 'n', value: { $expr: 'literal', value: 1 } }],
+          },
+          result: 'x',
+        },
+        back('x')
+      ),
+      {},
+      { fuel: 1e5 }
+    )
+  }
+  class Client {
+    room = new Uint8Array(100 * 2 ** 20)
+    call() {}
+  }
+  const ADDS: Array<[string, (input: any) => void]> = [
+    ['nothing', () => {}],
+    ['a function', (i) => (i.log = () => {})],
+    ['a function inside what it was given', (i) => (i.deep.log = () => {})],
+    ['a client of its own', (i) => (i.client = new Client())],
+    ['one inside what it was given', (i) => (i.deep.client = new Client())],
+    ['100 MB of plain data', (i) => (i.table = [new Uint8Array(1e8)])],
+  ]
+  // past a quarter of the ceiling, where the run is measured, and not
+  for (const effects of ['io', 'pure'])
+    for (const [what, more] of ADDS)
+      it(`${what} isn't its program's (${effects})`, async () => {
+        for (const texts of [2, 40]) {
+          const r = await run(more, texts, effects)
+          expect(r.error?.message).toBeUndefined()
+          expect(r.result).toEqual({ x: 1e6 })
+        }
+      })
+  it('and what the program gave it is still counted', async () => {
+    const r = await run((i) => (i.log = () => {}), 40, 'pure')
+    expect(r.error).toBeUndefined()
+    const big = defineAtom(
+      'big',
+      { type: 'object' } as any,
+      undefined,
+      async (input: any, ctx) => {
+        input.log = () => {}
+        const child = createChildScope(ctx)
+        try {
+          await ctx.resolver('seq')!.exec(
+            {
+              op: 'seq',
+              steps: [
+                {
+                  op: 'varSet',
+                  key: 't',
+                  value: {
+                    $expr: 'methodCall',
+                    object: { $expr: 'literal', value: 'x' },
+                    method: 'repeat',
+                    arguments: [{ $expr: 'literal', value: 3e5 }],
+                  },
+                },
+              ],
+            } as any,
+            child
+          )
+          return child.error ? 'refused' : 'ran'
+        } finally {
+          releaseScope(child)
+        }
+      },
+      { effects: 'pure' }
+    )
+    // 300,000 characters in, the copy the atom has, and 300,000 more: 900,000 of a million, and of 800,000
+    const at = (maxHeapBytes: number) =>
+      new AgentVM({ big } as any).run(
+        seq(
+          {
+            op: 'big',
+            text: {
+              $expr: 'methodCall',
+              object: { $expr: 'literal', value: 'y' },
+              method: 'repeat',
+              arguments: [{ $expr: 'literal', value: 3e5 }],
+            },
+            result: 'x',
+          },
+          back('x')
+        ),
+        {},
+        { fuel: 1e5, maxHeapBytes }
+      )
+    expect((await at(2e6)).result).toEqual({ x: 'ran' })
+    expect((await at(5e5)).error?.message).toMatch(/Heap limit/)
+  })
+})
+
 describe('a program nested deeper than the host stack', () => {
   // Node's is the smaller: `dist/`, in a process of its own
   it('runs, though its blocks make no scope', async () => {
@@ -195,6 +411,48 @@ describe('a program nested deeper than the host stack', () => {
         new Response(proc.stderr).text(),
       ])
       expect(out.trim() || err).toBe('["ran","ran"]')
+    }
+  }, 60_000)
+
+  // The copy of it was made by recursion, and Node's stack ended at about 1,300 blocks.
+  it('and so does one an agent builds and gives to agentRun', async () => {
+    const dist = new URL('../../dist/tjs-vm-ast.js', import.meta.url).pathname
+    if (!(await Bun.file(dist).exists())) {
+      expect(process.env.CI).toBeUndefined()
+      return
+    }
+    const { ast } = transpile(`function f(kind: 'if') {
+      let p = { op: 'return', value: { $expr: 'object', properties: [] } }
+      let i = 0
+      while (i < 2500) {
+        i++
+        p = kind == 'if'
+          ? { op: 'if', condition: { $expr: 'literal', value: true }, then: [p] }
+          : { op: kind, steps: [p] }
+      }
+      const r = agentRun({ agentId: { $ajs: 2, op: 'seq', steps: [p] }, input: {} })
+      return { r }
+    }`)
+    const script = `
+      const { AgentVM } = await import(${JSON.stringify(dist)})
+      const out = []
+      for (const kind of ['if', 'scope', 'seq'])
+        out.push((await new AgentVM().run(${JSON.stringify(
+          ast
+        )}, { kind }, { fuel: 1e6 })).error?.message ?? 'ran')
+      console.log(JSON.stringify(out))`
+    for (const command of ['node', process.execPath]) {
+      const proc = Bun.spawn(
+        command === 'node'
+          ? ['node', '--input-type=module', '-e', script]
+          : [command, '-e', script],
+        { stdout: 'pipe', stderr: 'pipe', timeout: 30_000 }
+      )
+      const [out, err] = await Promise.all([
+        new Response(proc.stdout).text(),
+        new Response(proc.stderr).text(),
+      ])
+      expect(out.trim() || err).toBe('["ran","ran","ran"]')
     }
   }, 60_000)
 })

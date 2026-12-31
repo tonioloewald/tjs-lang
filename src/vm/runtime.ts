@@ -2589,9 +2589,27 @@ class Before {
   }
 }
 
-/** Everything a measurement walks, and how many names it had to look at to know. */
-function rootsOf(ctx: RuntimeContext): [roots: unknown[], looked: number] {
+/**
+ * The copy of its input that a host's atom was handed, as it was: the values the VM put there, however many more
+ * the atom adds. It's the atom's own object, and one that wrote a function on it (`input.log = …`) and ran steps
+ * failed at the next measurement, as if its program held the function.
+ */
+class Handed {
+  readonly values: unknown[]
+  constructor(input: unknown) {
+    this.values =
+      input !== null && typeof input === 'object' && !Array.isArray(input)
+        ? valuesOf(input)
+        : [input]
+  }
+}
+
+/** Everything a measurement walks, what of it a host's atom may have added to, and how many names it looked at. */
+function rootsOf(
+  ctx: RuntimeContext
+): [roots: unknown[], handed: unknown[], looked: number] {
   const roots: unknown[] = []
+  const handed: unknown[] = []
   let looked = 0
   for (const root of ctx.heapRoots) {
     if (!HOLDINGS.has(root)) {
@@ -2602,9 +2620,10 @@ function rootsOf(ctx: RuntimeContext): [roots: unknown[], looked: number] {
       if (held instanceof Before) {
         looked += held.size
         roots.push(held.gone())
-      } else roots.push(held)
+      } else if (held instanceof Handed) handed.push(held.values)
+      else roots.push(held)
   }
-  return [roots, looked]
+  return [roots, handed, looked]
 }
 /** The lists that are some step's `holding`. */
 const HOLDINGS = new WeakSet<object>()
@@ -2748,13 +2767,21 @@ function ownValue(obj: any, key: string): unknown {
 }
 
 /**
- * One field of what a HOST returned, before the reply is copied: a data property of its own, or
- * undefined. A getter is host code, and is never run.
+ * One field of what a HOST returned, before the reply is copied: a data property of its own. A getter is host
+ * code, and is never run.
+ *
+ * `unread` says what it means when the field is there and isn't that: a getter, or a field of the reply's class.
+ * Every reader has to say. Read as "nothing", a sub-agent's failure was taken for its success.
  */
-function replyField(reply: unknown, key: string): unknown {
+function replyField<T>(
+  reply: unknown,
+  key: string,
+  unread: (key: string) => T
+): unknown {
   if (reply === null || typeof reply !== 'object') return undefined
   const d = Object.getOwnPropertyDescriptor(reply, key)
-  return d && 'value' in d ? d.value : undefined
+  if (d && 'value' in d) return d.value
+  return key in reply ? unread(key) : undefined
 }
 
 /**
@@ -2934,22 +2961,37 @@ function dataOf(d: PropertyDescriptor | undefined, key: string | number) {
 /** Lists found to hold data only, no accessor: an AST is evaluated many times, and looked at once. */
 const PLAIN_LISTS = new WeakSet<object>()
 
+/** Refuse an AST's array that holds an accessor. */
+function refuseAccessors(list: unknown[]): void {
+  if (PLAIN_LISTS.has(list)) return
+  // (looked at each time, one long list in a loop took five times as long)
+  for (let i = 0; i < list.length; i++)
+    dataOf(Object.getOwnPropertyDescriptor(list, i), i)
+  PLAIN_LISTS.add(list)
+}
+
+/**
+ * Put what `take` makes of `list[i]` at the end of `out`. A hole stays a hole.
+ *
+ * Pushed, not written into a list of a set length: Node copies a list that ever had a gap with a deeper
+ * recursion, and a result at the default `maxDepth` could not be cloned.
+ */
+function pushItem(
+  out: unknown[],
+  list: unknown[],
+  i: number,
+  take: (x: unknown) => unknown
+): void {
+  const x = list[i]
+  if (x === undefined && !Object.hasOwn(list, i)) out.length++
+  else out.push(take(x))
+}
+
 /** An AST array's elements, none of them an accessor. A hole stays a hole. */
 function ownItems(list: unknown[], take: (x: unknown) => unknown): unknown[] {
-  if (!PLAIN_LISTS.has(list)) {
-    // (looked at each time, one long list in a loop took five times as long)
-    for (let i = 0; i < list.length; i++)
-      dataOf(Object.getOwnPropertyDescriptor(list, i), i)
-    PLAIN_LISTS.add(list)
-  }
+  refuseAccessors(list)
   const out: unknown[] = []
-  // pushed, not written into a list of a set length: Node copies a list that ever had a gap with a
-  // deeper recursion, and a result at the default `maxDepth` could not be cloned
-  for (let i = 0; i < list.length; i++) {
-    const x = list[i]
-    if (x === undefined && !Object.hasOwn(list, i)) out.length++
-    else out.push(take(x))
-  }
+  for (let i = 0; i < list.length; i++) pushItem(out, list, i, take)
   return out
 }
 
@@ -6264,13 +6306,24 @@ const WIDE_KEYS = 16
 const slotBytesOf = (keys: number): number =>
   keys > WIDE_KEYS ? WIDE_SLOT_BYTES : SLOT_BYTES
 
+/** What a boundary's copy is made of (`membraneValue`): anything else in one was put there since. */
+const isCrossedData = (v: unknown): boolean =>
+  typeof v !== 'function' &&
+  (typeof v !== 'object' ||
+    v === null ||
+    Array.isArray(v) ||
+    isPlainObject(v) ||
+    v instanceof Date)
+
 function estimateBytes(
   value: any,
   cap: number,
   /** Filled with every object the walk counted (reconcile re-seeds `measured` from it). */
   counted?: WeakSet<object>,
   /** The run's sequences of names: a step that is new to them is charged, and joins them. */
-  sequences?: NameSequences
+  sequences?: NameSequences,
+  /** Of what a host's atom may have added to: what isn't plain data is the atom's, and counts for nothing. */
+  handed = false
 ): { bytes: number; nodes: number } {
   let bytes = 0
   let nodes = 0
@@ -6290,6 +6343,7 @@ function estimateBytes(
     // or a builtin namespace into guest state is refused whatever produced it (an argument read,
     // an atom result such as `pick` of a wrapper; rc.2 sixteenth re-review B1, B2). One walk
     // charges and checks; there is no producer list to keep complete.
+    if (handed && !isCrossedData(v)) continue
     if (t === 'function') throw notGuestData()
     if (t !== 'object') continue // its slot was charged by the container
     if (seen.has(v)) continue
@@ -6967,13 +7021,13 @@ function reconcileHeap(
   const counted = new WeakSet<object>()
   // the engines drop a sequence with the last object that has it, and so does this
   const names = new NameSequences()
-  const [roots, looked] = rootsOf(ctx)
-  const { bytes, nodes } = estimateBytes(
-    [...roots, ...pending],
-    cap,
-    counted,
-    names
-  )
+  const [roots, handed, looked] = rootsOf(ctx)
+  const own = estimateBytes([...roots, ...pending], cap, counted, names)
+  const given = handed.length
+    ? estimateBytes(handed, cap, counted, names, true)
+    : { bytes: 0, nodes: 0 }
+  const bytes = own.bytes + given.bytes
+  const nodes = own.nodes + given.nodes
   ctx.heapAccount.measured = counted
   ctx.heapAccount.names = names
   // What each live scope's names hold beyond what the walk counts for a property: charged when
@@ -7002,13 +7056,12 @@ export function heapReading(ctx: RuntimeContext): {
   estimate: number
   live: number
 } {
-  const { bytes } = estimateBytes(
-    rootsOf(ctx)[0],
-    Infinity,
-    undefined,
-    new NameSequences()
-  )
-  let live = bytes
+  const [roots, handed] = rootsOf(ctx)
+  const counted = new WeakSet<object>()
+  const names = new NameSequences()
+  let live =
+    estimateBytes(roots, Infinity, counted, names).bytes +
+    estimateBytes(handed, Infinity, counted, names, true).bytes
   for (const root of ctx.heapRoots)
     if (SCOPE_STATES.has(root))
       for (const name of Object.keys(root))
@@ -7315,7 +7368,7 @@ function astData(value: unknown, ctx: RuntimeContext): unknown {
       } as data where a value is evaluated: write it as an 'array' or 'object' node (the transpiler writes nothing else)`,
       'expr'
     )
-  return copyAstData(value, ctx, new Set())
+  return copyAstData(value, ctx)
 }
 
 /**
@@ -7323,51 +7376,75 @@ function astData(value: unknown, ctx: RuntimeContext): unknown {
  * DAG or a huge array is refused at the heap ceiling, not built. Own data properties only (an
  * accessor is refused, never run); a class instance becomes a plain object of its own data, as
  * the VM can read nothing else of it; a cycle is refused.
+ *
+ * A list of what is open, and no recursion: a program a guest builds nests as deep as its fuel lets it, and
+ * the host's stack ended at about 1,300 blocks.
  */
 function copyAstData(
   v: unknown,
   ctx: RuntimeContext,
-  ancestors: Set<object>,
   /**
    * For a program a guest built (`subAgentProgram`): what was copied, so that a part it shares stays shared, as
    * it ran before it was copied at all. Its texts are charged too: nothing else that is sure to last has them.
    */
   made?: Map<object, unknown>
 ): unknown {
-  if (made && typeof v === 'string') allocate(ctx, textBytes(v), 'expr.literal')
-  if (v === null || typeof v !== 'object') return v
-  if (made?.has(v)) return made.get(v)
-  if (v instanceof Date) {
-    copyCharge(ctx, 1, 'expr.literal')
-    return new Date(v.getTime())
-  }
-  if (ancestors.has(v))
-    throw new AgentError(
-      'An AST holds cyclic data: it cannot be copied',
-      'expr'
-    )
-  ancestors.add(v)
-  try {
-    const copied = (x: unknown) => copyAstData(x, ctx, ancestors, made)
-    let out: unknown
-    if (Array.isArray(v)) {
-      copyCharge(ctx, v.length, 'expr.literal')
-      const list = ownItems(v, copied)
+  type Open =
+    | { list: unknown[]; out: unknown[]; at: number }
+    | { from: object; keys: string[]; out: object; at: number }
+  const open: Open[] = []
+  const around = new Set<object>()
+  /** What `x` becomes: itself, or a copy that is filled in its turn. */
+  const take = (x: unknown): unknown => {
+    if (made && typeof x === 'string')
+      allocate(ctx, textBytes(x), 'expr.literal')
+    if (x === null || typeof x !== 'object') return x
+    if (around.has(x))
+      throw new AgentError(
+        'An AST holds cyclic data: it cannot be copied',
+        'expr'
+      )
+    if (made?.has(x)) return made.get(x)
+    if (x instanceof Date) {
+      copyCharge(ctx, 1, 'expr.literal')
+      return new Date(x.getTime())
+    }
+    let out: object
+    if (Array.isArray(x)) {
+      copyCharge(ctx, x.length, 'expr.literal')
+      refuseAccessors(x)
+      const list: unknown[] = []
       // (a list we made has no accessor, so nobody needs to look through it)
       if (made) PLAIN_LISTS.add(list)
+      open.push({ list: x, out: list, at: 0 })
       out = list
     } else {
-      const keys = Object.keys(v)
+      const keys = Object.keys(x)
       copyCharge(ctx, keys.length, 'expr.literal', keys)
-      out = {}
-      for (const k of keys)
-        setGuestKey(out as object, k, copied(ownDataValue(v, k)))
+      open.push({ from: x, keys, out: (out = {}), at: 0 })
     }
-    made?.set(v, out)
+    around.add(x)
+    made?.set(x, out)
     return out
-  } finally {
-    ancestors.delete(v)
   }
+  const copy = take(v)
+  for (let top = open.at(-1); top; top = open.at(-1)) {
+    const at = top.at++
+    if ('list' in top) {
+      if (at < top.list.length) pushItem(top.out, top.list, at, take)
+      else {
+        open.pop()
+        around.delete(top.list)
+      }
+    } else if (at < top.keys.length) {
+      const key = top.keys[at]
+      setGuestKey(top.out, key, take(ownDataValue(top.from, key)))
+    } else {
+      open.pop()
+      around.delete(top.from)
+    }
+  }
+  return copy
 }
 
 /** An expression in a position that may name a function or namespace (a call's receiver, a
@@ -8643,7 +8720,13 @@ export function defineAtom<I extends Record<string, any>, O = any>(
         // and the copy is charged by the bytes it moves (`egressValue`).
         if (!crossedFirst) callInput = cross()
         if (atom.resolveInputs)
-          holding = hold(ctx, holding, resolvedInput, callInput)
+          holding = hold(
+            ctx,
+            holding,
+            resolvedInput,
+            // the VM's own atoms get the input itself, and a host's a copy (`egressInput`)
+            callInput === resolvedInput ? undefined : new Handed(callInput)
+          )
 
         // 3. Execution with Timeout (per-atom override > atom default)
         const overrideTimeout = ctx.timeoutOverrides?.[op]
@@ -11195,8 +11278,14 @@ function subAgentProgram(ctx: RuntimeContext, agentId: any): any {
     return agentId
   const program = resolveValue(agentId, ctx)
   return program && typeof program === 'object' && 'op' in program
-    ? copyAstData(program, ctx, new Set(), new Map())
+    ? copyAstData(program, ctx, new Map())
     : program
+}
+
+function refuseReply(key: string): never {
+  throw new Error(
+    `Sub-agent failed: the '${key}' of its reply is a getter, or belongs to the reply's class, and isn't read. Return { result, error, fuelUsed } as plain data`
+  )
 }
 
 export const agentRun = defineAtom(
@@ -11343,14 +11432,12 @@ export const agentRun = defineAtom(
     })
 
     // Check if this is a RunResult (has fuelUsed property) - unwrap it
-    if (typeof replyField(result, 'fuelUsed') === 'number') {
+    // (without a readable one it goes to the membrane whole, which refuses what isn't plain data)
+    if (typeof replyField(result, 'fuelUsed', () => undefined) === 'number') {
       // It's a RunResult - check for error and propagate
-      // a getter was taken for no error at all, and a failure for a success
-      if (Object.getOwnPropertyDescriptor(result as object, 'error')?.get)
-        throw new Error("Sub-agent failed: its reply's 'error' is a getter")
-      const failure = replyField(result, 'error')
+      const failure = replyField(result, 'error', refuseReply)
       if (failure) throw new Error(reduceThrown(failure) || 'Sub-agent failed')
-      return replyField(result, 'result')
+      return replyField(result, 'result', refuseReply)
     }
 
     return result
@@ -11749,9 +11836,13 @@ async function cacheHit(
   // `<` on an array converts it, expanded per path for a shared one: seconds and GBs for
   // a few fuel, through the run's default store (0.14.5 re-review R1). Anything else is
   // an entry this atom did not write: a miss, recomputed and overwritten.
-  const exp = replyField(cached, '_exp')
-  return typeof exp === 'number' && cacheNow(ctx) < exp
-    ? { value: replyField(cached, 'val') }
+  // (an entry with NO `val` is a hit: steps that gave nothing are stored so by a store that keeps JSON)
+  let readable = true
+  const unread = () => void (readable = false)
+  const exp = replyField(cached, '_exp', unread)
+  const value = replyField(cached, 'val', unread)
+  return readable && typeof exp === 'number' && cacheNow(ctx) < exp
+    ? { value }
     : undefined
 }
 
