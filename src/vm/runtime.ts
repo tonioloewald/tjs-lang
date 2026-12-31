@@ -709,7 +709,7 @@ export type AtomExec = (step: any, ctx: RuntimeContext) => Promise<void>
  *
  * The default served the first and silently disabled the boundary for the second, whose
  * authors are outside our audit surface. And it failed *quietly*: nothing warned, nothing
- * broke, the atom worked and the hardening was absent. snowfox-app upgraded specifically
+ * broke, the atom worked and the hardening was absent. A closed-source app upgraded specifically
  * for the prototype-strip and later found all four of its custom atoms untagged — people
  * who read the release note and acted on it still did not get the protection, which is what
  * settles it: documentation was not a control here (#38).

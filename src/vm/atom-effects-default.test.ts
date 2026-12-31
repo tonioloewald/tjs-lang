@@ -14,7 +14,7 @@
  * surface.
  *
  * **It failed quietly**, which is the part that makes a test necessary rather than a note.
- * Nothing warned, nothing broke, the atom worked and the hardening was absent. snowfox-app
+ * Nothing warned, nothing broke, the atom worked and the hardening was absent. A closed-source app
  * upgraded *specifically* for the prototype-strip and later found all four of its custom
  * atoms untagged. When the people who read the release note and acted on it still don't get
  * the protection, documentation is not a control.

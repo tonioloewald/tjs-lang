@@ -9,7 +9,7 @@
  *
  * Any emitted module using BOTH `==` and `Is` — an ordinary combination — was therefore
  * dead on arrival for a Node consumer. Bun runs it without complaint, so the whole suite
- * stayed green. That is the same shape as the `typescript` import snowfox hit in
+ * stayed green. That is the same shape as the `typescript` import a closed-source app hit in
  * production: correct in our runtime, broken in theirs.
  *
  * Parsing as `sourceType: 'module'` is what makes the difference visible — script scope

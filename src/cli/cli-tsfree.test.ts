@@ -1,7 +1,7 @@
 /**
  * The `tjs` binary must RUN for a consumer who has no TypeScript compiler.
  *
- * `src/index-tsfree.test.ts` guards this for the LIBRARY entry, after snowfox hit it in
+ * `src/index-tsfree.test.ts` guards this for the LIBRARY entry, after a closed-source app hit it in
  * production. The CLI entry — a published `bin`, shipped as raw `src` — had no equivalent
  * guard and had exactly the same defect: `src/cli/tjs.ts` statically imported
  * `./commands/convert`, which reaches `emitters/from-ts`, which statically imports

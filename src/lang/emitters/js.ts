@@ -3486,7 +3486,7 @@ export function transpileToJS(
     //
     // So any emitted module using both `==` and `Is` was dead on arrival for a Node
     // consumer while every test here stayed green. Same shape as the `typescript` import
-    // snowfox hit in production: works in our runtime, broken in theirs.
+    // a closed-source app hit in production: works in our runtime, broken in theirs.
     // `emitted-module-scope.test.ts` now parses emitted output as a MODULE, where a
     // duplicate top-level declaration is an error rather than a shrug.
     if (needsProjection || needsDict) inlineParts.push(INLINE_OWN)

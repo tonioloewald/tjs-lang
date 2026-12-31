@@ -5621,7 +5621,7 @@ first and silently disabled the boundary for the second, whose authors are outsi
 surface.
 
 It failed quietly, which is what settles it: nothing warned, nothing broke, the atom worked
-and the hardening was absent. snowfox-app upgraded _specifically_ for the 0.12.0
+and the hardening was absent. A closed-source app upgraded _specifically_ for the 0.12.0
 prototype-strip and later found all four of its custom atoms untagged ([#38]). When the
 people who read the release note and acted on it still don't get the protection,
 documentation is not a control.
@@ -6281,7 +6281,7 @@ Even % 2 === 0 }` reads as "an `Even` is a value where…". Both normalise into 
   using two of them declared `function __ub` twice at module top level. Bun runs that; Node
   refuses (`SyntaxError: Identifier '__ub' has already been declared`). Emitted modules were
   therefore dead on arrival for Node consumers while the whole suite stayed green — the same
-  shape as the `typescript` import snowfox hit in production. Emitted output is now parsed as
+  shape as the `typescript` import a closed-source app hit in production. Emitted output is now parsed as
   a MODULE in the guard, where a duplicate top-level declaration is an error rather than a
   shrug, and the helpers are driven pairwise because the defect only existed in combination.
 
@@ -6297,7 +6297,7 @@ Even % 2 === 0 }` reads as "an `Even` is a value where…". Both normalise into 
   `--help` and `--version`, which touch no TypeScript at all. `typescript` is a
   devDependency; the CLI entry imported `./commands/convert` statically, which reaches
   `emitters/from-ts`. `src/index-tsfree.test.ts` had guarded the library entry against
-  exactly this since snowfox hit it in production; the CLI had no equivalent. `convert` is
+  exactly this since a closed-source app hit it in production; the CLI had no equivalent. `convert` is
   now loaded lazily and still fails clearly, naming the missing package, when actually
   invoked.
 

@@ -240,7 +240,7 @@ async function main() {
         // `tjs --help` and `tjs --version`, which touch no TypeScript at all.
         //
         // Verbatim the bug class `src/index-tsfree.test.ts` guards for the LIBRARY entry
-        // (snowfox hit it in production); the CLI entry simply had no equivalent guard.
+        // (a closed-source app hit it in production); the CLI entry simply had no equivalent guard.
         // `cli-tsfree.test.ts` is now that guard.
         const { convert } = await import('./commands/convert')
         await convert(inv.paths[0], {

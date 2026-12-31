@@ -1,6 +1,6 @@
 /**
  * Reproduction + guard for the "`import 'tjs-lang'` crashes without the TypeScript
- * compiler" bug (snowfox production feedback).
+ * compiler" bug (production feedback from a closed-source app).
  *
  * The main entry (`src/index.ts`) does `export * from './lang'`, which reaches
  * `src/lang/index.ts`. If that statically re-exports `fromTS`, the whole
