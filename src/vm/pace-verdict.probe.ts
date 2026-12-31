@@ -33,6 +33,13 @@ export const paceJudgedIn = (
 /** False on GitHub's runner and in the dogfood lane; true in the lanes that judge a release's pace. */
 export const PACE_JUDGED = paceJudgedIn(process.env)
 
+/**
+ * True in the dogfood lane, which leaves out the rows that take a program to its memory limit. They start the
+ * built program in a process of its own, the same one whether this suite is converted or not, and they took
+ * 19 of a pass's 26 minutes on GitHub: two passes ran out of the lane's 40 (board #6166).
+ */
+export const IN_DOGFOOD = !!process.env.PACE_UNJUDGED
+
 /** What a pace title carries where the pace is not judged: nothing where it is. */
 export const paceTagIn = (judged: boolean): string =>
   judged ? '' : ' [pace not judged here]'

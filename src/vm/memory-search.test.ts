@@ -21,6 +21,7 @@ import {
   readAtLimit,
   type AtLimit,
 } from './read-at-limit.probe'
+import { IN_DOGFOOD } from './pace-verdict.probe'
 
 const N = Number(process.env.MEMORY_N ?? 60)
 const SEED = Number(process.env.MEMORY_SEED ?? 1)
@@ -228,8 +229,11 @@ afterAll(() => rmSync(dir, { recursive: true, force: true }))
 describe(`${N} random programs from ${SEED}, at their limit`, () => {
   for (const [engine, command] of ENGINES)
     it.concurrent(
-      `hold what they counted (${engine})`,
+      `hold what they counted (${engine})${
+        IN_DOGFOOD ? ' [not read in the dogfood lane]' : ''
+      }`,
       async () => {
+        if (IN_DOGFOOD) return
         if (!existsSync(DIST)) {
           expect(process.env.CI).toBeUndefined()
           return

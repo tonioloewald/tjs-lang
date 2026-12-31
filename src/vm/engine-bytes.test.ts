@@ -21,6 +21,7 @@ import {
   readAtLimit,
   type AtLimit,
 } from './read-at-limit.probe'
+import { IN_DOGFOOD } from './pace-verdict.probe'
 
 const TIMES = 2.5
 /** The limit of each run, in megabytes. An engine's own slack is two or three, more on Bun. */
@@ -307,13 +308,21 @@ it('every method that makes text is asked for a letter', () => {
   ).toEqual([])
 })
 
+/** Says so in the title, too: a row that isn't read here must not pass for one that is. */
+const unread = (kind: string) =>
+  IN_DOGFOOD
+    ? ' [not read in the dogfood lane]'
+    : ON_GITHUB && LONG.test(kind)
+    ? ' [not read on GitHub]'
+    : ''
+
 for (const [engine, command] of ENGINES)
   describe(`a run at its limit holds what it counted (${engine})`, () => {
     for (const kind of Object.keys(KINDS))
       it.concurrent(
-        ON_GITHUB && LONG.test(kind) ? `${kind} [not read on GitHub]` : kind,
+        kind + unread(kind),
         async () => {
-          if (ON_GITHUB && LONG.test(kind)) return
+          if (unread(kind)) return
           if (!existsSync(DIST)) {
             expect(process.env.CI).toBeUndefined()
             return
