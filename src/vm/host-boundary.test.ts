@@ -9,6 +9,7 @@
  * It can't see a host atom that misuses its own capabilities.
  */
 import { describe, it, expect } from 'bun:test'
+import { join } from 'path'
 import { AgentVM, defineAtom } from './ast'
 import { createChildScope, releaseScope } from './runtime'
 import { transpile } from '../lang/core'
@@ -385,7 +386,7 @@ describe("what a host's atom puts on its own input", () => {
 describe('a program nested deeper than the host stack', () => {
   // Node's is the smaller: `dist/`, in a process of its own
   it('runs, though its blocks make no scope', async () => {
-    const dist = new URL('../../dist/tjs-vm-ast.js', import.meta.url).pathname
+    const dist = join(import.meta.dir, '../../dist/tjs-vm-ast.js')
     if (!(await Bun.file(dist).exists())) {
       expect(process.env.CI).toBeUndefined()
       return
@@ -416,7 +417,7 @@ describe('a program nested deeper than the host stack', () => {
 
   // The copy of it was made by recursion, and Node's stack ended at about 1,300 blocks.
   it('and so does one an agent builds and gives to agentRun', async () => {
-    const dist = new URL('../../dist/tjs-vm-ast.js', import.meta.url).pathname
+    const dist = join(import.meta.dir, '../../dist/tjs-vm-ast.js')
     if (!(await Bun.file(dist).exists())) {
       expect(process.env.CI).toBeUndefined()
       return

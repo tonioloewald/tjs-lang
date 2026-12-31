@@ -152,12 +152,13 @@ async function orStuck<T>(run: Promise<T>, limit?: number): Promise<T> {
 
 /** `import('./x')` in the module, from where the module is: here, it would be from this file. */
 function importFrom(filename: string) {
-  return async (specifier: unknown, options?: ImportCallOptions) => {
+  // (no second argument: TJS doesn't read `import(x, { with: … })`, so no module has one)
+  return async (specifier: unknown) => {
     const name = String(specifier)
     const at = /^(?:node|bun|data|file|blob|https?):/.test(name)
       ? name
       : Bun.resolveSync(name, dirname(resolve(filename)))
-    const loaded = await import(at, options)
+    const loaded = await import(at)
     // Without a plugin for it Bun takes it as a file to serve, and gives its path
     if (at.endsWith('.tjs') && typeof loaded.default === 'string')
       throw new Error(
