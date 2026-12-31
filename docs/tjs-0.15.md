@@ -152,9 +152,10 @@ first line costs a round now and then, and can't be left behind. A comment can.
 
 Each came from trying to write the page, or the trial.
 
-1. **How a line of `given` is written.** `:` says that an example follows, and `=>` makes a function, so the page has
-   `then`. To test with fresh readers, against a chained ternary: is it read right more often, and written right as
-   often (board #6216)?
+1. **`then` or `:` in a line of `given`.** Fresh readers read and wrote both right every time, and `=>`, `->` and a chained
+   ternary as well (`experiments/grok/given.report.md`), so the test doesn't decide it. Asked to guess, all of them wrote
+   `'draft': 'Not sent yet'` and `else: 'Unknown'` (board #6216). For `:`, that nobody has to be told. For `then`, that `:`
+   after a name means an example follows, though in `{ name: 'Ada' }` it has a value after it already.
 2. **Two details of a rule after an example.** `ok?(1):2` without spaces is a ternary in JavaScript; and what does
    JavaScript call a function named `whole?`?
 3. **The name `SameContents`.** The compiler needs it, to hold a function's answer against its first line.

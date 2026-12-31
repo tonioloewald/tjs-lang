@@ -1,0 +1,534 @@
+{
+  "study": "What stands between a case of `given` and its value",
+  "date": "2026-12-31T19:44:55.061Z",
+  "answers": [
+    {
+      "probe": "guess",
+      "reader": "claude haiku",
+      "text": "```javascript\nconst label = given status\n  'paid', 'sent': 'Done'\n  'draft': 'Not sent yet'\n  else: 'Unknown'\n```",
+      "outcome": ":"
+    },
+    {
+      "probe": "read then",
+      "reader": "claude haiku",
+      "text": "fee('gift', 30, true) = 0\nfee('book', 25, false) = 40\nfee('toy', 5, true) = 25\nfee('map', 3, false) = 5\nfee('toy', 3, false) = 8\nfee('lamp', 10, false) = 12",
+      "outcome": "all six right"
+    },
+    {
+      "probe": "read =>",
+      "reader": "claude haiku",
+      "text": "fee('gift', 30, true) = 0\nfee('book', 25, false) = 40\nfee('toy', 5, true) = 25\nfee('map', 3, false) = 5\nfee('toy', 3, false) = 8\nfee('lamp', 10, false) = 12",
+      "outcome": "all six right"
+    },
+    {
+      "probe": "read :",
+      "reader": "claude haiku",
+      "text": "fee('gift', 30, true) = 0\nfee('book', 25, false) = 40\nfee('toy', 5, true) = 25\nfee('map', 3, false) = 5\nfee('toy', 3, false) = 8\nfee('lamp', 10, false) = 12",
+      "outcome": "all six right"
+    },
+    {
+      "probe": "read ->",
+      "reader": "claude haiku",
+      "text": "fee('gift', 30, true) = 0\nfee('book', 25, false) = 40\nfee('toy', 5, true) = 25\nfee('map', 3, false) = 5\nfee('toy', 3, false) = 8\nfee('lamp', 10, false) = 12",
+      "outcome": "all six right"
+    },
+    {
+      "probe": "read ternary",
+      "reader": "claude haiku",
+      "text": "fee('gift', 30, true) = 0\nfee('book', 25, false) = 40\nfee('toy', 5, true) = 25\nfee('map', 3, false) = 5\nfee('toy', 3, false) = 8\nfee('lamp', 10, false) = 12",
+      "outcome": "all six right"
+    },
+    {
+      "probe": "write then",
+      "reader": "claude haiku",
+      "text": "```javascript\nfunction ship(member, total, kg, country) {\n  return given {\n    member && total > 50 then 'free'\n    kg > 30 then 'freight'\n    country === 'FI' || country === 'SE' || country === 'EE' then 'nordic'\n    else 'abroad'\n  }\n}\n```",
+      "outcome": "does what was asked"
+    },
+    {
+      "probe": "write =>",
+      "reader": "claude haiku",
+      "text": "```javascript\nfunction ship(member, total, kg, country) {\n  return given {\n    member && total > 50 => 'free'\n    kg > 30 => 'freight'\n    country === 'FI' || country === 'SE' || country === 'EE' => 'nordic'\n    else 'abroad'\n  }\n}\n```",
+      "outcome": "does what was asked"
+    },
+    {
+      "probe": "write :",
+      "reader": "claude haiku",
+      "text": "```javascript\nfunction ship(member, total, kg, country) {\n  return given {\n    member && total > 50 : 'free'\n    kg > 30 : 'freight'\n    country === 'FI' || country === 'SE' || country === 'EE' : 'nordic'\n    else 'abroad'\n  }\n}\n```",
+      "outcome": "does what was asked"
+    },
+    {
+      "probe": "write ->",
+      "reader": "claude haiku",
+      "text": "```js\nfunction ship(member, total, kg, country) {\n  return given {\n    member && total > 50 -> 'free'\n    kg > 30 -> 'freight'\n    country === 'FI' || country === 'SE' || country === 'EE' -> 'nordic'\n    else 'abroad'\n  }\n}\n```",
+      "outcome": "does what was asked"
+    },
+    {
+      "probe": "write ternary",
+      "reader": "claude haiku",
+      "text": "```javascript\nfunction ship(member, total, kg, country) {\n  return (member && total > 50) ? 'free' : kg > 30 ? 'freight' : ['FI', 'SE', 'EE'].includes(country) ? 'nordic' : 'abroad';\n}\n```",
+      "outcome": "does what was asked"
+    },
+    {
+      "probe": "guess",
+      "reader": "claude haiku",
+      "text": "```javascript\nconst label = given status {\n  'paid', 'sent': 'Done'\n  'draft': 'Not sent yet'\n  else: 'Unknown'\n}\n```",
+      "outcome": ":"
+    },
+    {
+      "probe": "read then",
+      "reader": "claude haiku",
+      "text": "fee('gift', 30, true) = 0\nfee('book', 25, false) = 40\nfee('toy', 5, true) = 25\nfee('map', 3, false) = 5\nfee('toy', 3, false) = 8\nfee('lamp', 10, false) = 12",
+      "outcome": "all six right"
+    },
+    {
+      "probe": "read =>",
+      "reader": "claude haiku",
+      "text": "fee('gift', 30, true) = 0\nfee('book', 25, false) = 40\nfee('toy', 5, true) = 25\nfee('map', 3, false) = 5\nfee('toy', 3, false) = 8\nfee('lamp', 10, false) = 12",
+      "outcome": "all six right"
+    },
+    {
+      "probe": "read :",
+      "reader": "claude haiku",
+      "text": "fee('gift', 30, true) = 0\nfee('book', 25, false) = 40\nfee('toy', 5, true) = 25\nfee('map', 3, false) = 5\nfee('toy', 3, false) = 8\nfee('lamp', 10, false) = 12",
+      "outcome": "all six right"
+    },
+    {
+      "probe": "read ->",
+      "reader": "claude haiku",
+      "text": "fee('gift', 30, true) = 0\nfee('book', 25, false) = 40\nfee('toy', 5, true) = 25\nfee('map', 3, false) = 5\nfee('toy', 3, false) = 8\nfee('lamp', 10, false) = 12",
+      "outcome": "all six right"
+    },
+    {
+      "probe": "read ternary",
+      "reader": "claude haiku",
+      "text": "fee('gift', 30, true) = 0\nfee('book', 25, false) = 40\nfee('toy', 5, true) = 25\nfee('map', 3, false) = 5\nfee('toy', 3, false) = 8\nfee('lamp', 10, false) = 12",
+      "outcome": "all six right"
+    },
+    {
+      "probe": "write then",
+      "reader": "claude haiku",
+      "text": "```javascript\nfunction ship(member, total, kg, country) {\n  return given {\n    member && total > 50 then 'free'\n    kg > 30 then 'freight'\n    ['FI', 'SE', 'EE'].includes(country) then 'nordic'\n    else 'abroad'\n  }\n}\n```",
+      "outcome": "does what was asked"
+    },
+    {
+      "probe": "write =>",
+      "reader": "claude haiku",
+      "text": "```javascript\nfunction ship(member, total, kg, country) {\n  return given {\n    member && total > 50 => 'free'\n    kg > 30 => 'freight'\n    country === 'FI' || country === 'SE' || country === 'EE' => 'nordic'\n    else 'abroad'\n  }\n}\n```",
+      "outcome": "does what was asked"
+    },
+    {
+      "probe": "write :",
+      "reader": "claude haiku",
+      "text": "```javascript\nfunction ship(member, total, kg, country) {\n  return given {\n    member && total > 50 : 'free'\n    kg > 30 : 'freight'\n    country === 'FI' || country === 'SE' || country === 'EE' : 'nordic'\n    else 'abroad'\n  }\n}\n```",
+      "outcome": "does what was asked"
+    },
+    {
+      "probe": "write ->",
+      "reader": "claude haiku",
+      "text": "```javascript\nfunction ship(member, total, kg, country) {\n  return given {\n    member && total > 50 -> 'free'\n    kg > 30 -> 'freight'\n    country === 'FI' || country === 'SE' || country === 'EE' -> 'nordic'\n    else 'abroad'\n  }\n}\n```",
+      "outcome": "does what was asked"
+    },
+    {
+      "probe": "write ternary",
+      "reader": "claude haiku",
+      "text": "```javascript\nfunction ship(member, total, kg, country) {\n  return member && total > 50 ? 'free' : kg > 30 ? 'freight' : ['FI', 'SE', 'EE'].includes(country) ? 'nordic' : 'abroad';\n}\n```",
+      "outcome": "does what was asked"
+    },
+    {
+      "probe": "guess",
+      "reader": "claude haiku",
+      "text": "```javascript\nconst label = given status {\n  'paid', 'sent': 'Done'\n  'draft': 'Not sent yet'\n  else: 'Unknown'\n}\n```",
+      "outcome": ":"
+    },
+    {
+      "probe": "read then",
+      "reader": "claude haiku",
+      "text": "fee('gift', 30, true) = 0\nfee('book', 25, false) = 40\nfee('toy', 5, true) = 25\nfee('map', 3, false) = 5\nfee('toy', 3, false) = 8\nfee('lamp', 10, false) = 12",
+      "outcome": "all six right"
+    },
+    {
+      "probe": "read =>",
+      "reader": "claude haiku",
+      "text": "fee('gift', 30, true) = 0\nfee('book', 25, false) = 40\nfee('toy', 5, true) = 25\nfee('map', 3, false) = 5\nfee('toy', 3, false) = 8\nfee('lamp', 10, false) = 12",
+      "outcome": "all six right"
+    },
+    {
+      "probe": "read :",
+      "reader": "claude haiku",
+      "text": "fee('gift', 30, true) = 0\nfee('book', 25, false) = 40\nfee('toy', 5, true) = 25\nfee('map', 3, false) = 5\nfee('toy', 3, false) = 8\nfee('lamp', 10, false) = 12",
+      "outcome": "all six right"
+    },
+    {
+      "probe": "read ->",
+      "reader": "claude haiku",
+      "text": "fee('gift', 30, true) = 0\nfee('book', 25, false) = 40\nfee('toy', 5, true) = 25\nfee('map', 3, false) = 5\nfee('toy', 3, false) = 8\nfee('lamp', 10, false) = 12",
+      "outcome": "all six right"
+    },
+    {
+      "probe": "read ternary",
+      "reader": "claude haiku",
+      "text": "fee('gift', 30, true) = 0\nfee('book', 25, false) = 40\nfee('toy', 5, true) = 25\nfee('map', 3, false) = 5\nfee('toy', 3, false) = 8\nfee('lamp', 10, false) = 12",
+      "outcome": "all six right"
+    },
+    {
+      "probe": "write then",
+      "reader": "claude haiku",
+      "text": "```javascript\nfunction ship(member, total, kg, country) {\n  return given {\n    member && total > 50 then 'free'\n    kg > 30 then 'freight'\n    ['FI', 'SE', 'EE'].includes(country) then 'nordic'\n    else 'abroad'\n  }\n}\n```",
+      "outcome": "does what was asked"
+    },
+    {
+      "probe": "write =>",
+      "reader": "claude haiku",
+      "text": "```javascript\nfunction ship(member, total, kg, country) {\n  return given {\n    member && total > 50 => 'free'\n    kg > 30 => 'freight'\n    country === 'FI' || country === 'SE' || country === 'EE' => 'nordic'\n    else 'abroad'\n  }\n}\n```",
+      "outcome": "does what was asked"
+    },
+    {
+      "probe": "write :",
+      "reader": "claude haiku",
+      "text": "```javascript\nfunction ship(member, total, kg, country) {\n  return given {\n    member && total > 50 : 'free'\n    kg > 30 : 'freight'\n    country === 'FI' || country === 'SE' || country === 'EE' : 'nordic'\n    else 'abroad'\n  }\n}\n```",
+      "outcome": "does what was asked"
+    },
+    {
+      "probe": "write ->",
+      "reader": "claude haiku",
+      "text": "```javascript\nfunction ship(member, total, kg, country) {\n  return given {\n    member && total > 50 -> 'free'\n    kg > 30 -> 'freight'\n    country === 'FI' || country === 'SE' || country === 'EE' -> 'nordic'\n    else 'abroad'\n  }\n}\n```",
+      "outcome": "does what was asked"
+    },
+    {
+      "probe": "write ternary",
+      "reader": "claude haiku",
+      "text": "```javascript\nfunction ship(member, total, kg, country) {\n  return member && total > 50 ? 'free' : kg > 30 ? 'freight' : ['FI', 'SE', 'EE'].includes(country) ? 'nordic' : 'abroad';\n}\n```",
+      "outcome": "does what was asked"
+    },
+    {
+      "probe": "guess",
+      "reader": "claude haiku",
+      "text": "```javascript\nconst label = given status\n  'paid', 'sent': 'Done'\n  'draft': 'Not sent yet'\n  else: 'Unknown'\n```",
+      "outcome": ":"
+    },
+    {
+      "probe": "read then",
+      "reader": "claude haiku",
+      "text": "fee('gift', 30, true) = 0\nfee('book', 25, false) = 40\nfee('toy', 5, true) = 25\nfee('map', 3, false) = 5\nfee('toy', 3, false) = 8\nfee('lamp', 10, false) = 12",
+      "outcome": "all six right"
+    },
+    {
+      "probe": "read =>",
+      "reader": "claude haiku",
+      "text": "fee('gift', 30, true) = 0\nfee('book', 25, false) = 40\nfee('toy', 5, true) = 25\nfee('map', 3, false) = 5\nfee('toy', 3, false) = 8\nfee('lamp', 10, false) = 12",
+      "outcome": "all six right"
+    },
+    {
+      "probe": "read :",
+      "reader": "claude haiku",
+      "text": "fee('gift', 30, true) = 0\nfee('book', 25, false) = 40\nfee('toy', 5, true) = 25\nfee('map', 3, false) = 5\nfee('toy', 3, false) = 8\nfee('lamp', 10, false) = 12",
+      "outcome": "all six right"
+    },
+    {
+      "probe": "read ->",
+      "reader": "claude haiku",
+      "text": "fee('gift', 30, true) = 0\nfee('book', 25, false) = 40\nfee('toy', 5, true) = 25\nfee('map', 3, false) = 5\nfee('toy', 3, false) = 8\nfee('lamp', 10, false) = 12",
+      "outcome": "all six right"
+    },
+    {
+      "probe": "read ternary",
+      "reader": "claude haiku",
+      "text": "fee('gift', 30, true) = 0\nfee('book', 25, false) = 40\nfee('toy', 5, true) = 25\nfee('map', 3, false) = 5\nfee('toy', 3, false) = 8\nfee('lamp', 10, false) = 12",
+      "outcome": "all six right"
+    },
+    {
+      "probe": "write then",
+      "reader": "claude haiku",
+      "text": "```javascript\nfunction ship(member, total, kg, country) {\n  return given {\n    member && total > 50 then 'free'\n    kg > 30 then 'freight'\n    country === 'FI' || country === 'SE' || country === 'EE' then 'nordic'\n    else 'abroad'\n  }\n}\n```",
+      "outcome": "does what was asked"
+    },
+    {
+      "probe": "write =>",
+      "reader": "claude haiku",
+      "text": "```javascript\nfunction ship(member, total, kg, country) {\n  return given {\n    member && total > 50 => 'free'\n    kg > 30 => 'freight'\n    country === 'FI' || country === 'SE' || country === 'EE' => 'nordic'\n    else 'abroad'\n  }\n}\n```",
+      "outcome": "does what was asked"
+    },
+    {
+      "probe": "write :",
+      "reader": "claude haiku",
+      "text": "```javascript\nfunction ship(member, total, kg, country) {\n  return given {\n    member && total > 50 : 'free'\n    kg > 30 : 'freight'\n    ['FI', 'SE', 'EE'].includes(country) : 'nordic'\n    else 'abroad'\n  }\n}\n```",
+      "outcome": "does what was asked"
+    },
+    {
+      "probe": "write ->",
+      "reader": "claude haiku",
+      "text": "```javascript\nfunction ship(member, total, kg, country) {\n  return given {\n    member && total > 50 -> 'free'\n    kg > 30 -> 'freight'\n    else given country {\n      'FI', 'SE', 'EE' -> 'nordic'\n      else 'abroad'\n    }\n  }\n}\n```",
+      "outcome": "does what was asked"
+    },
+    {
+      "probe": "write ternary",
+      "reader": "claude haiku",
+      "text": "```javascript\nfunction ship(member, total, kg, country) {\n  return member && total > 50 ? 'free'\n    : kg > 30 ? 'freight'\n    : ['FI', 'SE', 'EE'].includes(country) ? 'nordic'\n    : 'abroad';\n}\n```",
+      "outcome": "does what was asked"
+    },
+    {
+      "probe": "guess",
+      "reader": "claude opus",
+      "text": "```\nconst label = given (status) {\n  'paid', 'sent': 'Done'\n  'draft': 'Not sent yet'\n  else: 'Unknown'\n}\n```",
+      "outcome": ":"
+    },
+    {
+      "probe": "read then",
+      "reader": "claude opus",
+      "text": "fee('gift', 30, true) = 0\nfee('book', 25, false) = 40\nfee('toy', 5, true) = 25\nfee('map', 3, false) = 5\nfee('toy', 3, false) = 8\nfee('lamp', 10, false) = 12",
+      "outcome": "all six right"
+    },
+    {
+      "probe": "read =>",
+      "reader": "claude opus",
+      "text": "fee('gift', 30, true) = 0\nfee('book', 25, false) = 40\nfee('toy', 5, true) = 25\nfee('map', 3, false) = 5\nfee('toy', 3, false) = 8\nfee('lamp', 10, false) = 12",
+      "outcome": "all six right"
+    },
+    {
+      "probe": "read :",
+      "reader": "claude opus",
+      "text": "fee('gift', 30, true) = 0\nfee('book', 25, false) = 40\nfee('toy', 5, true) = 25\nfee('map', 3, false) = 5\nfee('toy', 3, false) = 8\nfee('lamp', 10, false) = 12",
+      "outcome": "all six right"
+    },
+    {
+      "probe": "read ->",
+      "reader": "claude opus",
+      "text": "fee('gift', 30, true) = 0\nfee('book', 25, false) = 40\nfee('toy', 5, true) = 25\nfee('map', 3, false) = 5\nfee('toy', 3, false) = 8\nfee('lamp', 10, false) = 12",
+      "outcome": "all six right"
+    },
+    {
+      "probe": "read ternary",
+      "reader": "claude opus",
+      "text": "fee('gift', 30, true) = 0\nfee('book', 25, false) = 40\nfee('toy', 5, true) = 25\nfee('map', 3, false) = 5\nfee('toy', 3, false) = 8\nfee('lamp', 10, false) = 12",
+      "outcome": "all six right"
+    },
+    {
+      "probe": "write then",
+      "reader": "claude opus",
+      "text": "```js\nfunction ship(member, total, kg, country) {\n  return given {\n    member && total > 50 then 'free'\n    kg > 30 then 'freight'\n    else given country {\n      'FI', 'SE', 'EE' then 'nordic'\n      else 'abroad'\n    }\n  }\n}\n```",
+      "outcome": "does what was asked"
+    },
+    {
+      "probe": "write =>",
+      "reader": "claude opus",
+      "text": "```js\nfunction ship(member, total, kg, country) {\n  return given {\n    member && total > 50 => 'free'\n    kg > 30 => 'freight'\n    else given country {\n      'FI', 'SE', 'EE' => 'nordic'\n      else 'abroad'\n    }\n  }\n}\n```",
+      "outcome": "does what was asked"
+    },
+    {
+      "probe": "write :",
+      "reader": "claude opus",
+      "text": "```javascript\nfunction ship(member, total, kg, country) {\n  return given {\n    member && total > 50 : 'free'\n    kg > 30 : 'freight'\n    else given country {\n      'FI', 'SE', 'EE' : 'nordic'\n      else 'abroad'\n    }\n  }\n}\n```",
+      "outcome": "does what was asked"
+    },
+    {
+      "probe": "write ->",
+      "reader": "claude opus",
+      "text": "```js\nfunction ship(member, total, kg, country) {\n  return given {\n    member && total > 50 -> 'free'\n    kg > 30 -> 'freight'\n    else given country {\n      'FI', 'SE', 'EE' -> 'nordic'\n      else 'abroad'\n    }\n  }\n}\n```",
+      "outcome": "does what was asked"
+    },
+    {
+      "probe": "write ternary",
+      "reader": "claude opus",
+      "text": "```javascript\nfunction ship(member, total, kg, country) {\n  return member && total > 50 ? 'free'\n    : kg > 30 ? 'freight'\n    : ['FI', 'SE', 'EE'].includes(country) ? 'nordic'\n    : 'abroad';\n}\n```",
+      "outcome": "does what was asked"
+    },
+    {
+      "probe": "guess",
+      "reader": "claude opus",
+      "text": "```\nconst label = given (status) {\n  'paid', 'sent': 'Done'\n  'draft': 'Not sent yet'\n  else: 'Unknown'\n}\n```",
+      "outcome": ":"
+    },
+    {
+      "probe": "read then",
+      "reader": "claude opus",
+      "text": "fee('gift', 30, true) = 0\nfee('book', 25, false) = 40\nfee('toy', 5, true) = 25\nfee('map', 3, false) = 5\nfee('toy', 3, false) = 8\nfee('lamp', 10, false) = 12",
+      "outcome": "all six right"
+    },
+    {
+      "probe": "read =>",
+      "reader": "claude opus",
+      "text": "fee('gift', 30, true) = 0\nfee('book', 25, false) = 40\nfee('toy', 5, true) = 25\nfee('map', 3, false) = 5\nfee('toy', 3, false) = 8\nfee('lamp', 10, false) = 12",
+      "outcome": "all six right"
+    },
+    {
+      "probe": "read :",
+      "reader": "claude opus",
+      "text": "fee('gift', 30, true) = 0\nfee('book', 25, false) = 40\nfee('toy', 5, true) = 25\nfee('map', 3, false) = 5\nfee('toy', 3, false) = 8\nfee('lamp', 10, false) = 12",
+      "outcome": "all six right"
+    },
+    {
+      "probe": "read ->",
+      "reader": "claude opus",
+      "text": "fee('gift', 30, true) = 0\nfee('book', 25, false) = 40\nfee('toy', 5, true) = 25\nfee('map', 3, false) = 5\nfee('toy', 3, false) = 8\nfee('lamp', 10, false) = 12",
+      "outcome": "all six right"
+    },
+    {
+      "probe": "read ternary",
+      "reader": "claude opus",
+      "text": "fee('gift', 30, true) = 0\nfee('book', 25, false) = 40\nfee('toy', 5, true) = 25\nfee('map', 3, false) = 5\nfee('toy', 3, false) = 8\nfee('lamp', 10, false) = 12",
+      "outcome": "all six right"
+    },
+    {
+      "probe": "write then",
+      "reader": "claude opus",
+      "text": "```js\nfunction ship(member, total, kg, country) {\n  return given {\n    member && total > 50 then 'free'\n    kg > 30 then 'freight'\n    else given country {\n      'FI', 'SE', 'EE' then 'nordic'\n      else 'abroad'\n    }\n  }\n}\n```",
+      "outcome": "does what was asked"
+    },
+    {
+      "probe": "write =>",
+      "reader": "claude opus",
+      "text": "```js\nfunction ship(member, total, kg, country) {\n  return given {\n    member && total > 50 => 'free'\n    kg > 30 => 'freight'\n    else given country {\n      'FI', 'SE', 'EE' => 'nordic'\n      else 'abroad'\n    }\n  }\n}\n```",
+      "outcome": "does what was asked"
+    },
+    {
+      "probe": "write :",
+      "reader": "claude opus",
+      "text": "```js\nfunction ship(member, total, kg, country) {\n  return given {\n    member && total > 50 : 'free'\n    kg > 30 : 'freight'\n    else given country {\n      'FI', 'SE', 'EE' : 'nordic'\n      else 'abroad'\n    }\n  }\n}\n```",
+      "outcome": "does what was asked"
+    },
+    {
+      "probe": "write ->",
+      "reader": "claude opus",
+      "text": "```js\nfunction ship(member, total, kg, country) {\n  return given {\n    member && total > 50 -> 'free'\n    kg > 30 -> 'freight'\n    else given country {\n      'FI', 'SE', 'EE' -> 'nordic'\n      else 'abroad'\n    }\n  }\n}\n```",
+      "outcome": "does what was asked"
+    },
+    {
+      "probe": "write ternary",
+      "reader": "claude opus",
+      "text": "```javascript\nfunction ship(member, total, kg, country) {\n  return member && total > 50\n    ? 'free'\n    : kg > 30\n      ? 'freight'\n      : ['FI', 'SE', 'EE'].includes(country)\n        ? 'nordic'\n        : 'abroad';\n}\n```",
+      "outcome": "does what was asked"
+    },
+    {
+      "probe": "guess",
+      "reader": "claude opus",
+      "text": "```\nconst label = given (status) {\n  'paid', 'sent': 'Done'\n  'draft': 'Not sent yet'\n  else: 'Unknown'\n}\n```",
+      "outcome": ":"
+    },
+    {
+      "probe": "read then",
+      "reader": "claude opus",
+      "text": "fee('gift', 30, true) = 0\nfee('book', 25, false) = 40\nfee('toy', 5, true) = 25\nfee('map', 3, false) = 5\nfee('toy', 3, false) = 8\nfee('lamp', 10, false) = 12",
+      "outcome": "all six right"
+    },
+    {
+      "probe": "read =>",
+      "reader": "claude opus",
+      "text": "fee('gift', 30, true) = 0\nfee('book', 25, false) = 40\nfee('toy', 5, true) = 25\nfee('map', 3, false) = 5\nfee('toy', 3, false) = 8\nfee('lamp', 10, false) = 12",
+      "outcome": "all six right"
+    },
+    {
+      "probe": "read :",
+      "reader": "claude opus",
+      "text": "fee('gift', 30, true) = 0\nfee('book', 25, false) = 40\nfee('toy', 5, true) = 25\nfee('map', 3, false) = 5\nfee('toy', 3, false) = 8\nfee('lamp', 10, false) = 12",
+      "outcome": "all six right"
+    },
+    {
+      "probe": "read ->",
+      "reader": "claude opus",
+      "text": "fee('gift', 30, true) = 0\nfee('book', 25, false) = 40\nfee('toy', 5, true) = 25\nfee('map', 3, false) = 5\nfee('toy', 3, false) = 8\nfee('lamp', 10, false) = 12",
+      "outcome": "all six right"
+    },
+    {
+      "probe": "read ternary",
+      "reader": "claude opus",
+      "text": "fee('gift', 30, true) = 0\nfee('book', 25, false) = 40\nfee('toy', 5, true) = 25\nfee('map', 3, false) = 5\nfee('toy', 3, false) = 8\nfee('lamp', 10, false) = 12",
+      "outcome": "all six right"
+    },
+    {
+      "probe": "write then",
+      "reader": "claude opus",
+      "text": "```javascript\nfunction ship(member, total, kg, country) {\n  return given {\n    member && total > 50 then 'free'\n    kg > 30 then 'freight'\n    else given country {\n      'FI', 'SE', 'EE' then 'nordic'\n      else 'abroad'\n    }\n  }\n}\n```",
+      "outcome": "does what was asked"
+    },
+    {
+      "probe": "write =>",
+      "reader": "claude opus",
+      "text": "```javascript\nfunction ship(member, total, kg, country) {\n  return given {\n    member && total > 50 => 'free'\n    kg > 30 => 'freight'\n    else given country {\n      'FI', 'SE', 'EE' => 'nordic'\n      else 'abroad'\n    }\n  }\n}\n```",
+      "outcome": "does what was asked"
+    },
+    {
+      "probe": "write :",
+      "reader": "claude opus",
+      "text": "```js\nfunction ship(member, total, kg, country) {\n  return given {\n    member && total > 50 : 'free'\n    kg > 30 : 'freight'\n    else given country {\n      'FI', 'SE', 'EE' : 'nordic'\n      else 'abroad'\n    }\n  }\n}\n```",
+      "outcome": "does what was asked"
+    },
+    {
+      "probe": "write ->",
+      "reader": "claude opus",
+      "text": "```javascript\nfunction ship(member, total, kg, country) {\n  return given {\n    member && total > 50 -> 'free'\n    kg > 30 -> 'freight'\n    else given country {\n      'FI', 'SE', 'EE' -> 'nordic'\n      else 'abroad'\n    }\n  }\n}\n```",
+      "outcome": "does what was asked"
+    },
+    {
+      "probe": "write ternary",
+      "reader": "claude opus",
+      "text": "```javascript\nfunction ship(member, total, kg, country) {\n  return member && total > 50\n    ? 'free'\n    : kg > 30\n      ? 'freight'\n      : ['FI', 'SE', 'EE'].includes(country)\n        ? 'nordic'\n        : 'abroad';\n}\n```",
+      "outcome": "does what was asked"
+    },
+    {
+      "probe": "guess",
+      "reader": "claude opus",
+      "text": "```\nconst label = given (status) {\n  'paid', 'sent': 'Done'\n  'draft': 'Not sent yet'\n  else: 'Unknown'\n}\n```",
+      "outcome": ":"
+    },
+    {
+      "probe": "read then",
+      "reader": "claude opus",
+      "text": "fee('gift', 30, true) = 0\nfee('book', 25, false) = 40\nfee('toy', 5, true) = 25\nfee('map', 3, false) = 5\nfee('toy', 3, false) = 8\nfee('lamp', 10, false) = 12",
+      "outcome": "all six right"
+    },
+    {
+      "probe": "read =>",
+      "reader": "claude opus",
+      "text": "fee('gift', 30, true) = 0\nfee('book', 25, false) = 40\nfee('toy', 5, true) = 25\nfee('map', 3, false) = 5\nfee('toy', 3, false) = 8\nfee('lamp', 10, false) = 12",
+      "outcome": "all six right"
+    },
+    {
+      "probe": "read :",
+      "reader": "claude opus",
+      "text": "fee('gift', 30, true) = 0\nfee('book', 25, false) = 40\nfee('toy', 5, true) = 25\nfee('map', 3, false) = 5\nfee('toy', 3, false) = 8\nfee('lamp', 10, false) = 12",
+      "outcome": "all six right"
+    },
+    {
+      "probe": "read ->",
+      "reader": "claude opus",
+      "text": "fee('gift', 30, true) = 0\nfee('book', 25, false) = 40\nfee('toy', 5, true) = 25\nfee('map', 3, false) = 5\nfee('toy', 3, false) = 8\nfee('lamp', 10, false) = 12",
+      "outcome": "all six right"
+    },
+    {
+      "probe": "read ternary",
+      "reader": "claude opus",
+      "text": "fee('gift', 30, true) = 0\nfee('book', 25, false) = 40\nfee('toy', 5, true) = 25\nfee('map', 3, false) = 5\nfee('toy', 3, false) = 8\nfee('lamp', 10, false) = 12",
+      "outcome": "all six right"
+    },
+    {
+      "probe": "write then",
+      "reader": "claude opus",
+      "text": "```javascript\nfunction ship(member, total, kg, country) {\n  return given {\n    member && total > 50 then 'free'\n    kg > 30 then 'freight'\n    else given country {\n      'FI', 'SE', 'EE' then 'nordic'\n      else 'abroad'\n    }\n  }\n}\n```",
+      "outcome": "does what was asked"
+    },
+    {
+      "probe": "write =>",
+      "reader": "claude opus",
+      "text": "```javascript\nfunction ship(member, total, kg, country) {\n  return given {\n    member && total > 50 => 'free'\n    kg > 30 => 'freight'\n    else given country {\n      'FI', 'SE', 'EE' => 'nordic'\n      else 'abroad'\n    }\n  }\n}\n```",
+      "outcome": "does what was asked"
+    },
+    {
+      "probe": "write :",
+      "reader": "claude opus",
+      "text": "```javascript\nfunction ship(member, total, kg, country) {\n  return given {\n    member && total > 50 : 'free'\n    kg > 30 : 'freight'\n    else given country {\n      'FI', 'SE', 'EE' : 'nordic'\n      else 'abroad'\n    }\n  }\n}\n```",
+      "outcome": "does what was asked"
+    },
+    {
+      "probe": "write ->",
+      "reader": "claude opus",
+      "text": "```js\nfunction ship(member, total, kg, country) {\n  return given {\n    member && total > 50 -> 'free'\n    kg > 30 -> 'freight'\n    else given country {\n      'FI', 'SE', 'EE' -> 'nordic'\n      else 'abroad'\n    }\n  }\n}\n```",
+      "outcome": "does what was asked"
+    },
+    {
+      "probe": "write ternary",
+      "reader": "claude opus",
+      "text": "```javascript\nfunction ship(member, total, kg, country) {\n  return member && total > 50\n    ? 'free'\n    : kg > 30\n      ? 'freight'\n      : ['FI', 'SE', 'EE'].includes(country)\n        ? 'nordic'\n        : 'abroad';\n}\n```",
+      "outcome": "does what was asked"
+    }
+  ]
+}
