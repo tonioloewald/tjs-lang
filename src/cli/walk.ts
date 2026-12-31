@@ -23,7 +23,7 @@ import {
   mkdirSync,
   realpathSync,
 } from 'node:fs'
-import { join, dirname, sep } from 'node:path'
+import { basename, dirname, join, resolve, sep } from 'node:path'
 
 /**
  * Every file under `dir` whose BASENAME satisfies `keep`, depth-first.
@@ -114,6 +114,28 @@ export function findFiles(
  */
 export function shouldDescend(name: string): boolean {
   return !name.startsWith('.') && name !== 'node_modules'
+}
+
+/**
+ * The file that `-o` names for one input. A trailing separator, or a directory that is there, means a file in
+ * it: that was taken as the file to write (#4126). It is never the input: `tjs convert a.ts -o a.ts` left
+ * compiled JavaScript where the source had been.
+ */
+export function outputFor(
+  input: string,
+  output: string | undefined,
+  nameOf: (file: string) => string
+): string | undefined {
+  if (output === undefined) return undefined
+  const isDirectory =
+    /[\\/]$/.test(output) ||
+    (existsSync(output) && statSync(output).isDirectory())
+  const target = isDirectory ? join(output, nameOf(basename(input))) : output
+  if (resolve(target) === resolve(input))
+    throw new Error(
+      `${target} is the file being compiled: give another name or directory with -o`
+    )
+  return target
 }
 
 /**

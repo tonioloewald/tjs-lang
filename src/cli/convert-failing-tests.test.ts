@@ -3,7 +3,14 @@
  * the failure and exited 0, so a build that converts and checks nothing else was green on it.
  */
 import { afterAll, describe, expect, it } from 'bun:test'
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { spawnSync } from 'child_process'
@@ -79,5 +86,25 @@ describe('tjs convert, and the tests in what it converts', () => {
 
   it('with --emit-tjs no test is run', () => {
     expect(convert('wrong.ts', '--emit-tjs', '-o', 'wrong.tjs').code).toBe(0)
+  })
+})
+
+describe('the file tjs convert writes', () => {
+  const source = adds(3)
+  it('is never the one it reads', () => {
+    writeFileSync(join(dir, 'kept.ts'), source)
+    for (const flags of [[], ['--emit-tjs']]) {
+      const r = convert('kept.ts', '-o', './kept.ts', ...flags)
+      expect(r.code).toBe(1)
+      expect(r.stderr).toContain('is the file being compiled')
+      expect(readFileSync(join(dir, 'kept.ts'), 'utf8')).toBe(source)
+    }
+  })
+  it('goes in a directory by its name', () => {
+    mkdirSync(join(dir, 'there'))
+    expect(convert('right.ts', '-o', 'there').code).toBe(0)
+    expect(existsSync(join(dir, 'there/right.js'))).toBe(true)
+    expect(convert('right.ts', '-o', 'new/', '--emit-tjs').code).toBe(0)
+    expect(existsSync(join(dir, 'new/right.tjs'))).toBe(true)
   })
 })

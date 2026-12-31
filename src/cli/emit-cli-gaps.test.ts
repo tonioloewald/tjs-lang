@@ -96,6 +96,24 @@ describe('a build that writes its .js beside its .tjs (#4623)', () => {
       '(2 files are JavaScript that tjs compiled, and not checked)'
     )
     expect(r.stdout.match(/✓ /g)).toHaveLength(2)
+    const json = cli('check', 'src', '--json').stdout.trim().split('\n')
+    expect(JSON.parse(json.at(-1)!)).toMatchObject({ files: 2, compiled: 2 })
+  })
+  it('and one with nothing else in it has nothing to check, which is a failure', () => {
+    expect(cli('emit', 'src', '-o', 'built').status).toBe(0)
+    for (const more of [[], ['src']]) {
+      const r = cli('check', 'built', ...more)
+      expect(r.status).toBe(1)
+      expect(r.stderr).toContain('Nothing to check in built')
+    }
+    // a `.tjs` is a source, whatever it has in it
+    writeFileSync(
+      join(dir, 'built', 'odd.tjs'),
+      'const __tjs_rt = 1\nfunction bad(a: 2, b: 3): 0 { return a + b }\n'
+    )
+    const r = cli('check', 'built')
+    expect(r.status).toBe(1)
+    expect(r.stderr).toContain('odd.tjs')
   })
   it('and one that is named is told what it is', () => {
     const r = cli('check', 'src/main.js')

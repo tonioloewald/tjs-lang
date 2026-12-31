@@ -13,11 +13,11 @@
  */
 
 import { rewriteTjsSpecifiers } from '../../lang/emitted-specifiers'
-import { readEntries, shouldDescend, writeEmitted } from '../walk'
+import { outputFor, readEntries, shouldDescend, writeEmitted } from '../walk'
 import { parse } from 'acorn'
 import { ancestor } from 'acorn-walk'
 import { readFileSync, statSync, existsSync } from 'fs'
-import { join, basename, extname, resolve } from 'path'
+import { join, basename, extname } from 'path'
 import { tjs, dialectForSource } from '../../lang'
 import { generateDocs } from '../../lang/docs'
 import { reportWarnings } from '../warnings'
@@ -65,19 +65,11 @@ export async function emit(
   if (stats.isFile()) {
     // Exit code follows the outcome. A single-file emit that failed used to exit 0 with no
     // file written whenever `-o` was given.
-    // `-o outdir/` (a trailing separator) or `-o` naming an existing directory means
-    // `outdir/<name>.js`. It was taken as the file to write: ENOENT on `open 'outdir/'`
-    // when missing, EISDIR when present (#4126).
-    const target =
-      output &&
-      (/[\\/]$/.test(output) ||
-        (existsSync(output) && statSync(output).isDirectory()))
-        ? join(output, emittedName(basename(input)))
-        : output
-    if (target && resolve(target) === resolve(input)) {
-      printError(
-        `Error: ${target} is the file being compiled: give another name or directory with -o`
-      )
+    let target: string | undefined
+    try {
+      target = outputFor(input, output, emittedName)
+    } catch (e: any) {
+      printError(`Error: ${e.message}`)
       process.exit(1)
     }
     if (!(await emitFile(input, target, options))) process.exit(1)

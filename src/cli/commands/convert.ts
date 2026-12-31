@@ -12,7 +12,7 @@
  */
 
 import { hashbangOf } from '../../strip-comments'
-import { readEntries, shouldDescend, writeEmitted } from '../walk'
+import { outputFor, readEntries, shouldDescend, writeEmitted } from '../walk'
 import { readFileSync, statSync } from 'fs'
 import { join, basename, extname } from 'path'
 import { fromTS } from '../../lang/emitters/from-ts'
@@ -45,7 +45,14 @@ export async function convert(
 
   if (stats.isFile()) {
     // Single file conversion
-    const outcome = await convertFile(input, output, verbose, emitTJS)
+    let target: string | undefined
+    try {
+      target = outputFor(input, output, (file) => convertedName(file, emitTJS))
+    } catch (e: any) {
+      printError(`Error: ${e.message}`)
+      process.exit(1)
+    }
+    const outcome = await convertFile(input, target, verbose, emitTJS)
     if (outcome !== 'converted') process.exit(1)
   } else if (stats.isDirectory()) {
     // Directory conversion
@@ -69,6 +76,9 @@ export async function convert(
     process.exit(1)
   }
 }
+
+const convertedName = (file: string, emitTJS: boolean): string =>
+  file.replace(/\.ts$/, '') + (emitTJS ? '.tjs' : '.js')
 
 /**
  * The line of a test in the TypeScript, which is the file its author has open: the result has its line in
@@ -273,8 +283,6 @@ async function convertDirectory(
   let failed = 0
   let skipped = 0
 
-  const outExt = emitTJS ? '.tjs' : '.js'
-
   for (const { name: entry, isFile, isDirectory } of entries) {
     const inputPath = join(inputDir, entry)
 
@@ -307,7 +315,7 @@ async function convertDirectory(
         continue
       }
 
-      const outputPath = join(outputDir, entry.replace(/\.ts$/, outExt))
+      const outputPath = join(outputDir, convertedName(entry, emitTJS))
       const outcome = await convertFile(
         inputPath,
         outputPath,

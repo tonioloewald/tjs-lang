@@ -76,8 +76,17 @@ export async function check(
         // A build that writes its `.js` beside its `.tjs`: those aren't sources (#4623). One that is
         // NAMED is still read, and told what it is.
         const sources = found.filter(
-          (f) => !isCompiledOutput(readFileSync(f, 'utf8'))
+          (f) =>
+            f.endsWith('.tjs') || !isCompiledOutput(readFileSync(f, 'utf8'))
         )
+        if (sources.length === 0) {
+          // The build's folder by mistake, or one whose sources have moved: nothing was checked, as in an empty one.
+          printError(
+            `Nothing to check in ${path}: all it has is JavaScript that tjs compiled. Name the folder its sources are in.`
+          )
+          invalid = true
+          continue
+        }
         compiled += found.length - sources.length
         found = sources
       } else {
@@ -138,7 +147,7 @@ export async function check(
       if (diversion) writeJson(r, narrate, diversion.writeLine)
       else writeHuman(r, narrate)
     }
-    if (diversion) writeJsonSummary(reports, diversion.writeLine)
+    if (diversion) writeJsonSummary(reports, compiled, diversion.writeLine)
   } finally {
     diversion?.restore()
   }
@@ -233,6 +242,7 @@ function writeJson(
 
 function writeJsonSummary(
   reports: FileReport[],
+  compiled: number,
   out: (line: string) => void
 ): void {
   const bySeverity: Record<DiagnosticSeverity, number> = {
@@ -250,6 +260,8 @@ function writeJsonSummary(
     JSON.stringify({
       type: 'summary',
       files: reports.length,
+      // JavaScript that tjs compiled, found in a directory and not checked
+      compiled,
       counts: {
         bySeverity,
         // Table order, so the summary reads the same way every run.

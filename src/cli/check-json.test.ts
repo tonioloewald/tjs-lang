@@ -157,6 +157,7 @@ describe('tjs check --json writes JSON Lines and nothing else to stdout', () => 
     expect(r.summary).toEqual({
       type: 'summary',
       files: 2,
+      compiled: 0,
       counts: {
         bySeverity: { error: 0, warning: 4, note: 0 },
         byCode: {
