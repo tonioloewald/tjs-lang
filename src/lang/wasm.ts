@@ -169,6 +169,7 @@ const Op = {
   i64_sub: 0x7d,
   i64_mul: 0x7e,
   i64_div_s: 0x7f,
+  i64_rem_s: 0x81,
 
   // f32 arithmetic
   f32_abs: 0x8b,
@@ -641,6 +642,13 @@ interface CompileContext {
    * with an f64 in its place: `let m = f32s[0]` held a single, and `m = m / 3.0` was rounded (#6110).
    */
   widened: Set<object>
+  /**
+   * How much each f64 variable is known to hold, by its declarator: see `Holds`. Each starts as the best there
+   * is, and the body is compiled again for as long as one turns out to be given more.
+   */
+  holds: Map<object, Holds>
+  /** What `rangeOf` said of each expression: worked out again at every level, a long sum took for ever */
+  ranges: Map<acorn.Expression, Range | undefined>
   /** Expressions whose value is thrown away, so one that gives nothing may stand there */
   unused: Set<acorn.Expression>
   /** Next available local index */
@@ -678,6 +686,7 @@ function createContext(
   params: TypedParam[],
   hasReturn: boolean,
   widened: Set<object>,
+  holds: Map<object, Holds>,
   moduleFunctions: Map<string, ModuleFunctionSig>
 ): CompileContext {
   const ctx: CompileContext = {
@@ -686,6 +695,8 @@ function createContext(
     coming: new Set(),
     vars: new Map(),
     widened,
+    holds,
+    ranges: new Map(),
     unused: new Set(),
     nextLocalIndex: params.length,
     localTypes: [],
@@ -818,6 +829,7 @@ function compileStatement(
         const fixed = node.kind === 'const'
         const local = declareLocal(ctx, id.name, type, id, fixed)
         convertTo(value, type, local.type, ctx)
+        noteHeld(local, init ? rangeOf(init, ctx) : undefined, ctx)
         code.push(...value, Op.local_set, ...encodeULEB128(local.index))
       }
       return code
@@ -910,6 +922,7 @@ function compileVar(
   const local = declareLocal(ctx, name, type, id)
   ctx.vars.set(name, local)
   const set = [Op.local_set, ...encodeULEB128(local.index)]
+  noteHeld(local, init ? rangeOf(init, ctx) : undefined, ctx)
   // With no value it keeps the one it has, and starts with none: in a loop too
   if (!init) {
     ctx.prologue.push(...NOTHING, ...set)
@@ -1075,6 +1088,133 @@ const isUnsigned = (node: acorn.Expression, ctx: CompileContext): boolean =>
       arrayParamNamed(node.object as acorn.Expression, ctx)?.arrayType ===
         'Uint32Array'
 
+/** From the least to the most a whole number can be. */
+type Range = readonly [least: number, most: number]
+const I32: Range = [-(2 ** 31), 2 ** 31 - 1]
+const U32: Range = [0, 2 ** 32 - 1]
+
+/**
+ * What an f64 variable is known to hold: 0 is what `>>>` gives, 1 is some whole number, and 2 anything.
+ *
+ * `%` and the bitwise operators have no instruction for an f64, but a whole number can go through an i64
+ * and come out exact. `let h = x >>> 0` is an f64 since #6110, and `h & 255`, right until then, was refused.
+ */
+type Holds = 0 | 1 | 2
+const HELD: Record<Holds, Range | undefined> = {
+  0: U32,
+  // As far as a double counts by ones. One that goes up by an i32 each turn needs two thousand million
+  // turns to pass an i64, and then WebAssembly throws.
+  1: [-(2 ** 53), 2 ** 53],
+  2: undefined,
+}
+
+const isWithin = (range: Range | undefined, [least, most]: Range): boolean =>
+  range !== undefined && range[0] >= least && range[1] <= most
+
+/** Whether an i64 holds it, with room for a double's rounding. */
+const fitsI64 = (range: Range | undefined): range is Range =>
+  isWithin(range, [-(2 ** 62), 2 ** 62])
+
+/** The range of `a op b` where it is a whole number whenever they are, worked out as JavaScript does. */
+function rangeAfter(
+  op: string,
+  a: Range | undefined,
+  b: Range | undefined
+): Range | undefined {
+  if (!a || !b) return undefined
+  if (op === '+') return [a[0] + b[0], a[1] + b[1]]
+  if (op === '-') return [a[0] - b[1], a[1] - b[0]]
+  if (op === '*') {
+    const ends = a.flatMap((x) => b.map((y) => x * y))
+    const least = Math.min(...ends)
+    // 0 times something below it is -0
+    return [Object.is(least, -0) ? -1 : least, Math.max(...ends)]
+  }
+  if (op === '%') {
+    const most = Math.max(Math.abs(b[0]), Math.abs(b[1]))
+    return [
+      Math.max(Math.min(a[0], 0), -most),
+      Math.min(Math.max(a[1], 0), most),
+    ]
+  }
+  return undefined
+}
+
+/** The range of an expression that is always a whole number, or nothing where it may not be. */
+function rangeOf(
+  node: acorn.Expression,
+  ctx: CompileContext
+): Range | undefined {
+  if (!ctx.ranges.has(node)) ctx.ranges.set(node, findRange(node, ctx))
+  return ctx.ranges.get(node)
+}
+
+function findRange(
+  node: acorn.Expression,
+  ctx: CompileContext
+): Range | undefined {
+  const number = written(node)
+  // (no whole number is -0: `-0 % 5` is -0)
+  if (number !== undefined)
+    return Number.isInteger(number) && !Object.is(number, -0)
+      ? [number, number]
+      : undefined
+  if (isUnsigned(node, ctx)) return U32
+  const type = inferExprType(node, ctx)
+  if (type !== 'f64') return type === 'i32' ? I32 : undefined
+  if (node.type === 'Identifier') {
+    const local = getLocal(ctx, node.name)
+    // anything may be passed for a parameter
+    return local && !(ctx.params as object[]).includes(local.from)
+      ? HELD[ctx.holds.get(local.from) ?? 0]
+      : undefined
+  }
+  return node.type === 'BinaryExpression'
+    ? rangeAfter(
+        node.operator,
+        rangeOf(node.left as acorn.Expression, ctx),
+        rangeOf(node.right, ctx)
+      )
+    : undefined
+}
+
+/** `local` is given a value of this range; `drifts`, where that is its own, a little more or less. */
+function noteHeld(
+  local: Local,
+  range: Range | undefined,
+  ctx: CompileContext,
+  drifts = false
+): void {
+  if (local.type !== 'f64') return
+  const holds: Holds = isWithin(range, U32)
+    ? 0
+    : range && (drifts || isWithin(range, HELD[1]!))
+    ? 1
+    : 2
+  if (holds > (ctx.holds.get(local.from) ?? 0)) ctx.holds.set(local.from, holds)
+}
+
+/** Whether a variable's new value, `x op value` or `value`, is its own and as much more or less as 32 bits hold. */
+function driftsBy(
+  op: string,
+  local: Local,
+  value: acorn.Expression,
+  ctx: CompileContext
+): boolean {
+  const isIt = (node: acorn.Expression) =>
+    node.type === 'Identifier' && getLocal(ctx, node.name) === local
+  const isStep = (node: acorn.Expression) =>
+    isWithin(rangeOf(node, ctx), [I32[0], U32[1]])
+  if (op) return (op === '+' || op === '-') && isStep(value)
+  if (value.type !== 'BinaryExpression' || !/^[-+]$/.test(value.operator))
+    return false
+  const [left, right] = [value.left as acorn.Expression, value.right]
+  return (isIt(left) && isStep(right)) || (isStep(left) && isIt(right))
+}
+
+/** A whole number of 64 bits or fewer, already on the stack as an f64, as the 32 bits JavaScript takes of it. */
+const TAKE_BITS = [Op.i64_trunc_f64_s, Op.i32_wrap_i64]
+
 /**
  * An operand of which only the 32 bits count (a bitwise operator's, an index), and its type. What
  * `isUnsigned` is then as good before it is made a number: `h ^ (h >>> n)`.
@@ -1084,14 +1224,22 @@ function compileBits(
   ctx: CompileContext
 ): { code: number[]; type: WasmValueType } {
   const code = compileExpression(node, ctx)
-  return isUnsigned(node, ctx) && code.at(-1) === Op.f64_convert_i32_u
-    ? { code: code.slice(0, -1), type: 'i32' }
-    : { code, type: inferExprType(node, ctx) }
+  if (isUnsigned(node, ctx) && code.at(-1) === Op.f64_convert_i32_u)
+    return { code: code.slice(0, -1), type: 'i32' }
+  const type = inferExprType(node, ctx)
+  return type === 'f64' && fitsI64(rangeOf(node, ctx))
+    ? { code: [...code, ...TAKE_BITS], type: 'i32' }
+    : { code, type }
 }
 
-/** The 32 bits of an expression, as an i32: a place in memory, or an i32 parameter. */
+/**
+ * An expression as an i32: a place in memory, or an i32 parameter. One held in an f64 that is more than an i32
+ * holds throws: its 32 bits would be another place.
+ */
 function compileI32(node: acorn.Expression, ctx: CompileContext): number[] {
-  const { code, type } = compileBits(node, ctx)
+  const { code, type } = isUnsigned(node, ctx)
+    ? compileBits(node, ctx)
+    : { code: compileExpression(node, ctx), type: inferExprType(node, ctx) }
   convertTo(code, type, 'i32', ctx)
   return code
 }
@@ -1156,10 +1304,17 @@ function inferExprType(
       if (isUnsigned(node, ctx)) return 'f64'
       if (COMPARISONS.includes(operator) || BITWISE.includes(operator))
         return 'i32'
-      return operandType(
+      return operationType(
         operator,
-        inferExprType(left as acorn.Expression, ctx),
-        inferExprType(right, ctx)
+        {
+          type: inferExprType(left as acorn.Expression, ctx),
+          range:
+            operator === '%'
+              ? rangeOf(left as acorn.Expression, ctx)
+              : undefined,
+        },
+        right,
+        ctx
       )
     }
 
@@ -1340,7 +1495,8 @@ function opcodeFor(
   const opcode = ops[type]
   if (opcode === undefined)
     ctx.errors.push(
-      `\`${op}\` needs integer (i32) operands in WASM, and these are ${type}`
+      `\`${op}\` needs integer (i32) operands in WASM, and these are ${type}` +
+        (type === 'f64' ? ', which may not be whole numbers' : '')
     )
   return opcode
 }
@@ -1358,13 +1514,57 @@ function convertTo(
   else if (conversion !== null) code.push(conversion)
 }
 
+/** The left side of an operator: its type, and its range where it is a whole number. */
+interface Side {
+  type: WasmValueType
+  range: Range | undefined
+}
+
+/**
+ * Whether `left % value`, not both i32s, is one of two whole numbers, which an i64 can give. A remainder of
+ * something below zero may be -0, which only an f64 can be, so there the answer has to be an i32, as it is
+ * for two i32s.
+ */
+const isWholeRemainder = (
+  op: string,
+  left: Side,
+  value: acorn.Expression,
+  ctx: CompileContext
+): boolean => {
+  if (op !== '%' || !fitsI64(left.range) || !fitsI64(rangeOf(value, ctx)))
+    return false
+  const right = inferExprType(value, ctx)
+  return (
+    (left.type === 'f64' && right === 'i32') ||
+    (right === 'f64' && left.range[0] >= 0)
+  )
+}
+
+/** Leaves a whole number, already on the stack, as an i64. */
+const toI64 = (from: WasmValueType): number =>
+  from === 'i32' ? Op.i64_extend_i32_s : Op.i64_trunc_f64_s
+
 /** `left op right`, whose left side is compiled already. */
 function compileOperation(
   op: string,
-  left: { code: number[]; type: WasmValueType },
+  left: Side & { code: number[] },
   value: acorn.Expression,
   ctx: CompileContext
 ): number[] {
+  if (isWholeRemainder(op, left, value, ctx)) {
+    const right = inferExprType(value, ctx)
+    return [
+      ...left.code,
+      toI64(left.type),
+      ...compileExpression(value, ctx),
+      toI64(right),
+      Op.i64_rem_s,
+      // it is smaller than what it was divided by
+      right === 'i32' ? Op.i32_wrap_i64 : Op.f64_convert_i64_s,
+    ]
+  }
+  if (BITWISE.includes(op) && left.type === 'f64' && fitsI64(left.range))
+    left = { ...left, code: [...left.code, ...TAKE_BITS], type: 'i32' }
   const right = BITWISE.includes(op)
     ? compileBits(value, ctx)
     : { code: compileExpression(value, ctx), type: inferExprType(value, ctx) }
@@ -1381,14 +1581,16 @@ function compileOperation(
 /** The type of what `compileOperation` leaves. */
 function operationType(
   op: string,
-  left: WasmValueType,
+  left: Side,
   value: acorn.Expression,
   ctx: CompileContext
 ): WasmValueType {
   if (op === '>>>') return fitsShifted(value) ? 'i32' : 'f64'
-  return BITWISE.includes(op)
-    ? 'i32'
-    : operandType(op, left, inferExprType(value, ctx))
+  if (BITWISE.includes(op)) return 'i32'
+  const right = inferExprType(value, ctx)
+  return isWholeRemainder(op, left, value, ctx)
+    ? right
+    : operandType(op, left.type, right)
 }
 
 /** Compile a binary expression */
@@ -1397,11 +1599,12 @@ function compileBinaryExpr(
   ctx: CompileContext
 ): number[] {
   const left = node.left as acorn.Expression
+  const { code, type } = BITWISE.includes(node.operator)
+    ? compileBits(left, ctx)
+    : { code: compileExpression(left, ctx), type: inferExprType(left, ctx) }
   return compileOperation(
     node.operator,
-    BITWISE.includes(node.operator)
-      ? compileBits(left, ctx)
-      : { code: compileExpression(left, ctx), type: inferExprType(left, ctx) },
+    { code, type, range: rangeOf(left, ctx) },
     node.right,
     ctx
   )
@@ -1499,12 +1702,28 @@ function compilePut(
   ctx: CompileContext
 ): number[] {
   const op = operator.slice(0, -1)
-  const get = [Op.local_get, ...encodeULEB128(local.index)]
+  const now: Side & { code: number[] } = {
+    code: [Op.local_get, ...encodeULEB128(local.index)],
+    type: local.type,
+    range: rangeOf({ type: 'Identifier', name } as acorn.Identifier, ctx),
+  }
   const type = op
-    ? operationType(op, local.type, value, ctx)
+    ? operationType(op, now, value, ctx)
     : inferExprType(value, ctx)
+  noteHeld(
+    local,
+    !op
+      ? rangeOf(value, ctx)
+      : op === '>>>' && type === 'f64'
+      ? U32
+      : type === 'i32'
+      ? I32
+      : rangeAfter(op, now.range, rangeOf(value, ctx)),
+    ctx,
+    driftsBy(op, local, value, ctx)
+  )
   const code = op
-    ? compileOperation(op, { code: get, type: local.type }, value, ctx)
+    ? compileOperation(op, now, value, ctx)
     : compileExpression(value, ctx)
   if (local.type === 'f32' && type !== 'f32') {
     const number = op ? undefined : written(value)
@@ -1549,6 +1768,8 @@ function compileUpdate(
     return []
   }
   if (type === 'f32') ctx.widened.add(local.from)
+  const range = rangeOf(node.argument, ctx)
+  noteHeld(local, range && [range[0] - 1, range[1] + 1], ctx, true)
 
   const index = encodeULEB128(local.index)
   const get = [Op.local_get, ...index]
@@ -1653,7 +1874,7 @@ function compileArrayStore(
     const signed = BITWISE.includes(op) || !isUnsigned(target, ctx)
     if (!signed) current.push(Op.f64_convert_i32_u)
     const type: WasmValueType = signed ? info.elementType : 'f64'
-    const left = { code: current, type }
+    const left = { code: current, type, range: rangeOf(target, ctx) }
     code.push(...compileOperation(op, left, value, ctx))
   }
   const kept = encodeULEB128(newLocal(ctx, type))
@@ -1675,7 +1896,7 @@ function storedType(
     ? inferExprType(value, ctx)
     : operationType(
         operator.slice(0, -1),
-        inferExprType(target, ctx),
+        { type: inferExprType(target, ctx), range: rangeOf(target, ctx) },
         value,
         ctx
       )
@@ -2361,16 +2582,20 @@ function compileBlockToFunction(
 ): BlockCompileResult {
   if (error) return { success: false, warnings: [], error }
   try {
-    // Again for as long as another f32 is found to need an f64's room (`widened`)
+    // Again for as long as another f32 is found to need an f64's room (`widened`), or a variable to be
+    // given more than was thought (`holds`): the last time through, what was thought was so
     const widened = new Set<object>()
+    const holds = new Map<object, Holds>()
+    const known = () =>
+      [...holds.values()].reduce<number>((all, one) => all + one, widened.size)
     let ctx: CompileContext
     let code: number[]
     let found: number
     do {
-      found = widened.size
-      ctx = createContext(params, hasReturn, widened, moduleFunctions)
+      found = known()
+      ctx = createContext(params, hasReturn, widened, holds, moduleFunctions)
       code = compileBody(body, ctx)
-    } while (widened.size > found)
+    } while (known() > found)
     code.unshift(...ctx.prologue)
     // Where it can end with no `return`, it gives undefined: without a number there, the module was
     // invalid for a kernel whose only `return`s are in an `if`

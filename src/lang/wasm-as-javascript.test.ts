@@ -358,6 +358,87 @@ describe('nine more (#6110), and what stood beside each', () => {
       )
     ))
 
+  // Each was right for these numbers in 0.14.15, whose `>>>` gave an i32, and then was refused.
+  const BITS = [
+    'return (n >>> 0) % 16',
+    'return (n >>> 0) % (k + 1)',
+    'return (n >>> k) % 2',
+    'return (n >>> k) & 1',
+    'let h = n >>> k; return h & 255',
+    'let h = n >>> k; return h >> 1',
+    'let h = n >>> k; return h % 10',
+    'let h = n >>> 0; h = h ^ (h >>> 16); return h',
+    'let h = n >>> 0; h ^= h >>> 16; h = h & 65535; return h % 7',
+    'let h = n >>> 0; h %= 1000; return h',
+    'let h = n >>> 0; h &= 1023; h <<= 2; h |= 1; return h',
+    'let h = n >>> 0; h = h + 1; return h & 255',
+    'let h = n >>> 0; h++; h += 3; h -= 2; return h % 100',
+    'let h = n >>> 0; h = (h * 1664525 + 1013904223) >>> 0; return h % 6',
+    'let h = n >>> 0; for (let i = 0; i < 9; i++) { h = n - h; h = 7 + h } return h & 4095',
+    'let h = n >>> 0; for (let i = 0; i < 9; i++) { h = (h * 1664525 + 1013904223) >>> 0 } return h',
+    'let h = n >>> 0; for (let i = 0; i < 40; i++) { h = h + n } return h & 4095',
+    'let bits = 0; for (let h = n >>> 0; h > 0; h = h >>> 1) { bits = bits + (h & 1) } return bits',
+    'let a = n >>> 0; let b = 0.0; b = a % 97; return b * 2',
+    'return ((n >>> 0) % 5) << 3',
+    'return ~((n >>> 0) + 7) + 0.0',
+    'return (n >>> 0) % (n >>> 3) + 0.0',
+    'let x = 1E3; return x % 7',
+    'let x = 1e3; return x & 24',
+    'let x = 4.0; let y = x * 3; return y | 1',
+    'us[0] = n; return us[0] % 1000',
+    'us[0] = n; us[0] %= 1000; us[1] = us[0] & 7; return us[1]',
+    'const h = n >>> 0; return (h - 5) & 3',
+    'const h = n >>> 0; return (0 - h) | 0',
+    'return (0.0 * -5.0) + 1 / ((h0 >>> 0) % 5.0 + 1)',
+  ].map((body) => body.replace('h0', 'n'))
+  it('and `%`, `&` and the rest work on what it gives, and on a variable that holds it', () =>
+    same(
+      ...BITS.map(
+        (body): Row => [
+          'n: i32, k: i32, us: Uint32Array',
+          body,
+          ...wide
+            .filter((n) => !body.includes('% (n >>> 3)') || n >>> 3)
+            .flatMap((n) =>
+              [0, 1, 7, 31].map((k) => [n, k, new Uint32Array(4)])
+            ),
+        ]
+      )
+    ))
+
+  it('but not on one that may hold a fraction, or more than 64 bits', () => {
+    for (const body of [
+      'let h = n >>> 0; h = h / 3; return h & 255',
+      'let h = n >>> 0; h = h + 0.5; return h % 3',
+      'let h = n >>> 0; for (let i = 0; i < k; i++) { h = h * 31 } return h & 255',
+      'let h = n >>> 0; for (let i = 0; i < k; i++) { h = h + h } return h & 255',
+      'let h = n >>> 0; let g = n >>> 0; for (let i = 0; i < k; i++) { h = h + g; g = g + h } return h & 255',
+      'let h = n >>> 0; for (let i = 0; i < k; i++) { let g = h & 7; h = h / 2 } return h',
+      'let h; h = n >>> 0; return h & 1',
+      'let h = n >>> 0; h = a; return h % 2',
+      'let h = -0.0; return h % 2',
+      'return a % 2',
+      'let h = n >>> 0; return (h - 5) % 3.0',
+    ])
+      expect([body, refusal('n: i32, k: i32, a: f64', body)]).toEqual([
+        body,
+        expect.stringMatching(/may not be whole numbers/),
+      ])
+    // an f32 parameter that is given an f64's room is no whole number either
+    expect(refusal('n: i32, m: f32', 'm = m / 3.0; return m & 1')).toMatch(
+      /may not be whole numbers/
+    )
+  })
+
+  it('a long sum of them is compiled in no time', () => {
+    const sum = Array.from({ length: 300 }, (_, i) => `(n >>> ${i % 5})`)
+    const at = performance.now()
+    expect(refusal('n: i32', `return (${sum.join(' + ')}) % 7`)).toBe(
+      'compiled'
+    )
+    expect(performance.now() - at).toBeLessThan(5000)
+  })
+
   it('and is refused in a variable that is an i32, saying what to write', () => {
     for (const change of ['h = n >>> 0', 'h = n >>> n', 'h >>>= 0'])
       expect(refusal('n: i32', `let h = 0; ${change}; return h`)).toContain(

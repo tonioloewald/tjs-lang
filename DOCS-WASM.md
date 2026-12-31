@@ -467,9 +467,11 @@ included, is worked out in double, as in JavaScript.
 variable at `0.0` to have the number, or write `(n >>> 0) | 0` to have the 32 bits. By at least one
 place, `x >>> 17`, it always fits, and is an `i32`. An element of a `Uint32Array` is such a number too.
 
-**`%` and the bitwise operators (`|`, `&`, `^`, `<<`, `>>`, `>>>`) need `i32` operands.** WASM
-has no float remainder or bitwise instructions, so with `f64` operands the block does not
-compile; the error names the operator.
+**`%` and the bitwise operators (`|`, `&`, `^`, `<<`, `>>`, `>>>`) need whole numbers**: `i32`s, or
+an `f64` that can only be a whole one. That is what `>>>` gives, and a variable that is given nothing but
+such numbers and their sums, differences and products: `let h = n >>> 0; h = h + 1; return h % 16`. WASM
+has no float remainder or bitwise instructions, so with any other `f64` the block does not compile, and
+the error names the operator.
 
 **For 32-bit integer algorithms** (hashes, checksums, xorshift random numbers, packed RGBA),
 declare `i32` parameters on a `wasm function`. Their semantics are WebAssembly's, not
