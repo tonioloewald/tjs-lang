@@ -289,6 +289,26 @@ const mockLLM = {
   },
 }
 
+/** A value of the shape a JSON Schema asks for, which is all a stand-in answer has to be. */
+function valueOf(schema: any): any {
+  if (schema?.enum) return schema.enum[0]
+  switch (schema?.type) {
+    case 'object':
+      return Object.fromEntries(
+        Object.entries(schema.properties ?? {}).map(([k, v]) => [k, valueOf(v)])
+      )
+    case 'array':
+      return [valueOf(schema.items)]
+    case 'number':
+    case 'integer':
+      return 1
+    case 'boolean':
+      return true
+    default:
+      return 'mock'
+  }
+}
+
 // Mock LLM battery wrapper (for when LM Studio isn't available)
 const mockLLMBattery = {
   predict: async (
@@ -297,6 +317,9 @@ const mockLLMBattery = {
     tools?: any[],
     responseFormat?: any
   ) => {
+    // Asked for JSON, it answers in JSON: text made the fallback itself fail (Vision: Classification).
+    const schema = responseFormat?.json_schema?.schema
+    if (schema) return { content: JSON.stringify(valueOf(schema)) }
     const prompt = typeof user === 'string' ? user : user.text
     const content = await mockLLM.predict(prompt)
     return { content }
@@ -745,6 +768,29 @@ describe('withLiveFallback — gate resilience', () => {
       'LIVE CONTENT'
     )
     expect(mockCalls).toBe(0) // mock never touched on the happy path
+  })
+
+  it('the vision examples run on the mock too, which is where a slow server leaves them', async () => {
+    const vision = examples.filter((e) => e.name.startsWith('Vision:'))
+    expect(vision.length).toBeGreaterThan(1)
+    const vm = new AgentVM({ ...coreAtoms, ...batteryAtoms })
+    for (const example of vision) {
+      const { ast } = transpile(example.code)
+      const r = await vm.run(
+        ast,
+        { imageUrl: '/test-shapes.jpg' },
+        {
+          fuel: 100000,
+          capabilities: {
+            fetch: httpFetch,
+            llm: mockLLM,
+            llmBattery: mockLLMBattery,
+          },
+        }
+      )
+      expect(r.error, example.name).toBeUndefined()
+      expect(r.result, example.name).toBeDefined()
+    }
   })
 
   it('preserves non-predict members (e.g. embed) of the live capability', () => {
