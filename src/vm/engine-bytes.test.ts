@@ -29,6 +29,14 @@ const LIMITS = { node: 4, Bun: Number(process.env.BUN_MB ?? 12) }
 /** (Growing text takes a step for each letter or two, so on Bun it has a smaller limit.) */
 const GROWN = { node: 1, Bun: 1.5 }
 
+/**
+ * The rows that take 7 to 40 seconds here by themselves. On GitHub's runner, which has four cores for twenty rows
+ * at a time, that is minutes: all seven hit a time limit there on both engines, and no other row did
+ * (2026-12-31). They are read on the release machine, in every lane, and there they say that they aren't.
+ */
+const LONG = /^(text grown|a list one was added to, after|traced: long errors)/
+const ON_GITHUB = !!process.env.GITHUB_ACTIONS
+
 /** `n` pairs of a name made from `i` and a number. */
 const named = (n: number, name: (j: number) => string) =>
   `Object.fromEntries([${Array.from(
@@ -285,6 +293,10 @@ beforeAll(async () => {
 })
 afterAll(() => rmSync(dir, { recursive: true, force: true }))
 
+it('seven rows are left out on GitHub, and no more', () => {
+  expect(Object.keys(KINDS).filter((kind) => LONG.test(kind))).toHaveLength(7)
+})
+
 it('every method that makes text is asked for a letter', () => {
   const makers = [
     ...methodBudgets.methodsOf('string'),
@@ -299,8 +311,9 @@ for (const [engine, command] of ENGINES)
   describe(`a run at its limit holds what it counted (${engine})`, () => {
     for (const kind of Object.keys(KINDS))
       it.concurrent(
-        kind,
+        ON_GITHUB && LONG.test(kind) ? `${kind} [not read on GitHub]` : kind,
         async () => {
+          if (ON_GITHUB && LONG.test(kind)) return
           if (!existsSync(DIST)) {
             expect(process.env.CI).toBeUndefined()
             return

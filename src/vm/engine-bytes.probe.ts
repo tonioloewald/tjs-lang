@@ -79,7 +79,8 @@ const run = (n: number) =>
       fuel,
       maxHeapBytes: limit,
       trace,
-      timeoutMs: 60_000,
+      // (the process has less than this: `readAtLimit`)
+      timeoutMs: 600_000,
       capabilities: { random: { next: Math.random } },
     }
   )
