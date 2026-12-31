@@ -220,6 +220,7 @@
   ],
   "releaseDoctor": {
     "attestedLanes": [
+      "test:apps",
       "test:full",
       "test:fast",
       "test:dogfood",

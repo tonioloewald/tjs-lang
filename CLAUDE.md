@@ -113,7 +113,7 @@ bun run lint                # ESLint, no --fix (format does the fixing)
                             #   lane. Prefix an intentionally unused binding with `_`
                             #   rather than reaching for a disable comment.
 bun run release:ready       # `make`, then ATTEST (../tosijs-coding-practices/tools/attest.ts):
-                            #   runs EVERY test lane locally — `test:full` (plain `bun test`:
+                            #   runs EVERY test lane locally — `test:apps`, `test:full` (plain `bun test`:
                             #   live LLM + benchmarks + audit), fast, dogfood, functions, llm,
                             #   compat, compat-scan (package.json releaseDoctor.attestedLanes) —
                             #   on the CLEAN tree and writes release-attestation.json. Commit
@@ -135,8 +135,8 @@ bun run test:release        # The publish PRECONDITIONS as a lane (prepublish-ch
 bun run test:apps           # The apps written in TJS, on the build being released (#4603): packs this
                             #   checkout (run `make` first), copies tosijs-native from beside it (or the
                             #   apps you name), and runs its own check, test and typecheck, with the
-                            #   version it pins and then with ours. About a minute an app. BY HAND before
-                            #   a release, not attested: it needs the apps checked out.
+                            #   version it pins and then with ours. About a minute an app. The first of the
+                            #   attested lanes: it needs the apps checked out, so GitHub can't run it.
 bun run test:dogfood        # The two dogfood ratchets, in their own lane (~3 min, measured
                             #   2026-12-03; it was ~50s when this entry was written).
                             #   NOT in test:fast: both gate on SKIP_BENCHMARKS, which

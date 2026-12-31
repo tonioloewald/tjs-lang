@@ -187,3 +187,23 @@ describe('the build compiles only what the repo holds', () => {
     expect(listed.filter((f) => !tracked.has(f))).toEqual([])
   }, 60_000)
 })
+
+describe('the lanes of a release', () => {
+  // GitHub's publish check runs every `test:` script that package.json doesn't say was run here, or never blocks.
+  // `test:apps` needs apps that are checked out on the release machine alone, was neither, and stopped 0.14.16
+  // after everything else had passed (2026-12-31).
+  it('each `test:` script is attested, advisory, or one GitHub can run', () => {
+    const { scripts, releaseDoctor } = JSON.parse(
+      readFileSync(join(ROOT, 'package.json'), 'utf8')
+    )
+    const GITHUB_CAN = ['test:release']
+    const said = [
+      ...releaseDoctor.attestedLanes,
+      ...Object.keys(releaseDoctor.advisoryLanes),
+      ...GITHUB_CAN,
+    ]
+    const lanes = Object.keys(scripts).filter((name) => /^test:/.test(name))
+    expect(lanes.filter((name) => !said.includes(name))).toEqual([])
+    expect(said.filter((name) => !lanes.includes(name))).toEqual([])
+  })
+})
