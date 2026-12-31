@@ -126,13 +126,20 @@ describe('a call uses little before it is refused', () => {
     }, 90_000)
     it(`${name} (Bun)`, async () => {
       if (!here()) return
-      const r = await reading([process.execPath], row)
-      const plain = await reading(
-        [process.execPath],
-        [PARSE, `(${row[1]}).replace(/[^]/g, 'x')`, row[2]]
-      )
-      expect(r.error).toBeUndefined()
-      expect(r.peak - plain.peak).toBeLessThan(LITTLE)
+      // Noise only adds to a peak: when Bun collects, and its threads. `JSON.parse` of names never closed read
+      // 109 to 172 MB over the plain one in 250 pairs (2026-12-31), so one pair in seven was over the line,
+      // and stopped a release. What a call does use is there every time: the lowest of up to five is judged.
+      let least = Infinity
+      for (let i = 0; i < 5 && least >= LITTLE; i++) {
+        const r = await reading([process.execPath], row)
+        const plain = await reading(
+          [process.execPath],
+          [PARSE, `(${row[1]}).replace(/[^]/g, 'x')`, row[2]]
+        )
+        expect(r.error).toBeUndefined()
+        least = Math.min(least, r.peak - plain.peak)
+      }
+      expect(least).toBeLessThan(LITTLE)
     }, 90_000)
   }
 })
