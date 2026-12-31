@@ -319,8 +319,9 @@ less. So for programs you don't trust:
 - Keep fuel near what your programs need.
 
 **An object keyed by a small number can be large.** Engines keep number-like names as a list, with room for
-every number up to the largest: on Node `{ '1000': x }` takes 12 KB, and counts for that. One object with a
-thousand ids is fine. A thousand objects with one each are not: write `{ id: 1000, value: x }`.
+every number up to the largest: on Node `{ '1000': x }` takes 12 KB, and counts for that. One object with ten
+thousand ids is fine. Ten thousand objects with one each are not: write `{ id: 1000, value: x }`. This counts
+against `maxHeapBytes` alone, and not against `argsMaxBytes` or `membraneMaxBytes`, which are for the value.
 
 ## What this means for your atoms
 

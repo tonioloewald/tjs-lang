@@ -19,11 +19,18 @@ Upgrade if you run agents you don't trust.
   a hard limit, run agents in a process or a worker that has a memory limit of its own.
   _Affected: every version up to 0.14.15._
 
-  **Who may notice:** data counts for about twice what it did, and up to four times for many short lists. At the
+  **Who may notice:** data counts for about twice what it did, and up to six times for many short lists. At the
   default options the 4 MB limit on a run's arguments stops ordinary data long before this does. You may notice if
   you raised `argsMaxBytes`, if you set a low `maxHeapBytes`, or if you raised `fuel` and a program builds very large
   collections of its own: from about 300,000 short lists, or 450,000 records of three fields. The run is then refused
   with `Heap limit exceeded`: raise `maxHeapBytes`.
+
+  **BREAKING: an object keyed by small numbers** counts for the table an engine keeps for it: 5 KB for
+  `{ 200: 12, 404: 3 }`, and up to 12 KB for one key below 1,000. A thousand of those are fine by default. Where they come
+  to more than `maxHeapBytes`, about 12,000 of the first kind, they are refused: as arguments, as what a capability
+  returns or is given, and from `JSON.parse`. `{ id: 200, value: 12 }` takes far less than `{ 200: 12 }`; or raise
+  `maxHeapBytes`. In fuel, rows of the first kind cost about half as much again, and rows of four such keys
+  four times as much.
 
   **And in fuel**, which pays for what is built by its size. Most programs take under 2% more, but `JSON.parse` of many
   records and splitting text into words take 10 to 15% more, and splitting it into letters 28%. If a program of
@@ -60,8 +67,8 @@ Upgrade if you run agents you don't trust.
   small `maxHeapBytes` notices. At 16 MB and more nothing changes; at 4 MB, functions that call themselves with two
   blocks around each call stop at 222 calls, where the VM allows 256; at 1 MB, at 55.
 - `hash` without WebCrypto, as on a page served over plain http, gives a real SHA-256 and refuses the others. All gave
-  a 32-bit number.
-- **No getter of a host's reply is run.** `agentRun` refuses a reply with a `fuelUsed` whose `error` or `result` is a
+  a 32-bit number, so one that you kept from there no longer matches.
+- **BREAKING: no getter of a host's reply is run.** `agentRun` refuses a reply with a `fuelUsed` whose `error` or `result` is a
   getter, or belongs to the reply's class: return `{ result, error, fuelUsed }` as plain data. `cache` makes an entry
   again whose `val` is one.
 - A program nested thousands of blocks deep runs. Blocks that make no scope overflowed the stack.
@@ -77,8 +84,9 @@ Upgrade if you run agents you don't trust.
   - a `var` belongs to the whole function: `var x = 0; if (a > 0) { var x = 5 } return x` gave 0;
   - `let m = f32s[0]; m = m / 3.0` keeps the double, and an `f32` with an `i32` is worked out in double, so
     16777216 no longer equals 16777217;
-  - `n >>> 0` is never negative. **It is refused in a variable that starts as `0`**: start it at `0.0` to have
-    the number, or write `| 0` after the shift to have its 32 bits;
+  - `n >>> 0` is never negative. `%`, `&` and the rest work on it, and on a variable that holds it. **It is refused
+    in a variable that starts as `0`**: start it at `0.0` to have the number, or write `| 0` after the shift to
+    have its 32 bits. Sums and products of it are JavaScript's too, and no longer stop at 32 bits;
   - `a / -0` is `-Infinity`, and `1E3` is what `1e3` is. So is `0xfe` a whole number, for `&` and the rest;
   - `f32x4_select` works out its mask first;
   - a name used before its own `let`, and a `const` that is changed, are refused.
@@ -108,7 +116,8 @@ Upgrade if you run agents you don't trust.
   `TjsClass` doesn't recommend `new`, which is refused.
 - **`/** Adds two numbers */` on one line** gives that description, without the `*/`.
 - **Small ones, each found by a review**: an Enum member's text may have a comma, `Full = 'Last, First'` (board
-  #4163); a test can read what a module sets after a top-level `await` (#4614); the linter gives a syntax error its
+  #4163); a test can read what a module sets after a top-level `await`, or loads with
+  `import('./x')` (#4614); the linter gives a syntax error its
   line (#4624); the fix it suggests for a value that doesn't fit the annotation works (#4691); `v instanceof WebSocket`
   in a predicate is refused, where it threw on every call (#4704); and the schema of an example `{ k: {} }` takes any
   object there, as the check does (#4705).
@@ -122,6 +131,8 @@ Upgrade if you run agents you don't trust.
   them in.
 - **A `Type` with a predicate has the schema of its example** (board #3827). In compiled files `toJSONSchema()` gave
   `{}` and `strip()` left extra fields in.
+- **`strip()` in a compiled file takes nothing but the fields a record doesn't name.** For a union with `null`, `any` or
+  `object` it gave `{}`, and for a list an object with its first item.
 - **A second constructor that takes the same types as an earlier one is refused** (board #3825). It compiled, and
   no call could reach it.
 - **`string | null | undefined` keeps its `undefined` when TypeScript is converted** (board #3842). With one type
