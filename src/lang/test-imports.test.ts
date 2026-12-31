@@ -470,6 +470,7 @@ test 'after an await' {
     const rerun = await runTestsAsync(result, {
       filename: '/p/app.tjs',
       moduleLoader,
+      path: '/p/app.tjs',
     })
     expect(
       rerun?.map((r) => [r.description, r.passed, r.error ?? null])

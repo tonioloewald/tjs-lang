@@ -3728,11 +3728,22 @@ export function transpileToJS(
             : 'k in v&&__match(v[k],ex[k])'
         })}return v===ex}`
       )
+      if (needsExampleSchema)
+        // What a record's example doesn't name is left out, at the top alone; a list's items are each such a
+        // top. A name stands for its type's example, and a union for those of its members that the value
+        // fits. The keys of the MARKER for one were taken for names, which gave `{}` (#6166), and then nothing
+        // was, which left a request's extra fields in for `Type Signup = User` and for `User | null`. An example
+        // that names nothing (`any`, `{}`, a Date) takes nothing out.
+        inlineParts.push(
+          `function __strip(v,ex,d){if(!ex||!v||typeof v!=='object'||d>32)return v;${
+            needsKind
+              ? `if(ex.__k){if(ex.__k==='ref'){const r=ex.peek();return r===__kUnset?v:__strip(v,r,d+1)}if(ex.__k!=='union')return v;const rs=ex.arg.filter(m=>m!==null&&__match(v,m)).map(m=>__strip(v,m,d+1));if(!rs.length||rs.includes(v))return v;if(rs.length===1||Array.isArray(v))return rs[0];const o={};for(const k of Object.keys(v))if(rs.some(r=>k in r))o[k]=v[k];return o}`
+              : ''
+          }if(ex.__runtimeType)return __strip(v,ex.__ex===undefined?ex.check&&ex.check.__ex:ex.__ex,d+1);if(Array.isArray(ex))return Array.isArray(v)&&ex.length?v.map(x=>__strip(x,ex[0],d+1)):v;const p=Object.getPrototypeOf(ex),ks=p===Object.prototype||p===null?Object.keys(ex):[];if(!ks.length||Array.isArray(v))return v;const o={};for(const k of ks)if(k in v)o[k]=v[k];return o}`
+        )
       const typeExtras = needsExampleSchema
-        ? // a type with a predicate has its example on the predicate (#3827). `strip` leaves out what a RECORD
-          // doesn't name. Any other example names no fields: a union's or `any`'s marker has keys of its own, which
-          // gave `{}`, and an array's are its indexes, which gave `{ 0: 'a' }`.
-          `const own=()=>t.__ex===undefined?t.check.__ex:t.__ex;t.toJSONSchema=()=>{const top=!__jsDefs;if(top)__jsDefs={defs:{},rec:new Set()};try{const x=own(),s=x===undefined?{}:__ex2js(x);return top&&Object.keys(__jsDefs.defs).length?{...s,$defs:__jsDefs.defs}:s}finally{if(top)__jsDefs=null}};t.strip=v=>{const ex=own(),p=ex&&typeof ex==='object'?Object.getPrototypeOf(ex):0,ks=!ex||ex.__runtimeType||(p!==Object.prototype&&p!==null)?[]:Object.keys(ex);if(!ks.length||!v||typeof v!=='object'||Array.isArray(v))return v;const o={};for(const k of ks)if(k in v)o[k]=v[k];return o};`
+        ? // a type with a predicate has its example on the predicate (#3827)
+          `const own=()=>t.__ex===undefined?t.check.__ex:t.__ex;t.toJSONSchema=()=>{const top=!__jsDefs;if(top)__jsDefs={defs:{},rec:new Set()};try{const x=own(),s=x===undefined?{}:__ex2js(x);return top&&Object.keys(__jsDefs.defs).length?{...s,$defs:__jsDefs.defs}:s}finally{if(top)__jsDefs=null}};t.strip=v=>__strip(v,own(),0);`
         : ''
       if (needsKind) {
         // A marker is a runtime type, so `__match` already defers to its `.check`. `Type`

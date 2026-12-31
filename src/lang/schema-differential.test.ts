@@ -613,30 +613,47 @@ const uses = () => Bare.toJSONSchema()`,
 })
 
 /**
- * `strip` leaves out the fields a record's example doesn't name, and touches nothing else. It copied the keys of
- * whatever the example had become: `{}` for a union or `any`, `{ 0: 'a' }` for an array. A type with a predicate was
- * safe from that until 0.14.16's own fix of its schema.
+ * `strip` leaves out the fields an example doesn't name, however the example is written, and nothing else. It
+ * copied the keys of whatever the example had become: `{}` for a union or `any`, `{ 0: 'a' }` for a list. A type with
+ * a predicate was safe from that until 0.14.16's own fix of its schema.
  */
-describe('strip() takes nothing but what a record does not name', () => {
+describe("strip() takes what a type's example does not name, and nothing else", () => {
   const whole = { a: 1, x: 2 }
+  const one = { a: 1 }
   /** the example, a value, and what it becomes */
   const ROWS: Array<[string, unknown, unknown]> = [
-    ['{ a: 1 }', whole, { a: 1 }],
+    ['{ a: 1 }', whole, one],
     [
       "{ a: 1, b: { c: '' } }",
-      { ...whole, b: { c: 'c' } },
-      { a: 1, b: { c: 'c' } },
+      { ...whole, b: { c: 'c', deep: 1 } },
+      { a: 1, b: { c: 'c', deep: 1 } },
     ],
-    ['{ a: 1 } | null', whole, whole],
+    ['{ a: 1 } | null', whole, one],
     ['{ a: 1 } | null', null, null],
-    ['{ a: 1 } | undefined', whole, whole],
-    ["{ a: 1 } | { b: '' }", whole, whole],
+    ['{ a: 1 } | undefined', whole, one],
+    ["{ a: 1 } | { b: '' }", whole, one],
+    ["{ a: 1 } | { a: 1, x: 1 } | { b: '' }", { ...whole, y: 3 }, whole],
+    ["{ a: 1 } | ''", whole, one],
+    ["{ a: 1 } | ''", 'text', 'text'],
+    [
+      "{ kind: 'a', a: 1 } | { kind: 'b', b: 1 }",
+      { kind: 'b', b: 1, x: 1 },
+      { kind: 'b', b: 1 },
+    ],
     ["['']", ['a', 'b'], ['a', 'b']],
-    ['[{ a: 1 }]', [whole], [whole]],
+    ['[{ a: 1 }]', [whole, one], [one, one]],
+    ['[Item]', [whole], [one]],
+    ['[]', [whole], [whole]],
     ['any', whole, whole],
     ['object', whole, whole],
+    ['{ a: 1 } | any', whole, whole],
     ['{}', whole, whole],
-    ['Item', whole, whole],
+    ['Item', whole, one],
+    ['Item | null', whole, one],
+    ['Named', { name: 'x', admin: true }, { name: 'x' }],
+    ['Again', { name: 'x', admin: true }, { name: 'x' }],
+    ['Checked', whole, one],
+    ['Tree', { kids: [], x: 1 }, { kids: [] }],
     ["''", 'text', 'text'],
     ['3', 4, 4],
     ["'a' | 'b'", 'a', 'a'],
@@ -647,10 +664,17 @@ describe('strip() takes nothing but what a record does not name', () => {
         value
       )}`, () => {
         const T = load(
-          `Type Item { example: { a: 1 } }
-Type T {
+          `Type T {
   example: ${example}${predicate}
 }
+Type Item { example: { a: 1 } }
+Type Named { example: { name: '' } }
+Type Again { example: Named }
+Type Checked {
+  example: Item
+  predicate(v) { return v.a > 0 }
+}
+Type Tree { example: { kids: [Tree] } }
 const uses = () => [T.toJSONSchema(), T.strip(1)]`,
           'T'
         )
@@ -667,5 +691,15 @@ const uses = () => [T.toJSONSchema(), T.strip(1)]`,
       'T'
     )
     expect(T.strip([1, 2])).toEqual([1, 2])
+  })
+  it('nor leaves a field in for a name declared the short way', () => {
+    const T = load(
+      `Type User = { name: '', email: '' }
+Type T = User
+const uses = () => T.strip(1)`,
+      'T'
+    )
+    const sent = { name: 'Ada', email: 'a@b', isAdmin: true }
+    expect(T.strip(sent)).toEqual({ name: 'Ada', email: 'a@b' })
   })
 })
