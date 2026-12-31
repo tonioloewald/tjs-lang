@@ -131,9 +131,13 @@ const N = 200_000
 
 function bench(label: string, fn: () => unknown): number {
   for (let i = 0; i < 10_000; i++) fn() // warm
-  const t0 = performance.now()
-  for (let i = 0; i < N; i++) fn()
-  const ms = performance.now() - t0
+  // the quickest of three: one reading on a busy machine says what else was running
+  let ms = Infinity
+  for (let pass = 0; pass < 3; pass++) {
+    const t0 = performance.now()
+    for (let i = 0; i < N; i++) fn()
+    ms = Math.min(ms, performance.now() - t0)
+  }
   console.log(
     `  ${label.padEnd(44)} ${ms.toFixed(0).padStart(6)}ms / ${N / 1000}k  (${(
       (ms * 1e6) /
