@@ -52,7 +52,7 @@ const ASKS: Record<string, [n: number, why: string]> = {
   ],
   'jsonOf › allocate': [1, PAYS],
   'vmSchemaMethod › allocate': [1, PAYS],
-  'copyAstData › allocate': [1, 'the length of one text, before it is kept'],
+  'take › allocate': [1, 'the length of one text, before it is kept'],
   'copyCharge › allocate': [1, 'a number its caller counted, before each copy'],
   'alloc › allocate': [1, 'string-methods.ts asks before each piece it builds'],
   'egressValue › allocate': [1, 'the membrane counts as it copies'],
