@@ -199,23 +199,23 @@ a standalone entry point, not an increment (import only what you need):
 
 | Entry point                   | Bundle           | Size   | Gzipped   |
 | ----------------------------- | ---------------- | ------ | --------- |
-| `tjs-lang/vm-ast` (VM, no parser — recommended) | tjs-vm-ast.js | 207 KB | **69 KB** |
-| `tjs-lang/vm` (VM + transpiler) | tjs-vm.js | 412 KB | 131 KB |
-| `tjs-lang/eval` (safe eval)   | tjs-eval.js | 288 KB | 94 KB |
+| `tjs-lang/vm-ast` (VM, no parser — recommended) | tjs-vm-ast.js | 208 KB | **69 KB** |
+| `tjs-lang/vm` (VM + transpiler) | tjs-vm.js | 413 KB | 131 KB |
+| `tjs-lang/eval` (safe eval)   | tjs-eval.js | 289 KB | 95 KB |
 | `tjs-lang/batteries`          | tjs-batteries.js | 12 KB | 5 KB |
-| `tjs-lang/lang` (transpiler)  | tjs-lang.js | 555 KB | 184 KB |
-| `tjs-lang` (full, TS support) | index.js | 770 KB | 258 KB |
+| `tjs-lang/lang` (transpiler)  | tjs-lang.js | 559 KB | 186 KB |
+| `tjs-lang` (full, TS support) | index.js | 775 KB | 259 KB |
 | `tjs-lang/runtime` (runtime for emitted code) | tjs-runtime.js | 39 KB | 14 KB |
 | `tjs-lang/schema` (tosijs-schema + `$predicate`) | tjs-schema.js | 69 KB | 22 KB |
 | `tjs-lang/lang/from-ts` (TS converter; needs `typescript`) | tjs-from-ts.js | 51 KB | 16 KB |
-| `tjs-lang/browser` (self-contained, any CDN) | tjs-browser.js | 816 KB | 261 KB |
+| `tjs-lang/browser` (self-contained, any CDN) | tjs-browser.js | 820 KB | 263 KB |
 | `tjs-lang/browser/from-ts` (lazy-loads `typescript`) | tjs-browser-from-ts.js | 52 KB | 17 KB |
 | `tjs-lang/css` (CSS validators) | tjs-css.js | 98 KB | 31 KB |
 | `tjs-lang/linalg` (SIMD kernels) | tjs-linalg.js | 15 KB | 4 KB |
 | `tjs-lang/import-resolver` (bare imports, no bundler) | tjs-import-resolver.js | 8 KB | 3 KB |
 | `tjs-lang/rbac` (rule primitives) | tjs-rbac.js | 5 KB | 2 KB |
 
-0.14.16 added under 5 KB gzipped to every entry that carries the VM, and under 7 KB to the full one: the VM counts
+0.14.16 added about 5 KB gzipped to every entry that carries the VM, and 8.5 KB to the full one: the VM counts
 values at what the engines hold for them. 0.14.10 added about 5 KB gzipped to every entry that carries the VM: it checks a program's schemas with
 its own code, and still carries tosijs-schema for the schemas a host writes. 0.14.8's fix to `$predicate` schemas added about 1 KB gzipped to every entry that carries the
 predicate engine, and 2.4 KB to the browser bundle (248.5 KB to 250.9 KB), of which part is

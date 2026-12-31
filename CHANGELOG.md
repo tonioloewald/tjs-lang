@@ -73,7 +73,7 @@ Upgrade if you run agents you don't trust.
   getter, or belongs to the reply's class: return `{ result, error, fuelUsed }` as plain data. `cache` makes an entry
   again whose `val` is one.
 - A program nested thousands of blocks deep runs. Blocks that make no scope overflowed the stack.
-- The bundles that carry the VM are just under 5 KB larger, gzipped. `tjs-lang/vm-ast` is 69 KB, from 64.
+- The bundles that carry the VM are about 5 KB larger, gzipped. `tjs-lang/vm-ast` is 69 KB, from 64.
 - **The browser bundles carry tosijs-schema 1.17.0** (board #6052), which a new install gets too. One `validate`
   or `filter` that does an extreme amount of work ends with `ran out of its work budget`, where it could take
   hours. If you check very large data against deep unions on purpose, pass `{ budget: Infinity }`.

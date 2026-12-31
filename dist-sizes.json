@@ -2,20 +2,20 @@
   "version": "0.14.16",
   "gzip": {
     "import-resolver-worker": 2935,
-    "index": 263804,
+    "index": 265480,
     "tjs-batteries": 4702,
-    "tjs-browser": 267479,
+    "tjs-browser": 268865,
     "tjs-browser-from-ts": 17480,
-    "tjs-css": 31448,
-    "tjs-eval": 96618,
+    "tjs-css": 31459,
+    "tjs-eval": 96975,
     "tjs-from-ts": 16874,
     "tjs-import-resolver": 3339,
-    "tjs-lang": 188895,
+    "tjs-lang": 190352,
     "tjs-linalg": 4547,
     "tjs-rbac": 1776,
     "tjs-runtime": 13837,
-    "tjs-schema": 22830,
-    "tjs-vm": 134234,
-    "tjs-vm-ast": 70241
+    "tjs-schema": 22837,
+    "tjs-vm": 134580,
+    "tjs-vm-ast": 70589
   }
 }
