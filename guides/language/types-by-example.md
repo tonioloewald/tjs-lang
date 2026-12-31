@@ -609,7 +609,9 @@ strict mode refuses the unknown keyword instead: register it with
 
 ### `strip(value)`
 
-`strip` returns a copy without the **top-level** keys the example does not name. It does not
+`strip` returns a copy without the **top-level** keys the example does not name. An example that is
+another type's name, or a union, is followed: `User | null` strips as `User` does. A list has each of
+its items stripped, and an example that names no keys (`any`, `{}`) takes nothing out. It does not
 reach into nested objects, and it does not validate:
 
 ```tjs:inline

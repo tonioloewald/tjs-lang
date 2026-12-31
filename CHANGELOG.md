@@ -27,8 +27,9 @@ Upgrade if you run agents you don't trust.
 
   **BREAKING: an object keyed by small numbers** counts for the table an engine keeps for it: 5 KB for
   `{ 200: 12, 404: 3 }`, and up to 12 KB for one key below 1,000. A thousand of those are fine by default. Where they come
-  to more than `maxHeapBytes`, about 12,000 of the first kind, they are refused: as arguments, as what a capability
-  returns or is given, and from `JSON.parse`. `{ id: 200, value: 12 }` takes far less than `{ 200: 12 }`; or raise
+  to more than `maxHeapBytes`, they are refused: about 12,000 of the first kind as arguments, as what a capability
+  returns or from `JSON.parse`, and about 6,000 where the program makes a copy beside them, as when it gives
+  them to a capability or maps them. `{ id: 200, value: 12 }` takes far less than `{ 200: 12 }`; or raise
   `maxHeapBytes`. In fuel, rows of the first kind cost about half as much again, and rows of four such keys
   four times as much.
 
@@ -86,7 +87,8 @@ Upgrade if you run agents you don't trust.
     16777216 no longer equals 16777217;
   - `n >>> 0` is never negative. `%`, `&` and the rest work on it, and on a variable that holds it. **It is refused
     in a variable that starts as `0`**: start it at `0.0` to have the number, or write `| 0` after the shift to
-    have its 32 bits. Sums and products of it are JavaScript's too, and no longer stop at 32 bits;
+    have its 32 bits. Sums and products of it are JavaScript's too, and no longer stop at 32 bits: a variable that is
+    an `i32` can't hold a larger one, and the call throws;
   - `a / -0` is `-Infinity`, and `1E3` is what `1e3` is. So is `0xfe` a whole number, for `&` and the rest;
   - `f32x4_select` works out its mask first;
   - a name used before its own `let`, and a `const` that is changed, are refused.
@@ -131,14 +133,18 @@ Upgrade if you run agents you don't trust.
   them in.
 - **A `Type` with a predicate has the schema of its example** (board #3827). In compiled files `toJSONSchema()` gave
   `{}` and `strip()` left extra fields in.
-- **`strip()` in a compiled file takes nothing but the fields a record doesn't name.** For a union with `null`, `any` or
-  `object` it gave `{}`, and for a list an object with its first item.
+- **`strip()` in a compiled file follows a type's name, and goes into a union and a list.** `Type Signup = User` and
+  `User | null` lose the fields `User` doesn't name, where they gave `{}` or a field or two. For `any`, `object` and
+  `{}`, which name none, it gives the value as it is. It gave `{}` for those as well, and for a list an object with its
+  first item.
 - **A second constructor that takes the same types as an earlier one is refused** (board #3825). It compiled, and
   no call could reach it.
 - **`string | null | undefined` keeps its `undefined` when TypeScript is converted** (board #3842). With one type
   beside the two, only `null` was kept, so in `TjsStrict` a function refused a call its TypeScript allows.
 - **`tjs convert` exits 1 if a test in what it converts fails** (board #3842). It named the test and exited 0. The
   file is still written, and `--emit-tjs` still runs no tests.
+- **`tjs check` and `tjs test` fail when they are cut short.** A test that never ended, or a `--preload` that didn't,
+  ended the command with nothing said and exit code 0. What had failed before that is reported.
 - **Converting an annotated `/* @tjs-unsafe */ new Date(x)` writes `LegacyDate(x)`** (board #3112), where it wrote
   the deprecated `unsafe`, which then warned.
 - **A property named after a keyword may be divided** (board #4625). `o.typeof / 2` was read as the start of a
