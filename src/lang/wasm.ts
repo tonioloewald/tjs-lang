@@ -213,6 +213,7 @@ const Op = {
   i64_extend_i32_u: 0xad,
   i64_trunc_f32_s: 0xae,
   i64_trunc_f64_s: 0xb0,
+  i64_trunc_f64_u: 0xb1,
   f32_convert_i32_s: 0xb2,
   f32_convert_i32_u: 0xb3,
   f32_convert_i64_s: 0xb4,
@@ -1111,9 +1112,13 @@ const HELD: Record<Holds, Range | undefined> = {
 const isWithin = (range: Range | undefined, [least, most]: Range): boolean =>
   range !== undefined && range[0] >= least && range[1] <= most
 
-/** Whether an i64 holds it, with room for a double's rounding. */
+/** Whether an i64 holds it: a product of an i32 and what `>>>` gives, at the most. */
 const fitsI64 = (range: Range | undefined): range is Range =>
-  isWithin(range, [-(2 ** 62), 2 ** 62])
+  isWithin(range, [2 ** 31 - 2 ** 63, 2 ** 63 - 2 ** 31])
+
+/** Whether 64 bits do, without a sign where it is never below zero: the product of two that `>>>` gives. */
+const fits64Bits = (range: Range | undefined): range is Range =>
+  fitsI64(range) || isWithin(range, [0, 2 ** 64 - 2 ** 32])
 
 /** The range of `a op b` where it is a whole number whenever they are, worked out as JavaScript does. */
 function rangeAfter(
@@ -1154,8 +1159,8 @@ function findRange(
   ctx: CompileContext
 ): Range | undefined {
   const number = written(node)
-  // (no whole number is -0: `-0 % 5` is -0)
-  if (number !== undefined)
+  // (no whole number is -0: `-0 % 5` is -0; and `-x` is written, but not as a number)
+  if (number !== undefined && !Number.isNaN(number))
     return Number.isInteger(number) && !Object.is(number, -0)
       ? [number, number]
       : undefined
@@ -1168,6 +1173,11 @@ function findRange(
     return local && !(ctx.params as object[]).includes(local.from)
       ? HELD[ctx.holds.get(local.from) ?? 0]
       : undefined
+  }
+  if (node.type === 'UnaryExpression' && node.operator === '-') {
+    const range = rangeOf(node.argument, ctx)
+    // (0 - x, and not -x, which is -0 for 0)
+    return range && [0 - range[1], 0 - range[0]]
   }
   return node.type === 'BinaryExpression'
     ? rangeAfter(
@@ -1213,7 +1223,10 @@ function driftsBy(
 }
 
 /** A whole number of 64 bits or fewer, already on the stack as an f64, as the 32 bits JavaScript takes of it. */
-const TAKE_BITS = [Op.i64_trunc_f64_s, Op.i32_wrap_i64]
+const takeBits = (range: Range): number[] => [
+  range[0] < 0 ? Op.i64_trunc_f64_s : Op.i64_trunc_f64_u,
+  Op.i32_wrap_i64,
+]
 
 /**
  * An operand of which only the 32 bits count (a bitwise operator's, an index), and its type. What
@@ -1227,8 +1240,9 @@ function compileBits(
   if (isUnsigned(node, ctx) && code.at(-1) === Op.f64_convert_i32_u)
     return { code: code.slice(0, -1), type: 'i32' }
   const type = inferExprType(node, ctx)
-  return type === 'f64' && fitsI64(rangeOf(node, ctx))
-    ? { code: [...code, ...TAKE_BITS], type: 'i32' }
+  const range = type === 'f64' ? rangeOf(node, ctx) : undefined
+  return fits64Bits(range)
+    ? { code: [...code, ...takeBits(range)], type: 'i32' }
     : { code, type }
 }
 
@@ -1496,7 +1510,9 @@ function opcodeFor(
   if (opcode === undefined)
     ctx.errors.push(
       `\`${op}\` needs integer (i32) operands in WASM, and these are ${type}` +
-        (type === 'f64' ? ', which may not be whole numbers' : '')
+        (type === 'f64'
+          ? ', which may not be whole numbers, or take more than 64 bits. After a `>>>`, `| 0` makes an i32'
+          : '')
     )
   return opcode
 }
@@ -1521,23 +1537,22 @@ interface Side {
 }
 
 /**
- * Whether `left % value`, not both i32s, is one of two whole numbers, which an i64 can give. A remainder of
- * something below zero may be -0, which only an f64 can be, so there the answer has to be an i32, as it is
- * for two i32s.
+ * The type of `left % value` where one of them is an f64 and both are whole numbers, which an i64 can work out.
+ * It is no larger than either, so an i32 where one of them is. A remainder of something below zero may be
+ * -0, which only an f64 can be, so with two f64s there is an answer only for a left side that is never below it.
  */
-const isWholeRemainder = (
+function remainderType(
   op: string,
   left: Side,
   value: acorn.Expression,
   ctx: CompileContext
-): boolean => {
-  if (op !== '%' || !fitsI64(left.range) || !fitsI64(rangeOf(value, ctx)))
-    return false
+): 'i32' | 'f64' | undefined {
+  if (op !== '%') return undefined
   const right = inferExprType(value, ctx)
-  return (
-    (left.type === 'f64' && right === 'i32') ||
-    (right === 'f64' && left.range[0] >= 0)
-  )
+  if (left.type === 'i32' && right === 'i32') return undefined
+  if (!fitsI64(left.range) || !fitsI64(rangeOf(value, ctx))) return undefined
+  if (left.type === 'i32' || right === 'i32') return 'i32'
+  return left.range[0] >= 0 ? 'f64' : undefined
 }
 
 /** Leaves a whole number, already on the stack, as an i64. */
@@ -1551,7 +1566,8 @@ function compileOperation(
   value: acorn.Expression,
   ctx: CompileContext
 ): number[] {
-  if (isWholeRemainder(op, left, value, ctx)) {
+  const remainder = remainderType(op, left, value, ctx)
+  if (remainder) {
     const right = inferExprType(value, ctx)
     return [
       ...left.code,
@@ -1559,12 +1575,15 @@ function compileOperation(
       ...compileExpression(value, ctx),
       toI64(right),
       Op.i64_rem_s,
-      // it is smaller than what it was divided by
-      right === 'i32' ? Op.i32_wrap_i64 : Op.f64_convert_i64_s,
+      remainder === 'i32' ? Op.i32_wrap_i64 : Op.f64_convert_i64_s,
     ]
   }
-  if (BITWISE.includes(op) && left.type === 'f64' && fitsI64(left.range))
-    left = { ...left, code: [...left.code, ...TAKE_BITS], type: 'i32' }
+  if (BITWISE.includes(op) && left.type === 'f64' && fits64Bits(left.range))
+    left = {
+      ...left,
+      code: [...left.code, ...takeBits(left.range)],
+      type: 'i32',
+    }
   const right = BITWISE.includes(op)
     ? compileBits(value, ctx)
     : { code: compileExpression(value, ctx), type: inferExprType(value, ctx) }
@@ -1587,10 +1606,10 @@ function operationType(
 ): WasmValueType {
   if (op === '>>>') return fitsShifted(value) ? 'i32' : 'f64'
   if (BITWISE.includes(op)) return 'i32'
-  const right = inferExprType(value, ctx)
-  return isWholeRemainder(op, left, value, ctx)
-    ? right
-    : operandType(op, left.type, right)
+  return (
+    remainderType(op, left, value, ctx) ??
+    operandType(op, left.type, inferExprType(value, ctx))
+  )
 }
 
 /** Compile a binary expression */
