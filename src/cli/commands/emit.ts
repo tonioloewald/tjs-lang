@@ -24,6 +24,7 @@ import { reportWarnings } from '../warnings'
 import { tallyTestResults, testLabel } from '../test-report'
 import { generateDTS } from '../../lang/emitters/dts'
 import { moduleLoaderFor } from '../../lang/module-loader'
+import { confirmedResults } from '../async-tests'
 import { divertStdoutToStderr } from '../divert-output'
 import { print, printError } from '../print'
 
@@ -136,10 +137,11 @@ async function emitFile(
   try {
     // Use 'report' mode to get test results without throwing.
     // `.js`/`.mjs` ⇒ plain-JS semantics preserved; `.tjs` ⇒ native modes.
+    const moduleLoader = moduleLoaderFor(inputPath, source, filename)
     const result = tjs(source, {
       filename,
       dialect: dialectForSource(inputPath, source),
-      moduleLoader: moduleLoaderFor(inputPath, source, filename),
+      moduleLoader,
       debug: options.debug,
       runTests: 'report',
     })
@@ -155,7 +157,11 @@ async function emitFile(
     // page or the host provides); it is reported and does not stop the emit. Counting it as a
     // failure made `check` pass a file that `emit` refused (#3994 A4.1). All narration goes to
     // STDERR, so `tjs emit file.tjs > out.js` writes only JavaScript (#2118).
-    const testResults = result.testResults || []
+    const testResults = await confirmedResults(
+      result.testResults ?? [],
+      result,
+      { filename, moduleLoader, path: inputPath }
+    )
     const { passed, inconclusive, failed } = tallyTestResults(testResults)
     const failures = failed
     const hasFailures = failures.length > 0

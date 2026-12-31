@@ -120,28 +120,11 @@ export async function checkSource(
   // time they look alike); it is a counted warning, never a failure (#4120). A module the
   // synchronous build-time run could not execute (an `await`) runs the way the page runs it
   // (#3828); a test that FAILS there fails the check.
-  const built: TestResultLike[] = result.testResults ?? []
-  let testResults = await settledResults(built, result, {
+  const testResults = await settledResults(result.testResults ?? [], result, {
     filename,
     moduleLoader,
     path: file,
   })
-  if (testResults !== built) {
-    // The async runner does not know lines; the build-time run did, per test. (When the module
-    // cannot execute that way either, the runner returns ONE result for the whole module,
-    // which is reported once, at the top of the file.)
-    const lines = new Map<string, number>()
-    for (const r of built) {
-      const at = r.line ?? r.subjectLine
-      if (at && r.description && !lines.has(r.description))
-        lines.set(r.description, at)
-    }
-    testResults = testResults.map((r) =>
-      r.line || !r.description || !lines.has(r.description)
-        ? r
-        : { ...r, line: lines.get(r.description) }
-    )
-  }
   const tally = tallyTestResults(testResults)
   for (const r of tally.failed) found.push(testOutcome(r, 'failed'))
   for (const r of tally.inconclusive) found.push(testOutcome(r, 'inconclusive'))

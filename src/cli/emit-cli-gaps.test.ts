@@ -24,7 +24,11 @@ import { spawnSync } from 'node:child_process'
 const CLI = join(import.meta.dir, 'tjs.ts')
 let dir: string
 const cli = (...args: string[]) =>
-  spawnSync('bun', [CLI, ...args], { encoding: 'utf8', cwd: dir })
+  spawnSync('bun', [CLI, ...args], {
+    encoding: 'utf8',
+    cwd: dir,
+    timeout: 60_000,
+  })
 
 beforeAll(() => {
   dir = mkdtempSync(join(tmpdir(), 'tjs-emit-gaps-'))

@@ -9,6 +9,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'fs'
 import { tmpdir } from 'os'
@@ -22,7 +23,7 @@ const convert = (...args: string[]) => {
   const r = spawnSync(
     'bun',
     [join(import.meta.dir, 'tjs.ts'), 'convert', ...args],
-    { cwd: dir, encoding: 'utf8' }
+    { cwd: dir, encoding: 'utf8', timeout: 60_000 }
   )
   return { code: r.status, stdout: r.stdout, stderr: r.stderr }
 }
@@ -98,6 +99,18 @@ describe('the file tjs convert writes', () => {
       expect(r.code).toBe(1)
       expect(r.stderr).toContain('is the file being compiled')
       expect(readFileSync(join(dir, 'kept.ts'), 'utf8')).toBe(source)
+    }
+  })
+  it('by whatever name it is reached', () => {
+    mkdirSync(join(dir, 'real'))
+    writeFileSync(join(dir, 'real/a.ts'), source)
+    symlinkSync(join(dir, 'real'), join(dir, 'linked'))
+    const others = ['linked/a.ts', 'linked/../real/a.ts']
+    // (a Mac's file system takes another case for the same name)
+    if (existsSync(join(dir, 'real/A.ts'))) others.push('real/A.ts')
+    for (const other of others) {
+      expect(convert('real/a.ts', '-o', other).code).toBe(1)
+      expect(readFileSync(join(dir, 'real/a.ts'), 'utf8')).toBe(source)
     }
   })
   it('goes in a directory by its name', () => {

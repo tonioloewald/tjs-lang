@@ -99,6 +99,7 @@ async function provenExamples(
   const results = await settledResults(result.testResults ?? [], result, {
     filename,
     moduleLoader,
+    path: file,
   })
   return new Set(
     results

@@ -25,6 +25,7 @@ import {
 } from '../test-report'
 import { findEmbeddedTests } from '../../lang/test-blocks'
 import { moduleLoaderFor } from '../../lang/module-loader'
+import { confirmedResults } from '../async-tests'
 import { divertStdoutToStderr } from '../divert-output'
 import { print, printError } from '../print'
 
@@ -188,10 +189,11 @@ async function convertFile(
       //
       // With a loader, so the inline tests can call what this module imports (#40, #4583): a
       // `.tjs` module through the transpiler, and `.ts`, `.js` and packages as Bun loads them.
+      const moduleLoader = moduleLoaderFor(inputPath, source, filename)
       const jsResult = tjs(tjsResult.code, {
         filename,
         runTests: 'report',
-        moduleLoader: moduleLoaderFor(inputPath, source, filename),
+        moduleLoader,
       })
 
       // Report test results.
@@ -207,7 +209,11 @@ async function convertFile(
       // which is exactly the ambient-noise condition that hides a real failure the day one
       // appears. It did: the #37 `new`-stripping regression initially read as "more of the
       // usual convert noise" (#40).
-      const testResults = jsResult.testResults || []
+      const testResults = await confirmedResults(
+        jsResult.testResults ?? [],
+        jsResult,
+        { filename, moduleLoader, path: inputPath }
+      )
       if (testResults.length > 0) {
         const { passed, inconclusive, failed } = tallyTestResults(testResults)
 

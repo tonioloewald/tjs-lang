@@ -137,6 +137,7 @@ async function inlineResults(
     const results = await settledResults(result.testResults ?? [], result, {
       filename: file,
       moduleLoader,
+      path: file,
     })
     return { results, code: result.code }
   } catch (e: any) {

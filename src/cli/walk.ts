@@ -116,6 +116,14 @@ export function shouldDescend(name: string): boolean {
   return !name.startsWith('.') && name !== 'node_modules'
 }
 
+/** Two paths to one file, by whatever names: a linked folder, or on a Mac another case. */
+function isSameFile(a: string, b: string): boolean {
+  if (resolve(a) === resolve(b)) return true
+  if (!existsSync(a)) return false
+  const [x, y] = [statSync(a), statSync(b)]
+  return x.dev === y.dev && x.ino === y.ino
+}
+
 /**
  * The file that `-o` names for one input. A trailing separator, or a directory that is there, means a file in
  * it: that was taken as the file to write (#4126). It is never the input: `tjs convert a.ts -o a.ts` left
@@ -131,7 +139,7 @@ export function outputFor(
     /[\\/]$/.test(output) ||
     (existsSync(output) && statSync(output).isDirectory())
   const target = isDirectory ? join(output, nameOf(basename(input))) : output
-  if (resolve(target) === resolve(input))
+  if (isSameFile(target, input))
     throw new Error(
       `${target} is the file being compiled: give another name or directory with -o`
     )
