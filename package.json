@@ -474,6 +474,6 @@
     "proxy-addr": "^2.0.8",
     "cross-spawn": "^8.0.0",
     "websocket-driver": "^0.8.3",
-    "ws": "^8.23.0"
+    "ws": "^8.23.4"
   }
 }
