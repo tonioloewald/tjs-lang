@@ -981,7 +981,7 @@ export function membraneValueFrom(
   admit?: (bytes: number, tables: number) => void,
   maxDepth = DEFAULT_MAX_DEPTH,
   unshare = false,
-  hasRoom?: (tables: number) => boolean
+  hasRoom?: HasRoom
 ): MembraneResult {
   const r = membraneValue(value, maxBytes, admit, maxDepth, unshare, hasRoom)
   return r.ok
@@ -1031,6 +1031,14 @@ async function atClock(ctx: RuntimeContext, op: string): Promise<boolean> {
   return true
 }
 
+/**
+ * Whether the heap has room for this much: the tables the engine keeps for number-like names
+ * (`indexTableBytes`), those copied so far and the next object's, asked before it is copied. They are memory,
+ * and no part of the value: counted in `maxBytes`, a thousand rows of `{ 200: 12, 404: 3 }`, 43 KB of JSON,
+ * were refused by the default 4 MB (the last review of 0.14.16).
+ */
+type HasRoom = (tables: number) => boolean
+
 export function membraneValue(
   value: unknown,
   maxBytes: number,
@@ -1046,13 +1054,7 @@ export function membraneValue(
   /** Copy each string so it shares no storage with a longer host string (`unshareString`): set for
    * values coming IN, which guest state will hold (re-review 10, M1). */
   unshare = false,
-  /**
-   * Whether the heap has room for this much: the tables the engine keeps for number-like names
-   * (`indexTableBytes`), those copied so far and the next object's, asked before it is copied. They are memory,
-   * and no part of the value: counted in `maxBytes`, a thousand rows of `{ 200: 12, 404: 3 }`, 43 KB of JSON,
-   * were refused by the default 4 MB (the last review of 0.14.16).
-   */
-  hasRoom: (tables: number) => boolean = () => true
+  hasRoom: HasRoom = () => true
 ): MembraneResult {
   // Fast path: primitives are pure data with no reachable reference.
   if (value === null || value === undefined) return { ok: true, value }
@@ -7024,7 +7026,7 @@ function roomBeside(
   ctx: RuntimeContext,
   op: string,
   ...crossing: unknown[]
-): (bytes: number) => boolean {
+): HasRoom {
   return (bytes) => {
     const cap = ctx.maxHeapBytes ?? MAX_HEAP_BYTES
     const account = ctx.heapAccount
