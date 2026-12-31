@@ -18,7 +18,8 @@ export function timeAgo(date: '2027-01-12', today: '2027-01-15'): '3 days ago' {
 
 After a colon comes **an example of what to pass**. After the parentheses comes **what that call returns**. The
 compiler makes the call, and refuses the file if the answer is another, saying where the two part. So the first
-line of a function says how to call it and what comes back, and it can't be out of date.
+line of a function says how to call it and what comes back, and it can't be out of date. A call that can't be made
+there, because it needs the network or a page, is counted, and the compiler says how many there were.
 
 An example gives the kind of thing, and no more: text, a number, true or false, a list of such things, a record
 with these names. `3` means any number.
@@ -43,7 +44,7 @@ value and answers true or false. It is written after the example.
 ```
 function whole?(n: 3) { return n % 1 == 0 }
 
-export function seats(count: 3 whole?, price: 12.5): 37.5 { … }   ◇
+export function seats(count: 3 whole?, price: 12.5): 37.5 { … }
 export function newId(): uuid? { … }
 ```
 
@@ -53,7 +54,7 @@ result is checked by it.
 
 ## Nothing gets in unchecked
 
-What comes from outside is checked once, where it comes in, and is then what you said it was. ◇
+What comes from outside is checked once, where it comes in, and is then what you said it was.
 
 - **An exported function** checks what it is given, since anybody may call it. One that isn't exported doesn't.
 - **What the world hands you** (`JSON.parse`, `fetch`, `localStorage`, an event) can't be used until it has a type:
@@ -66,11 +67,36 @@ A value that doesn't fit throws, and the message has the function's first line a
 
 What goes **out** is never checked: `input.value = 3` is fine, since the page knows what to do with it. ◇
 
+## Choosing
+
+`given` chooses a value. It asks about one thing, with one or more values to a line:
+
+```
+const label = given status {          ◇
+  'paid', 'sent' then 'Done'
+  'draft' then 'Not sent yet'
+  else 'Unknown'
+}
+```
+
+or about anything, and then the first line that holds is taken:
+
+```
+const size = given {                  ◇
+  width < 600 then 'phone'
+  width < 1000 || touch then 'tablet'
+  else 'desktop'
+}
+```
+
+There is always an `else`, so there is always an answer, and one line never runs on into the next.
+
 ## What is different from JavaScript
 
-- `==` never converts: `'5' == 5` is false. `null == undefined` is true.
+- `==` never converts and never looks inside: `'5' == 5` is false, and so is `[1] == [1]`. `null == undefined`
+  is true.
 - `typeof null` is `'null'`.
-- `{}` has nothing in it. `'constructor' in {}` is false. ◇
+- `{}` has nothing in it: `'constructor' in {}` is false.
 - There is no `var` and no `eval`. `Eval`, which is safe, is an import.
 
 Everything else is JavaScript, or an import: `Eval` from tosijs-vm, kernels from tosijs-wasm, patterns from
@@ -79,9 +105,9 @@ tosijs-pattern, schemas from tosijs-schema. Docs and tests are written as tosijs
 ## From JavaScript
 
 A module written in TJS is called like any other, and checks what it is given. What TJS itself is made of can be
-imported too: `Equals(a, b)`, which says whether two things hold the same, and `Fits(example, value)`, which says
-what is wrong with a value. ◇ These are the functions that compiled TJS calls, and there are no others: they are for
-JavaScript that wants one of the ideas, and nobody needs them to write TJS.
+imported too: `Equals(a, b)`, which is TJS's `==`; `SameContents(a, b)`, which does look inside ◇; and
+`Fits(example, value)`, which says what is wrong with a value ◇. These are the functions that compiled TJS calls,
+and there are no others: they are for JavaScript that wants one of the ideas, and nobody needs them to write TJS.
 
 ---
 
@@ -126,25 +152,27 @@ first line costs a round now and then, and can't be left behind. A comment can.
 
 Each came from trying to write the page, or the trial.
 
-1. **An example and a rule together.** `3 whole?`: the `?` is the owner's, and the order is what a test of six ways
-   showed (`experiments/grok/example-and-rule.report.md`). Everybody read the example with the rule after it right.
-   Wrapped, as in `whole?(3)` or `isWhole(3)`, a small model took it for true or false. To settle: `ok?(1):2`
-   without spaces is a ternary in JavaScript, and what JavaScript calls a function named `whole?`.
-2. **Which functions check?** "The exported ones" is one line. 0.14 checks by how a function is written, and
-   needs a table.
-3. **`{}` with nothing inherited**, or a Map. See #6121: JSON writes a Map as `{}`.
-4. **An example that can't run**, because it needs the network or a page. Proposed: the compiler tries, and
-   counts what it couldn't.
-5. **Choosing between cases.** 0.14's `given` was the attempt to better `switch`: no fall-through, several values
-   to a case. Nobody used it, or `switch`: 0 of each in the three apps' 122 files. What they have is 1,229
-   ternaries, 62 of them chained, and 36 `if … else if` chains. In 9 of those 98 chains every case asks about the
-   same thing, which is what `switch` and `given` are for. In the other 89 the first condition that holds wins,
-   and mostly it gives a value. So if `given` comes back, it should give a value and take any conditions. To test:
-   is it read right more often than a chained ternary, and written right as often?
+1. **How a line of `given` is written.** `:` says that an example follows, and `=>` makes a function, so the page has
+   `then`. To test with fresh readers, against a chained ternary: is it read right more often, and written right as
+   often (board #6216)?
+2. **Two details of a rule after an example.** `ok?(1):2` without spaces is a ternary in JavaScript; and what does
+   JavaScript call a function named `whole?`?
+3. **The name `SameContents`.** The compiler needs it, to hold a function's answer against its first line.
+4. **What a rule can't see**, such as what an app's config allows, stays code in the function.
 
-6. **What `Equals` means.** In 0.14 `==` never looks inside, and `Is(a, b)` does, asking a class's own `Equals` first.
-   Proposed: `Equals` is that `Is`. JavaScript has nothing like it, and has `===`, which is nearly TJS's `==`.
-7. **What a rule can't see**, such as what an app's config allows, stays code in the function.
+Decided (the owner, 2026-12-31):
+
+- **The rule comes after the example**, `3 whole?`. Of six ways it is the one everybody read right
+  (`experiments/grok/example-and-rule.report.md`); wrapped, as in `whole?(3)`, a small model took it for true or false.
+- **Exported functions check**, and others don't. 0.14 checks by how a function is written, and needs a table.
+- **`{}` inherits nothing**, and is not a Map, which JSON writes as `{}`.
+- **An example that can't run is tried, and counted.**
+- **`given` is in from the start.** 0.14's asks about one value and gives none, and nobody used it, or `switch`: 0 of
+  each in three apps' 122 files. Those have 1,229 ternaries, 62 of them chained, and 36 `if … else if` chains. In 9 of
+  the 98 chains every case asks about the same thing. In the other 89 the first condition that holds wins, and mostly
+  it gives a value. So `given` does both, and gives a value.
+- **`Equals` is `==`**, exactly. It is there to give TypeScript and JavaScript what TJS has: "If it doesn't do what ==
+  does then it isn't doing that."
 
 Decided (the owner, 2026-12-30): TJS is **a language**, and not a library of examples and rules for JavaScript, which
 the trials could be read as asking for. "Making it something you use in typescript or JavaScript simply means you inherit
