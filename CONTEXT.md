@@ -235,7 +235,7 @@ longest timeout of any registered atom; `timeoutMs` sets it. Each atom call also
 timeout, and the host can cancel a run with the `signal` option. See
 [Run options](/ajs-host/#run-options).
 
-**Bounded memory.** `maxHeapBytes` (64 MB by default) caps what the agent holds live;
+**Bounded memory.** `maxHeapBytes` (64 MB by default) caps what the agent holds live, as the VM estimates it;
 `membraneMaxBytes` (4 MB) caps one value crossing to or from a capability. See
 [VM budgets](/vm-budgets/).
 

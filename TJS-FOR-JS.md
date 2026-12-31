@@ -514,7 +514,7 @@ You control how much validation TJS applies:
 // Per-module (top of file)
 safety none     // Metadata only -- no runtime checks (fastest)
 safety inputs   // Validate inputs only (default)
-safety all      // accepted; same as safety inputs
+safety all      // Validate results too, as if every return were `:?` (debugging)
 
 // Per-function
 function fastPath(! x: 0) { /* ... */ }   // Skip validation

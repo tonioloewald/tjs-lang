@@ -96,7 +96,7 @@ Things to notice:
   WASM, the block's own body runs as JavaScript instead. See
   [Checking the block against its fallback](#checking-the-block-against-its-fallback).
 - **Typed arrays are read by index.** `arr[i]` reads an element of a parameter annotated
-  `Float32Array`, `Float64Array`, `Int32Array` or `Uint8Array`. A block cannot read
+  `Float32Array`, `Int32Array` or any other typed array but the `BigInt` ones. A block cannot read
   `arr.length`, so pass the length as its own parameter (`len` here).
 
 ## Numbers inside a block

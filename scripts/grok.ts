@@ -29,6 +29,18 @@ import {
 } from './grok/grok'
 
 const args = process.argv.slice(2)
+const FLAGS =
+  '--models --samples --probe --max-calls --dry --prompts --add --rejudge --compare'.split(
+    ' '
+  )
+const unknown = args.filter((a) => a.startsWith('--') && !FLAGS.includes(a))
+if (unknown.length) {
+  // (`--dyr` asked a hundred questions)
+  console.error(
+    `no such option: ${unknown.join(', ')}. There are ${FLAGS.join(' ')}`
+  )
+  process.exit(2)
+}
 const has = (flag: string) => args.includes(flag)
 const value = (flag: string) =>
   has(flag) ? args[args.indexOf(flag) + 1] : undefined

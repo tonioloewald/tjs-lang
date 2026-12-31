@@ -99,9 +99,9 @@ Things to notice:
   in WASM memory and the wrapper passes its address. A plain `new Float32Array(n)` does not, so
   the wrapper copies it into WASM memory before the call and back afterwards.
 - **A TJS example value is not a type here.** Everywhere else in TJS, `n: 0` means "an
-  integer, for example 0". Inside a `wasm function`, anything that is not one of the type names
-  above is compiled as `f64`, without a warning: `n: 0` does not make an integer, and a
-  misspelt `n: I32` does not either. Write the type name.
+  integer, for example 0". Inside a `wasm function` an example is compiled as `f64`, without a
+  warning: `n: 0` does not make an integer. Write the type name. (A misspelt one, `n: I32`, is
+  refused, with a list of the types.)
 - **The return type is `f64` or nothing.** An `: i32` or `: f32` return annotation is
   accepted, but the function still returns an `f64`, which reaches JavaScript as an ordinary
   number.

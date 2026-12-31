@@ -64,7 +64,7 @@ export function greet(name) {
 Reading it from the top:
 
 - **`const __tjs_rt = …`** is the inline runtime: an object holding the helpers this file
-  uses and nothing else. The whole file is about 3.6 KB (1.5 KB gzipped), nearly all of it
+  uses and nothing else. The whole file is about 4.5 KB (1.9 KB gzipped), nearly all of it
   this block. A file that declares types or uses `==` gets the helpers for those as well.
   (`__tv` unwraps a value held in tosijs's reactive state, which arrives wrapped in a proxy,
   so the check sees the real value. You can ignore it.)

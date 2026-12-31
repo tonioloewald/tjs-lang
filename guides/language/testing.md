@@ -488,7 +488,7 @@ function normalize(email: ' Ada@Example.COM '): 'ada@example.com' {
 }
 
 function isValid(email: ''): false {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+  return /^[^\s@]+@[^\s@.]+(\.[^\s@.]+)+$/.test(email)
 }
 
 export function register(email: 'ada@example.com'): { ok: true, email: 'ada@example.com' } {

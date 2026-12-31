@@ -523,7 +523,8 @@ under [Expression Builtins](#expression-builtins). Three rules apply to every ca
   comparator works.
 
 Four calls take text of a limited length, because the work is done by code the VM does not own
-(the engine's Unicode library and its URL and date parsers) and is not linear:
+(the engine's Unicode library and its URL and date parsers) and is not linear, and one gives back
+text of a limited length, because keeping it would keep all of it:
 
 | Call | Takes at most | Past it |
 | --- | --- | --- |
@@ -531,10 +532,12 @@ Four calls take text of a limited length, because the work is done by code the V
 | `a.localeCompare(b)` | 1,024 characters each, and no run of more than 30 combining marks | an error you can catch; compare long strings with `<` and `===` |
 | a URL (`httpFetch`, an image URL) | 2,048 characters | an error you can catch; send data in the request body |
 | date text (`Date(text)`, `Date.parse`, `isBefore`…) | 256 characters | it is not a date, like any text that does not parse |
+| the `input` of a match (`s.match(/x/).input`) | 4,096 characters | an error you can catch when you read it; use the text you matched |
 
 A regex costs fuel in proportion to the text it reads: about 2.2 fuel per 1,000 characters for a
 simple pattern. `hash` takes `SHA-1`, `SHA-256` (the default), `SHA-384` or `SHA-512` (and `SHA-224` or a `SHA3-`
-digest where the host has it).
+digest where the host has it). Where the host has no WebCrypto, as on a page served over plain
+http, only SHA-256 works, and the others are refused.
 
 Why the list is closed (every method has a declared bound on what it may allocate):
 [VM budgets](/vm-budgets/).

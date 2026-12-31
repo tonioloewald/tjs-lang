@@ -242,7 +242,7 @@ is `tjs`, run as `bunx tjs` or `./node_modules/.bin/tjs`.
 | Command                               | What it does                                                                  | Fails (exit 1) when                                                |
 | ------------------------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------ |
 | `tjs check <file or dir>`             | Parses and compiles every `.tjs`/`.js`/`.mjs`/`.cjs` file, runs its examples and `test` blocks | a file does not compile, an example or test fails, or warnings exceed `--max-warnings` |
-| `tjs convert <src> -o <out>`          | TypeScript to JavaScript with TJS metadata, one `.js` per `.ts`               | a file cannot be converted. **Not** when its embedded tests fail   |
+| `tjs convert <src> -o <out>`          | TypeScript to JavaScript with TJS metadata, one `.js` per `.ts`               | a file cannot be converted, or one of its embedded tests fails     |
 | `tjs convert --emit-tjs <src> -o <out>` | TypeScript to `.tjs` source                                                 | a file cannot be converted, or the result is not valid TJS         |
 | `tjs emit <src> -o <out> [--dts]`     | TJS to JavaScript, plus `.d.ts` and docs                                      | a file does not compile, or its examples or tests fail             |
 
@@ -281,12 +281,12 @@ tjs check src/ --max-warnings 0
 Zero is the goal, not the place to start. Set `n` to today's count and lower it over time,
 so a team can adopt the gate without fixing everything first.
 
-### `tjs convert` does not fail on failed tests
+### `tjs convert` fails when an embedded test fails
 
 `tjs convert` (to JavaScript) runs each file's embedded tests (the `/*test '…' { }*/`
-comments described in [Embedded Tests](/ts-embedded-tests/)) and prints any failure, but
-**exits 0**, because the conversion itself succeeded. Take a `src/price.ts` whose embedded
-test is wrong, next to an ordinary `price.test.ts`:
+comments described in [Embedded Tests](/ts-embedded-tests/)). If one fails it says which, and
+**exits 1**. The JavaScript is still written, because the conversion itself succeeded. Take a
+`src/price.ts` whose embedded test is wrong, next to an ordinary `price.test.ts`:
 
 ```typescript
 // src/price.ts
@@ -309,19 +309,21 @@ test('tax is rounded', () => {
 })
 ```
 
-`tjs convert src/ -o build/js` prints this and exits 0 (the test file is skipped, not
+`tjs convert src/ -o build/js` prints this and exits 1 (the test file is skipped, not
 converted):
 
 ```text
 src/price.ts: 0 passed, 1 failed
-  ✗ 'tax is added':8: Expected 12.5 but got 12
+  ✗ 'tax is added':6: Expected 12.5 but got 12
 ✓ src/price.ts -> build/js/price.js
 
-Directory src/: 1 converted, 0 failed, 1 skipped
+Directory src/: 1 converted, 0 failed, 1 skipped; tests fail in 1
 ```
 
-A CI step that runs only `tjs convert` is therefore green with a failing test. Gate on
-`tjs check` over the `--emit-tjs` output instead, which fails on the same test.
+The number after a test's name is its line in the TypeScript file. With `--emit-tjs` no tests
+run: there, `tjs check` over the output fails on the same test. A test that could not be run at
+all is printed as `inconclusive`, and isn't a failure. (Before 0.14.16 `tjs convert` exited 0 on
+a failing test, and gave the line in the converted file.)
 
 `tjs convert` also prints a warning for every TypeScript type it had to drop to `any`:
 unconstrained generics, `ReturnType<T>` and similar, and also names it cannot resolve,
@@ -371,7 +373,7 @@ removes the marker and makes the code native TJS, rewriting what has to change (
 those `new`s, for one). There is no CLI command for it yet; `graduate.ts` is the short
 script in [Converting a TypeScript Project](/ts-converting-a-project/), which also covers
 what graduation changes. With the example `price.ts`, step 3 fails on the wrong embedded
-test, which is the point: step 4 printed the same failure and exited 0.
+test, and step 4 would fail on it too.
 
 Step 5 is the one that proves the conversion kept your program's behaviour. `tjs convert`
 skips `*.test.ts` and `*.d.ts` files, so the `rsync` copies the test files into the
@@ -612,12 +614,13 @@ site, and a plain `bun test` behaves as normal.
 
 - **`preload` and `[test] preload` are separate.** Configure both, or `bun run` and
   `bun test` disagree about whether `.tjs` files exist.
-- **`tjs convert` exits 0 when embedded tests fail.** Gate on `tjs check`, not on convert.
+- **`tjs convert --emit-tjs` runs no tests.** `tjs check` its output, or convert to JavaScript,
+  which runs them and exits 1 when one fails.
 - **`-o` creates one missing directory, not a path of them.** `tjs convert src -o
   build/converted` fails with `ENOENT … lstat 'build'` for every file if `build/` does not
   exist yet. Run `mkdir -p` on the parent first. `tjs emit` behaves the same way.
-- **`tjs check` over a directory includes `.js` files.** Point it at source directories,
-  not at a tree that also contains build output.
+- **`tjs check` over a directory includes `.js` files.** It leaves out the ones tjs compiled,
+  and says how many, but not another tool's build output: point it at source directories.
 - **Generated `.d.ts` files describe success.** They do not mention the `MonadicError` a
   refused call returns, so TypeScript callers will not be reminded to check for it with
   `isMonadicError` (see [What a refused call returns](#what-a-refused-call-returns)). The

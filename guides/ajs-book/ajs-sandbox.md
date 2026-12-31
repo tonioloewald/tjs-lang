@@ -403,6 +403,7 @@ it reaches a limit it fails as a value instead of taking the host down.
   ends aborts its outbound work, so a timed-out run leaves no request in flight.
 - **The live-heap ceiling** (`maxHeapBytes`, 64MB by default) bounds what the guest holds at
   once, which fuel cannot: fuel bounds how much a program allocates over its life, not its peak.
+  It is the VM's own estimate, so give the process [room for more](/vm-budgets/#leave-headroom).
 - **Quotas** (`quotas: { llmPredict: 3 }`) cap calls per atom, for work outside the VM that fuel
   does not price.
 - **Size caps**: `membraneMaxBytes` per crossing, `argsMaxBytes` for arguments, and

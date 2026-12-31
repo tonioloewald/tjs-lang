@@ -868,9 +868,9 @@ dispatcher picks the second constructor, whose own check refuses the unit.
 Constructor dispatch is simpler than function dispatch, and the differences matter when you
 design the signatures:
 
-- **No ambiguity check, and no specificity ordering.** Two constructors with the same
-  parameter types are accepted, and the first always wins. With `constructor(n: 0.0)`
-  before `constructor(n: 0)`, an integer goes to the first. Put the narrower one first.
+- **No specificity ordering.** With `constructor(n: 0.0)` before `constructor(n: 0)`, an integer
+  goes to the first. Put the narrower one first. (Two constructors with the same parameter
+  types are refused, since no call could reach the second.)
 - **Object examples are told apart by their members.** Of two constructors that take
   `{ radius: 1.0 }` and `{ w: 1.0, h: 1.0 }`, an object with a `radius` goes to the first and one
   with a `w` and an `h` to the second. An object that fits both goes to the one written first.

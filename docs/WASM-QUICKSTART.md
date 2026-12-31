@@ -218,7 +218,7 @@ test 'WASM and JavaScript see the same memory' {
 `wasmBuffer` is a bump allocator that hands out views into it. When a typed array's
 `.buffer` is the WASM memory's buffer, the wrapper skips the copy and passes the byte offset.
 
-**Supported types:** `Float32Array`, `Float64Array`, `Int32Array`, `Uint8Array`.
+**Supported types:** any typed array but the `BigInt` ones.
 
 **Trade-off:** `wasmBuffer` allocations are permanent (a bump allocator, no `free`). Use them
 for long-lived buffers, not temporary scratch space.

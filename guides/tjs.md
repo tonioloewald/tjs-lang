@@ -200,7 +200,10 @@ Type EvenNumber {
 // Complex validation with predicate
 Type Email {
   example: 'test@example.com'
-  predicate(x) { return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x) }
+  predicate(x) {
+    const at = x.indexOf('@')
+    return at > 0 && x.indexOf('.', at + 2) > 0 && !x.includes(' ')
+  }
 }
 ```
 

@@ -144,7 +144,7 @@ budget exists: fuel, the timeout and the heap ceiling all start with `vm.run`. A
 metered, a parse is not. So:
 
 - **Run ASTs on `tjs-lang/vm-ast`.** It is the same `AgentVM` with no parser in its bundle
-  (well under half the size of `tjs-lang/vm`). Passed a source string, it throws and says
+  (about half the size of `tjs-lang/vm`). Passed a source string, it throws and says
   where to transpile instead. A VM that cannot parse has no parser defect for a payload to
   reach.
 - **Transpile with `transpile` from `tjs-lang/lang`**, outside the process you cannot afford

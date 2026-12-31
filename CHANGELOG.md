@@ -7,7 +7,7 @@ All notable changes to **tjs-lang** are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.14.16] — 2026-12-30
+## [0.14.16] — 2026-12-31
 
 ### Security
 
@@ -21,8 +21,13 @@ Upgrade if you run agents you don't trust.
 
   **Who may notice:** data counts for about twice what it did, and up to four times for many short lists. At the
   default options the 4 MB limit on a run's arguments stops ordinary data long before this does. You may notice if
-  you raised `argsMaxBytes`, if you set a low `maxHeapBytes`, or if a program builds very large collections, over
-  half a million small items, of its own. The run is then refused with `Heap limit exceeded`: raise `maxHeapBytes`.
+  you raised `argsMaxBytes`, if you set a low `maxHeapBytes`, or if you raised `fuel` and a program builds very large
+  collections of its own: from about 300,000 short lists, or 450,000 records of three fields. The run is then refused
+  with `Heap limit exceeded`: raise `maxHeapBytes`.
+
+  **And in fuel**, which pays for what is built by its size. Most programs take under 2% more, but `JSON.parse` of many
+  records and splitting text into words take 10 to 15% more, and splitting it into letters 28%. If a program of
+  yours ends close to its `fuel`, raise it.
 - **What the VM itself keeps for a program counts**: what `storeSet` and `cache` put in the run's own store (yours is
   yours), the text a match was found in, and, with `trace: true`, what `console.log` was given and the text of
   errors. And what it has while other steps run, though the program has let go of it: an error or a `return` that
@@ -38,12 +43,17 @@ Upgrade if you run agents you don't trust.
 ### Changed
 
 - **A run is also measured each time it has built a quarter of `maxHeapBytes`**, not only when its count reaches it. If
-  we have missed a place, it can hide about a quarter of the ceiling. It costs fuel: under 2% more in our own programs.
+  we have missed a place, it can hide about a quarter of the ceiling. The measuring costs under 2% more fuel in our
+  own programs.
+- **Building a long text with `+` in a loop is slower, and more so the longer it gets.** What the default fuel can build
+  takes 2 ms longer at most. A text of 800 KB took 13 times as long on Node, and 6 on Bun. Collect the pieces
+  with `push`, and `join` them.
 - **A match of text longer than 4,096 characters has no `input`**, and reading it says so. Use the text you matched.
 - **BREAKING: an error that waited for a `finally` reaches you without its `cause`**, which could be your own object, of
   any size. Its message and `op` are as they were. An error that met no `finally` keeps its `cause`.
 - **A sub-agent runs a copy of the program an agent gives `agentRun`.** What the agent changes in it afterwards makes no
-  difference to the one that is running.
+  difference to the one that is running. The copy costs fuel each time, about a quarter of a unit for each KB of the
+  program as JSON. If one is large and called often, store it with `storeProcedure` and give `agentRun` the token.
 - **A step that fails binds nothing**, so in a `catch` the variable still has its old value. And a call to a host's
   atom that binds its result to no name leaves it out of the trace.
 - **BREAKING: each step counts 3 KB while it runs**, about what the engines take for it. Only deep nesting under a
@@ -51,8 +61,11 @@ Upgrade if you run agents you don't trust.
   blocks around each call stop at 222 calls, where the VM allows 256; at 1 MB, at 55.
 - `hash` without WebCrypto, as on a page served over plain http, gives a real SHA-256 and refuses the others. All gave
   a 32-bit number.
-- `agentRun` refuses a reply whose `error` is a getter, and `cache` reads its entries without running one.
+- **No getter of a host's reply is run.** `agentRun` refuses a reply with a `fuelUsed` whose `error` or `result` is a
+  getter, or belongs to the reply's class: return `{ result, error, fuelUsed }` as plain data. `cache` makes an entry
+  again whose `val` is one.
 - A program nested thousands of blocks deep runs. Blocks that make no scope overflowed the stack.
+- The bundles that carry the VM are just under 5 KB larger, gzipped. `tjs-lang/vm-ast` is 69 KB, from 64.
 - **The browser bundles carry tosijs-schema 1.17.0** (board #6052), which a new install gets too. One `validate`
   or `filter` that does an extreme amount of work ends with `ran out of its work budget`, where it could take
   hours. If you check very large data against deep unions on purpose, pass `{ budget: Infinity }`.
@@ -120,9 +133,11 @@ Upgrade if you run agents you don't trust.
 - **A property named after a keyword may be divided** (board #4625). `o.typeof / 2` was read as the start of a
   regex, and a quote after it broke the rest of the file.
 - **A file that tjs compiled says so when you compile it again** (board #4623). It was a `tjs internal error`. `tjs
-  check` leaves such files out of a directory, and says how many.
-- **`tjs emit plain.js -o out/` writes `out/plain.js`** (board #4164), where it wrote `plain.js.js`, and it won't
-  write over the file it reads.
+  check` leaves such files out of a directory, and says how many; a directory with nothing else in it is a failure,
+  as an empty one is.
+- **`tjs emit plain.js -o out/` writes `out/plain.js`** (board #4164), where it wrote `plain.js.js`. It won't
+  write over the file it reads, and neither will `tjs convert`, which left JavaScript where your TypeScript had been.
+  `tjs convert a.ts -o out/` writes into the directory too.
 
 ## [0.14.15] — 2026-12-29
 

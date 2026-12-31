@@ -205,28 +205,20 @@ saved as `percent.ts`, the full output is:
 $ bunx tjs convert percent.ts -o percent.js
 percent(1, 4) = 25
 percent.ts: 2 passed, 1 failed
-  ✗ 'percent of two thirds':29: Expected 66 but got 67
+  ✗ 'percent of two thirds':25: Expected 66 but got 67
 ✓ percent.ts -> percent.js
 ```
 
 The first line is the module's own `console.log`, run while converting. The number after a
-failing test's name is its line in the converted TJS, which `tjs convert --emit-tjs` writes
-out; it is not the line in your `.ts` file, so find a failing test by its name. A test with
-no description is reported by its position, as `'embedded test 1'` and so on.
+failing test's name is its line in your `.ts` file. A test with no description is reported by
+its position, as `'embedded test 1'` and so on.
 
 A file whose tests all pass prints no test summary at all; add `--verbose` to see
 `✓ 2 tests passed`. The summary and the `✗` lines for a failure go to **stderr**.
 
-`tjs convert` still writes the converted file and **exits 0 when a test fails**, and it has
-no option to change that. In a build script, capture stderr and check the summary line:
-
-```bash
-tjs convert src/ -o dist/ 2>&1 | tee convert.log
-if grep -qE ': [0-9]+ passed, [1-9][0-9]* failed' convert.log; then exit 1; fi
-```
-
-The pattern matches only the summary line, not a test whose name contains "failed". It
-does not catch inconclusive tests, which print `inconclusive (not run …)` on stdout.
+`tjs convert` **exits 1 when a test fails**, and still writes the converted file. (Before
+0.14.16 it exited 0.) An inconclusive test, one that could not be run, prints
+`inconclusive (not run …)` on stdout and doesn't fail the command.
 [Converting a Project](/ts-converting-a-project/) covers gating a whole tree.
 
 There is no test-only command for TypeScript. `tjs test` and `tjs check` do exit 1 on a
@@ -259,7 +251,7 @@ functions; it needs `includeSource` in the Vitest config, a type reference for
 The `/*test` comment needs none of that: the comment is invisible to `tsc` and to every
 bundler, and conversion leaves it out of the JavaScript it writes. What it does not give
 you is a test runner's tooling: watch mode, coverage, mocking libraries, snapshot files,
-`await` in a test, and an exit code that fails on a failed test. The two can live side by side.
+and `await` in a test. The two can live side by side.
 
 ## Gotchas
 

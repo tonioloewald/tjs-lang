@@ -508,22 +508,17 @@ tjs check tjs/                        # compile errors, signature examples, /*te
 on a failing signature example (a return annotation run as a test, as described under
 Step 1), or on a failing `/*test … */` block (see [Embedded Tests](/ts-embedded-tests/)).
 
-`tjs convert` does not do that for you. With `--emit-tjs` it does not run the embedded tests
-at all. When converting straight to JavaScript it runs them and prints the result, but **it
-still writes the file and exits 0 when a test fails**. Its summary looks like this:
+With `--emit-tjs`, `tjs convert` runs no embedded tests, so that step is needed. When it converts
+straight to JavaScript it runs them, and **exits 1 when one fails**. It still writes the file:
 
 ```text
 src/m.ts: 0 passed, 1 failed
-  ✗ 'doubles':8: Expected 5 but got 4
+  ✗ 'doubles':6: Expected 5 but got 4
 ✓ src/m.ts -> dist/m.js
 ```
 
-If your pipeline converts to JavaScript, gate on that line:
-
-```bash
-tjs convert src/ -o dist/ 2>&1 | tee convert.log
-if grep -E ' [1-9][0-9]* failed' convert.log; then exit 1; fi
-```
+The number is the test's line in the TypeScript file. (Before 0.14.16 it exited 0, and pipelines had
+to search its output for `failed`. They needn't now.)
 
 Then run your own test suite against the converted tree. The project's own compatibility
 lane does the same thing at scale: it converts real TypeScript libraries and runs their own

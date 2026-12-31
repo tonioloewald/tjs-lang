@@ -7051,6 +7051,8 @@ function reconcileHeap(
 /**
  * What the run's estimate stands at, and what a measurement would find now, changing nothing: for the test
  * that holds the first to the second (`heap-estimate.test.ts`).
+ *
+ * @internal
  */
 export function heapReading(ctx: RuntimeContext): {
   estimate: number

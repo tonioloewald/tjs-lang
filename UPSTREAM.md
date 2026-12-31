@@ -30,16 +30,15 @@ history stays in git.
 
 ## tosijs-schema — slow on Node for an object with many number keys
 
-**Virta:** #6052 (ours) · tosijs-schema #6051 (filed 2026-12-28, on 1.16.2; closed), #6055 (the rest).
+**Virta:** #6052 (ours) · tosijs-schema #6051 (filed 2026-12-28, on 1.16.2; closed), #6055 (closed), #6104 (the rest).
 
 V8 finds chosen numbers slowly in a native Set, and uses one to list an object's keys, so `validate` with
 `s.record(…)` and `filter` beside a union take time that grows with the square of such keys. The VM's own
 checks were fixed in 0.14.12 (`src/vm/own-keys.ts`). A host's schema for its own atom still goes to the
 library, with no workaround.
 
-Partly fixed in 1.16.3 (2026-12-29), which we install: `filter` beside a union is quick again for keys that
-are multiples of 65,536. Keys chosen to collide are still slow; that is part of tosijs-schema #6055. Remove
-this entry when that is out.
+Partly fixed in 1.16.3 and in 1.17.0, which we install. The rest is tosijs-schema #6104: remove this entry
+when that is out.
 
 ## tosijs-coding-practices — shared tools ignore unknown flags
 

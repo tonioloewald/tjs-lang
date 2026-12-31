@@ -245,8 +245,8 @@ last `wasmBuffer` slice, and that space is reused by the next call.
   buffer allocated after file B loaded lives in B's memory; handed to a kernel in file A, it
   is copied (and recorded) like any ordinary array. Allocate buffers in the module whose
   kernels use them.
-- **Only typed arrays can be shared.** A block accepts `Float32Array`, `Float64Array`,
-  `Int32Array` and `Uint8Array` parameters (DOCS-WASM, "Parameter types"). A plain JavaScript
+- **Only typed arrays can be shared.** A block accepts a parameter of any typed array but the
+  `BigInt` ones (DOCS-WASM, "Parameter types"). A plain JavaScript
   array is not a typed array: `[1, 2, 3]`, or a parameter whose example is `[0.0]`, has no
   bytes to share. Annotate kernel parameters as typed arrays and pass typed arrays.
 - **SIMD loops step by 4.** A kernel that uses `f32x4_*` instructions, like `addOne` and

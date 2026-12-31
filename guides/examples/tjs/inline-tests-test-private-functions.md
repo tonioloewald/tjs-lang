@@ -33,7 +33,7 @@ reference under "Test blocks").
 // Private helpers (not exported)
 // ============================================================
 
-const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+const EMAIL_REGEX = /^[^\s@]+@[^\s@.]+(\.[^\s@.]+)+$/
 
 // The return annotation is a worked example, and it is tested:
 // the transpiler calls isValidEmail('') and checks the result is false.

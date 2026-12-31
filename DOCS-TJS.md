@@ -183,14 +183,15 @@ stops the run with exit 1 and no records, so leave out what was deleted:
 
 ```json
 {"type":"diagnostic","file":"src/web.tjs","line":62,"column":28,"severity":"warning","code":"return-example-unparsed","message":"'tagsOf': its return example `{ tags: string[] }` could not be read as an example, so the return is unchecked.","remedy":"A return example is a value, a type name, or a union of them, as in a Type: `:! { id: '' } | null`."}
-{"type":"summary","files":11,"counts":{"bySeverity":{"error":0,"warning":1,"note":0},"byCode":{"return-example-unparsed":1}},"suppressed":[],"tjsVersion":"0.14.1"}
+{"type":"summary","files":11,"compiled":0,"counts":{"bySeverity":{"error":0,"warning":1,"note":0},"byCode":{"return-example-unparsed":1}},"suppressed":[],"tjsVersion":"0.14.1"}
 ```
 
 A diagnostic record has `type: "diagnostic"`, `file` (as the command named it), `line` and
 `column` (1-based, in the file as written), `severity` (`error`, `warning` or `note`), `code`,
 `message`, and `remedy` when the fix is a worked example (several lines of code, kept out of
 `message`). `endLine`/`endColumn` are reserved for diagnostics that span a range. The summary
-has `files` (how many were checked), `counts.bySeverity` (every severity, zeros included),
+has `files` (how many were checked), `compiled` (how many it found in a directory and left out, being
+JavaScript that tjs compiled), `counts.bySeverity` (every severity, zeros included),
 `counts.byCode`, `suppressed` (`{ file, line, code, reason }` for each warning a `tjs-ignore`
 silenced) and `tjsVersion`. JSON Lines rather than one document because a consumer can act on
 each file's records as they arrive, and a run that dies part-way still leaves every complete

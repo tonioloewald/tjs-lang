@@ -319,9 +319,8 @@ console.log(validate(42, schema))          // false: not a string
 The [Zod chapter](/ts-from-zod/) has a longer worked example.
 
 **A `Type`'s own schema does not carry its predicate today.** `HexColor.toJSONSchema()` from
-the example above returns `{}`, not even `{ type: 'string' }`. That is a gap, not a design
-choice. To ship a predicate in a schema, write it as source and build the `$predicate` schema
-yourself, as above.
+the example above returns `{ type: 'string' }`, the schema of its example. To ship a predicate in
+a schema, write it as source and build the `$predicate` schema yourself, as above.
 
 ## Limits worth knowing
 

@@ -165,10 +165,8 @@ the guarantee that `name` is a string or `null` when the function starts.
 `undefined`, as `greetOrWarn(undefined as any)` shows. That is usually what you meant,
 because a missing value and a deliberately empty one are different facts. If a parameter
 really may be either, make it optional as well as nullable, as `greetAnyone` does:
-`name?: string | null`. Do not write `name: string | null | undefined`. A known converter
-bug drops the `undefined` from that form, so it converts to `string | null` and rejects
-`undefined` (card #3842, item 1, on the
-[project board](https://virta.tosijs.net/host/#?virta.scope=tjs-lang)).
+`name?: string | null`. `name: string | null | undefined` accepts the same three, and has to be
+written in the call. (Before 0.14.16 the converter dropped the `undefined` from that form.)
 
 **Name your literal unions.** The converter turns a literal union into a `Union` only when
 it is a named `type` alias. Written inline, it is not converted:

@@ -2,7 +2,7 @@
 
 # tjs-lang Documentation
 
-**tjs-lang** is a type-safe virtual machine (~33KB) for safe execution of untrusted code
+**tjs-lang** is a type-safe virtual machine (about 69 KB gzipped) for safe execution of untrusted code
 in any JavaScript environment. It compiles logic chains and AI agents to JSON-serializable
 ASTs that run sandboxed with fuel (gas) limits.
 

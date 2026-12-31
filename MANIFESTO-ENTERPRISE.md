@@ -78,7 +78,7 @@ Audit trail of what code does what. No runtime surprises.
 
 - **2 dependencies** (acorn parser, tosijs-schema)
 - **Zero transitive dependencies**
-- **~33KB gzipped** total
+- **About 69 KB gzipped** for the VM ([sizes](README.md#bundle-size))
 
 Less code to audit. Smaller attack surface.
 

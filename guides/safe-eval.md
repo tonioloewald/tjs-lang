@@ -217,7 +217,8 @@ console.log(slow.error.message.startsWith('Execution timeout after 50ms')) // â†
 The default timeout is **4 minutes**: twice the 2-minute limit on a single model call. That
 suits a background job. When a person is waiting on the answer, pass your own `timeoutMs`.
 
-Memory is bounded separately from work. The code can hold at most 64 MB live at once; past that
+Memory is bounded separately from work. The code can hold about 64 MB live at once, by the VM's
+own estimate ([the engine can hold more](/vm-budgets/#leave-headroom)); past that
 the run fails with `Heap limit exceeded: guest state holds ~96MB, limit 64MBâ€¦`. `Eval` and
 `SafeFunction` cannot change this limit; `AgentVM`'s `maxHeapBytes` can.
 
@@ -527,8 +528,10 @@ Here is exactly what is promised, with where on this page each promise is shown 
   solving it: every step costs fuel, so a program either finishes or is stopped. A wall-clock
   timeout covers code that is waiting rather than working, and a stopped run cancels any
   request it had in flight. ([Nothing runs forever](#nothing-runs-forever).)
-- **Bounded memory.** The code can hold at most 64 MB live at once, separately from fuel, which
-  bounds only how much work it does.
+- **Bounded memory.** The code can hold about 64 MB live at once, separately from fuel, which
+  bounds only how much work it does. That is the VM's estimate, and the engine can hold several
+  times as much for it: see [Leave headroom](/vm-budgets/#leave-headroom). In a small process, use
+  `AgentVM` with a lower `maxHeapBytes`. For a hard limit, give the process or worker one.
 - **Bounded input.** Source over 8 KB is refused before it is transpiled, because transpiling
   runs before fuel and the timeout apply. Context and arguments are capped at 4 MB. Serving
   untrusted callers? Have them send an AST, transpiled on their side, and run it with

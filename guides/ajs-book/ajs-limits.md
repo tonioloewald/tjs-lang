@@ -269,9 +269,9 @@ function wide({ depth = 4 }) {
 }
 ```
 
-It returns `{ printed: 152221 }` and uses about 43 units, nearly all of it on the print:
+It returns `{ printed: 152221 }` and uses about 53 units, nearly all of it on the print:
 building the structure costs about three. Set `depth` to 5 and the print is ten times longer
-and costs about 400 units. Set it to 6 and the run ends with `Out of Fuel`, though holding the
+and costs about 500 units. Set it to 6 and the run ends with `Out of Fuel`, though holding the
 structure still costs under five.
 
 ## Quotas

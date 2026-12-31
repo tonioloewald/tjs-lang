@@ -1072,7 +1072,7 @@ converted TypeScript.
 ```typescript
 safety none       // this module: no validation
 safety inputs     // this module: validate inputs (the default in a .tjs file)
-safety all        // this module: currently the same as inputs
+safety all        // this module: validate results too (debugging)
 
 function hot(! x: 0, y: 0) {}   // this function: skip validation of all its parameters
 ```
@@ -1082,8 +1082,9 @@ TypeScript starts at `safety none` until you graduate it or mark it `TjsStrict`.
 goes at the start of the parameter list and turns off every check in that function; there
 is no per-parameter `!`, so to relax one parameter give it a looser type (`x: any`).
 
-`safety all` validates the same as `safety inputs` today. To check a function's results at
-run time, give it a `:?` return annotation. Skip validation with `!` only where the data is
+`safety all` also checks what each function returns against its return example, as if it were
+written `:?`, and a result that doesn't fit becomes an error. (Until 0.14.16 it did the same as
+`safety inputs`.) To check one function's results, give it a `:?` return annotation. Skip validation with `!` only where the data is
 already trusted and the call is hot: on trivial bodies, checked calls measure about 1.5 to
 2 times the cost of unchecked ones ([benchmarks](benchmarks.md)), which is noise next to
 most real work.

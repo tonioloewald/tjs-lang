@@ -212,10 +212,10 @@ In a `wasm function`, every parameter is a type name. The types are:
 
 [WASM in TJS](/DOCS-WASM/#parameter-types) has the full table.
 
-> **`n: 0` is not an integer here.** Anything that is not a type name, an example such as
-> `n: 0` or `name: 'hello'` included, is compiled as `f64` without a warning, and so is a
-> misspelling such as `n: I32`. The habit the rest of TJS teaches is exactly the one that
-> goes wrong.
+> **`n: 0` is not an integer here.** An example, such as `n: 0` or `name: 'hello'`, is compiled
+> as `f64` without a warning. The habit the rest of TJS teaches is exactly the one that goes
+> wrong. (A name that isn't a type, such as `n: I32`, doesn't compile, and the message lists the
+> types there are.)
 
 What goes wrong is usually found later. A loop `for (let i = 0; i < n; i++)` still works with
 an `f64` `n`, but a fractional count is no longer refused, and the first integer operation
