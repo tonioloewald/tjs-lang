@@ -94,6 +94,18 @@ export function indexTableBytes(indexes: number[]): number {
   return slots < 0 ? Math.max(least, sparse) : 8 * slots
 }
 
+/**
+ * What such a table costs in fuel, beside other bytes: an engine only fills it with one value. It is a
+ * sixteenth: with that, 400 objects of four such names cross at 97 µs a unit on Node, where they cost
+ * nothing before 0.14.16 and took 406. As memory it counts whole.
+ */
+export const TABLE_FUEL = 1 / 16
+
+/** A price, and how much of it is these tables. */
+export interface TablePart {
+  tables: number
+}
+
 /** What an object with these names keeps for the number-like ones. */
 export function indexNamesBytes(names: readonly unknown[]): number {
   let indexes: number[] | undefined

@@ -456,3 +456,91 @@ describe('a program nested deeper than the host stack', () => {
     }
   }, 60_000)
 })
+
+/**
+ * An engine keeps a table for the number-like names of an object: about 5 KB for these two. It is memory, and
+ * no part of what crosses. Counted there, 43 KB of such rows were refused by the 4 MB that arguments, a
+ * capability's return and its input may be, and cost up to fifty times their fuel.
+ */
+describe('objects with number-like names, at the default options', () => {
+  const rows = (n: number, names: [string, string] = ['200', '404']) =>
+    Array.from({ length: n }, (_, i) => ({
+      host: 'h1',
+      codes: { [names[0]]: i, [names[1]]: 3 },
+    }))
+  const compiled = (source: string) => transpile(source).ast
+  const COUNT = compiled(
+    'function f(rows: [{}]) { return { n: rows.length, last: rows[rows.length - 1].codes } }'
+  )
+  const GET = compiled(`function f() {
+    const rows = storeGet({ key: 'k' })
+    return { n: rows.length }
+  }`)
+  const SET = compiled(`function f(rows: [{}]) {
+    storeSet({ key: 'k', value: rows })
+    return { n: rows.length }
+  }`)
+  const PARSE = compiled(
+    `function f(text: '') { return { n: JSON.parse(text).length } }`
+  )
+  const store = (value?: unknown) =>
+    ({ store: { get: async () => value, set: async () => {} } } as any)
+  const ways: Record<string, (data: unknown[], more?: object) => Promise<any>> =
+    {
+      'as arguments': (data, more) =>
+        new AgentVM().run(COUNT, { rows: data }, more),
+      'as a return': (data, more) =>
+        new AgentVM().run(GET, {}, { capabilities: store(data), ...more }),
+      'as an input': (data, more) =>
+        new AgentVM().run(
+          SET,
+          { rows: data },
+          { capabilities: store(), ...more }
+        ),
+      'as text': (data, more) =>
+        new AgentVM().run(PARSE, { text: JSON.stringify(data) }, more),
+    }
+  for (const [how, run] of Object.entries(ways)) {
+    it(`cross ${how}, for about the fuel that words take`, async () => {
+      const r = await run(rows(1000))
+      expect(r.error?.message).toBeUndefined()
+      expect(r.result.n).toBe(1000)
+      const words = await run(rows(1000, ['aaa', 'bbb']))
+      expect(r.fuelUsed / words.fuelUsed).toBeLessThan(2)
+    })
+    it(`are held to maxHeapBytes ${how}`, async () => {
+      const r = await run(rows(1000), { maxHeapBytes: 3 * 2 ** 20 })
+      expect(r.error?.message).toMatch(/maxHeapBytes/)
+    })
+  }
+  it('and what more than fills the heap is refused before it is copied', async () => {
+    const many = rows(14_000)
+    for (const [how, run] of Object.entries(ways)) {
+      const r = await run(many, { fuel: 1e5 })
+      expect([how, r.error?.message]).toEqual([
+        how,
+        expect.stringMatching(/maxHeapBytes/),
+      ])
+      const room = await run(many, { fuel: 1e5, maxHeapBytes: 2 ** 28 })
+      expect([how, room.error?.message]).toEqual([how, undefined])
+    }
+  })
+  it('a program may catch a return that is too large, and has paid for it', async () => {
+    const ast = compiled(`function f() {
+      let n = 0
+      let i = 0
+      while (i < 5) {
+        i++
+        try { const x = storeGet({ key: 'k' }) } catch (e) { n++ }
+      }
+      return { n }
+    }`)
+    const r = await new AgentVM().run(
+      ast,
+      {},
+      { capabilities: store(rows(14_000)), fuel: 1e5 }
+    )
+    expect(r.result).toEqual({ n: 5 })
+    expect(r.fuelUsed).toBeGreaterThan(5 * 200)
+  })
+})

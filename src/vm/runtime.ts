@@ -22,6 +22,8 @@ import {
   isIndexText,
   indexTableBytes,
   jsonIndexBytes,
+  TABLE_FUEL,
+  type TablePart,
   noteLonger,
   noteRoom,
   roomInFront,
@@ -941,6 +943,8 @@ export type MembraneResult =
        * inbound door on top of the bytes.
        */
       slowChars?: number
+      /** Bytes the engine keeps for number-like names, beside `bytes` (`indexTableBytes`). */
+      tables?: number
     }
   | {
       ok: false
@@ -974,11 +978,12 @@ export function membraneValueFrom(
   subject: string,
   value: unknown,
   maxBytes: number,
-  admit?: (bytes: number) => void,
+  admit?: (bytes: number, tables: number) => void,
   maxDepth = DEFAULT_MAX_DEPTH,
-  unshare = false
+  unshare = false,
+  maxTables = Infinity
 ): MembraneResult {
-  const r = membraneValue(value, maxBytes, admit, maxDepth, unshare)
+  const r = membraneValue(value, maxBytes, admit, maxDepth, unshare, maxTables)
   return r.ok
     ? r
     : {
@@ -1035,12 +1040,18 @@ export function membraneValue(
    * derives from the fuel the run can pay, so what it allocates is bounded by what it can pay.
    * It may throw, and the copy is then garbage.
    */
-  admit?: (bytes: number) => void,
+  admit?: (bytes: number, tables: number) => void,
   /** At most this many nested containers (the `maxDepth` run option). */
   maxDepth = DEFAULT_MAX_DEPTH,
   /** Copy each string so it shares no storage with a longer host string (`unshareString`): set for
    * values coming IN, which guest state will hold (re-review 10, M1). */
-  unshare = false
+  unshare = false,
+  /**
+   * At most this much for the tables the engine keeps for number-like names (`indexTableBytes`). They are
+   * memory, and no part of the value: counted in `maxBytes`, a thousand rows of `{ 200: 12, 404: 3 }`,
+   * 43 KB of JSON, were refused by the default 4 MB (the last review of 0.14.16).
+   */
+  maxTables = Infinity
 ): MembraneResult {
   // Fast path: primitives are pure data with no reachable reference.
   if (value === null || value === undefined) return { ok: true, value }
@@ -1076,6 +1087,7 @@ export function membraneValue(
   // another). Shared references and cycles are preserved through `copies`, as `structuredClone`
   // preserved them; a repeat costs one slot.
   let bytes = 0
+  let tables = 0
   let slowChars = 0
   const copies = new WeakMap<object, unknown>()
   const root: { value?: unknown } = Object.create(null)
@@ -1209,6 +1221,14 @@ export function membraneValue(
       }
       bytes += own.bytes
       if (bytes > maxBytes) return overBudget(maxBytes, bytes)
+      // before the copy is made: a host's list of small objects may take far more than its text
+      if (own.tables && (tables += own.tables) > maxTables)
+        return {
+          ok: false,
+          kind: 'limit',
+          walked: paidBytes(bytes + tables, tables),
+          reason: `capability return has objects whose number-like keys take more memory than the ${maxTables} bytes of maxHeapBytes; { id, value } takes far less than { [id]: value }`,
+        }
       // An object copy is built on its REAL prototype and written with `defineProperty` (an own
       // data property: no inherited setter runs, a read-only inherited property does not
       // refuse it). Building it on a null prototype and switching later left V8 copies in
@@ -1254,9 +1274,9 @@ export function membraneValue(
       reason: `capability return could not be read as data: ${reduceThrown(e)}`,
     }
   }
-  admit?.(bytes)
+  admit?.(bytes, tables)
   for (const [copy, proto] of prototypes) Object.setPrototypeOf(copy, proto)
-  return { ok: true, value: root.value, bytes, slowChars }
+  return { ok: true, value: root.value, bytes, slowChars, tables }
 }
 
 /**
@@ -1984,14 +2004,17 @@ function readOwnData(
   startBytes: number,
   maxBytes: number
 ):
-  | { ok: true; entries: Array<[string, unknown]>; bytes: number }
+  | {
+      ok: true
+      entries: Array<[string, unknown]>
+      bytes: number
+      tables: number
+    }
   | { ok: false; reason: string; walked: number; kind: 'limit' | 'shape' } {
   const entries: Array<[string, unknown]> = []
   let bytes = 0
   const keys = Object.keys(v)
   const enumerated = keys.length * 8
-  // before the copy is made: a host's list of small objects may take far more than its text
-  bytes += indexKeysBytes(keys)
   for (const k of keys) {
     const d = Object.getOwnPropertyDescriptor(v, k)
     if (d && (d.get || d.set)) {
@@ -2009,7 +2032,7 @@ function readOwnData(
       return overBudget(maxBytes, startBytes + Math.max(bytes, enumerated))
     entries.push([k, d ? d.value : undefined])
   }
-  return { ok: true, entries, bytes }
+  return { ok: true, entries, bytes, tables: indexKeysBytes(keys) }
 }
 
 /**
@@ -2933,12 +2956,13 @@ function copyCharge(
   /** the keys, for an object */
   keys?: string[]
 ): void {
+  const tables = keys ? indexKeysBytes(keys) : 0
   const bytes = keys
-    ? objectBytes(slots) + slots * slotBytesOf(slots) + indexKeysBytes(keys)
+    ? objectBytes(slots) + slots * slotBytesOf(slots) + tables
     : LIST_BYTES + slots * SLOT_BYTES
-  if (ctx.heapAccount) return allocate(ctx, bytes, op)
+  if (ctx.heapAccount) return allocate(ctx, bytes, op, tables)
   if (ctx.fuel) {
-    ctx.fuel.current -= bytes * FUEL_PER_ALLOCATED_BYTE
+    ctx.fuel.current -= paidBytes(bytes, tables) * FUEL_PER_ALLOCATED_BYTE
     if (ctx.fuel.current <= 0) throw new AgentError('Out of Fuel', op)
   }
 }
@@ -3816,7 +3840,13 @@ export const builtins: Record<string, any> = Object.assign(
  * Bounds are checked against real results by `vm-budgets.test.ts`. In-place growth (`push`, a
  * Set's `add`) is not an allocation here — it is charged where it lands (`accountMutation`, I2).
  */
-type AllocBound = (receiver: any, args: any[], ctx: RuntimeContext) => number
+type AllocBound = (
+  receiver: any,
+  args: any[],
+  ctx: RuntimeContext,
+  /** told how many of the bytes are the tables of number-like names */
+  part?: TablePart
+) => number
 
 /** The type of an argument position. `?` makes it optional (undefined allowed). */
 type ArgType =
@@ -4015,20 +4045,26 @@ const keyCount = (x: unknown): number =>
  * What `JSON.parse` may build from a text. Its length alone may refuse it; if not, the names in it
  * are looked at, which is paid for first, since the answer may be a refusal the program catches.
  */
-function parseBound(ctx: RuntimeContext, text: string): number {
+function parseBound(
+  ctx: RuntimeContext,
+  text: string,
+  part?: TablePart
+): number {
   const values = 16 * text.length + 64
   const cap = ctx.maxHeapBytes ?? MAX_HEAP_BYTES
   if (values > cap) return values
   if (ctx.fuel && (ctx.fuel.current -= text.length * STRING_FUEL_PER_CHAR) <= 0)
     throw new AgentError('Out of Fuel', 'expr.JSON.parse')
-  return values + jsonIndexBytes(text, cap)
+  const tables = jsonIndexBytes(text, cap)
+  if (part) part.tables += tables
+  return values + tables
 }
 
 /**
  * What ONE object built from all these sources' keys holds, at most (a key two of them have counts
  * twice). It is wide by the keys of all of them together. An array's elements are keys here.
  */
-function mergedBytes(sources: unknown[]): number {
+function mergedBytes(sources: unknown[], part?: TablePart): number {
   // A source named twice is looked at once: this list is of number-like names, as numbers, and two
   // hundred references to one object listed fifty thousand names two hundred times.
   const seen = new Map<unknown, { count: number; own: number }>()
@@ -4047,6 +4083,7 @@ function mergedBytes(sources: unknown[]): number {
   const slot = slotBytesOf(total)
   // the number-like names of all of them, in the one object (a list's are its own indexes)
   let bytes = indexTableBytes(indexes)
+  if (part) part.tables += bytes
   for (const x of sources) {
     const { count, own } = seen.get(x) as { count: number; own: number }
     const wide = count * (Array.isArray(x) ? slot : slot - SLOT_BYTES)
@@ -4058,11 +4095,14 @@ function mergedBytes(sources: unknown[]): number {
 /** What an object with these keys holds, at most (a key listed twice counts twice). */
 function namedBytes(
   names: any[],
-  nameOf: (x: any) => unknown = (x) => x
+  nameOf: (x: any) => unknown = (x) => x,
+  part?: TablePart
 ): number {
   const slot = slotBytesOf(names.length)
+  const tables = indexNamesBytes(names.map(nameOf))
+  if (part) part.tables += tables
   return (
-    indexNamesBytes(names.map(nameOf)) +
+    tables +
     sumOf(names, (x) => {
       const text = shallowBytes(nameOf(x))
       return Math.max(2 * (text + SLOT_BYTES), text + slot)
@@ -4557,7 +4597,7 @@ const SIGS: Record<string, Record<string, Sig>> = {
     // a parsed value is at most ~16 bytes per source character (`[0,0,…]`: a slot per 2 chars)
     parse: {
       args: ['str'],
-      bound: (_r, a, ctx) => parseBound(ctx, a[0]),
+      bound: (_r, a, ctx, part) => parseBound(ctx, a[0], part),
       work: 'output: reads each source character once; the bound reads each once more, and is charged for that',
     },
     // no replacer: guest code holds no functions — enforced by the closed value domain
@@ -4603,12 +4643,12 @@ const SIGS: Record<string, Record<string, Sig>> = {
     assign: {
       args: ['objOrArr'],
       rest: 'objOrArr',
-      bound: (_r, a) => mergedBytes(a) + 64,
+      bound: (_r, a, _ctx, part) => mergedBytes(a, part) + 64,
       work: KEYS_ALL,
     },
     fromEntries: {
       args: ['entries'],
-      bound: (_r, a) => namedBytes(a[0], (e) => e[0]) + 64,
+      bound: (_r, a, _ctx, part) => namedBytes(a[0], (e) => e[0], part) + 64,
       work: 'output: one property write per entry, each counted by the bound',
     },
     hasOwn: fixed(NONE_SIG('objOrArr', 'prim'), 'one property lookup'),
@@ -4946,10 +4986,11 @@ function priceOf(
   sig: Sig,
   receiver: unknown,
   args: unknown[],
-  op: string
+  op: string,
+  part?: TablePart
 ): number | 'vm' {
   chargeWork(ctx, sig, receiver, args, op)
-  return sig.bound === 'vm' ? 'vm' : sig.bound(receiver, args, ctx)
+  return sig.bound === 'vm' ? 'vm' : sig.bound(receiver, args, ctx, part)
 }
 
 /** Units for looking at one element or key of what a call was given: up to 31 ns, measured. */
@@ -4977,13 +5018,15 @@ function payLook(ctx: RuntimeContext, inputs: unknown[]): void {
 function allowPriced(
   ctx: RuntimeContext,
   inputs: unknown[],
-  price: () => number | 'vm',
+  /** the bytes, saying in `part` how many of them are the tables of number-like names */
+  price: (part: TablePart) => number | 'vm',
   op: string
 ): boolean {
   try {
-    const bytes = price()
+    const part = { tables: 0 }
+    const bytes = price(part)
     if (bytes === 'vm') return false
-    allocate(ctx, bytes, op)
+    allocate(ctx, bytes, op, part.tables)
     return true
   } catch (e) {
     payLook(ctx, inputs)
@@ -5002,7 +5045,7 @@ const allowCall = (
   allowPriced(
     ctx,
     [receiver, ...args],
-    () => priceOf(ctx, sig, receiver, args, op),
+    (part) => priceOf(ctx, sig, receiver, args, op, part),
     op
   )
 
@@ -6263,7 +6306,7 @@ function sizeHint(v: any): number {
  * exhausts host memory has taken the process down regardless of how honestly it paid
  * for the privilege.
  */
-const MAX_HEAP_BYTES = 64 * 1024 * 1024 // 64MB
+export const MAX_HEAP_BYTES = 64 * 1024 * 1024 // 64MB
 
 /**
  * Fuel charged per node visited while measuring a value's retained size.
@@ -6948,18 +6991,28 @@ const SCALAR_STRING_BYTES = 64
  * see and which is released when the step ends (`exec`). Throws on refusal; the step wrapper turns
  * that into the run's error, attributed to the step.
  */
-export function allocate(ctx: RuntimeContext, bytes: number, op: string): void {
+export function allocate(
+  ctx: RuntimeContext,
+  bytes: number,
+  op: string,
+  /** how many of them are the tables of number-like names, which cost less fuel (`TABLE_FUEL`) */
+  tables = 0
+): void {
   if (!(bytes > 0)) return
   // Larger than the whole ceiling (or unbounded — a measuring walk that had to stop): refused as
   // what it is, before any fuel is charged. It reported 'Out of Fuel' with fuelUsed Infinity.
   const ceiling = ctx.maxHeapBytes ?? MAX_HEAP_BYTES
   if (bytes > ceiling) throw heapLimitError(bytes, ceiling, op)
   if (ctx.fuel) {
-    ctx.fuel.current -= bytes * FUEL_PER_ALLOCATED_BYTE
+    ctx.fuel.current -= paidBytes(bytes, tables) * FUEL_PER_ALLOCATED_BYTE
     if (ctx.fuel.current <= 0) throw new AgentError('Out of Fuel', op)
   }
   reserve(ctx, bytes, op)
 }
+
+/** The bytes that fuel is paid for, of `bytes` with `tables` among them. */
+const paidBytes = (bytes: number, tables: number): number =>
+  bytes - tables * (1 - TABLE_FUEL)
 
 /** The memory half of `allocate`: admits the bytes against the ceiling, in flight until the step ends. */
 function reserve(ctx: RuntimeContext, bytes: number, op: string): void {
@@ -7693,12 +7746,14 @@ function evaluateCallable(node: ExprNode, ctx: RuntimeContext): any {
       return node.elements.map((el) => evaluateExpr(el, ctx))
 
     case 'object': {
+      const tables = indexNamesBytes(node.properties.map((p) => p.key))
       allocate(
         ctx,
         objectBytes(node.properties.length) +
           node.properties.length * slotBytesOf(node.properties.length) +
-          indexNamesBytes(node.properties.map((p) => p.key)),
-        'expr.object'
+          tables,
+        'expr.object',
+        tables
       )
       const result: Record<string, any> = {}
       for (const prop of node.properties) {
@@ -7982,11 +8037,13 @@ export function egressValue(
       subject,
       value,
       budget,
-      (bytes) => {
-        walked = bytes
-        allocate(ctx, bytes, op)
+      (bytes, tables) => {
+        walked = paidBytes(bytes + tables, tables)
+        allocate(ctx, bytes + tables, op, tables)
       },
-      ctx.maxDepth
+      ctx.maxDepth,
+      false,
+      ctx.maxHeapBytes ?? MAX_HEAP_BYTES
     )
   } catch (e) {
     // `allocate` refused the copy (the heap ceiling, or fuel): the walk happened either way
@@ -8068,7 +8125,14 @@ function ingressValue(
   const { budget, boundBy } = crossingBudget(
     ctx.membraneMaxBytes ?? MEMBRANE_MAX_BYTES
   )
-  const crossed = membraneValue(result, budget, undefined, ctx.maxDepth, true)
+  const crossed = membraneValue(
+    result,
+    budget,
+    undefined,
+    ctx.maxDepth,
+    true,
+    ctx.maxHeapBytes ?? MAX_HEAP_BYTES
+  )
   // The bytes copied, and for the strings among them that are slow to copy (a lone surrogate, a
   // control character JSON writes as six: `slowToCopy`), what that copy takes. The second was
   // not billed, so a `storeGet` loop over a million lone surrogates ran at 3.7 times the pace
@@ -8077,7 +8141,9 @@ function ingressValue(
   const exhausted = chargeWalkFuel(
     ctx,
     crossed.ok
-      ? (crossed.bytes ?? 0) + (crossed.slowChars ?? 0) * slowCopyBytesPerChar()
+      ? (crossed.bytes ?? 0) +
+          (crossed.tables ?? 0) * TABLE_FUEL +
+          (crossed.slowChars ?? 0) * slowCopyBytesPerChar()
       : crossed.walked
   )
   if (!crossed.ok) {
@@ -10265,8 +10331,8 @@ export const omit = defineAtom(
     allowPriced(
       ctx,
       [resolvedObj, keyList],
-      () =>
-        mergedBytes([resolvedObj]) +
+      (part) =>
+        mergedBytes([resolvedObj], part) +
         // text spreads into one key a character: its place, its text, and its name in the listing
         (typeof resolvedObj === 'string'
           ? resolvedObj.length * SPREAD_CHAR_BYTES
@@ -10312,7 +10378,7 @@ export const merge = defineAtom(
           'merge'
         )
     const both = [ra ?? {}, rb ?? {}]
-    allowPriced(ctx, both, () => mergedBytes(both) + 64, 'merge')
+    allowPriced(ctx, both, (part) => mergedBytes(both, part) + 64, 'merge')
     return copyOwn(copyOwn({}, ra), rb)
   },
   { docs: 'Merge Objects', cost: 1 }
