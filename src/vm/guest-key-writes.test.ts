@@ -56,7 +56,7 @@ const ALLOWED: Record<string, string> = {
     'test apparatus: names the probe makes, for one short process',
   'read-at-limit.probe.ts › readAtLimit › JSON.parse':
     'test apparatus: reads the programs the test wrote',
-  'read-at-limit.probe.ts › probe › JSON.parse':
+  'read-at-limit.probe.ts › probeNow › JSON.parse':
     'test apparatus: reads what the probe printed',
   'index-names.probe.ts › patternPaces › out[name]':
     "test apparatus: the probe's own row titles",
