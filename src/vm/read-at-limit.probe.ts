@@ -1,6 +1,6 @@
 /** What the memory tests share: programs run to their limit, each reading in a process of its own. */
 import { mkdtempSync, readFileSync, writeFileSync } from 'fs'
-import { tmpdir } from 'os'
+import { availableParallelism, tmpdir } from 'os'
 import { join } from 'path'
 
 export const DIST = join(import.meta.dir, '..', '..', 'dist', 'tjs-vm-ast.js')
@@ -39,6 +39,25 @@ export async function probeFolder(
 }
 
 /**
+ * No more processes at once than the machine has cores (from tosijs-vm). Bun starts twenty rows together, and on
+ * GitHub's runner they shared four: a program ran out of its time before it reached its limit.
+ */
+let free = availableParallelism()
+const waiting: Array<() => void> = []
+async function inTurn<T>(work: () => Promise<T>): Promise<T> {
+  if (free > 0) free--
+  else await new Promise<void>((start) => waiting.push(start))
+  try {
+    return await work()
+  } finally {
+    // the turn is handed on, or given back
+    const next = waiting.shift()
+    if (next) next()
+    else free++
+  }
+}
+
+/**
  * What stopped the program, in how many turns, and how many times its limit the engine holds just short of
  * there. A reading over `most` is taken twice more, and the middle one counts: an engine now and then keeps
  * megabytes of finished work through a collection. (The lowest counted once, which passed a list that Bun
@@ -62,7 +81,8 @@ export async function readAtLimit(
   /** Did it read what the program keeps? A slot is 8 bytes, and every turn keeps something in one. */
   empty: boolean
 }> {
-  const probe = async (...turns: string[]) => {
+  const probe = (...turns: string[]) => inTurn(() => probeNow(...turns))
+  const probeNow = async (...turns: string[]) => {
     const proc = Bun.spawn(
       [
         ...command,

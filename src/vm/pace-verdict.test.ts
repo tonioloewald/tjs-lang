@@ -84,9 +84,14 @@ describe('where a pace is judged', () => {
 
 describe('the stopwatch reads work, not waiting', () => {
   it('a program that sleeps has done almost nothing', async () => {
-    const worked = stopwatch()
-    await Bun.sleep(300)
-    expect(worked()).toBeLessThan(150)
+    // (the quickest of three: what this process collects, or another test left behind, is work too)
+    let least = Infinity
+    for (let i = 0; i < 3 && least >= 150; i++) {
+      const worked = stopwatch()
+      await Bun.sleep(300)
+      least = Math.min(least, worked())
+    }
+    expect(least).toBeLessThan(150)
   })
   it('and one that computes is charged for it', () => {
     const worked = stopwatch()

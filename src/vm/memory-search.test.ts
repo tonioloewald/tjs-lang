@@ -268,6 +268,7 @@ describe(`${N} random programs from ${SEED}, at their limit`, () => {
         // apparatus: most programs reach the limit and are measured
         if (N >= 50) expect(readings.length).toBeGreaterThan(N / 2)
       },
-      Math.max(120_000, N * 4_000)
+      // (not timed: 4 seconds a program was not enough on GitHub)
+      Math.max(120_000, N * 15_000)
     )
 })
