@@ -525,6 +525,38 @@ describe('objects with number-like names, at the default options', () => {
       expect([how, room.error?.message]).toEqual([how, undefined])
     }
   })
+  it('beside what the run holds already', async () => {
+    // 20 MB of tables, beside a text that counts for 46
+    const holding = compiled(`function f(times: 0) {
+      const text = 'x'.repeat(times)
+      const rows = storeGet({ key: 'k' })
+      storeSet({ key: 'k', value: rows })
+      return { n: rows.length, held: text.length }
+    }`)
+    const run = (times: number) =>
+      new AgentVM().run(
+        holding,
+        { times },
+        { fuel: 1e5, capabilities: store(rows(4_000)) }
+      )
+    expect((await run(10)).result).toEqual({ n: 4_000, held: 10 })
+    expect((await run(23 * 2 ** 20)).error?.message).toMatch(
+      /number-like keys take more memory than maxHeapBytes has room for/
+    )
+    // and what it held once, and let go of, takes none
+    const letGo = compiled(`function f(times: 0) {
+      let text = 'x'.repeat(times)
+      text = ''
+      const rows = storeGet({ key: 'k' })
+      return { n: rows.length }
+    }`)
+    const r = await new AgentVM().run(
+      letGo,
+      { times: 23 * 2 ** 20 },
+      { fuel: 1e5, capabilities: store(rows(4_000)) }
+    )
+    expect(r.result).toEqual({ n: 4_000 })
+  })
   it('a program may catch a return that is too large, and has paid for it', async () => {
     const ast = compiled(`function f() {
       let n = 0

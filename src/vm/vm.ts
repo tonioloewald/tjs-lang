@@ -589,7 +589,7 @@ export class AgentVM<M extends Record<string, Atom<any, any>>> {
       undefined,
       admitted.maxDepth ?? DEFAULT_MAX_DEPTH,
       true, // a host's string may be cut from a longer one: guest state holds a copy
-      admitted.maxHeapBytes ?? MAX_HEAP_BYTES
+      (tables) => tables <= (admitted.maxHeapBytes ?? MAX_HEAP_BYTES)
     )
     if (!crossed.ok) {
       // When the FUEL was the binding limit, the run could not pay to admit its arguments:

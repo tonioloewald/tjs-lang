@@ -981,9 +981,9 @@ export function membraneValueFrom(
   admit?: (bytes: number, tables: number) => void,
   maxDepth = DEFAULT_MAX_DEPTH,
   unshare = false,
-  maxTables = Infinity
+  hasRoom?: (tables: number) => boolean
 ): MembraneResult {
-  const r = membraneValue(value, maxBytes, admit, maxDepth, unshare, maxTables)
+  const r = membraneValue(value, maxBytes, admit, maxDepth, unshare, hasRoom)
   return r.ok
     ? r
     : {
@@ -1047,11 +1047,12 @@ export function membraneValue(
    * values coming IN, which guest state will hold (re-review 10, M1). */
   unshare = false,
   /**
-   * At most this much for the tables the engine keeps for number-like names (`indexTableBytes`). They are
-   * memory, and no part of the value: counted in `maxBytes`, a thousand rows of `{ 200: 12, 404: 3 }`,
-   * 43 KB of JSON, were refused by the default 4 MB (the last review of 0.14.16).
+   * Whether the heap has room for this much: the tables the engine keeps for number-like names
+   * (`indexTableBytes`), those copied so far and the next object's, asked before it is copied. They are memory,
+   * and no part of the value: counted in `maxBytes`, a thousand rows of `{ 200: 12, 404: 3 }`, 43 KB of JSON,
+   * were refused by the default 4 MB (the last review of 0.14.16).
    */
-  maxTables = Infinity
+  hasRoom: (tables: number) => boolean = () => true
 ): MembraneResult {
   // Fast path: primitives are pure data with no reachable reference.
   if (value === null || value === undefined) return { ok: true, value }
@@ -1222,12 +1223,13 @@ export function membraneValue(
       bytes += own.bytes
       if (bytes > maxBytes) return overBudget(maxBytes, bytes)
       // before the copy is made: a host's list of small objects may take far more than its text
-      if (own.tables && (tables += own.tables) > maxTables)
+      if (own.tables && !hasRoom((tables += own.tables)))
         return {
           ok: false,
           kind: 'limit',
           walked: paidBytes(bytes + tables, tables),
-          reason: `capability return has objects whose number-like keys take more memory than the ${maxTables} bytes of maxHeapBytes; { id, value } takes far less than { [id]: value }`,
+          reason:
+            'capability return has objects whose number-like keys take more memory than maxHeapBytes has room for; { id, value } takes far less than { [id]: value }',
         }
       // An object copy is built on its REAL prototype and written with `defineProperty` (an own
       // data property: no inherited setter runs, a read-only inherited property does not
@@ -7014,6 +7016,27 @@ export function allocate(
 const paidBytes = (bytes: number, tables: number): number =>
   bytes - tables * (1 - TABLE_FUEL)
 
+/**
+ * Whether the heap has room for so many bytes beside what the run holds and has in flight. Reserves nothing.
+ * `crossing` is a value of the program's on its way out, which nothing else may hold: `l.pop()`.
+ */
+function roomBeside(
+  ctx: RuntimeContext,
+  op: string,
+  ...crossing: unknown[]
+): (bytes: number) => boolean {
+  return (bytes) => {
+    const cap = ctx.maxHeapBytes ?? MAX_HEAP_BYTES
+    const account = ctx.heapAccount
+    if (!account) return bytes <= cap
+    if (account.bytes + account.transient + bytes <= cap) return true
+    const live = reconcileHeap(ctx, crossing, op)
+    if (live === undefined) return false // out of fuel, which is what will be said
+    account.bytes = live
+    return live + account.transient + bytes <= cap
+  }
+}
+
 /** The memory half of `allocate`: admits the bytes against the ceiling, in flight until the step ends. */
 function reserve(ctx: RuntimeContext, bytes: number, op: string): void {
   const cap = ctx.maxHeapBytes ?? MAX_HEAP_BYTES
@@ -8043,7 +8066,7 @@ export function egressValue(
       },
       ctx.maxDepth,
       false,
-      ctx.maxHeapBytes ?? MAX_HEAP_BYTES
+      roomBeside(ctx, op, value)
     )
   } catch (e) {
     // `allocate` refused the copy (the heap ceiling, or fuel): the walk happened either way
@@ -8131,7 +8154,7 @@ function ingressValue(
     undefined,
     ctx.maxDepth,
     true,
-    ctx.maxHeapBytes ?? MAX_HEAP_BYTES
+    roomBeside(ctx, op)
   )
   // The bytes copied, and for the strings among them that are slow to copy (a lone surrogate, a
   // control character JSON writes as six: `slowToCopy`), what that copy takes. The second was
