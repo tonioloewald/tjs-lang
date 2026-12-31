@@ -575,4 +575,50 @@ describe('objects with number-like names, at the default options', () => {
     expect(r.result).toEqual({ n: 5 })
     expect(r.fuelUsed).toBeGreaterThan(5 * 200)
   })
+  it('whatever it is refused for', async () => {
+    const catches = compiled(`function f() {
+      try { const x = storeGet({ key: 'k' }) } catch (e) { return { said: e } }
+      return { said: 'nothing' }
+    }`)
+    let deep: unknown[] = []
+    for (let i = 0; i < 2100; i++) deep = [deep]
+    const table = rows(8_000)
+    const taken = await new AgentVM().run(
+      compiled(`function f() { const x = storeGet({ key: 'k' }); return {} }`),
+      {},
+      { fuel: 1e5, capabilities: store(table) }
+    )
+    for (const last of [
+      deep,
+      JSON.parse('{"__proto__": 1}'),
+      { constructor: { prototype: 1 } },
+      'x'.repeat(3e6),
+    ]) {
+      const r = await new AgentVM().run(
+        catches,
+        {},
+        { fuel: 1e5, capabilities: store([...table, last]) }
+      )
+      expect(r.result.said).not.toBe('nothing')
+      expect(r.fuelUsed / taken.fuelUsed).toBeGreaterThan(0.8)
+    }
+  })
+  it('one that picks by number pays what one that omits does', async () => {
+    const by = async (how: string) =>
+      (
+        await new AgentVM({}, { coreAtoms: 'all' }).run(
+          seq(
+            ...Array.from({ length: 100 }, () => ({
+              op: how,
+              obj: { $expr: 'ident', name: 'o' },
+              keys: how === 'pick' ? ['900'] : [],
+              result: 'x',
+            })),
+            back('x')
+          ),
+          { o: { 900: 1 } }
+        )
+      ).fuelUsed
+    expect((await by('pick')) / (await by('omit'))).toBeLessThan(1.1)
+  })
 })

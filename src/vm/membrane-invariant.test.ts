@@ -43,9 +43,10 @@ describe('membrane invariant — no direct reads of host values', () => {
     const next = source.indexOf('\nfunction ', start + 1)
     return source.slice(start, next === -1 ? source.length : next)
   }
-  const membraneBody = bodyOf('membraneValue')
+  const membraneBody = bodyOf('walkAndCopy')
   const walkBodies = [
     'membraneValue',
+    'walkAndCopy',
     'admitKind',
     'readArrayData',
     'readOwnData',

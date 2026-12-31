@@ -95,7 +95,7 @@ const ALLOWED: Record<string, string> = {
     '`name` iterates RUN_OPTION_KINDS (host), and `out` is null-prototype',
   'runtime.ts › readArrayData › copy[i]':
     "the membrane's own array copy, built with a NULL prototype until the walk completes, at a numeric index from the scan loop",
-  'runtime.ts › membraneValue › Object.setPrototypeOf':
+  'runtime.ts › walkAndCopy › Object.setPrototypeOf':
     "gives each ARRAY copy the membrane built its real prototype (Array.prototype) once the walk completes; the target is the VM's own fresh array, the prototype a VM constant (object copies are built on theirs)",
   'runtime.ts › readArrayData › Object.setPrototypeOf':
     "builds the membrane's own array copy with a NULL prototype (a VM constant), so its writes cannot reach an inherited setter",

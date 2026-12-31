@@ -1039,7 +1039,34 @@ async function atClock(ctx: RuntimeContext, op: string): Promise<boolean> {
  */
 type HasRoom = (tables: number) => boolean
 
+/**
+ * What a value is once it has crossed: a copy, or why there is none. See `walkAndCopy`.
+ *
+ * What a refusal says was walked counts the tables of the objects copied before it, whatever refused it: only
+ * one kind of refusal said so, and a program could have a host's rows copied over and over for almost nothing.
+ */
 export function membraneValue(
+  value: unknown,
+  maxBytes: number,
+  admit?: (bytes: number, tables: number) => void,
+  maxDepth = DEFAULT_MAX_DEPTH,
+  unshare = false,
+  hasRoom: HasRoom = () => true
+): MembraneResult {
+  const made: TablePart = { tables: 0 }
+  const r = walkAndCopy(
+    value,
+    maxBytes,
+    admit,
+    maxDepth,
+    unshare,
+    hasRoom,
+    made
+  )
+  return r.ok ? r : { ...r, walked: r.walked + made.tables * TABLE_FUEL }
+}
+
+function walkAndCopy(
   value: unknown,
   maxBytes: number,
   /**
@@ -1048,13 +1075,15 @@ export function membraneValue(
    * derives from the fuel the run can pay, so what it allocates is bounded by what it can pay.
    * It may throw, and the copy is then garbage.
    */
-  admit?: (bytes: number, tables: number) => void,
+  admit: ((bytes: number, tables: number) => void) | undefined,
   /** At most this many nested containers (the `maxDepth` run option). */
-  maxDepth = DEFAULT_MAX_DEPTH,
+  maxDepth: number,
   /** Copy each string so it shares no storage with a longer host string (`unshareString`): set for
    * values coming IN, which guest state will hold (re-review 10, M1). */
-  unshare = false,
-  hasRoom: HasRoom = () => true
+  unshare: boolean,
+  hasRoom: HasRoom,
+  /** the tables of what is copied so far */
+  made: TablePart
 ): MembraneResult {
   // Fast path: primitives are pure data with no reachable reference.
   if (value === null || value === undefined) return { ok: true, value }
@@ -1090,7 +1119,6 @@ export function membraneValue(
   // another). Shared references and cycles are preserved through `copies`, as `structuredClone`
   // preserved them; a repeat costs one slot.
   let bytes = 0
-  let tables = 0
   let slowChars = 0
   const copies = new WeakMap<object, unknown>()
   const root: { value?: unknown } = Object.create(null)
@@ -1225,11 +1253,11 @@ export function membraneValue(
       bytes += own.bytes
       if (bytes > maxBytes) return overBudget(maxBytes, bytes)
       // before the copy is made: a host's list of small objects may take far more than its text
-      if (own.tables && !hasRoom((tables += own.tables)))
+      if (own.tables && !hasRoom((made.tables += own.tables)))
         return {
           ok: false,
           kind: 'limit',
-          walked: paidBytes(bytes + tables, tables),
+          walked: bytes,
           reason:
             'capability return has objects whose number-like keys take more memory than maxHeapBytes has room for; { id, value } takes far less than { [id]: value }',
         }
@@ -1278,9 +1306,9 @@ export function membraneValue(
       reason: `capability return could not be read as data: ${reduceThrown(e)}`,
     }
   }
-  admit?.(bytes, tables)
+  admit?.(bytes, made.tables)
   for (const [copy, proto] of prototypes) Object.setPrototypeOf(copy, proto)
-  return { ok: true, value: root.value, bytes, slowChars, tables }
+  return { ok: true, value: root.value, bytes, slowChars, tables: made.tables }
 }
 
 /**
@@ -6310,6 +6338,7 @@ function sizeHint(v: any): number {
  * exhausts host memory has taken the process down regardless of how honestly it paid
  * for the privilege.
  */
+/** @internal */
 export const MAX_HEAP_BYTES = 64 * 1024 * 1024 // 64MB
 
 /**
@@ -10310,10 +10339,12 @@ export const pick = defineAtom(
     allowPriced(
       ctx,
       [resolvedKeys],
-      () =>
+      (part) =>
         Math.max(
           4 * shallowBytes(resolvedKeys),
-          Array.isArray(resolvedKeys) ? namedBytes(resolvedKeys) : 0
+          Array.isArray(resolvedKeys)
+            ? namedBytes(resolvedKeys, undefined, part)
+            : 0
         ) + 64,
       'pick'
     )
