@@ -5,8 +5,7 @@ import { tjs } from '../../src/lang'
 import { moduleLoaderFor } from '../../src/lang/module-loader'
 import ts from 'typescript'
 import { blankDocComments, maskLiterals } from '../../src/strip-comments'
-import { needsAsyncRun, runTestsAsync } from '../../src/cli/async-tests'
-import type { TestResultLike } from '../../src/cli/test-report'
+import { settledResults } from '../../src/cli/async-tests'
 import { applyEdits, lineAt } from './edits'
 import { dropIsMonadicError, writeMeaning } from './meaning'
 import { firstDifference } from './same-program'
@@ -97,10 +96,10 @@ async function provenExamples(
     moduleLoader,
     runTests: 'report',
   })
-  let results: TestResultLike[] = result.testResults ?? []
-  if (needsAsyncRun(results, result.code))
-    results =
-      (await runTestsAsync(result, { filename, moduleLoader })) ?? results
+  const results = await settledResults(result.testResults ?? [], result, {
+    filename,
+    moduleLoader,
+  })
   return new Set(
     results
       .filter((one) => one.passed)

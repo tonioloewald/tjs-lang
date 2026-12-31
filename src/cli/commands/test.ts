@@ -31,7 +31,7 @@ import {
   isCouldNotRun,
   type TestResultLike,
 } from '../test-report'
-import { needsAsyncRun, runTestsAsync } from '../async-tests'
+import { settledResults } from '../async-tests'
 import { moduleLoaderFor } from '../../lang/module-loader'
 import { print, printError } from '../print'
 import { sourceKindForFilename } from '../../lang/dialect'
@@ -132,13 +132,12 @@ async function inlineResults(
       moduleLoader,
       runTests: 'report',
     })
-    let results: TestResultLike[] = result.testResults ?? []
     // The build-time run is synchronous; a module it could not execute (an `await`) runs the
     // way the page runs it (#3828).
-    if (needsAsyncRun(results, result.code))
-      results =
-        (await runTestsAsync(result, { filename: file, moduleLoader })) ??
-        results
+    const results = await settledResults(result.testResults ?? [], result, {
+      filename: file,
+      moduleLoader,
+    })
     return { results, code: result.code }
   } catch (e: any) {
     return { error: e.message }

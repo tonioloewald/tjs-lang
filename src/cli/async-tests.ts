@@ -17,7 +17,9 @@ import { testUtils } from '../lang/tests'
 import { prepareTestImports } from '../lang/emitters/js'
 import { stripModuleSyntaxParsed } from '../lang/strip-exports'
 import type { TestResultLike } from './test-report'
-import { parse } from 'acorn'
+import { parse, type Node } from 'acorn'
+import { simple } from 'acorn-walk'
+import { dirname, resolve } from 'node:path'
 
 const MODULE_FAILED = /^Module could not be executed for testing/
 
@@ -42,19 +44,113 @@ function awaitsAtTop(code: string): boolean {
   return /\bawait\b/.test(code) && !parses(false) && parses(true)
 }
 
+const moduleFailed = (r: TestResultLike): boolean =>
+  !!r.inconclusive && MODULE_FAILED.test(String(r.error ?? ''))
+
 /**
  * The build-time run could not execute the module, so the async runner may do better. One that awaits at
- * its top says so only by what is missing after: a test read a constant that was never set (#4614).
+ * its top says so only by what is missing after: a test read a constant that was never set (#4614), or a
+ * variable before it was.
  */
-export function needsAsyncRun(
-  results: TestResultLike[],
-  code: string
-): boolean {
-  const couldNot = results.filter((r) => r.inconclusive)
+function needsAsyncRun(results: TestResultLike[], code: string): boolean {
   return (
-    couldNot.some((r) => MODULE_FAILED.test(String(r.error ?? ''))) ||
-    (couldNot.length > 0 && awaitsAtTop(code))
+    results.some(moduleFailed) ||
+    (results.some((r) => !r.passed) && awaitsAtTop(code))
   )
+}
+
+/** What the module was transpiled with, and where it is, if `filename` is only its name. */
+interface TestImports {
+  filename: string
+  moduleLoader: unknown
+  path?: string
+}
+
+/**
+ * What the module's tests came to: the build-time run's results, or the async runner's where it does better.
+ *
+ * Where the module can't run that way either, what the build-time run found STANDS. A page that waits for
+ * something only a browser has, or loads a file that isn't there, had a failing test and a failing example
+ * replaced by "could not be executed", which is no failure, and `tjs check` passed it.
+ */
+export async function settledResults(
+  results: TestResultLike[],
+  result: { code: string; testRunner?: string },
+  imports?: TestImports
+): Promise<TestResultLike[]> {
+  if (!needsAsyncRun(results, result.code)) return results
+  const again = await runTestsAsync(result, imports)
+  if (!again) return results
+  return again.some(moduleFailed) && results.some((r) => !r.inconclusive)
+    ? results
+    : again
+}
+
+/** How long a module's tests may take, in all. */
+const RUN_LIMIT_MS = 30_000
+
+/**
+ * `run`, or a refusal where it never ends. Bun ends the process, quietly and with 0, once nothing is left that
+ * could settle what is awaited: `tjs check` over a page that waits for an event stopped there, and passed.
+ */
+async function orStuck<T>(run: Promise<T>): Promise<T> {
+  let stuck: (why: string) => void = () => {}
+  const never = new Promise<never>((_, reject) => {
+    stuck = (why) => reject(new Error(why))
+  })
+  const drained = () => {
+    setTimeout(() => {}, 0) // the process goes on
+    stuck('it awaits something that never happens here')
+  }
+  process.once('beforeExit', drained)
+  const late = setTimeout(
+    () => stuck(`it had not finished after ${RUN_LIMIT_MS / 1000} seconds`),
+    RUN_LIMIT_MS
+  )
+  late.unref?.()
+  try {
+    return await Promise.race([run, never])
+  } finally {
+    clearTimeout(late)
+    process.off('beforeExit', drained)
+  }
+}
+
+/** `import('./x')` in the module, from where the module is: here, it would be from this file. */
+function importFrom(filename: string) {
+  return async (specifier: unknown, options?: ImportCallOptions) => {
+    const name = String(specifier)
+    const at = /^(?:node|bun|data|file|blob|https?):/.test(name)
+      ? name
+      : Bun.resolveSync(name, dirname(resolve(filename)))
+    // Bun takes one it has no plugin for as a file to serve, and gives its path
+    if (at.endsWith('.tjs'))
+      throw new Error(`'${name}' is a .tjs module, loaded by import() here`)
+    return import(at, options)
+  }
+}
+
+/** The module's own `import(…)` calls, made to `__tjs_import`. As it is, where it can't be read. */
+function rewriteDynamicImports(code: string): string {
+  if (!/\bimport\s*\(/.test(code)) return code
+  const starts: number[] = []
+  try {
+    simple(
+      parse(code, {
+        ecmaVersion: 'latest',
+        sourceType: 'script',
+        allowAwaitOutsideFunction: true,
+        allowReturnOutsideFunction: true,
+      }),
+      { ImportExpression: (n: Node) => void starts.push(n.start) } as any
+    )
+  } catch {
+    return code
+  }
+  let out = code
+  for (const at of starts.sort((a, b) => b - a))
+    out = out.slice(0, at) + '__tjs_import' + out.slice(at + 'import'.length)
+  return out
 }
 
 /**
@@ -66,7 +162,7 @@ export async function runTestsAsync(
     code: string
     testRunner?: string
   },
-  imports?: { filename: string; moduleLoader: unknown }
+  imports?: TestImports
 ): Promise<TestResultLike[] | null> {
   if (!result.testRunner) return null
   const hasImports = /^\s*import\s/m.test(result.code)
@@ -82,12 +178,17 @@ export async function runTestsAsync(
   // Each reference to an import reads its exporting module's current value (the 0.14.1
   // review's M2). Code the rewrite cannot parse runs as it is, with its imports undefined.
   const code = `${body}\nreturn await ${result.testRunner}`
-  const live = prepared?.rewrite(code, { async: true }) ?? code
+  const live = rewriteDynamicImports(
+    prepared?.rewrite(code, { async: true }) ?? code
+  )
   const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor
   let out: any
   try {
-    out = await new AsyncFunction('__tjs_ti', `${testUtils}\n${live}`)(
-      prepared?.context
+    out = await orStuck(
+      new AsyncFunction('__tjs_ti', '__tjs_import', `${testUtils}\n${live}`)(
+        prepared?.context,
+        importFrom(imports?.path ?? imports?.filename ?? 'module.tjs')
+      )
     )
   } catch (e: any) {
     return [
