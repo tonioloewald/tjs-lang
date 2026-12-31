@@ -143,8 +143,9 @@ Upgrade if you run agents you don't trust.
   beside the two, only `null` was kept, so in `TjsStrict` a function refused a call its TypeScript allows.
 - **`tjs convert` exits 1 if a test in what it converts fails** (board #3842). It named the test and exited 0. The
   file is still written, and `--emit-tjs` still runs no tests.
-- **`tjs check` and `tjs test` fail when they are cut short.** A test that never ended, or a `--preload` that didn't,
-  ended the command with nothing said and exit code 0. What had failed before that is reported.
+- **A test that never ends no longer ends the command**, with nothing said and exit code 0. What failed before it is
+  reported; for the rest `tjs test` fails, and `tjs check` warns that it could not run. A `--preload` that never
+  finishes fails both.
 - **Converting an annotated `/* @tjs-unsafe */ new Date(x)` writes `LegacyDate(x)`** (board #3112), where it wrote
   the deprecated `unsafe`, which then warned.
 - **A property named after a keyword may be divided** (board #4625). `o.typeof / 2` was read as the start of a
