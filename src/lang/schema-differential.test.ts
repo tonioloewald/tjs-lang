@@ -611,3 +611,61 @@ const uses = () => Bare.toJSONSchema()`,
     expect(bare.strip({ a: 1 })).toEqual({ a: 1 })
   })
 })
+
+/**
+ * `strip` leaves out the fields a record's example doesn't name, and touches nothing else. It copied the keys of
+ * whatever the example had become: `{}` for a union or `any`, `{ 0: 'a' }` for an array. A type with a predicate was
+ * safe from that until 0.14.16's own fix of its schema.
+ */
+describe('strip() takes nothing but what a record does not name', () => {
+  const whole = { a: 1, x: 2 }
+  /** the example, a value, and what it becomes */
+  const ROWS: Array<[string, unknown, unknown]> = [
+    ['{ a: 1 }', whole, { a: 1 }],
+    [
+      "{ a: 1, b: { c: '' } }",
+      { ...whole, b: { c: 'c' } },
+      { a: 1, b: { c: 'c' } },
+    ],
+    ['{ a: 1 } | null', whole, whole],
+    ['{ a: 1 } | null', null, null],
+    ['{ a: 1 } | undefined', whole, whole],
+    ["{ a: 1 } | { b: '' }", whole, whole],
+    ["['']", ['a', 'b'], ['a', 'b']],
+    ['[{ a: 1 }]', [whole], [whole]],
+    ['any', whole, whole],
+    ['object', whole, whole],
+    ['{}', whole, whole],
+    ['Item', whole, whole],
+    ["''", 'text', 'text'],
+    ['3', 4, 4],
+    ["'a' | 'b'", 'a', 'a'],
+  ]
+  for (const predicate of ['', '\n  predicate(v) { return v !== 0 }'])
+    for (const [example, value, out] of ROWS)
+      it(`${example}${predicate && ', with a predicate'}: ${JSON.stringify(
+        value
+      )}`, () => {
+        const T = load(
+          `Type Item { example: { a: 1 } }
+Type T {
+  example: ${example}${predicate}
+}
+const uses = () => [T.toJSONSchema(), T.strip(1)]`,
+          'T'
+        )
+        expect(T.check(value)).toBe(true)
+        const given = structuredClone(value)
+        expect(T.strip(value)).toEqual(out)
+        expect(value).toEqual(given)
+        // what it gives is still one
+        expect(T.check(T.strip(value))).toBe(true)
+      })
+  it('nor does it make an object of a list', () => {
+    const T = load(
+      'Type T { example: { a: 1 } }\nconst uses = () => T.strip(1)',
+      'T'
+    )
+    expect(T.strip([1, 2])).toEqual([1, 2])
+  })
+})

@@ -64,7 +64,7 @@ describe('a type that comes from', () => {
   })
 
   it('a constant that is no type leaves the parameter as it was', async () => {
-    const source = `const { Foo } = { Foo: { a: 1 } }\nfunction f(x: Foo) { return x }`
+    const source = `const { Foo } = { ...{ Foo: { a: 1 } } }\nfunction f(x: Foo) { return x }`
     expect(await run(source, `f('x')`)).toBe('x')
   })
 
@@ -73,4 +73,38 @@ describe('a type that comes from', () => {
     expect(await run(source, 'f(2.5)')).toBe(2.5)
     expect(isMonadicError(await run(source, `f('x')`))).toBe(true)
   })
+})
+
+// 0.14.15 said so for every one of these; the first draft of #4124 took any destructured name for a type.
+describe('a name the source shows is no type is still said to be unchecked', () => {
+  const warned = (source: string) =>
+    (tjs(source, { runTests: false }).warnings ?? []).some((w) =>
+      /'by: size'.*unchecked/s.test(w)
+    )
+  const grow = 'function grow(by: size) { return by }'
+  for (const source of [
+    'const size = 10',
+    'const { size } = { size: 10 }',
+    'const { size, at } = { size: { w: 1 }, at: lib.TEmail }',
+    'const { a: { size } } = { a: { size: 10 } }',
+    'const { "s": size } = { s: () => 1 }',
+    'const [, size] = [lib.TEmail, 10]',
+    'const { size } = { other: 1 }',
+  ])
+    it(source, () => {
+      expect(warned(`${source}\n${grow}`)).toBe(true)
+    })
+  for (const source of [
+    'const { size } = { size: lib.TEmail }',
+    'const { size } = { size: 10, ...lib }',
+    'const { size } = { size: 10, [lib.k]: lib.T }',
+    'const { size = lib.T } = { size: undefined }',
+    'const { size } = { get size() { return lib.T } }',
+    'const [size] = [...lib]',
+    'const { ...size } = { a: 1 }',
+    'const { size } = lib',
+  ])
+    it(`${source}, which may be one, isn't`, () => {
+      expect(warned(`${source}\n${grow}`)).toBe(false)
+    })
 })

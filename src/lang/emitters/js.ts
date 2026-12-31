@@ -2094,7 +2094,8 @@ export function transpileToJS(
    * Module-level `const X = …` whose initialiser can produce a runtime type: a call
    * (`Union('kind', {…})`, `Nullable(TEmail)`, `Box(0)`), an `await`, a name or a member path; and
    * every name a `const { X } = …` binds, which is what a page makes of an import: its types were
-   * named in a warning nobody saw, and checked nothing (#4124). An
+   * named in a warning nobody saw, and checked nothing (#4124). A member the source shows is
+   * looked at as if it were declared by itself: `const { size } = { size: 10 }`. An
    * annotation naming one is checked at runtime with the binding's own `.check`, and left
    * unchecked if it turns out not to be a runtime type (`declared-binding`, #45). A literal,
    * object, array or function initialiser cannot be a runtime type, so it still warns.
@@ -2110,8 +2111,7 @@ export function transpileToJS(
         : null
     if (decl?.kind !== 'const') continue
     for (const { id, init } of decl.declarations) {
-      if (id.type === 'Identifier' && !MAY_GIVE_A_TYPE.has(init?.type)) continue
-      for (const name of patternNames(id, new Set()))
+      for (const name of typeNames(id, init, new Set()))
         if (!preprocessed.declaredTypes?.has(name) && !importedNames.has(name))
           typeBindings.names.add(name)
     }
@@ -3729,8 +3729,10 @@ export function transpileToJS(
         })}return v===ex}`
       )
       const typeExtras = needsExampleSchema
-        ? // a type with a predicate has its example on the predicate (#3827)
-          `const own=()=>t.__ex===undefined?t.check.__ex:t.__ex;t.toJSONSchema=()=>{const top=!__jsDefs;if(top)__jsDefs={defs:{},rec:new Set()};try{const x=own(),s=x===undefined?{}:__ex2js(x);return top&&Object.keys(__jsDefs.defs).length?{...s,$defs:__jsDefs.defs}:s}finally{if(top)__jsDefs=null}};t.strip=v=>{const ex=own();if(!ex||typeof ex!=='object'||!v||typeof v!=='object')return v;const o={};for(const k of Object.keys(ex))if(k in v)o[k]=v[k];return o};`
+        ? // a type with a predicate has its example on the predicate (#3827). `strip` leaves out what a RECORD
+          // doesn't name. Any other example names no fields: a union's or `any`'s marker has keys of its own, which
+          // gave `{}`, and an array's are its indexes, which gave `{ 0: 'a' }`.
+          `const own=()=>t.__ex===undefined?t.check.__ex:t.__ex;t.toJSONSchema=()=>{const top=!__jsDefs;if(top)__jsDefs={defs:{},rec:new Set()};try{const x=own(),s=x===undefined?{}:__ex2js(x);return top&&Object.keys(__jsDefs.defs).length?{...s,$defs:__jsDefs.defs}:s}finally{if(top)__jsDefs=null}};t.strip=v=>{const ex=own(),p=ex&&typeof ex==='object'?Object.getPrototypeOf(ex):0,ks=!ex||ex.__runtimeType||(p!==Object.prototype&&p!==null)?[]:Object.keys(ex);if(!ks.length||!v||typeof v!=='object'||Array.isArray(v))return v;const o={};for(const k of ks)if(k in v)o[k]=v[k];return o};`
         : ''
       if (needsKind) {
         // A marker is a runtime type, so `__match` already defers to its `.check`. `Type`
@@ -6219,6 +6221,41 @@ const MAY_GIVE_A_TYPE = new Set([
   'Identifier',
   'MemberExpression',
 ])
+
+/** The names a `const` pattern declares that may hold a type, as far as its value can be read in the source. */
+function typeNames(p: any, init: any, out: Set<string>): Set<string> {
+  if (p?.type === 'Identifier')
+    return MAY_GIVE_A_TYPE.has(init?.type) ? out.add(p.name) : out
+  const written = init?.properties ?? init?.elements
+  if (
+    !p ||
+    (p.type === 'ObjectPattern'
+      ? init?.type !== 'ObjectExpression'
+      : p.type !== 'ArrayPattern' || init?.type !== 'ArrayExpression') ||
+    written.some(
+      (x: any) =>
+        x?.type === 'SpreadElement' || x?.computed || x?.kind === 'get'
+    )
+  )
+    return patternNames(p, out)
+  const keyOf = (x: any) => String(x.key.name ?? x.key.value)
+  for (const [i, part] of (p.properties ?? p.elements).entries()) {
+    // (one with a default may hold either)
+    const target = part?.type === 'Property' ? part.value : part
+    if (target?.type === 'RestElement' || target?.type === 'AssignmentPattern')
+      patternNames(target, out)
+    else if (part?.computed) patternNames(target, out)
+    else
+      typeNames(
+        target,
+        p.type === 'ArrayPattern'
+          ? written[i]
+          : written.findLast((x: any) => keyOf(x) === keyOf(part))?.value,
+        out
+      )
+  }
+  return out
+}
 
 /** Names a binding pattern declares: `a`, `{ a, b: c }`, `[a, ...b]`, `a = 1`. */
 function patternNames(p: any, out: Set<string>): Set<string> {
