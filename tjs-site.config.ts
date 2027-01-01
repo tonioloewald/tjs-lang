@@ -137,21 +137,16 @@ export default defineSiteConfig({
   // (```tjs:inline, ```ajs:inline, ```ts:inline); `src/example-fences.test.ts` keeps it so.
   liveExamples: 'opt-in',
 
-  // The dialect site/entry.ts registers: `ajs`. Declared so the build treats its fences as
-  // live. (`tjs` was here too while the site replaced the built-in; since tosijs-ui 1.16.16 the
-  // built-in does everything ours did, Virta #3119.)
-  dialects: ['ajs'],
+  // The dialects this site registers (site/entry.ts, site/languages.ts). Declared so the build treats
+  // their fences as live, and leaves compiling them to the page.
+  dialects: ['ajs', 'tjs', 'ts'],
 
   // Examples import real npm packages (`date-fns`, `lodash-es`, `unpkg/lit`) through tjs-lang's
   // import-resolver service worker (prebuild builds it; tosijs-ui copies it to the root).
   importResolver: true,
 
-  // THIS version's transpiler for ```tjs / ```ts fences. tosijs-ui copies `tjs-lang/browser`
-  // (and `/from-ts`) into the site so examples load it same-origin, but it resolves them to
-  // `dist/`, which a fresh worktree does not have. It then SKIPS the copy without a word, and
-  // the examples fall back to a CDN at tosijs-ui's own pinned tjs-lang (0.13.13): the 0.14 docs
-  // ran on a 0.13 transpiler until 2026-10-05. Build them first; `bin/deploy-site.ts` fails the
-  // build if they still did not land.
+  // THIS version's compilers for ```tjs / ```ts fences, built here and staged at `/tjs-lang/`, where
+  // site/languages.ts loads them from. `bin/deploy-site.ts` fails the build if they didn't land.
   prebuild() {
     // Images the markdown references beside itself (README's `docs/diagrams/*.svg` and the
     // logo, guides/safe-eval's `../docs/diagrams/…`): a static dir's CONTENTS land at the web
@@ -174,6 +169,8 @@ export default defineSiteConfig({
       { stdout: 'inherit', stderr: 'inherit' }
     )
     if (r.exitCode !== 0) throw new Error('browser bundles failed to build')
+    for (const bundle of ['tjs-browser.js', 'tjs-browser-from-ts.js'])
+      cpSync(join('dist', bundle), join(SITE_STATIC, 'tjs-lang', bundle))
   },
 
   // Section pages live here: overview docs the sections hang from, whose `<!-- toc -->` blocks

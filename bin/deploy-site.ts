@@ -76,14 +76,15 @@ if (!(await buildSite(config))) process.exit(1)
   await $`bun .build-site.ts`.cwd(tree)
 
   const out = join(tree, '.site')
-  // tosijs-ui skips copying the tjs-lang browser bundles WITHOUT A WORD when it cannot
-  // resolve them, and live examples then run a CDN's tjs-lang instead of this commit's.
-  for (const bundle of ['tjs/tjs-browser.js', 'tjs/tjs-browser-from-ts.js'])
-    if (!existsSync(join(out, bundle))) {
+  // The compilers of the live examples (site/languages.ts), which are this commit's.
+  for (const bundle of [
+    'tjs-lang/tjs-browser.js',
+    'tjs-lang/tjs-browser-from-ts.js',
+  ])
+    if (!existsSync(join(out, bundle)))
       throw new Error(
-        `✖ ${bundle} is missing from the build: live examples would run a CDN's tjs-lang, not ${sha}`
+        `✖ ${bundle} is missing from the build: no tjs or ts example would run`
       )
-    }
   // Every image a page references must be IN the build. The doc builder copies only the
   // static dirs, so an image beside the markdown (README's docs/diagrams/*.svg, the logo) is
   // a 404 on the site while it renders fine on GitHub, and nothing said so.

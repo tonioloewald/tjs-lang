@@ -3,9 +3,9 @@
  * must register the doc system itself (tosijs-ui#145: omit these and every page renders
  * inert, with no error).
  *
- * It exists for one reason: to make ```ajs fences RUN, through tosijs-ui's dialect registry
- * (tosijs-ui#184, shipped in 1.16.1). tosijs-ui never depends on the VM; capabilities come
- * from this closure.
+ * It exists to make ```tjs, ```ts and ```ajs fences RUN, through tosijs-ui's dialect registry
+ * (tosijs-ui#184, shipped in 1.16.1): the first two are in `./languages`. tosijs-ui never depends
+ * on the VM; capabilities come from this closure.
  */
 import 'tosijs-ui/doc-browser'
 import 'tosijs-ui/live-example'
@@ -14,6 +14,7 @@ import 'tosijs-ui/live-example'
 // so without this the page showed only the fallback image, with no error.
 import 'tosijs-ui/bodymovin-player'
 import { registerDialect } from 'tosijs-ui/live-example'
+import './languages'
 import { transpile } from '../src/lang/core'
 import { installRuntime } from '../src/lang/runtime'
 import { AgentVM, systemClock, systemRandom } from '../src/vm/ast'
@@ -81,14 +82,6 @@ installRuntime()
 
 // (The example context needs nothing here: since tosijs-ui 1.16.7 the doc system supplies
 // `tosijs` itself, and no example imports `tosijs-ui`. This entry used to set both globals.)
-
-// No site `tjs` dialect any more: tosijs-ui 1.16.16 strips `export` with tjs-lang's own
-// `stripExports`, evaluates console lines with `prelude`/`body`, and uses `testRunner`, all
-// feature-detected on the same-origin copy of this repo's browser bundle (Virta #3119). Ours
-// existed only for `export`, and by 1.16.11 it was undoing tosijs-ui's test semantics.
-
-// TypeScript examples use tosijs-ui's built-in `ts` dialect: since 1.16.8 it no longer passes
-// `dialect: 'tjs'` after `fromTS`, which refused `new` in converted TypeScript.
 
 /**
  * Domains the AJS examples fetch from, and nothing else. A doc page is public: an example a
