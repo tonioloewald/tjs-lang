@@ -1,49 +1,55 @@
 {
   "version": "0.14.16",
-  "tree": "9dcd0a9b2b20e482acd4aab3cbd6cbffdc7194bd",
-  "commit": "0ea9b141c3289797f4c3be246f1923f1d8d21f69",
+  "tree": "deec52020e734bac75b8f0dd6703f22c5fbfaa0f",
+  "commit": "a09aae2454244f582656e6c26e37d05690bf634d",
   "bun": "1.4.2",
   "lanes": {
+    "test:apps": {
+      "command": "bun scripts/test-apps.ts",
+      "exitCode": 0,
+      "durationMs": 192335,
+      "tail": "✓ tosijs-native check: passes (with 0.14.5 it passes)\n✓ tosijs-native test: passes (with 0.14.5 it fails)\n✓ tosijs-native typecheck: passes (with 0.14.5 it passes)\n$ bun scripts/test-apps.ts"
+    },
     "test:full": {
       "command": "bun test --timeout=30000",
       "exitCode": 0,
-      "durationMs": 2305157,
-      "tail": "\n 17148 pass\n 7 skip\n 0 fail\n 274387 expect() calls\nRan 17155 tests across 556 files. [2304.93s]"
+      "durationMs": 1994353,
+      "tail": "\n 17151 pass\n 7 skip\n 0 fail\n 274395 expect() calls\nRan 17158 tests across 556 files. [1994.12s]"
     },
     "test:fast": {
       "command": "SKIP_LLM_TESTS=1 SKIP_BENCHMARKS=1 SKIP_AUDIT=1 bun test --timeout=30000",
       "exitCode": 0,
-      "durationMs": 785552,
-      "tail": "\n 17125 pass\n 32 skip\n 0 fail\n 274295 expect() calls\nRan 17157 tests across 556 files. [785.36s]"
+      "durationMs": 811312,
+      "tail": "\n 17128 pass\n 32 skip\n 0 fail\n 274303 expect() calls\nRan 17160 tests across 556 files. [811.10s]"
     },
     "test:dogfood": {
       "command": "SKIP_LLM_TESTS=1 SKIP_AUDIT=1 bun test --timeout=30000 src/lang/dogfood-convert.test.ts src/lang/dogfood-tests.test.ts",
       "exitCode": 0,
-      "durationMs": 1377735,
-      "tail": "src/lang/dogfood-convert.test.ts:\n\n 5 pass\n 0 fail\n 15 expect() calls\nRan 5 tests across 2 files. [1377.71s]"
+      "durationMs": 1039388,
+      "tail": "src/lang/dogfood-convert.test.ts:\n\n 5 pass\n 0 fail\n 15 expect() calls\nRan 5 tests across 2 files. [1039.37s]"
     },
     "test:functions": {
       "command": "bun test functions/",
       "exitCode": 0,
-      "durationMs": 1145,
-      "tail": "$ bun test functions/\n\n 36 pass\n 0 fail\n 71 expect() calls\nRan 36 tests across 6 files. [1135.00ms]"
+      "durationMs": 1222,
+      "tail": "$ bun test functions/\n\n 36 pass\n 0 fail\n 71 expect() calls\nRan 36 tests across 6 files. [1212.00ms]"
     },
     "test:llm": {
       "command": "bun test src/batteries/models.integration.test.ts",
       "exitCode": 0,
-      "durationMs": 7767,
-      "tail": "src/batteries/models.integration.test.ts:\n\n 3 pass\n 0 fail\n 9 expect() calls\nRan 3 tests across 1 file. [7.76s]"
+      "durationMs": 8082,
+      "tail": "src/batteries/models.integration.test.ts:\n\n 3 pass\n 0 fail\n 9 expect() calls\nRan 3 tests across 1 file. [8.07s]"
     },
     "test:compat": {
       "command": "bun scripts/compat-all.ts",
       "exitCode": 0,
-      "durationMs": 38571,
+      "durationMs": 39721,
       "tail": "  ✓ superstruct    pass  ok\n  ✓ ts-pattern     pass  ok\n  ✓ zod            pass  ok\n\n  7 passed, 0 failed, 0 skipped\n$ bun scripts/compat-all.ts"
     },
     "test:compat-scan": {
       "command": "bun scripts/compat-scan.ts",
       "exitCode": 0,
-      "durationMs": 15906,
+      "durationMs": 16394,
       "tail": "  SKIP  460KB  effect/packages/effect/src/Effect.ts   (preprocess is quadratic)\n  SKIP  791KB  effect/packages/ai/openai/src/Generated.ts   (preprocess is quadratic)\n\n  ratchet holds: 0 known failures, no drift\n\n$ bun scripts/compat-scan.ts"
     }
   },
@@ -51,7 +57,7 @@
     "ASSUMPTIONS.md": "82185ec7b1ad9e8de5aeb782808b04ef09e2eb6d8099b65d2d0b3c5232f4f15c",
     "CHANGELOG.md": "070eb868b0b9306ab9fa8e38ff744b1aeb479e87c0cbc7ceb0ac4da5cbd8c5da",
     "CLAUDE-TJS-SYNTAX.md": "8dfed25a14b677c2178c57936766323a7fdc8ec5a261e0d9a14bb614fe6fc8a2",
-    "CLAUDE.md": "f86e10e9a2baa81e2307326a0001be74be6943805f7b6567d3fc09732c2d8e89",
+    "CLAUDE.md": "5ada33e8c057c66f84d38f232fb065a0b97bcc5a605c102f9a15fb8519b13588",
     "CONTEXT.md": "b9a10b01c98671ffe9f2912976a8c5e214ce5845e862e97ea4a7fb6530647ea4",
     "DOCS-AJS.md": "bfa23d3c5ffa2475852f6ba463f14027d567faebc54f3fc80d17d4e41d84a9a9",
     "DOCS-TJS.md": "e4d5b156547b28da3e984c894e3e6cc59ba6e29eeb5b42fe2845b273eabd2dbe",
@@ -68,6 +74,7 @@
     "bin/install-cursor.sh": "f245ec9937eec73027c2a89c76f7ceadc6ba3944dbc79b748c0f0a4e033c0678",
     "bin/install-editor-extension.sh": "25962f08be087f514b4bb4b41bf82f50ec06911f97833f04bc59698f5bf933f5",
     "bin/install-vscode.sh": "71ec3897ab57b291d3ef3711a664c200b81dedf185d3be929a92be0bcaf93666",
+    "dist/.metadata_never_index": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "dist/audit-exemptions.d.ts": "f46968826c710ede0558b6e95c1a95cdf9a33431a98c50dc48319b862dcad412",
     "dist/eslint.config.d.ts": "913fd992b7f954b324f09fe8049a31f198d6a2d536c7927157d6acfda2942529",
     "dist/experiments/agent-legibility/destructured-baseline-probe.d.ts": "8e609bb71c20b858c77f0e9f90bb1319db8477b13f9f965f1a1e18524bf50881",
@@ -97,7 +104,7 @@
     "dist/import-resolver-worker.js": "d3b9f6a58678e240094e1f2998c5b9b8de37ff7596479a85e1665a785b50fd9b",
     "dist/import-resolver-worker.js.map": "80f7f36e39206438998f81c9cf4e65800bca8efc9c56982e3bcd1686babc50b7",
     "dist/index.js": "a3be4f101716d2c4e1c9ea3205ac06e916b7411ba4f4d463aa0e47cd4cb4cd71",
-    "dist/index.js.map": "686d99048a9df5fdb63cd7690217f8c55919dae4ac9865f19503eb6e4ddff6fd",
+    "dist/index.js.map": "23a8d4b595894fe8ba24f8fdebd8a78eff38ef0b24897188da026743ac193cc8",
     "dist/scripts/attested.d.ts": "b2f639ccc13bc20f27f01e7e85c91ee13283f5e69d398d7d4edd7e8cfe548f9f",
     "dist/scripts/build-css-properties.d.ts": "954ca5403bc629f20bca0a690ac4fb027e3f1db761483df94217c3e1bc5e35e7",
     "dist/scripts/build-demo.d.ts": "f3b2989724efbf7b154b10283b87780d53ee348055b20c76f86634ee512a2f93",
@@ -314,7 +321,7 @@
     "dist/tjs-browser-from-ts.js": "8cd382e8f56a551c0fab7d8f1fcee2d5b66abf78976f21d6f37f5c3f58b4b65c",
     "dist/tjs-browser-from-ts.js.map": "1cf554425bc0490d65da894b0038010cb2cbb868f89bdbac93ac976d3e7a1b14",
     "dist/tjs-browser.js": "a3c9338d2fb737df79d6434ef0ef10a6097022f4fdd9b5fdf0a19221f4aa33a9",
-    "dist/tjs-browser.js.map": "76d77039f168e70591b27d102ad9f44f582c6ff907b6343616869e7a99635718",
+    "dist/tjs-browser.js.map": "c7ee5c1fc81e0b13a92e5abf2132fd1a1732c0f4efc396b68079a64cc5046be0",
     "dist/tjs-css.js": "2d676e00f9a014bc326da1ca2c53a410ae896f2013022ec9c1236f7f14ba84e1",
     "dist/tjs-css.js.map": "44263e44668ca8dc6f6f2befd01a12ebb6958954f9ba09f11531f1bea1c583b2",
     "dist/tjs-eval.js": "23ae2af54187a95f6ccf3ca866a4e29a39f3f3abe8a9431ea95a8afb9565edd9",
@@ -324,12 +331,12 @@
     "dist/tjs-import-resolver.js": "10a89957499d84ed2ad3c6e17abf4f9a001a04ee786b57195ebde52026849a10",
     "dist/tjs-import-resolver.js.map": "3451d9426358c77da35290c3d3b6b97bc9dfdf9e6a7e129683855d67bafde61d",
     "dist/tjs-lang.js": "38bf4d0bd72575c083f5f713b316d5baf4a3802478d743b12c95e6c983a49f48",
-    "dist/tjs-lang.js.map": "46daa604a6428f81be1eaafe8016e734ea725b5c85f4b3f97ac2cec15fbd6017",
+    "dist/tjs-lang.js.map": "e0694117a2213f57689f168d78ebf61aa5483a546dc7623cebdb6889b5173fca",
     "dist/tjs-linalg.js": "fee5bfa838e001b5e9c342834e139f0851920a6c615ae53e6abed3c34ce09942",
     "dist/tjs-rbac.js": "deb2ab1a1c3b220b84b6ceb05e795719e614efc06691b6b218dbfa8e3c152fed",
     "dist/tjs-rbac.js.map": "02ce4345dfa6207b0cf279b546538952284027732a0034887bb7b8681cb8bc7c",
     "dist/tjs-runtime.js": "4ad69215172ba1cc4746e9191c02233ef1bd324f6bb7f61d436fe917004667f8",
-    "dist/tjs-runtime.js.map": "a1fa2c286d35a4aab3701cd8b9bbdbe2ac9d95b5d1d7bb4d3f17d61c37dddac0",
+    "dist/tjs-runtime.js.map": "38453b0b60bf24aaedeac9c97fcc0df524e261841ff2e50a0957ec614f387f63",
     "dist/tjs-schema.js": "422a726726cfc2ebfb728e8c2deb921f3e1b229963ead9b28ff3be27ca2e6d4a",
     "dist/tjs-schema.js.map": "0642f0a9cbe37e829ad241bd7116b647c65d1fee13060fdaca25f7269bdd57b1",
     "dist/tjs-site.config.d.ts": "57ee94780b98a44165cc46ec62979fad20009efa6d11a08445117ab02906b9f2",
@@ -564,7 +571,7 @@
     "guides/tosijs-schema.md": "78ee7d0766660380e23323e5b921fc861a2a328d5915d1b3173b364893a97187",
     "guides/why-tjs.md": "a47b56f4a1b04811eb6824346f5951eb9bf5a839251fdeb4137ec02604651204",
     "llms.txt": "cecfca0fdb2e2577a02cf24ace4e36faeadd70c7e60ae2c022e9aa5dd2cbfeda",
-    "package.json": "d0c3da5e9b413eb963b9cd05644b85e11dca0bb1148b07f77e3e3b5fa96fcb63",
+    "package.json": "6a06e2a252ff441fcbe2d4c8c9e85ceaa7746c11ac338df0f5b8098ae224bb2f",
     "src/atoms/batteries.ts": "2daa346f3b9edc924d4ce28e6819acdbaa3cee2397080ad221c15c941669f66a",
     "src/atoms/browser.ts": "8a49ec3381aedaebb2df57d0008cc403634c5991974c26495c4d79d8e11411f5",
     "src/atoms/index.ts": "803bcd65b35dc45d83eb61347f142e81082f5a9a7466cc199786651e09a41d78",
