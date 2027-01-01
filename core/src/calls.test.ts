@@ -206,6 +206,42 @@ export const f = (a: 1): 1 => {
   expect(performance.now() - start).toBeLessThan(3500)
 })
 
+// `tjs check` ends when nothing is left to wait for, and it used to wait for each of these.
+it.each<[string, string, string]>([
+  ['all is right', '', 'a'],
+  ['it ends the process', '', '(process.exit(), a)'],
+  [
+    'a program that it started goes on',
+    "import { spawn } from 'node:child_process'\nspawn('sleep', ['8'], { stdio: 'inherit' }).unref()\n",
+    'a',
+  ],
+])('leaves nothing to wait for, where %s', async (what, first, answer) => {
+  const name = join(folder, `${what.replaceAll(' ', '-')}.tjs`)
+  writeFileSync(name, `${first}export const f = (a: 1): 1 => ${answer}`)
+  const start = performance.now()
+  const program = Bun.spawn(
+    [
+      process.execPath,
+      '-e',
+      `const { setTimeout: set, clearTimeout: clear } = globalThis
+const waits = new Set()
+globalThis.setTimeout = (...given) => { const one = set(...given); waits.add(one); return one }
+globalThis.clearTimeout = (one) => { waits.delete(one); clear(one) }
+const { tryCalls } = await import(${JSON.stringify(
+        join(import.meta.dir, 'calls.ts')
+      )})
+await tryCalls(${JSON.stringify(name)}, { runtime: process.execPath })
+// The program that tried the calls has ended by then.
+await new Promise((go) => set(go, 300))
+console.log([...waits].filter((one) => !one._destroyed).length)`,
+    ],
+    { stdout: 'pipe', stderr: 'inherit' }
+  )
+  expect(await new Response(program.stdout).text()).toBe('0\n')
+  expect(await program.exited).toBe(0)
+  expect(performance.now() - start).toBeLessThan(6000)
+})
+
 it('says so where nothing runs it', async () => {
   const file = join(folder, 'old.tjs')
   writeFileSync(file, 'export const f = (a: 1): 1 => a')

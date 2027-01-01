@@ -1,0 +1,228 @@
+{
+  "study": "A stranger reads the page, and writes a module",
+  "date": "2027-01-01T11:10:35.359Z",
+  "answers": [
+    {
+      "probe": "total",
+      "reader": "claude opus",
+      "text": "```\nfunction whole?(n: 3) { return n % 1 == 0 }\n\nexport function total(items: [{ name: 'Chair', price: 62.5, count: 4 whole? }]): 225 {\n  let sum = 0\n  for (const { price, count } of items) {\n    sum += price * count\n  }\n  return sum > 100 ? sum - sum / 10 : sum\n}\n```",
+      "outcome": "right"
+    },
+    {
+      "probe": "unread",
+      "reader": "claude opus",
+      "text": "```\nexport function unread(\n  text: '[{\"title\":\"Emma\",\"read\":false,\"rating\":4.5},{\"title\":\"Ulysses\",\"read\":true,\"rating\":3},{\"title\":\"Dune\",\"read\":false}]'\n): ['Dune', 'Emma'] {\n  const books: [{ title: 'Emma', read: true, rating: 4.5 | null }] = JSON.parse(text)\n  return books\n    .filter(book => !book.read)\n    .map(book => book.title)\n    .sort((a, b) => a.localeCompare(b))\n}\n```",
+      "outcome": "right"
+    },
+    {
+      "probe": "badge",
+      "reader": "claude opus",
+      "text": "```\nexport function badge(status: 'sent', days: 12): 'Late' {\n  return given {\n    status == 'draft': 'Not sent yet'\n    status == 'paid': 'Paid'\n    status != 'sent': 'Unknown'\n    days <= 0: 'Due'\n    days <= 30: 'Late'\n    else: 'Very late'\n  }\n}\n```",
+      "outcome": "right"
+    },
+    {
+      "probe": "address",
+      "reader": "claude opus",
+      "text": "```\nfunction hostName?(name: 'example.com') {\n  return name == 'localhost' || name.includes('.')\n}\n\nfunction portNumber?(n: 8080) {\n  return n % 1 == 0 && n >= 1 && n <= 65535\n}\n\nexport function address(host: 'example.com' hostName?, port = 80 portNumber?): 'http://example.com' {\n  return given port {\n    80: `http://${host}`\n    else: `http://${host}:${port}`\n  }\n}\n```",
+      "outcome": "right"
+    },
+    {
+      "probe": "slug",
+      "reader": "claude opus",
+      "text": "```\nfunction sluggable?(text: 'Hello, World!') { return /[a-z0-9]/.test(text.toLowerCase()) }\n\nfunction wholeAboveZero?(n: 3) { return n > 0 && n % 1 == 0 }\n\nexport function slug(title: 'Hello, World!' sluggable?, most = 40 wholeAboveZero?): 'hello-world' {\n  return title\n    .toLowerCase()\n    .replace(/[^a-z0-9]+/g, '-')\n    .replace(/^-/, '')\n    .slice(0, most)\n    .replace(/-$/, '')\n}\n```",
+      "outcome": "right"
+    },
+    {
+      "probe": "basket",
+      "reader": "claude opus",
+      "text": "```\nexport function add(\n  basket: [{ id: 'tea', count: 1 }],\n  item: { id: 'tea', count: 2 | null }\n): [{ id: 'tea', count: 3 }] {\n  const count = item.count ?? 1\n  const at = basket.findIndex(each => each.id == item.id)\n  if (at == -1) {\n    return [...basket, { id: item.id, count }]\n  }\n  return basket.map((each, i) => i == at ? { ...each, count: each.count + count } : each)\n}\n```",
+      "outcome": "right"
+    },
+    {
+      "probe": "warmest",
+      "reader": "claude opus",
+      "text": "```\nfunction calendarDate?(text: '2027-01-12') {\n  const time = Date.parse(text)\n  return !Number.isNaN(time) && new Date(time).toISOString().slice(0, 10) == text\n}\n\nexport function warmest(\n  text: '{\"place\":\"Oulu\",\"days\":[{\"date\":\"2027-01-12\",\"high\":3.5,\"low\":-4},{\"date\":\"2027-01-13\",\"high\":5.5,\"low\":-1}]}'\n): { date: '2027-01-13', high: 5.5 } | null {\n  const weather: {\n    place: 'Oulu',\n    days: [{ date: '2027-01-12' calendarDate?, high: 3.5, low: -4 }]\n  } = JSON.parse(text)\n\n  if (weather.days.length == 0) return null\n\n  let best = weather.days[0]\n  for (const day of weather.days) {\n    if (day.high > best.high) best = day\n  }\n  return { date: best.date, high: best.high }\n}\n```",
+      "outcome": "right"
+    },
+    {
+      "probe": "level",
+      "reader": "claude opus",
+      "text": "```\nfunction upToTen?(n: 3) { return n >= 0 && n <= 10 }\n\nfunction levelName?(name: 'low') { return name == 'low' || name == 'medium' || name == 'high' }\n\nexport function level(value: 3 upToTen? | 'low' levelName?): 3 {\n  return given value {\n    'low': 2\n    'medium': 5\n    'high': 8\n    else: value\n  }\n}\n```",
+      "outcome": "right"
+    },
+    {
+      "probe": "total",
+      "reader": "claude opus",
+      "text": "```\nfunction whole?(n: 3) { return n % 1 == 0 }\n\nexport function total(items: [{ name: 'Lamp', price: 50, count: 3 whole? }]): 135 {\n  let sum = 0\n  for (const item of items) {\n    sum += item.price * item.count\n  }\n  return given {\n    sum > 100: sum - sum / 10\n    else: sum\n  }\n}\n```",
+      "outcome": "right"
+    },
+    {
+      "probe": "unread",
+      "reader": "claude opus",
+      "text": "```\nexport function unread(\n  text: '[{\"title\": \"Persuasion\", \"read\": false}, {\"title\": \"Dune\", \"read\": true, \"rating\": 4}, {\"title\": \"Emma\", \"read\": false, \"rating\": 4.5}]'\n): ['Emma', 'Persuasion'] {\n  const books: [{ title: 'Emma', read: false, rating: 4.5 | null }] = JSON.parse(text)\n  return books\n    .filter(book => !book.read)\n    .map(book => book.title)\n    .sort((a, b) => a.localeCompare(b))\n}\n```",
+      "outcome": "right"
+    },
+    {
+      "probe": "badge",
+      "reader": "claude opus",
+      "text": "```\nexport function badge(status: 'sent', days: 12): 'Late' {\n  return given {\n    status == 'draft': 'Not sent yet'\n    status == 'paid': 'Paid'\n    status != 'sent': 'Unknown'\n    days <= 0: 'Due'\n    days <= 30: 'Late'\n    else: 'Very late'\n  }\n}\n```",
+      "outcome": "right"
+    },
+    {
+      "probe": "address",
+      "reader": "claude opus",
+      "text": "```\nfunction hostName?(name: 'example.com') {\n  return name == 'localhost' || name.includes('.')\n}\n\nfunction portNumber?(n: 8080) {\n  return n % 1 == 0 && n >= 1 && n <= 65535\n}\n\nexport function address(host: 'example.com' hostName?, port = 80 portNumber?): 'http://example.com' {\n  return port == 80 ? `http://${host}` : `http://${host}:${port}`\n}\n```",
+      "outcome": "right"
+    },
+    {
+      "probe": "slug",
+      "reader": "claude opus",
+      "text": "```\nfunction sluggable?(title: 'Hello, World!') {\n  return /[a-z0-9]/.test(title.toLowerCase())\n}\n\nfunction wholeAboveZero?(n: 40) {\n  return n > 0 && n % 1 == 0\n}\n\nexport function slug(title: '  Hello, World!  ' sluggable?, most = 40 wholeAboveZero?): 'hello-world' {\n  return title\n    .toLowerCase()\n    .replace(/[^a-z0-9]+/g, '-')\n    .replace(/^-/, '')\n    .slice(0, most)\n    .replace(/-$/, '')\n}\n```",
+      "outcome": "right"
+    },
+    {
+      "probe": "basket",
+      "reader": "claude opus",
+      "text": "```\nexport function add(\n  basket: [{ id: 'tea', count: 1 }],\n  item: { id: 'tea', count: 2 | null }\n): [{ id: 'tea', count: 3 }] {\n  const count = item.count ?? 1\n  const index = basket.findIndex(other => other.id == item.id)\n  if (index == -1) return [...basket, { ...item, count }]\n  return basket.map((other, i) =>\n    i == index ? { ...other, count: other.count + count } : other\n  )\n}\n```",
+      "outcome": "right"
+    },
+    {
+      "probe": "warmest",
+      "reader": "claude opus",
+      "text": "```\nfunction date?(text: '2027-01-12') {\n  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(text)) return false\n  const time = Date.parse(text)\n  return !Number.isNaN(time) && new Date(time).toISOString().slice(0, 10) == text\n}\n\nexport function warmest(\n  text: '{\"place\":\"Oulu\",\"days\":[{\"date\":\"2027-01-12\",\"high\":3,\"low\":-4.5},{\"date\":\"2027-01-13\",\"high\":5.5,\"low\":-1}]}'\n): { date: '2027-01-13', high: 5.5 } | null {\n  const weather: {\n    place: 'Oulu',\n    days: [{ date: '2027-01-12' date?, high: 3, low: -4.5 }]\n  } = JSON.parse(text)\n\n  if (weather.days.length == 0) return null\n\n  let best = weather.days[0]\n  for (const day of weather.days) {\n    if (day.high > best.high) best = day\n  }\n  return { date: best.date, high: best.high }\n}\n```",
+      "outcome": "right"
+    },
+    {
+      "probe": "level",
+      "reader": "claude opus",
+      "text": "```\nfunction inRange?(n: 7) { return n >= 0 && n <= 10 }\n\nfunction levelName?(word: 'low') { return word == 'low' || word == 'medium' || word == 'high' }\n\nexport function level(value: 7 inRange? | 'low' levelName?): 7 {\n  return given value {\n    'low': 2\n    'medium': 5\n    'high': 8\n    else: value\n  }\n}\n```",
+      "outcome": "right"
+    },
+    {
+      "probe": "total",
+      "reader": "claude haiku",
+      "text": "```\nfunction whole?(n: 3) { return n % 1 == 0 }\n\nexport function total(items: [{ name: 'pen', price: 12.5, count: 3 whole? }]): 37.5 {\n  const sum = items.reduce((acc, item) => acc + item.price * item.count, 0)\n  return sum > 100 ? sum - sum / 10 : sum\n}\n```",
+      "outcome": "right"
+    },
+    {
+      "probe": "unread",
+      "reader": "claude haiku",
+      "text": "```\nexport function unread(text: '[{\"title\": \"Emma\", \"read\": true}, {\"title\": \"Dune\", \"read\": false, \"rating\": 5}]'): ['Dune'] {\n  const books: [{ title: 'Emma', read: true, rating = 3 }] = JSON.parse(text)\n  return books\n    .filter(book => !book.read)\n    .map(book => book.title)\n    .sort((a, b) => a.localeCompare(b))\n}\n```",
+      "outcome": "refused"
+    },
+    {
+      "probe": "badge",
+      "reader": "claude haiku",
+      "text": "```\nexport function badge(status: 'sent', days: 3): 'Late' {\n  const label = given {\n    status == 'draft': 'Not sent yet'\n    status == 'paid': 'Paid'\n    status == 'sent' && days <= 0: 'Due'\n    status == 'sent' && days <= 30: 'Late'\n    status == 'sent': 'Very late'\n    else: 'Unknown'\n  }\n  return label\n}\n```",
+      "outcome": "right"
+    },
+    {
+      "probe": "address",
+      "reader": "claude haiku",
+      "text": "```\nfunction validHost?(h: 'example.com') {\n  return h.includes('.') || h == 'localhost'\n}\n\nfunction validPort?(p: 80) {\n  return p % 1 == 0 && p >= 1 && p <= 65535\n}\n\nexport function address(host: 'example.com' validHost?, port = 80 validPort?): 'http://example.com' {\n  const base = 'http://' + host\n  return given {\n    port == 80: base\n    else: base + ':' + port\n  }\n}\n```",
+      "outcome": "right"
+    },
+    {
+      "probe": "slug",
+      "reader": "claude haiku",
+      "text": "```\nfunction hasLetterOrDigit?(s: 'a') { return /[a-z0-9]/i.test(s) }\nfunction wholeAbove0?(n: 3) { return n % 1 == 0 && n > 0 }\n\nexport function slug(title: 'Hello, World!' hasLetterOrDigit?, most = 40 wholeAbove0?): 'hello-world' {\n  return title\n    .toLowerCase()\n    .replace(/[^a-z0-9]+/g, '-')\n    .replace(/^-+/, '')\n    .slice(0, most)\n    .replace(/-+$/, '')\n}\n```",
+      "outcome": "right"
+    },
+    {
+      "probe": "basket",
+      "reader": "claude haiku",
+      "text": "```\nexport function add(\n  basket: [{ id: 'pen', count: 1 }],\n  item: { id: 'pen', count = 1 }\n): [{ id: 'pen', count: 2 }] {\n  const count = item.count ?? 1\n  const found = basket.some(row => row.id == item.id)\n  if (found) {\n    return basket.map(row =>\n      row.id == item.id ? { id: row.id, count: row.count + count } : { id: row.id, count: row.count }\n    )\n  }\n  return [...basket.map(row => ({ id: row.id, count: row.count })), { id: item.id, count }]\n}\n```",
+      "outcome": "refused"
+    },
+    {
+      "probe": "warmest",
+      "reader": "claude haiku",
+      "text": "```tjs\nfunction isoDate?(s: '2027-01-12') {\n  return /^\\d{4}-\\d{2}-\\d{2}$/.test(s)\n}\n\nexport function warmest(text: '{\"place\":\"Oslo\",\"days\":[{\"date\":\"2027-01-12\",\"high\":3,\"low\":-2},{\"date\":\"2027-01-13\",\"high\":1,\"low\":-4}]}'): { date: '2027-01-12', high: 3 } | null {\n  const data: {\n    place: 'Oslo',\n    days: [{ date: '2027-01-12' isoDate?, high: 3, low: -2 }]\n  } = JSON.parse(text)\n\n  const best = data.days.reduce((a, d) => (a == null || d.high > a.high ? d : a), null)\n\n  return best == null ? null : { date: best.date, high: best.high }\n}\n```",
+      "outcome": "right"
+    },
+    {
+      "probe": "level",
+      "reader": "claude haiku",
+      "text": "```\nfunction upToTen?(n: 5) { return n >= 0 && n <= 10 }\n\nexport function level(value: 'low' | 'medium' | 'high' | 5 upToTen?): 3 {\n  return given value {\n    'low': 2\n    'medium': 5\n    'high': 8\n    else: value\n  }\n}\n```",
+      "outcome": "refused"
+    },
+    {
+      "probe": "total",
+      "reader": "claude haiku",
+      "text": "```\nfunction whole?(n: 3) {\n  return n % 1 == 0\n}\n\nexport function total(items: [{ name: 'pen', price: 1.5, count: 2 whole? }]): 3 {\n  let sum = 0\n  for (const item of items) {\n    sum += item.price * item.count\n  }\n  if (sum > 100) {\n    sum = sum - sum / 10\n  }\n  return sum\n}\n```",
+      "outcome": "right"
+    },
+    {
+      "probe": "unread",
+      "reader": "claude haiku",
+      "text": "```tjs\nexport function unread(text: '[{\"title\":\"Dune\",\"read\":false,\"rating\":5}]'): ['Dune'] {\n  const books: [{ title: 'Dune', read: true, rating: 5 | null }] = JSON.parse(text)\n  return books\n    .filter(book => !book.read)\n    .map(book => book.title)\n    .sort((a, b) => a.localeCompare(b))\n}\n```",
+      "outcome": "right"
+    },
+    {
+      "probe": "badge",
+      "reader": "claude haiku",
+      "text": "```\nexport function badge(status: 'sent', days: 3): 'Late' {\n  return given {\n    status == 'draft': 'Not sent yet'\n    status == 'paid': 'Paid'\n    status == 'sent' && days <= 0: 'Due'\n    status == 'sent' && days <= 30: 'Late'\n    status == 'sent': 'Very late'\n    else: 'Unknown'\n  }\n}\n```",
+      "outcome": "right"
+    },
+    {
+      "probe": "address",
+      "reader": "claude haiku",
+      "text": "```tjs\nfunction hostOk?(h: 'example.com') {\n  return h == 'localhost' || h.includes('.')\n}\n\nfunction portOk?(p: 8080) {\n  return p % 1 == 0 && p >= 1 && p <= 65535\n}\n\nexport function address(host: 'example.com' hostOk?, port = 80 portOk?): 'http://example.com:8080' {\n  const suffix = given {\n    port == 80: ''\n    else: ':' + port\n  }\n  return 'http://' + host + suffix\n}\n```",
+      "outcome": "refused"
+    },
+    {
+      "probe": "slug",
+      "reader": "claude haiku",
+      "text": "```\nfunction count?(n: 40) { return n % 1 == 0 && n > 0 }\n\nexport function slug(title: 'Hello, World!', most = 40 count?): 'hello-world' {\n  const letters = title.toLowerCase()\n  if (!/[a-z0-9]/.test(letters)) {\n    throw new Error('slug: the title needs at least one letter or digit, e.g. slug(\\'Hello, World!\\')')\n  }\n  const dashed = letters.replace(/[^a-z0-9]+/g, '-').replace(/^-+/, '').replace(/-+$/, '')\n  return dashed.slice(0, most).replace(/-+$/, '')\n}\n```",
+      "outcome": "right"
+    },
+    {
+      "probe": "basket",
+      "reader": "claude haiku",
+      "text": "```tjs\nexport function add(\n  basket: [{ id: 'a', count: 1 }],\n  item: { id: 'a', count: 1 | null }\n): [{ id: 'a', count: 1 }] {\n  const amount = item.count ?? 1\n  if (!basket.some(line => line.id == item.id)) {\n    return [...basket, { id: item.id, count: amount }]\n  }\n  return basket.map(line => line.id == item.id\n    ? { id: line.id, count: line.count + amount }\n    : { id: line.id, count: line.count }\n  )\n}\n```",
+      "outcome": "refused"
+    },
+    {
+      "probe": "warmest",
+      "reader": "claude haiku",
+      "text": "```tjs\nexport function warmest(text: '{\"place\":\"Oslo\",\"days\":[{\"date\":\"2027-01-12\",\"high\":3,\"low\":-2}]}'): { date: '2027-01-12', high: 3 } | null {\n  const data: { place: 'Oslo', days: [{ date: '2027-01-12', high: 3, low: -2 }] } = JSON.parse(text)\n\n  let best = null\n  for (const day of data.days) {\n    if (best == null || day.high > best.high) {\n      best = { date: day.date, high: day.high }\n    }\n  }\n  return best\n}\n```",
+      "outcome": "right"
+    },
+    {
+      "probe": "level",
+      "reader": "claude haiku",
+      "text": "```\nfunction scale?(value: 3) { return (typeof value == 'number' && value >= 0 && value <= 10) || value == 'low' || value == 'medium' || value == 'high' }\n\nexport function level(value: scale?): 5 {\n  return given value {\n    'low': 2\n    'medium': 5\n    'high': 8\n    else: value\n  }\n}\n```",
+      "outcome": "compiles, and is wrong"
+    },
+    {
+      "probe": "again: claude haiku, unread 1",
+      "reader": "claude haiku",
+      "text": "```tjs\nexport function unread(text: '[{\"title\": \"Emma\", \"read\": true}, {\"title\": \"Dune\", \"read\": false, \"rating\": 5}]'): ['Dune'] {\n  const books: [{ title: 'Emma', read: true, rating: 3 | null }] = JSON.parse(text)\n  return books\n    .filter(book => !book.read)\n    .map(book => book.title)\n    .sort((a, b) => a.localeCompare(b))\n}\n```",
+      "outcome": "right"
+    },
+    {
+      "probe": "again: claude haiku, basket 1",
+      "reader": "claude haiku",
+      "text": "```tjs\nexport function add(\n  basket: [{ id: 'pen', count: 1 }],\n  item: { id: 'pen', count: 1 | null }\n): [{ id: 'pen', count: 2 }] {\n  const count = item.count ?? 1\n  const found = basket.some(row => row.id == item.id)\n  if (found) {\n    return basket.map(row =>\n      row.id == item.id ? { id: row.id, count: row.count + count } : { id: row.id, count: row.count }\n    )\n  }\n  return [...basket.map(row => ({ id: row.id, count: row.count })), { id: item.id, count }]\n}\n```",
+      "outcome": "right"
+    },
+    {
+      "probe": "again: claude haiku, level 1",
+      "reader": "claude haiku",
+      "text": "```tjs\nfunction upToTen?(n: 5) { return n >= 0 && n <= 10 }\n\nexport function level(value: 'low' | 'medium' | 'high' | 5 upToTen?): 2 | 5 | 8 | 3 upToTen? {\n  return given value {\n    'low': 2\n    'medium': 5\n    'high': 8\n    else: value\n  }\n}\n```",
+      "outcome": "right"
+    },
+    {
+      "probe": "again: claude haiku, address 2",
+      "reader": "claude haiku",
+      "text": "```tjs\nfunction hostOk?(h: 'example.com') {\n  return h == 'localhost' || h.includes('.')\n}\n\nfunction portOk?(p: 8080) {\n  return p % 1 == 0 && p >= 1 && p <= 65535\n}\n\nexport function address(host: 'example.com' hostOk?, port = 80 portOk?): 'http://example.com' | 'http://example.com:8080' {\n  const suffix = given {\n    port == 80: ''\n    else: ':' + port\n  }\n  return 'http://' + host + suffix\n}\n```",
+      "outcome": "right"
+    },
+    {
+      "probe": "again: claude haiku, basket 2",
+      "reader": "claude haiku",
+      "text": "```tjs\nexport function add(\n  basket: [{ id: 'a', count: 1 }],\n  item: { id: 'a', count: 1 | null }\n): [{ id: 'a', count: 2 }] {\n  const amount = item.count ?? 1\n  if (!basket.some(line => line.id == item.id)) {\n    return [...basket, { id: item.id, count: amount }]\n  }\n  return basket.map(line => line.id == item.id\n    ? { id: line.id, count: line.count + amount }\n    : { id: line.id, count: line.count }\n  )\n}\n```",
+      "outcome": "right"
+    }
+  ]
+}

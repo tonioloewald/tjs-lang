@@ -63,6 +63,9 @@ Each ends with something that runs, and with a check that can fail.
    tosijs-native's `settings.tjs`. The compiler took it as it was first written, but for one `null!!`, and it does what the
    JavaScript does for every kind of setting, whole and broken. Readers changed both right 16 times of 16, and read the
    TJS wrong where it says `==`. Nothing else was shown to cost, and nothing was shown to help that a comment doesn't.
+   Then strangers wrote modules from the page alone: 14 of 24 right the first time, under the 18 that was set, because
+   `port = 80 port?` was refused. That is in, and a second round, with new modules, gave 26 of 32, and 31 once each
+   refused one was given back (the bar: 24, and 30).
 7. **Release** 0.15.0-rc.1, and the site's pages for it.
 
 ## What the page doesn't say yet

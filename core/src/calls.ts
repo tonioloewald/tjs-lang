@@ -98,6 +98,7 @@ export async function tryCalls(path: string, how: How = {}): Promise<Tried> {
     program.stderr.resume()
     let next = 0
     let begun = false
+    let isOver = false
     let why = 'it ended the process'
     let timer: ReturnType<typeof setTimeout> | undefined
     const wait = (time: number, said = time) => {
@@ -127,14 +128,19 @@ export async function tryCalls(path: string, how: How = {}): Promise<Tried> {
         // What Node says of an option that it doesn't know.
         if (isNode && code === 9) why = 'it takes Node 22.15 or newer'
         // A program that the file started may hold on to what it prints to.
-        setTimeout(over, 500)
+        clearTimeout(timer)
+        if (!isOver) timer = setTimeout(over, 500)
       })
       program.on('error', () => {
         why = `${runtime} didn't start`
         over()
       })
     })
+    // Else `tjs check` would end when these do, with nothing left to say.
+    isOver = true
     clearTimeout(timer)
+    program.stdout.destroy()
+    program.stderr.destroy()
     if (!next) {
       unloaded(why)
       return calls.length

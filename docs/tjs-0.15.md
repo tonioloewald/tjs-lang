@@ -125,7 +125,7 @@ Most features trade one for another. `a ? b : c` is less readable and more expre
 takes more writing than a regular expression and is read and trusted more easily. So a feature here says what
 it costs as well as what it gives, and four of the five can be measured (`scripts/grok.ts`).
 
-## What four trials of it showed
+## What five trials of it showed
 
 **One file of an app**, written in JavaScript, in JavaScript with tosijs-schema, and in this
 (`experiments/trial-0.15`). TJS is the shortest, and in it a check can't be forgotten. But fresh readers understood the
@@ -155,6 +155,14 @@ made two changes to it, in JavaScript and in TJS: all 32 were right the first ti
 true as well, 8 times of 8. So neither file shows that TJS is changed more safely, and this one is a tenth longer in it.
 And a reader who isn't told what `==` does reads JavaScript's: haiku took `'1' == 1` for true 4 times of 4. With `===` in
 the file, or one sentence about `==`, it was right each time.
+
+**Writing a module from this page**, with nothing else to go by (`experiments/grok/stranger-0.15.ts`). Two readers wrote
+four modules, three times each, and the page fell short: 14 of 24 were right the first time. All six who needed a default
+and a rule wrote `port = 80 port?`, as the page seemed to allow, and the compiler refused it. Now it takes that. With the
+page mended, and four modules more that it wasn't mended for, 26 of 32 were right the first time (opus 16 of 16, haiku
+10), and the five that were refused were right once the compiler had said why. Three of those had their own example wrong,
+and two wrote `{ count = 1 }` for a field that may be left out. One compiled and was wrong: a rule whose example is a
+number, asked about `'low'`, says no, whatever its body says.
 
 ## To decide
 

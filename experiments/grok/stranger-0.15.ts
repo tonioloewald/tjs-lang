@@ -321,14 +321,14 @@ const again: Probe[] = []
 const kept = join(import.meta.dir, 'stranger-0.15.answers.json')
 const counts = new Map<string, number>()
 if (existsSync(kept))
-  for (const { probe: task, reader, text } of JSON.parse(
+  for (const { probe: task, reader, text, outcome } of JSON.parse(
     readFileSync(kept, 'utf8')
   ).answers as Answer[]) {
     if (!TASKS[task]) continue
     const n = (counts.get(task + reader) ?? 0) + 1
     counts.set(task + reader, n)
     const left = moduleIn(text)
-    if (left === undefined || verdictOf(task, left).is !== 'refused') continue
+    if (left === undefined || outcome !== 'refused') continue
     const more = `You wrote this:
 
 ${fenced(left)}
@@ -366,7 +366,14 @@ None compiled and was wrong. A default may have a rule now, the page says what \
 write for a field.
 
 **The second round** is of the page and the compiler as they are now, with those four and four more that were written
-afterwards, twice each. The same bar: **24 of 32** the first time, and **30 of 32** in the end.`,
+afterwards, twice each. The same bar: **24 of 32** the first time, and **30 of 32** in the end.
+
+**What it showed: 26 of 32, and 31 in the end.** Opus had all 16 right, and haiku 10. Of haiku's six:
+
+- Three had worked out their own example wrong, and two wrote \`{ count = 1 }\` again, now with the page against it. Each was
+  right when it was given back.
+- One compiled, and refuses \`level('low')\`: it has one rule for numbers and words alike, whose own example is a number, so
+  the words are refused before its body is asked. \`tjs check\` said only that it couldn't try the function.`,
   probes: [
     ...Object.keys(TASKS).map((task) => probe(task, 'write', task)),
     ...again,
