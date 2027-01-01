@@ -39,6 +39,9 @@ reader the refusal. Shown it, readers put such a file right 32 times of 32, with
 the call was made with `true`: the page didn't say which, and does now. And the owner decided that TJS is a language
 ([#6148](https://virta.tosijs.net/?6148)).
 
+**And by the compiler (2027-01-01).** `library.test.ts` compiles the same file with `core/` too. It passes the app's tests, it
+refuses the same libraries as the JavaScript written by hand, and its 17 examples and rules are as it says.
+
 ## What writing it showed about the page
 
 - A field that may be left out needed a way to be said. `| null` does it, since `null == undefined`.

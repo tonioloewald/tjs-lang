@@ -12,10 +12,14 @@ const { Parser, getLineInfo, tokTypes: tt } = acorn
 // Its types leave these out.
 const { tokContexts } = acorn as any
 
-/** Refuses a place in a file, by its line. */
-export function refuse(source: string, at: number, message: string): never {
+/** What is wrong at a place in a file, by its line. */
+export function refusal(source: string, at: number, message: string): Refused {
   const { line, column } = getLineInfo(source, at)
-  throw new Refused(message, at, line, column)
+  return new Refused(message, at, line, column)
+}
+
+export function refuse(source: string, at: number, message: string): never {
+  throw refusal(source, at, message)
 }
 
 export interface Node {

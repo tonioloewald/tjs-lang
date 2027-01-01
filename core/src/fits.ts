@@ -13,10 +13,10 @@ import { behind } from './same'
 /** Takes a value, and answers `true` if it will do. `says` is what it asks, for the message. */
 export type Rule = ((value: any) => unknown) & { says?: string }
 
-class Ways {
+export class Ways {
   constructor(readonly ways: unknown[]) {}
 }
-class Kept {
+export class Kept {
   constructor(readonly example: unknown, readonly rule: Rule) {}
 }
 
@@ -70,7 +70,7 @@ const listed = (all: string[]) =>
     : `${all.slice(0, -1).join(', ')} and ${all.at(-1)}`
 
 /** A value, as a message has it. It never runs the value's own code to print it. */
-function shown(value: unknown): string {
+export function shown(value: unknown): string {
   const kind = kindOf(value)
   if (kind === 'text') return `${quoted(value as string)}, which is text`
   if (kind === 'list') return `a list of ${(value as unknown[]).length}`

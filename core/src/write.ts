@@ -10,6 +10,38 @@ import { outside } from './outside'
 export interface Options {
   /** Where the JavaScript imports `run.ts` from. */
   run?: string
+  /** Whether the module leaves its first lines where whoever checks it can call them: see `Call`. */
+  calls?: boolean
+}
+
+/**
+ * What a file says that can be tried: that a function's first line gives what it shows, or that an example keeps its
+ * rule. The module made with `calls` has them in `globalThis[CALLS]`, in the same order: `null` for one that nobody can
+ * try, and for the others a function `example` that takes `Either` and `Ruled`, with either a function `go` that takes the
+ * module and makes the call, or a function `value` that gives what the example shows.
+ */
+export interface Call {
+  /** Where in the file it says so. */
+  at: number
+  /** `seats(3, 12.5)`, or `3 whole?`. */
+  text: string
+  /** Why nobody can try it. */
+  why?: string
+  /** A first line, a rule that has to accept its own example, or an example that has to keep its rule. */
+  kind: 'line' | 'rule' | 'example'
+}
+export const CALLS = 'tjs.calls'
+
+/** A function that the file can name: what messages call it, and the code that gets it. */
+interface Reached {
+  name: string
+  exported: boolean
+  /** What gets the function: `api.save`. */
+  code?: string
+  /** Whether getting it is calling it. */
+  isGetter?: boolean
+  /** Why it can't be got. */
+  why?: string
 }
 
 /** The functions of `run.ts` that compiled code may call. */
@@ -96,8 +128,11 @@ class Writer {
    */
   private first: string[] = []
   private last: string[] = []
-  /** The functions that check what they are given. */
-  private checked = new Map<Node, string>()
+  private reached = new Map<Node, Reached>()
+  readonly calls: Call[] = []
+  private tries: string[] = []
+  /** What the module is called there. */
+  private its = ''
   /**
    * For each function around the place being written, the names it needs for itself. `null` where there is no body to
    * declare one in: a parameter's default, a field of a class.
@@ -113,9 +148,15 @@ class Writer {
   ) {}
 
   module(): string {
-    this.findExports()
+    this.its = this.fresh('its')
+    this.findFunctions()
     const { source, tree } = this
     const body = this.write(tree)
+    if (this.options.calls) {
+      this.tryRules(tree)
+      const tries = this.tries.map((one) => `\n  ${one},`).join('')
+      this.last.push(`globalThis[Symbol.for('${CALLS}')] = [${tries}\n]`)
+    }
     const [module_] = this.own
     if (module_!.length) this.first.unshift(`let ${module_!.join(', ')};`)
     const imports = [...this.helpers].map(([name, as]) => `${name} as ${as}`)
@@ -166,56 +207,89 @@ class Writer {
 
   // --- Which functions anybody may call ---------------------------------------------------------------------------
 
-  private findExports() {
+  private findFunctions() {
     const names = new Set<string>()
-    for (const one of this.tree.body as Node[]) {
-      if (one.type === 'ExportNamedDeclaration' && !one.source)
-        for (const { local } of one.specifiers) names.add(local.name)
-      if (one.type === 'ExportDefaultDeclaration') {
-        const { type, name, id } = bare(one.declaration)
-        if (type === 'Identifier') names.add(name)
-        else this.findChecked(one.declaration, id?.name ?? '')
-      }
-    }
+    const all: { value: Node; name: string; exported: boolean }[] = []
     for (const one of this.tree.body as Node[]) {
       const exported = one.type === 'ExportNamedDeclaration'
       const declared = exported ? one.declaration : one
-      if (declared?.type === 'VariableDeclaration') {
+      if (exported && !one.source)
+        for (const { local } of one.specifiers) names.add(local.name)
+      if (one.type === 'ExportDefaultDeclaration') {
+        const value = bare(one.declaration)
+        if (value.type === 'Identifier') names.add(value.name)
+        else all.push({ value, name: value.id?.name ?? '', exported: true })
+      } else if (declared?.type === 'VariableDeclaration') {
         for (const { id, init } of declared.declarations)
-          if (
-            init &&
-            id.type === 'Identifier' &&
-            (exported || names.has(id.name))
-          )
-            this.findChecked(init, id.name)
-      } else if (declared?.id && (exported || names.has(declared.id.name)))
-        this.findChecked(declared, declared.id.name)
+          if (init && id.name)
+            all.push({ value: init, name: id.name, exported })
+      } else if (declared?.id)
+        all.push({ value: declared, name: declared.id.name, exported })
     }
+    for (const { value, name, exported } of all)
+      this.findIn(value, {
+        name,
+        exported: exported || names.has(name),
+        code: name ? this.nameOf(name) : `${this.its}.default`,
+      })
   }
 
-  /** What is exported, and what it is called: a function, a class or a record with some in it. */
-  private findChecked(value: Node, name: string) {
+  /** A function, and the ones in a class or a record. */
+  private findIn(value: Node, its: Reached) {
     const node = bare(value)
-    const of = (owner: string, { key, computed }: Node) =>
-      (owner && `${owner}.`) + (computed ? 'it' : key.name ?? key.value)
-    if (FUNCTIONS.has(node.type)) this.checked.set(node, name || 'it')
+    const { name, code } = its
+    const member = (
+      { key, kind, computed }: Node,
+      name: string,
+      code?: string
+    ): Reached => {
+      const called = computed ? 'it' : String(key.name ?? key.value)
+      const dot = IDENTIFIER.test(called)
+      return {
+        ...its,
+        name: (name && `${name}.`) + called,
+        isGetter: kind === 'get',
+        code:
+          computed || !code
+            ? undefined
+            : code + (dot ? `.${called}` : `[${JSON.stringify(called)}]`),
+      }
+    }
+    if (FUNCTIONS.has(node.type))
+      this.reached.set(node, { ...its, name: name || 'it' })
     else if (/^Class/.test(node.type)) {
-      for (const member of node.body.body)
-        if (member.value && member.key.type !== 'PrivateIdentifier')
-          this.findChecked(
-            member.value,
-            member.kind === 'constructor'
-              ? `new ${name || 'it'}`
-              : of(member.static ? name : '', member)
-          )
+      const members: Node[] = node.body.body.filter((one: Node) => one.value)
+      const made = members.find((one) => one.kind === 'constructor')
+      const passed = made ? this.passedTo(made.value.params) : []
+      const one = passed && code && `new ${code}(${passed.join(', ')})`
+      for (const each of members)
+        this.findIn(
+          each.value,
+          each === made
+            ? { ...its, name: `new ${name || 'it'}` }
+            : each.key.type === 'PrivateIdentifier'
+            ? {
+                name: `#${each.key.name}`,
+                exported: false,
+                why: 'it is private',
+              }
+            : each.static
+            ? member(each, name, code)
+            : member(each, '', one)
+        )
     } else if (node.type === 'ObjectExpression') {
       for (const one of node.properties)
-        if (one.value) this.findChecked(one.value, of(name, one))
+        if (one.value) this.findIn(one.value, member(one, name, code))
     }
     // `export const save = later((text: 'Ada') => …)`: what `later` gives back hands on what it is given.
     else if (node.type === 'CallExpression')
       for (const one of node.arguments)
-        if (FUNCTIONS.has(bare(one).type)) this.findChecked(one, name)
+        if (FUNCTIONS.has(bare(one).type))
+          this.findIn(one, {
+            ...its,
+            code: undefined,
+            why: `it is handed to \`${oneLine(this.text(node.callee))}\``,
+          })
   }
 
   // --- Writing ----------------------------------------------------------------------------------------------------
@@ -469,6 +543,22 @@ class Writer {
     return whole ? text : undefined
   }
 
+  /** What the file's own examples would pass to a function, or nothing if one is missing. */
+  private passedTo(params: Node[]): string[] | undefined {
+    const passed = params.map(({ type, note, right }: Node) => {
+      if (type === 'AssignmentPattern')
+        return this.defaultExample(right) ?? 'undefined'
+      const text = note && this.passed(note)
+      // `...names: ['Ada']` is a list, and is given one by one.
+      return type === 'RestElement' ? text?.slice(1, -1) : text
+    })
+    // What may be left out is left out.
+    while (params[passed.length - 1]?.type === 'AssignmentPattern') passed.pop()
+    return passed.every((one) => typeof one === 'string')
+      ? (passed as string[])
+      : undefined
+  }
+
   /** An example where a check needs it: a plain one in its place, and any other made once, on the first line. */
   private placed(text: string, name: string): string {
     if (!/[[{(]/.test(text)) return text
@@ -506,7 +596,9 @@ class Writer {
   private writeFunction(node: Node): string {
     const { params, body, result, id } = node
     const isRule = !!id?.name.endsWith('?')
-    const name = this.checked.get(node)
+    const its = this.reached.get(node)
+    const name = its?.exported ? its.name : undefined
+    if (result || isRule) this.tryCall(node, its)
     const about = name && !isRule ? this.aboutCall(node, name) : undefined
     // A first line that shows an answer was held to it when this was compiled. Where a rule says which answers will
     // do, nobody knows the next one.
@@ -671,20 +763,8 @@ class Writer {
       const line = `${name}(${params.map(this.text).join(', ')})${
         result ? this.text(result) : ''
       }`
-      const passed = params.map(({ type, note, right }: Node) => {
-        if (type === 'AssignmentPattern')
-          return this.defaultExample(right) ?? 'undefined'
-        const text = note && this.passed(note)
-        // `...names: ['Ada']` is a list, and is given one by one.
-        return type === 'RestElement' ? text?.slice(1, -1) : text
-      })
-      // What may be left out is left out.
-      while (params[passed.length - 1]?.type === 'AssignmentPattern')
-        passed.pop()
-      const call =
-        withCall && passed.every((one: unknown) => typeof one === 'string')
-          ? `\n  This works: ${name}(${passed.join(', ')})`
-          : ''
+      const passed = withCall && this.passedTo(params)
+      const call = passed ? `\n  This works: ${name}(${passed.join(', ')})` : ''
       const as = this.fresh(name)
       made.set(withCall, as)
       this.first.push(
@@ -692,6 +772,66 @@ class Writer {
       )
       return as
     }
+  }
+
+  /** Leaves what a function's first line says for whoever checks the file to try. */
+  private tryCall(node: Node, its?: Reached) {
+    const { params, result, id, start } = node
+    const isRule = !!id?.name.endsWith('?')
+    const passed = this.passedTo(params)
+    // A rule that shows no example has nothing to be tried with.
+    if (!this.options.calls || (isRule && !passed)) return
+    const given = its?.isGetter ? '' : `(${passed?.join(', ') ?? '…'})`
+    const name = its?.name ?? id?.name
+    this.leave(
+      {
+        at: result?.start ?? start,
+        text: name
+          ? name + given
+          : oneLine(this.source.slice(start, result.end)),
+        why:
+          its?.why ??
+          (!its?.code
+            ? 'it is inside something'
+            : !passed
+            ? 'not every parameter has an example'
+            : undefined),
+        kind: isRule ? 'rule' : 'line',
+      },
+      result ? this.example(result) : 'true',
+      `${its?.code}${given}`
+    )
+  }
+
+  /** The same for every example with a rule: the example has to keep it. */
+  private tryRules(node: Node) {
+    if (node.type === 'Way' && node.example && node.rule) {
+      const text = oneLine(this.text(node))
+      const passed = this.passed({ ways: [node] } as Note)
+      this.leave(
+        {
+          at: node.start,
+          text:
+            text.length > 60 ? `${text.slice(0, 30)}…${text.slice(-25)}` : text,
+          why: passed ? undefined : 'not everything in it has an example',
+          kind: 'example',
+        },
+        this.way(node as Way),
+        `(${passed})`
+      )
+    }
+    for (const { child } of children(node)) this.tryRules(child)
+  }
+
+  private leave(call: Call, example: string, code: string) {
+    this.calls.push(call)
+    const makers = `${this.helper('Either')}, ${this.helper('Ruled')}`
+    const go = `${call.kind === 'example' ? 'value' : 'go'}: (${
+      this.its
+    }) => ${code}`
+    this.tries.push(
+      call.why ? 'null' : `{ ${go}, example: (${makers}) => (${example}) }`
+    )
   }
 
   private nameRule({ id, body }: Node) {
@@ -749,11 +889,16 @@ class Writer {
   }
 }
 
-/** The JavaScript of a TJS module. */
-export function write(source: string, options: Options = {}): string {
+/** The JavaScript of a TJS module, and what the file says that can be tried. */
+export function writeCalls(source: string, options: Options = {}) {
   const tree = read(source)
   outside(source, tree)
-  return new Writer(source, tree, options).module()
+  const writer = new Writer(source, tree, options)
+  return { code: writer.module(), calls: writer.calls }
 }
+
+/** The JavaScript of a TJS module. */
+export const write = (source: string, options?: Options): string =>
+  writeCalls(source, options).code
 
 export { refuse }

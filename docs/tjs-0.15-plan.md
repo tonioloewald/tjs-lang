@@ -49,6 +49,10 @@ Each ends with something that runs, and with a check that can fail.
    same lines; 79 ways to break it, each of which fails a test; and, by hand, a module in Chromium and in Firefox. What a
    program carries is 2 KB zipped (0.14's smallest file carries 1.9 KB, and each file its own).
 4. **First lines.** Each is called, and the file is refused where the answer is another; what couldn't be called is counted.
+   **Done 2027-01-01** (`core/src/calls.ts`): one file with every kind of first line, in Bun and in Node; 34 pairs of an
+   example and an answer; files that don't load, never end, end the process or start another; the trial's file, which passes
+   its app's own tests and refuses what the hand-written JavaScript refuses; and 46 ways to break it, each of which fails a
+   test. A file of an app takes about 50 ms, most of it the start of a process.
 5. **Use.** `tjs check`, `tjs build`, a loader for Bun, and a `.d.ts` for who calls it from TypeScript. Diagnostics as data.
 6. **Try.** The trial's file, then a second one of an app, with fresh readers, against the numbers on the page. Judged by
    the page's five questions. What doesn't earn its place goes, from the page first.
@@ -82,6 +86,12 @@ reached; the owner may say otherwise at any time.
 | `new String('a') == 'a'`, and a tosijs proxy | true, as in 0.14: `==` looks in such a box, and at what a proxy stands for. A check takes a proxy for what it stands for too, and a box for a record |
 | A default, and the parameters before it | they are checked first, so `f(text: 'Ada', size = text.length)` says that `text` is missing, and not that nothing has no `length` |
 | A generator | checks when it is first asked for something, which is when JavaScript begins to run it. It has no example of what it gives |
+| What a first line's answer has to be | exactly what it shows, where a check asks only for the kind: `3` is 3 there. Where there is a `\|`, what comes first. A rule alone is asked. A field more is a difference, unless it holds nothing, or a class made the record |
+| Which functions are called | each with an example of what it gives that can be reached from the top of the file, exported or not. One inside a function, a private method, and one that is handed to another function are counted |
+| Rules | each has to accept its own example, and each `3 whole?` its rule |
+| A call that throws | the file is refused where a name isn't there at all (`idd is not defined`), unless it is one that a page has. Anything else is counted, with what it said |
+| What a file may do while it is checked | read, and compute. There is no network. Where Node runs it, it can't write a file or start a program; Bun can't be told that |
+| How long a call may take | 2 seconds, and a file 10 to load. Then it is stopped, counted, and the next one is called |
 | A result that a rule is asked about | checked each time, where the function is exported. So is one with a rule inside it, and what a promise brings |
 | A rule that is `async`, a generator, or inside something | refused: a rule answers at once, and is declared at the top of a file with `function` |
 | Two functions with one name, or a function with a parameter's | refused, where JavaScript takes the last one |

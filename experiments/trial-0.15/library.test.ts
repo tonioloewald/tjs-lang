@@ -8,17 +8,30 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import * as javascript from './library.js'
 import * as schema from './library-schema.js'
+import { tryCalls } from '../../core/src/calls'
+import { write } from '../../core/src/write'
 import { compile } from './compile'
 import { untrue } from './examples.js'
 
 const dir = mkdtempSync(join(tmpdir(), 'trial-'))
-afterAll(() => rmSync(dir, { recursive: true }))
+// Bun remembers what is in a folder, so what is written later gets its own.
+const dir015 = mkdtempSync(join(tmpdir(), 'trial-'))
+afterAll(() => {
+  for (const one of [dir, dir015]) rmSync(one, { recursive: true })
+})
 const source = await Bun.file(join(import.meta.dir, 'library.tjs.txt')).text()
 writeFileSync(
   join(dir, 'library.js'),
   compile(source, join(import.meta.dir, 'examples.js'))
 )
 const compiled = await import(join(dir, 'library.js'))
+// The same file by the compiler that came of the trial.
+writeFileSync(join(dir015, 'library.tjs'), source)
+writeFileSync(
+  join(dir015, 'library.js'),
+  write(source, { run: join(import.meta.dir, '../../core/src/run.ts') })
+)
+const compiled015 = await import(join(dir015, 'library.js'))
 
 type Allowed = (href: string) => boolean
 interface Version {
@@ -46,6 +59,7 @@ const VERSIONS: Record<string, Version> = {
   JavaScript: reporting(javascript),
   'JavaScript and tosijs-schema': reporting(schema),
   TJS: throwing(compiled),
+  'TJS, by the compiler of 0.15': throwing(compiled015),
 }
 
 for (const [version, { matchName, libraryArgs, problems }] of Object.entries(
@@ -206,6 +220,22 @@ describe('TJS', () => {
   it('every first line gives what it says', () => {
     expect(Object.keys(SIGNATURES).length).toBe(8)
     expect(untrue(SIGNATURES)).toEqual([])
+  })
+
+  it('and by the compiler of 0.15, with every rule asked too', async () => {
+    const file = join(dir015, 'library.tjs')
+    expect(await tryCalls(file)).toEqual({ right: 17, wrong: [], untried: [] })
+    writeFileSync(
+      file,
+      source.replace(
+        "'The Daily: Élan!'): 'daily elan'",
+        "'The Daily: Élan!'): 'the daily'"
+      )
+    )
+    const { wrong } = await tryCalls(file)
+    expect(wrong.map((one) => one.message)).toEqual([
+      "`plainName('The Daily: Élan!')` doesn't give what its first line says: the answer is 'daily elan', and not 'the daily'.",
+    ])
   })
 
   it('and one that doesn’t is said', () => {
