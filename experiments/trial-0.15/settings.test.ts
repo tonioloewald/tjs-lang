@@ -7,8 +7,8 @@ import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { s } from 'tosijs-schema'
-import { tryCalls } from '../../core/src/calls'
-import { write } from '../../core/src/write'
+import { tryCalls } from '../../src/calls'
+import { write } from '../../src/write'
 import * as javascript from './settings.js'
 
 const dir = mkdtempSync(join(tmpdir(), 'trial-'))
@@ -21,7 +21,7 @@ const source = await Bun.file(join(import.meta.dir, 'settings.tjs.txt')).text()
 writeFileSync(join(dir, 'settings.tjs'), source)
 writeFileSync(
   join(dir, 'settings.js'),
-  write(source, { run: join(import.meta.dir, '../../core/src/run.ts') })
+  write(source, { run: join(import.meta.dir, '../../src/run.ts') })
 )
 const VERSIONS: Record<string, any> = {
   JavaScript: javascript,

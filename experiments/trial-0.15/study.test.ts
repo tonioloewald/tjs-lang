@@ -4,7 +4,7 @@ import { STORED, VERSIONS, WHY } from '../grok/settings-0.15'
 import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { write } from '../../core/src/write'
+import { write } from '../../src/write'
 
 const ROOT = join(import.meta.dir, '../..')
 
@@ -16,9 +16,7 @@ it.each(Object.keys(FILES))(
     symlinkSync(join(ROOT, 'node_modules'), join(dir, 'node_modules'))
     const { text, fence } = (FILES as typeof WHY)[version]
     const js =
-      fence === 'tjs'
-        ? write(text, { run: join(ROOT, 'core/src/run.ts') })
-        : text
+      fence === 'tjs' ? write(text, { run: join(ROOT, 'src/run.ts') }) : text
     writeFileSync(join(dir, 'settings.mjs'), js)
     const { settingValue } = await import(join(dir, 'settings.mjs'))
     rmSync(dir, { recursive: true })

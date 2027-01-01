@@ -8,8 +8,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import * as javascript from './library.js'
 import * as schema from './library-schema.js'
-import { tryCalls } from '../../core/src/calls'
-import { write } from '../../core/src/write'
+import { tryCalls } from '../../src/calls'
+import { write } from '../../src/write'
 import { compile } from './compile'
 import { untrue } from './examples.js'
 
@@ -29,7 +29,7 @@ const compiled = await import(join(dir, 'library.js'))
 writeFileSync(join(dir015, 'library.tjs'), source)
 writeFileSync(
   join(dir015, 'library.js'),
-  write(source, { run: join(import.meta.dir, '../../core/src/run.ts') })
+  write(source, { run: join(import.meta.dir, '../../src/run.ts') })
 )
 const compiled015 = await import(join(dir015, 'library.js'))
 

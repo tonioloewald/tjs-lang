@@ -14,7 +14,7 @@ import {
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Probe, Study } from '../../scripts/grok/grok'
-import { write } from '../../core/src/write'
+import { write } from '../../src/write'
 import { ALONE, edited, EDITS } from './trial-0.15'
 
 const ROOT = join(import.meta.dir, '../..')
@@ -229,12 +229,12 @@ export function verdictOf(v: Version, change: Change, text: string) {
     let js = text
     if (v === 'TJS') {
       writeFileSync(join(dir, 'settings.tjs'), text)
-      const { exitCode, stdout } = run(join(ROOT, 'core/src/tjs.ts'), 'check')
+      const { exitCode, stdout } = run(join(ROOT, 'src/tjs.ts'), 'check')
       if (exitCode) {
         found.is = 'refused'
         found.says = stdout.toString().trim()
         js = ''
-      } else js = write(text, { run: join(ROOT, 'core/src/run.ts') })
+      } else js = write(text, { run: join(ROOT, 'src/run.ts') })
     }
     if (js) {
       writeFileSync(join(dir, 'settings.mjs'), js)

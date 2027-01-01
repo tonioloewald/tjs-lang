@@ -1,6 +1,6 @@
 /**
  * The trial of tjs-lang 0.15 (#6121), asked of fresh readers: the same file in JavaScript, in JavaScript with
- * tosijs-schema, and in TJS as docs/tjs-0.15.md has it. Which is read right, and which is changed right?
+ * tosijs-schema, and in TJS as docs/tjs.md has it. Which is read right, and which is changed right?
  *
  * A changed file is judged by running it, in a process of its own.
  */
@@ -170,7 +170,7 @@ export function verdictOf(v: Version, text: string): string {
   const key = `${v}\n${text}`
   const known = verdicts.get(key)
   if (known) return known
-  let found = ''
+  let found: string
   const dir = mkdtempSync(join(tmpdir(), 'trial-'))
   try {
     const library = require.resolve('tosijs-schema')

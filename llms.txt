@@ -1,183 +1,19 @@
 # tjs-lang
 
-> A typed JavaScript platform: TJS (a TS-like language with runtime type validation), AJS (a gas-metered VM for executing untrusted agent code), and a single-pass toolchain (transpile + lint + test + docs). Types survive to runtime as contracts, examples, and tests. Inline WASM, monadic errors, safe eval, capability-based sandboxing.
+> TJS: JavaScript with a few of its mistakes fixed, whose types are examples that the compiler runs. A `.tjs` file
+> compiles to an ordinary JavaScript module.
 
-This file is a navigation index for AI agents. It does not contain the docs themselves — it points to them. Read the linked files in the order suggested below.
+Read the page before you write a line of TJS. It looks like TypeScript and isn't: after a colon comes an example of what
+to pass (`name: 'Ada'`), and never the name of a type (`name: string` is refused). `==` never converts.
 
-## Read this first (avoids the #1 LLM mistake)
+- [The language, in one page](docs/tjs.md): all of it, about 800 words
+- [Changelog](CHANGELOG.md): what 0.15 is, and what became of 0.14
 
-- [TJS-SYNTAX.md](TJS-SYNTAX.md) — TJS syntax reference. Critical: `function foo(x: 'default')` is NOT a TypeScript string-literal type. The colon value is an **example**; `'default'` widens to `string`. LLMs get this wrong constantly.
-- [CLAUDE-TJS-SYNTAX.md](CLAUDE-TJS-SYNTAX.md) — a one-line pointer to TJS-SYNTAX.md (renamed 2026-10-01).
-- [CLAUDE.md](CLAUDE.md) — project overview, common commands, architecture, security model, and key APIs.
-- [ASSUMPTIONS.md](ASSUMPTIONS.md) — **the assumptions ledger**: every load-bearing belief (security, cost model, agent legibility, language) with a verdict — supported / refuted / nuanced / untested — and a link to the evidence. Read this to find out what we actually know versus what we merely believe; several entries are ❌ refuted with the fix recorded.
-- [PRINCIPLES.md](PRINCIPLES.md) — **non-negotiable language invariants**: options-off TJS ⊇ JS, and TJS ⊇ AJS. A richer layer may do *more* with the same source but must never make subset-legal code illegal (e.g. un-runnable signature tests are inconclusive, not errors). The opt-in unit is the **dialect**: `tjs(src, { dialect: 'js' })` preserves plain-JS semantics, `'tjs'` (default) is native; file tools map extension→dialect via `dialectForFilename`/`sourceKindForFilename` from `tjs-lang/lang`. TypeScript routes through `fromTS` (`tjs-lang/lang/from-ts`) so the lean lang bundle stays TS-free — the full `js | ts | tjs` routing recipe is in PRINCIPLES.md. A violation is a bug.
+`npx tjs check <path>` says whether a file is TJS and whether each function gives what its first line shows. What it
+refuses comes with the line and what to write. `--json` prints each finding as a line of JSON.
 
-## Language guides
+Entry points:
 
-- [docs/tjs-vs-typescript.md](docs/tjs-vs-typescript.md) — **start here for "how is this different?"**. Every row is EXECUTED against `tsc --strict` and TJS by `src/lang/differences.test.ts`, so the page reports what the compilers actually do rather than what someone believed. Generated from `src/lang/differences.ts`; do not hand-edit.
-- [guides/why-tjs.md](guides/why-tjs.md) — **start here for the WHY.** What Crockford/JSLint, `use strict`, Flow, TypeScript and ESM each fixed and where each stopped, and the gap TJS occupies: a fix INSIDE JavaScript, unlimited in scope, that survives to runtime.
-- [DOCS-TJS.md](DOCS-TJS.md) — TJS language guide (the long form).
-- [DOCS-AJS.md](DOCS-AJS.md) — AJS runtime guide (gas-metered sandboxed VM).
-- [TJS-FOR-JS.md](TJS-FOR-JS.md) — for JavaScript developers: syntax differences, gotchas.
-- [TJS-FOR-TS.md](TJS-FOR-TS.md) — for TypeScript developers: migration, interop, what changes.
-- [guides/tjs.md](guides/tjs.md) and [guides/ajs.md](guides/ajs.md) — usage-oriented walkthroughs.
-- [guides/patterns.md](guides/patterns.md) — common patterns and idioms.
-- [guides/tjs-examples.md](guides/tjs-examples.md) — annotated example programs.
-- [guides/safe-eval.md](guides/safe-eval.md) — `Eval` / `SafeFunction`: eval made safe enough to allow. Fuel-metered, time-limited, no ambient authority; network only through an injected `fetch`. Every example in it is executed by `src/safe-eval-doc.test.ts`.
-- [guides/footguns.md](guides/footguns.md) — JS footguns TJS quietly fixes (boxed-primitive coercion, ==/!=, typeof null, uninitialized let, etc.).
-- [guides/playground-imports.md](guides/playground-imports.md) — how the playground resolves `import` statements: TFS service worker, default JSDelivr `/+esm`, esm.sh allowlist for React, CDN hints (`jsdelivr/`, `esmsh/`, `unpkg/`, `github/`), full-URL passthrough.
-- [guides/ajs-llm-prompt.md](guides/ajs-llm-prompt.md) — prompt template for asking LLMs to write AJS.
-
-## Architecture and internals
-
-- [CONTEXT.md](CONTEXT.md) — architecture deep dive (two-layer design, atom system, value resolution).
-- [docs/function-predicate-design.md](docs/function-predicate-design.md) — Type / Generic / FunctionPredicate design.
-- [docs/generic-dts-design.md](docs/generic-dts-design.md) — `.d.ts` generation from TJS.
-- [docs/WASM-QUICKSTART.md](docs/WASM-QUICKSTART.md) — inline WASM, SIMD, `wasmBuffer()` (5-minute intro).
-- [DOCS-WASM.md](DOCS-WASM.md) — canonical WASM reference: both inline `wasm{}` blocks and top-level `wasm function` declarations, memory model, cross-file composition (Phase 3), boundary distribution form (Phase 4), tjs-lang/linalg, current limitations.
-- [wasm-library-plan.md](https://github.com/tonioloewald/tjs-lang/blob/main/wasm-library-plan.md) — cross-file WASM library design + phased implementation history. Shipped in v0.8.0; see plan for what's deferred.
-- [docs/native-engine-integration.md](docs/native-engine-integration.md) — embedding into a native runtime.
-- [docs/universal-endpoint.md](docs/universal-endpoint.md) — isomorphic atoms: the same agent and one security model running in the data center and in the browser client.
-- [docs/case-study-switch.md](docs/case-study-switch.md): one language decision end to end — the measurements that misled us and the ones that held
-- [docs/postmortem-ts-emitter.md](docs/postmortem-ts-emitter.md) — **read before adding or citing a test lane.** For 7 months the compat lane and the "True self-hosting" canary ran `ts.transpileModule`, so they measured TypeScript's compiler rather than ours. Why it survived (the dead branch was the only source of type metadata), what it hid (the converter emitted TJS our own parser could not read), and the seven transferable lessons. Enforced by `src/no-ts-emitter.test.ts`.
-- [docs/type-identity.md](docs/type-identity.md) — **who answers "does this value satisfy this type?"** — the five mechanisms, which is authoritative, and the four measured places they disagree. Key fact: the inline stub emitted into standalone JS is NOT a fallback, it always wins, so it is the shipped semantics of every emitted file. Backed by `src/lang/type-identity.test.ts`.
-- [docs/runtime-fusion.md](docs/runtime-fusion.md) — **what may be shared between TJS modules, and what may not.** Every emitted file carries its own inline runtime, so N modules used to declare N distinct `MonadicError` classes (a bundler renames rather than merges them, so even one bundle had two). The rule: **code fuses, data unions** — `MonadicError` is fused through a shape-versioned global slot because it is observationally identical to the canonical one; `Type`, `FunctionPredicate` and `typeError` are NOT and must never be. Backed by `src/lang/monadic-error-fusion.test.ts` and `src/lang/multi-module.test.ts`.
-- [docs/shared-runtime.md](docs/shared-runtime.md) — **proposed spike, after 1.0**: one runtime for many published TJS libraries, via a small shape-versioned `tjs-runtime` peer package and a load-time handshake, instead of a runtime per library. Deferred: it makes the inline runtime a public semver contract.
-- [docs/parser-primitives.md](docs/parser-primitives.md) — **small scoped parsers, not a rewrite.** The `preprocess` stage is ~17 regex transforms, and the current bug list reduces to two questions a regex cannot answer: *where does this expression end* and *what does this `:` mean*. Proposes a syntactic layer above `strip-comments.ts`'s lexical one, the two primitives that cover most remaining failures, and the one-implementation-per-concept discipline without which it becomes several half-parsers that disagree.
-- [docs/vm-budgets.md](docs/vm-budgets.md) — **how fuel and `maxHeapBytes` stay true.** Three invariants (nothing allocates before it is charged; every byte that outlives its step is charged where it becomes reachable; everything holding guest values across nested execution is a root), the per-step transient frame + reconcile model, every allocation DOOR and its gate, and the method table: a guest-callable method must declare an allocation class or it is not callable, checked by probing. Read before touching `runtime.ts` budgets or adding an atom or method.
-- [docs/pattern.md](docs/pattern.md) — proposed: `Pattern`, a declarative PEG matcher built as data (one engine for `tjs-lang/pattern` and the VM), replaces regex in AJS; regex deprecated in 0.14, removed from the core in 0.15, opt-in via `tjs-lang/regex` (`regexAtoms`) or a host capability.
-- [docs/tjs-0.15.md](docs/tjs-0.15.md) — **a draft (2026-12-29)**: TJS 0.15 in one page, which its compiler will be written from, and what is still to be decided
-- [docs/tjs-0.15-plan.md](docs/tjs-0.15-plan.md) — **the plan for its compiler** (begun 2027-01-01): where it lives (`core/`), how it reads (acorn, extended), seven steps with a check each, and what the page leaves open, with defaults.
-- [docs/ajs-lean-spec.md](docs/ajs-lean-spec.md) — **proposed (2026-11-01)**: a Lean 4 specification of the AJS VM. Lean as the reference semantics and proofs (no ambient authority, termination, charge-before-allocation; noninterference once labels exist), the shipping VM tested against it differentially over the JSON AST, as Cedar does. Why it pairs with the Rust → wasm VM (a model cannot follow a VM that calls host JavaScript), what stays trusted, and a stoppable spike.
-- [docs/ajs-native-vm.md](docs/ajs-native-vm.md) — **the 1.0 VM (decided 2026-10-04; after 0.14 and Pattern)**: moving the AJS VM to Rust → wasm so the AST executes with no JavaScript invoked at all. What that removes categorically (JS object model in the guest, parser in the trust path, ReDoS, JIT bugs), what merely moves (capabilities, timing, memory safety — now Rust's problem), the CSP regression, and the four cheap-now/expensive-later constraints on 1.0. Two of the four are already satisfied; **versioning the AST is not, and its window closes once ASTs are persisted.**
-- [docs/type-system-north-star.md](docs/type-system-north-star.md) — **the type-system north star**: JSON-Schema + `$predicate` as the single source of truth for types, the decision lens ("does this get us closer or further?"), and the portable predicate-VM that unlocks it. Strategic, possibly post-1.0.
-- [docs/predicate-source-format.md](docs/predicate-source-format.md) — **the `$predicate` source format, specified** (#26): a single arrow function, or a cluster of function declarations (plus constant declarations) whose LAST function is the entry; called with the value, accepts on `true`. What the verifier allows (calls by allowlist, no loops/async/`new`/outer writes, nothing else at the top level), regexes on the linear engine, fuel, the trust requirement (`trustPredicate` / `trustAllPredicates`), and what each API does when it cannot run a source. Its examples run as tests (`src/lang/predicate-source-format.test.ts`). Read before writing or validating a `$predicate`.
-- [docs/ambient-contracts.md](docs/ambient-contracts.md) — probing real ambient environments (DOM/host objects) to derive serializable verified-predicate *contracts*, plus a conformance harness for stand-ins.
-- [docs/review-lenses.md](docs/review-lenses.md) — five PROJECT-SPECIFIC review lenses to run alongside the generic nine, each derived from a defect that actually shipped here: sibling-site ("where else?"), comment-vs-code, generated-artifact freshness, adversarial, and "prove it".
-- [docs/dictionary-defaults.md](docs/dictionary-defaults.md) — design spec + shipped feature: merge-on-partial object arguments (WebIDL-dictionary semantics for options bags) as the unconditional native-TJS behaviour. Stages 0 (colon-form member validation), 1 (the `=` merge mode), and 3 (deep-partial `.d.ts`) shipped, plus the `dict-default-excess-key` lint. Spike A lives in `experiments/dictionary-defaults/`.
-- [benchmarks.md](benchmarks.md) — top-level benchmark results, GENERATED by `bun run bench`; the only place timings belong. [guides/performance.md](guides/performance.md) is the guidance that outlives them (where validation costs anything, where to put `!`).
-- [MEMORY-PROFILE.md](https://github.com/tonioloewald/tjs-lang/blob/main/MEMORY-PROFILE.md) — memory and speed of transpilation under bun vs node: what `fromTS` actually calls (parser + emitter, never a type checker), why its footprint is bounded, the bun/node allocator and startup differences, and how to measure retention without fooling yourself.
-- [UPSTREAM.md](https://github.com/tonioloewald/tjs-lang/blob/main/UPSTREAM.md) — dependency bugs filed upstream and worked around locally (Bun/tosijs/…); the paper trail for removing each workaround once upstream lands.
-- [docs/mlx-setup.md](docs/mlx-setup.md) — **the local-AI harness going forward**: MLX (`mlx-omni-server`) as the backend, pointed at via `TJS_LLM_BASE_URL`. The batteries speak plain OpenAI-compatible HTTP, so the backend is config, not code.
-- [docs/lm-studio-setup.md](docs/lm-studio-setup.md) — running the LLM test suite locally: install, model loading, and the leaked-VRAM / CORS / audit-cache gotchas.
-
-## Examples and live code
-
-- [examples/](examples/) — standalone `.tjs` example files (`hello.tjs`, `datetime.tjs`, `generic-demo.tjs`, `js-footguns-fixed.tjs`).
-- Documentation site: https://tjs.tosijs.net — every doc, with live examples (the project's homepage).
-- Playground: https://tjs-platform.web.app — the older in-browser playground; still the place for multi-file examples.
-
-## Package entry points (what to import)
-
-- `tjs-lang` → `src/index.ts` — main entry: `Agent`, `AgentVM`, `ajs`, `tjs`.
-- `tjs-lang/lang` → `src/lang/transpiler.ts` — language tools only: `tjs`, `transpile`.
-- `tjs-lang/lang/from-ts` → `src/lang/emitters/from-ts.ts` — TypeScript → TJS/JS transpilation.
-- `tjs-lang/browser` → `src/lang/browser.ts` (dist `tjs-browser.js`) — **self-contained** TJS/AJS transpiler (acorn + tosijs-schema inlined); `import()` from any CDN, zero config.
-- `tjs-lang/browser/from-ts` → `src/lang/browser-from-ts.ts` (dist `tjs-browser-from-ts.js`) — browser TS→TJS; lazy-loads the `typescript` compiler from a CDN (default `DEFAULT_TYPESCRIPT_URL` = `https://esm.sh/typescript@<TYPESCRIPT_VERSION>`, pinned to the exact compiler tjs-lang is tested with; esm.sh is the only CDN that serves it reliably — jsDelivr `+esm`/esm.run time out). To choose the compiler yourself (self-hosting, lockfile visibility), pass `fromTS(src, { typescriptUrl })` or preload `globalThis.__TJS_TS__`; see `guides/sections/ts-build-and-tooling.md`.
-- **The AsyncJS VM has its own package, [tosijs-vm](https://github.com/tonioloewald/tosijs-vm)** (`npm install tosijs-vm@rc`, since 2027-01-01). New work on the VM happens there; the one below stays as it is in 0.14. To move, read "If you use the VM from tjs-lang 0.14" in its changelog.
-- `tjs-lang/vm` → `src/vm/index.ts` — VM and atoms. Accepts AJS **source or AST** (it wires the transpiler in), which makes it about twice the size of `tjs-lang/vm-ast` (README bundle-size table). **Passing source is deprecated (0.14.0)** — transpile separately and use `tjs-lang/vm-ast`.
-- `tjs-lang/vm-ast` → `src/vm/ast.ts` — the same VM with **no parser in the bundle** (no acorn). Takes an **AST only**; transpile on the caller's side with `tjs-lang/lang` and send the AST. **The recommended VM**: a sandbox that cannot parse has no parser defect to reach, and a host that transpiles in a separate step (worker, process, or the caller) can lose only that step to a bad payload.
-- `tjs-lang/eval` → `src/lang/eval.ts` — `Eval`, `SafeFunction`.
-- `tjs-lang/batteries` → `src/batteries/index.ts` — LM Studio integration (lazy, local-only).
-- `tjs-lang/linalg` → `src/linalg/index.tjs` — SIMD linear-algebra kernels (`dot`, `norm_sq`, `dot_at`, `norm_sq_at`).
-- `tjs-lang/css` → `src/css/index.ts` — CSS validators built from verified-safe predicates: colors (`isColor`, `isColorValue`), dimensions (`isLength`, `isAngle`, `isTime`, …), order-flexible shorthands (`isAnimation`, `isTransition`), style objects (`isStyleObject`, `isStyleValueFor`, `isCssProperty` over a generated closed set of property names, `src/css/property-names.ts`), plus `suggestColor` and `verifyCss`. The predicate-types thesis made real.
-- `tjs-lang/schema` → `src/schema/index.ts` — tosijs-schema pre-wired with `$predicate` support (auto-registers the predicate engine on import; since 0.14.0 it runs only `$predicate` source registered with `trustPredicate`). Drop-in for `tosijs-schema`; needs `tosijs-schema@^1.12.0` (see CLAUDE.md for why the floor is where it is), and 1.15.0 or later for a `$predicate` in a union to be judged safely.
-- `tjs-lang/rbac` — RBAC rule primitives (`interpretRuleResult`); a non-boolean rule result denies, never coerces
-- `tjs-lang/import-resolver` → `src/import-resolver/index.ts` — bundler-free bare imports in the browser (#20): `rewriteImports` bare specifiers to a same-origin prefix, `registerImportResolver` a service worker that resolves them to a CDN (JSDelivr `/+esm` default, esm.sh allowlist, `jsdelivr/`·`esmsh/`·`unpkg/`·`github/` hints) and caches. Powers the playground; see `guides/playground-imports.md`.
-- `tjs-lang/import-resolver/worker` → `dist/import-resolver-worker.js` — the service worker itself, as a raw classic-script asset. Copy it to your origin's public root (a SW is origin-scoped; from a subdirectory you also need `Service-Worker-Allowed: /`).
-- `tjs-lang/prelude` → `src/lang/prelude.generated.js` — GENERATED (`bun run build:prelude`). The emitter's inline runtime as a factory, `createPrelude(hash)`, for output emitted with `prelude: 'import'` (or `tjsPlugin({ sharedPrelude: true })`): a bundle carries one copy of the code and each module still gets its own instance. Refuses a module compiled by a different emitter (content hash). See `docs/runtime-fusion.md` §8.
-- `tjs-lang/runtime` → `src/lang/runtime.ts` — the TJS runtime (`createRuntime`, `installRuntime`, `Eq`/`NotEq`/`Is`/`IsNot`/`TypeOf`, `checkType`, `isMonadicError`) for emitted `.tjs` code + downstream integrations. Also the **flight recorder**: `errors()` (type errors only — the assertion surface) and `record()`/`records(filter?)`/`getDroppedCount()` (everything the runtime noticed, incl. wasm fallbacks, `wasmBuffer` copy penalties, and VM fuel/timeout/capability failures). Records liberally — a false alarm costs a ring slot, a missing entry costs a debugging session — and never changes program behavior.
-- `tjs-lang/bun-plugin` → `src/bun-plugin/tjs-plugin.ts` — Bun `onLoad` plugin for native `.tjs` imports (bun-only; `preload` it in bunfig.toml). `TJS_RUN_TESTS=1` runs each file's signature examples and `test` blocks on import.
-- `tjs-lang/bun-build-plugin` → `src/bun-plugin/build-plugin.ts` — `tjsPlugin(options?)`, a `BunPlugin` for `Bun.build({ plugins: [tjsPlugin()] })` (the preload above is a runtime registration `Bun.build` ignores); `{ runTests: true }` runs signature examples on load.
-- `tjs-lang/editors` → `editors/index.ts` — **framework-free** editor primitives (acorn only, no CodeMirror/Monaco/Ace): `collectScopeSymbols` (AST-based scope extraction — handles destructuring, which line-based scrapers miss — with an `origin` on each symbol so a consumer can introspect the *real* value), `introspectValue`/`INTROSPECT_VALUE_SOURCE`, and `scopeCaptureEpilogue` (capture a run's top-level bindings in-run, so member completion needs no re-execution and doubles no side effects). Use this when building your own editor integration or embedding live examples.
-- `tjs-lang/editors/prism/tjs` / `tjs-lang/editors/prism/ajs` — Prism language definitions, generated; a colon example is an `example-value`, not a type
-- `tjs-lang/editors/monaco`, `tjs-lang/editors/codemirror`, `tjs-lang/editors/ace` → syntax highlighting (bundled from `editors/{monaco,codemirror,ace}/*.ts` by `scripts/build-editors.ts`).
-
-## Source map (for code-reading agents)
-
-- `src/lang/parser.ts` — **TJS's** parser (colon shorthand, safety markers, return-type extraction, ~30 transforms). AJS does not come here.
-- `src/lang/parser-agent.ts` — **AJS's** parser (`parseAgentSource`). Four steps, because AJS is a JavaScript subset plus typed signatures. Separate from `parse()` by design: a `vmTarget` flag failed open and leaked seven TJS constructs onto the AJS path.
-- `src/lang/parser-transforms.ts` — Type / Generic / FunctionPredicate block transforms.
-- `src/lang/emitters/js.ts` — emits JavaScript with `__tjs` metadata.
-- `src/lang/emitters/from-ts.ts` — TypeScript → TJS/JS, including class metadata.
-- `src/lang/emitters/dts.ts` — `.d.ts` generation.
-- `src/lang/emitters/ast.ts` — emits the AJS AST from parsed source. The checks on an atom call (named inputs, declared inputs) and their explanations live here, in the transpiler, never in the VM.
-- `src/lang/runtime.ts` — TJS runtime: monadic errors, `checkType`, `createRuntime`.
-- `src/lang/inference.ts` — infer `TypeDescriptor` from example values.
-- `src/lang/json-schema.ts` — JSON Schema from `TypeDescriptor`.
-- `src/lang/schema.ts` — `Schema(x)`: infer-by-example over tosijs-schema, plus the fixed `typeof` (`null` is `'null'`).
-- `src/lang/example-reader.ts` — the ONE reader for an example expression (`readExample`, `readExampleAt`): Type, Generic, Union and return examples, signature tests and the linter all read examples through it.
-- `src/lang/predicate.ts` — the predicate-safety verifier: certifies a cluster of pure, synchronous, composable predicates (reads each atom's `effects` tag), compiles verified ones to native JS, and mines them for autocomplete via `suggest()`. Exported from `tjs-lang/lang`.
-- `src/lang/predicate-canonical.ts` — canonical form for verified predicates: the identity that makes one object a cache key, a `store.query` pushdown payload, an auth object, and a macro-splice substrate. Verification is a precondition (an impure predicate can't have an identity).
-- `src/lang/predicate-strings.ts` — the bounded forms of the built-ins a verified predicate may not hand to the engine as they are: search past a 64-character needle, `normalize` and `localeCompare` (1,024 characters, worst case paid first), and everything that builds (`repeat`, `padStart`, `padEnd`, `join`, `replace`, `replaceAll`, `Array(n)`, `Array.from`), which pays fuel for the size of its result. Source text injected into compiled predicates and inlined into emitted guards.
-- `src/lang/predicate-schema.ts` — the `$predicate` JSON-Schema keyword (computational types): structure for naive validators, `$predicate` for aware ones. Progressive enhancement. The source format: [docs/predicate-source-format.md](docs/predicate-source-format.md).
-- `src/lang/core.ts` — transpiler core **without** the TypeScript dependency (import from here, not `./index`, to keep the TS compiler out of a bundle).
-- `src/lang/dialect.ts` — dialect resolution + `dialectForFilename`/`sourceKindForFilename`; where the modes-on/off decision lives.
-- `src/lang/wasm.ts` — WASM bytecode emission. Multi-function module composition; wasm-to-wasm `call <index>` resolution; per-function index map for cross-call resolution (v0.8.0).
-- `src/lang/emitters/js-wasm.ts` — JS bootstrap emitter for compiled wasm modules (one `WebAssembly.compile` per file).
-- `src/lang/module-loader.ts` — transpile-time `.tjs`/`.ts`/`.js` module loader; used by cross-file `wasm function` composition (v0.8.0) and, through `loadSource()`, by the transpile-time test run (#40): with `host` (what `moduleLoaderFor` gives the CLI and the Bun plugins) it loads a test's `.ts`, `.js` and package imports with the host's `require` (#4583).
-- `src/lang/test-imports.ts` — collects the modules a file imports so its signature examples and `test` blocks can call them, and why any could not be loaded (#40, #4583); pure, the host supplies the loader. Evaluated in `emitters/js-tests.ts` (`bindTestImports`); the CLI's async run uses `prepareTestImports` from `emitters/js.ts`.
-- `src/lang/known-globals.ts` — GENERATED (`bun run build:globals`): the global names the linter's `no-undef` accepts (browser, worker, Node, Bun, from their type declarations). A file declares a name its build or page supplies with `/* global NAME */` (#4735).
-- `src/lang/test-blocks.ts` — the ONE recognizer for `test` and `mock` blocks (`findTestBlocks`), used by `tests.ts` (what `tjs()` runs) and the parser (what `parse()`, the linter and `tjs check` run), so the two cannot disagree about what a block is (#4719).
-- `src/lang/tests.ts` — inline `test '…' { }` block extraction and runner generation.
-- `src/lang/docs.ts` — doc generation: walks the source in order; the signature is the documentation.
-- `src/lang/given-transform.ts` — `given`, the fixed dispatch construct: lowered to a `switch` with explicit breaks before acorn sees it (native `.tjs` only).
-- `src/lang/switch-to-given.ts` — rewrites a C `switch` to `given` only where it provably means the same thing.
-- `src/lang/graduate.ts` — graduation: a converted file becomes native TJS (drops the `/* tjs <- … */` annotation, then applies the rewrites that are only correct without it), and refuses what no spelling preserves.
-- `src/lang/source-align.ts` — aligns the user's source with the preprocessed source token by token, so a diagnostic reports the line the user wrote.
-- `src/lang/metadata-cache.ts` — IndexedDB cache of transpile results (the playground and autocomplete fast path).
-- `src/lang/wasm-runtime.ts` — the public WASM API (`wasmReady`, `setWasmEnabled`, `isWasmEnabled`, `wasmStatus`), dependency-free.
-- `src/linalg/index.tjs` — `tjs-lang/linalg` stdlib source (v0.8.0).
-- `src/lang/linter.ts` — static analysis over the user's source (scope-correct unused vars, unreachable code, safe-assign for annotated `let`s, `dict-default-excess-key`) and `// tjs-ignore <rule>: <reason>`. `no-explicit-new` was retired in 0.14.1.
-- `src/lang/diagnostics.ts` — `DIAGNOSTIC_CODES`, the one table of diagnostic codes (compiler, lint, test, error), and the structured `Diagnostic` every warning site builds.
-- `src/lang/tjs-ignore.ts` — `// tjs-ignore <code>: <reason>` suppression, shared by `lint()` and `tjs check`.
-- `src/lang/module-constants.ts` — `moduleJsonConstants`: the module constants a TJS `Type`/`Generic` predicate may read (top-level, flat JSON literal, only read), passed to the verifier as `constants`.
-- `src/sha256.ts` — synchronous, dependency-free SHA-256 for `predicateKey` (checked against `node:crypto`).
-- `src/redos.ts` — dependency-free ReDoS star-height detector (`reDoSRisk`). Since 0.14.0 it guards only OUR regexes (`src/self-redos.test.ts`): guest and predicate regexes run on the VM's linear engine instead, because recognising dangerous shapes is never complete (`/a*a*c/` passed it).
-- `src/vm/schema-check.ts` — the VM's own check of a value against a guest's schema, every step counted and paid for; `src/vm/emoji-ranges.ts` — generated code points for its `emoji` format.
-- `src/vm/regex.ts` — the VM's own regex engine: a Pike VM, linear in input × pattern, every unit of work metered (closure visits, capture copies, class probes, compilation) and every pattern-sized quantity capped. Runs guest regexes (AJS) and `compilePredicate` regexes. `src/vm/regex-folds.ts` is its GENERATED case-fold table (`bun run build:regex-folds`, freshness-checked).
-- `src/vm/string-methods.ts` — the VM's own string methods: `replace`/`replaceAll`/`match`/`search`/`split` over that engine, charged exactly; every string search (the engine's for a short needle, Knuth-Morris-Pratt for a long one); and `normalize`/`localeCompare`, which take at most 1,024 characters (plain ASCII of any length for `normalize`) and are charged the worst the Unicode library does at that length, instead of pricing it from a model.
-- `src/lang/predicate-regex.ts` — a RegExp-protocol adapter (`test`/`exec`/`Symbol.match`…) over the linear engine; `compilePredicate` lowers each regex literal onto it.
-- `src/forbidden-keys.ts` — canonical prototype-pollution key list (`FORBIDDEN_KEYS`); single source for the VM member/scope guards, the linter, and the dict-default emitter.
-- `src/strip-comments.ts` — the literal/comment scanner; 12 non-test consumers. `scanLiterals` (memoized) plus three derived views: `maskLiterals`, `maskLiteralsKeepComments`, `stripComments`. Also `matchingBrace` (the one balanced-brace matcher) plus `splitTopLevel`/`splitTopLevelTrimmed` (the one depth-aware splitter, raw and trimmed). Choosing the wrong view is a live failure mode.
-- `src/unwrap-boxed.ts` — single source for boxed-primitive unwrapping (`unwrapBoxed` + the emittable `UNWRAP_BOXED_SOURCE`), pinned by a differential test.
-- `src/lang/declared-classes.ts` — one rule for `new X` on a locally declared class, shared by converter and validator.
-- `src/lang/differences.ts` — the TJS-vs-TypeScript difference table as DATA; every row is executed against `tsc` and TJS.
-- `scripts/build-differences.ts` — renders that table to `docs/tjs-vs-typescript.md`; pure `render()` plus an `import.meta.main`-guarded write.
-- `src/cli/args.ts` — the `tjs` command line as a table: every flag and command declared once; an unknown flag exits 2 with the nearest spelling.
-- `src/cli/port.ts` — safe port reclaim: listeners only, identity by command line, never signals its own pid, refuses by default.
-- `src/cli/print.ts` — how every `tjs` command prints: synchronously, so nothing is cut off when it exits; no command uses `console`.
-- `src/cli/warnings.ts` — shared warning formatting for `tjs emit`/`run`/`convert`.
-- `src/cli/check-report.ts` — `tjs check`'s findings for one file as data (diagnostics with codes and lines, suppressions); rendered human or `--json`.
-- `src/vm/runtime.ts` — atom implementations, expression sandboxing, fuel charging, the capability-boundary membrane (builds its own copy: JSON data plus Date) (security-critical).
-- `src/vm/vm.ts` — `AgentVM` class (`coreAtoms`: `'all'`, `'pure'`, or a list of core atoms).
-- `src/vm/guest-key-map.ts` — `GuestKeySet`: the guest Set's index, a long member keyed by a SHA-256 of its UTF-16 code units (V8 hashes strings over 16,383 characters by length alone); names used as keys are capped at that length instead.
-- `src/vm/json-text.ts` — `parseJsonText`: `JSON.parse` for a guest's or a server's text, safe from V8's slow handling of short strings that write numbers
-- `src/vm/held-bytes.ts` — what each kind of value counts for against `maxHeapBytes`: the prices, held to the engines by `engine-bytes.test.ts`
-- `src/vm/own-keys.ts` — `entriesOf`, `valuesOf`, `copyOwn`: an object whose keys a guest chose, listed and copied through `Object.keys`, the one way V8 is quick at for any keys
-- `src/vm/procedure-store.ts` — the `procedures` capability: `ProcedureStore` and `createProcedureStore` (stored procedures live in a store the host passes, with its ceilings).
-- `src/vm/core-atom-inputs.ts` — GENERATED table of every core atom's declared inputs, dependency-free, so the AJS transpiler checks atom calls without importing the VM.
-- `src/vm/atoms/` — individual atom definitions; `src/vm/atoms/batteries.ts` has the LLM, vector and store atoms.
-- `src/builder.ts` — fluent `TypedBuilder` API for constructing AST without source.
-- `src/cli/tjs.ts` — CLI: `check`, `run`, `types`, `emit`, `convert`, `test`.
-- `src/cli/tjsx.ts` — JSX/component runner; `src/cli/playground.ts` — local playground server; `src/cli/create-app.ts` — project scaffolding.
-- `src/bun-plugin/transpile-file.ts` — the ONE function that compiles a `.tjs` file for Bun: the plugin's loader and `tjs run` both call it, so a file cannot get two meanings.
-- `src/transpiler/` — the AJS transpiler (source → AST). `src/types/` — the runtime type system (`Type.ts`: `Type`, `Union`, `Generic`, `Enum`, `FunctionPredicate`; `Timestamp.ts`, `LegalDate.ts`). `src/store/` — store implementations (memory, IndexedDB). `src/rbac/` — access-control rules (`tjs-lang/rbac` exports the rule layer, `rules.tjs`, only). `src/use-cases/` — integration tests and worked examples.
-
-## Common gotchas
-
-- `tjs(source)` returns `{ code, types, metadata, testResults, ... }`. Use `.code` for the transpiled JS string.
-- Errors are `MonadicError` (check with `isMonadicError()`), not native `Error`. Errors are returned, not thrown.
-- AJS: `null.foo.bar` returns `undefined` (uses `?.` semantics) — does NOT throw like JS.
-- AJS: computed member access works (`items[i]`, `obj[key]`). The key must be a primitive: an array or object used as a key is refused, not converted to a string.
-- Native TJS has all safety modes ON by default. `TjsCompat` disables them. `fromTS` output has them OFF unless `TjsStrict` is added.
-
-## Tracking and process
-
-- [TODO.md](https://github.com/tonioloewald/tjs-lang/blob/main/TODO.md) — a pointer: open work lives on the Virta board (https://virta.tosijs.net/host/#?virta.scope=tjs-lang) since 2026-09-26
-- [TODO-ARCHIVE.md](https://github.com/tonioloewald/tjs-lang/blob/main/TODO-ARCHIVE.md) — shipped/completed history moved out of TODO.md (CHANGELOG is the authoritative shipped record).
-- [PLAN.md](https://github.com/tonioloewald/tjs-lang/blob/main/PLAN.md) — roadmap (north star: the predicate-types / `$predicate` direction).
-- [CHANGELOG.md](CHANGELOG.md) — per-release notes (Keep a Changelog). Add an entry under a new version at release time.
-- [AGENTS.md](https://github.com/tonioloewald/tjs-lang/blob/main/AGENTS.md) — session-completion checklist (canonical). Hard rule: not done until `git push` succeeds.
-- [README.md](README.md) — public-facing pitch.
-- [MANIFESTO-BUILDER.md](MANIFESTO-BUILDER.md) and [MANIFESTO-ENTERPRISE.md](MANIFESTO-ENTERPRISE.md) — positioning docs (audience-targeted pitches: the individual builder, and the enterprise).
+- `tjs-lang`: `Check`, `Fits`, `Equals`, `SameContents`, `Either`, `Ruled`, for JavaScript
+- `tjs-lang/compile`: `write(source)` gives the JavaScript, `declare(source)` its `.d.ts`; both throw `Refused`
+- `tjs-lang/load`: `node --import tjs-lang/load`, Bun's `preload`, or a plugin for `Bun.build`

@@ -11,7 +11,7 @@ app can play. A page hands it that list, so most of the file is checking what ca
 
 1. `library.js`: JavaScript, checking by hand, as the app does.
 2. `library-schema.js`: JavaScript with tosijs-schema.
-3. `library.tjs.txt`: TJS as [docs/tjs-0.15.md](../../docs/tjs-0.15.md) has it. `compile.ts` and `examples.js` read
+3. `library.tjs.txt`: TJS as [docs/tjs.md](../../docs/tjs.md) has it. `compile.ts` and `examples.js` read
    enough of it to run this one file. They are throwaway, not the start of a compiler.
 
 `library.test.ts` runs the app's tests on all three, and holds them to refusing the same libraries: every field, made
@@ -43,7 +43,7 @@ reader the refusal. Shown it, readers put such a file right 32 times of 32, with
 the call was made with `true`: the page didn't say which, and does now. And the owner decided that TJS is a language
 ([#6148](https://virta.tosijs.net/?6148)).
 
-**And by the compiler (2027-01-01).** `library.test.ts` compiles the same file with `core/` too. It passes the app's tests, it
+**And by the compiler (2027-01-01).** `library.test.ts` compiles the same file with the compiler itself too. It passes the app's tests, it
 refuses the same libraries as the JavaScript written by hand, and its 17 examples and rules are as it says.
 
 ## What writing it showed about the page

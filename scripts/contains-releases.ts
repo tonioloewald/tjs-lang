@@ -15,17 +15,33 @@ const FIRST_TAGGED = '0.7.0'
 
 const minorOf = (version: string) => version.split('.').slice(0, 2).join('.')
 
+/**
+ * Runs git in `root`, and nowhere else. Where git has started us, as a hook does, `GIT_DIR` and its like name ITS
+ * repo, and they win over `-C`: on 2027-01-01 the test of this file, run by our pre-commit hook, made its scratch
+ * repo's commit, name and settings in the real one.
+ */
+export const git = (root: string, ...args: string[]) => {
+  const env = Object.entries(process.env).filter(
+    ([name]) => !name.startsWith('GIT_')
+  )
+  return Bun.spawnSync(['git', '-C', root, ...args], {
+    stdout: 'pipe',
+    stderr: 'pipe',
+    env: {
+      ...Object.fromEntries(env),
+      // Whoever runs it may sign commits, or have hooks of their own.
+      GIT_CONFIG_GLOBAL: '/dev/null',
+      GIT_CONFIG_NOSYSTEM: '1',
+    },
+  })
+}
+
 /** What is wrong, one line each, for `version` at `root`'s HEAD, given what is on npm. */
 export function releasesNotContained(
   root: string,
   version: string,
   published: string[]
 ): string[] {
-  const git = (...args: string[]) =>
-    Bun.spawnSync(['git', '-C', root, ...args], {
-      stdout: 'pipe',
-      stderr: 'pipe',
-    }).exitCode
   const newest = new Map<string, string>()
   const earlier = published.filter(
     (v) =>
@@ -36,9 +52,11 @@ export function releasesNotContained(
   for (const v of earlier.sort(Bun.semver.order)) newest.set(minorOf(v), v)
 
   return [...newest.values()].flatMap((v) => {
-    if (git('rev-parse', '--verify', '--quiet', `v${v}^{commit}`) !== 0)
+    const tag = `v${v}^{commit}`
+    if (git(root, 'rev-parse', '--verify', '--quiet', tag).exitCode !== 0)
       return `${v} is on npm and there is no tag v${v} here, so whether this release contains it can't be told. Fetch the tags, or tag it.`
-    const answer = git('merge-base', '--is-ancestor', `v${v}`, 'HEAD')
+    const has = ['merge-base', '--is-ancestor', `v${v}`, 'HEAD']
+    const answer = git(root, ...has).exitCode
     if (answer === 0) return []
     return answer === 1
       ? `${v} is on npm and is NOT in this history: ${version} would undo what it fixed. Merge v${v} first.`

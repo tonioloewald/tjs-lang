@@ -1,481 +1,85 @@
 {
   "name": "tjs-lang",
-  "version": "0.14.16",
-  "description": "Type-safe JavaScript dialect with runtime validation, sandboxed VM execution, and AI agent orchestration. Transpiles TypeScript to validated JS with fuel-metered execution for untrusted code.",
+  "version": "0.15.0-rc.1",
+  "description": "TJS: JavaScript with a few of its mistakes fixed, whose types are examples that the compiler runs.",
   "keywords": [
-    "typescript",
-    "transpiler",
-    "runtime-validation",
-    "type-safety",
-    "sandbox",
-    "virtual-machine",
-    "wasm-alternative",
-    "ai-agents",
-    "llm",
-    "orchestration",
-    "security",
-    "fuel-metering",
-    "capability-based",
-    "json-ast",
-    "untrusted-code"
-  ],
-  "license": "Apache-2.0",
-  "main": "./dist/index.js",
-  "types": "./dist/src/index.d.ts",
-  "typesVersions": {
-    "*": {
-      "eval": [
-        "./dist/src/lang/eval.d.ts"
-      ],
-      "lang": [
-        "./dist/src/lang/transpiler.d.ts"
-      ],
-      "lang/from-ts": [
-        "./dist/src/lang/emitters/from-ts.d.ts"
-      ],
-      "browser": [
-        "./dist/src/lang/browser.d.ts"
-      ],
-      "browser/from-ts": [
-        "./dist/src/lang/browser-from-ts.d.ts"
-      ],
-      "vm": [
-        "./dist/src/vm/index.d.ts"
-      ],
-      "vm-ast": [
-        "./dist/src/vm/ast.d.ts"
-      ],
-      "batteries": [
-        "./dist/src/batteries/index.d.ts"
-      ],
-      "css": [
-        "./dist/src/css/index.d.ts"
-      ],
-      "schema": [
-        "./dist/src/schema/index.d.ts"
-      ],
-      "import-resolver": [
-        "./dist/src/import-resolver/index.d.ts"
-      ],
-      "runtime": [
-        "./dist/src/lang/runtime.d.ts"
-      ],
-      "editors": [
-        "./editors/index.d.ts"
-      ],
-      "editors/codemirror": [
-        "./editors/codemirror/ajs-language.d.ts"
-      ]
-    }
-  },
-  "exports": {
-    ".": {
-      "bun": "./src/index.ts",
-      "types": "./dist/src/index.d.ts",
-      "default": "./dist/index.js"
-    },
-    "./eval": {
-      "bun": "./src/lang/eval.ts",
-      "types": "./dist/src/lang/eval.d.ts",
-      "default": "./dist/tjs-eval.js"
-    },
-    "./lang": {
-      "bun": "./src/lang/transpiler.ts",
-      "types": "./dist/src/lang/transpiler.d.ts",
-      "default": "./dist/tjs-lang.js"
-    },
-    "./lang/from-ts": {
-      "bun": "./src/lang/emitters/from-ts.ts",
-      "types": "./dist/src/lang/emitters/from-ts.d.ts",
-      "default": "./dist/tjs-from-ts.js"
-    },
-    "./browser": {
-      "types": "./dist/src/lang/browser.d.ts",
-      "default": "./dist/tjs-browser.js"
-    },
-    "./browser/from-ts": {
-      "types": "./dist/src/lang/browser-from-ts.d.ts",
-      "default": "./dist/tjs-browser-from-ts.js"
-    },
-    "./vm": {
-      "bun": "./src/vm/index.ts",
-      "types": "./dist/src/vm/index.d.ts",
-      "default": "./dist/tjs-vm.js"
-    },
-    "./vm-ast": {
-      "bun": "./src/vm/ast.ts",
-      "types": "./dist/src/vm/ast.d.ts",
-      "default": "./dist/tjs-vm-ast.js"
-    },
-    "./batteries": {
-      "bun": "./src/batteries/index.ts",
-      "types": "./dist/src/batteries/index.d.ts",
-      "default": "./dist/tjs-batteries.js"
-    },
-    "./linalg": {
-      "bun": "./src/linalg/index.tjs",
-      "default": "./dist/tjs-linalg.js"
-    },
-    "./css": {
-      "bun": "./src/css/index.ts",
-      "types": "./dist/src/css/index.d.ts",
-      "default": "./dist/tjs-css.js"
-    },
-    "./schema": {
-      "bun": "./src/schema/index.ts",
-      "types": "./dist/src/schema/index.d.ts",
-      "default": "./dist/tjs-schema.js"
-    },
-    "./import-resolver": {
-      "bun": "./src/import-resolver/index.ts",
-      "types": "./dist/src/import-resolver/index.d.ts",
-      "default": "./dist/tjs-import-resolver.js"
-    },
-    "./import-resolver/worker": "./dist/import-resolver-worker.js",
-    "./prelude": {
-      "types": "./src/lang/prelude.generated.d.ts",
-      "default": "./src/lang/prelude.generated.js"
-    },
-    "./runtime": {
-      "bun": "./src/lang/runtime.ts",
-      "types": "./dist/src/lang/runtime.d.ts",
-      "default": "./dist/tjs-runtime.js"
-    },
-    "./rbac": {
-      "bun": "./src/rbac/rules.tjs",
-      "types": "./dist/src/rbac/rules.tjs.d.ts",
-      "default": "./dist/tjs-rbac.js"
-    },
-    "./bun-plugin": {
-      "bun": "./src/bun-plugin/tjs-plugin.ts"
-    },
-    "./bun-build-plugin": {
-      "bun": "./src/bun-plugin/build-plugin.ts"
-    },
-    "./editors": {
-      "bun": "./editors/index.ts",
-      "types": "./editors/index.d.ts",
-      "default": "./editors/index.js"
-    },
-    "./editors/codemirror": {
-      "types": "./editors/codemirror/ajs-language.d.ts",
-      "default": "./editors/codemirror/ajs-language.js"
-    },
-    "./editors/monaco": "./editors/monaco/ajs-monarch.js",
-    "./editors/ace": "./editors/ace/ajs-mode.js",
-    "./editors/prism/tjs": "./editors/prism/tjs.js",
-    "./editors/prism/ajs": "./editors/prism/ajs.js",
-    "./package.json": "./package.json"
-  },
-  "bin": {
-    "tjs": "./src/cli/tjs.ts",
-    "tjsx": "./src/cli/tjsx.ts",
-    "tjs-playground": "./src/cli/playground.ts",
-    "create-tjs-app": "./src/cli/create-app.ts",
-    "ajs-install-vscode": "./bin/install-vscode.sh",
-    "ajs-install-cursor": "./bin/install-cursor.sh"
-  },
-  "type": "module",
-  "files": [
-    "dist",
-    "!dist/.*",
-    "src",
-    "docs",
-    "!docs/reviews",
-    "!src/**/*.probe.ts",
-    "guides",
+    "javascript",
+    "language",
+    "compiler",
+    "types",
     "examples",
-    "editors",
-    "bin",
-    "tjs-lang.svg",
-    "llms.txt",
-    "CHANGELOG.md",
-    "CLAUDE.md",
-    "TJS-SYNTAX.md",
-    "CLAUDE-TJS-SYNTAX.md",
-    "CONTEXT.md",
-    "PRINCIPLES.md",
-    "ASSUMPTIONS.md",
-    "DOCS-TJS.md",
-    "DOCS-AJS.md",
-    "DOCS-WASM.md",
-    "TJS-FOR-JS.md",
-    "TJS-FOR-TS.md",
-    "MANIFESTO-BUILDER.md",
-    "MANIFESTO-ENTERPRISE.md",
-    "benchmarks.md",
-    "!**/*.test.ts",
-    "!**/*.bench.test.ts",
-    "!**/*.demo.test.ts",
-    "!bin/*.ts",
-    "!bin/*.js",
-    "!bin/*.d.ts",
-    "!editors/build-*.ts",
-    "!editors/build-*.d.ts",
-    "!editors/codemirror/*.ts",
-    "editors/codemirror/ajs-language.d.ts",
-    "!dist/bin",
-    "!editors/ace/*.ts",
-    "!editors/monaco/*.ts",
-    "!editors/prism/*.ts"
+    "runtime-validation",
+    "tjs"
   ],
-  "releaseDoctor": {
-    "attestedLanes": [
-      "test:apps",
-      "test:full",
-      "test:fast",
-      "test:dogfood",
-      "test:functions",
-      "test:llm",
-      "test:compat",
-      "test:compat-scan"
-    ],
-    "advisoryLanes": {
-      "test:grok": "measures whether a small pinned LIVE model can write AJS — model variance, not our code; advisory by design and never a release blocker (CLAUDE.md, the three lanes)"
-    },
-    "securityEntries": [
-      "src/vm/ast.ts",
-      "src/vm/index.ts",
-      "src/lang/eval.ts",
-      "src/schema/index.ts",
-      "src/lang/predicate-schema.ts"
-    ],
-    "securityGuards": [
-      "src/vm/regex-doors.test.ts",
-      "src/vm/regex-doors-behaviour.test.ts",
-      "src/vm/membrane-doors.test.ts",
-      "src/vm/membrane-invariant.test.ts",
-      "src/vm/membrane-halt.test.ts",
-      "src/budget-funnel.test.ts",
-      "src/vm/guest-key-writes.test.ts",
-      "src/vm/egress-doors.test.ts",
-      "src/vm/guest-values.test.ts",
-      "src/vm/guest-fuzz.test.ts",
-      "src/vm/atom-effects.test.ts",
-      "src/vm/atom-effects-scan.test.ts",
-      "src/vm/heap-roots.test.ts",
-      "src/vm/equality-no-host-code.test.ts",
-      "src/lang/predicate-judged.test.ts",
-      "src/lang/predicate-schema.test.ts",
-      "src/lang/predicate-builtins.test.ts"
-    ],
-    "securityDocs": [
-      "DOCS-AJS.md",
-      "guides/ajs.md",
-      "guides/patterns.md",
-      "docs/vm-budgets.md"
-    ]
-  },
-  "sideEffects": [
-    "./src/index.ts",
-    "./dist/index.js",
-    "./src/vm/index.ts",
-    "./dist/tjs-vm.js",
-    "./src/lang/eval.ts",
-    "./dist/tjs-eval.js",
-    "./src/schema/index.ts",
-    "./dist/tjs-schema.js",
-    "./src/bun-plugin/tjs-plugin.ts"
-  ],
+  "type": "module",
+  "license": "Apache-2.0",
   "homepage": "https://tjs.tosijs.net",
   "repository": {
     "type": "git",
-    "url": "https://github.com/tonioloewald/tjs-lang.git"
+    "url": "git+https://github.com/tonioloewald/tjs-lang.git"
   },
-  "devDependencies": {
-    "@codemirror/autocomplete": "^6.20.0",
-    "@codemirror/commands": "^6.10.1",
-    "@codemirror/lang-css": "^6.3.1",
-    "@codemirror/lang-html": "^6.4.11",
-    "@codemirror/lang-javascript": "^6.2.4",
-    "@codemirror/lang-markdown": "^6.5.0",
-    "@codemirror/language": "^6.12.1",
-    "@codemirror/lint": "^6.9.2",
-    "@codemirror/search": "^6.6.0",
-    "@codemirror/state": "^6.7.1",
-    "@codemirror/theme-one-dark": "^6.1.3",
-    "@codemirror/view": "^6.43.7",
-    "@eslint/js": "^10.0.1",
-    "@happy-dom/global-registrator": "^21.0.4",
-    "@lezer/highlight": "^1.2.3",
-    "@resvg/resvg-js": "^2.6.2",
-    "@types/bun": "^1.3.5",
-    "@types/prismjs": "^1.26.6",
-    "acorn-walk": "^8.3.4",
-    "chokidar": "^4.0.3",
-    "codemirror": "^6.0.2",
-    "esbuild": "^0.28.2",
-    "eslint": "^10.4.1",
-    "firebase": "^12.18.0",
-    "firebase-admin": "^14.3.0",
-    "firebase-functions": "^7.3.2",
-    "globals": "^17.6.0",
-    "marked": "^18.0.12",
-    "prettier": "^2.8.8",
-    "prismjs": "^1.30.0",
-    "tosijs": "^1.10.9",
-    "tosijs-schema-1.12": "npm:tosijs-schema@1.12.0",
-    "tosijs-schema-1.14": "npm:tosijs-schema@1.14.0",
-    "tosijs-ui": "1.20.2",
-    "typescript": "^5.6.2",
-    "typescript-eslint": "^8.61.0"
+  "bugs": "https://github.com/tonioloewald/tjs-lang/issues",
+  "engines": {
+    "node": ">=22.15"
+  },
+  "bin": {
+    "tjs": "dist/tjs.js"
+  },
+  "files": [
+    "dist",
+    "docs/tjs.md",
+    "llms.txt",
+    "CHANGELOG.md"
+  ],
+  "sideEffects": [
+    "./dist/load.js"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/run.d.ts",
+      "default": "./dist/run.js"
+    },
+    "./compile": {
+      "types": "./dist/compile.d.ts",
+      "default": "./dist/compile.js"
+    },
+    "./load": {
+      "types": "./dist/load.d.ts",
+      "default": "./dist/load.js"
+    },
+    "./package.json": "./package.json"
   },
   "scripts": {
-    "format": "bun eslint src core --fix && bun prettier --write .",
-    "format:check": "bun eslint src core && bun prettier --check .",
-    "lint": "eslint src core --max-warnings 0",
-    "prepublishOnly": "bun run scripts/prerelease-tag.ts && bun run scripts/release-gate.ts && bun run scripts/prepublish-check.ts",
-    "release:ready": "test -f ../tosijs-coding-practices/tools/attest.ts || { echo 'release:ready needs a sibling checkout of tosijs-coding-practices (git clone https://github.com/tonioloewald/tosijs-coding-practices ../tosijs-coding-practices)' >&2; exit 1; }; bun run make && bun ../tosijs-coding-practices/tools/attest.ts",
-    "prepare": "git config core.hooksPath .githooks || true; ln -sfn .. node_modules/tjs-lang 2>/dev/null || true",
-    "build:grammars": "bun editors/build-grammars.ts && bun editors/build-prism.ts",
-    "build:editors": "bun scripts/build-editors.ts && tsc -p tsconfig.editors.json",
-    "test:full": "bun test --timeout=30000",
-    "test:apps": "bun scripts/test-apps.ts",
-    "test:release": "bun scripts/prepublish-check.ts --lane",
-    "test:fast": "SKIP_LLM_TESTS=1 SKIP_BENCHMARKS=1 SKIP_AUDIT=1 bun test --timeout=30000",
-    "test:dogfood": "SKIP_LLM_TESTS=1 SKIP_AUDIT=1 bun test --timeout=30000 src/lang/dogfood-convert.test.ts src/lang/dogfood-tests.test.ts",
-    "test:functions": "bun test functions/",
-    "test:llm": "bun test src/batteries/models.integration.test.ts",
-    "test:grok": "RUN_GROK_TESTS=1 bun test src/use-cases/ajs-grokkability.test.ts",
-    "bench": "bun bin/benchmarks.ts",
-    "make": "bun scripts/check-bun-version.ts && rm -rf dist && bun format && bun run docs && bun run docs:differences && bun run build:grammars && bun run build:editors && tsc -p tsconfig.build.json && bun scripts/build.ts && bun scripts/warning-counts.ts",
-    "build:bundles": "bun scripts/build.ts",
-    "typecheck": "tsc --noEmit",
-    "latest": "rm -rf node_modules && bun install",
-    "docs": "bun bin/site.ts",
-    "dev": "bun run bin/dev.ts",
-    "build:demo": "bun scripts/build-demo.ts",
-    "build:cli": "bun build src/cli/tjs.ts --compile --outfile=dist/tjs && bun build src/cli/tjsx.ts --compile --outfile=dist/tjsx",
-    "functions:build": "cd functions && npm run build",
-    "functions:deploy": "cd functions && npm run deploy",
-    "functions:serve": "cd functions && npm run serve",
-    "deploy:hosting": "bun run build:demo && firebase deploy --only hosting",
-    "deploy:site": "bun bin/deploy-site.ts",
-    "preview:site": "bun bin/deploy-site.ts --preview",
-    "deploy": "bun run build:demo && bun run deploy:rules && bun run functions:deploy && firebase deploy --only hosting",
-    "deploy:rules": "firebase deploy --only firestore:rules",
-    "start": "bun run build:demo && bun run dev",
-    "docs:differences": "bun scripts/build-differences.ts",
-    "build:icons": "bun scripts/build-icons.ts",
-    "build:prelude": "bun scripts/build-prelude.ts",
-    "build:emoji-ranges": "bun scripts/build-emoji-ranges.ts",
-    "build:regex-folds": "bun scripts/build-regex-folds.ts",
-    "build:css-properties": "bun scripts/build-css-properties.ts",
-    "build:globals": "bun scripts/build-globals.ts",
-    "test:compat": "bun scripts/compat-all.ts",
-    "test:compat-scan": "bun scripts/compat-scan.ts"
+    "prepare": "git config core.hooksPath .githooks || true",
+    "make": "bun make.ts",
+    "check": "bun run typecheck && bun run lint && bun run test",
+    "typecheck": "tsc -p .",
+    "lint": "eslint . --max-warnings 0 && prettier --check .",
+    "format": "eslint . --fix; prettier --write .",
+    "test": "bun test --timeout=30000",
+    "test:release": "bun scripts/release-check.ts",
+    "prepublishOnly": "echo 'A release goes through .github/workflows/publish.yml (CLAUDE.md).' && exit 1"
   },
   "dependencies": {
-    "acorn": "^8.15.0",
-    "acorn-loose": "^8.5.2",
-    "acorn-walk": "^8.3.4",
-    "tosijs-schema": "^1.12.0"
+    "acorn": "8.19.2"
   },
-  "peerDependencies": {
-    "@codemirror/autocomplete": "^6.0.0",
-    "@codemirror/lang-javascript": "^6.0.0",
-    "@codemirror/language": "^6.0.0",
-    "@codemirror/state": "^6.0.0",
-    "@codemirror/view": "^6.0.0",
-    "typescript": "^5.0.0 || ^6.0.0"
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/bun": "^1.3.5",
+    "eslint": "^10.4.1",
+    "globals": "^17.6.0",
+    "prettier": "^2.8.8",
+    "tosijs": "^1.12.0",
+    "tosijs-schema": "^1.17.0",
+    "tosijs-ui": "^1.22.2",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.61.0"
   },
-  "peerDependenciesMeta": {
-    "@codemirror/autocomplete": {
-      "optional": true
-    },
-    "@codemirror/lang-javascript": {
-      "optional": true
-    },
-    "@codemirror/language": {
-      "optional": true
-    },
-    "@codemirror/state": {
-      "optional": true
-    },
-    "@codemirror/view": {
-      "optional": true
-    },
-    "typescript": {
-      "optional": true
-    }
-  },
-  "comment:overrides": [
-    "Two kinds of entry live here.",
-    "",
-    "1. The @codemirror/* pins keep the peer-dep singletons single.",
-    "2. The rest pin TRANSITIVE advisories past their affected range. Each one",
-    "   replaced a dated entry in audit-exemptions.ts, so prefer this: an override",
-    "   fixes the advisory, an exemption only agrees to ignore it until a date.",
-    "",
-    "   flatted     ^3.4.4  GHSA-25h7-pfq9-p65f (<3.4.0) + GHSA-rf6f-7fwh-wjgh",
-    "                       (<=3.4.1). eslint > file-entry-cache > flat-cache.",
-    "   form-data   ^2.5.6  GHSA-hmw2-7cc7-3qxx (<2.5.6). firebase-admin >",
-    "                       @google-cloud/storage > retry-request > @types/request.",
-    "                       A patch within 2.x, NOT the 4.x line.",
-    "   @fastify/busboy ^3.2.1  GHSA-xjh9-v7x6-24jw + GHSA-x8mw-p69m-v3mx (both <3.2.1,",
-    "                       published 2026-10-03). firebase-admin > @fastify/busboy.",
-    "   qs          ^6.16.0 GHSA-x5fp-wj9c-mxmx + GHSA-4mjr-xmp4-gh2g.",
-    "   uuid        ^11.1.1 GHSA-w5hq-g745-h8pq. The advisory lists three ranges;",
-    "                       ours was 9.0.1, so the lowest safe version is 11.1.1.",
-    "   protobufjs  ^7.6.5  GHSA-f38q-mgvj-vph7 (<=7.6.2) + GHSA-j3f2-48v5-ccww",
-    "                       (<=7.6.4). Stays on 7.x; latest is 8.x and we do not",
-    "                       need the major.",
-    "   @grpc/grpc-js ^1.14.5  GHSA-m9gg-hp2v-232j (<1.13.6, >=1.14.0 <1.14.5). TWO",
-    "                       versions resolved: 1.14.4 (firebase-admin > google-gax) and",
-    "                       1.9.16 (firebase > @firebase/firestore, pinned ~1.9.0, which",
-    "                       has no patched 1.9.x). This moves the firestore client",
-    "                       FORWARD within 1.x, never backward; dev-only here (the",
-    "                       demo's browser bundle does not include grpc-js).",
-    "   (brace-expansion is NOT here: two majors are in use — 5.x via eslint, 2.x via",
-    "   minimatch@9 — and an override cannot name two. Both were re-pinned in bun.lock",
-    "   to patched versions inside their parents' ranges, 5.0.12 and 2.1.7, with the",
-    "   registry's integrity hashes; GHSA-qhr7-859c-m2p7, -6j4f-fj2g-mc7p, -q2hr-2g5m-vwhr.)",
-    "",
-    "   A blanket override is safe for each ONLY because the tree resolves exactly",
-    "   one version of each today (checked with `bun pm ls --all`). If a second",
-    "   consumer ever needs a different major, narrow the entry to a nested path",
-    "   rather than dragging that consumer backwards.",
-    "",
-    "   Delete an entry once the parent ships a bump that satisfies it on its own.",
-    "",
-    "   proxy-addr ^2.0.8  GHSA-jqcg-44mw-7w3h (>=1.1.0 <2.0.8, critical: IP spoofing via",
-    "                       an IPv4-mapped IPv6 trust subnet). firebase-functions > express.",
-    "                       2.0.8 is inside express's ~2.0.7, so this only holds the floor.",
-    "",
-    "   body-parser ^2.4.0  GHSA-27r3-jxmh-p828 (>=2.0.0 <2.4.0, high: DoS via trailing bytes",
-    "                       after a compressed request body). firebase-functions > express.",
-    "   qs ^6.17.0          GHSA-6pq8-jhm2-2vcw (<=6.16.0, moderate: stringify DoS); was ^6.16.0.",
-    "   re2js ^2.8.7        GHSA-gg6h-894w-4m9c (>=2.2.0 <2.8.7, high: quadratic-time",
-    "                       lookbehind). firebase > @firebase/firestore > re2js (the client SDK);",
-    "                       NOT the VM's guest-regex engine, which is our own src/vm/regex.ts.",
-    "                       Inside firestore's ^2.8.3, so this only holds the floor.",
-    "",
-    "   cross-spawn ^8.0.0  GHSA-ghv9-86vm-4v8m (critical, 7.0.0-7.0.6: command injection on",
-    "                       Windows when spawning batch files; the only fix is 8.0.0). eslint",
-    "                       > cross-spawn. A pin PAST eslint's ^7.0.6: the API (spawn, sync) is",
-    "                       unchanged, engines need Node 22.13+, and it only runs our lint.",
-    "   websocket-driver ^0.8.3  GHSA-c4gv-fww2-jp3r, -v36f-rjg3-3v46, -9g4r-f5gq-qjrr,",
-    "                       -7487-9gcw-9w8w, -v674-7268-hvqh (critical/high, <=0.8.0). firebase",
-    "                       and firebase-admin > @firebase/database > faye-websocket, which",
-    "                       wants >=0.5.1. Dev-only here; functions/ carries the same pin.",
-    "   ws ^8.23.0          GHSA-37g9-w4hg-h9qr (high, >=8.0.0 <8.23.0: unbounded automatic",
-    "                       pong responses). happy-dom > ws; inside happy-dom's ^8.21.0."
-  ],
-  "overrides": {
-    "@codemirror/state": "$@codemirror/state",
-    "@codemirror/view": "$@codemirror/view",
-    "flatted": "^3.4.4",
-    "form-data": "^2.5.6",
-    "qs": "^6.17.0",
-    "body-parser": "^2.4.0",
-    "re2js": "^2.8.7",
-    "uuid": "^11.1.1",
-    "protobufjs": "^7.6.5",
-    "@grpc/grpc-js": "^1.14.5",
-    "@fastify/busboy": "^3.2.1",
-    "proxy-addr": "^2.0.8",
-    "cross-spawn": "^8.0.0",
-    "websocket-driver": "^0.8.3",
-    "ws": "^8.23.4"
+  "releaseDoctor": {
+    "instructionsBudget": 6200,
+    "securityEntries": [
+      "src/run.ts",
+      "src/calls-child.ts"
+    ]
   }
 }

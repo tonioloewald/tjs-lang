@@ -12,13 +12,10 @@
 # package.json doesn't have is skipped. A lane longer than a minute or two belongs in
 # release-doctor's attested lanes, not here (tjs-lang's 900-second dogfood test).
 #
-# tjs-lang: `bun run lint` plus Prettier is `format:check` without running ESLint twice. Not
-# `test:fast`: it takes five minutes (0.14.7's attestation), so push CI and the attested lanes
-# run it. These four take about 15 seconds together.
+# tjs-lang: all of it, since all of it takes 20 seconds.
 GATES='bun run typecheck
 bun run lint
-bun prettier --check .
-bun run test:functions'
+bun run test'
 # A commit of records only skips the gates: no test reads them.
 RECORDS='^(reviews/|checks/answers/)'
 
@@ -29,6 +26,10 @@ echo "$staged" | grep -qvE "$RECORDS" || exit 0
 if ! git diff --quiet; then
   echo "pre-commit: the working tree differs from what is staged; the gates ran on the working tree" >&2
 fi
+
+# Git says here, in the environment, which repo it is at work on, and that wins over `git -C <folder>`. A test that makes
+# a scratch repo wrote its commit and its settings into this one (2027-01-01).
+unset $(git rev-parse --local-env-vars)
 
 out=$(mktemp)
 trap 'rm -f "$out"' EXIT

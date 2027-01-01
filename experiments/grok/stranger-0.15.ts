@@ -1,7 +1,7 @@
 /**
  * Can a stranger who has read the page write a module that compiles? (#6121, the last line of the plan's "Done")
  *
- * A reader gets `docs/tjs-0.15.md` as far as it teaches, and a module to write. `tjs check` and a test that the reader
+ * A reader gets `docs/tjs.md` as far as it teaches, and a module to write. `tjs check` and a test that the reader
  * doesn't see judge it. A module that is refused goes back once, with what `tjs check` printed: run it again with
  * `--probe 'again: claude haiku'` when the first answers are in.
  */
@@ -15,12 +15,12 @@ import {
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Answer, Probe, Study } from '../../scripts/grok/grok'
-import { write } from '../../core/src/write'
+import { write } from '../../src/write'
 
 const ROOT = join(import.meta.dir, '../..')
 
 /** The page up to what is for us: without the draft's note and its marks. */
-export const PAGE = readFileSync(join(ROOT, 'docs/tjs-0.15.md'), 'utf8')
+export const PAGE = readFileSync(join(ROOT, 'docs/tjs.md'), 'utf8')
   .split('\n---\n')[0]
   .replace(/^<!--.*-->\n/, '')
   .replace(/^>.*\n/gm, '')
@@ -259,10 +259,10 @@ export function verdictOf(task: string, text: string) {
   const found = { is: 'refused', says: '' }
   try {
     writeFileSync(join(dir, `${task}.tjs`), text)
-    const { exitCode, stdout } = run(join(ROOT, 'core/src/tjs.ts'), 'check')
+    const { exitCode, stdout } = run(join(ROOT, 'src/tjs.ts'), 'check')
     found.says = stdout.toString().trim()
     if (!exitCode) {
-      const js = write(text, { run: join(ROOT, 'core/src/run.ts') })
+      const js = write(text, { run: join(ROOT, 'src/run.ts') })
       writeFileSync(join(dir, 'module.mjs'), js)
       writeFileSync(join(dir, 'check.mjs'), CHECK(TASKS[task].test))
       found.is = run('check.mjs').stdout.toString().trim() || 'wrong'

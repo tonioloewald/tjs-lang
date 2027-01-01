@@ -1,20 +1,8 @@
 name: CI
 
-# There was no CI on this repo until 0.13.0. Everything was enforced by local
-# git hooks, which is fine right up until someone pushes from a machine where
-# `prepare` never ran — and it meant a whole class of rot (six test files that
-# imported a removed runner and therefore silently never ran, for several
-# releases) had nothing watching for it.
-#
-# Deliberately NOT the full suite. `bun test` needs a local model server, so
-# running it here would be red for a reason that isn't the code — and a red CI
-# people learn to ignore is worse than none. The full lane stays enforced by
-# `.githooks/pre-push` on tag pushes, where a human is present to warm the
-# server. See CLAUDE.md → "Full run before tagging".
-
 on:
   push:
-    branches: [main]
+    branches: [main, tjs-0.15]
   pull_request:
   workflow_dispatch:
 
@@ -22,182 +10,39 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   check:
     runs-on: ubuntu-latest
-    # 0.14.4's green run took 14.5 of 15 minutes (fast lane 4.4, dogfood 8.8), and 0.14.5's rows
-    # add ~3 to the fast lane, so v0.14.5's first push was cut off in dogfood (2026-12-08).
-    # 0.14.7: fast lane 13 minutes and dogfood past 15.5, so every run to 2026-12-25 ended
-    # red or was cut off at 30. The runner's speed moves by half as much again from run to
-    # run: whole runs took 25 and 40 minutes on the same commit that day.
-    # 0.14.16: 42 to 63 minutes before its memory suites, which take 12 of the fast lane's 26
-    # (2026-12-31). Dogfood leaves those out, and took 30 minutes one evening and over 40 the
-    # same night, on the same code. 150 is for a hang.
-    timeout-minutes: 150
+    # It takes two. The rest is for a hang.
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # The oldest that it works in (package.json, `engines`), and the newest that is kept up for years.
+        node: ['22.15', '24']
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          # The version committed build output (editors/**) was built with — see
-          # scripts/check-bun-version.ts. `latest` would drift the moment Bun ships.
           bun-version-file: .bun-version
 
-      # The version a release is made with, and not whichever the runner has: 0.15's
-      # checks start it with options that came in 22.15 (core/src/calls.ts).
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: '22.x'
+          node-version: ${{ matrix.node }}
           package-manager-cache: false
 
-      - name: Install
-        run: bun install --frozen-lockfile
+      - run: bun install --frozen-lockfile
 
-      # Ordered cheapest-first so an obvious failure reports in seconds, but
-      # every step runs regardless (`if: always()`): three separate findings in
-      # one run beats fix-push-wait three times.
-      - name: Typecheck
-        if: always()
+      # Each runs whatever the others say: three findings in one run are better than one.
+      - if: always()
         run: bun run typecheck
-
-      - name: Lint
-        if: always()
+      - if: always()
         run: bun run lint
-
-      - name: Format
-        if: always()
-        run: bun run format:check
-
-      # BEFORE the tests, not after. Three guards are gated on `dist/` existing
-      # (`bundle-size.test.ts` x2, `resolve.test.ts`'s built-worker anti-drift
-      # smoke) and on a fresh clone they silently SKIPPED here — 25 pass / 3 skip
-      # where a local run gets 28. A guard that skips reports the same green as a
-      # guard that passes. The README bundle-size drift these exist to catch was
-      # caught by the pre-push tag hook instead, where `dist/` happens to exist.
-      #
-      # The committed build artifacts (editors/*.js, the TextMate grammars,
-      # demo/docs.json) are checked in so `npm publish` ships them without a
-      # build — which means editing a source file without rebuilding silently
-      # ships stale output. Their guards live in the suite below; this proves the
-      # build that produces them still runs at all.
-      - name: Build
-        if: always()
+      - if: always()
         run: bun run make
-
-      # The demo is NOT part of `make`, so `.demo/` never existed here — which made
-      # `demo-bundle.test.ts` skip itself on every pull request. That guard was written
-      # after a silent, total site outage (five nested copies of `@codemirror/state` from a
-      # drifted install tree; the build reported success and the site rendered blank), and
-      # a guard that only runs when someone happens to build the demo by hand is not a
-      # guard. It also proves the demo build itself still works.
-      - name: Build demo
-        if: always()
-        run: bun run build:demo
-
-      # SKIP_LLM_TESTS + SKIP_BENCHMARKS + SKIP_AUDIT — the model server and the
-      # advisory feed are both unavailable here. `bun audit` runs in the pre-tag
-      # lane instead, where the network is real.
-      #
-      # Runs AFTER the build so the `dist/`-gated guards actually execute.
-      # `bundle-size.test.ts` asserts that they did whenever CI is set, so a
-      # future reorder fails loudly instead of going quiet.
-      #
-      # THE PACE IS NOT JUDGED HERE. About 160 rows hold a clock to a ceiling measured on
-      # the release machine (a unit of fuel buys at most so many microseconds). This shared
-      # runner is about two and a half times slower and its speed moves, so those rows read
-      # just under or just over their ceiling at random: three runs in a row of one commit
-      # were red on 2026-12-25, each on a different set. They still RUN here (errors, refusals
-      # and the fuel charged are checked on Linux), their titles say "pace not judged
-      # here", and the one sweep too slow to finish here is skipped by name. The pace is
-      # judged by `test:fast` everywhere else, the attested release lanes included.
-      # See `src/vm/pace-verdict.probe.ts`.
-      - name: Test (fast lane)
-        if: always()
-        run: bun run test:fast
-
-      # The dogfood ratchets, in their OWN lane because they must not be skipped.
-      #
-      # Both gate on `SKIP_BENCHMARKS`, which `test:fast` sets and this workflow inherits,
-      # so neither has ever run in CI — which is how the pre-tag gate went red for a whole
-      # round with nothing saying so, and how nine "undiagnosed" conversion failures sat on
-      # a ratchet list for weeks after one fix would have closed them. A gate nobody runs is
-      # not a gate.
-      #
-      # Kept out of `test:fast` rather than un-gated there: together they are ~50s against
-      # that lane's ~25s, and tripling the inner loop is how a fast lane stops being used.
-      - name: Dogfood ratchets
-        if: always()
-        run: bun run test:dogfood
-
-      # Dependency advisories. In CI because **Dependabot structurally cannot cover this
-      # repo's main tree**, which was measured on 2026-09-12 rather than assumed:
-      #
-      #   - Dependabot had produced alerts for exactly one manifest, ever:
-      #     `functions/package-lock.json`. There is no `.github/dependabot.yml`, so
-      #     nothing was scoping it.
-      #   - GitHub's dependency graph held 307 packages and NONE of the root's own
-      #     devDependencies (eslint, prismjs, chokidar, marked). The graph is built
-      #     entirely from `functions/`.
-      #   - The root has `bun.lock` and no `package-lock.json`, and is therefore invisible.
-      #
-      # At that moment `bun audit` found 9 advisories at the root (3 high) that Dependabot
-      # reported as 0. Turning Dependabot on is what prompted the check, and the honest
-      # reading is that it covers the SMALLER, deployed tree while the tree that builds the
-      # published package went unwatched. `bun audit` reads the actual installed tree, so it
-      # does not care which lockfile format GitHub can parse.
-      #
-      # This runs the same gate as the full suite (`src/dependency-audit.test.ts`: fails on
-      # high/critical not covered by a live, dated entry in `audit-exemptions.ts`, and warns
-      # when an entry is dead). It was previously reachable ONLY via the pre-tag lane —
-      # `test:fast` sets SKIP_AUDIT=1 — so between tags nothing checked at all. Six of the
-      # seven exemptions cleared that day had had a published fix available for months.
-      #
-      # Needs network; `continue-on-error` is deliberately NOT set — a gate that cannot fail
-      # is the thing this repo keeps learning not to ship.
-      - name: Dependency audit
-        if: always()
-        run: bun test src/dependency-audit.test.ts
-
-      # `make` REGENERATES committed artifacts, so running it and not looking at
-      # the result proves only that the build does not crash. `demo/docs.json`
-      # was demonstrably stale at 0.13.0-beta.1 — twelve documents behind HEAD,
-      # shipping claims the repo had already corrected — with this exact step
-      # running green above it.
-      #
-      # `code-quality.md` and `state-and-schema.md` both prescribe
-      # `git diff --exit-code` on the generated set. This is that.
-      - name: Generated artifacts are current
-        if: always()
-        run: |
-          # `editors` whole, not `editors/**/*.js`.
-          #
-          # A git pathspec is not a shell glob: `editors/**/*.d.ts` matched **2 of the 7**
-          # committed editor declarations (only the ones one level deep), and the `.js`
-          # line had the same hole — harmless only by luck, since the files it missed
-          # happened not to change. `editors/tjs-syntax.d.ts` grew 57 lines this release
-          # outside the pathspec, guarded by nothing.
-          #
-          # The directory covers every committed artifact under it, including
-          # `vscode/syntaxes`, and cannot silently narrow when a file moves.
-          #
-          # `functions/src/*.js` too: they are transpiled from the adjacent `.tjs` and are
-          # what the functions bundle is built from. `index.js` sat on a 64KB source cap for
-          # a week after `index.tjs` moved to 8KB (0.14.0 final re-review 12). The transpile
-          # needs only this repo's CLI, not the functions tree's dependencies.
-          (cd functions && bun run build:transpile) > /dev/null
-          # `git diff` cannot see an UNTRACKED file, so a new .tjs whose .js was never
-          # committed would pass (re-review 13, G-8). `version.js` needs the functions tree's
-          # node_modules to regenerate, so it is checked at deploy (`/health`), not here.
-          untracked=$(git ls-files --others --exclude-standard -- functions/src)
-          if [ -n "$untracked" ]; then
-            echo "::error::functions' build:transpile produced files that are not committed: $untracked"
-            exit 1
-          fi
-          if ! git diff --exit-code -- \
-            demo/docs.json \
-            docs/tjs-vs-typescript.md \
-            editors \
-            functions/src; then
-            echo "::error::'bun run make' (or functions' build:transpile) changed committed artifacts. Run it locally and commit the result."
-            exit 1
-          fi
+      - if: always()
+        run: bun run test

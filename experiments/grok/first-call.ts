@@ -9,7 +9,7 @@
  *
  * `first-call.lines.json` has each line. The JavaScript and the declarations are what the tools make of the
  * TypeScript source. The TJS examples were written by a fresh reader (claude opus) from that source and
- * docs/tjs-0.15.md, before there were tasks, and each result is what the call gives.
+ * docs/tjs.md, before there were tasks, and each result is what the call gives.
  *
  * An answer is judged by making the call, on the copies in `first-call.functions.js`.
  */

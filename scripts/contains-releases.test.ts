@@ -1,23 +1,14 @@
 /** Whether a release contains the ones before it (#5544), against a real scratch repo. */
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { releasesNotContained } from './contains-releases'
+import { git as run, releasesNotContained } from './contains-releases'
 
 let root = ''
 const git = (...args: string[]) => {
-  const p = Bun.spawnSync(['git', '-C', root, ...args], {
-    stdout: 'pipe',
-    stderr: 'pipe',
-    // the contributor's own config (signing, hooks) has no part in this
-    env: {
-      ...process.env,
-      GIT_CONFIG_GLOBAL: '/dev/null',
-      GIT_CONFIG_NOSYSTEM: '1',
-    },
-  })
-  if (p.exitCode !== 0) throw new Error(`git ${args.join(' ')}: ${p.stderr}`)
+  const { exitCode, stderr } = run(root, ...args)
+  if (exitCode !== 0) throw new Error(`git ${args.join(' ')}: ${stderr}`)
 }
 const release = (version: string) => {
   git('commit', '-q', '--allow-empty', '-m', version)
@@ -82,4 +73,34 @@ describe('a release contains every release before it', () => {
   it('a history git cannot read is not known to have it either', () => {
     expect(releasesNotContained(tmpdir(), '0.15.1', PUBLISHED).length).toBe(2)
   })
+})
+
+it('leaves the repo alone that git is at work on, when a hook runs this', () => {
+  const other = mkdtempSync(join(tmpdir(), 'other-'))
+  try {
+    run(other, 'init', '-q', '-b', 'main')
+    const before = readFileSync(join(other, '.git/config'), 'utf8')
+    const child = Bun.spawnSync(
+      [
+        process.execPath,
+        'test',
+        import.meta.path,
+        '-t',
+        'the next one on main',
+      ],
+      {
+        env: {
+          ...process.env,
+          GIT_DIR: join(other, '.git'),
+          GIT_INDEX_FILE: join(other, '.git/index'),
+        },
+      }
+    )
+    expect(child.stderr.toString()).toContain('1 pass')
+    expect(child.exitCode).toBe(0)
+    expect(readFileSync(join(other, '.git/config'), 'utf8')).toBe(before)
+    expect(run(other, 'rev-parse', 'HEAD').exitCode).not.toBe(0)
+  } finally {
+    rmSync(other, { recursive: true, force: true })
+  }
 })

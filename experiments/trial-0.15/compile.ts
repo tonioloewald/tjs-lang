@@ -1,5 +1,5 @@
 /**
- * Enough of docs/tjs-0.15.md to run the trial's one file. THROWAWAY: it reads signatures and nothing else,
+ * Enough of docs/tjs.md to run the trial's one file. THROWAWAY: it reads signatures and nothing else,
  * it isn't the start of the compiler, and what it doesn't know it refuses.
  */
 import { parseExpressionAt, tokenizer } from 'acorn'
