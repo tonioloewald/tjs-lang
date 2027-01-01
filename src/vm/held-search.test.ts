@@ -28,6 +28,8 @@ const DEEP = 40
 /** A list or a text of this is about a tenth of the ceiling. */
 const LEN = 100_000
 const TIMES = 2.5
+/** Values alive that no root reaches: the innermost calls may still have theirs. */
+const LOOSE = DEEP / 4
 /** Processes an engine, at once. */
 const PARTS = 2
 
@@ -235,11 +237,10 @@ interface Reading {
 async function search(
   command: string[],
   target: 'node' | 'bun',
-  part: number
+  seeds: number[]
 ): Promise<Reading[]> {
   const dir = mkdtempSync(join(tmpdir(), 'held-search-'))
   try {
-    const seeds = SEEDS.filter((_, i) => i % PARTS === part)
     // (every third one traced)
     const programs = seeds.map((seed) => [seed, compiled(seed), seed % 3 === 0])
     writeFileSync(
@@ -265,6 +266,8 @@ async function search(
   }
 }
 
+const over = (r: Reading) => r.times > TIMES || r.loose > LOOSE
+
 describe(`${N} random programs from ${SEED}, forty calls deep`, () => {
   for (const [engine, command, target] of [
     ['node', ['node', '--expose-gc'], 'node'],
@@ -276,10 +279,28 @@ describe(`${N} random programs from ${SEED}, forty calls deep`, () => {
         const all = (
           await Promise.all(
             Array.from({ length: N < PARTS ? 1 : PARTS }, (_, part) =>
-              search([...command], target, part)
+              search(
+                [...command],
+                target,
+                SEEDS.filter((_, i) => i % PARTS === part)
+              )
             )
           )
         ).flat()
+        // A program that keeps what it let go of does so every time it is run. On GitHub's machine one reading of
+        // some seventy was over in `loose` alone, and nothing brought it back (2027-01-01, #3712); what is seen is
+        // that `loose` isn't 0 only while Bun's compiler works beside the program. So one that reads over is read
+        // twice more, and the log keeps what it read.
+        for (let again = 0; again < 2 && all.some(over); again++) {
+          const first = all.filter(over)
+          console.log(`${engine}: over its limit, read again`, first)
+          for (const r of await search(
+            [...command],
+            target,
+            first.map((r) => r.seed)
+          ))
+            all[all.findIndex((a) => a.seed === r.seed)] = r
+        }
         if (N === 1) console.log(source(SEED))
         if (process.env.HELD_N)
           console.log(
@@ -293,8 +314,7 @@ describe(`${N} random programs from ${SEED}, forty calls deep`, () => {
           )
         expect(all.length).toBe(SEEDS.length)
         expect(all.filter((r) => r.times > TIMES)).toEqual([])
-        // (the innermost calls may still have theirs)
-        expect(all.filter((r) => r.loose > DEEP / 4)).toEqual([])
+        expect(all.filter((r) => r.loose > LOOSE)).toEqual([])
         // apparatus: each ended by itself, was refused, or ran the innermost call; and enough of them ran it
         expect(
           all.filter(
