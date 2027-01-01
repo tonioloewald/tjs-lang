@@ -36,3 +36,6 @@ package-lock.json
 # The trial of 0.15 (#6121): the text of these files is what readers were shown, lines as the app has them
 experiments/trial-0.15/library.js
 experiments/trial-0.15/library-schema.js
+
+# The text that readers were shown (experiments/grok/settings-0.15.ts): their edits are judged against it.
+experiments/trial-0.15/settings.js

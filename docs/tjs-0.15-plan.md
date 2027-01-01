@@ -113,7 +113,8 @@ reached; the owner may say otherwise at any time.
 
 - **`{}` that inherits nothing** may surprise a library that is handed one: `String({})` throws, `x.hasOwnProperty` isn't there.
   Measured 2027-01-01: tosijs (a model, its elements and their styles), tosijs-schema, JSON, a spread and `structuredClone` take
-  them as they are. Those two calls throw, and Node prints `[Object: null prototype] {}`.
+  them as they are. Those two calls throw, and Node prints `[Object: null prototype] {}`. And where a test compares strictly,
+  such an object isn't the same as `{ … }`: `deepStrictEqual` of `node:assert` fails, and `toEqual` passes.
 - **Calling first lines runs the file**, and what it imports, while it is checked. In 0.14 that took a loader, mocks and a
   page of rules. Here: in a process of its own, with a time limit, and what fails to load is counted and not explained away.
 - **acorn's insides aren't a promise.** One version is pinned, and step 1's corpus says when another reads differently.
