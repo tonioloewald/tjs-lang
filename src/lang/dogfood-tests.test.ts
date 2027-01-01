@@ -833,7 +833,8 @@ describe('dogfood: our own test suites survive conversion', () => {
     }
     // The limit is a number written here (Prettier re-indents the whole test for anything
     // else). 625 s on the release machine; GitHub's runner is about two and a half times
-    // slower and its speed moves: 915 s on one run and 1,523 s on the next (2026-12-25), so
+    // slower and its speed moves: 915 s on one run and 1,523 s on the next (2026-12-25), and
+    // 1,778 s one evening and over 2,400 the same night (2027-01-01), with nothing wrong. So
     // the limit is for a hang.
-  }, 2_400_000)
+  }, 4_800_000)
 })

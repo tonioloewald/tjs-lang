@@ -31,8 +31,9 @@ jobs:
     # red or was cut off at 30. The runner's speed moves by half as much again from run to
     # run: whole runs took 25 and 40 minutes on the same commit that day.
     # 0.14.16: 42 to 63 minutes before its memory suites, which take 12 of the fast lane's 26
-    # (2026-12-31), and dogfood runs them twice more. 110 is for a hang.
-    timeout-minutes: 110
+    # (2026-12-31). Dogfood leaves those out, and took 30 minutes one evening and over 40 the
+    # same night, on the same code. 150 is for a hang.
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
