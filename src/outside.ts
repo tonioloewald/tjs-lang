@@ -25,9 +25,10 @@ const plain = (node: Node): Node => {
   return it.type === 'ChainExpression' ? plain(it.expression) : it
 }
 
-/** The name in `a.b`, `a['b']` and `{ b: … }`, if the text has it. */
-function keyOf(node: Node): string | undefined {
+/** The name in `a.b`, `a['b']`, `a.#b` and `{ b: … }`, if the text has it. */
+export function keyOf(node: Node): string | undefined {
   const key = plain(node.property ?? node.key)
+  if (key.type === 'PrivateIdentifier') return `#${key.name}`
   if (key.type === 'Identifier' && !node.computed) return key.name
   if (key.type === 'Literal') return String(key.value)
   if (key.type === 'TemplateLiteral' && !key.expressions.length)
@@ -35,7 +36,7 @@ function keyOf(node: Node): string | undefined {
 }
 
 /** What is declared right in something: in a block, in a function's brackets, at the start of a loop. */
-function ownNames(node: Node): Set<string> {
+export function ownNames(node: Node): Set<string> {
   const all = [
     ...(Array.isArray(node.body) ? node.body : []),
     ...(node.cases ?? []).flatMap((one: Node) => one.consequent),

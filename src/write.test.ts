@@ -498,10 +498,29 @@ export const g = (a: 1, b = c, c = 1) => b
 export function h(a: 1, b = k, get = () => b) { b = 'another'; return get() }`
     )
     expect(f(1)).toEqual(['outside', 'inside', 'get', 'B', 'its'])
+    // One before the first example sees what comes after that.
+    const { later } = await load(
+      "const c = 'outside'\nexport function later(get = () => c, b: 1, c = b + 1) { return [get(), c] }"
+    )
+    expect(later(undefined, 1)).toEqual([2, 2])
     // In JavaScript too, nobody can read a parameter before its turn.
     expect(() => g(1)).toThrow(ReferenceError)
     expect(g(1, 2)).toBe(2)
     expect(h(1)).toBe('another')
+  })
+
+  it('names what it makes in a few letters, however many there are', () => {
+    const one = (n: number) => `all.map((a: ${n}.5) => a)`
+    const text = (count: number) =>
+      write(
+        `const all = [1], it$ = 1\n${Array.from({ length: count }, (_, n) =>
+          one(n)
+        ).join('\n')}`
+      )
+    expect(text(3)).toMatch(/var it\$2 = .*var it\$3 = .*var it\$4 = /)
+    expect(text(2000).length / 2000).toBeLessThan(
+      1.1 * (text(1000).length / 1000)
+    )
   })
 
   it('is called by its own name in what is exported without one', async () => {
@@ -1117,12 +1136,18 @@ describe('a generated program', () => {
   }
 
   const FAR = `const far = 'outside', near = 'near'
-const shown = (all) => all.map((one) => typeof one === 'function' ? one.name + ': ' + one() : one)`
+const told = (one, deep = 2) => typeof one === 'function' ? [one.name, deep ? told(one(), deep - 1) : 'and so on'] : Array.isArray(one) ? one.map((each) => told(each, deep)) : one
+const shown = (all) => told(all)`
 
   it('checks what the page says, and is JavaScript’s own function for the rest', async () => {
     const all = Array.from({ length: 1000 }, () => {
       const names: string[] = []
-      const name = () => (names.push(`n${names.length}`), names.at(-1)!)
+      // A parameter may be called what something outside is, which a default before it then no longer sees.
+      const name = () => {
+        const isFar = !names.includes('far') && next() < 0.2
+        names.push(isFar ? 'far' : `n${names.length}`)
+        return names.at(-1)!
+      }
       const count = 1 + Math.floor(next() * 3)
       const params = Array.from({ length: count }, (_, n) =>
         parameter(name, n === count - 1, n)
@@ -1130,9 +1155,10 @@ const shown = (all) => all.map((one) => typeof one === 'function' ? one.name + '
       const isArrow = next() < 0.5
       const has = pick(
         '',
-        "const far = 'its own'; ",
         'let near; ',
-        'function far() {} '
+        ...(names.includes('far')
+          ? []
+          : ["const far = 'its own'; ", 'function far() {} '])
       )
       const made = (kind: 'tjs' | 'js') => {
         const list = params.map((one) => one[kind]).join(', ')
@@ -1152,6 +1178,9 @@ const shown = (all) => all.map((one) => typeof one === 'function' ? one.name + '
       )
     )
     let refused = 0
+    const others: string[] = []
+    const show = ({ value, error }: { value?: unknown; error?: Error }) =>
+      error ? `${error}` : Bun.inspect(value)
     const outcome = (go: () => unknown) => {
       try {
         return { value: go() }
@@ -1175,13 +1204,13 @@ const shown = (all) => all.map((one) => typeof one === 'function' ? one.name + '
           told,
           true,
         ])
-      } else
-        expect([told, found.value, !!found.error]).toEqual([
-          told,
-          wanted.value,
-          !!wanted.error,
-        ])
+      } else if (
+        !!found.error !== !!wanted.error ||
+        !Bun.deepEquals(found.value, wanted.value)
+      )
+        others.push([told, show(found), show(wanted)].join('\n'))
     })
+    expect(others).toEqual([])
     expect(refused).toBeGreaterThan(100)
     expect(refused).toBeLessThan(700)
   })

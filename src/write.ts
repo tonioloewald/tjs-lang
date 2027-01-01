@@ -125,7 +125,10 @@ const newLines = (text: string) => text.replace(/[^\n]/g, '')
 class Writer {
   private helpers = new Map<Helper, string>()
   private names = new Map<string, string>()
-  private taken = new Set<string>()
+  /** How many of the names that begin like this are taken. */
+  private taken = new Map<string, number>()
+  /** Each word in the file, in its text and its comments too. */
+  private words: Set<string>
   /**
    * What stands on the first line, after the import. Each is a `var`: where files import each other in a ring, a
    * function may be called before this line has run, and then doesn't check.
@@ -133,7 +136,7 @@ class Writer {
   private first: string[] = []
   private last: string[] = []
   private reached = new Map<Node, Reached>()
-  /** What others can call, whose functions check what they are given. */
+  /** Which functions check what they are given. */
   private others: ReturnType<typeof reach>
   readonly calls: Call[] = []
   /** The names of `.tjs` files that are imported by another name. */
@@ -155,6 +158,7 @@ class Writer {
     private options: Options
   ) {
     this.others = reach(tree)
+    this.words = new Set(source.match(/[\p{ID_Continue}$]+/gu))
   }
 
   module(): string {
@@ -194,10 +198,13 @@ class Writer {
 
   /** A name that is nowhere in the file. */
   private fresh(name: string): string {
-    let found = `${name.replace(/[^\p{ID_Continue}$]/gu, '') || 'it'}$`
-    while (this.taken.has(found) || this.source.includes(found)) found += '$'
-    this.taken.add(found)
-    return found
+    const first = `${name.replace(/[^\p{ID_Continue}$]/gu, '') || 'it'}$`
+    for (;;) {
+      const n = (this.taken.get(first) ?? 0) + 1
+      this.taken.set(first, n)
+      const found = n > 1 ? `${first}${n}` : first
+      if (!this.words.has(found)) return found
+    }
   }
 
   private helper(name: Helper): string {
@@ -664,7 +671,8 @@ class Writer {
       (one: Node, n: number) =>
         works(one) && params.slice(0, n + 1).some(exampleOf)
     )
-    const late = found < 0 ? params.length : found
+    // A default may read what comes after it once it is called, so each that works something out goes with it.
+    const late = found < 0 ? params.length : params.findIndex(works)
 
     const names: string[] = []
     const first: string[] = []

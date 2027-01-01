@@ -42,9 +42,11 @@ beforeAll(async () => {
 }, 60_000)
 afterAll(() => rmSync(ROOT, { recursive: true }))
 
-// A line of slashes after the word `function`: Node took for ever to look for a rule's name in it.
+// A line of slashes after the word `function`: Node took for ever to look for a rule's name in it. And it read a long
+// word again from each of its letters: 12 seconds for this one.
 const RULES = `// The function
 ${'/'.repeat(80)}
+// ${'af09'.repeat(40_000)}
 export const isWhole = () => whole?(3)
 export function whole?(n: 3) { return n % 1 == 0 }
 `

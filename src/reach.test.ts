@@ -1,10 +1,20 @@
 /**
- * Whether each function that an importer can call checks what it is given, however the module hands it out.
+ * Whether each function checks what it is given, but for those that are only ever called, by their own file and by name.
+ *
+ * Somebody can get at a function in more ways than anybody can list. So the rule asks about a name and not about what
+ * becomes of a value, and what is listed here is each place where JavaScript lets a name stand.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { read, type Node } from './read'
 import { write } from './write'
 
 const folder = mkdtempSync(join(tmpdir(), 'tjs-reach-'))
@@ -33,6 +43,14 @@ const SAYS = /^text is 3, and text such as 'Ada' is wanted/
 
 /** A module, and how somebody who imports it gets at `save`. */
 const WAYS: [string, (all: any) => any][] = [
+  ["export function save(text: 'Ada') { return text }", (all) => all.save],
+  ["export const save = (text: 'Ada') => text", (all) => all.save],
+  [
+    "export default function save(text: 'Ada') { return text }",
+    (all) => all.default,
+  ],
+  ["export default (text: 'Ada') => text", (all) => all.default],
+  [`${F}{ const save = 1; save }\nexport { save }`, (all) => all.save],
   [`${F}export { save }`, (all) => all.save],
   [`${F}export { save as other }`, (all) => all.other],
   [`${F}export default save`, (all) => all.default],
@@ -238,6 +256,118 @@ const WAYS: [string, (all: any) => any][] = [
     `${F}const made = (f) => class { save = f }\nclass B extends made(save) { }\nconst b = new B()\nexport const keep = b.save`,
     (all) => all.keep,
   ],
+  // What has a name of its own besides what is exported, and what is added to it later.
+  [
+    "export default function page() { }\npage.save = (text: 'Ada') => text",
+    (all) => all.default.save,
+  ],
+  [
+    "export class A { }\nconst proto = A.prototype\nproto.save = (text: 'Ada') => text",
+    (all) => new all.A().save,
+  ],
+  [
+    `${F}export class A { constructor() { const self = this; self.save = save } }`,
+    (all) => new all.A().save,
+  ],
+  [
+    "export const api = {}\nconst it = api\nit.save = (text: 'Ada') => text",
+    (all) => all.api.save,
+  ],
+  [
+    `${F}const all = {}\nexport const api = { on(name, go) { all[name] = go; return this }, all }\nconst { on } = api\non('a', save)`,
+    (all) => all.api.all.a,
+  ],
+  [
+    `${F}export const all = new Map()\nall.set('a', 1).set('b', save)`,
+    (all) => all.all.get('b'),
+  ],
+  [
+    "const api = {}\napi.all = { save(text: 'Ada') { return text } }\nexport const all = api.all",
+    (all) => all.all.save,
+  ],
+  [
+    `${F}const all = { more: { save } }\nconst { more } = all\nexport const keep = more.save`,
+    (all) => all.keep,
+  ],
+  [
+    `${F}export const api = { a: {} }\n;(api.b ??= {}).save = save`,
+    (all) => all.api.b.save,
+  ],
+  [
+    `${F}const from = { save }\nexport const api = {}\n;({ save: api.keep } = from)`,
+    (all) => all.api.keep,
+  ],
+  [
+    `${F}export const api = {}\nReflect.set(api, 'save', save)`,
+    (all) => all.api.save,
+  ],
+  [`${F}export const keep = { __proto__: { save } }.save`, (all) => all.keep],
+  // Through a function of the file's own.
+  [
+    "export const all = {}\nconst command = (name, run) => { all[name] = run }\ncommand('save', (text: 'Ada') => text)",
+    (all) => all.all.save,
+  ],
+  [
+    `${F}export const all = {}\n;[save].forEach((f) => { all[f.name] = f })`,
+    (all) => all.all.save,
+  ],
+  [
+    "export function install(app) { app.save = (text: 'Ada') => text }",
+    (all) => {
+      const app: any = {}
+      all.install(app)
+      return app.save
+    },
+  ],
+  [
+    "class A { constructor(all) { Object.assign(this, all) } }\nexport class B extends A { constructor() { super({ save(text: 'Ada') { return text } }) } }",
+    (all) => new all.B().save,
+  ],
+  [
+    `${F}export let api\nawait Promise.resolve({ save }).then((it) => { api = it })`,
+    (all) => all.api.save,
+  ],
+  [
+    `${F}export const api = await new Promise((done) => { done({ save }) })`,
+    (all) => all.api.save,
+  ],
+  [
+    "export const app = [(one) => one].reduceRight((next, use) => use(next), (text: 'Ada') => text)",
+    (all) => all.app,
+  ],
+  [
+    `${F}export const app = [(one) => one].reduce((next, use) => use(next), save)`,
+    (all) => all.app,
+  ],
+  // What a class has, whatever else is in it.
+  [
+    "export class A { #save(text: 'Ada') { return text }\n constructor() { this.size = 1 }\n get() { return this.#save } }",
+    (all) => new all.A().get(),
+  ],
+  [
+    "export class A extends EventTarget { #save = (text: 'Ada') => text\n get() { return this.#save } }",
+    (all) => new all.A().get(),
+  ],
+  [
+    "const name = 'a'\nexport class A { #save = (text: 'Ada') => text;\n [name]() { return this.#save } }",
+    (all) => new all.A().a(),
+  ],
+  [
+    "class A { open() { return this.save } }\nclass B extends A { save(text: 'Ada') { return text } }\nexport const keep = new B().open()",
+    (all) => all.keep,
+  ],
+  [
+    "class A { constructor(text: 'Ada') { } }\nexport const a = new A('Bo')",
+    (all) => (text: any) => new all.a.constructor(text),
+  ],
+  [
+    "export function open() { return new.target && save }\nconst save = (text: 'Ada') => text",
+    (all) => all.open.call && Reflect.construct(all.open, []),
+  ],
+  [
+    `${F}export const tell = () => { try { throw { save } } catch (error) { return error } }`,
+    (all) => all.tell().save,
+  ],
 ]
 
 describe('a function that an importer can call checks what it is given', () => {
@@ -279,6 +409,14 @@ describe('a function that an importer can call checks what it is given', () => {
         'export const a = (n: 3) => { const B = class { constructor(m: 4) { } }; return B }',
         (all) => new (all.a(1))('x')
       ),
+      await said(
+        'export const a = (n: 3) => { let b; b = ((m: 4) => 1); return b }',
+        (all) => all.a(1)('x')
+      ),
+      await said(
+        'export class A { #b = (m: 4) => 1\n get() { return this.#b } }',
+        (all) => new all.A().get()('x')
+      ),
     ]).toEqual([
       'it(m: 4)',
       'b c(m: 4)',
@@ -286,131 +424,257 @@ describe('a function that an importer can call checks what it is given', () => {
       'c(m: 4)',
       'new B(m: 4)',
       'new B(m: 4)',
+      'b(m: 4)',
+      '#b(m: 4)',
     ])
   })
 })
 
-// What nobody else can call is as quick as JavaScript, and says nothing.
-describe('one that nobody else can call doesn’t', () => {
+// It is as quick as JavaScript then, and what it says of a wrong call would only be about the file itself.
+describe('one that is only ever called, by name, doesn’t', () => {
   it.each([
     `${F}save(3)`,
     `${F}export const text = save(3)`,
     `${F}export const tell = (one) => save(one)`,
-    `${F}export const tell = (all) => all.map(save)`,
-    `${F}export const size = [3].map(save).length`,
-    `${F}export const size = JSON.stringify({ save })`,
-    `${F}const all = { save, size: 3 }\nexport const size = all.size`,
-    `${F}const all = { save, size: () => 3 }\nexport const size = all.size()`,
-    `${F}export const later = (go) => { go.on('a', save) }`,
-    `${F}export class A { #save = save\n tell(one) { return this.#save(one) + 1 } }`,
-    `${F}export const tell = (save) => save`,
-    `${F}class A { #a = save\n a = 3\n b(one) { return this.#a(one) } }\nexport const size = new A().a`,
-    "const some = { tell(text: 'Ada') { return 1 } }\nexport const size = some.tell('x')",
-    "class A { save(text: 'Ada') { }\n size = 3 }\nexport const size = new A().size",
-    // What it holds is never said, and looking for it ends.
-    `${F}let a = b, b = a\nexport const one = a(), two = a.save`,
-    `${F}export const tell = () => { const save = 3; return save }`,
-    "class A { save(text: 'Ada') { } }\nexport const tell = (one) => { const a = new A(); a.save(one) }",
+    `${F}export const tell = (one) => (save)(one) + save?.(one)`,
+    `${F}export const tell = async (all) => all.map((one) => save(one))`,
+    "function save(text: 'Ada') { return text ? save('') : 1 }\nexport const tell = (one) => save(one)",
+    "const save = (text: 'Ada') => text\nexport const tell = (one) => save(one)",
+    "const save = (function (text: 'Ada') { return text })\nexport const tell = (one) => save(one)",
+    "export const tell = (one) => save(one)\nconst save = (text: 'Ada') => text",
     "export const tell = (one) => { const save = (text: 'Ada') => text; return save(one) }",
+    "export const tell = (one) => { return save(one); function save(text: 'Ada') { return text } }",
+    "export class A { #save(text: 'Ada') { return text }\n tell(one) { return this.#save(one) } }",
+    "export class A { #save = (text: 'Ada') => text\n tell(one) { return this?.#save?.(one) } }",
+    "export class A { static #save(text: 'Ada') { return text }\n static tell(one) { return A.#save(one) } }",
   ])('%s', (source) => {
     expect(write(source)).not.toContain('Check')
   })
 })
 
-// Names that may each be two things were asked about over and over: 18 of them took seconds, and 40 would never end.
-it('takes no longer where many names hold many things', () => {
-  const all = ['let a0 = { f: (x: 1) => x }\na0 = { f: (x: 2) => x }']
-  for (let n = 1; n <= 200; n++)
-    all.push(`let a${n} = a${n - 1}\na${n} = a${n - 1}`)
-  const start = performance.now()
-  const text = write(`${all.join('\n')}\nexport const g = a200.f`)
-  expect(performance.now() - start).toBeLessThan(1000)
-  expect(text.match(/Check\$\(/g)?.length).toBe(2)
+describe('one with which its file does anything else does, even if nobody else could call it', () => {
+  it.each([
+    `${F}export const tell = (all) => all.map(save)`,
+    `${F}export const later = (go) => { go.on('a', save) }`,
+    `${F}const all = { save }\nexport const tell = (one) => all.save(one)`,
+    `${F}export const tell = (one) => save.call(1, one)`,
+    `${F}export const tell = (one) => { new save(one) }`,
+    "const all = { save(text: 'Ada') { } }\nexport const tell = (one) => { all.save(one) }",
+    "class A { save(text: 'Ada') { } }\nexport const tell = (one) => { new A().save(one) }",
+    "class A { constructor(text: 'Ada') { } }\nexport const tell = (one) => { new A(one) }",
+    "export const tell = (all) => all.map((text: 'Ada') => text)",
+    "export const tell = (one) => ((text: 'Ada') => text)(one)",
+    "const save = function save(text: 'Ada') { return text }\nexport const tell = (one) => save(one)",
+    "let save\nsave = (text: 'Ada') => text\nexport const tell = (one) => save(one)",
+    "function isIt?(one) { return !!one }\nconst save: isIt? = (text: 'Ada') => text\nexport const tell = (one) => save(one)",
+    "const { length } = (text: 'Ada') => text",
+    "export class A { #save = (text: 'Ada') => text\n tell(all) { return all.map(this.#save) } }",
+    // It may be the other class's, as far as the name says.
+    "export class A { #save(text: 'Ada') { }\n a(one) { this.#save(one) } }\nexport class B { #save = 1\n b() { return this.#save } }",
+  ])('%s', (source) => {
+    expect(write(source)).toMatch(/Check\$*\('Ada', /)
+  })
 })
 
-/** Modules made by chance: a function inside one thing after another, each of which can be taken apart again. */
-it('checks it wherever it is, in modules made by chance', async () => {
-  let seed = 7
-  const next = () => (seed = (seed * 48271) % 2147483647) / 2147483647
-  const pick = <T>(all: T[]): T => all[Math.floor(next() * all.length)]
-  let names = 0
-  const before: string[] = []
-  const name = () => `n${names++}`
-  type Way = [string, (it: any) => any]
-  const inside: ((it: string) => Way)[] = [
-    (it) => [`{ a: ${it} }`, (one) => one.a],
-    (it) => [`{ b: 1, ...{ a: ${it} } }`, (one) => one.a],
-    (it) => [`{ get a() { return ${it} } }`, (one) => one.a],
-    (it) => [`[1, ${it}]`, (one) => one[1]],
-    (it) => [`[...[${it}]]`, (one) => one[0]],
-    (it) => [`(1 ? ${it} : 2)`, (one) => one],
-    (it) => [`(null || ${it})`, (one) => one],
-    (it) => [`given 2 {\n 1: 3\n else: ${it}\n}`, (one) => one],
-    (it) => [`({ a: ${it} }).a`, (one) => one],
-    (it) => [`[${it}].at(0)`, (one) => one],
-    (it) => [`[1].map(() => (${it}))`, (one) => one[0]],
-    (it) => [`Object.freeze([${it}])`, (one) => one[0]],
-    (it) => [`Object.assign({}, { a: ${it} })`, (one) => one.a],
-    (it) => [`new Map([['a', ${it}]])`, (one) => one.get('a')],
-    (it) => [`(() => (${it}))`, (one) => one()],
-    (it) => [`(() => (${it}))()`, (one) => one],
-    (it) => [`function () { const a = ${it}; return { a } }`, (one) => one().a],
-    (it) => [`function () { this.a = ${it} }`, (one) => new one().a],
-    (it) => [`class { a = ${it} }`, (one) => new one().a],
-    (it) => [`class { static a = ${it} }`, (one) => one.a],
-    (it) => [`class { static a() { return ${it} } }`, (one) => one.a()],
-    (it) => [`class extends (class { a = ${it} }) { }`, (one) => new one().a],
-    (it) => [`new (class { a() { return ${it} } })()`, (one) => one.a()],
-    (it) => {
-      const own = name()
-      before.push(`const ${own} = ${it}`)
-      return [own, (one) => one]
-    },
-    (it) => {
-      const own = name()
-      before.push(`let ${own}\n${own} = { a: ${it} }`)
-      return [`${own}.a`, (one) => one]
-    },
-    (it) => {
-      const own = name()
-      before.push(`const ${own} = []\n${own}.push(${it})`)
-      return [own, (one) => one[0]]
-    },
-    (it) => {
-      const own = name()
-      before.push(`const ${own} = {}\n${own}.a = ${it}`)
-      return [own, (one) => one.a]
-    },
-    (it) => {
-      const own = name()
-      before.push(`function ${own}(f) { return { a: f } }`)
-      return [`${own}(${it})`, (one) => one.a]
-    },
-    (it) => {
-      const own = name()
-      before.push(`const { a: ${own} } = { a: ${it} }`)
-      return [own, (one) => one]
-    },
-  ]
-  const all = Array.from({ length: 1500 }, (_, n) => {
-    let [text, get]: Way = [`((a: ${n}.5) => a)`, (it) => it]
-    for (let depth = Math.floor(next() * 5); depth >= 0; depth--) {
-      const [around, out] = pick(inside)(text)
-      const inner = get
-      ;[text, get] = [around, (it) => inner(out(it))]
-    }
-    before.push(`export const e${n} = ${text}`)
-    return { text, get }
+/** Each place where the name of something can stand, by what has it, and a file that has `save` there. */
+const USES: [string, string][] = [
+  ['ArrowFunctionExpression.body', 'const tell = () => save'],
+  ['ExpressionStatement.expression', 'save'],
+  ['ReturnStatement.argument', 'const tell = () => { return save }'],
+  ['IfStatement.test', 'if (save) { }'],
+  ['SwitchStatement.discriminant', 'switch (save) { }'],
+  ['SwitchStatement.discriminant', 'switch (save) { default: const save = 1 }'],
+  ['SwitchCase.test', 'switch (1) { case save: }'],
+  ['ThrowStatement.argument', 'const tell = () => { throw save }'],
+  ['WhileStatement.test', 'while (save) { break }'],
+  ['DoWhileStatement.test', 'do { break } while (save)'],
+  ['ForStatement.init', 'for (save; ;) break'],
+  ['ForStatement.test', 'for (; save;) break'],
+  ['ForStatement.update', 'for (; ; save) break'],
+  ['ForInStatement.right', 'for (const one in save) { }'],
+  ['ForOfStatement.right', 'for (const one of save) { }'],
+  ['ForInStatement.left', 'for (save in {}) { }'],
+  ['ForOfStatement.left', 'for (save of []) { }'],
+  ['VariableDeclarator.init', 'const other = save'],
+  ['ArrayExpression.elements', 'const all = [1, save]'],
+  ['Property.value', 'const all = { a: save }'],
+  ['Property.value', 'const all = { save }'],
+  ['Property.key', 'const all = { [save]: 1 }'],
+  ['UnaryExpression.argument', 'const kind = typeof save'],
+  ['UpdateExpression.argument', 'save++'],
+  ['BinaryExpression.left', 'const is = save == 1'],
+  ['BinaryExpression.right', 'const is = 1 == save'],
+  ['AssignmentExpression.left', 'save = 1'],
+  ['AssignmentExpression.right', 'let other; other = save'],
+  ['LogicalExpression.left', 'const other = save ?? 1'],
+  ['LogicalExpression.right', 'const other = null ?? save'],
+  ['MemberExpression.object', 'save.a'],
+  ['MemberExpression.property', 'const one = [][save]'],
+  ['ConditionalExpression.test', 'const other = save ? 1 : 2'],
+  ['ConditionalExpression.consequent', 'const other = 1 ? save : 2'],
+  ['ConditionalExpression.alternate', 'const other = 1 ? 2 : save'],
+  ['CallExpression.arguments', 'register(save)'],
+  ['NewExpression.callee', 'new save()'],
+  ['NewExpression.arguments', 'new Map(save)'],
+  ['SequenceExpression.expressions', 'const other = (1, save)'],
+  ['SpreadElement.argument', 'const all = { ...save }'],
+  ['YieldExpression.argument', 'function* tell() { yield save }'],
+  ['TemplateLiteral.expressions', 'const text = `${save}`'],
+  ['TaggedTemplateExpression.tag', 'save`1`'],
+  ['ArrayPattern.elements', ';[save] = []'],
+  ['RestElement.argument', ';[...save] = []'],
+  ['AssignmentPattern.left', ';[save = 1] = []'],
+  ['AssignmentPattern.right', 'const tell = (go = save) => 1'],
+  ['ClassDeclaration.superClass', 'class A extends save { }'],
+  ['ClassExpression.superClass', 'const A = class extends save { }'],
+  ['MethodDefinition.key', 'class A { [save]() { } }'],
+  ['PropertyDefinition.key', 'class A { [save] = 1 }'],
+  ['PropertyDefinition.value', 'class A { a = save }'],
+  ['ExportSpecifier.local', 'export { save as other }'],
+  ['ExportSpecifier.local', 'export { save }'],
+  ['ExportDefaultDeclaration.declaration', 'export default save'],
+  ['AwaitExpression.argument', 'await save'],
+  ['ImportExpression.source', 'import(save)'],
+  ['ImportExpression.options', "import('./a.js', save)"],
+  ['Given.about', 'const a = given save {\n 1: 2\n else: 3\n}'],
+  ['GivenLine.values', 'const a = given 1 {\n save: 2\n else: 3\n}'],
+  ['GivenLine.answer', 'const a = given 1 {\n 1: save\n else: 3\n}'],
+  ['Given.otherwise', 'const a = given 1 {\n 1: 2\n else: save\n}'],
+]
+/** The places where it is called, and those where the name is only a word, or something else's. */
+const INNER = "const save = (text: 'Ada') => text; save(one)"
+const OTHERS: [string, string][] = [
+  ['CallExpression.callee', `${F}save(1)`],
+  ['ParenthesizedExpression.expression', `${F};(save)(1)`],
+  ['FunctionDeclaration.id', F],
+  ['FunctionDeclaration.params', `${F}function tell(save) { return save }`],
+  ['FunctionExpression.id', `${F}tell(function save() { save })`],
+  ['FunctionExpression.params', `${F}tell(function (save) { save })`],
+  ['ArrowFunctionExpression.params', `${F}tell((save) => save)`],
+  ['LabeledStatement.label', `${F}save: for (;;) break`],
+  ['BreakStatement.label', `${F}save: for (;;) break save`],
+  ['ContinueStatement.label', `${F}save: for (const a of []) continue save`],
+  ['CatchClause.param', `${F}try { } catch (save) { save }`],
+  ['VariableDeclarator.id', `${F}{ const save = 1; tell(save) }`],
+  ['ForOfStatement.left', `${F}for (const save of []) tell(save)`],
+  ['Property.key', `${F}const all = { save: 1 }`],
+  ['MemberExpression.property', `${F}tell.save`],
+  ['ClassDeclaration.id', `${F}{ class save { }; tell(save) }`],
+  ['ClassExpression.id', `${F}tell(class save { a = save })`],
+  ['MethodDefinition.key', `${F}class A { save() { } }`],
+  ['PropertyDefinition.key', `${F}class A { save = 1 }`],
+  [
+    'SwitchStatement.discriminant',
+    `const save = 1; switch (save) { default: ${INNER} }`,
+  ],
+  [
+    'SwitchStatement.cases',
+    `${F}switch (1) { case 1: const save = 1; tell(save) }`,
+  ],
+  ['ExportSpecifier.exported', `${F}const other = 1\nexport { other as save }`],
+  ['ExportAllDeclaration.exported', `${F}export * as save from './a.js'`],
+  ['ImportSpecifier.imported', `import { save as a } from './a.js'\n${F}`],
+  ['ImportSpecifier.local', `import { save } from './a.js'\n{ ${INNER} }`],
+  ['ImportDefaultSpecifier.local', `import save from './a.js'\n{ ${INNER} }`],
+  [
+    'ImportNamespaceSpecifier.local',
+    `import * as save from './a.js'\n{ ${INNER} }`,
+  ],
+  ['ImportAttribute.key', `import a from './a.js' with { save: 'b' }\n${F}`],
+]
+const NEVER: Record<string, string> = {
+  'ArrowFunctionExpression.id': 'it has none',
+  'WithStatement.object': 'a module has no `with`',
+  'MetaProperty.meta': '`new` and `import`',
+  'MetaProperty.property': '`target` and `meta`',
+}
+
+describe('each place where a name can stand', () => {
+  /** As acorn lists them: `interface IfStatement … { test: Expression }`, and what it `extends`. */
+  const listed = () => {
+    const text = readFileSync(
+      join(import.meta.dir, '../node_modules/acorn/dist/acorn.d.ts'),
+      'utf8'
+    )
+    const all = new Map<string, { above: string; has: string[][] }>(
+      [
+        ...text.matchAll(
+          /^export interface (\w+) extends (\w+) \{\n([^]*?)^\}/gm
+        ),
+      ].map(([, name, above, body]) => {
+        const has = [...body.matchAll(/^ {2}(\w+)\??: (.*)$/gm)]
+        return [name, { above, has: has.map((one) => one.slice(1)) }]
+      })
+    )
+    return [...all.values()].flatMap(({ above, has }) => {
+      const { type, ...own }: Record<string, string> = Object.fromEntries(has)
+      const fields: Record<string, string> = {
+        ...Object.fromEntries(all.get(above)?.has ?? []),
+        ...own,
+      }
+      return Object.entries(fields)
+        .filter(
+          ([, one]) => type && /\b(Expression|Pattern|Identifier)\b/.test(one)
+        )
+        .map(([field]) => `${type.slice(1, -1)}.${field}`)
+    })
+  }
+
+  it('has a file here', () => {
+    const here = [...USES, ...OTHERS].map(([place]) => place)
+    const all = new Set(listed())
+    expect(all.size).toBeGreaterThan(70)
+    expect(
+      [...all].filter((one) => !here.includes(one) && !NEVER[one])
+    ).toEqual([])
+    expect(Object.keys(NEVER).filter((one) => !all.has(one))).toEqual([])
+    // TJS has more than JavaScript, and a name stands in none of these but a `given`.
+    const own = readFileSync(join(import.meta.dir, 'read.ts'), 'utf8')
+    expect(
+      [...new Set([...own.matchAll(/finishNode\(\w+, '(\w+)'\)/g)])]
+        .map(([, type]) => type)
+        .filter((type) => !here.some((one) => one.startsWith(`${type}.`)))
+        .filter((type) => type !== 'Literal')
+        .sort()
+    ).toEqual(['Field', 'ListExample', 'Note', 'RecordExample', 'Way'])
   })
-  const module_ = await load(before.join('\n;'))
-  const through = all.filter(({ get }, n) => {
-    const save = get(module_[`e${n}`])
-    try {
-      save('x')
-    } catch (error) {
-      return !String(error).startsWith("TypeError: a is 'x")
-    }
-    return true
+
+  /** Whether the file has `save` in that place. */
+  const stands = (source: string, place: string): boolean => {
+    const [type, field] = place.split('.')
+    const isSave = (one: any): boolean =>
+      one?.name === 'save' ||
+      (!!one?.declarations && isSave(one.declarations[0].id))
+    const visit = (node: Node): boolean =>
+      (node.type === type &&
+        [node[field]].flat().some((one) => isSave(one) || field === 'cases')) ||
+      Object.values(node)
+        .flat()
+        .some((one: any) => !!one?.type && visit(one))
+    return visit(read(source))
+  }
+
+  it.each(USES)('%s lets go of it: %s', (place, source) => {
+    expect(stands(`${F}${source}`, place)).toBe(true)
+    expect(write(`${F}${source}`)).toContain('Check')
   })
-  expect(through.map((one) => one.text)).toEqual([])
+  it.each(OTHERS)('%s doesn’t: %s', (place, source) => {
+    expect(stands(source, place)).toBe(true)
+    expect(write(source)).not.toContain('Check')
+  })
+})
+
+describe('in modules made by chance, each called by somebody who tries all that they can get at', () => {
+  // In a program of its own: some of what is made fails after it has been looked at.
+  const wrong = (...given: string[]): string[] => {
+    const probe = join(import.meta.dir, 'reach.probe.ts')
+    const { stdout } = Bun.spawnSync([process.execPath, probe, ...given])
+    return JSON.parse(stdout.toString())
+  }
+  it('finds what takes anything, where nothing checks', () => {
+    expect(wrong('1', '60', 'unchecked').length).toBeGreaterThan(20)
+  })
+  it('finds nothing', () => {
+    expect(wrong('1', '400')).toEqual([])
+  }, 30_000)
 })

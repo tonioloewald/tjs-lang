@@ -51,8 +51,8 @@ result is checked by it.
 
 What comes from outside is checked once, where it comes in, and is then what you said it was.
 
-- **An exported function** checks what it is given, since anybody may call it. So does one in a record, a list or a class
-  that is exported, or that an exported function gives back. One that nobody else can call doesn't.
+- **A function that somebody else may call** checks what it is given: one that is exported, handed to another function,
+  or kept in a record, a list or a class. One whose own file only ever calls it, by its name, doesn't.
 - **What the world hands you** (`JSON.parse`, `.json()`, `localStorage`, `prompt`) can't be used until it has a type. The
   compiler knows these by their names:
 

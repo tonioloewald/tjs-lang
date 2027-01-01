@@ -15,7 +15,7 @@ gets fixes. What became of each of its parts is in [the README](README.md#from-0
   than what comes back is refused.
 - **A rule** says more than an example can: `count: 3 whole?`, where `whole?` is a function of your own.
 - **What comes from outside** (`JSON.parse`, `.json()`, `localStorage`, `prompt`) can't be used until it has a type, and
-  every function that an importer can get at checks what it is given. What doesn't fit throws, with a call that works.
+  every function that somebody else may call checks what it is given. What doesn't fit throws, with a call that works.
 - **`given`** chooses a value, by one thing or by conditions, and always has an `else`.
 - **`tjs check`, `tjs build` and `tjs types`**, and `tjs-lang/load`, with which Node, Bun and `Bun.build` import `.tjs`.
 - `Equals`, `SameContents`, `Check`, `Fits`, `Either` and `Ruled` for JavaScript, and `tjs-lang/compile` for a program.

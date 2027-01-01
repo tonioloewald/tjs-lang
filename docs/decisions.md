@@ -77,7 +77,10 @@ Decided (the owner, 2026-12-31):
 
 - **The rule comes after the example**, `3 whole?`. Of six ways it is the one everybody read right
   (`experiments/grok/example-and-rule.report.md`); wrapped, as in `whole?(3)`, a small model took it for true or false.
-- **Exported functions check**, and others don't. 0.14 checks by how a function is written, and needs a table.
+- **Exported functions check**, and others don't. 0.14 checks by how a function is written, and needs a table. A
+  function can leave its file in more ways than `export`, and two reviews each found some that the compiler hadn't
+  followed. So it asks about the name, and not about what becomes of the function: one that its file only ever calls, by
+  its name, doesn't check, and every other one does.
 - **`{}` inherits nothing**, and is not a Map, which JSON writes as `{}`.
 - **An example that can't run is tried, and counted.**
 - **`given` is in from the start.** 0.14's asks about one value and gives none, and nobody used it, or `switch`: 0 of

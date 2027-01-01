@@ -864,14 +864,16 @@ export class Reader extends (Parser as any) {
   }
 }
 
-// `function whole?`, and `whole?` in the braces of an import. It may find one in a comment, so it is only a hint.
-const NAME = '[\\p{ID_Start}$_][\\p{ID_Continue}$\\u200c\\u200d]*\\?'
+// `function whole?`, and `whole?` in the braces of an import. It may find one in a comment, so it is only a hint. It
+// begins where a word does: a long word without a `?` was read again from each of its letters.
+const LATER = '[\\p{ID_Continue}$\\u200c\\u200d]'
+const NAME = `[\\p{ID_Start}$_]${LATER}*\\?`
 // Each piece can be read in one way only: where `//` may end anywhere, a line of 80 slashes can be read in more ways than
 // anyone can try.
 const NOTHING =
   '(?:\\s|\\*|//.*(?:[\\n\\r\\u2028\\u2029]|$)|/\\*(?:[^*]|\\*(?!/))*\\*/)*'
 const MAY_BE_RULE = new RegExp(
-  `\\bfunction\\b${NOTHING}(${NAME})|(${NAME})(?=\\s*(?:,|\\}|as\\b))`,
+  `\\bfunction\\b${NOTHING}(${NAME})|(?<!${LATER})(${NAME})(?=\\s*(?:,|\\}|as\\b))`,
   'gu'
 )
 

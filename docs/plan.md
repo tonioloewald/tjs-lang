@@ -94,8 +94,7 @@ reached; the owner may say otherwise at any time.
 | `{ … }` and an object of a class | fits, if it has the fields: an event does, whose fields are on its prototype |
 | A field that isn't in the example | passes, and stays |
 | A parameter without an example | anything, unchecked, as in JavaScript |
-| Methods, and arrow functions in an exported `const` | as functions: checked where they are exported, an exported class's methods with it |
-| Which functions are "exported" | each that an importer can get at, through names, records, lists, classes, what a function gives back, and what is put into one of them later. One that is only handed to somebody else's function (a listener, `register(save)`) isn't, and a value that it can't follow any further counts as handed out. Found in the first review: `export const api = { save }` checked nothing |
+| Which functions check | each but one whose name its own file only ever calls: `save(x)`, or `this.#save(x)`. So a listener checks, a function handed to `map` or `sort`, each method but a `#private` one, and a constructor. Where a check in a `sort` takes too long, `(a, b) => compare(a, b)` has none. What becomes of a function isn't followed: the first two versions did that, and two reviews each found ways around them |
 | A parameter's default, where the body has a name of its own like one that the default reads | reads what it read in JavaScript. The body stands in a block of its own |
 | What "can't be used until it has a type" covers | a closed list (`JSON.parse`, `.json()`, what is in `localStorage` and `sessionStorage`, `prompt`), however it is spelled: `window.prompt` and `JSON['parse']` are two. Each must come to a typed `const`, or to `Fits(…)` or `Check(…)`, and may pass through `await`, `? :`, `??`, `given`, a list, a record or `.then((its) => its.json())` on the way. None is handed on as a function. What a file gives a name of its own (`const store = localStorage`) isn't followed. An event isn't on it: nothing in the text says that a value is one |
 | `{ a: 1 }` | inherits what JavaScript's does. Without that, Node takes 50 times as long to make one (52 ns for 1), and three times the memory |
@@ -111,7 +110,7 @@ reached; the owner may say otherwise at any time.
 | Where neither Node 22.15 nor Bun is there to call the examples | `tjs check` says so and ends with 2, and `tjs build` writes nothing |
 | What a file may do while it is checked | read, and compute. There is no network. Where Node runs it, it can't write a file or start a program; Bun can't be told that |
 | How long a call may take | 2 seconds, and a file 10 to load. Then it is stopped, counted, and the next one is called. It stops itself too, should whoever started it have ended |
-| A result that a rule is asked about | checked each time, where the function is exported. So is one with a rule inside it, and what a promise brings |
+| A result that a rule is asked about | checked each time, where the function checks. So is one with a rule inside it, and what a promise brings |
 | A rule that is `async`, a generator, or inside something | refused: a rule answers at once, and is declared at the top of a file with `function` |
 | Two functions with one name, or a function with a parameter's | refused, where JavaScript takes the last one |
 | Files that import each other in a ring | a function that is called before its file has run doesn't check |
