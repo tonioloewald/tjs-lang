@@ -3,6 +3,13 @@
 What changed in **tjs-lang**, in the manner of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions are
 [semantic](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- `tjs build` says so where Node can't import what it wrote: in a folder whose `package.json` has `"type": "commonjs"`,
+  which is what `npm init` writes.
+
 ## [0.15.0-rc.1] — 2027-01-01
 
 **BREAKING: a new start.** TJS is now a language and nothing else, small enough for [one page](docs/tjs.md), with a

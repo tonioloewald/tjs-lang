@@ -12,7 +12,7 @@ import {
   writeSync,
 } from 'node:fs'
 import { availableParallelism } from 'node:os'
-import { basename, dirname, join, relative } from 'node:path'
+import { basename, dirname, join, relative, resolve } from 'node:path'
 import { tryCalls, Unusable } from './calls'
 import { declare } from './declare'
 import { Refused } from './read'
@@ -187,12 +187,12 @@ const mark = (file: string) =>
     file
   )} by tjs-lang ${version}. Change that one, and not this.\n`
 
-function build(from: string, to: string | undefined, files: string[]) {
+function build(from: string, to: string, files: string[]) {
   const base = statSync(from).isDirectory() ? from : dirname(from)
   put(
     files.flatMap((file) => {
       const source = readFileSync(file, 'utf8')
-      const path = join(to ?? base, relative(base, file)).slice(0, -4)
+      const path = join(to, relative(base, file)).slice(0, -4)
       // At the end, since every line keeps its number.
       const code = write(source, { extension: '.js' }).replace(/\n?$/, '\n')
       return [
@@ -201,6 +201,21 @@ function build(from: string, to: string | undefined, files: string[]) {
       ] as [string, string][]
     })
   )
+}
+
+/** The `package.json` for which Node takes a `.js` in a folder for CommonJS, if it says so: `npm init` writes one. */
+function saysCommonJS(folder: string): string | undefined {
+  const path = join(folder, 'package.json')
+  if (!existsSync(path))
+    return folder === dirname(folder)
+      ? undefined
+      : saysCommonJS(dirname(folder))
+  try {
+    if (JSON.parse(readFileSync(path, 'utf8')).type === 'commonjs')
+      return relative('.', path)
+  } catch {
+    // Whoever reads it next says what is wrong with it.
+  }
 }
 
 async function main(given: string[]): Promise<number> {
@@ -234,8 +249,20 @@ async function main(given: string[]): Promise<number> {
   }
   const { found, right } = await check(files)
   const isWrong = found.some((one) => one.kind === 'refused')
-  if (command === 'build' && !isWrong) build(paths[0], paths[1], files)
+  let path: string | undefined
+  if (command === 'build' && !isWrong) {
+    const [from, to = statSync(from).isDirectory() ? from : dirname(from)] =
+      paths
+    build(from, to, files)
+    path = saysCommonJS(resolve(to))
+  }
   tell(found, right)
+  if (path)
+    print(
+      `Node can't import what was written: ${path} has "type": "commonjs", and these are modules. ` +
+        'Write "type": "module" there.',
+      2
+    )
   return isWrong ? 1 : 0
 
   function tell(found: Finding[], right?: number) {

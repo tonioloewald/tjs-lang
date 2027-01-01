@@ -330,6 +330,33 @@ count is 1.5, and whole? says no: n % 1 == 0.
     expect(has('src/shop/prices.js')).toBe(true)
   })
 
+  it('says so where Node would take what it writes for CommonJS', async () => {
+    // As `npm init -y` writes it.
+    const { tjs, run, write } = shop({
+      'package.json': '{ "type": "commonjs" }',
+      'main.mjs': "import { title } from './out/shop/prices.js'",
+    })
+    const said = (path: string) =>
+      `Node can't import what was written: ${path} has "type": "commonjs", and these are modules. Write "type": "module" there.\n`
+    for (const more of [[], ['--json']])
+      expect(await tjs('build', 'src', 'out', ...more)).toMatchObject({
+        code: 0,
+        error: said('package.json'),
+      })
+    expect((await run('node', 'main.mjs')).error).toContain('CommonJS')
+    expect((await tjs('build', 'src/rules.tjs')).error).toBe(
+      said('package.json')
+    )
+    // The nearest one is what counts.
+    write('out/package.json', '{ "type": "module" }')
+    expect((await tjs('build', 'src', 'out')).error).toBe('')
+    expect(await run('node', 'main.mjs')).toMatchObject({ code: 0, error: '' })
+    for (const other of ['{}', '{', 'null']) {
+      write('package.json', other)
+      expect((await tjs('build', 'src')).error).toBe('')
+    }
+  })
+
   it('writes nothing where something is wrong, or over what it didn’t make', async () => {
     const { tjs, has, read, write } = shop({
       'src/a.tjs': 'export const f = (a: 1): 2 => a',
@@ -338,9 +365,10 @@ count is 1.5, and whole? says no: n % 1 == 0.
     expect((await tjs('build', 'src', 'out')).code).toBe(1)
     expect(has('out')).toBe(false)
     write('src/a.tjs', '')
-    const { code, error } = await tjs('build', 'src')
-    expect([code, error]).toEqual([
+    const { code, out, error } = await tjs('build', 'src')
+    expect([code, out, error]).toEqual([
       2,
+      '',
       "src/rules.js is there already, and isn't one that tjs made, so nothing was written.\n",
     ])
     expect([has('src/a.js'), read('src/rules.js')]).toEqual([false, 'mine'])

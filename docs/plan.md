@@ -115,7 +115,7 @@ reached; the owner may say otherwise at any time.
 | Two functions with one name, or a function with a parameter's | refused, where JavaScript takes the last one |
 | Files that import each other in a ring | a function that is called before its file has run doesn't check |
 | Where compiled code gets `Check` and the others | `tjs-lang`, whose main file is those functions and nothing else (2 KB zipped), so a bundle has them once. The compiler is `tjs-lang/compile` |
-| What `tjs build` writes | a `.js` and a `.d.ts` of each `.tjs`, and nothing if one is refused. Imports of `./a.tjs` become `./a.js`. Other files aren't copied. A file that it didn't make itself is never written over |
+| What `tjs build` writes | a `.js` and a `.d.ts` of each `.tjs`, and nothing if one is refused. Imports of `./a.tjs` become `./a.js`. Other files aren't copied. A file that it didn't make itself is never written over. Where `package.json` says `"type": "commonjs"`, as `npm init` writes it, Node can't import them, and it says so |
 | What TypeScript is told | the kinds, and the first line in the comment above, where an editor shows it: in the trial of a first call that line was read right more often than a `.d.ts` was (89% and 72%) |
 | A rule, in TypeScript | `import { 'whole?' as whole }`, which takes TypeScript 5.6 |
 | TypeScript that imports `.tjs` itself | `tjs types` writes `a.d.tjs.ts`, which `allowArbitraryExtensions` reads |
