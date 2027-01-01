@@ -68,7 +68,7 @@ imports a few small functions from `tjs-lang`, so this is a dependency and not o
 than a comment. In Node it can't write a file or start a program. What it can't try, because it needs a page or the
 network, it counts.
 
-There is no editor support yet. Most editors do well with a `.tjs` file when told that it is JavaScript.
+There is no editor support yet.
 
 ## From a program
 
