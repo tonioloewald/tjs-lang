@@ -106,7 +106,7 @@ describe.concurrent.each(['bun', 'node'] as const)('in %s', (where) => {
     expect(untried).toEqual([
       "8 page('x'): it needs a page (`document`)",
       "9 net('x'): it needs the network",
-      "11 forever('x'): it took more than 2 s",
+      "11 forever('x'): it took more than 1 s",
       "12 late('x'): it took more than 1 s",
       "13 quits('x'): it ended the process",
       '15 odd(3.5): n is 3.5, and whole? says no: n % 1 == 0',

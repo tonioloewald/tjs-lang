@@ -10,6 +10,8 @@ import { outside } from './outside'
 export interface Options {
   /** Where the JavaScript imports `run.ts` from. */
   run?: string
+  /** What a `.tjs` file beside this one is imported as: `.js`, where they are all written to files. */
+  extension?: string
   /** Whether the module leaves its first lines where whoever checks it can call them: see `Call`. */
   calls?: boolean
 }
@@ -130,6 +132,8 @@ class Writer {
   private last: string[] = []
   private reached = new Map<Node, Reached>()
   readonly calls: Call[] = []
+  /** The names of `.tjs` files that are imported by another name. */
+  private fromHere = new Set<Node>()
   private tries: string[] = []
   /** What the module is called there. */
   private its = ''
@@ -163,7 +167,7 @@ class Writer {
     if (imports.length)
       this.first.unshift(
         `import { ${imports.join(', ')} } from ${JSON.stringify(
-          this.options.run ?? 'tjs-lang/run'
+          this.options.run ?? 'tjs-lang'
         )};`
       )
     // After `'use client'`, which has to come first, or `#!/usr/bin/env node`, which has a line of its own.
@@ -355,6 +359,15 @@ class Writer {
           /^[([`+\-/]/.test(text) && text[0] !== this.source[node.start]
         return inRow && joins ? `;${text}` : text
       }
+      case 'Literal':
+        return this.fromHere.has(node)
+          ? this.text(node).replace(/\.tjs(?=.$)/, this.options.extension!)
+          : this.text(node)
+      case 'ImportDeclaration':
+      case 'ImportExpression':
+      case 'ExportAllDeclaration':
+        this.noteFrom(node)
+        return this.asIs(node)
       case 'ImportSpecifier':
       case 'ExportSpecifier':
         return this.writeSpecifier(node)
@@ -875,8 +888,14 @@ class Writer {
     return imported ? `${quoted} as ${from}` : `${from} as ${quoted}`
   }
 
+  private noteFrom({ source }: Node) {
+    if (this.options.extension && /^\.\.?\/.*\.tjs$/.test(source?.value))
+      this.fromHere.add(source)
+  }
+
   private writeExport(node: Node): string {
     const { declaration, source, specifiers } = node
+    this.noteFrom(node)
     if (source) for (const one of specifiers) one.from = true
     const name = declaration?.id?.name
     if (!name?.endsWith('?')) return this.asIs(node)

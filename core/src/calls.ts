@@ -100,10 +100,10 @@ export async function tryCalls(path: string, how: How = {}): Promise<Tried> {
     let begun = false
     let why = 'it ended the process'
     let timer: ReturnType<typeof setTimeout> | undefined
-    const wait = (time: number) => {
+    const wait = (time: number, said = time) => {
       clearTimeout(timer)
       timer = setTimeout(() => {
-        why = `it took more than ${time / 1000} s`
+        why = `it took more than ${said / 1000} s`
         program.kill('SIGKILL')
       }, time)
     }
@@ -115,7 +115,8 @@ export async function tryCalls(path: string, how: How = {}): Promise<Tried> {
         const { n, ...found } = JSON.parse(line.slice(sign.length)) as Found
         next = n + 1
         begun = found.is === 'begun'
-        if (begun) return wait(limit * 2)
+        // A call that waits is stopped in there, and this is for one that never lets go.
+        if (begun) return wait(limit * 2, limit)
         if (calls[n]) return put(calls[n], found)
         if (n < 0) unloaded(found.why)
         next = calls.length

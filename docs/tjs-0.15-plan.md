@@ -54,6 +54,10 @@ Each ends with something that runs, and with a check that can fail.
    its app's own tests and refuses what the hand-written JavaScript refuses; and 46 ways to break it, each of which fails a
    test. A file of an app takes about 50 ms, most of it the start of a process.
 5. **Use.** `tjs check`, `tjs build`, a loader for Bun, and a `.d.ts` for who calls it from TypeScript. Diagnostics as data.
+   **Done 2027-01-01** (`core/src/tjs.ts`, `load.ts`, `declare.ts`): the package is made, put in a project's `node_modules`, and
+   used there by Node, Bun, `Bun.build` and TypeScript; TypeScript refuses a caller's 9 wrong calls, and none of the right
+   ones; the declarations of every module of the packages installed here are TypeScript; and 60 ways to break it, each of
+   which fails a test. Installed, it is 240 KB of JavaScript, and acorn.
 6. **Try.** The trial's file, then a second one of an app, with fresh readers, against the numbers on the page. Judged by
    the page's five questions. What doesn't earn its place goes, from the page first.
 7. **Release** 0.15.0-rc.1, and the site's pages for it.
@@ -96,7 +100,13 @@ reached; the owner may say otherwise at any time.
 | A rule that is `async`, a generator, or inside something | refused: a rule answers at once, and is declared at the top of a file with `function` |
 | Two functions with one name, or a function with a parameter's | refused, where JavaScript takes the last one |
 | Files that import each other in a ring | a function that is called before its file has run doesn't check |
-| Where compiled code gets `Check` and the others | `tjs-lang/run`, which a bundle has once |
+| Where compiled code gets `Check` and the others | `tjs-lang`, whose main file is those functions and nothing else (2 KB zipped), so a bundle has them once. The compiler is `tjs-lang/compile` |
+| What `tjs build` writes | a `.js` and a `.d.ts` of each `.tjs`, and nothing if one is refused. Imports of `./a.tjs` become `./a.js`. Other files aren't copied. A file that it didn't make itself is never written over |
+| What TypeScript is told | the kinds, and the first line in the comment above, where an editor shows it: in the trial of a first call that line was read right more often than a `.d.ts` was (89% and 72%) |
+| A rule, in TypeScript | `import { 'whole?' as whole }`, which takes TypeScript 5.6 |
+| TypeScript that imports `.tjs` itself | `tjs types` writes `a.d.tjs.ts`, which `allowArbitraryExtensions` reads |
+| Diagnostics as data | `--json`: a line of JSON for each thing found (`kind`, `file`, `line`, `column`, `message`), and one for all. No codes: 0.14 has a table of them, and the message says what to write |
+| Node before 22.15 | isn't enough to import `.tjs`, or for `tjs check`. What `tjs build` writes runs anywhere |
 | `given` without an answer that holds | can't be: `else` is required, by the parser |
 
 ## What could go wrong

@@ -43,6 +43,13 @@ jobs:
           # scripts/check-bun-version.ts. `latest` would drift the moment Bun ships.
           bun-version-file: .bun-version
 
+      # The version a release is made with, and not whichever the runner has: 0.15's
+      # checks start it with options that came in 22.15 (core/src/calls.ts).
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22.x'
+          package-manager-cache: false
+
       - name: Install
         run: bun install --frozen-lockfile
 

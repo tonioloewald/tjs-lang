@@ -745,6 +745,22 @@ export function label(count, unit, more = 1) { Check$(label_count$, count, 'coun
     expect(write('// a\na == b')).toMatch(/^import .*\/\/ a\n/)
   })
 
+  it('names the files that it imports as they will be, and no package', () => {
+    const names = (extension?: string) =>
+      write(
+        `import a from './a.tjs'; import b from "../b.tjs"; import c from 'c/c.tjs'
+export * from './d.tjs'; export { e } from './e.tjs'; import('./f.tjs'); import('./g.js')
+const h = './h.tjs', i = import(h), j = import.meta`,
+        { extension }
+      ).match(/(?<=['"])[\w./]+(?=['"])/g)
+    const all =
+      './a.tjs ../b.tjs c/c.tjs ./d.tjs ./e.tjs ./f.tjs ./g.js ./h.tjs'
+    expect(names()?.join(' ')).toBe(all)
+    expect(names('.js')?.join(' ')).toBe(
+      './a.js ../b.js c/c.tjs ./d.js ./e.js ./f.js ./g.js ./h.tjs'
+    )
+  })
+
   it('is JavaScript with the same lines, for the modules installed here', () => {
     const all = [
       ...new Glob('node_modules/**/*.{js,mjs}').scanSync(ROOT),

@@ -3,26 +3,39 @@
  */
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import { Refused } from './read'
 import { write } from './write'
 
-/** From now on, a `.tjs` file is compiled when it is imported. */
-export async function loadTJS(
-  compile = (source: string, _file: string) => write(source)
-): Promise<void> {
-  const made = (file: string) => compile(readFileSync(file, 'utf8'), file)
-  const { Bun } = globalThis as any
-  if (Bun) {
-    Bun.plugin({
-      name: 'tjs',
-      setup(build: any) {
-        build.onLoad({ filter: /\.tjs$/ }, ({ path }: { path: string }) => ({
-          contents: made(path),
-          loader: 'js',
-        }))
-      },
-    })
-    return
+type Compile = (source: string, file: string) => string
+
+/** The JavaScript of a file. Where it is refused, the message says in which file, and where. */
+function made(file: string, compile: Compile): string {
+  try {
+    return compile(readFileSync(file, 'utf8'), file)
+  } catch (error) {
+    if (error instanceof Refused)
+      error.message = `${file}:${error.line}:${error.column + 1} ${
+        error.message
+      }`
+    throw error
   }
+}
+
+/** A plugin for `Bun.build`, and for esbuild, whose plugins are made the same way. */
+export const plugin = (compile: Compile = (source) => write(source)) => ({
+  name: 'tjs',
+  setup(build: any): void {
+    build.onLoad({ filter: /\.tjs$/ }, ({ path }: { path: string }) => ({
+      contents: made(path, compile),
+      loader: 'js' as const,
+    }))
+  },
+})
+
+/** From now on, a `.tjs` file is compiled when it is imported. */
+export async function loadTJS(compile?: Compile): Promise<void> {
+  const { Bun } = globalThis as any
+  if (Bun) return Bun.plugin(plugin(compile))
   const { registerHooks } = (await import('node:module')) as any
   if (!registerHooks)
     throw new Error(
@@ -33,7 +46,10 @@ export async function loadTJS(
       if (!/^file:.*\.tjs(\?|$)/.test(url)) return next(url, context)
       return {
         format: 'module',
-        source: made(fileURLToPath(url)),
+        source: made(
+          fileURLToPath(url),
+          compile ?? ((source) => write(source))
+        ),
         shortCircuit: true,
       }
     },

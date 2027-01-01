@@ -5,8 +5,36 @@
   "description": "TJS 0.15: JavaScript with a few of its mistakes fixed, and types that run.",
   "type": "module",
   "license": "Apache-2.0",
+  "engines": {
+    "node": ">=22.15"
+  },
+  "bin": {
+    "tjs": "./dist/tjs.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "sideEffects": [
+    "./dist/load.js"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/run.d.ts",
+      "default": "./dist/run.js"
+    },
+    "./compile": {
+      "types": "./dist/compile.d.ts",
+      "default": "./dist/compile.js"
+    },
+    "./load": {
+      "types": "./dist/load.d.ts",
+      "default": "./dist/load.js"
+    },
+    "./package.json": "./package.json"
+  },
   "scripts": {
-    "test": "bun test src"
+    "test": "bun test --timeout=30000 src",
+    "make": "bun make.ts"
   },
   "dependencies": {
     "acorn": "8.19.2"
