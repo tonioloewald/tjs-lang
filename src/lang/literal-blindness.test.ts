@@ -1772,8 +1772,7 @@ describe('a `/` after a keyword is a regex, and after a property of that name a 
   for (const word of KEYWORDS.split(' '))
     it(word, () => {
       const divided = `const o = { ${word}: 6, at: null }, b = 2\nconst r = PLACE / b + '/' + "it's"`
-      // `o?.${word}` too, once acorn is newer than 8.15, which reads the `/` after it as a regex (#3712)
-      for (const place of [`o.${word}`, `o\n  .${word}`])
+      for (const place of [`o.${word}`, `o?.${word}`, `o\n  .${word}`])
         expect(run(divided.replace('PLACE', place) + REST)).toEqual([
           "3/it's",
           'x',

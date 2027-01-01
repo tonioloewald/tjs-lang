@@ -20,7 +20,7 @@ import type { FromTSOptions, FromTSResult } from './emitters/from-ts'
  * runtime, so in no lockfile and no audit (#55). Bump it with the devDependency;
  * `browser-bundle.test.ts` fails while the two disagree.
  */
-export const TYPESCRIPT_VERSION = '5.8.2'
+export const TYPESCRIPT_VERSION = '5.9.3'
 
 /**
  * Default CDN for the TypeScript compiler. **esm.sh** — verified the only CDN

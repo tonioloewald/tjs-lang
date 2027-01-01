@@ -389,6 +389,7 @@ export const PREDICATE_NODE_TYPES: Readonly<Record<string, true | string>> =
     PrivateIdentifier: CLASS_REFUSAL,
     ImportDeclaration: MODULE_REFUSAL,
     ImportSpecifier: MODULE_REFUSAL,
+    ImportAttribute: MODULE_REFUSAL,
     ImportDefaultSpecifier: MODULE_REFUSAL,
     ImportNamespaceSpecifier: MODULE_REFUSAL,
     ExportNamedDeclaration: MODULE_REFUSAL,

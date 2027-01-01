@@ -154,7 +154,7 @@ function tsLibFiles(): string[] {
  * ./index.d.ts"; it is loaded only by a test file's triple-slash directive. A `.tjs` test block
  * gets `expect` from TJS's own harness, and its body is not linted.
  */
-const TEST_ONLY = new Set(['test-globals.d.ts'])
+const TEST_ONLY = new Set(['test-globals.d.ts', 'vitest-globals.d.ts'])
 
 /** Every `.d.ts` under a package directory. */
 function dtsFiles(dir: string): string[] {

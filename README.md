@@ -208,7 +208,7 @@ a standalone entry point, not an increment (import only what you need):
 | `tjs-lang/runtime` (runtime for emitted code) | tjs-runtime.js | 39 KB | 14 KB |
 | `tjs-lang/schema` (tosijs-schema + `$predicate`) | tjs-schema.js | 69 KB | 22 KB |
 | `tjs-lang/lang/from-ts` (TS converter; needs `typescript`) | tjs-from-ts.js | 51 KB | 16 KB |
-| `tjs-lang/browser` (self-contained, any CDN) | tjs-browser.js | 820 KB | 263 KB |
+| `tjs-lang/browser` (self-contained, any CDN) | tjs-browser.js | 706 KB | 230 KB |
 | `tjs-lang/browser/from-ts` (lazy-loads `typescript`) | tjs-browser-from-ts.js | 52 KB | 17 KB |
 | `tjs-lang/css` (CSS validators) | tjs-css.js | 98 KB | 31 KB |
 | `tjs-lang/linalg` (SIMD kernels) | tjs-linalg.js | 15 KB | 4 KB |

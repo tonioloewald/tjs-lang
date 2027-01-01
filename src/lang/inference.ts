@@ -836,7 +836,8 @@ export function parseReturnType(typeExpr: string): TypeDescriptor {
   } catch (e) {
     throw new Error(
       `the example could not be read (${
-        e instanceof RangeError
+        // the engine's RangeError, which newer versions of acorn report as a syntax error
+        e instanceof RangeError || /stack space/.test(String(e))
           ? 'nested too deeply'
           : String((e as Error)?.message ?? e).slice(0, 80)
       }). A declared result is an example value: write { items: [''] } for a list of strings, ` +

@@ -154,6 +154,10 @@ const FIXTURES: Record<string, Fixture> = {
     src: "import * as a from 'x'\nfunction f(v) { return true }",
     parse: { sourceType: 'module' },
   },
+  ImportAttribute: {
+    src: "import a from 'x' with { type: 'json' }\nfunction f(v) { return true }",
+    parse: { sourceType: 'module' },
+  },
   ExportNamedDeclaration: {
     src: 'export function f(v) { return true }',
     parse: { sourceType: 'module' },

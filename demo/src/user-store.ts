@@ -109,7 +109,7 @@ function bufferToBase64(buffer: ArrayBuffer): string {
   return btoa(binary)
 }
 
-function base64ToBuffer(base64: string): Uint8Array {
+function base64ToBuffer(base64: string): Uint8Array<ArrayBuffer> {
   const binary = atob(base64)
   const bytes = new Uint8Array(binary.length)
   for (let i = 0; i < binary.length; i++) {
