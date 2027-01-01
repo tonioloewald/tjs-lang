@@ -3,7 +3,7 @@
 What changed in **tjs-lang**, in the manner of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions are
 [semantic](https://semver.org/spec/v2.0.0.html).
 
-## [0.15.0-rc.1] — unreleased
+## [0.15.0-rc.1] — 2027-01-01
 
 **BREAKING: a new start.** TJS is now a language and nothing else, small enough for [one page](docs/tjs.md), with a
 compiler written for that page. A file of 0.14 isn't a file of 0.15, and nothing converts it. 0.14 stays `latest` and
