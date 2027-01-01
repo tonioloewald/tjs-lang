@@ -33,6 +33,6 @@ export default tseslint.config(
     },
   },
   {
-    ignores: ['dist/', '.demo/', 'demo/', 'node_modules/', 'functions/lib/'],
+    ignores: ['dist/', 'node_modules/', '.prr.workflow.tmp.js'],
   }
 )

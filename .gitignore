@@ -8,3 +8,5 @@ dist/
 # What `npx virta` and Claude keep here.
 .claude/worktrees/
 .claude/settings.local.json
+# The review's script, which has to be in here to run.
+.prr.workflow.tmp.js
