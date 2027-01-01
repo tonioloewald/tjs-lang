@@ -199,6 +199,9 @@ function isRegexStart(emitted) {
     while (k > 0 && isWordChar(emitted[k - 1]))
       k--;
     literalScanWork.steps += j - k + 1;
+    const before = emitted[k - 1];
+    if (before === "#" || before === "." && emitted[k - 2] !== ".")
+      return false;
     while (k <= j && emitted[k] >= "0" && emitted[k] <= "9")
       k++;
     return REGEX_PRECEDING_KEYWORDS.has(emitted.slice(k, j + 1));
@@ -686,10 +689,10 @@ function keepLineCount(original, rewritten) {
 }
 
 // node_modules/acorn/dist/acorn.mjs
-var astralIdentifierCodes = [509, 0, 227, 0, 150, 4, 294, 9, 1368, 2, 2, 1, 6, 3, 41, 2, 5, 0, 166, 1, 574, 3, 9, 9, 7, 9, 32, 4, 318, 1, 78, 5, 71, 10, 50, 3, 123, 2, 54, 14, 32, 10, 3, 1, 11, 3, 46, 10, 8, 0, 46, 9, 7, 2, 37, 13, 2, 9, 6, 1, 45, 0, 13, 2, 49, 13, 9, 3, 2, 11, 83, 11, 7, 0, 3, 0, 158, 11, 6, 9, 7, 3, 56, 1, 2, 6, 3, 1, 3, 2, 10, 0, 11, 1, 3, 6, 4, 4, 68, 8, 2, 0, 3, 0, 2, 3, 2, 4, 2, 0, 15, 1, 83, 17, 10, 9, 5, 0, 82, 19, 13, 9, 214, 6, 3, 8, 28, 1, 83, 16, 16, 9, 82, 12, 9, 9, 7, 19, 58, 14, 5, 9, 243, 14, 166, 9, 71, 5, 2, 1, 3, 3, 2, 0, 2, 1, 13, 9, 120, 6, 3, 6, 4, 0, 29, 9, 41, 6, 2, 3, 9, 0, 10, 10, 47, 15, 199, 7, 137, 9, 54, 7, 2, 7, 17, 9, 57, 21, 2, 13, 123, 5, 4, 0, 2, 1, 2, 6, 2, 0, 9, 9, 49, 4, 2, 1, 2, 4, 9, 9, 55, 9, 266, 3, 10, 1, 2, 0, 49, 6, 4, 4, 14, 10, 5350, 0, 7, 14, 11465, 27, 2343, 9, 87, 9, 39, 4, 60, 6, 26, 9, 535, 9, 470, 0, 2, 54, 8, 3, 82, 0, 12, 1, 19628, 1, 4178, 9, 519, 45, 3, 22, 543, 4, 4, 5, 9, 7, 3, 6, 31, 3, 149, 2, 1418, 49, 513, 54, 5, 49, 9, 0, 15, 0, 23, 4, 2, 14, 1361, 6, 2, 16, 3, 6, 2, 1, 2, 4, 101, 0, 161, 6, 10, 9, 357, 0, 62, 13, 499, 13, 245, 1, 2, 9, 233, 0, 3, 0, 8, 1, 6, 0, 475, 6, 110, 6, 6, 9, 4759, 9, 787719, 239];
-var astralIdentifierStartCodes = [0, 11, 2, 25, 2, 18, 2, 1, 2, 14, 3, 13, 35, 122, 70, 52, 268, 28, 4, 48, 48, 31, 14, 29, 6, 37, 11, 29, 3, 35, 5, 7, 2, 4, 43, 157, 19, 35, 5, 35, 5, 39, 9, 51, 13, 10, 2, 14, 2, 6, 2, 1, 2, 10, 2, 14, 2, 6, 2, 1, 4, 51, 13, 310, 10, 21, 11, 7, 25, 5, 2, 41, 2, 8, 70, 5, 3, 0, 2, 43, 2, 1, 4, 0, 3, 22, 11, 22, 10, 30, 66, 18, 2, 1, 11, 21, 11, 25, 7, 25, 39, 55, 7, 1, 65, 0, 16, 3, 2, 2, 2, 28, 43, 28, 4, 28, 36, 7, 2, 27, 28, 53, 11, 21, 11, 18, 14, 17, 111, 72, 56, 50, 14, 50, 14, 35, 39, 27, 10, 22, 251, 41, 7, 1, 17, 5, 57, 28, 11, 0, 9, 21, 43, 17, 47, 20, 28, 22, 13, 52, 58, 1, 3, 0, 14, 44, 33, 24, 27, 35, 30, 0, 3, 0, 9, 34, 4, 0, 13, 47, 15, 3, 22, 0, 2, 0, 36, 17, 2, 24, 20, 1, 64, 6, 2, 0, 2, 3, 2, 14, 2, 9, 8, 46, 39, 7, 3, 1, 3, 21, 2, 6, 2, 1, 2, 4, 4, 0, 19, 0, 13, 4, 31, 9, 2, 0, 3, 0, 2, 37, 2, 0, 26, 0, 2, 0, 45, 52, 19, 3, 21, 2, 31, 47, 21, 1, 2, 0, 185, 46, 42, 3, 37, 47, 21, 0, 60, 42, 14, 0, 72, 26, 38, 6, 186, 43, 117, 63, 32, 7, 3, 0, 3, 7, 2, 1, 2, 23, 16, 0, 2, 0, 95, 7, 3, 38, 17, 0, 2, 0, 29, 0, 11, 39, 8, 0, 22, 0, 12, 45, 20, 0, 19, 72, 200, 32, 32, 8, 2, 36, 18, 0, 50, 29, 113, 6, 2, 1, 2, 37, 22, 0, 26, 5, 2, 1, 2, 31, 15, 0, 24, 43, 261, 18, 16, 0, 2, 12, 2, 33, 125, 0, 80, 921, 103, 110, 18, 195, 2637, 96, 16, 1071, 18, 5, 26, 3994, 6, 582, 6842, 29, 1763, 568, 8, 30, 18, 78, 18, 29, 19, 47, 17, 3, 32, 20, 6, 18, 433, 44, 212, 63, 33, 24, 3, 24, 45, 74, 6, 0, 67, 12, 65, 1, 2, 0, 15, 4, 10, 7381, 42, 31, 98, 114, 8702, 3, 2, 6, 2, 1, 2, 290, 16, 0, 30, 2, 3, 0, 15, 3, 9, 395, 2309, 106, 6, 12, 4, 8, 8, 9, 5991, 84, 2, 70, 2, 1, 3, 0, 3, 1, 3, 3, 2, 11, 2, 0, 2, 6, 2, 64, 2, 3, 3, 7, 2, 6, 2, 27, 2, 3, 2, 4, 2, 0, 4, 6, 2, 339, 3, 24, 2, 24, 2, 30, 2, 24, 2, 30, 2, 24, 2, 30, 2, 24, 2, 30, 2, 24, 2, 7, 1845, 30, 7, 5, 262, 61, 147, 44, 11, 6, 17, 0, 322, 29, 19, 43, 485, 27, 229, 29, 3, 0, 208, 30, 2, 2, 2, 1, 2, 6, 3, 4, 10, 1, 225, 6, 2, 3, 2, 1, 2, 14, 2, 196, 60, 67, 8, 0, 1205, 3, 2, 26, 2, 1, 2, 0, 3, 0, 2, 9, 2, 3, 2, 0, 2, 0, 7, 0, 5, 0, 2, 0, 2, 0, 2, 2, 2, 1, 2, 0, 3, 0, 2, 0, 2, 0, 2, 0, 2, 0, 2, 1, 2, 0, 3, 3, 2, 6, 2, 3, 2, 3, 2, 0, 2, 9, 2, 16, 6, 2, 2, 4, 2, 16, 4421, 42719, 33, 4381, 3, 5773, 3, 7472, 16, 621, 2467, 541, 1507, 4938, 6, 8489];
-var nonASCIIidentifierChars = "‌‍·̀-ͯ·҃-֑҇-ׇֽֿׁׂׅׄؐ-ًؚ-٩ٰۖ-ۜ۟-۪ۤۧۨ-ۭ۰-۹ܑܰ-݊ަ-ް߀-߉߫-߽߳ࠖ-࠙ࠛ-ࠣࠥ-ࠧࠩ-࡙࠭-࡛ࢗ-࢟࣊-ࣣ࣡-ःऺ-़ा-ॏ॑-ॗॢॣ०-९ঁ-ঃ়া-ৄেৈো-্ৗৢৣ০-৯৾ਁ-ਃ਼ਾ-ੂੇੈੋ-੍ੑ੦-ੱੵઁ-ઃ઼ા-ૅે-ૉો-્ૢૣ૦-૯ૺ-૿ଁ-ଃ଼ା-ୄେୈୋ-୍୕-ୗୢୣ୦-୯ஂா-ூெ-ைொ-்ௗ௦-௯ఀ-ఄ఼ా-ౄె-ైొ-్ౕౖౢౣ౦-౯ಁ-ಃ಼ಾ-ೄೆ-ೈೊ-್ೕೖೢೣ೦-೯ೳഀ-ഃ഻഼ാ-ൄെ-ൈൊ-്ൗൢൣ൦-൯ඁ-ඃ්ා-ුූෘ-ෟ෦-෯ෲෳัิ-ฺ็-๎๐-๙ັິ-ຼ່-໎໐-໙༘༙༠-༩༹༵༷༾༿ཱ-྄྆྇ྍ-ྗྙ-ྼ࿆ါ-ှ၀-၉ၖ-ၙၞ-ၠၢ-ၤၧ-ၭၱ-ၴႂ-ႍႏ-ႝ፝-፟፩-፱ᜒ-᜕ᜲ-᜴ᝒᝓᝲᝳ឴-៓៝០-៩᠋-᠍᠏-᠙ᢩᤠ-ᤫᤰ-᤻᥆-᥏᧐-᧚ᨗ-ᨛᩕ-ᩞ᩠-᩿᩼-᪉᪐-᪙᪰-᪽ᪿ-᫝᫠-᫫ᬀ-ᬄ᬴-᭄᭐-᭙᭫-᭳ᮀ-ᮂᮡ-ᮭ᮰-᮹᯦-᯳ᰤ-᰷᱀-᱉᱐-᱙᳐-᳔᳒-᳨᳭᳴᳷-᳹᷀-᷿‌‍‿⁀⁔⃐-⃥⃜⃡-⃰⳯-⵿⳱ⷠ-〪ⷿ-゙゚〯・꘠-꘩꙯ꙴ-꙽ꚞꚟ꛰꛱ꠂ꠆ꠋꠣ-ꠧ꠬ꢀꢁꢴ-ꣅ꣐-꣙꣠-꣱ꣿ-꤉ꤦ-꤭ꥇ-꥓ꦀ-ꦃ꦳-꧀꧐-꧙ꧥ꧰-꧹ꨩ-ꨶꩃꩌꩍ꩐-꩙ꩻ-ꩽꪰꪲ-ꪴꪷꪸꪾ꪿꫁ꫫ-ꫯꫵ꫶ꯣ-ꯪ꯬꯭꯰-꯹ﬞ︀-️︠-︯︳︴﹍-﹏０-９＿･";
-var nonASCIIidentifierStartChars = "ªµºÀ-ÖØ-öø-ˁˆ-ˑˠ-ˤˬˮͰ-ʹͶͷͺ-ͽͿΆΈ-ΊΌΎ-ΡΣ-ϵϷ-ҁҊ-ԯԱ-Ֆՙՠ-ֈא-תׯ-ײؠ-يٮٯٱ-ۓەۥۦۮۯۺ-ۼۿܐܒ-ܯݍ-ޥޱߊ-ߪߴߵߺࠀ-ࠕࠚࠤࠨࡀ-ࡘࡠ-ࡪࡰ-ࢇࢉ-࢏ࢠ-ࣉऄ-हऽॐक़-ॡॱ-ঀঅ-ঌএঐও-নপ-রলশ-হঽৎড়ঢ়য়-ৡৰৱৼਅ-ਊਏਐਓ-ਨਪ-ਰਲਲ਼ਵਸ਼ਸਹਖ਼-ੜਫ਼ੲ-ੴઅ-ઍએ-ઑઓ-નપ-રલળવ-હઽૐૠૡૹଅ-ଌଏଐଓ-ନପ-ରଲଳଵ-ହଽଡ଼ଢ଼ୟ-ୡୱஃஅ-ஊஎ-ஐஒ-கஙசஜஞடணதந-பம-ஹௐఅ-ఌఎ-ఐఒ-నప-హఽౘ-ౚ౜ౝౠౡಀಅ-ಌಎ-ಐಒ-ನಪ-ಳವ-ಹಽ೜-ೞೠೡೱೲഄ-ഌഎ-ഐഒ-ഺഽൎൔ-ൖൟ-ൡൺ-ൿඅ-ඖක-නඳ-රලව-ෆก-ะาำเ-ๆກຂຄຆ-ຊຌ-ຣລວ-ະາຳຽເ-ໄໆໜ-ໟༀཀ-ཇཉ-ཬྈ-ྌက-ဪဿၐ-ၕၚ-ၝၡၥၦၮ-ၰၵ-ႁႎႠ-ჅჇჍა-ჺჼ-ቈቊ-ቍቐ-ቖቘቚ-ቝበ-ኈኊ-ኍነ-ኰኲ-ኵኸ-ኾዀዂ-ዅወ-ዖዘ-ጐጒ-ጕጘ-ፚᎀ-ᎏᎠ-Ᏽᏸ-ᏽᐁ-ᙬᙯ-ᙿᚁ-ᚚᚠ-ᛪᛮ-ᛸᜀ-ᜑᜟ-ᜱᝀ-ᝑᝠ-ᝬᝮ-ᝰក-ឳៗៜᠠ-ᡸᢀ-ᢨᢪᢰ-ᣵᤀ-ᤞᥐ-ᥭᥰ-ᥴᦀ-ᦫᦰ-ᧉᨀ-ᨖᨠ-ᩔᪧᬅ-ᬳᭅ-ᭌᮃ-ᮠᮮᮯᮺ-ᯥᰀ-ᰣᱍ-ᱏᱚ-ᱽᲀ-ᲊᲐ-ᲺᲽ-Ჿᳩ-ᳬᳮ-ᳳᳵᳶᳺᴀ-ᶿḀ-ἕἘ-Ἕἠ-ὅὈ-Ὅὐ-ὗὙὛὝὟ-ώᾀ-ᾴᾶ-ᾼιῂ-ῄῆ-ῌῐ-ΐῖ-Ίῠ-Ῥῲ-ῴῶ-ῼⁱⁿₐ-ₜℂℇℊ-ℓℕ℘-ℝℤΩℨK-ℹℼ-ℿⅅ-ⅉⅎⅠ-ↈⰀ-ⳤⳫ-ⳮⳲⳳⴀ-ⴥⴧⴭⴰ-ⵧⵯⶀ-ⶖⶠ-ⶦⶨ-ⶮⶰ-ⶶⶸ-ⶾⷀ-ⷆⷈ-ⷎⷐ-ⷖⷘ-ⷞ々-〇〡-〩〱-〵〸-〼ぁ-ゖ゛-ゟァ-ヺー-ヿㄅ-ㄯㄱ-ㆎㆠ-ㆿㇰ-ㇿ㐀-䶿一-ꒌꓐ-ꓽꔀ-ꘌꘐ-ꘟꘪꘫꙀ-ꙮꙿ-ꚝꚠ-ꛯꜗ-ꜟꜢ-ꞈꞋ-Ƛ꟱-ꠁꠃ-ꠅꠇ-ꠊꠌ-ꠢꡀ-ꡳꢂ-ꢳꣲ-ꣷꣻꣽꣾꤊ-ꤥꤰ-ꥆꥠ-ꥼꦄ-ꦲꧏꧠ-ꧤꧦ-ꧯꧺ-ꧾꨀ-ꨨꩀ-ꩂꩄ-ꩋꩠ-ꩶꩺꩾ-ꪯꪱꪵꪶꪹ-ꪽꫀꫂꫛ-ꫝꫠ-ꫪꫲ-ꫴꬁ-ꬆꬉ-ꬎꬑ-ꬖꬠ-ꬦꬨ-ꬮꬰ-ꭚꭜ-ꭩꭰ-ꯢ가-힣ힰ-ퟆퟋ-ퟻ豈-舘並-龎ﬀ-ﬆﬓ-ﬗיִײַ-ﬨשׁ-זּטּ-לּמּנּסּףּפּצּ-ﮱﯓ-ﴽﵐ-ﶏﶒ-ﷇﷰ-ﷻﹰ-ﹴﹶ-ﻼＡ-Ｚａ-ｚｦ-ﾾￂ-ￇￊ-ￏￒ-ￗￚ-ￜ";
+var astralIdentifierCodes = [509, 0, 227, 0, 150, 4, 294, 9, 1368, 2, 2, 1, 6, 3, 41, 2, 5, 0, 166, 1, 574, 3, 9, 9, 7, 9, 32, 4, 318, 1, 31, 4, 33, 15, 71, 10, 50, 3, 123, 2, 54, 14, 32, 10, 3, 1, 11, 3, 46, 10, 8, 0, 46, 9, 7, 2, 37, 13, 2, 9, 6, 1, 45, 0, 13, 2, 49, 13, 9, 3, 2, 11, 83, 11, 7, 0, 3, 0, 158, 11, 6, 9, 7, 3, 56, 1, 2, 6, 3, 1, 3, 2, 10, 0, 11, 1, 3, 6, 4, 4, 68, 8, 2, 0, 3, 0, 2, 3, 2, 4, 2, 0, 15, 1, 83, 17, 10, 9, 5, 0, 82, 19, 13, 9, 214, 6, 3, 8, 28, 1, 83, 16, 16, 9, 82, 12, 9, 9, 7, 19, 58, 14, 5, 9, 243, 14, 166, 9, 71, 5, 2, 1, 3, 3, 2, 0, 2, 1, 13, 9, 120, 6, 3, 6, 4, 0, 29, 9, 41, 6, 2, 3, 9, 0, 10, 10, 47, 15, 199, 7, 137, 9, 54, 7, 2, 7, 17, 9, 57, 21, 2, 13, 123, 5, 4, 0, 2, 1, 2, 6, 2, 0, 9, 9, 49, 4, 2, 1, 2, 4, 9, 9, 55, 9, 7, 0, 259, 3, 10, 1, 2, 0, 49, 6, 4, 4, 14, 10, 5350, 0, 7, 14, 11465, 27, 2343, 9, 87, 9, 39, 4, 60, 6, 26, 9, 535, 9, 470, 0, 2, 54, 8, 3, 82, 0, 12, 1, 19628, 1, 4178, 9, 519, 45, 3, 22, 481, 1, 61, 4, 4, 5, 9, 7, 3, 6, 31, 3, 149, 2, 12, 2, 9, 1, 3, 0, 33, 1, 1357, 49, 513, 54, 5, 49, 9, 0, 15, 0, 23, 4, 2, 14, 1361, 6, 2, 16, 3, 6, 2, 1, 2, 4, 101, 0, 161, 6, 10, 9, 357, 0, 62, 13, 499, 13, 245, 1, 2, 9, 233, 0, 3, 0, 8, 1, 6, 0, 475, 6, 110, 6, 6, 9, 4759, 9, 787719, 239];
+var astralIdentifierStartCodes = [0, 11, 2, 25, 2, 18, 2, 1, 2, 14, 3, 13, 35, 122, 70, 52, 268, 28, 4, 48, 48, 31, 14, 29, 6, 37, 11, 29, 3, 35, 5, 7, 2, 4, 43, 157, 19, 35, 5, 35, 5, 39, 9, 51, 13, 10, 2, 14, 2, 6, 2, 1, 2, 10, 2, 14, 2, 6, 2, 1, 4, 51, 13, 310, 10, 21, 11, 7, 25, 5, 2, 41, 2, 13, 65, 5, 3, 0, 2, 43, 2, 1, 4, 0, 3, 22, 11, 22, 10, 30, 66, 18, 2, 1, 11, 21, 11, 25, 7, 25, 39, 55, 7, 1, 65, 0, 16, 3, 2, 2, 2, 28, 43, 28, 4, 28, 36, 7, 2, 27, 28, 53, 11, 21, 11, 18, 14, 17, 111, 72, 56, 50, 14, 50, 14, 35, 39, 27, 10, 22, 251, 41, 7, 1, 17, 5, 18, 21, 18, 28, 11, 0, 9, 21, 43, 17, 47, 20, 28, 22, 13, 52, 58, 1, 3, 0, 14, 44, 33, 24, 27, 35, 30, 0, 3, 0, 9, 34, 4, 0, 13, 47, 15, 3, 22, 0, 2, 0, 36, 17, 2, 24, 20, 1, 64, 6, 2, 0, 2, 3, 2, 14, 2, 9, 8, 46, 39, 7, 3, 1, 3, 21, 2, 6, 2, 1, 2, 4, 4, 0, 19, 0, 13, 4, 31, 9, 2, 0, 3, 0, 2, 37, 2, 0, 26, 0, 2, 0, 45, 52, 19, 3, 21, 2, 31, 47, 21, 1, 2, 0, 185, 46, 42, 3, 37, 47, 21, 0, 60, 42, 14, 0, 72, 26, 38, 6, 186, 43, 117, 63, 32, 7, 3, 0, 3, 7, 2, 1, 2, 23, 16, 0, 2, 0, 95, 7, 3, 38, 17, 0, 2, 0, 29, 0, 11, 39, 8, 0, 22, 0, 12, 45, 20, 0, 19, 72, 18, 0, 182, 32, 32, 8, 2, 36, 18, 0, 50, 29, 113, 6, 2, 1, 2, 37, 22, 0, 26, 5, 2, 1, 2, 31, 15, 0, 24, 43, 22, 0, 239, 18, 16, 0, 2, 12, 2, 33, 125, 0, 80, 921, 103, 111, 6, 206, 13, 310, 2314, 96, 16, 1071, 18, 5, 26, 3994, 6, 582, 6842, 29, 1763, 568, 8, 30, 18, 78, 18, 29, 19, 47, 17, 3, 32, 20, 6, 18, 433, 44, 212, 63, 33, 24, 3, 24, 45, 74, 6, 0, 67, 12, 65, 1, 2, 0, 15, 4, 10, 7386, 37, 33, 96, 114, 14, 913, 15, 50, 7710, 3, 2, 6, 2, 1, 2, 296, 10, 0, 30, 2, 3, 0, 15, 4, 8, 395, 2309, 106, 6, 12, 4, 8, 8, 9, 5991, 84, 2, 70, 2, 1, 3, 0, 3, 1, 3, 3, 2, 11, 2, 0, 2, 6, 2, 64, 2, 3, 3, 7, 2, 6, 2, 27, 2, 3, 2, 4, 2, 0, 4, 6, 2, 340, 2, 24, 2, 24, 2, 30, 2, 24, 2, 30, 2, 24, 2, 30, 2, 24, 2, 30, 2, 24, 2, 7, 1845, 129, 15, 6, 55, 50, 49, 61, 147, 44, 11, 6, 17, 0, 322, 29, 19, 43, 485, 27, 229, 29, 3, 0, 208, 30, 2, 2, 2, 1, 2, 6, 3, 4, 10, 1, 225, 6, 2, 3, 2, 1, 2, 14, 2, 196, 60, 67, 8, 0, 1205, 3, 2, 26, 2, 1, 2, 0, 3, 0, 2, 9, 2, 3, 2, 0, 2, 0, 7, 0, 5, 0, 2, 0, 2, 0, 2, 2, 2, 1, 2, 0, 3, 0, 2, 0, 2, 0, 2, 0, 2, 0, 2, 1, 2, 0, 3, 3, 2, 6, 2, 3, 2, 3, 2, 0, 2, 9, 2, 16, 6, 2, 2, 4, 2, 16, 4421, 42719, 33, 4382, 2, 5773, 3, 7472, 16, 621, 2467, 541, 1507, 4938, 6, 8489, 39815, 11327];
+var nonASCIIidentifierChars = "‌‍·̀-ͯ·҃-֑҇-ׇֽֿׁׂׅׄ-׉ؐ-ًؚ-٩ٰۖ-ۜ۟-۪ۤۧۨ-ۭ۰-۹ܑܰ-݊ަ-ް߀-߉߫-߽߳ࠖ-࠙ࠛ-ࠣࠥ-ࠧࠩ-࡙࠭-࡛ࢗ-࢟࣊-ࣣ࣡-ःऺ-़ा-ॏ॑-ॗॢॣ०-९ঁ-ঃ়া-ৄেৈো-্ৗৢৣ০-৯৾ਁ-ਃ਼ਾ-ੂੇੈੋ-੍ੑ੦-ੱੵઁ-ઃ઼ા-ૅે-ૉો-્ૢૣ૦-૯ૺ-૿ଁ-ଃ଼ା-ୄେୈୋ-୍୓-ୗୢୣ୦-୯ஂா-ூெ-ைொ-்ௗ௦-௯ఀ-ఄ఼ా-ౄె-ైొ-్ౕౖౢౣ౦-౯ಁ-ಃ಼ಾ-ೄೆ-ೈೊ-್ೕೖೢೣ೦-೯ೳഀ-ഃ഻഼ാ-ൄെ-ൈൊ-്ൗൢൣ൦-൯ඁ-ඃ්ා-ුූෘ-ෟ෦-෯ෲෳัิ-ฺ็-๎๐-๙ັິ-ຼ່-໎໐-໙༘༙༠-༩༹༵༷༾༿ཱ-྄྆྇ྍ-ྗྙ-ྼ࿆ါ-ှ၀-၉ၖ-ၙၞ-ၠၢ-ၤၧ-ၭၱ-ၴႂ-ႍႏ-ႝ፝-፟፩-፱ᜒ-᜕ᜲ-᜴ᝒᝓᝲᝳ឴-៓៝០-៩᠋-᠍᠏-᠙ᢩᤠ-ᤫᤰ-᤻᥆-᥏᧐-᧚ᨗ-ᨛᩕ-ᩞ᩠-᩿᩼-᪉᪐-᪙᪰-᪽ᪿ-᫰ᬀ-ᬄ᬴-᭄᭐-᭙᭫-᭳ᮀ-ᮂᮡ-ᮭ᮰-᮹᯦-᯳ᰤ-᰷᱀-᱉᱐-᱙᳐-᳔᳒-᳨᳭᳴᳷-᳹᷀-᷿‌‍‿⁀⁔⃐-⃥⃜⃡-⃰⳯-⵿⳱ⷠ-〪ⷿ-゙゚〯・꘠-꘩꙯ꙴ-꙽ꚞꚟ꛰꛱ꠂ꠆ꠋꠣ-ꠧ꠬ꢀꢁꢴ-ꣅ꣐-꣙꣠-꣱ꣿ-꤉ꤦ-꤭ꥇ-꥓ꦀ-ꦃ꦳-꧀꧐-꧙ꧥ꧰-꧹ꨩ-ꨶꩃꩌꩍ꩐-꩙ꩻ-ꩽꪰꪲ-ꪴꪷꪸꪾ꪿꫁ꫫ-ꫯꫵ꫶ꯣ-ꯪ꯬꯭꯰-꯹ﬞ︀-️︠-︯︳︴﹍-﹏０-９＿･";
+var nonASCIIidentifierStartChars = "ªµºÀ-ÖØ-öø-ˁˆ-ˑˠ-ˤˬˮͰ-ʹͶͷͺ-ͽͿΆΈ-ΊΌΎ-ΡΣ-ϵϷ-ҁҊ-ԯԱ-Ֆ՘ՙՠ-ֈ֋֌א-תׯ-ײؠ-يٮٯٱ-ۓەۥۦۮۯۺ-ۼۿܐܒ-ܯݍ-ޥޱߊ-ߪߴߵߺࠀ-ࠕࠚࠤࠨࡀ-ࡘࡠ-ࡪࡰ-ࢇࢉ-࢏ࢠ-ࣉऄ-हऽॐक़-ॡॱ-ঀঅ-ঌএঐও-নপ-রলশ-হঽৎড়ঢ়য়-ৡৰৱৼਅ-ਊਏਐਓ-ਨਪ-ਰਲਲ਼ਵਸ਼ਸਹਖ਼-ੜਫ਼ੲ-ੴઅ-ઍએ-ઑઓ-નપ-રલળવ-હઽૐૠૡૹଅ-ଌଏଐଓ-ନପ-ରଲଳଵ-ହଽଡ଼ଢ଼ୟ-ୡୱஃஅ-ஊஎ-ஐஒ-கஙசஜஞடணதந-பம-ஹௐఅ-ఌఎ-ఐఒ-నప-హఽౘ-ౚ౜ౝౠౡಀಅ-ಌಎ-ಐಒ-ನಪ-ಳವ-ಹಽ೜-ೞೠೡೱೲഄ-ഌഎ-ഐഒ-ഺഽൎൔ-ൖൟ-ൡൺ-ൿඅ-ඖක-නඳ-රලව-ෆก-ะาำเ-ๆກຂຄຆ-ຊຌ-ຣລວ-ະາຳຽເ-ໄໆໜ-ໟༀཀ-ཇཉ-ཬྈ-ྌက-ဪဿၐ-ၕၚ-ၝၡၥၦၮ-ၰၵ-ႁႎႠ-ჅჇჍა-ჺჼ-ቈቊ-ቍቐ-ቖቘቚ-ቝበ-ኈኊ-ኍነ-ኰኲ-ኵኸ-ኾዀዂ-ዅወ-ዖዘ-ጐጒ-ጕጘ-ፚᎀ-ᎏᎠ-Ᏽᏸ-ᏽᐁ-ᙬᙯ-ᙿᚁ-ᚚᚠ-ᛪᛮ-ᛸᜀ-ᜑᜟ-ᜱᝀ-ᝑᝠ-ᝬᝮ-ᝰក-ឳៗៜᠠ-ᡸᢀ-ᢨᢪᢰ-ᣵᤀ-ᤞᥐ-ᥭᥰ-ᥴᦀ-ᦫᦰ-ᧉᨀ-ᨖᨠ-ᩔᪧᬅ-ᬳᭅ-ᭌᮃ-ᮠᮮᮯᮺ-ᯥᰀ-ᰣᱍ-ᱏᱚ-ᱽᲀ-ᲊᲐ-ᲺᲽ-Ჿᳩ-ᳬᳮ-ᳳᳵᳶᳺᴀ-ᶿḀ-ἕἘ-Ἕἠ-ὅὈ-Ὅὐ-ὗὙὛὝὟ-ώᾀ-ᾴᾶ-ᾼιῂ-ῄῆ-ῌῐ-ΐῖ-Ίῠ-Ῥῲ-ῴῶ-ῼⁱⁿ₏-₟ℂℇℊ-ℓℕ℘-ℝℤΩℨK-ℹℼ-ℿⅅ-ⅉⅎⅠ-ↈⰀ-ⳤⳫ-ⳮⳲⳳⴀ-ⴥⴧⴭⴰ-ⵧⵯⶀ-ⶖⶠ-ⶦⶨ-ⶮⶰ-ⶶⶸ-ⶾⷀ-ⷆⷈ-ⷎⷐ-ⷖⷘ-ⷞ々-〇〡-〩〱-〵〸-〼ぁ-ゖ゛-ゟァ-ヺー-ヿㄅ-ㄯㄱ-ㆎㆠ-ㆿㇰ-ㇿ㐀-䶿一-ꒌꓐ-ꓽꔀ-ꘌꘐ-ꘟꘪꘫꙀ-ꙮꙿ-ꚝꚠ-ꛯꜗ-ꜟꜢ-ꞈꞋ-꟝꟢꟱-ꠁꠃ-ꠅꠇ-ꠊꠌ-ꠢꡀ-ꡳꢂ-ꢳꣲ-ꣷꣻꣽꣾꤊ-ꤥꤰ-ꥆꥠ-ꥼꦄ-ꦲꧏꧠ-ꧤꧦ-ꧯꧺ-ꧾꨀ-ꨨꩀ-ꩂꩄ-ꩋꩠ-ꩶꩺꩾ-ꪯꪱꪵꪶꪹ-ꪽꫀꫂꫛ-ꫝꫠ-ꫪꫲ-ꫴꬁ-ꬆꬉ-ꬎꬑ-ꬖꬠ-ꬦꬨ-ꬮꬰ-ꭚꭜ-ꭩ꭬꭭ꭰ-ꯢ가-힣ힰ-ퟆퟋ-ퟻ豈-舘並-龎ﬀ-ﬆﬓ-ﬗיִײַ-ﬨשׁ-זּטּ-לּמּנּסּףּפּצּ-ﮱﯓ-ﴽﵐ-ﶏﶒ-ﷇﷰ-ﷻﹰ-ﹴﹶ-ﻼＡ-Ｚａ-ｚｦ-ﾾￂ-ￇￊ-ￏￒ-ￗￚ-ￜ";
 var reservedWords = {
   3: "abstract boolean byte char class double enum export extends final float goto implements import int interface long native package private protected public short static super synchronized throws transient volatile",
   5: "class enum extends super const export import",
@@ -873,6 +876,12 @@ var types$1 = {
   _void: kw("void", { beforeExpr: true, prefix: true, startsExpr: true }),
   _delete: kw("delete", { beforeExpr: true, prefix: true, startsExpr: true })
 };
+var keywordMap = typeof Map === "function" ? new Map(Object.entries(keywords)) : null;
+var getKeyword = keywordMap ? function(name) {
+  return keywordMap.get(name);
+} : function(name) {
+  return keywords[name];
+};
 var lineBreak = /\r\n?|\n|\u2028|\u2029/;
 var lineBreakG = new RegExp(lineBreak.source, "g");
 function isNewLine(code) {
@@ -890,7 +899,11 @@ function nextLineBreak(code, from, end) {
   return -1;
 }
 var nonASCIIwhitespace = /[\u1680\u2000-\u200a\u202f\u205f\u3000\ufeff]/;
-var skipWhiteSpace = /(?:\s|\/\/.*|\/\*[^]*?\*\/)*/g;
+var skipWhitespace = /(?:[\n\r\u2028\u2029]\s*(:?-->.*)?|\s|\/\/.*|<!--.*|\/\*[^]*?\*\/)*/g;
+var skipWhitespaceModule = /(?:\s|\/\/.*|\/\*[^]*?\*\/)*/g;
+function whitespaceRE(mod) {
+  return mod ? skipWhitespaceModule : skipWhitespace;
+}
 var ref = Object.prototype;
 var hasOwnProperty = ref.hasOwnProperty;
 var toString = ref.toString;
@@ -939,6 +952,7 @@ function getLineInfo(input, offset) {
 var defaultOptions = {
   ecmaVersion: null,
   sourceType: "script",
+  strict: false,
   onInsertedSemicolon: null,
   onTrailingComma: null,
   allowReserved: null,
@@ -949,6 +963,7 @@ var defaultOptions = {
   allowHashBang: false,
   checkPrivateFields: true,
   locations: false,
+  startLocation: null,
   onToken: null,
   onComment: null,
   ranges: false,
@@ -1050,14 +1065,19 @@ var Parser = function Parser(options, input, startPos) {
   this.reservedWordsStrictBind = wordsRegexp(reservedStrict + " " + reservedWords.strictBind);
   this.input = String(input);
   this.containsEsc = false;
-  if (startPos) {
-    this.pos = startPos;
+  this.pos = startPos || 0;
+  this.curLine = 1;
+  if (options.startLocation) {
+    this.lineStart = this.pos - options.startLocation.column;
+    this.curLine = options.startLocation.line;
+  } else if (startPos) {
     this.lineStart = this.input.lastIndexOf(`
 `, startPos - 1) + 1;
-    this.curLine = this.input.slice(0, this.lineStart).split(lineBreak).length;
+    if (this.options.locations) {
+      this.curLine = this.input.slice(0, this.lineStart).split(lineBreak).length;
+    }
   } else {
-    this.pos = this.lineStart = 0;
-    this.curLine = 1;
+    this.lineStart = 0;
   }
   this.type = types$1.eof;
   this.value = null;
@@ -1068,9 +1088,10 @@ var Parser = function Parser(options, input, startPos) {
   this.context = this.initialContext();
   this.exprAllowed = true;
   this.inModule = options.sourceType === "module";
-  this.strict = this.inModule || this.strictDirective(this.pos);
+  this.strict = this.inModule || options.strict === true || this.strictDirective(this.pos);
   this.potentialArrowAt = -1;
   this.potentialArrowInForAwait = false;
+  this.statementStart = -1;
   this.yieldPos = this.awaitPos = this.awaitIdentPos = 0;
   this.labels = [];
   this.undefinedExports = Object.create(null);
@@ -1084,9 +1105,12 @@ var Parser = function Parser(options, input, startPos) {
 };
 var prototypeAccessors = { inFunction: { configurable: true }, inGenerator: { configurable: true }, inAsync: { configurable: true }, canAwait: { configurable: true }, allowReturn: { configurable: true }, allowSuper: { configurable: true }, allowDirectSuper: { configurable: true }, treatFunctionsAsVar: { configurable: true }, allowNewDotTarget: { configurable: true }, allowUsing: { configurable: true }, inClassStaticBlock: { configurable: true } };
 Parser.prototype.parse = function parse() {
+  var this$1$1 = this;
   var node = this.options.program || this.startNode();
   this.nextToken();
-  return this.parseTopLevel(node);
+  return this.catchStackOverflow(function() {
+    return this$1$1.parseTopLevel(node);
+  });
 };
 prototypeAccessors.inFunction.get = function() {
   return (this.currentVarScope().flags & SCOPE_FUNCTION) > 0;
@@ -1182,27 +1206,42 @@ pp$9.strictDirective = function(start) {
   if (this.options.ecmaVersion < 5) {
     return false;
   }
+  var skip = whitespaceRE(this.inModule);
   for (;; ) {
-    skipWhiteSpace.lastIndex = start;
-    start += skipWhiteSpace.exec(this.input)[0].length;
+    skip.lastIndex = start;
+    start += skip.exec(this.input)[0].length;
     var match = literal.exec(this.input.slice(start));
     if (!match) {
       return false;
     }
     if ((match[1] || match[2]) === "use strict") {
-      skipWhiteSpace.lastIndex = start + match[0].length;
-      var spaceAfter = skipWhiteSpace.exec(this.input), end = spaceAfter.index + spaceAfter[0].length;
+      skip.lastIndex = start + match[0].length;
+      var spaceAfter = skip.exec(this.input), end = spaceAfter.index + spaceAfter[0].length;
       var next = this.input.charAt(end);
-      return next === ";" || next === "}" || lineBreak.test(spaceAfter[0]) && !(/[(`.[+\-/*%<>=,?^&]/.test(next) || next === "!" && this.input.charAt(end + 1) === "=");
+      return end === this.input.length || next === ";" || next === "}" || lineBreak.test(spaceAfter[0]) && !(/[(`.[/*%<>=,?^&]/.test(next) || (next === "+" || next === "-") && this.input.charAt(end + 1) !== next || next === "!" && this.input.charAt(end + 1) === "=" || next === "i" && keywordOpAt(this, end));
     }
     start += match[0].length;
-    skipWhiteSpace.lastIndex = start;
-    start += skipWhiteSpace.exec(this.input)[0].length;
+    skip.lastIndex = start;
+    start += skip.exec(this.input)[0].length;
     if (this.input[start] === ";") {
       start++;
     }
   }
 };
+function keywordOpAt(parser, pos) {
+  var end = pos + 1, stop = Math.min(parser.input.length, pos + 11);
+  while (end < stop) {
+    var ch = parser.fullCharCodeAt(end);
+    if (!isIdentifierChar(ch, true)) {
+      break;
+    }
+    end += ch <= 65535 ? 1 : 2;
+  }
+  if (parser.input.charCodeAt(end) === 92) {
+    return false;
+  }
+  return end === pos + 2 && parser.input.slice(pos, end) === "in" || end === pos + 10 && parser.input.slice(pos, end) === "instanceof";
+}
 pp$9.eat = function(type) {
   if (this.type === type) {
     this.next();
@@ -1220,6 +1259,17 @@ pp$9.eatContextual = function(name) {
   }
   this.next();
   return true;
+};
+pp$9.catchStackOverflow = function(f) {
+  try {
+    return f();
+  } catch (e) {
+    if (e instanceof Error && (/\bstack\b.*\b(exceeded|overflow)\b/i.test(e.message) || /\btoo much recursion\b/i.test(e.message))) {
+      this.raise(this.start, "Not enough stack space to parse input");
+    } else {
+      throw e;
+    }
+  }
 };
 pp$9.expectContextual = function(name) {
   if (!this.eatContextual(name)) {
@@ -1306,12 +1356,12 @@ pp$9.isSimpleAssignTarget = function(expr) {
 };
 var pp$8 = Parser.prototype;
 pp$8.parseTopLevel = function(node) {
-  var exports = Object.create(null);
+  var exports$1 = Object.create(null);
   if (!node.body) {
     node.body = [];
   }
   while (this.type !== types$1.eof) {
-    var stmt = this.parseStatement(null, true, exports);
+    var stmt = this.parseStatement(null, true, exports$1);
     node.body.push(stmt);
   }
   if (this.inModule) {
@@ -1331,8 +1381,9 @@ pp$8.isLet = function(context) {
   if (this.options.ecmaVersion < 6 || !this.isContextual("let")) {
     return false;
   }
-  skipWhiteSpace.lastIndex = this.pos;
-  var skip = skipWhiteSpace.exec(this.input);
+  var skipRE = whitespaceRE(this.inModule);
+  skipRE.lastIndex = this.pos;
+  var skip = skipRE.exec(this.input);
   var next = this.pos + skip[0].length, nextCh = this.fullCharCodeAt(next);
   if (nextCh === 91 || nextCh === 92) {
     return true;
@@ -1362,8 +1413,9 @@ pp$8.isAsyncFunction = function() {
   if (this.options.ecmaVersion < 8 || !this.isContextual("async")) {
     return false;
   }
-  skipWhiteSpace.lastIndex = this.pos;
-  var skip = skipWhiteSpace.exec(this.input);
+  var skipRE = whitespaceRE(this.inModule);
+  skipRE.lastIndex = this.pos;
+  var skip = skipRE.exec(this.input);
   var next = this.pos + skip[0].length, after;
   return !lineBreak.test(this.input.slice(this.pos, next)) && this.input.slice(next, next + 8) === "function" && (next + 8 === this.input.length || !(isIdentifierChar(after = this.fullCharCodeAt(next + 8)) || after === 92));
 };
@@ -1371,8 +1423,9 @@ pp$8.isUsingKeyword = function(isAwaitUsing, isFor) {
   if (this.options.ecmaVersion < 17 || !this.isContextual(isAwaitUsing ? "await" : "using")) {
     return false;
   }
-  skipWhiteSpace.lastIndex = this.pos;
-  var skip = skipWhiteSpace.exec(this.input);
+  var skipRE = whitespaceRE(this.inModule);
+  skipRE.lastIndex = this.pos;
+  var skip = skipRE.exec(this.input);
   var next = this.pos + skip[0].length;
   if (lineBreak.test(this.input.slice(this.pos, next))) {
     return false;
@@ -1382,8 +1435,8 @@ pp$8.isUsingKeyword = function(isAwaitUsing, isFor) {
     if (this.input.slice(next, usingEndPos) !== "using" || usingEndPos === this.input.length || isIdentifierChar(after = this.fullCharCodeAt(usingEndPos)) || after === 92) {
       return false;
     }
-    skipWhiteSpace.lastIndex = usingEndPos;
-    var skipAfterUsing = skipWhiteSpace.exec(this.input);
+    skipRE.lastIndex = usingEndPos;
+    var skipAfterUsing = skipRE.exec(this.input);
     next = usingEndPos + skipAfterUsing[0].length;
     if (skipAfterUsing && lineBreak.test(this.input.slice(usingEndPos, next))) {
       return false;
@@ -1401,8 +1454,16 @@ pp$8.isUsingKeyword = function(isAwaitUsing, isFor) {
     return true;
   }
   var id = this.input.slice(idStart, next);
-  if (keywordRelationalOperator.test(id) || isFor && id === "of") {
+  if (keywordRelationalOperator.test(id)) {
     return false;
+  }
+  if (isFor && !isAwaitUsing && id === "of") {
+    skipRE.lastIndex = next;
+    var skipAfterOf = skipRE.exec(this.input);
+    next = next + skipAfterOf[0].length;
+    if (this.input.charCodeAt(next) !== 61 || (ch = this.input.charCodeAt(next + 1)) === 61 || ch === 62) {
+      return false;
+    }
   }
   return true;
 };
@@ -1412,8 +1473,9 @@ pp$8.isAwaitUsing = function(isFor) {
 pp$8.isUsing = function(isFor) {
   return this.isUsingKeyword(false, isFor);
 };
-pp$8.parseStatement = function(context, topLevel, exports) {
+pp$8.parseStatement = function(context, topLevel, exports$1) {
   var starttype = this.type, node = this.startNode(), kind;
+  this.statementStart = this.start;
   if (this.isLet(context)) {
     starttype = types$1._var;
     kind = "let";
@@ -1466,8 +1528,9 @@ pp$8.parseStatement = function(context, topLevel, exports) {
     case types$1._export:
     case types$1._import:
       if (this.options.ecmaVersion > 10 && starttype === types$1._import) {
-        skipWhiteSpace.lastIndex = this.pos;
-        var skip = skipWhiteSpace.exec(this.input);
+        var skipRE = whitespaceRE(this.inModule);
+        skipRE.lastIndex = this.pos;
+        var skip = skipRE.exec(this.input);
         var next = this.pos + skip[0].length, nextCh = this.input.charCodeAt(next);
         if (nextCh === 40 || nextCh === 46) {
           return this.parseExpressionStatement(node, this.parseExpression());
@@ -1481,7 +1544,7 @@ pp$8.parseStatement = function(context, topLevel, exports) {
           this.raise(this.start, "'import' and 'export' may appear only with 'sourceType: module'");
         }
       }
-      return starttype === types$1._import ? this.parseImport(node) : this.parseExport(node, exports);
+      return starttype === types$1._import ? this.parseImport(node) : this.parseExport(node, exports$1);
     default:
       if (this.isAsyncFunction()) {
         if (context) {
@@ -1494,6 +1557,9 @@ pp$8.parseStatement = function(context, topLevel, exports) {
       if (usingKind) {
         if (!this.allowUsing) {
           this.raise(this.start, "Using declaration cannot appear in the top level when source type is `script` or in the bare case statement");
+        }
+        if (context) {
+          this.raise(this.start, "Using declaration is not allowed in single-statement positions");
         }
         if (usingKind === "await using") {
           if (!this.canAwait) {
@@ -1522,7 +1588,7 @@ pp$8.parseBreakContinueStatement = function(node, keyword) {
   } else if (this.type !== types$1.name) {
     this.unexpected();
   } else {
-    node.label = this.parseIdent();
+    node.label = this.parseIdent(true);
     this.semicolon();
   }
   var i = 0;
@@ -1629,14 +1695,15 @@ pp$8.parseForStatement = function(node) {
 };
 pp$8.parseForAfterInit = function(node, init, awaitAt) {
   if ((this.type === types$1._in || this.options.ecmaVersion >= 6 && this.isContextual("of")) && init.declarations.length === 1) {
-    if (this.options.ecmaVersion >= 9) {
-      if (this.type === types$1._in) {
-        if (awaitAt > -1) {
-          this.unexpected(awaitAt);
-        }
-      } else {
-        node.await = awaitAt > -1;
+    if (this.type === types$1._in) {
+      if ((init.kind === "using" || init.kind === "await using") && !init.declarations[0].init) {
+        this.raise(this.start, "Using declaration is not allowed in for-in loops");
       }
+      if (this.options.ecmaVersion >= 9 && awaitAt > -1) {
+        this.unexpected(awaitAt);
+      }
+    } else if (this.options.ecmaVersion >= 9) {
+      node.await = awaitAt > -1;
     }
     return this.parseForIn(node, init);
   }
@@ -1867,12 +1934,8 @@ pp$8.parseVar = function(node, isFor, kind, allowMissingInitializer) {
     this.parseVarId(decl, kind);
     if (this.eat(types$1.eq)) {
       decl.init = this.parseMaybeAssign(isFor);
-    } else if (!allowMissingInitializer && kind === "const" && !(this.type === types$1._in || this.options.ecmaVersion >= 6 && this.isContextual("of"))) {
-      this.unexpected();
-    } else if (!allowMissingInitializer && (kind === "using" || kind === "await using") && this.options.ecmaVersion >= 17 && this.type !== types$1._in && !this.isContextual("of")) {
-      this.raise(this.lastTokEnd, "Missing initializer in " + kind + " declaration");
-    } else if (!allowMissingInitializer && decl.id.type !== "Identifier" && !(isFor && (this.type === types$1._in || this.isContextual("of")))) {
-      this.raise(this.lastTokEnd, "Complex binding patterns require an initialization value");
+    } else if (!allowMissingInitializer && (kind === "const" || kind === "using" || kind === "await using" || decl.id.type !== "Identifier") && !(isFor && (this.type === types$1._in || this.options.ecmaVersion >= 6 && this.isContextual("of")))) {
+      this.raise(this.lastTokEnd, decl.id.type !== "Identifier" ? "Complex binding patterns require an initialization value" : "Missing initializer in " + kind + " declaration");
     } else {
       decl.init = null;
     }
@@ -2095,6 +2158,8 @@ pp$8.parseClassId = function(node, isStatement) {
     node.id = this.parseIdent();
     if (isStatement) {
       this.checkLValSimple(node.id, BIND_LEXICAL, false);
+    } else if (this.strict && this.reservedWordsStrictBind.test(node.id.name)) {
+      this.raiseRecoverable(node.id.start, "Binding " + node.id.name + " in strict mode");
     }
   } else {
     if (isStatement === true) {
@@ -2153,11 +2218,11 @@ function checkKeyName(node, name) {
   var key = node.key;
   return !computed && (key.type === "Identifier" && key.name === name || key.type === "Literal" && key.value === name);
 }
-pp$8.parseExportAllDeclaration = function(node, exports) {
+pp$8.parseExportAllDeclaration = function(node, exports$1) {
   if (this.options.ecmaVersion >= 11) {
     if (this.eatContextual("as")) {
       node.exported = this.parseModuleExportName();
-      this.checkExport(exports, node.exported, this.lastTokStart);
+      this.checkExport(exports$1, node.exported, this.lastTokStart);
     } else {
       node.exported = null;
     }
@@ -2173,22 +2238,22 @@ pp$8.parseExportAllDeclaration = function(node, exports) {
   this.semicolon();
   return this.finishNode(node, "ExportAllDeclaration");
 };
-pp$8.parseExport = function(node, exports) {
+pp$8.parseExport = function(node, exports$1) {
   this.next();
   if (this.eat(types$1.star)) {
-    return this.parseExportAllDeclaration(node, exports);
+    return this.parseExportAllDeclaration(node, exports$1);
   }
   if (this.eat(types$1._default)) {
-    this.checkExport(exports, "default", this.lastTokStart);
+    this.checkExport(exports$1, "default", this.lastTokStart);
     node.declaration = this.parseExportDefaultDeclaration();
     return this.finishNode(node, "ExportDefaultDeclaration");
   }
   if (this.shouldParseExportStatement()) {
     node.declaration = this.parseExportDeclaration(node);
     if (node.declaration.type === "VariableDeclaration") {
-      this.checkVariableExport(exports, node.declaration.declarations);
+      this.checkVariableExport(exports$1, node.declaration.declarations);
     } else {
-      this.checkExport(exports, node.declaration.id, node.declaration.id.start);
+      this.checkExport(exports$1, node.declaration.id, node.declaration.id.start);
     }
     node.specifiers = [];
     node.source = null;
@@ -2197,7 +2262,7 @@ pp$8.parseExport = function(node, exports) {
     }
   } else {
     node.declaration = null;
-    node.specifiers = this.parseExportSpecifiers(exports);
+    node.specifiers = this.parseExportSpecifiers(exports$1);
     if (this.eatContextual("from")) {
       if (this.type !== types$1.string) {
         this.unexpected();
@@ -2245,62 +2310,62 @@ pp$8.parseExportDefaultDeclaration = function() {
     return declaration;
   }
 };
-pp$8.checkExport = function(exports, name, pos) {
-  if (!exports) {
+pp$8.checkExport = function(exports$1, name, pos) {
+  if (!exports$1) {
     return;
   }
   if (typeof name !== "string") {
     name = name.type === "Identifier" ? name.name : name.value;
   }
-  if (hasOwn(exports, name)) {
+  if (hasOwn(exports$1, name)) {
     this.raiseRecoverable(pos, "Duplicate export '" + name + "'");
   }
-  exports[name] = true;
+  exports$1[name] = true;
 };
-pp$8.checkPatternExport = function(exports, pat) {
+pp$8.checkPatternExport = function(exports$1, pat) {
   var type = pat.type;
   if (type === "Identifier") {
-    this.checkExport(exports, pat, pat.start);
+    this.checkExport(exports$1, pat, pat.start);
   } else if (type === "ObjectPattern") {
     for (var i = 0, list = pat.properties;i < list.length; i += 1) {
       var prop = list[i];
-      this.checkPatternExport(exports, prop);
+      this.checkPatternExport(exports$1, prop);
     }
   } else if (type === "ArrayPattern") {
     for (var i$1 = 0, list$1 = pat.elements;i$1 < list$1.length; i$1 += 1) {
       var elt = list$1[i$1];
       if (elt) {
-        this.checkPatternExport(exports, elt);
+        this.checkPatternExport(exports$1, elt);
       }
     }
   } else if (type === "Property") {
-    this.checkPatternExport(exports, pat.value);
+    this.checkPatternExport(exports$1, pat.value);
   } else if (type === "AssignmentPattern") {
-    this.checkPatternExport(exports, pat.left);
+    this.checkPatternExport(exports$1, pat.left);
   } else if (type === "RestElement") {
-    this.checkPatternExport(exports, pat.argument);
+    this.checkPatternExport(exports$1, pat.argument);
   }
 };
-pp$8.checkVariableExport = function(exports, decls) {
-  if (!exports) {
+pp$8.checkVariableExport = function(exports$1, decls) {
+  if (!exports$1) {
     return;
   }
   for (var i = 0, list = decls;i < list.length; i += 1) {
     var decl = list[i];
-    this.checkPatternExport(exports, decl.id);
+    this.checkPatternExport(exports$1, decl.id);
   }
 };
 pp$8.shouldParseExportStatement = function() {
   return this.type.keyword === "var" || this.type.keyword === "const" || this.type.keyword === "class" || this.type.keyword === "function" || this.isLet() || this.isAsyncFunction();
 };
-pp$8.parseExportSpecifier = function(exports) {
+pp$8.parseExportSpecifier = function(exports$1) {
   var node = this.startNode();
   node.local = this.parseModuleExportName();
   node.exported = this.eatContextual("as") ? this.parseModuleExportName() : node.local;
-  this.checkExport(exports, node.exported, node.exported.start);
+  this.checkExport(exports$1, node.exported, node.exported.start);
   return this.finishNode(node, "ExportSpecifier");
 };
-pp$8.parseExportSpecifiers = function(exports) {
+pp$8.parseExportSpecifiers = function(exports$1) {
   var nodes = [], first = true;
   this.expect(types$1.braceL);
   while (!this.eat(types$1.braceR)) {
@@ -2312,7 +2377,7 @@ pp$8.parseExportSpecifiers = function(exports) {
     } else {
       first = false;
     }
-    nodes.push(this.parseExportSpecifier(exports));
+    nodes.push(this.parseExportSpecifier(exports$1));
   }
   return nodes;
 };
@@ -2743,7 +2808,7 @@ pp$6.inGeneratorContext = function() {
 };
 pp$6.updateContext = function(prevType) {
   var update, type = this.type;
-  if (type.keyword && prevType === types$1.dot) {
+  if (type.keyword && (prevType === types$1.dot || prevType === types$1.questionDot)) {
     this.exprAllowed = false;
   } else if (update = type.updateContext) {
     update.call(this, prevType);
@@ -2816,7 +2881,7 @@ types$1.star.updateContext = function(prevType) {
 };
 types$1.name.updateContext = function(prevType) {
   var allowed = false;
-  if (this.options.ecmaVersion >= 6 && prevType !== types$1.dot) {
+  if (this.options.ecmaVersion >= 6 && (prevType !== types$1.dot && prevType !== types$1.questionDot)) {
     if (this.value === "of" && !this.exprAllowed || this.value === "yield" && this.inGeneratorContext()) {
       allowed = true;
     }
@@ -2881,17 +2946,20 @@ pp$5.checkPropClash = function(prop, propHash, refDestructuringErrors) {
   other[kind] = true;
 };
 pp$5.parseExpression = function(forInit, refDestructuringErrors) {
-  var startPos = this.start, startLoc = this.startLoc;
-  var expr = this.parseMaybeAssign(forInit, refDestructuringErrors);
-  if (this.type === types$1.comma) {
-    var node = this.startNodeAt(startPos, startLoc);
-    node.expressions = [expr];
-    while (this.eat(types$1.comma)) {
-      node.expressions.push(this.parseMaybeAssign(forInit, refDestructuringErrors));
+  var this$1$1 = this;
+  return this.catchStackOverflow(function() {
+    var { start: startPos, startLoc } = this$1$1;
+    var expr = this$1$1.parseMaybeAssign(forInit, refDestructuringErrors);
+    if (this$1$1.type === types$1.comma) {
+      var node = this$1$1.startNodeAt(startPos, startLoc);
+      node.expressions = [expr];
+      while (this$1$1.eat(types$1.comma)) {
+        node.expressions.push(this$1$1.parseMaybeAssign(forInit, refDestructuringErrors));
+      }
+      return this$1$1.finishNode(node, "SequenceExpression");
     }
-    return this.finishNode(node, "SequenceExpression");
-  }
-  return expr;
+    return expr;
+  });
 };
 pp$5.parseMaybeAssign = function(forInit, refDestructuringErrors, afterLeftParse) {
   if (this.isContextual("yield")) {
@@ -2927,10 +2995,13 @@ pp$5.parseMaybeAssign = function(forInit, refDestructuringErrors, afterLeftParse
       left = this.toAssignable(left, false, refDestructuringErrors);
     }
     if (!ownDestructuringErrors) {
-      refDestructuringErrors.parenthesizedAssign = refDestructuringErrors.trailingComma = refDestructuringErrors.doubleProto = -1;
-    }
-    if (refDestructuringErrors.shorthandAssign >= left.start) {
-      refDestructuringErrors.shorthandAssign = -1;
+      refDestructuringErrors.parenthesizedAssign = refDestructuringErrors.trailingComma = -1;
+      if (refDestructuringErrors.shorthandAssign >= left.start) {
+        refDestructuringErrors.shorthandAssign = -1;
+      }
+      if (refDestructuringErrors.doubleProto >= left.start) {
+        refDestructuringErrors.doubleProto = -1;
+      }
     }
     if (this.type === types$1.eq) {
       this.checkLValPattern(left);
@@ -2942,6 +3013,12 @@ pp$5.parseMaybeAssign = function(forInit, refDestructuringErrors, afterLeftParse
     node.right = this.parseMaybeAssign(forInit);
     if (oldDoubleProto > -1) {
       refDestructuringErrors.doubleProto = oldDoubleProto;
+    }
+    if (oldTrailingComma > -1) {
+      refDestructuringErrors.trailingComma = oldTrailingComma;
+    }
+    if (oldParenAssign > -1) {
+      refDestructuringErrors.parenthesizedAssign = oldParenAssign;
     }
     return this.finishNode(node, "AssignmentExpression");
   } else {
@@ -2963,7 +3040,7 @@ pp$5.parseMaybeConditional = function(forInit, refDestructuringErrors) {
   if (this.checkExpressionErrors(refDestructuringErrors)) {
     return expr;
   }
-  if (this.eat(types$1.question)) {
+  if (!(expr.type === "ArrowFunctionExpression" && expr.start === startPos) && this.eat(types$1.question)) {
     var node = this.startNodeAt(startPos, startLoc);
     node.test = expr;
     node.consequent = this.parseMaybeAssign();
@@ -3058,7 +3135,7 @@ pp$5.parseMaybeUnary = function(refDestructuringErrors, sawUnary, incDec, forIni
       expr = this.finishNode(node$1, "UpdateExpression");
     }
   }
-  if (!incDec && this.eat(types$1.starstar)) {
+  if (!incDec && !(expr.type === "ArrowFunctionExpression" && expr.start === startPos) && this.eat(types$1.starstar)) {
     if (sawUnary) {
       this.unexpected(this.lastTokStart);
     } else {
@@ -3076,20 +3153,35 @@ function isPrivateFieldAccess(node) {
 }
 pp$5.parseExprSubscripts = function(refDestructuringErrors, forInit) {
   var startPos = this.start, startLoc = this.startLoc;
+  var oldDoubleProto = -1, oldShorthandAssign = -1;
+  if (refDestructuringErrors) {
+    oldDoubleProto = refDestructuringErrors.doubleProto;
+    oldShorthandAssign = refDestructuringErrors.shorthandAssign;
+    refDestructuringErrors.doubleProto = refDestructuringErrors.shorthandAssign = -1;
+  }
   var expr = this.parseExprAtom(refDestructuringErrors, forInit);
   if (expr.type === "ArrowFunctionExpression" && this.input.slice(this.lastTokStart, this.lastTokEnd) !== ")") {
     return expr;
   }
   var result = this.parseSubscripts(expr, startPos, startLoc, false, forInit);
-  if (refDestructuringErrors && result.type === "MemberExpression") {
-    if (refDestructuringErrors.parenthesizedAssign >= result.start) {
-      refDestructuringErrors.parenthesizedAssign = -1;
+  if (refDestructuringErrors) {
+    if (result.end > expr.end) {
+      this.checkExpressionErrors(refDestructuringErrors, true);
+      if (refDestructuringErrors.parenthesizedAssign >= result.start) {
+        refDestructuringErrors.parenthesizedAssign = -1;
+      }
+      if (refDestructuringErrors.parenthesizedBind >= result.start) {
+        refDestructuringErrors.parenthesizedBind = -1;
+      }
+      if (refDestructuringErrors.trailingComma >= result.start) {
+        refDestructuringErrors.trailingComma = -1;
+      }
     }
-    if (refDestructuringErrors.parenthesizedBind >= result.start) {
-      refDestructuringErrors.parenthesizedBind = -1;
+    if (oldDoubleProto > -1) {
+      refDestructuringErrors.doubleProto = oldDoubleProto;
     }
-    if (refDestructuringErrors.trailingComma >= result.start) {
-      refDestructuringErrors.trailingComma = -1;
+    if (oldShorthandAssign > -1) {
+      refDestructuringErrors.shorthandAssign = oldShorthandAssign;
     }
   }
   return result;
@@ -3102,7 +3194,7 @@ pp$5.parseSubscripts = function(base, startPos, startLoc, noCalls, forInit) {
     if (element.optional) {
       optionalChained = true;
     }
-    if (element === base || element.type === "ArrowFunctionExpression") {
+    if (element.end === base.end || element.type === "ArrowFunctionExpression") {
       if (optionalChained) {
         var chainNode = this.startNodeAt(startPos, startLoc);
         chainNode.expression = element;
@@ -3111,6 +3203,7 @@ pp$5.parseSubscripts = function(base, startPos, startLoc, noCalls, forInit) {
       return element;
     }
     base = element;
+    maybeAsyncArrow = false;
   }
 };
 pp$5.shouldParseAsyncArrow = function() {
@@ -3207,8 +3300,9 @@ pp$5.parseExprAtom = function(refDestructuringErrors, forInit, forNew) {
     case types$1.name:
       var startPos = this.start, startLoc = this.startLoc, containsEsc = this.containsEsc;
       var id = this.parseIdent(false);
-      if (this.options.ecmaVersion >= 8 && !containsEsc && id.name === "async" && !this.canInsertSemicolon() && this.eat(types$1._function)) {
+      if (this.options.ecmaVersion >= 8 && !containsEsc && id.name === "async" && !this.canInsertSemicolon() && this.type === types$1._function) {
         this.overrideContext(types.f_expr);
+        this.next();
         return this.parseFunction(this.startNodeAt(startPos, startLoc), 0, false, true, forInit);
       }
       if (canBeArrow && !this.canInsertSemicolon()) {
@@ -3459,6 +3553,9 @@ pp$5.parseNew = function() {
   }
   var startPos = this.start, startLoc = this.startLoc;
   node.callee = this.parseSubscripts(this.parseExprAtom(null, false, true), startPos, startLoc, true, false);
+  if (node.callee.type === "Super") {
+    this.raiseRecoverable(startPos, "Invalid use of 'super'");
+  }
   if (this.eat(types$1.parenL)) {
     node.arguments = this.parseExprList(types$1.parenR, this.options.ecmaVersion >= 8, false);
   } else {
@@ -3781,10 +3878,11 @@ pp$5.checkUnreserved = function(ref) {
   if (this.inAsync && name === "await") {
     this.raiseRecoverable(start, "Cannot use 'await' as identifier inside an async function");
   }
-  if (!(this.currentThisScope().flags & SCOPE_VAR) && name === "arguments") {
+  var isArgumentsID = name === "arguments" && !(start === this.statementStart && this.type === types$1.colon);
+  if (!(this.currentThisScope().flags & SCOPE_VAR) && isArgumentsID) {
     this.raiseRecoverable(start, "Cannot use 'arguments' in class field initializer");
   }
-  if (this.inClassStaticBlock && (name === "arguments" || name === "await")) {
+  if (this.inClassStaticBlock && (isArgumentsID || name === "await")) {
     this.raise(start, "Cannot use " + name + " in class static initialization block");
   }
   if (this.keywords.test(name)) {
@@ -3819,7 +3917,7 @@ pp$5.parseIdentNode = function() {
     node.name = this.value;
   } else if (this.type.keyword) {
     node.name = this.type.keyword;
-    if ((node.name === "class" || node.name === "function") && (this.lastTokEnd !== this.lastTokStart + 1 || this.input.charCodeAt(this.lastTokStart) !== 46)) {
+    if ((node.name === "class" || node.name === "function") && !(this.lastTokEnd === this.lastTokStart + 1 && this.input.charCodeAt(this.lastTokStart) === 46 || this.lastTokEnd === this.lastTokStart + 2 && this.input.slice(this.lastTokStart, this.lastTokEnd) === "?.")) {
       this.context.pop();
     }
     this.type = types$1.name;
@@ -4078,20 +4176,18 @@ var list;
 var pp$1 = Parser.prototype;
 var BranchID = function BranchID(parent, base) {
   this.parent = parent;
-  this.base = base || this;
+  this.mark = null;
 };
 BranchID.prototype.separatedFrom = function separatedFrom(alt) {
-  for (var self = this;self; self = self.parent) {
-    for (var other = alt;other; other = other.parent) {
-      if (self.base === other.base && self !== other) {
-        return true;
-      }
+  for (var mark = this;mark; mark = mark.parent) {
+    mark.mark = this;
+  }
+  for (var scan = alt;scan; scan = scan.parent) {
+    if (scan.mark === this) {
+      return scan !== alt && scan !== this;
     }
   }
-  return false;
-};
-BranchID.prototype.sibling = function sibling() {
-  return new BranchID(this.parent, this.base);
+  return alt !== this;
 };
 var RegExpValidationState = function RegExpValidationState(parser) {
   this.parser = parser;
@@ -4269,12 +4365,12 @@ pp$1.regexp_pattern = function(state) {
 pp$1.regexp_disjunction = function(state) {
   var trackDisjunction = this.options.ecmaVersion >= 16;
   if (trackDisjunction) {
-    state.branchID = new BranchID(state.branchID, null);
+    state.branchID = new BranchID(state.branchID);
   }
   this.regexp_alternative(state);
   while (state.eat(124)) {
     if (trackDisjunction) {
-      state.branchID = state.branchID.sibling();
+      state.branchID = new BranchID(state.branchID.parent);
     }
     this.regexp_alternative(state);
   }
@@ -5462,7 +5558,7 @@ pp.readToken_question = function() {
 pp.readToken_numberSign = function() {
   var ecmaVersion = this.options.ecmaVersion;
   var code = 35;
-  if (ecmaVersion >= 13) {
+  if (ecmaVersion >= 13 && this.pos < this.input.length - 1) {
     ++this.pos;
     code = this.fullCharCodeAtPos();
     if (isIdentifierStart(code, true) || code === 92) {
@@ -5973,11 +6069,14 @@ pp.readWord = function() {
   var word = this.readWord1();
   var type = types$1.name;
   if (this.keywords.test(word)) {
-    type = keywords[word];
+    var kw = getKeyword(word);
+    if (!this.containsEsc || kw !== types$1._in && kw !== types$1._instanceof) {
+      type = kw;
+    }
   }
   return this.finishToken(type, word);
 };
-var version = "8.16.0";
+var version = "8.19.2";
 Parser.acorn = {
   Parser,
   version,
@@ -7163,13 +7262,23 @@ function compileWork(cs, n) {
     throw new RegexError(`Regex too large to compile (over ${MAX_REGEX_COMPILE_WORK} steps)`);
   cs.charge(n);
 }
+var KEPT_REGEX = 1200;
+var KEPT_INSTRUCTION = 104;
+var KEPT_CLASS = 240;
+var KEPT_RANGE = 80;
 function emit(prog, ins, cs) {
   if (prog.length >= MAX_REGEX_PROGRAM)
     throw new RegexError(`Regex too large (over ${MAX_REGEX_PROGRAM} instructions)`);
   compileWork(cs, 1);
   const bytes = 64 + cs.live.length * 8 + (ins.op === "char" ? 48 + ins.cls.ranges.length * 40 : ins.op === "reset" ? ins.groups.length * 8 : 0);
   cs.alloc(bytes);
-  cs.bytes += bytes;
+  cs.bytes += KEPT_INSTRUCTION + cs.live.length * 8;
+  if (ins.op === "reset")
+    cs.bytes += ins.groups.length * 8;
+  if (ins.op === "char" && !cs.classes.has(ins.cls)) {
+    cs.classes.add(ins.cls);
+    cs.bytes += KEPT_CLASS + ins.cls.ranges.length * KEPT_RANGE;
+  }
   prog.push(ins);
   cs.liveOf.push(cs.live);
 }
@@ -7308,7 +7417,8 @@ function compileRegex(source, flagText = "", charge = noCharge, allocCharge = no
     groupsOf: new Map,
     work: 0,
     charge,
-    bytes: 64 + source.length * 2,
+    bytes: KEPT_REGEX + source.length * 2,
+    classes: new Set,
     alloc
   };
   const prog = [];
@@ -7603,6 +7713,26 @@ var hexOf = (h) => {
     hex += word.toString(16).padStart(8, "0");
   return hex;
 };
+function sha256Hex(text) {
+  if (!K)
+    constants();
+  const bytes = new TextEncoder().encode(text);
+  const padded = new Uint8Array((bytes.length + 8 >> 6) + 1 << 6);
+  padded.set(bytes);
+  padded[bytes.length] = 128;
+  const view = new DataView(padded.buffer);
+  const bits = bytes.length * 8;
+  view.setUint32(padded.length - 8, Math.floor(bits / 4294967296));
+  view.setUint32(padded.length - 4, bits >>> 0);
+  const h = Uint32Array.from(H0);
+  const w = new Uint32Array(64);
+  for (let at = 0;at < padded.length; at += 64) {
+    for (let i = 0;i < 16; i++)
+      w[i] = view.getUint32(at + i * 4);
+    compress(h, w);
+  }
+  return hexOf(h);
+}
 function sha256Utf16Hex(text) {
   if (!K)
     constants();
@@ -7839,6 +7969,196 @@ class GuestKeySet {
   }
 }
 
+// node_modules/tjs-lang/src/vm/held-bytes.ts
+var OBJECT_BYTES = 24;
+var objectBytes = (keys) => OBJECT_BYTES + 8 * Math.max(0, 4 - keys);
+var LIST_BYTES = 176;
+var TEXT_BYTES = 32;
+var FRACTION_BYTES = 16;
+var WHOLE_BYTES = 8;
+var NAME_STEP_BYTES = 288;
+var ENTRY_BYTES = 64;
+var whole = (text) => text.charCodeAt(0) === 65535 ? text.slice(0) : text;
+var textBytes = (text) => (text.length > 0 ? TEXT_BYTES : 0) + whole(text).length * 2;
+var isFraction = (x) => (x | 0) !== x;
+var numberBytes = (x) => isFraction(x) ? FRACTION_BYTES : WHOLE_BYTES;
+var isIndexText = (k) => isNumberText(k) && (k.length === 1 || k[0] !== "0");
+function indexTableBytes(indexes) {
+  if (indexes.length === 0)
+    return 0;
+  const sorted = Float64Array.from(indexes).sort();
+  const grown = (k) => Math.floor((k + 1) * 1.5) + 16;
+  const full = (slots, keys) => slots <= 27 * keys;
+  const sparse = 144 + 64 * sorted.length;
+  let slots = 0;
+  let least = 0;
+  for (let i = 0;i < sorted.length; i++) {
+    const k = sorted[i];
+    if (k < slots)
+      continue;
+    const next = grown(k);
+    if (k - slots < 1024 && (next <= 5000 || full(next, i + 1)))
+      slots = next;
+    else {
+      least = 8 * slots + sparse;
+      if (k - slots < 1024 && k < 1e5)
+        least = Math.max(least, 8400);
+      slots = -1;
+      break;
+    }
+  }
+  const last = grown(sorted[sorted.length - 1]);
+  if (slots < 0 && full(last, sorted.length))
+    slots = last;
+  return slots < 0 ? Math.max(least, sparse) : 8 * slots;
+}
+var TABLE_FUEL = 1 / 16;
+function indexNamesBytes(names) {
+  let indexes;
+  for (const k of names)
+    if (isIndexText(k))
+      (indexes ??= []).push(Number(k));
+  return indexes ? indexTableBytes(indexes) : 0;
+}
+function indexKeysBytes(keys) {
+  if (keys.length === 0 || !isIndexText(keys[0]))
+    return 0;
+  const indexes = [];
+  for (const k of keys) {
+    if (!isIndexText(k))
+      break;
+    indexes.push(Number(k));
+  }
+  return indexTableBytes(indexes);
+}
+function jsonIndexBytes(text, limit) {
+  let total = 0;
+  let depth = 0;
+  const names = [];
+  const open = [];
+  const close = () => {
+    total += indexTableBytes(names.splice(open.pop()));
+    open.pop();
+  };
+  for (let i = 0;i < text.length && total <= limit; i++) {
+    const c = text.charCodeAt(i);
+    if (c === 123)
+      depth++;
+    else if (c === 125) {
+      if (open.length > 0 && open[open.length - 2] === depth)
+        close();
+      depth--;
+    } else if (c === 34) {
+      const start = i + 1;
+      i = textEnd(text, start);
+      const first = text.charCodeAt(start);
+      if (i - start > 60 || !(first >= 48 && first <= 57 || first === 92))
+        continue;
+      let next = i + 1;
+      while (text.charCodeAt(next) <= 32)
+        next++;
+      if (text.charCodeAt(next) !== 58)
+        continue;
+      const name = digitsOf(text.slice(start, i));
+      if (!isIndexText(name))
+        continue;
+      if (open.length === 0 || open[open.length - 2] !== depth)
+        open.push(depth, names.length);
+      names.push(Number(name));
+    }
+  }
+  while (open.length > 0 && total <= limit)
+    close();
+  return total;
+}
+function textEnd(text, from) {
+  for (let at = from;; at++) {
+    at = text.indexOf('"', at);
+    if (at < 0)
+      return text.length;
+    let slashes = 0;
+    while (at - slashes > from && text.charCodeAt(at - 1 - slashes) === 92)
+      slashes++;
+    if (slashes % 2 === 0)
+      return at;
+  }
+}
+function digitsOf(raw) {
+  if (!raw.includes("\\"))
+    return raw;
+  let digits = "";
+  for (let i = 0;i < raw.length; i++)
+    if (raw[i] !== "\\")
+      digits += raw[i];
+    else if (raw.slice(i + 1, i + 5) === "u003") {
+      digits += raw[i + 5] ?? "";
+      i += 5;
+    } else
+      return "";
+  return digits;
+}
+var LONGEST = new WeakMap;
+function noteLonger(list, length) {
+  if (list.length < length && length > (LONGEST.get(list) ?? 0))
+    LONGEST.set(list, length);
+}
+var roomInFront = (length) => Math.ceil(length * 1.5);
+function noteRoom(list, slots) {
+  if (slots > slotsHeld(list))
+    LONGEST.set(list, slots);
+}
+var slotsHeld = (list) => Math.max(list.length, LONGEST.get(list) ?? 0);
+
+class NameSequences {
+  names = new NameMap;
+  after = [];
+  made = [];
+  steps = new NameMap;
+  last = [];
+  ends = [];
+  count = 0;
+  step(at, name) {
+    if (name.length > V8_HASHED_LENGTH)
+      return [++this.count, NAME_STEP_BYTES];
+    const id = this.names.get(name);
+    if (id === undefined) {
+      this.names.set(name, this.after.length);
+      this.after.push(at);
+      this.made.push(++this.count);
+      return [this.count, NAME_STEP_BYTES + textBytes(name)];
+    }
+    if (this.after[id] === at)
+      return [this.made[id], 0];
+    const key = `s${at.toString(36)}_${id.toString(36)}`;
+    const known = this.steps.get(key);
+    if (known !== undefined)
+      return [known, 0];
+    this.steps.set(key, ++this.count);
+    return [this.count, NAME_STEP_BYTES];
+  }
+  add(names) {
+    const { last, ends } = this;
+    let same = 0;
+    while (same < names.length && names[same] === last[same])
+      same++;
+    if (same === names.length && same === last.length)
+      return 0;
+    let total = 0;
+    ends.length = same;
+    let at = same > 0 ? ends[same - 1] : 0;
+    for (let i = same;i < names.length; i++) {
+      if (!isIndexText(names[i])) {
+        const [next, bytes] = this.step(at, names[i]);
+        at = next;
+        total += bytes;
+      }
+      ends.push(at);
+    }
+    this.last = names;
+    return total;
+  }
+}
+
 // node_modules/tjs-lang/src/vm/string-methods.ts
 function prepare(p, m) {
   const re = isGuestRegex(p) ? p : compileRegex(String(p), "", compileCharge(m.steps), m.alloc);
@@ -7860,23 +8180,24 @@ function advance(s, i, unicode) {
   const d = s.charCodeAt(i + 1);
   return c >= 55296 && c <= 56319 && d >= 56320 && d <= 57343 ? i + 2 : i + 1;
 }
-function allMatches(p, s, m, all = p.re.global, start = 0) {
-  const out = [];
+function* eachMatch(p, s, m, all = p.re.global, start = 0) {
   let from = start;
   while (from <= s.length) {
     const hit = p.exec(s, from);
     if (!hit)
       break;
     m.alloc(64 + hit.captures.length * 24);
-    out.push(hit);
+    yield hit;
     if (!all)
       break;
     from = hit.end === hit.index ? advance(s, hit.end, p.re.unicode) : hit.end;
   }
-  return out;
 }
+var MATCH_BYTES = 256;
+var CAPTURE_BYTES = 48;
+var NAMED_CAPTURE_BYTES = 192;
 function matchArray(hit, s, m) {
-  m.alloc(hit.captures.reduce((n, c) => n + (c ? (c[1] - c[0]) * 2 : 0) + 16, 0) + hit.names.size * 48 + 128);
+  m.alloc(hit.captures.reduce((n, c) => n + (c ? (c[1] - c[0]) * 2 : 0) + CAPTURE_BYTES, 0) + hit.names.size * NAMED_CAPTURE_BYTES + MATCH_BYTES);
   const text = (c) => c ? s.slice(c[0], c[1]) : undefined;
   const out = hit.captures.map(text);
   out.index = hit.index;
@@ -7884,30 +8205,44 @@ function matchArray(hit, s, m) {
   out.groups = hit.names.size ? Object.assign(Object.create(null), Object.fromEntries([...hit.names].map(([name, g]) => [name, text(hit.captures[g])]))) : undefined;
   return out;
 }
+var PIECE_BYTES = 80;
+var NAMED_PIECE_BYTES = 256;
+var RUN_BYTES = 64;
 var REPLACEMENT_STEPS_PER_CHAR = 24;
 function parseReplacement(repl, groupCount, hasNames, m) {
   m.steps(repl.length * REPLACEMENT_STEPS_PER_CHAR + 1);
   m.alloc(repl.length * 2 + 64);
   const pieces = [];
   let lit = "";
+  let from = 0;
+  const take = (to) => {
+    lit += repl.slice(from, to);
+  };
+  const endLiteral = () => {
+    if (!lit)
+      return;
+    m.alloc(PIECE_BYTES);
+    pieces.push({ lit: whole(lit) });
+    lit = "";
+  };
   let noClose = false;
   for (let i = 0;i < repl.length; i++) {
-    const c = repl[i];
-    if (c !== "$" || i + 1 >= repl.length) {
-      lit += c;
+    if (repl[i] !== "$" || i + 1 >= repl.length)
       continue;
-    }
     const n = repl[i + 1];
-    const push = (p, skip) => {
-      if (lit)
-        pieces.push({ lit });
-      lit = "";
+    const push = (p, skip, bytes = PIECE_BYTES) => {
+      take(i);
+      endLiteral();
+      m.alloc(bytes);
       pieces.push(p);
       i += skip;
+      from = i + 1;
     };
     if (n === "$") {
-      lit += "$";
+      m.alloc(RUN_BYTES);
+      take(i + 1);
       i++;
+      from = i + 1;
     } else if (n === "&")
       push({ ref: "match" }, 1);
     else if (n === "`")
@@ -7921,20 +8256,16 @@ function parseReplacement(repl, groupCount, hasNames, m) {
         push({ group: nn }, 2);
       else if (Number(n) >= 1 && Number(n) <= groupCount)
         push({ group: Number(n) }, 1);
-      else
-        lit += "$";
     } else if (n === "<" && hasNames && !noClose) {
       const close = repl.indexOf(">", i + 2);
-      if (close === -1) {
+      if (close === -1)
         noClose = true;
-        lit += "$";
-      } else
-        push({ name: repl.slice(i + 2, close) }, close - i);
-    } else
-      lit += "$";
+      else
+        push({ name: repl.slice(i + 2, close) }, close - i, NAMED_PIECE_BYTES + 2 * (close - i));
+    }
   }
-  if (lit)
-    pieces.push({ lit });
+  take(repl.length);
+  endLiteral();
   return pieces;
 }
 function pieceSource(p, sub, s) {
@@ -7985,28 +8316,55 @@ function substitutionLength(t, sub, n) {
   }
   return length;
 }
-function substitute(s, subs, repl, groupCount, hasNames, m) {
-  if (!subs.length)
-    return s;
-  const pieces = parseReplacement(repl, groupCount, hasNames, m);
-  const shape = shapeOf(pieces);
-  m.steps(pieces.length * SCAN_STEPS_PER_CHAR);
-  m.alloc(64);
-  let out = "";
+
+class Written {
+  text = "";
+  pieces = [];
+  add(piece) {
+    if (piece.length > 256) {
+      this.put();
+      this.text += piece;
+    } else if (piece !== "" && this.pieces.push(piece) >= 1024)
+      this.put();
+  }
+  put() {
+    if (this.pieces.length === 0)
+      return;
+    this.text += this.pieces.join("");
+    this.pieces.length = 0;
+  }
+  done() {
+    this.put();
+    return whole(this.text);
+  }
+}
+function substitute(s, subs, repl, m) {
+  let template;
+  const out = new Written;
   let last = 0;
   for (const sub of subs) {
+    if (!template) {
+      const pieces = parseReplacement(repl, sub.captures.length - 1, sub.names !== null, m);
+      template = { pieces, shape: shapeOf(pieces) };
+      m.steps(pieces.length * SCAN_STEPS_PER_CHAR);
+      m.alloc(64);
+    }
+    const { pieces, shape } = template;
     m.steps((pieces.length + 1) * SCAN_STEPS_PER_CHAR);
     m.alloc((sub.start - last + substitutionLength(shape, sub, s.length)) * 2);
-    out += s.slice(last, sub.start);
+    out.add(s.slice(last, sub.start));
     for (const p of pieces) {
       const from = pieceSource(p, sub, s);
       if (from !== undefined)
-        out += typeof from === "string" ? from : s.slice(from[0], from[1]);
+        out.add(typeof from === "string" ? from : s.slice(from[0], from[1]));
     }
     last = sub.end;
   }
+  if (!template)
+    return s;
   m.alloc((s.length - last) * 2);
-  return out + s.slice(last);
+  out.add(s.slice(last));
+  return out.done();
 }
 var NATIVE_NEEDLE_MAX = 64;
 var SCAN_STEPS_PER_CHAR = 5;
@@ -8124,15 +8482,17 @@ function replace(s, pattern, repl, m) {
     if (at === -1)
       return s;
     const end = at + pattern.length;
-    return substitute(s, [{ start: at, end, captures: [[at, end]], names: null }], repl, 0, false, m);
+    return substitute(s, [{ start: at, end, captures: [[at, end]], names: null }], repl, m);
   }
-  return replaceHits(s, allMatches(prepare(pattern, m), s, m), repl, m);
+  return replaceHits(s, eachMatch(prepare(pattern, m), s, m), repl, m);
+}
+function* substitutions(hits) {
+  for (const hit of hits)
+    yield substitutionOf(hit);
 }
 function replaceHits(s, hits, repl, m) {
-  if (typeof repl !== "function") {
-    const groups = hits[0] ? hits[0].captures.length - 1 : 0;
-    return substitute(s, hits.map(substitutionOf), repl, groups, !!hits[0]?.names.size, m);
-  }
+  if (typeof repl !== "function")
+    return substitute(s, substitutions(hits), repl, m);
   let out = "";
   let last = 0;
   for (const hit of hits) {
@@ -8154,21 +8514,22 @@ function replaceAll(s, pattern, repl, m) {
       throw new TypeError("replaceAll must be called with a global RegExp");
     return replace(s, pattern, repl, m);
   }
-  const subs = [];
-  if (pattern === "") {
+  return substitute(s, textMatches(s, pattern, m), repl, m);
+}
+function* textMatches(s, text, m) {
+  if (text === "") {
     for (let at = 0;at <= s.length; at++) {
       m.alloc(64);
-      subs.push({ start: at, end: at, captures: [[at, at]], names: null });
+      yield { start: at, end: at, captures: [[at, at]], names: null };
     }
-    return substitute(s, subs, repl, 0, false, m);
+    return;
   }
-  const next = searcher(s, pattern, 0, m);
-  for (let at = next(0);at !== -1; at = next(at + pattern.length)) {
+  const next = searcher(s, text, 0, m);
+  for (let at = next(0);at !== -1; at = next(at + text.length)) {
     m.alloc(64);
-    const end = at + pattern.length;
-    subs.push({ start: at, end, captures: [[at, end]], names: null });
+    const end = at + text.length;
+    yield { start: at, end, captures: [[at, end]], names: null };
   }
-  return substitute(s, subs, repl, 0, false, m);
 }
 function search(s, pattern, m) {
   const hit = prepare(pattern, m).exec(s, 0);
@@ -8180,17 +8541,22 @@ function match(s, pattern, m) {
     const hit = p.exec(s, 0);
     return hit ? matchArray(hit, s, m) : null;
   }
-  const hits = allMatches(p, s, m);
-  if (!hits.length)
+  const found = [];
+  for (const h of eachMatch(p, s, m)) {
+    m.alloc((h.end - h.index) * 2 + 8);
+    found.push(s.slice(h.index, h.end));
+  }
+  if (!found.length)
     return null;
-  m.alloc(hits.reduce((n, h) => n + (h.end - h.index) * 2 + 8, 0) + 64);
-  return hits.map((h) => s.slice(h.index, h.end));
+  m.alloc(64);
+  return found;
 }
+var PART_BYTES = 48;
 function split(s, sep, limit, m) {
   const lim = limit === undefined ? 2 ** 32 - 1 : limit >>> 0;
   const out = [];
   const push = (piece) => {
-    m.alloc((piece?.length ?? 0) * 2 + 32);
+    m.alloc((piece?.length ?? 0) * 2 + PART_BYTES);
     out.push(piece);
   };
   if (lim === 0)
@@ -8435,18 +8801,6 @@ function extractParamMarkers(src) {
   }
   return { source: chunks.join(""), required, typeName };
 }
-var REGEX_KEYWORDS_BEFORE = new Set([
-  "return",
-  "case",
-  "throw",
-  "in",
-  "of",
-  "typeof",
-  "instanceof",
-  "new",
-  "delete",
-  "void"
-]);
 var WORK_PER_CHAR = 64;
 var WORK_FLOOR = 200000;
 function transformWorkFor(source) {
@@ -8650,9 +9004,7 @@ function transformParenExpressions(source, ctx) {
             w--;
             charge(work, 1, ctx.originalSource);
           }
-          const word = result.slice(w + 1, last + 1);
-          const isRegexContext = !lastChar || /[=(!,;:{[&|?+\-*%<>~^]/.test(lastChar) || REGEX_KEYWORDS_BEFORE.has(word);
-          if (isRegexContext) {
+          if (lastChar !== "}" && isRegexStart(result.slice(Math.max(0, w - 1), last + 1))) {
             result += char;
             i++;
             state = "regex";
@@ -9892,9 +10244,9 @@ function extractTDoc(source, func) {
   if (!/^\s*$/.test(source.slice(jsdocBlock.end, func.start)))
     return result;
   const jsdoc = jsdocBlock.body;
-  const description = jsdocDescription(jsdoc);
-  if (description !== undefined)
-    result.description = description.trim();
+  const text = jsdocDescription(jsdoc.endsWith("*/") ? jsdoc.slice(0, -2) : jsdoc)?.trim();
+  if (text)
+    result.description = text;
   const paramRegex = /@param\s+(?:\{[^}]+\}\s+)?(\w+)\s*-?\s*(.*)/g;
   let match;
   while ((match = paramRegex.exec(jsdoc)) !== null) {
@@ -9997,492 +10349,740 @@ function parseAgentSource(source, options = {}) {
 }
 
 // node_modules/tosijs-schema/dist/index.js
-var W = "\\p{Extended_Pictographic}";
-var Ie = /^(\d{4})-(\d{2})-(\d{2})$/;
-var ve = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-var ce = (e) => {
-  let t = Ie.exec(e);
-  if (!t)
+var me = "\\p{Extended_Pictographic}";
+var fn = /^(\d{4})-(\d{2})-(\d{2})$/;
+var cn = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+var Pe = (e) => {
+  let n = fn.exec(e);
+  if (!n)
     return false;
-  let n = +t[1], i = +t[2], r = +t[3];
-  if (i < 1 || i > 12 || r < 1)
+  let t = +n[1], r = +n[2], i = +n[3];
+  if (r < 1 || r > 12 || i < 1)
     return false;
-  let o = i === 2 && n % 4 === 0 && (n % 100 !== 0 || n % 400 === 0) ? 29 : ve[i - 1];
-  return r <= o;
+  let o = r === 2 && t % 4 === 0 && (t % 100 !== 0 || t % 400 === 0) ? 29 : cn[r - 1];
+  return i <= o;
 };
-var Me = /^(\d{4}-\d{2}-\d{2})[Tt](\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(?:[Zz]|([+-])(\d{2}):(\d{2}))$/;
-var k = { __proto__: null, email: (e) => {
+var ln = /^(\d{4}-\d{2}-\d{2})[Tt](\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(?:[Zz]|([+-])(\d{2}):(\d{2}))$/;
+var dn;
+var yn = /^[\0- ]*(?:(?:https?|wss?|ftp):[/\\]*|(file):[/\\]{2})([^/\\?#]*)/i;
+var mn = (e) => {
+  if (e.length <= 253)
+    return true;
+  let [, n, t] = yn.exec(e.replace(/[\t\n\r]/g, "")) ?? [];
+  if (!t)
+    return true;
+  let r = n ? t : t.slice(t.lastIndexOf("@") + 1).replace(/:\d*$/, "");
+  return r.length <= 253 || !/[^\0-\x7f]|%|xn--/i.test(r);
+};
+var ne = (e) => {
+  let n = e?.message;
+  return typeof n === "string" && (n.includes("call stack") || n.includes("recursion"));
+};
+var U = { __proto__: null, email: (e) => {
   if (/\s/.test(e))
     return false;
-  let t = e.indexOf("@", 1);
-  if (t === -1)
+  let n = e.indexOf("@", 1);
+  if (n === -1)
     return false;
-  let n = e.indexOf(".", t + 2);
-  return n !== -1 && n < e.length - 1;
+  let t = e.indexOf(".", n + 2);
+  return t !== -1 && t < e.length - 1;
 }, uuid: (e) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(e), uri: (e) => {
+  if (!mn(e))
+    return false;
   try {
     return new URL(e), true;
+  } catch (n) {
+    if (ne(n))
+      throw n;
+    return false;
+  }
+}, ipv4: (e) => /^(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$/.test(e), date: Pe, "date-time": (e) => {
+  let n = ln.exec(e);
+  if (!n || !Pe(n[1]))
+    return false;
+  let t = +n[2], r = +n[3], i = +n[4], o = +(n[6] ?? 0), a = +(n[7] ?? 0);
+  if (t > 23 || r > 59 || o > 23 || a > 59)
+    return false;
+  if (i <= 59)
+    return true;
+  let u = (o * 60 + a) * (n[5] === "-" ? -1 : 1);
+  return i === 60 && (t * 60 + r - u + 1440) % 1440 === 1439;
+}, emoji: (e) => (dn ??= new RegExp("\\p{Extended_Pictographic}", "u")).test(e) };
+var pe = new Set(Object.keys(U));
+var M = 100;
+var B = (e, n, t, r = Object.getOwnPropertyNames) => {
+  let i = e.length, o = i - n;
+  if (t * 32 > o)
+    return;
+  let a;
+  try {
+    for (let c = 0;c < 100; c++) {
+      let f = n + Math.floor(Math.random() * o);
+      if (e[f] !== undefined || Object.prototype.hasOwnProperty.call(e, f))
+        return;
+    }
+    a = r(e);
+  } catch {
+    return;
+  }
+  let u = [];
+  for (let c of a) {
+    let f = Number(c);
+    if (f >= 0 && f < i && Number.isInteger(f) && String(f) === c)
+      u.push(f);
+  }
+  return u;
+};
+var pn = 1e8;
+var gn = 2000;
+var N = "ran out of its work budget";
+var S = Error(N);
+var ie = {};
+var k = 1 / 0;
+var D = ie;
+var te;
+var re = false;
+var V;
+var W = (e, n) => {
+  let t = re ? { left: k, source: D, counter: te, used: V } : undefined;
+  return re = true, k = n ?? pn, D = n == null ? e : ie, te = undefined, V = undefined, t;
+};
+var H = (e) => {
+  re = e !== undefined, k = e ? e.left : 1 / 0, D = e ? e.source : ie, te = e ? e.counter : undefined, V = e ? e.used : undefined;
+};
+var g = (e) => {
+  if (k -= e, !(k >= 0 && e >= 0))
+    hn(e);
+};
+var hn = (e) => {
+  if (!re)
+    return;
+  if (!(e >= 0))
+    k = NaN;
+  while (!(k >= 0)) {
+    if (D === ie || k !== k)
+      throw S;
+    let n = (te ??= bn(D)).next().value;
+    if (!n)
+      throw S;
+    k += n * gn;
+  }
+};
+function* bn(e) {
+  let n = new Set([e]), t = [e], r = 1;
+  for (let i = 0;i < t.length; i++) {
+    let o = t[i];
+    if (o === null || typeof o !== "object")
+      continue;
+    if (ArrayBuffer.isView(o)) {
+      r += o.byteLength >>> 3;
+      continue;
+    }
+    try {
+      let a = Array.isArray(o) ? undefined : Object.keys(o), u = 0, c = M;
+      for (let f = 0;f < (a ?? o).length; f++) {
+        let l = Object.getOwnPropertyDescriptor(o, a ? a[f] : f);
+        if (!l) {
+          if (a || ++u !== c)
+            continue;
+          c *= 2;
+          let h = B(o, f + 1, f + 1 - u, Object.keys)?.filter((d) => d > f);
+          if (h)
+            a = h, f = -1;
+          continue;
+        }
+        let s = l.value;
+        if (s !== null && typeof s === "object" && !n.has(s))
+          n.add(s), t.push(s);
+        if (++r >= 1000)
+          yield r, r = 0;
+      }
+    } catch {}
+  }
+  return yield r, 0;
+}
+var A = (e) => {
+  Me(e);
+  let n = Object.keys(e);
+  return g(n.length), q(n), n;
+};
+var G = (e) => {
+  Me(e);
+  let n = Object.getOwnPropertyNames(e);
+  return g(n.length), q(n), n;
+};
+var Me = (e) => {
+  if (ArrayBuffer.isView(e) || On(e))
+    g(e.length * 8 || 0);
+};
+var On = (e) => {
+  try {
+    return e instanceof String;
   } catch {
     return false;
   }
-}, ipv4: (e) => /^(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$/.test(e), date: ce, "date-time": (e) => {
-  let t = Me.exec(e);
-  if (!t || !ce(t[1]))
-    return false;
-  let n = +t[2], i = +t[3], r = +t[4], o = +(t[6] ?? 0), u = +(t[7] ?? 0);
-  if (n > 23 || i > 59 || o > 23 || u > 59)
-    return false;
-  if (r <= 59)
-    return true;
-  let c = (o * 60 + u) * (t[5] === "-" ? -1 : 1);
-  return r === 60 && (n * 60 + i - c + 1440) % 1440 === 1439;
-}, emoji: (e) => new RegExp("\\p{Extended_Pictographic}", "u").test(e) };
-var Y = new Set(Object.keys(k));
-var F = new Map;
-var K2 = (e, t) => {
-  let n = t ? "u" : "", i = n + "\x00" + e, r = F.get(i);
-  if (r === undefined) {
-    if (r = new RegExp(e, n), F.size >= 500)
-      F.clear();
-    F.set(i, r);
-  }
-  return r;
 };
-var ye = Symbol.for("tosijs-schema.builder");
-var D = (e) => e != null && typeof e === "object" && (e[ye] === true || typeof e.validate === "function") && ("schema" in e);
-var g = (e, t = false) => ({ [ye]: true, schema: e, _type: null, _optional: t, validate: (n, i) => O(n, e, i), get optional() {
-  let n = { ...e };
+var Ie = 256;
+var q = (e) => {
+  if (e.length <= Ie)
+    return;
+  let n = 0, t = e.length;
+  while (n < t) {
+    let a = n + t >>> 1, u = +e[a];
+    if (u < 4294967295 && String(u >>> 0) === String(e[a]))
+      n = a + 1;
+    else
+      t = a;
+  }
+  if (n <= Ie)
+    return;
+  let r = 1;
+  while (r < n)
+    r *= 2;
+  let i = new Uint32Array(r), o = 0;
+  for (let a = 0;a < n; a++)
+    o += i[xn(+e[a]) & r - 1]++;
+  g(o);
+};
+var Be = new Float64Array(1);
+var Re = new Uint32Array(Be.buffer);
+var xn = (e) => {
+  if (e < 2147483648) {
+    let i = ~e + (e << 15);
+    return i ^= i >>> 12, i += i << 2, i ^= i >>> 4, i = Math.imul(i, 2057), i ^ i >>> 16;
+  }
+  Be[0] = e;
+  let n = Re[0] | 0, t = Re[1] | 0, r = (i, o) => {
+    let a = (n >>> 0) * i + o;
+    t = Math.imul(t, i) + Math.floor(a / 4294967296) | 0, n = a | 0;
+  };
+  return r(262143, -1), n ^= n >>> 31 | t << 1, t ^= t >>> 31, r(21, 0), n ^= n >>> 11 | t << 21, t ^= t >>> 11, r(65, 0), n ^ (n >>> 22 | t << 10);
+};
+var _e = 64;
+var ge = (e, n) => {
+  if (typeof e === "string" && e.length >= _e && typeof n === "string" && e.length === n.length)
+    g(e.length >>> 4);
+  return e === n;
+};
+var z = (e, n) => {
+  if (typeof n !== "string" || n.length < _e)
+    return g(e.length >>> 3), e.includes(n);
+  g(e.length);
+  for (let t of e)
+    if (ge(n, t))
+      return true;
+  return false;
+};
+var w = (e, n) => typeof e === "number" ? e : An(e, n);
+var An = (e, n) => {
+  if (typeof e === "string")
+    g(e.length >>> 2);
+  else if (typeof e === "symbol" || typeof e === "function" || e !== null && typeof e === "object")
+    return n;
+  return Number(e);
+};
+var he = 200;
+var Fe = () => ({ plain: new Map, emoji: new Map, size: 0 });
+var Ne = (e, n, t, r) => {
+  if (e.size += 1000 + t.length, e.size > 2000000)
+    e.plain.clear(), e.emoji.clear(), e.size = 1000 + t.length;
+  (n ? e.emoji : e.plain).set(t, r);
+};
+var wn = 250;
+var Sn = 2000;
+var ve = Fe();
+var Tn = ["stack overflow", "too large", "too many nested disjunctions", "length limits", "out of memory"];
+var En = (e) => {
+  if (e?.name !== "SyntaxError")
+    return false;
+  let n = String(e.message).slice(-40).toLowerCase();
+  return !Tn.some((t) => n.endsWith(t));
+};
+var oe = (e, n, t) => {
+  if (e instanceof RegExp)
+    e = e.source;
+  if (typeof e !== "string")
+    return null;
+  g(e.length + t.length >>> 4);
+  let r = n ? "emoji" : "plain", i = V?.[r].get(e);
+  if (i === undefined) {
+    if (g(wn + 5 * e.length), n)
+      g(Sn * (e.split(/\\p/i).length - 1));
+    if (i = ve[r].get(e), i === undefined) {
+      try {
+        i = new RegExp(e, n ? "u" : "");
+      } catch (o) {
+        if (!En(o))
+          throw S;
+        return g(he + e.length), null;
+      }
+      Ne(ve, n, e, i);
+    }
+    Ne(V ??= Fe(), n, e, i);
+  }
+  try {
+    return i.test(t);
+  } catch {
+    throw S;
+  }
+};
+var Ce = Symbol.for("tosijs-schema.builder");
+var fe = (e) => e != null && typeof e === "object" && (e[Ce] === true || typeof e.validate === "function") && ("schema" in e);
+var p = (e, n = false) => ({ [Ce]: true, schema: e, _type: null, _optional: n, validate: (t, r) => I(t, e, r), get optional() {
+  let t = { ...e };
   if (e.type !== undefined) {
-    let i = Array.isArray(e.type) ? e.type : [e.type];
-    n.type = i.includes("null") ? i : [...i, "null"];
+    let r = Array.isArray(e.type) ? e.type : [e.type];
+    t.type = r.includes("null") ? r : [...r, "null"];
   }
-  if (n.const !== undefined) {
-    let i = n.const === null ? "null" : typeof n.const;
-    if (n.enum = [n.const, null], delete n.const, n.type === undefined && i !== "null")
-      n.type = [i, "null"];
+  if (t.const !== undefined) {
+    let r = t.const === null ? "null" : typeof t.const;
+    if (t.enum = [t.const, null], delete t.const, t.type === undefined && r !== "null")
+      t.type = [r, "null"];
   }
-  if (Array.isArray(n.enum) && !n.enum.includes(null))
-    n.enum = [...n.enum, null];
-  if (n.type === undefined && n.enum === undefined && Array.isArray(n.anyOf) && !n.anyOf.some((i) => i === true || i?.type === "null" || Array.isArray(i?.type) && i.type.includes("null")))
-    n.anyOf = [...n.anyOf, { type: "null" }];
-  return g(n, true);
+  if (Array.isArray(t.enum) && !t.enum.includes(null))
+    t.enum = [...t.enum, null];
+  if (t.type === undefined && t.enum === undefined && Array.isArray(t.anyOf) && !t.anyOf.some((r) => r === true || r?.type === "null" || Array.isArray(r?.type) && r.type.includes("null")))
+    t.anyOf = [...t.anyOf, { type: "null" }];
+  return p(t, true);
 }, get open() {
-  return g({ ...e, additionalProperties: true }, t);
-}, title: (n) => g({ ...e, title: n }, t), describe: (n) => g({ ...e, description: n }, t), default: (n) => g({ ...e, default: n }, t), meta: (n) => g({ ...n, ...e, ...n }, t), min: (n) => {
-  let i = e.type === "string" ? "minLength" : e.type === "array" ? "minItems" : e.type === "object" ? "minProperties" : "minimum";
-  return g({ ...e, [i]: n }, t);
-}, max: (n) => {
-  let i = e.type === "string" ? "maxLength" : e.type === "array" ? "maxItems" : e.type === "object" ? "maxProperties" : "maximum";
-  return g({ ...e, [i]: n }, t);
-}, pattern: (n) => g({ ...e, pattern: typeof n === "string" ? n : n.source }, t), get email() {
-  return g({ ...e, format: "email" }, t);
+  return p({ ...e, additionalProperties: true }, n);
+}, title: (t) => p({ ...e, title: t }, n), describe: (t) => p({ ...e, description: t }, n), default: (t) => p({ ...e, default: t }, n), meta: (t) => p({ ...t, ...e, ...t }, n), min: (t) => {
+  let r = e.type === "string" ? "minLength" : e.type === "array" ? "minItems" : e.type === "object" ? "minProperties" : "minimum";
+  return p({ ...e, [r]: t }, n);
+}, max: (t) => {
+  let r = e.type === "string" ? "maxLength" : e.type === "array" ? "maxItems" : e.type === "object" ? "maxProperties" : "maximum";
+  return p({ ...e, [r]: t }, n);
+}, pattern: (t) => p({ ...e, pattern: typeof t === "string" ? t : t.source }, n), get email() {
+  return p({ ...e, format: "email" }, n);
 }, get uuid() {
-  return g({ ...e, format: "uuid" }, t);
+  return p({ ...e, format: "uuid" }, n);
 }, get ipv4() {
-  return g({ ...e, format: "ipv4" }, t);
+  return p({ ...e, format: "ipv4" }, n);
 }, get url() {
-  return g({ ...e, format: "uri" }, t);
+  return p({ ...e, format: "uri" }, n);
 }, get datetime() {
-  return g({ ...e, format: "date-time" }, t);
+  return p({ ...e, format: "date-time" }, n);
 }, get date() {
-  return g({ ...e, format: "date" }, t);
+  return p({ ...e, format: "date" }, n);
 }, get emoji() {
-  return g({ ...e, pattern: `^${W}+$`, format: "emoji" }, t);
+  return p({ ...e, pattern: `^${me}+$`, format: "emoji" }, n);
 }, get int() {
-  return g({ ...e, type: "integer" }, t);
-}, step: (n) => g({ ...e, multipleOf: n }, t) });
-var L = "Not judged by its $predicate: ";
-var N = null;
-var le = (e) => {
+  return p({ ...e, type: "integer" }, n);
+}, step: (t) => p({ ...e, multipleOf: t }, n) });
+var ae = "Not judged by its $predicate: ";
+var L = null;
+var Je = (e) => {
   try {
     return Array.isArray(e);
   } catch {
     return false;
   }
 };
-var v = (e, t) => {
-  let n = false, i = "a plain schema";
+var Y = (e, n) => {
+  let t = false, r = "a plain schema";
   try {
-    if (n = D(e), !n)
-      i = Array.isArray(e) ? "an array" : typeof e === "object" && e ? i : String(e);
+    if (t = fe(e), !t)
+      r = Array.isArray(e) ? "an array" : typeof e === "object" && e ? r : String(e);
   } catch {}
-  if (!n)
-    throw TypeError(`${t}: expected a builder like s.string, not ${i}`);
+  if (!t)
+    throw TypeError(`${n}: expected a builder like s.string, not ${r}`);
 };
-var Q = { get email() {
-  return g({ type: "string", format: "email" });
+var xe = { get email() {
+  return p({ type: "string", format: "email" });
 }, get uuid() {
-  return g({ type: "string", format: "uuid" });
+  return p({ type: "string", format: "uuid" });
 }, get ipv4() {
-  return g({ type: "string", format: "ipv4" });
+  return p({ type: "string", format: "ipv4" });
 }, get url() {
-  return g({ type: "string", format: "uri" });
+  return p({ type: "string", format: "uri" });
 }, get datetime() {
-  return g({ type: "string", format: "date-time" });
+  return p({ type: "string", format: "date-time" });
 }, get date() {
-  return g({ type: "string", format: "date" });
+  return p({ type: "string", format: "date" });
 }, get emoji() {
-  return g({ type: "string", pattern: `^${W}+$`, format: "emoji" });
+  return p({ type: "string", pattern: `^${me}+$`, format: "emoji" });
 }, get null() {
-  return g({ type: "null" });
+  return p({ type: "null" });
 }, get undefined() {
-  return g({ type: "null", "x-tjs-undefined": true });
+  return p({ type: "null", "x-tjs-undefined": true });
 }, get any() {
-  return g({});
-}, pattern: (e) => g({ type: "string", pattern: typeof e === "string" ? e : e.source }), union: (e) => {
-  if (!le(e))
+  return p({});
+}, pattern: (e) => p({ type: "string", pattern: typeof e === "string" ? e : e.source }), union: (e) => {
+  if (!Je(e))
     throw TypeError("s.union expects an array of builders: s.union([s.string, s.number])");
-  return e.forEach((t, n) => v(t, `s.union: schemas[${n}]`)), g({ anyOf: e.map((t) => t.schema) });
-}, enum: (e) => g({ type: typeof e[0], enum: e }), const: (e) => g({ const: e }), array: (e) => (v(e, "s.array(items)"), g({ type: "array", items: e.schema })), tuple: (e) => {
-  if (!le(e))
+  return e.forEach((n, t) => Y(n, `s.union: schemas[${t}]`)), p({ anyOf: e.map((n) => n.schema) });
+}, enum: (e) => p({ type: typeof e[0], enum: e }), const: (e) => p({ const: e }), array: (e) => (Y(e, "s.array(items)"), p({ type: "array", items: e.schema })), tuple: (e) => {
+  if (!Je(e))
     throw TypeError("s.tuple expects an array of builders: s.tuple([s.string, s.number])");
-  return e.forEach((t, n) => v(t, `s.tuple: items[${n}]`)), g({ type: "array", items: e.map((t) => t.schema), minItems: e.length, maxItems: e.length });
-}, object: (e, t) => {
-  let n = {}, i = [];
-  for (let r in e) {
-    v(e[r], `s.object: property ${JSON.stringify(r)}`), n[r] = e[r].schema;
-    let o = n[r];
-    if (e[r]._optional !== true && (!Array.isArray(o.type) || !o.type.includes("null")))
-      i.push(r);
+  return e.forEach((n, t) => Y(n, `s.tuple: items[${t}]`)), p({ type: "array", items: e.map((n) => n.schema), minItems: e.length, maxItems: e.length });
+}, object: (e, n) => {
+  let t = {}, r = [];
+  for (let i in e) {
+    Y(e[i], `s.object: property ${JSON.stringify(i)}`), t[i] = e[i].schema;
+    let o = t[i];
+    if (e[i]._optional !== true && (!Array.isArray(o.type) || !o.type.includes("null")))
+      r.push(i);
   }
-  return g({ type: "object", properties: n, required: i, additionalProperties: t?.additionalProperties === true });
+  return p({ type: "object", properties: t, required: r, additionalProperties: n?.additionalProperties === true });
 }, record: (e) => {
   if (e == null)
     throw Error("s.record(valueSchema) requires a value schema — use s.record(s.any) for unconstrained values");
-  return v(e, "s.record(valueSchema)"), g({ type: "object", additionalProperties: e.schema });
+  return Y(e, "s.record(valueSchema)"), p({ type: "object", additionalProperties: e.schema });
 }, infer: (e) => {
   if (e === null)
-    return g({ type: "null" });
+    return p({ type: "null" });
   if (e === undefined)
-    return g({ type: "null", "x-tjs-undefined": true });
-  let t = typeof e;
-  if (t === "string")
-    return g({ type: "string" });
-  if (t === "number")
-    return g({ type: Number.isInteger(e) ? "integer" : "number" });
-  if (t === "boolean")
-    return g({ type: "boolean" });
+    return p({ type: "null", "x-tjs-undefined": true });
+  let n = typeof e;
+  if (n === "string")
+    return p({ type: "string" });
+  if (n === "number")
+    return p({ type: Number.isInteger(e) ? "integer" : "number" });
+  if (n === "boolean")
+    return p({ type: "boolean" });
   if (Array.isArray(e)) {
     if (e.length === 0)
-      return g({ type: "array" });
-    return g({ type: "array", items: Q.infer(e[0]).schema });
+      return p({ type: "array" });
+    return p({ type: "array", items: xe.infer(e[0]).schema });
   }
-  if (t === "object") {
-    let n = {}, i = [];
-    for (let r in e)
-      n[r] = Q.infer(e[r]).schema, i.push(r);
-    return g({ type: "object", properties: n, required: i, additionalProperties: false });
+  if (n === "object") {
+    let t = {}, r = [];
+    for (let i in e)
+      t[i] = xe.infer(e[i]).schema, r.push(i);
+    return p({ type: "object", properties: t, required: r, additionalProperties: false });
   }
-  return g({});
+  return p({});
 } };
-var et = new Proxy(Q, { get(e, t) {
-  if (t in e)
-    return e[t];
-  if (t === "string" || t === "number" || t === "boolean" || t === "integer") {
-    let n = g({ type: t });
-    return e[t] = n, n;
+var et = new Proxy(xe, { get(e, n) {
+  if (n in e)
+    return e[n];
+  if (n === "string" || n === "number" || n === "boolean" || n === "integer") {
+    let t = p({ type: n });
+    return e[n] = t, t;
   }
   return;
 } });
-var M = (e) => Object.getOwnPropertyNames(e);
-var ee = Symbol("unreadable");
-var de = (e, t) => {
+var Ae = Symbol("unreadable");
+var Le = (e, n) => {
   try {
-    return e[t];
-  } catch {
-    return ee;
+    return e[n];
+  } catch (t) {
+    if (ne(t))
+      throw S;
+    return Ae;
   }
 };
-var P = Symbol("tosijs-schema.ambiguous");
-var I = "ambiguous: has a `schema` key but is not a builder — pass the schema itself (e.g. envelope.schema)";
-var j = (e) => {
+var F = Symbol("tosijs-schema.ambiguous");
+var K2 = "ambiguous: has a `schema` key but is not a builder — pass the schema itself (e.g. envelope.schema)";
+var J = (e) => {
   if (e == null || typeof e !== "object")
     return e;
   try {
-    if (D(e))
+    if (fe(e))
       return e.schema;
-    return "schema" in e ? P : e;
+    return "schema" in e ? F : e;
   } catch {
-    return P;
+    return F;
   }
 };
-var S = (e, t) => Object.prototype.hasOwnProperty.call(e, t);
-var pe = true;
-var te = false;
-var Be = () => {
-  if (!pe || te)
+var $n = 10;
+var j = (e, n) => Object.prototype.hasOwnProperty.call(e, n);
+var Ue = true;
+var we = false;
+var kn = () => {
+  if (!Ue || we)
     return;
-  te = true, console.warn("[tosijs-schema] `oneOf` is validated by trying every branch (no short-circuit, unlike `anyOf`) — for a discriminated union, `anyOf` is cheaper. Silence with setWarnings(false). This warns once per process.");
+  we = true, console.warn("[tosijs-schema] `oneOf` is validated by trying every branch (no short-circuit, unlike `anyOf`) — for a discriminated union, `anyOf` is cheaper. Silence with setWarnings(false). This warns once per process.");
 };
-var ne = (e, t) => t === "integer" ? typeof e === "number" && Number.isInteger(e) : t === "array" ? Array.isArray(e) : t === "object" ? typeof e === "object" && !Array.isArray(e) : t === "number" ? typeof e === "number" : typeof e === t;
-var me = (e, t) => t.const !== undefined && e !== t.const ? "Const mismatch" : Array.isArray(t.enum) && (e !== undefined || t.type === undefined) && !t.enum.includes(e) ? "Enum mismatch" : undefined;
-var ge = (e, t) => {
+var Ke = (e, n) => n === "integer" ? typeof e === "number" && Number.isInteger(e) : n === "array" ? Array.isArray(e) : n === "object" ? typeof e === "object" && !Array.isArray(e) : n === "number" ? typeof e === "number" : typeof e === n;
+var De = (e, n) => {
+  if (n.const !== undefined && !ge(e, n.const))
+    return "Const mismatch";
+  if (Array.isArray(n.enum) && (e !== undefined || n.type === undefined) && !z(n.enum, e))
+    return "Enum mismatch";
+};
+var Ve = (e, n) => {
+  if (typeof n === "string")
+    return Ke(e, n) ? n : undefined;
+  if (!Array.isArray(n))
+    return "";
+  g(n.length);
+  let t = false;
+  for (let r of n) {
+    if (typeof r !== "string")
+      continue;
+    if (Ke(e, r))
+      return r;
+    t = true;
+  }
+  return t ? undefined : "";
+};
+var We = (e, n) => {
+  if (!n)
+    return "Wrong type";
+  let t = [e].flat().filter((r) => typeof r === "string" && r !== "null");
+  return `Expected ${t.length ? t.join(" | ") : "null"}`;
+};
+var He = (e, n, t) => {
   if (e === null || e === undefined)
     return;
-  if (t.type !== undefined) {
-    let n = (Array.isArray(t.type) ? t.type : [t.type]).filter((i) => typeof i === "string");
-    if (n.length && !n.some((i) => ne(e, i)))
-      return `Expected ${n.filter((i) => i !== "null").join(" | ") || "null"}`;
+  if (n.type !== undefined && Ve(e, n.type) === undefined)
+    return We(n.type, t);
+  if (typeof e === "string") {
+    if (n.maxLength !== undefined && e.length > w(n.maxLength, -1))
+      return "Len > max";
+  } else if (Array.isArray(e)) {
+    if (n.maxItems !== undefined && e.length > w(n.maxItems, -1))
+      return "Array too long";
+  } else if (typeof e === "object") {
+    if (n.maxProperties !== undefined && G(e).length > w(n.maxProperties, -1))
+      return "Too many props";
   }
-  if (typeof e === "string")
-    return e.length > t.maxLength ? "Len > max" : undefined;
-  if (Array.isArray(e))
-    return e.length > t.maxItems ? "Array too long" : undefined;
-  if (typeof e === "object" && t.maxProperties !== undefined && M(e).length > t.maxProperties)
-    return "Too many props";
 };
-var C = 97;
-var he = 100;
-var be = (e, t, n) => {
-  let i = e.length, r = i - t;
-  if (n * 32 > r)
-    return;
-  for (let c = 0;c < 100; c++) {
-    let a = t + Math.floor(Math.random() * r);
-    if (e[a] !== undefined || S(e, a))
-      return;
-  }
-  let o;
-  try {
-    o = M(e);
-  } catch {
-    return;
-  }
-  let u = [];
-  for (let c of o) {
-    let a = Number(c);
-    if (a >= 0 && a < i && Number.isInteger(a) && String(a) === c)
-      u.push(a);
-  }
-  return u;
-};
-var oe = new Set(["type", "properties", "required", "items", "enum", "const", "anyOf", "oneOf", "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf", "minLength", "maxLength", "pattern", "format", "minItems", "maxItems", "minProperties", "maxProperties", "additionalProperties", "$predicate", "x-tjs-undefined"]);
-var xe = (e) => e.properties !== undefined || e.required !== undefined || e.additionalProperties !== undefined || e.minProperties !== undefined || e.maxProperties !== undefined;
-var Ae = (e) => e.items !== undefined || e.minItems !== undefined || e.maxItems !== undefined;
-var Se = (e) => typeof e !== "object" || (e?.strict ?? e?.fullScan) !== false;
-function nt(e, t, n) {
-  let i = j(t);
-  if (i === P) {
-    let r = typeof n === "function" ? n : n?.onError;
-    if (r)
-      r("root", I);
+var se = 97;
+var Te = new Set(["type", "properties", "required", "items", "enum", "const", "anyOf", "oneOf", "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf", "minLength", "maxLength", "pattern", "format", "minItems", "maxItems", "minProperties", "maxProperties", "additionalProperties", "$predicate", "x-tjs-undefined"]);
+var qe = (e) => e.properties !== undefined || e.required !== undefined || e.additionalProperties !== undefined || e.minProperties !== undefined || e.maxProperties !== undefined;
+var ze = (e) => e.items !== undefined || e.minItems !== undefined || e.maxItems !== undefined;
+var Ye = (e) => typeof e !== "object" || (e?.strict ?? e?.fullScan) !== false;
+function tt(e, n, t) {
+  let r = J(n);
+  if (r === F) {
+    let i = typeof t === "function" ? t : t?.onError;
+    if (i)
+      i("root", K2);
     return false;
   }
-  return O(e, i, n);
+  return I(e, r, t);
 }
-function O(e, t, n, i) {
-  let r = i ?? (N ? {} : undefined), o = typeof n === "function" ? n : n?.onError, u = Se(n), c = [], a = (f) => {
-    if (o)
-      o(c.join(".") || "root", f);
+function I(e, n, t, r) {
+  let i = W(e, typeof t === "object" ? t?.budget : undefined);
+  try {
+    return C(e, n, t, r);
+  } catch (o) {
+    if (o !== S)
+      throw o;
+    let a = typeof t === "function" ? t : t?.onError;
+    if (r)
+      r.refused ??= N;
+    if (a)
+      a("root", N);
     return false;
-  }, p = (f, s) => {
-    if (s === true)
+  } finally {
+    H(i);
+  }
+}
+function C(e, n, t, r) {
+  let i = r ?? (L ? {} : undefined), o = typeof t === "function" ? t : t?.onError, a = Ye(t), u = [], c = (l) => {
+    if (o)
+      o(u.join(".") || "root", l);
+    return false;
+  };
+  g(2);
+  let f = (l, s) => {
+    if (g(1), s === true)
       return true;
     if (s === false)
-      return a("Schema forbids value");
+      return c("Schema forbids value");
     if (s.const !== undefined || s.enum !== undefined) {
-      let l = me(f, s);
-      if (l)
-        return a(l);
+      let d = De(l, s);
+      if (d)
+        return c(d);
     }
     if (Array.isArray(s.anyOf) || Array.isArray(s.oneOf)) {
-      let l = ge(f, s);
-      if (l)
-        return a(l);
+      let d = He(l, s, o !== undefined);
+      if (d)
+        return c(d);
     }
     if (Array.isArray(s.anyOf)) {
-      let l = false;
-      for (let y of s.anyOf) {
-        if (O(f, y, { strict: u }, r)) {
-          l = true;
+      let d = false;
+      for (let m of s.anyOf) {
+        if (C(l, m, { strict: a }, i)) {
+          d = true;
           break;
         }
-        if (r?.refused !== undefined)
-          return a(L + r.refused);
+        if (i?.refused !== undefined)
+          return c(ae + i.refused);
       }
-      if (!l)
-        return a("Union mismatch");
+      if (!d)
+        return c("Union mismatch");
     }
     if (Array.isArray(s.oneOf)) {
-      Be();
-      let l = 0;
-      for (let y of s.oneOf) {
-        if (O(f, y, { strict: u }, r)) {
-          if (l++, l > 1)
+      kn();
+      let d = 0;
+      for (let m of s.oneOf) {
+        if (C(l, m, { strict: a }, i)) {
+          if (d++, d > 1)
             break;
         }
-        if (r?.refused !== undefined)
-          return a(L + r.refused);
+        if (i?.refused !== undefined)
+          return c(ae + i.refused);
       }
-      if (l !== 1)
-        return a(`oneOf: matched ${l} branches, need exactly 1`);
+      if (d !== 1)
+        return c(`oneOf: matched ${d} branches, need exactly 1`);
     }
-    if (f === null) {
-      let l = s.type === "null" && !s["x-tjs-undefined"], y = Array.isArray(s.type) && s.type.includes("null");
-      return l || y || !s.type || a("Expected value, got null");
+    if (l === null || l === undefined) {
+      let { type: d } = s;
+      if (Array.isArray(d))
+        g(d.length);
+      return (Array.isArray(d) ? d.includes("null") : !d || d === "null" && !s["x-tjs-undefined"] === (l === null)) || c(`Expected value, got ${l}`);
     }
-    if (f === undefined) {
-      let l = s.type === "null" && s["x-tjs-undefined"], y = Array.isArray(s.type) && s.type.includes("null");
-      return l || y || !s.type || a("Expected value, got undefined");
-    }
-    let d;
-    if (typeof s.type === "string") {
-      if (s.type === "null")
-        return a("Expected null");
-      if (!ne(f, s.type))
-        return a(`Expected ${s.type}`);
-      d = s.type;
-    } else if (Array.isArray(s.type)) {
-      let l = false;
-      for (let y of s.type) {
-        if (typeof y !== "string" || y === "null")
-          continue;
-        if (l = true, ne(f, y)) {
-          d = y;
-          break;
-        }
-      }
-      if (l && d === undefined)
-        return a(`Expected ${s.type.filter((y) => typeof y === "string" && y !== "null").join(" | ")}`);
-      if (!l && s.type.includes("null"))
-        return a("Expected null");
-    }
-    if (typeof f === "number") {
-      if (!Number.isFinite(f))
-        return a("Expected finite number");
-      if (s.minimum !== undefined && f < s.minimum)
-        return a("Value < min");
-      if (s.maximum !== undefined && f > s.maximum)
-        return a("Value > max");
-      if (s.exclusiveMinimum !== undefined && f <= s.exclusiveMinimum)
-        return a("Value <= exclusive min");
-      if (s.exclusiveMaximum !== undefined && f >= s.exclusiveMaximum)
-        return a("Value >= exclusive max");
+    let h = s.type === undefined ? "" : Ve(l, s.type);
+    if (h === undefined)
+      return c(We(s.type, o !== undefined));
+    if (typeof l === "number") {
+      if (!Number.isFinite(l))
+        return c("Expected finite number");
+      if (s.minimum !== undefined && l < w(s.minimum, 1 / 0))
+        return c("Value < min");
+      if (s.maximum !== undefined && l > w(s.maximum, -1 / 0))
+        return c("Value > max");
+      if (s.exclusiveMinimum !== undefined && l <= w(s.exclusiveMinimum, 1 / 0))
+        return c("Value <= exclusive min");
+      if (s.exclusiveMaximum !== undefined && l >= w(s.exclusiveMaximum, -1 / 0))
+        return c("Value >= exclusive max");
       if (s.multipleOf !== undefined) {
-        let l = Math.abs(f % s.multipleOf), y = 0.0000000001;
-        if (l > 0.0000000001 && Math.abs(l - Math.abs(s.multipleOf)) > 0.0000000001)
-          return a("Value not step");
+        let d = Math.abs(w(s.multipleOf, 1 / 0)), m = Math.abs(l % d), y = 0.0000000001;
+        if (m > 0.0000000001 && d - m > 0.0000000001)
+          return c("Value not step");
       }
     }
-    if (typeof f === "string") {
-      if (s.minLength !== undefined && f.length < s.minLength)
-        return a("Len < min");
-      if (s.maxLength !== undefined && f.length > s.maxLength)
-        return a("Len > max");
-      if (s.pattern)
-        try {
-          if (!K2(s.pattern, s.format === "emoji").test(f))
-            return a("Pattern mismatch");
-        } catch {
-          return a("Invalid pattern");
+    if (typeof l === "string") {
+      if (s.minLength !== undefined && l.length < w(s.minLength, 1 / 0))
+        return c("Len < min");
+      if (s.maxLength !== undefined && l.length > w(s.maxLength, -1))
+        return c("Len > max");
+      if (s.pattern) {
+        let d = oe(s.pattern, s.format === "emoji", l);
+        if (d === null)
+          return c("Invalid pattern");
+        if (!d)
+          return c("Pattern mismatch");
+      }
+      if (s.format) {
+        if (typeof s.format !== "string")
+          return c("Invalid format");
+        let d = U[s.format];
+        if (d) {
+          if (g($n + (l.length >>> 3)), !d(l)) {
+            if (s.format === "uri")
+              g(he);
+            return c("Format invalid");
+          }
         }
-      if (s.format && k[s.format] && !k[s.format](f))
-        return a("Format invalid");
+      }
     }
-    if (d === "object" || !d && typeof f === "object" && !Array.isArray(f) && xe(s)) {
-      let { minProperties: l, maxProperties: y } = s;
-      if (l !== undefined || y !== undefined) {
-        let m = M(f).length;
-        if (y !== undefined && m > y)
-          return a("Too many props");
-        if (l !== undefined && m < l)
-          return a("Too few props");
+    if (h === "object" || !h && typeof l === "object" && !Array.isArray(l) && qe(s)) {
+      let { minProperties: d, maxProperties: m } = s;
+      if (d !== undefined || m !== undefined) {
+        let y = G(l).length;
+        if (m !== undefined && y > w(m, -1))
+          return c("Too many props");
+        if (d !== undefined && y < w(d, 1 / 0))
+          return c("Too few props");
       }
       if (s.required) {
-        for (let m of s.required)
-          if (!S(f, m))
-            return a(`Missing ${m}`);
+        if (!Array.isArray(s.required))
+          return c("Invalid required");
+        g(s.required.length);
+        for (let y of s.required) {
+          if (typeof y === "object")
+            return c("Invalid required");
+          if (!j(l, y))
+            return c(`Missing ${y}`);
+        }
       }
       if (s.additionalProperties === false)
-        for (let m of M(f)) {
-          if (s.properties && S(s.properties, m))
+        for (let y of G(l)) {
+          if (s.properties && j(s.properties, y))
             continue;
-          return a(`Unexpected ${m}`);
+          return c(`Unexpected ${y}`);
         }
       if (s.properties) {
-        for (let m in s.properties)
-          if (S(f, m)) {
-            c.push(m);
-            let h = de(f, m);
-            if (h === ee)
-              return a(`Unreadable ${m}`);
-            let b = p(h, s.properties[m]);
-            if (c.pop(), !b)
+        for (let y of A(s.properties))
+          if (j(l, y)) {
+            u.push(y);
+            let b = Le(l, y);
+            if (b === Ae)
+              return c(`Unreadable ${y}`);
+            let O = f(b, s.properties[y]);
+            if (u.pop(), !O)
               return false;
           }
       }
       if (s.additionalProperties) {
-        let m = [];
-        for (let x of M(f)) {
-          if (s.properties && S(s.properties, x))
+        let y = [];
+        for (let x of G(l)) {
+          if (s.properties && j(s.properties, x))
             continue;
-          m.push(x);
+          y.push(x);
         }
-        let h = m.length, b = u || h <= C ? 1 : Math.floor(h / C);
-        for (let x = 0;x < h; x += b) {
-          let w = b > 1 && x > h - 1 - b ? h - 1 : x, A = m[w];
-          c.push(A);
-          let E = de(f, A);
-          if (E === ee)
-            return a(`Unreadable ${A}`);
-          let z = p(E, s.additionalProperties);
-          if (c.pop(), !z)
+        let b = y.length, O = a || b <= se ? 1 : Math.floor(b / se);
+        for (let x = 0;x < b; x += O) {
+          let T = O > 1 && x > b - 1 - O ? b - 1 : x, E = y[T];
+          u.push(E);
+          let R = Le(l, E);
+          if (R === Ae)
+            return c(`Unreadable ${E}`);
+          let v = f(R, s.additionalProperties);
+          if (u.pop(), !v)
             return false;
-          if (w === h - 1)
+          if (T === b - 1)
             break;
         }
       }
-    } else if (d === "array" || !d && Array.isArray(f) && Ae(s)) {
-      let l = f.length;
-      if (s.minItems !== undefined && l < s.minItems)
-        return a("Array too short");
-      if (s.maxItems !== undefined && l > s.maxItems)
-        return a("Array too long");
+    } else if (h === "array" || !h && Array.isArray(l) && ze(s)) {
+      let d = l.length;
+      if (s.minItems !== undefined && d < w(s.minItems, 1 / 0))
+        return c("Array too short");
+      if (s.maxItems !== undefined && d > w(s.maxItems, -1))
+        return c("Array too long");
       if (Array.isArray(s.items))
-        for (let y = 0;y < s.items.length; y++) {
-          if (c.push(y), !p(f[y], s.items[y]))
-            return c.pop(), false;
-          c.pop();
+        for (let m = 0;m < s.items.length; m++) {
+          if (u.push(m), !f(l[m], s.items[m]))
+            return u.pop(), false;
+          u.pop();
         }
       else if (s.items !== undefined) {
-        let y = u || l <= C ? 1 : Math.floor(l / C), m, h = l, b = 0, x = he;
-        for (let w = 0;w < h; w += y) {
-          let A = m ? m[w] : y > 1 && w > l - 1 - y ? l - 1 : w, E = f[A];
-          if (E === undefined && y === 1 && !m && ++b > 1) {
-            if (b === x) {
-              if (x *= 2, m = be(f, A + 1, A + 1 - b)?.filter((Re) => Re > A), m)
-                h = m.length, w = -1;
+        let m = a || d <= se ? 1 : Math.floor(d / se), y, b = d, O = 0, x = M;
+        for (let T = 0;T < b; T += m) {
+          let E = y ? y[T] : m > 1 && T > d - 1 - m ? d - 1 : T, R = l[E];
+          if (R === undefined && m === 1 && !y && ++O > 1) {
+            if (O === x) {
+              g(100 + (x >> 1)), x *= 2;
+              let ee = B(l, E + 1, E + 1 - O);
+              if (ee)
+                g(ee.length), q(ee), y = ee.filter((un) => un > E), b = y.length, T = -1;
             }
             continue;
           }
-          c.push(A);
-          let z = p(E, s.items);
-          if (c.pop(), !z)
+          u.push(E);
+          let v = f(R, s.items);
+          if (u.pop(), !v)
             return false;
-          if (!m && A === l - 1)
+          if (!y && E === d - 1)
             break;
         }
       }
     }
-    if (s.$predicate && N) {
-      let l = N(s.$predicate, f, r);
-      if (r?.refused !== undefined)
-        return a(L + r.refused);
-      if (l !== true)
-        return a("Predicate mismatch");
+    if (s.$predicate && L) {
+      let d = L(s.$predicate, l, i);
+      if (i?.refused !== undefined)
+        return c(ae + i.refused);
+      if (d !== true)
+        return c("Predicate mismatch");
     }
     return true;
   };
-  return p(e, t);
+  return f(e, n);
 }
-var Ke = new Set(["title", "description", "default", "examples", "$counterexamples", "$inferred", "$schema", "$id", "$comment", "deprecated", "readOnly", "writeOnly"]);
-var Ce = [["type", (e) => typeof e === "string" || Array.isArray(e) && e.length > 0 && e.every((t) => typeof t === "string"), "a string or a non-empty array of strings; an empty one accepts everything"], ["anyOf", Array.isArray, "an array"], ["oneOf", Array.isArray, "an array"], ["required", (e) => Array.isArray(e) && e.every((t) => typeof t === "string"), "an array of strings"], ["enum", Array.isArray, "an array"], ["properties", (e) => e !== null && typeof e === "object" && !Array.isArray(e), "an object"], ["items", (e) => e !== null && typeof e === "object", "a schema or array"], ["additionalProperties", (e) => typeof e === "boolean" || e !== null && typeof e === "object", "a boolean or schema"], ["pattern", (e) => typeof e === "string", "a string"], ["format", (e) => typeof e === "string", "a string"], ["$predicate", (e) => typeof e === "string" && e.trim() !== "", "a non-empty string; an empty one is never run"], ["multipleOf", (e) => typeof e === "number" && Number.isFinite(e) && e > 0.0000000002, "a finite number above 2e-10; anything else refuses nothing"], ...["minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "minLength", "maxLength", "minItems", "maxItems", "minProperties", "maxProperties"].map((e) => [e, Number.isFinite, "a finite number"])];
-var je = [["minLength", ["string"]], ["maxLength", ["string"]], ["pattern", ["string"]], ["format", ["string"]], ["minimum", ["number", "integer"]], ["maximum", ["number", "integer"]], ["exclusiveMinimum", ["number", "integer"]], ["exclusiveMaximum", ["number", "integer"]], ["multipleOf", ["number", "integer"]], ["items", ["array"]], ["minItems", ["array"]], ["maxItems", ["array"]], ["properties", ["object"]], ["required", ["object"]], ["additionalProperties", ["object"]], ["minProperties", ["object"]], ["maxProperties", ["object"]]];
-var Le = [...je.map(([e]) => e), "$predicate"];
+var Nn = new Set(["title", "description", "default", "examples", "$counterexamples", "$inferred", "$schema", "$id", "$comment", "deprecated", "readOnly", "writeOnly"]);
+var vn = [["type", (e) => typeof e === "string" && e !== "" || Array.isArray(e) && e.length > 0 && e.every((n) => typeof n === "string"), "a non-empty string or a non-empty array of strings; an empty one lets things in"], ["anyOf", Array.isArray, "an array"], ["oneOf", Array.isArray, "an array"], ["required", (e) => Array.isArray(e) && e.every((n) => typeof n === "string"), "an array of strings"], ["enum", Array.isArray, "an array"], ["properties", (e) => e !== null && typeof e === "object" && !Array.isArray(e), "an object"], ["items", (e) => e !== null && typeof e === "object", "a schema or array"], ["additionalProperties", (e) => typeof e === "boolean" || e !== null && typeof e === "object", "a boolean or schema"], ["pattern", (e) => typeof e === "string", "a string"], ["format", (e) => typeof e === "string", "a string"], ["$predicate", (e) => typeof e === "string" && e.trim() !== "", "a non-empty string; an empty one is never run"], ["multipleOf", (e) => typeof e === "number" && Number.isFinite(e) && e > 0.0000000002, "a finite number above 2e-10; anything else refuses nothing"], ...["minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "minLength", "maxLength", "minItems", "maxItems", "minProperties", "maxProperties"].map((e) => [e, Number.isFinite, "a finite number"])];
+var tn = [["minLength", ["string"]], ["maxLength", ["string"]], ["pattern", ["string"]], ["format", ["string"]], ["minimum", ["number", "integer"]], ["maximum", ["number", "integer"]], ["exclusiveMinimum", ["number", "integer"]], ["exclusiveMaximum", ["number", "integer"]], ["multipleOf", ["number", "integer"]], ["items", ["array"]], ["minItems", ["array"]], ["maxItems", ["array"]], ["properties", ["object"]], ["required", ["object"]], ["additionalProperties", ["object"]], ["minProperties", ["object"]], ["maxProperties", ["object"]]];
+var Mn = [...tn.map(([e]) => e), "$predicate"];
 
 // node_modules/tjs-lang/src/lang/atom-contract.ts
 function contractOf(inputSchema) {
-  const sc = D(inputSchema) ? inputSchema.schema : inputSchema;
+  const sc = fe(inputSchema) ? inputSchema.schema : inputSchema;
   const props = sc?.properties;
   if (!props || typeof props !== "object")
     return;
@@ -13816,8 +14416,8 @@ var scopeHas = (obj, key) => {
 };
 var MEMBRANE_MAX_BYTES = 4 * 1024 * 1024;
 var DEFAULT_MAX_DEPTH = 2000;
-function membraneValueFrom(subject, value, maxBytes, admit, maxDepth = DEFAULT_MAX_DEPTH, unshare = false) {
-  const r = membraneValue(value, maxBytes, admit, maxDepth, unshare);
+function membraneValueFrom(subject, value, maxBytes, admit, maxDepth = DEFAULT_MAX_DEPTH, unshare = false, hasRoom) {
+  const r = membraneValue(value, maxBytes, admit, maxDepth, unshare, hasRoom);
   return r.ok ? r : {
     ok: false,
     reason: r.reason.replace(/capability return/g, subject),
@@ -13825,7 +14425,48 @@ function membraneValueFrom(subject, value, maxBytes, admit, maxDepth = DEFAULT_M
     kind: r.kind
   };
 }
-function membraneValue(value, maxBytes, admit, maxDepth = DEFAULT_MAX_DEPTH, unshare = false) {
+function clockDue(ctx) {
+  const clock = ctx.clock;
+  return clock !== undefined && ((++clock.steps & CLOCK_EVERY_STEPS - 1) === 0 || clock.fuelMark !== undefined && clock.fuelMark - ctx.fuel.current >= CLOCK_EVERY_FUEL);
+}
+async function atClock(ctx, op) {
+  const clock = ctx.clock;
+  if (clock.fuelMark !== undefined)
+    clock.fuelMark = ctx.fuel.current;
+  const now = performance.now();
+  if (now >= clock.deadline) {
+    clock.expire();
+    ctx.error = new AgentError("Execution aborted", op);
+    return false;
+  }
+  if (now >= clock.sliceEnd) {
+    await yieldToHost();
+    clock.sliceEnd = performance.now() + CLOCK_SLICE_MS;
+    if (ctx.halt.error) {
+      ctx.error = ctx.halt.error;
+      return false;
+    }
+    if (ctx.signal?.aborted) {
+      ctx.error = new AgentError("Execution aborted", op);
+      return false;
+    }
+  }
+  return true;
+}
+function membraneValue(value, maxBytes, admit, maxDepth = DEFAULT_MAX_DEPTH, unshare = false, hasRoom = () => true) {
+  const made = { tables: 0 };
+  const r = walkAndCopy(value, maxBytes, admit, maxDepth, unshare, hasRoom, made);
+  if (r.ok)
+    return r;
+  const { reason, kind } = r;
+  return {
+    ok: false,
+    reason,
+    kind,
+    walked: r.walked + made.tables * TABLE_FUEL
+  };
+}
+function walkAndCopy(value, maxBytes, admit, maxDepth, unshare, hasRoom, made) {
   if (value === null || value === undefined)
     return { ok: true, value };
   const t = typeof value;
@@ -13857,6 +14498,14 @@ function membraneValue(value, maxBytes, admit, maxDepth = DEFAULT_MAX_DEPTH, uns
   const prototypes = [];
   const stack = [{ v: value, depth: 0, parent: root, key: "value" }];
   const put = (slot, c) => putSlot(slot.parent, slot.key, c);
+  const taken = (x) => {
+    if (!unshare || typeof x !== "string")
+      return x;
+    const copy = unshareString(x);
+    if (slowToCopy(copy))
+      slowChars += copy.length;
+    return copy;
+  };
   try {
     while (stack.length) {
       const slot = stack.pop();
@@ -13866,13 +14515,7 @@ function membraneValue(value, maxBytes, admit, maxDepth = DEFAULT_MAX_DEPTH, uns
         bytes += cost;
         if (bytes > maxBytes)
           return overBudget(maxBytes, bytes);
-        if (unshare && typeof v === "string") {
-          const copy = unshareString(v);
-          if (slowToCopy(copy))
-            slowChars += copy.length;
-          put(slot, copy);
-        } else
-          put(slot, v);
+        put(slot, taken(v));
         continue;
       }
       const vt = typeof v;
@@ -13918,7 +14561,7 @@ function membraneValue(value, maxBytes, admit, maxDepth = DEFAULT_MAX_DEPTH, uns
           reason: admitted.reason
         };
       if (admitted.kind === "array") {
-        const own = readArrayData(v, bytes, maxBytes, stack, depth, copies, prototypes);
+        const own = readArrayData(v, bytes, maxBytes, stack, depth, copies, prototypes, taken);
         if (!own.ok)
           return own;
         bytes = own.bytes;
@@ -13958,6 +14601,13 @@ function membraneValue(value, maxBytes, admit, maxDepth = DEFAULT_MAX_DEPTH, uns
       bytes += own.bytes;
       if (bytes > maxBytes)
         return overBudget(maxBytes, bytes);
+      if (own.tables && !hasRoom(made.tables += own.tables))
+        return {
+          ok: false,
+          kind: "limit",
+          walked: bytes,
+          reason: "capability return has objects whose number-like keys take more memory than maxHeapBytes has room for; { id, value } takes far less than { [id]: value }"
+        };
       const copy = proto === null ? Object.create(null) : {};
       copies.set(v, copy);
       const queued = [];
@@ -13967,7 +14617,7 @@ function membraneValue(value, maxBytes, admit, maxDepth = DEFAULT_MAX_DEPTH, uns
           bytes += cost;
           if (bytes > maxBytes)
             return overBudget(maxBytes, bytes);
-          putSlot(copy, key, child);
+          putSlot(copy, key, taken(child));
         } else {
           putSlot(copy, key, undefined);
           queued.push({ v: child, depth: depth + 1, parent: copy, key });
@@ -13992,10 +14642,10 @@ function membraneValue(value, maxBytes, admit, maxDepth = DEFAULT_MAX_DEPTH, uns
       reason: `capability return could not be read as data: ${reduceThrown(e)}`
     };
   }
-  admit?.(bytes);
+  admit?.(bytes, made.tables);
   for (const [copy, proto] of prototypes)
     Object.setPrototypeOf(copy, proto);
-  return { ok: true, value: root.value, bytes, slowChars };
+  return { ok: true, value: root.value, bytes, slowChars, tables: made.tables };
 }
 function inlineCost(x) {
   if (x === null || x === undefined)
@@ -14064,6 +14714,12 @@ class JsonMeasure {
     this.distinctLimit = distinctLimit;
     this.maxDepth = maxDepth;
   }
+  get idleExcess() {
+    return this.idleExpanded - this.idleHere;
+  }
+  idle = new Map;
+  idleHere = 0;
+  idleExpanded = 0;
   add(bytes) {
     this.distinct += bytes;
     return this.distinct > this.distinctLimit;
@@ -14098,8 +14754,12 @@ class JsonMeasure {
     if (top >= 0)
       return top === Infinity || this.add(top) ? Infinity : top;
     const known = this.sizes.get(value);
-    if (known !== undefined)
-      return this.heights.get(value) > this.maxDepth ? JSON_TOO_DEEP : known;
+    if (known !== undefined) {
+      if (this.heights.get(value) > this.maxDepth)
+        return JSON_TOO_DEEP;
+      this.idleExpanded += this.idle.get(value) ?? 0;
+      return known;
+    }
     const onPath = new Set;
     const open = (v) => {
       onPath.add(v);
@@ -14114,6 +14774,7 @@ class JsonMeasure {
         count: 0,
         own: 0,
         kids: 0,
+        idle: 0,
         h: 0
       };
     };
@@ -14132,8 +14793,11 @@ class JsonMeasure {
         else {
           const k = f.keys[at];
           x = f.v[k];
-          if (jsonOmitted(x))
+          if (jsonOmitted(x)) {
+            f.idle += OMITTED_KEY_BYTES;
+            this.idleHere += OMITTED_KEY_BYTES;
             continue;
+          }
           const kb = this.stringBytes(k);
           if (kb === Infinity)
             return Infinity;
@@ -14154,6 +14818,7 @@ class JsonMeasure {
             if (stack.length + h > this.maxDepth)
               return JSON_TOO_DEEP;
             f.kids += size;
+            f.idle += this.idle.get(x) ?? 0;
             if (h > f.h)
               f.h = h;
           } else if (onPath.has(x))
@@ -14179,16 +14844,22 @@ class JsonMeasure {
       const size = f.own + f.kids;
       this.sizes.set(f.v, size);
       this.heights.set(f.v, f.h + 1);
+      if (f.idle > 0)
+        this.idle.set(f.v, f.idle);
       this.objects++;
       const parent = stack[stack.length - 1];
-      if (!parent)
+      if (!parent) {
+        this.idleExpanded += f.idle;
         return size;
+      }
       parent.kids += size;
+      parent.idle += f.idle;
       if (f.h + 1 > parent.h)
         parent.h = f.h + 1;
     }
   }
 }
+var OMITTED_KEY_BYTES = 4;
 var HOST_STRING_CAP = 1e9;
 var DOOR_FREE_EXCESS = 64 * 1024;
 function putSlot(parent, key, c) {
@@ -14306,7 +14977,8 @@ var CONSTRUCTOR_HAZARD = `a 'constructor' holding a 'prototype', which a naive m
 function constructorHazard(key, copy) {
   return key === "constructor" && copy !== null && typeof copy === "object" && Object.prototype.hasOwnProperty.call(copy, "prototype");
 }
-function readArrayData(v, startBytes, maxBytes, stack, depth, copies, prototypes) {
+var NAMED_ARRAYS = new WeakSet;
+function readArrayData(v, startBytes, maxBytes, stack, depth, copies, prototypes, taken) {
   let bytes = startBytes;
   let pushed = 0;
   let indexCount = 0;
@@ -14319,6 +14991,8 @@ function readArrayData(v, startBytes, maxBytes, stack, depth, copies, prototypes
       walked: startBytes,
       reason: "capability return has an array whose length is not a valid array length"
     };
+  if (startBytes + len * 8 > maxBytes)
+    return overBudget(maxBytes, maxBytes + 8);
   const copy = Object.setPrototypeOf([], null);
   copy.length = len;
   prototypes.push([copy, ARRAY_PROTOTYPE]);
@@ -14346,7 +15020,7 @@ function readArrayData(v, startBytes, maxBytes, stack, depth, copies, prototypes
       bytes += cost;
       if (bytes + pushed * 8 > maxBytes)
         return overBudget(maxBytes, bytes + pushed * 8);
-      copy[i] = d.value;
+      copy[i] = taken(d.value);
       continue;
     }
     queue(d.value, i);
@@ -14374,9 +15048,10 @@ function readArrayData(v, startBytes, maxBytes, stack, depth, copies, prototypes
         reason: `capability return has an accessor ${asIndex >= 0 ? `at index ${k}` : `property '${k}'`}; the boundary takes plain data only, because reading an accessor would execute host code`
       };
     }
-    if (asIndex < 0)
+    if (asIndex < 0) {
       bytes += k.length * 2 + 8;
-    else
+      NAMED_ARRAYS.add(copy);
+    } else
       indexCount++;
     const value = d ? d.value : undefined;
     const hazard = asIndex < 0 ? mergeHazard(k) : undefined;
@@ -14392,7 +15067,7 @@ function readArrayData(v, startBytes, maxBytes, stack, depth, copies, prototypes
       bytes += cost;
       if (bytes + pushed * 8 > maxBytes)
         return overBudget(maxBytes, bytes + pushed * 8);
-      putSlot(copy, asIndex >= 0 ? asIndex : k, value);
+      putSlot(copy, asIndex >= 0 ? asIndex : k, taken(value));
       continue;
     }
     if (asIndex < 0)
@@ -14436,7 +15111,7 @@ function readOwnData(v, startBytes, maxBytes) {
       return overBudget(maxBytes, startBytes + Math.max(bytes, enumerated));
     entries.push([k, d ? d.value : undefined]);
   }
-  return { ok: true, entries, bytes };
+  return { ok: true, entries, bytes, tables: indexKeysBytes(keys) };
 }
 function quoted(x) {
   if (x !== null && (typeof x === "object" || typeof x === "function"))
@@ -14621,25 +15296,30 @@ var propertyBytes = (name, slot = SLOT_BYTES) => slot + name.length * 2;
 function ownKeysBytes(o) {
   const keys = Object.keys(o);
   const slot = slotBytesOf(keys.length);
-  let bytes = 16;
+  let bytes = objectBytes(keys.length) + indexKeysBytes(keys);
   for (const k of keys)
     bytes += propertyBytes(k, slot);
   return bytes;
 }
 function holdRoot(ctx, ...holders) {
-  const held = holders.filter((h) => h !== null && typeof h === "object");
-  for (const h of held)
-    ctx.heapRoots.add(h);
+  ctx.heapRoots.add(holders);
   return () => {
-    for (const h of held)
-      ctx.heapRoots.delete(h);
+    ctx.heapRoots.delete(holders);
   };
 }
-function holdForRun(ctx, bytes, op, pending = [], unmade = 0) {
+function holdForRun(ctx, bytes, op, pending, unmade = 0) {
   if (!chargeHeap(ctx, bytes, op, pending, unmade))
     throw ctx.error ?? new AgentError("Heap limit exceeded", op);
 }
-var TRACE_EVENT_BYTES = 256;
+function holdStoreEntry(ctx, key, value, op) {
+  holdMessage(ctx, value, op, ENTRY_BYTES + (typeof key === "string" ? textBytes(key) : SLOT_BYTES));
+}
+function holdMessage(ctx, value, op, place, inFlight = 0) {
+  if (!chargeInsertion(ctx, [value], op, place, inFlight))
+    throw ctx.error ?? new AgentError("Heap limit exceeded", op);
+}
+var STEP_BYTES = 3072;
+var TRACE_EVENT_BYTES = 512;
 var TRACE_INPUTS = new WeakMap;
 function traceInputOf(ctx, step) {
   let inputs = TRACE_INPUTS.get(ctx.trace);
@@ -14664,17 +15344,102 @@ function stateCopyOf(ctx) {
   }
   return copyOwn({}, ctx.state);
 }
+var REPLACED = new WeakMap;
+
+class Before {
+  names;
+  scope;
+  began;
+  replaced;
+  constructor(ctx, names, scope = ctx.state) {
+    this.names = names;
+    this.scope = scope;
+    this.began = ctx.heapAccount.replaced ?? 0;
+    let replaced = REPLACED.get(scope);
+    if (!replaced)
+      REPLACED.set(scope, replaced = new NameMap);
+    this.replaced = replaced;
+  }
+  gone() {
+    return Object.keys(this.names).filter((name) => {
+      const was = this.names[name];
+      const is = this.scope[name];
+      return typeof was === "string" && typeof is === "string" ? (this.replaced.get(name) ?? 0) > this.began : !Object.is(was, is);
+    }).map((name) => this.names[name]);
+  }
+  get size() {
+    return Object.keys(this.names).length;
+  }
+}
+
+class Handed {
+  values;
+  constructor(input) {
+    this.values = input !== null && typeof input === "object" && !Array.isArray(input) ? valuesOf(input) : [input];
+  }
+}
+function rootsOf(ctx) {
+  const roots = [];
+  const handed = [];
+  let looked = 0;
+  for (const root of ctx.heapRoots) {
+    if (!HOLDINGS.has(root)) {
+      roots.push(root);
+      continue;
+    }
+    for (const held of root)
+      if (held instanceof Before) {
+        looked += held.size;
+        roots.push(held.gone());
+      } else if (held instanceof Handed)
+        handed.push(held.values);
+      else
+        roots.push(held);
+  }
+  return [roots, handed, looked];
+}
+var HOLDINGS = new WeakSet;
+function nowHolding(ctx, next) {
+  const was = ctx.holding;
+  if (was && was !== next && HOLDINGS.has(was))
+    ctx.heapRoots.add(was);
+  ctx.holding = next;
+}
+function hold(ctx, mine, ...held) {
+  if (!mine)
+    HOLDINGS.add(mine = []);
+  mine.push(...held);
+  nowHolding(ctx, mine);
+  return mine;
+}
+function letGoOf(ctx, mine) {
+  if (!mine)
+    return;
+  ctx.heapRoots.delete(mine);
+  HOLDINGS.delete(mine);
+  mine.length = 0;
+}
+function frameInUse(frame) {
+  while (frame?.over)
+    frame = frame.outer;
+  return frame;
+}
 function chargeResultSlot(ctx, op) {
   if (!chargeHeap(ctx, SLOT_BYTES, op, []))
     throw ctx.error ?? new Error(op);
 }
+function chargeUnbound(ctx, value, op, place = 0) {
+  const known = typeof value === "object" && value !== null && ctx.heapAccount.measured?.has(value);
+  const ok = known || value === undefined || value === null ? place === 0 || chargeHeap(ctx, place, op, [value]) : typeof value === "number" ? chargeHeap(ctx, place + numberBytes(value), op, [value]) : chargeInsertion(ctx, [value], op, place);
+  if (!ok)
+    throw ctx.error ?? new AgentError("Heap limit exceeded", op);
+  if (typeof value === "object" && value !== null)
+    (ctx.heapAccount.measured ??= new WeakSet).add(value);
+}
 function ownRoots(child, ...roots) {
   const owned = OWNED_ROOTS.get(child) ?? [];
-  for (const r of roots)
-    if (r && typeof r === "object") {
-      child.heapRoots.add(r);
-      owned.push(r);
-    }
+  child.heapRoots.add(roots);
+  owned.push(roots);
   OWNED_ROOTS.set(child, owned);
 }
 function diffObjects(before, after) {
@@ -14683,7 +15448,7 @@ function diffObjects(before, after) {
   for (const key of [...Object.keys(before), ...added]) {
     const beforeVal = before[key];
     const afterVal = after[key];
-    if (afterVal !== beforeVal) {
+    if (!Object.is(afterVal, beforeVal)) {
       setGuestKey(diff, key, afterVal);
     }
   }
@@ -14701,6 +15466,14 @@ function setGuestKey(obj, key, value) {
 }
 function ownValue(obj, key) {
   return obj != null && Object.prototype.hasOwnProperty.call(obj, key) ? obj[key] : undefined;
+}
+function replyField(reply, key, unread) {
+  if (reply === null || typeof reply !== "object")
+    return;
+  const d = Object.getOwnPropertyDescriptor(reply, key);
+  if (d && "value" in d)
+    return d.value;
+  return key in reply ? unread(key) : undefined;
 }
 function argValue(ctx, key) {
   assertSafeProperty(key);
@@ -14755,12 +15528,12 @@ function resolveValue(val, ctx) {
   if (val && typeof val === "object") {
     if (Array.isArray(val)) {
       copyCharge(ctx, val.length, "resolve");
-      return val.map((item) => resolveValue(item, ctx));
+      return ownItems(val, (item) => resolveValue(item, ctx));
     }
     const proto = Object.getPrototypeOf(val);
     if (proto === Object.prototype || proto === null) {
       const keys = Object.keys(val);
-      copyCharge(ctx, keys.length, "resolve", slotBytesOf(keys.length));
+      copyCharge(ctx, keys.length, "resolve", keys);
       const result = {};
       for (const key of keys)
         setGuestKey(result, key, resolveValue(ownDataValue(val, key), ctx));
@@ -14770,21 +15543,44 @@ function resolveValue(val, ctx) {
   }
   return val;
 }
-function copyCharge(ctx, slots, op, slot = SLOT_BYTES) {
-  const bytes = 16 + slots * slot;
+function copyCharge(ctx, slots, op, keys) {
+  const tables = keys ? indexKeysBytes(keys) : 0;
+  const bytes = keys ? objectBytes(slots) + slots * slotBytesOf(slots) + tables : LIST_BYTES + slots * SLOT_BYTES;
   if (ctx.heapAccount)
-    return allocate(ctx, bytes, op);
+    return allocate(ctx, bytes, op, tables);
   if (ctx.fuel) {
-    ctx.fuel.current -= bytes * FUEL_PER_ALLOCATED_BYTE;
+    ctx.fuel.current -= paidBytes(bytes, tables) * FUEL_PER_ALLOCATED_BYTE;
     if (ctx.fuel.current <= 0)
       throw new AgentError("Out of Fuel", op);
   }
 }
-function ownDataValue(v, key) {
-  const d = Object.getOwnPropertyDescriptor(v, key);
+var ownDataValue = (v, key) => dataOf(Object.getOwnPropertyDescriptor(v, key), key);
+function dataOf(d, key) {
   if (d && !("value" in d))
-    throw new AgentError(`An AST holds an accessor ('${quoted(key)}'): only data can be copied`, "expr");
+    throw new AgentError(`An AST holds an accessor ('${quoted(String(key))}'): only data can be copied`, "expr");
   return d?.value;
+}
+var PLAIN_LISTS = new WeakSet;
+function refuseAccessors(list) {
+  if (PLAIN_LISTS.has(list))
+    return;
+  for (let i = 0;i < list.length; i++)
+    dataOf(Object.getOwnPropertyDescriptor(list, i), i);
+  PLAIN_LISTS.add(list);
+}
+function pushItem(out, list, i, take) {
+  const x = list[i];
+  if (x === undefined && !Object.hasOwn(list, i))
+    out.length++;
+  else
+    out.push(take(x));
+}
+function ownItems(list, take) {
+  refuseAccessors(list);
+  const out = [];
+  for (let i = 0;i < list.length; i++)
+    pushItem(out, list, i, take);
+  return out;
 }
 function createBuiltinProxy(name, supported, alternatives) {
   return new Proxy(supported, {
@@ -14825,7 +15621,7 @@ function convertExampleToSchema(example, pay, budget = { left: GUEST_SCHEMA_MAX_
   if (typeof example === "object" && example !== null && "type" in example && (typeof example.type === "string" || Array.isArray(example.type) && isTypeList(example.type, pay))) {
     return example;
   }
-  if (D(example)) {
+  if (fe(example)) {
     return example.schema;
   }
   const type = typeof example;
@@ -14870,7 +15666,24 @@ var SET_INDEX = new WeakMap;
 function guestMember(obj, prop) {
   if (prop === "size" && isGuestSet(obj))
     return obj.length;
+  if (prop === "input" && MATCHES_OF_LONG_TEXT.has(obj))
+    throw new AgentError(`a match of text longer than ${MATCH_INPUT_MAX} characters does not keep it as 'input': use the text you matched`, "expr.member");
   return obj?.[prop];
+}
+var MATCH_INPUT_MAX = 4096;
+var MATCHES_OF_LONG_TEXT = new WeakSet;
+function countedMatch(found) {
+  if (!Array.isArray(found))
+    return found;
+  const { input } = found;
+  if (typeof input !== "string")
+    return found;
+  NAMED_ARRAYS.add(found);
+  if (input.length > MATCH_INPUT_MAX) {
+    delete found.input;
+    MATCHES_OF_LONG_TEXT.add(found);
+  }
+  return found;
 }
 var DATE_VALUES = new WeakSet;
 var isGuestSet = (v) => Array.isArray(v) && SET_INDEX.has(v);
@@ -14958,7 +15771,8 @@ function timestampOf(v) {
     const d = Object.getOwnPropertyDescriptor(v, "timestamp");
     if (d && typeof d.value === "number")
       t = d.value;
-  }
+  } else if (v !== null && typeof v === "object")
+    t = dateTime(v) ?? NaN;
   return Number.isFinite(t) && Math.abs(t) <= 8640000000000000 ? t : NaN;
 }
 var timeOf = timestampOf;
@@ -15006,7 +15820,7 @@ var DATE_METHODS = Object.assign(Object.create(null), {
   },
   format(fmt = "ISO") {
     const d = new globalThis.Date(this.timestamp);
-    const keyword = fmt.toLowerCase();
+    const keyword = fmt.length > 4 ? "" : fmt.toLowerCase();
     if (keyword === "iso")
       return d.toISOString();
     if (keyword === "date")
@@ -15239,9 +16053,11 @@ var builtins = Object.assign(Object.create(null), {
 function chargeWork(ctx, sig, receiver, args, op) {
   if (typeof sig.work !== "function" || !ctx.fuel)
     return;
-  const units = sig.work(receiver, args);
-  if ((ctx.fuel.current -= units * STRING_FUEL_PER_CHAR) <= 0)
-    throw new AgentError("Out of Fuel", op);
+  const pay = (units) => {
+    if ((ctx.fuel.current -= units * STRING_FUEL_PER_CHAR) <= 0)
+      throw new AgentError("Out of Fuel", op);
+  };
+  pay(sig.work(receiver, args, pay));
 }
 function admitName(ctx, name, what, op) {
   if (typeof name === "string" && name.length > V8_HASHED_LENGTH)
@@ -15250,12 +16066,18 @@ function admitName(ctx, name, what, op) {
 var lengthOf = (x) => typeof x === "string" || Array.isArray(x) ? x.length : 0;
 var SCAN_A = (_r, a) => lengthOf(a[0]);
 var KEYS_A = (_r, a) => {
-  const x = a[0];
-  if (Array.isArray(x))
-    return 30 * x.length;
-  if (x === null || typeof x !== "object")
-    return 0;
-  return 30 * Object.keys(x).length;
+  return KEY_WORK * keyCount2(a[0]);
+};
+var KEY_WORK = 30;
+var KEYS_ALL = (_r, a, pay) => {
+  const counts = new Map;
+  for (const x of a) {
+    let count = counts.get(x);
+    if (count === undefined)
+      counts.set(x, count = keyCount2(x));
+    pay(KEY_WORK * count);
+  }
+  return 0;
 };
 var SCAN_R = (r) => lengthOf(r);
 function compareWork(a, b, relational) {
@@ -15314,18 +16136,51 @@ function shallowBytes(x) {
 }
 var sumOf = (xs, f) => xs.reduce((n, x) => n + f(x), 0);
 var keyCount2 = (x) => x === null || typeof x !== "object" ? 0 : Array.isArray(x) ? x.length : Object.keys(x).length;
-function mergedBytes(sources) {
-  const counts = sources.map(keyCount2);
-  const slot = slotBytesOf(counts.reduce((n, c) => n + c, 0));
-  return sources.reduce((bytes, x, i) => {
-    const own = shallowBytes(x);
-    const wide = counts[i] * (Array.isArray(x) ? slot : slot - SLOT_BYTES);
-    return bytes + Math.max(2 * own, own + wide);
-  }, 0);
+function parseBound(ctx, text, part) {
+  const values = 16 * text.length + 64;
+  const cap = ctx.maxHeapBytes ?? MAX_HEAP_BYTES;
+  if (values > cap)
+    return values;
+  if (ctx.fuel && (ctx.fuel.current -= text.length * STRING_FUEL_PER_CHAR) <= 0)
+    throw new AgentError("Out of Fuel", "expr.JSON.parse");
+  const tables = jsonIndexBytes(text, cap);
+  if (part)
+    part.tables += tables;
+  return values + tables;
 }
-function namedBytes(names, nameOf = (x) => x) {
+function mergedBytes(sources, part) {
+  const seen = new Map;
+  const indexes = [];
+  let total = 0;
+  for (const x of sources) {
+    let known = seen.get(x);
+    if (known === undefined) {
+      seen.set(x, known = { count: keyCount2(x), own: shallowBytes(x) });
+      if (x !== null && typeof x === "object" && !Array.isArray(x)) {
+        for (const k of Object.keys(x))
+          if (isIndexText(k))
+            indexes.push(Number(k));
+      }
+    }
+    total += known.count;
+  }
+  const slot = slotBytesOf(total);
+  let bytes = indexTableBytes(indexes);
+  if (part)
+    part.tables += bytes;
+  for (const x of sources) {
+    const { count, own } = seen.get(x);
+    const wide = count * (Array.isArray(x) ? slot : slot - SLOT_BYTES);
+    bytes += Math.max(2 * own, own + wide);
+  }
+  return bytes;
+}
+function namedBytes(names, nameOf = (x) => x, part) {
   const slot = slotBytesOf(names.length);
-  return sumOf(names, (x) => {
+  const tables = indexNamesBytes(names.map(nameOf));
+  if (part)
+    part.tables += tables;
+  return tables + sumOf(names, (x) => {
     const text = shallowBytes(nameOf(x));
     return Math.max(2 * (text + SLOT_BYTES), text + slot);
   });
@@ -15409,6 +16264,11 @@ function sigTable(...parts) {
     }
   return out;
 }
+var SET_PAIR = {
+  args: ["setLike"],
+  bound: (r, a) => 2 * (shallowBytes(r) + shallowBytes(a[0])) + 2 * (membersIndexBytes(r) + membersIndexBytes(itemsOf(a[0]))) + WRAPPER_BYTES,
+  work: (r, a) => 3 * (guestKeysWork(r) + guestKeysWork(itemsOf(a[0])))
+};
 var SIGS = {
   string: {
     at: fixed(CONST_SIG(64, "num?"), ONE),
@@ -15562,24 +16422,12 @@ var SIGS = {
     clear: scans(NONE_SIG(), SCAN_R),
     toArray: built({ args: [], bound: (r) => shallowBytes(r) + 64 }, COPY),
     toJSON: built({ args: [], bound: (r) => shallowBytes(r) + 64 }, COPY),
-    union: {
-      args: ["setLike"],
-      bound: (r, a) => 2 * (shallowBytes(r) + shallowBytes(a[0])) + 2 * (membersIndexBytes(r) + membersIndexBytes(itemsOf(a[0]))) + WRAPPER_BYTES,
-      work: (r, a) => 3 * (guestKeysWork(r) + guestKeysWork(itemsOf(a[0])))
-    },
-    intersection: {
-      args: ["setLike"],
-      bound: (r, a) => 2 * (shallowBytes(r) + shallowBytes(a[0])) + 2 * (membersIndexBytes(r) + membersIndexBytes(itemsOf(a[0]))) + WRAPPER_BYTES,
-      work: (r, a) => 3 * (guestKeysWork(r) + guestKeysWork(itemsOf(a[0])))
-    },
-    diff: {
-      args: ["setLike"],
-      bound: (r, a) => 2 * (shallowBytes(r) + shallowBytes(a[0])) + 2 * (membersIndexBytes(r) + membersIndexBytes(itemsOf(a[0]))) + WRAPPER_BYTES,
-      work: (r, a) => 3 * (guestKeysWork(r) + guestKeysWork(itemsOf(a[0])))
-    }
+    union: SET_PAIR,
+    intersection: SET_PAIR,
+    diff: SET_PAIR
   },
   date: {
-    add: fixed(CONST_SIG(WRAPPER_BYTES, "amounts"), "date arithmetic on a fixed set of fields"),
+    add: scans(CONST_SIG(WRAPPER_BYTES, "amounts"), KEYS_A),
     diff: scans(NONE_SIG("dateLike", "str?"), SCAN_A),
     isBefore: scans(NONE_SIG("dateLike"), SCAN_A),
     isAfter: scans(NONE_SIG("dateLike"), SCAN_A),
@@ -15687,8 +16535,8 @@ var SIGS = {
   "ns:JSON": {
     parse: {
       args: ["str"],
-      bound: (_r, a) => 16 * a[0].length + 64,
-      work: "output: reads each source character once; the bound charges 8 times the source"
+      bound: (_r, a, ctx, part) => parseBound(ctx, a[0], part),
+      work: "output: reads each source character once; the bound reads each once more, and is charged for that"
     },
     stringify: {
       args: ["any", "nullish?", "prim?"],
@@ -15724,12 +16572,12 @@ var SIGS = {
     assign: {
       args: ["objOrArr"],
       rest: "objOrArr",
-      bound: (_r, a) => mergedBytes(a) + 64,
-      work: (_r, a) => sumOf(a, (x) => KEYS_A(undefined, [x]))
+      bound: (_r, a, _ctx, part) => mergedBytes(a, part) + 64,
+      work: KEYS_ALL
     },
     fromEntries: {
       args: ["entries"],
-      bound: (_r, a) => namedBytes(a[0], (e) => e[0]) + 64,
+      bound: (_r, a, _ctx, part) => namedBytes(a[0], (e) => e[0], part) + 64,
       work: "output: one property write per entry, each counted by the bound"
     },
     hasOwn: fixed(NONE_SIG("objOrArr", "prim"), "one property lookup")
@@ -15916,23 +16764,54 @@ var KIND_NAMES = {
   regex: "a regex",
   function: "a function"
 };
-function methodGate(receiver, method, args, ctx) {
+function signatureOf(ctx, receiver, method, args) {
   const kind = kindOf(receiver);
   const table = Object.prototype.hasOwnProperty.call(SIGS, kind) ? SIGS[kind] : undefined;
   const sig = table && Object.prototype.hasOwnProperty.call(table, method) ? table[method] : undefined;
   if (!sig)
     throw new AgentError(`'${quoted(method)}' is not available on ${KIND_NAMES[kind] ?? kind.replace("ns:", "")}`, `expr.${method}`);
-  checkArgs(sig, args, `${method}()`, `expr.${method}`);
-  chargeWork(ctx, sig, receiver, args, `expr.${method}`);
-  return sig.bound === "vm" ? "vm" : sig.bound(receiver, args, ctx);
+  checkArgs(ctx, sig, args, `${method}()`, `expr.${method}`);
+  return sig;
 }
-function checkArgs(sig, args, what, op) {
+function priceOf(ctx, sig, receiver, args, op, part) {
+  chargeWork(ctx, sig, receiver, args, op);
+  return sig.bound === "vm" ? "vm" : sig.bound(receiver, args, ctx, part);
+}
+var LOOK_UNITS = 9;
+function payLook(ctx, inputs) {
+  if (!ctx.fuel)
+    return;
+  const looked = inputs.filter((x) => x !== null && typeof x === "object");
+  for (const x of new Set(looked)) {
+    if (ctx.fuel.current <= 0)
+      return;
+    ctx.fuel.current -= keyCount2(x) * LOOK_UNITS * STRING_FUEL_PER_CHAR;
+  }
+}
+function allowPriced(ctx, inputs, price, op) {
+  try {
+    const part = { tables: 0 };
+    const bytes = price(part);
+    if (bytes === "vm")
+      return false;
+    allocate(ctx, bytes, op, part.tables);
+    return true;
+  } catch (e) {
+    payLook(ctx, inputs);
+    throw e;
+  }
+}
+var allowCall = (ctx, sig, receiver, args, op) => allowPriced(ctx, [receiver, ...args], (part) => priceOf(ctx, sig, receiver, args, op, part), op);
+function checkArgs(ctx, sig, args, what, op) {
   if (args.length > sig.args.length && !sig.rest)
     throw new AgentError(`${what} takes at most ${sig.args.length} argument(s)`, op);
   args.forEach((v, i) => {
     const type = i < sig.args.length ? sig.args[i] : sig.rest;
-    if (!argOk(type, v))
+    if (!argOk(type, v)) {
+      if (type === "amounts" || type === "entries")
+        payLook(ctx, [v]);
       throw new AgentError(`${what}'s argument ${i + 1} must be ${ARG_NAMES[type.replace("?", "")] ?? type}` + (isPrimitive(v) ? "" : " — convert it explicitly (e.g. arr.join(','), JSON.stringify(obj))"), op);
+    }
   });
 }
 var ARG_NAMES = {
@@ -15956,7 +16835,7 @@ function admitGuestSchema(schema, op = "Schema", pay = schemaReader(undefined, o
 }
 function admitGuestSchemaShape(given, op = "Schema", pay = schemaReader(undefined, op)) {
   const walk = { nodes: 0, depth: 0, trail: [], op, pay };
-  const schema = D(given) ? given.schema : given;
+  const schema = fe(given) ? given.schema : given;
   admitSchemaNode(walk, schema, 0);
   return { nodes: walk.nodes, depth: walk.depth, schema };
 }
@@ -16119,13 +16998,21 @@ var methodBudgets = {
     ...new Set(Object.values(SIGS).flatMap((t) => Object.keys(t)))
   ],
   globals: () => Object.keys(GLOBAL_SIGS),
+  mutating: () => [...MUTATING_METHODS],
   kinds: () => Object.keys(SIGS),
+  methodsOf: (kind) => Object.keys(SIGS[kind] ?? {}),
+  namespace: (name) => builtins[name],
   kindOf: (r) => kindOf(r),
-  bound: (name, receiver, args, ctx) => methodGate(receiver, name, args, ctx),
+  bound: (name, receiver, args, ctx) => priceOf(ctx, signatureOf(ctx, receiver, name, args), receiver, args, `expr.${name}`),
+  allow: (name, receiver, args, ctx) => allowCall(ctx, signatureOf(ctx, receiver, name, args), receiver, args, `expr.${name}`),
+  allowGlobal: (name, args, ctx) => {
+    checkArgs(ctx, GLOBAL_SIGS[name], args, `${name}()`, `expr.${name}`);
+    return allowCall(ctx, GLOBAL_SIGS[name], undefined, args, `expr.${name}`);
+  },
   globalBound: (name, args, ctx) => {
     const sig = GLOBAL_SIGS[name];
-    checkArgs(sig, args, `${name}()`, `expr.${name}`);
-    return sig.bound(undefined, args, ctx);
+    checkArgs(ctx, sig, args, `${name}()`, `expr.${name}`);
+    return priceOf(ctx, sig, undefined, args, `expr.${name}`);
   }
 };
 function grantedSource(ctx, receiver, method) {
@@ -16136,10 +17023,9 @@ function grantedSource(ctx, receiver, method) {
   return;
 }
 function guestCall(ctx, receiver, method, args, op) {
-  const bound = methodGate(receiver, method, args, ctx);
-  if (bound === "vm")
+  const sig = signatureOf(ctx, receiver, method, args);
+  if (!allowCall(ctx, sig, receiver, args, op))
     return vmMethod(ctx, receiver, method, args);
-  allocate(ctx, bound, op);
   const granted = grantedSource(ctx, receiver, method);
   if (granted !== undefined)
     return granted;
@@ -16290,7 +17176,7 @@ function slowToCopy(s) {
 var UNSHARE_ESCAPED_UNITS_PER_CHAR = 7;
 function unshareDerived(ctx, receiver, method, result) {
   if (typeof receiver !== "string" || !SLICING_STRING_METHODS.has(method))
-    return result;
+    return typeof result === "string" ? whole(result) : result;
   return unsharePieces(ctx, result, receiver, 0);
 }
 function unsharePieces(ctx, v, receiver, depth) {
@@ -16314,15 +17200,27 @@ function unsharePieces(ctx, v, receiver, depth) {
 var VALIDATION_FUEL_PER_STEP = 0.002;
 var WHOLE = Object.freeze({ strict: true });
 function countPaths(value, limit, maxDepth = Infinity) {
-  let n = 0;
-  const stack = [[value, 0]];
+  if (limit < 1)
+    return 1;
+  let n = 1;
+  const open = (v) => {
+    const keys = Array.isArray(v) ? undefined : Object.keys(v);
+    return { v, keys, len: keys ? keys.length : v.length, at: 0 };
+  };
+  const isOpen = (v, d) => d < maxDepth && v !== null && typeof v === "object";
+  const stack = isOpen(value, 0) ? [open(value)] : [];
   while (stack.length) {
-    const [v, d] = stack.pop();
+    const top = stack[stack.length - 1];
+    if (top.at >= top.len) {
+      stack.pop();
+      continue;
+    }
+    const x = top.v[top.keys ? top.keys[top.at] : top.at];
+    top.at++;
     if (++n > limit)
       return n;
-    if (d < maxDepth && v && typeof v === "object")
-      for (const x of valuesOf(v))
-        stack.push([x, d + 1]);
+    if (isOpen(x, stack.length))
+      stack.push(open(x));
   }
   return n;
 }
@@ -16494,7 +17392,7 @@ function vmStringMethod(ctx, s, method, args) {
       case "replaceAll":
         return replaceAll(s, args[0], args[1], meters);
       case "match":
-        return match(s, args[0], meters);
+        return countedMatch(match(s, args[0], meters));
       case "search":
         return search(s, args[0], meters);
       case "split":
@@ -16556,10 +17454,11 @@ function sizeHint(v) {
 var MAX_HEAP_BYTES = 64 * 1024 * 1024;
 var HEAP_WALK_FUEL_PER_NODE = 0.001;
 var SLOT_BYTES = 8;
-var WIDE_SLOT_BYTES = 64;
+var WIDE_SLOT_BYTES = 88;
 var WIDE_KEYS = 16;
 var slotBytesOf = (keys) => keys > WIDE_KEYS ? WIDE_SLOT_BYTES : SLOT_BYTES;
-function estimateBytes(value, cap, counted) {
+var isCrossedData = (v) => typeof v !== "function" && (typeof v !== "object" || v === null || Array.isArray(v) || isPlainObject(v) || v instanceof Date);
+function estimateBytes(value, cap, counted, sequences, handed = false) {
   let bytes = 0;
   let nodes = 0;
   const seen = counted ?? new WeakSet;
@@ -16571,9 +17470,11 @@ function estimateBytes(value, cap, counted) {
       continue;
     const t = typeof v;
     if (t === "string") {
-      bytes += v.length * 2;
+      bytes += textBytes(v);
       continue;
     }
+    if (handed && !isCrossedData(v))
+      continue;
     if (t === "function")
       throw notGuestData();
     if (t !== "object")
@@ -16583,7 +17484,7 @@ function estimateBytes(value, cap, counted) {
     seen.add(v);
     if (NAMESPACE_OBJECTS.has(v))
       throw notGuestData();
-    bytes += 16;
+    bytes += Array.isArray(v) ? LIST_BYTES : objectBytes(4);
     const setIndex = isGuestSet(v);
     if (setIndex)
       bytes += SET_INDEX_BYTES;
@@ -16594,15 +17495,27 @@ function estimateBytes(value, cap, counted) {
     } else if (v instanceof ArrayBuffer) {
       bytes += v.byteLength;
     } else if (Array.isArray(v)) {
+      bytes += (slotsHeld(v) - v.length) * SLOT_BYTES;
       for (let i = 0;i < v.length && bytes <= cap; i++) {
         bytes += SLOT_BYTES;
+        if (typeof v[i] === "number")
+          bytes += numberBytes(v[i]);
         if (setIndex)
           bytes += memberIndexBytes(v[i]);
         stack.push(v[i]);
       }
+      if (NAMED_ARRAYS.has(v))
+        for (const k of Object.keys(v)) {
+          if (isArrayIndex(k))
+            continue;
+          bytes += propertyBytes(k);
+          stack.push(v[k]);
+          if (bytes > cap)
+            break;
+        }
     } else if (v instanceof Map) {
       for (const [k, mv] of v) {
-        bytes += 2 * SLOT_BYTES;
+        bytes += ENTRY_BYTES;
         stack.push(k);
         stack.push(mv);
         if (bytes > cap)
@@ -16617,12 +17530,19 @@ function estimateBytes(value, cap, counted) {
       }
     } else if (!(v instanceof Date)) {
       const keys = Object.keys(v);
-      const slot = SCOPE_STATES.has(v) ? SLOT_BYTES : slotBytesOf(keys.length);
+      const scope = SCOPE_STATES.has(v);
+      const slot = scope ? SLOT_BYTES : slotBytesOf(keys.length);
+      bytes += objectBytes(keys.length) - objectBytes(4) + indexKeysBytes(keys);
+      if (sequences && !scope && keys.length <= WIDE_KEYS)
+        bytes += sequences.add(keys);
       for (const k of keys) {
         bytes += propertyBytes(k, slot);
         const d = Object.getOwnPropertyDescriptor(v, k);
-        if (d && "value" in d)
+        if (d && "value" in d) {
+          if (typeof d.value === "number")
+            bytes += numberBytes(d.value);
           stack.push(d.value);
+        }
         if (bytes > cap)
           break;
       }
@@ -16669,33 +17589,28 @@ function receiverRoot(node, ctx) {
     return node.split(".")[0];
   return;
 }
-function chargeInsertion(ctx, inserted, op) {
+function chargeInsertion(ctx, inserted, op, more = 0, inFlight = 0) {
   const cap = ctx.maxHeapBytes ?? MAX_HEAP_BYTES;
-  const { bytes, nodes } = estimateBytes(inserted, Math.max(0, cap - ctx.heapAccount.bytes));
+  const { bytes, nodes } = estimateBytes(inserted, Math.max(0, cap - ctx.heapAccount.bytes) + LIST_BYTES, undefined, ctx.heapAccount.names ??= new NameSequences);
   if (!chargeHeapWalk(ctx, nodes, op))
     return false;
-  return chargeHeap(ctx, bytes, op, []);
+  return chargeHeap(ctx, bytes - LIST_BYTES + more, op, inserted, more, inFlight);
 }
-function chargeHeapBefore(ctx, bytes, method) {
-  return bytes === 0 || chargeHeap(ctx, bytes, `expr.${method}`, [], bytes);
-}
-function repeatedStringBytes(arr, method, args) {
+function repeatedBytes(arr, method, args) {
   const len = arr.length;
-  const strBytes = (x) => typeof x === "string" ? x.length * 2 : 0;
+  const own = (x) => typeof x === "string" ? textBytes(x) : typeof x === "number" ? numberBytes(x) : 0;
   const held = (from, n) => {
     let bytes = 0;
     for (let i = 0;i < n; i++)
-      bytes += strBytes(arr[from + i]);
+      bytes += own(arr[from + i]);
     return bytes;
   };
   if (method === "fill") {
     const v = args[0];
-    if (typeof v !== "string")
-      return 0;
     const start = clampIndex(toInt(args[1], 0), len);
     const end = clampIndex(toInt(args[2], len), len);
     const n = Math.max(0, end - start);
-    return Math.max(0, (n - 1) * v.length * 2 - held(start, n));
+    return Math.max(0, (n - 1) * own(v) - held(start, n));
   }
   const target = clampIndex(toInt(args[0], 0), len);
   const start = clampIndex(toInt(args[1], 0), len);
@@ -16713,7 +17628,7 @@ function restampReceiver(ctx, receiver) {
       entry.witness = heapWitness(entry.ref);
   }
 }
-function chargeHeap(ctx, bytes, op, pending, unmeasured = 0) {
+function chargeHeap(ctx, bytes, op, pending, unmeasured = 0, inFlight = 0) {
   const cap = ctx.maxHeapBytes ?? MAX_HEAP_BYTES;
   const account = ctx.heapAccount;
   account.bytes += bytes;
@@ -16723,8 +17638,9 @@ function chargeHeap(ctx, bytes, op, pending, unmeasured = 0) {
   if (live === undefined)
     return false;
   account.bytes = live + unmeasured;
-  if (account.bytes + account.transient > cap) {
-    ctx.error = heapLimitError(account.bytes + account.transient, cap, op);
+  const holds = account.bytes + Math.max(0, account.transient - inFlight);
+  if (holds > cap) {
+    ctx.error = heapLimitError(holds, cap, op);
     return false;
   }
   return true;
@@ -16733,6 +17649,10 @@ var EQUALITY_OPS = new Set(["==", "!=", "===", "!=="]);
 function primitiveOperand(x, what, op) {
   if (x !== null && (typeof x === "object" || typeof x === "function"))
     throw new AgentError(`${what} needs a string, number, boolean or null, not ${Array.isArray(x) ? "an array" : typeof x === "function" ? "a function" : "an object"} — convert it explicitly (e.g. arr.join(','), JSON.stringify(obj))`, op);
+}
+function chargeToNumber(ctx, x, op) {
+  if (typeof x === "string" && x.length > COMPARE_FREE_CHARS && ctx.fuel && (ctx.fuel.current -= x.length * STRING_FUEL_PER_CHAR) <= 0)
+    throw new AgentError("Out of Fuel", op);
 }
 function evaluateSum(node, ctx) {
   const operands = [];
@@ -16760,6 +17680,7 @@ function evaluateSum(node, ctx) {
     allocate(ctx, bound, "expr.concat");
     while (i < values.length)
       acc = acc + values[i++];
+    acc = whole(acc);
     if (frame) {
       const operandBytes = Math.max(0, frame.bytes - bound - before);
       frame.bytes -= operandBytes;
@@ -16775,6 +17696,7 @@ function stringFormBound(ctx, x) {
     return SCALAR_STRING_BYTES;
   return treeBytes(ctx, x).bytes;
 }
+var DATE_PRINT_BYTES = 256;
 function treeBytes(ctx, x, json = false) {
   const cap = ctx.maxHeapBytes ?? MAX_HEAP_BYTES;
   const account = ctx.heapAccount;
@@ -16796,9 +17718,19 @@ function treeBytes(ctx, x, json = false) {
   let depth = 0;
   const ancestors = new Set;
   const stack = [[x, false, 1]];
+  const places = [];
   while (stack.length && bytes <= limit) {
     const [v, exit, d] = stack.pop();
     if (exit) {
+      const place = places[places.length - 1];
+      if (place?.list === v) {
+        if (place.at < place.list.length) {
+          bytes += 2;
+          stack.push([v, true, d], [place.list[place.at++], false, d + 1]);
+          continue;
+        }
+        places.pop();
+      }
       ancestors.delete(v);
       continue;
     }
@@ -16829,10 +17761,9 @@ function treeBytes(ctx, x, json = false) {
     const contents = v;
     if (Array.isArray(contents)) {
       slots += contents.length;
-      for (let i = contents.length - 1;i >= 0; i--) {
-        bytes += 2;
-        stack.push([contents[i], false, d + 1]);
-      }
+      places.push({ list: contents, at: 0 });
+    } else if (contents instanceof Date) {
+      bytes += DATE_PRINT_BYTES;
     } else {
       const keys = Object.keys(contents);
       if (keys.length > WIDE_KEYS)
@@ -16882,18 +17813,34 @@ function jsonLength(s) {
   return n;
 }
 var SCALAR_STRING_BYTES = 64;
-function allocate(ctx, bytes, op) {
+function allocate(ctx, bytes, op, tables = 0) {
   if (!(bytes > 0))
     return;
   const ceiling = ctx.maxHeapBytes ?? MAX_HEAP_BYTES;
   if (bytes > ceiling)
     throw heapLimitError(bytes, ceiling, op);
   if (ctx.fuel) {
-    ctx.fuel.current -= bytes * FUEL_PER_ALLOCATED_BYTE;
+    ctx.fuel.current -= paidBytes(bytes, tables) * FUEL_PER_ALLOCATED_BYTE;
     if (ctx.fuel.current <= 0)
       throw new AgentError("Out of Fuel", op);
   }
   reserve(ctx, bytes, op);
+}
+var paidBytes = (bytes, tables) => bytes - tables * (1 - TABLE_FUEL);
+function roomBeside(ctx, op, ...crossing) {
+  return (bytes) => {
+    const cap = ctx.maxHeapBytes ?? MAX_HEAP_BYTES;
+    const account = ctx.heapAccount;
+    if (!account)
+      return bytes <= cap;
+    if (account.bytes + account.transient + bytes <= cap)
+      return true;
+    const live = reconcileHeap(ctx, crossing, op);
+    if (live === undefined)
+      return false;
+    account.bytes = live;
+    return live + account.transient + bytes <= cap;
+  };
 }
 function reserve(ctx, bytes, op) {
   const cap = ctx.maxHeapBytes ?? MAX_HEAP_BYTES;
@@ -16907,29 +17854,51 @@ function reserve(ctx, bytes, op) {
       throw heapLimitError(live + account.transient + bytes, cap, op);
   }
   account.transient += bytes;
+  account.built = (account.built ?? 0) + bytes;
   if (ctx.allocFrame)
     ctx.allocFrame.bytes += bytes;
 }
+function measureIfDue(ctx, op) {
+  const account = ctx.heapAccount;
+  const cap = ctx.maxHeapBytes ?? MAX_HEAP_BYTES;
+  if ((account.built ?? 0) < cap / 4)
+    return;
+  const live = reconcileHeap(ctx, [], op);
+  if (live === undefined)
+    return;
+  account.bytes = Math.max(account.bytes, live - account.transient);
+  if (live > cap)
+    ctx.error ??= heapLimitError(live, cap, op);
+}
 function reconcileHeap(ctx, pending, op) {
   ctx.heapAccount.measured = undefined;
+  ctx.heapAccount.built = 0;
   const cap = ctx.maxHeapBytes ?? MAX_HEAP_BYTES;
   const counted = new WeakSet;
-  const { bytes, nodes } = estimateBytes([...ctx.heapRoots, ...pending], cap, counted);
+  const names = new NameSequences;
+  const [roots, handed, looked] = rootsOf(ctx);
+  const own = estimateBytes([...roots, ...pending], cap, counted, names);
+  const given = handed.length ? estimateBytes(handed, cap, counted, names, true) : { bytes: 0, nodes: 0 };
+  const bytes = own.bytes + given.bytes;
+  const nodes = own.nodes + given.nodes;
   ctx.heapAccount.measured = counted;
-  let names = 0;
-  let listed = 0;
+  ctx.heapAccount.names = names;
+  let bound = 0;
+  let listed = looked;
   for (const root of ctx.heapRoots) {
-    if (bytes + names > cap)
+    if (bytes + bound > cap)
       break;
-    if (SCOPE_STATES.has(root))
-      for (const name of Object.keys(root)) {
-        names += scopeNameBytes(name);
-        listed++;
-      }
+    if (!SCOPE_STATES.has(root))
+      continue;
+    const own = Object.keys(root);
+    listed += own.length;
+    const replaced = REPLACED.get(root);
+    for (const name of own)
+      bound += scopeNameBytes(name) * (replaced?.has(name) ? 2 : 1);
   }
   if (!chargeHeapWalk(ctx, nodes + listed, op))
     return;
-  return bytes + names;
+  return bytes + bound;
 }
 function heapLimitError(total, cap, op) {
   return new AgentError(`Heap limit exceeded: guest state holds ~${Math.round(total / 1048576)}MB, ` + `limit ${Math.round(cap / 1048576)}MB. Fuel bounds total work; this bounds peak ` + `memory. Raise it with the maxHeapBytes run option if the workload genuinely ` + `needs it.`, op);
@@ -16948,7 +17917,7 @@ function trackHeapWrite(ctx, key, value, op, ownerLedger) {
   }
   const appended = prevEntry && prevEntry.ref === value && Array.isArray(value) && witness > prevEntry.witness;
   const headroom = Math.max(0, cap - ctx.heapAccount.bytes);
-  const { bytes, nodes } = estimateBytes(appended ? value.slice(prevEntry.witness) : value, headroom);
+  const { bytes, nodes } = estimateBytes(appended ? value.slice(prevEntry.witness) : value, headroom, undefined, ctx.heapAccount.names ??= new NameSequences);
   if (!chargeHeapWalk(ctx, nodes, op))
     return false;
   ledger.set(key, {
@@ -16975,15 +17944,25 @@ function setStateVar(ctx, key, value, op, opts) {
     ctx.heapAccount.transient -= ctx.allocFrame.bytes;
     ctx.allocFrame.bytes = 0;
   }
+  const replaced = typeof previous === "string" && had ? REPLACED.get(target) : undefined;
+  const last = replaced?.get(key);
+  replaced?.set(key, ctx.heapAccount.replaced = (ctx.heapAccount.replaced ?? 0) + 1);
   const rollback = () => {
+    if (last === undefined)
+      replaced?.delete(key);
+    else
+      replaced?.set(key, last);
     if (had)
       target[key] = previous;
     else
       delete target[key];
+    (ledger ?? ctx.heapPerKey).delete(key);
+    if (typeof value === "object" && value !== null)
+      ctx.heapAccount.measured?.delete(value);
   };
   let charged;
   try {
-    charged = (had || chargeHeap(ctx, propertyBytes(key) + scopeNameBytes(key), op, [])) && (opts?.alias === true || trackHeapWrite(ctx, key, value, op, ledger));
+    charged = (had || chargeHeap(ctx, propertyBytes(key) + scopeNameBytes(key), op, [])) && (!replaced || last !== undefined || chargeHeap(ctx, scopeNameBytes(key), op, [])) && (opts?.alias === true || trackHeapWrite(ctx, key, value, op, ledger));
   } catch (e) {
     rollback();
     throw e;
@@ -17024,35 +18003,61 @@ function astData(value, ctx) {
   }
   if ((ctx.astVersion ?? AST_VERSION_LEGACY) >= 2)
     throw new AgentError(`An AST holds ${Array.isArray(value) ? "an array" : Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null ? "an object" : "a non-data object"} as data where a value is evaluated: write it as an 'array' or 'object' node (the transpiler writes nothing else)`, "expr");
-  return copyAstData(value, ctx, new Set);
+  return copyAstData(value, ctx);
 }
-function copyAstData(v, ctx, ancestors) {
-  if (v === null || typeof v !== "object")
-    return v;
-  if (v instanceof Date) {
-    copyCharge(ctx, 1, "expr.literal");
-    return new Date(v.getTime());
-  }
-  if (ancestors.has(v))
-    throw new AgentError("An AST holds cyclic data: it cannot be copied", "expr");
-  ancestors.add(v);
-  try {
-    if (Array.isArray(v)) {
-      copyCharge(ctx, v.length, "expr.literal");
-      const out = [];
-      for (const x of v)
-        out.push(copyAstData(x, ctx, ancestors));
-      return out;
+function copyAstData(v, ctx, made) {
+  const open = [];
+  const around = new Set;
+  const take = (x) => {
+    if (made && typeof x === "string")
+      allocate(ctx, textBytes(x), "expr.literal");
+    if (x === null || typeof x !== "object")
+      return x;
+    if (around.has(x))
+      throw new AgentError("An AST holds cyclic data: it cannot be copied", "expr");
+    if (made?.has(x))
+      return made.get(x);
+    if (x instanceof Date) {
+      copyCharge(ctx, 1, "expr.literal");
+      return new Date(x.getTime());
     }
-    const keys = Object.keys(v);
-    copyCharge(ctx, keys.length, "expr.literal", slotBytesOf(keys.length));
-    const out = {};
-    for (const k of keys)
-      setGuestKey(out, k, copyAstData(ownDataValue(v, k), ctx, ancestors));
+    let out;
+    if (Array.isArray(x)) {
+      copyCharge(ctx, x.length, "expr.literal");
+      refuseAccessors(x);
+      const list = [];
+      if (made)
+        PLAIN_LISTS.add(list);
+      open.push({ list: x, out: list, at: 0 });
+      out = list;
+    } else {
+      const keys = Object.keys(x);
+      copyCharge(ctx, keys.length, "expr.literal", keys);
+      open.push({ from: x, keys, out: out = {}, at: 0 });
+    }
+    around.add(x);
+    made?.set(x, out);
     return out;
-  } finally {
-    ancestors.delete(v);
+  };
+  const copy = take(v);
+  for (let top = open.at(-1);top; top = open.at(-1)) {
+    const at = top.at++;
+    if ("list" in top) {
+      if (at < top.list.length)
+        pushItem(top.out, top.list, at, take);
+      else {
+        open.pop();
+        around.delete(top.list);
+      }
+    } else if (at < top.keys.length) {
+      const key = top.keys[at];
+      setGuestKey(top.out, key, take(ownDataValue(top.from, key)));
+    } else {
+      open.pop();
+      around.delete(top.from);
+    }
   }
+  return copy;
 }
 function evaluateCallable(node, ctx) {
   if (node === null || node === undefined) {
@@ -17113,6 +18118,9 @@ function evaluateCallable(node, ctx) {
         const chars = compareWork(left, right, RELATIONAL_OPS.has(node.op));
         if (chars > COMPARE_FREE_CHARS && ctx.fuel && (ctx.fuel.current -= chars * STRING_FUEL_PER_CHAR) <= 0)
           throw new AgentError("Out of Fuel", "expr.binary");
+      } else if (!EQUALITY_OPS.has(node.op)) {
+        chargeToNumber(ctx, left, "expr.binary");
+        chargeToNumber(ctx, right, "expr.binary");
       }
       switch (node.op) {
         case "-":
@@ -17148,8 +18156,10 @@ function evaluateCallable(node, ctx) {
     case "unary": {
       astName(node.op, "An operator");
       const arg = evaluateExpr(node.argument, ctx);
-      if (node.op === "-" || node.op === "+")
+      if (node.op === "-" || node.op === "+") {
         primitiveOperand(arg, `unary '${node.op}'`, "expr.unary");
+        chargeToNumber(ctx, arg, "expr.unary");
+      }
       switch (node.op) {
         case "!":
           return !arg;
@@ -17179,7 +18189,12 @@ function evaluateCallable(node, ctx) {
         throw new Error("A regex node needs a string pattern and flags");
       let re;
       try {
-        re = compileRegex(node.pattern, node.flags, compileCharge(regexFuel(ctx, "expr.regex")), (bytes) => allocate(ctx, bytes, "expr.regex"));
+        let asked = 0;
+        re = compileRegex(node.pattern, node.flags, compileCharge(regexFuel(ctx, "expr.regex")), (bytes) => {
+          asked += bytes;
+          allocate(ctx, bytes, "expr.regex");
+        });
+        allocate(ctx, Math.max(0, regexBytes(re) - asked), "expr.regex");
       } catch (e) {
         if (e instanceof AgentError)
           throw e;
@@ -17192,8 +18207,11 @@ function evaluateCallable(node, ctx) {
       return test ? evaluateExpr(node.consequent, ctx) : evaluateExpr(node.alternate, ctx);
     }
     case "array":
+      allocate(ctx, LIST_BYTES + node.elements.length * SLOT_BYTES, "expr.array");
       return node.elements.map((el) => evaluateExpr(el, ctx));
     case "object": {
+      const tables = indexNamesBytes(node.properties.map((p) => p.key));
+      allocate(ctx, objectBytes(node.properties.length) + node.properties.length * slotBytesOf(node.properties.length) + tables, "expr.object", tables);
       const result = {};
       for (const prop of node.properties) {
         setGuestKey(result, prop.key, evaluateExpr(prop.value, ctx));
@@ -17215,9 +18233,8 @@ function evaluateCallable(node, ctx) {
           const sig = Object.prototype.hasOwnProperty.call(GLOBAL_SIGS, node.callee) ? GLOBAL_SIGS[node.callee] : undefined;
           if (!sig)
             throw new Error(`${node.callee}() is not available in AsyncJS`);
-          checkArgs(sig, args, `${node.callee}()`, `expr.${node.callee}`);
-          chargeWork(ctx, sig, undefined, args, `expr.${node.callee}`);
-          allocate(ctx, sig.bound(undefined, args, ctx), `expr.${node.callee}`);
+          checkArgs(ctx, sig, args, `${node.callee}()`, `expr.${node.callee}`);
+          allowCall(ctx, sig, undefined, args, `expr.${node.callee}`);
           if (node.callee === "Date" && args.length === 0)
             return builtins.Date(guestNow(ctx, "Date()"));
           if (node.callee === "filter")
@@ -17252,12 +18269,11 @@ function evaluateCallable(node, ctx) {
         throw new Error(`'${method}' is not a function`);
       }
       const args = node.arguments.map((arg) => evaluateExpr(arg, ctx));
-      const bound = methodGate(obj, method, args, ctx);
-      if (bound === "vm")
+      const sig = signatureOf(ctx, obj, method, args);
+      if (!allowCall(ctx, sig, obj, args, `expr.${method}`))
         return vmMethod(ctx, obj, method, args);
       if (typeof fn !== "function")
         throw new Error(`'${method}' is not a function`);
-      allocate(ctx, bound, `expr.${method}`);
       const granted = grantedSource(ctx, obj, method);
       if (granted !== undefined)
         return granted;
@@ -17265,15 +18281,26 @@ function evaluateCallable(node, ctx) {
       const assigns = method === "assign" && obj === builtins.Object;
       if (assigns && (isGuestSet(args[0]) || isGuestDate(args[0])))
         throw new AgentError("Object.assign cannot write into a Set or a Date (use its methods)", "expr.assign");
-      if (mutates && !chargeInsertion(ctx, args, `expr.${method}`))
-        return;
-      if (mutates && (method === "fill" || method === "copyWithin") && Array.isArray(obj) && !isGuestSet(obj) && !chargeHeapBefore(ctx, repeatedStringBytes(obj, method, args), method))
-        return;
-      if (mutates && method === "add" && isGuestSet(obj) && !chargeHeapBefore(ctx, memberIndexBytes(args[0]), method))
+      const list = mutates && Array.isArray(obj) ? obj : undefined;
+      const before = list ? list.length : 0;
+      let more = 0;
+      if (list && (method === "fill" || method === "copyWithin") && !isGuestSet(obj))
+        more = repeatedBytes(list, method, args);
+      if (mutates && method === "add" && isGuestSet(obj))
+        more = memberIndexBytes(args[0]);
+      const added = method === "unshift" ? args.length : args.length - 2;
+      const room = list && added > 0 && (method === "unshift" || method === "splice") ? roomInFront(before + added) : 0;
+      if (list && room > slotsHeld(list))
+        more = (room - slotsHeld(list)) * SLOT_BYTES;
+      if (mutates && !chargeInsertion(ctx, args, `expr.${method}`, more))
         return;
       if (assigns && !chargeInsertion(ctx, args.slice(1), "expr.assign"))
         return;
       const result = unshareDerived(ctx, obj, method, fn.apply(obj, args));
+      if (list) {
+        noteLonger(list, before);
+        noteRoom(list, room);
+      }
       if (mutates)
         restampReceiver(ctx, node.object);
       if (assigns)
@@ -17332,10 +18359,10 @@ function egressValue(ctx, op, value, subject = `the input to '${op}'`) {
   };
   let crossed;
   try {
-    crossed = membraneValueFrom(subject, value, budget, (bytes) => {
-      walked = bytes;
-      allocate(ctx, bytes, op);
-    }, ctx.maxDepth);
+    crossed = membraneValueFrom(subject, value, budget, (bytes, tables) => {
+      walked = paidBytes(bytes + tables, tables);
+      allocate(ctx, bytes + tables, op, tables);
+    }, ctx.maxDepth, false, roomBeside(ctx, op, value));
   } catch (e) {
     return bill(e);
   }
@@ -17347,19 +18374,19 @@ function egressValue(ctx, op, value, subject = `the input to '${op}'`) {
   const measure = new JsonMeasure(Number.isFinite(budget) ? Math.min(8 * budget, HOST_STRING_CAP) : HOST_STRING_CAP, ctx.maxDepth);
   const expanded = measure.measure(crossed.value);
   const excess = expanded - measure.distinct;
-  if (expanded < 0 || expanded === Infinity || (crossed.bytes ?? 0) + excess > doorBudget) {
+  if (expanded < 0 || expanded === Infinity || (crossed.bytes ?? 0) + excess > doorBudget || measure.idleExcess > HOST_STRING_CAP) {
     walked = crossed.bytes ?? walked;
     const why = expanded === JSON_CYCLE ? "contains a cycle (a reference back to an enclosing object), which JSON cannot express" : expanded === JSON_TOO_DEEP ? `nests deeper than ${ctx.maxDepth ?? DEFAULT_MAX_DEPTH} levels (maxDepth)` : `shares values whose copies, serialized, come to more than the ${doorBudget}-byte ` + `budget set by ${doorBudget < budget ? "the longest string a host can build" : boundBy} (a host builds one copy per path): pass ids rather than repeated objects`;
     return bill(new AgentError(`'${op}': ${subject} ${why}`, op));
   }
-  if (chargeWalkFuel(ctx, Math.max(0, excess)))
+  if (chargeWalkFuel(ctx, Math.max(0, excess) + measure.idleExcess))
     throw haltRun(ctx, new AgentError("Out of Fuel", op));
   return crossed.value;
 }
 function ingressValue(ctx, op, result, outputSchema) {
   const { budget, boundBy } = crossingBudget(ctx.membraneMaxBytes ?? MEMBRANE_MAX_BYTES);
-  const crossed = membraneValue(result, budget, undefined, ctx.maxDepth, true);
-  const exhausted = chargeWalkFuel(ctx, crossed.ok ? (crossed.bytes ?? 0) + (crossed.slowChars ?? 0) * slowCopyBytesPerChar() : crossed.walked);
+  const crossed = membraneValue(result, budget, undefined, ctx.maxDepth, true, roomBeside(ctx, op));
+  const exhausted = chargeWalkFuel(ctx, crossed.ok ? (crossed.bytes ?? 0) + (crossed.tables ?? 0) * TABLE_FUEL + (crossed.slowChars ?? 0) * slowCopyBytesPerChar() : crossed.walked);
   if (!crossed.ok) {
     const error = new AgentError(`Capability boundary rejected the return of '${op}': ${boundReason(crossed, boundBy)}`, op);
     if (crossed.kind === "shape")
@@ -17368,7 +18395,7 @@ function ingressValue(ctx, op, result, outputSchema) {
   }
   if (exhausted)
     throw new AgentError("Out of Fuel", op);
-  if (crossed.value !== undefined && outputSchema && !nt(crossed.value, outputSchema, WHOLE))
+  if (crossed.value !== undefined && outputSchema && !tt(crossed.value, outputSchema, WHOLE))
     throw new AgentError(`Output validation failed for '${op}'`, op);
   return crossed.value;
 }
@@ -17400,8 +18427,17 @@ function readOnce2(e, key) {
     return;
   }
 }
+function errorSetAside(error) {
+  const message = readOnce2(error, "message");
+  const aside = Object.create(AgentError.prototype);
+  aside.$error = true;
+  aside.message = typeof message === "string" ? message : reduceThrown(error);
+  aside.op = reduceOp(error) ?? "try";
+  aside.cause = undefined;
+  return aside;
+}
 function capThrown(m) {
-  return m.length > MAX_THROWN_MESSAGE ? m.slice(0, MAX_THROWN_MESSAGE) + "…" : m;
+  return m.length > MAX_THROWN_MESSAGE ? unshareString(m.slice(0, MAX_THROWN_MESSAGE)) + "…" : m;
 }
 function crossingBudget(cap, payable = Infinity) {
   return payable < cap ? { budget: payable, boundBy: "the remaining fuel" } : { budget: cap, boundBy: "membraneMaxBytes" };
@@ -17440,7 +18476,7 @@ function egressInput(atom, resolved, ctx, op, core) {
     return resolved;
   const schema = atom.effects === "io" ? ioSchemaOf(atom, op) : pureInputSchemaOf(atom, op);
   const copy = egressValue(ctx, op, withoutControlKeys(resolved));
-  if (schema !== undefined && !nt(copy, schema, WHOLE))
+  if (schema !== undefined && !tt(copy, schema, WHOLE))
     throw haltRun(ctx, new AgentError(`'${op}': its input does not have the shape the atom declares`, op));
   const out = copyOwn(Object.create(null), copy);
   for (const key of STEP_CONTROL_KEYS)
@@ -17488,7 +18524,7 @@ function admitIoInputSchema(op, inputSchema, which = "input") {
       return Number.isFinite(v) ? v : refuse("contains a non-finite number");
     if (typeof v !== "object")
       return refuse(`contains a ${typeof v}, which is not JSON`);
-    if (D(v))
+    if (fe(v))
       return copy(v.schema, asSchema, depth + 1);
     if (onPath.has(v))
       return refuse("is cyclic");
@@ -17576,16 +18612,29 @@ function defineAtom(op, inputSchema, outputSchema, fn, options = {}) {
         throw new Error(`'${op}' was run on a copy of an atom's context. An atom that runs steps must hand ` + `them the context it received, or a scope from createChildScope(ctx) — or be ` + `defined with { resolveInputs: false }`);
       ctx = origin;
     }
-    const frame = { bytes: 0 };
     const outerFrame = ctx.allocFrame;
-    const traceFrame = { bytes: 0 };
+    const frame = { bytes: 0, outer: outerFrame, over: false };
+    const traceFrame = {
+      bytes: STEP_BYTES,
+      outer: outerFrame,
+      over: false
+    };
+    ctx.heapAccount.transient += STEP_BYTES;
     ctx.allocFrame = traceFrame;
+    const outerHolding = ctx.holding;
+    nowHolding(ctx, undefined);
+    let holding;
     try {
-      if (ctx.depth !== undefined && ctx.depth % STACK_BREAK_EVERY === 0)
+      const running = ctx.running ?? 0;
+      if (ctx.depth !== undefined && ctx.depth % STACK_BREAK_EVERY === 0 || running % STACK_BREAK_EVERY === STACK_BREAK_EVERY - 1)
         await undefined;
       if (ctx.error)
         return;
+      if (op === "seq" && !chargeHeap(ctx, 0, op, []))
+        return;
       const stateBefore = ctx.trace ? stateCopyOf(ctx) : null;
+      if (stateBefore)
+        holding = hold(ctx, holding, new Before(ctx, stateBefore));
       ctx.allocFrame = frame;
       if (ctx.error)
         return;
@@ -17593,6 +18642,7 @@ function defineAtom(op, inputSchema, outputSchema, fn, options = {}) {
       let result;
       let error;
       const core = isCoreAtom(op, atom);
+      ctx.running = running + 1;
       try {
         const quotaKeys = !ctx.quotas ? NO_KEYS : Object.prototype.hasOwnProperty.call(QUOTA_GROUPS, op) ? [op, QUOTA_GROUPS[op]] : [op];
         const counted = [];
@@ -17627,29 +18677,9 @@ function defineAtom(op, inputSchema, outputSchema, fn, options = {}) {
           ctx.error = new AgentError("Execution aborted", op);
           return;
         }
-        const clock = ctx.clock;
-        if (clock && ((++clock.steps & CLOCK_EVERY_STEPS - 1) === 0 || clock.fuelMark !== undefined && clock.fuelMark - ctx.fuel.current >= CLOCK_EVERY_FUEL)) {
-          if (clock.fuelMark !== undefined)
-            clock.fuelMark = ctx.fuel.current;
-          const now = performance.now();
-          if (now >= clock.deadline) {
-            clock.expire();
-            ctx.error = new AgentError("Execution aborted", op);
-            return;
-          }
-          if (now >= clock.sliceEnd) {
-            await yieldToHost();
-            clock.sliceEnd = performance.now() + CLOCK_SLICE_MS;
-            if (ctx.halt.error) {
-              ctx.error = ctx.halt.error;
-              return;
-            }
-            if (ctx.signal?.aborted) {
-              ctx.error = new AgentError("Execution aborted", op);
-              return;
-            }
-          }
-        }
+        if (clockDue(ctx) && !await atClock(ctx, op))
+          return;
+        ctx.allocFrame = frame;
         const resolvedInput = atom.resolveInputs ? resolveAtomInputs(step, ctx) : step;
         const overrideCost = ctx.costOverrides?.[op];
         const baseCost = overrideCost !== undefined ? overrideCost : cost;
@@ -17663,6 +18693,8 @@ function defineAtom(op, inputSchema, outputSchema, fn, options = {}) {
         }
         if (!crossedFirst)
           callInput = cross();
+        if (atom.resolveInputs)
+          holding = hold(ctx, holding, resolvedInput, callInput === resolvedInput ? undefined : new Handed(callInput));
         const overrideTimeout = ctx.timeoutOverrides?.[op];
         const baseTimeout = overrideTimeout !== undefined ? overrideTimeout : atomTimeout;
         const armedTimeout = timerMs(typeof baseTimeout === "function" ? baseTimeout(fnInputOf(atom, callInput, step), fnContextOf(atom, ctx)) : baseTimeout);
@@ -17745,12 +18777,15 @@ function defineAtom(op, inputSchema, outputSchema, fn, options = {}) {
             }
           }
         } finally {
+          ctx.allocFrame = frame;
           if (outerSignal !== undefined || callSignal && atomCtx === ctx)
             ctx.signal = outerSignal;
           unforward?.();
           callController?.abort(CALL_OVER);
         }
-        if (step.result) {
+        if (!step.result && (atom.effects === "io" || !core))
+          result = undefined;
+        if (step.result && !ctx.error) {
           assertSafeProperty(step.result);
           if (step.resultConst && own(ctx.state, step.result)) {
             throw new Error(`Cannot redeclare variable '${quoted(step.result)}' as const`);
@@ -17774,15 +18809,20 @@ function defineAtom(op, inputSchema, outputSchema, fn, options = {}) {
         error = reduceThrown(e);
         ctx.error = e instanceof AgentError ? e : new AgentError(error, op, e);
       } finally {
+        ctx.running = running;
         if (ctx.trace && stateBefore) {
           const stateDiff = diffObjects(stateBefore, ctx.state);
-          const bytes = TRACE_EVENT_BYTES + ownKeysBytes(stateDiff);
+          const bytes = TRACE_EVENT_BYTES + ownKeysBytes(stateDiff) + (error === undefined ? 0 : textBytes(error));
           let input = {};
           try {
-            holdForRun(ctx, bytes, "trace");
+            holdForRun(ctx, bytes, "trace", [stateDiff]);
             input = traceInputOf(ctx, step);
+            if (!step.result && result !== undefined && !(typeof result === "object" && result !== null && ctx.heapAccount.measured?.has(result)))
+              holdForRun(ctx, estimateBytes(result, ctx.maxHeapBytes ?? MAX_HEAP_BYTES).bytes, "trace", [result]);
           } catch (e) {
             ctx.error ??= e;
+            result = undefined;
+            error = undefined;
           }
           ctx.trace.push({
             op,
@@ -17798,7 +18838,12 @@ function defineAtom(op, inputSchema, outputSchema, fn, options = {}) {
       }
     } finally {
       ctx.heapAccount.transient -= frame.bytes + traceFrame.bytes;
-      ctx.allocFrame = outerFrame;
+      frame.over = traceFrame.over = true;
+      if (ctx.allocFrame?.over)
+        ctx.allocFrame = frameInUse(outerFrame);
+      letGoOf(ctx, holding);
+      nowHolding(ctx, outerHolding);
+      measureIfDue(ctx, op);
     }
   };
   const outputSchemaOrHalt = (ctx, op) => {
@@ -17839,23 +18884,30 @@ var seq = defineAtom("seq", et.object({ steps: et.array(et.any) }), undefined, a
 }, { docs: "Sequence", timeoutMs: 0, cost: 0.1 });
 async function runBlock(ctx, steps, scoped = (ctx.astVersion ?? AST_VERSION_LEGACY) >= 2, bind) {
   if (!scoped) {
-    for (const [k, v] of Object.entries(bind ?? {}))
-      if (!setStateVar(ctx, k, v, "catch"))
-        return;
+    if (!bindAll(ctx, bind))
+      return;
     await seq.exec({ op: "seq", steps }, ctx);
     return;
   }
   const block = createChildScope(ctx);
   try {
-    for (const [k, v] of Object.entries(bind ?? {}))
-      if (!setStateVar(block, k, v, "catch"))
-        return;
+    if (!bindAll(block, bind))
+      return;
     await seq.exec({ op: "seq", steps }, block);
     if (block.output !== undefined)
       ctx.output = block.output;
   } finally {
     releaseScope(block);
   }
+}
+function bindAll(ctx, bind) {
+  for (const k of Object.keys(bind ?? {})) {
+    const v = bind[k];
+    delete bind[k];
+    if (!setStateVar(ctx, k, v, "catch"))
+      return false;
+  }
+  return true;
 }
 var iff = defineAtom("if", et.object({
   condition: et.any,
@@ -17923,11 +18975,19 @@ var tryCatch = defineAtom("try", et.object({
 }), undefined, async (step, ctx) => {
   await tryAndCatch(step, ctx);
   if (step.finally && !ctx.halt.error) {
-    const pendingError = ctx.error;
+    const pendingError = ctx.error && errorSetAside(ctx.error);
     const pendingOutput = ctx.output;
     ctx.error = undefined;
     ctx.output = undefined;
-    await runBlock(ctx, step.finally);
+    const pending = [pendingOutput, pendingError?.message];
+    const release = holdRoot(ctx, pending);
+    try {
+      for (const value of pending)
+        chargeUnbound(ctx, value, "try");
+      await runBlock(ctx, step.finally);
+    } finally {
+      release();
+    }
     if (ctx.error === undefined && ctx.output === undefined) {
       ctx.error = pendingError;
       ctx.output = pendingOutput;
@@ -18063,6 +19123,23 @@ var scope = defineAtom("scope", et.object({ steps: et.array(et.any) }), undefine
   }
 }, { docs: "Create new scope", timeoutMs: 0, cost: 0.1 });
 var MAX_CALL_DEPTH = 256;
+function bindArguments(ctx, scopedCtx, names, args) {
+  const resolvedArgs = args.map((arg) => resolveValue(arg, ctx)).slice(0, names.length);
+  for (let i = 0;i < names.length; i++) {
+    const arg = resolvedArgs[i];
+    if (arg && typeof arg === "object" && ctx.heapPerKey) {
+      for (const entry of ctx.heapPerKey.values()) {
+        if (entry.ref !== arg)
+          continue;
+        scopedCtx.heapPerKey.set(names[i], entry);
+        break;
+      }
+    }
+    if (!setStateVar(scopedCtx, names[i], arg, "callLocal"))
+      return false;
+  }
+  return true;
+}
 var callLocal = defineAtom("callLocal", et.object({
   name: et.string,
   args: et.array(et.any)
@@ -18078,7 +19155,6 @@ var callLocal = defineAtom("callLocal", et.object({
     ctx.error = new AgentError(`Maximum helper call depth (${MAX_CALL_DEPTH}) exceeded — likely infinite recursion in '${quoted(name)}'`, "callLocal");
     return ctx.error;
   }
-  const resolvedArgs = args.map((arg) => resolveValue(arg, ctx)).slice(0, helper.paramNames.length);
   const scopedCtx = {
     ...ctx,
     state: newScopeState(ctx),
@@ -18092,19 +19168,8 @@ var callLocal = defineAtom("callLocal", et.object({
     heapPerKey: new NameMap
   };
   try {
-    for (let i = 0;i < helper.paramNames.length; i++) {
-      const arg = resolvedArgs[i];
-      if (arg && typeof arg === "object" && ctx.heapPerKey) {
-        for (const entry of ctx.heapPerKey.values()) {
-          if (entry.ref !== arg)
-            continue;
-          scopedCtx.heapPerKey.set(helper.paramNames[i], entry);
-          break;
-        }
-      }
-      if (!setStateVar(scopedCtx, helper.paramNames[i], resolvedArgs[i], "callLocal"))
-        return;
-    }
+    if (!bindArguments(ctx, scopedCtx, helper.paramNames, args))
+      return;
     await seq.exec({ op: "seq", steps: helper.steps }, scopedCtx);
     return scopedCtx.output;
   } finally {
@@ -18134,9 +19199,14 @@ var map = defineAtom("map", et.object({
   const resolvedItems = resolveValue(items, ctx);
   if (!Array.isArray(resolvedItems))
     throw new Error("map: items is not an array");
-  const release = holdRoot(ctx, results, resolvedItems);
+  const now = {};
+  const release = holdRoot(ctx, results, resolvedItems, now);
   try {
-    for (const item of resolvedItems) {
+    const loops = loop || (ctx.astVersion ?? AST_VERSION_LEGACY) < 2;
+    const count = resolvedItems.length;
+    for (let i = 0;i < resolvedItems.length && (loops || i < count); i++) {
+      const item = resolvedItems[i];
+      now.item = item;
       if (ctx.signal?.aborted)
         throw new Error("Execution aborted");
       const scopedCtx = callbackScope(ctx, { loop });
@@ -18144,6 +19214,8 @@ var map = defineAtom("map", et.object({
         if (!setStateVar(scopedCtx, as, item, "map", { alias: true }))
           return;
         await seq.exec({ op: "seq", steps }, scopedCtx);
+        if (ctx.error)
+          return;
         if (loop) {
           if (scopedCtx.output !== undefined) {
             ctx.output = scopedCtx.output;
@@ -18151,11 +19223,16 @@ var map = defineAtom("map", et.object({
           }
           continue;
         }
-        results.push(callbackResult(scopedCtx) ?? null);
-        chargeResultSlot(ctx, "map");
+        const made = callbackResult(scopedCtx) ?? null;
+        chargeUnbound(ctx, made, "map", SLOT_BYTES);
+        results.push(made);
       } finally {
         releaseScope(scopedCtx);
       }
+    }
+    while (!loops && results.length < count) {
+      chargeResultSlot(ctx, "map");
+      results.push(null);
     }
   } finally {
     release();
@@ -18174,9 +19251,13 @@ var filter = defineAtom("filter", et.object({
     throw new Error("filter: items is not an array");
   const release = holdRoot(ctx, results, resolvedItems);
   try {
-    for (const item of resolvedItems) {
+    const count = resolvedItems.length;
+    for (let i = 0;i < Math.min(count, resolvedItems.length); i++) {
+      const item = resolvedItems[i];
       if (ctx.signal?.aborted)
         throw new Error("Execution aborted");
+      if (clockDue(ctx) && !await atClock(ctx, "filter"))
+        return;
       regexFuel(ctx, "filter")(ELEMENT_TEST_STEPS);
       const scopedCtx = createChildScope(ctx);
       try {
@@ -18196,6 +19277,14 @@ var filter = defineAtom("filter", et.object({
   }
   return results;
 }, { docs: "Filter Array", timeoutMs: 0, cost: 1 });
+var reducing = (ctx, initial) => ({
+  acc: resolveValue(initial, ctx)
+});
+function turnOver(held, scopedCtx, accumulator) {
+  held.acc = callbackResult(scopedCtx) ?? held.acc;
+  const entry = scopedCtx.heapPerKey?.get(accumulator);
+  return typeof held.acc === "object" && entry?.ref === held.acc ? entry : undefined;
+}
 var reduce = defineAtom("reduce", et.object({
   items: et.array(et.any),
   as: et.string,
@@ -18204,30 +19293,31 @@ var reduce = defineAtom("reduce", et.object({
   steps: et.array(et.any)
 }), et.any, async ({ items, as, accumulator, initial, steps }, ctx) => {
   const resolvedItems = resolveValue(items, ctx);
-  const resolvedInitial = resolveValue(initial, ctx);
+  const held = reducing(ctx, initial);
   if (!Array.isArray(resolvedItems))
     throw new Error("reduce: items is not an array");
-  let acc = resolvedInitial;
   let accEntry;
-  const held = { acc };
   const release = holdRoot(ctx, held, resolvedItems);
   try {
-    for (const item of resolvedItems) {
+    const count = resolvedItems.length;
+    for (let i = 0;i < Math.min(count, resolvedItems.length); i++) {
+      const item = resolvedItems[i];
+      held.item = item;
       if (ctx.signal?.aborted)
         throw new Error("Execution aborted");
       const scopedCtx = callbackScope(ctx);
       try {
-        if (accEntry && accEntry.ref === acc && scopedCtx.heapPerKey) {
+        if (accEntry && scopedCtx.heapPerKey) {
           scopedCtx.heapPerKey.set(accumulator, accEntry);
         }
         if (!setStateVar(scopedCtx, as, item, "reduce", { alias: true }))
           return;
-        if (!setStateVar(scopedCtx, accumulator, acc, "reduce"))
+        if (!setStateVar(scopedCtx, accumulator, held.acc, "reduce"))
           return;
         await seq.exec({ op: "seq", steps }, scopedCtx);
-        acc = callbackResult(scopedCtx) ?? acc;
-        held.acc = acc;
-        accEntry = scopedCtx.heapPerKey?.get(accumulator);
+        if (ctx.error)
+          return;
+        accEntry = turnOver(held, scopedCtx, accumulator);
       } finally {
         releaseScope(scopedCtx);
       }
@@ -18235,7 +19325,7 @@ var reduce = defineAtom("reduce", et.object({
   } finally {
     release();
   }
-  return acc;
+  return held.acc;
 }, { docs: "Reduce Array", timeoutMs: 0, cost: 1 });
 var find = defineAtom("find", et.object({
   items: et.array(et.any),
@@ -18247,9 +19337,13 @@ var find = defineAtom("find", et.object({
     throw new Error("find: items is not an array");
   const release = holdRoot(ctx, resolvedItems);
   try {
-    for (const item of resolvedItems) {
+    const count = resolvedItems.length;
+    for (let i = 0;i < count; i++) {
+      const item = resolvedItems[i];
       if (ctx.signal?.aborted)
         throw new Error("Execution aborted");
+      if (clockDue(ctx) && !await atClock(ctx, "find"))
+        return;
       regexFuel(ctx, "find")(ELEMENT_TEST_STEPS);
       const scopedCtx = createChildScope(ctx);
       try {
@@ -18327,7 +19421,12 @@ var regexMatch = defineAtom("regexMatch", et.object({
 var pick = defineAtom("pick", et.object({ obj: et.record(et.any), keys: et.array(et.string) }), et.record(et.any), async ({ obj, keys }, ctx) => {
   const resolvedObj = resolveValue(obj, ctx);
   const resolvedKeys = resolveValue(keys, ctx);
-  allocate(ctx, Math.max(4 * shallowBytes(resolvedKeys), Array.isArray(resolvedKeys) ? namedBytes(resolvedKeys) : 0) + 64, "pick");
+  if (Array.isArray(resolvedKeys)) {
+    for (const k of resolvedKeys)
+      if (typeof k !== "string")
+        astName(k, "pick's key");
+  }
+  allowPriced(ctx, [resolvedKeys], (part) => Math.max(4 * shallowBytes(resolvedKeys), Array.isArray(resolvedKeys) ? namedBytes(resolvedKeys, undefined, part) : 0) + 64, "pick");
   const res = {};
   if (resolvedObj && Array.isArray(resolvedKeys)) {
     for (const k of resolvedKeys) {
@@ -18343,10 +19442,11 @@ var pick = defineAtom("pick", et.object({ obj: et.record(et.any), keys: et.array
   }
   return res;
 }, { docs: "Pick Keys", cost: 1 });
+var SPREAD_CHAR_BYTES = 168;
 var omit = defineAtom("omit", et.object({ obj: et.record(et.any), keys: et.array(et.string) }), et.record(et.any), async ({ obj, keys }, ctx) => {
   const resolvedObj = resolveValue(obj, ctx);
   const keyList = resolveValue(keys, ctx) ?? [];
-  allocate(ctx, mergedBytes([resolvedObj]) + 4 * shallowBytes(keyList) + 64, "omit");
+  allowPriced(ctx, [resolvedObj, keyList], (part) => mergedBytes([resolvedObj], part) + (typeof resolvedObj === "string" ? resolvedObj.length * SPREAD_CHAR_BYTES : 0) + 4 * shallowBytes(keyList) + 64, "omit");
   const resolvedKeys = new NameSet;
   for (const k of keyList) {
     admitName(ctx, k, "a key", "omit");
@@ -18371,7 +19471,8 @@ var merge = defineAtom("merge", et.object({ a: et.record(et.any), b: et.record(e
   ])
     if (x !== undefined && x !== null && !argOk("objOrArr", x))
       throw new AgentError(`merge's operand ${n} must be an object or an array`, "merge");
-  allocate(ctx, mergedBytes([ra ?? {}, rb ?? {}]) + 64, "merge");
+  const both = [ra ?? {}, rb ?? {}];
+  allowPriced(ctx, both, (part) => mergedBytes(both, part) + 64, "merge");
   return copyOwn(copyOwn({}, ra), rb);
 }, { docs: "Merge Objects", cost: 1 });
 var keys = defineAtom("keys", et.object({ obj: et.record(et.any) }), et.array(et.string), async ({ obj }, ctx) => {
@@ -18706,7 +19807,7 @@ var storeSet = defineAtom("storeSet", et.object({ key: et.string, value: et.any 
   const v = resolveValue(value, ctx);
   const store = guestStoreOf(ctx);
   if (store && !ctx.capabilities.store)
-    holdForRun(ctx, treeBytes(ctx, v).bytes + 2 * SLOT_BYTES + (typeof k === "string" ? 2 * k.length : SLOT_BYTES), "storeSet", [v]);
+    holdStoreEntry(ctx, k, v, "storeSet");
   return store?.set(k, v, { signal: ctx.signal });
 }, { docs: "Store Set", cost: 5 });
 var storeQuery = defineAtom("storeQuery", et.object({ query: et.any }), et.array(et.any), async ({ query }, ctx) => guestStoreOf(ctx)?.query?.(resolveValue(query, ctx), {
@@ -18764,16 +19865,28 @@ var llmPredict = defineAtom("llmPredict", et.object({ prompt: et.string, options
     signal: ctx.signal
   });
 }, { docs: "LLM Predict", timeoutMs: 120000, cost: 100 });
+function subAgentInput(ctx, input) {
+  const given = resolveValue(input, ctx);
+  if (!given || typeof given !== "object" || Array.isArray(given))
+    return given;
+  chargeKeysCopied(ctx, given, "agentRun");
+  const copy = Object.create(null);
+  for (const k of Object.keys(given))
+    setGuestKey(copy, k, given[k]);
+  return copy;
+}
+function subAgentProgram(ctx, agentId) {
+  if ((ctx.astVersion ?? AST_VERSION_LEGACY) < 2 && agentId && typeof agentId === "object" && "op" in agentId && !("$expr" in agentId))
+    return agentId;
+  const program = resolveValue(agentId, ctx);
+  return program && typeof program === "object" && "op" in program ? copyAstData(program, ctx, new Map) : program;
+}
+function refuseReply(key) {
+  throw new Error(`Sub-agent failed: the '${key}' of its reply is a getter, or belongs to the reply's class, and isn't read. Return { result, error, fuelUsed } as plain data`);
+}
 var agentRun = defineAtom("agentRun", et.object({ agentId: et.any, input: et.any }), et.any, async ({ agentId, input }, ctx) => {
-  const resolvedId = (ctx.astVersion ?? AST_VERSION_LEGACY) < 2 && agentId && typeof agentId === "object" && "op" in agentId && !("$expr" in agentId) ? agentId : resolveValue(agentId, ctx);
-  const rawInput = resolveValue(input, ctx);
-  let resolvedInput = rawInput;
-  if (rawInput && typeof rawInput === "object" && !Array.isArray(rawInput)) {
-    chargeKeysCopied(ctx, rawInput, "agentRun");
-    resolvedInput = Object.create(null);
-    for (const k of Object.keys(rawInput))
-      setGuestKey(resolvedInput, k, rawInput[k]);
-  }
+  const resolvedId = subAgentProgram(ctx, agentId);
+  const resolvedInput = subAgentInput(ctx, input);
   if (isProcedureToken(resolvedId)) {
     const ast = await resolveProcedureToken(ctx.capabilities, resolvedId, "agentRun", { signal: ctx.signal });
     const agentDepth = subAgentDepth(ctx);
@@ -18796,7 +19909,8 @@ var agentRun = defineAtom("agentRun", et.object({ agentId: et.any, input: et.any
       checkAstVersion(ast, "agentRun");
       childCtx.astVersion = astVersionOf(ast) ?? AST_VERSION_LEGACY;
       childCtx.helpers = ast.helpers;
-      ownRoots(childCtx, childCtx.memo, childCtx.args);
+      ownRoots(childCtx, childCtx.memo, childCtx.args, ast);
+      chargeUnbound(ctx, ast, "agentRun");
       holdToContract(ctx, ast.inputSchema, resolvedInput, "input");
       await seqAtom.exec(ast, childCtx);
       if (childCtx.error) {
@@ -18850,11 +19964,13 @@ var agentRun = defineAtom("agentRun", et.object({ agentId: et.any, input: et.any
   const result = await ctx.capabilities.agent.run(sent.agentId, sent.input, {
     signal: ctx.signal
   });
-  if (result && typeof result === "object" && "fuelUsed" in result && typeof result.fuelUsed === "number") {
-    if (result.error) {
-      throw new Error(reduceThrown(result.error) || "Sub-agent failed");
-    }
-    return result.result;
+  if (typeof replyField(result, "fuelUsed", () => {
+    return;
+  }) === "number") {
+    const failure = replyField(result, "error", refuseReply);
+    if (failure)
+      throw new Error(reduceThrown(failure) || "Sub-agent failed");
+    return replyField(result, "result", refuseReply);
   }
   return result;
 }, { docs: "Run Sub-Agent (accepts procedure token, AST, or agent ID)", cost: 1 });
@@ -18887,6 +20003,20 @@ var transpileCode = defineAtom("transpileCode", et.object({
   }
 }, { docs: "Transpile AsyncJS code to AST", cost: 1 });
 var MAX_RUNCODE_DEPTH = 10;
+function codeToRun(ctx, code, args) {
+  const source = admitSource(ctx, resolveValue(code, ctx), "runCode");
+  let given = args ? resolveValue(args, ctx) : {};
+  chargeKeysCopied(ctx, given, "runCode");
+  if (given && typeof given === "object" && !Array.isArray(given))
+    given = copyOwn(Object.create(null), given);
+  try {
+    return { ast: ctx.capabilities.code.transpile(source), given };
+  } catch (e) {
+    throw new Error(`Code transpilation failed: ${reduceThrown(e)}`, {
+      cause: e
+    });
+  }
+}
 var runCode = defineAtom("runCode", et.object({
   code: et.string,
   args: et.record(et.any).optional
@@ -18898,17 +20028,7 @@ var runCode = defineAtom("runCode", et.object({
   if (!ctx.capabilities.code?.transpile) {
     throw new Error("Capability 'code.transpile' missing. Enable dynamic code execution by providing the code capability.");
   }
-  const resolvedCode = admitSource(ctx, resolveValue(code, ctx), "runCode");
-  const resolvedArgs = args ? resolveValue(args, ctx) : {};
-  chargeKeysCopied(ctx, resolvedArgs, "runCode");
-  let ast;
-  try {
-    ast = ctx.capabilities.code.transpile(resolvedCode);
-  } catch (e) {
-    throw new Error(`Code transpilation failed: ${reduceThrown(e)}`, {
-      cause: e
-    });
-  }
+  const { ast, given } = codeToRun(ctx, code, args);
   checkAstVersion(ast, "runCode");
   if (ast.op !== "seq") {
     throw new Error("Transpiled code must be a seq node");
@@ -18923,8 +20043,9 @@ var runCode = defineAtom("runCode", et.object({
   childCtx.memo = new NameMap;
   childCtx.astVersion = astVersionOf(ast) ?? AST_VERSION_LEGACY;
   try {
-    childCtx.args = resolvedArgs && typeof resolvedArgs === "object" && !Array.isArray(resolvedArgs) ? copyOwn(Object.create(null), resolvedArgs) : resolvedArgs;
-    ownRoots(childCtx, childCtx.memo, childCtx.args);
+    childCtx.args = given;
+    ownRoots(childCtx, childCtx.memo, childCtx.args, ast);
+    chargeUnbound(ctx, ast, "runCode");
     childCtx.output = undefined;
     childCtx.localCall = false;
     childCtx.runCodeDepth = currentDepth + 1;
@@ -18966,20 +20087,34 @@ var memoize = defineAtom("memoize", et.object({ key: et.string, steps: et.array(
     return ctx.memo.get(k);
   }
   const scopedCtx = callbackScope(ctx);
+  const release = holdRoot(ctx, k);
   let result;
   try {
     await seq.exec({ op: "seq", steps }, scopedCtx);
     result = callbackResult(scopedCtx);
   } finally {
+    release();
     releaseScope(scopedCtx);
   }
   if (ctx.error)
     return;
-  if (!chargeInsertion(ctx, [result], "memoize"))
+  if (!chargeInsertion(ctx, [k, result], "memoize", ENTRY_BYTES))
     return;
   ctx.memo.set(k, result);
   return result;
 }, { docs: "Memoize steps result in memory", cost: 1 });
+async function cacheHit(ctx, store, cacheKey) {
+  const cached = await store.get(cacheKey, { signal: ctx.signal });
+  if (!cached)
+    return;
+  if (typeof cached !== "object" || !Object.prototype.hasOwnProperty.call(cached, "_exp"))
+    return { value: cached };
+  let readable = true;
+  const unread = () => void (readable = false);
+  const exp = replyField(cached, "_exp", unread);
+  const value = replyField(cached, "val", unread);
+  return readable && typeof exp === "number" && cacheNow(ctx) < exp ? { value } : undefined;
+}
 var cache = defineAtom("cache", et.object({
   key: et.string,
   steps: et.array(et.any),
@@ -18994,22 +20129,17 @@ var cache = defineAtom("cache", et.object({
   const k = egressValue(ctx, "cache", blockKey(key, ctx, "cache"));
   const cacheKey = `cache:${k}`;
   admitName(ctx, cacheKey, 'the cache key with its "cache:" prefix', "cache");
-  const cached = await store.get(cacheKey, { signal: ctx.signal });
-  if (cached) {
-    if (typeof cached === "object" && cached._exp) {
-      const exp = cached._exp;
-      if (typeof exp === "number" && cacheNow(ctx) < exp)
-        return cached.val;
-    } else {
-      return cached;
-    }
-  }
+  const hit = await cacheHit(ctx, store, cacheKey);
+  if (hit)
+    return hit.value;
   const scopedCtx = callbackScope(ctx);
+  const release = holdRoot(ctx, k, cacheKey);
   let result;
   try {
     await seq.exec({ op: "seq", steps }, scopedCtx);
     result = callbackResult(scopedCtx);
   } finally {
+    release();
     releaseScope(scopedCtx);
   }
   if (ctx.error)
@@ -19017,7 +20147,10 @@ var cache = defineAtom("cache", et.object({
   const expiry = cacheNow(ctx) + (ttl ?? 24 * 3600 * 1000);
   if ((ctx.fuel.current -= 5) <= 0)
     throw new Error("Out of Fuel");
-  await store.set(cacheKey, egressValue(ctx, "cache", { val: result, _exp: expiry }), { signal: ctx.signal });
+  const entry = egressValue(ctx, "cache", { val: result, _exp: expiry });
+  if (!ctx.capabilities.store)
+    holdStoreEntry(ctx, cacheKey, entry, "cache");
+  await store.set(cacheKey, entry, { signal: ctx.signal });
   return result;
 }, { docs: "Cache steps result in store with TTL", cost: 5 });
 var cacheNow = (ctx) => ctx.capabilities && Object.prototype.hasOwnProperty.call(ctx.capabilities, "clock") && ctx.capabilities.clock ? guestNow(ctx, "cache") : Date.now();
@@ -19087,13 +20220,9 @@ async function digestHex(str, algo) {
     const hashArray = Array.from(new Uint8Array(hashBuffer));
     return hashArray.map((b) => b.toString(16).padStart(2, "0")).join("");
   }
-  let hash = 0;
-  for (let i = 0;i < str.length; i++) {
-    const char = str.charCodeAt(i);
-    hash = (hash << 5) - hash + char;
-    hash |= 0;
-  }
-  return String(hash);
+  if (algo === "SHA-256")
+    return sha256Hex(str);
+  throw new Error(`hash: ${algo} is not available here. SHA-256 always is`);
 }
 var hash = defineAtom("hash", et.object({
   value: et.any,
@@ -19108,7 +20237,7 @@ var hash = defineAtom("hash", et.object({
 var consoleLog = defineAtom("consoleLog", et.object({ message: et.any }), undefined, async ({ message }, ctx) => {
   const msg = resolveValue(message, ctx);
   if (ctx.trace) {
-    holdForRun(ctx, TRACE_EVENT_BYTES, "consoleLog", [msg]);
+    holdMessage(ctx, msg, "consoleLog", TRACE_EVENT_BYTES);
     ctx.trace.push({
       op: "console.log",
       input: { message: msg },
@@ -19122,13 +20251,15 @@ var consoleLog = defineAtom("consoleLog", et.object({ message: et.any }), undefi
 }, { docs: "Log to trace", cost: 0.1 });
 var consoleWarn = defineAtom("consoleWarn", et.object({ message: et.any }), undefined, async ({ message }, ctx) => {
   const msg = resolveValue(message, ctx);
+  const before = ctx.heapAccount.transient;
   const msgStr = stringifyInput(ctx, msg, "console");
   if (!ctx.warnings)
     ctx.warnings = [];
-  holdForRun(ctx, 2 * msgStr.length + SLOT_BYTES, "consoleWarn");
+  const inFlight = ctx.heapAccount.transient - before;
+  holdMessage(ctx, msgStr, "consoleWarn", SLOT_BYTES, inFlight);
   ctx.warnings.push(msgStr);
   if (ctx.trace) {
-    holdForRun(ctx, TRACE_EVENT_BYTES, "consoleWarn", [msg]);
+    holdMessage(ctx, msg, "consoleWarn", TRACE_EVENT_BYTES);
     ctx.trace.push({
       op: "console.warn",
       input: { message: msg },
@@ -19527,7 +20658,7 @@ class TypedBuilder {
     const atom = this.atoms["return"];
     if (!atom)
       throw new Error("Atom 'return' not found");
-    const _schema = D(schema) ? schema.schema : schema;
+    const _schema = fe(schema) ? schema.schema : schema;
     return this.add(atom.create({ schema: _schema }));
   }
   toJSON() {
@@ -19803,7 +20934,7 @@ class AgentVM {
       function: {
         name: atom.op,
         description: atom.docs,
-        parameters: D(atom.inputSchema) ? atom.inputSchema.schema : atom.inputSchema ?? {}
+        parameters: fe(atom.inputSchema) ? atom.inputSchema.schema : atom.inputSchema ?? {}
       }
     }));
   }
@@ -19888,7 +21019,7 @@ class AgentVM {
     const argsCap = admitted.argsMaxBytes ?? DEFAULT_ARGS_MAX_BYTES;
     const fuelBytes = startFuel * ARG_BYTES_PER_FUEL;
     const argsBudget = Math.min(argsCap, fuelBytes);
-    const crossed = membraneValueFrom("run argument", args, argsBudget, undefined, admitted.maxDepth ?? DEFAULT_MAX_DEPTH, true);
+    const crossed = membraneValueFrom("run argument", args, argsBudget, undefined, admitted.maxDepth ?? DEFAULT_MAX_DEPTH, true, (tables) => tables <= (admitted.maxHeapBytes ?? MAX_HEAP_BYTES));
     if (!crossed.ok) {
       const outOfFuel = fuelBytes < argsCap && /-byte membrane budget/.test(crossed.reason);
       const error = new AgentError(outOfFuel ? "Out of Fuel" : `Capability boundary rejected the run arguments: ${crossed.reason}`, "vm.run");
@@ -19900,7 +21031,7 @@ class AgentVM {
         warnings: warnings.length > 0 ? warnings : undefined
       };
     }
-    const admissionFuel = (crossed.bytes ?? 0) / ARG_BYTES_PER_FUEL;
+    const admissionFuel = ((crossed.bytes ?? 0) + (crossed.tables ?? 0) * TABLE_FUEL) / ARG_BYTES_PER_FUEL;
     args = copyOwn(Object.create(null), crossed.value);
     const inputSchema = ast.inputSchema;
     let refused;
@@ -19952,7 +21083,7 @@ class AgentVM {
       return {
         result: refused,
         error: refused,
-        fuelUsed: checked ? Math.min(startFuel, admissionFuel + validationFuel) : 0,
+        fuelUsed: checked || admissionFuel >= startFuel ? Math.min(startFuel, admissionFuel + validationFuel) : 0,
         trace: admitted.trace ? [] : undefined,
         warnings: warnings.length > 0 ? warnings : undefined
       };
@@ -20096,7 +21227,7 @@ class AgentVM {
       if (!hazard) {
         const measure = new JsonMeasure(distinctLimit, ctx.maxDepth);
         const expanded = measure.measure(ctx.output);
-        const excess = expanded - measure.distinct;
+        const excess = expanded - measure.distinct + measure.idleExcess;
         verdict = exitVerdict(expanded, excess, excessAllowance(ctx), distinctLimit, fuelBounded(ctx));
         if (!verdict) {
           payExcess(ctx, excess);
@@ -20123,7 +21254,7 @@ class AgentVM {
       for (;kept < trace.length; kept++) {
         const e = measure.measure(trace[kept]);
         const sum = e < 0 || e === Infinity ? e : expandedSum + e + (kept > 0 ? 2 : 0);
-        const nextExcess = sum < 0 || sum === Infinity ? 0 : sum - (measure.distinct + 4 + 2 * kept);
+        const nextExcess = sum < 0 || sum === Infinity ? 0 : sum - (measure.distinct + 4 + 2 * kept) + measure.idleExcess;
         const verdict = exitVerdict(sum, nextExcess, allowance, distinctLimit, fuelBounded(ctx), resultOut);
         if (verdict) {
           why = verdict;
@@ -20315,7 +21446,7 @@ import { onRequest } from "firebase-functions/v2/https";
 import { onCall as onCall2, HttpsError as HttpsError2 } from "firebase-functions/v2/https";
 
 // src/version.js
-var TJS_LANG_VERSION = "0.14.15";
+var TJS_LANG_VERSION = "0.14.16";
 
 // src/index.js
 import { initializeApp } from "firebase-admin/app";
