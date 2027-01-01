@@ -866,7 +866,7 @@ JSON value type:
   parser, whose cost grows faster than the string, more than validation can charge. Check the
   string yourself, for example with `startsWith('https://')`.
 - **Annotations:** `title`, `description`, `default`, `examples`.
-- **Size:** at most 10,000 nodes and 64 levels deep.
+- **Size:** at most 10,000 keys and 32 levels deep, unless the host raises `maxSchemaSize` and `maxSchemaDepth`.
 
 `pattern` is refused. To check a field's shape, validate first and look at the field afterwards:
 

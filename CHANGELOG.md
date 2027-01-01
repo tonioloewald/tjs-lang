@@ -26,6 +26,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with `Cannot read 'b' of null`.
 - **BREAKING: an option nobody knows is refused**, by `vm.run`, `new AgentVM`, `defineAtom` and `createProcedureStore`,
   naming the nearest one. A misspelt limit was ignored.
+- **BREAKING: a program has a size limit**: 50,000 parts, 1,048,576 characters, 1,000 levels, 32 arguments to a call
+  and 512 characters in a name. `vm.run` throws past one. So does a program passed as an object that isn't plain data, such
+  as one with an empty place in a list. Ordinary programs are far below: the largest of 998 real ones was 5 KB.
+  `checkProgram`, from `tosijs-vm/ast`, tries a stored one without running it.
+- **BREAKING: a schema in a program may nest 32 deep and have 10,000 keys.** The options `maxSchemaDepth` and
+  `maxSchemaSize` raise that.
 - **BREAKING: an atom's own schema may use only the keywords the VM checks.** `$predicate` and a `format` such as `ipv6`
   are refused by `defineAtom`. Check those in the atom's body.
 - **BREAKING: some answers are now JavaScript's.** `find` gives `undefined` when nothing matches, where it gave `null`
@@ -37,7 +43,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `CLOCK_EVERY_STEPS`. What an atom needs is still there: `defineAtom`, `resolveValue`, `createChildScope`, `storeOf`,
   `egressValue`.
 - `agentRun`, `runCode`, `memoize` and `cache` have no timeout of their own. They had one second; the run's still ends them.
-- **Smaller, unless you already have tosijs-vm:** `tjs-lang/vm-ast` is 4 KB gzipped and tosijs-vm 61 KB, where it was
+- **Smaller, unless you already have tosijs-vm:** `tjs-lang/vm-ast` is 4 KB gzipped and tosijs-vm 62 KB, where it was
   69 KB in all. An app that uses both has one VM.
 - **The browser bundle is 706 KB and not 820**: it holds one copy of its parser, where it had two.
 - `fromTS` in the browser loads TypeScript 5.9.3, the version we test with now.

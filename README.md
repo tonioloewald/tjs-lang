@@ -202,7 +202,7 @@ the multi-file examples that need it.
 
 The cost of "safe eval"—compare to a 200MB Docker image. **Measured at v0.14.17 (2027-01-01)**; each row is
 a standalone entry point, not an increment (import only what you need). The first three, and `tjs-lang` itself,
-also load [tosijs-vm](https://vm.tosijs.net), which is the VM: 182 KB more, 61 KB gzipped.
+also load [tosijs-vm](https://vm.tosijs.net), which is the VM: 181 KB more, 62 KB gzipped.
 
 | Entry point                   | Bundle           | Size   | Gzipped   |
 | ----------------------------- | ---------------- | ------ | --------- |
