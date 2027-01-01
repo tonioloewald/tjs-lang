@@ -1,0 +1,80 @@
+<!--{"hidden": true}-->
+
+# The plan for TJS 0.15's compiler
+
+What it compiles is [one page](tjs-0.15.md), and the page wins where the two disagree (board #6121). Begun 2027-01-01,
+the day 0.14.16 came out.
+
+## Where it lives
+
+In `core/`, a folder of this repo with its own `package.json`, tests and README, which imports nothing from `src/` and
+which `src/` doesn't import. 0.14 stays releasable from `main` all the while. When `core/` does what "Done" says, a branch
+`0.14` is cut for fixes, `core/` becomes the package, and `src/`, `demo/`, `functions/` and `editors/` go.
+
+It depends on `acorn` and on nothing else. The VM and the kernels are imports, by who wants them: nothing is copied
+from tosijs-vm or tosijs-wasm (the owner, 2027-01-01; #6276).
+
+## How it reads
+
+By a parser, all the way. 0.14 rewrites text with some thirty passes before anything parses it, and most of its bugs
+were a pass that took a string or a comment for code. Here `acorn`'s own parser is extended at the few places where the page
+adds something:
+
+| Where | What is added |
+| --- | --- |
+| a parameter, a result, a `const` | `: example`, a rule after it, `\| null` |
+| an example | `!!` after an empty one |
+| a function's name | may end in `?` |
+| an expression | `given` |
+
+Everything else is acorn's, so a regular expression, a template or a missing semicolon means what it means in JavaScript.
+What comes out is the author's text with edits at known places, so every line keeps its number.
+
+## Steps
+
+Each ends with something that runs, and with a check that can fail.
+
+1. **Read.** Every example on the page parses. So does every JavaScript file of a corpus, to the same tree acorn gives,
+   unless it uses what the page takes away, and then it is refused by name, with the line and what to write.
+2. **Examples and rules.** What an example accepts, as a table with a row for each line of the page; `Fits` and its message.
+   Small enough to read in one sitting, and the same function whether the compiler or the compiled file calls it.
+3. **Write.** A module that Node, Bun and a browser load. `==`, `typeof null`, `{}`, `given`, a typed `const`, and the checks of
+   an exported function. Held to an interpreter of the page's own tables over generated programs.
+4. **First lines.** Each is called, and the file is refused where the answer is another; what couldn't be called is counted.
+5. **Use.** `tjs check`, `tjs build`, a loader for Bun, and a `.d.ts` for who calls it from TypeScript. Diagnostics as data.
+6. **Try.** The trial's file, then a second one of an app, with fresh readers, against the numbers on the page. Judged by
+   the page's five questions. What doesn't earn its place goes, from the page first.
+7. **Release** 0.15.0-rc.1, and the site's pages for it.
+
+## What the page doesn't say yet
+
+Found by asking of each sentence what the compiler would do. Each has a default, which goes on the page when its step is
+reached; the owner may say otherwise at any time.
+
+| Question | Default |
+| --- | --- |
+| `:` or `then` in `given` (#6216) | `:`, which every reader wrote when asked to guess |
+| What JavaScript calls `whole?` | `'whole?'`: a module may export any text as a name, `import { 'whole?' as whole }` |
+| An `async` function's result | the example is what it resolves to |
+| Is an ordinary result checked when the function runs? | no: the first line was held to it, and only a rule is asked again |
+| A field that isn't in the example | passes, and stays |
+| Methods, and arrow functions in an exported `const` | as functions: checked where they are exported, an exported class's methods with it |
+| What "can't be used until it has a type" covers | a closed list (`JSON.parse`, `.json()`, `localStorage.getItem`, `prompt`, `postMessage`'s data), each of which must stand right of a typed `const` |
+| `given` without an answer that holds | can't be: `else` is required, by the parser |
+
+## What could go wrong
+
+- **`{}` that inherits nothing** may surprise a library that is handed one: `String({})` throws, `x.hasOwnProperty` isn't there.
+  It is measured in step 3, by handing such objects to the libraries the apps use, before anything is built on it.
+- **Calling first lines runs the file**, and what it imports, while it is checked. In 0.14 that took a loader, mocks and a
+  page of rules. Here: in a process of its own, with a time limit, and what fails to load is counted and not explained away.
+- **acorn's insides aren't a promise.** One version is pinned, and step 1's corpus says when another reads differently.
+- **The page grows.** A feature that needs a paragraph is a sign. The page is counted in words at each step, and the number
+  is in this file: 680 before "How a feature earns its place", without the code.
+- **Nobody needs it.** The trials said that the example helps and that the syntax isn't what helps. Step 6 is where that is
+  asked again, of a compiler and not of a sketch, and its answer is written down whichever it is.
+
+## Done
+
+The page's every line is a test that runs; one app's file is in use in that app; `core/` has no dependency but acorn; its whole
+check takes less than a minute (0.14's takes 70); and a stranger who reads the page can write a module that compiles.
