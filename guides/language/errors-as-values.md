@@ -622,9 +622,9 @@ runtime reports:
 - **`'wasm'`:** a `wasm {}` block that fell back to JavaScript or failed to load, and a typed
   array copied on every call because it was not allocated with `wasmBuffer()` (see
   [Inline WebAssembly](/inline-wasm/)).
-- **`'vm'`:** every AJS VM error, caught by the agent or not (fuel exhausted, an atom timing
-  out, a capability refused), and a few notices. These go to the shared recorder,
-  `globalThis.__tjs`.
+- **`'vm'`:** the error an AJS run ended with (fuel exhausted, an atom timing out, a capability
+  refused), and a notice. These go to the shared recorder, `globalThis.__tjs`. An error the agent
+  caught is not here (until 0.14.17 it was): run the agent with `trace: true` to see those.
 - **`'app'`:** your own entries, and an occasional runtime warning.
 
 The `wasm` entries are why the recorder takes more than errors. A block that quietly fell

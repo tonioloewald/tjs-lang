@@ -121,7 +121,7 @@
       "comment": "Auto-generated from editors/ajs-syntax.ts TYPE_CONSTRUCTORS",
       "patterns": [
         {
-          "match": "\\b(Date|Set|Map|Array|Object|String|Number|Boolean|RegExp|Error|JSON|Math|Schema)\\b",
+          "match": "\\b(Date|Set|Map|Array|Object|String|Number|Boolean|Error|JSON|Math|Schema)\\b",
           "name": "support.class.ajs"
         }
       ]

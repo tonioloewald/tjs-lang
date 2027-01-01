@@ -18,7 +18,7 @@
  * Effect classification of atoms comes from the VM's `effects` tag — pass
  * `effectfulFromAtoms(registry)` for atom-aware checking; without it, atom calls
  * still fail closed as "unknown reference". See `experiments/predicates/` for
- * the CSS torture set and `src/vm/atom-effects.test.ts` for the drift guard.
+ * the CSS torture set and tosijs-vm's `atom-effects.test.ts` for the drift guard.
  */
 import * as acorn from 'acorn'
 import * as walk from 'acorn-walk'

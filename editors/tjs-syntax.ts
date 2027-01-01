@@ -103,6 +103,7 @@ export const FORBIDDEN_KEYWORDS = [
  */
 export const TYPE_CONSTRUCTORS = [
   ...AJS_TYPE_CONSTRUCTORS,
+  'RegExp', // AsyncJS has no regular expressions
   'expect', // test assertions
   'assert', // simple assertions
   // TJS runtime functions. `Is`/`IsNot` have an INFIX spelling too (`a Is b`), which the

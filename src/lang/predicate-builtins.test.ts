@@ -29,7 +29,7 @@
  *     million), as a run of itself, after a run of accents and as a JOINER between marks,
  *     through the guarded `normalize` and `localeCompare`, at the length limit and at half
  *     of it. What each takes must be covered by what it was charged. The arrangements are
- *     the ones `src/vm/string-reorder.test.ts` uses for the VM; the judging is by predicate
+ *     the ones tosijs-vm's `string-reorder.test.ts` uses for the VM; the judging is by predicate
  *     fuel. A host whose library is slow on some character nobody thought of fails here.
  *   - THE VM AND THE GUARD AGREE. The same limits, by value, and the same answers: every
  *     text either both take (and answer alike) or both refuse, around every limit. A fix made
@@ -1492,7 +1492,7 @@ describe('one small value does not make a predicate build: peak memory', () => {
 
 /**
  * The sweep, as source text, so the SAME code runs here and in a real `node`. It is the
- * VM's (`src/vm/string-reorder.test.ts`), with the guard in the place of the VM's method.
+ * VM's (tosijs-vm's `string-reorder.test.ts`), with the guard in the place of the VM's method.
  *
  * First pass: every code point, in short strings (128 characters), three arrangements for
  * each method, straight to the engine. Anything that costs more per character than linear

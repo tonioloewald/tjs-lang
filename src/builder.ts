@@ -327,7 +327,8 @@ function parsePrimary(
     while (tokens[newPos] === '.') {
       newPos++ // skip dot
       const prop = tokens[newPos++]
-      node = { $expr: 'member', object: node, property: prop }
+      // a field of nothing is nothing, as in a program we compile: a condition cannot say `?.`
+      node = { $expr: 'member', object: node, property: prop, optional: true }
     }
 
     return { node, pos: newPos }

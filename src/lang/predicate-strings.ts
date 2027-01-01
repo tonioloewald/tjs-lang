@@ -245,7 +245,7 @@ export const PREDICATE_FUEL_PER_UNIT = fuelFor(1)
 
 /**
  * What the Unicode library costs, which is the VM's price for it (`src/vm/string-methods.ts`,
- * where the measurements are recorded and `string-reorder.test.ts` repeats them), converted:
+ * where the measurements are recorded; tosijs-vm's `string-reorder.test.ts` repeats them), converted:
  * `normalize` of text that is not ASCII, per character SQUARED (0.04) and per character
  * (0.45); `localeCompare`, per character of its two strings (6.05), or at the plain rate when
  * both are ASCII (0.45).
@@ -316,7 +316,7 @@ type Part = 'run' | 'wide' | 'at' | 'kmp' | 'replace' | 'locale' | 'pad'
  *
  * - `no` (always present) refuses; `A` (always present) is `Array`, taken from a literal.
  * - `run` finds a run of marks one past the limit (the host's `\p{M}` plus the compatibility
- *   non-starters, the class `src/vm/string-reorder.test.ts` holds to the host), counted in
+ *   non-starters, the class tosijs-vm's `string-reorder.test.ts` holds to the host), counted in
  *   code points. It looks for a run only where one BEGINS, at the start of the text or after
  *   a character that is not a mark, so it reads each character about twice whatever the text
  *   holds. Only `localeCompare` uses it, on text already inside the length limit.

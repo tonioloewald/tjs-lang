@@ -19,10 +19,9 @@
  * Nor in the dogfood lane, which asks whether our suites survive conversion, and says so with
  * `PACE_UNJUDGED`: it runs every sweep twice more, beside a compiler's garbage, and one row over its
  * ceiling read as a test the converter had broken (it stopped a release: 2026-12-29). No other lane may
- * set it (`pace-verdict.test.ts` looks).
+ * set it.
  *
  * Every comparison of a time per unit of work with a ceiling goes through `withinPace`.
- * `pace-verdict.test.ts` parses the test files for one that does not.
  */
 
 /** Is the pace judged under this environment? Not on a GitHub runner, nor in the dogfood lane. */

@@ -17,7 +17,7 @@ export declare const FORBIDDEN_KEYWORDS: readonly ["new", "class", "extends", "s
  * Built-in type constructors that can be used as factories
  * (without 'new' keyword)
  */
-export declare const TYPE_CONSTRUCTORS: readonly ["Date", "Set", "Map", "Array", "Object", "String", "Number", "Boolean", "RegExp", "Error", "JSON", "Math", "Schema"];
+export declare const TYPE_CONSTRUCTORS: readonly ["Date", "Set", "Map", "Array", "Object", "String", "Number", "Boolean", "Error", "JSON", "Math", "Schema"];
 /**
  * Built-in atoms available in AsyncJS
  */

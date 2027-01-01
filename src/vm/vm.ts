@@ -14,6 +14,7 @@ import {
   type RunOptions,
   type RunResult,
 } from 'tosijs-vm/ast'
+import { TypedBuilder } from '../builder'
 import { DEFAULT_MAX_SOURCE_BYTES, sourceBytesOver } from './admission'
 import { record } from './record'
 import { getTranspiler } from './transpiler-slot'
@@ -43,9 +44,18 @@ export class AgentVM<
         : options !== null &&
           typeof options === 'object' &&
           options.coreAtoms === undefined
-        ? { ...options, coreAtoms: 'all' }
+        ? over(options, 'coreAtoms', 'all')
         : options
     )
+  }
+
+  /** The builder of this package, whose conditions read a field of nothing as nothing. */
+  override get builder(): VM<M>['builder'] {
+    return new TypedBuilder(this.atoms) as any
+  }
+
+  override get Agent(): VM<M>['builder'] {
+    return this.builder
   }
 
   /**
@@ -73,21 +83,22 @@ export class AgentVM<
   }
 }
 
-/**
- * The options, with 0.14's memory limit where the host names none. Laid over the host's own object, which
- * is not copied: it may inherit from a table of defaults, and a getter in it must reach the VM, which
- * refuses one.
- */
+/** The options, with 0.14's memory limit where the host names none. */
 function withHeap(options: RunOptions): RunOptions {
-  if (
-    options === null ||
+  return options === null ||
     typeof options !== 'object' ||
     options.maxHeapBytes !== undefined
-  )
-    return options
-  return Object.create(options, {
-    maxHeapBytes: { value: MAX_HEAP_BYTES, enumerable: true },
-  })
+    ? options
+    : over(options, 'maxHeapBytes', MAX_HEAP_BYTES)
+}
+
+/**
+ * The host's options with one default laid over them. Not a copy: the host's object may inherit from a
+ * table of defaults, and a getter in it, or a name it inherits and nobody has, must reach the VM, which
+ * refuses both.
+ */
+function over<T extends object>(options: T, name: keyof T, value: unknown): T {
+  return Object.create(options, { [name]: { value, enumerable: true } })
 }
 
 function sourceProblem(source: string, max = DEFAULT_MAX_SOURCE_BYTES) {

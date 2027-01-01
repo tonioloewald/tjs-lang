@@ -18,7 +18,7 @@ export const ajs = {
     pattern: /(["'`])(?:\\[\s\S]|(?!\1)[^\\])*\1/,
     greedy: true,
   },
-  'class-name': /\b(?:Date|Set|Map|Array|Object|String|Number|Boolean|RegExp|Error|JSON|Math|Schema)\b/,
+  'class-name': /\b(?:Date|Set|Map|Array|Object|String|Number|Boolean|Error|JSON|Math|Schema)\b/,
   keyword: /\b(?:function|return|if|else|while|for|of|in|try|catch|finally|let|const|true|false|null|undefined)\b/,
   boolean: /\b(?:true|false)\b/,
   number: /\b0[xX][\da-fA-F]+\b|(?:\b\d+(?:\.\d*)?|\B\.\d+)(?:[eE][+-]?\d+)?/,

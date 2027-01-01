@@ -397,3 +397,49 @@ describe('the removed `batteries` constant is not taught anywhere (removed in 0.
     })
   }
 })
+
+/**
+ * AsyncJS has had no regular expressions since 0.14.17, and its VM is the package tosijs-vm. A guide went on
+ * teaching `regexMatch({ … })` in a block that nothing compiled, and pages cited the VM's tests as ours.
+ */
+describe('what left with the VM', () => {
+  const docs = [
+    ...globSync('*.md', { cwd: ROOT }),
+    ...globSync('docs/**/*.md', { cwd: ROOT }),
+    ...globSync('guides/**/*.md', { cwd: ROOT }),
+    'llms.txt',
+  ]
+    .map((p) => p.replaceAll('\\', '/'))
+    .filter((p) => p === 'ASSUMPTIONS.md' || !HISTORICAL[p])
+    .filter((p) => !p.startsWith('docs/reviews/'))
+    .map((doc) => ({ doc, text: readFileSync(join(ROOT, doc), 'utf8') }))
+
+  it('no page calls `regexMatch`', () => {
+    expect(
+      docs.filter((d) => /\bregexMatch\(/.test(d.text)).map((d) => d.doc)
+    ).toEqual([])
+  })
+
+  /** Names a page gives a test of the reader's own. */
+  const EXAMPLES =
+    /^(calc|percent|lib|orders|price|file|demo|from-ts|inline)\.test\.ts$/
+  const here = new Set(
+    globSync('{src,demo,editors,experiments,functions,scripts,core}/**/*.ts', {
+      cwd: ROOT,
+      exclude: (p: any) => String(p?.name ?? p).includes('node_modules'),
+    }).map((p) => p.replaceAll('\\', '/').split('/').pop()!)
+  )
+
+  it('a page that names a test we do not have says whose it is', () => {
+    expect(here.has('docs-tombstones.test.ts')).toBe(true)
+    const lost = docs.flatMap(({ doc, text }) =>
+      /tosijs-vm/.test(text)
+        ? []
+        : [...text.matchAll(/[\w.-]+\.(?:test|probe)\.ts\b/g)]
+            .map(([name]) => name)
+            .filter((name) => !here.has(name) && !EXAMPLES.test(name))
+            .map((name) => `${doc}: ${name}`)
+    )
+    expect(lost).toEqual([])
+  })
+})

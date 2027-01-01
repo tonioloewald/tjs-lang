@@ -172,9 +172,8 @@ What the runtime reports today:
   It records a `wasm {}` block that fell back to JavaScript or failed to load, and a typed
   array that is copied in and out on every call because it was not allocated with
   `wasmBuffer()`.
-- **`'vm'`**: every failure of an AJS run (fuel exhausted, an atom timing out, a
-  capability refused, an atom throwing), plus a deprecation notice and a warning about a
-  string that looks like a variable path but is not one.
+- **`'vm'`**: the error an AJS run ended with (fuel exhausted, an atom timing out, a
+  capability refused, an atom throwing), plus a deprecation notice.
 
 The `wasm` entries are the reason the recorder takes non-errors. A block that quietly fell
 back to JavaScript is correct, just slow: nothing throws and every test stays green. That
@@ -190,9 +189,10 @@ does not fill the ring.
 
 AJS is TJS's sandboxed agent language (see the [AJS guide](/DOCS-AJS/)). An agent runs on a
 VM with a fuel budget, and stops when the fuel runs out. A failed run does not throw either:
-`vm.run` returns its error in the result. The VM also writes each failure into the shared
+`vm.run` returns its error in the result. That error is also written into the shared
 recorder, `globalThis.__tjs`, under `source: 'vm'`, so a run that ran out of fuel or was
-refused leaves evidence even if the caller ignores the result.
+refused leaves evidence even if the caller ignores the result. A failure the agent caught
+itself is not written there: `trace: true` shows those, step by step.
 
 The recorder is one per process, shared by everything in it. A host that runs agents for
 several people at once, like [The Universal Endpoint](/the-universal-endpoint/), should not

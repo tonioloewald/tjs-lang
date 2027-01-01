@@ -3,6 +3,11 @@
 
 # Safe Eval
 
+> **These two are deprecated here.** They run on [tosijs-vm](https://vm.tosijs.net), which has an `Eval` and a
+> `SafeFunction` of its own: in new code, `npm install tosijs-vm` and import them from there. The ones on this page
+> stay in 0.14, and 0.15 is without them. The code they run may hold no regular expressions (since 0.14.17):
+> [what to write instead](/DOCS-AJS/#regular-expressions).
+
 Sooner or later an application wants to run code it did not write: a formula a user typed, a
 pricing rule an administrator saved, a snippet a language model produced. JavaScript's `eval` and
 `new Function` will run it, with the full authority of your program: it can read your variables,
@@ -180,6 +185,8 @@ but it cannot read a file, call a server or loop forever.
 | `fetchPolicy`    | yes    | yes            | none           | `{ domains, methods, headers, privateNetwork }` for `httpFetch` (see below). |
 | `maxSourceBytes` | yes    | yes            | 8192           | Source size cap, checked before transpiling; `0` disables it.            |
 | `argsMaxBytes`   | yes    | yes            | 4 MB           | Cap on the context or call arguments copied in.                          |
+| `maxDepth`       | yes    | yes            | 2,000          | How many levels a value may nest, going in or out.                       |
+| `maxSchemaDepth`, `maxSchemaSize` | yes | yes | 32, 10,000    | How many levels a schema the code writes may nest, and how many keys it may have. |
 
 Every run returns `{ result, fuelUsed, error }`. When the run succeeds, `error` is `undefined`.
 When it fails, `error` is `{ message }`, a single string field.

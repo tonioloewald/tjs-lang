@@ -109,7 +109,7 @@ Small enough to stop cheaply if it goes badly. It has no timebox or owner yet.
    the v2 AST.
 2. **Prove** termination and no ambient authority.
 3. **Run** the golden fixtures (`src/vm/ast-fixtures/`) and the guest fuzzer's programs
-   (`src/vm/guest-fuzz.test.ts`, a generator of random AJS programs used in the test suite) on
+   (tosijs-vm's `guest-fuzz.test.ts`, a generator of random AJS programs used in the test suite) on
    both the Lean interpreter and the current VM, and compare
    results, refusals and fuel.
 

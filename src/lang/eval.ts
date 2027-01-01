@@ -211,6 +211,10 @@ export interface EvalOptions {
   timeoutMs?: number
   /** Nested levels a value may have crossing in or out (`vm.run`'s `maxDepth`; default 2,000) */
   maxDepth?: number
+  /** Nested levels a schema the code writes may have (`vm.run`'s; default 32, at most 500) */
+  maxSchemaDepth?: number
+  /** Keys such a schema may have in all (`vm.run`'s; default 10,000, at most 100,000) */
+  maxSchemaSize?: number
   /** Capabilities to inject (fetch, console, etc.) */
   capabilities?: SafeCapabilities
   /** The host's fetch policy for the run (see FetchPolicy); never visible to guest code. */
@@ -269,6 +273,8 @@ function checkSourceSize(code: string, max: number, what: string): void {
 
 /**
  * Safely evaluate code in a sandboxed VM with fuel metering
+ *
+ * @deprecated It stays in 0.14, and tjs-lang 0.15 has none. Use `Eval` from `tosijs-vm`.
  */
 export async function Eval(options: EvalOptions): Promise<{
   result: unknown
@@ -281,6 +287,8 @@ export async function Eval(options: EvalOptions): Promise<{
     fuel = 1000,
     timeoutMs,
     maxDepth,
+    maxSchemaDepth,
+    maxSchemaSize,
     capabilities = {},
     maxSourceBytes = DEFAULT_MAX_SOURCE_BYTES,
     argsMaxBytes,
@@ -367,6 +375,8 @@ export async function Eval(options: EvalOptions): Promise<{
       fuel,
       timeoutMs,
       maxDepth,
+      maxSchemaDepth,
+      maxSchemaSize,
       capabilities: withSystemSources(capabilities),
       argsMaxBytes,
       context: fetchContext(fetchPolicy),
@@ -405,6 +415,10 @@ export interface SafeFunctionOptions {
   timeoutMs?: number
   /** Nested levels a value may have crossing in or out (`vm.run`'s `maxDepth`; default 2,000) */
   maxDepth?: number
+  /** Nested levels a schema the code writes may have (`vm.run`'s; default 32, at most 500) */
+  maxSchemaDepth?: number
+  /** Keys such a schema may have in all (`vm.run`'s; default 10,000, at most 100,000) */
+  maxSchemaSize?: number
   /** Capabilities to inject (fetch, console, etc.) */
   capabilities?: SafeCapabilities
   /** The host's fetch policy for the run (see FetchPolicy); never visible to guest code. */
@@ -421,6 +435,8 @@ export interface SafeFunctionOptions {
 
 /**
  * Create a reusable sandboxed function with fuel metering
+ *
+ * @deprecated It stays in 0.14, and tjs-lang 0.15 has none. Use `SafeFunction` from `tosijs-vm`.
  */
 export async function SafeFunction(options: SafeFunctionOptions): Promise<
   (...args: unknown[]) => Promise<{
@@ -435,6 +451,8 @@ export async function SafeFunction(options: SafeFunctionOptions): Promise<
     fuel = 1000,
     timeoutMs,
     maxDepth,
+    maxSchemaDepth,
+    maxSchemaSize,
     capabilities = {},
     maxSourceBytes = DEFAULT_MAX_SOURCE_BYTES,
     argsMaxBytes,
@@ -468,6 +486,8 @@ export async function SafeFunction(options: SafeFunctionOptions): Promise<
         fuel,
         timeoutMs,
         maxDepth,
+        maxSchemaDepth,
+        maxSchemaSize,
         capabilities: withSystemSources(capabilities),
         argsMaxBytes,
         context: fetchContext(fetchPolicy),

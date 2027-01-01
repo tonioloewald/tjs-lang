@@ -20,7 +20,7 @@
  *
  * ## Why a general guard and not two assertions
  *
- * The same shape as the boundary gate (`ast-version-boundaries.test.ts`): the defect was never
+ * The same shape as the boundary gate (tosijs-vm's `ast-version-boundaries.test.ts`): the defect was never
  * "one producer was missed", it was that **nothing made the set of producers enumerable**, so
  * a third producer would be missed the same way while every existing test stayed green. The
  * scan below is the enumerable point — a new file that constructs a root AST fails HERE.
@@ -105,14 +105,10 @@ describe('structure: the producer set is enumerable, so a third cannot be missed
    * reason it is not a producer of documents.
    */
   const EXEMPT: Record<string, string> = {
-    'vm/index-names.probe.ts':
-      'test apparatus: hand-built version 1 programs, which carry no version, for doors only those have',
     'vm/runtime.ts':
       'synthetic nodes handed straight to `seq.exec` for branch/loop/scope bodies — they ' +
       'never leave the interpreter, are never persisted, and never cross a boundary, so a ' +
       'version on them would describe nothing',
-    'vm/schema-work.probe.ts':
-      'test apparatus, not shipped: a hand-built v1 program, which carries no version',
   }
 
   function tsFiles(dir: string, out: string[] = []): string[] {

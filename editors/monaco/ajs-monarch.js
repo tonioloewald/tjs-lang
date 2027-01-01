@@ -81,7 +81,6 @@ var TYPE_CONSTRUCTORS = [
   "String",
   "Number",
   "Boolean",
-  "RegExp",
   "Error",
   "JSON",
   "Math",

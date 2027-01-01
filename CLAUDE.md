@@ -1027,7 +1027,7 @@ __tjs.getDroppedCount() // → lost to ring wrap
 1. **`errors()` stays narrow.** It returns type errors and nothing else. Warnings and notices would silently break the documented idiom (`clearErrors()` → run → expect none) by failing tests on events that are not errors. Guarded by a test.
 2. **Record liberally; never change behavior.** The bar for recording is "might be useful after the fact", not "definitely a bug" — a false alarm costs one ring slot, a missing entry costs a debugging session with no evidence. Recording never throws, never logs unbidden, and never alters control flow. If it could, it would not be a recorder.
 
-**What reports today:** type errors (`source: 'type'`), `wasm{}` blocks that fell back or failed to instantiate and typed arrays copied on every call because they weren't allocated with `wasmBuffer()` (`'wasm'`), and every VM failure — fuel exhaustion, atom timeout, capability denial (`'vm'`, via `globalThis` so `tjs-lang/vm` keeps its own bundle). Each records **once per site, not per call**: a recorder that fires inside a hot loop becomes the performance problem it exists to detect.
+**What reports today:** type errors (`source: 'type'`), `wasm{}` blocks that fell back or failed to instantiate and typed arrays copied on every call because they weren't allocated with `wasmBuffer()` (`'wasm'`), and the error a VM run ended with — fuel exhaustion, atom timeout, capability denial (`'vm'`, via `globalThis` so `tjs-lang/vm` keeps its own bundle; not the ones the program caught, since 0.14.17). Each records **once per site, not per call**: a recorder that fires inside a hot loop becomes the performance problem it exists to detect.
 
 **Instances mirror to the global.** Emitted modules each call `createRuntime()`, which is isolated by design — so an instance keeps its own `errors()` but mirrors its records into the installed global runtime. Otherwise a page with three TJS modules would have three separate black boxes.
 
@@ -1046,7 +1046,8 @@ exists (shared runtime), it's used instead.
 Runtime (shipped): `acorn` (JS parser, ~30KB) and its two satellites — `acorn-walk`
 (AST traversal; the linter and the predicate verifier) and `acorn-loose` (error-tolerant
 parse; scope extraction has to work on the half-typed source in an editor buffer) — plus
-`tosijs-schema` (validation, ~5KB). All have zero transitive dependencies.
+`tosijs-schema` (validation, ~5KB), and `tosijs-vm` (the AsyncJS VM, since 0.14.17: 62KB gzipped, needs only
+`acorn`). Nothing else comes with them.
 
 Peer (optional): the five `@codemirror/*` packages that `tjs-lang/editors/codemirror`
 imports. Declared `optional: true`, so nobody who isn't using the CodeMirror integration

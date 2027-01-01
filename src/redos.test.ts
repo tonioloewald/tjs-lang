@@ -1,7 +1,6 @@
 /**
- * Direct unit tests for the shared ReDoS star-height detector (src/redos.ts).
- * It backs both the predicate verifier and the VM's regexMatch, so the
- * bounded-vs-unbounded and star-height contract is pinned here once.
+ * Direct unit tests for the ReDoS star-height detector (src/redos.ts):
+ * the bounded-vs-unbounded and star-height contract.
  */
 import { describe, it, expect } from 'bun:test'
 import {

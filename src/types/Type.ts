@@ -40,7 +40,7 @@ import * as LD from './LegalDate'
  * A Type's check of a long list or dictionary looks at a SAMPLE of it (owner, 2026-12-23, #5088):
  * this is a program checking its own values, on every call, and what a sample misses is found
  * later. Said out loud, because tosijs-schema's default is its own to change (1.16.0 checks every
- * item). The AJS VM's checks are whole (`src/vm/schema-whole.test.ts`).
+ * item). The AJS VM's checks are whole (tosijs-vm's `schema-whole.test.ts`).
  */
 const SAMPLED = { strict: false }
 

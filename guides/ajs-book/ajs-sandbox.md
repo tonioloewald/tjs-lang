@@ -93,9 +93,8 @@ Given source, it throws before doing anything:
 ```javascript
 const vm = new AgentVM()
 await vm.run('function f() { return { a: 1 } }', {})
-// throws: This VM accepts an AST, not source: no transpiler is wired in. That is the
-// point of the 'tjs-lang/vm-ast' build — it contains no parser, so no parser defect
-// is reachable through it. …
+// throws: This VM accepts an AST, not source: 'tjs-lang/vm-ast' contains no parser, so
+// no defect of a parser can be reached through it. …
 ```
 
 Transpile on the caller's machine, in a worker or in a separate process, or, if you must
@@ -112,7 +111,7 @@ because stored ASTs must keep working. The refusal is thrown by `vm.run`, before
 const { ast } = transpile('function f() { return { a: 1 } }')
 await new AgentVM().run({ ...ast, $ajs: 99 }, {})
 // throws: AgentVM.run: This AST declares format version 99, but this build of
-// tjs-lang understands at most 2. Refusing to run it rather than guess …
+// tosijs-vm understands at most 2. Refusing to run it rather than guess …
 ```
 
 ## No ambient authority, and where it stops
@@ -160,7 +159,7 @@ itunes.apple.com, api.open-meteo.com' }` in this page's host. In a host with no 
 never as a host `Error` object, so there is no `err.message` to read.
 [Catching](/ajs-errors/#catching) in When Things Fail has the details.
 
-**Pinned by:** `atom-effects.test.ts`, `atom-effects-scan.test.ts`,
+**Pinned by,** in [tosijs-vm](https://github.com/tonioloewald/tosijs-vm/tree/main/src/vm)**:** `atom-effects.test.ts`, `atom-effects-scan.test.ts`,
 `atom-effects-default.test.ts`.
 
 ### The gap: your own fetch with no allowlist
@@ -305,7 +304,7 @@ fails if anything else calls it. What a capability may return, with the common m
 state the check never looked at: a disguised `SharedArrayBuffer` crossed live, and a small view
 over a 50MB buffer was charged as 43 bytes. The copy is now built from what the check read.)
 
-**Pinned by:** `membrane-doors.test.ts` (the closed list of callers),
+**Pinned by,** in [tosijs-vm](https://github.com/tonioloewald/tosijs-vm/tree/main/src/vm)**:** `membrane-doors.test.ts` (the closed list of callers),
 `egress-doors.test.ts` (every core and battery IO atom, call site by call site),
 `membrane-invariant.test.ts` (the boundary never reads a host value directly),
 `args-membrane.test.ts`.
@@ -382,7 +381,7 @@ function stubborn() {
 The agent author's side of this, with the full list, is in
 [When Things Fail](/ajs-errors/#refusals-that-end-the-run-a-bugs).
 
-**Pinned by:** `membrane-halt.test.ts`, in both directions (run-ending refusals end the
+**Pinned by,** in [tosijs-vm](https://github.com/tonioloewald/tosijs-vm/tree/main/src/vm)**:** `membrane-halt.test.ts`, in both directions (run-ending refusals end the
 run, ordinary failures stay catchable).
 
 ## Budgets
@@ -428,7 +427,7 @@ Three invariants make these budgets true rather than approximate:
 Every allocation door and how each is gated is in [VM budgets](/vm-budgets/). Advice on sizing
 budgets for an agent, and what each looks like from inside it, is in [Limits](/ajs-limits/).
 
-**Pinned by:** `cost-invariant.test.ts` (every step charges fuel in proportion to its
+**Pinned by,** in [tosijs-vm](https://github.com/tonioloewald/tosijs-vm/tree/main/src/vm)**:** `cost-invariant.test.ts` (every step charges fuel in proportion to its
 work), `heap-roots.test.ts` (no scope state outside the root registry),
 `timeout-compute.test.ts` (the deadline holds in loops that never yield).
 
@@ -466,7 +465,7 @@ Guest values are a closed data domain: no host function, builtin namespace or me
 a guest value, by any route. Reading a method as a value (`let f = text.trim`) is refused at run
 time.
 
-**Pinned by:** `vm-budgets.test.ts` (the method-table probe), `guest-values.test.ts`
+**Pinned by,** in [tosijs-vm](https://github.com/tonioloewald/tosijs-vm/tree/main/src/vm)**:** `vm-budgets.test.ts` (the method-table probe), `guest-values.test.ts`
 (every known route to a host value: identifiers, member reads, enumeration of namespaces,
 `toJSON`, method shadowing, atom inputs, the result), `guest-fuzz.test.ts` (seeded random
 programs: `vm.run` never throws, no function reaches a result or a capability, and wall time
@@ -481,8 +480,7 @@ shaped one grows exponentially.
 and `match`, `search` or `regexMatch` are refused when the source is compiled, and a program that
 carries a regex anyway is refused when it runs.
 
-A JSON-Schema `pattern` would be compiled by the host's engine when the schema validates, so a
-guest schema may not carry one:
+A JSON-Schema `pattern` is a regular expression too, so a guest schema may not carry one:
 
 ```ajs:inline
 function shaped({ code = 'AB-12' }) {
@@ -495,8 +493,8 @@ function shaped({ code = 'AB-12' }) {
 }
 ```
 
-**Result:** `{ refused: "This schema is not available in AsyncJS (.pattern: a 'pattern' is
-compiled by the host's regex engine). …" }`, a catchable error. An IO atom's input schema may
+**Result:** `{ refused: "This schema is not available in AsyncJS (.pattern: a 'pattern' is a
+regular expression, and the VM runs none). …" }`, a catchable error. An IO atom's input schema may
 not use `pattern` either (see [Custom atoms](#custom-atoms-are-the-hosts-responsibility)).
 
 What an agent can use instead: [Regular expressions](/DOCS-AJS/#regular-expressions).
@@ -527,7 +525,7 @@ The constructs that would give a guest code or a prototype do not exist in AJS: 
 `Function`, no `import`, no `this`, no `class`, no `new`. The transpiler refuses them, and the VM
 has no operation that implements them, so a hand-built AST cannot ask for them either.
 
-**Pinned by:** `guest-key-writes.test.ts` (every computed-key write in the VM goes
+**Pinned by,** in [tosijs-vm](https://github.com/tonioloewald/tosijs-vm/tree/main/src/vm)**:** `guest-key-writes.test.ts` (every computed-key write in the VM goes
 through the guarded setter).
 
 ## Custom atoms are the host's responsibility

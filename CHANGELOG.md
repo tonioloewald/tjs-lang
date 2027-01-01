@@ -12,41 +12,64 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **AsyncJS runs on [tosijs-vm](https://vm.tosijs.net)**, which is now a dependency. The VM in this package is gone.
-  `tjs-lang/vm`, `tjs-lang/vm-ast`, `Eval` and `SafeFunction` work as before, but for what is listed here.
-  Stored programs still run, except where it says to compile them again.
+  `tjs-lang/vm`, `tjs-lang/vm-ast`, `Eval` and `SafeFunction` are still there. What they do otherwise than in 0.14.16 is
+  marked BREAKING below. **If you keep compiled programs, three entries are about those:** regular expressions, a field of
+  something that may be missing, and `find`.
 - **DEPRECATED: `AgentVM`, `tjs-lang/vm`, `tjs-lang/vm-ast`, `Eval` and `SafeFunction`.** They stay in 0.14, and 0.15 is
   without them. Import from `tosijs-vm` instead; "If you use the VM from tjs-lang 0.14" in
   [its changelog](https://github.com/tonioloewald/tosijs-vm/blob/main/CHANGELOG.md) says what differs there.
 - **BREAKING: AsyncJS has no regular expressions.** A regex literal, `match`, `matchAll`, `search`, `re.test(s)` and the
-  `regexMatch` atom are refused when you compile, saying what to write. A stored program that holds one is refused when it
-  runs. Use the string methods, or give your agents the atoms of `tosijs-vm/pattern`:
+  `regexMatch` atom are refused when you compile, saying what to write, and the builder has no `.regexMatch()`. A stored
+  program that holds one is refused when it runs. Use the string methods, or give your agents the atoms of `tosijs-vm/pattern`:
   [Regular expressions](https://tjs.tosijs.net/DOCS-AJS/#regular-expressions). TJS and `$predicate` keep theirs.
-- **BREAKING: compile a stored program again if it reads a field of something that may be `null`.** `a.b` with no `a` is
-  still `undefined` in AsyncJS, and now the compiler writes that into the program. One compiled by an earlier version ends
-  with `Cannot read 'b' of null`.
+- **BREAKING: compile a stored program again if it reads a field of something that may be `null` or missing.** `a.b` with
+  no `a` is still `undefined` in AsyncJS, and in a condition of the builder's, and now the compiler and the builder write that
+  into the program. One made by an earlier version ends with `Cannot read 'b' of null`. Nothing in a program says which
+  version made it, so compile again all you have, and update whatever compiles programs along with what runs them.
+- **BREAKING: `find` gives `undefined` when nothing matches**, where it gave `null`. **Look for `=== null` and `!== null` on
+  what a `find` gave**, in stored programs too: `if (m !== null) { return { allowed: true } }` is now true when nobody
+  matched. Write `m == null` and `m != null`, which are right in every version. The compiler warns where it sees one.
 - **BREAKING: an option nobody knows is refused**, by `vm.run`, `new AgentVM`, `defineAtom` and `createProcedureStore`,
   naming the nearest one. A misspelt limit was ignored.
 - **BREAKING: a program has a size limit**: 50,000 parts, 1,048,576 characters, 1,000 levels, 32 arguments to a call
   and 512 characters in a name. `vm.run` throws past one. So does a program passed as an object that isn't plain data, such
-  as one with an empty place in a list. Ordinary programs are far below: the largest of 998 real ones was 5 KB.
+  as one with an empty place in a list. (A name that is too long may end the run instead.) Ordinary programs are far below: the largest of 998 real ones was 5 KB.
   `checkProgram`, from `tosijs-vm/ast`, tries a stored one without running it.
 - **BREAKING: a schema in a program may nest 32 deep and have 10,000 keys.** The options `maxSchemaDepth` and
-  `maxSchemaSize` raise that.
+  `maxSchemaSize` raise that, in `vm.run`, `Eval` and `SafeFunction`.
 - **BREAKING: an atom's own schema may use only the keywords the VM checks.** `$predicate` and a `format` such as `ipv6`
   are refused by `defineAtom`. Check those in the atom's body.
-- **BREAKING: some answers are now JavaScript's.** `find` gives `undefined` when nothing matches, where it gave `null`
-  (`x == null` is true of both). `Object.assign` changes its first argument and returns it. A list has no empty places: one
-  that came from the host with some has `undefined` there.
-- **BREAKING: a date's `isBefore`, `isAfter` and `diff` refuse text that isn't a date.** They answered `false` and `NaN`.
+- **BREAKING: some other answers are now JavaScript's**, for stored programs too:
+  - `map` gives `undefined` where its callback returns nothing. It gave `null`, or the value of a variable called `result`.
+  - `reduce` takes a `null` or `undefined` its callback returns, where it kept the value before, and may come to `NaN`,
+    which ended the run.
+  - `Object.assign` changes its first argument and returns it. It returned a new object.
+  - `'abc'.replace('a')` puts the text `undefined` there. It failed.
+  - A list has no empty places: one that came from the host with some has `undefined` there.
+  - A field that is `undefined` is left out of JSON, so a host that reads a result as JSON finds no field where there was a
+    `null`.
+- **BREAKING: what could not be right is refused.** A date's `isBefore`, `isAfter` and `diff` with text that isn't a date
+  (they answered `false` and `NaN`), and its `add` with an amount that isn't a finite number; `omit` of a text; and a
+  `multipleOf` that isn't above 0.
+- **BREAKING: `runCode` checks the `inputSchema` and `outputSchema` of the program it runs**, as `agentRun` does.
+- **`Schema.isValid` is right about `anyOf`, `oneOf` and `const`.** It answered `false` for a value that matched.
+- **A `try` catches a sub-agent that returned something other than an object**, as it does any other error.
+- **BREAKING: lists and objects that go to a host or come from one cost about twice the fuel.** Fetching 10,000 small records
+  took 91 and takes 181. Text and computing cost what they did. Raise `fuel` if yours is tight.
+- **The flight recorder holds the error a run ended with**, and no longer the ones its program caught. `trace: true` shows
+  those.
 - **BREAKING: `createProcedureStore` keeps 8 MB by default**, where it kept 64: pass `maxBytes` for more.
 - **BREAKING: 75 names that `tjs-lang/vm` exported for its own tests are gone**, such as `evaluateExpr`, `membraneValue` and
   `CLOCK_EVERY_STEPS`. What an atom needs is still there: `defineAtom`, `resolveValue`, `createChildScope`, `storeOf`,
   `egressValue`.
 - `agentRun`, `runCode`, `memoize` and `cache` have no timeout of their own. They had one second; the run's still ends them.
-- **Smaller, unless you already have tosijs-vm:** `tjs-lang/vm-ast` is 4 KB gzipped and tosijs-vm 62 KB, where it was
-  69 KB in all. An app that uses both has one VM.
-- **The browser bundle is 706 KB and not 820**: it holds one copy of its parser, where it had two.
+- **Smaller:** `tjs-lang/vm-ast` is 6 KB gzipped and tosijs-vm 62 KB, where it was 69 KB in all. An app that uses
+  tosijs-vm too has one VM, not two.
+- **The browser bundle is 707 KB and not 820**: it holds one copy of its parser, where it had two.
 - `fromTS` in the browser loads TypeScript 5.9.3, the version we test with now.
+- **Known:** with TypeScript's older `"moduleResolution": "node10"`, the types of the VM aren't found (`Cannot find module
+  'tosijs-vm/ast'`). Use `bundler` or `node16`, or set `skipLibCheck`, until a tosijs-vm after 0.1.0 has them; installing that
+  one is then enough.
 
 ## [0.14.16] — 2026-12-31
 

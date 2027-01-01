@@ -102,9 +102,9 @@ benchmarks('VM Benchmarks ($run)', ({ run }) => {
       const ast = VM.Agent.varSet({ key: 'data', value: Agent.args('records') })
         .map('data', 'item', (b) =>
           b
-            .regexMatch({ pattern: 'record-5', value: 'item.s10' })
-            .as('match')
-            .if('match == true', { match: 'match' }, (b) =>
+            .split({ str: 'item.s10', sep: 'record-5' })
+            .as('parts')
+            .if('parts.length > 1', { parts: 'parts' }, (b) =>
               b
                 .pick({
                   obj: 'item',
@@ -168,9 +168,9 @@ benchmarks('VM Benchmarks ($run)', ({ run }) => {
         .varSet({ key: 'filtered', value: [] })
         .map('data', 'item', (b) =>
           b
-            .regexMatch({ pattern: 'record-5', value: 'item.s10' })
-            .as('match')
-            .if('match == true', { match: 'match' }, (b) =>
+            .split({ str: 'item.s10', sep: 'record-5' })
+            .as('parts')
+            .if('parts.length > 1', { parts: 'parts' }, (b) =>
               b.push({ list: 'filtered', item: 'item' })
             )
         )
@@ -270,9 +270,9 @@ benchmarks('VM Benchmarks ($run)', ({ run }) => {
       const ast = VM.Agent.varSet({ key: 'data', value: Agent.args('records') })
         .map('data', 'item', (b) =>
           b
-            .regexMatch({ pattern: 'record-5', value: 'item.s10' })
-            .as('match')
-            .if('match == true', { match: 'match' }, (b) =>
+            .split({ str: 'item.s10', sep: 'record-5' })
+            .as('parts')
+            .if('parts.length > 1', { parts: 'parts' }, (b) =>
               b.pick({ obj: 'item', keys: keysToPick }).as('result')
             )
         )

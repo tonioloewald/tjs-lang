@@ -7,6 +7,7 @@ import * as tosijsVm from 'tosijs-vm/ast'
 import { transpile } from '../lang/core'
 import { createRuntime } from '../lang/runtime'
 import { AgentVM, batteryAtoms, coreAtoms, defineAtom } from './index'
+import { Agent } from '../builder'
 
 const run = (source: string, args = {}, options = {}) =>
   new AgentVM().run(transpile(source).ast, args, options)
@@ -32,6 +33,72 @@ describe("0.14's AgentVM over tosijs-vm", () => {
       /options must be an object/
     )
     expect(() => new AgentVM({}, { coreAtoms: 'al' as any })).toThrow()
+  })
+
+  it('refuses an option nobody has, its own or inherited', () => {
+    const typo = { coreAtom: 'pure' } as any
+    for (const options of [typo, Object.create(typo), { ...typo, x: 1 }])
+      expect(() => new AgentVM({}, options)).toThrow(/coreAtom/)
+    const inherited = Object.create({ coreAtoms: 'pure' })
+    expect(new AgentVM({}, inherited).atoms).not.toHaveProperty('httpFetch')
+    expect(new AgentVM({}, Object.create({})).atoms).toHaveProperty('httpFetch')
+  })
+
+  // tosijs-vm reads `a.b` as it is written; 0.14 answered `undefined`, and a condition of the
+  // builder's has no way to say `?.`.
+  describe('a condition reads a field of nothing as nothing', () => {
+    const vm = new AgentVM()
+    const u = { $kind: 'arg', path: 'u' } as any
+    const out = { properties: { r: {} } }
+    const starts: Record<string, () => any> = {
+      Agent: () => Agent.take(),
+      'vm.Agent': () => vm.Agent,
+      'vm.builder': () => vm.builder,
+      'vm.A99': () => vm.A99,
+    }
+    for (const [name, start] of Object.entries(starts))
+      for (const [what, args] of Object.entries({
+        null: { u: { profile: null } },
+        missing: { u: {} },
+        'no such argument': {},
+      })) {
+        const answer = async (build: (b: any) => any) => {
+          const program = build(start().varSet({ key: 'u', value: u }))
+          const { result, error } = await vm.run(
+            program.return(out).toJSON(),
+            args
+          )
+          expect(error).toBeUndefined()
+          return result.r
+        }
+        const set = (value: unknown) => (b: any) =>
+          b.varSet({ key: 'r', value })
+        const at = { u: 'u' }
+
+        it(`${name}, ${what}`, async () => {
+          expect(
+            await answer((b) => b.if('u.profile.email', at, set(1), set(2)))
+          ).toBe(2)
+          expect(
+            await answer((b) =>
+              b.if('u.profile.email == null', at, set(1), set(2))
+            )
+          ).toBe(1)
+          expect(
+            await answer((b) =>
+              set(0)(b).while('u.profile.size > 3', at, set(1))
+            )
+          ).toBe(0)
+          const items = [{ a: null }, {}, { a: { b: 1 } }]
+          const xs = (b: any) => b.varSet({ key: 'xs', value: items })
+          expect(
+            await answer((b) => xs(b).filter('xs', 'it', 'it.a.b == 1').as('r'))
+          ).toEqual([items[2]])
+          expect(
+            await answer((b) => xs(b).find('xs', 'it', 'it.a.b == 1').as('r'))
+          ).toEqual(items[2])
+        })
+      }
   })
 
   it('takes source, and a token is still a token', async () => {

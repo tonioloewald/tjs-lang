@@ -49,7 +49,8 @@ produces the AST, and the VM runs it:
 
 The split between the front ends and the VM is deliberate. The builder and the transpiler
 contain no execution logic, and the VM's core contains no parser; `tjs-lang/vm-ast` ships it
-without one. That is why `vm-ast` is the recommended VM.
+without one. That is why, of the two VMs here, `vm-ast` is the one to use. (New code imports
+`tosijs-vm/ast`, the same VM in a package of its own.)
 
 Parsing is the risky step. How long it takes and how much memory it uses is decided by the
 source text, and it happens before fuel, timeouts or any other budget apply, so crafted source
@@ -506,17 +507,17 @@ the agent drives. How `Error(...)` and `try`/`catch` work is in [Errors](/DOCS-A
 
 ## 8. Dependencies and size
 
-`tjs-lang/vm-ast` needs one package at runtime, `tosijs-schema` (`^1.12.0`), for schema
-validation. 1.12 is the floor because it marks its schema builders, so tjs-lang can tell a
-builder from a plain object that happens to have a `schema` key. The transpiler adds `acorn`,
-the JavaScript parser. The package as a whole also ships `acorn-walk` (for the linter and the
+The VM is a package of its own, [tosijs-vm](https://vm.tosijs.net), and has been since 0.14.17:
+`tjs-lang/vm-ast` is a few kilobytes over `tosijs-vm/ast`. `tjs-lang/vm` adds the transpiler and
+`acorn`, the JavaScript parser. Schemas are `tosijs-schema` (`^1.12.0`); 1.12 is the floor because
+it marks its schema builders, so tjs-lang can tell a builder from a plain object that happens to
+have a `schema` key. The package as a whole also ships `acorn-walk` (for the linter and the
 predicate verifier) and `acorn-loose` (so editor tooling can read half-typed code). Between them
-they pull in nothing else: `acorn-walk` and `acorn-loose` depend only on `acorn`, and `acorn` and
-`tosijs-schema` have no dependencies.
+they bring in nothing else: `tosijs-vm` needs `acorn`, `acorn-walk` and `acorn-loose` depend only
+on `acorn`, and `acorn` and `tosijs-schema` have no dependencies.
 
-Sizes, measured on the 2026-11-05 build with `tosijs-schema` left external: `tjs-lang/vm-ast`
-is about 137 KB minified (43 KB gzipped); `tjs-lang/vm`, which adds the transpiler and acorn,
-is about 324 KB (98 KB gzipped).
+The sizes are in [the README's table](https://github.com/tonioloewald/tjs-lang#bundle-size), which a
+test measures again on every build.
 
 ## Further reading
 

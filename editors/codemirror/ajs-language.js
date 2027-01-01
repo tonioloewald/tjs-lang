@@ -105,7 +105,6 @@ var TYPE_CONSTRUCTORS = [
   "String",
   "Number",
   "Boolean",
-  "RegExp",
   "Error",
   "JSON",
   "Math",
@@ -231,6 +230,8 @@ var FORBIDDEN_KEYWORDS2 = [
 ];
 var TYPE_CONSTRUCTORS2 = [
   ...TYPE_CONSTRUCTORS,
+  "RegExp",
+  // AsyncJS has no regular expressions
   "expect",
   // test assertions
   "assert",

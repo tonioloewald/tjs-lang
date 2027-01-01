@@ -196,7 +196,7 @@
     "builtins": {
       "patterns": [
         {
-          "match": "\\b(Date|Set|Map|Array|Object|String|Number|Boolean|RegExp|Error|JSON|Math|Schema|expect|assert|Timestamp|Exactly|Is|IsNot|Eq|NotEq|TypeOf)\\b",
+          "match": "\\b(Date|Set|Map|Array|Object|String|Number|Boolean|Error|JSON|Math|Schema|RegExp|expect|assert|Timestamp|Exactly|Is|IsNot|Eq|NotEq|TypeOf)\\b",
           "name": "support.class.tjs"
         }
       ]

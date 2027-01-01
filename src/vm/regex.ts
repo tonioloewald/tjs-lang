@@ -63,7 +63,7 @@ export const REGEX_FUEL_PER_STEP = 0.00002
  * Until 0.14.7 a unit of work was charged as one step, 2 ns, and a unit takes more than that:
  * matching, 4 to 10 ns once warm on Bun 1.4 and Node 22 (a search for one letter in 16,000
  * characters ran at 250 µs per fuel on Bun and 400 on Node, against a ceiling of 100); compiling,
- * 6 to 40 ns (measured 2026-12-13; found by `hostile-pace.test.ts`, which calls everything a
+ * 6 to 40 ns (measured 2026-12-13; found by tosijs-vm's `hostile-pace.test.ts`, which calls everything a
  * guest can call and compares time with fuel). Nothing was superlinear: the price was low, on
  * every regex over a long string. These weights are applied where the VM hands its meter to
  * the engine (`matchCharge`, `compileCharge`), never inside it: the engine's own caps and the
@@ -751,7 +751,7 @@ function compileWork(cs: CompileState, n: number): void {
 
 /**
  * What the engines keep for a compiled regex, in bytes: the object itself, an instruction, a character
- * table and each of its ranges. Measured on Node and Bun by `regex-memory.test.ts`; a program of one letter
+ * table and each of its ranges. Measured on Node and Bun; a program of one letter
  * was counted at a quarter of what it takes. (What building it takes is charged as it is built: `alloc`.)
  */
 const KEPT_REGEX = 1200

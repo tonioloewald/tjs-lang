@@ -409,7 +409,7 @@ export const NATIVE_NEEDLE_MAX = 64
 /**
  * Steps charged per haystack character a search passes: the method table's price for a scan
  * (`STRING_FUEL_PER_CHAR`), in the unit this module's `steps` meter is priced in
- * (`REGEX_FUEL_PER_STEP`). `string-search.test.ts` holds the three numbers together.
+ * (`REGEX_FUEL_PER_STEP`).
  */
 export const SCAN_STEPS_PER_CHAR = 5
 
@@ -518,7 +518,7 @@ export function indexOf(
  *   - neither method takes text longer than `UNICODE_TEXT_MAX` characters. At that length
  *     the worst `normalize` call found is 4 ms on Bun and 1 ms on Node, and the worst
  *     `localeCompare` 1 ms, over every code point the host has, in six arrangements each
- *     (measured 2026-12-13; `string-reorder.test.ts` measures it again on every run);
+ *     (measured 2026-12-13; tosijs-vm's `string-reorder.test.ts` measures it again on every run);
  *   - `normalize` is charged the SQUARE of the length, because quadratic is what the library
  *     can do; `localeCompare` a flat rate per character, its worst;
  *   - text that is entirely ASCII never reaches the library through `normalize`: every
@@ -536,7 +536,7 @@ export const MARK_RUN_MAX = 30
 /**
  * Characters that are not combining marks themselves but turn into one under compatibility
  * normalization (the halfwidth voiced sound marks become U+3099 and U+309A). Part of the
- * class of marks `localeCompare`'s run limit counts; `string-reorder.test.ts` derives the set
+ * class of marks `localeCompare`'s run limit counts; tosijs-vm's `string-reorder.test.ts` derives the set
  * from the host and fails if the host knows another.
  */
 export const COMPAT_NONSTARTERS = '\uFF9E\uFF9F'

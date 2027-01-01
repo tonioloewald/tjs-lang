@@ -563,7 +563,7 @@ The constructs from this chapter that AJS refuses, and the one that silently dif
 | `String(n)`, `Number(s)`                        | `` `${n}` ``, `parseFloat(s)`                               |
 | `new Set(xs)`, `new Date(s)`                    | `Set(xs)`, `Date(s)`                                        |
 | `tags.delete(x)`, `tags.difference(ys)`, `tags.push(x)` on a set | `tags.remove(x)`, `tags.diff(ys)`, `tags.add(x)` |
-| `re.test(text)`                                 | `text.search(re) != -1`                                     |
+| `/ink/.test(text)`, `text.match(re)`            | `text.includes('ink')`, `text.split(',')`, `startsWith`     |
 | `[1, 2] == [1, 2]` to compare contents          | compare fields, or `JSON.stringify` both sides              |
 
 The full list for the language is the [What's Forbidden](/DOCS-AJS/#whats-forbidden) table, and

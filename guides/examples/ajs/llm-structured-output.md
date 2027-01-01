@@ -220,28 +220,35 @@ A schema the agent builds is **guest** data: it comes from the agent, which may 
 the VM checks it before using it. It admits only keywords it can check while metering the work:
 `type`, `properties`, `required`, `items`, `additionalProperties`, `enum`, `const`, `anyOf`,
 `oneOf`, the numeric and length bounds (`minimum`, `maxLength`, and so on), `format` with one of
-`email`, `uuid`, `uri`, `ipv4`, `date`, `date-time` or `emoji`, and the annotation keywords
+`email`, `uuid`, `ipv4`, `date`, `date-time` or `emoji`, and the annotation keywords
 `title`, `description`, `default` and `examples`. The full list is under Schema in the
 [AJS guide](/DOCS-AJS/).
 
-`pattern` is refused. Checking it would run the host's regex engine, which the VM does not meter,
-so a hostile pattern could hang the host. The message says so and names the replacement:
+`pattern` is refused, because it is a regular expression and AsyncJS has none. The message says
+so, and what to do:
 
 ```text
-This schema is not available in AsyncJS (.properties.z.pattern: a 'pattern' is compiled by the host's regex engine). Guest schemas may use only the validation keywords the VM admits; for a pattern, use regexMatch (it runs on the VM's regex engine).
+This schema is not available in AsyncJS (.properties.z.pattern: a 'pattern' is a regular expression, and the VM runs none). Guest schemas may use only the validation keywords the VM admits; to check text against a pattern, use string methods or a pattern atom (tosijs-vm/pattern) in the agent's body.
 ```
 
 Like the `responseFormat` refusal, this is an ordinary error, and a `try` around the call that
 used the schema (`Schema.isValid` here) catches it.
 
-To check a field against a pattern, parse the reply and test the field with
-`regexMatch({ pattern, value })`, which runs on the VM's own regex engine and returns `true` or
-`false`:
+To check how a field is written, parse the reply and look at the field with string methods. Here
+is a code that should be two parts with a dash between them, the second a number:
 
-```javascript
-let order = JSON.parse(reply)
-let codeOk = regexMatch({ pattern: /^[A-Z]{2}-\d{4}$/, value: order.code }) // true for 'AB-1234'
+```ajs:inline
+function check({ reply = '{"code":"AB-1234"}' }) {
+  let order = JSON.parse(reply)
+  let parts = order.code.split('-')
+  let codeOk =
+    parts.length == 2 && parts[0].length == 2 && parseInt(parts[1]) >= 1000
+  return { codeOk } // true for 'AB-1234'
+}
 ```
+
+For anything longer, the host can give its agents the atoms of `tosijs-vm/pattern`:
+[Regular expressions](/DOCS-AJS/#regular-expressions).
 
 ## Testing an agent without a model
 

@@ -8,6 +8,8 @@ each derived from a defect that actually shipped here — not from a checklist.
 
 Run them **in addition** to the nine.
 
+Where a lens names a test of the VM's (`membrane-doors.test.ts` and the like), it is in tosijs-vm since 0.14.17.
+
 ---
 
 ## 0. What tjs-lang IS — the standing obligations

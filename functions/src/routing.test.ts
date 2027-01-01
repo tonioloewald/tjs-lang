@@ -63,7 +63,7 @@ describe('the functions sources hold no pattern that retries from every characte
   // Every regex literal in functions/src/*.tjs, timed on long runs of the characters it
   // mentions, alone and followed or preceded by one it does not expect: four times the input
   // may take about four times as long. (The same probe the VM's own patterns get in
-  // src/vm/string-natives.test.ts; these files are deployed, and some run before any check
+  // tosijs-vm's string-natives.test.ts; these files are deployed, and some run before any check
   // of who is calling.) Today there are none: the one there was is the loop above.
   const dir = join(import.meta.dir)
   const literalsIn = (text: string): RegExp[] => {

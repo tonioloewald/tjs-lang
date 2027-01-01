@@ -165,7 +165,9 @@ metered, a parse is not. So:
   to your own atom is not.
 - **Store or send the AST as JSON.** It is versioned (`"$ajs": 2` at its root). A VM refuses
   an AST newer than it understands rather than guess at its meaning, and keeps running older
-  versions, because stored ASTs must keep working.
+  versions, because stored ASTs must keep working. **Keep the source beside it.** One compiled
+  before 0.14.17 has to be compiled again if it holds a regular expression or reads a field of
+  something that may be missing, and its version number doesn't tell you that.
 
 `transpile` reports a bad program by throwing a `TranspileError` with a message, a line and a
 column, and the message says what to write instead. That is where an agent author, or the
@@ -212,6 +214,7 @@ instead are listed under [What `vm.run` returns](#what-vmrun-returns).
 | `maxHeapBytes`     | 64 MB                                           | Bytes the agent holds live at once. Fuel bounds total work, not peak memory.                                                                               |
 | `membraneMaxBytes` | 4 MB                                            | The size of one value crossing to or from a capability (an atom's input going out, a capability's return coming in).                                      |
 | `maxDepth`         | 2,000                                           | How many levels one value may nest, at every door: a capability's input and return, the run's arguments, result and trace. The default stays under what Node's serializers can follow. |
+| `maxSchemaDepth`, `maxSchemaSize` | 32, 10,000                       | A schema the agent writes or carries: how many levels it nests, and how many keys it has in all. At most 500 and 100,000. |
 | `argsMaxBytes`     | 4 MB                                            | The run's arguments. The fuel bounds them too: one unit of fuel pays for 8,000 bytes, and a string counts about 2 bytes per character, so roughly 4,000 characters. |
 | `maxSourceBytes`   | 8 KB                                            | Source strings: given to `vm.run` on `tjs-lang/vm`, or built by an agent for `runCode` or `transpileCode`. `0` disables it for trusted source; for agent-built source it can only be lowered. |
 | `quotas`           | none                                            | Calls per atom, `{ llmPredict: 3 }`, or per group (`llm`: every model op together). An atom you do not list is unlimited; `0` forbids it. A key that names no atom and no group caps nothing, and the run says so in `warnings`. |
@@ -394,13 +397,16 @@ over the network still says it is an error. `isAgentError(value)` (from `tjs-lan
 `tjs-lang/vm` or `tjs-lang`) recognises both the object and its JSON form. `cause` stays on
 the host side and is not serialized.
 
-A bad option value comes back as an error value. `vm.run` **throws** only when what it was
+A bad option value comes back as an error value, and so does an option `vm.run` doesn't know
+(`unknown option 'fule': did you mean 'fuel'?`). `vm.run` **throws** only when what it was
 handed cannot be a program to run, before anything runs:
 
 - a source string on `tjs-lang/vm-ast`;
 - on the deprecated `tjs-lang/vm` source path, source that does not transpile
   (`AJS transpilation failed: …`; oversized source comes back as an error value instead);
 - an AST whose root is not a `seq`;
+- a program past [the size limits](/vm-budgets/#the-budgets), or one that isn't plain data, such as
+  one with an empty place in a list;
 - an AST format newer than this build;
 - `capabilities` that is not an object.
 

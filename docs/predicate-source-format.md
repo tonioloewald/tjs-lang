@@ -193,8 +193,7 @@ fails, and this paragraph has to change, the day it is closed.
 
 ## Regular expressions
 
-A regex literal in a predicate runs on tjs-lang's own regex engine (the one the AJS VM uses),
-never on the host's. Its work is linear in the size of the input times the size of the
+A regex literal in a predicate runs on tjs-lang's own regex engine, never on the host's. Its work is linear in the size of the input times the size of the
 pattern, and every step is charged to the predicate's fuel, so a pathological input either
 gets an answer or runs out of fuel. It cannot hang. `/^(a+)+$/` against five thousand `a`s and
 a `!` answers `false` in milliseconds.

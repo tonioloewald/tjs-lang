@@ -39,7 +39,7 @@ Every option is set per run, in the third argument to `vm.run`.
 | (the run's result and trace) | none to set | **What goes back to the host.** Not `membraneMaxBytes`: a cycle, or nesting past `maxDepth`, is refused; what shared references add when serialized must be paid for by the remaining fuel past the first 64 KB (3 x `maxHeapBytes` when fuel is Infinity); content past 8 x `maxHeapBytes` as JSON writes it is refused; and the result and trace together stay under the longest string a host can build. The trace is measured as one value and cut, with a warning, at the first event that would break these. On failure `result` is the error. |
 | `maxDepth` | 2,000 (a whole number of at least 1, or Infinity) | **How deep one value may nest**, in nested containers, at every door: a capability's input and return, the run's arguments, result and trace (0.14.5). At the exits (a capability's input, the result, the trace) a shared subtree counts at every depth it appears. The default stays under what Node 22's serializers can follow (`JSON.stringify` ~6,844 levels, `structuredClone` ~2,889). |
 | `maxSchemaDepth`, `maxSchemaSize` | 32, 10,000 | **A schema the program writes or carries**: how deep it nests, and how many keys it has in all. Up to 500 and 100,000. (0.14.17) |
-| (the program itself) | none to set | **How big a program may be** (0.14.17): 50,000 parts, 1,048,576 characters, 1,000 levels, 32 arguments to a call, 512 characters in a name. Checked before the run starts; past one, `vm.run` throws. `checkProgram(program)`, from `tosijs-vm/ast`, says so without running it. [More](https://vm.tosijs.net/vm-budgets/#how-big-a-program-may-be). |
+| (the program itself) | none to set | **How big a program may be** (0.14.17): 50,000 parts, 1,048,576 characters, 1,000 levels, 32 arguments to a call, 512 characters in a name. Checked before the run starts; past one, `vm.run` throws. (A name only the program's own steps use is checked when its step runs, and ends the run.) `checkProgram(program)`, from `tosijs-vm/ast`, says so without running it. [More](https://vm.tosijs.net/vm-budgets/#how-big-a-program-may-be). |
 | `argsMaxBytes` | 4MB | **The run's arguments**, copied in before the run starts. Fuel also bounds them: one unit of fuel pays for 8,000 bytes. |
 | `quotas` | none | **Calls per atom** (`{ llmPredict: 3 }`), for work outside the VM that fuel cannot see. An atom not listed is unlimited. |
 | `quotaUsed` | a fresh counter per run | **The counter `quotas` counts against.** A quota counts calls within one run, so an agent that can start a nested run gets a fresh allowance there. To hold a cap across nested runs, pass the same `quotaUsed` object to each. It is trusted host state: never build it from anything a guest can write. |
@@ -333,7 +333,7 @@ input is copied out through the membrane and validated against that schema; its 
 in, capped by `membraneMaxBytes`, then charged at the bind like any other value. Return JSON data
 plus `Date`, nothing else. `defineAtom` refuses an IO atom with no input schema (use `s.object({})`
 for none), and refuses `pattern`, `patternProperties` or `format: 'uri'` in any atom's input or
-output schema, IO or pure, because those would run the host's regex engine or URL parser on guest strings,
+output schema, IO or pure, because those would run a host regex or the URL parser on guest strings,
 work the boundary cannot charge.
 
 An oversized return is caused by the outside world, not by a bug in the agent, so the agent can

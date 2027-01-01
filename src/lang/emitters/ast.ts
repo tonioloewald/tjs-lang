@@ -376,6 +376,8 @@ export function transformFunction(
   // `var`s first: their names are in scope for the whole body (see `hoistedVars`).
   const hoisted = hoistedVars(func.body, new Set(parameters.keys()), ctx)
   const bodySteps = transformBlock(func.body, ctx)
+  for (const f of new Set([func, ...(helpers?.values() ?? [])]))
+    warnFindIsNull(f.body, ctx)
 
   // Handle parameters: varsImport for required, varSet with defaults for optional
   const steps: BaseNode[] = []
@@ -492,6 +494,54 @@ export function transformFunction(
     },
     signature,
     warnings: ctx.warnings,
+  }
+}
+
+/**
+ * `find` gave `null` when nothing matched, until 0.14.17, and gives `undefined`. So `m !== null` on what it
+ * gave went from "found" to always true, which opens a guard. By name, within one function: a variable that
+ * holds a `find`'s answer anywhere in it counts (a `find` is always a statement of its own).
+ */
+function warnFindIsNull(body: any, ctx: TransformContext): void {
+  const isFind = (e: any) =>
+    e?.type === 'CallExpression' &&
+    e.callee.type === 'MemberExpression' &&
+    !e.callee.computed &&
+    e.callee.property.name === 'find'
+  const found = new Set<string>()
+  const compared: any[] = []
+  const walk = (node: any): void => {
+    if (!node || typeof node !== 'object') return
+    if (node.type === 'VariableDeclarator' && isFind(node.init))
+      found.add(node.id.name)
+    else if (node.type === 'AssignmentExpression' && isFind(node.right))
+      found.add(node.left.name)
+    else if (
+      node.type === 'BinaryExpression' &&
+      (node.operator === '===' || node.operator === '!==')
+    )
+      compared.push(node)
+    for (const key of Object.keys(node))
+      if (key !== 'loc' && key !== 'range') walk(node[key])
+  }
+  walk(body)
+  const isNull = (e: any) => e.type === 'Literal' && e.raw === 'null'
+  for (const node of compared) {
+    const other = isNull(node.right)
+      ? node.left
+      : isNull(node.left)
+      ? node.right
+      : undefined
+    if (!other || !found.has(other.name)) continue
+    const loose = node.operator.slice(0, 2)
+    ctx.warnings.push({
+      message:
+        `\`find\` gives undefined when nothing matches, not null, so \`${node.operator} null\` ` +
+        `${
+          loose === '!=' ? 'is true' : 'is false'
+        } then too. Write \`${loose} null\``,
+      ...getLocation(node),
+    })
   }
 }
 

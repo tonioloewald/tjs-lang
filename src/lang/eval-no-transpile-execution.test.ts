@@ -29,7 +29,7 @@
  *
  * ## What this file is for
  *
- * The same job as `membrane-invariant.test.ts`: assert the boundary holds, by trying to cross
+ * The same job as tosijs-vm's `membrane-invariant.test.ts`: assert the boundary holds, by trying to cross
  * it. Two kinds of assertion live here, and they cover different failures:
  *
  * - **Behavioural** — transpile a construct, check nothing ran and nothing was accepted. Only
@@ -263,7 +263,7 @@ describe('the AJS path runs AJS and nothing else', () => {
 
   it('every dynamic-execution site in the transpile path is accounted for', () => {
     // The structural claim behind all of the above, asserted against the SOURCE rather than
-    // inferred from behaviour — the same technique as `atom-effects-scan.test.ts`, and for
+    // inferred from behaviour — the same technique as tosijs-vm's `atom-effects-scan.test.ts`, and for
     // the same reason: a behavioural probe only covers the constructs somebody thought to
     // probe. If a second `new Function` appears in a transform, this fails and whoever added
     // it has to say why a vmTarget caller cannot reach it.
@@ -361,7 +361,7 @@ describe('the AJS path runs AJS and nothing else', () => {
   it('the AJS parse pipeline is exactly the steps AJS has', () => {
     // The behavioural ratchet below can only cover constructs somebody thought to list. This
     // is the structural claim underneath it, asserted against the SOURCE — the same technique
-    // as `atom-effects-scan.test.ts`, and for the same reason.
+    // as tosijs-vm's `atom-effects-scan.test.ts`, and for the same reason.
     //
     // A source transform reaches AJS only by being imported into `parser-agent.ts`. Pinning
     // that import set means a new step cannot arrive quietly: adding one turns this red, and

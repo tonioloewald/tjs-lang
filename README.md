@@ -206,23 +206,23 @@ also load [tosijs-vm](https://vm.tosijs.net), which is the VM: 181 KB more, 62 K
 
 | Entry point                   | Bundle           | Size   | Gzipped   |
 | ----------------------------- | ---------------- | ------ | --------- |
-| `tjs-lang/vm-ast` (VM, no parser — recommended) | tjs-vm-ast.js | 10 KB | **4 KB** |
-| `tjs-lang/vm` (VM + transpiler) | tjs-vm.js | 218 KB | 67 KB |
-| `tjs-lang/eval` (safe eval)   | tjs-eval.js | 95 KB | 32 KB |
+| `tjs-lang/vm-ast` (VM, no parser) | tjs-vm-ast.js | 16 KB | **6 KB** |
+| `tjs-lang/vm` (VM + transpiler) | tjs-vm.js | 224 KB | 69 KB |
+| `tjs-lang/eval` (safe eval)   | tjs-eval.js | 101 KB | 34 KB |
 | `tjs-lang/batteries`          | tjs-batteries.js | 12 KB | 5 KB |
 | `tjs-lang/lang` (transpiler)  | tjs-lang.js | 559 KB | 186 KB |
-| `tjs-lang` (full, TS support) | index.js | 615 KB | 206 KB |
+| `tjs-lang` (full, TS support) | index.js | 616 KB | 206 KB |
 | `tjs-lang/runtime` (runtime for emitted code) | tjs-runtime.js | 39 KB | 14 KB |
 | `tjs-lang/schema` (tosijs-schema + `$predicate`) | tjs-schema.js | 69 KB | 22 KB |
 | `tjs-lang/lang/from-ts` (TS converter; needs `typescript`) | tjs-from-ts.js | 51 KB | 16 KB |
-| `tjs-lang/browser` (self-contained, any CDN) | tjs-browser.js | 706 KB | 230 KB |
+| `tjs-lang/browser` (self-contained, any CDN) | tjs-browser.js | 707 KB | 231 KB |
 | `tjs-lang/browser/from-ts` (lazy-loads `typescript`) | tjs-browser-from-ts.js | 52 KB | 17 KB |
 | `tjs-lang/css` (CSS validators) | tjs-css.js | 98 KB | 31 KB |
 | `tjs-lang/linalg` (SIMD kernels) | tjs-linalg.js | 15 KB | 4 KB |
 | `tjs-lang/import-resolver` (bare imports, no bundler) | tjs-import-resolver.js | 8 KB | 3 KB |
 | `tjs-lang/rbac` (rule primitives) | tjs-rbac.js | 5 KB | 2 KB |
 
-Before 0.14.17 those four had the VM in them, and were 54 to 65 KB larger gzipped.
+Before 0.14.17 those four had the VM in them, and were 53 to 63 KB larger gzipped.
 
 The transpiler grew ~11% in 0.14.0 — `Type` examples are now read for what they mean
 (floats, unions, recursive references) and checked by a real fixed-point solver, and it carries
@@ -232,7 +232,7 @@ the linear regex engine (`compilePredicate` runs on it).
 > bundles and fails if this table drifts — so they can go stale by at most one release.
 
 **Dependencies:** `acorn` + `acorn-walk`/`acorn-loose` (JS parsing), `tosijs-schema`
-(validation). All have zero transitive dependencies.
+(validation), `tosijs-vm` (the AsyncJS VM). Together they bring in nothing else.
 
 ## Documentation
 

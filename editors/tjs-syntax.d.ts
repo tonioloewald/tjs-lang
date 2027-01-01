@@ -37,7 +37,7 @@ export declare const FORBIDDEN_KEYWORDS: readonly ["var", "eval"];
 /**
  * Type constructors (same as AJS plus TJS-specific)
  */
-export declare const TYPE_CONSTRUCTORS: readonly ["Date", "Set", "Map", "Array", "Object", "String", "Number", "Boolean", "RegExp", "Error", "JSON", "Math", "Schema", "expect", "assert", "Timestamp", "Exactly", "Is", "IsNot", "Eq", "NotEq", "TypeOf"];
+export declare const TYPE_CONSTRUCTORS: readonly ["Date", "Set", "Map", "Array", "Object", "String", "Number", "Boolean", "Error", "JSON", "Math", "Schema", "RegExp", "expect", "assert", "Timestamp", "Exactly", "Is", "IsNot", "Eq", "NotEq", "TypeOf"];
 /**
  * Type NAMES usable in an annotation (`n: int`).
  *

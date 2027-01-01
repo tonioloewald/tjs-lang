@@ -187,10 +187,8 @@ These are the only things the initial release must do to keep this option open. 
 
 ### 1. Do not document JS builtin behaviour as AJS behaviour
 
-[The language guide](/DOCS-AJS/) promises little about builtins, but it now documents the regex
-flavour (the VM's linear engine: no backreferences or lookaround, a fixed flag set). That is a
-conformance obligation the native VM must meet, and a linear Rust engine can. Keep the rest
-unpromised: anything said about string `.length`, Date formatting or number-to-string becomes an
+[The language guide](/DOCS-AJS/) promises little about builtins. (It documented the flavour of the VM's
+regular expressions until they left it, in 0.14.17.) Keep the rest unpromised: anything said about string `.length`, Date formatting or number-to-string becomes an
 obligation too.
 
 ### 2. Version the AST
@@ -306,7 +304,7 @@ makes errors data, and matches TJS's `MonadicError`. What it needs:
 
 - a propagation rule for an error value used as an atom input, operand, member or method receiver
   (propagate, as TJS does, or refuse);
-- a new kind in the closed guest value domain (`guest-values.test.ts`);
+- a new kind in the closed guest value domain (tosijs-vm's `guest-values.test.ts`);
 - a format version, since v1 and v2 ASTs contain `try`;
 - a decision on `try`/`catch` in AJS source: lower it in the transpiler to result checks, or
   refuse it with an instructive error. Models write `try`/`catch` reflexively, so the deciding

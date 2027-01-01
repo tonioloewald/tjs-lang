@@ -51,7 +51,7 @@ export const tjs = {
     pattern: /(["'`])(?:\\[\s\S]|(?!\1)[^\\])*\1/,
     greedy: true,
   },
-  'class-name': /\b(?:Date|Set|Map|Array|Object|String|Number|Boolean|RegExp|Error|JSON|Math|Schema|expect|assert|Timestamp|Exactly|Is|IsNot|Eq|NotEq|TypeOf)\b/,
+  'class-name': /\b(?:Date|Set|Map|Array|Object|String|Number|Boolean|Error|JSON|Math|Schema|RegExp|expect|assert|Timestamp|Exactly|Is|IsNot|Eq|NotEq|TypeOf)\b/,
   keyword: /\b(?:function|return|if|else|while|for|of|in|try|catch|finally|let|const|true|false|null|undefined|Type|Generic|Enum|Union|FunctionPredicate|predicate|example|description|declaration|extend|wasm|test|mock|unsafe|given|async|await|throw|import|export|class|extends|super|this|new|static|typeof|instanceof|delete)\b/,
   boolean: /\b(?:true|false)\b/,
   number: /\b0[xX][\da-fA-F]+\b|(?:\b\d+(?:\.\d*)?|\B\.\d+)(?:[eE][+-]?\d+)?/,
