@@ -1,0 +1,342 @@
+{
+  "study": "A second file, in JavaScript and in TJS, with its compiler",
+  "date": "2027-01-01T10:33:53.660Z",
+  "answers": [
+    {
+      "probe": "read, JavaScript",
+      "reader": "claude opus",
+      "text": "2, 4, 6, 9, 10, 12",
+      "outcome": "all twelve right"
+    },
+    {
+      "probe": "read, TJS",
+      "reader": "claude opus",
+      "text": "2, 4, 6, 9, 10, 12",
+      "outcome": "all twelve right"
+    },
+    {
+      "probe": "change path, JavaScript",
+      "reader": "claude opus",
+      "text": "```json\n[\n  {\n    \"old\": \"`settingFields(schema)` is every setting in order, flat: `{ key, kind, schema, group }`, where\\n`key` is the stored key (`display.size` in a group), and `group` is the group's key and title,\\nor null.\",\n    \"new\": \"`settingFields(schema)` is every setting in order, flat: `{ key, path, kind, schema, group }`,\\nwhere `key` is the stored key (`display.size` in a group), `path` is the names it is found by,\\nin order (`['sound']`, or `['display', 'size']` in a group), and `group` is the group's key and\\ntitle, or null.\"\n  },\n  {\n    \"old\": \"      fields.push({ key, kind: kindOf(setting), schema: setting, group: null })\",\n    \"new\": \"      fields.push({ key, path: [key], kind: kindOf(setting), schema: setting, group: null })\"\n  },\n  {\n    \"old\": \"      fields.push({ key: `${key}.${child}`, kind: kindOf(inner), schema: inner, group })\",\n    \"new\": \"      fields.push({ key: `${key}.${child}`, path: [key, child], kind: kindOf(inner), schema: inner, group })\"\n  }\n]\n```",
+      "outcome": "right the first time"
+    },
+    {
+      "probe": "change day, JavaScript",
+      "reader": "claude opus",
+      "text": "```json\n[\n  {\n    \"old\": \" * property is a setting: a toggle, a choice, a number, text, or a titled group of them.\",\n    \"new\": \" * property is a setting: a toggle, a choice, a number, text, a day, or a titled group of them.\"\n  },\n  {\n    \"old\": \"const GROUP = s.object({\",\n    \"new\": \"// A calendar day, stored as text: '2027-01-31'.\\nconst DAY = s.object({\\n  type: s.const('string'),\\n  format: s.const('date'),\\n  default: s.string,\\n  ...LABELS,\\n})\\n\\nconst GROUP = s.object({\"\n  },\n  {\n    \"old\": \"export const SETTING_KINDS = ['toggle', 'choice', 'number', 'text']\",\n    \"new\": \"export const SETTING_KINDS = ['toggle', 'choice', 'number', 'text', 'day']\"\n  },\n  {\n    \"old\": \"  if (setting.type === 'string') return 'text'\",\n    \"new\": \"  if (setting.type === 'string') return setting.format === 'date' ? 'day' : 'text'\"\n  },\n  {\n    \"old\": \"  return { toggle: TOGGLE, number: NUMBER, text: TEXT }[kindOf(setting)]\",\n    \"new\": \"  return { toggle: TOGGLE, number: NUMBER, text: TEXT, day: DAY }[kindOf(setting)]\"\n  },\n  {\n    \"old\": \"  'a toggle (boolean), a choice (a union of consts, or an enum), a number or text, or a titled group of them'\",\n    \"new\": \"  'a toggle (boolean), a choice (a union of consts, or an enum), a number, text, a day (a string of format \\\"date\\\"), or a titled group of them'\"\n  }\n]\n```",
+      "outcome": "right the first time"
+    },
+    {
+      "probe": "change path, TJS",
+      "reader": "claude opus",
+      "text": "```json\n[\n  {\n    \"old\": \" * Every setting in order, flat. `key` is the stored key (`display.size` in a group), and `group` is the group's key,\\n * title and description, or null. The API,\",\n    \"new\": \" * Every setting in order, flat. `key` is the stored key (`display.size` in a group), `path` is the names it is found\\n * by, in order (`['sound']`, or `['display', 'size']` in a group), and `group` is the group's key, title and\\n * description, or null. The API,\"\n  },\n  {\n    \"old\": \"): [{ key: 'sound', kind: 'toggle',\",\n    \"new\": \"): [{ key: 'sound', path: ['sound'], kind: 'toggle',\"\n  },\n  {\n    \"old\": \"fields.push({ key, kind: kindOf(setting), schema: setting, group: null })\",\n    \"new\": \"fields.push({ key, path: [key], kind: kindOf(setting), schema: setting, group: null })\"\n  },\n  {\n    \"old\": \"fields.push({ key: `${key}.${child}`, kind: kindOf(schema), schema, group })\",\n    \"new\": \"fields.push({ key: `${key}.${child}`, path: [key, child], kind: kindOf(schema), schema, group })\"\n  }\n]\n```",
+      "outcome": "right the first time"
+    },
+    {
+      "probe": "change day, TJS",
+      "reader": "claude opus",
+      "text": "```json\n[\n  {\n    \"old\": \" * property is a setting: a toggle, a choice, a number, text, or a titled group of them.\",\n    \"new\": \" * property is a setting: a toggle, a choice, a number, text, a day, or a titled group of them.\"\n  },\n  {\n    \"old\": \"const GROUP = s.object({\",\n    \"new\": \"// A calendar day, stored as YYYY-MM-DD.\\nconst DAY = s.object({\\n  type: s.const('string'),\\n  format: s.const('date'),\\n  default: s.string,\\n  ...LABELS,\\n})\\n\\nconst GROUP = s.object({\"\n  },\n  {\n    \"old\": \"export const SETTING_KINDS = ['toggle', 'choice', 'number', 'text']\",\n    \"new\": \"export const SETTING_KINDS = ['toggle', 'choice', 'number', 'text', 'day']\"\n  },\n  {\n    \"old\": \"    'string': 'text'\",\n    \"new\": \"    'string': setting.format == 'date' ? 'day' : 'text'\"\n  },\n  {\n    \"old\": \"{ toggle: TOGGLE, number: NUMBER, text: TEXT }\",\n    \"new\": \"{ toggle: TOGGLE, number: NUMBER, text: TEXT, day: DAY }\"\n  },\n  {\n    \"old\": \"const KEY = /^[A-Za-z][A-Za-z0-9_]*$/\",\n    \"new\": \"const DAY_FORM = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/\\n\\n// Whether a value is a day there is, as YYYY-MM-DD (2027-02-30 is not).\\nfunction isDay(value) {\\n  if (typeof value != 'string' || !DAY_FORM.test(value)) return false\\n  const date = new Date(`${value}T00:00:00Z`)\\n  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) == value\\n}\\n\\n// Whether a setting's schema allows a value. A day is checked here too, so that its format holds\\n// whether or not the validator knows 'date'.\\nfunction allows(value, schema) {\\n  return validate(value, schema) && (kindOf(schema) != 'day' || isDay(value))\\n}\\n\\nconst KEY = /^[A-Za-z][A-Za-z0-9_]*$/\"\n  },\n  {\n    \"old\": \"an enum), a number or text, or a titled group of them'\",\n    \"new\": \"an enum), a number or text, a day (a string of format date), or a titled group of them'\"\n  },\n  {\n    \"old\": \"  if (!validate(setting.default, setting)) {\",\n    \"new\": \"  if (!allows(setting.default, setting)) {\"\n  },\n  {\n    \"old\": \"  return validate(value, schema) ? { value, valid: true }\",\n    \"new\": \"  return allows(value, schema) ? { value, valid: true }\"\n  },\n  {\n    \"old\": \"  return validate(value, field.schema)\",\n    \"new\": \"  return allows(value, field.schema)\"\n  }\n]\n```",
+      "outcome": "right the first time"
+    },
+    {
+      "probe": "read, JavaScript",
+      "reader": "claude opus",
+      "text": "2, 4, 6, 9, 10, 12",
+      "outcome": "all twelve right"
+    },
+    {
+      "probe": "read, TJS",
+      "reader": "claude opus",
+      "text": "2, 4, 6, 9, 10, 12",
+      "outcome": "all twelve right"
+    },
+    {
+      "probe": "change path, JavaScript",
+      "reader": "claude opus",
+      "text": "```json\n[\n  {\n    \"old\": \"`settingFields(schema)` is every setting in order, flat: `{ key, kind, schema, group }`, where\\n`key` is the stored key (`display.size` in a group), and `group` is the group's key and title,\\nor null.\",\n    \"new\": \"`settingFields(schema)` is every setting in order, flat: `{ key, path, kind, schema, group }`,\\nwhere `key` is the stored key (`display.size` in a group), `path` is the names it is found by,\\nin order (`['sound']`, or `['display', 'size']` in a group), and `group` is the group's key and\\ntitle, or null.\"\n  },\n  {\n    \"old\": \"      fields.push({ key, kind: kindOf(setting), schema: setting, group: null })\",\n    \"new\": \"      fields.push({ key, path: [key], kind: kindOf(setting), schema: setting, group: null })\"\n  },\n  {\n    \"old\": \"      fields.push({ key: `${key}.${child}`, kind: kindOf(inner), schema: inner, group })\",\n    \"new\": \"      fields.push({ key: `${key}.${child}`, path: [key, child], kind: kindOf(inner), schema: inner, group })\"\n  }\n]\n```",
+      "outcome": "right the first time"
+    },
+    {
+      "probe": "change day, JavaScript",
+      "reader": "claude opus",
+      "text": "```json\n[\n  {\n    \"old\": \" * property is a setting: a toggle, a choice, a number, text, or a titled group of them.\",\n    \"new\": \" * property is a setting: a toggle, a choice, a number, text, a day, or a titled group of them.\"\n  },\n  {\n    \"old\": \"const GROUP = s.object({\",\n    \"new\": \"// A calendar day, stored as 'YYYY-MM-DD'.\\nconst DAY = s.object({\\n  type: s.const('string'),\\n  format: s.const('date'),\\n  default: s.string,\\n  ...LABELS,\\n})\\n\\nconst GROUP = s.object({\"\n  },\n  {\n    \"old\": \"export const SETTING_KINDS = ['toggle', 'choice', 'number', 'text']\",\n    \"new\": \"export const SETTING_KINDS = ['toggle', 'choice', 'number', 'text', 'day']\"\n  },\n  {\n    \"old\": \"  if (setting.type === 'string') return 'text'\",\n    \"new\": \"  if (setting.type === 'string') return setting.format === 'date' ? 'day' : 'text'\"\n  },\n  {\n    \"old\": \"  return { toggle: TOGGLE, number: NUMBER, text: TEXT }[kindOf(setting)]\",\n    \"new\": \"  return { toggle: TOGGLE, number: NUMBER, text: TEXT, day: DAY }[kindOf(setting)]\"\n  },\n  {\n    \"old\": \"const SHOWN =\\n  'a toggle (boolean), a choice (a union of consts, or an enum), a number or text, or a titled group of them'\",\n    \"new\": \"// Whether a string is a real calendar day, 'YYYY-MM-DD' (2027-02-30 is not).\\nfunction isDay(value) {\\n  if (typeof value !== 'string' || !/^\\\\d{4}-\\\\d{2}-\\\\d{2}$/.test(value)) return false\\n  const date = new Date(`${value}T00:00:00Z`)\\n  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value\\n}\\n\\n// Whether a setting's schema allows a value. A day's format is checked here too, so it holds\\n// whether or not the validator knows the 'date' format.\\nfunction allows(value, setting) {\\n  return validate(value, setting) && (kindOf(setting) !== 'day' || isDay(value))\\n}\\n\\nconst SHOWN =\\n  'a toggle (boolean), a choice (a union of consts, or an enum), a number, text or a day, or a titled group of them'\"\n  },\n  {\n    \"old\": \"  if (!validate(setting.default, setting)) {\",\n    \"new\": \"  if (!allows(setting.default, setting)) {\"\n  },\n  {\n    \"old\": \"  return validate(value, field.schema) ? { value, valid: true }\",\n    \"new\": \"  return allows(value, field.schema) ? { value, valid: true }\"\n  },\n  {\n    \"old\": \"  return validate(value, field.schema)\\n}\",\n    \"new\": \"  return allows(value, field.schema)\\n}\"\n  }\n]\n```",
+      "outcome": "right the first time"
+    },
+    {
+      "probe": "change path, TJS",
+      "reader": "claude opus",
+      "text": "```json\n[\n  {\n    \"old\": \" * Every setting in order, flat. `key` is the stored key (`display.size` in a group), and `group` is the group's key,\\n * title and description, or null. The API, the web fallback and the builds (the iOS Settings bundle) all read it.\",\n    \"new\": \" * Every setting in order, flat. `key` is the stored key (`display.size` in a group), `path` is the names it is found by,\\n * in order (`['sound']`, or `['display', 'size']` in a group), and `group` is the group's key, title and description, or\\n * null. The API, the web fallback and the builds (the iOS Settings bundle) all read it.\"\n  },\n  {\n    \"old\": \"): [{ key: 'sound', kind: 'toggle',\",\n    \"new\": \"): [{ key: 'sound', path: ['sound'], kind: 'toggle',\"\n  },\n  {\n    \"old\": \"fields.push({ key, kind: kindOf(setting), schema: setting, group: null })\",\n    \"new\": \"fields.push({ key, path: [key], kind: kindOf(setting), schema: setting, group: null })\"\n  },\n  {\n    \"old\": \"fields.push({ key: `${key}.${child}`, kind: kindOf(schema), schema, group })\",\n    \"new\": \"fields.push({ key: `${key}.${child}`, path: [key, child], kind: kindOf(schema), schema, group })\"\n  }\n]\n```",
+      "outcome": "right the first time"
+    },
+    {
+      "probe": "change day, TJS",
+      "reader": "claude opus",
+      "text": "```json\n[\n  {\n    \"old\": \"property is a setting: a toggle, a choice, a number, text, or a titled group of them.\",\n    \"new\": \"property is a setting: a toggle, a choice, a number, text, a day, or a titled group of them.\"\n  },\n  {\n    \"old\": \"const GROUP = s.object({\",\n    \"new\": \"// A day, stored as YYYY-MM-DD.\\nconst DAY = s.object({\\n  type: s.const('string'),\\n  format: s.const('date'),\\n  default: s.string,\\n  ...LABELS,\\n})\\n\\nconst GROUP = s.object({\"\n  },\n  {\n    \"old\": \"export const SETTING_KINDS = ['toggle', 'choice', 'number', 'text']\",\n    \"new\": \"export const SETTING_KINDS = ['toggle', 'choice', 'number', 'text', 'day']\"\n  },\n  {\n    \"old\": \"setting.enum != null) return 'choice'\",\n    \"new\": \"setting.enum != null) return 'choice'\\n  if (setting.type == 'string' && setting.format == 'date') return 'day'\"\n  },\n  {\n    \"old\": \"{ toggle: TOGGLE, number: NUMBER, text: TEXT }\",\n    \"new\": \"{ toggle: TOGGLE, number: NUMBER, text: TEXT, day: DAY }\"\n  },\n  {\n    \"old\": \"a number or text, or a titled group of them'\",\n    \"new\": \"a number or text, a day (a string of format date), or a titled group of them'\"\n  }\n]\n```",
+      "outcome": "right the first time"
+    },
+    {
+      "probe": "read, JavaScript",
+      "reader": "claude opus",
+      "text": "2, 4, 6, 9, 10, 12",
+      "outcome": "all twelve right"
+    },
+    {
+      "probe": "read, TJS",
+      "reader": "claude opus",
+      "text": "2, 4, 6, 9, 10, 12",
+      "outcome": "all twelve right"
+    },
+    {
+      "probe": "change path, JavaScript",
+      "reader": "claude opus",
+      "text": "```json\n[\n  {\n    \"old\": \"`settingFields(schema)` is every setting in order, flat: `{ key, kind, schema, group }`, where\\n`key` is the stored key (`display.size` in a group), and `group` is the group's key and title,\\nor null.\",\n    \"new\": \"`settingFields(schema)` is every setting in order, flat: `{ key, path, kind, schema, group }`,\\nwhere `key` is the stored key (`display.size` in a group), `path` is the names it is found by,\\nin order (`['sound']`, or `['display', 'size']` in a group), and `group` is the group's key and\\ntitle, or null.\"\n  },\n  {\n    \"old\": \"fields.push({ key, kind: kindOf(setting), schema: setting, group: null })\",\n    \"new\": \"fields.push({ key, path: [key], kind: kindOf(setting), schema: setting, group: null })\"\n  },\n  {\n    \"old\": \"fields.push({ key: `${key}.${child}`, kind: kindOf(inner), schema: inner, group })\",\n    \"new\": \"fields.push({ key: `${key}.${child}`, path: [key, child], kind: kindOf(inner), schema: inner, group })\"\n  }\n]\n```",
+      "outcome": "right the first time"
+    },
+    {
+      "probe": "change day, JavaScript",
+      "reader": "claude opus",
+      "text": "```json\n[\n  {\n    \"old\": \"property is a setting: a toggle, a choice, a number, text, or a titled group of them.\",\n    \"new\": \"property is a setting: a toggle, a choice, a number, text, a day, or a titled group of them.\"\n  },\n  {\n    \"old\": \"const GROUP = s.object({\",\n    \"new\": \"// A calendar day, stored as YYYY-MM-DD.\\nconst DAY = s.object({\\n  type: s.const('string'),\\n  format: s.const('date'),\\n  default: s.string,\\n  ...LABELS,\\n})\\n\\nconst GROUP = s.object({\"\n  },\n  {\n    \"old\": \"export const SETTING_KINDS = ['toggle', 'choice', 'number', 'text']\",\n    \"new\": \"export const SETTING_KINDS = ['toggle', 'choice', 'number', 'text', 'day']\"\n  },\n  {\n    \"old\": \"  if (setting.type === 'string') return 'text'\",\n    \"new\": \"  if (setting.type === 'string') return setting.format === 'date' ? 'day' : 'text'\"\n  },\n  {\n    \"old\": \"text: TEXT }[kindOf(setting)]\",\n    \"new\": \"text: TEXT, day: DAY }[kindOf(setting)]\"\n  },\n  {\n    \"old\": \"const KEY = /^[A-Za-z][A-Za-z0-9_]*$/\",\n    \"new\": \"// Whether a string is a real calendar day, YYYY-MM-DD (2027-02-31 is not).\\nfunction isDay(value) {\\n  if (typeof value !== 'string' || !/^\\\\d{4}-\\\\d{2}-\\\\d{2}$/.test(value)) return false\\n  const date = new Date(`${value}T00:00:00Z`)\\n  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value\\n}\\n\\n// Whether a setting's schema allows a value. A day's format is checked here too, so it holds\\n// whether or not the validator knows the 'date' format.\\nfunction allows(setting, value) {\\n  return validate(value, setting) && (kindOf(setting) !== 'day' || isDay(value))\\n}\\n\\nconst KEY = /^[A-Za-z][A-Za-z0-9_]*$/\"\n  },\n  {\n    \"old\": \"a number or text, or a titled group of them'\",\n    \"new\": \"a number, text, a day (a string with format \\\"date\\\"), or a titled group of them'\"\n  },\n  {\n    \"old\": \"  if (!validate(setting.default, setting)) {\",\n    \"new\": \"  if (!allows(setting, setting.default)) {\"\n  },\n  {\n    \"old\": \"  return validate(value, field.schema) ? { value, valid: true }\",\n    \"new\": \"  return allows(field.schema, value) ? { value, valid: true }\"\n  },\n  {\n    \"old\": \"  return validate(value, field.schema)\\n}\",\n    \"new\": \"  return allows(field.schema, value)\\n}\"\n  }\n]\n```",
+      "outcome": "right the first time"
+    },
+    {
+      "probe": "change path, TJS",
+      "reader": "claude opus",
+      "text": "```json\n[\n  {\n    \"old\": \" * Every setting in order, flat. `key` is the stored key (`display.size` in a group), and `group` is the group's key,\\n * title and description, or null. The API, the web fallback and the builds (the iOS Settings bundle) all read it.\",\n    \"new\": \" * Every setting in order, flat. `key` is the stored key (`display.size` in a group), `path` is the names it is found\\n * by, in order (`['sound']`, or `['display', 'size']` in a group), and `group` is the group's key, title and\\n * description, or null. The API, the web fallback and the builds (the iOS Settings bundle) all read it.\"\n  },\n  {\n    \"old\": \"): [{ key: 'sound', kind: 'toggle', schema: { type: 'boolean', default: true }, group: null!! }] {\",\n    \"new\": \"): [{ key: 'sound', path: ['sound'], kind: 'toggle', schema: { type: 'boolean', default: true }, group: null!! }] {\"\n  },\n  {\n    \"old\": \"      fields.push({ key, kind: kindOf(setting), schema: setting, group: null })\",\n    \"new\": \"      fields.push({ key, path: [key], kind: kindOf(setting), schema: setting, group: null })\"\n  },\n  {\n    \"old\": \"      fields.push({ key: `${key}.${child}`, kind: kindOf(schema), schema, group })\",\n    \"new\": \"      fields.push({ key: `${key}.${child}`, path: [key, child], kind: kindOf(schema), schema, group })\"\n  }\n]\n```",
+      "outcome": "right the first time"
+    },
+    {
+      "probe": "change day, TJS",
+      "reader": "claude opus",
+      "text": "```json\n[\n  {\n    \"old\": \" * property is a setting: a toggle, a choice, a number, text, or a titled group of them.\",\n    \"new\": \" * property is a setting: a toggle, a choice, a number, text, a day, or a titled group of them.\"\n  },\n  {\n    \"old\": \"const GROUP = s.object({\",\n    \"new\": \"// A day, as an ISO date ('2027-01-31').\\nconst DAY = s.object({\\n  type: s.const('string'),\\n  format: s.const('date'),\\n  default: s.string,\\n  ...LABELS,\\n})\\n\\nconst GROUP = s.object({\"\n  },\n  {\n    \"old\": \"export const SETTING_KINDS = ['toggle', 'choice', 'number', 'text']\",\n    \"new\": \"export const SETTING_KINDS = ['toggle', 'choice', 'number', 'text', 'day']\"\n  },\n  {\n    \"old\": \"  return given setting.type {\",\n    \"new\": \"  if (setting.type == 'string' && setting.format == 'date') return 'day'\\n  return given setting.type {\"\n  },\n  {\n    \"old\": \"  else: { toggle: TOGGLE, number: NUMBER, text: TEXT }[kindOf(setting)]\",\n    \"new\": \"  else: { toggle: TOGGLE, number: NUMBER, text: TEXT, day: DAY }[kindOf(setting)]\"\n  },\n  {\n    \"old\": \"a number or text, or a titled group of them'\",\n    \"new\": \"a number, text or a day, or a titled group of them'\"\n  }\n]\n```",
+      "outcome": "right the first time"
+    },
+    {
+      "probe": "read, JavaScript",
+      "reader": "claude opus",
+      "text": "2, 4, 6, 9, 10, 12",
+      "outcome": "all twelve right"
+    },
+    {
+      "probe": "read, TJS",
+      "reader": "claude opus",
+      "text": "2, 4, 6, 9, 10, 12",
+      "outcome": "all twelve right"
+    },
+    {
+      "probe": "change path, JavaScript",
+      "reader": "claude opus",
+      "text": "```json\n[\n  {\n    \"old\": \"`settingFields(schema)` is every setting in order, flat: `{ key, kind, schema, group }`, where\\n`key` is the stored key (`display.size` in a group), and `group` is the group's key and title,\\nor null.\",\n    \"new\": \"`settingFields(schema)` is every setting in order, flat: `{ key, path, kind, schema, group }`,\\nwhere `key` is the stored key (`display.size` in a group), `path` is the names it is found by,\\nin order (`['sound']`, or `['display', 'size']` in a group), and `group` is the group's key and\\ntitle, or null.\"\n  },\n  {\n    \"old\": \"fields.push({ key, kind: kindOf(setting), schema: setting, group: null })\",\n    \"new\": \"fields.push({ key, path: [key], kind: kindOf(setting), schema: setting, group: null })\"\n  },\n  {\n    \"old\": \"fields.push({ key: `${key}.${child}`, kind: kindOf(inner), schema: inner, group })\",\n    \"new\": \"fields.push({ key: `${key}.${child}`, path: [key, child], kind: kindOf(inner), schema: inner, group })\"\n  }\n]\n```",
+      "outcome": "right the first time"
+    },
+    {
+      "probe": "change day, JavaScript",
+      "reader": "claude opus",
+      "text": "```json\n[\n  {\n    \"old\": \"a toggle, a choice, a number, text, or a titled group of them.\",\n    \"new\": \"a toggle, a choice, a number, text, a day, or a titled group of them.\"\n  },\n  {\n    \"old\": \"const GROUP = s.object({\",\n    \"new\": \"// A calendar day, stored as 'YYYY-MM-DD'.\\nconst DAY = s.object({\\n  type: s.const('string'),\\n  format: s.const('date'),\\n  default: s.string,\\n  ...LABELS,\\n})\\n\\nconst GROUP = s.object({\"\n  },\n  {\n    \"old\": \"export const SETTING_KINDS = ['toggle', 'choice', 'number', 'text']\",\n    \"new\": \"export const SETTING_KINDS = ['toggle', 'choice', 'number', 'text', 'day']\"\n  },\n  {\n    \"old\": \"  if (setting.type === 'string') return 'text'\",\n    \"new\": \"  if (setting.type === 'string') return setting.format === 'date' ? 'day' : 'text'\"\n  },\n  {\n    \"old\": \"  return { toggle: TOGGLE, number: NUMBER, text: TEXT }[kindOf(setting)]\",\n    \"new\": \"  return { toggle: TOGGLE, number: NUMBER, text: TEXT, day: DAY }[kindOf(setting)]\"\n  },\n  {\n    \"old\": \"a number or text, or a titled group of them'\",\n    \"new\": \"a number, text, a day (a string with format \\\"date\\\"), or a titled group of them'\"\n  }\n]\n```",
+      "outcome": "right the first time"
+    },
+    {
+      "probe": "change path, TJS",
+      "reader": "claude opus",
+      "text": "```json\n[\n  {\n    \"old\": \" * Every setting in order, flat. `key` is the stored key (`display.size` in a group), and `group` is the group's key,\\n * title and description, or null.\",\n    \"new\": \" * Every setting in order, flat. `key` is the stored key (`display.size` in a group), `path` is the names it is found\\n * by, in order (`['sound']`, or `['display', 'size']` in a group), and `group` is the group's key, title and\\n * description, or null.\"\n  },\n  {\n    \"old\": \"): [{ key: 'sound', kind: 'toggle', schema:\",\n    \"new\": \"): [{ key: 'sound', path: ['sound'], kind: 'toggle', schema:\"\n  },\n  {\n    \"old\": \"fields.push({ key, kind: kindOf(setting), schema: setting, group: null })\",\n    \"new\": \"fields.push({ key, path: [key], kind: kindOf(setting), schema: setting, group: null })\"\n  },\n  {\n    \"old\": \"fields.push({ key: `${key}.${child}`, kind: kindOf(schema), schema, group })\",\n    \"new\": \"fields.push({ key: `${key}.${child}`, path: [key, child], kind: kindOf(schema), schema, group })\"\n  }\n]\n```",
+      "outcome": "right the first time"
+    },
+    {
+      "probe": "change day, TJS",
+      "reader": "claude opus",
+      "text": "```json\n[\n  {\n    \"old\": \" * property is a setting: a toggle, a choice, a number, text, or a titled group of them.\",\n    \"new\": \" * property is a setting: a toggle, a choice, a number, text, a day, or a titled group of them.\"\n  },\n  {\n    \"old\": \"const GROUP = s.object({\",\n    \"new\": \"// A day, as its ISO date: '2027-01-31'.\\nconst DAY = s.object({\\n  type: s.const('string'),\\n  format: s.const('date'),\\n  default: s.string,\\n  ...LABELS,\\n})\\n\\nconst GROUP = s.object({\"\n  },\n  {\n    \"old\": \"export const SETTING_KINDS = ['toggle', 'choice', 'number', 'text']\",\n    \"new\": \"export const SETTING_KINDS = ['toggle', 'choice', 'number', 'text', 'day']\"\n  },\n  {\n    \"old\": \"  return given setting.type {\",\n    \"new\": \"  if (setting.type == 'string' && setting.format == 'date') return 'day'\\n  return given setting.type {\"\n  },\n  {\n    \"old\": \"{ toggle: TOGGLE, number: NUMBER, text: TEXT }\",\n    \"new\": \"{ toggle: TOGGLE, number: NUMBER, text: TEXT, day: DAY }\"\n  },\n  {\n    \"old\": \"a number or text, or a titled group of them'\",\n    \"new\": \"a number or text, a day (a string of format date), or a titled group of them'\"\n  }\n]\n```",
+      "outcome": "right the first time"
+    },
+    {
+      "probe": "read, JavaScript",
+      "reader": "claude haiku",
+      "text": "2, 4, 6, 9, 10, 12",
+      "outcome": "all twelve right"
+    },
+    {
+      "probe": "read, TJS",
+      "reader": "claude haiku",
+      "text": "2, 4, 9, 10, 12",
+      "outcome": "one wrong"
+    },
+    {
+      "probe": "change path, JavaScript",
+      "reader": "claude haiku",
+      "text": "```json\n[\n  {\n    \"old\": \"flat: `{ key, kind, schema, group }`, where\",\n    \"new\": \"flat: `{ key, path, kind, schema, group }`, where\"\n  },\n  {\n    \"old\": \"`key` is the stored key (`display.size` in a group), and `group` is the group's key and title,\",\n    \"new\": \"`key` is the stored key (`display.size` in a group), `path` is the names it is found by, in order (`['display', 'size']`), and `group` is the group's key and title,\"\n  },\n  {\n    \"old\": \"fields.push({ key, kind: kindOf(setting), schema: setting, group: null })\",\n    \"new\": \"fields.push({ key, path: [key], kind: kindOf(setting), schema: setting, group: null })\"\n  },\n  {\n    \"old\": \"fields.push({ key: `${key}.${child}`, kind: kindOf(inner), schema: inner, group })\",\n    \"new\": \"fields.push({ key: `${key}.${child}`, path: [key, child], kind: kindOf(inner), schema: inner, group })\"\n  }\n]\n```",
+      "outcome": "right the first time"
+    },
+    {
+      "probe": "change day, JavaScript",
+      "reader": "claude haiku",
+      "text": "```json\n[\n  {\n    \"old\": \"a number, text, or a titled group of them.\",\n    \"new\": \"a number, text, a day, or a titled group of them.\"\n  },\n  {\n    \"old\": \"a number or text, or a titled group of them\",\n    \"new\": \"a number, text or a day, or a titled group of them\"\n  },\n  {\n    \"old\": \"export const SETTING_KINDS = ['toggle', 'choice', 'number', 'text']\",\n    \"new\": \"export const SETTING_KINDS = ['toggle', 'choice', 'number', 'text', 'day']\"\n  },\n  {\n    \"old\": \"const GROUP = s.object({\",\n    \"new\": \"const DAY = s.object({\\n  type: s.const('string'),\\n  format: s.const('date'),\\n  default: s.string,\\n  ...LABELS,\\n})\\n\\nconst GROUP = s.object({\"\n  },\n  {\n    \"old\": \"  if (setting.type === 'string') return 'text'\",\n    \"new\": \"  if (setting.type === 'string' && setting.format === 'date') return 'day'\\n  if (setting.type === 'string') return 'text'\"\n  },\n  {\n    \"old\": \"{ toggle: TOGGLE, number: NUMBER, text: TEXT }[kindOf(setting)]\",\n    \"new\": \"{ toggle: TOGGLE, number: NUMBER, text: TEXT, day: DAY }[kindOf(setting)]\"\n  }\n]\n```",
+      "outcome": "right the first time"
+    },
+    {
+      "probe": "change path, TJS",
+      "reader": "claude haiku",
+      "text": "```json\n[\n  {\n    \"old\": \"[{ key: 'sound', kind: 'toggle', schema: { type: 'boolean', default: true }, group: null!! }]\",\n    \"new\": \"[{ key: 'sound', path: ['sound'], kind: 'toggle', schema: { type: 'boolean', default: true }, group: null!! }]\"\n  },\n  {\n    \"old\": \"`key` is the stored key (`display.size` in a group), and `group` is the group's key,\",\n    \"new\": \"`key` is the stored key (`display.size` in a group), `path` the names it is found by, in order, and `group` is the group's key,\"\n  },\n  {\n    \"old\": \"fields.push({ key, kind: kindOf(setting), schema: setting, group: null })\",\n    \"new\": \"fields.push({ key, path: [key], kind: kindOf(setting), schema: setting, group: null })\"\n  },\n  {\n    \"old\": \"fields.push({ key: `${key}.${child}`, kind: kindOf(schema), schema, group })\",\n    \"new\": \"fields.push({ key: `${key}.${child}`, path: [key, child], kind: kindOf(schema), schema, group })\"\n  }\n]\n```",
+      "outcome": "right the first time"
+    },
+    {
+      "probe": "change day, TJS",
+      "reader": "claude haiku",
+      "text": "```json\n[\n  { \"old\": \"export const SETTING_KINDS = ['toggle', 'choice', 'number', 'text']\", \"new\": \"export const SETTING_KINDS = ['toggle', 'choice', 'number', 'text', 'day']\" },\n  { \"old\": \"const GROUP = s.object({\", \"new\": \"const DAY = s.object({ type: s.const('string'), format: s.const('date'), default: s.string, ...LABELS })\\n\\nconst GROUP = s.object({\" },\n  { \"old\": \"function kindOf(setting: { type: 'boolean' } | null): 'toggle' | null {\", \"new\": \"function kindOf(setting: { type: 'boolean' } | null): 'toggle' | 'choice' | 'number' | 'text' | 'day' | 'group' | null {\" },\n  { \"old\": \"'string': 'text'\", \"new\": \"'string': setting.format == 'date' ? 'day' : 'text'\" },\n  { \"old\": \"{ toggle: TOGGLE, number: NUMBER, text: TEXT }[kindOf(setting)]\", \"new\": \"{ toggle: TOGGLE, number: NUMBER, text: TEXT, day: DAY }[kindOf(setting)]\" },\n  { \"old\": \"a number or text, or a titled group of them\", \"new\": \"a number, text or day (a date), or a titled group of them\" }\n]\n```",
+      "outcome": "right the first time"
+    },
+    {
+      "probe": "read, JavaScript",
+      "reader": "claude haiku",
+      "text": "2, 4, 6, 9, 10, 12",
+      "outcome": "all twelve right"
+    },
+    {
+      "probe": "read, TJS",
+      "reader": "claude haiku",
+      "text": "2, 4, 9, 10, 12",
+      "outcome": "one wrong"
+    },
+    {
+      "probe": "change path, JavaScript",
+      "reader": "claude haiku",
+      "text": "```json\n[\n  {\n    \"old\": \"flat: `{ key, kind, schema, group }`, where\",\n    \"new\": \"flat: `{ key, path, kind, schema, group }`, where\"\n  },\n  {\n    \"old\": \"fields.push({ key, kind: kindOf(setting), schema: setting, group: null })\",\n    \"new\": \"fields.push({ key, path: [key], kind: kindOf(setting), schema: setting, group: null })\"\n  },\n  {\n    \"old\": \"fields.push({ key: `${key}.${child}`, kind: kindOf(inner), schema: inner, group })\",\n    \"new\": \"fields.push({ key: `${key}.${child}`, path: [key, child], kind: kindOf(inner), schema: inner, group })\"\n  }\n]\n```",
+      "outcome": "right the first time"
+    },
+    {
+      "probe": "change day, JavaScript",
+      "reader": "claude haiku",
+      "text": "```json\n[\n  {\n    \"old\": \"export const SETTING_KINDS = ['toggle', 'choice', 'number', 'text']\",\n    \"new\": \"export const SETTING_KINDS = ['toggle', 'choice', 'number', 'text', 'day']\"\n  },\n  {\n    \"old\": \"const GROUP = s.object({\",\n    \"new\": \"const DAY = s.object({ type: s.const('string'), format: s.const('date'), default: s.string, ...LABELS })\\n\\nconst GROUP = s.object({\"\n  },\n  {\n    \"old\": \"  if (setting.type === 'string') return 'text'\",\n    \"new\": \"  if (setting.type === 'string' && setting.format === 'date') return 'day'\\n  if (setting.type === 'string') return 'text'\"\n  },\n  {\n    \"old\": \"  return { toggle: TOGGLE, number: NUMBER, text: TEXT }[kindOf(setting)]\",\n    \"new\": \"  return { toggle: TOGGLE, number: NUMBER, text: TEXT, day: DAY }[kindOf(setting)]\"\n  }\n]\n```",
+      "outcome": "right the first time"
+    },
+    {
+      "probe": "change path, TJS",
+      "reader": "claude haiku",
+      "text": "```json\n[\n  {\n    \"old\": \"fields.push({ key, kind: kindOf(setting), schema: setting, group: null })\",\n    \"new\": \"fields.push({ key, path: [key], kind: kindOf(setting), schema: setting, group: null })\"\n  },\n  {\n    \"old\": \"fields.push({ key: `${key}.${child}`, kind: kindOf(schema), schema, group })\",\n    \"new\": \"fields.push({ key: `${key}.${child}`, path: [key, child], kind: kindOf(schema), schema, group })\"\n  },\n  {\n    \"old\": \"[{ key: 'sound', kind: 'toggle',\",\n    \"new\": \"[{ key: 'sound', path: ['sound'], kind: 'toggle',\"\n  },\n  {\n    \"old\": \"title and description, or null. The API\",\n    \"new\": \"title and description, or null. `path` is the names the setting is found by, in order: `['sound']`, or `['display', 'size']` in a group. The API\"\n  }\n]\n```",
+      "outcome": "right the first time"
+    },
+    {
+      "probe": "change day, TJS",
+      "reader": "claude haiku",
+      "text": "```json\n[{\"old\": \"export const SETTING_KINDS = ['toggle', 'choice', 'number', 'text']\", \"new\": \"export const SETTING_KINDS = ['toggle', 'choice', 'number', 'text', 'day']\"}, {\"old\": \"const GROUP = s.object({\", \"new\": \"// A day: a date, stored as text in the form 'YYYY-MM-DD'.\\nconst DAY = s.object({ type: s.const('string'), format: s.const('date'), default: s.string, ...LABELS })\\n\\nconst GROUP = s.object({\"}, {\"old\": \"'string': 'text'\", \"new\": \"'string': setting.format == 'date' ? 'day' : 'text'\"}, {\"old\": \"{ toggle: TOGGLE, number: NUMBER, text: TEXT }[kindOf(setting)]\", \"new\": \"{ toggle: TOGGLE, number: NUMBER, text: TEXT, day: DAY }[kindOf(setting)]\"}]\n```",
+      "outcome": "right the first time"
+    },
+    {
+      "probe": "read, JavaScript",
+      "reader": "claude haiku",
+      "text": "2, 4, 6, 9, 10, 12",
+      "outcome": "all twelve right"
+    },
+    {
+      "probe": "read, TJS",
+      "reader": "claude haiku",
+      "text": "2, 4, 9, 10, 12",
+      "outcome": "one wrong"
+    },
+    {
+      "probe": "change path, JavaScript",
+      "reader": "claude haiku",
+      "text": "```json\n[\n  {\n    \"old\": \"      fields.push({ key, kind: kindOf(setting), schema: setting, group: null })\",\n    \"new\": \"      fields.push({ key, kind: kindOf(setting), schema: setting, group: null, path: [key] })\"\n  },\n  {\n    \"old\": \"      fields.push({ key: `${key}.${child}`, kind: kindOf(inner), schema: inner, group })\",\n    \"new\": \"      fields.push({ key: `${key}.${child}`, kind: kindOf(inner), schema: inner, group, path: [key, child] })\"\n  },\n  {\n    \"old\": \"flat: `{ key, kind, schema, group }`, where\",\n    \"new\": \"flat: `{ key, kind, schema, group, path }`, where\"\n  },\n  {\n    \"old\": \"or null. The API, the web fallback\",\n    \"new\": \"or null. `path` is the names it is found by, in order: ['sound'], or ['display', 'size'] in a group. The API, the web fallback\"\n  }\n]\n```",
+      "outcome": "right the first time"
+    },
+    {
+      "probe": "change day, JavaScript",
+      "reader": "claude haiku",
+      "text": "```json\n[{\"old\": \"export const SETTING_KINDS = ['toggle', 'choice', 'number', 'text']\", \"new\": \"export const SETTING_KINDS = ['toggle', 'choice', 'number', 'text', 'day']\"}, {\"old\": \"const GROUP = s.object({\", \"new\": \"const DAY = s.object({ type: s.const('string'), format: s.const('date'), default: s.string, ...LABELS })\\n\\nconst GROUP = s.object({\"}, {\"old\": \"  if (setting.type === 'string') return 'text'\", \"new\": \"  if (setting.type === 'string' && setting.format === 'date') return 'day'\\n  if (setting.type === 'string') return 'text'\"}, {\"old\": \"  return { toggle: TOGGLE, number: NUMBER, text: TEXT }[kindOf(setting)]\", \"new\": \"  return { toggle: TOGGLE, number: NUMBER, text: TEXT, day: DAY }[kindOf(setting)]\"}]\n```",
+      "outcome": "right the first time"
+    },
+    {
+      "probe": "change path, TJS",
+      "reader": "claude haiku",
+      "text": "```json\n[\n  { \"old\": \"and `group` is the group's key,\", \"new\": \"`path` is the names it is found by, in order, and `group` is the group's key,\" },\n  { \"old\": \"group: null!! }]\", \"new\": \"group: null!!, path: ['sound'] }]\" },\n  { \"old\": \"fields.push({ key, kind: kindOf(setting), schema: setting, group: null })\", \"new\": \"fields.push({ key, kind: kindOf(setting), schema: setting, group: null, path: [key] })\" },\n  { \"old\": \"fields.push({ key: `${key}.${child}`, kind: kindOf(schema), schema, group })\", \"new\": \"fields.push({ key: `${key}.${child}`, kind: kindOf(schema), schema, group, path: [key, child] })\" }\n]\n```",
+      "outcome": "right the first time"
+    },
+    {
+      "probe": "change day, TJS",
+      "reader": "claude haiku",
+      "text": "```json\n[\n  { \"old\": \"export const SETTING_KINDS = ['toggle', 'choice', 'number', 'text']\", \"new\": \"export const SETTING_KINDS = ['toggle', 'choice', 'number', 'text', 'day']\" },\n  { \"old\": \"const GROUP = s.object({\", \"new\": \"const DAY = s.object({\\n  type: s.const('string'),\\n  format: s.const('date'),\\n  default: s.string,\\n  ...LABELS,\\n})\\n\\nconst GROUP = s.object({\" },\n  { \"old\": \"  if (setting.anyOf != null || setting.oneOf != null || setting.enum != null) return 'choice'\", \"new\": \"  if (setting.anyOf != null || setting.oneOf != null || setting.enum != null) return 'choice'\\n  if (setting.type == 'string' && setting.format == 'date') return 'day'\" },\n  { \"old\": \"  else: { toggle: TOGGLE, number: NUMBER, text: TEXT }[kindOf(setting)]\", \"new\": \"  else: { toggle: TOGGLE, number: NUMBER, text: TEXT, day: DAY }[kindOf(setting)]\" },\n  { \"old\": \"  'a toggle (boolean), a choice (a union of consts, or an enum), a number or text, or a titled group of them'\", \"new\": \"  'a toggle (boolean), a choice (a union of consts, or an enum), a number, text or day (a date), or a titled group of them'\" }\n]\n```",
+      "outcome": "right the first time"
+    },
+    {
+      "probe": "read, JavaScript",
+      "reader": "claude haiku",
+      "text": "2, 4, 6, 9, 10, 12",
+      "outcome": "all twelve right"
+    },
+    {
+      "probe": "read, TJS",
+      "reader": "claude haiku",
+      "text": "2, 4, 9, 10, 12",
+      "outcome": "one wrong"
+    },
+    {
+      "probe": "change path, JavaScript",
+      "reader": "claude haiku",
+      "text": "```json\n[\n  {\n    \"old\": \"`{ key, kind, schema, group }`\",\n    \"new\": \"`{ key, path, kind, schema, group }`\"\n  },\n  {\n    \"old\": \"`key` is the stored key (`display.size` in a group), and `group` is the group's key and title,\",\n    \"new\": \"`key` is the stored key (`display.size` in a group), `path` is the names it is found by (`['display', 'size']`), and `group` is the group's key and title,\"\n  },\n  {\n    \"old\": \"fields.push({ key, kind: kindOf(setting), schema: setting, group: null })\",\n    \"new\": \"fields.push({ key, path: [key], kind: kindOf(setting), schema: setting, group: null })\"\n  },\n  {\n    \"old\": \"fields.push({ key: `${key}.${child}`, kind: kindOf(inner), schema: inner, group })\",\n    \"new\": \"fields.push({ key: `${key}.${child}`, path: [key, child], kind: kindOf(inner), schema: inner, group })\"\n  }\n]\n```",
+      "outcome": "right the first time"
+    },
+    {
+      "probe": "change day, JavaScript",
+      "reader": "claude haiku",
+      "text": "```json\n[\n  {\"old\": \"export const SETTING_KINDS = ['toggle', 'choice', 'number', 'text']\", \"new\": \"export const SETTING_KINDS = ['toggle', 'choice', 'number', 'text', 'day']\"},\n  {\"old\": \"const GROUP = s.object({\", \"new\": \"const DAY = s.object({\\n  type: s.const('string'),\\n  format: s.const('date'),\\n  default: s.string,\\n  ...LABELS,\\n})\\n\\nconst GROUP = s.object({\"},\n  {\"old\": \"  if (setting.type === 'string') return 'text'\", \"new\": \"  if (setting.type === 'string') return setting.format === 'date' ? 'day' : 'text'\"},\n  {\"old\": \"  return { toggle: TOGGLE, number: NUMBER, text: TEXT }[kindOf(setting)]\", \"new\": \"  return { toggle: TOGGLE, number: NUMBER, text: TEXT, day: DAY }[kindOf(setting)]\"},\n  {\"old\": \"a number or text, or a titled group of them\", \"new\": \"a number, text or day, or a titled group of them\"}\n]\n```",
+      "outcome": "right the first time"
+    },
+    {
+      "probe": "change path, TJS",
+      "reader": "claude haiku",
+      "text": "```json\n[\n  { \"old\": \"Every setting in order, flat. `key` is the stored key (`display.size` in a group),\", \"new\": \"Every setting in order, flat. `key` is the stored key (`display.size` in a group), `path` the names it is found by (`['display', 'size']`),\" },\n  { \"old\": \"group: null!! }]\", \"new\": \"group: null!!, path: ['sound'] }]\" },\n  { \"old\": \"fields.push({ key, kind: kindOf(setting), schema: setting, group: null })\", \"new\": \"fields.push({ key, kind: kindOf(setting), schema: setting, group: null, path: [key] })\" },\n  { \"old\": \"fields.push({ key: `${key}.${child}`, kind: kindOf(schema), schema, group })\", \"new\": \"fields.push({ key: `${key}.${child}`, kind: kindOf(schema), schema, group, path: [key, child] })\" }\n]\n```",
+      "outcome": "right the first time"
+    },
+    {
+      "probe": "change day, TJS",
+      "reader": "claude haiku",
+      "text": "```json\n[\n  {\n    \"old\": \"export const SETTING_KINDS = ['toggle', 'choice', 'number', 'text']\",\n    \"new\": \"export const SETTING_KINDS = ['toggle', 'choice', 'number', 'text', 'day']\"\n  },\n  {\n    \"old\": \"const GROUP = s.object({\",\n    \"new\": \"const DAY = s.object({\\n  type: s.const('string'),\\n  format: s.const('date'),\\n  default: s.string,\\n  ...LABELS,\\n})\\n\\nconst GROUP = s.object({\"\n  },\n  {\n    \"old\": \"  return given setting.type {\",\n    \"new\": \"  if (setting.type == 'string' && setting.format == 'date') return 'day'\\n  return given setting.type {\"\n  },\n  {\n    \"old\": \"{ toggle: TOGGLE, number: NUMBER, text: TEXT }[kindOf(setting)]\",\n    \"new\": \"{ toggle: TOGGLE, number: NUMBER, text: TEXT, day: DAY }[kindOf(setting)]\"\n  }\n]\n```",
+      "outcome": "right the first time"
+    },
+    {
+      "probe": "read, TJS with ===",
+      "reader": "claude haiku",
+      "text": "2, 4, 6, 9, 10, 12",
+      "outcome": "all twelve right"
+    },
+    {
+      "probe": "read, TJS with ===",
+      "reader": "claude haiku",
+      "text": "2, 4, 6, 9, 10, 12",
+      "outcome": "all twelve right"
+    },
+    {
+      "probe": "read, TJS with ===",
+      "reader": "claude haiku",
+      "text": "2, 4, 6, 9, 10, 12",
+      "outcome": "all twelve right"
+    },
+    {
+      "probe": "read, TJS with ===",
+      "reader": "claude haiku",
+      "text": "2, 4, 6, 9, 10, 12",
+      "outcome": "all twelve right"
+    },
+    {
+      "probe": "read, TJS, told of ==",
+      "reader": "claude haiku",
+      "text": "2, 4, 6, 9, 10, 12",
+      "outcome": "all twelve right"
+    },
+    {
+      "probe": "read, TJS, told of ==",
+      "reader": "claude haiku",
+      "text": "2, 4, 6, 9, 10, 12",
+      "outcome": "all twelve right"
+    },
+    {
+      "probe": "read, TJS, told of ==",
+      "reader": "claude haiku",
+      "text": "2, 4, 6, 9, 10, 12",
+      "outcome": "all twelve right"
+    },
+    {
+      "probe": "read, TJS, told of ==",
+      "reader": "claude haiku",
+      "text": "2, 4, 6, 9, 10, 12",
+      "outcome": "all twelve right"
+    }
+  ]
+}

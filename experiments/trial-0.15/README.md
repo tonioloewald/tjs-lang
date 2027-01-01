@@ -1,8 +1,12 @@
 <!--{"hidden": true}-->
 
-# One file, three ways
+# Two files of an app
 
-The trial for tjs-lang 0.15 (board #6121). `src/library.tjs` of tosijs-native tells Siri and the car's screen what an
+The trials for tjs-lang 0.15 (board #6121).
+
+## The first file, three ways
+
+`src/library.tjs` of tosijs-native tells Siri and the car's screen what an
 app can play. A page hands it that list, so most of the file is checking what came from outside. It is here in:
 
 1. `library.js`: JavaScript, checking by hand, as the app does.
@@ -52,7 +56,26 @@ refuses the same libraries as the JavaScript written by hand, and its 17 example
   few. Here the "first line" is 25 lines.
 - What depends on the app's state, such as which pictures its config allows, can't be a rule. It stayed code.
 
-## What it couldn't ask
+## The second file, two ways (2027-01-01)
+
+`src/settings.tjs` of tosijs-native reads an app's settings from a schema and decides what a stored value means. Much of
+it takes whatever it is given, because saying what is wrong with it is the job. It is here as `settings.js` and
+`settings.tjs.txt`, and `settings.test.ts` holds the two to each other. This time the compiler is the real one.
+
+| | JavaScript | TJS |
+| --- | --- | --- |
+| Words and signs, without comments | 2,397 | 2,642 |
+| Read right by fresh readers | 8 of 8 | 4 of 8 |
+| Changed right the first time | 16 of 16 | 16 of 16 |
+| What the file says of itself still true after the change | 8 of 8 | 8 of 8 |
+
+The four that were read wrong are one mistake: haiku reads `raw == 1` as JavaScript does, where `'1' == 1` is true. Told in
+a sentence, or with `===` in the file, it reads them right (`experiments/grok/settings-0.15.ts`).
+
+**This file doesn't earn a new syntax either.** It is longer in TJS, by its examples. What a reader of the JavaScript has to
+go by is its comments, and they were good, and were kept.
+
+## What the first couldn't ask
 
 The readers had the whole file in front of them. An agent that uses a library sees the lines a search finds, and has
 to write the call. That is what the first line is for, and the next thing to measure.

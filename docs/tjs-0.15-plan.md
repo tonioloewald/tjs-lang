@@ -59,7 +59,10 @@ Each ends with something that runs, and with a check that can fail.
    ones; the declarations of every module of the packages installed here are TypeScript; and 60 ways to break it, each of
    which fails a test. Installed, it is 240 KB of JavaScript, and acorn.
 6. **Try.** The trial's file, then a second one of an app, with fresh readers, against the numbers on the page. Judged by
-   the page's five questions. What doesn't earn its place goes, from the page first.
+   the page's five questions. What doesn't earn its place goes, from the page first. **Done** (2027-01-01). The second is
+   tosijs-native's `settings.tjs`. The compiler took it as it was first written, but for one `null!!`, and it does what the
+   JavaScript does for every kind of setting, whole and broken. Readers changed both right 16 times of 16, and read the
+   TJS wrong where it says `==`. Nothing else was shown to cost, and nothing was shown to help that a comment doesn't.
 7. **Release** 0.15.0-rc.1, and the site's pages for it.
 
 ## What the page doesn't say yet
@@ -72,6 +75,8 @@ reached; the owner may say otherwise at any time.
 | `:` or `then` in `given` (#6216) | `:`, which every reader wrote when asked to guess |
 | Where a line of `given` ends | where the text's line does, with no comma; what could start a line (`-1: …`, `(a): …`) starts one |
 | `whole?(n)`, or `whole ? (n) : …` | a rule where the file declares or imports `whole?` and the `?` touches the name, else the ternary |
+| "For example this, and anything will do" | a rule of one's own, `'30' \| anything?`. Three functions of the second trial wanted it, because saying whether a value will do is what they are for |
+| Why a value doesn't fit, without a throw | not there: `Check` throws the reason, and `Fits` only says no. A form or a page of settings wants to show it |
 | An example on a `let`, or in a loop | refused: what it holds can become something else |
 | What JavaScript calls `whole?` | `'whole?'`: a module may export any text as a name, `import { 'whole?' as whole }` |
 | An `async` function's result | the example is what it resolves to |

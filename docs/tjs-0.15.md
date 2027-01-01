@@ -125,7 +125,7 @@ Most features trade one for another. `a ? b : c` is less readable and more expre
 takes more writing than a regular expression and is read and trusted more easily. So a feature here says what
 it costs as well as what it gives, and four of the five can be measured (`scripts/grok.ts`).
 
-## What three trials of it showed
+## What four trials of it showed
 
 **One file of an app**, written in JavaScript, in JavaScript with tosijs-schema, and in this
 (`experiments/trial-0.15`). TJS is the shortest, and in it a check can't be forgotten. But fresh readers understood the
@@ -150,6 +150,12 @@ left the first line saying something else, so the compiler refuses them, and tha
 readers put the file right 32 times of 32, with one edit each, and never by taking out what they had added. So the
 first line costs a round now and then, and can't be left behind. A comment can.
 
+**A second file of an app**, which decides what a stored setting means (`experiments/grok/settings-0.15.ts`). Two readers
+made two changes to it, in JavaScript and in TJS: all 32 were right the first time. In JavaScript the comments were kept
+true as well, 8 times of 8. So neither file shows that TJS is changed more safely, and this one is a tenth longer in it.
+And a reader who isn't told what `==` does reads JavaScript's: haiku took `'1' == 1` for true 4 times of 4. With `===` in
+the file, or one sentence about `==`, it was right each time.
+
 ## To decide
 
 Each came from trying to write the page, or the trial.
@@ -162,7 +168,11 @@ Each came from trying to write the page, or the trial.
 2. **What JavaScript calls `whole?`.** Proposed: that. `import { 'whole?' as whole }` is JavaScript, and works in Node, Bun and
    a bundle. (`ok?(1):2` without spaces stays a ternary, unless the file has a rule named `ok?`.)
 3. **The name `SameContents`.** The compiler needs it, to hold a function's answer against its first line.
-4. **What a rule can't see**, such as what an app's config allows, stays code in the function.
+4. **`==`, which JavaScript has too, and which means something else there** ([#6283](https://virta.tosijs.net/?6283)).
+   Whoever reads a file without being told gets it wrong, and nothing in the file says so. Proposed: it stays, since one
+   sentence is enough, and that sentence comes first in whatever teaches TJS. The other way is that only `===` compares,
+   and `==` is for `null` alone.
+5. **What a rule can't see**, such as what an app's config allows, stays code in the function.
 
 Decided (the owner, 2026-12-31):
 

@@ -1,6 +1,6 @@
 /** What the study holds readers to is so, in both versions. */
 import { expect, it } from 'bun:test'
-import { STORED, VERSIONS, type Version } from '../grok/settings-0.15'
+import { STORED, VERSIONS, WHY } from '../grok/settings-0.15'
 import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -8,14 +8,15 @@ import { write } from '../../core/src/write'
 
 const ROOT = join(import.meta.dir, '../..')
 
-it.each(Object.keys(VERSIONS) as Version[])(
+const FILES = { ...VERSIONS, ...WHY }
+it.each(Object.keys(FILES))(
   'what is stored is valid, or not, in %s',
   async (version) => {
     const dir = mkdtempSync(join(tmpdir(), 'settings-'))
     symlinkSync(join(ROOT, 'node_modules'), join(dir, 'node_modules'))
-    const { text } = VERSIONS[version]
+    const { text, fence } = (FILES as typeof WHY)[version]
     const js =
-      version === 'TJS'
+      fence === 'tjs'
         ? write(text, { run: join(ROOT, 'core/src/run.ts') })
         : text
     writeFileSync(join(dir, 'settings.mjs'), js)
