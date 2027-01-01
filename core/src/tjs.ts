@@ -119,8 +119,11 @@ async function check(files: string[]) {
 const count = (n: number, one: string, many = `${one}s`) =>
   `${n} ${n === 1 ? one : many}`
 
-/** What was found, for a person: each refusal with its line, and the rest by its reason. */
-function report(files: string[], found: Finding[], right: number): string {
+/**
+ * What was found, for a person: each refusal with its line, and the rest by its reason. `right` is how many examples
+ * are, where any were tried.
+ */
+function report(files: string[], found: Finding[], right?: number): string {
   const wrong = found.filter((one) => one.kind === 'refused')
   const shown = wrong.map(({ file, line, column, message }) => {
     const text = readFileSync(file, 'utf8').split(/\r?\n/)[line - 1] ?? ''
@@ -145,8 +148,12 @@ function report(files: string[], found: Finding[], right: number): string {
       bad
         ? `${bad} of ${count(files.length, 'file')} refused`
         : `${count(files.length, 'file')}, and nothing is wrong`
-    }. ${count(right, 'example is', 'examples are')} right${
-      untried ? `, and ${untried} couldn't be tried:` : '.'
+    }.${
+      right === undefined
+        ? ''
+        : ` ${count(right, 'example is', 'examples are')} right${
+            untried ? `, and ${untried} couldn't be tried:` : '.'
+          }`
     }`,
     ...[...left].map(
       ([why, places]) =>
@@ -219,7 +226,7 @@ async function main(given: string[]): Promise<number> {
         found.push(refused(file, error))
       }
     if (!found.length) put(made)
-    tell(found, 0)
+    tell(found)
     return found.length ? 1 : 0
   }
   const { found, right } = await check(files)
@@ -228,7 +235,7 @@ async function main(given: string[]): Promise<number> {
   tell(found, right)
   return isWrong ? 1 : 0
 
-  function tell(found: Finding[], right: number) {
+  function tell(found: Finding[], right?: number) {
     if (!isJSON) return print(report(files, found, right))
     const wrong = found.filter((one) => one.kind === 'refused').length
     const all = {

@@ -334,7 +334,11 @@ export { cost, user, all, code, Refused, Ruled }
       files: ['main.ts'],
     }),
   })
-  expect(await tjs('types', 'src')).toMatchObject({ code: 0, error: '' })
+  expect(await tjs('types', 'src')).toEqual({
+    code: 0,
+    out: '2 files, and nothing is wrong.\n',
+    error: '',
+  })
   expect(read('src/shop/prices.d.tjs.ts')).toContain(
     'export * from "../rules.tjs";'
   )
@@ -346,6 +350,10 @@ export { cost, user, all, code, Refused, Ruled }
   })
   // And one that is wrong writes none.
   const other = project({ 'a.tjs': 'var a', 'b.tjs': '' })
-  expect((await other.tjs('types')).code).toBe(1)
+  const { code, out } = await other.tjs('types')
+  expect([code, out.trim().split('\n').at(-1)]).toEqual([
+    1,
+    '1 of 2 files refused.',
+  ])
   expect(other.has('b.d.tjs.ts')).toBe(false)
 }, 30_000)
