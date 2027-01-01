@@ -30,6 +30,10 @@ if ! git diff --quiet; then
   echo "pre-commit: the working tree differs from what is staged; the gates ran on the working tree" >&2
 fi
 
+# Git says here, in the environment, which repo it is at work on, and that wins over `git -C <folder>`. A test that makes
+# a scratch repo wrote its commit and its settings into this one (2027-01-01, practices #6024).
+unset $(git rev-parse --local-env-vars)
+
 out=$(mktemp)
 trap 'rm -f "$out"' EXIT
 old_ifs=$IFS
