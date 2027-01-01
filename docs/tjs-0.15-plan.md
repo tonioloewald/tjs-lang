@@ -40,6 +40,8 @@ Each ends with something that runs, and with a check that can fail.
    module of the packages installed here; 4,000 generated programs; and 19 ways to break the parser, each of which fails a test.
 2. **Examples and rules.** What an example accepts, as a table with a row for each line of the page; `Fits` and its message.
    Small enough to read in one sitting, and the same function whether the compiler or the compiled file calls it.
+   **Done 2027-01-01** (`core/src/fits.ts`): 27 examples against one of everything a value may be; 24 messages; 3,000
+   generated examples, each with values that fit and values that are wrong at a known place; 15 ways to break it.
 3. **Write.** A module that Node, Bun and a browser load. `==`, `typeof null`, `{}`, `given`, a typed `const`, and the checks of
    an exported function. Held to an interpreter of the page's own tables over generated programs.
 4. **First lines.** Each is called, and the file is refused where the answer is another; what couldn't be called is counted.
@@ -62,6 +64,12 @@ reached; the owner may say otherwise at any time.
 | What JavaScript calls `whole?` | `'whole?'`: a module may export any text as a name, `import { 'whole?' as whole }` |
 | An `async` function's result | the example is what it resolves to |
 | Is an ordinary result checked when the function runs? | no: the first line was held to it, and only a rule is asked again |
+| `null!!` alone | anything at all, as the owner had it for 0.14 (2026-12-13, #5204); in `3 \| null` it is nothing |
+| `NaN`, where the example is a number | refused: it is what JavaScript says when something is *not* a number |
+| A list whose example has several items | each item has to be like one of them |
+| An empty example inside a record or a list | needs its `!!` there too: it is after a colon |
+| A rule that answers something else than `true` | says no |
+| `{ … }` and an object of a class | fits, if it has the fields: an event does, whose fields are on its prototype |
 | A field that isn't in the example | passes, and stays |
 | A parameter without an example | anything, unchecked, as in JavaScript |
 | Methods, and arrow functions in an exported `const` | as functions: checked where they are exported, an exported class's methods with it |

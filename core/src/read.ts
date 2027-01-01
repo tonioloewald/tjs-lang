@@ -87,6 +87,17 @@ const NEW_LINE = /[\n\r\u2028\u2029]/
 
 const EXAMPLES = "'Ada', 3, true, [3] or { name: 'Ada' }"
 
+const isNull = (example: Node | null) =>
+  example?.type === 'Literal' && example.value === null
+
+/** An example that nothing can be seen in, and that doesn't say so with `!!`. */
+const isEmpty = ({ example, meant }: Way) =>
+  !!example &&
+  !meant &&
+  (example.type === 'Literal'
+    ? isNull(example) || example.value === '' || example.value === 0
+    : !(example.items ?? example.fields).length)
+
 class Peeked extends Error {}
 
 /** acorn doesn't describe the insides that it lets a plugin extend, hence `any`. */
@@ -246,6 +257,15 @@ export class Reader extends (Parser as any) {
     while (this.eat(tt.bitwiseOR))
     if (this.type === tt.logicalOR)
       this.raise(this.start, 'Between two examples comes one `|`.')
+    // `3 | null` says something with its `null`.
+    for (const way of node.ways as Way[])
+      if (isEmpty(way) && !(isNull(way.example) && node.ways.length > 1)) {
+        const text = this.input.slice(way.example!.start, way.example!.end)
+        this.raise(
+          way.start,
+          `\`${text}\` is empty, so it shows nothing. Write one that does, such as ${EXAMPLES}, or \`${text}!!\` if empty is what it is about.`
+        )
+      }
     return this.finishNode(node, 'Note')
   }
 

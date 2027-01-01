@@ -1,0 +1,412 @@
+/**
+ * What an example accepts, as the page has it, and what the refusal says.
+ */
+import { describe, expect, it } from 'bun:test'
+import {
+  Check,
+  Either,
+  Fits,
+  Ruled,
+  SameContents,
+  misfit,
+  parting,
+} from './fits'
+
+const named = (name: string, rule: (value: any) => unknown, says?: string) =>
+  Object.assign(Object.defineProperty(rule, 'name', { value: name }), { says })
+const whole = named('whole?', (n) => n % 1 === 0, 'n % 1 == 0')
+
+/** One of everything that a value may be. */
+const VALUES: Record<string, unknown> = {
+  "''": '',
+  "'Ada'": 'Ada',
+  '0': 0,
+  '-2.5': -2.5,
+  Infinity,
+  NaN,
+  '3n': 3n,
+  true: true,
+  false: false,
+  null: null,
+  undefined: undefined,
+  '[]': [],
+  '[1]': [1],
+  "[1, 'a']": [1, 'a'],
+  '{}': {},
+  '{ a: 1 }': { a: 1 },
+  'a function': () => 1,
+  'a symbol': Symbol('s'),
+  'a date': new Date(0),
+  'boxed text': new String('Ada'),
+}
+
+describe('an example', () => {
+  const NUMBERS = ['0', '-2.5', 'Infinity']
+  const RECORDS = ['{}', '{ a: 1 }', 'a date', 'boxed text']
+  const LISTS = ['[]', '[1]', "[1, 'a']"]
+  const ALL = Object.keys(VALUES)
+  // Every example against every value: a row says which ones it accepts, and the others it has to refuse.
+  it.each<[string, unknown, string[]]>([
+    ["'Ada'", 'Ada', ["''", "'Ada'"]],
+    ["''", '', ["''", "'Ada'"]],
+    ['3', 3, NUMBERS],
+    ['0', 0, NUMBERS],
+    ['true', true, ['true', 'false']],
+    ['false', false, ['true', 'false']],
+    ['true | false', Either(true, false), ['true', 'false']],
+    ["'Ada' | null", Either('Ada', null), ["''", "'Ada'", 'null', 'undefined']],
+    ['null | 3', Either(null, 3), [...NUMBERS, 'null', 'undefined']],
+    ["3 | 'Ada'", Either(3, 'Ada'), [...NUMBERS, "''", "'Ada'"]],
+    ['null', null, ALL],
+    ['[]', [], LISTS],
+    ['[3]', [3], ['[]', '[1]']],
+    ["['Ada']", ['Ada'], ['[]']],
+    ["[3, 'Ada']", [3, 'Ada'], LISTS],
+    ["[3 | 'Ada']", [Either(3, 'Ada')], LISTS],
+    ['[null]', [null], LISTS],
+    ['{}', {}, RECORDS],
+    ['{ a: 3 }', { a: 3 }, ['{ a: 1 }']],
+    ['{ a: 3 | null }', { a: Either(3, null) }, RECORDS],
+    ["{ a: 'x' }", { a: 'x' }, []],
+    [
+      "{ a: 'x' | null }",
+      { a: Either('x', null) },
+      RECORDS.filter((r) => r !== '{ a: 1 }'),
+    ],
+    ['{ a: null }', { a: null }, RECORDS],
+    ['3 whole?', Ruled(3, whole), ['0']],
+    [
+      '3 whole? | null',
+      Either(Ruled(3, whole), null),
+      ['0', 'null', 'undefined'],
+    ],
+    ['[3 whole?]', [Ruled(3, whole)], ['[]', '[1]']],
+    ['any?', named('any?', () => true), ALL],
+    ['none?', named('none?', () => false), []],
+    // It answers true or false, and nothing else is a yes.
+    ['loose?', named('loose?', () => 'yes'), []],
+  ])('%s accepts what it should', (_, example, accepted) => {
+    expect(ALL.filter((name) => Fits(example, VALUES[name]))).toEqual(
+      ALL.filter((name) => accepted.includes(name))
+    )
+  })
+
+  it('asks a rule only about a value of its example’s kind', () => {
+    const asked: unknown[] = []
+    const rule = named('asked?', (value) => !!asked.push(value))
+    for (const value of Object.values(VALUES)) Fits(Ruled(3, rule), value)
+    expect(asked).toEqual([0, -2.5, Infinity])
+  })
+
+  it('leaves what it doesn’t name alone', () => {
+    const value = { a: 1, more: 'x' }
+    expect(Check({ a: 3 }, value)).toBe(value)
+  })
+
+  it('reads a field where the world keeps it, on a prototype too', () => {
+    class Input {
+      get value() {
+        return 'typed'
+      }
+    }
+    expect(Fits({ target: { value: 'Ada' } }, { target: new Input() })).toBe(
+      true
+    )
+  })
+})
+
+describe('a refusal', () => {
+  const user = {
+    name: 'Ada',
+    age: Ruled(36, whole),
+    'home town': Either('York', null),
+    tags: ['a'],
+  }
+  const good = { name: 'Bo', age: 4, tags: ['x', 'y'] }
+  it.each<[unknown, unknown, string]>([
+    [3, '36', "user is '36', which is text, and a number such as 3 is wanted"],
+    ['Ada', 3, "user is 3, and text such as 'Ada' is wanted"],
+    ['Ada', undefined, "user is missing, and text such as 'Ada' is wanted"],
+    ['Ada', null, "user is null, and text such as 'Ada' is wanted"],
+    [3, NaN, 'user is NaN, and a number such as 3 is wanted'],
+    [true, 1, 'user is 1, and true or false is wanted'],
+    [[3], { a: 1 }, 'user is a record with a, and a list is wanted'],
+    [
+      [3],
+      [1, 2, '3'],
+      "user[2] is '3', which is text, and a number such as 3 is wanted",
+    ],
+    [
+      [3, 'x'],
+      [1, true],
+      "user[1] is true, and a number such as 3 or text such as 'x' is wanted",
+    ],
+    [
+      user,
+      [],
+      'user is a list of 0, and a record with name, age, home town and tags is wanted',
+    ],
+    [
+      user,
+      { ...good, age: 4.5 },
+      'user.age is 4.5, and whole? says no: n % 1 == 0',
+    ],
+    [
+      user,
+      { ...good, age: '4' },
+      "user.age is '4', which is text, and a number such as 36 is wanted",
+    ],
+    [
+      user,
+      { ...good, 'home town': 3 },
+      "user['home town'] is 3, and text such as 'York' or nothing is wanted",
+    ],
+    [
+      user,
+      { ...good, tags: ['x', 3] },
+      "user.tags[1] is 3, and text such as 'a' is wanted",
+    ],
+    [
+      user,
+      { name: 'Bo' },
+      'user.age is missing, and a number such as 36 is wanted',
+    ],
+    [
+      Either(Ruled(3, whole), true),
+      'a',
+      "user is 'a', which is text, and a number such as 3 that whole? accepts or true or false is wanted",
+    ],
+    [
+      Either(null, 3),
+      'a',
+      "user is 'a', which is text, and a number such as 3 or nothing is wanted",
+    ],
+    [
+      Either(null, Either('x', { x: 1 })),
+      { x: true },
+      'user.x is true, and a number such as 1 is wanted',
+    ],
+    // Of several, the one that it was meant to be.
+    [
+      Either(
+        Ruled(
+          { x: 1 },
+          named('ok?', () => true)
+        ),
+        'x'
+      ),
+      { x: 'a' },
+      "user.x is 'a', which is text, and a number such as 1 is wanted",
+    ],
+    [
+      Either({ x: 1 }, 'x', null),
+      { x: 'a' },
+      "user.x is 'a', which is text, and a number such as 1 is wanted",
+    ],
+    [
+      Either({ x: 1 }, 'x'),
+      3,
+      "user is 3, and a record with x or text such as 'x' is wanted",
+    ],
+    [whole, 1.5, 'user is 1.5, and whole? says no: n % 1 == 0'],
+    ['x', () => 1, "user is a function, and text such as 'x' is wanted"],
+    [
+      3,
+      `it's\n${'long '.repeat(20)}`,
+      "user is 'it\\'s\\nlong long long long long long long…', which is text, and a number such as 3 is wanted",
+    ],
+  ])('%# says where and what', (example, value, message) => {
+    expect(misfit(example, value, 'user')).toBe(message)
+  })
+
+  it('is a TypeError, with what the caller adds', () => {
+    expect(() => Check(3, 'a', 'count', '\nThis works: seats(3)')).toThrow(
+      new TypeError(
+        "count is 'a', which is text, and a number such as 3 is wanted.\nThis works: seats(3)"
+      )
+    )
+  })
+
+  it('doesn’t run what it is given to print it', () => {
+    const trap = {
+      toString: () => expect.unreachable(),
+      toJSON: () => expect.unreachable(),
+      [Symbol.toPrimitive]: () => expect.unreachable(),
+    }
+    expect(misfit(3, trap)).toContain('a record with')
+    expect(misfit(3, Object.create(null))).toContain('a record with nothing')
+  })
+})
+
+describe('SameContents', () => {
+  const ring = (n: number) => {
+    const one: any = { n }
+    one.self = one
+    return one
+  }
+  const date = new Date(5)
+  it.each<[unknown, unknown, string | true]>([
+    [1, 1, true],
+    [NaN, NaN, true],
+    [0, -0, true],
+    [1, 2, 'it'],
+    [1, '1', 'it'],
+    [null, undefined, true],
+    [null, 0, 'it'],
+    [[1, [2]], [1, [2]], true],
+    [[1, [2]], [1, [3]], 'it[1][0]'],
+    [[1], [1, 2], 'it.length'],
+    [[], {}, 'it'],
+    [{ a: 1, b: 2 }, { b: 2, a: 1 }, true],
+    [{ a: 1 }, { a: 1, b: undefined }, true],
+    [{ a: 1 }, { a: 1, b: 2 }, 'b'],
+    [{ a: { 'b c': [1] } }, { a: { 'b c': [2] } }, "a['b c'][0]"],
+    [{ toString: 1 }, {}, 'toString'],
+    [{}, { constructor: Object }, 'constructor'],
+    [date, new Date(5), true],
+    [date, new Date(6), 'it'],
+    [date, {}, 'it'],
+    [new Map([[1, [2]]]), new Map([[1, [2]]]), true],
+    [new Map([[1, [2]]]), new Map([[1, [3]]]), 'it'],
+    [new Map([[1, undefined]]), new Map([[2, undefined]]), 'it'],
+    [new Set([1]), new Set([1]), true],
+    [new Set([1]), new Set([2]), 'it'],
+    [/a/g, /a/g, true],
+    [/a/g, /a/i, 'it'],
+    [new Uint8Array([1, 2]), new Uint8Array([1, 2]), true],
+    [new Uint8Array([1, 2]), new Uint8Array([1, 3]), 'it[1]'],
+    [Promise.resolve(1), Promise.resolve(1), 'it'],
+    [ring(1), ring(1), true],
+    [ring(1), ring(2), 'n'],
+  ])('%# %p and %p', (a, b, expected) => {
+    for (const [x, y] of [
+      [a, b],
+      [b, a],
+    ]) {
+      expect(parting(x, y)?.place ?? true).toBe(expected)
+      expect(SameContents(x, y)).toBe(expected === true)
+    }
+  })
+})
+
+// --- Examples nobody thought of -------------------------------------------------------------------------------------
+
+describe('a generated example', () => {
+  let seed = Number(process.env.FITS_SEED ?? 15)
+  const next = () => {
+    seed = (seed + 0x6d2b79f5) | 0
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+  const pick = <T>(...all: T[]): T => all[Math.floor(next() * all.length)]
+  const even = named('even?', (n) => n % 2 === 0)
+
+  /**
+   * An example, a value that fits it, and the places where that value can be made wrong: each with something that
+   * isn't of any kind the example has there.
+   */
+  interface Made {
+    example: unknown
+    value: unknown
+    wrongs: { place: string; value: unknown }[]
+  }
+  const NAMES = ['a', 'b c', 'given']
+  const at = (place: string, name: string) =>
+    name.includes(' ') ? `${place}['${name}']` : `${place}.${name}`
+
+  function make(depth: number, place: string): Made {
+    const odd = Symbol('wrong')
+    const here = [{ place, value: odd as unknown }]
+    switch (depth > 0 ? pick('one', 'list', 'record', 'either') : 'one') {
+      case 'list': {
+        const item = make(depth - 1, `${place}[1]`)
+        return {
+          example: [item.example],
+          value: [item.value, item.value],
+          wrongs: [
+            ...here,
+            ...item.wrongs.map((w) => ({
+              place: w.place,
+              value: [item.value, w.value],
+            })),
+          ],
+        }
+      }
+      case 'record': {
+        const fields = NAMES.filter(() => next() < 0.6).map(
+          (name) => [name, make(depth - 1, at(place, name))] as const
+        )
+        const value = Object.fromEntries(
+          fields.map(([name, f]) => [name, f.value])
+        )
+        return {
+          example: Object.fromEntries(
+            fields.map(([name, f]) => [name, f.example])
+          ),
+          value: next() < 0.5 ? value : { ...value, more: 1 },
+          wrongs: [
+            ...here,
+            ...fields.flatMap(([name, f]) =>
+              f.wrongs.map((w) => ({
+                place: w.place,
+                value: { ...value, [name]: w.value },
+              }))
+            ),
+          ],
+        }
+      }
+      case 'either': {
+        const one = make(depth - 1, place)
+        const other = pick<unknown>(null, null, 'x', 3, true)
+        // `null` alone accepts everything, so nothing is wrong there.
+        if (one.example === null) return one
+        // What the other way takes isn't wrong here.
+        const taken = (value: unknown) =>
+          other === null ? value == null : typeof value === typeof other
+        return next() < 0.3
+          ? { example: Either(one.example, other), value: other, wrongs: here }
+          : {
+              example: Either(other, one.example),
+              value: one.value,
+              wrongs: one.wrongs.filter((w) => !taken(w.value)),
+            }
+      }
+    }
+    return pick<Made>(
+      {
+        example: 'x',
+        value: pick('', 'y'),
+        wrongs: [...here, { place, value: undefined }],
+      },
+      {
+        example: 3,
+        value: pick(0, -1.5),
+        wrongs: [...here, { place, value: NaN }],
+      },
+      { example: true, value: false, wrongs: [...here, { place, value: 0n }] },
+      {
+        example: Ruled(2, even),
+        value: 4,
+        wrongs: [...here, { place, value: 3 }],
+      },
+      { example: null, value: pick<unknown>(odd, 1, null), wrongs: [] }
+    )
+  }
+
+  it('accepts what fits it, and says where what doesn’t is wrong', () => {
+    let wrongs = 0
+    for (let n = 0; n < 3000; n++) {
+      const made = make(4, 'it')
+      expect(misfit(made.example, made.value)).toBeUndefined()
+      for (const wrong of made.wrongs) {
+        wrongs++
+        const said = misfit(made.example, wrong.value)
+        if (!said?.startsWith(`${wrong.place} is `))
+          throw new Error(`${wrong.place}: ${said}\n${Bun.inspect(made)}`)
+      }
+      expect(SameContents(made.value, made.value)).toBe(true)
+    }
+    expect(wrongs).toBeGreaterThan(5000)
+  })
+})

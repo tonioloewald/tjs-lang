@@ -313,6 +313,10 @@ describe('a note', () => {
     ['function f(a: 3 | null) { }', ['a: 3 | null']],
     ['function f(a: true | false) { }', ['a: true | false']],
     ['function f(a: 0!!) { }', ['a: 0!!']],
+    ['function f(a: null!!) { }', ['a: null!!']],
+    ['function f(a: null | 3) { }', ['a: null | 3']],
+    ['function f(a: false) { }', ['a: false']],
+    ['function f(a: [[]!!, { b: 0!! }]) { }', ['a: [[]!!, {b: 0!!}]']],
     ["function f(a: ''!! | null) { }", ['a: ""!! | null']],
     ['function f(a: []!!, b: {}!!) { }', ['a: []!!', 'b: {}!!']],
     ['function f(a: 3 whole?) { }', ['a: 3 whole?']],
@@ -557,6 +561,18 @@ describe('a refusal', () => {
     ['function f(a: 3 whole) { }', 1, /ends in `\?`.*`whole`/],
     ['function f(a: 0!) { }', 1, /`!!`/],
     ['function f(a: 0! !) { }', 1, /`!!`/],
+    ["function f(a: '') { }", 1, /`''` is empty.*`''!!`/],
+    ['function f(a: 0) { }', 1, /`0` is empty/],
+    ['function f(a: -0) { }', 1, /`-0` is empty/],
+    ['function f(a: null) { }', 1, /`null` is empty/],
+    ['function f(a: [ ]) { }', 1, /`\[ \]` is empty/],
+    ['function f(a: {}) { }', 1, /`\{\}` is empty/],
+    ["function f(a: 3 | '') { }", 1, /`''` is empty/],
+    ['function f(a: 0 whole?) { }', 1, /`0` is empty/],
+    ["function f(\na: {\nb: 1,\nc: '' }) { }", 4, /`''` is empty/],
+    ['function f(a: [0]) { }', 1, /`0` is empty/],
+    ['function f(): 0 { }', 1, /`0` is empty/],
+    ['const a: {} = f()', 1, /`\{\}` is empty/],
     ['function f(a: 3 || null) { }', 1, /one `\|`/],
     ['function f(a?: 3) { }', 1, /may be left out/],
     ['function f(a: 3 = 4) { }', 1, /and not both/],
@@ -618,6 +634,8 @@ describe('a generated program', () => {
   // Between two signs there may be anything that is nothing.
   const gap = () => pick('', '', ' ', '\n', ' /* a: 3?, ` */ ', " // it's }\n")
 
+  const EMPTY = new Set(['""', '[]', '{}', 'null'])
+
   /** A note, as it is said back and as somebody wrote it. */
   function note(depth: number): [string, string] {
     const ways = [way(depth), ...some(1, () => way(depth))]
@@ -630,7 +648,7 @@ describe('a generated program', () => {
     const rule = pick('', '', 'whole?', 'ñ1$?')
     if (rule && next() < 0.2) return [rule, rule]
     const [said, written] = example(depth)
-    const meant = pick('', '', '!!')
+    const meant = EMPTY.has(said) ? '!!' : pick('', '', '!!')
     return [
       said + meant + (rule && ` ${rule}`),
       written + (meant && gap() + meant) + (rule && ` ${gap()}${rule}`),

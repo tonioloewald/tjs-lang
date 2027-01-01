@@ -106,8 +106,10 @@ tosijs-pattern, schemas from tosijs-schema. Docs and tests are written as tosijs
 
 A module written in TJS is called like any other, and checks what it is given. What TJS itself is made of can be
 imported too: `Equals(a, b)`, which is TJS's `==`; `SameContents(a, b)`, which does look inside ◇; and
-`Fits(example, value)`, which says what is wrong with a value ◇. These are the functions that compiled TJS calls,
-and there are no others: they are for JavaScript that wants one of the ideas, and nobody needs them to write TJS.
+`Check(example, value)`, which gives back the value, or throws and says what is wrong with it ◇, where
+`Fits(example, value)` only answers true or false. What an example says with `|` or a rule is there
+`Either(3, null)` and `Ruled(3, whole)`. These are the functions that compiled TJS calls: they are for JavaScript
+that wants one of the ideas, and nobody needs them to write TJS.
 
 ---
 
