@@ -7,6 +7,12 @@ AJS is a subset of JavaScript for code you do not trust: agents written by a lan
 scripts submitted by users, logic sent from another service. It is the familiar syntax with
 the dangerous parts left out, and it never runs as JavaScript.
 
+> **The VM has a package of its own: [tosijs-vm](https://github.com/tonioloewald/tosijs-vm).** Start there if
+> you're new, and move there if you use the one in tjs-lang: new work on it happens in tosijs-vm, and the one here
+> stays as it is in 0.14. Programs you've stored still run. What differs is in
+> [its changelog](https://github.com/tonioloewald/tosijs-vm/blob/main/CHANGELOG.md), under "If you use the VM from
+> tjs-lang 0.14". It's a release candidate so far: `npm install tosijs-vm@rc`.
+
 An AJS program goes through three steps:
 
 1. **Transpile.** The source is parsed and checked on the side that owns it, and becomes a

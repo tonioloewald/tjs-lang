@@ -3,6 +3,11 @@
 
 # Embedding the AJS VM
 
+> **The VM has a package of its own: [tosijs-vm](https://github.com/tonioloewald/tosijs-vm).** This page is about the
+> one in tjs-lang 0.14, which stays as it is. In a new project, use tosijs-vm (`npm install tosijs-vm@rc`; a release
+> candidate so far). To move, read "If you use the VM from tjs-lang 0.14" in
+> [its changelog](https://github.com/tonioloewald/tosijs-vm/blob/main/CHANGELOG.md).
+
 This chapter is for the host: the application or service that runs AJS agents written by
 someone else, a user or a language model. It covers where to parse, every option `vm.run`
 takes, what comes back, which failures an agent can catch and which end the run, how quotas

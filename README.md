@@ -74,6 +74,12 @@ const result = greet(123) // MonadicError: Expected string for '…greet.name', 
 
 Write logic that compiles to JSON and runs in a gas-limited sandbox. Send agents to data instead of shipping data to code.
 
+> **The VM has a package of its own: [tosijs-vm](https://github.com/tonioloewald/tosijs-vm).** Start there if
+> you're new, and move there if you use the one in tjs-lang: new work on it happens in tosijs-vm, and the one here
+> stays as it is in 0.14. Programs you've stored still run. What differs is in
+> [its changelog](https://github.com/tonioloewald/tosijs-vm/blob/main/CHANGELOG.md), under "If you use the VM from
+> tjs-lang 0.14". It's a release candidate so far: `npm install tosijs-vm@rc`.
+
 ```typescript
 const agent = ajs`
   function research(topic: 'AI') {

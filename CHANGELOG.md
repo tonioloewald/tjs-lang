@@ -7,6 +7,16 @@ All notable changes to **tjs-lang** are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- **The AsyncJS VM has a package of its own,
+  [tosijs-vm](https://github.com/tonioloewald/tosijs-vm)** (`npm install tosijs-vm@rc`), and the docs say so. The
+  one here stays as it is in 0.14.
+- **The browser bundle is 706 KB and not 820**: it holds one copy of its parser, where it had two.
+- `fromTS` in the browser loads TypeScript 5.9.3, the version we test with now.
+
 ## [0.14.16] — 2026-12-31
 
 ### Security
