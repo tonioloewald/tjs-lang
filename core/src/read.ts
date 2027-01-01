@@ -12,6 +12,12 @@ const { Parser, getLineInfo, tokTypes: tt } = acorn
 // Its types leave these out.
 const { tokContexts } = acorn as any
 
+/** Refuses a place in a file, by its line. */
+export function refuse(source: string, at: number, message: string): never {
+  const { line, column } = getLineInfo(source, at)
+  throw new Refused(message, at, line, column)
+}
+
 export interface Node {
   type: string
   start: number
@@ -108,6 +114,7 @@ export class Reader extends (Parser as any) {
 
   private peeking = false
   private naming = false
+  private atTop = false
   private inSpecifier = false
   private inParameters = false
   private inLoop = false
@@ -126,8 +133,12 @@ export class Reader extends (Parser as any) {
 
   raise(at: number, message: string): never {
     if (this.peeking) throw new Peeked()
-    const { line, column } = getLineInfo(this.input, at)
-    throw new Refused(message, at, line, column)
+    return refuse(this.input, at, message)
+  }
+
+  /** A function has a name of its own: not that of a parameter or of another function, which JavaScript allows. */
+  get treatFunctionsAsVar() {
+    return false
   }
 
   raiseRecoverable(at: number, message: string): never {
@@ -213,9 +224,17 @@ export class Reader extends (Parser as any) {
     return this.type === tt.name && this.input[this.end] === '?'
   }
 
-  parseFunction(...all: unknown[]) {
+  parseFunction(node: Node, statement: number, ...more: unknown[]) {
     this.naming = true
-    return super.parseFunction(...all)
+    // acorn's sign for a declaration. Nothing is open yet but the file.
+    this.atTop = (statement & 1) === 1 && this.scopeStack.length === 1
+    super.parseFunction(node, statement, ...more)
+    if (node.id?.name.endsWith('?') && (node.async || node.generator))
+      this.raise(
+        node.start,
+        'A rule answers `true` or `false` at once, so it has no `async` and no `*`.'
+      )
+    return node
   }
 
   parseFunctionParams(node: Node) {
@@ -229,7 +248,14 @@ export class Reader extends (Parser as any) {
     const name = super.parseIdent(anyWord)
     if (!naming && !this.inSpecifier) return name
     this.mark(name)
-    if (naming && name.name.endsWith('?')) this.declared.add(name.name)
+    if (naming && name.name.endsWith('?')) {
+      if (!this.atTop)
+        this.raise(
+          name.start,
+          `A rule is declared at the top of a file, not inside something: \`function ${name.name}(…)\`.`
+        )
+      this.declared.add(name.name)
+    }
     return name
   }
 
@@ -250,8 +276,9 @@ export class Reader extends (Parser as any) {
 
   // --- Examples ---------------------------------------------------------------------------------------------------
 
+  /** The colon is behind it, and is part of it. */
   parseNote(): Note {
-    const node = this.startNode()
+    const node = this.startNodeAt(this.lastTokStart, this.lastTokStartLoc)
     node.ways = []
     do node.ways.push(this.parseWay())
     while (this.eat(tt.bitwiseOR))
@@ -407,6 +434,7 @@ export class Reader extends (Parser as any) {
         parameter.start,
         'A parameter has an example (`name: 3`) or a default (`name = 3`), which is an example too, and not both.'
       )
+    parameter.end = this.lastTokEnd
   }
 
   parseBindingList(close: unknown, ...more: unknown[]) {
@@ -431,6 +459,11 @@ export class Reader extends (Parser as any) {
 
   parseFunctionBody(node: Node, isArrow: boolean, ...more: unknown[]) {
     if (!isArrow && this.type === tt.colon) {
+      if (node.generator)
+        this.raise(
+          this.start,
+          'A generator gives one thing after another, so it has no example of what it gives.'
+        )
       const { leftAtColon } = this
       this.next()
       node.result = this.parseNote()
@@ -459,6 +492,12 @@ export class Reader extends (Parser as any) {
 
   parseVarId(declaration: Node, kind: string) {
     super.parseVarId(declaration, kind)
+    const { name } = declaration.id
+    if (name && this.type === tt.question && this.start === this.lastTokEnd)
+      this.raise(
+        declaration.start,
+        `A rule is a function: \`function ${name}?(…) { … }\`.`
+      )
     if (!this.eat(tt.colon)) return
     if (this.inLoop)
       this.raise(
@@ -470,7 +509,8 @@ export class Reader extends (Parser as any) {
         declaration.start,
         'Only a `const` has an example, since a `let` can become something else.'
       )
-    declaration.note = this.parseNote()
+    declaration.id.note = this.parseNote()
+    declaration.id.end = this.lastTokEnd
   }
 
   // `(name: 'Ada') => …` looks like a value in brackets until the arrow.

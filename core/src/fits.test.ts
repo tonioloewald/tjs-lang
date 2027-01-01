@@ -2,15 +2,8 @@
  * What an example accepts, as the page has it, and what the refusal says.
  */
 import { describe, expect, it } from 'bun:test'
-import {
-  Check,
-  Either,
-  Fits,
-  Ruled,
-  SameContents,
-  misfit,
-  parting,
-} from './fits'
+import { Check, Either, Fits, Ruled, misfit } from './fits'
+import { Equals, SameContents, parting } from './same'
 
 const named = (name: string, rule: (value: any) => unknown, says?: string) =>
   Object.assign(Object.defineProperty(rule, 'name', { value: name }), { says })
@@ -96,6 +89,33 @@ describe('an example', () => {
     const rule = named('asked?', (value) => !!asked.push(value))
     for (const value of Object.values(VALUES)) Fits(Ruled(3, rule), value)
     expect(asked).toEqual([0, -2.5, Infinity])
+  })
+
+  it('takes a tosijs proxy for what it stands for', () => {
+    const proxy = (value: unknown) =>
+      new Proxy(Object, {
+        get: (_, key) =>
+          key === Symbol.for('xin-value')
+            ? value
+            : key === Symbol.for('xin-path')
+            ? 'app.it'
+            : undefined,
+      })
+    const orNothing = Either(3, null)
+    for (const [example, value] of [
+      [3, 1],
+      ['Ada', ''],
+      [[3], [1]],
+      [{ a: 3 }, { a: 1 }],
+      [whole, 3],
+      [orNothing, null],
+      [orNothing, undefined],
+    ])
+      expect(misfit(example, proxy(value))).toBeUndefined()
+    expect(misfit([orNothing], [proxy(undefined), proxy(1)])).toBeUndefined()
+    expect(misfit([3, null], [proxy(undefined), proxy(1)])).toBeUndefined()
+    expect(misfit(3, proxy('Ada'))).toStartWith("it is 'Ada', which is text")
+    expect(SameContents({ a: proxy([1]) }, { a: [1] })).toBe(true)
   })
 
   it('leaves what it doesn’t name alone', () => {
@@ -290,6 +310,15 @@ describe('SameContents', () => {
 })
 
 // --- Examples nobody thought of -------------------------------------------------------------------------------------
+
+it('SameContents says yes wherever Equals does', () => {
+  const all = Object.values(VALUES)
+  for (const a of all)
+    for (const b of all)
+      if (Equals(a, b)) expect([a, b, SameContents(a, b)]).toEqual([a, b, true])
+  expect(SameContents(new String('Ada'), 'Ada')).toBe(true)
+  expect(SameContents([new Number(1)], [2])).toBe(false)
+})
 
 describe('a generated example', () => {
   let seed = Number(process.env.FITS_SEED ?? 15)

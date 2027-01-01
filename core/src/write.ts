@@ -1,0 +1,759 @@
+/**
+ * Writes the JavaScript of a TJS module.
+ *
+ * What comes out is the author's own text, with the few places changed that JavaScript reads otherwise, so it can be
+ * read, and every line has the number it had. What the compiler adds stands on the first line.
+ */
+import { read, refuse, type Node, type Note, type Way } from './read'
+import { outside } from './outside'
+
+export interface Options {
+  /** Where the JavaScript imports `run.ts` from. */
+  run?: string
+}
+
+/** The functions of `run.ts` that compiled code may call. */
+type Helper =
+  | 'Check'
+  | 'Either'
+  | 'Equals'
+  | 'Fits'
+  | 'Gives'
+  | 'Name'
+  | 'Ruled'
+  | 'TypeOf'
+
+/** Whether a rule is asked about anything in it. */
+const hasRule = (note: Note): boolean =>
+  note.ways.some(
+    ({ example, rule }) =>
+      rule ||
+      example?.items?.some(hasRule) ||
+      example?.fields?.some((field: Node) => hasRule(field.note))
+  )
+
+const FUNCTIONS = new Set([
+  'FunctionDeclaration',
+  'FunctionExpression',
+  'ArrowFunctionExpression',
+])
+
+const isNode = (value: any): value is Node =>
+  !!value && typeof value === 'object' && typeof value.type === 'string'
+
+/** A node's own nodes, in the order of the text, and whether each is a statement in a row of them. */
+function children(node: Node): { child: Node; inRow: boolean }[] {
+  const found = new Map<number, { child: Node; inRow: boolean }>()
+  for (const [key, value] of Object.entries(node)) {
+    const inRow = key === 'body' || key === 'consequent'
+    if (Array.isArray(value)) {
+      for (const child of value)
+        if (isNode(child)) found.set(child.start, { child, inRow })
+    }
+    // In `{ a = 1 }` the name and the default start at one place, and the default holds both.
+    else if (isNode(value)) {
+      const other = found.get(value.start)
+      if (!other || other.child.end <= value.end)
+        found.set(value.start, { child: value, inRow: false })
+    }
+  }
+  return [...found.values()].sort((a, b) => a.child.start - b.child.start)
+}
+
+const bare = (node: Node): Node =>
+  node.type === 'ParenthesizedExpression' ? bare(node.expression) : node
+
+/** The name of a parameter that is one, and not `{ a, b }`. */
+const nameIn = (parameter: Node): string | undefined =>
+  parameter.type === 'RestElement'
+    ? nameIn(parameter.argument)
+    : parameter.type === 'AssignmentPattern'
+    ? nameIn(parameter.left)
+    : parameter.name
+
+const IDENTIFIER = /^[\p{ID_Start}$_][\p{ID_Continue}$]*$/u
+
+/** A piece of the file on one line, without its comments. */
+const oneLine = (text: string) =>
+  text
+    .replace(
+      /('(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|`(?:[^`\\]|\\.)*`)|\/\/.*|\/\*[^]*?\*\/ ?/g,
+      (_, string) => string ?? ''
+    )
+    .replace(/\s*[\n\r\u2028\u2029]\s*/g, ' ')
+    .trim()
+const quoted = (text: string) =>
+  /['\\\n]/.test(text) ? JSON.stringify(text) : `'${text}'`
+const newLines = (text: string) => text.replace(/[^\n]/g, '')
+
+class Writer {
+  private helpers = new Map<Helper, string>()
+  private names = new Map<string, string>()
+  private taken = new Set<string>()
+  /**
+   * What stands on the first line, after the import. Each is a `var`: where files import each other in a ring, a
+   * function may be called before this line has run, and then doesn't check.
+   */
+  private first: string[] = []
+  private last: string[] = []
+  /** The functions that check what they are given. */
+  private checked = new Map<Node, string>()
+  /**
+   * For each function around the place being written, the names it needs for itself. `null` where there is no body to
+   * declare one in: a parameter's default, a field of a class.
+   */
+  private own: (string[] | null)[] = [[]]
+  /** Around what the function being written gives back, where a rule is asked about it. */
+  private giving: ((text: string) => string) | undefined
+
+  constructor(
+    private source: string,
+    private tree: Node,
+    private options: Options
+  ) {}
+
+  module(): string {
+    this.findExports()
+    const { source, tree } = this
+    const body = this.write(tree)
+    const [module_] = this.own
+    if (module_!.length) this.first.unshift(`let ${module_!.join(', ')};`)
+    const imports = [...this.helpers].map(([name, as]) => `${name} as ${as}`)
+    if (imports.length)
+      this.first.unshift(
+        `import { ${imports.join(', ')} } from ${JSON.stringify(
+          this.options.run ?? 'tjs-lang/run'
+        )};`
+      )
+    // After `'use client'`, which has to come first, or `#!/usr/bin/env node`, which has a line of its own.
+    const directives = tree.body.filter((one: Node) => one.directive)
+    const at = directives.length
+      ? directives.at(-1).end
+      : source.startsWith('#!')
+      ? source.indexOf('\n') + 1 || source.length
+      : 0
+    // Nothing before this place is changed: it is a directive or a comment.
+    const added = this.first.length ? `${this.first.join(' ')} ` : ''
+    const end = this.last.length ? `\n${this.last.join('\n')}\n` : ''
+    const apart = directives.length && added ? '; ' : ''
+    return body.slice(0, at) + apart + added + body.slice(at) + end
+  }
+
+  // --- Names ------------------------------------------------------------------------------------------------------
+
+  /** A name that is nowhere in the file. */
+  private fresh(name: string): string {
+    let found = `${name.replace(/[^\p{ID_Continue}$]/gu, '') || 'it'}$`
+    while (this.taken.has(found) || this.source.includes(found)) found += '$'
+    this.taken.add(found)
+    return found
+  }
+
+  private helper(name: Helper): string {
+    if (!this.helpers.has(name)) this.helpers.set(name, this.fresh(name))
+    return this.helpers.get(name)!
+  }
+
+  /** What JavaScript calls a rule inside the file: `whole?` is `whole$`. */
+  private ruleName(name: string): string {
+    if (!this.names.has(name))
+      this.names.set(name, this.fresh(name.slice(0, -1)))
+    return this.names.get(name)!
+  }
+
+  private nameOf = (name: string) =>
+    name.endsWith('?') ? this.ruleName(name) : name
+
+  // --- Which functions anybody may call ---------------------------------------------------------------------------
+
+  private findExports() {
+    const names = new Set<string>()
+    for (const one of this.tree.body as Node[]) {
+      if (one.type === 'ExportNamedDeclaration' && !one.source)
+        for (const { local } of one.specifiers) names.add(local.name)
+      if (one.type === 'ExportDefaultDeclaration') {
+        const { type, name, id } = bare(one.declaration)
+        if (type === 'Identifier') names.add(name)
+        else this.findChecked(one.declaration, id?.name ?? '')
+      }
+    }
+    for (const one of this.tree.body as Node[]) {
+      const exported = one.type === 'ExportNamedDeclaration'
+      const declared = exported ? one.declaration : one
+      if (declared?.type === 'VariableDeclaration') {
+        for (const { id, init } of declared.declarations)
+          if (
+            init &&
+            id.type === 'Identifier' &&
+            (exported || names.has(id.name))
+          )
+            this.findChecked(init, id.name)
+      } else if (declared?.id && (exported || names.has(declared.id.name)))
+        this.findChecked(declared, declared.id.name)
+    }
+  }
+
+  /** What is exported, and what it is called: a function, a class or a record with some in it. */
+  private findChecked(value: Node, name: string) {
+    const node = bare(value)
+    const of = (owner: string, { key, computed }: Node) =>
+      (owner && `${owner}.`) + (computed ? 'it' : key.name ?? key.value)
+    if (FUNCTIONS.has(node.type)) this.checked.set(node, name || 'it')
+    else if (/^Class/.test(node.type)) {
+      for (const member of node.body.body)
+        if (member.value && member.key.type !== 'PrivateIdentifier')
+          this.findChecked(
+            member.value,
+            member.kind === 'constructor'
+              ? `new ${name || 'it'}`
+              : of(member.static ? name : '', member)
+          )
+    } else if (node.type === 'ObjectExpression') {
+      for (const one of node.properties)
+        if (one.value) this.findChecked(one.value, of(name, one))
+    }
+    // `export const save = later((text: 'Ada') => …)`: what `later` gives back hands on what it is given.
+    else if (node.type === 'CallExpression')
+      for (const one of node.arguments)
+        if (FUNCTIONS.has(bare(one).type)) this.findChecked(one, name)
+  }
+
+  // --- Writing ----------------------------------------------------------------------------------------------------
+
+  private text = (node: Node) => this.source.slice(node.start, node.end)
+
+  /** A node as it is in the text, but for what is different inside it. */
+  private asIs(node: Node, from = node.start, to = node.end): string {
+    let [text, at] = ['', from]
+    for (const { child, inRow } of children(node)) {
+      if (child.start < at || child.end > to) continue
+      text += this.source.slice(at, child.start) + this.write(child, inRow)
+      at = child.end
+    }
+    return text + this.source.slice(at, to)
+  }
+
+  private write(node: Node, inRow = false): string {
+    if (FUNCTIONS.has(node.type)) return this.writeFunction(node)
+    switch (node.type) {
+      case 'Note':
+        return newLines(this.text(node))
+      case 'Identifier':
+        return this.nameOf(node.name) + (node.note ? this.write(node.note) : '')
+      case 'Given':
+        return this.writeGiven(node)
+      case 'BinaryExpression':
+        return this.writeBinary(node)
+      case 'UnaryExpression':
+        return node.operator === 'typeof'
+          ? this.writeTypeof(node)
+          : this.asIs(node)
+      case 'ObjectExpression':
+        // `{}` is filled by names, and has to have none at first. One with names in it stays as it is: on Node it
+        // would take 50 times as long to make.
+        return node.properties.length
+          ? this.asIs(node)
+          : `{ __proto__: null ${this.source.slice(node.start + 1, node.end)}`
+      case 'VariableDeclarator':
+        return this.writeDeclarator(node)
+      case 'ReturnStatement': {
+        if (!this.giving) return this.asIs(node)
+        const { argument, end } = node
+        return argument
+          ? this.source.slice(node.start, argument.start) +
+              this.giving(this.write(argument)) +
+              this.source.slice(argument.end, end)
+          : `return ${this.giving('undefined')};`
+      }
+      case 'PropertyDefinition':
+        return this.within(null, () => this.asIs(node))
+      case 'StaticBlock': {
+        const names: string[] = []
+        const text = this.within(names, () => this.asIs(node))
+        return names.length
+          ? text.replace('{', `{ let ${names.join(', ')};`)
+          : text
+      }
+      case 'ExpressionStatement': {
+        const text = this.asIs(node)
+        // `given` may come out as `(…)`, which would be taken for a call of what is on the line above.
+        const joins =
+          /^[([`+\-/]/.test(text) && text[0] !== this.source[node.start]
+        return inRow && joins ? `;${text}` : text
+      }
+      case 'ImportSpecifier':
+      case 'ExportSpecifier':
+        return this.writeSpecifier(node)
+      case 'ExportNamedDeclaration':
+        return this.writeExport(node)
+    }
+    return this.asIs(node)
+  }
+
+  private within<T>(names: string[] | null, go: () => T): T {
+    this.own.push(names)
+    const result = go()
+    this.own.pop()
+    return result
+  }
+
+  /**
+   * The text between two places with its signs changed: each of `changes` is a sign that is there, in their order, and
+   * what it becomes. What is in a comment stays.
+   */
+  private between(
+    from: number,
+    to: number,
+    changes: [string, string][]
+  ): string {
+    let [text, at] = ['', from]
+    for (const [sign, becomes] of changes) {
+      const gap = /(?:\s|\/\/.*|\/\*[^]*?\*\/)*/y
+      gap.lastIndex = at
+      text += gap.exec(this.source)![0] + becomes
+      at = gap.lastIndex
+      if (!this.source.startsWith(sign, at))
+        throw new Error(`expected ${sign} at ${at}: a mistake in the compiler`)
+      at += sign.length
+    }
+    return text + this.source.slice(at, to)
+  }
+
+  // --- == and typeof ----------------------------------------------------------------------------------------------
+
+  private writeBinary(node: Node): string {
+    const { left, right, operator } = node
+    if (!/^[=!]==?$/.test(operator)) return this.asIs(node)
+    // `typeof x == 'number'` compares two texts, and only for 'object' and 'null' is it another one in TJS.
+    if (left.operator === 'typeof' && typeof right.value === 'string')
+      return ['object', 'null'].includes(right.value)
+        ? this.asIs(node)
+        : this.asIs(left) + this.source.slice(left.end, node.end)
+    if (operator.length === 3) return this.asIs(node)
+    const [a, b] = [this.write(left), this.write(right)]
+    const gap = this.between(left.end, right.start, [[operator, '']])
+    const not = operator === '!=' ? '!' : ''
+    return `${not}${this.helper('Equals')}(${a},${gap.replace(
+      /^ (?= )/,
+      ''
+    )}${b})`
+  }
+
+  private writeTypeof(node: Node): string {
+    const { argument } = node
+    // A name that was never declared has a `typeof` too, and can't be handed to a function.
+    if (bare(argument).type === 'Identifier') {
+      const name = this.write(bare(argument))
+      return `(typeof ${name} === 'object' && ${name} === null ? 'null' : typeof ${name})`
+    }
+    return `${this.helper('TypeOf')}(${this.write(argument)})`
+  }
+
+  // --- given ------------------------------------------------------------------------------------------------------
+
+  private writeGiven(node: Node): string {
+    const { about, lines, otherwise } = node
+    const values: Node[] = lines.flatMap((line: Node) => line.values)
+    // It is worked out once. A name needs no working out, if nothing is called in between that could change it.
+    const again =
+      about &&
+      values.length > 1 &&
+      !(
+        bare(about).type === 'Identifier' &&
+        values.every(({ type }) => type === 'Literal' || type === 'Identifier')
+      )
+    const name = again ? this.fresh('given') : ''
+    const names = this.own.at(-1)!
+    if (again) names?.push(name)
+    const asked = about ? this.write(about) : ''
+
+    const opens: [string, string] = ['{', '']
+    let at = about ? about.end : node.start + 'given'.length
+    let text = ''
+    for (const line of lines as Node[]) {
+      text += this.between(
+        at,
+        line.start,
+        at === line.start ? [] : text ? [] : [opens]
+      )
+      text += line.values
+        .map((value: Node, n: number) => {
+          const next = line.values[n + 1]
+          const test = about
+            ? `${this.helper('Equals')}(${again ? name : asked}, ${this.write(
+                value
+              )})`
+            : this.writeTest(value, line.values.length > 1)
+          return (
+            test +
+            (next ? this.between(value.end, next.start, [[',', ' ||']]) : '')
+          )
+        })
+        .join('')
+      text +=
+        this.between(line.values.at(-1).end, line.answer.start, [[':', ' ?']]) +
+        this.write(line.answer) +
+        ' :'
+      at = line.end
+    }
+    const last: [string, string][] = [
+      ['else', ''],
+      [':', ''],
+    ]
+    text += this.between(
+      at,
+      otherwise.start,
+      lines.length ? last : [opens, ...last]
+    )
+    text += this.write(otherwise)
+    text += this.between(otherwise.end, node.end, [['}', '']])
+    if (!about || (!again && values.length)) return `(${text})`
+    if (!again) return `(${asked}, ${text})`
+    return names
+      ? `(${name} = ${asked}, ${text})`
+      : `((${name}) => (${text}))(${asked})`
+  }
+
+  private writeTest(value: Node, isOneOfSome: boolean): string {
+    const text = this.write(value)
+    return value.type === 'ConditionalExpression' ||
+      (isOneOfSome && value.type === 'LogicalExpression')
+      ? `(${text})`
+      : text
+  }
+
+  // --- Examples ---------------------------------------------------------------------------------------------------
+
+  /** A note as `run.ts` takes it. */
+  private example(note: Note): string {
+    const ways = note.ways.map((way) => this.way(way))
+    return ways.length > 1
+      ? `${this.helper('Either')}(${ways.join(', ')})`
+      : ways[0]
+  }
+
+  private way({ example, rule }: Way): string {
+    const name = rule && this.ruleName(rule.name)
+    if (!example) return name!
+    const text = this.exampleText(example, (note) => this.example(note))
+    return name ? `${this.helper('Ruled')}(${text}, ${name})` : text
+  }
+
+  private exampleText(example: Node, each: (note: Note) => string): string {
+    if (example.type === 'ListExample')
+      return `[${example.items.map(each).join(', ')}]`
+    if (example.type === 'RecordExample')
+      return example.fields.length
+        ? `{ ${example.fields
+            .map(({ name, note }: Node) => {
+              const key = IDENTIFIER.test(name) ? name : JSON.stringify(name)
+              return `${key}: ${each(note)}`
+            })
+            .join(', ')} }`
+        : '{}'
+    return typeof example.value === 'string' && /^`|\n/.test(example.raw)
+      ? JSON.stringify(example.value)
+      : example.raw
+  }
+
+  /** What a call would pass for a note: the first of its ways. Nothing, where a rule stands alone. */
+  private passed(note: Note): string | undefined {
+    const { example } = note.ways[0]
+    if (!example) return
+    let whole = true
+    const text = this.exampleText(example, (inner) => {
+      const found = this.passed(inner)
+      if (!found) whole = false
+      return found ?? ''
+    })
+    return whole ? text : undefined
+  }
+
+  /** An example where a check needs it: a plain one in its place, and any other made once, on the first line. */
+  private placed(text: string, name: string): string {
+    if (!/[[{(]/.test(text)) return text
+    const as = this.fresh(name)
+    this.first.push(`var ${as} = ${text};`)
+    return as
+  }
+
+  /** A default that shows what it is, as an example does, or nothing. */
+  private defaultExample(node: Node): string | undefined {
+    const shows = (value: Node): boolean => {
+      switch (value.type) {
+        case 'Literal':
+          return ['string', 'number', 'boolean'].includes(typeof value.value)
+        case 'UnaryExpression':
+          return value.operator === '-' && shows(value.argument)
+        case 'ArrayExpression':
+          return value.elements.every((one: Node | null) => one && shows(one))
+        case 'ObjectExpression':
+          return value.properties.every(
+            (one: Node) =>
+              one.type === 'Property' &&
+              !one.computed &&
+              !one.shorthand &&
+              shows(one.value)
+          )
+      }
+      return false
+    }
+    return shows(bare(node)) ? oneLine(this.text(bare(node))) : undefined
+  }
+
+  // --- Functions --------------------------------------------------------------------------------------------------
+
+  private writeFunction(node: Node): string {
+    const { params, body, result, id } = node
+    const isRule = !!id?.name.endsWith('?')
+    const name = this.checked.get(node)
+    const about = name && !isRule ? this.aboutCall(node, name) : undefined
+    // A first line that shows an answer was held to it when this was compiled. Where a rule says which answers will
+    // do, nobody knows the next one.
+    const giving =
+      about && result && hasRule(result)
+        ? (text: string) =>
+            `${this.helper('Gives')}(${given}, ${text}, ${quoted(
+              `what ${name} gives`
+            )}, ${about(false)})`
+        : undefined
+    const given = giving && this.placed(this.example(result), `${name}_gives`)
+
+    const exampleOf = (parameter: Node) => {
+      if (!name && !isRule) return
+      if (parameter.note) return this.example(parameter.note)
+      if (parameter.type === 'AssignmentPattern')
+        return this.defaultExample(parameter.right)
+    }
+    /** Asks whether a parameter, whose value has the name `as`, is what its example shows. */
+    const check = (parameter: Node, as: string, unlessMissing = false) => {
+      const example = exampleOf(parameter)
+      if (!example) return ''
+      const called = nameIn(parameter)
+      const placed = this.placed(
+        example,
+        `${id?.name ?? name}_${called ?? 'given'}`
+      )
+      if (isRule)
+        return `if (${
+          unlessMissing ? `${as} !== undefined && ` : ''
+        }!${this.helper('Fits')}(${placed}, ${as})) return false`
+      const place = quoted(called ?? `what ${name} is given`)
+      return `${unlessMissing ? `${as} === undefined || ` : ''}${this.helper(
+        'Check'
+      )}(${placed}, ${as}, ${place}, ${about!()})`
+    }
+
+    // `{ a, b }` takes its value apart, and `b = a.size` works something out, before the body could check anything. So
+    // the first such one that comes with or after an example moves into the body, with everything after it.
+    const works = (one: Node) =>
+      !nameIn(one) ||
+      (one.type === 'AssignmentPattern' && !this.defaultExample(one.right))
+    const found = params.findIndex(
+      (one: Node, n: number) =>
+        works(one) && params.slice(0, n + 1).some(exampleOf)
+    )
+    const late = found < 0 ? params.length : found
+
+    const names: string[] = []
+    const first: string[] = []
+    let [text, at] = ['', node.start]
+    if (id) {
+      text += this.source.slice(at, id.start) + this.write(id)
+      at = id.end
+    }
+    for (const parameter of params.slice(0, late)) {
+      text +=
+        this.source.slice(at, parameter.start) +
+        this.within(null, () => this.write(parameter))
+      at = parameter.end
+      const called = nameIn(parameter)
+      const asked = called && check(parameter, called)
+      if (asked) first.push(asked)
+    }
+
+    let moved = ''
+    if (found < 0) {
+      // No new line may come between `)` and `=>`, so those of a result go after the arrow.
+      let lines = ''
+      if (result) {
+        text += this.source.slice(at, result.start)
+        lines = newLines(this.text(result))
+        at = result.end
+      }
+      text += this.source.slice(at, body.start) + lines
+    } else {
+      text += this.source.slice(at, params[late].start)
+      at = params[late].start
+      const header: string[] = []
+      for (const parameter of params.slice(late)) {
+        const isRest = parameter.type === 'RestElement'
+        const other: Node | undefined =
+          parameter.type === 'AssignmentPattern' ? parameter.right : undefined
+        const plain: Node = other
+          ? parameter.left
+          : isRest
+          ? parameter.argument
+          : parameter
+        const called = nameIn(parameter)
+        const as = called ?? this.fresh('given')
+        // A function's `length` counts the parameters before the first that has a default.
+        header.push((isRest ? '...' : '') + as + (other ? ' = undefined' : ''))
+        const asked = check(parameter, as, !!other)
+        moved += this.quiet(at, parameter.start) + (asked ? `${asked}; ` : '')
+        if (!called) {
+          const end = plain.note?.start ?? plain.end
+          const apart = this.within(names, () =>
+            this.asIs(plain, plain.start, end)
+          )
+          moved += `let ${apart} = `
+        }
+        if (called && other) moved += `if (${as} === undefined) ${as} = `
+        if (other)
+          moved +=
+            (called ? '' : `${as} !== undefined ? ${as} : `) +
+            this.quiet(plain.end, other.start) +
+            this.within(names, () => this.write(other))
+        else if (!called) moved += as
+        if (other || !called) moved += '; '
+        if (parameter.note) moved += newLines(this.text(parameter.note))
+        at = parameter.end
+      }
+      if (result) {
+        moved += this.quiet(at, result.start) + newLines(this.text(result))
+        at = result.end
+      }
+      moved += this.quiet(at, body.start)
+      const arrow = node.type === 'ArrowFunctionExpression' ? ' =>' : ''
+      text += `${header.join(', ')})${arrow} `
+    }
+
+    if (isRule) this.nameRule(node)
+    const outer = this.giving
+    this.giving = giving
+    let inside = this.within(names, () => this.write(body))
+    this.giving = outer
+    if (giving && body.type !== 'BlockStatement') inside = giving(inside)
+    else if (giving && body.body.at(-1)?.type !== 'ReturnStatement')
+      inside = `${inside.slice(0, -1)}; return ${giving('undefined')} }`
+    if (names.length) first.unshift(`let ${names.join(', ')}`)
+    if (!first.length && !moved) return text + inside
+    const asked = first.map((one) => `${one}; `).join('')
+    if (body.type !== 'BlockStatement')
+      return moved || names.length || isRule
+        ? `${text}{ ${asked}${moved}return (${inside}) }`
+        : `${text}(${first.join(', ')}, ${inside})`
+    // `'use server'` has to come first. Said again where it stood, it does nothing.
+    const directives = body.body.filter((one: Node) => one.directive)
+    const said = directives
+      .map((one: Node) => ` ${one.expression.raw};`)
+      .join('')
+    return `${text}{${said} ${asked}${moved}${inside
+      .slice(1)
+      .replace(/^ +/, '')}`
+  }
+
+  /** What is between two nodes, without its signs: only its lines and its comments. */
+  private quiet = (from: number, to: number) =>
+    this.source
+      .slice(from, to)
+      .replace(/(\s+|\/\/.*|\/\*[^]*?\*\/)|[^]/g, (_, kept) => kept ?? '')
+
+  /**
+   * What a refusal adds: the function's first line, and a call that works, unless the call wasn't what was wrong. Made
+   * when the first check asks for it.
+   */
+  private aboutCall(node: Node, name: string) {
+    const made = new Map<boolean, string>()
+    return (withCall = true) => {
+      if (made.has(withCall)) return made.get(withCall)!
+      const { params, result } = node
+      const line = `${name}(${params.map(this.text).join(', ')})${
+        result ? this.text(result) : ''
+      }`
+      const passed = params.map(({ type, note, right }: Node) => {
+        if (type === 'AssignmentPattern')
+          return this.defaultExample(right) ?? 'undefined'
+        const text = note && this.passed(note)
+        // `...names: ['Ada']` is a list, and is given one by one.
+        return type === 'RestElement' ? text?.slice(1, -1) : text
+      })
+      // What may be left out is left out.
+      while (params[passed.length - 1]?.type === 'AssignmentPattern')
+        passed.pop()
+      const call =
+        withCall && passed.every((one: unknown) => typeof one === 'string')
+          ? `\n  This works: ${name}(${passed.join(', ')})`
+          : ''
+      const as = this.fresh(name)
+      made.set(withCall, as)
+      this.first.push(
+        `var ${as} = ${JSON.stringify(`\n  ${oneLine(line)}${call}`)};`
+      )
+      return as
+    }
+  }
+
+  private nameRule({ id, body }: Node) {
+    const [only, more] = body.body
+    const says =
+      only?.type === 'ReturnStatement' && !more && only.argument
+        ? `, ${JSON.stringify(oneLine(this.text(only.argument)))}`
+        : ''
+    this.first.push(
+      `${this.helper('Name')}(${this.ruleName(id.name)}, '${id.name}'${says});`
+    )
+  }
+
+  // --- Declarations, and what goes in and out of the file ---------------------------------------------------------
+
+  private writeDeclarator(node: Node): string {
+    const { id, init } = node
+    if (!id.note) return this.asIs(node)
+    const name: string | undefined = id.name
+    const example = this.placed(this.example(id.note), name ?? 'given')
+    return (
+      (name ? this.write(id) : this.asIs(id)) +
+      this.source.slice(id.end, init.start) +
+      `${this.helper('Check')}(${example}, ${this.write(init)}, '${
+        name ?? 'the value'
+      }')`
+    )
+  }
+
+  private writeSpecifier(node: Node): string {
+    const { imported, exported, local } = node
+    const outer: Node = imported ?? exported
+    const isRule = (one: Node) => !!one.name?.endsWith('?')
+    if (!isRule(outer) && !isRule(local)) return this.text(node)
+    const quoted = isRule(outer) ? `'${outer.name}'` : this.text(outer)
+    const from = node.from
+      ? isRule(local)
+        ? `'${local.name}'`
+        : this.text(local)
+      : this.nameOf(local.name)
+    return imported ? `${quoted} as ${from}` : `${from} as ${quoted}`
+  }
+
+  private writeExport(node: Node): string {
+    const { declaration, source, specifiers } = node
+    if (source) for (const one of specifiers) one.from = true
+    const name = declaration?.id?.name
+    if (!name?.endsWith('?')) return this.asIs(node)
+    // JavaScript can export `whole?` by that name, and can't declare it.
+    this.last.push(`export { ${this.ruleName(name)} as '${name}' };`)
+    return (
+      this.source.slice(node.start + 'export'.length, declaration.start) +
+      this.write(declaration)
+    )
+  }
+}
+
+/** The JavaScript of a TJS module. */
+export function write(source: string, options: Options = {}): string {
+  const tree = read(source)
+  outside(source, tree)
+  return new Writer(source, tree, options).module()
+}
+
+export { refuse }

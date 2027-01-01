@@ -51,7 +51,7 @@ function* nodes(tree: unknown): Generator<Node> {
 function notes(source: string): string[] {
   const all: [number, string][] = []
   for (const node of nodes(read(source))) {
-    const own = node.id ?? node.argument ?? node
+    const own = node.argument ?? node
     if (node.note && node.type !== 'Field')
       all.push([
         node.note.start,
@@ -338,7 +338,7 @@ describe('a note', () => {
     ['function f(): uuid? { }', ['=> uuid?']],
     ['function f(): 3 whole? | null { }', ['=> 3 whole? | null']],
     ['async function f(a: 1): 2 { }', ['a: 1', '=> 2']],
-    ['function* f(a: 1): [2] { }', ['a: 1', '=> [2]']],
+    ['function* f(a: 1) { }', ['a: 1']],
     ['export default function (a: 1): 2 { }', ['a: 1', '=> 2']],
     ['const f = function (a: 1): 2 { }', ['a: 1', '=> 2']],
     [
@@ -388,7 +388,7 @@ describe('a note', () => {
   it.each([
     'x = function (): uuid? { } / a / g',
     'x = function (): { a: 1 } { } / a / g',
-    'x = function* (a: 1): 3 { yield /b/ } / a / g',
+    'x = async function (a: 1): 3 { await /b/ } / a / g',
     'x = { m(): 3 { } } / a / g',
   ])('leaves a division one: %s', (source) => {
     const tree = read(source)
@@ -586,6 +586,16 @@ describe('a refusal', () => {
     ['let x: 3 = 4', 1, /Only a `const`/],
     ['const x: 3', 1, /Missing initializer/],
     ['for (const x: 3 of a) { }', 1, /loop/],
+    ['{ function whole?(n) { } }', 1, /top of a file/],
+    ['function f() { function whole?(n) { } }', 1, /top of a file/],
+    ['x = function whole?(n) { }', 1, /top of a file/],
+    ['async function whole?(n) { }', 1, /at once/],
+    ['function* whole?(n) { }', 1, /at once/],
+    ['function* f(): 3 { }', 1, /one thing after another/],
+    ['class A { *f(): 3 { } }', 1, /one thing after another/],
+    ['const whole? = (n) => true', 1, /`function whole\?\(…\)/],
+    ['function f(a) { function a() { } }', 1, /already been declared/],
+    ['function f() { function a() { }\nfunction a() { } }', 2, /already been/],
     ['x = (a: 3)', 1, /belongs to a parameter/],
     ['x = async (a: 3)', 1, /belongs to a parameter/],
     ['x = (a: 3, b)\n=> a', 1, /belongs to a parameter/],

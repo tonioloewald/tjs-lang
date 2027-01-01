@@ -44,6 +44,10 @@ Each ends with something that runs, and with a check that can fail.
    generated examples, each with values that fit and values that are wrong at a known place; 15 ways to break it.
 3. **Write.** A module that Node, Bun and a browser load. `==`, `typeof null`, `{}`, `given`, a typed `const`, and the checks of
    an exported function. Held to an interpreter of the page's own tables over generated programs.
+   **Done 2027-01-01** (`core/src/write.ts`): 3,000 generated programs against such an interpreter, in Bun and in Node; 1,000
+   generated functions against JavaScript's own; every module of the packages installed here comes out as JavaScript with the
+   same lines; 79 ways to break it, each of which fails a test; and, by hand, a module in Chromium and in Firefox. What a
+   program carries is 2 KB zipped (0.14's smallest file carries 1.9 KB, and each file its own).
 4. **First lines.** Each is called, and the file is refused where the answer is another; what couldn't be called is counted.
 5. **Use.** `tjs check`, `tjs build`, a loader for Bun, and a `.d.ts` for who calls it from TypeScript. Diagnostics as data.
 6. **Try.** The trial's file, then a second one of an app, with fresh readers, against the numbers on the page. Judged by
@@ -73,18 +77,29 @@ reached; the owner may say otherwise at any time.
 | A field that isn't in the example | passes, and stays |
 | A parameter without an example | anything, unchecked, as in JavaScript |
 | Methods, and arrow functions in an exported `const` | as functions: checked where they are exported, an exported class's methods with it |
-| What "can't be used until it has a type" covers | a closed list (`JSON.parse`, `.json()`, `localStorage.getItem`, `prompt`, `postMessage`'s data), each of which must stand right of a typed `const` |
+| What "can't be used until it has a type" covers | a closed list (`JSON.parse`, `.json()`, `localStorage` and `sessionStorage`'s `getItem`, `prompt`), each of which must stand right of a typed `const`, or in `Fits(…)` or `Check(…)`. An event isn't on it: nothing in the text says that a value is one |
+| `{ a: 1 }` | inherits what JavaScript's does. Without that, Node takes 50 times as long to make one (52 ns for 1), and three times the memory |
+| `new String('a') == 'a'`, and a tosijs proxy | true, as in 0.14: `==` looks in such a box, and at what a proxy stands for. A check takes a proxy for what it stands for too, and a box for a record |
+| A default, and the parameters before it | they are checked first, so `f(text: 'Ada', size = text.length)` says that `text` is missing, and not that nothing has no `length` |
+| A generator | checks when it is first asked for something, which is when JavaScript begins to run it. It has no example of what it gives |
+| A result that a rule is asked about | checked each time, where the function is exported. So is one with a rule inside it, and what a promise brings |
+| A rule that is `async`, a generator, or inside something | refused: a rule answers at once, and is declared at the top of a file with `function` |
+| Two functions with one name, or a function with a parameter's | refused, where JavaScript takes the last one |
+| Files that import each other in a ring | a function that is called before its file has run doesn't check |
+| Where compiled code gets `Check` and the others | `tjs-lang/run`, which a bundle has once |
 | `given` without an answer that holds | can't be: `else` is required, by the parser |
 
 ## What could go wrong
 
 - **`{}` that inherits nothing** may surprise a library that is handed one: `String({})` throws, `x.hasOwnProperty` isn't there.
-  It is measured in step 3, by handing such objects to the libraries the apps use, before anything is built on it.
+  Measured 2027-01-01: tosijs (a model, its elements and their styles), tosijs-schema, JSON, a spread and `structuredClone` take
+  them as they are. Those two calls throw, and Node prints `[Object: null prototype] {}`.
 - **Calling first lines runs the file**, and what it imports, while it is checked. In 0.14 that took a loader, mocks and a
   page of rules. Here: in a process of its own, with a time limit, and what fails to load is counted and not explained away.
 - **acorn's insides aren't a promise.** One version is pinned, and step 1's corpus says when another reads differently.
 - **The page grows.** A feature that needs a paragraph is a sign. The page is counted in words at each step, and the number
-  is in this file: 680 before "How a feature earns its place", without the code.
+  is in this file: 756 after step 3, before "How a feature earns its place" and without the code. It was 680 when the plan
+  was written; most of the rest is "From JavaScript".
 - **Nobody needs it.** The trials said that the example helps and that the syntax isn't what helps. Step 6 is where that is
   asked again, of a compiler and not of a sketch, and its answer is written down whichever it is.
 

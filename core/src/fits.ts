@@ -5,8 +5,10 @@
  * examples. What TJS writes with a sign is made with a function here: `3 | null` is `Either(3, null)`, and `3 whole?` is
  * `Ruled(3, whole)`. A function in an example's place is a rule that stands alone.
  *
- * It depends on nothing, since every program made with TJS carries it.
+ * It and what it imports depend on nothing else, since every program made with TJS carries them.
  */
+import { cut, from, inside, quoted } from './place'
+import { behind } from './same'
 
 /** Takes a value, and answers `true` if it will do. `says` is what it asks, for the message. */
 export type Rule = ((value: any) => unknown) & { says?: string }
@@ -62,9 +64,6 @@ const CALLED: Partial<Record<Kind, string>> = {
   record: 'a record',
 }
 
-const cut = (text: string) =>
-  text.length > 40 ? `${text.slice(0, 39)}…` : text
-
 const listed = (all: string[]) =>
   all.length < 2
     ? all.join()
@@ -83,9 +82,6 @@ function shown(value: unknown): string {
   }
   return kind === 'function' ? 'a function' : String(value)
 }
-
-const quoted = (text: string) =>
-  `'${cut(text).replace(/[\\']/g, '\\$&').replace(/\n/g, '\\n')}'`
 
 /** What an example asks for. */
 function wanted(example: unknown): string {
@@ -114,18 +110,13 @@ function wanted(example: unknown): string {
 
 const nameOf = (rule: Rule) => rule.name || 'its rule'
 
-/** A name's place in a record: `user.age`, or `user['first name']`. */
-const inside = (place: string, name: string) =>
-  /^[\p{ID_Start}$_][\p{ID_Continue}$]*$/u.test(name)
-    ? `${place}.${name}`
-    : `${place}[${quoted(name)}]`
-
 /** What is wrong with a value, as a sentence that starts with its place, or `undefined` if it fits. */
 export function misfit(
   example: unknown,
-  value: unknown,
+  given: unknown,
   place = 'it'
 ): string | undefined {
+  const value = behind(given)
   if (example instanceof Ways) return misfitAll(example.ways, value, place)
   if (example instanceof Kept)
     return (
@@ -146,7 +137,7 @@ export function misfit(
     if (!ways.length) return
     const items = value as unknown[]
     for (let n = 0; n < items.length; n++) {
-      const wrong = misfitAll(ways, items[n], `${place}[${n}]`)
+      const wrong = misfitAll(ways, behind(items[n]), `${from(place)}[${n}]`)
       if (wrong) return wrong
     }
   } else if (kind === 'record')
@@ -213,78 +204,3 @@ export function Check<T>(
   if (wrong) throw new TypeError(`${wrong}.${more}`)
   return value
 }
-
-// --- Comparing what is inside ---------------------------------------------------------------------------------------
-
-const tagOf = (value: unknown) => Object.prototype.toString.call(value)
-
-const nothing = (value: unknown) => value === null || value === undefined
-
-/** Where two values part, as `place` and what each has there; `undefined` if their contents are the same. */
-export function parting(
-  a: unknown,
-  b: unknown,
-  place = 'it',
-  seen: [unknown, unknown][] = []
-): { place: string; a: unknown; b: unknown } | undefined {
-  // `null == undefined` in TJS, and a field that holds nothing may as well not be there.
-  if (Object.is(a, b) || a === b || (nothing(a) && nothing(b))) return
-  const here = { place, a, b }
-  if (typeof a !== 'object' || typeof b !== 'object' || !a || !b) return here
-  const tag = tagOf(a)
-  if (tag !== tagOf(b)) return here
-  // In a ring, what is being compared already is the same unless it turns out not to be.
-  if (seen.some(([x, y]) => x === a && y === b)) return
-  const inRing: [unknown, unknown][] = [...seen, [a, b]]
-  const each = (x: unknown, y: unknown, at: string) => parting(x, y, at, inRing)
-  if (Array.isArray(a) || ArrayBuffer.isView(a)) {
-    const [x, y] = [a, b] as unknown as unknown[][]
-    for (let n = 0; n < Math.max(x.length ?? 0, y.length ?? 0); n++) {
-      if (n >= x.length || n >= y.length)
-        return { place: `${place}.length`, a: x.length, b: y.length }
-      const found = each(x[n], y[n], `${place}[${n}]`)
-      if (found) return found
-    }
-    return
-  }
-  switch (tag) {
-    case '[object Object]': {
-      const names = new Set([...Object.keys(a), ...Object.keys(b)])
-      for (const name of names) {
-        const found = each(
-          own(a, name),
-          own(b, name),
-          place === 'it' ? name : inside(place, name)
-        )
-        if (found) return found
-      }
-      return
-    }
-    case '[object Date]':
-      return Object.is(Number(a), Number(b)) ? undefined : here
-    case '[object RegExp]':
-      return String(a) === String(b) ? undefined : here
-    case '[object Map]': {
-      const [x, y] = [a as Map<unknown, unknown>, b as Map<unknown, unknown>]
-      if (x.size !== y.size) return here
-      for (const [key, value] of x)
-        if (!y.has(key) || each(value, y.get(key), place)) return here
-      return
-    }
-    case '[object Set]': {
-      const [x, y] = [a as Set<unknown>, b as Set<unknown>]
-      if (x.size !== y.size) return here
-      for (const value of x) if (!y.has(value)) return here
-      return
-    }
-  }
-  // A promise, an element: nobody can look inside, and they aren't the same one.
-  return here
-}
-
-const own = (record: object, name: string) =>
-  Object.hasOwn(record, name) ? (record as any)[name] : undefined
-
-/** Whether two values have the same in them. `==` never looks inside; this does. */
-export const SameContents = (a: unknown, b: unknown): boolean =>
-  parting(a, b) === undefined

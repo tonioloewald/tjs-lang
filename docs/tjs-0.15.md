@@ -57,7 +57,7 @@ result is checked by it.
 What comes from outside is checked once, where it comes in, and is then what you said it was.
 
 - **An exported function** checks what it is given, since anybody may call it. One that isn't exported doesn't.
-- **What the world hands you** (`JSON.parse`, `fetch`, `localStorage`, an event) can't be used until it has a type:
+- **What the world hands you** (`JSON.parse`, `.json()`, `localStorage`, `prompt`) can't be used until it has a type:
 
 ```
 const user: { name: 'Ada', age: 36.5 } = JSON.parse(text)
@@ -96,7 +96,7 @@ There is always an `else`, so there is always an answer, and one line never runs
 - `==` never converts and never looks inside: `'5' == 5` is false, and so is `[1] == [1]`. `null == undefined`
   is true.
 - `typeof null` is `'null'`.
-- `{}` has nothing in it: `'constructor' in {}` is false.
+- `{}` has nothing in it: `'constructor' in {}` is false. One with names in it is JavaScript's.
 - There is no `var` and no `eval`. `Eval`, which is safe, is an import.
 
 Everything else is JavaScript, or an import: `Eval` from tosijs-vm, kernels from tosijs-wasm, patterns from
