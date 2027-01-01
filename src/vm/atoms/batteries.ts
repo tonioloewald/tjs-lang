@@ -3,16 +3,11 @@ import { isNumberVector } from '../../number-vector'
 import {
   AgentError,
   defineAtom,
-  resolveValue,
   admitResponseFormat,
   admitTools,
-  guestStoreOf,
+  storeOf,
   admitFetchUrl,
-  urlMeter,
-  policyList,
-  reduceThrown,
-  searchCount,
-  quoted,
+  type RuntimeContext,
 } from '../runtime'
 
 // --- Interfaces ---
@@ -55,6 +50,9 @@ interface LLMBattery {
 
 // --- Atoms ---
 
+/** A collection's name. V8 hashes a longer one by its length alone, so a store finds those slowly. */
+const NAME = s.string.max(16_383)
+
 // store.vectorize
 export const storeVectorize = defineAtom(
   'storeVectorize',
@@ -70,8 +68,7 @@ export const storeVectorize = defineAtom(
         "Capability 'vector' missing. Ensure vector battery is loaded."
       )
 
-    const resolvedText = resolveValue(text, ctx)
-    return vectorCap.embed(resolvedText, { signal: ctx.signal })
+    return vectorCap.embed(text, { signal: ctx.signal })
   },
   // Network embedding call; a cold model can exceed the 1s atom default.
   {
@@ -85,21 +82,18 @@ export const storeVectorize = defineAtom(
 export const storeCreateCollection = defineAtom(
   'storeCreateCollection',
   s.object({
-    collection: s.string,
+    collection: NAME,
     dimension: s.number.optional,
   }),
   undefined,
   async ({ collection, dimension }, ctx) => {
-    const storeCap = guestStoreOf(ctx) as unknown as StoreBattery
+    const storeCap = storeOf(ctx) as unknown as StoreBattery
     if (!storeCap?.createCollection)
       throw new Error(
         "Capability 'store' missing or does not support createCollection."
       )
 
-    const resolvedColl = resolveValue(collection, ctx)
-    const resolvedDim = resolveValue(dimension, ctx)
-
-    return storeCap.createCollection(resolvedColl, undefined, resolvedDim, {
+    return storeCap.createCollection(collection, undefined, dimension, {
       signal: ctx.signal,
     })
   },
@@ -110,29 +104,27 @@ export const storeCreateCollection = defineAtom(
 export const storeVectorAdd = defineAtom(
   'storeVectorAdd',
   s.object({
-    collection: s.string,
+    collection: NAME,
     doc: s.any,
   }),
   undefined,
   async ({ collection, doc }, ctx) => {
-    const storeCap = guestStoreOf(ctx) as unknown as StoreBattery
+    const storeCap = storeOf(ctx) as unknown as StoreBattery
     if (!storeCap?.vectorAdd)
       throw new Error(
         "Capability 'store' missing or does not support vectorAdd."
       )
 
-    const resolvedColl = resolveValue(collection, ctx)
-    const resolvedDoc = resolveValue(doc, ctx)
     // an embedding, when given, is an array of finite numbers: in the CONTRACT, so a host's own
     // vector store gets the check the battery store makes (0.14.5 re-review 2)
-    const embedding = (resolvedDoc as any)?.embedding
+    const embedding = (doc as any)?.embedding
     if (embedding !== undefined && !isNumberVector(embedding))
       throw new AgentError(
         "storeVectorAdd: a document's 'embedding' must be an array of finite numbers",
         'storeVectorAdd'
       )
 
-    return storeCap.vectorAdd(resolvedColl, resolvedDoc, { signal: ctx.signal })
+    return storeCap.vectorAdd(collection, doc, { signal: ctx.signal })
   },
   // May embed the doc via the store (network IO); allow for a cold model.
   {
@@ -146,7 +138,7 @@ export const storeVectorAdd = defineAtom(
 export const storeSearch = defineAtom(
   'storeSearch',
   s.object({
-    collection: s.string,
+    collection: NAME,
     queryVector: s.array(s.number),
     // at least one result: a negative k inverted a top-k slice into the whole collection
     k: (s as any).integer.min(1).optional,
@@ -154,28 +146,20 @@ export const storeSearch = defineAtom(
   }),
   s.array(s.any),
   async ({ collection, queryVector, k, filter }, ctx) => {
-    const storeCap = guestStoreOf(ctx) as unknown as StoreBattery
+    const storeCap = storeOf(ctx) as unknown as StoreBattery
     if (!storeCap?.vectorSearch)
       throw new Error(
         "Capability 'store' missing or does not support vectorSearch."
       )
 
-    const resolvedColl = resolveValue(collection, ctx)
-    const resolvedVec = resolveValue(queryVector, ctx)
-    const resolvedK = resolveValue(k, ctx) ?? 5
-    const resolvedFilter = resolveValue(filter, ctx)
-
-    return storeCap.vectorSearch(
-      resolvedColl,
-      resolvedVec,
-      resolvedK,
-      resolvedFilter,
-      { signal: ctx.signal }
-    )
+    return storeCap.vectorSearch(collection, queryVector, k ?? 5, filter, {
+      signal: ctx.signal,
+    })
   },
   {
     docs: 'Search vector store',
-    cost: (input) => 5 + searchCount(input.k),
+    // what the guest asks for, where it is a count: the cost is worked out before the input is checked
+    cost: ({ k }) => 5 + (typeof k === 'number' && k >= 1 ? k : 5),
   }
 )
 
@@ -219,26 +203,12 @@ export const llmPredictBattery = defineAtom(
     if (!llmCap?.predict)
       throw new Error("Capability 'llmBattery' missing or invalid.")
 
-    const resolvedSystem =
-      resolveValue(system, ctx) ?? 'You are a helpful agent.'
     // what is forwarded is REBUILT from what was admitted
-    const resolvedUser = admitLlmUser(resolveValue(user, ctx), ctx)
-    const resolvedTools = admitTools(
-      resolveValue(tools, ctx),
-      'llmPredictBattery',
-      ctx.fuel
-    )
-    const resolvedFormat = admitResponseFormat(
-      resolveValue(responseFormat, ctx),
-      'llmPredictBattery',
-      ctx.fuel
-    )
-
     return llmCap.predict(
-      resolvedSystem,
-      resolvedUser,
-      resolvedTools,
-      resolvedFormat,
+      system ?? 'You are a helpful agent.',
+      admitLlmUser(user, ctx),
+      admitTools(tools, ctx, 'llmPredictBattery'),
+      admitResponseFormat(responseFormat, ctx, 'llmPredictBattery'),
       { signal: ctx.signal }
     )
   },
@@ -257,7 +227,11 @@ export const llmPredictBattery = defineAtom(
  * without one (rc.2 cumulative review M2). ONE helper for every atom that forwards images:
  * `llmPredictBattery` bypassed it with a `{ text, images }` user (cumulative review 2 M1).
  */
-function admitImageUrls(images: unknown, ctx: any, op: string): string[] {
+function admitImageUrls(
+  images: unknown,
+  ctx: RuntimeContext,
+  op: string
+): string[] {
   // RETURNS what may be forwarded, and the caller forwards exactly that: an admitted http(s) image
   // is its normalised `href`, never the guest's string. Checking one string and forwarding another
   // let `http://a.test\\@169.254.169.254/` pass a WHATWG allowlist check and reach a Python backend
@@ -287,20 +261,12 @@ function admitImageUrls(images: unknown, ctx: any, op: string): string[] {
       )
     }
     try {
-      admitted.push(
-        admitFetchUrl(
-          img,
-          policyList(ctx.context?.allowedFetchDomains, 'allowedFetchDomains'),
-          true,
-          ctx.context?.allowPrivateNetwork === true,
-          urlMeter(ctx, op)
-        )
-      )
+      admitted.push(admitFetchUrl(img, ctx, op))
     } catch (e: any) {
       // the fetch message suggests a custom fetch capability, which a model server never uses
       throw new Error(
         `${op}: image URL refused (${
-          reduceThrown(e).split('.')[0]
+          String(e.message).split('.')[0]
         }). Pass inline image data, or ` +
           `list the image host in allowedFetchDomains.`,
         { cause: e }
@@ -318,7 +284,7 @@ function admitImageUrls(images: unknown, ctx: any, op: string): string[] {
  * `audio_url` through to backends that fetch them (cumulative review 3); the `{ text, images }`
  * vision form is refused too (use `llmVision`).
  */
-function admitLlmUser(user: unknown, ctx: any): string | any[] {
+function admitLlmUser(user: unknown, ctx: RuntimeContext): string | any[] {
   if (typeof user === 'string') return user
   const refuse = (why: string): never => {
     throw new Error(
@@ -377,7 +343,9 @@ function admitLlmUser(user: unknown, ctx: any): string | any[] {
           return { type: 'image_url', image_url: { url: admittedUrl } }
         }
         return refuse(
-          `a content part of type '${quoted(p.type)}' is not supported`
+          `a content part of type '${
+            typeof p.type === 'string' ? p.type.slice(0, 80) : typeof p.type
+          }' is not supported`
         )
       }),
     }
@@ -423,27 +391,12 @@ export const llmVision = defineAtom(
     if (!llmCap?.predict)
       throw new Error("Capability 'llmBattery' missing or invalid.")
 
-    const resolvedSystem =
-      resolveValue(system, ctx) ??
-      'You analyze images accurately and concisely.'
-    const resolvedPrompt = resolveValue(prompt, ctx)
-    // forwarded: the ADMITTED urls, never the guest's strings
-    const resolvedImages = admitImageUrls(
-      resolveValue(images, ctx) ?? [],
-      ctx,
-      'llmVision'
-    )
-    const resolvedFormat = admitResponseFormat(
-      resolveValue(responseFormat, ctx),
-      'llmVision',
-      ctx.fuel
-    )
-
     return llmCap.predict(
-      resolvedSystem,
-      { text: resolvedPrompt, images: resolvedImages },
+      system ?? 'You analyze images accurately and concisely.',
+      // forwarded: the ADMITTED urls, never the guest's strings
+      { text: prompt, images: admitImageUrls(images, ctx, 'llmVision') },
       undefined,
-      resolvedFormat,
+      admitResponseFormat(responseFormat, ctx, 'llmVision'),
       { signal: ctx.signal }
     )
   },
@@ -461,18 +414,3 @@ for (const atom of [
 ]) {
   atom.effects = 'io'
 }
-
-// Every battery atom is a leaf IO atom: the VM resolves its inputs, so everything it hands a
-// capability crosses the OUTBOUND membrane (a checked deep copy; `egressInput` in runtime.ts).
-// Their bodies' own `resolveValue` calls are the identity under a resolved context. (They used to
-// resolve their own, so a declared `system: s.string` was never checked against the resolved
-// value: an array of video_url parts reached the backend — rc.2 cumulative review 4.)
-for (const atom of [
-  storeVectorize,
-  storeCreateCollection,
-  storeVectorAdd,
-  storeSearch,
-  llmPredictBattery,
-  llmVision,
-])
-  atom.resolveInputs = true

@@ -252,10 +252,6 @@ describe('nor through text', () => {
       `rt.transpile("function f() { return Error('it is out of stock today') } /* " + ${PARENT} + ' */').ast`,
       '{}',
     ],
-    'a dotted text in an old program': [
-      `{ op: 'seq', steps: [{ op: 'varSet', key: 'x', value: ('seen.at.' + ${PARENT}).slice(0, 60) }] }`,
-      '{}',
-    ],
   }
   for (const setup of ['configure() only', 'installRuntime()'] as const)
     for (const [what, [ast, args]] of Object.entries(VM_RUNS))
@@ -364,8 +360,8 @@ describe('what is put in the ring and in the queue (parsed)', () => {
       'lang/runtime.ts › record': "the module's door to `keep`",
       'lang/runtime.ts › descriptorMatches':
         'a notice in our words, and the kind of a type',
-      'vm/runtime.ts › recordVmEvent':
-        'every string goes through capText, which copies it',
+      'vm/record.ts › record':
+        'every string goes through `capped`, which copies it',
       'types/Type.ts › memberUnion':
         "a warning in our words, and an author's description",
       'types/Type.ts › warnISOTimestampOnce':

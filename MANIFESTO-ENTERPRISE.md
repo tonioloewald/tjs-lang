@@ -167,7 +167,7 @@ The payoff in production: tools come in matched pairs. A client `getRecords` ans
 | **SSRF**                | URL allowlists in fetch capability                   |
 | **Prototype pollution** | Blocked property access (`__proto__`, `constructor`) |
 | **Code injection**      | AST nodes, not string eval                           |
-| **ReDoS**               | Suspicious regex rejection                           |
+| **ReDoS**               | No regular expressions in agents                     |
 | **Data exfiltration**   | Zero capabilities by default                         |
 | **Resource exhaustion** | Per-request fuel + timeout limits                    |
 

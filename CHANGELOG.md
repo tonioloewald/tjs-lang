@@ -11,9 +11,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **The AsyncJS VM has a package of its own,
-  [tosijs-vm](https://github.com/tonioloewald/tosijs-vm)** (`npm install tosijs-vm@rc`), and the docs say so. The
-  one here stays as it is in 0.14.
+- **AsyncJS runs on [tosijs-vm](https://vm.tosijs.net)**, which is now a dependency. The VM in this package is gone.
+  `tjs-lang/vm`, `tjs-lang/vm-ast`, `Eval` and `SafeFunction` work as before, but for what is listed here.
+  Stored programs still run, except where it says to compile them again.
+- **DEPRECATED: `AgentVM`, `tjs-lang/vm`, `tjs-lang/vm-ast`, `Eval` and `SafeFunction`.** They stay in 0.14, and 0.15 is
+  without them. Import from `tosijs-vm` instead; "If you use the VM from tjs-lang 0.14" in
+  [its changelog](https://github.com/tonioloewald/tosijs-vm/blob/main/CHANGELOG.md) says what differs there.
+- **BREAKING: AsyncJS has no regular expressions.** A regex literal, `match`, `matchAll`, `search`, `re.test(s)` and the
+  `regexMatch` atom are refused when you compile, saying what to write. A stored program that holds one is refused when it
+  runs. Use the string methods, or give your agents the atoms of `tosijs-vm/pattern`:
+  [Regular expressions](https://tjs.tosijs.net/DOCS-AJS/#regular-expressions). TJS and `$predicate` keep theirs.
+- **BREAKING: compile a stored program again if it reads a field of something that may be `null`.** `a.b` with no `a` is
+  still `undefined` in AsyncJS, and now the compiler writes that into the program. One compiled by an earlier version ends
+  with `Cannot read 'b' of null`.
+- **BREAKING: an option nobody knows is refused**, by `vm.run`, `new AgentVM`, `defineAtom` and `createProcedureStore`,
+  naming the nearest one. A misspelt limit was ignored.
+- **BREAKING: an atom's own schema may use only the keywords the VM checks.** `$predicate` and a `format` such as `ipv6`
+  are refused by `defineAtom`. Check those in the atom's body.
+- **BREAKING: some answers are now JavaScript's.** `find` gives `undefined` when nothing matches, where it gave `null`
+  (`x == null` is true of both). `Object.assign` changes its first argument and returns it. A list has no empty places: one
+  that came from the host with some has `undefined` there.
+- **BREAKING: a date's `isBefore`, `isAfter` and `diff` refuse text that isn't a date.** They answered `false` and `NaN`.
+- **BREAKING: `createProcedureStore` keeps 8 MB by default**, where it kept 64: pass `maxBytes` for more.
+- **BREAKING: 75 names that `tjs-lang/vm` exported for its own tests are gone**, such as `evaluateExpr`, `membraneValue` and
+  `CLOCK_EVERY_STEPS`. What an atom needs is still there: `defineAtom`, `resolveValue`, `createChildScope`, `storeOf`,
+  `egressValue`.
+- `agentRun`, `runCode`, `memoize` and `cache` have no timeout of their own. They had one second; the run's still ends them.
+- **Smaller, unless you already have tosijs-vm:** `tjs-lang/vm-ast` is 4 KB gzipped and tosijs-vm 61 KB, where it was
+  69 KB in all. An app that uses both has one VM.
 - **The browser bundle is 706 KB and not 820**: it holds one copy of its parser, where it had two.
 - `fromTS` in the browser loads TypeScript 5.9.3, the version we test with now.
 

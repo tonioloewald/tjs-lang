@@ -17,7 +17,10 @@ import { transpile } from '../lang/core'
 import { AgentVM } from './vm'
 import { defineAtom } from './runtime'
 import { Agent } from '../builder'
-import { AST_VERSION_KEY, astVersionOf } from './ast-version'
+import { AST_VERSION_KEY } from './ast-version'
+
+/** A program with no version on it is one from before there were versions: version 1. */
+const astVersionOf = (ast: any): number => ast[AST_VERSION_KEY] ?? 1
 
 const run = async (code: string) => {
   const r = await Eval({ code, fuel: 100_000 })

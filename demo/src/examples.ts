@@ -360,29 +360,28 @@ export const examples: Example[] = [
 
   let response = llmPredict({ prompt })
 
-  // Clean up code - remove markdown fences, fix escapes, extract function
+  // Clean up the code: what is inside a markdown fence, with its escapes put right
   let code = response
-  code = code.replace(/\\\`\\\`\\\`(?:javascript|js|asyncjs)?\\n?/g, '')
-  code = code.replace(/\\n?\\\`\\\`\\\`/g, '')
-  code = code.replace(/\\\\n/g, '\\n')
-  code = code.replace(/\\\\t/g, '\\t')
-  code = code.replace(/\\\\"/g, '"')
-  code = code.trim()
-
-  // Try to extract just the function if there's extra text
-  let funcMatch = code.match(/function\\s+solve\\s*\\([^)]*\\)\\s*\\{[\\s\\S]*\\}/)
-  if (funcMatch) {
-    code = funcMatch[0]
+  let fence = '\`'.repeat(3)
+  let start = code.indexOf(fence)
+  if (start != -1) {
+    code = code.slice(code.indexOf('\\n', start) + 1)
+    let end = code.indexOf(fence)
+    code = end == -1 ? code : code.slice(0, end)
   }
+  code = code.replaceAll('\\\\n', '\\n').replaceAll('\\\\t', '\\t').replaceAll('\\\\"', '"')
 
-  // Validate it looks like a function before running
-  if (!code.startsWith('function')) {
+  // Take just the function, if there's text around it
+  let from = code.indexOf('function solve')
+  let to = code.lastIndexOf('}')
+  if (from == -1 || to < from) {
     return {
       problem,
       error: 'LLM did not generate valid code',
       rawResponse: response
     }
   }
+  code = code.slice(from, to + 1)
 
   // Execute the generated code
   let output = runCode({ code, args: {} })
@@ -416,10 +415,14 @@ export const examples: Example[] = [
 
   // Clean up any markdown fences and fix escaped newlines
   let code = result.code
-  code = code.replace(/\\\`\\\`\\\`(?:javascript|js)?\\n?/g, '')
-  code = code.replace(/\\n?\\\`\\\`\\\`/g, '')
-  code = code.replace(/\\\\n/g, '\\n')
-  code = code.replace(/\\\\t/g, '\\t')
+  let fence = '\`'.repeat(3)
+  let start = code.indexOf(fence)
+  if (start != -1) {
+    code = code.slice(code.indexOf('\\n', start) + 1)
+    let end = code.indexOf(fence)
+    code = end == -1 ? code : code.slice(0, end)
+  }
+  code = code.replaceAll('\\\\n', '\\n').replaceAll('\\\\t', '\\t')
   code = code.trim()
 
   return {

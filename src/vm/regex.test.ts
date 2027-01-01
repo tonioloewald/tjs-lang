@@ -392,18 +392,6 @@ describe('nested and lazy quantifiers over empty-matchable bodies agree with Jav
     }, 30_000)
 })
 
-describe('the transpiler refuses an unsupported regex literal at its source', () => {
-  it('a backreference is a TranspileError with a location, not a failure inside a run', async () => {
-    const { transpile } = await import('../lang/index')
-    expect(() =>
-      transpile('function f(s: "") { return s.search(/(a)\\1/) }')
-    ).toThrow(/Backreferences are not supported.*:1:\d+/)
-    expect(() =>
-      transpile('function f(s: "") { return s.search(/a+/) }')
-    ).not.toThrow()
-  })
-})
-
 describe('allocation is charged as it is made (rc.2 eleventh re-review M1, m1)', () => {
   it('I1: a refusing meter stops compilation part-way, before the program is built', () => {
     let calls = 0

@@ -12,7 +12,7 @@ import { s } from 'tosijs-schema'
 import { transpile } from './core'
 import { AgentVM } from '../vm/ast'
 import { defineAtom } from '../vm/runtime'
-import { systemClock, systemRandom } from '../vm/system-sources'
+import { systemClock, systemRandom } from '../vm/runtime'
 
 describe('an atom inside an expression', () => {
   it('a core atom is refused, with the remedy', () => {

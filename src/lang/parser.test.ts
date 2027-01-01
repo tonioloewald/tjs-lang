@@ -1119,6 +1119,7 @@ test 'always fails' { throw new Error('intentional') }
         $expr: 'member',
         object: { $expr: 'ident', name: 'user' },
         property: 'name',
+        optional: true, // a field of null is undefined in AJS
       })
     })
   })

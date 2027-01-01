@@ -7,11 +7,11 @@ AJS is a subset of JavaScript for code you do not trust: agents written by a lan
 scripts submitted by users, logic sent from another service. It is the familiar syntax with
 the dangerous parts left out, and it never runs as JavaScript.
 
-> **The VM has a package of its own: [tosijs-vm](https://github.com/tonioloewald/tosijs-vm).** Start there if
-> you're new, and move there if you use the one in tjs-lang: new work on it happens in tosijs-vm, and the one here
-> stays as it is in 0.14. Programs you've stored still run. What differs is in
+> **The VM is a package of its own: [tosijs-vm](https://vm.tosijs.net).** Since tjs-lang 0.14.17 this one runs on
+> it, and `AgentVM`, `Eval` and `SafeFunction` here are deprecated: they stay in 0.14, and 0.15 is without them. Start with tosijs-vm if you're new
+> (`npm install tosijs-vm`), and move there if you use the one here. What differs is in
 > [its changelog](https://github.com/tonioloewald/tosijs-vm/blob/main/CHANGELOG.md), under "If you use the VM from
-> tjs-lang 0.14". It's a release candidate so far: `npm install tosijs-vm@rc`.
+> tjs-lang 0.14".
 
 An AJS program goes through three steps:
 
@@ -210,9 +210,9 @@ where it runs, with no size cap, so use it only for agents you wrote. The full v
 9. **Internals.** [VM budgets](/vm-budgets/) (how fuel and the heap ceiling stay true) and
    [Technical Context](/CONTEXT/) (the VM's architecture).
 
-**Design notes, not yet shipped:** the [native VM](/ajs-native-vm/) (Rust compiled to wasm),
-the [Lean specification](/ajs-lean-spec/), and [Pattern](/pattern/), the planned replacement
-for regex. AJS supports regex today, on the VM's own linear-time engine; see [Regular
+**Design notes, not yet shipped:** the [native VM](/ajs-native-vm/) (Rust compiled to wasm) and
+the [Lean specification](/ajs-lean-spec/). AJS has no regular expressions, and [Pattern](/pattern/)
+is what a host can give its agents instead; see [Regular
 expressions](/DOCS-AJS/#regular-expressions).
 
 To run the model examples on your own machine, see [Running a local model (LM
@@ -236,7 +236,7 @@ Studio)](/lm-studio-setup/) or [Local models with MLX](/mlx-setup/).
 - [The AJS VM: Technical Context](/CONTEXT/)
 - [AJS Native VM (Rust → wasm): the planned 1.0 VM](/ajs-native-vm/)
 - [A Lean 4 specification of the AJS VM](/ajs-lean-spec/)
-- [Pattern: the planned replacement for regex in AJS](/pattern/)
+- [Pattern: what AJS has instead of regex](/pattern/)
 - [Running a local model (LM Studio)](/lm-studio-setup/)
 - [Local models with MLX](/mlx-setup/)
 <!-- /toc -->

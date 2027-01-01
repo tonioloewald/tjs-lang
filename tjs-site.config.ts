@@ -56,8 +56,7 @@ function markdownFiles(dir = '.', out: string[] = []): string[] {
  *
  * DIRECTORIES, because tosijs-ui's `extractDocs` scans a directory for doc blocks and SILENTLY
  * IGNORES a path naming a single `.ts` file. Listing files dropped every one of them from both
- * corpora and emptied the old playground's AJS Docs nav, which finds `runtime.ts` by name (docs
- * review B-1, 2026-09-25). These two directories hold exactly the intended files and no test
+ * corpora (docs review B-1, 2026-09-25). `src/store` holds exactly the intended files and no test
  * file with a doc block; `doc-site-structure.test.ts` fails if a test file is ever published,
  * and names the source pages that must come out (`SOURCE_PAGES`).
  *
@@ -67,7 +66,6 @@ function markdownFiles(dir = '.', out: string[] = []): string[] {
  * also reads this list and does accept file paths.
  */
 export const SOURCE_DOCS = [
-  'src/vm',
   'src/store',
   'src/rbac/rules.tjs',
   'src/linalg/index.tjs',
@@ -75,7 +73,6 @@ export const SOURCE_DOCS = [
 
 /** The source pages the corpus must contain — the guard's expectation, independent of how. */
 export const SOURCE_PAGES = [
-  'src/vm/runtime.ts',
   'src/store/index.ts',
   'src/store/interface.ts',
   'src/store/memory.ts',

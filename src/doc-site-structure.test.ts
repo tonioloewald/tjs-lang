@@ -83,8 +83,8 @@ describe('doc-site structure', () => {
 
   // The docs review's B-1. `extractDocs` scans DIRECTORIES for `/*# */` blocks and silently
   // ignores a path that names a single .ts file, so narrowing `src` to a list of files dropped
-  // runtime.ts and the store docs from BOTH corpora — and the live playground's AJS Docs nav
-  // (which finds runtime.ts BY NAME) went empty. Every test here stayed green, because each
+  // the source docs from BOTH corpora — and the live playground's AJS Docs nav
+  // (which found one of them BY NAME) went empty. Every test here stayed green, because each
   // built its corpus with the same `extractDocs` call that was dropping them.
   it('every listed SOURCE doc actually yields a page', () => {
     const paths = new Set(all.map((d) => d.path))
@@ -128,7 +128,7 @@ describe('doc-site structure', () => {
         : Object.values(playground).flat()
       ).map((d: any) => d.filename)
     )
-    const missing = ['runtime.ts', 'CONTEXT.md', 'PLAN.md'].filter(
+    const missing = ['ajs-atoms.md', 'CONTEXT.md', 'PLAN.md'].filter(
       (n) => !names.has(n)
     )
     expect(missing).toEqual([])

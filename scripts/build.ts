@@ -45,6 +45,7 @@ const targets: BuildTarget[] = [
     external: [
       'acorn',
       'tosijs-schema',
+      'tosijs-vm',
       'typescript',
       'node:readline',
       // module-loader.ts uses these for transpile-time .tjs/.ts/.js resolution
@@ -59,17 +60,16 @@ const targets: BuildTarget[] = [
   {
     name: 'tjs-vm',
     entry: './src/vm/index.ts',
-    external: ['tosijs-schema'],
-    description: 'VM runtime only',
+    // tosijs-vm stays outside, in every bundle but the browser's: an app that imports it too has one VM
+    external: ['tosijs-schema', 'tosijs-vm'],
+    description: 'The VM (tosijs-vm) and the AJS compiler',
   },
   {
     name: 'tjs-vm-ast',
     entry: './src/vm/ast.ts',
-    // Same AgentVM as `tjs-vm`, minus the one `setTranspiler(transpile)` call — so the
-    // transpiler and acorn are absent rather than tree-shaken, and `run()` takes an AST.
-    // 75% smaller, and no parser is reachable from guest input. See src/vm/ast.ts.
-    external: ['tosijs-schema'],
-    description: 'VM, AST-only (no parser)',
+    // the same without the compiler and acorn: `run()` takes an AST. See src/vm/ast.ts.
+    external: ['tosijs-schema', 'tosijs-vm'],
+    description: 'The VM (tosijs-vm), AST-only (no parser)',
   },
   {
     name: 'tjs-batteries',
@@ -87,7 +87,7 @@ const targets: BuildTarget[] = [
     //
     // Enumerating them meant the build broke on the next `node:` import anyone added, at a
     // time and place unrelated to the change. `node:*` is the actual rule.
-    external: ['tosijs-schema', 'node:*'],
+    external: ['tosijs-schema', 'tosijs-vm', 'node:*'],
     description: 'LLM, vector, store ops',
   },
   {
@@ -99,7 +99,7 @@ const targets: BuildTarget[] = [
   {
     name: 'tjs-eval',
     entry: './src/lang/eval.ts',
-    external: ['acorn', 'tosijs-schema'],
+    external: ['acorn', 'tosijs-schema', 'tosijs-vm'],
     description: 'Safe eval (VM + transpiler)',
   },
   {

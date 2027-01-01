@@ -53,20 +53,28 @@ function solveWithCode({ problem = 'Calculate the 10th Fibonacci number' }) {
   let response = llmPredict({ prompt }) // the reply text, as a string
 
   // Models wrap code in Markdown fences however firmly you ask them not to
-  let code = response.replace(/```(?:javascript|js|ajs|asyncjs)?\n?/g, '')
+  let fence = '`'.repeat(3)
+  let code = response
+  let start = code.indexOf(fence)
+  if (start != -1) {
+    code = code.slice(code.indexOf('\n', start) + 1)
+    let end = code.indexOf(fence)
+    code = end == -1 ? code : code.slice(0, end)
+  }
   code = code.trim()
 
   // Some models answer with the code as an escaped string, all on one line
   if (!code.includes('\n')) {
-    code = code.replace(/\\n/g, '\n').replace(/\\"/g, '"')
+    code = code.replaceAll('\\n', '\n').replaceAll('\\"', '"')
   }
 
   // Keep only the function: from "function solve" up to the LAST closing brace
-  let found = code.match(/function\s+solve\s*\([^)]*\)\s*\{[\s\S]*\}/)
-  if (!found) {
+  let from = code.indexOf('function solve')
+  let to = code.lastIndexOf('}')
+  if (from == -1 || to < from) {
     return { problem, error: 'No solve function in the reply', reply: response }
   }
-  code = found[0]
+  code = code.slice(from, to + 1)
 
   try {
     let output = runCode({ code, args: {} })
@@ -95,11 +103,10 @@ With a model that answers the default problem with a working loop, the result lo
   arguments, and not the [helper functions](/DOCS-AJS/#local-helper-functions) declared beside
   it (calling one is `Unknown function: twice`). Whatever the generated function returns becomes
   `runCode`'s result, here `{ result: 55 }`.
-- **Cleanup is ordinary string work.** `replace` and `match` run on the VM's own regex engine,
-  not the host's `RegExp`, so a pattern that would backtrack catastrophically in JavaScript only
-  spends fuel; every string method is charged as fuel. The engine has no backreferences and no
-  lookaround ([Regular expressions](/DOCS-AJS/#regular-expressions) lists its limits).
-- **The match is greedy.** It runs to the last `}` in the reply, so an explanation after the
+- **Cleanup is ordinary string work.** `indexOf` finds the fence and the function, and `slice` takes
+  what is between. AJS has no regular expressions ([why, and what
+  instead](/DOCS-AJS/#regular-expressions)).
+- **The function runs to the last `}`.** In a reply without fences, an explanation after the
   function that contains a brace is kept, and the generated program then fails to transpile.
 - **The escape fix is a heuristic.** It runs only on one-line replies, and repairs a reply that
   arrived as one escaped string. A string literal inside such a reply can still be damaged:

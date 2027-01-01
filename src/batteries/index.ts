@@ -1,7 +1,7 @@
 import { getStoreCapability as getStoreCapabilityDefault } from './store'
 import { getLLMCapability } from './llm'
 import { LocalModels } from './models'
-import { systemClock, systemRandom } from '../vm/system-sources'
+import { systemClock, systemRandom } from 'tosijs-vm/ast'
 
 // Check if we're in a browser on HTTPS (can't connect to local HTTP endpoints)
 const isBrowser = typeof window !== 'undefined'

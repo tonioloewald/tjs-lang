@@ -172,11 +172,10 @@ There is no `eval` anywhere in the VM. Arithmetic and logic are AST nodes, evalu
 | `array`, `object` | literals                                                                    |
 | `call`            | a builtin (`Math.max`) or one of the agent's own [helper functions](/DOCS-AJS/#local-helper-functions) |
 | `methodCall`      | a method the VM's method table lists (`name.trim()`)                        |
-| `regex`           | a regex literal, run on the VM's own engine, whose running time cannot blow up on crafted input |
 
 Each node costs 0.01 fuel. `__proto__`, `constructor` and `prototype` are refused as property
 names, read or written. `new` and `this` do not exist. A method can be called only if the
-method table (`METHOD_TABLE` in `src/vm/runtime.ts`) has an entry for it, and every entry bounds
+VM's method table has an entry for it, and every entry bounds
 what the call can allocate; see [VM budgets](/vm-budgets/).
 
 ## 2. What happens in a run
@@ -227,7 +226,7 @@ return plain data.
 call goes through a capability the host passed. See [Capabilities](/ajs-capabilities/).
 
 **Bounded work.** Every step costs fuel; at zero the run ends with `Out of Fuel`. Work that grows
-with its input (copying, string building, a regex) is charged in proportion. See
+with its input (copying, string building) is charged in proportion. See
 [VM budgets](/vm-budgets/).
 
 **Bounded time.** Each run has a timeout. The default is the larger of 60 seconds and twice the
@@ -247,7 +246,7 @@ in a run, which fuel cannot express. See [Quotas](/ajs-host/#quotas-across-neste
 [What a capability may return](/ajs-capabilities/#what-a-capability-may-return).
 
 **No host code from the agent.** No `eval`, no function values, no prototype keys; only listed
-methods; regexes on the VM's own engine. See [AJS: The Agent Language](/DOCS-AJS/).
+methods; no regular expressions. See [AJS: The Agent Language](/DOCS-AJS/).
 
 **Errors are values.** Failures are returned as `AgentError`, never thrown into the host. Inside
 the agent, AJS's `try`/`catch` can catch a failure of the outside world: a fetch that returns an
@@ -415,7 +414,7 @@ How the store behaves:
   the store was one map for the whole process, which any agent could fill (a security advisory
   covers it).
 - **Its limits are the host's.** `createProcedureStore({ maxEntries, maxBytes, maxAstBytes,
-  maxTtlMs })` sets how many procedures it holds (default 1,000), how many bytes in all (64 MB),
+  maxTtlMs })` sets how many procedures it holds (default 1,000), how many bytes in all (8 MB),
   the largest AST (1 MB) and the longest lifetime (one hour). Sizes are estimated memory, never
   less than the JSON length (JSON lengths until 0.14.5, which let "10 MB" hold over 200 MB). An agent's `ttl` and
   `maxSize` can only lower them. A store past a limit refuses the next `storeProcedure`.

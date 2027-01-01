@@ -464,9 +464,9 @@ function equality() {
 about, or compare `JSON.stringify(a) == JSON.stringify(b)` when key order is the same on both
 sides. (TJS's structural `Is` does not exist in AJS.)
 
-**`Object.assign` returns a new object.** It never changes its first argument:
-`Object.assign(o, extra)` leaves `o` as it was. Write `o = Object.assign(o, extra)`, or
-`o = { ...o, ...extra }`.
+**`Object.assign` changes its first argument**, as in JavaScript, and returns it. Before tjs-lang
+0.14.17 it left the argument alone and returned a new object. For a new one, write
+`{ ...o, ...extra }`.
 
 **Functions and namespaces are not values.** Call them; don't hold them. `Math.max(a, b)` and
 `s.trim()` work; `const m = Math`, `const f = parseInt`, `items.map(parseInt)` and
@@ -523,19 +523,16 @@ under [Expression Builtins](#expression-builtins). Three rules apply to every ca
   comparator works.
 
 Four calls take text of a limited length, because the work is done by code the VM does not own
-(the engine's Unicode library and its URL and date parsers) and is not linear, and one gives back
-text of a limited length, because keeping it would keep all of it:
+(the engine's Unicode library and its URL and date parsers) and is not linear:
 
 | Call | Takes at most | Past it |
 | --- | --- | --- |
 | `s.normalize(form)` | 1,024 characters of text that is not plain ASCII (ASCII of any length is fine) | an error you can catch; normalize long text in pieces, cut just before a space or other ASCII character |
 | `a.localeCompare(b)` | 1,024 characters each, and no run of more than 30 combining marks | an error you can catch; compare long strings with `<` and `===` |
 | a URL (`httpFetch`, an image URL) | 2,048 characters | an error you can catch; send data in the request body |
-| date text (`Date(text)`, `Date.parse`, `isBefore`…) | 256 characters | it is not a date, like any text that does not parse |
-| the `input` of a match (`s.match(/x/).input`) | 4,096 characters | an error you can catch when you read it; use the text you matched |
+| date text (`Date(text)`, `Date.parse`, `isBefore`…) | 256 characters | it is not a date, like any text that does not parse: `isBefore`, `isAfter` and `diff` refuse it |
 
-A regex costs fuel in proportion to the text it reads: about 2.2 fuel per 1,000 characters for a
-simple pattern. `hash` takes `SHA-1`, `SHA-256` (the default), `SHA-384` or `SHA-512` (and `SHA-224` or a `SHA3-`
+`hash` takes `SHA-1`, `SHA-256` (the default), `SHA-384` or `SHA-512` (and `SHA-224` or a `SHA3-`
 digest where the host has it). Where the host has no WebCrypto, as on a page served over plain
 http, only SHA-256 works, and the others are refused.
 
@@ -544,37 +541,48 @@ Why the list is closed (every method has a declared bound on what it may allocat
 
 ### Regular expressions
 
-Regex is **deprecated in AJS 0.14**. Its planned replacement, `Pattern` (a grammar built as data;
-see [Pattern](/pattern/)), is not in the VM yet, so regex is what you use today. It works within
-the limits below, and is planned to leave the core VM no earlier than 0.15.
+AJS has **no regular expressions** since tjs-lang 0.14.17. A regex literal, `match`, `matchAll`,
+`search`, `re.test(s)` and the `regexMatch` atom are refused when the source is compiled, where they are
+written. What a regex costs is hard to bound, and a wrong one is quiet about it.
 
-Regex literals work as search patterns in `replace`, `replaceAll`, `split`, `match` and
-`search`, and as the `pattern` of the `regexMatch` atom:
+The string methods do most of what a regex was for:
 
 ```ajs
-function regexes({ text = 'order 10-20, ref 7' }) {
-  let dashed = text.replace(/\d+/g, '#')
-  let parts = text.split(/,\s*/)
-  let found = text.match(/(?<lo>\d+)-(?<hi>\d+)/)
-  let hasRef = regexMatch({ pattern: /ref \d/, value: text })
-  return { dashed, parts, lo: found.groups.lo, hasRef }
+function texts({ text = 'order 10-20, ref 7' }) {
+  let isOrder = text.startsWith('order ')
+  let parts = text.split(', ')
+  let range = parts[0].slice(6).split('-')
+  let hasRef = text.includes('ref ')
+  return { isOrder, lo: range[0], hi: range[1], ref: hasRef ? parts[1].slice(4) : null }
 }
 ```
 
-Returns `dashed: 'order #-#, ref #'`, `parts: ['order 10-20', 'ref 7']`, `lo: '10'` and
-`hasRef: true`. Regex objects have no methods of their own: `re.test(s)` is refused, so use
-`regexMatch`, or `s.search(re) != -1`.
+Returns `isOrder: true`, `lo: '10'`, `hi: '20'` and `ref: '7'`. To check characters, compare them:
+`c >= '0' && c <= '9'`.
 
-Guest regexes run on the VM's own linear-time engine, never the host's, so no pattern can hang a
-run; the work is charged as fuel. The engine supports classes, `.`, anchors, `\b`, groups
-(capturing, non-capturing, named), alternation and every quantifier, greedy and lazy, with flags
-`g i m s u y`.
+For more than that, the host gives its agents atoms that search text. `tosijs-vm`, the VM that AJS runs
+on, comes with such a set, over [tosijs-pattern](https://pattern.tosijs.net), where a pattern is data
+rather than a string of symbols:
 
-It does **not** support backreferences (`\1`, `\k<n>`), lookahead or lookbehind, `\p{…}`, or the
-`d` and `v` flags; a regex literal using one is a transpile error at its location. Very large
-patterns are refused too. As a rule of thumb, keep repeat counts in the low thousands:
-`{10000}` is the hard limit for a fixed count, and an optional range is refused well before it
-(`\w{0,5000}` is too big).
+```javascript
+import { pattern } from 'tosijs-pattern' // npm install tosijs-pattern
+import { patternAtoms } from 'tosijs-vm/pattern'
+import { transpile } from 'tjs-lang/lang'
+import { AgentVM } from 'tjs-lang/vm-ast'
+
+const vm = new AgentVM(patternAtoms)
+const { ast } = transpile(
+  `function orders({ text, order }) {
+    let found = patternFindAll({ pattern: order, text })
+    let numbers = found.map((m) => m.captures.order)
+    return { numbers }
+  }`,
+  { atoms: vm.atoms }
+)
+const order = pattern.text('#').number().as('order').toJSON()
+const { result } = await vm.run(ast, { text: 'Refund #1042 and #977', order })
+// → { numbers: [1042, 977] }
+```
 
 ---
 
@@ -716,7 +724,7 @@ function statics() {
     values: Object.values({ a: 1 }), // [1]
     entries: Object.entries({ a: 1 }), // [['a', 1]]
     fromEntries: Object.fromEntries([['a', 1]]), // { a: 1 }
-    assigned: Object.assign({}, { a: 1 }, { b: 2 }), // a new object: { a: 1, b: 2 }
+    assigned: Object.assign({}, { a: 1 }, { b: 2 }), // { a: 1, b: 2 }
     letter: String.fromCharCode(65), // 'A'
     isNaN: Number.isNaN(NaN), // true
     finite: Number.isFinite(100), // true
@@ -860,13 +868,18 @@ JSON value type:
 - **Annotations:** `title`, `description`, `default`, `examples`.
 - **Size:** at most 10,000 nodes and 64 levels deep.
 
-`pattern` is refused. To check a field's shape, validate first and match the field afterwards:
+`pattern` is refused. To check a field's shape, validate first and look at the field afterwards:
 
 ```ajs
 function checkCode({ input = { code: 'AB-12' } }) {
   let ok = Schema.isValid(input, { code: '' })
-  let shaped = regexMatch({ pattern: /^[A-Z]{2}-\d{2}$/, value: input.code })
-  return { ok: ok && shaped }
+  if (!ok) return { ok: false }
+  let parts = input.code.split('-')
+  if (parts.length != 2) return { ok: false }
+  let letters = parts[0].split('').filter((c) => c >= 'A' && c <= 'Z')
+  let digits = parts[1].split('').filter((c) => c >= '0' && c <= '9')
+  let shaped = letters.join('') == parts[0] && digits.join('') == parts[1]
+  return { ok: shaped && letters.length == 2 && digits.length == 2 }
 }
 ```
 
@@ -1023,7 +1036,7 @@ Most agents are cheap except for their model calls: the `applyDiscounts` rule en
 about 2 fuel, and `repoSummary` about 7, most of it the fetch. A budget of 1000 buys fewer than ten
 `llmPredict` calls.
 
-Work that grows with its input (copying, string building, a regex, a validation) is charged on top,
+Work that grows with its input (copying, string building, a validation) is charged on top,
 in proportion to the work. A `while (true)` loop simply runs out. Hosts also set a wall-clock
 timeout, a live-memory ceiling and per-atom call quotas; see [Embedding the AJS VM](/ajs-host/).
 

@@ -47,8 +47,14 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 const REPO = join(import.meta.dir, '..', '..')
-/** The four packages a real consumer actually installs. */
-const RUNTIME_DEPS = ['acorn', 'acorn-loose', 'acorn-walk', 'tosijs-schema']
+/** The packages a real consumer actually installs. */
+const RUNTIME_DEPS = [
+  'acorn',
+  'acorn-loose',
+  'acorn-walk',
+  'tosijs-schema',
+  'tosijs-vm',
+]
 
 const roots: string[] = []
 afterAll(() => {

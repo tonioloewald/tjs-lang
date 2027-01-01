@@ -21,8 +21,11 @@ import { transpile } from '../lang/core'
 import { AgentVM } from './vm'
 import { AgentVM as AstVM } from './ast'
 import { AgentVM as EntryVM } from './index'
-import { astVersionOf } from './ast-version'
-import { systemClock, systemRandom } from './system-sources'
+import { AST_VERSION_KEY } from './ast-version'
+
+/** A program with no version on it is one from before there were versions: version 1. */
+const astVersionOf = (ast: any): number => ast[AST_VERSION_KEY] ?? 1
+import { systemClock, systemRandom } from './runtime'
 
 const GRANTED = { clock: systemClock, random: systemRandom }
 

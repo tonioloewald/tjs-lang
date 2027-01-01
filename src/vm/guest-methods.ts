@@ -1,10 +1,7 @@
 /**
- * The method names guest code may call — the keys of the VM's METHOD TABLE (src/vm/runtime.ts),
- * which gives each its allocation bound (docs/vm-budgets.md). A separate, dependency-free module
- * so the TRANSPILER can route by the same list without importing the VM: three lists (the VM's
- * allowlist, the emitter's INSTANCE_METHODS, and the atoms the emitter special-cased) used to
- * disagree, which is how `arr.push(x)` as a statement escaped the heap budget while the same call
- * inside an expression did not. `guest-methods.test.ts` holds the two to the same set.
+ * The methods an AJS program may call: those in tosijs-vm's method table, which gives each its bound on
+ * memory. Written out, so that the compiler knows them without the VM. `guest-methods.test.ts` holds the
+ * list to what the VM does.
  */
 export const GUEST_METHODS: ReadonlySet<string> = new Set([
   'abs',
@@ -94,7 +91,6 @@ export const GUEST_METHODS: ReadonlySet<string> = new Set([
   'log10',
   'log1p',
   'log2',
-  'match',
   'max',
   'min',
   'normalize',
@@ -119,7 +115,6 @@ export const GUEST_METHODS: ReadonlySet<string> = new Set([
   'response',
   'reverse',
   'round',
-  'search',
   'setDate',
   'setFullYear',
   'setHours',

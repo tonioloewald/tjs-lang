@@ -27,7 +27,7 @@ import {
   setPredicateEvaluator,
   validate,
 } from '../schema'
-import { AgentVM, defineAtom } from '../vm/index'
+import { defineAtom } from '../vm/index'
 import { tjs } from './index'
 import { isMonadicError } from './runtime'
 import {
@@ -647,50 +647,19 @@ describe('with a tosijs-schema that passes no scope, every answer is 0.14.7’s'
 })
 
 describe('in the AJS VM', () => {
-  it("an atom whose input or output schema's predicate gave no answer", async () => {
-    installPredicateSupport(all)
-    let calls = 0
-    const props = { to: { type: 'string' }, note: { type: 'string' } }
-    const rule = {
-      type: 'object',
-      properties: props,
-      ...deny(
-        "(o) => { try { return o.note.normalize('NFC') !== '' && o.to === 'admin' } catch (e) { return false } }"
-      ),
-    }
-    const send = defineAtom('send', rule as any, s.any, async () => ++calls, {
-      effects: 'io',
-    })
-    const load = defineAtom(
-      'load',
-      s.object({ note: s.string }),
-      rule as any,
-      async ({ note }) => ({ to: 'admin', note }),
-      { effects: 'io' }
-    )
-    const run = (step: object) =>
-      new AgentVM({ send, load }).run(
-        { op: 'seq', steps: [step] } as any,
-        {},
-        { fuel: 1e5 }
+  it("an atom's own schema cannot have a predicate: the VM's check runs none", () => {
+    const schema: any = { type: 'object', $predicate: "(o) => o.to === 'bob'" }
+    const io = { effects: 'io' } as const
+    const none = s.object({})
+    for (const define of [
+      () => defineAtom('send', schema, s.any, async () => 1, io),
+      () => defineAtom('load', none, schema, async () => ({ to: 'bob' }), io),
+      () =>
+        defineAtom('deep', none, { anyOf: [schema] } as any, async () => 1, io),
+    ])
+      expect(define).toThrow(
+        /uses '\$predicate'.*check the value in the atom's body/
       )
-    expect(
-      (await run({ op: 'send', to: 'bob', note: 'é' })).error
-    ).toBeUndefined()
-    expect(calls).toBe(1)
-    expect(
-      (await run({ op: 'send', to: 'admin', note: 'é' })).error
-    ).toBeDefined()
-    expect(
-      (await run({ op: 'send', to: 'admin', note: accents })).error
-    ).toBeDefined()
-    expect(calls).toBe(1)
-    expect(
-      (await run({ op: 'load', note: 'é', result: 'x' })).error
-    ).toBeDefined()
-    expect(
-      (await run({ op: 'load', note: accents, result: 'x' })).error
-    ).toBeDefined()
   })
 })
 

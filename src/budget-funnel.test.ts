@@ -8,11 +8,8 @@
  * fuel (12) — each one directory over from the last fix, each found by a reviewer rather than
  * by a test. The funnel (`src/vm/admission.ts`) already existed; nothing made a new read use it.
  *
- * The PRIMARY control is no longer this test: `RUN_OPTION_KINDS` in admission.ts is keyed by
- * `keyof RunOptions`, so a run option nobody classified fails to COMPILE. Re-review 13 blocked
- * on `quotaUsed` — a counter missing from this file's name list — and a list of names is
- * closed while the set of options is not. This test is the second line, for budgets read
- * OUTSIDE a run (predicate fuel, atom timeouts, the source caps).
+ * The options of a RUN are read by tosijs-vm, which has this test too. What is left here are the limits
+ * read outside one: a predicate's fuel, the source caps, and what `Eval` hands on.
  *
  * It PARSES the source (the TypeScript compiler, not a regex — a regex over `opts.fuel`
  * misses the destructured `{ fuel = 1000 } = options` that `Eval` actually uses) and fails on
@@ -23,25 +20,17 @@
  *    position on;
  * 2. it is FORWARDED into a budget-named key (`{ fuel: o.fuel }`), so the receiver's read is
  *    the one that counts. A rename (`{ limit: o.fuel }`) is not a forward;
- * 3. it is DOMINATED by `validateRunOptions(<same object>)` or a funnel on the same
- *    expression: a funnel STATEMENT preceding it in an enclosing block of the same function
- *    (closures created after it count; a sibling branch, a closure or a `try` does not);
+ * 3. it is DOMINATED by a funnel on the same expression: a funnel STATEMENT preceding it in an enclosing
+ *    block of the same function (closures created after it count; a sibling branch, a closure or a `try`
+ *    does not);
  * 4. it initialises a local (or is destructured into one) whose every use is forwarded,
- *    funneled, a presence check, or dominated by a funnel on it;
- * 5. it is on a `RuntimeContext` — a parameter or variable DECLARED with that type, or an
- *    atom body passed to `defineAtom`. Its budget fields come from options `vm.run` validated,
- *    and the last block pins that `vm.run` is the only place one is built. A derived context
- *    (`{ ...ctx, fuel: … }`) is checked: an overriding budget must come from a context or a
- *    funnel.
+ *    funneled, a presence check, or dominated by a funnel on it.
  *
  * KNOWN BLIND SPOTS (reviews 13-14) — say them rather than claim more: reassigning the
  * options object after validating it; a parameter or local that SHADOWS the validated name
  * (dominance matches by text); a wrapper counted as a funnel although it uses the value
  * before handing it on; computed keys (`o[k]`, `Object.entries(o)`); budgets under names
- * not in BUDGET_NAMES; files outside `src/` TypeScript (`.tjs`, `bin/`, `scripts/`). The
- * runtime does not rely on this test for run options: those are classified by type, and
- * read once into a frozen record (`admitRunOptions`) or checked at each read
- * (`quotaCount`). Rule 7 below makes re-reading the caller's options after that an error.
+ * not in BUDGET_NAMES; files outside `src/` TypeScript (`.tjs`, `bin/`, `scripts/`).
  *
  * A read the rules cannot accept goes in ALLOWED with a written reason, and an entry that
  * stops matching anything fails, so the list cannot rot into slack.
@@ -50,12 +39,8 @@ import { describe, it, expect } from 'bun:test'
 import * as ts from 'typescript'
 import { readdirSync, readFileSync, statSync } from 'fs'
 import { join, relative } from 'path'
-import { RUN_OPTION_KINDS } from './vm/admission'
 
 const ROOT = join(import.meta.dir, '..')
-
-/** Every run option, from the type-keyed table itself — not a second list. */
-const RUN_OPTION_KEYS = new Set(Object.keys(RUN_OPTION_KINDS))
 
 const BUDGET_NAMES = new Set([
   'fuel',
@@ -73,14 +58,8 @@ const BUDGET_NAMES = new Set([
 /** Each funnel, and the argument position it VALIDATES — `sourceBytesOver(code, max)` checks
  * `max`, not `code`. */
 const FUNNELS: Record<string, number> = {
-  validateRunOptions: 0,
-  admitRunOptions: 0,
   sourceBytesOver: 1,
-  timerMs: 0,
-  checkedCost: 0,
   budgetOption: 1,
-  budgetOrFunction: 1,
-  guestSourceCap: 0,
 }
 
 /** `file:line  text` → why it is acceptable. Must stay empty unless a reason is written. */
@@ -88,13 +67,8 @@ const ALLOWED: Record<string, string> = {
   'src/lang/eval.ts  fuel = 1000':
     'Forwarded to vm.run (which validates it) and otherwise only REPORTED as `fuelUsed` on an ' +
     'error result — never compared against a counter. Two sites: Eval and SafeFunction.',
-  'src/vm/vm.ts  (atom as any).timeoutMs':
-    'defaultRunTimeout re-reads atom timeouts the AgentVM CONSTRUCTOR already passed through ' +
-    'budgetOption (a different function, so no dominance the scan can see).',
-  'src/vm/pricing-memory.probe.ts  fuel: { current: fuel }':
-    'test apparatus: a price is worked out with much fuel, and with little, both numbers in the file.',
-  'src/vm/pricing-memory.probe.ts  ctx.fuel':
-    'test apparatus: reads what a price took.',
+  'src/vm/vm.ts  options?.maxSourceBytes':
+    '`sourceProblem` hands it to `sourceBytesOver` inside a `try`, to return the refusal as a result.',
 }
 
 interface Violation {
@@ -163,48 +137,6 @@ function statementFunnel(st: ts.Statement): ts.CallExpression | undefined {
   return undefined
 }
 
-/** Funnels that RETURN a refusal instead of throwing one. */
-const RETURNS_REASON = new Set(['validateRunOptions'])
-
-/**
- * A throwing funnel acts by being called. One that RETURNS its refusal acts only if the result
- * is kept and a following statement leaves on it: `const bad = validateRunOptions(o)` then
- * `if (bad) return …` / `throw …`. A bare `validateRunOptions(o)` validates nothing.
- */
-function acted(
-  st: ts.Statement,
-  call: ts.CallExpression,
-  after: readonly ts.Statement[]
-): boolean {
-  if (!RETURNS_REASON.has(calleeName(call) ?? '')) return true
-  // `const`, one declarator: a `let` reason can be reassigned to null before it is tested.
-  if (
-    !ts.isVariableStatement(st) ||
-    !(st.declarationList.flags & ts.NodeFlags.Const) ||
-    st.declarationList.declarations.length !== 1
-  )
-    return false
-  const d = st.declarationList.declarations[0]
-  if (!ts.isIdentifier(d.name)) return false
-  const name = d.name.text
-  // The branch must LEAVE unconditionally: a `return`/`throw` as the branch, or as a
-  // top-level statement of its block — not one nested under a further condition.
-  const leaves = (b: ts.Statement): boolean =>
-    ts.isReturnStatement(b) ||
-    ts.isThrowStatement(b) ||
-    (ts.isBlock(b) &&
-      b.statements.some(
-        (x) => ts.isReturnStatement(x) || ts.isThrowStatement(x)
-      ))
-  return after.some(
-    (a) =>
-      ts.isIfStatement(a) &&
-      ts.isIdentifier(a.expression) &&
-      a.expression.text === name &&
-      leaves(a.thenStatement)
-  )
-}
-
 /**
  * Is `node` DOMINATED by a funnel call satisfying `matches` — a funnel statement that runs,
  * unconditionally, before it in the same function? Walks up the enclosing blocks, looking at
@@ -232,12 +164,7 @@ function dominated(
       const upto = stmts.indexOf(child as ts.Statement)
       for (let i = 0; i < (upto < 0 ? stmts.length : upto); i++) {
         const call = statementFunnel(stmts[i])
-        if (
-          call &&
-          matches(call) &&
-          acted(stmts[i], call, stmts.slice(i + 1, upto))
-        )
-          return true
+        if (call && matches(call)) return true
       }
     }
     child = p
@@ -351,98 +278,6 @@ function localSafe(
   return ok
 }
 
-/**
- * Rule 5: `ctx` is trusted only when it is a RuntimeContext — a parameter or variable
- * DECLARED with that type, found by walking out through the enclosing functions. Any other
- * identifier spelled `ctx` is just a name (review 13).
- */
-function isRuntimeContext(id: ts.Identifier): boolean {
-  const typed = (t: ts.TypeNode | undefined) =>
-    !!t && /\bRuntimeContext\b/.test(t.getText())
-  let child: ts.Node = id
-  let p: ts.Node | undefined = id.parent
-  while (p) {
-    if (ts.isFunctionLike(p)) {
-      const param = p.parameters.find(
-        (q) => ts.isIdentifier(q.name) && q.name.text === id.text
-      )
-      if (param) {
-        if (typed(param.type)) return true
-        // An atom body passed to `defineAtom(…)` is contextually typed by its signature:
-        // `(input, ctx: RuntimeContext) => Promise<O>`.
-        const call = p.parent
-        return (
-          !param.type &&
-          !!call &&
-          ts.isCallExpression(call) &&
-          calleeName(call) === 'defineAtom' &&
-          call.arguments.includes(p as any)
-        )
-      }
-    }
-    if (ts.isBlock(p) || ts.isSourceFile(p))
-      for (const st of p.statements) {
-        if (st === child) break
-        if (ts.isVariableStatement(st))
-          for (const d of st.declarationList.declarations)
-            if (ts.isIdentifier(d.name) && d.name.text === id.text)
-              return typed(d.type)
-      }
-    child = p
-    p = p.parent
-  }
-  return false
-}
-
-/**
- * Rule 6: a read on the ADMITTED record — a `const` bound to `admitRunOptions(…)` in an
- * enclosing block. Its values were read once, checked and frozen; the type (`string |
- * AdmittedRunOptions`) forces the refusal to be handled before a field can be read.
- */
-function isAdmitted(id: ts.Identifier): boolean {
-  let child: ts.Node = id
-  let p: ts.Node | undefined = id.parent
-  while (p) {
-    if (ts.isBlock(p) || ts.isSourceFile(p))
-      for (const st of p.statements) {
-        if (st === child) break
-        if (
-          ts.isVariableStatement(st) &&
-          st.declarationList.flags & ts.NodeFlags.Const
-        )
-          for (const d of st.declarationList.declarations)
-            if (ts.isIdentifier(d.name) && d.name.text === id.text)
-              return (
-                !!d.initializer &&
-                ts.isCallExpression(d.initializer) &&
-                calleeName(d.initializer) === 'admitRunOptions'
-              )
-      }
-    child = p
-    p = p.parent
-  }
-  return false
-}
-
-/** Names a function has passed to `admitRunOptions(…)`, looking out from `n`. */
-function admittedFrom(n: ts.Node): Set<string> {
-  const out = new Set<string>()
-  const fn = enclosingFunction(n)
-  const visit = (m: ts.Node) => {
-    if (
-      ts.isCallExpression(m) &&
-      calleeName(m) === 'admitRunOptions' &&
-      m.arguments[0] &&
-      ts.isIdentifier(m.arguments[0])
-    )
-      out.add(m.arguments[0].text)
-    if (m !== fn && ts.isFunctionLike(m) && !ts.isArrowFunction(m)) return
-    ts.forEachChild(m, visit)
-  }
-  visit(fn)
-  return out
-}
-
 export function scan(fileName: string, text: string): Violation[] {
   const sf = ts.createSourceFile(fileName, text, ts.ScriptTarget.Latest, true)
   const funnels = derivedWrappers(sf)
@@ -468,19 +303,6 @@ export function scan(fileName: string, text: string): Violation[] {
       name = n.argumentExpression.text
       obj = n.expression
     }
-    // Rule 7: once a function has ADMITTED its options, it must never read the caller's object
-    // again — not even to forward it into a context literal, which rules 2 and 5 would
-    // otherwise vouch for between them (re-review 16). Any RunOptions key counts, budget or not.
-    if (
-      name &&
-      obj &&
-      ts.isIdentifier(obj) &&
-      RUN_OPTION_KEYS.has(name) &&
-      admittedFrom(n).has(obj.text)
-    ) {
-      report(n)
-      return
-    }
     if (name && obj && BUDGET_NAMES.has(name)) {
       const p = unwrap(n)
       const isWrite =
@@ -488,16 +310,11 @@ export function scan(fileName: string, text: string): Violation[] {
         p.left === n &&
         p.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
         p.operatorToken.kind <= ts.SyntaxKind.LastAssignment
-      const onCtx = ts.isIdentifier(obj) && isRuntimeContext(obj) // rule 5
-      const onAdmitted = ts.isIdentifier(obj) && isAdmitted(obj) // rule 6
       const funneled = ts.isCallExpression(p) && isFunnelArg(p, n, funnels) // rule 1
-      const objText = obj.getText()
       const exprText = n.getText()
       const earlier = dominated(n, (c) =>
         c.arguments.some(
-          (a) =>
-            (a.getText() === exprText && isFunnelArg(c, a, funnels)) ||
-            (calleeName(c) === 'validateRunOptions' && a.getText() === objText)
+          (a) => a.getText() === exprText && isFunnelArg(c, a, funnels)
         )
       ) // rule 3
       const local =
@@ -506,8 +323,6 @@ export function scan(fileName: string, text: string): Violation[] {
         localSafe(enclosingFunction(n), p.name.text, p.name, funnels) // rule 4
       if (
         !isWrite &&
-        !onCtx &&
-        !onAdmitted &&
         !isPresenceCheck(n) &&
         !funneled &&
         !isForward(n) && // rule 2
@@ -533,57 +348,10 @@ export function scan(fileName: string, text: string): Violation[] {
       }
     }
 
-    // { ...ctx, fuel: { current: o.fuel } } — a derived context carrying a budget that did not
-    // come from a validated one. Every other `{ ...ctx }` inherits validated fields.
-    if (
-      ts.isObjectLiteralExpression(n) &&
-      n.properties.some((q) => ts.isSpreadAssignment(q))
-    )
-      for (const q of n.properties)
-        if (
-          ts.isPropertyAssignment(q) &&
-          BUDGET_NAMES.has(q.name.getText()) &&
-          !budgetFromValidated(q.initializer, funnels)
-        )
-          report(q)
-
     ts.forEachChild(n, visit)
   }
   visit(sf)
   return out
-}
-
-/**
- * A budget override in a spread context is fine only if every value in it is read from a
- * RuntimeContext, produced by a funnel, or a literal. `{ current: o.limit }` is neither
- * (re-review 14: object literals used to be accepted wholesale).
- */
-function budgetFromValidated(e: ts.Expression, funnels: Funnels): boolean {
-  let ok = true
-  const visit = (n: ts.Node) => {
-    if (!ok) return
-    if (ts.isCallExpression(n)) {
-      if (!funnels.has(calleeName(n) ?? '')) ok = false
-      return
-    }
-    if (ts.isPropertyAccessExpression(n) || ts.isElementAccessExpression(n)) {
-      let root: ts.Expression = n
-      while (
-        ts.isPropertyAccessExpression(root) ||
-        ts.isElementAccessExpression(root)
-      )
-        root = root.expression
-      if (!(ts.isIdentifier(root) && isRuntimeContext(root))) ok = false
-      return
-    }
-    if (ts.isIdentifier(n) && !isPropertyName(n)) {
-      if (!isRuntimeContext(n)) ok = false
-      return
-    }
-    ts.forEachChild(n, visit)
-  }
-  visit(e)
-  return ok
 }
 
 function sourceFiles(dir: string): string[] {
@@ -610,25 +378,12 @@ describe('budget funnel', () => {
       element: `function f(o) { return o['maxSourceBytes'] }`,
       destructured: `function f(options) { const { fuel = 1000 } = options; return fuel > 0 }`,
       param: `function f({ argsMaxBytes }) { return argsMaxBytes * 2 }`,
-      afterWrongCheck: `function f(o) { validateRunOptions(other); return o.fuel }`,
-      beforeCheck: `function f(o) { const x = o.fuel; validateRunOptions(o); return x }`,
       comparedBeforeFunnel: `function f(a) { const t = a.fuel; if (t > 0) go(); budgetOption('t', t, 1) }`,
-      ignoredReason: `function f(o) { validateRunOptions(o); return o.fuel > 1 }`,
-      keptButUnused: `function f(o) { const bad = validateRunOptions(o); return o.fuel > 1 }`,
-      letReason: `function f(o) { let bad = validateRunOptions(o); bad = null; if (bad) throw 1; return o.fuel > 1 }`,
-      nestedLeave: `function f(o, a) { const bad = validateRunOptions(o); if (bad) { if (a) throw 1 } return o.fuel > 1 }`,
-      spreadRenamed: `function f(ctx: RuntimeContext, o) { return run({ ...ctx, fuel: { current: o.limit } }) }`,
-      spreadCounter: `function f(ctx: RuntimeContext, o) { return run({ ...ctx, quotaUsed: { llm: o.n } }) }`,
-      rereadAfterAdmit: `function f(options) { const a = admitRunOptions(options); if (typeof a === 'string') return; return run({ quotas: options.quotas }) }`,
-      rereadSignal: `function f(options) { const a = admitRunOptions(options); if (typeof a === 'string') return; options.signal.addEventListener('abort', g) }`,
-      notAdmitted: `function f(o) { const admitted = o; return admitted.fuel > 1 }`,
-      untypedCtx: `function f(ctx) { return ctx.maxHeapBytes > 0 }`,
-      spreadCtx: `function f(ctx: RuntimeContext, o) { return run({ ...ctx, fuel: { current: o.fuel } }) }`,
       renamedForward: `function f(o) { return g({ limit: o.fuel }) }`,
-      siblingBranch: `function f(o, a) { if (a) validateRunOptions(o); else return o.fuel > 1 }`,
-      deadClosure: `function f(o) { const c = () => validateRunOptions(o); return o.fuel > 1 }`,
-      swallowed: `function f(o) { try { validateRunOptions(o) } catch {} return o.fuel > 1 }`,
-      methodNamedLikeFunnel: `function f(o) { return cache.timerMs(o.fuel) }`,
+      siblingBranch: `function f(o, a) { if (a) budgetOption('fuel', o.fuel, 1); else return o.fuel > 1 }`,
+      deadClosure: `function f(o) { const c = () => budgetOption('fuel', o.fuel, 1); return o.fuel > 1 }`,
+      swallowed: `function f(o) { try { budgetOption('fuel', o.fuel, 1) } catch {} return o.fuel > 1 }`,
+      methodNamedLikeFunnel: `function f(o) { return cache.budgetOption('fuel', o.fuel) }`,
       wrapperWrongArg: `function w(a, max) { sourceBytesOver(a, max) }
                         function f(o) { w(o.fuel, 1) }`,
       templateKey: 'function f(o) { return o[`fuel`] > 0 }',
@@ -643,7 +398,6 @@ describe('budget funnel', () => {
     const good = {
       funneled: `function f(o) { return budgetOption('fuel', o.fuel, 1) }`,
       forwarded: `function f(o) { return vm.run(x, {}, { fuel: o.fuel }) }`,
-      validated: `function f(o) { const bad = validateRunOptions(o); if (bad) throw new Error(bad); return o.fuel ?? 1 }`,
       local: `function f(a) { const raw = a.timeoutMs; return budgetOption('t', raw, 1) }`,
       destructuredForwarded: `function f(options) { const { fuel = 1 } = options; return run({ fuel }) }`,
       wrapper: `function check(c, max) { sourceBytesOver(c, max) }
@@ -651,10 +405,6 @@ describe('budget funnel', () => {
       sameNameProperty: `function f(o) { const fuel = o.fuel; budgetOption('f', fuel, 1); return fuel }`,
       presenceThenChecked: `function f(o) { const m = o.maxSourceBytes; if (m !== undefined) sourceBytesOver('x', m) }`,
       destructuredThenChecked: `function f(o) { const { timeoutMs = 1 } = o; budgetOption('t', timeoutMs, 1); return () => arm(timeoutMs) }`,
-      admitted: `function f(o) { const a = admitRunOptions(o); if (typeof a === 'string') return; return a.fuel > 1 }`,
-      ctx: `function f(ctx: RuntimeContext) { return ctx.maxHeapBytes ?? 1 }`,
-      atomBody: `defineAtom('x', s, o, async (step, ctx) => ctx.fuel.current)`,
-      derivedCtx: `function f(ctx: RuntimeContext) { return run({ ...ctx, fuel: ctx.fuel }) }`,
       closureAfterCheck: `function f(o) { budgetOption('fuel', o.fuel, 1); return () => o.fuel * 2 }`,
       write: `function f(o) { o.fuel = 3 }`,
     }
@@ -674,49 +424,5 @@ describe('budget funnel', () => {
     // An allowance that no longer matches anything is slack a regression could occupy.
     const live = new Set(violations.map((v) => v.key))
     expect(Object.keys(ALLOWED).filter((k) => !live.has(k))).toEqual([])
-  })
-
-  it('a RuntimeContext is built only in vm.run, after validateRunOptions', () => {
-    // Rule 5 trusts `ctx.<budget>` because the context is built from validated options. That
-    // holds only while vm.run is the one place that builds one — every other site must SPREAD
-    // an existing context. A fresh literal carrying `fuel: { current: … }` is a new builder.
-    const builders: string[] = []
-    for (const f of files) {
-      const sf = ts.createSourceFile(
-        f,
-        readFileSync(f, 'utf8'),
-        ts.ScriptTarget.Latest,
-        true
-      )
-      const visit = (n: ts.Node) => {
-        if (
-          ts.isObjectLiteralExpression(n) &&
-          n.properties.some(
-            (p) =>
-              ts.isPropertyAssignment(p) &&
-              p.name.getText() === 'fuel' &&
-              ts.isObjectLiteralExpression(p.initializer) &&
-              p.initializer.properties.some(
-                (q) => q.name?.getText() === 'current'
-              )
-          ) &&
-          !n.properties.some((p) => ts.isSpreadAssignment(p))
-        ) {
-          // DOMINATED by the validation, not merely after it in the text.
-          const validated = dominated(
-            n,
-            (c) =>
-              calleeName(c) === 'validateRunOptions' ||
-              calleeName(c) === 'admitRunOptions'
-          )
-          const line = sf.getLineAndCharacterOfPosition(n.getStart()).line + 1
-          builders.push(`${relative(ROOT, f)}:${line} validated=${validated}`)
-        }
-        ts.forEachChild(n, visit)
-      }
-      visit(sf)
-    }
-    expect(builders.length).toBe(1)
-    expect(builders[0]).toMatch(/^src\/vm\/vm\.ts:\d+ validated=true$/)
   })
 })

@@ -12,7 +12,7 @@
  */
 import { describe, it, expect } from 'bun:test'
 import { transpile } from './core'
-import { builtins } from '../vm/runtime'
+import { AgentVM } from '../vm/ast'
 import { AJS_GLOBAL_NAMES } from './emitters/ast'
 
 describe('undeclared names are refused', () => {
@@ -108,6 +108,32 @@ describe('declared names still compile (the other direction)', () => {
     })
 })
 
-it("the emitter's global names are exactly the VM's built-ins (drift guard)", () => {
-  expect([...AJS_GLOBAL_NAMES].sort()).toEqual(Object.keys(builtins).sort())
+it("the emitter's global names are exactly the VM's (drift guard)", async () => {
+  // tosijs-vm doesn't export its names, so every one JavaScript has is asked of it, and ours
+  const names = new Set([
+    ...Object.getOwnPropertyNames(globalThis),
+    ...AJS_GLOBAL_NAMES,
+  ])
+  const there: string[] = []
+  for (const name of names) {
+    const read = {
+      $expr: 'unary',
+      op: 'typeof',
+      argument: { $expr: 'ident', name },
+    }
+    const program: any = {
+      op: 'seq',
+      $ajs: 2,
+      steps: [{ op: 'return', value: { read } }],
+    }
+    const { result, error } = await new AgentVM().run(program)
+    // a function or a namespace it has is refused as a VALUE; a name it has not is `undefined`
+    const has = error
+      ? /is not a value in AsyncJS/.test(error.message)
+      : result.read !== 'undefined'
+    if (has) there.push(name)
+  }
+  there.push('undefined') // `typeof` cannot tell it from a name that is not there
+  expect(names.size).toBeGreaterThan(AJS_GLOBAL_NAMES.size + 50)
+  expect(there.sort()).toEqual([...AJS_GLOBAL_NAMES].sort())
 })

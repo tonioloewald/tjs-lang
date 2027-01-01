@@ -160,8 +160,8 @@ itunes.apple.com, api.open-meteo.com' }` in this page's host. In a host with no 
 never as a host `Error` object, so there is no `err.message` to read.
 [Catching](/ajs-errors/#catching) in When Things Fail has the details.
 
-**Pinned by:** `src/vm/atom-effects.test.ts`, `src/vm/atom-effects-scan.test.ts`,
-`src/vm/atom-effects-default.test.ts`.
+**Pinned by:** `atom-effects.test.ts`, `atom-effects-scan.test.ts`,
+`atom-effects-default.test.ts`.
 
 ### The gap: your own fetch with no allowlist
 
@@ -305,10 +305,10 @@ fails if anything else calls it. What a capability may return, with the common m
 state the check never looked at: a disguised `SharedArrayBuffer` crossed live, and a small view
 over a 50MB buffer was charged as 43 bytes. The copy is now built from what the check read.)
 
-**Pinned by:** `src/vm/membrane-doors.test.ts` (the closed list of callers),
-`src/vm/egress-doors.test.ts` (every core and battery IO atom, call site by call site),
-`src/vm/membrane-invariant.test.ts` (the boundary never reads a host value directly),
-`src/vm/args-membrane.test.ts`.
+**Pinned by:** `membrane-doors.test.ts` (the closed list of callers),
+`egress-doors.test.ts` (every core and battery IO atom, call site by call site),
+`membrane-invariant.test.ts` (the boundary never reads a host value directly),
+`args-membrane.test.ts`.
 
 ## Refusals that end the run
 
@@ -382,7 +382,7 @@ function stubborn() {
 The agent author's side of this, with the full list, is in
 [When Things Fail](/ajs-errors/#refusals-that-end-the-run-a-bugs).
 
-**Pinned by:** `src/vm/membrane-halt.test.ts`, in both directions (run-ending refusals end the
+**Pinned by:** `membrane-halt.test.ts`, in both directions (run-ending refusals end the
 run, ordinary failures stay catchable).
 
 ## Budgets
@@ -428,9 +428,9 @@ Three invariants make these budgets true rather than approximate:
 Every allocation door and how each is gated is in [VM budgets](/vm-budgets/). Advice on sizing
 budgets for an agent, and what each looks like from inside it, is in [Limits](/ajs-limits/).
 
-**Pinned by:** `src/vm/cost-invariant.test.ts` (every step charges fuel in proportion to its
-work), `src/vm/heap-roots.test.ts` (no scope state outside the root registry),
-`src/vm/timeout-compute.test.ts` (the deadline holds in loops that never yield).
+**Pinned by:** `cost-invariant.test.ts` (every step charges fuel in proportion to its
+work), `heap-roots.test.ts` (no scope state outside the root registry),
+`timeout-compute.test.ts` (the deadline holds in loops that never yield).
 
 ## Only methods with a declared bound
 
@@ -466,33 +466,20 @@ Guest values are a closed data domain: no host function, builtin namespace or me
 a guest value, by any route. Reading a method as a value (`let f = text.trim`) is refused at run
 time.
 
-**Pinned by:** `src/vm/vm-budgets.test.ts` (the method-table probe), `src/vm/guest-values.test.ts`
+**Pinned by:** `vm-budgets.test.ts` (the method-table probe), `guest-values.test.ts`
 (every known route to a host value: identifiers, member reads, enumeration of namespaces,
-`toJSON`, method shadowing, atom inputs, the result), `src/vm/guest-fuzz.test.ts` (seeded random
+`toJSON`, method shadowing, atom inputs, the result), `guest-fuzz.test.ts` (seeded random
 programs: `vm.run` never throws, no function reaches a result or a capability, and wall time
 tracks fuel).
 
-## Regex runs on the VM's own engine
+## There are no regular expressions
 
-**The guarantee.** No pattern and no input can make a match take unbounded time, and a guest
-pattern never reaches the host's regex engine.
+**The guarantee.** No pattern an agent writes reaches the host's regex engine, whose time on a badly
+shaped one grows exponentially.
 
-**How it holds today.** Guest regexes run on the VM's own engine, a Pike VM that advances every
-possible match in lockstep, so a match takes time proportional to input times pattern whatever
-the pattern. Regex denial of service is gone as a class, not screened for. Every step, capture
-copy and compiled instruction is charged as fuel. The pattern below is the textbook catastrophic
-case: a backtracking engine's time roughly doubles with each extra `a`, and forty of them is far
-beyond what it can finish:
-
-```ajs:inline
-function evil({ n = 40 }) {
-  let input = 'a'.repeat(n) + 'b'
-  let found = input.search(/^(a+)+$/)
-  return { found }
-}
-```
-
-**Result:** `{ found: -1 }`, for about 2 fuel.
+**How it holds today.** The VM has no regular expressions, of its own or the host's. A regex literal
+and `match`, `search` or `regexMatch` are refused when the source is compiled, and a program that
+carries a regex anyway is refused when it runs.
 
 A JSON-Schema `pattern` would be compiled by the host's engine when the schema validates, so a
 guest schema may not carry one:
@@ -512,12 +499,7 @@ function shaped({ code = 'AB-12' }) {
 compiled by the host's regex engine). …" }`, a catchable error. An IO atom's input schema may
 not use `pattern` either (see [Custom atoms](#custom-atoms-are-the-hosts-responsibility)).
 
-Regex is deprecated in AJS in favour of [Pattern](/pattern/), a grammar built as data.
-
-**Pinned by:** `src/vm/regex-doors.test.ts` (nothing in the VM constructs a host `RegExp`),
-`src/vm/regex-doors-behaviour.test.ts` (with the host `RegExp` and string methods instrumented,
-a generated corpus supplies patterns through every door, and no guest-chosen string may reach
-the host engine).
+What an agent can use instead: [Regular expressions](/DOCS-AJS/#regular-expressions).
 
 ## Forbidden keys and missing constructs
 
@@ -545,7 +527,7 @@ The constructs that would give a guest code or a prototype do not exist in AJS: 
 `Function`, no `import`, no `this`, no `class`, no `new`. The transpiler refuses them, and the VM
 has no operation that implements them, so a hand-built AST cannot ask for them either.
 
-**Pinned by:** `src/vm/guest-key-writes.test.ts` (every computed-key write in the VM goes
+**Pinned by:** `guest-key-writes.test.ts` (every computed-key write in the VM goes
 through the guarded setter).
 
 ## Custom atoms are the host's responsibility

@@ -79,7 +79,8 @@
                 "$expr": "ident",
                 "name": "user"
               },
-              "property": "name"
+              "property": "name",
+              "optional": true
             },
             "pick": {
               "$expr": "member",
@@ -91,7 +92,8 @@
                 "$expr": "ident",
                 "name": "i"
               },
-              "computed": true
+              "computed": true,
+              "optional": true
             },
             "first": {
               "$expr": "member",
@@ -100,7 +102,8 @@
                 "name": "xs"
               },
               "property": "0",
-              "computed": true
+              "computed": true,
+              "optional": true
             }
           }
         }

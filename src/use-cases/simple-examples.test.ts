@@ -3,7 +3,7 @@ import { Agent } from '../builder'
 import { AgentVM } from '../vm'
 import { s } from 'tosijs-schema'
 import { ajs } from '../transpiler'
-import { systemClock, systemRandom } from '../vm/system-sources'
+import { systemClock, systemRandom } from '../vm/runtime'
 
 describe('Simple Examples', () => {
   const VM = new AgentVM()
@@ -273,16 +273,6 @@ describe('Simple Examples', () => {
 
     const result = await VM.run(logic.toJSON(), {})
     expect(result.result.result).toBe('catch succeeded')
-  })
-
-  it('should match regex', async () => {
-    const logic = Agent.take(s.object({}))
-      .regexMatch({ pattern: '(\\w+)', value: 'hello world' })
-      .as('matches')
-      .return(s.object({ matches: s.boolean }))
-
-    const result = await VM.run(logic.toJSON(), {})
-    expect(result.result.matches).toBe(true)
   })
 
   it('should support crypto and random atoms', async () => {

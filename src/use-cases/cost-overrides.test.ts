@@ -120,8 +120,9 @@ describe('Cost Overrides', () => {
     )
 
     expect(result.error).toBeUndefined()
-    // seq (0.1) + httpFetch (0.1) + return (0.1) = 0.3
-    expect(result.fuelUsed).toBeCloseTo(0.3, 1)
+    // seq (0.1) + httpFetch (0.1) + return (0.1) = 0.3, and what crossing to the host costs
+    expect(result.fuelUsed).toBeGreaterThan(0.3)
+    expect(result.fuelUsed).toBeLessThan(0.5)
   })
 
   it('should only override specified atoms', async () => {

@@ -74,11 +74,11 @@ const result = greet(123) // MonadicError: Expected string for '…greet.name', 
 
 Write logic that compiles to JSON and runs in a gas-limited sandbox. Send agents to data instead of shipping data to code.
 
-> **The VM has a package of its own: [tosijs-vm](https://github.com/tonioloewald/tosijs-vm).** Start there if
-> you're new, and move there if you use the one in tjs-lang: new work on it happens in tosijs-vm, and the one here
-> stays as it is in 0.14. Programs you've stored still run. What differs is in
+> **The VM is a package of its own: [tosijs-vm](https://vm.tosijs.net).** Since tjs-lang 0.14.17 this one runs on
+> it, and `AgentVM`, `Eval` and `SafeFunction` here are deprecated: they stay in 0.14, and 0.15 is without them. Start with tosijs-vm if you're new
+> (`npm install tosijs-vm`), and move there if you use the one here. What differs is in
 > [its changelog](https://github.com/tonioloewald/tosijs-vm/blob/main/CHANGELOG.md), under "If you use the VM from
-> tjs-lang 0.14". It's a release candidate so far: `npm install tosijs-vm@rc`.
+> tjs-lang 0.14".
 
 ```typescript
 const agent = ajs`
@@ -200,17 +200,18 @@ the multi-file examples that need it.
 
 ## Bundle Size
 
-The cost of "safe eval"—compare to a 200MB Docker image. **Measured at v0.14.16 (2026-12-31)**; each row is
-a standalone entry point, not an increment (import only what you need):
+The cost of "safe eval"—compare to a 200MB Docker image. **Measured at v0.14.17 (2027-01-01)**; each row is
+a standalone entry point, not an increment (import only what you need). The first three, and `tjs-lang` itself,
+also load [tosijs-vm](https://vm.tosijs.net), which is the VM: 182 KB more, 61 KB gzipped.
 
 | Entry point                   | Bundle           | Size   | Gzipped   |
 | ----------------------------- | ---------------- | ------ | --------- |
-| `tjs-lang/vm-ast` (VM, no parser — recommended) | tjs-vm-ast.js | 208 KB | **69 KB** |
-| `tjs-lang/vm` (VM + transpiler) | tjs-vm.js | 413 KB | 131 KB |
-| `tjs-lang/eval` (safe eval)   | tjs-eval.js | 289 KB | 95 KB |
+| `tjs-lang/vm-ast` (VM, no parser — recommended) | tjs-vm-ast.js | 10 KB | **4 KB** |
+| `tjs-lang/vm` (VM + transpiler) | tjs-vm.js | 218 KB | 67 KB |
+| `tjs-lang/eval` (safe eval)   | tjs-eval.js | 95 KB | 32 KB |
 | `tjs-lang/batteries`          | tjs-batteries.js | 12 KB | 5 KB |
 | `tjs-lang/lang` (transpiler)  | tjs-lang.js | 559 KB | 186 KB |
-| `tjs-lang` (full, TS support) | index.js | 775 KB | 259 KB |
+| `tjs-lang` (full, TS support) | index.js | 615 KB | 206 KB |
 | `tjs-lang/runtime` (runtime for emitted code) | tjs-runtime.js | 39 KB | 14 KB |
 | `tjs-lang/schema` (tosijs-schema + `$predicate`) | tjs-schema.js | 69 KB | 22 KB |
 | `tjs-lang/lang/from-ts` (TS converter; needs `typescript`) | tjs-from-ts.js | 51 KB | 16 KB |
@@ -221,41 +222,11 @@ a standalone entry point, not an increment (import only what you need):
 | `tjs-lang/import-resolver` (bare imports, no bundler) | tjs-import-resolver.js | 8 KB | 3 KB |
 | `tjs-lang/rbac` (rule primitives) | tjs-rbac.js | 5 KB | 2 KB |
 
-0.14.16 added about 5 KB gzipped to every entry that carries the VM, and 8.5 KB to the full one: the VM counts
-values at what the engines hold for them. 0.14.10 added about 5 KB gzipped to every entry that carries the VM: it checks a program's schemas with
-its own code, and still carries tosijs-schema for the schemas a host writes. 0.14.8's fix to `$predicate` schemas added about 1 KB gzipped to every entry that carries the
-predicate engine, and 2.4 KB to the browser bundle (248.5 KB to 250.9 KB), of which part is
-tosijs-schema 1.16.0. (All gzipped sizes here are as the build
-prints them. Some for 0.14.7 were measured another way and read up to 2 KB low.)
-
-0.14.7 bounds the built-ins a predicate calls
-([`docs/predicate-source-format.md`](docs/predicate-source-format.md)), which added about 12 KB
-(under 5 KB gzipped) to every entry that carries the predicate engine: `tjs-lang/schema` 53 KB to
-66 KB, `tjs-lang/css` 83 KB to 95 KB (measured against the published 0.14.6; this said 7 KB, from
-before the release's last round of fixes).
-
-0.14.7's string bounds added under 1 KB gzipped to the VM bundles (54.5 KB to 55.2 KB without a
-parser, measured against the published 0.14.6).
-
-0.14.5's security fixes added about 9 KB gzipped to the VM bundles (46 KB to 54 KB without a parser;
-`tjs-lang/vm` 106 KB to 115 KB, `tjs-lang/eval` 70 KB to 79 KB; re-measured for 0.14.7, the figures
-here were 6 to 7 KB and too low): a declared cost for every
-guest-callable method, a lifecycle for every host call, checks on every name an AST can carry, and
-a measure of every value leaving the VM as the host will serialize it.
+Before 0.14.17 those four had the VM in them, and were 54 to 65 KB larger gzipped.
 
 The transpiler grew ~11% in 0.14.0 — `Type` examples are now read for what they mean
 (floats, unions, recursive references) and checked by a real fixed-point solver, and it carries
-the linear regex engine (regex literals are checked at transpile time; `compilePredicate` runs on
-it). The VM without a parser roughly DOUBLED since rc.1 (21 KB to 41 KB gzipped, measured against the
-published rc.1; with the transpiler 71 KB to 93 KB; the regex engine is about 7 KB) for its budgets
-and its two membranes: every method guest
-code can call declares the exact type of each argument and what a call may allocate, and is
-charged for it before it runs; and guest regexes run on the VM's own linear-time engine instead
-of the host's backtracking one, so no pattern can hang a run
-([`docs/vm-budgets.md`](docs/vm-budgets.md)). The VM and
-eval bundles got **23%** and **40%** smaller in 0.13.10, and not by optimising anything: giving AJS its own parser (`parseAgentSource`, see the CHANGELOG) meant the VM
-stopped bundling ~26 TJS-only source transforms it had no business running. Less code on the
-path that compiles untrusted input is a security property before it is a size one.
+the linear regex engine (`compilePredicate` runs on it).
 
 > These numbers are **verified by `src/bundle-size.test.ts`**, which re-measures the built
 > bundles and fails if this table drifts — so they can go stale by at most one release.

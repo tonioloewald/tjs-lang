@@ -196,9 +196,9 @@ strict rules. Follow every rule below.
 - `==` never converts types: `'1' == 1` is false. `null == undefined` is true.
 - Reading a property of null gives undefined, not an error: `user.address.city` is safe.
 - A method is not a value. Call it (`s.trim()`), never store it (`const f = s.trim`).
-- Regexes work in `replace`, `split`, `match` and `search`: `s.replace(/\s+/g, ' ')`.
-  - `re.test(s)` is NOT available. Use `s.search(re) !== -1`.
-  - No backreferences (`\1`), no lookahead or lookbehind (`(?=`, `(?<=`), no `\p{...}`.
+- No regular expressions: no `/…/`, `match`, `search` or `test`. Use `includes`, `indexOf`,
+  `startsWith`, `slice`, `s.split(',')`, `s.replaceAll('a', 'b')`.
+  - To check characters: `let digits = s.split('').filter((c) => c >= '0' && c <= '9')`.
 
 ### 6. DATES, SETS, SCHEMAS
 - No `new`. `Date()` is now; `Date('2024-01-15')` parses an ISO string.
@@ -340,7 +340,6 @@ loop is to send the message straight back:
 
 **Hints worth adding**, because the message does not say what to do:
 
-- `re.test(s)`: say "use `s.search(re) !== -1`".
 - An atom call inside an expression: say "store the atom's result in a variable first".
 - `await` in a plain function gives `Cannot use keyword 'await' outside an async function`,
   which points the model at adding `async`, the wrong fix. Say "remove `await`; atom calls
@@ -369,7 +368,7 @@ here.
 | `items.some(…)`                          | `Method 'some' is not available in AsyncJS — use for...of, or map/filter/find/reduce with an arrow function`                           |
 | `a.filter(…).map(…)`                     | ``'filter' with a callback is a statement in AJS, not part of an expression. Assign it first:``                                        |
 | `a.sort((x, y) => x - y)`                | `A callback (=>) is allowed only as the argument of map, filter, find, reduce, …` (it also says `sort takes no comparator`)                  |
-| `/^\d+$/.test(s)`                        | `Method 'test' is not available in AsyncJS`                                                                                            |
+| `/^\d+$/.test(s)`                        | `Regular expressions are not part of AJS (since tjs-lang 0.14.17). Use the string methods: …`                                         |
 | `llmPredict(question)` (refused)         | `'llmPredict' takes named arguments: write llmPredict({ name: value, … }), not llmPredict(a, b). Positional arguments are for local functions.` |
 | `llmPredict({ system, user })`           | `'llmPredict' has no input 'system'. It takes llmPredict({ prompt, options }).`                                                        |
 | `function f({ x: 0 }): number`           | `Declared result: an agent returns an object, so a declared number result can never be met. Declare the object it returns, e.g. ): { value: 0 }` |
@@ -418,7 +417,7 @@ You write AJS, a subset of JavaScript for agents. Rules:
    In `catch (err)`, `err` is a string.
 7. Create dates and sets without `new`: `Date()`, `Date('2024-01-15')`, `Set([1, 2])`.
    Dates are immutable, UTC, months 1 to 12.
-8. Regex: `s.search(re) !== -1`, never `re.test(s)`. No backreferences or lookaround.
+8. No regular expressions: `s.includes('a')`, `s.indexOf('a')`, `s.split(',')`, `s.replaceAll('a', 'b')`.
 9. Operators take primitives: `'n=' + list.join(',')`, never `'n=' + list`.
 ````
 

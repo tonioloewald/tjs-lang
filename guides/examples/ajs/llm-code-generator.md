@@ -57,13 +57,17 @@ function generateCode({ task = 'Calculate the factorial of n' }) {
   }
 
   // Strip Markdown fences: models add them however firmly you ask them not to
-  code = code.replace(/```(?:javascript|js|ajs)?\n?/g, '')
-  code = code.replace(/\n?```/g, '')
+  let fence = '`'.repeat(3)
+  let start = code.indexOf(fence)
+  if (start != -1) {
+    code = code.slice(code.indexOf('\n', start) + 1)
+    let end = code.indexOf(fence)
+    code = end == -1 ? code : code.slice(0, end)
+  }
   // Undo newlines the model escaped twice. This also turns a \n inside a string
-  // literal of the generated code into a line break: delete these two lines
+  // literal of the generated code into a line break: delete this line
   // if your model's structured output is clean.
-  code = code.replace(/\\n/g, '\n')
-  code = code.replace(/\\t/g, '\t')
+  code = code.replaceAll('\\n', '\n').replaceAll('\\t', '\t')
   code = code.trim()
 
   return {

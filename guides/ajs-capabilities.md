@@ -660,10 +660,11 @@ What the VM does around that call follows the steps at the top of this chapter:
 Three rules are enforced when you call `defineAtom`:
 
 - **An IO atom needs an input schema.** Write `s.object({})` for an atom that takes nothing.
-- **No `pattern` or `patternProperties` in an input or output schema**, of any atom you define,
-  IO or pure. The VM validates against the schema itself, outside fuel, and that would compile
-  the pattern on the host's regex engine and run it over strings the agent chose. Check the
-  format in the atom's body instead.
+- **Only keywords the VM checks, in an input or output schema**, of any atom you define, IO or
+  pure. Another is refused by name rather than ignored: `pattern` and `patternProperties`, which
+  would run a regular expression over strings the agent chose; `$predicate`, since the VM's check
+  runs none; and a `format` other than `email`, `uuid`, `ipv4`, `date`, `date-time` and `emoji`.
+  Check those in the atom's body instead.
 - **No `format: 'uri'` (`s.url`) either**, for the same reason: it is checked by the host's URL
   parser, whose cost grows faster than the string. Declare `s.string` and check the URL in the
   body.

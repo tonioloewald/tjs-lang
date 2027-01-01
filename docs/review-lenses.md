@@ -147,8 +147,8 @@ one the change was about:
   object turns temporary memory into held memory),
 - **what outlives the RUN** (state at module scope, or in a host object the VM keeps, is shared
   by every run and every VM in the process: 0.14.4's #4897 was a procedure map any guest wrote,
-  and the batteries' store was one map per process. `src/vm/module-state.test.ts` now lists
-  every module-scope container in `src/vm/**` with its reason; a store outside `src/vm` is not
+  and the batteries' store was one map per process. tosijs-vm's `module-state.test.ts` lists
+  every module-scope container of the VM with its reason; ours, `src/batteries` included, is not
   covered, so look),
 - **what the run keeps for the HOST** (a default store, warnings, a trace: held until the run
   ends, so they are heap roots charged as they grow; 0.14.4's review found all three outside

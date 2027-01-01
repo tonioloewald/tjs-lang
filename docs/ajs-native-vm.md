@@ -85,9 +85,8 @@ end state is **one VM**, not two, unless a JS fallback is kept for strict CSP
   recur: transpiling untrusted source ran part of it, because a `test` block in the source was
   executed with `new Function` while the AST was being built (see CHANGELOG.md, 0.13.7). With no
   parser in the VM, the attack surface is the AST validator plus the interpreter.
-- **ReDoS stays gone as a category.** Since 0.14 the JS VM runs guest regexes on its own
-  linear-time engine (`src/vm/regex.ts`); the native VM keeps that property with a linear Rust
-  engine (`regex`/`regex-lite`) instead of a port.
+- **ReDoS stays gone as a category.** The JS VM has had no regular expressions since 0.14.17, and
+  the native VM needs none.
 - **JS-engine JIT bugs no longer apply to guest execution.** Today guest programs drive the host
   engine's JIT-compiled code, so a bug in V8's or JavaScriptCore's JIT is reachable from a guest,
   and nothing in the JS VM defends against it. Under the native VM, guest execution is wasm.

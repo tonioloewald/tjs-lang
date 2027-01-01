@@ -4,7 +4,7 @@
  * which fails when the two disagree.
  *
  * A separate, dependency-free module so the AJS TRANSPILER can check an atom call's parameters
- * without importing the VM (Tonio, 2026-10-03: it is the transpiler's job to prevent code with bad
+ * without importing the VM, which is tosijs-vm (Tonio, 2026-10-03: it is the transpiler's job to prevent code with bad
  * parameters; the VM runs an AST as written). Every core atom's schema is closed
  * (`additionalProperties: false`), so an input not listed here is an error.
  */
@@ -58,11 +58,14 @@ export const CORE_ATOM_INPUTS: Readonly<Record<string, AtomInputs>> = {
     keys: ['items', 'as', 'accumulator', 'initial', 'steps'],
     required: ['items', 'as', 'accumulator', 'initial', 'steps'],
   },
-  regexMatch: { keys: ['pattern', 'value'], required: ['pattern', 'value'] },
   releaseProcedure: { keys: ['token'], required: ['token'] },
   runCode: { keys: ['code', 'args'], required: ['code'] },
   scope: { keys: ['steps'], required: ['steps'] },
   seq: { keys: ['steps'], required: ['steps'] },
+  sort: {
+    keys: ['items', 'left', 'right', 'order', 'steps', 'copy'],
+    required: ['items', 'left', 'right'],
+  },
   split: { keys: ['str', 'sep'], required: ['str', 'sep'] },
   storeGet: { keys: ['key'], required: ['key'] },
   storeProcedure: { keys: ['ast', 'ttl', 'maxSize'], required: ['ast'] },

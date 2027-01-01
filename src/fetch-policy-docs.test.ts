@@ -7,7 +7,7 @@
  * until the page names it.
  */
 import { describe, it, expect } from 'bun:test'
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 const root = join(import.meta.dir, '..')
@@ -21,9 +21,13 @@ function fetchPolicyKeys(): string[] {
   return [...block.matchAll(/^\s+(\w+)\?:/gm)].map((m) => m[1]).sort()
 }
 
-/** Every `ctx.context?.X` the VM runtime reads. */
+/** Every `ctx.context?.X` that tosijs-vm reads, from the source in its package. */
 function contextKeysRead(): string[] {
-  const src = read('src/vm/runtime.ts')
+  const dir = 'node_modules/tosijs-vm/src/vm'
+  const src = readdirSync(join(root, dir), { recursive: true })
+    .filter((f) => String(f).endsWith('.ts'))
+    .map((f) => read(join(dir, String(f))))
+    .join('\n')
   return [
     ...new Set([...src.matchAll(/context\?\.(\w+)/g)].map((m) => m[1])),
   ].sort()

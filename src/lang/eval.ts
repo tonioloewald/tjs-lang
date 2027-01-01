@@ -15,7 +15,7 @@ import { parseAgentSource } from './parser-agent'
 import { FORBIDDEN_KEYS_SET } from '../forbidden-keys'
 import { parse as parseJS } from 'acorn'
 import { blankDocComments, maskLiterals } from '../strip-comments'
-import { builtins, systemClock, systemRandom } from '../vm/runtime'
+import { systemClock, systemRandom } from '../vm/runtime'
 import { BUILTIN_GLOBALS, BUILTIN_OBJECTS } from './emitters/ast'
 
 // This entry exists to execute SOURCE, so it must supply the transpiler the VM no longer
@@ -347,8 +347,7 @@ export async function Eval(options: EvalOptions): Promise<{
         IDENTIFIER.test(k) &&
         !RESERVED.has(k) &&
         !FORBIDDEN_KEYS_SET.has(k) &&
-        !SHADOW_PROOF.has(k) &&
-        !(k in builtins)
+        !SHADOW_PROOF.has(k)
     )
     // The context keys are declared to the transpiler, which refuses a read of an undeclared
     // name (#4002): they are put in scope by `varsImport` below, not by the source.

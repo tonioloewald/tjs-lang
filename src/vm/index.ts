@@ -1,21 +1,13 @@
 /**
- * TJS VM — sandboxed execution runtime, batteries included.
+ * `tjs-lang/vm`: the VM of `tosijs-vm`, with the defaults of tjs-lang 0.14, and with the AJS compiler, so
+ * that it takes source as well as a program.
  *
- * Executes AJS with fuel metering, capability-based security, monadic errors and timeout
- * enforcement — and accepts **source as well as AST**, because this entry wires the
- * transpiler in (see `setTranspiler` in `./vm`).
- *
- * That convenience is what makes this bundle large: the transpiler and acorn are most of it
- * (the README's bundle-size table has both bundles, and src/bundle-size.test.ts keeps it
- * current). If you only ever hand the VM an AST — which is the shape "code travels to data"
- * actually implies — import **`tjs-lang/vm-ast`** instead: same `AgentVM`, no parser, a
- * fraction of the size, and no parser defect reachable from guest input.
+ * @deprecated Use `tosijs-vm`. tjs-lang 0.15 has no VM.
  */
 import { setTranspiler } from './transpiler-slot'
 import { transpile } from '../lang/core'
 
-// The one line that separates this entry from `tjs-lang/vm-ast`. Everything else about the
-// two builds is identical; this is what pulls the transpiler into the bundle.
+// what separates this entry from `tjs-lang/vm-ast`: it brings the compiler
 setTranspiler(transpile as (source: string) => { ast: unknown })
 
 export * from './runtime'

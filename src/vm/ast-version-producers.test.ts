@@ -42,8 +42,10 @@ import {
   AST_VERSION,
   AST_VERSION_KEY,
   BUILDER_AST_VERSION,
-  astVersionOf,
 } from './ast-version'
+
+/** A program with no version on it is one from before there were versions: version 1. */
+const astVersionOf = (ast: any): number => ast[AST_VERSION_KEY] ?? 1
 
 const SRC = join(import.meta.dir, '..')
 

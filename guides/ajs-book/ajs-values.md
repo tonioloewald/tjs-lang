@@ -185,11 +185,6 @@ read. When you need a value of another kind, declare another variable.
 
 ### Assignment writes a variable, never a member
 
-> **Works differently, silently: `Object.assign`.** In JavaScript, `Object.assign(user, extra)`
-> changes `user`. In AJS it **returns a new object and leaves `user` alone**, and nothing warns
-> you. When you mean to change `user`, assign the result: `user = Object.assign(user, extra)`
-> (with `let user`), or `user = { ...user, ...extra }`.
-
 Every compound operator works (`+=`, `-=`, `*=`, `/=`, `%=`, `**=`, `??=`, `||=`, `&&=`), and so
 do `++` and `--` as statements of their own. `++` used as a value, as in `let y = x++`, is
 refused at transpile time. Split it into two lines in the order you mean: `let y = x` then
@@ -198,8 +193,8 @@ new one).
 
 What you cannot do is write into an object or array. `o.a = 1` and `xs[0] = v` are refused at
 transpile time with `Only simple variable assignment is supported`. Build a new value instead:
-spread for an object, `with` to replace one item of an array, or a method that changes the array
-in place, such as `push`:
+spread for an object, `with` to replace one item of an array, or a call that changes the value
+in place, such as `push` or `Object.assign`:
 
 ```ajs:inline
 function update() {
@@ -210,22 +205,20 @@ function update() {
   const tags = ['a']
   tags.push('b') // in place
   const more = [...tags, 'c']
-  const merged = Object.assign(user, { team: 'core' })
-  return { user, promoted, scores, tags, more, merged }
+  Object.assign(user, { team: 'core' }) // in place
+  return { user, promoted, scores, tags, more }
 }
 ```
 
-This returns `user: { name: 'Ada', role: 'user' }`, `promoted: { name: 'Ada', role: 'admin' }`,
-`scores: [4, 5, 8]`, `tags: ['a', 'b']`, `more: ['a', 'b', 'c']` and `merged: { name: 'Ada',
-role: 'user', team: 'core' }`. Note that `user` is unchanged: that is the `Object.assign`
-difference above.
+This returns `user: { name: 'Ada', role: 'user', team: 'core' }`, `promoted: { name: 'Ada',
+role: 'admin' }`, `scores: [4, 5, 8]`, `tags: ['a', 'b']` and `more: ['a', 'b', 'c']`. (Before
+tjs-lang 0.14.17, `Object.assign` left `user` alone and returned a new object.)
 
 **Which methods change their array?** The same ones as in JavaScript: `push`, `pop`, `shift`,
 `unshift`, `splice`, `sort`, `reverse`, `fill` and `copyWithin` change the array they are called
 on, even through a `const`. `const` stops you assigning the name, not changing the array, as in
 JavaScript. The others, including `with`, `toSorted`, `toReversed`, `toSpliced`, `slice` and
-`concat`, return a new array and leave the original alone. The one exception to "as in
-JavaScript" is `Object.assign`.
+`concat`, return a new array and leave the original alone.
 
 ## Operators
 
@@ -534,20 +527,15 @@ ones above, and when the answer depends on the time, take "now" as an argument f
 
 ### Regular expressions
 
-A regex literal is a value: you can write it inline or keep it in a variable
-(`const dash = /-/`). It works as a search pattern in `replace`, `replaceAll`, `split`, `match`
-and `search`, with the flags `g`, `i`, `m`, `s`, `u` and `y`:
+AJS has none: a regex literal, `match`, `search` and `re.test(text)` are refused when the source is
+compiled. The string methods do most of what one is for:
 
-- `'a-b c'.split(/[- ]/)` gives `['a', 'b', 'c']`.
-- `'aba'.replace(/a/g, 'x')` gives `'xbx'`.
+- `'a-b'.split('-')` gives `['a', 'b']`.
+- `'aba'.replaceAll('a', 'x')` gives `'xbx'`.
+- `'order 7'.startsWith('order ')` gives `true`.
 
-A regex has no methods of its own: `re.test(text)` is refused when the line runs. Write
-`text.search(re) != -1` instead. The VM's regex engine supports no backreferences and no
-lookaround; a pattern using them is refused at transpile time. The details are under
+A host can give its agents atoms that search text for more than that; see
 [Regular expressions](/DOCS-AJS/#regular-expressions).
-
-Use regex today where a plain string method will not do. It is deprecated in AJS in favour of
-[Pattern](/pattern/), which will replace it but is not in the VM yet.
 
 ### Schema
 
@@ -566,7 +554,6 @@ The constructs from this chapter that AJS refuses, and the one that silently dif
 | `let y = ++x`                                   | `x++`, then `let y = x`                                     |
 | `o.a = 1`                                       | `o = { ...o, a: 1 }`                                        |
 | `xs[0] = v`                                     | `xs = xs.with(0, v)`                                        |
-| `Object.assign(o, extra)` to change `o` (runs, but leaves `o` alone) | `o = Object.assign(o, extra)` or `o = { ...o, ...extra }` |
 | `'tags: ' + tags`, `` `${tags}` ``              | `tags.join(',')`                                            |
 | `'order ' + order`                              | `JSON.stringify(order)`                                     |
 | `arr < 5`, `obj[arr]`                           | compare or index with a primitive (`arr.length < 5`)        |

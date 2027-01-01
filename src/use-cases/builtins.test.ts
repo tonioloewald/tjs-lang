@@ -1,6 +1,6 @@
 import { describe, test, expect } from 'bun:test'
 import { ajs, AgentVM } from '..'
-import { systemClock, systemRandom } from '../vm/system-sources'
+import { systemClock, systemRandom } from '../vm/runtime'
 
 describe('Builtins', () => {
   const vm = new AgentVM()

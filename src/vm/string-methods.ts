@@ -15,7 +15,6 @@
  * Both throw to refuse. This module imports nothing from the VM.
  */
 import { NameMap } from './guest-key-map'
-import { whole } from './held-bytes'
 import {
   GROUP_NAME_MAX,
   compileCharge,
@@ -28,6 +27,14 @@ import {
   type GuestRegex,
   type RegexMatch,
 } from './regex'
+
+/**
+ * The same text in one piece. An engine keeps `a + b` as a node that points at both, about 32 bytes, so
+ * text grown a character at a time held twelve times its length. Reading a character makes it whole, if
+ * the answer is used: `charCodeAt` is dropped where it isn't.
+ */
+const whole = (text: string): string =>
+  text.charCodeAt(0) === 0xffff ? text.slice(0) : text
 
 export interface Meters {
   alloc(bytes: number): void

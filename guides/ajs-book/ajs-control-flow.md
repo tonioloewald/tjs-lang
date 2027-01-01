@@ -260,11 +260,11 @@ function invoice({
 }
 ```
 
-It returns `{ count: 2, amounts: [7.5, 15], total: 22.5, inkQty: 1, missing: null }`.
+It returns `{ count: 2, amounts: [7.5, 15], total: 22.5, inkQty: 1, missing: undefined }`.
 
-**`find` gives `null` when nothing matches**, unlike JavaScript, which gives `undefined`. A test
-written `x == null` works either way, because AJS `==` treats `null` and `undefined` as equal
-(see [Equality](/ajs-values/#equality)); `x === undefined` would be false here.
+**`find` gives `undefined` when nothing matches**, as JavaScript does (`null` before tjs-lang
+0.14.17). Test it with `x == null`, which works either way: AJS `==` treats `null` and `undefined`
+as equal (see [Equality](/ajs-values/#equality)).
 
 The callback in the `map` reads `taxRate`, a parameter of the agent. A callback is part of the
 function it is written in, so it can read any variable that function can.

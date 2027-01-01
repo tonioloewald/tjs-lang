@@ -2,7 +2,7 @@ import { describe, it, expect, mock } from 'bun:test'
 import { Agent } from '../builder'
 import { AgentVM } from '../vm'
 import { s } from 'tosijs-schema'
-import { systemRandom } from '../vm/system-sources'
+import { systemRandom } from '../vm/runtime'
 
 describe('Use Case: Random ID Storage', () => {
   const VM = new AgentVM()

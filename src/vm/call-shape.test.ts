@@ -20,7 +20,7 @@ import { defineAtom } from './runtime'
 import { AgentVM as FullVM } from './index'
 import { createAgent } from '../lang/core'
 import * as langIndex from '../lang/index'
-import { systemClock, systemRandom } from './system-sources'
+import { systemClock, systemRandom } from './runtime'
 
 const greet = defineAtom(
   'greet',

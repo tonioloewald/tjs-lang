@@ -71,8 +71,8 @@ so its set of operations is kept small and fully known; the
 - **No `some`, `every`, `forEach` or `flatMap`.** They are refused with
   `Method 'some' is not available in AsyncJS — use for...of, or map/filter/find/reduce with an arrow function`
   (AsyncJS is AJS's full name). Use `for...of` where you would write `forEach`.
-- **`find` answers "is there one?"** It returns the first match, or `null` when nothing
-  matches; the first example below tests for that.
+- **`find` answers "is there one?"** It returns the first match, or `undefined` when
+  nothing matches; the first example below tests for that.
 - **`sort` takes no comparator.** `xs.sort()` sorts in JavaScript's default order, which
   compares items as strings, so `[10, 9, 1, 2]` sorts to `[1, 10, 2, 9]`. Passing a comparator
   is refused with a message that says where a callback may go and that `sort takes no comparator`. There is no

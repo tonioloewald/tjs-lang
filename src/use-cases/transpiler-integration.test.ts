@@ -2,7 +2,7 @@ import { describe, it, expect, mock } from 'bun:test'
 import { AgentVM } from '../vm'
 import { defineAtom } from '../vm/runtime'
 import { ajs, transpile, createAgent, getToolDefinitions } from '../transpiler'
-import { systemClock, systemRandom } from '../vm/system-sources'
+import { systemClock, systemRandom } from '../vm/runtime'
 
 describe('Transpiler Integration', () => {
   describe('End-to-end execution', () => {

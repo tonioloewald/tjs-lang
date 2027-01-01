@@ -369,16 +369,18 @@ function`. Write the keyword: `{ type: 'string', minLength: 3 }`.
 [Schema](/DOCS-AJS/#schema) in the language guide, and `pattern` is not one of them. A schema
 library checks `pattern` with JavaScript's own regex engine, outside the VM, where a badly
 shaped pattern can take seconds or hang on a long string and none of that time is charged as
-fuel. Instead, validate the structure first, then match the field with the atom `regexMatch`
-(called with named inputs, as in [Calling Atoms](/ajs-calling-atoms/)), which runs on the VM's
-own regex engine and is metered:
+fuel. Instead, validate the structure first, then look at the field's characters yourself:
 
 ```ajs:inline {"args": {"input": {"code": "AB-12"}}}
 function checkCode({ input }) {
   let ok = Schema.isValid(input, { code: '' })
   if (!ok) return { ok: false }
-  let shaped = regexMatch({ pattern: /^[A-Z]{2}-\d{2}$/, value: input.code })
-  return { ok: shaped }
+  let parts = input.code.split('-')
+  if (parts.length != 2) return { ok: false }
+  let letters = parts[0].split('').filter((c) => c >= 'A' && c <= 'Z')
+  let digits = parts[1].split('').filter((c) => c >= '0' && c <= '9')
+  let shaped = letters.join('') == parts[0] && digits.join('') == parts[1]
+  return { ok: shaped && letters.length == 2 && digits.length == 2 }
 }
 ```
 

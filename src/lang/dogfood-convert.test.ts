@@ -314,8 +314,10 @@ const report = (label: string, st: Stage, total: number) => {
  *
  * 173 → 180 (0.14.16): the heap's prices and what else that release added joined the corpus and graduate.
  * Promoted because the ratchet asked.
+ * 180 → 159 (0.14.17), the one time it fell: the VM's own files left for tosijs-vm, and the corpus with them. Every
+ * file that is left (159) graduates.
  */
-const GRADUATION_FLOOR = 180
+const GRADUATION_FLOOR = 159
 
 /** Improve by this much and the test asks for the floor to be raised. */
 const RATCHET_SLACK = 2

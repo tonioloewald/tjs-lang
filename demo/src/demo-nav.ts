@@ -447,7 +447,7 @@ export class DemoNav extends Component {
         !d.hidden &&
         (d.filename.includes('ASYNCJS') ||
           d.filename.includes('PATTERNS') ||
-          d.filename === 'runtime.ts')
+          d.filename === 'ajs-atoms.md')
     )
   }
 

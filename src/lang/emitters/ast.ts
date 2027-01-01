@@ -32,7 +32,6 @@ import type {
 import { parse as parseJS } from 'acorn'
 import { AST_VERSION, AST_VERSION_KEY } from '../../vm/ast-version'
 import { GUEST_METHODS } from '../../vm/guest-methods'
-import { RegexCompiler, RegexError } from '../../vm/regex'
 import type { BaseNode } from '../../builder'
 import type { ExprNode } from '../../runtime'
 import type {
@@ -72,7 +71,7 @@ function agentRefusal(type: TypeDescriptor): string {
       return (
         `a regex example (${type.pattern}) cannot be part of an agent's contract: ` +
         `guest schemas may not carry host regex patterns. Take a string ('') and check ` +
-        `it in the body with regexMatch.`
+        `it in the body with string methods.`
       )
     case 'bigint':
     case 'literal-union':
@@ -271,7 +270,7 @@ export function transformFunction(
           (param as any).left?.name ?? '?'
         }': a regex example cannot be part of an ` +
           `agent's input contract (guest schemas may not carry host regex patterns). Take a ` +
-          `string ('') and check it in the body with regexMatch.`,
+          `string ('') and check it in the body with string methods.`,
         getLocation(param as any),
         source,
         options.filename || '<source>'
@@ -371,7 +370,6 @@ export function transformFunction(
     helperSteps: helpers ? new Map() : undefined,
     helperReturnTypes,
     helperTransforming: helpers ? new Set() : undefined,
-    regexCompiler: new RegexCompiler(source.length),
   }
 
   // Transform function body
@@ -646,34 +644,47 @@ function remedyFor(type: string): string {
  * Transform variable declaration: let x = value or const x = value
  */
 /**
- * A regex literal becomes a `regex` node: the VM builds the RegExp itself, after its ReDoS screen.
- * It was a `literal` holding a host RegExp the TRANSPILER built from guest source — unscreened,
- * so `s.replace(/(a+)+$/, '')` ran unchecked; and not data, so a serialized AST got `{}`.
+ * What an agent writes where it would have written a regular expression. The VM has had no regular
+ * expressions since 0.14.17, when it became tosijs-vm's.
  */
+const NO_REGEX =
+  'Regular expressions are not part of AJS (since tjs-lang 0.14.17). Use the string methods: ' +
+  "text.includes('abc'), text.indexOf('abc'), text.startsWith('a'), text.endsWith('c'), " +
+  "text.split(','), text.replaceAll('a', 'b'). For more than they can do, the host provides an atom."
+
+/** The methods that are a regular expression's, or that read their argument as one, even a string. */
+const REGEX_METHODS = new Set(['match', 'matchAll', 'search', 'test', 'exec'])
+
+function refuseRegex(node: any, ctx: TransformContext): never {
+  throw new TranspileError(
+    NO_REGEX,
+    getLocation(node),
+    ctx.source,
+    ctx.filename
+  )
+}
+
 /**
- * A regex literal, as a node the VM compiles with its own engine. Compiled HERE too, unmetered
- * (the engine caps its own compile work), so a pattern the VM would refuse — a backreference, a
- * lookahead, a count over the cap — is a TranspileError at its source location rather than a
- * failure deep inside a run.
+ * A plain read, `o.b`, is written as `o?.b`: in AJS a field of `null` is `undefined`, and the VM, as
+ * JavaScript does, makes it an error unless the program says `?.`.
  */
-function regexNode(lit: Literal, ctx: TransformContext): any {
-  const rx = (lit as any).regex as
-    | { pattern: string; flags: string }
-    | undefined
-  if (!rx) return undefined
-  try {
-    // every literal in this source shares one budget, proportional to the source (M2)
-    ctx.regexCompiler.compile(rx.pattern, rx.flags)
-  } catch (e: any) {
-    if (!(e instanceof RegexError)) throw e
-    throw new TranspileError(
-      e.message,
-      getLocation(lit),
-      ctx.source,
-      ctx.filename
-    )
+const SAFE = { optional: true } as const
+
+/**
+ * The receiver of a method call, whose plain reads stay plain: `o.b.trim()` on a null `o` is an error, and
+ * a `?.` in it would make the whole call `undefined`, which nobody would notice.
+ */
+function receiver(expr: Expression, ctx: TransformContext): ExprNode {
+  const node = expressionToExprNode(expr, ctx)
+  let from: any = expr
+  let to: any = node
+  for (;;) {
+    if (from.type === 'ChainExpression') from = from.expression
+    if (from.type !== 'MemberExpression' || to.$expr !== 'member') return node
+    if (!from.optional) delete to.optional
+    from = from.object
+    to = to.object
   }
-  return { $expr: 'regex', pattern: rx.pattern, flags: rx.flags }
 }
 
 /**
@@ -864,25 +875,6 @@ function transformExpressionStatement(
 
   // Function call (side effect)
   if (expr.type === 'CallExpression') {
-    // `Object.assign(o, x)` as a statement does nothing in AJS: it returns a NEW object and
-    // never changes `o`, so its result is the whole effect, and here it is discarded (#4107).
-    const callee = (expr as any).callee
-    if (
-      callee?.type === 'MemberExpression' &&
-      callee.object?.type === 'Identifier' &&
-      callee.object.name === 'Object' &&
-      callee.property?.name === 'assign'
-    ) {
-      const target = (expr as any).arguments[0]
-      const name = target?.type === 'Identifier' ? target.name : 'o'
-      ctx.warnings.push({
-        message:
-          `Object.assign does not change its first argument in AJS; it returns a new object, ` +
-          `and this statement discards it. Keep the result: ${name} = Object.assign(${name}, …)`,
-        line: getLocation(stmt).line,
-        column: getLocation(stmt).column,
-      })
-    }
     const { step, resultVar } = transformExpressionToStep(expr, ctx)
     if (step) {
       return step
@@ -1762,7 +1754,7 @@ function isBuiltinMemberAccess(expr: MemberExpression): boolean {
 
 // Error messages for unsupported builtins
 const UNSUPPORTED_BUILTIN_MESSAGES: Record<string, string> = {
-  RegExp: 'RegExp is not available. Use string methods or the regexMatch atom.',
+  RegExp: 'RegExp is not available. Use string methods.',
   Promise: 'Promise is not needed. All operations are implicitly async.',
   Map: 'Map is not available. Use plain objects instead.',
   WeakSet: 'WeakSet is not available.',
@@ -1827,7 +1819,7 @@ function getNewExpressionSuggestion(constructorName: string): string {
     Object: ' Use object literals like { key: value } instead.',
     Error:
       " Use Error('message') instead - no 'new' needed; it raises an error a try can catch.",
-    RegExp: ' Use string methods or the regexMatch atom.',
+    RegExp: ' Use string methods.',
     Promise: ' Not needed - all operations are implicitly async.',
     WeakSet: ' WeakSet is not available.',
     WeakMap: ' WeakMap is not available.',
@@ -2196,7 +2188,6 @@ function ensureHelperTransformed(
       ),
       atoms: ctx.atoms,
       warnings: ctx.warnings,
-      regexCompiler: ctx.regexCompiler,
       source: ctx.source,
       filename: ctx.filename,
       options: ctx.options,
@@ -2494,6 +2485,7 @@ function methodNotAvailable(
 ): TranspileError {
   return new TranspileError(
     `Method '${method}' is not available in AsyncJS` +
+      (REGEX_METHODS.has(method) ? `. ${NO_REGEX}` : '') +
       ([
         'forEach',
         'some',
@@ -2702,8 +2694,7 @@ function expressionToExprNode(
   switch (expr.type) {
     case 'Literal': {
       const lit = expr as Literal
-      const rx = regexNode(lit, ctx)
-      if (rx) return rx
+      if ((lit as any).regex) refuseRegex(lit, ctx)
       return { $expr: 'literal', value: lit.value }
     }
 
@@ -2716,7 +2707,6 @@ function expressionToExprNode(
     case 'MemberExpression': {
       const mem = expr as MemberExpression
       const obj = expressionToExprNode(mem.object as Expression, ctx)
-      const isOptional = (mem as any).optional === true
 
       if (mem.computed) {
         // arr[0] or obj[key] - computed access
@@ -2728,7 +2718,7 @@ function expressionToExprNode(
             object: obj,
             property: String((prop as Literal).value),
             computed: true,
-            ...(isOptional && { optional: true }),
+            ...SAFE,
           }
         }
         // Computed with expression (e.g. arr[i]) — emit as member with expr property
@@ -2737,7 +2727,7 @@ function expressionToExprNode(
           object: obj,
           property: expressionToExprNode(prop, ctx),
           computed: true,
-          ...(isOptional && { optional: true }),
+          ...SAFE,
         }
       }
 
@@ -2746,7 +2736,7 @@ function expressionToExprNode(
         $expr: 'member',
         object: obj,
         property: propName,
-        ...(isOptional && { optional: true }),
+        ...SAFE,
       }
     }
 
@@ -2909,7 +2899,9 @@ function expressionToExprNode(
 
         return {
           $expr: 'methodCall',
-          object: expressionToExprNode(member.object as Expression, ctx),
+          object: isOptional
+            ? expressionToExprNode(member.object as Expression, ctx)
+            : receiver(member.object as Expression, ctx),
           method,
           arguments: call.arguments.map((arg) =>
             expressionToExprNode(arg as Expression, ctx)
@@ -3041,7 +3033,8 @@ function expressionToExprNode(
 function expressionToValue(expr: Expression, ctx: TransformContext): any {
   switch (expr.type) {
     case 'Literal':
-      return regexNode(expr as Literal, ctx) ?? (expr as Literal).value
+      if ((expr as any).regex) refuseRegex(expr, ctx)
+      return (expr as Literal).value
 
     case 'Identifier': {
       // An EXPLICIT reference (AST v2). A bare name string was a reference only if a variable
@@ -3076,6 +3069,7 @@ function expressionToValue(expr: Expression, ctx: TransformContext): any {
           $expr: 'member',
           object: objValue,
           property: (mem.property as Identifier).name,
+          ...SAFE,
         }
       }
 
@@ -3255,6 +3249,9 @@ function checkAtomInputs(
         ctx.filename
       )
   if (POSITIONAL_BUILTINS.has(name)) return
+  // the core atom went with regular expressions; a host may have one of its own
+  if (name === 'regexMatch' && !(ctx.options as any)?.atoms?.regexMatch)
+    refuseRegex(expr, ctx)
   const found = atomInputs(name, ctx)
   if (!found) return
   const { contract, fromCore } = found

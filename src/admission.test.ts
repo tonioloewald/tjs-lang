@@ -18,7 +18,6 @@ import { transpile, tjs } from './lang/index'
 import { compilePredicate, emitVerifiedPredicate } from './lang/predicate'
 import { defineAtom } from './vm/runtime'
 import { s } from 'tosijs-schema'
-import { checkedQuota } from './vm/admission'
 
 // Just under the 8KB source default (0.14.0) — the cap IS the bound on parse work for
 // untrusted AJS; see DEFAULT_MAX_SOURCE_BYTES.
@@ -1230,11 +1229,6 @@ describe('re-review 16 follow-ups', () => {
     )
     expect(reasonOf(r)).toMatch(/prototype chain/)
     expect(performance.now() - t).toBeLessThan(BOUND_MS)
-  })
-
-  it('checkedQuota refuses a non-budget quota at the read (the second line)', () => {
-    expect(() => checkedQuota(NaN, 'ping')).toThrow(/Invalid quota for 'ping'/)
-    expect(checkedQuota(3, 'ping')).toBe(3)
   })
 
   it("the run's own slot is spent even when the shared write-back throws", async () => {
