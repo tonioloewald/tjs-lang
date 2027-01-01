@@ -14,7 +14,7 @@ in for code that knows nothing about TJS.
 
 The code below is ordinary TypeScript. The TJS converter (`fromTS` in
 `tjs-lang/lang/from-ts`, or `tjs convert` on the command line) turns it into TJS, and the
-page runs the result. [Converting a TypeScript Project](ts-converting-a-project.md) covers
+page runs the result. [Converting a TypeScript Project](../../sections/ts-converting-a-project.md) covers
 doing the same to your own files.
 
 ```ts:inline
@@ -122,7 +122,7 @@ to it.
 - **Nested types are checked all the way down.** `Order` contains `Product[]`, so each
   product's `id`, `name` and `price` are checked too, and the string price is rejected at
   the same door as the missing array. Checking a parameter walks the whole value, so its
-  cost grows with the size of the data; the [performance guide](performance.md) covers
+  cost grows with the size of the data; the [performance guide](../../performance.md) covers
   where that cost lands and when to turn it off.
 - **The error says where, not what.** Both rejections report the same thing: the `order`
   parameter of `processOrder` is not an `Order`. Neither names the field that failed
@@ -131,7 +131,7 @@ to it.
 
 `TjsStrict` does more than turn on these checks: it gives the whole file TJS's rules,
 including an `==` that does not coerce types. Read
-[Converting a TypeScript Project](ts-converting-a-project.md) before putting it on a file
+[Converting a TypeScript Project](../../sections/ts-converting-a-project.md) before putting it on a file
 you are migrating.
 
 ## At the boundary
@@ -181,7 +181,7 @@ accepted.
 Native TJS (a hand-written `.tjs` file, as opposed to converted TypeScript) can say it. In
 TJS a type is written as an example value, and TJS tells integers from other numbers: `999`
 is an integer example, so a `price` must be an integer, while `9.99` would mean any number.
-The [syntax reference](TJS-SYNTAX.md) has the full rules.
+The [syntax reference](../../../TJS-SYNTAX.md) has the full rules.
 
 ```tjs:static
 Type Product {

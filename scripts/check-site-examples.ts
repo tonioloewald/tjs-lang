@@ -7,6 +7,8 @@
  *   bun scripts/check-site-examples.ts        # in another
  *   bun scripts/check-site-examples.ts --base https://tjs.tosijs.net --only hello-world
  *
+ * Many pages are shared out among four browsers (`--jobs`): one took over ten minutes.
+ *
  * Drives a HEADLESS Chrome over the DevTools protocol, one full page load per page. Headless,
  * because a visible browser window that is not in front is throttled: its timers stall and its
  * examples never finish, so an in-page loop measures the window manager, not the site.
@@ -33,6 +35,7 @@ const BASE = opt('base', 'http://localhost:8797').replace(/\/$/, '')
 const SITE_DIR = opt('dir', join(import.meta.dir, '..', '.site-preview'))
 const ONLY = opt('only', '')
 const TIMEOUT_MS = Number(opt('timeout', '20000'))
+const JOBS = Number(opt('jobs', '4'))
 const CHROME =
   process.env.CHROME_BIN ??
   '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
@@ -347,4 +350,45 @@ async function main() {
   }
 }
 
-await main()
+/** The pages dealt out to `JOBS` copies of this script, each with a browser of its own. */
+async function shared(pages: string[]) {
+  const runs = await Promise.all(
+    Array.from({ length: JOBS }, async (_, job) => {
+      const only = pages.filter((_, i) => i % JOBS === job).join(',')
+      const child = spawn(
+        // Before `argv`, because the first of two is the one that counts.
+        [
+          process.execPath,
+          import.meta.path,
+          '--jobs',
+          '1',
+          '--only',
+          only,
+          ...argv,
+        ],
+        { stdout: 'pipe', stderr: 'inherit' }
+      )
+      const text = await new Response(child.stdout).text()
+      return { code: await child.exited, text }
+    })
+  )
+  const totals = [0, 0, 0]
+  const problems: string[] = []
+  for (const { text } of runs) {
+    const summary = text.match(
+      /\n(\d+) pages, (\d+) examples, (\d+) problems\n([^]*)$/
+    )
+    if (!summary) throw new Error(`✖ a browser gave no result:\n${text}`)
+    console.log(text.slice(0, summary.index))
+    totals.forEach((_, i) => (totals[i] += Number(summary[i + 1])))
+    problems.push(summary[4])
+  }
+  const [done, examples, bad] = totals
+  console.log(`\n${done} pages, ${examples} examples, ${bad} problems`)
+  console.log(problems.join(''))
+  process.exitCode = runs.some((r) => r.code) || done !== pages.length ? 1 : 0
+}
+
+const all = pagesFromBuild()
+if (JOBS > 1 && all.length > JOBS) await shared(all)
+else await main()

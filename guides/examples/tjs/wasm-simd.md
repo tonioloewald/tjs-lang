@@ -161,7 +161,7 @@ report('wasmBuffer array    ', shared)
 ```
 
 `/# … #/` is a TJS doc comment: its contents are markdown, which the playground and the doc
-site render above the code ([Doc comments](/TJS-SYNTAX/#doc-comments-)).
+site render above the code ([Doc comments](/TJS-SYNTAX/#doc-comments---)).
 
 ## What the example shows
 

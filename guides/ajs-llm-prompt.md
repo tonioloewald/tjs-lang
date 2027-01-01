@@ -312,7 +312,7 @@ function double({ x = 3 }): { y: 0 } {
 
 The VM enforces it exactly: every declared member present with the declared type, and no extra
 members (see
-[Both sides of a typed signature are enforced](../DOCS-AJS.md#both-sides-of-a-typed-signature-are-enforced)).
+[Input/Output Contract](../DOCS-AJS.md#inputoutput-contract)).
 Returning `{ y: x * 2, z: 1 }` from `double` fails the run with
 `Result does not match the declared result type`. That strictness is the problem for a small
 model: it is likely to write TypeScript's `): number`, which is refused at transpile time, or to

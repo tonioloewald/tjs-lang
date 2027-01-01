@@ -702,4 +702,3 @@ The output is valid ES modules that work with any bundler (Vite, esbuild, webpac
 
 - [Performance guide](./performance.md) - Performance characteristics
 - [ajs.md](./ajs.md) - The sandboxed agent language
-- [API Documentation](./docs/) - Generated from source

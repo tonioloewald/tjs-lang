@@ -140,6 +140,8 @@ export default defineSiteConfig({
   // The dialects this site registers (site/entry.ts, site/languages.ts). Declared so the build treats
   // their fences as live, and leaves compiling them to the page.
   dialects: ['ajs', 'tjs', 'ts'],
+  // tosijs-ui's built-in `tjs` names this too. Ours is the one that runs, and loads its own.
+  bundleExternals: ['tjs-lang/browser'],
 
   // Examples import real npm packages (`date-fns`, `lodash-es`, `unpkg/lit`) through tjs-lang's
   // import-resolver service worker (prebuild builds it; tosijs-ui copies it to the root).

@@ -37,7 +37,7 @@ generated `.d.ts` files and editors show), so `processUserData`'s detailed `:!` 
 documents the result without checking it.
 
 The code opens with a `/# … #/` block: a TJS doc comment, rendered as markdown above the
-code (see [Doc comments](/TJS-SYNTAX/#doc-comments-)).
+code (see [Doc comments](/TJS-SYNTAX/#doc-comments---)).
 
 ```tjs:inline
 /#

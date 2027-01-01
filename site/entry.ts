@@ -14,7 +14,7 @@ import 'tosijs-ui/live-example'
 // so without this the page showed only the fallback image, with no error.
 import 'tosijs-ui/bodymovin-player'
 import { registerDialect } from 'tosijs-ui/live-example'
-import './languages'
+import { registerLanguages } from './languages'
 import { transpile } from '../src/lang/core'
 import { installRuntime } from '../src/lang/runtime'
 import { AgentVM, systemClock, systemRandom } from '../src/vm/ast'
@@ -101,6 +101,8 @@ const NEEDS_LLM =
 
 /** Fuel is fractional (expression nodes cost 0.01); two places reads as a measure, not noise. */
 const roundFuel = (fuel: number) => Math.round(fuel * 100) / 100
+
+registerLanguages()
 
 registerDialect('ajs', {
   label: 'AJS',

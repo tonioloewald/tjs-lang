@@ -88,7 +88,7 @@ test 'a chain fails at the first missing link' {
 `isMonadicError` and `__tjs` need no import here: the TJS runtime provides them as globals in
 the CLI and on this site. In your own project, import `isMonadicError` from
 `tjs-lang/runtime`, or install the runtime with `installRuntime()` from the same module. The
-`/# … #/` block is a [doc comment](/TJS-SYNTAX/#doc-comments-) that renders as prose above
+`/# … #/` block is a [doc comment](/TJS-SYNTAX/#doc-comments---) that renders as prose above
 the code, and the `test` blocks are [inline tests](/TJS-SYNTAX/#test-blocks) that run when the
 file is transpiled; neither is part of the feature.
 
