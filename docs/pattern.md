@@ -373,9 +373,8 @@ by a differential test, the same arrangement as predicates.
 
 ### Regex as an opt-in
 
-The two options are described under [For hosts](#for-hosts-keeping-regex-after-it-leaves-the-core)
-above: `regexAtoms` on the linear engine (`src/vm/regex.ts`, moved out of the core), or the host's
-own atom running native `RegExp`.
+Two were planned: `regexAtoms` on the VM's own linear engine, which was never built, and the host's
+own atom running native `RegExp`, described under [For hosts](#for-hosts-a-regex-of-your-own) above.
 
 ### Migration: the transpiler converts what it can prove (Tonio, 2026-10-02)
 
@@ -404,8 +403,8 @@ what `tjs convert`-style migration applies.
 
 ### Sequencing
 
-As planned on 2026-10-04; superseded by the table under
-[What changes for your agents](#what-changes-for-your-agents), which is current.
+As planned on 2026-10-04. It went another way: regex left AJS in 0.14.17, and tosijs-vm has the atoms
+([In an agent](#in-an-agent)).
 
 | Release | AJS core | Opt-in |
 |---|---|---|
@@ -492,7 +491,7 @@ backtracking host engine is the door the 0.14.0 reviews kept closing. The direct
   Stack Overflow.
 
 Until then, schemas that would run a `pattern` on guest strings are refused; see the end of
-[For hosts](#for-hosts-keeping-regex-after-it-leaves-the-core).
+[For hosts](#for-hosts-a-regex-of-your-own).
 
 ### Out of scope for now: predicates
 
