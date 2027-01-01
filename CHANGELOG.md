@@ -55,7 +55,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`Schema.isValid` is right about `anyOf`, `oneOf` and `const`.** It answered `false` for a value that matched.
 - **A `try` catches a sub-agent that returned something other than an object**, as it does any other error.
 - **BREAKING: lists and objects that go to a host or come from one cost about twice the fuel.** Fetching 10,000 small records
-  took 91 and takes 181. Text and computing cost what they did. Raise `fuel` if yours is tight.
+  took 90 and takes 180. Text and computing cost what they did. Raise `fuel` if yours is tight.
 - **The flight recorder holds the error a run ended with**, and no longer the ones its program caught. `trace: true` shows
   those.
 - **BREAKING: `createProcedureStore` keeps 8 MB by default**, where it kept 64: pass `maxBytes` for more.

@@ -37,7 +37,7 @@ bun run format:check        # Same checks, no writes (CI / verification)
                             #   template, wired up by the `prepare` script) runs the fast
                             #   gates on the WORKING TREE before every commit: typecheck,
                             #   lint, Prettier and test:functions, about 15 s. A red gate
-                            #   refuses the commit. Not test:fast (over ten minutes): push CI
+                            #   refuses the commit. Not test:fast (about five minutes): push CI
                             #   and the attested lanes run that. Never bypass it with
                             #   --no-verify: fix what fails.
 bun run test:fast           # Core tests (skips LLM & benchmarks)
