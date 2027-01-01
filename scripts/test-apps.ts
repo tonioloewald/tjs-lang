@@ -13,6 +13,7 @@
  * An app that isn't there fails the run: one that was skipped and one that passed look alike.
  */
 import {
+  cpSync,
   existsSync,
   mkdtempSync,
   readFileSync,
@@ -88,6 +89,15 @@ try {
     rmSync(pinned, { recursive: true })
     mkdirSync(pinned)
     must(copy, 'tar', '-xzf', tarball, '-C', pinned, '--strip-components=1')
+    // and what an install would have brought with it: a dependency the app's lockfile has never had
+    const { dependencies = {} } = JSON.parse(
+      readFileSync(join(pinned, 'package.json'), 'utf8')
+    )
+    for (const dep of Object.keys(dependencies)) {
+      const there = join(copy, 'node_modules', dep)
+      if (!existsSync(there))
+        cpSync(join(ROOT, 'node_modules', dep), there, { recursive: true })
+    }
     for (const lane of lanes) {
       const { ok, text } = run(copy, 'bun', 'run', lane)
       const was = before.get(lane) ? 'passes' : 'fails'
