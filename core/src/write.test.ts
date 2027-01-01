@@ -13,7 +13,7 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { Either, Fits } from './fits'
+import { Either, Fits, Ruled } from './fits'
 import { Refused, read, type Node } from './read'
 import { write } from './write'
 
@@ -310,6 +310,10 @@ describe('an exported function', () => {
       "export function f(a = 3) { 'directive'\n }",
       'a default, which is an example',
     ],
+    [
+      'function odd?(n: 3) { return true }\nexport function f(a = 3 odd?) { }',
+      'a default with a rule',
+    ],
     ['export function f(...a: [3]) { }', 'the rest'],
   ])('checks: %s (%s)', async (source, what) => {
     if (what === 'skip') return
@@ -377,6 +381,62 @@ describe('an exported function', () => {
         '  seats(count: 3 whole?, price: 12.5 | null): 37.5\n' +
         '  This works: seats(3, 12.5)'
     )
+  })
+
+  it.each<[string, string, string]>([
+    [
+      'export function f(n = 4 whole?) { return n }',
+      'a declaration',
+      'f(n = 4 whole?)',
+    ],
+    ['export const f = (n = (4) whole?) => n', 'an arrow', 'f(n = (4) whole?)'],
+    [
+      'export const f = ({ a }: { a: 1 } | null, n = /* why */ 4 whole?) => n',
+      'after one that is taken apart',
+      'f({ a }: { a: 1 } | null, n = 4 whole?)',
+    ],
+    [
+      'export const f = (n = 4 whole?, { a } = { a: 1 }) => n',
+      'before one',
+      'f(n = 4 whole?, { a } = { a: 1 })',
+    ],
+  ])('asks the rule of a default: %s (%s)', async (source, what, line) => {
+    const { f } = await load(WHOLE + source)
+    const given = what.startsWith('after') ? [{ a: 1 }] : []
+    expect([f(...given), f(...given, undefined), f(...given, 7)]).toEqual([
+      4, 4, 7,
+    ])
+    const says = (n: unknown) =>
+      thrown(() => f(...given, n)).message.split('\n')
+    expect(says(1.5)).toEqual([
+      'n is 1.5, and whole? says no: n % 1 == 0.',
+      `  ${line}`,
+      `  This works: f(${given.length ? '{ a: 1 }' : ''})`,
+    ])
+    expect(says('7')[0]).toBe(
+      "n is '7', which is text, and a number such as 4 is wanted."
+    )
+    expect(says(null)[0]).toStartWith('n is null')
+  })
+
+  it('shows a call with a default that has a rule, where something comes after it', async () => {
+    const source = `${WHOLE}export function f(n = 4 whole?, b: 3) { }`
+    expect(await refuses(source, ({ f }) => f(4, 'x'), 'b')).toEndWith(
+      'This works: f(4, 3)'
+    )
+  })
+
+  it('has a rule say no to what the default of a rule’s own parameter isn’t like', async () => {
+    const all = await load(
+      `${WHOLE}export function even?(n = 2 whole?) { return n % 2 == 0 }`
+    )
+    expect([4, 3, 2.5, '4', undefined].map((n) => all['even?'](n))).toEqual([
+      true,
+      false,
+      false,
+      false,
+      true,
+    ])
   })
 
   it.each<[string, string, string]>([
@@ -669,6 +729,11 @@ describe('the text', () => {
     "export function f(\n a: 3,\n b: {\n c: 'x',\n } | null,\n): {\n d: 1\n} {\n MARK1\n return MARK2\n}\nMARK3",
     'export const f = (\n a: 3,\n b = MARK0\n): {\n d: 1\n} => MARK1\nMARK2',
     'export const f = async (\n {\n a,\n b: MARK0 }: {\n a: 3, b: [\n1] }, c = [\nMARK1]\n): 3 => {\n MARK2 }\nMARK3',
+    'function whole?(n) { return true }\nexport function f(\n a = [\n3\n]\n // why\n whole?,\n b = MARK0\n whole?\n) { MARK1 }\nMARK2'.replace(
+      'MARK0',
+      '3'
+    ),
+    'function whole?(n) { return true }\nexport const f = ({ a }: { a: 1 }, b = (\n3) /* { */\n whole?, c = MARK1) => MARK2',
     'x = given (a\n + b) {\n 1,\n 2: MARK1\n\n // else\n c: MARK2\n else:\n MARK3\n}\nMARK4',
     'const a: {\n b: 1\n} =\n MARK1\nMARK2',
     'function whole?(\n a: 3\n) {\n return MARK1 }\nexport {\n whole?,\n MARK2 }\nlet MARK2',
@@ -1005,6 +1070,8 @@ describe('a generated program', () => {
     )
   }
 
+  const APT = "JSON.stringify(one).length % 2 > 0 || one === 3 || one === 'x'"
+  const apt = new Function('one', `return ${APT}`) as (one: unknown) => boolean
   /** A parameter in TJS and in JavaScript, what it has to fit, and what a call gives it. */
   function parameter(name: () => string, isLast: boolean) {
     const pattern = (deep = true): string =>
@@ -1023,13 +1090,17 @@ describe('a generated program', () => {
         fits: (all: unknown[]) => Fits([made], all),
         given: [value(), value()],
       }
-    if (!text.includes('|') && next() < 0.3)
+    if (!text.includes('|') && next() < 0.3) {
+      // The file is refused where a default doesn't keep its rule (calls.test.ts).
+      const hasRule = next() < 0.7 && apt(new Function(`return ${text}`)())
+      const wanted = hasRule ? Ruled(made, apt) : made
       return {
-        tjs: `${to}${gap}= ${text}`,
+        tjs: `${to}${gap}= ${text}${hasRule ? pick(' apt?', '\napt?') : ''}`,
         js: `${to} = ${text}`,
-        fits: ([one]: unknown[]) => one === undefined || Fits(made, one),
+        fits: ([one]: unknown[]) => one === undefined || Fits(wanted, one),
         given: [next() < 0.4 ? undefined : value()],
       }
+    }
     const unsaid = next() < 0.2
     return {
       tjs: unsaid ? to + gap : `${to}${gap}: ${text}`,
@@ -1057,7 +1128,10 @@ describe('a generated program', () => {
       return { params, tjs: made('tjs'), js: made('js') }
     })
     const ours = await import(
-      put(all.map(({ tjs }, n) => `export const f${n} = ${tjs}`).join('\n'))
+      put(
+        `function apt?(one) { return ${APT} }\n` +
+          all.map(({ tjs }, n) => `export const f${n} = ${tjs}`).join('\n')
+      )
     )
     let refused = 0
     const outcome = (go: () => unknown) => {

@@ -71,6 +71,7 @@ describe('what is said of', () => {
     ],
     ['f(a, b = 3, ...c)', 'f(a: any, b?: number, ...c: any[]): any'],
     ["f(a = 'x', b: 3)", 'f(a: string | undefined, b: number): any'],
+    ['f(a = 3 whole?)', 'f(a?: number): any'],
     [
       "f(a: 'x' | null, b: 3 | null)",
       'f(a?: string | null | undefined, b?: number | null | undefined): any',
@@ -234,6 +235,14 @@ describe('what is said of', () => {
   w: any;
 }`)
   })
+})
+
+it('a first line is shown without its comments, also where a default’s rule is all it has', () => {
+  expect(
+    declare(
+      'function whole?(n: 3) { return true }\nexport function f(a = /* why */ 3 whole?, // so\n  b = 1) { }'
+    )
+  ).toContain('/** `f(a = 3 whole?, b = 1)` */')
 })
 
 it('a function has its comment and its first line above it', () => {

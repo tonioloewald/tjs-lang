@@ -4,7 +4,7 @@
  * An example gives the kind, and a type says no more than that, so a rule isn't in it: the function itself asks. Each
  * function has its first line above it too, since that shows a call and what comes back, which its type doesn't.
  */
-import { read, type Node, type Note, type Way } from './read'
+import { bare, oneLine, read, type Node, type Note, type Way } from './read'
 
 const FUNCTIONS =
   /^(FunctionDeclaration|FunctionExpression|ArrowFunctionExpression)$/
@@ -16,8 +16,6 @@ const isNothing = ({ example }: Way) =>
 /** Whether a value may be left out: one of its ways is `null`. */
 const isOptional = (note?: Note) =>
   !!note && note.ways.length > 1 && note.ways.some(isNothing)
-const bare = (node: Node): Node =>
-  node.type === 'ParenthesizedExpression' ? bare(node.expression) : node
 const either = (types: string[]) => {
   const all = [...new Set(types)]
   return all.includes('any') ? 'any' : all.join(' | ')
@@ -394,7 +392,7 @@ class Declarer {
     const line =
       value &&
       FUNCTIONS.test(value.type) &&
-      (value.result || value.params.some((one: Node) => one.note))
+      (value.result || value.params.some((one: Node) => one.note ?? one.rule))
         ? `\`${name}${this.firstLine(value, at.kind === 'get')}\``
         : ''
     const all = [said, line].filter(Boolean).join('\n\n')
@@ -406,7 +404,7 @@ class Declarer {
   }
 
   private firstLine({ params, result }: Node, isGetter: boolean) {
-    const text = (node: Node) => this.slice(node).replace(/\s*\n\s*/g, ' ')
+    const text = (node: Node) => oneLine(this.slice(node))
     const given = isGetter ? '' : `(${params.map(text).join(', ')})`
     return given + (result ? text(result) : '')
   }

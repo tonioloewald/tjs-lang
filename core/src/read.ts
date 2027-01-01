@@ -108,6 +108,61 @@ const isEmpty = ({ example, meant }: Way) =>
     ? isNull(example) || example.value === '' || example.value === 0
     : !(example.items ?? example.fields).length)
 
+/** A node without the brackets around it. */
+export const bare = (node: Node): Node =>
+  node.type === 'ParenthesizedExpression' ? bare(node.expression) : node
+
+/** Whether a default shows what it is, as an example does: `3`, `'Ada'`, `[{ a: 1 }]`, and not `now()`. */
+export const showsItself = (node: Node): boolean => {
+  const value = bare(node)
+  switch (value.type) {
+    case 'Literal':
+      return ['string', 'number', 'boolean'].includes(typeof value.value)
+    case 'UnaryExpression':
+      return value.operator === '-' && showsItself(value.argument)
+    case 'ArrayExpression':
+      return value.elements.every((one: Node | null) => one && showsItself(one))
+    case 'ObjectExpression':
+      return value.properties.every(
+        (one: Node) =>
+          one.type === 'Property' &&
+          !one.computed &&
+          !one.shorthand &&
+          showsItself(one.value)
+      )
+  }
+  return false
+}
+
+/** `'small' | 'large'`, which JavaScript works out to 0. Of two numbers it may be meant. */
+const isChoice = (node: Node): boolean => {
+  const value = bare(node)
+  return (
+    value.type === 'BinaryExpression' &&
+    value.operator === '|' &&
+    [value.left, value.right].some(
+      (one) =>
+        isChoice(one) ||
+        isNull(bare(one)) ||
+        (showsItself(one) && typeof bare(one).value !== 'number')
+    )
+  )
+}
+
+/** A piece of the file on one line, without its comments. */
+export const oneLine = (text: string) =>
+  text
+    .replace(
+      /('(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|`(?:[^`\\]|\\.)*`)|\/\/.*|\/\*[^]*?\*\/ ?/g,
+      (_, string) => string ?? ''
+    )
+    .replace(/\s*[\n\r\u2028\u2029]\s*/g, ' ')
+    .trim()
+
+const ONE_DEFAULT =
+  'A default is one value: `|` after it works on the bits of numbers, as in JavaScript. ' +
+  'What may be one of several has an example, as in `name: 3 | null`.'
+
 class Peeked extends Error {}
 
 /** acorn doesn't describe the insides that it lets a plugin extend, hence `any`. */
@@ -319,13 +374,19 @@ export class Reader extends (Parser as any) {
       this.next()
       node.meant = true
     }
-    if (this.atRule) node.rule = this.mark(super.parseIdent())
-    else if (this.type === tt.name && !this.onNewLine)
+    node.rule = this.readRule()
+    return this.finishNode(node, 'Way')
+  }
+
+  /** The rule after an example or a default, if there is one. */
+  private readRule(): Node | null {
+    if (this.atRule) return this.mark(super.parseIdent())
+    if (this.type === tt.name && !this.onNewLine)
       this.raise(
         this.start,
         `A rule's name ends in \`?\`, as in \`3 whole?\`. \`${this.value}\` doesn't.`
       )
-    return this.finishNode(node, 'Way')
+    return null
   }
 
   private parseExample(): Node {
@@ -415,6 +476,11 @@ export class Reader extends (Parser as any) {
       if (names.has(field.name))
         this.raise(key.start, `\`${field.name}\` is in this record already.`)
       names.add(field.name)
+      if (this.type === tt.eq)
+        this.raise(
+          key.start,
+          `Only a parameter has a default. A field that may be left out has \`| null\` after its example: \`${field.name}: 3 | null\`.`
+        )
       if (!this.eat(tt.colon))
         this.raise(
           key.start,
@@ -436,9 +502,30 @@ export class Reader extends (Parser as any) {
     if (parameter.type === 'AssignmentPattern' || this.type === tt.eq)
       this.raise(
         parameter.start,
-        'A parameter has an example (`name: 3`) or a default (`name = 3`), which is an example too, and not both.'
+        'A parameter has an example (`name: 3`) or a default (`name = 3`), which is an example too, and not both. ' +
+          'A rule may come after either: `name = 3 whole?`.'
       )
     parameter.end = this.lastTokEnd
+  }
+
+  /** The rule after a parameter's default, if it has one. */
+  private ruleDefault(parameter: Node) {
+    const { right, start } = parameter
+    const rule = this.readRule()
+    if (!rule) return
+    if (!showsItself(right))
+      this.raise(
+        right.start,
+        `\`${rule.name}\` is asked about values like the default, so the default has to be written out, as in \`name = 3 ${rule.name}\`.`
+      )
+    if (this.type === tt.bitwiseOR) this.raise(start, ONE_DEFAULT)
+    parameter.rule = rule
+    parameter.end = this.lastTokEnd
+  }
+
+  private oneDefault({ type, start, right }: Node) {
+    if (type === 'AssignmentPattern' && isChoice(right))
+      this.raise(start, ONE_DEFAULT)
   }
 
   parseBindingList(close: unknown, ...more: unknown[]) {
@@ -456,6 +543,8 @@ export class Reader extends (Parser as any) {
           parameter.start,
           'A parameter that may be left out has a default (`name = 3`), or `| null` after its example.'
         )
+      if (parameter.type === 'AssignmentPattern') this.ruleDefault(parameter)
+      this.oneDefault(parameter)
       this.noteParameter(parameter)
     }
     return parameter
@@ -527,11 +616,23 @@ export class Reader extends (Parser as any) {
     return item
   }
 
+  /** Of `(name = 3 whole?) => …` the default is an assignment until the arrow. */
+  parseMaybeAssign(forInit?: unknown, errors?: unknown, after?: unknown): Node {
+    const node = super.parseMaybeAssign(forInit, errors, after)
+    if (after !== this.parseParenItem || node.operator !== '=') return node
+    const { start } = this
+    this.ruleDefault(node)
+    if (node.rule && this.loose < 0) this.loose = start
+    return node
+  }
+
   private settle(isArrow: boolean, outer: number) {
     if (this.loose >= 0 && !isArrow)
       this.raise(
         this.loose,
-        'An example after a colon belongs to a parameter, a result or a `const`.'
+        this.input[this.loose] === ':'
+          ? 'An example after a colon belongs to a parameter, a result or a `const`.'
+          : 'A rule stands after an example, or after the default of a parameter.'
       )
     this.loose = outer
   }
@@ -572,7 +673,9 @@ export class Reader extends (Parser as any) {
   parseArrowExpression(node: Node, ...more: unknown[]) {
     if (this.arrowResult) node.result = this.arrowResult
     this.arrowResult = null
-    return super.parseArrowExpression(node, ...more)
+    super.parseArrowExpression(node, ...more)
+    node.params.forEach((one: Node) => this.oneDefault(one))
+    return node
   }
 
   /** acorn's, except that in `async (…)` each may have an example. */

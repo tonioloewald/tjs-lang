@@ -130,6 +130,113 @@ export function address(host: 'example.com' host?, port: 8080 port? | null): 'ht
   },
 }
 
+/** Not asked of the first page: written after it was mended, so that it wasn't mended to these. */
+Object.assign(TASKS, {
+  slug: {
+    wanted: `slug.tjs exports \`slug(title, most)\`. It gives the title in small letters, with one '-' for each run of anything but the
+letters a to z and digits, and none at either end. It is cut to \`most\` characters, a whole number above 0, which may be
+left out and is then 40. A title without any letter or digit is refused.`,
+    test: `
+      same(M.slug('Hello, World!'), 'hello-world')
+      same(M.slug('  A -- b 3 '), 'a-b-3')
+      same(M.slug('x'.repeat(50)).length, 40)
+      same(M.slug('Hello', 4), 'hell')
+      refused(() => M.slug('?!'))
+      refused(() => M.slug('Hello', 0))
+      refused(() => M.slug('Hello', 2.5))
+      refused(() => M.slug(12))`,
+    right: `function count?(n: 40) { return n % 1 == 0 && n > 0 }
+function wordy?(title: 'Ada') { return /[a-z0-9]/i.test(title) }
+export function slug(title: 'Hello, World!' wordy?, most = 40 count?): 'hello-world' {
+  return title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, most)
+}`,
+    wrong: `export function slug(title: 'Hello, World!', most = 40): 'hello-world' {
+  return title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, most)
+}`,
+  },
+  basket: {
+    wanted: `basket.tjs exports \`add(basket, item)\`. A basket is a list of items, each with an id, which is text, and a count. The item
+that is added has an id too, and a count that may be left out and is then 1. It gives a new basket, in which the count is
+added to that of the item with the same id, or the item comes at the end if there is none. The basket it was given stays
+as it was.`,
+    test: `
+      const basket = [{ id: 'tea', count: 2 }, { id: 'pot', count: 1 }]
+      const plain = (all) => all.map(({ id, count }) => ({ id, count }))
+      same(plain(M.add(basket, { id: 'tea', count: 3 })), [{ id: 'tea', count: 5 }, { id: 'pot', count: 1 }])
+      same(plain(M.add(basket, { id: 'pot' })), [{ id: 'tea', count: 2 }, { id: 'pot', count: 2 }])
+      same(plain(M.add(basket, { id: 'cup' })), [...basket, { id: 'cup', count: 1 }])
+      same(plain(M.add([], { id: 'cup', count: 2 })), [{ id: 'cup', count: 2 }])
+      same(basket, [{ id: 'tea', count: 2 }, { id: 'pot', count: 1 }])
+      refused(() => M.add(basket, { id: 3 }))
+      refused(() => M.add(basket, { id: 'tea', count: '3' }))
+      refused(() => M.add({}, { id: 'tea' }))`,
+    right: `export function add(basket: [{ id: 'tea', count: 2 }], item: { id: 'tea', count: 3 | null }): [{ id: 'tea', count: 5 }] {
+  const { id } = item, count = item.count ?? 1
+  return basket.some((one) => one.id == id)
+    ? basket.map((one) => one.id == id ? { id, count: one.count + count } : one)
+    : [...basket, { id, count }]
+}`,
+    wrong: `export function add(basket: [{ id: 'tea', count: 2 }], item: { id: 'tea', count: 3 | null }): [{ id: 'tea', count: 5 }] {
+  const count = item.count ?? 1
+  const same = basket.find((one) => one.id == item.id)
+  if (same) same.count += count
+  return basket
+}`,
+  },
+  warmest: {
+    wanted: `weather.tjs exports \`warmest(text)\`. The text is JSON: a record with a place and its days, each of which has a date, such as
+'2027-01-12', and two numbers, high and low. It gives the date and the high of the warmest day, as a record, or null if
+there are no days. Text that holds anything else is refused.`,
+    test: `
+      const day = (date, high) => ({ date, high, low: -3.5 })
+      const text = (...days) => JSON.stringify({ place: 'Oulu', days })
+      const plain = (one) => one && { date: one.date, high: one.high }
+      same(plain(M.warmest(text(day('2027-01-12', -2), day('2027-01-13', 1.5), day('2027-01-14', 0)))), { date: '2027-01-13', high: 1.5 })
+      same(plain(M.warmest(text(day('2027-01-12', -20)))), { date: '2027-01-12', high: -20 })
+      same(M.warmest(text()) ?? null, null)
+      refused(() => M.warmest(text({ date: '2027-01-12', high: '3', low: 1 })))
+      refused(() => M.warmest(text({ date: '2027-01-12', high: 3 })))
+      refused(() => M.warmest('{"days":[]}'))
+      refused(() => M.warmest('[]'))`,
+    right: `export function warmest(text: '{"place":"Oulu","days":[{"date":"2027-01-12","high":3,"low":1}]}'): { date: '2027-01-12', high: 3 } | null {
+  const { days }: { place: 'Oulu', days: [{ date: '2027-01-12', high: 3, low: 1 }] } = JSON.parse(text)
+  const [first] = days.toSorted((a, b) => b.high - a.high)
+  return first ? { date: first.date, high: first.high } : null
+}`,
+    wrong: `export function warmest(text: '{"place":"Oulu","days":[{"date":"2027-01-12","high":3,"low":1}]}'): { date: '2027-01-12', high: 3 } | null {
+  const { days }: { place: 'Oulu', days: [{ date: '2027-01-12', high: 3, low: 1 }] } = JSON.parse(text)
+  let best = { date: '', high: 0 }
+  for (const { date, high } of days) if (high > best.high) best = { date, high }
+  return best.date ? best : null
+}`,
+  },
+  level: {
+    wanted: `volume.tjs exports \`level(value)\`. The value is a number from 0 to 10, or one of the words 'low', 'medium' and 'high'. It
+gives a number: the one it was given, or 2, 5 or 8 for the words. Anything else is refused.`,
+    test: `
+      same([0, 3.5, 10, 'low', 'medium', 'high'].map((one) => M.level(one)), [0, 3.5, 10, 2, 5, 8])
+      for (const value of [-1, 11, 'loud', '', '3', null, undefined, true]) refused(() => M.level(value))`,
+    right: `function loud?(n: 3) { return n >= 0 && n <= 10 }
+function word?(text: 'low') { return ['low', 'medium', 'high'].includes(text) }
+export function level(value: 3 loud? | 'low' word?): 3 {
+  return given value {
+    'low': 2
+    'medium': 5
+    'high': 8
+    else: value
+  }
+}`,
+    wrong: `export function level(value: 3 | 'low'): 3 {
+  return given value {
+    'low': 2
+    'medium': 5
+    'high': 8
+    else: value
+  }
+}`,
+  },
+})
+
 const CHECK = (test: string) => `
   import { isDeepStrictEqual } from 'node:util'
   const same = (a, b) => { if (!isDeepStrictEqual(a, b)) throw 'wrong' }
@@ -238,14 +345,28 @@ ${verdictOf(task, left).says}
 
 const study: Study = {
   name: 'A stranger reads the page, and writes a module',
-  question: `Is the page enough to write TJS by? Four modules, two readers, three times each, and the page is all they are given.
+  question: `Is the page enough to write TJS by? Modules to write, two readers, and the page is all they are given. First four, three times each.
 Decided before anyone was asked (2027-01-01):
 
 - **18 of 24** right the first time, and **22 of 24** once the refused ones have been given back, with what the compiler
   said. Fewer, and the page or the compiler's words have to change before there is a release candidate.
 - Each refusal is read. One of something that the page seems to allow is a fault of the page or of the compiler, and not
   of the reader, however it was put right.
-- A module that compiles and is wrong is read too. Where the page led there, that counts for more than a refusal.`,
+- A module that compiles and is wrong is read too. Where the page led there, that counts for more than a refusal.
+
+**What the first page showed** (\`stranger-0.15.first.report.md\`): 14 of 24, and 22 of 24 in the end. So it fell short.
+
+- All six who wrote \`address\` wrote \`port = 80 port?\`, a default with a rule. The page says that a rule comes after the
+  example, and the compiler took none after a default. Told so, they wrote the check by hand.
+- Two wrote \`{ rating = 3 }\` for a field that may be left out. The page didn't say that \`=\` is for a parameter, and the
+  compiler asked for an example.
+- Two had worked out their own example wrong, which is what the first line is for.
+
+None compiled and was wrong. A default may have a rule now, the page says what \`=\` is for, and the compiler says what to
+write for a field.
+
+**The second round** is of the page and the compiler as they are now, with those four and four more that were written
+afterwards, twice each. The same bar: **24 of 32** the first time, and **30 of 32** in the end.`,
   probes: [
     ...Object.keys(TASKS).map((task) => probe(task, 'write', task)),
     ...again,

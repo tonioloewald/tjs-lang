@@ -1,0 +1,210 @@
+{
+  "study": "A stranger reads the page, and writes a module",
+  "date": "2027-01-01T10:56:41.906Z",
+  "answers": [
+    {
+      "probe": "total",
+      "reader": "claude opus",
+      "text": "```\nfunction whole?(n: 3) { return n % 1 == 0 }\n\nexport function total(items: [{ name: 'Tea', price: 12.5, count: 12 whole? }]): 135 {\n  let sum = 0\n  for (const item of items) {\n    sum += item.price * item.count\n  }\n  return given {\n    sum > 100: sum - sum / 10\n    else: sum\n  }\n}\n```",
+      "outcome": "right"
+    },
+    {
+      "probe": "unread",
+      "reader": "claude opus",
+      "text": "```\nexport function unread(\n  text: '[{\"title\":\"Persuasion\",\"read\":false,\"rating\":4.5},{\"title\":\"Dune\",\"read\":true,\"rating\":4},{\"title\":\"Emma\",\"read\":false}]'\n): ['Emma', 'Persuasion'] {\n  const books: [{ title: 'Emma', read: false, rating: 4.5 | null }] = JSON.parse(text)\n  return books\n    .filter(book => !book.read)\n    .map(book => book.title)\n    .sort((a, b) => a.localeCompare(b))\n}\n```",
+      "outcome": "right"
+    },
+    {
+      "probe": "badge",
+      "reader": "claude opus",
+      "text": "```\nexport function badge(status: 'sent', days: 12): 'Late' {\n  return given {\n    status == 'draft': 'Not sent yet'\n    status == 'paid': 'Paid'\n    status != 'sent': 'Unknown'\n    days <= 0: 'Due'\n    days <= 30: 'Late'\n    else: 'Very late'\n  }\n}\n```",
+      "outcome": "right"
+    },
+    {
+      "probe": "address",
+      "reader": "claude opus",
+      "text": "```\nfunction dottedOrLocal?(name: 'example.com') {\n  return name == 'localhost' || name.includes('.')\n}\n\nfunction portNumber?(n: 8080) {\n  return n % 1 == 0 && n >= 1 && n <= 65535\n}\n\nexport function address(host: 'example.com' dottedOrLocal?, port = 80 portNumber?): 'http://example.com' {\n  return port == 80 ? `http://${host}` : `http://${host}:${port}`\n}\n```",
+      "outcome": "refused"
+    },
+    {
+      "probe": "total",
+      "reader": "claude opus",
+      "text": "```\nfunction whole?(n: 3) { return n % 1 == 0 }\n\nexport function total(items: [{ name: 'Notebook', price: 12.5, count: 10 whole? }]): 112.5 {\n  let sum = 0\n  for (const item of items) {\n    sum += item.price * item.count\n  }\n  return given {\n    sum > 100: sum - sum / 10\n    else: sum\n  }\n}\n```",
+      "outcome": "right"
+    },
+    {
+      "probe": "unread",
+      "reader": "claude opus",
+      "text": "```\nexport function unread(\n  text: '[{\"title\":\"Persuasion\",\"read\":false},{\"title\":\"Dracula\",\"read\":true,\"rating\":4.5},{\"title\":\"Emma\",\"read\":false,\"rating\":3}]'\n): ['Emma', 'Persuasion'] {\n  const books: [{ title: 'Emma', read: false, rating: 4.5 | null }] = JSON.parse(text)\n  return books\n    .filter((book) => !book.read)\n    .map((book) => book.title)\n    .sort((a, b) => a.localeCompare(b))\n}\n```",
+      "outcome": "right"
+    },
+    {
+      "probe": "badge",
+      "reader": "claude opus",
+      "text": "```\nexport function badge(status: 'sent', days: 12): 'Late' {\n  return given {\n    status == 'draft': 'Not sent yet'\n    status == 'paid': 'Paid'\n    status != 'sent': 'Unknown'\n    days <= 0: 'Due'\n    days <= 30: 'Late'\n    else: 'Very late'\n  }\n}\n```",
+      "outcome": "right"
+    },
+    {
+      "probe": "address",
+      "reader": "claude opus",
+      "text": "```\nfunction hostName?(name: 'example.com') {\n  return name == 'localhost' || name.includes('.')\n}\n\nfunction portNumber?(n: 8080) {\n  return n % 1 == 0 && n >= 1 && n <= 65535\n}\n\nexport function address(host: 'example.com' hostName?, port = 80 portNumber?): 'http://example.com' {\n  return given port {\n    80: `http://${host}`\n    else: `http://${host}:${port}`\n  }\n}\n```",
+      "outcome": "refused"
+    },
+    {
+      "probe": "total",
+      "reader": "claude opus",
+      "text": "```\nfunction whole?(n: 3) { return n % 1 == 0 }\n\nexport function total(items: [{ name: 'Desk lamp', price: 12.5, count: 10 whole? }]): 112.5 {\n  let sum = 0\n  for (const { price, count } of items) {\n    sum += price * count\n  }\n  return given {\n    sum > 100: sum - sum / 10\n    else: sum\n  }\n}\n```",
+      "outcome": "right"
+    },
+    {
+      "probe": "unread",
+      "reader": "claude opus",
+      "text": "```\nexport function unread(\n  text: '[{\"title\":\"Persuasion\",\"read\":false,\"rating\":4.5},{\"title\":\"Dune\",\"read\":true,\"rating\":4},{\"title\":\"Emma\",\"read\":false}]'\n): ['Emma', 'Persuasion'] {\n  const books: [{ title: 'Emma', read: false, rating: 4.5 | null }] = JSON.parse(text)\n  return books\n    .filter(book => !book.read)\n    .map(book => book.title)\n    .sort((a, b) => a.localeCompare(b))\n}\n```",
+      "outcome": "right"
+    },
+    {
+      "probe": "badge",
+      "reader": "claude opus",
+      "text": "```\nexport function badge(status: 'sent', days: 12): 'Late' {\n  return given {\n    status == 'draft': 'Not sent yet'\n    status == 'paid': 'Paid'\n    status != 'sent': 'Unknown'\n    days <= 0: 'Due'\n    days <= 30: 'Late'\n    else: 'Very late'\n  }\n}\n```",
+      "outcome": "right"
+    },
+    {
+      "probe": "address",
+      "reader": "claude opus",
+      "text": "```\nfunction hostName?(name: 'example.com') { return name == 'localhost' || name.includes('.') }\n\nfunction portNumber?(n: 8080) { return n % 1 == 0 && n >= 1 && n <= 65535 }\n\nexport function address(host: 'example.com' hostName?, port = 80 portNumber?): 'http://example.com' {\n  return port == 80 ? `http://${host}` : `http://${host}:${port}`\n}\n```",
+      "outcome": "refused"
+    },
+    {
+      "probe": "total",
+      "reader": "claude haiku",
+      "text": "```tjs\nfunction whole?(n: 3) { return n % 1 == 0 }\n\nexport function total(items: [{ name: 'tea', price: 4.5, count: 2 whole? }]): 9 {\n  const sum = items.reduce((acc, item) => acc + item.price * item.count, 0)\n  return given {\n    sum > 100: sum * 0.9\n    else: sum\n  }\n}\n```",
+      "outcome": "right"
+    },
+    {
+      "probe": "unread",
+      "reader": "claude haiku",
+      "text": "```tjs\nexport function unread(text: '[{\"title\": \"Dune\", \"read\": false, \"rating\": 5}]'): ['Dune'] {\n  const books: [{ title: 'Dune', read: true, rating = 3 }] = JSON.parse(text)\n  return books\n    .filter(book => !book.read)\n    .map(book => book.title)\n    .sort((a, b) => a.localeCompare(b))\n}\n```",
+      "outcome": "refused"
+    },
+    {
+      "probe": "badge",
+      "reader": "claude haiku",
+      "text": "```\nexport function badge(status: 'sent', days: 3): 'Late' {\n  return given status {\n    'draft': 'Not sent yet'\n    'paid': 'Paid'\n    'sent': given {\n      days <= 0: 'Due'\n      days <= 30: 'Late'\n      else: 'Very late'\n    }\n    else: 'Unknown'\n  }\n}\n```",
+      "outcome": "right"
+    },
+    {
+      "probe": "address",
+      "reader": "claude haiku",
+      "text": "```tjs\nfunction hostOk?(h: 'example.com') {\n  return h.includes('.') || h == 'localhost'\n}\n\nfunction portOk?(p: 80) {\n  return Number.isInteger(p) && p >= 1 && p <= 65535\n}\n\nexport function address(host: 'example.com' hostOk?, port = 80 portOk?): 'http://example.com' {\n  const base = 'http://' + host\n  return given {\n    port == 80: base\n    else: base + ':' + port\n  }\n}\n```",
+      "outcome": "refused"
+    },
+    {
+      "probe": "total",
+      "reader": "claude haiku",
+      "text": "```\nfunction whole?(n: 3) { return n % 1 == 0 }\n\nexport function total(items: [{ name: 'Pen', price: 12.5, count: 2 whole? }]): 25 {\n  const sum = items.reduce((acc, item) => acc + item.price * item.count, 0)\n  return sum > 100 ? sum - sum / 10 : sum\n}\n```",
+      "outcome": "right"
+    },
+    {
+      "probe": "unread",
+      "reader": "claude haiku",
+      "text": "```\nexport function unread(text: '[{\"title\":\"Dune\",\"read\":false}]'): ['Dune'] {\n  const books: [{ title: 'Dune', read: true, rating: 5 | null }] = JSON.parse(text)\n  return books\n    .filter(book => !book.read)\n    .map(book => book.title)\n    .sort((a, b) => a.localeCompare(b))\n}\n```",
+      "outcome": "right"
+    },
+    {
+      "probe": "badge",
+      "reader": "claude haiku",
+      "text": "```\nexport function badge(status: 'sent', days: 3): 'Due' {\n  return given {\n    status == 'draft': 'Not sent yet'\n    status == 'paid': 'Paid'\n    status == 'sent' && days <= 0: 'Due'\n    status == 'sent' && days <= 30: 'Late'\n    status == 'sent' && days > 30: 'Very late'\n    else: 'Unknown'\n  }\n}\n```",
+      "outcome": "refused"
+    },
+    {
+      "probe": "address",
+      "reader": "claude haiku",
+      "text": "```tjs\nfunction hostName?(h: 'example.com') {\n  return h == 'localhost' || h.includes('.')\n}\n\nfunction inPort?(n: 80) {\n  return n % 1 == 0 && n >= 1 && n <= 65535\n}\n\nexport function address(host: 'example.com' hostName?, port = 80 inPort?): 'http://example.com:8080' {\n  return given {\n    port == 80: 'http://' + host\n    else: 'http://' + host + ':' + port\n  }\n}\n```",
+      "outcome": "refused"
+    },
+    {
+      "probe": "total",
+      "reader": "claude haiku",
+      "text": "```tjs\nfunction whole?(n: 3) { return n % 1 == 0 }\n\nexport function total(items: [{ name: 'Pen', price: 2.5, count: 3 whole? }]): 10 {\n  const sum = items.reduce((acc, item) => acc + item.price * item.count, 0)\n  return given {\n    sum > 100: sum - sum / 10\n    else: sum\n  }\n}\n```",
+      "outcome": "refused"
+    },
+    {
+      "probe": "unread",
+      "reader": "claude haiku",
+      "text": "```\nexport function unread(text: '[{\"title\":\"Dune\",\"read\":false}]'): ['Dune'] {\n  const books: [{ title: 'Dune', read: true, rating = 3 }] = JSON.parse(text)\n  return books\n    .filter(book => !book.read)\n    .map(book => book.title)\n    .sort((a, b) => a.localeCompare(b))\n}\n```",
+      "outcome": "refused"
+    },
+    {
+      "probe": "badge",
+      "reader": "claude haiku",
+      "text": "```\nexport function badge(status: 'sent', days: 3): 'Late' {\n  return given status {\n    'paid': 'Paid'\n    'draft': 'Not sent yet'\n    'sent': given {\n      days <= 0: 'Due'\n      days <= 30: 'Late'\n      else: 'Very late'\n    }\n    else: 'Unknown'\n  }\n}\n```",
+      "outcome": "right"
+    },
+    {
+      "probe": "address",
+      "reader": "claude haiku",
+      "text": "```\nfunction validPort?(p: 80) {\n  return p % 1 == 0 && p >= 1 && p <= 65535\n}\n\nfunction validHost?(h: 'example.com') {\n  return h == 'localhost' || h.includes('.')\n}\n\nexport function address(host: 'example.com' validHost?, port = 80 validPort?): 'http://example.com' {\n  const suffix = given {\n    port == 80: ''\n    else: `:${port}`\n  }\n  return `http://${host}${suffix}`\n}\n```",
+      "outcome": "refused"
+    },
+    {
+      "probe": "again: claude opus, address 1",
+      "reader": "claude opus",
+      "text": "```tjs\nfunction dottedOrLocal?(name: 'example.com') {\n  return name == 'localhost' || name.includes('.')\n}\n\nexport function address(host: 'example.com' dottedOrLocal?, port = 80): 'http://example.com' {\n  if (port % 1 != 0 || port < 1 || port > 65535) {\n    throw new RangeError(`port must be a whole number from 1 to 65535, not ${port}`)\n  }\n  return port == 80 ? `http://${host}` : `http://${host}:${port}`\n}\n```",
+      "outcome": "right"
+    },
+    {
+      "probe": "again: claude opus, address 2",
+      "reader": "claude opus",
+      "text": "```tjs\nfunction hostName?(name: 'example.com') {\n  return name == 'localhost' || name.includes('.')\n}\n\nfunction isPort(n: 8080): true {\n  return n % 1 == 0 && n >= 1 && n <= 65535\n}\n\nexport function address(host: 'example.com' hostName?, port = 80): 'http://example.com' {\n  if (!isPort(port)) {\n    throw new RangeError(`port must be a whole number from 1 to 65535, not ${port}`)\n  }\n  return given port {\n    80: `http://${host}`\n    else: `http://${host}:${port}`\n  }\n}\n```",
+      "outcome": "right"
+    },
+    {
+      "probe": "again: claude opus, address 3",
+      "reader": "claude opus",
+      "text": "```tjs\nfunction hostName?(name: 'example.com') { return name == 'localhost' || name.includes('.') }\n\nexport function address(host: 'example.com' hostName?, port = 80): 'http://example.com' {\n  if (!(port % 1 == 0 && port >= 1 && port <= 65535)) {\n    throw new RangeError(`port must be a whole number from 1 to 65535, not ${port}`)\n  }\n  return port == 80 ? `http://${host}` : `http://${host}:${port}`\n}\n```",
+      "outcome": "right"
+    },
+    {
+      "probe": "again: claude haiku, unread 1",
+      "reader": "claude haiku",
+      "text": "```tjs\nexport function unread(text: '[{\"title\": \"Dune\", \"read\": false, \"rating\": 5}]'): ['Dune'] {\n  const books: [{ title: 'Dune', read: true, rating: 3 | null }] = JSON.parse(text)\n  return books\n    .filter(book => !book.read)\n    .map(book => book.title)\n    .sort((a, b) => a.localeCompare(b))\n}\n```",
+      "outcome": "right"
+    },
+    {
+      "probe": "again: claude haiku, address 1",
+      "reader": "claude haiku",
+      "text": "```tjs\nfunction hostOk?(h: 'example.com') {\n  return h.includes('.') || h == 'localhost'\n}\n\nfunction portOk?(p: 80) {\n  return Number.isInteger(p) && p >= 1 && p <= 65535\n}\n\nexport function address(host: 'example.com' hostOk?, port: 80 portOk? = 80): 'http://example.com' {\n  const base = 'http://' + host\n  return given {\n    port == 80: base\n    else: base + ':' + port\n  }\n}\n```",
+      "outcome": "refused"
+    },
+    {
+      "probe": "again: claude haiku, badge 2",
+      "reader": "claude haiku",
+      "text": "```tjs\nexport function badge(status: 'sent', days: -3): 'Due' {\n  return given {\n    status == 'draft': 'Not sent yet'\n    status == 'paid': 'Paid'\n    status == 'sent' && days <= 0: 'Due'\n    status == 'sent' && days <= 30: 'Late'\n    status == 'sent' && days > 30: 'Very late'\n    else: 'Unknown'\n  }\n}\n```",
+      "outcome": "right"
+    },
+    {
+      "probe": "again: claude haiku, address 2",
+      "reader": "claude haiku",
+      "text": "```tjs\nfunction hostName?(h: 'example.com') {\n  return h == 'localhost' || h.includes('.')\n}\n\nexport function address(host: 'example.com' hostName?, port = 80): 'http://example.com:8080' {\n  if (!(port % 1 == 0 && port >= 1 && port <= 65535)) {\n    throw new RangeError('port must be a whole number from 1 to 65535')\n  }\n  return given {\n    port == 80: 'http://' + host\n    else: 'http://' + host + ':' + port\n  }\n}\n```",
+      "outcome": "refused"
+    },
+    {
+      "probe": "again: claude haiku, total 3",
+      "reader": "claude haiku",
+      "text": "```tjs\nfunction whole?(n: 3) { return n % 1 == 0 }\n\nexport function total(items: [{ name: 'Pen', price: 2.5, count: 3 whole? }]): 7.5 {\n  const sum = items.reduce((acc, item) => acc + item.price * item.count, 0)\n  return given {\n    sum > 100: sum - sum / 10\n    else: sum\n  }\n}\n```",
+      "outcome": "right"
+    },
+    {
+      "probe": "again: claude haiku, unread 3",
+      "reader": "claude haiku",
+      "text": "```tjs\nexport function unread(text: '[{\"title\":\"Dune\",\"read\":false}]'): ['Dune'] {\n  const books: [{ title: 'Dune', read: true, rating: 3 | null }] = JSON.parse(text)\n  return books\n    .filter(book => !book.read)\n    .map(book => book.title)\n    .sort((a, b) => a.localeCompare(b))\n}\n```",
+      "outcome": "right"
+    },
+    {
+      "probe": "again: claude haiku, address 3",
+      "reader": "claude haiku",
+      "text": "```tjs\nfunction validHost?(h: 'example.com') {\n  return h == 'localhost' || h.includes('.')\n}\n\nexport function address(host: 'example.com' validHost?, port = 80): 'http://example.com' {\n  const portOk = port % 1 == 0 && port >= 1 && port <= 65535\n  if (!portOk) {\n    throw new RangeError(`port must be a whole number from 1 to 65535, not ${port}`)\n  }\n  const suffix = given {\n    port == 80: ''\n    else: `:${port}`\n  }\n  return `http://${host}${suffix}`\n}\n```",
+      "outcome": "right"
+    }
+  ]
+}

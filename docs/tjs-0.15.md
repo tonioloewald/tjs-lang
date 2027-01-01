@@ -27,7 +27,7 @@ with these names. `3` means any number.
 | You write | It means |
 | --- | --- |
 | `name: 'Ada'` | must be given, and is text |
-| `greeting = 'Hello'` | may be left out, and is then this |
+| `greeting = 'Hello'` | a parameter that may be left out, and is then this |
 | `reply: 'ada@example.com' \| null` | text, or nothing; in a record, it may be left out |
 | `sent: true` | true or false. `true \| false` says the same |
 | `percent: 0!!` | empty, and that is the point of the example |
@@ -39,7 +39,7 @@ An empty example (`''`, `0`, `[]`, `{}`, `null`) shows nothing and tests nothing
 ## Or a predicate
 
 When the kind isn't enough, a rule says which values will do: a function whose name ends in `?`, which takes a
-value and answers true or false. It is written after the example.
+value and answers true or false. It is written after the example, or after a default: `count = 1 whole?`.
 
 ```
 function whole?(n: 3) { return n % 1 == 0 }

@@ -57,6 +57,14 @@ function notes(source: string): string[] {
         node.note.start,
         `${own.name ?? own.type}: ${sayNote(node.note)}`,
       ])
+    if (node.type === 'AssignmentPattern' && node.rule)
+      all.push([
+        node.start,
+        `${node.left.name ?? node.left.type} = ${source.slice(
+          node.right.start,
+          node.right.end
+        )} ${node.rule.name}`,
+      ])
     if (node.result) all.push([node.result.start, `=> ${sayNote(node.result)}`])
   }
   return all.sort((a, b) => a[0] - b[0]).map(([, text]) => text)
@@ -349,6 +357,35 @@ describe('a note', () => {
       'const o = { m(a: 1): 2 { }, async n(b: 3) { } }',
       ['a: 1', '=> 2', 'b: 3'],
     ],
+    ['function f(a = 3 whole?) { }', ['a = 3 whole?']],
+    ['function f(a = -3 whole?, b: 1) { }', ['a = -3 whole?', 'b: 1']],
+    [
+      'function f(a = [1, { b: (2) }] whole?) { }',
+      ['a = [1, { b: (2) }] whole?'],
+    ],
+    [
+      'function f({ a } = { a: 1 } whole?): 2 { }',
+      ['ObjectPattern = { a: 1 } whole?', '=> 2'],
+    ],
+    ['function f(a = 3\n whole?) { }', ['a = 3 whole?']],
+    [
+      'class A { m(a = 3 whole?) { } set b(c = 3 whole?) { } }',
+      ['a = 3 whole?', 'c = 3 whole?'],
+    ],
+    ['const f = (a = 3 whole?) => a', ['a = 3 whole?']],
+    [
+      'const f = (a = (3) whole?, b: 1): 2 => a',
+      ['a = (3) whole?', 'b: 1', '=> 2'],
+    ],
+    ["const f = async (a = 'x' whole?, b = 1) => a", ["a = 'x' whole?"]],
+    ['x = c ? (a = 3 whole?) => a : 2', ['a = 3 whole?']],
+    ['function f(a = (b = 3 whole?) => b) { }', ['b = 3 whole?']],
+    // a choice, and bits
+    ['function f(a = b ? c : d, e = 1 | 2, g = A | B) { }', []],
+    ["function f(a = 'x' + 'y', b = c ?? null, d = e || 'x') { }", []],
+    ["x = (a = 'x' | 'y')", []],
+    ["f(a = 'x' | null)", []],
+    ["const { a = 'x' | 'y' } = b", []],
     ['const f = (a: 1) => a', ['a: 1']],
     ['const f = (a: 1, b = 2, ...c: [3]): 4 => a', ['a: 1', 'c: [3]', '=> 4']],
     [
@@ -578,6 +615,31 @@ describe('a refusal', () => {
     ['function f(a: 3 = 4) { }', 1, /and not both/],
     ['function f(a = 4: 3) { }', 1, /and not both/],
     ['x = (a: 3 = 4) => a', 1, /and not both/],
+    ['function f(a: 3 whole? = 4) { }', 1, /and not both.*`name = 3 whole\?`/],
+    ['function f(a = 3 whole) { }', 1, /ends in `\?`.*`whole`/],
+    ['x = (a = 3 whole) => a', 1, /ends in `\?`.*`whole`/],
+    [
+      'function f(a,\nb = now() whole?) { }',
+      2,
+      /`whole\?` is asked .* written out/,
+    ],
+    ['function f(a = b whole?) { }', 1, /written out/],
+    ['x = (a = [now()] whole?) => a', 1, /written out/],
+    ['x = (a = 3 whole?)', 1, /A rule stands after an example/],
+    ['x = async (a = 3 whole?)', 1, /A rule stands after an example/],
+    ['f(a = 3 whole?)', 1, /can't be here/],
+    ["function f(a = 'x' | 'y') { }", 1, /A default is one value/],
+    ["function f(a = ('x') | b | c) { }", 1, /A default is one value/],
+    ['function f(a = b | null) { }', 1, /A default is one value/],
+    ['function f(a = 3 whole? | null) { }', 1, /A default is one value/],
+    ['x = (a = [3] | null) => a', 1, /A default is one value/],
+    ['x = async (a = 3 whole? | null) => a', 1, /A default is one value/],
+    ['class A { m(a = 3 | true) { } }', 1, /A default is one value/],
+    [
+      'function f(a: { b = 3 }) { }',
+      1,
+      /Only a parameter has a default.*`b: 3 \| null`/,
+    ],
     ['function f(a: { b?: 3 }) { }', 1, /`\| null`/],
     ['function f(a: { b }) { }', 1, /`b: 'Ada'`/],
     ['function f(a: { b: 1, b: 2 }) { }', 1, /already/],

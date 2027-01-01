@@ -84,6 +84,8 @@ function two?(all) { return all.length == 2 }
 const pair: [{ id: 'a' any? | null }, { id: 'b' }] two? | null = [{}, {}]
 const three: [{ id: 'a' any? | null }, { id: 'b', title: 'x' }, { id: 'c' }] two? = [{}, {}]
 const some: [any?] two? = [1, 2]
+export const part = (n = 1.5 whole?): 1 => 1
+export const fine = (n = 2 whole?): 2 => n
 `
 
 // Side by side, since most of the time is spent waiting for what never ends.
@@ -101,6 +103,7 @@ describe.concurrent.each(['bun', 'node'] as const)('in %s', (where) => {
       "10 `typo('x')` doesn't give what its first line says: idd is not defined.",
       "15 `3.5 whole?` doesn't keep its own rule: it is 3.5, and whole? says no: n % 1 == 0.",
       "35 `[{ id: 'a' any? | null }, { id… 'x' }, { id: 'c' }] two?` doesn't keep its own rule: it is a list of 3, and two? says no: all.length == 2.",
+      "37 `1.5 whole?` doesn't keep its own rule: it is 1.5, and whole? says no: n % 1 == 0.",
     ])
     const writes = "24 save('a'): it writes a file, or starts a program"
     expect(untried).toEqual([
@@ -118,12 +121,13 @@ describe.concurrent.each(['bun', 'node'] as const)('in %s', (where) => {
       '27 (a: 1): 2: it is inside something',
       "29 alone('x'): it needs the network",
       '36 [any?] two?: not everything in it has an example',
+      '37 part(): n is 1.5, and whole? says no: n % 1 == 0',
     ])
     expect(existsSync(join(folder, 'out.txt'))).toBe(where === 'bun')
     rmSync(join(folder, 'out.txt'), { force: true })
     // whole?, the example in seats that keeps it, seats, halved, area, grow, of, it's, f, the default, its, both rules in
-    // pair, and the inner one in three. In Bun, save too.
-    expect(right).toBe(where === 'node' ? 14 : 15)
+    // pair, the inner one in three, and fine with its default. In Bun, save too.
+    expect(right).toBe(where === 'node' ? 16 : 17)
   })
 
   it.each<[string, string, string]>([

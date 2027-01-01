@@ -4,7 +4,16 @@
  * What comes out is the author's own text, with the few places changed that JavaScript reads otherwise, so it can be
  * read, and every line has the number it had. What the compiler adds stands on the first line.
  */
-import { read, refuse, type Node, type Note, type Way } from './read'
+import {
+  bare,
+  oneLine,
+  read,
+  refuse,
+  showsItself,
+  type Node,
+  type Note,
+  type Way,
+} from './read'
 import { outside } from './outside'
 
 export interface Options {
@@ -94,9 +103,6 @@ function children(node: Node): { child: Node; inRow: boolean }[] {
   return [...found.values()].sort((a, b) => a.child.start - b.child.start)
 }
 
-const bare = (node: Node): Node =>
-  node.type === 'ParenthesizedExpression' ? bare(node.expression) : node
-
 /** The name of a parameter that is one, and not `{ a, b }`. */
 const nameIn = (parameter: Node): string | undefined =>
   parameter.type === 'RestElement'
@@ -107,15 +113,6 @@ const nameIn = (parameter: Node): string | undefined =>
 
 const IDENTIFIER = /^[\p{ID_Start}$_][\p{ID_Continue}$]*$/u
 
-/** A piece of the file on one line, without its comments. */
-const oneLine = (text: string) =>
-  text
-    .replace(
-      /('(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|`(?:[^`\\]|\\.)*`)|\/\/.*|\/\*[^]*?\*\/ ?/g,
-      (_, string) => string ?? ''
-    )
-    .replace(/\s*[\n\r\u2028\u2029]\s*/g, ' ')
-    .trim()
 const quoted = (text: string) =>
   /['\\\n]/.test(text) ? JSON.stringify(text) : `'${text}'`
 const newLines = (text: string) => text.replace(/[^\n]/g, '')
@@ -300,6 +297,10 @@ class Writer {
 
   private text = (node: Node) => this.source.slice(node.start, node.end)
 
+  /** The lines of a text that leaves out the rule after a default. */
+  private lines = ({ right, end }: Node) =>
+    newLines(this.source.slice(right.end, end))
+
   /** A node as it is in the text, but for what is different inside it. */
   private asIs(node: Node, from = node.start, to = node.end): string {
     let [text, at] = ['', from]
@@ -318,6 +319,10 @@ class Writer {
         return newLines(this.text(node))
       case 'Identifier':
         return this.nameOf(node.name) + (node.note ? this.write(node.note) : '')
+      case 'AssignmentPattern':
+        return node.rule
+          ? this.asIs(node, node.start, node.right.end) + this.lines(node)
+          : this.asIs(node)
       case 'Given':
         return this.writeGiven(node)
       case 'BinaryExpression':
@@ -560,7 +565,7 @@ class Writer {
   private passedTo(params: Node[]): string[] | undefined {
     const passed = params.map(({ type, note, right }: Node) => {
       if (type === 'AssignmentPattern')
-        return this.defaultExample(right) ?? 'undefined'
+        return this.default(right) ?? 'undefined'
       const text = note && this.passed(note)
       // `...names: ['Ada']` is a list, and is given one by one.
       return type === 'RestElement' ? text?.slice(1, -1) : text
@@ -581,27 +586,16 @@ class Writer {
   }
 
   /** A default that shows what it is, as an example does, or nothing. */
-  private defaultExample(node: Node): string | undefined {
-    const shows = (value: Node): boolean => {
-      switch (value.type) {
-        case 'Literal':
-          return ['string', 'number', 'boolean'].includes(typeof value.value)
-        case 'UnaryExpression':
-          return value.operator === '-' && shows(value.argument)
-        case 'ArrayExpression':
-          return value.elements.every((one: Node | null) => one && shows(one))
-        case 'ObjectExpression':
-          return value.properties.every(
-            (one: Node) =>
-              one.type === 'Property' &&
-              !one.computed &&
-              !one.shorthand &&
-              shows(one.value)
-          )
-      }
-      return false
-    }
-    return shows(bare(node)) ? oneLine(this.text(bare(node))) : undefined
+  private default(node: Node): string | undefined {
+    return showsItself(node) ? oneLine(this.text(bare(node))) : undefined
+  }
+
+  /** The same as an example, with the rule that it has to keep. */
+  private defaultExample({ right, rule }: Node): string | undefined {
+    const text = this.default(right)
+    return rule
+      ? `${this.helper('Ruled')}(${text}, ${this.ruleName(rule.name)})`
+      : text
   }
 
   // --- Functions --------------------------------------------------------------------------------------------------
@@ -628,7 +622,7 @@ class Writer {
       if (!name && !isRule) return
       if (parameter.note) return this.example(parameter.note)
       if (parameter.type === 'AssignmentPattern')
-        return this.defaultExample(parameter.right)
+        return this.defaultExample(parameter)
     }
     /** Asks whether a parameter, whose value has the name `as`, is what its example shows. */
     const check = (parameter: Node, as: string, unlessMissing = false) => {
@@ -653,7 +647,7 @@ class Writer {
     // the first such one that comes with or after an example moves into the body, with everything after it.
     const works = (one: Node) =>
       !nameIn(one) ||
-      (one.type === 'AssignmentPattern' && !this.defaultExample(one.right))
+      (one.type === 'AssignmentPattern' && !showsItself(one.right))
     const found = params.findIndex(
       (one: Node, n: number) =>
         works(one) && params.slice(0, n + 1).some(exampleOf)
@@ -718,7 +712,8 @@ class Writer {
           moved +=
             (called ? '' : `${as} !== undefined ? ${as} : `) +
             this.quiet(plain.end, other.start) +
-            this.within(names, () => this.write(other))
+            this.within(names, () => this.write(other)) +
+            this.lines(parameter)
         else if (!called) moved += as
         if (other || !called) moved += '; '
         if (parameter.note) moved += newLines(this.text(parameter.note))
@@ -816,20 +811,24 @@ class Writer {
     )
   }
 
-  /** The same for every example with a rule: the example has to keep it. */
+  /** The same for every example or default with a rule: it has to keep it. */
   private tryRules(node: Node) {
-    if (node.type === 'Way' && node.example && node.rule) {
-      const text = oneLine(this.text(node))
-      const passed = this.passed({ ways: [node] } as Note)
+    const isDefault = node.type === 'AssignmentPattern'
+    if (node.rule && (isDefault || node.example)) {
+      const { start } = isDefault ? node.right : node
+      const text = oneLine(this.source.slice(start, node.end))
+      const passed = isDefault
+        ? this.default(node.right)
+        : this.passed({ ways: [node] } as Note)
       this.leave(
         {
-          at: node.start,
+          at: start,
           text:
             text.length > 60 ? `${text.slice(0, 30)}…${text.slice(-25)}` : text,
           why: passed ? undefined : 'not everything in it has an example',
           kind: 'example',
         },
-        this.way(node as Way),
+        isDefault ? this.defaultExample(node)! : this.way(node as Way),
         `(${passed})`
       )
     }

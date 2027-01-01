@@ -77,6 +77,9 @@ reached; the owner may say otherwise at any time.
 | `whole?(n)`, or `whole ? (n) : …` | a rule where the file declares or imports `whole?` and the `?` touches the name, else the ternary |
 | "For example this, and anything will do" | a rule of one's own, `'30' \| anything?`. Three functions of the second trial wanted it, because saying whether a value will do is what they are for |
 | Why a value doesn't fit, without a throw | not there: `Check` throws the reason, and `Fits` only says no. A form or a page of settings wants to show it |
+| A default with a rule | `port = 80 port?`: what is given is asked, and the default has to keep the rule. Of six strangers who had only the page, six wrote it, and it was refused until then |
+| `size = 'small' \| 'large'` | refused: `\|` is JavaScript's there, and that is 0. Of two numbers, or of names, it is left alone |
+| `{ rating = 3 }` in an example | refused, and told `rating: 3 \| null`: a check never changes what it is given, so nobody would fill it in |
 | An example on a `let`, or in a loop | refused: what it holds can become something else |
 | What JavaScript calls `whole?` | `'whole?'`: a module may export any text as a name, `import { 'whole?' as whole }` |
 | An `async` function's result | the example is what it resolves to |
