@@ -1,0 +1,14 @@
+{
+  "name": "tjs-lang",
+  "version": "0.15.0-dev.0",
+  "private": true,
+  "description": "TJS 0.15: JavaScript with a few of its mistakes fixed, and types that run.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "scripts": {
+    "test": "bun test src"
+  },
+  "dependencies": {
+    "acorn": "8.19.2"
+  }
+}

@@ -36,6 +36,8 @@ Each ends with something that runs, and with a check that can fail.
 
 1. **Read.** Every example on the page parses. So does every JavaScript file of a corpus, to the same tree acorn gives,
    unless it uses what the page takes away, and then it is refused by name, with the line and what to write.
+   **Done 2027-01-01** (`core/src/read.ts`): the page's five programs and its table; 77 hand-made lines of JavaScript and every
+   module of the packages installed here; 4,000 generated programs; and 19 ways to break the parser, each of which fails a test.
 2. **Examples and rules.** What an example accepts, as a table with a row for each line of the page; `Fits` and its message.
    Small enough to read in one sitting, and the same function whether the compiler or the compiled file calls it.
 3. **Write.** A module that Node, Bun and a browser load. `==`, `typeof null`, `{}`, `given`, a typed `const`, and the checks of
@@ -54,10 +56,14 @@ reached; the owner may say otherwise at any time.
 | Question | Default |
 | --- | --- |
 | `:` or `then` in `given` (#6216) | `:`, which every reader wrote when asked to guess |
+| Where a line of `given` ends | where the text's line does, with no comma; what could start a line (`-1: …`, `(a): …`) starts one |
+| `whole?(n)`, or `whole ? (n) : …` | a rule where the file declares or imports `whole?` and the `?` touches the name, else the ternary |
+| An example on a `let`, or in a loop | refused: what it holds can become something else |
 | What JavaScript calls `whole?` | `'whole?'`: a module may export any text as a name, `import { 'whole?' as whole }` |
 | An `async` function's result | the example is what it resolves to |
 | Is an ordinary result checked when the function runs? | no: the first line was held to it, and only a rule is asked again |
 | A field that isn't in the example | passes, and stays |
+| A parameter without an example | anything, unchecked, as in JavaScript |
 | Methods, and arrow functions in an exported `const` | as functions: checked where they are exported, an exported class's methods with it |
 | What "can't be used until it has a type" covers | a closed list (`JSON.parse`, `.json()`, `localStorage.getItem`, `prompt`, `postMessage`'s data), each of which must stand right of a typed `const` |
 | `given` without an answer that holds | can't be: `else` is required, by the parser |

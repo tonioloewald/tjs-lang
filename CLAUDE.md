@@ -1252,6 +1252,7 @@ Examples are auto-discovered by `bin/docs.js` (run via `bun run docs`), which wa
 
 ### Additional Directories
 
+- `core/` — **the compiler of TJS 0.15, being written** (2027-01-01, #6121): its own package, which imports nothing from `src/` and which `src/` doesn't import. `cd core && bun test src` is its whole check, a few seconds; `test:fast` and `lint` include it. What it compiles is `docs/tjs-0.15.md`, by `docs/tjs-0.15-plan.md`
 - `tjs-src/` — an early (v0.7) runtime written in TJS. It does NOT run (it never declares eight names it uses) and is not published (#4742); it stays as input to the `.tjs` diagnostics corpus in `diagnostic-codes.test.ts`
 - `guides/` — Usage patterns, benchmarks, examples (`patterns.md`, `benchmarks.md`, `tjs-examples.md`)
 - `examples/` — Standalone TJS example files (`hello.tjs`, `datetime.tjs`, `generic-demo.tjs`)

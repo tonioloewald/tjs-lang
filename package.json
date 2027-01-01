@@ -321,9 +321,9 @@
     "typescript-eslint": "^8.61.0"
   },
   "scripts": {
-    "format": "bun eslint src --fix && bun prettier --write .",
-    "format:check": "bun eslint src && bun prettier --check .",
-    "lint": "eslint src --max-warnings 0",
+    "format": "bun eslint src core --fix && bun prettier --write .",
+    "format:check": "bun eslint src core && bun prettier --check .",
+    "lint": "eslint src core --max-warnings 0",
     "prepublishOnly": "bun run scripts/prerelease-tag.ts && bun run scripts/release-gate.ts && bun run scripts/prepublish-check.ts",
     "release:ready": "test -f ../tosijs-coding-practices/tools/attest.ts || { echo 'release:ready needs a sibling checkout of tosijs-coding-practices (git clone https://github.com/tonioloewald/tosijs-coding-practices ../tosijs-coding-practices)' >&2; exit 1; }; bun run make && bun ../tosijs-coding-practices/tools/attest.ts",
     "prepare": "git config core.hooksPath .githooks || true; ln -sfn .. node_modules/tjs-lang 2>/dev/null || true",

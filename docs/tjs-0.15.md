@@ -73,9 +73,9 @@ What goes **out** is never checked: `input.value = 3` is fine, since the page kn
 
 ```
 const label = given status {          ◇
-  'paid', 'sent' then 'Done'
-  'draft' then 'Not sent yet'
-  else 'Unknown'
+  'paid', 'sent': 'Done'
+  'draft': 'Not sent yet'
+  else: 'Unknown'
 }
 ```
 
@@ -83,9 +83,9 @@ or about anything, and then the first line that holds is taken:
 
 ```
 const size = given {                  ◇
-  width < 600 then 'phone'
-  width < 1000 || touch then 'tablet'
-  else 'desktop'
+  width < 600: 'phone'
+  width < 1000 || touch: 'tablet'
+  else: 'desktop'
 }
 ```
 
@@ -152,12 +152,13 @@ first line costs a round now and then, and can't be left behind. A comment can.
 
 Each came from trying to write the page, or the trial.
 
-1. **`then` or `:` in a line of `given`.** Fresh readers read and wrote both right every time, and `=>`, `->` and a chained
-   ternary as well (`experiments/grok/given.report.md`), so the test doesn't decide it. Asked to guess, all of them wrote
-   `'draft': 'Not sent yet'` and `else: 'Unknown'` (board #6216). For `:`, that nobody has to be told. For `then`, that `:`
-   after a name means an example follows, though in `{ name: 'Ada' }` it has a value after it already.
-2. **Two details of a rule after an example.** `ok?(1):2` without spaces is a ternary in JavaScript; and what does
-   JavaScript call a function named `whole?`?
+1. **`:` in a line of `given`**, where this page had `then`. Fresh readers read and wrote both right every time, and `=>`,
+   `->` and a chained ternary as well (`experiments/grok/given.report.md`), so the test doesn't decide it. Asked to guess,
+   all of them wrote `'draft': 'Not sent yet'` and `else: 'Unknown'` (board #6216), so nobody has to be told. Against it:
+   `:` after a name means an example follows, though in `{ name: 'Ada' }` it has a value after it already. The compiler
+   reads `:` until the owner says otherwise.
+2. **What JavaScript calls `whole?`.** Proposed: that. `import { 'whole?' as whole }` is JavaScript, and works in Node, Bun and
+   a bundle. (`ok?(1):2` without spaces stays a ternary, unless the file has a rule named `ok?`.)
 3. **The name `SameContents`.** The compiler needs it, to hold a function's answer against its first line.
 4. **What a rule can't see**, such as what an app's config allows, stays code in the function.
 
