@@ -178,6 +178,7 @@
   "type": "module",
   "files": [
     "dist",
+    "!dist/.*",
     "src",
     "docs",
     "!docs/reviews",

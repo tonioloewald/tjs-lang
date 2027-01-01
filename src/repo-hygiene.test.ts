@@ -22,7 +22,14 @@
  */
 import { describe, it, expect } from 'bun:test'
 import { execFileSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { join } from 'node:path'
 
 const ROOT = join(import.meta.dir, '..')
@@ -205,5 +212,34 @@ describe('the lanes of a release', () => {
     const lanes = Object.keys(scripts).filter((name) => /^test:/.test(name))
     expect(lanes.filter((name) => !said.includes(name))).toEqual([])
     expect(said.filter((name) => !lanes.includes(name))).toEqual([])
+  })
+
+  // A helper on the release machine marks build folders for Spotlight every six hours. It marked `dist` during the
+  // check of 0.14.16, whose record then named a file that GitHub's build doesn't have (2027-01-01).
+  it('a hidden file that something leaves in `dist` is not packed', () => {
+    const { files } = JSON.parse(
+      readFileSync(join(ROOT, 'package.json'), 'utf8')
+    )
+    const dir = mkdtempSync(join(tmpdir(), 'tjs-pack-'))
+    try {
+      mkdirSync(join(dir, 'dist'))
+      for (const name of ['index.js', '.metadata_never_index', '.DS_Store.x'])
+        writeFileSync(join(dir, 'dist', name), '')
+      writeFileSync(
+        join(dir, 'package.json'),
+        JSON.stringify({ name: 'packed', version: '1.0.0', files })
+      )
+      const { stdout } = Bun.spawnSync(
+        ['npm', 'pack', '--dry-run', '--json', '--ignore-scripts'],
+        { cwd: dir, stderr: 'ignore' }
+      )
+      const [{ files: packed }] = JSON.parse(stdout.toString())
+      expect(packed.map((f: { path: string }) => f.path).sort()).toEqual([
+        'dist/index.js',
+        'package.json',
+      ])
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 })
