@@ -1,5 +1,5 @@
 {
-  "version": "0.14.16",
+  "version": "0.14.17",
   "sources": {
     "f99c2cd77019cb6b": "examples/datetime.tjs",
     "3670ef7c60ed54fa": "examples/generic-demo.tjs",
@@ -360,7 +360,7 @@
     "e58c7c36d0f1be57": "guides/language/testing.md block 10",
     "76f42ec0a48fd19c": "guides/language/testing.md block 11",
     "ee90d1b2b6c31c4b": "guides/language/testing.md block 12 | no-unused-vars:1",
-    "a90232174d26eb8b": "guides/language/testing.md block 13",
+    "0a65bf42f8eb9a37": "guides/language/testing.md block 13",
     "c84d72b922dedd94": "guides/language/testing.md block 14",
     "aae0a9d0f2a1b8e3": "guides/language/testing.md block 15",
     "20e39847a3f88311": "guides/language/testing.md block 16",
@@ -485,7 +485,7 @@
     "45c06e39f066a7da": "guides/examples/tjs/honest-equality.md block 9",
     "0226a2bcb20e4354": "guides/examples/tjs/honest-equality.md block 10",
     "4b9499d6a51844b3": "guides/examples/tjs/honest-equality.md block 12",
-    "7c0e6c4cf2ddfced": "guides/examples/tjs/inline-tests-test-private-functions.md block 1",
+    "fa410176a63b9721": "guides/examples/tjs/inline-tests-test-private-functions.md block 1",
     "3d313a4c8bdced54": "guides/examples/tjs/inline-tests-test-private-functions.md block 2",
     "140c022dbdd307b3": "guides/examples/tjs/inline-tests-test-private-functions.md block 3",
     "346e1ecdfb2897b3": "guides/examples/tjs/js-footgun-fixes.md block 1",

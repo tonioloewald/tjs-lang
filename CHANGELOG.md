@@ -9,6 +9,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.14.17] — 2027-01-01
+
+**This version breaks things, though its number says otherwise**: it replaces the VM that AsyncJS runs on. If you run agents,
+read what is marked BREAKING before you take it.
+
+### Security
+
+Upgrade if you run agents you don't trust, or keep access rules in AsyncJS.
+
+- **A `return` of something that isn't there returns.** Where its value was `undefined`, the program went on to its next
+  statement instead. So a guard such as `if (!user.admin) { return user.denied }` let through a user with no `denied`. A bare
+  `return`, and `return null`, always returned. Stored programs get this without being compiled again.
+  _Affected: every version up to 0.14.16._
+- **More of what a run holds counts against `maxHeapBytes`**: a list with empty places that came from the host, which V8 keeps
+  at several times what was counted, and a text given to `varsImport` or `varsExport` where a list of names belongs, which was
+  read before it was counted. Such a text is now refused. _Affected: every version up to 0.14.16._
+- **A program's size is checked before it runs**, one passed as an object included: see the limits below.
+  _Affected: every version up to 0.14.16._
+
+What else differs is in "If you use the VM from tjs-lang 0.14" in
+[tosijs-vm's changelog](https://github.com/tonioloewald/tosijs-vm/blob/main/CHANGELOG.md). It holds for `tjs-lang/vm` too, but
+for the defaults: here they are still every core atom, source as well as a program, and 64 MB.
+
 ### Changed
 
 - **AsyncJS runs on [tosijs-vm](https://vm.tosijs.net)**, which is now a dependency. The VM in this package is gone.
