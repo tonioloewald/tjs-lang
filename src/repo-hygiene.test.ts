@@ -192,6 +192,8 @@ describe('the build compiles only what the repo holds', () => {
     expect(listed.length).toBeGreaterThan(200) // apparatus: it listed the sources
     const tracked = new Set(git('ls-files').split('\n'))
     expect(listed.filter((f) => !tracked.has(f))).toEqual([])
+    // 0.15's compiler is a package of its own, and no part of this one.
+    expect(listed.filter((f) => f.startsWith('core/'))).toEqual([])
   }, 60_000)
 })
 

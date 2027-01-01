@@ -13,6 +13,7 @@
     "docs/**",
     "editors/**",
     "demo/**",
-    "functions/**"
+    "functions/**",
+    "core/**"
   ]
 }

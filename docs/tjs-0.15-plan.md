@@ -36,7 +36,7 @@ Each ends with something that runs, and with a check that can fail.
 
 1. **Read.** Every example on the page parses. So does every JavaScript file of a corpus, to the same tree acorn gives,
    unless it uses what the page takes away, and then it is refused by name, with the line and what to write.
-   **Done 2027-01-01** (`core/src/read.ts`): the page's five programs and its table; 77 hand-made lines of JavaScript and every
+   **Done 2027-01-01** (`core/src/read.ts`): the page's five programs and its table; 87 hand-made lines of JavaScript and every
    module of the packages installed here; 4,000 generated programs; and 19 ways to break the parser, each of which fails a test.
 2. **Examples and rules.** What an example accepts, as a table with a row for each line of the page; `Fits` and its message.
    Small enough to read in one sitting, and the same function whether the compiler or the compiled file calls it.
