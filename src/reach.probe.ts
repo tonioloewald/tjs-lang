@@ -74,6 +74,7 @@ export const maker = (seed: number) => {
       () => `{ ${to()}() { return ${it()} } }`,
       () => `{ ${to()}() { return this } , b: ${it()} }`,
       () => `{ [key]: ${it()} }`,
+      () => `{ 404: ${it()}, '2-b': ${it()} }[404]`,
       () => `{ __proto__: ${its()} }`,
       () => `[${it()}]`,
       () => `[...${its()}]`,
@@ -384,6 +385,9 @@ const counted = (js: string) => {
     .reduce((js, [at, text]) => js.slice(0, at) + text + js.slice(at), js)
 }
 
+/** Whether the compiler wrote something that isn't JavaScript. */
+const isOurs = (error: unknown) => /^Refused: The compiler/.test(String(error))
+
 /** A module, and the functions in it that took something wrong from outside. */
 export const attempt = async (seed: number, isChecked = true) => {
   const { line, pick, names, before, own } = maker(seed)
@@ -398,7 +402,8 @@ export const attempt = async (seed: number, isChecked = true) => {
     ticks = 0
     try {
       await run(script(write(whole)), { got: its, run: {}, tick })
-    } catch {
+    } catch (error) {
+      if (isOurs(error)) throw error
       continue
     }
     body.push(text)
@@ -445,8 +450,9 @@ if (import.meta.main) {
       const { source, wrong } = await attempt(seed, !how)
       made++
       if (wrong.length) all.push(`${seed}: ${wrong}\n${source}`)
-    } catch {
-      // It doesn't load.
+    } catch (error) {
+      // Mostly it is JavaScript that doesn't load, as it is meant to.
+      if (isOurs(error)) all.push(`${seed}: ${error}`)
     }
   process.stderr.write(`${made} modules\n`)
   process.stdout.write(JSON.stringify(all))

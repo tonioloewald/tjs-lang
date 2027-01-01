@@ -88,14 +88,14 @@ const isThen = (call: Node | undefined, given: Node) =>
   plain(call.callee).type === 'MemberExpression' &&
   /^(then|catch)$/.test(keyOf(plain(call.callee)) ?? '')
 
-/** Whether a name stands for a value there, and isn't what something is called. */
-const isValue = (node: Node, user: Node | undefined) =>
-  node.type !== 'Identifier' ||
-  !(
-    (user?.property === node && !user.computed) ||
-    (user?.key === node && !user.computed && !user.shorthand) ||
-    user?.label === node
-  )
+/**
+ * Whether a name only says what something is called there: `a` in `let a`, `{ a: 1 }`, `b.a` and `export { b as a }`.
+ * In `export { a }` one node is both that and the value.
+ */
+export const isLabel = (node: Node, user: Node) =>
+  user.local !== node &&
+  ([user.id, user.label, user.imported, user.exported].includes(node) ||
+    (!user.computed && [user.property, user.key].includes(node)))
 
 export function outside(source: string, tree: Node) {
   /**
@@ -208,7 +208,9 @@ export function outside(source: string, tree: Node) {
     }
     if (
       /^(Identifier|MemberExpression)$/.test(node.type) &&
-      isValue(node, user)
+      !(user && isLabel(node, user)) &&
+      // `export { prompt } from './ui.js'` is somebody else's.
+      !(user?.type === 'ExportSpecifier' && above.at(-2)!.source)
     )
       known(pathOf(node, above) ?? [], node, above)
   }

@@ -161,6 +161,11 @@ describe('what comes from outside needs an example', () => {
   it('unless the name is the file’s own, or nothing is read', () => {
     for (const source of [
       "import { prompt } from './ask'\nconst a = prompt('b')",
+      "import { prompt as ask } from './ask'\nconst a = ask('b')",
+      "export { prompt } from './ask'",
+      "export { prompt as ask } from './ask'",
+      "export * as prompt from './ask'",
+      'const ask = 1\nexport { ask as prompt }',
       'const a = prompt(1)\nfunction prompt(b) { }',
       'const f = (prompt) => prompt(1)',
       'const f = ({ a: [prompt = 1] }) => { if (a) { return prompt(1) } }',
@@ -190,6 +195,8 @@ describe('what comes from outside needs an example', () => {
       'const f = (prompt) => 1\nconst a = prompt(1)',
       'if (a) { const prompt = 1 }\nconst b = prompt(1)',
       'const a = prompt(1), b = { prompt: 1 }',
+      'const a = import(prompt(1))',
+      "export { prompt } from './ask'\nconst a = prompt(1)",
       'const { prompt: b } = a\nconst c = prompt(1)',
     ])
       expect([source, refusal(source)]).toEqual([

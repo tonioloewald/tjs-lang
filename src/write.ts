@@ -4,10 +4,12 @@
  * What comes out is the author's own text, with the few places changed that JavaScript reads otherwise, so it can be
  * read, and every line has the number it had. What the compiler adds stands on the first line.
  */
+import { parse } from 'acorn'
 import {
   bare,
   oneLine,
   read,
+  Refused,
   refuse,
   showsItself,
   type Node,
@@ -117,9 +119,10 @@ const takesName = (node: Node) =>
   /^(Arrow)?Function|^Class/.test(bare(node).type)
 
 const IDENTIFIER = /^[\p{ID_Start}$_][\p{ID_Continue}$]*$/u
+const BEGINS_ONE = /^[\p{ID_Start}$_]/u
 
 const quoted = (text: string) =>
-  /['\\\n]/.test(text) ? JSON.stringify(text) : `'${text}'`
+  /['\\\n\r]/.test(text) ? JSON.stringify(text) : `'${text}'`
 const newLines = (text: string) => text.replace(/[^\n]/g, '')
 
 class Writer {
@@ -198,7 +201,9 @@ class Writer {
 
   /** A name that is nowhere in the file. */
   private fresh(name: string): string {
-    const first = `${name.replace(/[^\p{ID_Continue}$]/gu, '') || 'it'}$`
+    // What is made for `{ 404: (a: 3) => … }` is called after it, and no name begins with a digit.
+    const word = name.replace(/[^\p{ID_Continue}$]/gu, '')
+    const first = `${BEGINS_ONE.test(word) ? '' : 'it'}${word}$`
     for (;;) {
       const n = (this.taken.get(first) ?? 0) + 1
       this.taken.set(first, n)
@@ -940,7 +945,26 @@ export function writeCalls(source: string, options: Options = {}) {
   const tree = read(source)
   outside(source, tree)
   const writer = new Writer(source, tree, options)
-  return { code: writer.module(), calls: writer.calls }
+  const code = writer.module()
+  reread(code)
+  return { code, calls: writer.calls }
+}
+
+/** What was written has to be JavaScript. If it isn't, a mistake of the compiler is found here, and not by who loads it. */
+export function reread(code: string) {
+  try {
+    parse(code, { ecmaVersion: 'latest', sourceType: 'module' })
+  } catch (error: any) {
+    const { pos, loc, message } = error
+    const text = oneLine(code.slice(Math.max(0, pos - 30), pos + 30))
+    throw new Refused(
+      `The compiler wrote something for this line that isn't JavaScript: \`${text}\` (${message}). That is its mistake and ` +
+        'not yours. Please report it, with the line, at https://github.com/tonioloewald/tjs-lang/issues.',
+      pos,
+      loc.line,
+      0
+    )
+  }
 }
 
 /** The JavaScript of a TJS module. */

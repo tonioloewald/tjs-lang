@@ -6,7 +6,7 @@
  * it into a record), or makes one that has no name of its own, it checks. A check too many is slower, and one too few
  * lets something in.
  */
-import { keyOf, ownNames } from './outside'
+import { isLabel, keyOf, ownNames } from './outside'
 import { bare, type Node } from './read'
 
 const FUNCTION =
@@ -19,15 +19,6 @@ interface Name {
 
 const isNode = (value: any): value is Node =>
   !!value && typeof value === 'object' && typeof value.type === 'string'
-
-/**
- * Whether a name only says what something is called there: `a` in `let a`, `{ a: 1 }`, `b.a` and `export { b as a }`.
- * In `export { a }` one node is both that and the value.
- */
-const isLabel = (node: Node, user: Node) =>
-  user.local !== node &&
-  ([user.id, user.label, user.imported, user.exported].includes(node) ||
-    (!user.computed && [user.property, user.key].includes(node)))
 
 /** The functions of a module that check, and what each function and class without a name of its own is called. */
 export function reach(tree: Node) {
