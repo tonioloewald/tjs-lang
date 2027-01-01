@@ -139,6 +139,12 @@ describe('what comes from outside needs an example', () => {
     for (const it of [
       'const { parse } = JSON',
       'const { parse: a } = window.JSON',
+      'const { prompt: a } = window',
+      'const { JSON: { parse } } = window',
+      'const { JSON: { parse } = {} } = globalThis',
+      '({ self: { JSON: { parse: a.b } } } = window)',
+      'const f = ({ JSON: { parse } } = window) => 1',
+      'const { localStorage: { getItem: a } } = window',
       '({ parse: a.b } = JSON)',
       'const { getItem } = localStorage',
       'const { ...a } = JSON',
@@ -150,6 +156,9 @@ describe('what comes from outside needs an example', () => {
           ? undefined
           : expect.stringContaining("so it isn't handed on"),
       ])
+    expect(refusal('const { localStorage: { theme } } = window')).toContain(
+      'needs an example'
+    )
     expect(refusal('const { theme } = localStorage')).toContain(
       'needs an example'
     )
@@ -178,6 +187,8 @@ describe('what comes from outside needs an example', () => {
       "const JSON = { parse: (a) => a }\nconst b = JSON.parse('c')",
       'const window = f()\nconst a = window.localStorage.b',
       'export const prompt = (a: 1): 1 => a\nexport const b = prompt(1)',
+      'const { localStorage: a, JSON: b, name } = window',
+      'const { a: { prompt } } = window, { JSON: { parse } } = c',
       'const a = b.prompt(1), c = { prompt: 1, prompt() { } }.prompt',
       'class A { prompt() { } json() { return this.json() } }',
       'switch (a) { case 1: const prompt = b; c(prompt()) }',

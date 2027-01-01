@@ -120,6 +120,9 @@ const takesName = (node: Node) =>
 
 const IDENTIFIER = /^[\p{ID_Start}$_][\p{ID_Continue}$]*$/u
 const BEGINS_ONE = /^[\p{ID_Start}$_]/u
+/** What can't be in a made name: what is in no name, and two dots of Japanese, which are in one only since Node 20. */
+const IN_NO_NAME = /[^\p{ID_Continue}$]|[\u30fb\uff65]/gu
+const isOfWord = (sign = ' ') => /[\w$]/.test(sign)
 
 const quoted = (text: string) =>
   /['\\\n\r]/.test(text) ? JSON.stringify(text) : `'${text}'`
@@ -162,6 +165,12 @@ class Writer {
   ) {
     this.others = reach(tree)
     this.words = new Set(source.match(/[\p{ID_Continue}$]+/gu))
+    // `it\u0024` is `it$`.
+    const spelled = (node: Node) => {
+      if (node.name) this.words.add(node.name)
+      for (const { child } of children(node)) spelled(child)
+    }
+    if (source.includes('\\u')) spelled(tree)
   }
 
   module(): string {
@@ -202,7 +211,7 @@ class Writer {
   /** A name that is nowhere in the file. */
   private fresh(name: string): string {
     // What is made for `{ 404: (a: 3) => … }` is called after it, and no name begins with a digit.
-    const word = name.replace(/[^\p{ID_Continue}$]/gu, '')
+    const word = name.replace(IN_NO_NAME, '')
     const first = `${BEGINS_ONE.test(word) ? '' : 'it'}${word}$`
     for (;;) {
       const n = (this.taken.get(first) ?? 0) + 1
@@ -315,12 +324,26 @@ class Writer {
   private lines = ({ right, end }: Node) =>
     newLines(this.source.slice(right.end, end))
 
+  /** What is written for a node, with a space where it would touch a word that the node didn't: `return(a) == b`. */
+  private apart({ start, end }: Node, made: string): string {
+    const { source } = this
+    const before = isOfWord(source[start - 1])
+    // `b${` is a text with a sign after it.
+    const after = isOfWord(source[end]) && !isOfWord(source[end - 1])
+    return (
+      (before && isOfWord(made[0]) ? ' ' : '') +
+      made +
+      (after && isOfWord(made.at(-1)) ? ' ' : '')
+    )
+  }
+
   /** A node as it is in the text, but for what is different inside it. */
   private asIs(node: Node, from = node.start, to = node.end): string {
     let [text, at] = ['', from]
     for (const { child, inRow } of children(node)) {
       if (child.start < at || child.end > to) continue
-      text += this.source.slice(at, child.start) + this.write(child, inRow)
+      text += this.source.slice(at, child.start)
+      text += this.apart(child, this.write(child, inRow))
       at = child.end
     }
     return text + this.source.slice(at, to)
@@ -358,7 +381,7 @@ class Writer {
         const { argument, end } = node
         return argument
           ? this.source.slice(node.start, argument.start) +
-              this.giving(this.alone(argument)) +
+              this.apart(argument, this.giving(this.alone(argument))) +
               this.source.slice(argument.end, end)
           : `return ${this.giving('undefined')};`
       }
@@ -956,6 +979,8 @@ export function reread(code: string) {
     parse(code, { ecmaVersion: 'latest', sourceType: 'module' })
   } catch (error: any) {
     const { pos, loc, message } = error
+    // A `given` of thousands of lines is deeper than acorn can go, and not than JavaScript can.
+    if (message.startsWith('Not enough stack space')) return
     const text = oneLine(code.slice(Math.max(0, pos - 30), pos + 30))
     throw new Refused(
       `The compiler wrote something for this line that isn't JavaScript: \`${text}\` (${message}). That is its mistake and ` +

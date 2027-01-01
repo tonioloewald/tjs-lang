@@ -71,6 +71,10 @@ const isOwn = (name: string, around: Node[]): boolean =>
     return OWN.get(node)!.has(name)
   })
 
+/** What is called `name` in what has this path: what is in `window` has its own. */
+const within = (path: string[], name: string) =>
+  ROOTS.has(path[0]) ? [name] : [...path, name]
+
 /** `window.JSON['parse']` is `JSON.parse`, unless the file has a `window` or a `JSON` of its own. */
 function pathOf(node: Node, around: Node[]): string[] | undefined {
   const it = plain(node)
@@ -78,8 +82,7 @@ function pathOf(node: Node, around: Node[]): string[] | undefined {
     return WORLD.has(it.name) && !isOwn(it.name, around) ? [it.name] : undefined
   if (it.type !== 'MemberExpression') return
   const of = pathOf(it.object, around)
-  const name = keyOf(it) ?? '…'
-  return of && (of.length === 1 && ROOTS.has(of[0]) ? [name] : [...of, name])
+  return of && within(of, keyOf(it) ?? '…')
 }
 
 const isThen = (call: Node | undefined, given: Node) =>
@@ -184,6 +187,17 @@ export function outside(source: string, tree: Node) {
         } }\`.`
     )
 
+  /** What a pattern takes out of something: `{ JSON: { parse } } = window`. */
+  function taken(to: Node, of: string[], above: Node[]) {
+    if (to.type === 'AssignmentPattern') return taken(to.left, of, above)
+    if (to.type !== 'ObjectPattern' || to.note) return
+    for (const one of to.properties) {
+      const path = within(of, one.key ? keyOf(one) ?? '…' : '…')
+      known(path, one, above, true)
+      if (one.value) taken(one.value, path, above)
+    }
+  }
+
   function look(node: Node, above: Node[]) {
     const user = above.at(-1)
     // `{ parse } = JSON`, and the same with a `const`.
@@ -191,12 +205,8 @@ export function outside(source: string, tree: Node) {
       node.type === 'VariableDeclarator'
         ? [node.id, node.init]
         : [node.left, node.right]
-    if (from && to?.type === 'ObjectPattern' && !to.note) {
-      const of = pathOf(from, above)
-      if (of?.length === 1)
-        for (const one of to.properties)
-          known([...of, one.key ? keyOf(one) ?? '…' : '…'], one, above, true)
-    }
+    const of = from && pathOf(from, above)
+    if (of) taken(to, of, above)
     if (node.type === 'CallExpression' && !node.arguments.length) {
       const callee = plain(node.callee)
       if (

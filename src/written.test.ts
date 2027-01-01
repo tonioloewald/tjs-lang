@@ -5,7 +5,7 @@
  * `''`, a line break. So each place in the compiler that makes one is listed here, with who chooses what it is made from.
  */
 import { expect, it } from 'bun:test'
-import { parse } from 'acorn'
+import { parse, tokTypes } from 'acorn'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import * as RUN from './run'
@@ -136,7 +136,130 @@ it('says that it is the compiler’s mistake, where it isn’t', () => {
       ),
     })
   )
-  // The one that is known: a name that is written with its number.
-  const source = 'const it\\u0024 = 5\nexport const all = [(a: 3) => a]'
-  expect(() => write(source)).toThrow(/^The compiler wrote something/)
+})
+
+it('takes a `given` of thousands of lines, which is deeper than it can read itself', () => {
+  const lines = Array.from({ length: 20_000 }, (_, n) => `${n}: '${n}'`)
+  const js = write(
+    `export const f = (a) => given a {\n${lines.join('\n')}\nelse: ''\n}`
+  )
+  expect(() =>
+    parse(js, { ecmaVersion: 'latest', sourceType: 'module' })
+  ).toThrow('Not enough stack space')
+  expect(js).toContain("(a, 19999) ? '19999'")
+})
+
+it('makes no name that the file has, however it is spelled there', () => {
+  const source = (name: string) =>
+    `export const f = (n: 3) => { const ${name} = () => {}; return n }`
+  for (const name of [
+    'Check$',
+    'Check\\u0024',
+    '\\u{43}heck$',
+    'Chec\\u006b\\u{24}',
+  ])
+    expect(write(source(name))).toContain('{ Check as Check$2 }')
+})
+
+it('makes no name that an older engine doesn’t take', () => {
+  // U+30FB and U+FF65 are in no name on Node 18.
+  const made = write(
+    "export const all = { 'ジョン・ス･ミス': (n: 3) => n, größe: (n: 3) => n }"
+  ).split('export const')[0]
+  expect(made).toContain('var allジョンスミス$ =')
+  expect(made).toContain('var allgröße$ =')
+})
+
+// --- Where what is written touches a word -------------------------------------------------------------------------
+
+/** Each word that something to work out can follow, and a place for it. `new` and `extends` take no `==`. */
+const AFTER: Record<string, (value: string) => string> = {
+  return: (value) => `function f() { return${value} }`,
+  throw: (value) => `throw${value}`,
+  else: (value) => `if (a) { } else${value}`,
+  do: (value) => `do${value}\nwhile (a)`,
+  case: (value) => `switch (a) { case${value}: }`,
+  default: (value) => `export default${value}`,
+  of: (value) => `for (const c of${value}) { }`,
+  in: (value) => `for (const c in${value}) { }`,
+  yield: (value) => `function* f() { yield${value} }`,
+  typeof: (value) => `c = typeof${value}`,
+  void: (value) => `c = void${value}`,
+  delete: (value) => `c = delete${value}`,
+  await: (value) => `c = await${value}`,
+  instanceof: (value) => `c = d instanceof${value}`,
+  new: (value) => `c = new${value}`,
+  extends: (value) => `class C extends${value} { }`,
+}
+/** What can come after one of them with no space between, where something else is written for it. */
+const VALUES = [
+  '(a) == b',
+  '(a) != b',
+  '(a == b)',
+  '[a] == b',
+  "'a' == b",
+  '"a" == b',
+  '`a${b}` == b',
+  '/a/ == b',
+  '{} == b',
+  '(typeof a)',
+  '(typeof a.b)',
+  '({})',
+  '[a == b]',
+  '(given a { b: c, else: d })',
+  '(given a { b: c, else: d }) == b',
+  '`${a == b}`',
+]
+
+/** What JavaScript reads, without where it stands. */
+const treeOf = (js: string) =>
+  JSON.stringify(
+    parse(js, { ecmaVersion: 'latest', sourceType: 'module' }),
+    (key, value) =>
+      key === 'start' || key === 'end'
+        ? undefined
+        : typeof value === 'bigint'
+        ? String(value)
+        : value
+  )
+
+it('has each word that something to work out can follow', () => {
+  const words = Object.values(tokTypes as Record<string, any>).flatMap((type) =>
+    type.keyword && type.beforeExpr ? [type.keyword] : []
+  )
+  // These three are names, as far as JavaScript's own list goes.
+  expect(Object.keys(AFTER).sort()).toEqual(
+    [...words, 'await', 'of', 'yield'].sort()
+  )
+})
+
+it.each(Object.keys(AFTER))('keeps what it writes apart from `%s`', (word) => {
+  let tried = 0
+  for (const value of VALUES) {
+    const spaced = AFTER[word](` ${value}`)
+    let js: string
+    try {
+      js = write(spaced)
+    } catch {
+      // `new {}`, or a class that extends `a == b`.
+      continue
+    }
+    tried++
+    expect(treeOf(write(AFTER[word](value)))).toBe(treeOf(js))
+  }
+  expect(tried).toBeGreaterThan(3)
+})
+
+it('keeps what it writes apart from a word that comes after it', () => {
+  for (const same of ['a = `b${c}d${e}`', 'a = b`c${d}`', 'a = /b/g\nc = 1.5'])
+    expect(write(same)).toBe(same)
+  const whole = 'function whole?(n: 3) { return n % 1 == 0 }\n'
+  for (const word of ['in', 'instanceof'])
+    for (const value of ['whole?', '{}', '(a == b)', '(typeof a)', '[a == b]'])
+      expect(treeOf(write(`${whole}c = ${value}${word}(d)`))).toBe(
+        treeOf(write(`${whole}c = ${value} ${word} (d)`))
+      )
+  const ruled = (gap: string) =>
+    `${whole}export function f(n: 3): 3 whole? { return${gap}(n * 2) }`
+  expect(treeOf(write(ruled('')))).toBe(treeOf(write(ruled(' '))))
 })
