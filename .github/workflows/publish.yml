@@ -56,7 +56,7 @@ permissions:
 # commit so the YAML and the tools it runs always move together (practices #1616, #1752).
 # Bumping it is a template change: every repo re-copies, and the notice reopens adoption.
 env:
-  PRACTICES_REF: eade84d1da5dc1750daffbd3ca367e73f8e68c49
+  PRACTICES_REF: 2ae828951d6e4fb7cdd1f2ffb95330f191375c2b
 
 concurrency:
   group: publish
