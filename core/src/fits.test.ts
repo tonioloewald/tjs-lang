@@ -190,13 +190,13 @@ describe('a refusal', () => {
     [
       Either(
         Ruled(
-          { x: 1 },
+          [1],
           named('ok?', () => true)
         ),
         'x'
       ),
-      { x: 'a' },
-      "user.x is 'a', which is text, and a number such as 1 is wanted",
+      ['a'],
+      "user[0] is 'a', which is text, and a number such as 1 is wanted",
     ],
     [
       Either({ x: 1 }, 'x', null),
