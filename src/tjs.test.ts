@@ -42,7 +42,12 @@ beforeAll(async () => {
 }, 60_000)
 afterAll(() => rmSync(ROOT, { recursive: true }))
 
-const RULES = 'export function whole?(n: 3) { return n % 1 == 0 }\n'
+// A line of slashes after the word `function`: Node took for ever to look for a rule's name in it.
+const RULES = `// The function
+${'/'.repeat(80)}
+export const isWhole = () => whole?(3)
+export function whole?(n: 3) { return n % 1 == 0 }
+`
 const PRICES = `/** Prices. */
 import { whole? } from '../rules.tjs'
 
@@ -165,6 +170,74 @@ b.tjs:1:91
       },
       { kind: 'all', files: 4, refused: 2, untried: 1, right: 1 },
     ])
+  })
+
+  // What can't be loaded can't be right, and nothing is written from it.
+  it.each<[string, string, RegExp]>([
+    [
+      'a name that nobody declared',
+      'const limit = lmit + 1',
+      /^a\.tjs:1:1\n {2}The file doesn't load: lmit is not defined\./,
+    ],
+    [
+      'a file that isn’t there',
+      "import { a } from './nope.tjs'",
+      /^a\.tjs:1:1\n {2}The file doesn't load: Cannot find module .*nope\.tjs/,
+    ],
+    [
+      'a name that isn’t there',
+      "import { a } from './src/rules.tjs'",
+      /^a\.tjs:1:1\n {2}The file doesn't load: .*rules\.tjs' does not provide an export named 'a'\./,
+    ],
+    [
+      'a file that is refused',
+      "import { a } from './src/bad.tjs'",
+      /^a\.tjs:1:1\n {2}The file doesn't load: .*bad\.tjs:1:1 There is no `var`/,
+    ],
+    [
+      'a rule that isn’t there',
+      'const limit: 3 whol? = 3',
+      /^a\.tjs:1:16\n {2}There is no rule `whol\?` in this file/,
+    ],
+  ])('refuses %s', async (_, line, says) => {
+    const { tjs, has } = shop({
+      'a.tjs': `${line}\nexport const f = (a: 1): 1 => a`,
+      'src/bad.tjs': 'var x = 1',
+    })
+    const { code, out } = await tjs('build', 'a.tjs', 'out')
+    expect(out).toMatch(says)
+    expect([code, has('out')]).toEqual([1, false])
+  })
+
+  it('doesn’t say that nothing is wrong where nothing could be tried', async () => {
+    const { tjs } = project({
+      'a.tjs': "import 'nobody-has-this'\nexport const f = (a: 1): 1 => a",
+    })
+    const { code, out } = await tjs('check')
+    expect(code).toBe(0)
+    expect(out).toStartWith(`1 file. Nothing that it says could be tried:
+  1  the file doesn't load: Cannot find package 'nobody-has-this'`)
+  })
+
+  it('stops, and writes nothing, where no runtime can try it', async () => {
+    const { run, has } = shop()
+    mkdirSync(join(ROOT, 'old'), { recursive: true })
+    writeFileSync(join(ROOT, 'old/node'), '#!/bin/sh\nexit 9\n', {
+      mode: 0o755,
+    })
+    const { code, out, error } = await run(
+      'env',
+      `PATH=${join(ROOT, 'old')}:${process.env.PATH}`,
+      process.execPath,
+      join(installed, 'dist/tjs.js'),
+      'build',
+      'src',
+      'out'
+    )
+    expect([code, out, has('out')]).toEqual([2, '', false])
+    expect(error).toStartWith(
+      "To call a file's examples takes Node 22.15 or newer, or Bun, and "
+    )
   })
 
   it.each<[string[], string]>([

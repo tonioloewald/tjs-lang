@@ -490,6 +490,20 @@ describe('an exported function', () => {
     expect(g('x', { b: 2 })).toBe(2)
   })
 
+  it('keeps what a default sees, and what it is called', async () => {
+    const { f, g, h } = await load(
+      `const k = 'outside'
+export function f(a: 1, get = () => k, B = class { }, own = function its() { }) { const k = 'inside'; return [get(), k, get.name, B.name, own.name] }
+export const g = (a: 1, b = c, c = 1) => b
+export function h(a: 1, b = k, get = () => b) { b = 'another'; return get() }`
+    )
+    expect(f(1)).toEqual(['outside', 'inside', 'get', 'B', 'its'])
+    // In JavaScript too, nobody can read a parameter before its turn.
+    expect(() => g(1)).toThrow(ReferenceError)
+    expect(g(1, 2)).toBe(2)
+    expect(h(1)).toBe('another')
+  })
+
   it('is called by its own name in what is exported without one', async () => {
     const api = (
       await load(
@@ -639,13 +653,22 @@ describe('a result that a rule is asked about', () => {
     expect(message).toMatch(/\n {2}(A\.)?f\(.*\): .*odd\?.*$/)
   })
 
-  it('is asked of what a promise brings, and of nothing', async () => {
+  it('is asked of the last of two values, which is the result', async () => {
+    const { f } = await load(
+      'function small?(n: 3) { return n < 10 }\nexport function f(a: 1): small? { return a, a + 9 }'
+    )
+    expect(f(0)).toBe(9)
+    expect(() => f(1)).toThrow(/^what f gives is 10/)
+  })
+
+  it('is asked of what an `async` function brings, and of nothing', async () => {
     const { f, g, h } = await load(
       `${ODD}export async function f(a): odd? { return a }\nexport const g = (a): odd? => a\nexport function h(a): odd? { if (a) return\n }`
     )
     expect(await f(Promise.resolve(3))).toBe(3)
     expect(f(Promise.resolve(2))).rejects.toThrow('what f gives is 2')
-    expect(g(Promise.resolve(2))).rejects.toThrow('what g gives is 2')
+    // A function that isn't says something else than it does when it gives a promise.
+    expect(() => g(Promise.resolve(3))).toThrow('what g gives is a promise')
     for (const a of [true, false])
       expect(() => h(a)).toThrow('what h gives is undefined')
   })
@@ -677,40 +700,6 @@ describe('a const with an example', () => {
     expect(f({ b: 1, c: [2] })).rejects.toThrow(
       "c[0] is 2, and text such as 'x' is wanted"
     )
-  })
-})
-
-describe('what comes from outside', () => {
-  it.each(
-    [
-      'JSON.parse(a)',
-      'x = JSON.parse(a).b',
-      'const x = JSON.parse(a)',
-      'let x = await (await fetch(a)).json()',
-      'f(await a.json())',
-      "const x = localStorage.getItem('a') ?? 'b'",
-      'const x = prompt(a)',
-      'const f = () => JSON.parse(a)',
-      'const x = f(sessionStorage.getItem(a))',
-    ].slice(1)
-  )('needs an example first: %s', (source) => {
-    const error = thrown(() => write(`\n${source}`))
-    expect(error).toBeInstanceOf(Refused)
-    expect(error.line).toBe(2)
-    expect(error.message).toContain('comes from outside')
-  })
-
-  it.each([
-    'const x: { a: 1 } = JSON.parse(a)',
-    'const x: { a: 1 } = await (await fetch(a)).json()',
-    "const x: 'a' | null = (localStorage.getItem('a'))",
-    'const x: null!! = JSON.parse(a)',
-    'JSON.parse(a)',
-    "import { Fits } from 'tjs-lang'\nif (Fits([3], JSON.parse(a))) b()",
-    'f(a.json(b))',
-    'JSON.stringify(a)',
-  ])('has one: %s', (source) => {
-    expect(() => write(source)).not.toThrow()
   })
 })
 
@@ -1073,7 +1062,24 @@ describe('a generated program', () => {
   const APT = "JSON.stringify(one).length % 2 > 0 || one === 3 || one === 'x'"
   const apt = new Function('one', `return ${APT}`) as (one: unknown) => boolean
   /** A parameter in TJS and in JavaScript, what it has to fit, and what a call gives it. */
-  function parameter(name: () => string, isLast: boolean) {
+  function parameter(name: () => string, isLast: boolean, number: number) {
+    // A default that works something out: from outside, where the body may have the same name, or from a parameter,
+    // which may be a later one.
+    if (next() < 0.25) {
+      const of = pick('far', 'near', 'far', `n${Math.floor(next() * 3)}`)
+      const js = `${name()} = ${pick(
+        of,
+        `[${of}]`,
+        `() => ${of}`,
+        `class { static a = ${of} }.a`
+      )}`
+      return {
+        tjs: js,
+        js,
+        fits: () => true,
+        given: [next() < 0.6 ? undefined : number],
+      }
+    }
     const pattern = (deep = true): string =>
       pick(
         () => `{ a: ${name()}, ...${name()} }`,
@@ -1110,26 +1116,38 @@ describe('a generated program', () => {
     }
   }
 
+  const FAR = `const far = 'outside', near = 'near'
+const shown = (all) => all.map((one) => typeof one === 'function' ? one.name + ': ' + one() : one)`
+
   it('checks what the page says, and is JavaScript’s own function for the rest', async () => {
     const all = Array.from({ length: 1000 }, () => {
       const names: string[] = []
       const name = () => (names.push(`n${names.length}`), names.at(-1)!)
       const count = 1 + Math.floor(next() * 3)
       const params = Array.from({ length: count }, (_, n) =>
-        parameter(name, n === count - 1)
+        parameter(name, n === count - 1, n)
       )
       const isArrow = next() < 0.5
+      const has = pick(
+        '',
+        "const far = 'its own'; ",
+        'let near; ',
+        'function far() {} '
+      )
       const made = (kind: 'tjs' | 'js') => {
         const list = params.map((one) => one[kind]).join(', ')
-        return isArrow
-          ? `(${list}) => [${names}]`
-          : `function (${list}) { return [${names}] }`
+        const gives = `shown([${names}])`
+        return isArrow && !has
+          ? `(${list}) => ${gives}`
+          : isArrow
+          ? `(${list}) => { ${has}return ${gives} }`
+          : `function (${list}) { ${has}return ${gives} }`
       }
       return { params, tjs: made('tjs'), js: made('js') }
     })
     const ours = await import(
       put(
-        `function apt?(one) { return ${APT} }\n` +
+        `function apt?(one) { return ${APT} }\n${FAR}\n` +
           all.map(({ tjs }, n) => `export const f${n} = ${tjs}`).join('\n')
       )
     )
@@ -1145,11 +1163,18 @@ describe('a generated program', () => {
       const wrong = params.some(({ fits, given }) => !fits(given))
       const given = params.flatMap((one) => one.given)
       const found = outcome(() => ours[`f${n}`](...given))
-      const wanted = outcome(() => new Function(`return ${js}`)()(...given))
+      const wanted = outcome(() =>
+        new Function(`${FAR}\nreturn ${js}`)()(...given)
+      )
       const told = `${tjs}\n${JSON.stringify(given)}`
       if (wrong) {
         refused++
-        expect([told, found.error?.constructor]).toEqual([told, TypeError])
+        // Unless JavaScript throws before it comes to what is wrong: a default that reads a later parameter.
+        const kinds = [TypeError, wanted.error?.constructor]
+        expect([told, kinds.includes(found.error?.constructor)]).toEqual([
+          told,
+          true,
+        ])
       } else
         expect([told, found.value, !!found.error]).toEqual([
           told,

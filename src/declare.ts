@@ -4,7 +4,15 @@
  * An example gives the kind, and a type says no more than that, so a rule isn't in it: the function itself asks. Each
  * function has its first line above it too, since that shows a call and what comes back, which its type doesn't.
  */
-import { bare, oneLine, read, type Node, type Note, type Way } from './read'
+import {
+  bare,
+  namesIn,
+  oneLine,
+  read,
+  type Node,
+  type Note,
+  type Way,
+} from './read'
 
 const FUNCTIONS =
   /^(FunctionDeclaration|FunctionExpression|ArrowFunctionExpression)$/
@@ -83,7 +91,7 @@ class Declarer {
     } else if (node.type === 'ExportNamedDeclaration') {
       if (declaration) {
         for (const { id } of declaration.declarations ?? [declaration])
-          for (const name of namesIn(id)) {
+          for (const { name } of namesIn(id)) {
             const as = this.inner(name)
             if (isRule(name)) {
               this.declareName(name, node)
@@ -409,15 +417,6 @@ class Declarer {
     return given + (result ? text(result) : '')
   }
 }
-
-const namesIn = (id: Node): string[] =>
-  id.type === 'Identifier'
-    ? [id.name]
-    : (id.properties ?? id.elements)
-        .filter(Boolean)
-        .flatMap((one: Node) =>
-          namesIn(one.value ?? one.argument ?? one.left ?? one)
-        )
 
 /** The `.d.ts` of a module. Other TJS modules are imported by the `extension` that they get. */
 export const declare = (source: string, extension = '.js'): string =>

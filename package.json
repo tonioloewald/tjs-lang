@@ -13,7 +13,7 @@
   ],
   "type": "module",
   "license": "Apache-2.0",
-  "homepage": "https://tjs.tosijs.net",
+  "homepage": "https://github.com/tonioloewald/tjs-lang/blob/v0.15.0-rc.1/docs/tjs.md",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/tonioloewald/tjs-lang.git"

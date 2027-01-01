@@ -112,6 +112,26 @@ const isEmpty = ({ example, meant }: Way) =>
 export const bare = (node: Node): Node =>
   node.type === 'ParenthesizedExpression' ? bare(node.expression) : node
 
+/** The names that a pattern gives, each with its default. */
+export const namesIn = (
+  id: Node | null | undefined,
+  other?: Node
+): { name: string; other?: Node }[] => {
+  switch (id?.type) {
+    case 'Identifier':
+      return [{ name: id.name, other }]
+    case 'AssignmentPattern':
+      return namesIn(id.left, id.right)
+    case 'RestElement':
+      return namesIn(id.argument)
+    case 'ObjectPattern':
+      return id.properties.flatMap((one: Node) => namesIn(one.value ?? one))
+    case 'ArrayPattern':
+      return id.elements.flatMap((one: Node | null) => namesIn(one))
+  }
+  return []
+}
+
 /** Whether a default shows what it is, as an example does: `3`, `'Ada'`, `[{ a: 1 }]`, and not `now()`. */
 export const showsItself = (node: Node): boolean => {
   const value = bare(node)
@@ -170,6 +190,8 @@ export class Reader extends (Parser as any) {
   /** Names with a `?` that the text may declare, and those it turned out to. */
   hints = new Set<string>()
   declared = new Set<string>()
+  /** The rules that examples and defaults are held to. */
+  asked: Node[] = []
 
   private peeking = false
   private naming = false
@@ -206,7 +228,9 @@ export class Reader extends (Parser as any) {
 
   unexpected(at: number = this.start): never {
     const { doubt } = this
-    if (doubt && !NEW_LINE.test(this.input.slice(doubt.start, at)))
+    // Up to where it went well: what doesn't fit may be the line after.
+    const until = Math.min(at, this.lastTokEnd)
+    if (doubt && !NEW_LINE.test(this.input.slice(doubt.start, until)))
       this.raise(
         doubt.start,
         `There is no rule \`${doubt.name}?\` in this file: declare it or import it. ` +
@@ -223,7 +247,7 @@ export class Reader extends (Parser as any) {
     if (name.name === 'eval')
       this.raise(
         name.start,
-        "There is no `eval` in TJS. `import { Eval } from 'tosijs-vm'` is safe."
+        'There is no `eval` in TJS. `Eval` from tosijs-vm runs a program that reaches only what you hand it: `npm install tosijs-vm@rc`.'
       )
     super.checkUnreserved(name)
   }
@@ -380,7 +404,11 @@ export class Reader extends (Parser as any) {
 
   /** The rule after an example or a default, if there is one. */
   private readRule(): Node | null {
-    if (this.atRule) return this.mark(super.parseIdent())
+    if (this.atRule) {
+      const rule = this.mark(super.parseIdent())
+      this.asked.push(rule)
+      return rule
+    }
     if (this.type === tt.name && !this.onNewLine)
       this.raise(
         this.start,
@@ -838,7 +866,10 @@ export class Reader extends (Parser as any) {
 
 // `function whole?`, and `whole?` in the braces of an import. It may find one in a comment, so it is only a hint.
 const NAME = '[\\p{ID_Start}$_][\\p{ID_Continue}$\\u200c\\u200d]*\\?'
-const NOTHING = '(?:\\s|\\*|//.*|/\\*(?:[^*]|\\*(?!/))*\\*/)*'
+// Each piece can be read in one way only: where `//` may end anywhere, a line of 80 slashes can be read in more ways than
+// anyone can try.
+const NOTHING =
+  '(?:\\s|\\*|//.*(?:[\\n\\r\\u2028\\u2029]|$)|/\\*(?:[^*]|\\*(?!/))*\\*/)*'
 const MAY_BE_RULE = new RegExp(
   `\\bfunction\\b${NOTHING}(${NAME})|(${NAME})(?=\\s*(?:,|\\}|as\\b))`,
   'gu'
@@ -847,19 +878,39 @@ const MAY_BE_RULE = new RegExp(
 const same = (a: Set<string>, b: Set<string>) =>
   a.size === b.size && [...a].every((one) => b.has(one))
 
+/** The tree of a TJS module, or `Refused`. */
+export function read(source: string): Node {
+  const { tree, unknown } = readPart(source)
+  if (unknown)
+    refuse(
+      source,
+      unknown.start,
+      `There is no rule \`${unknown.name}\` in this file: declare it or import it.`
+    )
+  return tree
+}
+
 /**
- * The tree of a TJS module, or `Refused`.
+ * The tree of something that may be a part of a module, and the first rule in it that it doesn't have itself.
  *
  * In `ok?(1)` the `?` belongs to the name if `ok?` is a rule of this file, which may be declared further down. So
  * the text is read with a guess at its rules, and once more with the ones it declared if the guess was wrong.
  */
-export function read(source: string, Kind: typeof Reader = Reader): Node {
+export function readPart(
+  source: string,
+  Kind: typeof Reader = Reader
+): { tree: Node; unknown?: Node } {
   const attempt = (hints: Set<string>) => {
     const reader = new (Kind as any)(SETTINGS, source) as Reader
     reader.hints = hints
     try {
       const tree: Node = reader.parse()
-      return { tree, declared: reader.declared }
+      const { declared, asked } = reader
+      return {
+        tree,
+        declared,
+        unknown: asked.find((one) => !declared.has(one.name)),
+      }
     } catch (error) {
       if (!(error instanceof Refused)) throw error
       return { error, declared: reader.declared }
@@ -870,6 +921,6 @@ export function read(source: string, Kind: typeof Reader = Reader): Node {
   )
   const first = attempt(hints)
   const last = same(hints, first.declared) ? first : attempt(first.declared)
-  if (last.tree) return last.tree
+  if (last.tree) return last
   throw first.error ?? last.error
 }

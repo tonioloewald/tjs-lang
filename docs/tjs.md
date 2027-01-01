@@ -51,14 +51,17 @@ result is checked by it.
 
 What comes from outside is checked once, where it comes in, and is then what you said it was.
 
-- **An exported function** checks what it is given, since anybody may call it. One that isn't exported doesn't.
-- **What the world hands you** (`JSON.parse`, `.json()`, `localStorage`, `prompt`) can't be used until it has a type:
+- **An exported function** checks what it is given, since anybody may call it. So does one in a record, a list or a class
+  that is exported, or that an exported function gives back. One that nobody else can call doesn't.
+- **What the world hands you** (`JSON.parse`, `.json()`, `localStorage`, `prompt`) can't be used until it has a type. The
+  compiler knows these by their names:
 
 ```
 const user: { name: 'Ada', age: 36.5 } = JSON.parse(text)
 ```
 
-A value that doesn't fit throws, and the message has the function's first line and a call that works.
+A value that doesn't fit throws, and the message says why. For a function it has the first line too, and a call that
+works. A parameter without an example takes anything.
 
 What goes **out** is never checked: `input.value = 3` is fine, since the page knows what to do with it.
 
@@ -89,13 +92,13 @@ There is always an `else`, so there is always an answer, and one line never runs
 ## What is different from JavaScript
 
 - `==` never converts and never looks inside: `'5' == 5` is false, and so is `[1] == [1]`. `null == undefined`
-  is true.
+  is true, and so is `NaN == NaN`.
 - `typeof null` is `'null'`.
 - `{}` has nothing in it: `'constructor' in {}` is false. One with names in it is JavaScript's.
-- There is no `var` and no `eval`. `Eval`, which is safe, is an import.
+- There is no `var` and no `eval`. `Eval`, which reaches only what you hand it, is an import.
 
-Everything else is JavaScript, or an import: `Eval` from tosijs-vm, kernels from tosijs-wasm, patterns from
-tosijs-pattern, schemas from tosijs-schema. Docs and tests are written as tosijs-ui has them.
+Everything else is JavaScript, or an import: `Eval` from tosijs-vm (for now `tosijs-vm@rc`), kernels from tosijs-wasm,
+patterns from tosijs-pattern, schemas from tosijs-schema. Tests are your test runner's.
 
 ## From JavaScript
 

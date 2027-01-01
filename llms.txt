@@ -9,7 +9,7 @@ to pass (`name: 'Ada'`), and never the name of a type (`name: string` is refused
 - [The language, in one page](docs/tjs.md): all of it, about 800 words
 - [Changelog](CHANGELOG.md): what 0.15 is, and what became of 0.14
 
-`npx tjs check <path>` says whether a file is TJS and whether each function gives what its first line shows. What it
+With `tjs-lang@rc` installed (`tjs` alone is somebody else's package), `npx tjs check <path>` says whether a file is TJS and whether each function gives what its first line shows. What it
 refuses comes with the line and what to write. `--json` prints each finding as a line of JSON.
 
 Entry points:

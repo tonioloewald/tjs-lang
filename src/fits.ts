@@ -7,7 +7,7 @@
  *
  * It and what it imports depend on nothing else, since every program made with TJS carries them.
  */
-import { cut, from, inside, quoted } from './place'
+import { cut, from, inside, named, quoted } from './place'
 import { behind } from './same'
 
 /** Takes a value, and answers `true` if it will do. `says` is what it asks, for the message. */
@@ -74,10 +74,11 @@ export function shown(value: unknown): string {
   const kind = kindOf(value)
   if (kind === 'text') return `${quoted(value as string)}, which is text`
   if (kind === 'list') return `a list of ${(value as unknown[]).length}`
+  if (value instanceof Promise) return 'a promise'
   if (kind === 'record') {
     const names = Object.keys(value as object)
     return names.length
-      ? `a record with ${cut(listed(names))}`
+      ? `a record with ${cut(listed(names.slice(0, 20).map(named)))}`
       : 'a record with nothing in it'
   }
   return kind === 'function' ? 'a function' : String(value)
@@ -99,7 +100,7 @@ function wanted(example: unknown): string {
       return `a number such as ${example}`
     case 'record':
       return `a record with ${
-        listed(Object.keys(example as object)) || 'any names'
+        listed(Object.keys(example as object).map(named)) || 'any names'
       }`
     case 'function':
       return `what ${nameOf(example as Rule)} accepts`
@@ -147,7 +148,11 @@ export function misfit(
         (value as any)[name],
         inside(place, name)
       )
-      if (wrong) return wrong
+      if (!wrong) continue
+      // Somebody forgot an `await`, and what it lacks says less than that.
+      return value instanceof Promise
+        ? `${place} is a promise, and ${wanted(example)} is wanted`
+        : wrong
     }
 }
 

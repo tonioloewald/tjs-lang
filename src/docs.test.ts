@@ -80,3 +80,18 @@ it('each file and entry that a document names is there', () => {
       expect(Object.keys(pkg.exports)).toContain(`.${entry ?? ''}`)
   }
 })
+
+// npm shows the README beside this version for good, whatever becomes of a branch.
+it('each link to this repository is to this version', () => {
+  const texts = [README, readFileSync(join(ROOT, 'package.json'), 'utf8')]
+  const links = texts.flatMap((text) => [
+    ...text.matchAll(/tjs-lang\/blob\/([^/]+)\/([^)#"\s]+)/g),
+  ])
+  expect(links.length).toBeGreaterThan(2)
+  for (const [, at, to] of links)
+    expect([at, to, existsSync(join(ROOT, to))]).toEqual([
+      `v${pkg.version}`,
+      to,
+      true,
+    ])
+})

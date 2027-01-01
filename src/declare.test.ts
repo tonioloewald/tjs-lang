@@ -104,7 +104,8 @@ describe('what is said of', () => {
     ["f(): 'x' | null", 'f(): string | null | undefined'],
     ['f(): [[1]]', 'f(): number[][]'],
   ])('%s', (line, types) => {
-    expect(said(`export function ${line} {}`)).toBe(
+    const rule = line.includes('whole?') ? '\nfunction whole?(n) { }' : ''
+    expect(said(`export function ${line} {}${rule}`)).toBe(
       `export declare function ${types};`
     )
   })
@@ -266,7 +267,8 @@ export class Box {
   plain(a) {}
 }
 /* no */
-export const a = 3`
+export const a = 3
+function whole?(n) { }`
   expect(declare(source)).toBe(`/**
  * How much they cost.
  *

@@ -15,6 +15,7 @@ import {
   type Way,
 } from './read'
 import { outside } from './outside'
+import { reach } from './reach'
 
 export interface Options {
   /** Where the JavaScript imports `run.ts` from. */
@@ -29,7 +30,8 @@ export interface Options {
  * What a file says that can be tried: that a function's first line gives what it shows, or that an example keeps its
  * rule. The module made with `calls` has them in `globalThis[CALLS]`, in the same order: `null` for one that nobody can
  * try, and for the others a function `example` that takes `Either` and `Ruled`, with either a function `go` that takes the
- * module and makes the call, or a function `value` that gives what the example shows.
+ * module and makes the call, or a function `value` that gives what the example shows. `waits` says that the function is
+ * `async`.
  */
 export interface Call {
   /** Where in the file it says so. */
@@ -46,7 +48,6 @@ export const CALLS = 'tjs.calls'
 /** A function that the file can name: what messages call it, and the code that gets it. */
 interface Reached {
   name: string
-  exported: boolean
   /** What gets the function: `api.save`. */
   code?: string
   /** Whether getting it is calling it. */
@@ -111,6 +112,10 @@ const nameIn = (parameter: Node): string | undefined =>
     ? nameIn(parameter.left)
     : parameter.name
 
+/** Whether JavaScript gives it the name of what it is assigned to, if it has none. */
+const takesName = (node: Node) =>
+  /^(Arrow)?Function|^Class/.test(bare(node).type)
+
 const IDENTIFIER = /^[\p{ID_Start}$_][\p{ID_Continue}$]*$/u
 
 const quoted = (text: string) =>
@@ -128,6 +133,8 @@ class Writer {
   private first: string[] = []
   private last: string[] = []
   private reached = new Map<Node, Reached>()
+  /** What others can call, whose functions check what they are given. */
+  private others: ReturnType<typeof reach>
   readonly calls: Call[] = []
   /** The names of `.tjs` files that are imported by another name. */
   private fromHere = new Set<Node>()
@@ -146,7 +153,9 @@ class Writer {
     private source: string,
     private tree: Node,
     private options: Options
-  ) {}
+  ) {
+    this.others = reach(tree)
+  }
 
   module(): string {
     this.its = this.fresh('its')
@@ -206,31 +215,25 @@ class Writer {
   private nameOf = (name: string) =>
     name.endsWith('?') ? this.ruleName(name) : name
 
-  // --- Which functions anybody may call ---------------------------------------------------------------------------
+  // --- Which functions can be called by a name --------------------------------------------------------------------
 
   private findFunctions() {
-    const names = new Set<string>()
-    const all: { value: Node; name: string; exported: boolean }[] = []
+    const all: { value: Node; name: string }[] = []
     for (const one of this.tree.body as Node[]) {
-      const exported = one.type === 'ExportNamedDeclaration'
-      const declared = exported ? one.declaration : one
-      if (exported && !one.source)
-        for (const { local } of one.specifiers) names.add(local.name)
+      const declared =
+        one.type === 'ExportNamedDeclaration' ? one.declaration : one
       if (one.type === 'ExportDefaultDeclaration') {
         const value = bare(one.declaration)
-        if (value.type === 'Identifier') names.add(value.name)
-        else all.push({ value, name: value.id?.name ?? '', exported: true })
+        all.push({ value, name: value.id?.name ?? '' })
       } else if (declared?.type === 'VariableDeclaration') {
         for (const { id, init } of declared.declarations)
-          if (init && id.name)
-            all.push({ value: init, name: id.name, exported })
+          if (init && id.name) all.push({ value: init, name: id.name })
       } else if (declared?.id)
-        all.push({ value: declared, name: declared.id.name, exported })
+        all.push({ value: declared, name: declared.id.name })
     }
-    for (const { value, name, exported } of all)
+    for (const { value, name } of all)
       this.findIn(value, {
         name,
-        exported: exported || names.has(name),
         code: name ? this.nameOf(name) : `${this.its}.default`,
       })
   }
@@ -271,7 +274,6 @@ class Writer {
             : each.key.type === 'PrivateIdentifier'
             ? {
                 name: `#${each.key.name}`,
-                exported: false,
                 why: 'it is private',
               }
             : each.static
@@ -344,7 +346,7 @@ class Writer {
         const { argument, end } = node
         return argument
           ? this.source.slice(node.start, argument.start) +
-              this.giving(this.write(argument)) +
+              this.giving(this.alone(argument)) +
               this.source.slice(argument.end, end)
           : `return ${this.giving('undefined')};`
       }
@@ -381,6 +383,12 @@ class Writer {
     }
     return this.asIs(node)
   }
+
+  /** A value as one argument of a call: `a, b` would be two. */
+  private alone = (node: Node) =>
+    node.type === 'SequenceExpression'
+      ? `(${this.write(node)})`
+      : this.write(node)
 
   private within<T>(names: string[] | null, go: () => T): T {
     this.own.push(names)
@@ -604,7 +612,9 @@ class Writer {
     const { params, body, result, id } = node
     const isRule = !!id?.name.endsWith('?')
     const its = this.reached.get(node)
-    const name = its?.exported ? its.name : undefined
+    const name = this.others.found.has(node)
+      ? its?.name ?? id?.name ?? this.others.called.get(node) ?? 'it'
+      : undefined
     if (result || isRule) this.tryCall(node, its)
     const about = name && !isRule ? this.aboutCall(node, name) : undefined
     // A first line that shows an answer was held to it when this was compiled. Where a rule says which answers will
@@ -612,9 +622,11 @@ class Writer {
     const giving =
       about && result && hasRule(result)
         ? (text: string) =>
-            `${this.helper('Gives')}(${given}, ${text}, ${quoted(
-              `what ${name} gives`
-            )}, ${about(false)})`
+            `${this.helper(
+              node.async ? 'Gives' : 'Check'
+            )}(${given}, ${text}, ${quoted(`what ${name} gives`)}, ${about(
+              false
+            )})`
         : undefined
     const given = giving && this.placed(this.example(result), `${name}_gives`)
 
@@ -695,27 +707,29 @@ class Writer {
           ? parameter.argument
           : parameter
         const called = nameIn(parameter)
-        const as = called ?? this.fresh('given')
+        const as = this.fresh(called ?? 'given')
         // A function's `length` counts the parameters before the first that has a default.
         header.push((isRest ? '...' : '') + as + (other ? ' = undefined' : ''))
         const asked = check(parameter, as, !!other)
         moved += this.quiet(at, parameter.start) + (asked ? `${asked}; ` : '')
-        if (!called) {
-          const end = plain.note?.start ?? plain.end
-          const apart = this.within(names, () =>
-            this.asIs(plain, plain.start, end)
-          )
-          moved += `let ${apart} = `
-        }
-        if (called && other) moved += `if (${as} === undefined) ${as} = `
-        if (other)
-          moved +=
-            (called ? '' : `${as} !== undefined ? ${as} : `) +
-            this.quiet(plain.end, other.start) +
+        const end = plain.note?.start ?? plain.end
+        const apart = this.within(names, () =>
+          this.asIs(plain, plain.start, end)
+        )
+        // Declared here one after another, each sees the ones before it, and nobody sees a later one: as in JavaScript.
+        moved += `let ${apart} = `
+        if (other) {
+          const text =
+            this.quiet(plain.end, other.start).replace(/^ +/, '') +
             this.within(names, () => this.write(other)) +
             this.lines(parameter)
-        else if (!called) moved += as
-        if (other || !called) moved += '; '
+          // A function without a name gets the one that it is given to, and only there.
+          moved +=
+            called && takesName(other)
+              ? `${as}; if (${called} === undefined) ${called} = ${text}`
+              : `${as} !== undefined ? ${as} : ${text}`
+        } else moved += as
+        moved += '; '
         if (parameter.note) moved += newLines(this.text(parameter.note))
         at = parameter.end
       }
@@ -748,9 +762,10 @@ class Writer {
     const said = directives
       .map((one: Node) => ` ${one.expression.raw};`)
       .join('')
-    return `${text}{${said} ${asked}${moved}${inside
-      .slice(1)
-      .replace(/^ +/, '')}`
+    // What moved has names of its own, and so has the body: a default doesn't see what the body declares.
+    return moved
+      ? `${text}{${said} ${asked}${moved}${inside} }`
+      : `${text}{${said} ${asked}${inside.slice(1).replace(/^ +/, '')}`
   }
 
   /** What is between two nodes, without its signs: only its lines and its comments. */
@@ -807,7 +822,8 @@ class Writer {
         kind: isRule ? 'rule' : 'line',
       },
       result ? this.example(result) : 'true',
-      `${its?.code}${given}`
+      `${its?.code}${given}`,
+      node.async
     )
   }
 
@@ -835,14 +851,18 @@ class Writer {
     for (const { child } of children(node)) this.tryRules(child)
   }
 
-  private leave(call: Call, example: string, code: string) {
+  private leave(call: Call, example: string, code: string, waits = false) {
     this.calls.push(call)
     const makers = `${this.helper('Either')}, ${this.helper('Ruled')}`
     const go = `${call.kind === 'example' ? 'value' : 'go'}: (${
       this.its
     }) => ${code}`
     this.tries.push(
-      call.why ? 'null' : `{ ${go}, example: (${makers}) => (${example}) }`
+      call.why
+        ? 'null'
+        : `{ ${go}, example: (${makers}) => (${example})${
+            waits ? ', waits: true' : ''
+          } }`
     )
   }
 

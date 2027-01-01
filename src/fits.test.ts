@@ -164,7 +164,7 @@ describe('a refusal', () => {
     [
       user,
       [],
-      'user is a list of 0, and a record with name, age, home town and tags is wanted',
+      "user is a list of 0, and a record with name, age, 'home town' and tags is wanted",
     ],
     [
       user,
@@ -230,6 +230,33 @@ describe('a refusal', () => {
     ],
     [whole, 1.5, 'user is 1.5, and whole? says no: n % 1 == 0'],
     ['x', () => 1, "user is a function, and text such as 'x' is wanted"],
+    // What a terminal or a log would take for an order is written out.
+    [
+      3,
+      'a\r\n\x1b[31m',
+      "user is 'a\\u000d\\n\\u001b[31m', which is text, and a number such as 3 is wanted",
+    ],
+    [
+      { 'a b': 1 },
+      '',
+      "user is '', which is text, and a record with 'a b' is wanted",
+    ],
+    [
+      3,
+      { 'a\x1b[2J': 1, b: 2 },
+      "user is a record with 'a\\u001b[2J' and b, and a number such as 3 is wanted",
+    ],
+    // Somebody forgot an `await`.
+    [
+      3,
+      Promise.resolve(3),
+      'user is a promise, and a number such as 3 is wanted',
+    ],
+    [
+      { a: { b: 1 } },
+      { a: Promise.resolve({ b: 1 }) },
+      'user.a is a promise, and a record with b is wanted',
+    ],
     [
       3,
       `it's\n${'long '.repeat(20)}`,

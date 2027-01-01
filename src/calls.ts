@@ -5,12 +5,15 @@ import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { devNull } from 'node:os'
-import { dirname } from 'node:path'
+import { basename, dirname } from 'node:path'
 import { createInterface } from 'node:readline'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import type { Found } from './calls-child'
-import { refusal, type Refused } from './read'
+import { read, refusal, type Refused } from './read'
 import { writeCalls, type Call } from './write'
+
+/** Something that can't be done as it was asked. */
+export class Unusable extends Error {}
 
 export interface Tried {
   /** How many were as the file says. */
@@ -35,7 +38,7 @@ const WRONG = {
   example: "doesn't keep its own rule",
 }
 
-/** Tries what a file says. It throws a `Refused` where the file itself is refused. */
+/** Tries what a file says. It throws a `Refused` where the file itself is refused, and `Unusable` where nothing can run it. */
 export async function tryCalls(path: string, how: How = {}): Promise<Tried> {
   const file = realpathSync(path)
   const source = readFileSync(file, 'utf8')
@@ -62,9 +65,33 @@ export async function tryCalls(path: string, how: How = {}): Promise<Tried> {
   tried.untried.sort(inOrder)
   return tried
 
-  function unloaded(why?: string) {
-    for (const one of left)
-      put(one, { is: 'untried', why: `the file doesn't load: ${why}` })
+  function unloaded({ is, why = '', line }: Omit<Found, 'n'>) {
+    const says = `the file doesn't load: ${why}`
+    if (is !== 'wrong')
+      for (const one of left) put(one, { is: 'untried', why: says })
+    else
+      tried.wrong.push(
+        refusal(source, placeOf(why, line), `T${says.slice(1)}.`)
+      )
+  }
+
+  /** Where the file says what doesn't load: on a line, or in the import of what is quoted first. */
+  function placeOf(why: string, line?: number): number {
+    if (line) {
+      const before = source.split('\n').slice(0, line - 1)
+      return before.reduce((at, one) => at + one.length + 1, 0)
+    }
+    const name = basename(/'([^']+)'/.exec(why)?.[1] ?? '')
+    const from = read(source).body.find(
+      (one: any) =>
+        one.source &&
+        (basename(one.source.value) === name ||
+          why.includes(`/${basename(one.source.value)}:`) ||
+          one.specifiers?.some(
+            ({ imported, local }: any) => (imported ?? local).name === name
+          ))
+    )
+    return from?.start ?? 0
   }
 
   /** Starts at one call, goes on until one ends the process or never ends, and says where to go on. */
@@ -83,12 +110,18 @@ export async function tryCalls(path: string, how: How = {}): Promise<Tried> {
       runtime,
       [
         ...(isNode
-          ? ['--permission', '--allow-fs-read=*', '--no-warnings']
+          ? [
+              '--permission',
+              '--allow-fs-read=*',
+              '--allow-worker',
+              '--no-warnings',
+            ]
           : // What a project loads first may load its `.tjs` files too, and without their calls.
             [`--config=${devNull}`]),
         child,
         file,
-        place('run'),
+        // A name in an address, where `#` and `%` mean something else.
+        pathToFileURL(place('run')).href,
         sign,
         String(start),
         String(limit),
@@ -100,6 +133,8 @@ export async function tryCalls(path: string, how: How = {}): Promise<Tried> {
     let begun = false
     let isOver = false
     let why = 'it ended the process'
+    let unusable = ''
+    let hasStarted = false
     let timer: ReturnType<typeof setTimeout> | undefined
     const wait = (time: number, said = time) => {
       clearTimeout(timer)
@@ -114,25 +149,27 @@ export async function tryCalls(path: string, how: How = {}): Promise<Tried> {
       createInterface({ input: program.stdout }).on('line', (line) => {
         if (!line.startsWith(sign)) return
         const { n, ...found } = JSON.parse(line.slice(sign.length)) as Found
+        if (n === -2) return void (hasStarted = true)
         next = n + 1
         begun = found.is === 'begun'
         // A call that waits is stopped in there, and this is for one that never lets go.
         if (begun) return wait(limit * 2, limit)
         if (calls[n]) return put(calls[n], found)
-        if (n < 0) unloaded(found.why)
+        if (n < 0) unloaded(found)
         next = calls.length
         over()
       })
       program.on('close', over)
       program.on('exit', (code) => {
-        // What Node says of an option that it doesn't know.
-        if (isNode && code === 9) why = 'it takes Node 22.15 or newer'
+        // An older Node doesn't know the options, or has no way to load a `.tjs` file.
+        if (!hasStarted && code !== null)
+          unusable = `To call a file's examples takes Node 22.15 or newer, or Bun, and ${runtime} couldn't do it.`
         // A program that the file started may hold on to what it prints to.
         clearTimeout(timer)
         if (!isOver) timer = setTimeout(over, 500)
       })
       program.on('error', () => {
-        why = `${runtime} didn't start`
+        unusable = `${runtime} didn't start, and a file's examples are called in it.`
         over()
       })
     })
@@ -141,8 +178,9 @@ export async function tryCalls(path: string, how: How = {}): Promise<Tried> {
     clearTimeout(timer)
     program.stdout.destroy()
     program.stderr.destroy()
+    if (unusable) throw new Unusable(unusable)
     if (!next) {
-      unloaded(why)
+      unloaded({ is: 'untried', why })
       return calls.length
     }
     if (begun) put(calls[next - 1], { is: 'untried', why })

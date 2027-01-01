@@ -6,7 +6,7 @@ import { parse, version } from 'acorn'
 import { Glob } from 'bun'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { Reader, Refused, read, type Node } from './read'
+import { Reader, Refused, read as readAll, readPart, type Node } from './read'
 
 const ROOT = join(import.meta.dir, '..')
 const SETTINGS = {
@@ -14,6 +14,10 @@ const SETTINGS = {
   sourceType: 'module',
   preserveParens: true,
 } as const
+
+/** What is read here is mostly a line or two, whose rules are somewhere else. */
+const read = (source: string, Kind?: typeof Reader) =>
+  readPart(source, Kind).tree
 
 // --- Saying back what was read --------------------------------------------------------------------------------------
 
@@ -484,6 +488,19 @@ describe('a rule', () => {
     )
   })
 
+  // Each slash could be read in two ways, so 80 took longer than anyone waits (and Bun gave up, and found no rule).
+  it('is found where a line of slashes comes after the word `function`', () => {
+    const line = '/'.repeat(80)
+    const source = `// The render function\n${line}\nconst ok = whole?(3)\nfunction // ${line}\n whole?(n: 3) { return true }`
+    for (const text of [source, source.replaceAll('\n', '\r\n')]) {
+      const start = performance.now()
+      expect(read(text).body[0].declarations[0].init.type).toBe(
+        'CallExpression'
+      )
+      expect(performance.now() - start).toBeLessThan(1000)
+    }
+  })
+
   it('leaves a choice alone where the name has one too', () => {
     const tree = read(`x = whole ?(3):2; y = a.whole?(3):2${RULE}`)
     expect(
@@ -678,6 +695,44 @@ describe('a refusal', () => {
     const found = refusal(source)
     expect(found.message).toMatch(message)
     expect(found.line).toBe(line)
+  })
+
+  it('is of a rule that the file doesn’t have, wherever it is asked', () => {
+    const said = (source: string) => {
+      try {
+        readAll(source)
+      } catch (error: any) {
+        return `${error.line}:${error.column} ${error.message}`
+      }
+    }
+    for (const source of [
+      'function f(a: 3 whol?) { }',
+      'function f(a = 3 whol?) { }',
+      'function f(): [whol?] { }',
+      'const f = (a: { b: 1 | 3 whol? }) => a',
+      'const a: 3 whol? = f()',
+    ])
+      expect(said(`\n${source}\nfunction whole?(n) { }`)).toBe(
+        `2:${source.indexOf(
+          'whol?'
+        )} There is no rule \`whol?\` in this file: declare it or import it.`
+      )
+    expect(said('const a: 3 whol? = f()\nfunction whol?(n) { }')).toBe(
+      undefined
+    )
+    expect(
+      said("import { whol? } from './a.tjs'\nconst a: 3 whol? = f()")
+    ).toBe(undefined)
+    expect(
+      said("import { a as whol? } from './a.tjs'\nconst a: 3 whol? = f()")
+    ).toBe(undefined)
+    expect(
+      said("import { whol? as b } from './a.tjs'\nconst a: 3 whol? = f()")
+    ).toMatch(/^2:11 /)
+    // The line after it is no part of what is wrong.
+    expect(said('const a = whol?(3)\nexport const b = 3')).toMatch(
+      /^1:10 There is no rule `whol\?`/
+    )
   })
 
   it('is the first thing that is wrong, though a rule is declared after it', () => {

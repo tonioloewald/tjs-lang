@@ -13,7 +13,7 @@ import {
 } from 'node:fs'
 import { availableParallelism } from 'node:os'
 import { basename, dirname, join, relative } from 'node:path'
-import { tryCalls } from './calls'
+import { tryCalls, Unusable } from './calls'
 import { declare } from './declare'
 import { Refused } from './read'
 import { write } from './write'
@@ -34,9 +34,6 @@ interface Finding {
   column: number
   message: string
 }
-
-/** Something that can't be done as it was asked. */
-class Unusable extends Error {}
 
 const { version } = JSON.parse(
   readFileSync(new URL('../package.json', import.meta.url), 'utf8')
@@ -147,10 +144,16 @@ function report(files: string[], found: Finding[], right?: number): string {
     `${
       bad
         ? `${bad} of ${count(files.length, 'file')} refused`
+        : untried && !right
+        ? count(files.length, 'file')
         : `${count(files.length, 'file')}, and nothing is wrong`
     }.${
       right === undefined
         ? ''
+        : untried && !right
+        ? ` Nothing that ${
+            files.length === 1 ? 'it says' : 'they say'
+          } could be tried:`
         : ` ${count(right, 'example is', 'examples are')} right${
             untried ? `, and ${untried} couldn't be tried:` : '.'
           }`

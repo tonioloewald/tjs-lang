@@ -95,17 +95,22 @@ reached; the owner may say otherwise at any time.
 | A field that isn't in the example | passes, and stays |
 | A parameter without an example | anything, unchecked, as in JavaScript |
 | Methods, and arrow functions in an exported `const` | as functions: checked where they are exported, an exported class's methods with it |
-| What "can't be used until it has a type" covers | a closed list (`JSON.parse`, `.json()`, `localStorage` and `sessionStorage`'s `getItem`, `prompt`), each of which must stand right of a typed `const`, or in `Fits(…)` or `Check(…)`. An event isn't on it: nothing in the text says that a value is one |
+| Which functions are "exported" | each that an importer can get at, through names, records, lists, classes, what a function gives back, and what is put into one of them later. One that is only handed to somebody else's function (a listener, `register(save)`) isn't, and a value that it can't follow any further counts as handed out. Found in the first review: `export const api = { save }` checked nothing |
+| A parameter's default, where the body has a name of its own like one that the default reads | reads what it read in JavaScript. The body stands in a block of its own |
+| What "can't be used until it has a type" covers | a closed list (`JSON.parse`, `.json()`, what is in `localStorage` and `sessionStorage`, `prompt`), however it is spelled: `window.prompt` and `JSON['parse']` are two. Each must come to a typed `const`, or to `Fits(…)` or `Check(…)`, and may pass through `await`, `? :`, `??`, `given`, a list, a record or `.then((its) => its.json())` on the way. None is handed on as a function. What a file gives a name of its own (`const store = localStorage`) isn't followed. An event isn't on it: nothing in the text says that a value is one |
 | `{ a: 1 }` | inherits what JavaScript's does. Without that, Node takes 50 times as long to make one (52 ns for 1), and three times the memory |
 | `new String('a') == 'a'`, and a tosijs proxy | true, as in 0.14: `==` looks in such a box, and at what a proxy stands for. A check takes a proxy for what it stands for too, and a box for a record |
 | A default, and the parameters before it | they are checked first, so `f(text: 'Ada', size = text.length)` says that `text` is missing, and not that nothing has no `length` |
 | A generator | checks when it is first asked for something, which is when JavaScript begins to run it. It has no example of what it gives |
 | What a first line's answer has to be | exactly what it shows, where a check asks only for the kind: `3` is 3 there. Where there is a `\|`, what comes first. A rule alone is asked. A field more is a difference, unless it holds nothing, or a class made the record |
 | Which functions are called | each with an example of what it gives that can be reached from the top of the file, exported or not. One inside a function, a private method, and one that is handed to another function are counted |
-| Rules | each has to accept its own example, and each `3 whole?` its rule |
-| A call that throws | the file is refused where a name isn't there at all (`idd is not defined`), unless it is one that a page has. Anything else is counted, with what it said |
+| Rules | each has to accept its own example, and each `3 whole?` its rule. One that the file neither declares nor imports is refused |
+| A call that throws | the file is refused where a name isn't there at all (`idd is not defined`), unless it is one that only a page has, by TypeScript's list. A word such as `name` or `status`, which a page has too, is taken for a forgotten one. Anything else is counted, with what it said |
+| A file that doesn't load | is refused where that is its own fault: a name that isn't there, a file beside it that isn't there, doesn't have that name or is refused. A package that isn't installed is counted |
+| A function that gives a promise, and isn't `async` | is refused, and told to write `async`: its first line would say what the promise brings, and whoever calls it gets a promise |
+| Where neither Node 22.15 nor Bun is there to call the examples | `tjs check` says so and ends with 2, and `tjs build` writes nothing |
 | What a file may do while it is checked | read, and compute. There is no network. Where Node runs it, it can't write a file or start a program; Bun can't be told that |
-| How long a call may take | 2 seconds, and a file 10 to load. Then it is stopped, counted, and the next one is called |
+| How long a call may take | 2 seconds, and a file 10 to load. Then it is stopped, counted, and the next one is called. It stops itself too, should whoever started it have ended |
 | A result that a rule is asked about | checked each time, where the function is exported. So is one with a rule inside it, and what a promise brings |
 | A rule that is `async`, a generator, or inside something | refused: a rule answers at once, and is declared at the top of a file with `function` |
 | Two functions with one name, or a function with a parameter's | refused, where JavaScript takes the last one |

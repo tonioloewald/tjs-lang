@@ -11,15 +11,17 @@ export type { Rule } from './fits'
 export const TypeOf = (value: unknown): string =>
   value === null ? 'null' : typeof value
 
-/** What a function gives back, if a rule accepts it. A promise is asked when it has something. */
+/** What an `async` function gives back, if a rule accepts it: a promise is asked when it has something. */
 export const Gives = <T>(
   example: unknown,
   value: T,
   place: string,
   more: string
 ): T =>
-  value instanceof Promise
-    ? (value.then((its) => Check(example, its, place, more)) as T)
+  typeof (value as any)?.then === 'function'
+    ? ((value as any).then((its: unknown) =>
+        Check(example, its, place, more)
+      ) as T)
     : Check(example, value, place, more)
 
 /** Gives a compiled rule the name it has in TJS, and what it asks, for messages. */

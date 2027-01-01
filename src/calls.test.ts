@@ -3,17 +3,22 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test'
 import {
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { otherwise } from './answer'
-import { tryCalls } from './calls'
+import { tryCalls, Unusable } from './calls'
 import { Either, Ruled } from './fits'
+import { render } from '../scripts/page-names'
 import { Refused } from './read'
 
 const folder = mkdtempSync(join(tmpdir(), 'tjs-calls-'))
@@ -59,7 +64,15 @@ export const page = (id: 'x'): 'X' => document.getElementById(id).textContent
 export const net = async (id: 'x'): 'X' => (await fetch('https://example.com/' + id)).status
 export const typo = (id: 'x'): 'X' => idd
 export const forever = (id: 'x'): 'X' => { while (true) id += '' }
-export const late = (id: 'x'): 'X' => new Promise(() => {})
+export const late = async (id: 'x'): 'X' => new Promise(() => {})
+export const sized = (id: 'x'): 1 => devicePixelRatio
+export const soon = (id: 'x'): 'X' => Promise.resolve('X')
+export const named = (id: 'x'): 'X' => name
+export const works = (id: 'x'): 'X' => new Worker(id)
+export const threads = async (id: 'x'): 'X' => { const { Worker } = await import('node:worker_threads'); new Worker('1', { eval: true }).terminate(); return 'X' }
+export const udp = async (id: 'x'): 'X' => { const { createSocket } = await import('node:dgram'); createSocket('udp4').send(id, 9, '127.0.0.1'); return 'X' }
+export const names = async (id: 'x'): 'X' => { const { lookup } = await import('node:dns/promises'); await lookup('localhost'); return 'X' }
+export const socket = (id: 'x'): 'X' => new WebSocket('ws://127.0.0.1:9')
 export const quits = (id: 'x'): 'X' => process.exit(3)
 export const halved = async (n: 4, by = 2): 2 => half(n)
 export const odd = (n: 3.5 whole?): 1 => 1
@@ -88,8 +101,86 @@ export const part = (n = 1.5 whole?): 1 => 1
 export const fine = (n = 2 whole?): 2 => n
 `
 
+const UNLOADED = {
+  there: [
+    "2 The file doesn't load: lmit is not defined.",
+    "2 The file doesn't load: Cannot find module '…/nope.js'",
+    "2 The file doesn't load: Cannot find module '…/nope.tjs'",
+  ],
+  bun: [
+    "2 The file doesn't load: Export named 'a' not found in module '…/b.js'.",
+    "2 The file doesn't load: Export named 'whole?' not found in module '…/rules.tjs'.",
+  ],
+  node: [
+    "2 The file doesn't load: The requested module '…/b.js' does not provide an export named 'a'.",
+    "2 The file doesn't load: The requested module '…/rules.tjs' does not provide an export named 'whole?'.",
+  ],
+  then: [
+    "2 The file doesn't load: …/bad.tjs:1:1 There is no `var` in TJS: write `const`, or `let` if it changes.",
+    "untried: the file doesn't load: Cannot find package 'nobody-has-this'",
+    "untried: the file doesn't load: no",
+    "untried: the file doesn't load: it needs a page (`document`)",
+  ],
+}
+
 // Side by side, since most of the time is spent waiting for what never ends.
 describe.concurrent.each(['bun', 'node'] as const)('in %s', (where) => {
+  // The process has a limit of its own, which begins again with each call.
+  it('each call has its own time', async () => {
+    const file = Array.from(
+      { length: 18 },
+      (_, n) =>
+        `export const f${n} = async (a: 1): 1 => { await new Promise((go) => setTimeout(go, 200)); return a }`
+    )
+    const { right, untried } = await found(file.join('\n'), where, 350)
+    expect([right, untried]).toEqual([18, []])
+  }, 15_000)
+
+  it('a file that doesn’t load is wrong, where that is its own fault', async () => {
+    const own = join(folder, `loads-${where}`)
+    mkdirSync(own)
+    writeFileSync(join(own, 'b.js'), 'export const there = 1')
+    writeFileSync(join(own, 'throws.js'), "throw new Error('no')")
+    writeFileSync(join(own, 'bad.tjs'), 'var x = 1')
+    writeFileSync(
+      join(own, 'rules.tjs'),
+      'export function half?(n) { return true }'
+    )
+    const of = async (first: string) => {
+      const file = join(own, `f${files++}.tjs`)
+      writeFileSync(file, `\n${first}\nexport const f = (a: 1): 1 => a`)
+      const how = where === 'bun' ? {} : { folder: built }
+      const tried = await tryCalls(file, { runtime: where, ...how })
+      expect(tried.right).toBe(0)
+      // Without its folder, and who imports it.
+      const short = (text: string) =>
+        text
+          .replaceAll(`${realpathSync(own)}/`, '…/')
+          .replace(/'\.\//, "'…/")
+          .replace(/ imported from .*/, '')
+      return [
+        ...tried.wrong.map((one) => `${one.line} ${short(one.message)}`),
+        ...tried.untried.map((one) => `untried: ${short(one.why)}`),
+      ].join('\n')
+    }
+    const all = [
+      'const limit = lmit + 1',
+      "import { a } from './nope.js'",
+      "import { a } from './nope.tjs'",
+      "import { a } from './b.js'",
+      "import { whole? } from './rules.tjs'",
+      "import { a } from './bad.tjs'",
+      "import { a } from 'nobody-has-this'",
+      "import './throws.js'",
+      'if (!document.title) throw 1',
+    ]
+    expect(await Promise.all(all.map(of))).toEqual([
+      ...UNLOADED.there,
+      ...UNLOADED[where],
+      ...UNLOADED.then,
+    ])
+  })
+
   it('each thing that a file says is right, wrong, or couldn’t be tried', async () => {
     writeFileSync(
       join(folder, 'b.tjs'),
@@ -101,33 +192,44 @@ describe.concurrent.each(['bun', 'node'] as const)('in %s', (where) => {
       "6 `wrong(1, 2)` doesn't give what its first line says: the answer is 3, and not 4.",
       "7 `deep('x')` doesn't give what its first line says: a.b[1] is 'z', and not 'y'.",
       "10 `typo('x')` doesn't give what its first line says: idd is not defined.",
-      "15 `3.5 whole?` doesn't keep its own rule: it is 3.5, and whole? says no: n % 1 == 0.",
-      "35 `[{ id: 'a' any? | null }, { id… 'x' }, { id: 'c' }] two?` doesn't keep its own rule: it is a list of 3, and two? says no: all.length == 2.",
-      "37 `1.5 whole?` doesn't keep its own rule: it is 1.5, and whole? says no: n % 1 == 0.",
+      "14 `soon('x')` doesn't give what its first line says: it gives a promise, and only an `async` function is read as one that does. Write `async` before it.",
+      "15 `named('x')` doesn't give what its first line says: name is not defined. If the page's is meant, write `window.name`.",
+      "23 `3.5 whole?` doesn't keep its own rule: it is 3.5, and whole? says no: n % 1 == 0.",
+      "43 `[{ id: 'a' any? | null }, { id… 'x' }, { id: 'c' }] two?` doesn't keep its own rule: it is a list of 3, and two? says no: all.length == 2.",
+      "45 `1.5 whole?` doesn't keep its own rule: it is 1.5, and whole? says no: n % 1 == 0.",
     ])
-    const writes = "24 save('a'): it writes a file, or starts a program"
+    const writes = "32 save('a'): it writes a file, or starts a program"
     expect(untried).toEqual([
       "8 page('x'): it needs a page (`document`)",
       "9 net('x'): it needs the network",
       "11 forever('x'): it took more than 1 s",
       "12 late('x'): it took more than 1 s",
-      "13 quits('x'): it ended the process",
-      '15 odd(3.5): n is 3.5, and whole? says no: n % 1 == 0',
-      '21 #p(1): it is private',
-      '23 own(…): not every parameter has an example',
+      "13 sized('x'): it needs a page (`devicePixelRatio`)",
+      where === 'node'
+        ? "16 works('x'): it needs a page (`Worker`)"
+        : "16 works('x'): it starts a worker",
+      // Nor, in Bun, can what a worker does be held to anything.
+      ...(where === 'node' ? ["17 threads('x'): it starts a worker"] : []),
+      "18 udp('x'): it needs the network",
+      "19 names('x'): it needs the network",
+      "20 socket('x'): it needs the network",
+      "21 quits('x'): it ended the process",
+      '23 odd(3.5): n is 3.5, and whole? says no: n % 1 == 0',
+      '29 #p(1): it is private',
+      '31 own(…): not every parameter has an example',
       // Only Node can be told not to.
       ...(where === 'node' ? [writes] : []),
-      '25 saved(1): it is handed to `Object.assign`',
-      '27 (a: 1): 2: it is inside something',
-      "29 alone('x'): it needs the network",
-      '36 [any?] two?: not everything in it has an example',
-      '37 part(): n is 1.5, and whole? says no: n % 1 == 0',
+      '33 saved(1): it is handed to `Object.assign`',
+      '35 (a: 1): 2: it is inside something',
+      "37 alone('x'): it needs the network",
+      '44 [any?] two?: not everything in it has an example',
+      '45 part(): n is 1.5, and whole? says no: n % 1 == 0',
     ])
     expect(existsSync(join(folder, 'out.txt'))).toBe(where === 'bun')
     rmSync(join(folder, 'out.txt'), { force: true })
     // whole?, the example in seats that keeps it, seats, halved, area, grow, of, it's, f, the default, its, both rules in
-    // pair, the inner one in three, and fine with its default. In Bun, save too.
-    expect(right).toBe(where === 'node' ? 16 : 17)
+    // pair, the inner one in three, and fine with its default. In Bun, save and threads too.
+    expect(right).toBe(where === 'node' ? 16 : 18)
   })
 
   it.each<[string, string, string]>([
@@ -171,6 +273,100 @@ it('throws what is wrong with the file itself', () => {
   writeFileSync(file, '\nvar a')
   expect(tryCalls(file)).rejects.toBeInstanceOf(Refused)
 })
+
+// Each has the other's folder in an address, where `#` and `%` mean something else.
+it.each(['bun', 'node'])(
+  'works in a folder of any name, in %s',
+  async (runtime) => {
+    const odd = join(folder, `a#b %20 ${runtime}`)
+    cpSync(built, odd, { recursive: true })
+    const file = join(odd, 'a.tjs')
+    writeFileSync(file, 'export const f = (a: 1): 1 => a')
+    const { right, untried } = await tryCalls(file, { runtime, folder: odd })
+    expect([right, untried]).toEqual([1, []])
+  }
+)
+
+// Whoever presses Ctrl-C has stopped it, and what it started went on for as long as it liked.
+it.each(['bun', 'node'])(
+  'leaves nothing running where it is stopped, in %s',
+  async (runtime) => {
+    const file = join(folder, `loops-${runtime}.tjs`)
+    // It ends by itself too, so nothing is left where this fails.
+    writeFileSync(
+      file,
+      'export const f = (a: 1): 1 => { const end = Date.now() + 9000; while (Date.now() < end) { } return a }'
+    )
+    const program = Bun.spawn([
+      'bun',
+      '-e',
+      `const { tryCalls } = await import(${JSON.stringify(
+        join(import.meta.dir, 'calls.ts')
+      )})
+await tryCalls(${JSON.stringify(file)}, ${JSON.stringify({
+        runtime,
+        folder: built,
+        limit: 20_000,
+      })})`,
+    ])
+    const runs = () => {
+      const { stdout } = Bun.spawnSync(['ps', '-axo', 'pid=,command='])
+      return stdout
+        .toString()
+        .split('\n')
+        .filter((one) => one.includes(`calls-child.js ${realpathSync(file)}`))
+        .length
+    }
+    const until = async (count: number) => {
+      const start = performance.now()
+      while (runs() !== count) {
+        if (performance.now() - start > 5000) return false
+        await Bun.sleep(50)
+      }
+      return true
+    }
+    expect(await until(1)).toBe(true)
+    // It is in its loop by now, or soon.
+    await Bun.sleep(300)
+    program.kill('SIGKILL')
+    await program.exited
+    expect(await until(0)).toBe(true)
+  },
+  15_000
+)
+
+// Nobody is there to stop it where what started it ended first.
+it.each([
+  ['it is loaded', 'LOOP\nexport const f = (a: 1): 1 => a'],
+  ['a call', 'export const f = (a: 1): 1 => { LOOP\nreturn a }'],
+])(
+  'ends by itself where %s takes too long',
+  async (what, text) => {
+    const file = join(realpathSync(folder), `alone-${what.length}.tjs`)
+    const loop = 'const end = Date.now() + 9000; while (Date.now() < end) { }'
+    writeFileSync(file, text.replace('LOOP', loop))
+    const start = performance.now()
+    const run = pathToFileURL(join(built, 'run.js')).href
+    const child = Bun.spawn(
+      [
+        'node',
+        '--permission',
+        '--allow-fs-read=*',
+        '--allow-worker',
+        join(built, 'calls-child.js'),
+        file,
+        run,
+        'sign',
+        '0',
+        '100',
+      ],
+      { stdout: 'ignore', stderr: 'ignore' }
+    )
+    await child.exited
+    expect(performance.now() - start).toBeLessThan(5000)
+  },
+  15_000
+)
 
 it('leaves out what a project has Bun load first', async () => {
   const project = join(folder, 'project')
@@ -242,21 +438,30 @@ console.log([...waits].filter((one) => !one._destroyed).length)`,
   expect(performance.now() - start).toBeLessThan(6000)
 })
 
-it('says so where nothing runs it', async () => {
+it('stops where nothing runs it', async () => {
   const file = join(folder, 'old.tjs')
   writeFileSync(file, 'export const f = (a: 1): 1 => a')
   const old = join(folder, 'node')
   writeFileSync(old, '#!/bin/sh\nexit 9\n', { mode: 0o755 })
-  const why = async (runtime: string) =>
-    (await tryCalls(file, { runtime, folder: built })).untried[0].why
-  expect(await why(old)).toBe(
-    "the file doesn't load: it takes Node 22.15 or newer"
-  )
-  expect(await why('/no/where')).toBe(
-    "the file doesn't load: /no/where didn't start"
-  )
+  const why = (runtime: string) =>
+    tryCalls(file, { runtime, folder: built }).then(
+      () => 'it went on',
+      (error) => [error instanceof Unusable, error.message]
+    )
+  expect(await why(old)).toEqual([
+    true,
+    `To call a file's examples takes Node 22.15 or newer, or Bun, and ${old} couldn't do it.`,
+  ])
+  expect(await why('/no/where')).toEqual([
+    true,
+    "/no/where didn't start, and a file's examples are called in it.",
+  ])
   // And with nothing said, what is there is found.
   expect((await tryCalls(file, { folder: built })).right).toBe(1)
+})
+
+it('knows what only a page has, as TypeScript lists it', () => {
+  expect(readFileSync(join(import.meta.dir, 'page.ts'), 'utf8')).toBe(render())
 })
 
 describe('an answer', () => {
