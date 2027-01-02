@@ -61,7 +61,8 @@ for (const [of, names] of [
   // Waiting for somebody to call is the network too.
   [Server.prototype, ['listen']],
   [http.Server.prototype, ['listen']],
-  [dgram.Socket.prototype, ['connect', 'send']],
+  // (Up to Node 24.13 `bind` looks an address up first, and that is refused. In 24.24 it was let through.)
+  [dgram.Socket.prototype, ['connect', 'send', 'bind']],
   [dns, Object.keys(dns).filter((one) => asks.test(one))],
   [dns.promises, Object.keys(dns.promises).filter((one) => asks.test(one))],
   [globalThis, ['WebSocket', 'EventSource']],
