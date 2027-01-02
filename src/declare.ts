@@ -39,6 +39,16 @@ function closed(type: string) {
 }
 const named = (name: string) =>
   IDENTIFIER.test(name) ? name : JSON.stringify(name)
+const nameOf = (key: Node) => named(String(key.name ?? key.value))
+/** `b?: undefined` for what others beside a record have, as TypeScript says of a list of them: then it can be asked. */
+const record = (fields: [name: string, type: string][], others: string[]) => {
+  const own = new Set(fields.map(([name]) => name.replace(/\?$/, '')))
+  const not = [...new Set(others)].filter((name) => !own.has(name))
+  return `{ ${[
+    ...fields.map(([name, type]) => `${name}: ${type}`),
+    ...not.map((name) => `${name}?: undefined`),
+  ].join('; ')} }`
+}
 
 class Declarer {
   /** What is declared at the top of the file, by its name. */
@@ -158,7 +168,7 @@ class Declarer {
       this.lines.push(
         `${this.comment(
           this.holder(node) ?? at
-        )}${how} const ${name}: ${this.noteType(node.id.note)};`
+        )}${how} const ${name}: ${this.noteType(node.id.note, true)};`
       )
     else if (node.init)
       this.declareValue(name, bare(node.init), this.holder(node) ?? at, how)
@@ -208,9 +218,7 @@ class Declarer {
       if (!key || key.type === 'PrivateIdentifier') continue
       const isStatic = one.static ? 'static ' : ''
       if (computed && !/^Symbol\.\w+$/.test(this.slice(key))) continue
-      const its = computed
-        ? `[${this.slice(key)}]`
-        : named(String(key.name ?? key.value))
+      const its = computed ? `[${this.slice(key)}]` : nameOf(key)
       const said = (text: string) =>
         members.push(
           `${this.comment(
@@ -281,7 +289,7 @@ class Declarer {
     const type = isRule(node.id?.name)
       ? 'boolean'
       : node.result
-      ? this.noteType(node.result)
+      ? this.noteType(node.result, true)
       : 'any'
     const gives = node.generator
       ? `${node.async ? 'Async' : ''}Generator<any, any, any>`
@@ -291,41 +299,59 @@ class Declarer {
     return `(${given.join(', ')})${arrow} ${gives}`
   }
 
-  private noteType({ ways }: Note): string {
+  /** `comes`: whether it is what comes back, and not what is passed, where a name more is let in. */
+  private noteType(note: Note, comes = false): string {
+    return this.anyOf([note], comes)
+  }
+
+  private anyOf(notes: Note[], comes: boolean): string {
     // Alone, `null` says nothing about what it may be.
-    if (ways.length === 1 && isNothing(ways[0])) return 'any'
+    if (notes.some(({ ways }) => ways.length === 1 && isNothing(ways[0])))
+      return 'any'
+    const ways = notes.flatMap((note) => note.ways)
+    const names = comes
+      ? ways.flatMap(({ example }) =>
+          example?.type === 'RecordExample'
+            ? example.fields.map(({ name }: Node) => named(name))
+            : []
+        )
+      : []
     return either(
       ways.flatMap((way) =>
-        isNothing(way) ? ['null', 'undefined'] : this.wayType(way)
+        isNothing(way) ? ['null', 'undefined'] : this.wayType(way, comes, names)
       )
     )
   }
 
-  private wayType({ example, rule }: Way): string {
-    if (example) return this.exampleType(example)
+  private wayType({ example, rule }: Way, comes: boolean, names: string[]) {
+    if (example) return this.exampleType(example, comes, names)
     // A rule that stands alone takes what its own example is.
     const [parameter] = this.declared.get(rule!.name)?.params ?? []
-    return parameter?.note ? this.noteType(parameter.note) : 'any'
+    return parameter?.note ? this.noteType(parameter.note, comes) : 'any'
   }
 
-  private exampleType(example: Node): string {
+  private exampleType(example: Node, comes: boolean, names: string[]): string {
     if (example.type === 'ListExample')
       return example.items.length
-        ? `${closed(
-            either(example.items.map((one: Note) => this.noteType(one)))
-          )}[]`
+        ? `${closed(this.anyOf(example.items, comes))}[]`
         : 'any[]'
     if (example.type !== 'RecordExample') return this.valueType(example)
     if (!example.fields.length) return 'Record<string, any>'
-    const fields = example.fields.map(
-      ({ name, note }: Node) =>
-        `${named(name)}${isOptional(note) ? '?' : ''}: ${this.noteType(note)}`
+    return record(
+      example.fields.map(({ name, note }: Node) => [
+        `${named(name)}${isOptional(note) ? '?' : ''}`,
+        this.noteType(note, comes),
+      ]),
+      names
     )
-    return `{ ${fields.join('; ')} }`
   }
 
   /** What can be said of a value by its text. A default that is given for a parameter is an example of it. */
-  private valueType(value: Node, isDefault = false): string {
+  private valueType(
+    value: Node,
+    isDefault = false,
+    names: string[] = []
+  ): string {
     switch (value.type) {
       case 'Literal':
         if (value.regex) return 'RegExp'
@@ -343,10 +369,18 @@ class Declarer {
             : 'number'
           : 'any'
       case 'ArrayExpression': {
-        const items = value.elements.map((one: Node | null) =>
+        const given = value.elements.map((one: Node | null) => one && bare(one))
+        const beside = isDefault
+          ? []
+          : given.flatMap((one: Node | null) =>
+              one?.type === 'ObjectExpression'
+                ? one.properties.map(({ key }: Node) => key && nameOf(key))
+                : []
+            )
+        const items = given.map((one: Node | null) =>
           !one || one.type === 'SpreadElement'
             ? 'any'
-            : this.valueType(bare(one), isDefault)
+            : this.valueType(one, isDefault, beside)
         )
         return items.length ? `${closed(either(items))}[]` : 'any[]'
       }
@@ -360,16 +394,15 @@ class Declarer {
         )
           return 'Record<string, any>'
         const fields = properties.map(({ key, value, kind }: Node) => {
-          const its = named(String(key.name ?? key.value))
           const type =
             kind === 'get'
               ? this.signature(value).slice(4)
               : kind === 'set'
               ? 'any'
               : this.valueType(bare(value), isDefault)
-          return `${its}: ${type}`
+          return [nameOf(key), type]
         })
-        return `{ ${fields.join('; ')} }`
+        return record(fields, names)
       }
       case 'FunctionExpression':
       case 'ArrowFunctionExpression':

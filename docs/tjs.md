@@ -27,7 +27,8 @@ with these names. `3` means any number.
 | `sent: true` | true or false. `true \| false` says the same |
 | `percent: 0!!` | empty, and that is the point of the example |
 
-Where there is a `|`, the call is made with what comes first.
+Where there is a `|`, the call is made with what comes first, and gives what comes first. So `): 3 | null` says that
+other calls give nothing. Nobody checks that for you, and TypeScript is told what you wrote.
 
 An empty example (`''`, `0`, `[]`, `{}`, `null`) shows nothing and tests nothing, so it is refused without `!!`.
 

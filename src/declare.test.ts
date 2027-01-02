@@ -294,6 +294,31 @@ export {};
 `)
 })
 
+it('what one of several records has can be asked of each, in what comes back', () => {
+  const a = `
+export function choices(n: 2): [{ value: 1, lang: null | 'fr' }, { value: 2 }] {
+  return [{ value: 1 }, { value: 2 }].slice(0, n)
+}
+export function read(text: 'x'): { value: 3 } | { error: 'no' } { return { value: 3 } }
+export function take(one: { a: 1 } | { b: 'x' }): true { return true }
+export const known: { a: 1 } | { b: 'x' } = { a: 1 }
+export const all = [{ a: 1 }, { a: 2, b: 'x' }]
+`
+  const b = `
+import { all, choices, known, read, take } from './a'
+const langs: (string | null | undefined)[] = choices(2).map((one) => one.lang)
+const error: string | undefined = read('x').error
+const b: (string | undefined)[] = [known.b, all[0].b]
+// One with both names is let in by TJS.
+take({ a: 1, b: 5 as any as string })
+const both = { a: 1, b: 5 }
+take(both)
+// @ts-expect-error: none of them has it
+read('x').errors
+`
+  expect(problems({ 'a.d.ts': declare(a), 'b.ts': b })).toEqual([])
+})
+
 it('TypeScript holds a caller to it', () => {
   const library = `
 import { whole? } from './rules.tjs'

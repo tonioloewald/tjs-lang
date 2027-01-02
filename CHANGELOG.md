@@ -9,6 +9,12 @@ What changed in **tjs-lang**, in the manner of [Keep a Changelog](https://keepac
 
 - `tjs build` says so where Node can't import what it wrote: in a folder whose `package.json` has `"type": "commonjs"`,
   which is what `npm init` writes.
+- What TypeScript is told of several records, in a result or a list: what only some of them have can be asked of each, as
+  in TypeScript's own lists. `): { value: 3 } | { error: 'no' }` had no `error` to read.
+
+### Changed
+
+- The page says what a `|` in a result is for: what other calls give. TypeScript is told it, and nobody checks it.
 
 ## [0.15.0-rc.1] — 2027-01-01
 
