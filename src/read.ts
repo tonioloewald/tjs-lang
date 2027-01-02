@@ -124,6 +124,9 @@ export const namesIn = (
       return namesIn(id.left, id.right)
     case 'RestElement':
       return namesIn(id.argument)
+    // `[(a)] = list`
+    case 'ParenthesizedExpression':
+      return namesIn(id.expression)
     case 'ObjectPattern':
       return id.properties.flatMap((one: Node) => namesIn(one.value ?? one))
     case 'ArrayPattern':

@@ -17,6 +17,7 @@ import {
   type Note,
   type Way,
 } from './read'
+import { never } from './never'
 import { outside } from './outside'
 import { reach } from './reach'
 
@@ -992,6 +993,7 @@ class Writer {
 export function writeCalls(source: string, options: Options = {}) {
   const tree = read(source)
   outside(source, tree)
+  never(source, tree)
   const writer = new Writer(source, tree, options)
   const code = writer.module()
   reread(code)

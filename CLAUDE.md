@@ -45,6 +45,7 @@ Never skip the hook with `--no-verify`. Fix what fails.
 | `src/compile.ts` | `tjs-lang/compile`: the compiler, for a program |
 | `src/read.ts` | reads a module: acorn's parser, and the few things the page adds |
 | `src/outside.ts` | refuses what comes from outside and has no example |
+| `src/never.ts` | refuses a comparison that the first line says can never be true |
 | `src/write.ts` | writes the JavaScript: the author's text, changed where TJS means something else |
 | `src/calls.ts` | calls each first line, and says where the answer is another |
 | `src/calls-child.ts` | the process that does it, since that runs the file |

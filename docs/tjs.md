@@ -31,6 +31,9 @@ with these names. `3` means any number.
 Where there is a `|`, the call is made with what comes first, and gives what comes first. So `): 3 | null` says that
 other calls give nothing. Nobody checks that for you, and TypeScript is told what you wrote.
 
+What the first line says holds inside too: with `count: 3`, asking whether `count == 'all'` is refused, since it never is.
+Where it may be, the example says so: `count: 3 | 'all'`.
+
 An empty example (`''`, `0`, `[]`, `{}`, `null`) shows nothing and tests nothing, so it is refused without `!!`.
 
 ## Or a predicate

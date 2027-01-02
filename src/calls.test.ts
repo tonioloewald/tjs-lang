@@ -186,7 +186,8 @@ describe.concurrent.each(['bun', 'node'] as const)('in %s', (where) => {
       join(folder, 'b.tjs'),
       "export function half(n: 4): 'wrong, and not asked about here' { return n / 2 }"
     )
-    const { right, wrong, untried } = await found(SAYS, where)
+    // As long as `tjs check` gives a call: with half of it, one that was only slow was counted here once (2027-01-02).
+    const { right, wrong, untried } = await found(SAYS, where, 2000)
     expect(wrong).toEqual([
       '4 `small?(30)` is a rule that refuses its own example: the answer is false, and not true.',
       "6 `wrong(1, 2)` doesn't give what its first line says: the answer is 3, and not 4.",
@@ -202,8 +203,8 @@ describe.concurrent.each(['bun', 'node'] as const)('in %s', (where) => {
     expect(untried).toEqual([
       "8 page('x'): it needs a page (`document`)",
       "9 net('x'): it needs the network",
-      "11 forever('x'): it took more than 1 s",
-      "12 late('x'): it took more than 1 s",
+      "11 forever('x'): it took more than 2 s",
+      "12 late('x'): it took more than 2 s",
       "13 sized('x'): it needs a page (`devicePixelRatio`)",
       where === 'node'
         ? "16 works('x'): it needs a page (`Worker`)"

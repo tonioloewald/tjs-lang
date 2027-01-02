@@ -12,6 +12,11 @@ What changed in **tjs-lang**, in the manner of [Keep a Changelog](https://keepac
   for it. Until now only `{}!!` could be written, which checks nothing of what is inside. (A default with such a name was
   not checked at all. One that relied on that is refused now if what it is given doesn't fit.)
 
+- **A comparison that the first line says can never be true is refused**: with `value: 3`, `value == 'low'` is a mistake in
+  one of the two, and until now only a caller who passed `'low'` heard of it. The message says what to write:
+  `value: 3 | 'low'`. It looks at names with an example or a default that nothing is assigned to, in `==`, `===`, `!=`,
+  `!==`, `given`, `switch` and after `typeof`.
+
 ### Fixed
 
 - `tjs build` says so where Node can't import what it wrote: in a folder whose `package.json` has `"type": "commonjs"`,

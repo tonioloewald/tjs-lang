@@ -818,7 +818,7 @@ describe('the text', () => {
         `function whole?(n: 3) { return n % 1 == 0 }
 
 export function label(count: 3 whole?, unit: 'kg', more = 1): '3 kg' {
-  if (typeof unit == 'number' || count == 0) return ''
+  if (typeof more == 'number' || count == 0) return ''
   const short = given unit {
     'kilogram', 'kg': 'kg' // as is
     else: unit
@@ -831,7 +831,7 @@ export function label(count: 3 whole?, unit: 'kg', more = 1): '3 kg' {
       `import { Fits as Fits$, Name as Name$, Equals as Equals$, Ruled as Ruled$, Check as Check$ } from "./run.js"; Name$(whole$, 'whole?', "n % 1 == 0"); var label_count$ = Ruled$(3, whole$); var label$ = "\\n  label(count: 3 whole?, unit: 'kg', more = 1): '3 kg'\\n  This works: label(3, 'kg')"; function whole$(n) { if (!Fits$(3, n)) return false; return Equals$(n % 1, 0) }
 
 export function label(count, unit, more = 1) { Check$(label_count$, count, 'count', label$); Check$('kg', unit, 'unit', label$); Check$(1, more, 'more', label$); 
-  if (typeof unit == 'number' || Equals$(count, 0)) return ''
+  if (typeof more == 'number' || Equals$(count, 0)) return ''
   const short = ( 
     Equals$(unit, 'kilogram') || Equals$(unit, 'kg') ? 'kg' : // as is
      unit
@@ -849,7 +849,7 @@ export function label(count, unit, more = 1) { Check$(label_count$, count, 'coun
 
   it('takes no name that the file has', async () => {
     const { f } = await load(
-      'const Check$ = 1, Equals$ = 2, f_a$ = 3, whole$ = 4\nexport function f(a: [3 whole?]) { const Equals$$ = 5\n return a == 3 || Check$ + Equals$ + f_a$ + whole$ + Equals$$ }\nfunction whole?(n: 3) { return true }'
+      'const Check$ = 1, Equals$ = 2, f_a$ = 3, whole$ = 4\nexport function f(a: [3 whole?]) { const Equals$$ = 5\n return a == Equals$$ || Check$ + Equals$ + f_a$ + whole$ + Equals$$ }\nfunction whole?(n: 3) { return true }'
     )
     expect(f([1])).toBe(15)
   })
