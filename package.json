@@ -1,6 +1,6 @@
 {
   "name": "tjs-lang",
-  "version": "0.15.0-rc.1",
+  "version": "0.15.0-rc.2",
   "description": "TJS: JavaScript with a few of its mistakes fixed, whose types are examples that the compiler runs.",
   "keywords": [
     "javascript",
@@ -13,7 +13,7 @@
   ],
   "type": "module",
   "license": "Apache-2.0",
-  "homepage": "https://github.com/tonioloewald/tjs-lang/blob/v0.15.0-rc.1/docs/tjs.md",
+  "homepage": "https://github.com/tonioloewald/tjs-lang/blob/v0.15.0-rc.2/docs/tjs.md",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/tonioloewald/tjs-lang.git"

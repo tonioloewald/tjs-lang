@@ -5,6 +5,8 @@ What changed in **tjs-lang**, in the manner of [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+## [0.15.0-rc.2] — 2027-01-02
+
 ### Added
 
 - **A record whose names are the caller's own**: `ages: { ['Ada']: 36 }` takes any names, or none, and checks that each has
@@ -26,6 +28,7 @@ What changed in **tjs-lang**, in the manner of [Keep a Changelog](https://keepac
 
 ### Changed
 
+- tosijs-vm has a release, so the page and the message about `eval` no longer say `tosijs-vm@rc`.
 - The page says what a `|` in a result is for: what other calls give. TypeScript is told it, and nobody checks it.
 
 ## [0.15.0-rc.1] — 2027-01-01
@@ -51,7 +54,7 @@ gets fixes. What became of each of its parts is in [the README](README.md#from-0
   the converter from TypeScript, the CSS validators, RBAC, the batteries, the import resolver, the editors and the
   playground.
 
-## [0.14.16] — 2026-12-31
+## [0.14.17] — 2027-01-02
 
 This version and every one before it are in
-[the changelog of 0.14](https://github.com/tonioloewald/tjs-lang/blob/v0.14.16/CHANGELOG.md).
+[the changelog of 0.14](https://github.com/tonioloewald/tjs-lang/blob/v0.14.17/CHANGELOG.md).

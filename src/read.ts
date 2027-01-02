@@ -258,7 +258,7 @@ export class Reader extends (Parser as any) {
     if (name.name === 'eval')
       this.raise(
         name.start,
-        'There is no `eval` in TJS. `Eval` from tosijs-vm runs a program that reaches only what you hand it: `npm install tosijs-vm@rc`.'
+        'There is no `eval` in TJS. `Eval` from tosijs-vm runs a program that reaches only what you hand it: `npm install tosijs-vm`.'
       )
     super.checkUnreserved(name)
   }

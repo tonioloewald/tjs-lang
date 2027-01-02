@@ -2,7 +2,7 @@
 
 <img alt="tjs-lang logo" width="160" height="160" src="https://raw.githubusercontent.com/tonioloewald/tjs-lang/main/tjs-lang.svg">
 
-[the language, in one page](https://github.com/tonioloewald/tjs-lang/blob/v0.15.0-rc.1/docs/tjs.md) | [github](https://github.com/tonioloewald/tjs-lang#readme) | [npm](https://www.npmjs.com/package/tjs-lang) | [discord](https://discord.gg/ramJ9rgky5)
+[the language, in one page](https://github.com/tonioloewald/tjs-lang/blob/v0.15.0-rc.2/docs/tjs.md) | [github](https://github.com/tonioloewald/tjs-lang#readme) | [npm](https://www.npmjs.com/package/tjs-lang) | [discord](https://discord.gg/ramJ9rgky5)
 
 TJS is JavaScript with a few of its mistakes fixed, and with types that run. A type is an example:
 
@@ -27,7 +27,7 @@ TypeError: today is 3, and text such as '2027-01-15' is wanted.
   This works: timeAgo('2027-01-12', '2027-01-15')
 ```
 
-[One page](https://github.com/tonioloewald/tjs-lang/blob/v0.15.0-rc.1/docs/tjs.md) has the whole language. It takes five minutes.
+[One page](https://github.com/tonioloewald/tjs-lang/blob/v0.15.0-rc.2/docs/tjs.md) has the whole language. It takes five minutes.
 
 > **This is 0.15, a new start, and a release candidate.** 0.14 is another language with the same name, and a VM and more
 > in one package. It is `latest` on npm and gets fixes. See [what became of its parts](#from-014).
@@ -105,7 +105,7 @@ TJS is a language and nothing else. These are packages of their own, and a `.tjs
 
 | For | There is |
 | --- | --- |
-| running a program that you didn't write | [tosijs-vm](https://www.npmjs.com/package/tosijs-vm), for now as `tosijs-vm@rc` |
+| running a program that you didn't write | [tosijs-vm](https://www.npmjs.com/package/tosijs-vm) |
 | arithmetic in WebAssembly, with SIMD | [tosijs-wasm](https://www.npmjs.com/package/tosijs-wasm) |
 | patterns that can be read, in place of regular expressions | [tosijs-pattern](https://www.npmjs.com/package/tosijs-pattern) |
 | JSON Schema, from a type you can write | [tosijs-schema](https://www.npmjs.com/package/tosijs-schema) |
@@ -130,4 +130,4 @@ nothing once 0.15 is `latest`: write `npm/tjs-lang@0.14/dist/tjs-browser.js`.
 | an error that is returned | is thrown |
 | `test '…' { }`, `Type`, `Generic`, `extend`, `const!`, `x!.y` | aren't in the language |
 
-Why each of these was decided, and what was tried on readers first: [decisions](https://github.com/tonioloewald/tjs-lang/blob/v0.15.0-rc.1/docs/decisions.md).
+Why each of these was decided, and what was tried on readers first: [decisions](https://github.com/tonioloewald/tjs-lang/blob/v0.15.0-rc.2/docs/decisions.md).

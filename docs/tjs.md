@@ -102,8 +102,8 @@ There is always an `else`, so there is always an answer, and one line never runs
 - `{}` has nothing in it: `'constructor' in {}` is false. One with names in it is JavaScript's.
 - There is no `var` and no `eval`. `Eval`, which reaches only what you hand it, is an import.
 
-Everything else is JavaScript, or an import: `Eval` from tosijs-vm (for now `tosijs-vm@rc`), kernels from tosijs-wasm,
-patterns from tosijs-pattern, schemas from tosijs-schema. Tests are your test runner's.
+Everything else is JavaScript, or an import: `Eval` from tosijs-vm, kernels from tosijs-wasm, patterns from
+tosijs-pattern, schemas from tosijs-schema. Tests are your test runner's.
 
 ## From JavaScript
 
