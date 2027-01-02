@@ -173,6 +173,10 @@ function difference(a: any, b: any, at = ''): string | undefined {
 }
 
 const JAVASCRIPT = [
+  // What a file is imported as (0.14 doesn't read it: #6206).
+  "import a from './a.json' with { type: 'json' }",
+  "import('./a.json', { with: { type: 'json' } })",
+  "export { a } from './a.json' with { type: 'json' }",
   // `given` is a name wherever JavaScript could have one.
   'given',
   'given(a)',

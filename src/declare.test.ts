@@ -259,6 +259,12 @@ it('a first line is shown without its comments, also where a default’s rule is
   ).toContain('/** `f(a = 3 whole?, b = 1)` */')
 })
 
+it('what goes out is found wherever it stands in a line', () => {
+  const text = declare('const x = 1; export const y = 2; export class C { }')
+  expect(text).toContain('export declare const y: number')
+  expect(text).toContain('export declare class C')
+})
+
 it('a function has its comment and its first line above it', () => {
   const source = `/** The file's own. */
 
