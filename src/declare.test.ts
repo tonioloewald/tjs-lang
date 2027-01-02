@@ -86,7 +86,7 @@ describe('what is said of', () => {
       'f(a: Record<string, number>, b?: Record<string, number | string | null | undefined> | null | undefined): any',
     ],
     [
-      "f(a = { ['x']: 3, ['y']: 'z' }, b = { ['x']: 3, y: 4 }, c = { [d]: 1 })",
+      "f(a = { ['x']: 3, ['y']: 'z' }, b = { [d]: 3, y: 4 }, c = { [d]: 1 })",
       'f(a?: Record<string, number | string>, b?: Record<string, any>, c?: Record<string, any>): any',
     ],
     ['f(a: null!!)', 'f(a: any): any'],
@@ -328,6 +328,11 @@ import { all, choices, known, read, take } from './a'
 const langs: (string | null | undefined)[] = choices(2).map((one) => one.lang)
 const error: string | undefined = read('x').error
 const b: (string | undefined)[] = [known.b, all[0].b]
+// Which of them it is, is asked of what it holds, and not by whether the name is in it.
+const it = read('x')
+const its: number | string = it.error === undefined ? it.value : it.error
+// @ts-expect-error
+if ('error' in it) it.error.length
 // One with both names is let in by TJS.
 take({ a: 1, b: 5 as any as string })
 const both = { a: 1, b: 5 }
@@ -336,6 +341,19 @@ take(both)
 read('x').errors
 `
   expect(problems({ 'a.d.ts': declare(a), 'b.ts': b })).toEqual([])
+})
+
+it('a name that is read and set is one field, and a list with a spread names nothing else', () => {
+  expect(
+    said(
+      'export const a = { get b(): 3 { return 3 }, set b(c: 3) { }, set d(e) { }, get d(): 4 { return 4 }, set g(h) { }, i: 1, i: true }'
+    )
+  ).toBe(
+    'export declare const a: { b: number; d: number; g: any; i: boolean };'
+  )
+  expect(said('export const a = [{ ...b }, { c: 1 }]')).toBe(
+    'export declare const a: (Record<string, any> | { c: number })[];'
+  )
 })
 
 it('TypeScript holds a caller to it', () => {

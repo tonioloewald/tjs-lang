@@ -250,17 +250,20 @@ async function main(given: string[]): Promise<number> {
   const { found, right } = await check(files)
   const isWrong = found.some((one) => one.kind === 'refused')
   let path: string | undefined
+  let folder = ''
   if (command === 'build' && !isWrong) {
     const [from, to = statSync(from).isDirectory() ? from : dirname(from)] =
       paths
     build(from, to, files)
     path = saysCommonJS(resolve(to))
+    folder = to
   }
   tell(found, right)
   if (path)
     print(
       `Node can't import what was written: ${path} has "type": "commonjs", and these are modules. ` +
-        'Write "type": "module" there.',
+        'Write "type": "module" there. If files of yours are CommonJS, which that would stop, ' +
+        `put a package.json with { "type": "module" } in ${folder} instead.`,
       2
     )
   return isWrong ? 1 : 0

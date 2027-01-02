@@ -1,8 +1,6 @@
 /**
  * Whether two values are the same: TJS's `==`, which never looks inside, and `SameContents`, which does.
  */
-import { inside } from './place'
-
 // What a tosijs proxy answers with the value it stands for, and with its path, which is how one is known.
 const VALUE = Symbol.for('xin-value')
 const PATH = Symbol.for('xin-path')
@@ -47,68 +45,57 @@ export function Equals(a: unknown, b: unknown): boolean {
 
 const tagOf = (value: unknown) => Object.prototype.toString.call(value)
 
-/** Where two values part, as `place` and what each has there; `undefined` if their contents are the same. */
-export function parting(
+/** `SameContents`, with the pairs it has come to: each object of the first, and what of the second it stood beside. */
+function same(
   a: unknown,
   b: unknown,
-  place = 'it',
-  seen: [unknown, unknown][] = []
-): { place: string; a: unknown; b: unknown } | undefined {
+  met: Map<unknown, Set<unknown>>
+): boolean {
   // A field that holds nothing may as well not be there.
-  if (Equals(a, b)) return
+  if (Equals(a, b)) return true
   a = unboxed(a)
   b = unboxed(b)
-  const here = { place, a, b }
-  if (typeof a !== 'object' || typeof b !== 'object' || !a || !b) return here
+  if (typeof a !== 'object' || typeof b !== 'object' || !a || !b) return false
   const tag = tagOf(a)
-  if (tag !== tagOf(b)) return here
-  // In a ring, what is being compared already is the same unless it turns out not to be.
-  if (seen.some(([x, y]) => x === a && y === b)) return
-  const inRing: [unknown, unknown][] = [...seen, [a, b]]
-  const each = (x: unknown, y: unknown, at: string) => parting(x, y, at, inRing)
-  if (Array.isArray(a) || ArrayBuffer.isView(a)) {
+  if (tag !== tagOf(b)) return false
+  // Two that were met before, in a ring or beside each other, are the same unless it turns out there that they aren't,
+  // and then nobody asks any more.
+  const beside = met.get(a) ?? new Set()
+  if (beside.has(b)) return true
+  met.set(a, beside.add(b))
+  // (A `DataView` has no items to look at.)
+  if (Array.isArray(a) || (ArrayBuffer.isView(a) && 'length' in a)) {
     const [x, y] = [a, b] as unknown as unknown[][]
-    for (let n = 0; n < Math.max(x.length ?? 0, y.length ?? 0); n++) {
-      if (n >= x.length || n >= y.length)
-        return { place: `${place}.length`, a: x.length, b: y.length }
-      const found = each(x[n], y[n], `${place}[${n}]`)
-      if (found) return found
-    }
-    return
+    if (x.length !== y.length) return false
+    for (let n = 0; n < x.length; n++) if (!same(x[n], y[n], met)) return false
+    return true
   }
   switch (tag) {
     case '[object Object]': {
-      const names = new Set([...Object.keys(a), ...Object.keys(b)])
-      for (const name of names) {
-        const found = each(
-          own(a, name),
-          own(b, name),
-          place === 'it' ? name : inside(place, name)
-        )
-        if (found) return found
-      }
-      return
+      for (const name of new Set([...Object.keys(a), ...Object.keys(b)]))
+        if (!same(own(a, name), own(b, name), met)) return false
+      return true
     }
     case '[object Date]':
-      return Object.is(Number(a), Number(b)) ? undefined : here
+      return Object.is(Number(a), Number(b))
     case '[object RegExp]':
-      return String(a) === String(b) ? undefined : here
+      return String(a) === String(b)
     case '[object Map]': {
       const [x, y] = [a as Map<unknown, unknown>, b as Map<unknown, unknown>]
-      if (x.size !== y.size) return here
+      if (x.size !== y.size) return false
       for (const [key, value] of x)
-        if (!y.has(key) || each(value, y.get(key), place)) return here
-      return
+        if (!y.has(key) || !same(value, y.get(key), met)) return false
+      return true
     }
     case '[object Set]': {
       const [x, y] = [a as Set<unknown>, b as Set<unknown>]
-      if (x.size !== y.size) return here
-      for (const value of x) if (!y.has(value)) return here
-      return
+      if (x.size !== y.size) return false
+      for (const value of x) if (!y.has(value)) return false
+      return true
     }
   }
   // A promise, an element: nobody can look inside, and they aren't the same one.
-  return here
+  return false
 }
 
 const own = (record: object, name: string) =>
@@ -116,4 +103,4 @@ const own = (record: object, name: string) =>
 
 /** Whether two values have the same in them. `==` never looks inside; this does. */
 export const SameContents = (a: unknown, b: unknown): boolean =>
-  parting(a, b) === undefined
+  same(a, b, new Map())

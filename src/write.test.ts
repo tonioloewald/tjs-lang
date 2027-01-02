@@ -455,13 +455,13 @@ describe('an exported function', () => {
     const { f, g } = await load(
       `const k = 'x'
 export function f(a = [{ b: { ['c']: [1] }, 'd e': 2 }]) { return a }
-export function g(a = { ['x']: 1, y: 2 }, b = { [k]: 1 }) { return [a, b] }`
+export function g(a = { [k]: 1, y: 2 }, b = { [k]: 1 }, c = { [\`\${k}y\`]: 1 }) { return [a, b, c] }`
     )
     expect(f([{ b: { q: [2] }, 'd e': 3 }]).length).toBe(1)
     expect(f()).toEqual([{ b: { c: [1] }, 'd e': 2 }])
     expect(() => f([{ b: { q: 2 }, 'd e': 3 }])).toThrow(/^a\[0\]\.b\.q is 2/)
     expect(() => f([{ b: {} }])).toThrow(/^a\[0\]\['d e'\] is missing/)
-    expect(g(3, 4)).toEqual([3, 4])
+    expect(g(3, 4, 5)).toEqual([3, 4, 5])
   })
 
   it('shows a call with a default that has a rule, where something comes after it', async () => {

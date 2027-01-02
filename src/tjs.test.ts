@@ -336,8 +336,9 @@ count is 1.5, and whole? says no: n % 1 == 0.
       'package.json': '{ "type": "commonjs" }',
       'main.mjs': "import { title } from './out/shop/prices.js'",
     })
-    const said = (path: string) =>
-      `Node can't import what was written: ${path} has "type": "commonjs", and these are modules. Write "type": "module" there.\n`
+    const said = (path: string, folder = 'out') =>
+      `Node can't import what was written: ${path} has "type": "commonjs", and these are modules. Write "type": "module" there. ` +
+      `If files of yours are CommonJS, which that would stop, put a package.json with { "type": "module" } in ${folder} instead.\n`
     for (const more of [[], ['--json']])
       expect(await tjs('build', 'src', 'out', ...more)).toMatchObject({
         code: 0,
@@ -345,7 +346,7 @@ count is 1.5, and whole? says no: n % 1 == 0.
       })
     expect((await run('node', 'main.mjs')).error).toContain('CommonJS')
     expect((await tjs('build', 'src/rules.tjs')).error).toBe(
-      said('package.json')
+      said('package.json', 'src')
     )
     // The nearest one is what counts.
     write('out/package.json', '{ "type": "module" }')

@@ -82,11 +82,23 @@ const TYPES = new Map<unknown, [Kind, string]>([
 
 export function never(source: string, tree: Node) {
   const text = (node: Node) => oneLine(source.slice(node.start, node.end))
-  /** A value as an example: an empty one says that it is meant. */
-  const exampleOf = (node: Node) =>
-    kindOf(node) === 'nothing'
-      ? 'null'
-      : text(node) + (node.value === '' || node.value === 0 ? '!!' : '')
+  /** A value that is written out, as an example has it: what is empty in it says that it is meant. */
+  const exampleOf = (node: Node): string => {
+    const its = bare(node)
+    if (kindOf(its) === 'nothing') return 'null'
+    const inside: string[] | undefined =
+      its.elements?.map(exampleOf) ??
+      its.properties?.map(({ key, computed, value }: Node) => {
+        const name = computed ? `[${text(key)}]` : text(key)
+        return `${name}: ${exampleOf(value)}`
+      })
+    if (inside?.length)
+      return its.elements
+        ? `[${inside.join(', ')}]`
+        : `{ ${inside.join(', ')} }`
+    const isEmpty = inside || /^(''|""|``|-?\s*[0.]+)$/.test(text(its))
+    return text(its) + (isEmpty ? '!!' : '')
+  }
   /** Names that something is assigned to, anywhere in the file. */
   const changed = new Set<string>()
   const scopes: Map<string, Its | undefined>[] = []
@@ -117,21 +129,38 @@ export function never(source: string, tree: Node) {
       ? TYPES.get(b.value) ?? []
       : [kindOf(b), exampleOf(b)]
     if (!kind || its.kinds.has(kind)) return
-    const { says } = its
-    const isDefault = says.type === 'AssignmentPattern'
-    const { start } = isDefault ? says.right : says.note.ways[0]
-    const shows = oneLine(source.slice(start, says.end))
+    const { right, rule, note, end } = its.says
     const is = [...its.kinds].map((one) => (one === 'nothing' ? 'null' : one))
+    const short = (text: string) => (text.length > 60 ? '…' : text)
     refuse(
       source,
       all.start,
       `\`${name}\` is ${is.join(' or ')} here, as its ${
-        isDefault ? 'default' : 'example'
-      } says, and never ${isType ? kind : `\`${text(b)}\``}. ` +
-        `If it may be that too, say so: \`${name}: ${
-          shows.length > 60 ? '…' : shows
-        } | ${example}\`.`
+        right ? 'default' : 'example'
+      } says, and never ${isType ? kind : `\`${text(b)}\``}. ${advice()}`
     )
+
+    function advice() {
+      if (kind === 'a list' || kind === 'a record')
+        return 'Nothing is ever the same as one that is written there, since `==` never looks inside. `SameContents(a, b)` does.'
+      if (!right) {
+        const shows = oneLine(source.slice(note.ways[0].start, end))
+        return `If it may be that too, say so: \`${name}: ${short(
+          shows
+        )} | ${example}\`.`
+      }
+      if (kind === 'nothing')
+        return 'Whoever leaves it out gives it its default, and `null` is refused, so nobody needs to ask.'
+      const shows = exampleOf(right) + (rule ? ` ${rule.name}` : '')
+      return (
+        `If it may be that too, write \`${name}: ${short(
+          shows
+        )} | ${example} | null\`, ` +
+        `and \`${name} ?? ${short(
+          text(right)
+        )}\` in the body for whoever leaves it out.`
+      )
+    }
   }
   const look = (one: Node, other: Node, all: Node) => {
     compare(one, other, all)

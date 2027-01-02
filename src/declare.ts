@@ -380,7 +380,9 @@ class Declarer {
           ? []
           : given.flatMap((one: Node | null) =>
               one?.type === 'ObjectExpression'
-                ? one.properties.map(({ key }: Node) => key && nameOf(key))
+                ? one.properties.flatMap(({ key }: Node) =>
+                    key ? nameOf(key) : []
+                  )
                 : []
             )
         const items = given.map((one: Node | null) =>
@@ -405,16 +407,20 @@ class Declarer {
           )
         )
           return 'Record<string, any>'
-        const fields = properties.map(({ key, value, kind }: Node) => {
-          const type =
-            kind === 'get'
-              ? this.signature(value).slice(4)
-              : kind === 'set'
-              ? 'any'
-              : this.valueType(bare(value), isDefault)
-          return [nameOf(key), type]
-        })
-        return record(fields, names)
+        const fields = new Map<string, string>()
+        for (const { key, value, kind } of properties as Node[]) {
+          const name = nameOf(key)
+          // What can be read and set is one field, and what reads it may say what it is.
+          if (kind !== 'set')
+            fields.set(
+              name,
+              kind === 'get'
+                ? this.signature(value).slice(4)
+                : this.valueType(bare(value), isDefault)
+            )
+          else if (!fields.has(name)) fields.set(name, 'any')
+        }
+        return record([...fields], names)
       }
       case 'FunctionExpression':
       case 'ArrowFunctionExpression':

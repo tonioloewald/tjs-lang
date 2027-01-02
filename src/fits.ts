@@ -8,7 +8,7 @@
  *
  * It and what it imports depend on nothing else, since every program made with TJS carries them.
  */
-import { cut, from, inside, named, quoted } from './place'
+import { cut, named, quoted, written, type Place } from './place'
 import { behind } from './same'
 
 /** Takes a value, and answers `true` if it will do. `says` is what it asks, for the message. */
@@ -123,109 +123,131 @@ function wanted(example: unknown): string {
 const nameOf = (rule: Rule) => rule.name || 'its rule'
 
 /** What is wrong with a value, as a sentence that starts with its place, or `undefined` if it fits. */
-export function misfit(
+export const misfit = (
   example: unknown,
   given: unknown,
-  place = 'it'
-): string | undefined {
+  place: Place = 'it'
+): string | undefined => wrongIn(example, given, place)?.()
+
+/** Says what is wrong. One of several ways often isn't what a value is, so nothing is said until somebody asks. */
+type Wrong = () => string
+
+function wrongIn(
+  example: unknown,
+  given: unknown,
+  place: Place
+): Wrong | undefined {
   const value = behind(given)
-  if (example instanceof Ways) return misfitAll(example.ways, value, place)
+  if (example instanceof Ways) return wrongInAll(example.ways, value, place)
   if (example instanceof Kept)
     return (
-      misfit(example.example, value, place) ??
+      wrongIn(example.example, value, place) ??
       broken(example.rule, value, place)
     )
-  if (example instanceof Names) return misfitEach(example, value, place)
+  if (example instanceof Names) return wrongInEach(example, value, place)
   const kind = kindOf(example)
   if (kind === 'function') return broken(example as Rule, value, place)
   // Alone, and not one of two: it shows nothing, and asks for nothing.
   if (kind === 'nothing') return
-  if (kindOf(value) !== kind)
-    return value === undefined
-      ? `${place} is missing, and ${wanted(example)} is wanted`
-      : `${place} is ${shown(value)}, and ${wanted(example)} is wanted`
+  if (kindOf(value) !== kind) return unlike(example, value, place)
   if (kind === 'list') {
     const ways = example as unknown[]
     // `[]!!` is a list of anything.
     if (!ways.length) return
     const items = value as unknown[]
     for (let n = 0; n < items.length; n++) {
-      const wrong = misfitAll(ways, behind(items[n]), `${from(place)}[${n}]`)
+      const wrong = wrongInAll(ways, behind(items[n]), [place, n])
       if (wrong) return wrong
     }
   } else if (kind === 'record')
     for (const name of Object.keys(example as object)) {
-      const wrong = misfit(
-        (example as any)[name],
-        (value as any)[name],
-        inside(place, name)
-      )
+      const wrong = wrongIn((example as any)[name], (value as any)[name], [
+        place,
+        name,
+      ])
       if (!wrong) continue
       // Somebody forgot an `await`, and what it lacks says less than that.
-      return value instanceof Promise
-        ? `${place} is a promise, and ${wanted(example)} is wanted`
-        : wrong
+      return value instanceof Promise ? unlike(example, value, place) : wrong
     }
 }
 
 /** What is wrong with a record whose names are the caller's own. */
-function misfitEach(
+function wrongInEach(
   example: Names,
   value: unknown,
-  place: string
-): string | undefined {
-  const is =
-    value === undefined
-      ? 'missing'
-      : kindOf(value) !== 'record' || value instanceof Promise
-      ? shown(value)
-      : // What a `Map` or `Headers` holds isn't in fields, so it would pass for a record with nothing in it.
-      Symbol.iterator in (value as object)
-      ? `${value instanceof Map ? 'a Map' : 'something for `for … of`'}`
-      : undefined
-  if (is) return `${place} is ${is}, and ${wanted(example)} is wanted`
+  place: Place
+): Wrong | undefined {
+  if (kindOf(value) !== 'record' || value instanceof Promise)
+    return unlike(example, value, place)
+  const names = Object.keys(value as object)
+  // What a `Map` or a `Response` holds isn't in fields, so it would pass for a record with nothing in it.
+  if (Symbol.iterator in (value as object))
+    return unlike(
+      example,
+      value,
+      place,
+      value instanceof Map ? 'a Map' : 'something for `for … of`'
+    )
+  const maker = names.length ? undefined : madeBy(value as object)
+  if (maker) return unlike(example, value, place, maker)
   const ways = Object.values(example.example)
   if (!ways.length) return
-  for (const name of Object.keys(value as object)) {
+  for (const name of names) {
     const its = behind((value as any)[name])
-    const wrong = misfitAll(ways, its, inside(place, name))
+    const wrong = wrongInAll(ways, its, [place, name])
     if (wrong) return wrong
   }
 }
 
+/** What made an object that isn't a plain record, if anything did. A plain one of another window is plain too. */
+function madeBy(value: object): string | undefined {
+  const its = Object.getPrototypeOf(value)
+  if (!its || !Object.getPrototypeOf(its)) return
+  const maker = Object.getOwnPropertyDescriptor(its, 'constructor')?.value
+  const name = typeof maker === 'function' && maker.name
+  return name && typeof name === 'string'
+    ? `what \`${cut(name)}\` makes`
+    : 'no plain record'
+}
+
 /** What is wrong with a value that may be any of several things. */
-function misfitAll(
+function wrongInAll(
   ways: unknown[],
   value: unknown,
-  place: string
-): string | undefined {
-  if (ways.length === 1) return misfit(ways[0], value, place)
-  let closest: string | undefined
+  place: Place
+): Wrong | undefined {
+  if (ways.length === 1) return wrongIn(ways[0], value, place)
+  let closest: Wrong | undefined
   for (const way of ways) {
     if (way === null || way === undefined) {
       if (value === null || value === undefined) return
       continue
     }
-    const wrong = misfit(way, value, place)
+    const wrong = wrongIn(way, value, place)
     if (!wrong) return
     // Of a record that was meant to be one of these, what is wrong inside it says the most.
     if (!closest && kindOf(value) === kindOf(bare(way))) closest = wrong
   }
-  return (
-    closest ??
-    `${place} is ${
-      value === undefined ? 'missing' : shown(value)
-    }, and ${wanted(new Ways(ways))} is wanted`
-  )
+  return closest ?? unlike(new Ways(ways), value, place)
 }
+
+/** That a value isn't what an example asks for. `is` is what it is, where that says more than `shown` would. */
+const unlike =
+  (example: unknown, value: unknown, place: Place, is?: string): Wrong =>
+  () =>
+    `${written(place)} is ${
+      is ?? (value === undefined ? 'missing' : shown(value))
+    }, and ${wanted(example)} is wanted`
 
 const bare = (example: unknown): unknown =>
   example instanceof Kept ? bare(example.example) : example
 
-function broken(rule: Rule, value: unknown, place: string) {
+function broken(rule: Rule, value: unknown, place: Place): Wrong | undefined {
   if (rule(value) === true) return
-  const says = rule.says ? `: ${rule.says}` : ''
-  return `${place} is ${shown(value)}, and ${nameOf(rule)} says no${says}`
+  return () =>
+    `${written(place)} is ${shown(value)}, and ${nameOf(rule)} says no${
+      rule.says ? `: ${rule.says}` : ''
+    }`
 }
 
 /** Whether a value is what an example shows. */

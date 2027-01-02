@@ -157,6 +157,11 @@ export const showsItself = (node: Node): boolean => {
   return false
 }
 
+const IN_QUOTES =
+  "In brackets stands an example of a name, in quotes: `{ ['Ada']: 36 }` takes any names, with a number for each."
+const ALL_OR_NONE =
+  'Either every name in a record is an example, in brackets, or none is.'
+
 /** `{ ['Ada']: 36 }` as a default: its names are examples too, as they are after a colon. */
 export const namesAreShown = ({ properties }: Node): boolean =>
   properties.length > 0 &&
@@ -503,20 +508,13 @@ export class Reader extends (Parser as any) {
       }
       const field = this.startNode()
       const isEach = this.eat(tt.bracketL)
-      if (isEach && this.type !== tt.string)
-        this.raise(
-          this.start,
-          "In brackets stands an example of a name, in quotes: `{ ['Ada']: 36 }` takes any names, with a number for each."
-        )
+      if (isEach && this.type !== tt.string) this.raise(this.start, IN_QUOTES)
       const key =
         this.type === tt.string ? super.parseExprAtom() : this.parseIdent(true)
       field.name = key.name ?? key.value
       if (isEach) this.expect(tt.bracketR)
       if (node.fields.length && isEach !== node.isEach)
-        this.raise(
-          field.start,
-          'Either every name in a record is an example, in brackets, or none is.'
-        )
+        this.raise(field.start, ALL_OR_NONE)
       node.isEach = isEach
       if (this.type === tt.question)
         this.raise(
@@ -576,8 +574,27 @@ export class Reader extends (Parser as any) {
   }
 
   private oneDefault({ type, start, right }: Node) {
-    if (type === 'AssignmentPattern' && isChoice(right))
-      this.raise(start, ONE_DEFAULT)
+    if (type !== 'AssignmentPattern') return
+    if (isChoice(right)) this.raise(start, ONE_DEFAULT)
+    this.namesInDefault(right)
+  }
+
+  /** Of a name that is worked out nobody expects a check. One that is written there looks like an example. */
+  private namesInDefault(node: Node | null) {
+    const { elements, properties } = node ? bare(node) : ({} as Node)
+    elements?.forEach((one: Node | null) => this.namesInDefault(one))
+    if (!properties) return
+    const isWritten = ({ computed, key }: Node) =>
+      computed &&
+      (typeof key.value === 'string' ||
+        (key.type === 'TemplateLiteral' && !key.expressions.length))
+    const written = properties.find(isWritten)
+    if (written && !namesAreShown(bare(node!)))
+      this.raise(
+        written.start,
+        properties.every(isWritten) ? IN_QUOTES : ALL_OR_NONE
+      )
+    for (const { value } of properties) if (value) this.namesInDefault(value)
   }
 
   parseBindingList(close: unknown, ...more: unknown[]) {

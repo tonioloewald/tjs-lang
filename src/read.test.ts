@@ -678,6 +678,18 @@ describe('a refusal', () => {
     ["function f(a: { ['b']: 1, ['b']: 2 }) { }", 1, /already/],
     ["function f(a: {\n['b']: 1, c: 2 }) { }", 2, /Either every name/],
     ["function f(a: { b: 1,\n['c']: 2 }) { }", 2, /Either every name/],
+    // A default that looks like such an example, and that nobody would check.
+    ["function f(a = {\n['b']: 1, c: 2 }) { }", 2, /Either every name/],
+    ["function f(a = { b: 1,\n['c']: 2 }) { }", 2, /Either every name/],
+    ["function f(a = { [b]: 1,\n['c']: 2 }) { }", 2, /Either every name/],
+    ["const f = (a = { ...b,\n['c']: 2 }) => 1", 2, /Either every name/],
+    [
+      "function f(a = [1, { b: ({\n['c']: 2, d: 1 }) }]) { }",
+      2,
+      /Either every name/,
+    ],
+    ["function f(a = { ['b']: 1,\n[`c`]: 2 }) { }", 1, /in quotes/],
+    ['function f(a = {\n[`b`]: 1 }) { }', 2, /in quotes/],
     ['function f(a: { [b]: 1 }) { }', 1, /in quotes/],
     ['function f(a: { [1]: 1 }) { }', 1, /in quotes/],
     ["function f(a: { ['b' + c]: 1 }) { }", 1, /can't be here/],

@@ -99,7 +99,8 @@ There is always an `else`, so there is always an answer, and one line never runs
 - `==` never converts and never looks inside: `'5' == 5` is false, and so is `[1] == [1]`. `null == undefined`
   is true, and so is `NaN == NaN`.
 - `typeof null` is `'null'`.
-- `{}` has nothing in it: `'constructor' in {}` is false. One with names in it is JavaScript's.
+- `{}` has nothing in it: `'constructor' in {}` is false. One with names in it is JavaScript's, so before you
+  look a name from outside up in it, ask `Object.hasOwn(ages, name)`.
 - There is no `var` and no `eval`. `Eval`, which reaches only what you hand it, is an import.
 
 Everything else is JavaScript, or an import: `Eval` from tosijs-vm, kernels from tosijs-wasm, patterns from

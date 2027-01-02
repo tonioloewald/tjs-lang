@@ -99,6 +99,11 @@ const three: [{ id: 'a' any? | null }, { id: 'b', title: 'x' }, { id: 'c' }] two
 const some: [any?] two? = [1, 2]
 export const part = (n = 1.5 whole?): 1 => 1
 export const fine = (n = 2 whole?): 2 => n
+export const waits = async (id: 'x'): 'X' => { const { createServer } = await import('node:net'); createServer().listen(0, '127.0.0.1').close(); return 'X' }
+export const serves = async (id: 'x'): 'X' => { const { createServer } = await import('node:http'); createServer().listen(0, '127.0.0.1').close(); return 'X' }
+export const hears = async (id: 'x'): 'X' => { const { createSocket } = await import('node:dgram'); createSocket('udp4').bind(0, '127.0.0.1').close(); return 'X' }
+export const bun = async (id: 'x'): 'X' => { const { Bun } = globalThis; Bun ? Bun.serve({ port: 0, hostname: '127.0.0.1', fetch() { } }).stop() : await fetch('https://example.com'); return 'X' }
+export const buns = async (id: 'x'): 'X' => { const { Bun } = globalThis; Bun ? Bun.listen({ port: 0, hostname: '127.0.0.1', socket: { data() { } } }).stop() : await fetch('https://example.com'); return 'X' }
 `
 
 const UNLOADED = {
@@ -225,6 +230,11 @@ describe.concurrent.each(['bun', 'node'] as const)('in %s', (where) => {
       "37 alone('x'): it needs the network",
       '44 [any?] two?: not everything in it has an example',
       '45 part(): n is 1.5, and whole? says no: n % 1 == 0',
+      "47 waits('x'): it needs the network",
+      "48 serves('x'): it needs the network",
+      "49 hears('x'): it needs the network",
+      "50 bun('x'): it needs the network",
+      "51 buns('x'): it needs the network",
     ])
     expect(existsSync(join(folder, 'out.txt'))).toBe(where === 'bun')
     rmSync(join(folder, 'out.txt'), { force: true })

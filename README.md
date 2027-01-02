@@ -65,7 +65,8 @@ await Bun.build({ entrypoints: ['app.tjs'], outdir: 'dist', plugins: [tjs] })
 ```
 
 It needs Node 22.15 or Bun, and hasn't been tried on Windows. What `tjs build` writes is an ordinary module that runs
-anywhere. Node wants `"type": "module"` in `package.json` for it, where `npm init` writes `"commonjs"`. It imports a few
+anywhere. Node wants `"type": "module"` in `package.json` for it, where `npm init` writes `"commonjs"`. If
+your other files are CommonJS, put a `package.json` with just that in the folder you build to. What is built imports a few
 small functions from `tjs-lang`, so this is a dependency and not only a development one, and in a browser it takes a
 bundler or an import map.
 

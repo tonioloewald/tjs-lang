@@ -3,7 +3,7 @@
  */
 import { describe, expect, it } from 'bun:test'
 import { Check, Each, Either, Fits, Ruled, misfit } from './fits'
-import { Equals, SameContents, parting } from './same'
+import { Equals, SameContents } from './same'
 
 const named = (name: string, rule: (value: any) => unknown, says?: string) =>
   Object.assign(Object.defineProperty(rule, 'name', { value: name }), { says })
@@ -74,32 +74,24 @@ describe('an example', () => {
       { a: Either('x', null) },
       RECORDS.filter((r) => r !== '{ a: 1 }' && r !== MADE[0]),
     ],
-    // Any names, and what is on a prototype isn't one of them.
-    [
-      "{ ['n']: 3 }",
-      Each({ n: 3 }),
-      ['{}', '{ a: 1 }', 'a date', "Object.create({ a: 'x' })"],
-    ],
+    // Any names. What has none, and isn't a plain record, holds something else than names.
+    ["{ ['n']: 3 }", Each({ n: 3 }), ['{}', '{ a: 1 }']],
     [
       "{ ['n']: 3, ['m']: 'x' }",
       Each({ n: 3, m: 'x' }),
-      RECORDS.filter((r) => !['boxed text', 'a Map'].includes(r)),
+      ['{}', '{ a: 1 }', MADE[0]],
     ],
     [
       "{ ['n']: 3 | 'x' }",
       Each({ n: Either(3, 'x') }),
-      RECORDS.filter((r) => !['boxed text', 'a Map'].includes(r)),
+      ['{}', '{ a: 1 }', MADE[0]],
     ],
     [
       "{ ['n']: 3 } | null",
       Either(Each({ n: 3 }), null),
-      ['null', 'undefined', '{}', '{ a: 1 }', 'a date', MADE[1]],
+      ['null', 'undefined', '{}', '{ a: 1 }'],
     ],
-    [
-      'Each({})',
-      Each({}),
-      RECORDS.filter((r) => !['boxed text', 'a Map'].includes(r)),
-    ],
+    ['Each({})', Each({}), ['{}', '{ a: 1 }', MADE[0]]],
     ['{ a: null }', { a: null }, RECORDS],
     ['3 whole?', Ruled(3, whole), ['0']],
     [
@@ -286,21 +278,6 @@ describe('a refusal', () => {
       'user.Bo.age is missing, and a number such as 3 is wanted',
     ],
     [
-      Each({ Ada: 3 }),
-      new Map([['Ada', 3]]),
-      'user is a Map, and a record with any names, such as Ada, is wanted',
-    ],
-    [
-      Each({ Ada: 3 }),
-      new Headers({ a: 'b' }),
-      'user is something for `for … of`, and a record with any names, such as Ada, is wanted',
-    ],
-    [
-      Each({ Ada: 3 }),
-      Promise.resolve({}),
-      'user is a promise, and a record with any names, such as Ada, is wanted',
-    ],
-    [
       Ruled(
         Each({ Ada: 3 }),
         named('few?', (all) => Object.keys(all).length < 2)
@@ -346,6 +323,88 @@ describe('a refusal', () => {
     expect(misfit(example, value, 'user')).toBe(message)
   })
 
+  it.each<[string, unknown, string]>([
+    ['a Response', new Response('{}'), 'what `Response` makes'],
+    ['a date', new Date(0), 'what `Date` makes'],
+    ['an error', new Error('no'), 'what `Error` makes'],
+    ['one of a class', new (class Shop {})(), 'what `Shop` makes'],
+    ['one without a name', new (class {})(), 'no plain record'],
+    ['one that inherits', Object.create({ a: 1 }), 'no plain record'],
+    ['Headers', new Headers({ a: 'b' }), 'something for `for … of`'],
+    ['a Map', new Map([['Ada', 3]]), 'a Map'],
+    ['a promise', Promise.resolve({}), 'a promise'],
+    ['nothing', undefined, 'missing'],
+  ])('says what a caller took for a record of names: %s', (_, value, is) => {
+    expect(misfit(Each({ Ada: 36 }), value, 'ages')).toBe(
+      `ages is ${is}, and a record with any names, such as Ada, is wanted`
+    )
+  })
+
+  it('takes a plain record of another window for one, and one of a class with names', () => {
+    const { runInNewContext } = require('node:vm')
+    const Shop = class {
+      Ada = 36
+    }
+    for (const value of [
+      runInNewContext('({})'),
+      Object.create(null),
+      new Shop(),
+    ])
+      expect(misfit(Each({ Ada: 36 }), value)).toBeUndefined()
+  })
+
+  // Names may be a caller's own, and as long as they like.
+  const under = (name: string, value: unknown) => ({ [name]: value })
+  it.each<[string, unknown, (name: string) => unknown]>([
+    ['as a name', Each({ a: 3 }), (name) => under(name, 'x')],
+    ['around a list', Each({ a: [3] }), (name) => under(name, [1, 'x'])],
+    [
+      'around a record',
+      Each({ a: { b: 3 } }),
+      (name) => under(name, { b: 'x' }),
+    ],
+    [
+      'inside another',
+      Each({ a: Each({ b: 3 }) }),
+      (name) => under(name, under(name, 'x')),
+    ],
+    ['before a rule', Each({ a: Ruled(3, whole) }), (name) => under(name, 1.5)],
+    ['in a value', 3, (name) => under(name, 1)],
+    ['as a value', 3, (name) => name],
+  ])('is as short where something very long stands %s', (_, example, make) => {
+    for (const letter of ['a', 'é', ' ', "'", '\n', '.']) {
+      const [short, long] = [1_000, 100_000].map(
+        (length) => misfit(example, make(letter.repeat(length)))!
+      )
+      expect(long).toBe(short)
+      expect(long.length).toBeLessThan(400)
+    }
+  })
+
+  /**
+   * How much longer it takes with twice the letters in one name and twice as many things under it: twice, or four times
+   * where the name is read again for each of them. The quickest of several, since a busy machine only makes it longer.
+   */
+  it.each<[string, (value: unknown) => unknown]>([
+    ['a list', (value) => Fits(Each({ a: [3] }), value)],
+    ['each of several ways', (value) => Fits(Each({ a: ['x', 3] }), value)],
+    ['SameContents', (value) => SameContents(value, structuredClone(value))],
+  ])('reads a name once, and not for each thing under it: %s', (_, ask) => {
+    const time = (size: number) => {
+      const value = under('a'.repeat(size * 10), Array(size).fill(1))
+      let best = Infinity
+      for (let n = 0; n < 5; n++) {
+        const from = performance.now()
+        expect(ask(value)).toBe(true)
+        best = Math.min(best, performance.now() - from)
+      }
+      return best
+    }
+    time(5_000)
+    // 500,000 letters over 50,000 numbers: a few milliseconds.
+    expect(time(50_000)).toBeLessThan(1_000)
+  })
+
   it('is a TypeError, with what the caller adds', () => {
     expect(() => Check(3, 'a', 'count', '\nThis works: seats(3)')).toThrow(
       new TypeError(
@@ -372,46 +431,50 @@ describe('SameContents', () => {
     return one
   }
   const date = new Date(5)
-  it.each<[unknown, unknown, string | true]>([
+  const one = { n: 1 }
+  it.each<[unknown, unknown, boolean]>([
     [1, 1, true],
     [NaN, NaN, true],
     [0, -0, true],
-    [1, 2, 'it'],
-    [1, '1', 'it'],
+    [1, 2, false],
+    [1, '1', false],
     [null, undefined, true],
-    [null, 0, 'it'],
+    [null, 0, false],
     [[1, [2]], [1, [2]], true],
-    [[1, [2]], [1, [3]], 'it[1][0]'],
-    [[1], [1, 2], 'it.length'],
-    [[], {}, 'it'],
+    [[1, [2]], [1, [3]], false],
+    [[1], [1, 2], false],
+    [[], {}, false],
     [{ a: 1, b: 2 }, { b: 2, a: 1 }, true],
     [{ a: 1 }, { a: 1, b: undefined }, true],
-    [{ a: 1 }, { a: 1, b: 2 }, 'b'],
-    [{ a: { 'b c': [1] } }, { a: { 'b c': [2] } }, "a['b c'][0]"],
-    [{ toString: 1 }, {}, 'toString'],
-    [{}, { constructor: Object }, 'constructor'],
+    [{ a: 1 }, { a: 1, b: 2 }, false],
+    [{ a: { 'b c': [1] } }, { a: { 'b c': [2] } }, false],
+    [{ toString: 1 }, {}, false],
+    [{}, { constructor: Object }, false],
     [date, new Date(5), true],
-    [date, new Date(6), 'it'],
-    [date, {}, 'it'],
+    [date, new Date(6), false],
+    [date, {}, false],
     [new Map([[1, [2]]]), new Map([[1, [2]]]), true],
-    [new Map([[1, [2]]]), new Map([[1, [3]]]), 'it'],
-    [new Map([[1, undefined]]), new Map([[2, undefined]]), 'it'],
+    [new Map([[1, [2]]]), new Map([[1, [3]]]), false],
+    [new Map([[1, undefined]]), new Map([[2, undefined]]), false],
     [new Set([1]), new Set([1]), true],
-    [new Set([1]), new Set([2]), 'it'],
+    [new Set([1]), new Set([2]), false],
     [/a/g, /a/g, true],
-    [/a/g, /a/i, 'it'],
+    [/a/g, /a/i, false],
     [new Uint8Array([1, 2]), new Uint8Array([1, 2]), true],
-    [new Uint8Array([1, 2]), new Uint8Array([1, 3]), 'it[1]'],
-    [Promise.resolve(1), Promise.resolve(1), 'it'],
+    [new Uint8Array([1, 2]), new Uint8Array([1, 3]), false],
+    [new DataView(new ArrayBuffer(1)), new DataView(new ArrayBuffer(1)), false],
+    [Promise.resolve(1), Promise.resolve(1), false],
+    // What was met before is the same only beside what it was the same as.
+    [[one, one], [{ n: 1 }, { n: 1 }], true],
+    [[one, one], [{ n: 1 }, { n: 2 }], false],
     [ring(1), ring(1), true],
-    [ring(1), ring(2), 'n'],
+    [ring(1), ring(2), false],
   ])('%# %p and %p', (a, b, expected) => {
     for (const [x, y] of [
       [a, b],
       [b, a],
     ]) {
-      expect(parting(x, y)?.place ?? true).toBe(expected)
-      expect(SameContents(x, y)).toBe(expected === true)
+      expect(SameContents(x, y)).toBe(expected)
     }
   })
 })

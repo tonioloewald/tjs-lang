@@ -5,14 +5,14 @@
  * says which answers will do, and is asked. Where there is a `|`, what comes first is the answer.
  */
 import { Kept, misfit, Names, shown, Ways } from './fits'
-import { from, inside, quoted } from './place'
+import { quoted, written, type Place } from './place'
 import { behind, Equals } from './same'
 
 /** Where an answer isn't what an example shows, as a sentence, or `undefined`. */
 export function otherwise(
   example: unknown,
   answer: unknown,
-  place: string
+  place: Place
 ): string | undefined {
   if (example instanceof Ways) return otherwise(example.ways[0], answer, place)
   if (example instanceof Kept)
@@ -23,23 +23,24 @@ export function otherwise(
   if (example instanceof Names) return otherwise(example.example, answer, place)
   if (typeof example === 'function') return misfit(example, answer, place)
   const value = behind(answer)
-  const other = () => `${place} is ${told(value)}, and not ${told(example)}`
+  const other = () =>
+    `${written(place)} is ${told(value)}, and not ${told(example)}`
   if (Array.isArray(example)) {
     if (!Array.isArray(value)) return other()
     for (let n = 0; n < Math.min(example.length, value.length); n++) {
-      const wrong = otherwise(example[n], value[n], `${from(place)}[${n}]`)
+      const wrong = otherwise(example[n], value[n], [place, n])
       if (wrong) return wrong
     }
     const [long, short] = [value.length, example.length]
     return long === short
       ? undefined
-      : `${place} has ${long} in it, and not ${short}`
+      : `${written(place)} has ${long} in it, and not ${short}`
   }
   if (example && typeof example === 'object') {
     if (!value || typeof value !== 'object' || Array.isArray(value))
       return other()
     for (const [name, its] of Object.entries(example)) {
-      const wrong = otherwise(its, (value as any)[name], inside(place, name))
+      const wrong = otherwise(its, (value as any)[name], [place, name])
       if (wrong) return wrong
     }
     // What a class made has more in it than anybody would write down.
@@ -49,12 +50,15 @@ export function otherwise(
       (name) =>
         !Object.hasOwn(example, name) && !Equals((value as any)[name], null)
     )
-    return more && `${place} has \`${more}\` too`
+    return more && `${written(place)} has \`${more}\` too`
   }
   if (typeof example === 'string' && typeof value === 'string')
     return example === value
       ? undefined
-      : `${place} is ${near(value, example)}, and not ${near(example, value)}`
+      : `${written(place)} is ${near(value, example)}, and not ${near(
+          example,
+          value
+        )}`
   return Equals(example, value) ? undefined : other()
 }
 

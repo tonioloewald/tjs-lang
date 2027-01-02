@@ -7,8 +7,9 @@
 import dgram from 'node:dgram'
 import dns from 'node:dns'
 import { writeSync } from 'node:fs'
+import http from 'node:http'
 import { syncBuiltinESMExports } from 'node:module'
-import { Socket } from 'node:net'
+import { Server, Socket } from 'node:net'
 import { pathToFileURL } from 'node:url'
 import threads from 'node:worker_threads'
 import { otherwise } from './answer'
@@ -57,11 +58,14 @@ const { Bun } = globalThis as any
 const asks = /^(lookup|resolve|reverse)/
 for (const [of, names] of [
   [Socket.prototype, ['connect']],
+  // Waiting for somebody to call is the network too.
+  [Server.prototype, ['listen']],
+  [http.Server.prototype, ['listen']],
   [dgram.Socket.prototype, ['connect', 'send']],
   [dns, Object.keys(dns).filter((one) => asks.test(one))],
   [dns.promises, Object.keys(dns.promises).filter((one) => asks.test(one))],
   [globalThis, ['WebSocket', 'EventSource']],
-  [Bun ?? {}, ['connect', 'udpSocket']],
+  [Bun ?? {}, ['connect', 'udpSocket', 'listen', 'serve']],
 ] as [any, string[]][])
   for (const name of names) if (of[name]) of[name] = offline
 if (Bun) globalThis.fetch = (async () => offline()) as any

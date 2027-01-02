@@ -4,6 +4,9 @@
  * What a name can be is what the check lets in, so for each pair of an example and a value, the check is asked.
  */
 import { describe, expect, it } from 'bun:test'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
 import { Fits } from './fits'
 import { write } from './write'
 
@@ -108,6 +111,7 @@ describe('It is left', () => {
     'what is worked out': 'function f(a: true) { return a == !1 }',
     'what a loop goes through':
       "function f(a: 3) { for (a of b) if (a == 'low') return 1 }",
+    'what is taken apart': "function f({ a }: { a: 3 }) { return a == 'low' }",
     'another of that name': "function f(a: 3) { return (a) => a == 'low' }",
     'another in a block':
       "function f(a: 3) { { let a = b(); return a == 'low' } }",
@@ -144,13 +148,34 @@ describe('The message', () => {
       message("function f(size = 3) { return typeof size == 'string' }")
     ).toBe(
       '`size` is a number here, as its default says, and never text. ' +
-        "If it may be that too, say so: `size: 3 | 'Ada'`."
+        "If it may be that too, write `size: 3 | 'Ada' | null`, and `size ?? 3` in the body for whoever leaves it out."
     )
     expect(
       message(
         "function whole?(n: 3) { return n % 1 == 0 }\nfunction f(a = 3 whole?) { return a == 'b' }"
       )
-    ).toEndWith("`a: 3 whole? | 'b'`.")
+    ).toContain("`a: 3 whole? | 'b' | null`, and `a ?? 3` in the body")
+    expect(
+      message("function f(a = { ['Ada']: [], }) { return a == 3 }")
+    ).toContain(
+      "`a: { ['Ada']: []!! } | 3 | null`, and `a ?? { ['Ada']: [], }`"
+    )
+    expect(message('function f(a = 3) { return a !== undefined }')).toBe(
+      '`a` is a number here, as its default says, and never `undefined`. ' +
+        'Whoever leaves it out gives it its default, and `null` is refused, so nobody needs to ask.'
+    )
+    for (const [other, one] of [
+      ['[]', '3'],
+      ['{}', '3'],
+      ['[b]', '3'],
+      ['{ b }', "'x'"],
+    ])
+      for (const sign of [':', ' ='])
+        expect(
+          message(`function f(a${sign} ${one}) { return a == ${other} }`)
+        ).toEndWith(
+          `never \`${other}\`. Nothing is ever the same as one that is written there, since \`==\` never looks inside. \`SameContents(a, b)\` does.`
+        )
     expect(message("function f(a: 'b' | null) { return a == 3 }")).toStartWith(
       '`a` is text or null here,'
     )
@@ -175,8 +200,6 @@ describe('The message', () => {
     ["a: 'b'", 'typeof a == "number"'],
     ["a: 'b'", "typeof a == 'boolean'"],
     ['a: 3 whole?', "a == 'low'"],
-    ['a = 3', "a == 'low'"],
-    ['a = 3 whole?', "a == 'low'"],
     ['a: { b: 3 /* , */, c: [3] }', 'a == false'],
     ["a: 3 | 'b'", 'a == undefined'],
   ])('says something that is taken: %s, %s', (first, asked) => {
@@ -186,10 +209,89 @@ describe('The message', () => {
     expect(refusal(source(advice))).toBeUndefined()
   })
 
+  /** A default is given up for an example there, and whoever leaves it out still gets it. */
+  const DEFAULTS = {
+    '3': 3,
+    '-3': -3,
+    '0': 0,
+    '-0': -0,
+    '(3)': 3,
+    "'b'": 'b',
+    "''": '',
+    '""': '',
+    true: true,
+    '[]': [],
+    "['b', 3]": ['b', 3],
+    '{}': {},
+    "{ b: [], 'c d': { e: '' }, g: (0) }": { b: [], 'c d': { e: '' }, g: 0 },
+    "{ ['Ada']: 0 }": { Ada: 0 },
+    '3 /* or 4 */ whole?': 3,
+    '0 whole?': 0,
+  }
+  const OTHERS = {
+    "'low'": 'low',
+    "''": '',
+    '4': 4,
+    '0': 0,
+    '-4': -4,
+    false: false,
+  }
+
+  it('of a default keeps what it did', async () => {
+    const WHOLE = 'function whole?(n: 3) { return n % 1 == 0 }\n'
+    let [source, tried] = [WHOLE, 0]
+    const asks: ((all: any) => void)[] = []
+    for (const [its, is] of Object.entries(DEFAULTS)) {
+      const f = `f${tried++}`
+      // What it is told where it asks for nothing: that it can go.
+      source += `export function ${f}(a = ${its}) { return a }\n`
+      for (const nothing of ['null', 'undefined'])
+        expect(
+          message(`${WHOLE}function f(a = ${its}) { return a == ${nothing} }`)
+        ).toEndWith('so nobody needs to ask.')
+      asks.push((all) => {
+        expect(all[f]()).toEqual(is)
+        expect(() => all[f](null)).toThrow(/^a is null/)
+      })
+      for (const [other, value] of Object.entries(OTHERS)) {
+        const asked = `${WHOLE}function f(a = ${its}) { return a == ${other} }`
+        if (typeof is === typeof value) {
+          expect(refusal(asked)).toBeUndefined()
+          continue
+        }
+        const [, example, body] =
+          / write `(.*)`, and `(a \?\? .*)` in the body/.exec(message(asked))!
+        const g = `f${tried++}`
+        source += `export function ${g}(${example}) { const its = ${body}\n return [its, its == ${other}] }\n`
+        asks.push((all) => {
+          expect(all[g]()).toEqual([is, false])
+          expect(all[g](is)).toEqual([is, false])
+          expect(all[g](value)).toEqual([value, true])
+        })
+      }
+    }
+    const file = join(mkdtempSync(join(tmpdir(), 'tjs-never-')), 'it.mjs')
+    try {
+      writeFileSync(
+        file,
+        write(source, { run: join(import.meta.dir, 'run.ts') })
+      )
+      const all = await import(file)
+      for (const ask of asks) ask(all)
+    } finally {
+      rmSync(dirname(file), { recursive: true })
+    }
+    expect(tried).toBeGreaterThan(70)
+  })
+
   it('is short where the example is long', () => {
     const long = `{ ${[...'abcdefghijkl'].map((a) => `${a}: 'b'`).join(', ')} }`
     expect(message(`function f(a: ${long}) { return a == 3 }`)).toEndWith(
       'say so: `a: … | 3`.'
+    )
+    const other = long.replaceAll(':', ': ')
+    expect(message(`function f(a = ${other}) { return a == 3 }`)).toEndWith(
+      'write `a: … | 3 | null`, and `a ?? …` in the body for whoever leaves it out.'
     )
   })
 })
