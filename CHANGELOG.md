@@ -16,7 +16,9 @@ read what is marked BREAKING before you take it.
 
 ### Security
 
-Upgrade if you run agents you don't trust, or keep access rules in AsyncJS.
+Upgrade if you run agents you don't trust, or keep access rules in AsyncJS. Advisories:
+[GHSA-46vx-xjvq-85gr](https://github.com/tonioloewald/tjs-lang/security/advisories/GHSA-46vx-xjvq-85gr) (a check that is skipped) and
+[GHSA-5972-rr64-p889](https://github.com/tonioloewald/tjs-lang/security/advisories/GHSA-5972-rr64-p889) (memory and time).
 
 - **A `return` of something that isn't there returns.** Where its value was `undefined`, the program went on to its next
   statement instead. So a guard such as `if (!user.admin) { return user.denied }` let through a user with no `denied`. A bare
