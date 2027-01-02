@@ -262,13 +262,17 @@ bun run deploy:site         # The tosijs-ui DOC SITE → GitHub Pages (gh-pages)
                             #   Pages load OUR bundle, `site/entry.ts` (config `bundleEntry`): it
                             #   registers the doc system AND the `ajs` dialect (tosijs-ui 1.16.1's
                             #   `registerDialect`), so ```ajs examples RUN — AST VM, fetch limited
-                            #   to the examples' domains, no LLM (those say so).
+                            #   to the examples' domains, no LLM (those say so). `site/languages.ts`
+                            #   registers `tjs`, `ts` (converted to TJS) and the editor modes, which
+                            #   tosijs-ui 1.23 no longer brings; it loads this build's own compilers
+                            #   from `/tjs-lang/`.
 bun scripts/check-site-examples.ts  # With preview:site running: HEADLESS Chrome loads every page
                             #   and reports each live example's output, failures and page
                             #   errors (--only a,b; --base https://tjs.tosijs.net for the live
                             #   site). Headless because a backgrounded window is throttled and
                             #   its examples never finish. Opens the code panel for examples
-                            #   whose output is their Console or inline tests.
+                            #   whose output is their Console or inline tests. Four browsers share
+                            #   the pages (`--jobs 6`: 190 s for 741 examples).
 bun run preview:site        # The SAME build as deploy:site (a commit, in a worktree), served on
                             #   http://localhost:8797 and NOT pushed. Test the site here: what
                             #   passes in the preview is what deploys. Pass a ref to preview
