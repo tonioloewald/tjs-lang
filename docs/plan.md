@@ -13,6 +13,10 @@ Here, by itself, since 2027-01-01. It was written in `core/`, a folder beside 0.
 It depends on `acorn` and on nothing else. The VM and the kernels are imports, by who wants them: nothing is copied
 from tosijs-vm or tosijs-wasm (the owner, 2027-01-01; #6276).
 
+Nor do they come in by the back door. A rule is a function of JavaScript's, and never a program for a VM, and no schema
+library stands under TJS, since that may one day bring a VM along (the owner, 2027-01-02: "Your own predicates should be
+native and not AsyncJS"). `src/alone.test.ts` holds it. tosijs-schema is asked to keep a way without predicates (#6440).
+
 ## How it reads
 
 By a parser, all the way. 0.14 rewrites text with some thirty passes before anything parses it, and most of its bugs
