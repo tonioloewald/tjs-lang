@@ -26,7 +26,10 @@ const sayExample = (node: Node): string =>
     ? `[${node.items.map(sayNote).join(', ')}]`
     : node.type === 'RecordExample'
     ? `{${node.fields
-        .map((f: Node) => `${f.name}: ${sayNote(f.note)}`)
+        .map(
+          ({ name, note }: Node) =>
+            `${node.isEach ? `[${name}]` : name}: ${sayNote(note)}`
+        )
         .join(', ')}}`
     : JSON.stringify(node.value)
 
@@ -125,7 +128,7 @@ describe('the page', () => {
   )
 
   it('has its table where this looks for it', () => {
-    expect(rows.length).toBe(5)
+    expect(rows.length).toBe(6)
   })
 
   it.each(rows)('reads the parameter %s', (row) => {
@@ -343,6 +346,12 @@ describe('a note', () => {
       'function f({ a, b: [c] }: { a: 1, b: [2] }) { }',
       ['ObjectPattern: {a: 1, b: [2]}'],
     ],
+    [
+      `function f(a: { ['Ada']: 36 }, b: { ["c d"]: 1 | null, ['e']: { f: 2 }, }) { }`,
+      ['a: {[Ada]: 36}', 'b: {[c d]: 1 | null, [e]: {f: 2}}'],
+    ],
+    // (a pattern's own brackets are JavaScript's)
+    ["function f({ ['a']: b }: { ['a']: 1 }) { }", ['ObjectPattern: {[a]: 1}']],
     ['function f([a]: [1]) { }', ['ArrayPattern: [1]']],
     ['function f(...all: [3]) { }', ['all: [3]']],
     ['function f(): 3 { }', ['=> 3']],
@@ -661,6 +670,14 @@ describe('a refusal', () => {
     ['function f(a: { b }) { }', 1, /`b: 'Ada'`/],
     ['function f(a: { b: 1, b: 2 }) { }', 1, /already/],
     ['function f(a: { __proto__: 1 }) { }', 1, /__proto__/],
+    ["function f(a: { ['__proto__']: 1 }) { }", 1, /__proto__/],
+    ["function f(a: { ['b']: 1, ['b']: 2 }) { }", 1, /already/],
+    ["function f(a: {\n['b']: 1, c: 2 }) { }", 2, /Either every name/],
+    ["function f(a: { b: 1,\n['c']: 2 }) { }", 2, /Either every name/],
+    ['function f(a: { [b]: 1 }) { }', 1, /in quotes/],
+    ['function f(a: { [1]: 1 }) { }', 1, /in quotes/],
+    ["function f(a: { ['b' + c]: 1 }) { }", 1, /can't be here/],
+    ["function f(a: { ['b']?: 1 }) { }", 1, /may be left out/],
     ['function f(a: [1,,2]) { }', 1, /comes an example/],
     ['let x: 3 = 4', 1, /Only a `const`/],
     ['const x: 3', 1, /Missing initializer/],
@@ -792,12 +809,19 @@ describe('a generated program', () => {
     }
     if (kind === 'record') {
       const names = ['a', 'if', 'b c', 'given', '$'].filter(() => next() < 0.5)
+      const isEach = next() < 0.3
       const all = names.map((name) => [name, note(depth - 1)] as const)
       return [
-        `{${all.map(([name, [said]]) => `${name}: ${said}`).join(', ')}}`,
+        `{${all
+          .map(([name, [said]]) => `${isEach ? `[${name}]` : name}: ${said}`)
+          .join(', ')}}`,
         `{${gap()}${all
           .map(([name, [, w]]) => {
-            const key = name.includes(' ') ? `'${name}'` : name
+            const key = isEach
+              ? `[${gap()}'${name}'${gap()}]`
+              : name.includes(' ')
+              ? `'${name}'`
+              : name
             return `${key}${gap()}:${gap()}${w}${gap()}`
           })
           .join(',' + gap())}}`,

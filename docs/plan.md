@@ -89,6 +89,8 @@ reached; the owner may say otherwise at any time.
 | `null!!` alone | anything at all, as the owner had it for 0.14 (2026-12-13, #5204); in `3 \| null` it is nothing |
 | `NaN`, where the example is a number | refused: it is what JavaScript says when something is *not* a number |
 | A list whose example has several items | each item has to be like one of them |
+| A record whose names are the caller's own | a name in brackets, `{ ['Ada']: 36 }`, and then all of them: what each holds has to be like one of those in the example. Told of it in a sentence, 8 of 8 readers read it right and 8 of 8 wrote it only where it belongs ([the study](../experiments/grok/names-0.15.report.md)). Untold, 5 of 8 took the names for fixed ones. A record with some names that are fixed and others that aren't is refused |
+| A `Map`, where the example is such a record | refused, and so is whatever `for … of` goes through: what it holds isn't in fields, so it would pass for a record with nothing in it |
 | An empty example inside a record or a list | needs its `!!` there too: it is after a colon |
 | A rule that answers something else than `true` | says no |
 | `{ … }` and an object of a class | fits, if it has the fields: an event does, whose fields are on its prototype |

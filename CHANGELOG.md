@@ -5,6 +5,13 @@ What changed in **tjs-lang**, in the manner of [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+### Added
+
+- **A record whose names are the caller's own**: `ages: { ['Ada']: 36 }` takes any names, or none, and checks that each has
+  a number. A name in brackets is an example too, in a default as well: `ages = { ['Ada']: 36 }`. JavaScript has `Each`
+  for it. Until now only `{}!!` could be written, which checks nothing of what is inside. (A default with such a name was
+  not checked at all. One that relied on that is refused now if what it is given doesn't fit.)
+
 ### Fixed
 
 - `tjs build` says so where Node can't import what it wrote: in a folder whose `package.json` has `"type": "commonjs"`,

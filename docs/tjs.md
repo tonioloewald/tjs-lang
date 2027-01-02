@@ -25,6 +25,7 @@ with these names. `3` means any number.
 | `greeting = 'Hello'` | a parameter that may be left out, and is then this |
 | `reply: 'ada@example.com' \| null` | text, or nothing; in a record, it may be left out |
 | `sent: true` | true or false. `true \| false` says the same |
+| `ages: { ['Ada']: 36 }` | any names, or none, with a number for each: a name in brackets is an example too |
 | `percent: 0!!` | empty, and that is the point of the example |
 
 Where there is a `|`, the call is made with what comes first, and gives what comes first. So `): 3 | null` says that
@@ -106,6 +107,6 @@ patterns from tosijs-pattern, schemas from tosijs-schema. Tests are your test ru
 A module written in TJS is called like any other, and checks what it is given. What TJS itself is made of can be
 imported too: `Equals(a, b)`, which is TJS's `==`; `SameContents(a, b)`, which does look inside; and
 `Check(example, value)`, which gives back the value, or throws and says what is wrong with it, where
-`Fits(example, value)` only answers true or false. What an example says with `|` or a rule is there
-`Either(3, null)` and `Ruled(3, whole)`. These are the functions that compiled TJS calls: they are for JavaScript
-that wants one of the ideas, and nobody needs them to write TJS.
+`Fits(example, value)` only answers true or false. What an example says with `|`, a rule or brackets is there
+`Either(3, null)`, `Ruled(3, whole)` or `Each({ Ada: 36 })`. These are the functions that compiled TJS calls: they
+are for JavaScript that wants one of the ideas, and nobody needs them to write TJS.

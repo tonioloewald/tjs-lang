@@ -410,13 +410,13 @@ console.log(success)`,
 
 it('TypeScript knows the package, and the .tjs files beside it', async () => {
   const { tjs, run, read } = shop({
-    'main.ts': `import { Check, Either, Equals, Fits, Ruled, SameContents } from 'tjs-lang'
+    'main.ts': `import { Check, Each, Either, Equals, Fits, Ruled, SameContents } from 'tjs-lang'
 import { declare, Refused, write } from 'tjs-lang/compile'
 import plugin from 'tjs-lang/load'
 import { seats } from './src/shop/prices.tjs'
 const cost: number = seats(3, 12.5)
 const user: { name: string } = Check({ name: 'Ada' }, JSON.parse('{}'))
-const all: boolean[] = [Equals(1, 1), SameContents([], []), Fits(Either(3, null), 3)]
+const all: boolean[] = [Equals(1, 1), SameContents([], []), Fits(Either(Each({ a: 3 }), null), 3)]
 const code: string = write('a') + declare('a') + plugin.name
 // @ts-expect-error
 seats('3')

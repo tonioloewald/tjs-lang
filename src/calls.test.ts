@@ -17,7 +17,7 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { otherwise } from './answer'
 import { tryCalls, Unusable } from './calls'
-import { Either, Ruled } from './fits'
+import { Each, Either, Ruled } from './fits'
 import { render } from '../scripts/page-names'
 import { Refused } from './read'
 
@@ -281,9 +281,13 @@ it.each(['bun', 'node'])(
     const odd = join(folder, `a#b %20 ${runtime}`)
     cpSync(built, odd, { recursive: true })
     const file = join(odd, 'a.tjs')
-    writeFileSync(file, 'export const f = (a: 1): 1 => a')
+    writeFileSync(
+      file,
+      `export const f = (a: 1): 1 => a
+export const g = (a: { ['x']: 1 }): { ['x']: 2 } => ({ x: a.x + 1 })`
+    )
     const { right, untried } = await tryCalls(file, { runtime, folder: odd })
-    expect([right, untried]).toEqual([1, []])
+    expect([right, untried]).toEqual([2, []])
   }
 )
 
@@ -497,6 +501,10 @@ describe('an answer', () => {
     [[1], 1, 'the answer is 1, and not a list of 1'],
     [1, [], 'the answer is an empty list, and not 1'],
     [{ a: 1 }, { a: 1 }],
+    [Each({ a: 1 }), { a: 1 }],
+    [Each({ a: 1 }), { a: 2 }, 'a is 2, and not 1'],
+    [Each({ a: 1 }), { a: 1, b: 2 }, 'the answer has `b` too'],
+    [Each({ a: 1 }), {}, 'a is nothing, and not 1'],
     [{ a: 1 }, { a: 1, b: null }],
     [{ a: 1 }, { a: 1, b: 2 }, 'the answer has `b` too'],
     [{ a: 1 }, {}, 'a is nothing, and not 1'],

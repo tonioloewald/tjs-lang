@@ -3,7 +3,7 @@
  */
 import { Check, type Rule } from './fits'
 
-export { Check, Either, Fits, Ruled } from './fits'
+export { Check, Each, Either, Fits, Ruled } from './fits'
 export { Equals, SameContents } from './same'
 export type { Rule } from './fits'
 

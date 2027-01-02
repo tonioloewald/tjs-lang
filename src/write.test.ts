@@ -13,7 +13,7 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { Either, Fits, Ruled } from './fits'
+import { Each, Either, Fits, Ruled } from './fits'
 import { Refused, read, type Node } from './read'
 import { write } from './write'
 
@@ -417,6 +417,51 @@ describe('an exported function', () => {
       "n is '7', which is text, and a number such as 4 is wanted."
     )
     expect(says(null)[0]).toStartWith('n is null')
+  })
+
+  it.each<[string, string]>([
+    ["function f(a: { ['x']: 3, ['y z']: 4 }) { return a }", 'an example'],
+    [
+      "function f(a = { ['x']: 3, [ /* : */ 'y z']: 4 }) { return a }",
+      'a default',
+    ],
+    [
+      "function few?(all: {}!!) { return Object.keys(all).length < 4 }\nexport function f(a = { ['x']: 3, ['y z']: 4 } few?) { return a }",
+      'with a rule',
+    ],
+  ])(
+    'takes any names where they are in brackets: %s (%s)',
+    async (source, what) => {
+      const { f } = await load(source.replace(/^(?=function f\()/, 'export '))
+      expect(f({})).toEqual({})
+      expect(f({ q: 1, r: 2, s: 3 })).toEqual({ q: 1, r: 2, s: 3 })
+      expect(thrown(() => f({ q: 1, 'r s': '2' })).message).toStartWith(
+        "a['r s'] is '2', which is text, and a number such as 3 or a number such as 4 is wanted."
+      )
+      expect(() => f([1])).toThrow(
+        "a is a list of 1, and a record with any names, such as x and 'y z', is wanted"
+      )
+      if (what === 'an example')
+        expect(thrown(() => f()).message).toContain(
+          'This works: f({ x: 3, "y z": 4 })'
+        )
+      else expect(f()).toEqual({ x: 3, 'y z': 4 })
+      if (what === 'with a rule')
+        expect(() => f({ a: 1, b: 2, c: 3, d: 4 })).toThrow(/few\? says no/)
+    }
+  )
+
+  it('looks for such names inside what a default holds, and leaves the rest to JavaScript', async () => {
+    const { f, g } = await load(
+      `const k = 'x'
+export function f(a = [{ b: { ['c']: [1] }, 'd e': 2 }]) { return a }
+export function g(a = { ['x']: 1, y: 2 }, b = { [k]: 1 }) { return [a, b] }`
+    )
+    expect(f([{ b: { q: [2] }, 'd e': 3 }]).length).toBe(1)
+    expect(f()).toEqual([{ b: { c: [1] }, 'd e': 2 }])
+    expect(() => f([{ b: { q: 2 }, 'd e': 3 }])).toThrow(/^a\[0\]\.b\.q is 2/)
+    expect(() => f([{ b: {} }])).toThrow(/^a\[0\]\['d e'\] is missing/)
+    expect(g(3, 4)).toEqual([3, 4])
   })
 
   it('shows a call with a default that has a rule, where something comes after it', async () => {
@@ -1069,6 +1114,11 @@ describe('a generated program', () => {
         text: `{ a: ${a.text}, b: ${b.text} }`,
         made: { a: a.made, b: b.made },
         value: or(() => ({ a: a.value(), b: b.value() })),
+      },
+      {
+        text: `{ ['a b']: ${a.text} }`,
+        made: Each({ 'a b': a.made }),
+        value: or(() => pick<unknown>({}, { c: a.value(), d: a.value() })),
       },
       {
         text: `${a.text} | null`,

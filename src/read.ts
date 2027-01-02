@@ -146,13 +146,21 @@ export const showsItself = (node: Node): boolean => {
       return value.properties.every(
         (one: Node) =>
           one.type === 'Property' &&
-          !one.computed &&
+          (!one.computed || namesAreShown(value)) &&
           !one.shorthand &&
           showsItself(one.value)
       )
   }
   return false
 }
+
+/** `{ ['Ada']: 36 }` as a default: its names are examples too, as they are after a colon. */
+export const namesAreShown = ({ properties }: Node): boolean =>
+  properties.length > 0 &&
+  properties.every(
+    ({ computed, key }: Node) =>
+      computed && key.type === 'Literal' && typeof key.value === 'string'
+  )
 
 /** `'small' | 'large'`, which JavaScript works out to 0. Of two numbers it may be meant. */
 const isChoice = (node: Node): boolean => {
@@ -491,9 +499,22 @@ export class Reader extends (Parser as any) {
         if (this.eat(tt.braceR)) break
       }
       const field = this.startNode()
+      const isEach = this.eat(tt.bracketL)
+      if (isEach && this.type !== tt.string)
+        this.raise(
+          this.start,
+          "In brackets stands an example of a name, in quotes: `{ ['Ada']: 36 }` takes any names, with a number for each."
+        )
       const key =
         this.type === tt.string ? super.parseExprAtom() : this.parseIdent(true)
       field.name = key.name ?? key.value
+      if (isEach) this.expect(tt.bracketR)
+      if (node.fields.length && isEach !== node.isEach)
+        this.raise(
+          field.start,
+          'Either every name in a record is an example, in brackets, or none is.'
+        )
+      node.isEach = isEach
       if (this.type === tt.question)
         this.raise(
           key.start,

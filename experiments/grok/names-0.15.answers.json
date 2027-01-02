@@ -1,0 +1,342 @@
+{
+  "study": "How to say that a record's names are the caller's own",
+  "date": "2027-01-02T02:11:16.422Z",
+  "answers": [
+    {
+      "probe": "read plain, told",
+      "reader": "claude haiku",
+      "text": "total({ plums: 1 }) = refused\ntotal({ apples: 2, figs: 9 }) = refused\ntotal({ plums: 'one' }) = refused\ntotal({}) = refused\ntotal({ apples: 3, pears: null }) = refused\ntotal({ pears: 1, apples: 2, figs: 9 }) = fits",
+      "outcome": "all six right"
+    },
+    {
+      "probe": "read brackets, cold",
+      "reader": "claude haiku",
+      "text": "total({ plums: 1 }) = refused\ntotal({ apples: 2, figs: 9 }) = refused\ntotal({ plums: 'one' }) = refused\ntotal({}) = refused\ntotal({ apples: 3, pears: null }) = refused\ntotal({ pears: 1, apples: 2, figs: 9 }) = fits",
+      "outcome": "takes the names for fixed"
+    },
+    {
+      "probe": "read brackets, told",
+      "reader": "claude haiku",
+      "text": "total({ plums: 1 }) = fits\ntotal({ apples: 2, figs: 9 }) = fits\ntotal({ plums: 'one' }) = refused\ntotal({}) = fits\ntotal({ apples: 3, pears: null }) = refused\ntotal({ pears: 1, apples: 2, figs: 9 }) = fits",
+      "outcome": "all six right"
+    },
+    {
+      "probe": "read each?, cold",
+      "reader": "claude haiku",
+      "text": "total({ plums: 1 }) = fits\ntotal({ apples: 2, figs: 9 }) = fits\ntotal({ plums: 'one' }) = fits\ntotal({}) = fits\ntotal({ apples: 3, pears: null }) = refused\ntotal({ pears: 1, apples: 2, figs: 9 }) = fits",
+      "outcome": "some other reading"
+    },
+    {
+      "probe": "read each?, told",
+      "reader": "claude haiku",
+      "text": "total({ plums: 1 }) = fits\ntotal({ apples: 2, figs: 9 }) = fits\ntotal({ plums: 'one' }) = refused\ntotal({}) = fits\ntotal({ apples: 3, pears: null }) = refused\ntotal({ pears: 1, apples: 2, figs: 9 }) = fits",
+      "outcome": "all six right"
+    },
+    {
+      "probe": "write brackets",
+      "reader": "claude haiku",
+      "text": "```tjs\nexport function cheapest(prices: { ['Lamp']: 49.5 }): 'Lamp' {\n  return Object.keys(prices).reduce((a, b) => (prices[b] < prices[a] ? b : a));\n}\n\nexport function label(product: { name: 'Lamp', price: 49.5 }): 'Lamp: 49.5' {\n  return `${product.name}: ${product.price}`;\n}\n```",
+      "outcome": "both right"
+    },
+    {
+      "probe": "write each?",
+      "reader": "claude haiku",
+      "text": "```javascript\nexport function cheapest(prices: { Lamp: 49.5 } each?): 'Lamp' {\n  let best;\n  for (const name of Object.keys(prices)) {\n    if (best === undefined || prices[name] < prices[best]) best = name;\n  }\n  return best;\n}\n\nexport function label(product: { name: 'Lamp', price: 49.5 }): 'Lamp: 49.5' {\n  return `${product.name}: ${product.price}`;\n}\n```",
+      "outcome": "both right"
+    },
+    {
+      "probe": "read plain, told",
+      "reader": "claude haiku",
+      "text": "total({ plums: 1 }) = refused\ntotal({ apples: 2, figs: 9 }) = refused\ntotal({ plums: 'one' }) = refused\ntotal({}) = refused\ntotal({ apples: 3, pears: null }) = refused\ntotal({ pears: 1, apples: 2, figs: 9 }) = fits",
+      "outcome": "all six right"
+    },
+    {
+      "probe": "read brackets, cold",
+      "reader": "claude haiku",
+      "text": "total({ plums: 1 }) = refused\ntotal({ apples: 2, figs: 9 }) = refused\ntotal({ plums: 'one' }) = refused\ntotal({}) = refused\ntotal({ apples: 3, pears: null }) = refused\ntotal({ pears: 1, apples: 2, figs: 9 }) = fits",
+      "outcome": "takes the names for fixed"
+    },
+    {
+      "probe": "read brackets, told",
+      "reader": "claude haiku",
+      "text": "total({ plums: 1 }) = fits\ntotal({ apples: 2, figs: 9 }) = fits\ntotal({ plums: 'one' }) = refused\ntotal({}) = fits\ntotal({ apples: 3, pears: null }) = refused\ntotal({ pears: 1, apples: 2, figs: 9 }) = fits",
+      "outcome": "all six right"
+    },
+    {
+      "probe": "read each?, cold",
+      "reader": "claude haiku",
+      "text": "total({ plums: 1 }) = fits\ntotal({ apples: 2, figs: 9 }) = fits\ntotal({ plums: 'one' }) = fits\ntotal({}) = fits\ntotal({ apples: 3, pears: null }) = refused\ntotal({ pears: 1, apples: 2, figs: 9 }) = fits",
+      "outcome": "some other reading"
+    },
+    {
+      "probe": "read each?, told",
+      "reader": "claude haiku",
+      "text": "total({ plums: 1 }) = fits\ntotal({ apples: 2, figs: 9 }) = fits\ntotal({ plums: 'one' }) = refused\ntotal({}) = fits\ntotal({ apples: 3, pears: null }) = refused\ntotal({ pears: 1, apples: 2, figs: 9 }) = fits",
+      "outcome": "all six right"
+    },
+    {
+      "probe": "write brackets",
+      "reader": "claude haiku",
+      "text": "```javascript\nexport function cheapest(prices: { ['Lamp']: 49.5 }): 'Lamp' {\n  let best\n  for (const name in prices) {\n    if (best === undefined || prices[name] < prices[best]) best = name\n  }\n  return best\n}\n\nexport function label(product: { name: 'Lamp', price: 49.5 }): 'Lamp: 49.5' {\n  return `${product.name}: ${product.price}`\n}\n```",
+      "outcome": "both right"
+    },
+    {
+      "probe": "write each?",
+      "reader": "claude haiku",
+      "text": "```js\nexport function cheapest(prices: { Tea: 2.5 } each?): 'Tea' {\n  let best;\n  for (const name in prices) {\n    if (best === undefined || prices[name] < prices[best]) best = name;\n  }\n  return best;\n}\n\nexport function label(product: { name: 'Lamp', price: 49.5 }): 'Lamp: 49.5' {\n  return `${product.name}: ${product.price}`;\n}\n```",
+      "outcome": "both right"
+    },
+    {
+      "probe": "read plain, told",
+      "reader": "claude haiku",
+      "text": "total({ plums: 1 }) = refused\ntotal({ apples: 2, figs: 9 }) = refused\ntotal({ plums: 'one' }) = refused\ntotal({}) = refused\ntotal({ apples: 3, pears: null }) = refused\ntotal({ pears: 1, apples: 2, figs: 9 }) = fits",
+      "outcome": "all six right"
+    },
+    {
+      "probe": "read brackets, cold",
+      "reader": "claude haiku",
+      "text": "total({ plums: 1 }) = refused\ntotal({ apples: 2, figs: 9 }) = refused\ntotal({ plums: 'one' }) = refused\ntotal({}) = refused\ntotal({ apples: 3, pears: null }) = refused\ntotal({ pears: 1, apples: 2, figs: 9 }) = fits",
+      "outcome": "takes the names for fixed"
+    },
+    {
+      "probe": "read brackets, told",
+      "reader": "claude haiku",
+      "text": "total({ plums: 1 }) = fits\ntotal({ apples: 2, figs: 9 }) = fits\ntotal({ plums: 'one' }) = refused\ntotal({}) = fits\ntotal({ apples: 3, pears: null }) = refused\ntotal({ pears: 1, apples: 2, figs: 9 }) = fits",
+      "outcome": "all six right"
+    },
+    {
+      "probe": "read each?, cold",
+      "reader": "claude haiku",
+      "text": "total({ plums: 1 }) = refused\ntotal({ apples: 2, figs: 9 }) = refused\ntotal({ plums: 'one' }) = refused\ntotal({}) = refused\ntotal({ apples: 3, pears: null }) = refused\ntotal({ pears: 1, apples: 2, figs: 9 }) = fits",
+      "outcome": "takes the names for fixed"
+    },
+    {
+      "probe": "read each?, told",
+      "reader": "claude haiku",
+      "text": "total({ plums: 1 }) = fits\ntotal({ apples: 2, figs: 9 }) = fits\ntotal({ plums: 'one' }) = refused\ntotal({}) = fits\ntotal({ apples: 3, pears: null }) = refused\ntotal({ pears: 1, apples: 2, figs: 9 }) = fits",
+      "outcome": "all six right"
+    },
+    {
+      "probe": "write brackets",
+      "reader": "claude haiku",
+      "text": "```tjs\nexport function cheapest(prices: { ['Lamp']: 49.5 }): 'Lamp' {\n  let best\n  for (const name of Object.keys(prices)) {\n    if (best === undefined || prices[name] < prices[best]) best = name\n  }\n  return best\n}\n\nexport function label(product: { name: 'Lamp', price: 49.5 }): 'Lamp: 49.5' {\n  return `${product.name}: ${product.price}`\n}\n```",
+      "outcome": "both right"
+    },
+    {
+      "probe": "write each?",
+      "reader": "claude haiku",
+      "text": "```js\nexport function cheapest(prices: { Bread: 2.5 } each?): 'Bread' {\n  let best = null;\n  for (const name in prices) {\n    if (best === null || prices[name] < prices[best]) best = name;\n  }\n  return best;\n}\n\nexport function label(product: { name: 'Lamp', price: 49.5 }): 'Lamp: 49.5' {\n  return `${product.name}: ${product.price}`;\n}\n```",
+      "outcome": "both right"
+    },
+    {
+      "probe": "read plain, told",
+      "reader": "claude haiku",
+      "text": "total({ plums: 1 }) = refused\ntotal({ apples: 2, figs: 9 }) = refused\ntotal({ plums: 'one' }) = refused\ntotal({}) = refused\ntotal({ apples: 3, pears: null }) = refused\ntotal({ pears: 1, apples: 2, figs: 9 }) = fits",
+      "outcome": "all six right"
+    },
+    {
+      "probe": "read brackets, cold",
+      "reader": "claude haiku",
+      "text": "total({ plums: 1 }) = refused\ntotal({ apples: 2, figs: 9 }) = refused\ntotal({ plums: 'one' }) = refused\ntotal({}) = refused\ntotal({ apples: 3, pears: null }) = refused\ntotal({ pears: 1, apples: 2, figs: 9 }) = fits",
+      "outcome": "takes the names for fixed"
+    },
+    {
+      "probe": "read brackets, told",
+      "reader": "claude haiku",
+      "text": "total({ plums: 1 }) = fits\ntotal({ apples: 2, figs: 9 }) = fits\ntotal({ plums: 'one' }) = refused\ntotal({}) = fits\ntotal({ apples: 3, pears: null }) = refused\ntotal({ pears: 1, apples: 2, figs: 9 }) = fits",
+      "outcome": "all six right"
+    },
+    {
+      "probe": "read each?, cold",
+      "reader": "claude haiku",
+      "text": "total({ plums: 1 }) = fits\ntotal({ apples: 2, figs: 9 }) = fits\ntotal({ plums: 'one' }) = refused\ntotal({}) = fits\ntotal({ apples: 3, pears: null }) = refused\ntotal({ pears: 1, apples: 2, figs: 9 }) = fits",
+      "outcome": "all six right"
+    },
+    {
+      "probe": "read each?, told",
+      "reader": "claude haiku",
+      "text": "total({ plums: 1 }) = fits\ntotal({ apples: 2, figs: 9 }) = fits\ntotal({ plums: 'one' }) = refused\ntotal({}) = fits\ntotal({ apples: 3, pears: null }) = refused\ntotal({ pears: 1, apples: 2, figs: 9 }) = fits",
+      "outcome": "all six right"
+    },
+    {
+      "probe": "write brackets",
+      "reader": "claude haiku",
+      "text": "```tjs\nexport function cheapest(prices: { ['Lamp']: 49.5 }): 'Lamp' {\n  const [name] = Object.entries(prices).reduce((a, b) => (b[1] < a[1] ? b : a));\n  return name;\n}\n\nexport function label(product: { name: 'Lamp', price: 49.5 }): 'Lamp: 49.5' {\n  return `${product.name}: ${product.price}`;\n}\n```",
+      "outcome": "both right"
+    },
+    {
+      "probe": "write each?",
+      "reader": "claude haiku",
+      "text": "```js\nexport function cheapest(prices: { Lamp: 49.5 } each?): 'Lamp' {\n  let best = null\n  for (const name in prices) {\n    if (best === null || prices[name] < prices[best]) best = name\n  }\n  return best\n}\n\nexport function label(product: { name: 'Lamp', price: 49.5 }): 'Lamp: 49.5' {\n  return `${product.name}: ${product.price}`\n}\n```",
+      "outcome": "both right"
+    },
+    {
+      "probe": "read plain, told",
+      "reader": "claude opus",
+      "text": "total({ plums: 1 }) = refused\ntotal({ apples: 2, figs: 9 }) = refused\ntotal({ plums: 'one' }) = refused\ntotal({}) = refused\ntotal({ apples: 3, pears: null }) = refused\ntotal({ pears: 1, apples: 2, figs: 9 }) = fits",
+      "outcome": "all six right"
+    },
+    {
+      "probe": "read brackets, cold",
+      "reader": "claude opus",
+      "text": "total({ plums: 1 }) = fits\ntotal({ apples: 2, figs: 9 }) = fits\ntotal({ plums: 'one' }) = refused\ntotal({}) = fits\ntotal({ apples: 3, pears: null }) = refused\ntotal({ pears: 1, apples: 2, figs: 9 }) = fits",
+      "outcome": "all six right"
+    },
+    {
+      "probe": "read brackets, told",
+      "reader": "claude opus",
+      "text": "total({ plums: 1 }) = fits\ntotal({ apples: 2, figs: 9 }) = fits\ntotal({ plums: 'one' }) = refused\ntotal({}) = fits\ntotal({ apples: 3, pears: null }) = refused\ntotal({ pears: 1, apples: 2, figs: 9 }) = fits",
+      "outcome": "all six right"
+    },
+    {
+      "probe": "read each?, cold",
+      "reader": "claude opus",
+      "text": "total({ plums: 1 }) = fits\ntotal({ apples: 2, figs: 9 }) = fits\ntotal({ plums: 'one' }) = fits\ntotal({}) = fits\ntotal({ apples: 3, pears: null }) = refused\ntotal({ pears: 1, apples: 2, figs: 9 }) = fits",
+      "outcome": "some other reading"
+    },
+    {
+      "probe": "read each?, told",
+      "reader": "claude opus",
+      "text": "total({ plums: 1 }) = fits\ntotal({ apples: 2, figs: 9 }) = fits\ntotal({ plums: 'one' }) = refused\ntotal({}) = fits\ntotal({ apples: 3, pears: null }) = refused\ntotal({ pears: 1, apples: 2, figs: 9 }) = fits",
+      "outcome": "all six right"
+    },
+    {
+      "probe": "write brackets",
+      "reader": "claude opus",
+      "text": "```js\nexport function cheapest(prices: { ['Lamp']: 49.5 }): 'Lamp' {\n  let best = ''\n  let lowest = Infinity\n  for (const [name, price] of Object.entries(prices)) {\n    if (best === '' || price < lowest) {\n      best = name\n      lowest = price\n    }\n  }\n  return best\n}\n\nexport function label(product: { name: 'Lamp', price: 49.5 }): 'Lamp: 49.5' {\n  return `${product.name}: ${product.price}`\n}\n```",
+      "outcome": "both right"
+    },
+    {
+      "probe": "write each?",
+      "reader": "claude opus",
+      "text": "```js\nexport function cheapest(prices: { Lamp: 49.5 } each?): 'Lamp' {\n  let best = ''\n  let lowest = Infinity\n  for (const [name, price] of Object.entries(prices)) {\n    if (best === '' || price < lowest) {\n      best = name\n      lowest = price\n    }\n  }\n  return best\n}\n\nexport function label(product: { name: 'Lamp', price: 49.5 }): 'Lamp: 49.5' {\n  return `${product.name}: ${product.price}`\n}\n```",
+      "outcome": "both right"
+    },
+    {
+      "probe": "read plain, told",
+      "reader": "claude opus",
+      "text": "total({ plums: 1 }) = refused\ntotal({ apples: 2, figs: 9 }) = refused\ntotal({ plums: 'one' }) = refused\ntotal({}) = refused\ntotal({ apples: 3, pears: null }) = refused\ntotal({ pears: 1, apples: 2, figs: 9 }) = fits",
+      "outcome": "all six right"
+    },
+    {
+      "probe": "read brackets, cold",
+      "reader": "claude opus",
+      "text": "total({ plums: 1 }) = fits\ntotal({ apples: 2, figs: 9 }) = fits\ntotal({ plums: 'one' }) = refused\ntotal({}) = fits\ntotal({ apples: 3, pears: null }) = refused\ntotal({ pears: 1, apples: 2, figs: 9 }) = fits",
+      "outcome": "all six right"
+    },
+    {
+      "probe": "read brackets, told",
+      "reader": "claude opus",
+      "text": "total({ plums: 1 }) = fits\ntotal({ apples: 2, figs: 9 }) = fits\ntotal({ plums: 'one' }) = refused\ntotal({}) = fits\ntotal({ apples: 3, pears: null }) = refused\ntotal({ pears: 1, apples: 2, figs: 9 }) = fits",
+      "outcome": "all six right"
+    },
+    {
+      "probe": "read each?, cold",
+      "reader": "claude opus",
+      "text": "total({ plums: 1 }) = fits\ntotal({ apples: 2, figs: 9 }) = fits\ntotal({ plums: 'one' }) = fits\ntotal({}) = fits\ntotal({ apples: 3, pears: null }) = refused\ntotal({ pears: 1, apples: 2, figs: 9 }) = fits",
+      "outcome": "some other reading"
+    },
+    {
+      "probe": "read each?, told",
+      "reader": "claude opus",
+      "text": "total({ plums: 1 }) = fits\ntotal({ apples: 2, figs: 9 }) = fits\ntotal({ plums: 'one' }) = refused\ntotal({}) = fits\ntotal({ apples: 3, pears: null }) = refused\ntotal({ pears: 1, apples: 2, figs: 9 }) = fits",
+      "outcome": "all six right"
+    },
+    {
+      "probe": "write brackets",
+      "reader": "claude opus",
+      "text": "```js\nexport function cheapest(prices: { ['Lamp']: 49.5 }): 'Lamp' {\n  let best = ''\n  let lowest = Infinity\n  for (const [name, price] of Object.entries(prices)) {\n    if (best === '' || price < lowest) {\n      best = name\n      lowest = price\n    }\n  }\n  return best\n}\n\nexport function label(product: { name: 'Lamp', price: 49.5 }): 'Lamp: 49.5' {\n  return `${product.name}: ${product.price}`\n}\n```",
+      "outcome": "both right"
+    },
+    {
+      "probe": "write each?",
+      "reader": "claude opus",
+      "text": "```js\nexport function cheapest(prices: { Lamp: 49.5 } each?): 'Lamp' {\n  let best = ''\n  let lowest = Infinity\n  for (const [name, price] of Object.entries(prices)) {\n    if (best === '' || price < lowest) {\n      best = name\n      lowest = price\n    }\n  }\n  return best\n}\n\nexport function label(product: { name: 'Lamp', price: 49.5 }): 'Lamp: 49.5' {\n  return `${product.name}: ${product.price}`\n}\n```",
+      "outcome": "both right"
+    },
+    {
+      "probe": "read plain, told",
+      "reader": "claude opus",
+      "text": "total({ plums: 1 }) = refused\ntotal({ apples: 2, figs: 9 }) = refused\ntotal({ plums: 'one' }) = refused\ntotal({}) = refused\ntotal({ apples: 3, pears: null }) = refused\ntotal({ pears: 1, apples: 2, figs: 9 }) = fits",
+      "outcome": "all six right"
+    },
+    {
+      "probe": "read brackets, cold",
+      "reader": "claude opus",
+      "text": "total({ plums: 1 }) = fits\ntotal({ apples: 2, figs: 9 }) = fits\ntotal({ plums: 'one' }) = refused\ntotal({}) = fits\ntotal({ apples: 3, pears: null }) = refused\ntotal({ pears: 1, apples: 2, figs: 9 }) = fits",
+      "outcome": "all six right"
+    },
+    {
+      "probe": "read brackets, told",
+      "reader": "claude opus",
+      "text": "total({ plums: 1 }) = fits\ntotal({ apples: 2, figs: 9 }) = fits\ntotal({ plums: 'one' }) = refused\ntotal({}) = fits\ntotal({ apples: 3, pears: null }) = refused\ntotal({ pears: 1, apples: 2, figs: 9 }) = fits",
+      "outcome": "all six right"
+    },
+    {
+      "probe": "read each?, cold",
+      "reader": "claude opus",
+      "text": "total({ plums: 1 }) = fits\ntotal({ apples: 2, figs: 9 }) = fits\ntotal({ plums: 'one' }) = fits\ntotal({}) = fits\ntotal({ apples: 3, pears: null }) = refused\ntotal({ pears: 1, apples: 2, figs: 9 }) = fits",
+      "outcome": "some other reading"
+    },
+    {
+      "probe": "read each?, told",
+      "reader": "claude opus",
+      "text": "total({ plums: 1 }) = fits\ntotal({ apples: 2, figs: 9 }) = fits\ntotal({ plums: 'one' }) = refused\ntotal({}) = fits\ntotal({ apples: 3, pears: null }) = refused\ntotal({ pears: 1, apples: 2, figs: 9 }) = fits",
+      "outcome": "all six right"
+    },
+    {
+      "probe": "write brackets",
+      "reader": "claude opus",
+      "text": "```js\nexport function cheapest(prices: { ['Lamp']: 49.5 }): 'Lamp' {\n  let best = ''\n  let lowest = Infinity\n  for (const [name, price] of Object.entries(prices)) {\n    if (best === '' || price < lowest) {\n      best = name\n      lowest = price\n    }\n  }\n  return best\n}\n\nexport function label(product: { name: 'Lamp', price: 49.5 }): 'Lamp: 49.5' {\n  return `${product.name}: ${product.price}`\n}\n```",
+      "outcome": "both right"
+    },
+    {
+      "probe": "write each?",
+      "reader": "claude opus",
+      "text": "```js\nexport function cheapest(prices: { Lamp: 49.5, Chair: 120 } each?): 'Lamp' {\n  let best = ''\n  let lowest = Infinity\n  for (const [name, price] of Object.entries(prices)) {\n    if (best === '' || price < lowest) {\n      best = name\n      lowest = price\n    }\n  }\n  return best\n}\n\nexport function label(product: { name: 'Lamp', price: 49.5 }): 'Lamp: 49.5' {\n  return `${product.name}: ${product.price}`\n}\n```",
+      "outcome": "both right"
+    },
+    {
+      "probe": "read plain, told",
+      "reader": "claude opus",
+      "text": "total({ plums: 1 }) = refused\ntotal({ apples: 2, figs: 9 }) = refused\ntotal({ plums: 'one' }) = refused\ntotal({}) = refused\ntotal({ apples: 3, pears: null }) = refused\ntotal({ pears: 1, apples: 2, figs: 9 }) = fits",
+      "outcome": "all six right"
+    },
+    {
+      "probe": "read brackets, cold",
+      "reader": "claude opus",
+      "text": "total({ plums: 1 }) = refused\ntotal({ apples: 2, figs: 9 }) = refused\ntotal({ plums: 'one' }) = refused\ntotal({}) = refused\ntotal({ apples: 3, pears: null }) = refused\ntotal({ pears: 1, apples: 2, figs: 9 }) = fits",
+      "outcome": "takes the names for fixed"
+    },
+    {
+      "probe": "read brackets, told",
+      "reader": "claude opus",
+      "text": "total({ plums: 1 }) = fits\ntotal({ apples: 2, figs: 9 }) = fits\ntotal({ plums: 'one' }) = refused\ntotal({}) = fits\ntotal({ apples: 3, pears: null }) = refused\ntotal({ pears: 1, apples: 2, figs: 9 }) = fits",
+      "outcome": "all six right"
+    },
+    {
+      "probe": "read each?, cold",
+      "reader": "claude opus",
+      "text": "total({ plums: 1 }) = fits\ntotal({ apples: 2, figs: 9 }) = fits\ntotal({ plums: 'one' }) = fits\ntotal({}) = fits\ntotal({ apples: 3, pears: null }) = refused\ntotal({ pears: 1, apples: 2, figs: 9 }) = fits",
+      "outcome": "some other reading"
+    },
+    {
+      "probe": "read each?, told",
+      "reader": "claude opus",
+      "text": "total({ plums: 1 }) = fits\ntotal({ apples: 2, figs: 9 }) = fits\ntotal({ plums: 'one' }) = refused\ntotal({}) = fits\ntotal({ apples: 3, pears: null }) = refused\ntotal({ pears: 1, apples: 2, figs: 9 }) = fits",
+      "outcome": "all six right"
+    },
+    {
+      "probe": "write brackets",
+      "reader": "claude opus",
+      "text": "```js\nexport function cheapest(prices: { ['Lamp']: 49.5 }): 'Lamp' {\n  let best = ''\n  let bestPrice = Infinity\n  for (const [name, price] of Object.entries(prices)) {\n    if (best === '' || price < bestPrice) {\n      best = name\n      bestPrice = price\n    }\n  }\n  return best\n}\n\nexport function label(product: { name: 'Lamp', price: 49.5 }): 'Lamp: 49.5' {\n  return `${product.name}: ${product.price}`\n}\n```",
+      "outcome": "both right"
+    },
+    {
+      "probe": "write each?",
+      "reader": "claude opus",
+      "text": "```js\nexport function cheapest(prices: { Lamp: 49.5, Chair: 120 } each?): 'Lamp' {\n  let best = ''\n  let lowest = Infinity\n  for (const [name, price] of Object.entries(prices)) {\n    if (price < lowest) {\n      best = name\n      lowest = price\n    }\n  }\n  return best\n}\n\nexport function label(product: { name: 'Lamp', price: 49.5 }): 'Lamp: 49.5' {\n  return `${product.name}: ${product.price}`\n}\n```",
+      "outcome": "both right"
+    }
+  ]
+}

@@ -4,7 +4,7 @@
  * That is more than `Fits` asks: `3` in a first line is that call's answer, and not any number. A rule that stands alone
  * says which answers will do, and is asked. Where there is a `|`, what comes first is the answer.
  */
-import { Kept, misfit, shown, Ways } from './fits'
+import { Kept, misfit, Names, shown, Ways } from './fits'
 import { from, inside, quoted } from './place'
 import { behind, Equals } from './same'
 
@@ -20,6 +20,7 @@ export function otherwise(
       otherwise(example.example, answer, place) ??
       misfit(example.rule, answer, place)
     )
+  if (example instanceof Names) return otherwise(example.example, answer, place)
   if (typeof example === 'function') return misfit(example, answer, place)
   const value = behind(answer)
   const other = () => `${place} is ${told(value)}, and not ${told(example)}`

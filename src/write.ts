@@ -11,6 +11,7 @@ import {
   read,
   Refused,
   refuse,
+  namesAreShown,
   showsItself,
   type Node,
   type Note,
@@ -31,7 +32,7 @@ export interface Options {
 /**
  * What a file says that can be tried: that a function's first line gives what it shows, or that an example keeps its
  * rule. The module made with `calls` has them in `globalThis[CALLS]`, in the same order: `null` for one that nobody can
- * try, and for the others a function `example` that takes `Either` and `Ruled`, with either a function `go` that takes the
+ * try, and for the others a function `example` that takes `Either`, `Ruled` and `Each`, with either a function `go` that takes the
  * module and makes the call, or a function `value` that gives what the example shows. `waits` says that the function is
  * `async`.
  */
@@ -61,6 +62,7 @@ interface Reached {
 /** The functions of `run.ts` that compiled code may call. */
 type Helper =
   | 'Check'
+  | 'Each'
   | 'Either'
   | 'Equals'
   | 'Fits'
@@ -570,7 +572,8 @@ class Writer {
   private way({ example, rule }: Way): string {
     const name = rule && this.ruleName(rule.name)
     if (!example) return name!
-    const text = this.exampleText(example, (note) => this.example(note))
+    const plain = this.exampleText(example, (note) => this.example(note))
+    const text = example.isEach ? `${this.helper('Each')}(${plain})` : plain
     return name ? `${this.helper('Ruled')}(${text}, ${name})` : text
   }
 
@@ -633,9 +636,29 @@ class Writer {
     return showsItself(node) ? oneLine(this.text(bare(node))) : undefined
   }
 
+  /** That default as an example, where a name in brackets is one too. */
+  private shownBy(node: Node): string {
+    const value = bare(node)
+    if (value.type === 'ArrayExpression')
+      return `[${value.elements
+        .map((one: Node) => this.shownBy(one))
+        .join(', ')}]`
+    if (value.type !== 'ObjectExpression' || !value.properties.length)
+      return oneLine(this.text(value))
+    const text = `{ ${value.properties
+      .map(
+        ({ start, key, computed, value }: Node) =>
+          `${oneLine(
+            computed ? `[${key.raw}]` : this.source.slice(start, key.end)
+          )}: ${this.shownBy(value)}`
+      )
+      .join(', ')} }`
+    return namesAreShown(value) ? `${this.helper('Each')}(${text})` : text
+  }
+
   /** The same as an example, with the rule that it has to keep. */
   private defaultExample({ right, rule }: Node): string | undefined {
-    const text = this.default(right)
+    const text = showsItself(right) ? this.shownBy(right) : undefined
     return rule
       ? `${this.helper('Ruled')}(${text}, ${this.ruleName(rule.name)})`
       : text
@@ -889,7 +912,9 @@ class Writer {
 
   private leave(call: Call, example: string, code: string, waits = false) {
     this.calls.push(call)
-    const makers = `${this.helper('Either')}, ${this.helper('Ruled')}`
+    const makers = (['Either', 'Ruled', 'Each'] as const)
+      .map((one) => this.helper(one))
+      .join(', ')
     const go = `${call.kind === 'example' ? 'value' : 'go'}: (${
       this.its
     }) => ${code}`

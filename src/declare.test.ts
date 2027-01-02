@@ -81,6 +81,14 @@ describe('what is said of', () => {
       'f(a: string | null | undefined, b: number): any',
     ],
     ["f(a: 'x' | 3 | 4)", 'f(a: string | number): any'],
+    [
+      "f(a: { ['x']: 3 }, b: { ['x']: 3, ['y']: 'z' | null } | null)",
+      'f(a: Record<string, number>, b?: Record<string, number | string | null | undefined> | null | undefined): any',
+    ],
+    [
+      "f(a = { ['x']: 3, ['y']: 'z' }, b = { ['x']: 3, y: 4 }, c = { [d]: 1 })",
+      'f(a?: Record<string, number | string>, b?: Record<string, any>, c?: Record<string, any>): any',
+    ],
     ['f(a: null!!)', 'f(a: any): any'],
     ["f(...a: ['x'])", 'f(...a: string[]): any'],
     ["f(a: [3, 'x'], b: []!!)", 'f(a: (number | string)[], b: any[]): any'],
@@ -103,6 +111,11 @@ describe('what is said of', () => {
     // What comes back.
     ["f(): 'x' | null", 'f(): string | null | undefined'],
     ['f(): [[1]]', 'f(): number[][]'],
+    ["f(): { ['x']: { y: 1 } }", 'f(): Record<string, { y: number }>'],
+    [
+      "f(): { y: 1 } | { ['x']: 2 }",
+      'f(): { y: number } | Record<string, number>',
+    ],
   ])('%s', (line, types) => {
     const rule = line.includes('whole?') ? '\nfunction whole?(n) { }' : ''
     expect(said(`export function ${line} {}${rule}`)).toBe(

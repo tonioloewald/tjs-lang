@@ -14,6 +14,6 @@ refuses comes with the line and what to write. `--json` prints each finding as a
 
 Entry points:
 
-- `tjs-lang`: `Check`, `Fits`, `Equals`, `SameContents`, `Either`, `Ruled`, for JavaScript
+- `tjs-lang`: `Check`, `Fits`, `Equals`, `SameContents`, `Either`, `Ruled`, `Each`, for JavaScript
 - `tjs-lang/compile`: `write(source)` gives the JavaScript, `declare(source)` its `.d.ts`; both throw `Refused`
 - `tjs-lang/load`: `node --import tjs-lang/load`, Bun's `preload`, or a plugin for `Bun.build`

@@ -3,7 +3,8 @@
  *
  * Compiled TJS calls these, and so can JavaScript. An example is a value: text, a number, `true`, a list or a record of
  * examples. What TJS writes with a sign is made with a function here: `3 | null` is `Either(3, null)`, and `3 whole?` is
- * `Ruled(3, whole)`. A function in an example's place is a rule that stands alone.
+ * `Ruled(3, whole)`, and `{ ['Ada']: 36 }` is `Each({ Ada: 36 })`. A function in an example's place is a rule that stands
+ * alone.
  *
  * It and what it imports depend on nothing else, since every program made with TJS carries them.
  */
@@ -19,6 +20,9 @@ export class Ways {
 export class Kept {
   constructor(readonly example: unknown, readonly rule: Rule) {}
 }
+export class Names {
+  constructor(readonly example: object) {}
+}
 
 /** One or the other: `Either('Ada', null)` is text or nothing. */
 export const Either = (...ways: unknown[]): unknown =>
@@ -27,6 +31,9 @@ export const Either = (...ways: unknown[]): unknown =>
 /** An example, and the rule that a value of its kind has to keep. */
 export const Ruled = (example: unknown, rule: Rule): unknown =>
   new Kept(example, rule)
+
+/** A record whose names are examples too: any will do, and each has something like one of these. */
+export const Each = (example: object): unknown => new Names(example)
 
 type Kind =
   | 'text'
@@ -93,6 +100,10 @@ function wanted(example: unknown): string {
   }
   if (example instanceof Kept)
     return `${wanted(example.example)} that ${nameOf(example.rule)} accepts`
+  if (example instanceof Names)
+    return `a record with any names, such as ${listed(
+      Object.keys(example.example).map(named)
+    )},`
   switch (kindOf(example)) {
     case 'text':
       return `text such as ${quoted(example as string)}`
@@ -124,6 +135,7 @@ export function misfit(
       misfit(example.example, value, place) ??
       broken(example.rule, value, place)
     )
+  if (example instanceof Names) return misfitEach(example, value, place)
   const kind = kindOf(example)
   if (kind === 'function') return broken(example as Rule, value, place)
   // Alone, and not one of two: it shows nothing, and asks for nothing.
@@ -154,6 +166,31 @@ export function misfit(
         ? `${place} is a promise, and ${wanted(example)} is wanted`
         : wrong
     }
+}
+
+/** What is wrong with a record whose names are the caller's own. */
+function misfitEach(
+  example: Names,
+  value: unknown,
+  place: string
+): string | undefined {
+  const is =
+    value === undefined
+      ? 'missing'
+      : kindOf(value) !== 'record' || value instanceof Promise
+      ? shown(value)
+      : // What a `Map` or `Headers` holds isn't in fields, so it would pass for a record with nothing in it.
+      Symbol.iterator in (value as object)
+      ? `${value instanceof Map ? 'a Map' : 'something for `for … of`'}`
+      : undefined
+  if (is) return `${place} is ${is}, and ${wanted(example)} is wanted`
+  const ways = Object.values(example.example)
+  if (!ways.length) return
+  for (const name of Object.keys(value as object)) {
+    const its = behind((value as any)[name])
+    const wrong = misfitAll(ways, its, inside(place, name))
+    if (wrong) return wrong
+  }
 }
 
 /** What is wrong with a value that may be any of several things. */

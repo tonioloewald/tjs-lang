@@ -2,7 +2,7 @@
  * What an example accepts, as the page has it, and what the refusal says.
  */
 import { describe, expect, it } from 'bun:test'
-import { Check, Either, Fits, Ruled, misfit } from './fits'
+import { Check, Each, Either, Fits, Ruled, misfit } from './fits'
 import { Equals, SameContents, parting } from './same'
 
 const named = (name: string, rule: (value: any) => unknown, says?: string) =>
@@ -31,11 +31,15 @@ const VALUES: Record<string, unknown> = {
   'a symbol': Symbol('s'),
   'a date': new Date(0),
   'boxed text': new String('Ada'),
+  'a Map': new Map([['a', 1]]),
+  "{ a: 1, b: 'x' }": { a: 1, b: 'x' },
+  "Object.create({ a: 'x' })": Object.create({ a: 'x' }),
 }
 
 describe('an example', () => {
   const NUMBERS = ['0', '-2.5', 'Infinity']
-  const RECORDS = ['{}', '{ a: 1 }', 'a date', 'boxed text']
+  const MADE = ["{ a: 1, b: 'x' }", "Object.create({ a: 'x' })"]
+  const RECORDS = ['{}', '{ a: 1 }', 'a date', 'boxed text', 'a Map', ...MADE]
   const LISTS = ['[]', '[1]', "[1, 'a']"]
   const ALL = Object.keys(VALUES)
   // Every example against every value: a row says which ones it accepts, and the others it has to refuse.
@@ -58,13 +62,43 @@ describe('an example', () => {
     ["[3 | 'Ada']", [Either(3, 'Ada')], LISTS],
     ['[null]', [null], LISTS],
     ['{}', {}, RECORDS],
-    ['{ a: 3 }', { a: 3 }, ['{ a: 1 }']],
-    ['{ a: 3 | null }', { a: Either(3, null) }, RECORDS],
-    ["{ a: 'x' }", { a: 'x' }, []],
+    ['{ a: 3 }', { a: 3 }, ['{ a: 1 }', MADE[0]]],
+    [
+      '{ a: 3 | null }',
+      { a: Either(3, null) },
+      RECORDS.filter((r) => r !== MADE[1]),
+    ],
+    ["{ a: 'x' }", { a: 'x' }, [MADE[1]]],
     [
       "{ a: 'x' | null }",
       { a: Either('x', null) },
-      RECORDS.filter((r) => r !== '{ a: 1 }'),
+      RECORDS.filter((r) => r !== '{ a: 1 }' && r !== MADE[0]),
+    ],
+    // Any names, and what is on a prototype isn't one of them.
+    [
+      "{ ['n']: 3 }",
+      Each({ n: 3 }),
+      ['{}', '{ a: 1 }', 'a date', "Object.create({ a: 'x' })"],
+    ],
+    [
+      "{ ['n']: 3, ['m']: 'x' }",
+      Each({ n: 3, m: 'x' }),
+      RECORDS.filter((r) => !['boxed text', 'a Map'].includes(r)),
+    ],
+    [
+      "{ ['n']: 3 | 'x' }",
+      Each({ n: Either(3, 'x') }),
+      RECORDS.filter((r) => !['boxed text', 'a Map'].includes(r)),
+    ],
+    [
+      "{ ['n']: 3 } | null",
+      Either(Each({ n: 3 }), null),
+      ['null', 'undefined', '{}', '{ a: 1 }', 'a date', MADE[1]],
+    ],
+    [
+      'Each({})',
+      Each({}),
+      RECORDS.filter((r) => !['boxed text', 'a Map'].includes(r)),
     ],
     ['{ a: null }', { a: null }, RECORDS],
     ['3 whole?', Ruled(3, whole), ['0']],
@@ -114,6 +148,8 @@ describe('an example', () => {
       expect(misfit(example, proxy(value))).toBeUndefined()
     expect(misfit([orNothing], [proxy(undefined), proxy(1)])).toBeUndefined()
     expect(misfit([3, null], [proxy(undefined), proxy(1)])).toBeUndefined()
+    const names = Each({ a: 3, b: null })
+    expect(misfit(names, { c: proxy(undefined), d: proxy(1) })).toBeUndefined()
     expect(misfit(3, proxy('Ada'))).toStartWith("it is 'Ada', which is text")
     expect(SameContents({ a: proxy([1]) }, { a: [1] })).toBe(true)
   })
@@ -227,6 +263,50 @@ describe('a refusal', () => {
       Either({ x: 1 }, 'x'),
       3,
       "user is 3, and a record with x or text such as 'x' is wanted",
+    ],
+    // A record whose names are examples too.
+    [
+      Each({ Ada: 3 }),
+      undefined,
+      'user is missing, and a record with any names, such as Ada, is wanted',
+    ],
+    [
+      Either(Each({ Ada: 3, 'B C': 4 }), null),
+      [3],
+      "user is a list of 1, and a record with any names, such as Ada and 'B C', or nothing is wanted",
+    ],
+    [
+      Each({ Ada: 3 }),
+      { Bo: 1, 'C D': 'x' },
+      "user['C D'] is 'x', which is text, and a number such as 3 is wanted",
+    ],
+    [
+      Either(Each({ Ada: { age: 3 } }), 'x'),
+      { Bo: {} },
+      'user.Bo.age is missing, and a number such as 3 is wanted',
+    ],
+    [
+      Each({ Ada: 3 }),
+      new Map([['Ada', 3]]),
+      'user is a Map, and a record with any names, such as Ada, is wanted',
+    ],
+    [
+      Each({ Ada: 3 }),
+      new Headers({ a: 'b' }),
+      'user is something for `for … of`, and a record with any names, such as Ada, is wanted',
+    ],
+    [
+      Each({ Ada: 3 }),
+      Promise.resolve({}),
+      'user is a promise, and a record with any names, such as Ada, is wanted',
+    ],
+    [
+      Ruled(
+        Each({ Ada: 3 }),
+        named('few?', (all) => Object.keys(all).length < 2)
+      ),
+      { a: 1, b: 2 },
+      'user is a record with a and b, and few? says no',
     ],
     [whole, 1.5, 'user is 1.5, and whole? says no: n % 1 == 0'],
     ['x', () => 1, "user is a function, and text such as 'x' is wanted"],
@@ -374,7 +454,9 @@ describe('a generated example', () => {
   function make(depth: number, place: string): Made {
     const odd = Symbol('wrong')
     const here = [{ place, value: odd as unknown }]
-    switch (depth > 0 ? pick('one', 'list', 'record', 'either') : 'one') {
+    switch (
+      depth > 0 ? pick('one', 'list', 'record', 'names', 'either') : 'one'
+    ) {
       case 'list': {
         const item = make(depth - 1, `${place}[1]`)
         return {
@@ -409,6 +491,20 @@ describe('a generated example', () => {
                 value: { ...value, [name]: w.value },
               }))
             ),
+          ],
+        }
+      }
+      case 'names': {
+        const item = make(depth - 1, at(place, 'b c'))
+        return {
+          example: Each({ other: item.example }),
+          value: next() < 0.3 ? {} : { a: item.value, 'b c': item.value },
+          wrongs: [
+            ...here,
+            ...item.wrongs.map((w) => ({
+              place: w.place,
+              value: { a: item.value, 'b c': w.value },
+            })),
           ],
         }
       }

@@ -98,7 +98,8 @@ What it found:
   TypeScript couldn't ask each for what only one of them has. Mended. The last is a type of the app's that is narrower than "text".
 - **A record whose names are the caller's own can't be said.** The settings of an app are `{ volume: …, sound: … }`, with
   names that the app chooses, and so is what is stored of them. `{ volume: 30 }` in a first line means that `volume` has to be
-  there. What can be written is `{}!!`, which is any record and shows nothing, or a rule by hand.
+  there. What could be written was `{}!!`, which is any record and shows nothing, or a rule by hand. Since then there is
+  `{ ['volume']: 30 }`, whose names are examples too.
 - **Two versions in one project** need a few lines: both call their command `tjs`, both want every `.tjs` file, and what 0.15 writes
   imports `tjs-lang`, which is 0.14 there. `write(source, { run: 'tjs-15' })` from `tjs-15/compile`, in a plugin for the
   one file, was enough.

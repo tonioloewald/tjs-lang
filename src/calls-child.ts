@@ -12,7 +12,7 @@ import { Socket } from 'node:net'
 import { pathToFileURL } from 'node:url'
 import threads from 'node:worker_threads'
 import { otherwise } from './answer'
-import { Either, misfit, Ruled } from './fits'
+import { Each, Either, misfit, Ruled } from './fits'
 import { loadTJS } from './loader'
 import { PAGE, WORDS } from './page'
 import { Refused } from './read'
@@ -164,7 +164,7 @@ for (let n = Number(from); n < tries.length; n++) {
   wait(Number(limit) * 4)
   say({ n, is: 'begun' })
   try {
-    const shown = example(Either, Ruled)
+    const shown = example(Either, Ruled, Each)
     const answer: any = go?.(its)
     const why = !go
       ? misfit(shown, value!(), 'it')

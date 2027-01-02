@@ -6,6 +6,7 @@
  */
 import {
   bare,
+  namesAreShown,
   namesIn,
   oneLine,
   read,
@@ -311,7 +312,7 @@ class Declarer {
     const ways = notes.flatMap((note) => note.ways)
     const names = comes
       ? ways.flatMap(({ example }) =>
-          example?.type === 'RecordExample'
+          example?.type === 'RecordExample' && !example.isEach
             ? example.fields.map(({ name }: Node) => named(name))
             : []
         )
@@ -337,6 +338,11 @@ class Declarer {
         : 'any[]'
     if (example.type !== 'RecordExample') return this.valueType(example)
     if (!example.fields.length) return 'Record<string, any>'
+    if (example.isEach)
+      return `Record<string, ${this.anyOf(
+        example.fields.map(({ note }: Node) => note),
+        comes
+      )}>`
     return record(
       example.fields.map(({ name, note }: Node) => [
         `${named(name)}${isOptional(note) ? '?' : ''}`,
@@ -386,6 +392,12 @@ class Declarer {
       }
       case 'ObjectExpression': {
         const { properties } = value
+        if (isDefault && namesAreShown(value))
+          return `Record<string, ${either(
+            properties.map((one: Node) =>
+              this.valueType(bare(one.value), isDefault)
+            )
+          )}>`
         if (
           !properties.length ||
           properties.some(
